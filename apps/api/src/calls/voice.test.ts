@@ -1,5 +1,6 @@
 import { VoiceAccountError } from "@rakazo/adapter-kit";
 import * as adapters from "@rakazo/adapters";
+import { VoiceProviderRefusedError } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import * as db from "@rakazo/db";
@@ -9,23 +10,22 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { isVoiceProviderFailure } from "../voice/http-errors.js";
 import type { VoiceDeps } from "./voice.js";
 import {
-  accountVoiceCatalog,
   disconnectVoiceCredential,
   MAX_SPEAK_REQUEST_BYTES,
   MAX_TRANSCRIBE_REQUEST_BYTES,
   mountVoiceHttpRoutes,
   persistVoiceCredential,
   prepareVoice,
+  resolveVoiceTarget,
   speechModelValue,
   synthesizeVoice,
   toVoiceCredential,
   toVoiceStatus,
   transcribeInboundVoice,
+  transcribeVoice,
   voiceChoicesChanged,
-  voiceCredentialHasKey,
   voiceCredentialPlaintext,
   voiceCredentialServer,
-  withVoiceConnection,
 } from "./voice.js";
 
 describe("toVoiceStatus", () => {
@@ -55,10 +55,16 @@ describe("toVoiceStatus", () => {
   });
 });
 
+const voiceOriginEnv = {
+  webOrigin: "https://app.example.test",
+  apiUrl: "https://api.example.test",
+  authUrl: "https://app.example.test",
+};
+
 describe("voice HTTP routes", () => {
   it("rejects unauthenticated speak and transcribe", async () => {
     const app = new Hono();
-    mountVoiceHttpRoutes(app, {} as VoiceDeps, async () => null);
+    mountVoiceHttpRoutes(app, {} as VoiceDeps, async () => null, voiceOriginEnv);
     const speak = await app.request("/api/voice/speak", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -72,6 +78,53 @@ describe("voice HTTP routes", () => {
     expect(speak.status).toBe(401);
     expect(transcribe.status).toBe(401);
   });
+
+  it.each(["/api/voice/speak", "/api/voice/transcribe"])(
+    "rejects cookie requests to %s from an untrusted origin before authenticating",
+    async (path) => {
+      const authenticate = vi.fn(async () => actor);
+      const app = new Hono();
+      mountVoiceHttpRoutes(app, {} as VoiceDeps, authenticate, voiceOriginEnv);
+
+      const rejected = await app.request(path, {
+        method: "POST",
+        headers: {
+          cookie: "session=1",
+          origin: "https://other.example.test",
+          "content-type": "text/plain",
+        },
+        body: JSON.stringify({ text: "hello" }),
+      });
+
+      expect(rejected.status).toBe(403);
+      await expect(rejected.json()).resolves.toEqual({ error: "Request origin is not allowed." });
+      expect(authenticate).not.toHaveBeenCalled();
+
+      const trusted = await app.request(path, {
+        method: "POST",
+        headers: {
+          cookie: "session=1",
+          origin: voiceOriginEnv.webOrigin,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({}),
+      });
+      const bearer = await app.request(path, {
+        method: "POST",
+        headers: {
+          cookie: "session=1",
+          origin: "https://other.example.test",
+          authorization: "Bearer token",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({}),
+      });
+
+      expect(trusted.status).not.toBe(403);
+      expect(bearer.status).not.toBe(403);
+      expect(authenticate).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it.each([
     ["/api/voice/speak", MAX_SPEAK_REQUEST_BYTES],
@@ -94,6 +147,7 @@ describe("voice HTTP routes", () => {
         app,
         {} as VoiceDeps,
         async () => ({ userId: "user", spaceId: "space" }) as Actor,
+        voiceOriginEnv,
       );
 
       const response = await app.request(request);
@@ -122,6 +176,7 @@ describe("voice HTTP routes", () => {
       app,
       {} as VoiceDeps,
       async () => ({ userId: "user", spaceId: "space" }) as Actor,
+      voiceOriginEnv,
     );
 
     const response = await app.request(request);
@@ -138,40 +193,6 @@ const serializeAsOwner = (
   input: Parameters<typeof adapters.serializeOpenAiCompatibleVoiceSecret>[0],
   previous?: string,
 ) => adapters.serializeOpenAiCompatibleVoiceSecret(input, previous, { allowPrivate: true });
-
-const xaiModelCredential = {
-  id: "model-cred-1",
-  userId: actor.userId,
-  provider: "xai",
-  label: "xAI",
-  secretId: "model-secret",
-  createdAt: new Date(0),
-  updatedAt: new Date(0),
-};
-
-/** The account's model connections and stored secrets, keyed by secret id. */
-function modelConnectionDeps(
-  plaintexts: Record<string, string>,
-  prisma: Record<string, unknown> = {},
-  modelCredentials = [xaiModelCredential],
-) {
-  return {
-    prisma: {
-      userModelPreference: { findMany: vi.fn().mockResolvedValue([]) },
-      userModelCredential: { findMany: vi.fn().mockResolvedValue(modelCredentials) },
-      secret: {
-        findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
-          where.id in plaintexts ? { id: where.id, ciphertext: `cipher:${where.id}` } : null,
-        ),
-      },
-      ...prisma,
-    },
-    secrets: {
-      load: vi.fn((ciphertext: string) => plaintexts[ciphertext.replace(/^cipher:/, "")]),
-      put: vi.fn().mockResolvedValue({ id: "voice-secret", ciphertext: "cipher:voice-secret" }),
-    },
-  };
-}
 
 function makeDisconnectDeps(
   overrides: {
@@ -347,6 +368,9 @@ describe("isVoiceProviderFailure", () => {
   it("treats provider refusals and timeouts as expected but keeps bugs reported", () => {
     expect(isVoiceProviderFailure(new Error("Fish Audio could not speak that (500)."))).toBe(true);
     expect(isVoiceProviderFailure(new DOMException("timed out", "TimeoutError"))).toBe(true);
+    expect(isVoiceProviderFailure(new VoiceProviderRefusedError("speaking failed", 400))).toBe(
+      true,
+    );
     expect(isVoiceProviderFailure(new TypeError("Cannot read properties of undefined"))).toBe(
       false,
     );
@@ -376,6 +400,7 @@ describe("prepareVoice", () => {
   function depsWith(summarize?: ReturnType<typeof vi.fn>) {
     const prisma = {
       bot: { findFirst: vi.fn().mockResolvedValue({ voiceId: "voice-1" }) },
+      aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userVoicePreference: {
         findFirst: vi.fn().mockResolvedValue({
@@ -425,7 +450,7 @@ describe("prepareVoice", () => {
       const result = await prepareVoice(deps, actor, { text, botId: "bot-1" });
       expect(result.ready).toBe(true);
       const app = new Hono();
-      mountVoiceHttpRoutes(app, deps, async () => actor);
+      mountVoiceHttpRoutes(app, deps, async () => actor, voiceOriginEnv);
       synthesize.mockClear();
 
       for (const utterance of result.utterances) {
@@ -472,6 +497,7 @@ describe("synthesizeVoice", () => {
       .mockResolvedValue({ bytes: new Uint8Array(), mimeType: "audio/mpeg" });
     vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ synthesize } as never);
     const prisma = {
+      aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userVoicePreference: {
         findFirst: vi.fn().mockResolvedValue({
@@ -516,6 +542,7 @@ describe("synthesizeVoice", () => {
       .mockResolvedValue({ bytes: new Uint8Array(), mimeType: "audio/mpeg" });
     vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ synthesize } as never);
     const prisma = {
+      aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userVoicePreference: {
         findFirst: vi.fn().mockResolvedValue({
@@ -565,6 +592,7 @@ describe("synthesizeVoice", () => {
       },
     });
     const prisma = {
+      aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue({ setting: "voice" }) },
       userVoicePreference: { findFirst: vi.fn().mockResolvedValue(preference("account-voice")) },
       spaceVoicePreference: { findFirst: vi.fn().mockResolvedValue(preference("space-voice")) },
@@ -597,6 +625,7 @@ describe("synthesizeVoice", () => {
       );
     vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ synthesize } as never);
     const prisma = {
+      aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userVoicePreference: {
         findFirst: vi.fn().mockResolvedValue({
@@ -622,7 +651,7 @@ describe("synthesizeVoice", () => {
       secrets: { load: vi.fn().mockReturnValue("fish-key"), put: vi.fn() },
     } as unknown as VoiceDeps;
     const app = new Hono();
-    mountVoiceHttpRoutes(app, deps, async () => actor);
+    mountVoiceHttpRoutes(app, deps, async () => actor, voiceOriginEnv);
 
     const response = await app.request("/api/voice/speak", {
       method: "POST",
@@ -638,71 +667,6 @@ describe("synthesizeVoice", () => {
     expect(sink.events.map((event) => event.level)).toEqual(["warn"]);
     installLogger(createLogger({ service: "rakazo-api", level: "off", sinks: [] }));
   });
-
-  describe("with a connection linked to the model connection", () => {
-    const linkedPreference = {
-      isDefault: true,
-      voiceId: "eve",
-      speechModel: null,
-      credential: {
-        id: "cred-1",
-        userId: actor.userId,
-        provider: "xai",
-        secretId: "voice-secret",
-        createdAt: new Date(0),
-        updatedAt: new Date(0),
-      },
-    };
-    const voicePrisma = {
-      spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
-      userVoicePreference: { findFirst: vi.fn().mockResolvedValue(linkedPreference) },
-    };
-
-    it("speaks with the model connection's key", async () => {
-      const synthesize = vi
-        .fn()
-        .mockResolvedValue({ bytes: new Uint8Array(), mimeType: "audio/mpeg" });
-      vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ synthesize } as never);
-      const deps = modelConnectionDeps(
-        {
-          "voice-secret": adapters.MODEL_CONNECTION_VOICE_SECRET,
-          "model-secret": "xai-model-key",
-        },
-        voicePrisma,
-      ) as unknown as VoiceDeps;
-
-      await synthesizeVoice(deps, actor, { text: "Hello" });
-
-      expect(synthesize.mock.calls[0]?.[0]).toMatchObject({
-        apiKey: "xai-model-key",
-        voiceId: "eve",
-      });
-    });
-
-    it("asks to reconnect the model provider once that connection is gone", async () => {
-      const synthesize = vi.fn();
-      vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ synthesize } as never);
-      const deps = modelConnectionDeps(
-        { "voice-secret": adapters.MODEL_CONNECTION_VOICE_SECRET },
-        voicePrisma,
-        [],
-      ) as unknown as VoiceDeps;
-      const app = new Hono();
-      mountVoiceHttpRoutes(app, deps, async () => actor);
-
-      const response = await app.request("/api/voice/speak", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text: "Hello" }),
-      });
-
-      expect(response.status).toBe(403);
-      await expect(response.json()).resolves.toMatchObject({
-        error: "Connect xAI in Models settings.",
-      });
-      expect(synthesize).not.toHaveBeenCalled();
-    });
-  });
 });
 
 describe("voiceCredentialPlaintext", () => {
@@ -717,8 +681,11 @@ describe("voiceCredentialPlaintext", () => {
 
   it("links a blank key to the model connection only where the provider allows it", () => {
     expect(voiceCredentialPlaintext({ provider: "xai", plaintext: "  " })).toBe(
-      adapters.MODEL_CONNECTION_VOICE_SECRET,
+      adapters.modelConnectionVoiceSecret(),
     );
+    expect(
+      voiceCredentialPlaintext({ provider: "xai", plaintext: "", modelCredentialId: "model-1" }),
+    ).toBe(adapters.modelConnectionVoiceSecret("model-1"));
     expect(voiceCredentialPlaintext({ provider: "xai", plaintext: "xai-test-key" })).toBe(
       "xai-test-key",
     );
@@ -735,18 +702,20 @@ describe("voiceCredentialPlaintext", () => {
     expect(voiceCredentialPlaintext({ provider: "macos", plaintext: "sk-test-key" })).toBe("macos");
   });
 
-  it("stores a self-hosted server's address and models without a key", () => {
+  it("stores a self-hosted server's address, models, and vocabulary without a key", () => {
     const plaintext = voiceCredentialPlaintext({
       provider: "openai-compatible",
       allowPrivateEndpoint: true,
       plaintext: "",
       baseUrl: "http://100.64.0.10:8810",
       ttsModel: "kokoro",
+      transcriptionVocabulary: "Acme, Xyla",
     });
     expect(JSON.parse(plaintext)).toEqual({
       kind: "openai_compatible",
       baseUrl: "http://100.64.0.10:8810/v1",
       ttsModel: "kokoro",
+      transcriptionVocabulary: "Acme, Xyla",
       sttModel: adapters.DEFAULT_COMPATIBLE_STT_MODEL,
     });
   });
@@ -836,67 +805,6 @@ describe("voiceCredentialServer", () => {
     expect(await voiceCredentialServer(broken, actor, row)).toBeUndefined();
     const dbDown = deps(() => plaintext, vi.fn().mockRejectedValue(new Error("db down")));
     expect(await voiceCredentialServer(dbDown, actor, row)).toBeUndefined();
-  });
-});
-
-describe("voiceCredentialHasKey", () => {
-  const linked = { provider: "xai", secretId: "voice-secret" };
-  const depsWith = (plaintexts: Record<string, string>) => {
-    const deps = modelConnectionDeps(plaintexts);
-    return { deps: deps as unknown as VoiceDeps, load: deps.secrets.load, raw: deps };
-  };
-
-  it("is false only for a connection linked to the model connection", async () => {
-    const link = depsWith({ "voice-secret": adapters.MODEL_CONNECTION_VOICE_SECRET });
-    expect(await voiceCredentialHasKey(link.deps, actor, linked)).toBe(false);
-    const keyed = depsWith({ "voice-secret": "xai-test-key" });
-    expect(await voiceCredentialHasKey(keyed.deps, actor, linked)).toBe(true);
-  });
-
-  it("does not decrypt other providers' keys and counts an unreadable secret as a key", async () => {
-    const hosted = depsWith({ "voice-secret": adapters.MODEL_CONNECTION_VOICE_SECRET });
-    expect(
-      await voiceCredentialHasKey(hosted.deps, actor, {
-        provider: "openai",
-        secretId: "voice-secret",
-      }),
-    ).toBe(true);
-    expect(hosted.load).not.toHaveBeenCalled();
-
-    const broken = depsWith({ "voice-secret": adapters.MODEL_CONNECTION_VOICE_SECRET });
-    broken.load.mockImplementation(() => {
-      throw new Error("bad ciphertext");
-    });
-    expect(await voiceCredentialHasKey(broken.deps, actor, linked)).toBe(true);
-    const missing = depsWith({});
-    expect(await voiceCredentialHasKey(missing.deps, actor, linked)).toBe(true);
-    const dbDown = depsWith({ "voice-secret": adapters.MODEL_CONNECTION_VOICE_SECRET });
-    dbDown.raw.prisma.secret.findFirst.mockRejectedValue(new Error("db down"));
-    expect(await voiceCredentialHasKey(dbDown.deps, actor, linked)).toBe(true);
-  });
-});
-
-describe("accountVoiceCatalog", () => {
-  async function catalogFor(modelCredentials: Array<typeof xaiModelCredential>) {
-    const deps = modelConnectionDeps({}, {}, modelCredentials) as unknown as VoiceDeps;
-    const catalog = await accountVoiceCatalog(deps, actor);
-    return {
-      ids: catalog.map((entry) => entry.id),
-      linkable: catalog.flatMap((entry) =>
-        "modelConnection" in entry ? [[entry.id, entry.modelConnection]] : [],
-      ),
-    };
-  }
-
-  it("offers the model connection only for a provider the account is connected to", async () => {
-    const connected = await catalogFor([xaiModelCredential]);
-    expect(connected.linkable).toEqual([["xai", true]]);
-
-    for (const credentials of [[], [{ ...xaiModelCredential, provider: "openai" }]]) {
-      const other = await catalogFor(credentials);
-      expect(other.ids).toContain("xai");
-      expect(other.linkable).toEqual([]);
-    }
   });
 });
 
@@ -1045,129 +953,6 @@ describe("persistVoiceCredential", () => {
       }
     },
   );
-
-  describe("for a provider that can use the model connection", () => {
-    function linkedDeps(modelCredentials = [xaiModelCredential]) {
-      const tx = {
-        userVoiceCredential: {
-          findFirst: vi.fn().mockResolvedValue(null),
-          create: vi.fn().mockResolvedValue({ id: "cred-1", provider: "xai" }),
-        },
-        secret: { create: vi.fn().mockResolvedValue({ id: "voice-secret" }) },
-        spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
-        $queryRaw: vi.fn().mockResolvedValue([{ locked: 1 }]),
-      };
-      const deps = modelConnectionDeps(
-        { "model-secret": "xai-model-key" },
-        { $transaction: vi.fn((run: (client: typeof tx) => unknown) => run(tx)) },
-        modelCredentials,
-      );
-      return { deps: deps as unknown as VoiceDeps, put: deps.secrets.put };
-    }
-
-    function stubProvider() {
-      const verify = vi.fn().mockResolvedValue({ ok: true });
-      const listVoices = vi.fn().mockResolvedValue([{ id: "eve", label: "Eve" }]);
-      vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ verify, listVoices } as never);
-      vi.spyOn(db, "selectVoicePreference").mockResolvedValue(undefined as never);
-      return { verify, listVoices };
-    }
-
-    it("checks a blank key against the model connection but stores only the link", async () => {
-      const { verify, listVoices } = stubProvider();
-      const { deps, put } = linkedDeps();
-
-      const saved = await persistVoiceCredential(deps, actor, { provider: "xai", plaintext: "" });
-
-      expect(verify).toHaveBeenCalledWith("xai-model-key", expect.anything());
-      expect(listVoices).toHaveBeenCalledWith("xai-model-key", expect.anything(), {});
-      expect(put).toHaveBeenCalledWith(adapters.MODEL_CONNECTION_VOICE_SECRET, expect.anything());
-      expect(JSON.stringify(put.mock.calls)).not.toContain("xai-model-key");
-      expect(saved).toMatchObject({ provider: "xai", hasKey: false, voiceId: "eve" });
-    });
-
-    it("lists the voices of the speech model it is connected with", async () => {
-      const { listVoices } = stubProvider();
-      const input = { provider: "openrouter", plaintext: "or-key-123", speechModel: "a/b" };
-      await persistVoiceCredential(linkedDeps().deps, actor, input);
-      expect(listVoices).toHaveBeenCalledWith("or-key-123", expect.anything(), { model: "a/b" });
-    });
-
-    it("uses a key the user enters instead of the model connection", async () => {
-      const { verify } = stubProvider();
-      const { deps, put } = linkedDeps();
-
-      const saved = await persistVoiceCredential(deps, actor, {
-        provider: "xai",
-        plaintext: "xai-own-key",
-      });
-
-      expect(verify).toHaveBeenCalledWith("xai-own-key", expect.anything());
-      expect(put).toHaveBeenCalledWith("xai-own-key", expect.anything());
-      expect(saved.hasKey).toBe(true);
-    });
-
-    it("asks to connect the model provider first when there is no model connection", async () => {
-      const { verify } = stubProvider();
-      const { deps, put } = linkedDeps([]);
-
-      await expect(
-        persistVoiceCredential(deps, actor, { provider: "xai", plaintext: "" }),
-      ).rejects.toMatchObject({ code: "BAD_REQUEST", message: "Connect xAI in Models settings." });
-      expect(verify).not.toHaveBeenCalled();
-      expect(put).not.toHaveBeenCalled();
-    });
-
-    it("explains a model connection that fails to refresh instead of failing silently", async () => {
-      const { verify } = stubProvider();
-      const { deps, put } = linkedDeps();
-      vi.spyOn(adapters, "resolveVoiceKey").mockRejectedValueOnce(new Error("refresh timed out"));
-
-      await expect(
-        persistVoiceCredential(deps, actor, { provider: "xai", plaintext: "" }),
-      ).rejects.toMatchObject({
-        code: "BAD_REQUEST",
-        message: "Couldn't use the xAI connection from Models. Try again.",
-      });
-      expect(verify).not.toHaveBeenCalled();
-      expect(put).not.toHaveBeenCalled();
-    });
-
-    it("asks for a key when xAI refuses the model connection, not to check a key never typed", async () => {
-      const { verify } = stubProvider();
-      verify.mockResolvedValueOnce({
-        ok: false,
-        message: "xAI rejected that key.",
-        code: "VOICE_KEY_REJECTED",
-      });
-      const { deps, put } = linkedDeps();
-
-      await expect(
-        persistVoiceCredential(deps, actor, { provider: "xai", plaintext: "" }),
-      ).rejects.toMatchObject({
-        message: "xAI didn't accept the Models connection for voice. Paste an API key.",
-      });
-      expect(put).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      {
-        name: "spent credit",
-        message: "You have run out of credits or need a Grok subscription",
-        code: "VOICE_OUT_OF_CREDIT" as const,
-      },
-      { name: "a rate limit", message: "xAI is rate-limiting this account." },
-      { name: "an outage", message: "checking that key failed (503)" },
-    ])("keeps xAI's own words for $name", async ({ message, code }) => {
-      const { verify } = stubProvider();
-      verify.mockResolvedValueOnce({ ok: false, message, code });
-      const { deps } = linkedDeps();
-
-      await expect(
-        persistVoiceCredential(deps, actor, { provider: "xai", plaintext: "" }),
-      ).rejects.toMatchObject({ message });
-    });
-  });
 });
 
 it("refuses a private speech server for a user who is not the deployment owner", async () => {
@@ -1214,7 +999,7 @@ it.each([
   ).rejects.toThrow(/blocked metadata or link-local/);
 });
 
-describe("transcribeInboundVoice", () => {
+describe("voice transcription", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -1223,10 +1008,17 @@ describe("transcribeInboundVoice", () => {
 
   function deps(
     provider: string,
-    overrides: { preference?: unknown | null; load?: () => string } = {},
+    overrides: { preference?: unknown | null; load?: () => string; consent?: boolean } = {},
   ) {
     return {
       prisma: {
+        aiDataConsent: {
+          findFirst: vi
+            .fn()
+            .mockImplementation(async ({ where }) =>
+              overrides.consent ? { recipientKey: where.recipientKey } : null,
+            ),
+        },
         spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
         userVoicePreference: {
           findFirst: vi.fn().mockResolvedValue(
@@ -1256,12 +1048,81 @@ describe("transcribeInboundVoice", () => {
     } as unknown as VoiceDeps;
   }
 
+  it("checks synthesis consent before each clip using the speech endpoint", async () => {
+    const baseUrl = "https://speak.example.test/v1";
+    const sttBaseUrl = "https://transcribe.example.test/v1";
+    const provider = "openai-compatible";
+    const settings = { consent: true, load: () => serializeAsOwner({ baseUrl, sttBaseUrl }) };
+    const speech = deps(provider, settings);
+    const synthesize = vi
+      .fn()
+      .mockResolvedValue({ bytes: new Uint8Array(), mimeType: "audio/wav" });
+    vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ synthesize } as never);
+
+    await synthesizeVoice(speech, actor, { text: "First sentence." });
+    settings.consent = false;
+    await expect(
+      synthesizeVoice(speech, actor, { text: "Second sentence." }),
+    ).rejects.toMatchObject({
+      kind: "FORBIDDEN",
+      code: "AI_CONSENT_REQUIRED",
+    });
+
+    const recipient = adapters.aiRecipient({ provider, use: "voice", baseUrl });
+    expect(speech.prisma.aiDataConsent.findFirst).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ recipientKey: recipient?.key }) }),
+    );
+    expect(synthesize).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses to send a recording after consent for the transcription server is withdrawn", async () => {
+    const provider = "openai-compatible";
+    const sttBaseUrl = "https://transcribe.example.test/v1";
+    const speech = deps(provider, {
+      load: () => serializeAsOwner({ baseUrl: "https://speak.example.test/v1", sttBaseUrl }),
+    });
+    const createProvider = vi.spyOn(adapters, "createVoiceProvider");
+
+    await expect(
+      transcribeVoice(speech, actor, { audio: new Uint8Array([1, 2]), mimeType: "audio/ogg" }),
+    ).rejects.toMatchObject({ kind: "FORBIDDEN", code: "AI_CONSENT_REQUIRED" });
+    expect(speech.prisma.aiDataConsent.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          userId: actor.userId,
+          spaceId: actor.spaceId,
+          recipientKey: adapters.aiRecipient({ provider, use: "voice", baseUrl: sttBaseUrl })?.key,
+        }),
+      }),
+    );
+    expect(createProvider).not.toHaveBeenCalled();
+  });
+
+  it("uses the primary endpoint's consent when one server handles both speech operations", async () => {
+    const provider = "openai-compatible";
+    const baseUrl = "https://speech.example.test/v1";
+    const speech = deps(provider, { consent: true, load: () => serializeAsOwner({ baseUrl }) });
+    const transcribe = vi.fn().mockResolvedValue({ text: "spoken words" });
+    vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ transcribe } as never);
+
+    await expect(
+      transcribeVoice(speech, actor, { audio: new Uint8Array([1, 2]), mimeType: "audio/ogg" }),
+    ).resolves.toEqual({ text: "spoken words" });
+    expect(speech.prisma.aiDataConsent.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          recipientKey: adapters.aiRecipient({ provider, use: "voice", baseUrl })?.key,
+        }),
+      }),
+    );
+  });
+
   it("returns the transcript from the owner's default voice provider", async () => {
     const transcribe = vi.fn().mockResolvedValue({ text: "spoken words " });
     vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ transcribe } as never);
 
     await expect(
-      transcribeInboundVoice(deps("openai"), owner, {
+      transcribeInboundVoice(deps("openai", { consent: true }), owner, {
         audio: new Uint8Array([1, 2]),
         mimeType: "audio/ogg",
       }),
@@ -1281,7 +1142,7 @@ describe("transcribeInboundVoice", () => {
     vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ transcribe } as never);
     const controller = new AbortController();
 
-    await transcribeInboundVoice(deps("openai"), owner, {
+    await transcribeInboundVoice(deps("openai", { consent: true }), owner, {
       audio: new Uint8Array([1, 2]),
       mimeType: "audio/ogg",
       signal: controller.signal,
@@ -1290,6 +1151,19 @@ describe("transcribeInboundVoice", () => {
       expect.anything(),
       expect.objectContaining({ signal: controller.signal }),
     );
+  });
+
+  it("keeps inbound audio as an attachment without transcription consent", async () => {
+    const transcribe = vi.fn();
+    vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ transcribe } as never);
+
+    await expect(
+      transcribeInboundVoice(deps("openai"), owner, {
+        audio: new Uint8Array([1]),
+        mimeType: "audio/ogg",
+      }),
+    ).resolves.toBeNull();
+    expect(transcribe).not.toHaveBeenCalled();
   });
 
   it("returns null when the owner has no default voice credential", async () => {
@@ -1329,31 +1203,14 @@ describe("transcribeInboundVoice", () => {
   });
 });
 
-describe("linked voice failures", () => {
-  it("hides refresh and provider response text", async () => {
-    const sink = createTestSink();
-    installLogger(createLogger({ service: "test", level: "warn", sinks: [sink] }));
-    try {
-      await expect(
-        withVoiceConnection("xai", true, async () => {
-          throw new Error("private provider response");
-        }),
-      ).rejects.toThrow("Couldn't use the xAI connection from Models. Try again.");
-      expect(JSON.stringify(sink.events)).not.toContain("private provider response");
-    } finally {
-      installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
-    }
-  });
-
-  it("offers disconnect and a key when a linked bearer is rejected", async () => {
+describe("resolveVoiceTarget", () => {
+  it("refuses a botId containing a NUL byte without querying Postgres", async () => {
+    const findFirst = vi.fn();
     await expect(
-      withVoiceConnection("xai", true, async () => {
-        throw new VoiceAccountError("VOICE_KEY_REJECTED", "check the key");
+      resolveVoiceTarget({ prisma: { bot: { findFirst } } } as unknown as VoiceDeps, actor, {
+        botId: "bot\u00001",
       }),
-    ).rejects.toMatchObject({
-      code: "VOICE_KEY_REJECTED",
-      message:
-        "xAI didn't accept the Models connection for voice. Disconnect and paste an API key.",
-    });
+    ).rejects.toBeInstanceOf(db.IsolationError);
+    expect(findFirst).not.toHaveBeenCalled();
   });
 });

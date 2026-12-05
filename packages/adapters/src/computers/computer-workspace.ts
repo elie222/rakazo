@@ -16,8 +16,10 @@ import type { ComputerMode } from "@rakazo/contracts";
 import { browserProfilePathForScreen } from "@rakazo/core/node/desktop-runtime";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
+import { assertLeaseHeld, LeaseHeldError, withLease } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { createStagingDirectory, LocalAgentHomeStore } from "../storage/home.js";
+import { ObjectAgentHomeStore } from "../storage/home-object-store.js";
 import {
   shouldSkipPortableWorkspaceFile,
   WORKSPACE_SAVE_LIMITS,
@@ -66,6 +68,54 @@ export class PortableFileBatcher<T> {
     this.bytes = 0;
     return files;
   }
+}
+
+/**
+ * `items` in the non-empty transfer batches {@link PortableFileBatcher} groups them into, each
+ * made only when the caller asks for it.
+ */
+export function* batchesOf<T>(
+  items: Iterable<T>,
+  maxFiles: number,
+  size: (item: T) => number,
+): Generator<T[]> {
+  const batcher = new PortableFileBatcher<T>(maxFiles, size);
+  for (const item of items) {
+    const full = batcher.add(item);
+    if (full?.length) yield full;
+  }
+  const last = batcher.take();
+  if (last.length) yield last;
+}
+
+/**
+ * Writes an imported workspace in transfer batches of at most `maxFiles` files, leaving out the
+ * files a save never carries. With `signal`, an abort stops it before the next file or batch.
+ */
+export async function writePortableFilesInBatches(
+  files: AsyncIterable<PortableFile>,
+  maxFiles: number,
+  write: (batch: PortableFile[]) => Promise<void>,
+  signal?: AbortSignal,
+): Promise<void> {
+  const batcher = new PortableFileBatcher<PortableFile>(
+    maxFiles,
+    (file) => file.content.byteLength,
+  );
+  const flush = async (batch: PortableFile[]) => {
+    if (!batch.length) return;
+    signal?.throwIfAborted();
+    await write(batch);
+  };
+  for await (const file of files) {
+    if (shouldSkipPortableWorkspaceFile(file.path)) continue;
+    signal?.throwIfAborted();
+    const full = batcher.add(file);
+    if (full) await flush(full);
+  }
+  // A cancelled import that wrote nothing must not read as finished.
+  signal?.throwIfAborted();
+  await flush(batcher.take());
 }
 
 /** Disk a save leaves free for everything else on the data volume. */
@@ -442,6 +492,8 @@ async function freeDisk(directory: string) {
   return Number(disk.bavail) * Number(disk.bsize) - SAVE_DISK_RESERVE_BYTES;
 }
 
+const TEAM_HOME_SAVE_INTERVAL_MS = 30 * 60_000;
+
 /** Remote exports quiesce browsers, so a run must not checkpoint while peers are driving them. */
 export async function checkpointRunComputerWorkspace(
   deps: { home: AgentHomeStore; sandbox: SandboxProvider; prisma: PrismaClient },
@@ -449,12 +501,59 @@ export async function checkpointRunComputerWorkspace(
   computer: ComputerRef,
   context: AdapterContext,
 ): Promise<string | undefined> {
-  if (
-    computerRecord.scope !== "team" ||
-    sandboxKindCapabilities(computer.kind).serverHomeMount === "always" ||
-    (await homeIsMounted(deps.home, deps.sandbox, computer, context))
-  ) {
+  if (computerRecord.scope !== "team")
     return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
+  const { home, prisma } = deps;
+  const { id, homeKey } = computerRecord;
+  if (
+    home instanceof LocalAgentHomeStore &&
+    (await homeIsMounted(home, deps.sandbox, computer, context))
+  ) {
+    // Mounted homes already contain the live files. Rate-limit backups from runs, including
+    // runs finishing together. The idle stop still saves before stopping the computer.
+    return withLease(
+      prisma,
+      `team-home-checkpoint:${id}`,
+      { ttlMs: 60_000, signal: context.signal },
+      async (lease) => {
+        const saved = await prisma.computer.findUnique({
+          where: { id },
+          select: {
+            homeRevisionAt: true,
+            state: true,
+            restorePending: true,
+            screenGeneration: true,
+          },
+        });
+        if (saved?.state !== "running" || saved.restorePending) return undefined;
+        const at = new Date();
+        if (
+          saved.homeRevisionAt &&
+          at.getTime() - saved.homeRevisionAt.getTime() < TEAM_HOME_SAVE_INTERVAL_MS
+        )
+          return undefined;
+        const { screenGeneration } = saved;
+        if (home instanceof ObjectAgentHomeStore)
+          return home.revise(homeKey, { lease, at, screenGeneration });
+        // Acquire the local write slot before opening the fenced transaction.
+        return home.withRevisionWrite(homeKey, (revision, writeMarker) => {
+          lease.signal.throwIfAborted();
+          return prisma.$transaction(async (tx) => {
+            await assertLeaseHeld(tx, lease);
+            const updated = await tx.computer.updateMany({
+              where: { id, state: "running", screenGeneration },
+              data: { homeRevision: revision, homeRevisionAt: at },
+            });
+            if (updated.count !== 1) return undefined;
+            lease.signal.throwIfAborted();
+            return writeMarker();
+          });
+        });
+      },
+    ).catch((error: unknown) => {
+      if (error instanceof LeaseHeldError) return undefined;
+      throw error;
+    });
   }
   const now = new Date();
   const ownLease = context.screenLeaseId ? parseScreenLeaseId(context.screenLeaseId) : undefined;

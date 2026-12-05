@@ -17,6 +17,7 @@ const routine: Routine = {
   githubEnabled: false,
   messageProvider: null,
   emailSenders: null,
+  eventFilters: {},
   modelProvider: null,
   modelId: null,
   thinkingLevel: null,
@@ -24,15 +25,119 @@ const routine: Routine = {
   watchState: null,
   lastRunAt: null,
   nextRunAt: null,
+  endsAt: null,
   createdAt: "2026-11-01T00:00:00.000Z",
 };
 
 describe("routineSaveRequest", () => {
+  it("clears the end when an email trigger is added, which takes no end", () => {
+    const ending = { ...routine, endsAt: "2031-11-30T17:00:00.000Z" };
+    const draft = draftFromRoutine(ending);
+    expect(routineSaveRequest({ ...draft, emailSenders: "owner" }, ending, "bot-1", "UTC")).toEqual(
+      { update: { routineId: ending.id, emailSenders: "owner", endsAt: null } },
+    );
+  });
+
+  it("sends an end only when its day changes, and on a new routine as that day ends", () => {
+    const ending = { ...routine, endsAt: "2031-11-30T17:00:00.000Z" };
+    const draft = draftFromRoutine(ending);
+    expect(routineSaveRequest({ ...draft, name: "Mail" }, ending, "bot-1", "UTC")).toEqual({
+      update: { routineId: ending.id, name: "Mail" },
+    });
+    expect(routineSaveRequest({ ...draft, endsOn: "" }, ending, "bot-1", "UTC")).toEqual({
+      update: { routineId: ending.id, endsAt: null },
+    });
+    const created = routineSaveRequest(
+      { ...draftFromRoutine(routine), endsOn: "2031-12-24" },
+      null,
+      "bot-1",
+      "Europe/Berlin",
+    );
+    expect("create" in created && created.create.endsAt).toBe("2031-12-24T22:59:59.999Z");
+  });
+
+  it("gives a new routine with a webhook no end", () => {
+    const created = routineSaveRequest(
+      { ...draftFromRoutine(routine), webhookEnabled: true, endsOn: "2031-12-24" },
+      null,
+      "bot-1",
+      "UTC",
+    );
+    expect("create" in created && created.create.endsAt).toBeUndefined();
+  });
+
+  it("sends Use my computer only when the owner flips it, and never to a copy", () => {
+    const own = { ...routine, useComputer: false };
+    const draft = draftFromRoutine(own);
+    expect(routineSaveRequest({ ...draft, name: "Mail" }, own, "bot-1", "UTC")).toEqual({
+      update: { routineId: own.id, name: "Mail" },
+    });
+    // Turning it on approves the prompt shown, so it goes with it.
+    expect(routineSaveRequest({ ...draft, useComputer: true }, own, "bot-1", "UTC")).toEqual({
+      update: { routineId: own.id, useComputer: true, prompt: own.prompt },
+    });
+    expect(
+      routineSaveRequest(
+        { ...draft, useComputer: false },
+        { ...own, useComputer: true },
+        "bot-1",
+        "UTC",
+      ),
+    ).toEqual({ update: { routineId: own.id, useComputer: false } });
+    // A routine the server doesn't offer it for never sends it.
+    expect(
+      routineSaveRequest(
+        { ...draftFromRoutine(routine), useComputer: true },
+        routine,
+        "bot-1",
+        "UTC",
+      ),
+    ).toEqual({ unchanged: true });
+    // Nor with an email trigger, which the server refuses it for.
+    expect(
+      routineSaveRequest(
+        { ...draft, emailSenders: "owner", useComputer: true },
+        own,
+        "bot-1",
+        "UTC",
+      ),
+    ).toEqual({ update: { routineId: own.id, emailSenders: "owner" } });
+    const copy = routineSaveRequest({ ...draft, useComputer: true }, null, "bot-1", "UTC", {
+      ...own,
+      useComputer: true,
+    });
+    expect("create" in copy && copy.create).not.toHaveProperty("useComputer");
+  });
+
+  it("never sends Use my computer for a routine whose webhook was already saved", () => {
+    const hooked = { ...routine, useComputer: false, webhookEnabled: true };
+    expect(
+      routineSaveRequest(
+        { ...draftFromRoutine(hooked), useComputer: true },
+        hooked,
+        "bot-1",
+        "UTC",
+      ),
+    ).toEqual({ unchanged: true });
+  });
+
+  it("approves again the prompt shown when a save edits it while Use my computer is on", () => {
+    const own = { ...routine, useComputer: true };
+    const draft = draftFromRoutine(own);
+    expect(routineSaveRequest({ ...draft, prompt: " Twice " }, own, "bot-1", "UTC")).toEqual({
+      update: { routineId: own.id, prompt: "Twice", useComputer: true },
+    });
+    expect(routineSaveRequest({ ...draft, active: !own.active }, own, "bot-1", "UTC")).toEqual({
+      update: { routineId: own.id, active: !own.active },
+    });
+  });
+
   it("creates a paused copy that keeps the triggers it can't show, but not the model", () => {
     const hooked = {
       ...routine,
       crons: [],
       webhookEnabled: true,
+      eventFilters: { webhook: { contains: ["invoice"] } },
       inChat: true,
       notify: false,
       modelProvider: "openai-compatible",
@@ -45,6 +150,7 @@ describe("routineSaveRequest", () => {
         active: false,
         crons: [],
         webhookEnabled: true,
+        eventFilters: { webhook: { contains: ["invoice"] } },
         inChat: true,
         notify: false,
       }),
@@ -57,6 +163,36 @@ describe("routineSaveRequest", () => {
     expect(routineSaveRequest(unhooked, null, "bot-1", "UTC", copy)).toEqual({ error: "trigger" });
     // A one-time routine is only set up from chat, so it has no copy.
     expect(routineCopy({ ...routine, crons: ["@once"] }, "Once (copy)")).toBeNull();
+  });
+
+  it("strips creator-only triggers when copying another member's scheduled routine", () => {
+    const shared: Routine = {
+      ...routine,
+      editable: false,
+      crons: ["0 9 * * *"],
+      webhookEnabled: true,
+      githubEnabled: true,
+      emailSenders: "owner",
+    };
+    const copy = routineCopy(shared, "Inbox (copy)")!;
+    expect(routineSaveRequest(draftFromRoutine(copy), null, "bot-1", "UTC", copy)).toEqual({
+      create: expect.objectContaining({
+        name: "Inbox (copy)",
+        crons: ["0 9 * * *"],
+        webhookEnabled: false,
+        githubEnabled: false,
+      }),
+    });
+    expect(
+      routineSaveRequest(draftFromRoutine(copy), null, "bot-1", "UTC", copy),
+    ).not.toHaveProperty("create.emailSenders");
+  });
+
+  it("creates a copy in the zone of the routine it copies, not the device's", () => {
+    const copy = routineCopy({ ...routine, timezone: "America/New_York" }, "Inbox (copy)")!;
+    expect(
+      routineSaveRequest(draftFromRoutine(copy), null, "bot-1", "Australia/Sydney", copy),
+    ).toEqual({ create: expect.objectContaining({ timezone: "America/New_York" }) });
   });
 
   it("creates a routine with the device zone and its schedules", () => {
@@ -75,6 +211,28 @@ describe("routineSaveRequest", () => {
         timezone: "Asia/Tokyo",
         active: true,
         notify: true,
+      },
+    });
+  });
+
+  it("creates a routine whose only trigger is a webhook added here", () => {
+    const draft = {
+      ...emptyRoutineDraft(),
+      name: "Deploys",
+      prompt: "Check.",
+      webhookEnabled: true,
+    };
+    expect(routineDraftChanged({ ...emptyRoutineDraft(), webhookEnabled: true }, null)).toBe(true);
+    expect(routineSaveRequest(draft, null, "bot-1", "UTC")).toEqual({
+      create: {
+        botId: "bot-1",
+        name: "Deploys",
+        prompt: "Check.",
+        crons: [],
+        timezone: "UTC",
+        active: true,
+        notify: true,
+        webhookEnabled: true,
       },
     });
   });

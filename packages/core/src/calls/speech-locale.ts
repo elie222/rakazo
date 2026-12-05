@@ -1,3 +1,10 @@
+/** Per-device opt-in to provider transcription without a language hint during calls. */
+export const callAutoLanguagePreference = {
+  key: "rakazo.call-auto-language",
+  parse: (value: string | null) => value === "1",
+  serialize: (enabled: boolean) => (enabled ? "1" : null),
+};
+
 /** Speech recognizers need regional BCP-47 tags for the app's UI locale codes. */
 const SPEECH_LOCALE_TAGS = {
   en: "en-US",
@@ -14,6 +21,7 @@ const SPEECH_LOCALE_TAGS = {
   ru: "ru-RU",
   th: "th-TH",
   tr: "tr-TR",
+  vi: "vi-VN",
   "zh-CN": "zh-CN",
   "zh-TW": "zh-TW",
 } as const;

@@ -1,0 +1,93 @@
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { hostCredentialSource, resolveDeploymentModel } from "../../../models/deployment-model.js";
+import { antigravityAgent } from "./antigravity-agent.js";
+import { ANTIGRAVITY_CLI_PROVIDER_ID } from "./provider-id.js";
+
+let operatorHome: string | undefined;
+
+function useTestHome(): string {
+  operatorHome = mkdtempSync(join(tmpdir(), "rakazo-antigravity-test-"));
+  vi.stubEnv(process.platform === "win32" ? "USERPROFILE" : "HOME", operatorHome);
+  return operatorHome;
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  if (operatorHome) rmSync(operatorHome, { recursive: true, force: true });
+  operatorHome = undefined;
+});
+
+describe("antigravityAgent", () => {
+  it("turns off every built-in tool and adds Rakazo's instructions to each session", () => {
+    expect(
+      antigravityAgent.sessionMeta?.({ instructions: "You are Pip.", toolServer: "rakazo" }),
+    ).toEqual({
+      antigravity: {
+        enabledTools: [],
+        eagerMcpServers: ["rakazo"],
+        systemPrompt: { append: "You are Pip." },
+      },
+    });
+    // A turn without tools has no tool server for the CLI to load.
+    expect(antigravityAgent.sessionMeta?.({ instructions: "You are Pip." })).toMatchObject({
+      antigravity: { eagerMcpServers: [] },
+    });
+  });
+
+  it("starts the CLI with a separate profile and HTTP MCP support", async () => {
+    const operatorHome = useTestHome();
+    const env = { PATH: "/usr/bin", HOME: operatorHome };
+
+    const launch = await antigravityAgent.launch({
+      files: operatorHome,
+      instructions: "You are Pip.",
+      toolServer: "rakazo",
+      env,
+    });
+    const profile = join(operatorHome, ".rakazo-antigravity");
+    expect(launch).toEqual({
+      args: ["acp", "--gemini-dir", profile, "--process-per-session"],
+      env,
+    });
+    expect(readdirSync(profile)).toEqual([]);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "refuses a profile accessible to other users",
+    async () => {
+      const home = useTestHome();
+      const profile = join(home, ".rakazo-antigravity");
+      mkdirSync(profile);
+      chmodSync(profile, 0o755);
+
+      await expect(
+        antigravityAgent.launch({ files: home, instructions: "", toolServer: "", env: {} }),
+      ).rejects.toThrow("private directory before using Antigravity");
+    },
+  );
+
+  it("refuses a profile that redirects to another directory", async () => {
+    const home = useTestHome();
+    const target = join(home, "another-profile");
+    mkdirSync(target, { mode: 0o700 });
+    symlinkSync(target, join(home, ".rakazo-antigravity"), "junction");
+
+    await expect(
+      antigravityAgent.launch({ files: home, instructions: "", toolServer: "", env: {} }),
+    ).rejects.toThrow("private directory before using Antigravity");
+  });
+
+  it("is a deployment model the operator configures with the CLI's own sign-in", () => {
+    const model = resolveDeploymentModel({
+      PI_DEFAULT_PROVIDER: ANTIGRAVITY_CLI_PROVIDER_ID,
+      PI_DEFAULT_CREDENTIALS: "host",
+      PI_DEFAULT_MODEL: "gemini-model",
+    });
+
+    expect(model).toMatchObject({ configured: true, hostCredentials: true, key: undefined });
+    expect(hostCredentialSource(ANTIGRAVITY_CLI_PROVIDER_ID)).toBe("CLI");
+  });
+});

@@ -5,11 +5,13 @@ import {
   modelRoutingInput,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   openAiCompatibleConnectReady,
+  providerDisplayName,
 } from "@rakazo/contracts";
 import { connectionFormFields, pickCatalogModelId, popularModelProvidersFirst } from "@rakazo/core";
+import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { useMemo, useState } from "react";
+import { useBilling } from "../../components/billing/SubscriptionGate";
 import { useCopyText } from "../../lib/copy-text";
-import { providerDisplayName } from "../../lib/models/localized-provider-hint";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
 import { useModelOAuthSignIn } from "../../lib/models/use-model-oauth-signin";
 import { analyticsSurface } from "../../lib/platform/desktop";
@@ -52,6 +54,7 @@ export function useOnboardingModel({
   onConnected: () => void;
 }) {
   const { t } = useLingui();
+  const { showPlans } = useBilling();
   const [providerAuth, setProviderAuth] = useState<ProviderAuth | undefined>();
   const [credits, setCredits] = useState(false);
   const [manualModelId, setManualModelId] = useState(false);
@@ -140,14 +143,14 @@ export function useOnboardingModel({
     const optionLabel = (id: string, auth?: ProviderAuth) => {
       if (id === "anthropic" && auth === "key") return t`Anthropic API`;
       if (id === "openai") return t`OpenAI API`;
-      return providerDisplayName(id, byId.get(id)?.providerName ?? id, auth);
+      return providerDisplayName(localizeModelEntry(byId.get(id) ?? { provider: id }), auth);
     };
     const main = [
-      ...(billingEnabled ? [{ value: CREDITS_OPTION, label: t`Rakazo credits` }] : []),
       ...MAIN_PROVIDER_OPTIONS.filter((option) => byId.has(option.provider)).map((option) => ({
         value: providerOptionValue(option.provider, option.auth),
         label: optionLabel(option.provider, option.auth),
       })),
+      ...(billingEnabled ? [{ value: CREDITS_OPTION, label: t`Rakazo credits` }] : []),
     ];
     const rest = popularModelProvidersFirst(
       providers
@@ -189,7 +192,7 @@ export function useOnboardingModel({
 
   function chooseProvider(value: string) {
     if (value === CREDITS_OPTION) {
-      cancelOAuthAttempt();
+      cancelOAuthAttempt("replaced");
       setProvider("");
       setProviderAuth(undefined);
       setCredits(true);
@@ -206,7 +209,7 @@ export function useOnboardingModel({
     if (option === providerOptionValue(provider, providerAuth) && !presetBaseUrl && !endpointPreset)
       return;
     const [nextProvider = option, auth] = option.split(":") as [string, ProviderAuth?];
-    cancelOAuthAttempt();
+    cancelOAuthAttempt("replaced");
     setProviderAuth(auth);
     setManualModelId(false);
     const nextModelId =
@@ -266,7 +269,11 @@ export function useOnboardingModel({
     setError(null);
     try {
       await rpc.billing.selectFunding({ funding: "credits", surface: analyticsSurface() });
-      window.location.assign("/onboarding");
+      // With no credits yet, the choice is only made by buying some, and a member who already
+      // has a plan never meets the paywall that would offer them. Choosing expires lapsed
+      // credits, so only a status read after it says whether any are left.
+      if ((await rpc.billing.status()).funding === "credits") window.location.assign("/onboarding");
+      else showPlans();
     } catch {
       setError(t`Could not open billing`);
     }

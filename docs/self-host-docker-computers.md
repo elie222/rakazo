@@ -1,7 +1,7 @@
 # Docker computers
 
-Limit what each local Docker computer can use, keep it off your network, and share host folders
-with it.
+Limit what each local Docker computer can use, keep it off your network, share host folders
+with it, and optionally give its programs or its browser a GPU.
 
 The Docker supervisor is not published as its own image and is not exposed on the host. It runs from
 the app image, stays on the internal Compose network, and holds the Docker socket because access to
@@ -15,14 +15,21 @@ Each Docker computer runs Xvfb, a window manager and a full Chromium driven by a
 decides for itself what to open, so it is capped. These defaults provide a starting point for the
 Docker computer topology:
 
-| Variable                     | Default | Accepts                                                                                              |
-| ---------------------------- | ------- | ---------------------------------------------------------------------------------------------------- |
-| `RAKAZO_COMPUTER_MEMORY`     | `2g`    | `2g`, `1536m`, a byte count. Minimum `6m`, Docker's own floor. Also caps swap, so the ceiling holds. |
-| `RAKAZO_COMPUTER_CPUS`       | `2`     | Whole or fractional cores, e.g. `1.5`                                                                |
-| `RAKAZO_COMPUTER_PIDS_LIMIT` | `2048`  | A positive integer                                                                                   |
+| Variable                     | Default | Accepts                                                                                          |
+| ---------------------------- | ------- | ------------------------------------------------------------------------------------------------ |
+| `RAKAZO_COMPUTER_MEMORY`     | `2g`    | `2g`, `1536m`, a byte count. Minimum `6m`, Docker's own floor.                                   |
+| `RAKAZO_COMPUTER_SWAP`       | `0`     | Swap on top of memory: `0` or `none` (no swap, a hard ceiling), a size like `4g`, or `unlimited` |
+| `RAKAZO_COMPUTER_CPUS`       | `2`     | Whole or fractional cores, e.g. `1.5`                                                            |
+| `RAKAZO_COMPUTER_PIDS_LIMIT` | `2048`  | A positive integer                                                                               |
 
-Set any of them to `0`, `none` or `unlimited` to remove that ceiling. A malformed value fails the
-supervisor at startup naming the variable, rather than surfacing later as a failed bot.
+Set memory, CPUs or pids to `0`, `none` or `unlimited` to remove that ceiling. A malformed value
+fails the supervisor at startup naming the variable, rather than surfacing later as a failed bot.
+
+When a computer is close to its PID or memory ceiling and a command in it fails, the supervisor's
+log points to the ceiling as the likely cause: `computer.pids_near_limit` or
+`computer.memory_near_limit`, with the computer's container ID and the current and maximum values,
+at most once a minute per computer. If it keeps appearing, raise that ceiling or run fewer bots on
+the host.
 
 Two caps bound how many computers exist. `SANDBOX_MAX_COMPUTERS_PER_USER` caps the computers one
 user's bots may have, and `SANDBOX_MAX_COMPUTERS_PER_SPACE` caps concurrent computer containers per
@@ -159,6 +166,15 @@ services:
 Then change `SANDBOX_COMPUTER_EGRESS` from `open` to `restricted` in `.env` and recreate the
 supervisor. Docker Desktop has not been tested this way.
 
+## Network address space
+
+Each computer gets its own Docker network so computers cannot reach each other. Docker's default
+address pools hold about 31 networks for the whole host, shared with every other project on it.
+Once they run out, the supervisor gives each new computer network a /26 from
+`SANDBOX_COMPUTER_SUBNETS` (default `10.213.0.0/16`, room for 1,024 computers). Docker does not
+check these subnets against your LAN or VPN routes, so if `10.213.0.0/16` is in use there, set a
+range that is free and recreate the supervisor.
+
 ## IPv6 for computers
 
 Computer networks are created with IPv6 in open egress mode (Docker Engine 27+): Docker
@@ -212,18 +228,22 @@ set up on its next provision, which replaces it.
 `SANDBOX_COMPUTER_COMPUTE_GPUS` lets programs inside every bot computer compute on the host's
 GPUs (Docker sandboxes only): `all`, or a count such as `1`, with the same meaning as
 `docker run --gpus`. A bot can then run GPU software in its own computer, such as speech
-recognition, image generation or model training. Leave it unset and computers get no GPU.
+recognition, image generation or model training. Leave it unset and Docker hands computers no
+GPUs for compute. A render node passed in for the browser (see GPU for the browser) is still open
+to programs in the computer.
 
 The Docker host needs a GPU driver that Docker can hand to containers, which for most GPUs
 means installing the vendor's container toolkit and checking that
 `docker run --rm --gpus all <image> <the vendor's status tool>` works. The supervisor asks Docker
 for GPUs without naming a driver, so any driver Docker offers for `--gpus` is used. The computer
-image ships no GPU libraries of its own: the driver adds its own at start, and a bot installs
-the frameworks it needs in its home. When the host cannot provide the GPUs, Docker refuses to
-create the computer and the bot's computer fails to start until the setting or the host is fixed.
+image ships no compute libraries, only Mesa's graphics drivers for the browser: the driver adds
+its own at start, and a bot installs the frameworks it needs in its home. When the host cannot
+provide the GPUs, Docker refuses to create the computer and the bot's computer fails to start
+until the setting or the host is fixed.
 
 Changing the setting replaces each computer the next time it starts; the home is kept. It does
-not change the browser, which keeps rendering pages in software.
+not change the browser, which keeps rendering pages in software unless it gets a render node
+(see GPU for the browser).
 
 WARNING: the setting is deployment-wide, and a GPU is shared hardware. Every bot in every Space
 reaches the host's GPU driver directly, which is a larger attack surface than the rest of the
@@ -267,3 +287,44 @@ them, the computer stays on UTC and the browser's default language. A changed ti
 language replaces the computer on its next start, so after upgrading, each computer whose owner
 has either set is replaced once. The home and saved browser profiles are kept. A custom computer
 image should not set `TZ` or `LANGUAGE`: the computer gets them from the account.
+
+## GPU for the browser
+
+Computers render pages in software by default. To let the bot's browser use a host GPU, pass one
+render node with `SANDBOX_COMPUTER_GPU` (Docker sandboxes only):
+
+```env
+SANDBOX_COMPUTER_GPU=/dev/dri/renderD128
+```
+
+The supervisor must see the host's `/dev/dri`. When it runs in Compose, give the supervisor
+service a read-only bind in a Compose override file:
+
+```yaml
+services:
+  supervisor:
+    volumes:
+      - /dev/dri:/dev/dri:ro
+```
+
+The bind only lets the supervisor read the nodes' type, number and group. It cannot open them because it gets no `--device`: Docker's device policy refuses the open (`Operation not permitted`), not the read-only bind.
+Only DRM render nodes are accepted, never `card*`: the node must be character device 226 with a
+minor of 128 or more, and not a symlink (Docker follows a symlink to whatever device it names).
+Each computer joins the node's own group, so the node must not be owned by the root group (give
+it a group such as `render`). The supervisor refuses to start when the node is missing, not
+visible, another device, or owned by group 0, and checks it again before it creates or starts each
+computer.
+
+WARNING: the render node enlarges the sandbox's kernel attack surface. Page code (WebGL, WebGPU,
+shaders) then reaches the host's GPU driver and Mesa through the node, and the browser runs
+without its own sandbox. A driver bug can let a page escape the computer or hang the host GPU for
+every other user of it. Turn it on only with a GPU you can dedicate to bot computers and a current
+kernel.
+
+Each computer gets the node at the same path; nothing else from `/dev` is passed in, and the
+other confinement is unchanged. The browser renders through ANGLE on Vulkan when it can open the
+node and the image's Mesa Vulkan drivers list the GPU (`vulkaninfo --summary` in the computer).
+Otherwise it keeps software rendering. The drivers come from the image's Debian release, so Intel
+and AMD GPUs that this Mesa supports work; GPUs newer than it, and NVIDIA GPUs, which need
+NVIDIA's own driver and container toolkit, stay in software. Recreate the supervisor after a
+change; each computer picks up the new setting on its next provision, which replaces it.

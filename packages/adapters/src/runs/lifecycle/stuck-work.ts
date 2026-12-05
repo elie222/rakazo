@@ -37,7 +37,7 @@ const STUCK_CANDIDATE_SELECT = {
   userId: true,
   taskId: true,
   bot: { select: { name: true, color: true, avatarSet: true, notifyOnFinish: true } },
-  thread: { select: { groupId: true } },
+  thread: { select: { groupId: true, externalConversationId: true } },
 } as const;
 
 type StuckCandidate<Status extends ExpirableWaitStatus = StuckWorkStatus> = {
@@ -50,7 +50,7 @@ type StuckCandidate<Status extends ExpirableWaitStatus = StuckWorkStatus> = {
   userId: string;
   taskId: string;
   bot: { name: string; color: string; avatarSet: string; notifyOnFinish: boolean };
-  thread: { groupId: string | null };
+  thread: { groupId: string | null; externalConversationId: string | null };
 };
 
 /**
@@ -235,7 +235,13 @@ async function remindStuckRun(
   const delivery = await sendStuckNotice(deps.notifications, run, message);
   if (delivery === "delivered") {
     // After the push, so a failed push that is retried does not alert open apps twice.
-    publishChatAlert(deps.events, run, message, run.thread.groupId);
+    publishChatAlert(
+      deps.events,
+      run,
+      message,
+      run.thread.groupId,
+      run.thread.externalConversationId,
+    );
     await withTransactionRetry(() =>
       deps.prisma.$transaction(
         (tx) => markStuckNoticeDelivered(tx, claimId, run),
@@ -378,9 +384,7 @@ async function expireOne(
     ),
   );
   if (!expired) return;
-  await deps.events?.notify(run.threadId, expired.seq).catch((error) => {
-    getLogger().error("stuck work realtime notification", error);
-  });
+  await deps.events?.notify(run.threadId, expired.seq);
   await deps.events?.publishSpaceChange?.(run.spaceId, "runs");
   if (expired.continuationRunId) await wakeRun(deps.jobs, expired.continuationRunId);
   if (!noticesEnabled(run)) return;
@@ -392,7 +396,13 @@ async function expireOne(
     botId: run.botId,
     threadId: run.threadId,
   };
-  publishChatAlert(deps.events, run, message, run.thread.groupId);
+  publishChatAlert(
+    deps.events,
+    run,
+    message,
+    run.thread.groupId,
+    run.thread.externalConversationId,
+  );
   if (deps.notifications) await sendStuckNotice(deps.notifications, run, message);
 }
 

@@ -4,6 +4,7 @@ import {
   chooseOption,
   completeOnboarding,
   openUserSettings,
+  rpc,
   signup,
 } from "../helpers/helpers";
 
@@ -144,9 +145,19 @@ test("settings shell is two-pane and deep-links Models Memory Voice Usage", asyn
   await captureScreenshot(page, testInfo, "settings-shell-scrolled");
   await streamReplies.click();
   await expect(streamReplies).toBeChecked();
+  // The choice is saved on the account, not only on this device.
   await expect
-    .poll(() => page.evaluate(() => window.localStorage.getItem("rakazo.responseStreaming")))
-    .toBe("on");
+    .poll(async () => {
+      const me = await rpc<{ chatPreferences: { streamReplies: boolean | null } }>(
+        page,
+        "me",
+        null,
+      );
+      return me.chatPreferences.streamReplies;
+    })
+    .toBe(true);
+  await page.reload();
+  await expect(streamReplies).toBeChecked();
   const deleteAccount = settings.getByTestId("delete-account");
   await deleteAccount.scrollIntoViewIfNeeded();
   await expect(deleteAccount).toBeVisible();
@@ -167,7 +178,7 @@ test("settings shell is two-pane and deep-links Models Memory Voice Usage", asyn
   await expect(settings).toHaveAttribute("data-settings-section", "memory");
   await expect(settings.getByTestId("memory-settings")).toBeVisible();
   const memory = settings.getByTestId("memory-settings");
-  await memory.getByRole("button", { name: "Connect memory provider", exact: true }).click();
+  await memory.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(memory.getByLabel("Provider")).toBeVisible();
   await chooseOption(memory.getByLabel("Provider"), "Serenity");
   await expect(memory.getByLabel("MCP endpoint")).toBeVisible();
@@ -182,10 +193,6 @@ test("settings shell is two-pane and deep-links Models Memory Voice Usage", asyn
   await expect(settings).toHaveAttribute("data-settings-section", "voice");
   await expect(settings.getByTestId("voice-settings")).toBeVisible();
   await captureScreenshot(page, testInfo, "settings-shell-voice");
-  const voice = settings.getByTestId("voice-settings");
-  await chooseOption(voice.getByLabel("Provider", { exact: true }), "xAI");
-  await expect(voice.getByLabel("API key", { exact: true })).toBeVisible();
-  await captureScreenshot(page, testInfo, "settings-shell-voice-xai");
 
   await page.getByRole("button", { name: "Close voice settings" }).click();
   await expect(page.getByTestId("user-settings")).toHaveCount(0);
@@ -205,7 +212,7 @@ test("Honcho memory settings empty and filled", async ({ page }, testInfo) => {
   const memory = settings.getByTestId("memory-settings");
   await expect(memory.getByLabel("Provider")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "memory-default");
-  await memory.getByRole("button", { name: "Connect memory provider", exact: true }).click();
+  await memory.getByRole("button", { name: "Connect", exact: true }).click();
   await chooseOption(memory.getByLabel("Provider"), "Honcho");
   await expect(memory.getByLabel("API key", { exact: true })).toBeVisible();
   await expect(memory.getByLabel("Workspace", { exact: true })).not.toBeVisible();
@@ -371,4 +378,29 @@ test("a connected memory provider edits with its saved settings", async ({ page 
   // Another bank is something more the key could read, so it is asked for again.
   await memory.getByLabel("Recall from banks", { exact: true }).fill("other-app,journal");
   await expect(save).toBeDisabled();
+});
+
+test("desktop notification sound starts off and saves the account choice", async ({
+  page,
+}, testInfo) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "rakazoDesktop", { value: { platform: "darwin" } });
+  });
+  await signup(
+    page,
+    `notification-sound-${Date.now()}@rakazo.test`,
+    "password12",
+    "Settings Tester",
+  );
+  await completeOnboarding(page);
+  const settings = await openUserSettings(page);
+  const sound = settings.getByRole("switch", { name: "Sound for alerts that need attention" });
+  await expect(sound).toBeEnabled();
+  await expect(sound).not.toBeChecked();
+  await sound.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "desktop-notification-sound");
+  await sound.click();
+  await expect(sound).toBeChecked();
+  await page.reload();
+  await expect(sound).toBeChecked();
 });

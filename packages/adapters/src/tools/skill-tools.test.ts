@@ -10,12 +10,33 @@ import {
   skillUpdateFromTool,
 } from "./skill-tools.js";
 
-type Scope = { spaceId?: string; userId?: string; OR?: Array<{ spaceId?: string }> };
-/** The owner's rows here: added in this space (no fixture is available beyond one). */
+type Scope = {
+  organization?: unknown;
+  organizationId?: string | null;
+  allSpaces?: boolean;
+  availableIn?: { some: { spaceId: string } };
+  spaceId?: string;
+  userId?: string;
+  name?: { equals: string } | string;
+  NOT?: { id: string };
+  OR?: Scope[];
+};
+/** The owner's rows here: added in this space or available in all of the owner's spaces. */
 function inScope(row: Record<string, unknown>, where: Scope): boolean {
+  if (where.organization) return Boolean(row.organizationId);
+  if (where.organizationId === null && row.organizationId) return false;
+  if (where.organizationId && row.organizationId !== where.organizationId) return false;
+  if (where.availableIn && !Array.isArray(row.availableIn)) return false;
+  if (where.allSpaces && !row.allSpaces) return false;
   if (where.userId && row.userId !== where.userId) return false;
   if (where.spaceId && row.spaceId !== where.spaceId) return false;
-  if (where.OR && !where.OR.some((branch) => branch.spaceId === row.spaceId)) return false;
+  if (
+    typeof where.name === "object" &&
+    String(row.name).toLowerCase() !== where.name.equals.toLowerCase()
+  )
+    return false;
+  if (where.NOT && row.id === where.NOT.id) return false;
+  if (where.OR && !where.OR.some((branch) => inScope(row, branch))) return false;
   return true;
 }
 
@@ -25,13 +46,22 @@ function makePrisma(
 ) {
   const store = [...rows];
   const client = {
+    space: { findFirst: vi.fn(async () => ({ organizationId: "org-1" })) },
     agentSkill: {
       findMany: vi.fn(async ({ where }: { where?: Scope } = {}) =>
         store.filter((row) => !where || inScope(row, where)).map((row) => ({ ...row })),
       ),
       findFirst: vi.fn(async ({ where }: { where: Scope & { id: string } }) => {
         const row = store.find((item) => item.id === where.id && inScope(item, where));
-        return row ? { files: row.files ?? null } : null;
+        return row
+          ? {
+              ...row,
+              files: row.files ?? null,
+              spaceId: row.spaceId,
+              allSpaces: row.allSpaces === true,
+              availableIn: [],
+            }
+          : null;
       }),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         const row = {
@@ -57,14 +87,13 @@ function makePrisma(
           where,
           data,
         }: {
-          where: Record<string, string>;
+          where: Scope & Record<string, unknown>;
           data: Record<string, unknown>;
         }) => {
           const index = store.findIndex(
             (row) =>
               row.id === where.id &&
-              row.spaceId === where.spaceId &&
-              row.userId === where.userId &&
+              inScope(row, where) &&
               row.source === where.source &&
               (where.name === undefined || row.name === where.name),
           );
@@ -79,13 +108,9 @@ function makePrisma(
         const [removed] = store.splice(index, 1);
         return removed;
       }),
-      deleteMany: vi.fn(async ({ where }: { where: Record<string, string> }) => {
+      deleteMany: vi.fn(async ({ where }: { where: Scope & Record<string, unknown> }) => {
         const index = store.findIndex(
-          (row) =>
-            row.id === where.id &&
-            row.spaceId === where.spaceId &&
-            row.userId === where.userId &&
-            row.source === where.source,
+          (row) => row.id === where.id && inScope(row, where) && row.source === where.source,
         );
         if (index < 0) return { count: 0 };
         store.splice(index, 1);
@@ -111,6 +136,8 @@ function makePrisma(
         },
       ),
     },
+    $executeRaw: vi.fn(async () => 0),
+    $queryRaw: vi.fn(async () => [{ bypass: null, key: null, login: "test" }]),
     _store: store,
     _routines: routines,
   };
@@ -122,6 +149,56 @@ function makePrisma(
 const owner = { spaceId: "ws-1", userId: "user-1" };
 
 describe("skill tools", () => {
+  it.each(["recipe-한글", "recipe-café"])(
+    "reads and deletes %s when the name uses a different Unicode normalization form",
+    async (name) => {
+      const prisma = makePrisma();
+      const storedName = name.normalize("NFD");
+      const skill = await skillCreateFromTool(prisma as never, owner, {
+        name: storedName,
+        description: "A sample recipe",
+      });
+      expect(skill).toMatchObject({ ok: true, name: storedName });
+      expect(await listAgentSkillRecords(prisma as never, owner)).toContainEqual(
+        expect.objectContaining({ name: storedName }),
+      );
+      expect(await skillReadFromTool(prisma as never, owner, { name: storedName })).toMatchObject({
+        name: storedName,
+      });
+
+      const read = await skillReadFromTool(prisma as never, owner, { name });
+      const deleted = await skillDeleteFromTool(prisma as never, owner, { name });
+      expect({ read, deleted }).toMatchObject({
+        read: { name: storedName },
+        deleted: { ok: true, name: storedName },
+      });
+    },
+  );
+
+  it("keeps exact lookups distinct and refuses a Unicode fallback that matches two skills", async () => {
+    const name = "recipe-가é";
+    const otherName = name.normalize("NFD");
+    const prisma = makePrisma();
+    for (const storedName of [name, otherName]) {
+      expect(
+        await skillCreateFromTool(prisma as never, owner, {
+          name: storedName,
+          description: "A sample recipe",
+        }),
+      ).toMatchObject({ ok: true, name: storedName });
+    }
+
+    const mixedName = "recipe-가e\u0301";
+    expect(await skillDeleteFromTool(prisma as never, owner, { name: mixedName })).toEqual({
+      error: "Skill not found.",
+    });
+    for (const storedName of [name, otherName]) {
+      expect(await skillReadFromTool(prisma as never, owner, { name: storedName })).toMatchObject({
+        name: storedName,
+      });
+    }
+  });
+
   it("describes the skill tools without naming a vendor, runtime or how skills are stored", () => {
     const skillTools = builtinAgentTools.filter((tool) => tool.name.startsWith("skill_"));
     expect(skillTools.map((tool) => tool.name).sort()).toEqual([
@@ -141,6 +218,15 @@ describe("skill tools", () => {
 
   beforeEach(() => {
     prisma = makePrisma();
+  });
+
+  it("creates a personal skill with the same name as an organization skill", async () => {
+    const prisma = makePrisma([{ id: "shared", name: "Daily standup", organizationId: "org-1" }]);
+    const created = await skillCreateFromTool(prisma as never, owner, {
+      name: "Daily standup",
+      description: "Prepare notes",
+    });
+    expect(created).toMatchObject({ ok: true, name: "Daily standup" });
   });
 
   it("creates, reads, updates, and deletes user skills", async () => {
@@ -194,6 +280,22 @@ describe("skill tools", () => {
       name: "billing",
       files: ["notes.txt", "references/rates.md"],
     });
+    expect(prisma.agentSkill.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ select: { id: true, name: true } }),
+    );
+    expect(prisma.agentSkill.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.agentSkill.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: "plugin-1",
+          name: "billing",
+          OR: [
+            expect.objectContaining({ userId: owner.userId }),
+            expect.objectContaining({ organization: expect.any(Object) }),
+          ],
+        },
+      }),
+    );
     expect(
       await skillReadFromTool(prisma as never, owner, {
         name: "billing",
@@ -203,6 +305,32 @@ describe("skill tools", () => {
     expect(
       await skillReadFromTool(prisma as never, owner, { name: "billing", file: "../secrets.md" }),
     ).toMatchObject({ error: expect.stringContaining("No file") });
+
+    // Visibility can change between matching a name and fetching the document.
+    prisma.agentSkill.findFirst.mockResolvedValueOnce(null);
+    expect(await skillReadFromTool(prisma as never, owner, { name: "billing" })).toEqual({
+      error: "Skill not found.",
+    });
+  });
+
+  it("treats inherited properties as missing skill reference files", async () => {
+    const prisma = makePrisma([
+      {
+        id: "skill-proto",
+        spaceId: owner.spaceId,
+        userId: owner.userId,
+        name: "billing",
+        description: "Invoice checklist",
+        content: "# Billing",
+        source: "user",
+        files: { "references/rates.md": "Rates table" },
+      },
+    ]);
+    const file = "toString";
+    expect(await skillReadFromTool(prisma as never, owner, { name: "billing", file })).toEqual({
+      error: `No file "${file}" in this skill.`,
+      files: ["references/rates.md"],
+    });
   });
 
   it("preserves extra frontmatter keys on update", async () => {
@@ -283,6 +411,97 @@ describe("skill tools", () => {
     ]);
   });
 
+  it("edits and deletes the owner's skills that other spaces also use", async () => {
+    prisma = makePrisma(
+      [
+        {
+          id: "shared",
+          spaceId: "ws-2",
+          userId: "user-1",
+          allSpaces: true,
+          name: "Shared",
+          description: "d",
+          content: buildSkillMd({ name: "Shared", description: "d", body: "old" }),
+          source: "user",
+        },
+      ],
+      [
+        { id: "r1", userId: "user-1", spaceId: "ws-1", prompt: "Run @Shared." },
+        { id: "r2", userId: "user-1", spaceId: "ws-3", prompt: "Run @Shared." },
+      ],
+    );
+    const publishSpaceChange = vi.fn(async () => undefined);
+    const updated = await skillUpdateFromTool(
+      prisma as never,
+      owner,
+      { name: "Shared", newName: "Better", body: "new" },
+      { publishSpaceChange },
+    );
+    expect(updated).toMatchObject({ ok: true, name: "Better" });
+    expect(prisma._store[0]?.content).toContain("new");
+    expect(prisma._routines.map((row) => row.prompt)).toEqual(["Run @Better.", "Run @Better."]);
+    expect(publishSpaceChange.mock.calls).toEqual([
+      ["ws-1", "routines"],
+      ["ws-3", "routines"],
+    ]);
+
+    expect(await skillDeleteFromTool(prisma as never, owner, { name: "Better" })).toMatchObject({
+      ok: true,
+    });
+    expect(prisma._store).toHaveLength(0);
+  });
+
+  it("refuses a rename that would clash with a skill in another space it reaches", async () => {
+    const skill = (id: string, spaceId: string, name: string, allSpaces: boolean) => ({
+      id,
+      spaceId,
+      userId: "user-1",
+      allSpaces,
+      name,
+      description: "d",
+      content: buildSkillMd({ name, description: "d", body: "b" }),
+      source: "user",
+    });
+    prisma = makePrisma([
+      skill("shared", "ws-1", "Shared", true),
+      skill("local", "ws-2", "Taken", false),
+    ]);
+    const result = await skillUpdateFromTool(prisma as never, owner, {
+      name: "Shared",
+      newName: "Taken",
+    });
+    expect(result).toEqual({
+      error: "A skill with that name already exists in one of these spaces.",
+    });
+    expect(prisma._store[0]?.name).toBe("Shared");
+  });
+
+  it("keeps a routine prompt edited during the skill rename", async () => {
+    const routine = { id: "r1", userId: "user-1", spaceId: "ws-1", prompt: "@Old" };
+    prisma = makePrisma([], [routine]);
+    const created = await skillCreateFromTool(prisma as never, owner, {
+      name: "Old",
+      description: "d",
+      body: "body",
+    });
+    const update = prisma.routine.updateMany.getMockImplementation()!;
+    prisma.routine.updateMany.mockImplementationOnce((args) => {
+      routine.prompt = "Use the instructions in the attachment.";
+      return update(args);
+    });
+    const publishSpaceChange = vi.fn();
+    expect(
+      await skillUpdateFromTool(
+        prisma as never,
+        owner,
+        { skillId: String(created.id), newName: "New" },
+        { publishSpaceChange },
+      ),
+    ).toMatchObject({ ok: true });
+    expect(routine.prompt).toBe("Use the instructions in the attachment.");
+    expect(publishSpaceChange).not.toHaveBeenCalled();
+  });
+
   it("leaves routines alone when another rename got there first", async () => {
     prisma = makePrisma([], [{ id: "r1", userId: "user-1", spaceId: "ws-1", prompt: "@Old" }]);
     const created = await skillCreateFromTool(prisma as never, owner, {
@@ -347,6 +566,27 @@ describe("skill tools", () => {
     const catalog = formatSkillsCatalogInstruction(records);
     expect(catalog).toContain("- Daily standup: Prepare standup notes");
     expect(catalog).toContain("skill_read");
+  });
+
+  it("advertises the personal recipe when a shared name overlaps", async () => {
+    prisma = makePrisma([
+      { ...owner, id: "personal", name: "Daily review", source: "user" },
+      { organizationId: "org-1", id: "shared", name: "daily review", source: "user" },
+    ]);
+
+    const records = await listAgentSkillRecords(prisma as never, owner);
+    expect(records.filter(({ name }) => name.toLowerCase() === "daily review")).toEqual([
+      expect.objectContaining({ id: "personal" }),
+    ]);
+    expect(await skillReadFromTool(prisma as never, owner, { name: "daily review" })).toMatchObject(
+      {
+        name: "Daily review",
+      },
+    );
+    expect(await skillReadFromTool(prisma as never, owner, { skillId: "shared" })).toMatchObject({
+      name: "daily review",
+      readOnly: true,
+    });
   });
 
   it("rejects update/delete for plugin and builtin skills", async () => {

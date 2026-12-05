@@ -1,4 +1,5 @@
 ---
+import { ANDROID_APP_STORE_URL } from "@rakazo/contracts/client-build";
 import {
   DEFAULT_LOCALE,
   LOCALE_HREFLANG,
@@ -10,17 +11,20 @@ import {
   type Locale,
 } from "../i18n/locales";
 import { getHomeCopy } from "../i18n/home";
+import { localizedHref, pageVersions } from "../i18n/translations";
 import type { HomeCopy } from "../i18n/home";
 import {
   AFFILIATE_PROGRAM_URL,
   CHANGELOG_URL,
   GITHUB_URL,
   INBOX_ZERO_URL,
+  IOS_APP_URL,
   PLUGIN_SUBMIT_PATH,
   SELF_HOST_GUIDE_PATH,
 } from "../site";
 import { marketing } from "../marketing-site";
 import Logo from "./Logo.astro";
+import ProductHuntBadge from "./ProductHuntBadge.astro";
 
 type Props = {
   locale?: Locale;
@@ -45,12 +49,26 @@ const {
 } = Astro.props;
 
 const currentPath = Astro.url.pathname.replace(/\/+$/, "") || "/";
+const versions = pageVersions(Astro.url.pathname);
+
+/** The current page in `locale` when it is translated, otherwise that locale's home page. */
+function languageHref(locale: Locale): string {
+  return versions.find((version) => version.locale === locale)?.path ?? localeHomePath(locale);
+}
 
 function isCurrentPage(href: string): boolean {
   return (href.replace(/\/+$/, "") || "/") === currentPath;
 }
 
 type FooterLink = { href: string; label: string; external?: boolean };
+
+// The post is English. Keep this label, including on localized homepages that fall back to
+// the English URL, and leave it off where a translation of the post is the target.
+const OPEN_SOURCE_AGENTS_PATH = "/blog/best-open-source-ai-agents-2026/";
+const openSourceAgentsLink: FooterLink[] =
+  localizedHref(OPEN_SOURCE_AGENTS_PATH, currentLocale) === OPEN_SOURCE_AGENTS_PATH
+    ? [{ href: OPEN_SOURCE_AGENTS_PATH, label: "Open source AI agents" }]
+    : [];
 
 const columns: Array<{ heading: string; links: FooterLink[] }> = [
   {
@@ -63,9 +81,11 @@ const columns: Array<{ heading: string; links: FooterLink[] }> = [
       { href: "/sandboxes/", label: linkLabels.sandboxes },
       { href: "/integration-platforms/", label: linkLabels.integrationPlatforms },
       { href: "/voice-providers/", label: linkLabels.voiceProviders },
+      { href: "/ai-agent-cost-calculator/", label: linkLabels.costCalculator },
       { href: PLUGIN_SUBMIT_PATH, label: linkLabels.submitPlugin },
       { href: CHANGELOG_URL, label: linkLabels.changelog, external: true },
       { href: GITHUB_URL, label: "GitHub", external: true },
+      { href: "/black-friday/", label: "Black Friday" },
     ],
   },
   {
@@ -79,12 +99,34 @@ const columns: Array<{ heading: string; links: FooterLink[] }> = [
     heading: linkLabels.company,
     links: [
       { href: "/blog/", label: linkLabels.blog },
+      ...openSourceAgentsLink,
       { href: "/about/", label: linkLabels.about },
       { href: "/brand/", label: linkLabels.brand },
       { href: AFFILIATE_PROGRAM_URL, label: linkLabels.affiliates, external: true },
+      { href: "/creators/", label: "Creators" },
       { href: "/support/", label: linkLabels.support },
       { href: "/privacy/", label: linkLabels.privacy },
       { href: "/terms/", label: linkLabels.terms },
+    ],
+  },
+  {
+    heading: linkLabels.marketplaces,
+    links: [
+      {
+        href: "https://aws.amazon.com/marketplace/pp/prodview-ppn277acbcj4g",
+        label: `AWS Marketplace · ${linkLabels.marketplaceSelfHosted}`,
+        external: true,
+      },
+      {
+        href: "https://marketplace.microsoft.com/en-us/product/inbox-zero.rakazo-hosted?tab=Overview",
+        label: `Microsoft Marketplace · ${linkLabels.marketplaceHosted}`,
+        external: true,
+      },
+      {
+        href: "https://marketplace.digitalocean.com/apps/rakazo",
+        label: `DigitalOcean Marketplace · ${linkLabels.marketplaceSelfHosted}`,
+        external: true,
+      },
     ],
   },
 ];
@@ -105,7 +147,7 @@ const columns: Array<{ heading: string; links: FooterLink[] }> = [
             LOCALES.map((locale) => (
               <li>
                 <a
-                  href={localeHomePath(locale)}
+                  href={languageHref(locale)}
                   hreflang={LOCALE_HREFLANG[locale]}
                   lang={LOCALE_HTML_LANG[locale]}
                   aria-current={locale === currentLocale ? "true" : undefined}
@@ -118,6 +160,27 @@ const columns: Array<{ heading: string; links: FooterLink[] }> = [
         </ul>
       </details>
     </nav>
+    <div class="site-footer__store-badges" lang="en">
+      <a href={IOS_APP_URL}>
+        <img
+          src="/graphics/badges/app-store.svg"
+          width="120"
+          height="40"
+          alt="Download on the App Store"
+          loading="lazy"
+        />
+      </a>
+      <a href={ANDROID_APP_STORE_URL}>
+        <img
+          src="/graphics/badges/google-play.png"
+          width="155"
+          height="60"
+          alt="Get it on Google Play"
+          loading="lazy"
+        />
+      </a>
+    </div>
+    <ProductHuntBadge />
     <span class="site-footer__legal">
       <span>© 2026 <a href={INBOX_ZERO_URL} target="_blank" rel="noopener">Inbox Zero Inc.</a></span>
       <span>Apache-2.0</span>
@@ -132,8 +195,12 @@ const columns: Array<{ heading: string; links: FooterLink[] }> = [
             {column.links.map((link) => (
               <li>
                 <a
-                  href={link.href}
-                  aria-current={!link.external && isCurrentPage(link.href) ? "page" : undefined}
+                  href={link.external ? link.href : localizedHref(link.href, currentLocale)}
+                  aria-current={
+                    !link.external && isCurrentPage(localizedHref(link.href, currentLocale))
+                      ? "page"
+                      : undefined
+                  }
                   {...(link.external ? { target: "_blank", rel: "noopener" } : {})}
                 >
                   {link.label}

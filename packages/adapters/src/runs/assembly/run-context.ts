@@ -38,6 +38,7 @@ import { appendOutsideText } from "../../approvals/review-target-sources.js";
 import type { ComputerExecutionLease } from "../../computers/computer-lifecycle.js";
 import type { UnchangedVisualStreak } from "../../computers/screens/computer-tools.js";
 import type { selectRunConnections } from "../../integrations/connection-context.js";
+import type { RunMediaSources } from "../../media/media-sources.js";
 import type { loadBotMessageContext } from "../../messaging/bot-messages.js";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import type { inferScript } from "../../runtime/scripted-runtime.js";
@@ -54,7 +55,11 @@ import type { ScreenTurn } from "../turn/screen-turn.js";
 import { providerToolCallId, runToolCallIds } from "../turn/tool-call-ids.js";
 import type { LoopGuardStreak } from "../turn/tool-loop.js";
 import type { ToolRefusal } from "../turn/tool-refusal.js";
-import { restoreTurnCheckpoint, unresolvedTurnCheckpointCalls } from "../turn/turn-checkpoint.js";
+import {
+  restoreTurnCheckpoint,
+  resumingTurnCheckpointCalls,
+  unresolvedTurnCheckpointCalls,
+} from "../turn/turn-checkpoint.js";
 import type { ReplySnapshot } from "./reply-snapshot.js";
 import { restoreReply, snapshotReply } from "./reply-snapshot.js";
 import type { lazyRunComputer } from "./run-computer.js";
@@ -71,7 +76,6 @@ export interface RunLeaseState {
   valid: boolean;
   /** The run reached a final state; the heartbeat stops renewing. */
   completed: boolean;
-  lastCheckAt: number;
   /** A takeover keeps the computer lease past this attempt. */
   retainComputer: boolean;
   /** When the heartbeat last renewed both leases, so a failover is waited out only while they hold. */
@@ -160,6 +164,8 @@ export interface ReplyState {
   assistantTurnBreakPending: boolean;
   /** Replaced whenever a secret is added, so streamed progress hides it too. */
   redactor: ReturnType<typeof createStreamingRedactor>;
+  /** The runtime's record of the turn as sent, stored with the final reply. */
+  transcript?: string;
 }
 
 export interface ApprovalState {
@@ -202,6 +208,8 @@ export interface RunState {
   effects: EffectState;
   screen: ScreenState;
   toolCallStreak: LoopGuardStreak;
+  /** Set before the attempt enters a tool, including calls not yet streamed to the chat. */
+  toolStarted?: true;
   /** Result fingerprints of finished calls, read when the next call is tracked. */
   toolResults: Map<string, string>;
   /** Calls refused before their tool ran, by execution id, for the log of a loop one causes. */
@@ -214,6 +222,12 @@ export interface RunState {
    * informs the approval model (see planActionGate's reviewOnly), never refuses a call.
    */
   tainted: boolean;
+  /**
+   * Whether outside content other than the owner's own computer output (its shell, screen and
+   * computer list) entered the run. Only the routine gate on that computer reads it, so a routine
+   * can take several steps there without asking each time (see userComputerGate).
+   */
+  taintedBeyondOwnComputer?: boolean;
   /**
    * The text of the outside content this run read (tool results, the task of a run someone else
    * started, replayed history), normalized and capped, so Auto Review can tell which targets of a call only that
@@ -229,6 +243,8 @@ export interface RunState {
    * attempt refuses own instruction writes rather than guessing.
    */
   ownInstructionsBaseline: string | undefined;
+  /** Set once this run archives its own bot: it may only finish its reply. */
+  selfArchived?: true;
   earlierAttempt: Promise<boolean> | undefined;
   /**
    * Hosts of the sites this run typed an approved wallet purchase into (fill_card, fill_pay_token):
@@ -237,6 +253,18 @@ export interface RunState {
   walletHosts: Set<string>;
   /** Where the page browser last said its page was, which picks a login's site to fill on. */
   pageUrl?: string;
+  /**
+   * The origins each page tool call's results came from, by execution id, kept across attempts:
+   * a credential provider fill tells the login's own site from outside content by them. A
+   * find_tool call that found only built-in tools is here with none.
+   */
+  resultOrigins?: Map<string, Set<string>>;
+  /**
+   * Outside content entered beyond what a tool's name says (see toolResultTaintsRun): what a
+   * handler marked itself, such as recalled memory or a saved page's source. A provider fill
+   * counts it, kept across attempts with the paused turn.
+   */
+  markedOutsideContent?: boolean;
   /**
    * A desktop action ran since the page browser last reported `pageUrl`, so the page may have
    * changed: Auto Review treats what a page action types as going to a site the run was not given.
@@ -260,10 +288,15 @@ export interface RunComputerContext {
   copyEarlierFiles: (files: Array<Extract<MessageBlock, { kind: "file" | "image" }>>) => void;
   checkpoint: ReturnType<typeof createRunWorkspaceCheckpoint>;
   hostEnvironment: Awaited<ReturnType<NonNullable<SandboxProvider["environment"]>>> | undefined;
+  /** False when the resolved computer provider cannot start a computer (e.g. SANDBOX_PROVIDER=none). */
+  available: boolean;
   graphical: boolean;
   graphicalToolsAllowed: boolean;
   pageBrowserAllowed: boolean;
+  /** Screenshots reach some model: this run's, a computer model, or a checkpoint resolver. */
   acceptsImages: boolean;
+  /** This run's own model sees images, so read_file and web_fetch can hand it pictures. */
+  modelSeesImages: boolean;
   heldForTakeover: boolean;
 }
 
@@ -282,6 +315,15 @@ export interface RunSource {
   peerMessage: Awaited<ReturnType<typeof loadBotMessageContext>>;
   /** Whose own computer user_computer_shell may reach (see userComputerOwner). */
   userComputerOwner: string | undefined;
+  /** A routine run its owner let use their computer: it may call only the tools it was offered. */
+  ownerComputerRoutine: boolean;
+  /** Replayed thread history hands the model outside content (see historyReplaysOutsideContent). */
+  replaysOutsideContent: boolean;
+  /**
+   * The bot's saved memory, scratchpad, tasks, skills or a compacted summary reached the model.
+   * Earlier runs may have written them from outside content, which they no longer mark.
+   */
+  loadsSavedContext: boolean;
 }
 
 export interface RunTools {
@@ -301,6 +343,8 @@ export type RunTrust = ReturnType<typeof createRunTrustLoaders> & {
 export interface RunProviders {
   web: WebProvider;
   mediaGeneration: MediaGenerationProvider | undefined;
+  /** Where this run's images and videos come from. */
+  media: RunMediaSources;
   paidServices: PaidServiceProvider | undefined;
   browser: BrowserProvider;
   cloudAgent: ExecutorDeps["cloudAgent"];
@@ -434,21 +478,37 @@ export async function neverAsks(ctx: RunContext) {
 
 export async function isRunTainted(ctx: RunContext) {
   const { state } = ctx;
-  if (state.tainted) return true;
+  // Own-computer output alone still leaves outside messages to check for.
+  if (state.taintedBeyondOwnComputer) return true;
   state.earlierAttempt ??= ctx.deps.prisma.attempt
     .count({ where: { runId: ctx.runId } })
     .then((count) => count > 1);
-  if ((await state.earlierAttempt) || (await ctx.trust.receivedOutsideMessage()))
+  if ((await state.earlierAttempt) || (await ctx.trust.receivedOutsideMessage())) {
     state.tainted = true;
+    state.taintedBeyondOwnComputer = true;
+  }
   return state.tainted;
+}
+
+/** Like isRunTainted, but the owner's own computer output does not count. */
+export async function isRunTaintedBeyondOwnComputer(ctx: RunContext) {
+  await isRunTainted(ctx);
+  return ctx.state.taintedBeyondOwnComputer === true;
 }
 
 /**
  * Fresh outside input applies the existing action protections for this run, and its text is kept
- * so Auto Review can tell which targets of a later call only it named.
+ * so Auto Review can tell which targets of a later call only it named. Unless it was counted by
+ * the tool's name (`byToolName`), it is also recorded as markedOutsideContent.
  */
-export async function markReadOutsideContent(ctx: RunContext, content?: unknown) {
+export async function markReadOutsideContent(
+  ctx: RunContext,
+  content?: unknown,
+  from?: { ownComputer: boolean; byToolName?: true },
+) {
   ctx.state.tainted = true;
+  if (!from?.ownComputer) ctx.state.taintedBeyondOwnComputer = true;
+  if (!from?.byToolName) ctx.state.markedOutsideContent = true;
   if (content !== undefined)
     ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, content);
 }
@@ -460,6 +520,23 @@ export const OWN_INSTRUCTIONS_CHANGED_ERROR =
 /** An older checkpoint predates the baseline; a resumed attempt must not guess. */
 export const OWN_INSTRUCTIONS_BASELINE_UNKNOWN_ERROR =
   "This resumed run cannot safely change its own instructions. Ask the user to send their request again so a new run starts from the current instructions.";
+
+/** Give the new task its own occurrences while keeping retries anchored to the intro. */
+export function seedIntroEffectOccurrences(
+  effects: Pick<RunContext["state"]["effects"], "counts" | "consumedIds">,
+  runId: string,
+  receipts: readonly { id: string; kind: string; idempotencyKey: string }[],
+): void {
+  for (const { id, kind, idempotencyKey } of receipts) {
+    effects.consumedIds.add(id);
+    if (!isToolEffectIdempotencyKey(idempotencyKey, runId, kind)) continue;
+    const prefix = `${runId}:${kind}:`;
+    const [digest, suffix] = idempotencyKey.slice(prefix.length).split(":");
+    const fingerprint = prefix + digest;
+    const occurrence = Number(suffix ?? 0);
+    effects.counts.set(fingerprint, Math.max(effects.counts.get(fingerprint) ?? 0, occurrence + 1));
+  }
+}
 
 export function nextMutatingEffectOccurrence(
   ctx: RunContext,
@@ -518,6 +595,9 @@ export async function saveTurnCheckpoint(
   const saved = JSON.parse(checkpoint);
   saved.effectOccurrences = effects.occurrences;
   saved.ownInstructionsBaseline = ctx.state.ownInstructionsBaseline;
+  if (ctx.state.resultOrigins)
+    saved.resultOrigins = [...ctx.state.resultOrigins].map(([id, origins]) => [id, [...origins]]);
+  saved.markedOutsideContent = ctx.state.markedOutsideContent === true;
   if (reply) saved.reply = reply;
   await saveRunTurnCheckpoint(deps.prisma, run, workerId, fence, JSON.stringify(saved));
   effects.storedTurnCheckpoint = true;
@@ -536,17 +616,33 @@ export async function persistTurnCheckpoint(ctx: RunContext, executionId?: strin
   }
 }
 
+/** The calls a saved turn runs when it resumes; none when it cannot be read. */
+export function resumingCheckpointCalls(
+  turnCheckpoint: string,
+  model: { provider: string; id: string },
+) {
+  try {
+    return resumingTurnCheckpointCalls(restoreTurnCheckpoint(turnCheckpoint, model));
+  } catch (error) {
+    // Restoring it falls back the same way, so the computer check has nothing to wait for.
+    getLogger().warn("run.turn_checkpoint_unreadable", { error });
+    return [];
+  }
+}
+
 /**
  * Reserve the effect occurrences a saved turn already assigned, so its pending call claims the
  * same effect when it resumes. Returns undefined when the turn cannot resume with this run's
  * tools or transcript format. A pinned computer-mode turn whose pending tool is not offered
  * right now throws PausedTurnToolsUnavailableError instead, so setup retries it quietly.
+ * offlineCalls are pending calls whose device is offline now, which count as not offered.
  */
 export function restoreTurnCheckpointEffects(
   ctx: RunContext,
   turnCheckpoint: string,
   model: { provider: string; id: string },
   computerMode?: "main" | "computer",
+  offlineCalls?: ReadonlySet<string>,
 ): string | undefined {
   const effects = ctx.state.effects;
   try {
@@ -570,23 +666,13 @@ export function restoreTurnCheckpointEffects(
         return undefined;
       available.add(computerMode === "main" ? "enter_computer_mode" : "leave_computer_mode");
     }
-    const missing = saved.messages.flatMap((message) =>
-      message.role === "assistant"
-        ? message.content.filter(
-            (call) =>
-              call.type === "toolCall" &&
-              unresolved.has(call) &&
-              (saved.executionMode === "sequential" || call.id === saved.pendingToolCallId) &&
-              !available.has(call.name),
-          )
-        : [],
+    const missing = resumingTurnCheckpointCalls(saved).filter(
+      (call) => !available.has(call.name) || offlineCalls?.has(call.id),
     );
     if (missing.length) {
       // A transition for the other mode is an invalid checkpoint, not a tool that went offline.
       const transition = missing.some(
-        (call) =>
-          call.type === "toolCall" &&
-          (call.name === "enter_computer_mode" || call.name === "leave_computer_mode"),
+        (call) => call.name === "enter_computer_mode" || call.name === "leave_computer_mode",
       );
       if (computerMode && !transition) throw new PausedTurnToolsUnavailableError();
       return undefined;
@@ -633,6 +719,12 @@ export function restoreTurnCheckpointEffects(
     // baseline must match it, not the current row. Checkpoints without one (older saves)
     // leave it undefined, which refuses own instruction writes in this attempt.
     ctx.state.ownInstructionsBaseline = saved.ownInstructionsBaseline;
+    if (saved.resultOrigins)
+      ctx.state.resultOrigins = new Map(
+        saved.resultOrigins.map(([id, origins]) => [String(id), new Set(origins.map(String))]),
+      );
+    // A checkpoint that predates the flag cannot say, so it counts.
+    ctx.state.markedOutsideContent = saved.markedOutsideContent !== false;
     restoreReply(ctx.state.reply, saved.reply, ctx.runId);
     return turnCheckpoint;
   } catch (error) {
@@ -641,4 +733,20 @@ export function restoreTurnCheckpointEffects(
     // Decryption happens earlier and must still fail closed.
     return undefined;
   }
+}
+
+/** The group of the chat the run works for, which a helper's own thread does not carry. */
+export function conversationGroupId(ctx: Pick<RunContext, "fleetRun" | "thread">): string | null {
+  return ctx.fleetRun ? ctx.fleetRun.groupId : ctx.thread.groupId;
+}
+
+/** The pages and files a bot reaches in a chat: its own, and its group's when the chat has one. */
+export function chatResourceScope(owner: {
+  spaceId: string;
+  userId: string;
+  botId: string;
+  groupId: string | null;
+}) {
+  const { spaceId, userId, botId, groupId } = owner;
+  return { spaceId, userId, OR: groupId ? [{ botId }, { groupId }] : [{ botId }] };
 }

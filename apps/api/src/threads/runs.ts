@@ -1,4 +1,10 @@
-import type { Actor, RunActivityRow, RunTrigger } from "@rakazo/contracts";
+import type {
+  Actor,
+  RunActivityChatFilter,
+  RunActivityRow,
+  RunStatus,
+  RunTrigger,
+} from "@rakazo/contracts";
 import { MessageBlock } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
@@ -76,17 +82,30 @@ export async function listSpaceRuns(
   prisma: PrismaClient,
   actor: Actor,
   filter: "active" | "recent",
+  status?: RunStatus,
+  chats?: RunActivityChatFilter,
 ): Promise<RunActivityRow[]> {
+  const sectionStatuses: readonly RunStatus[] =
+    filter === "active" ? ACTIVE_RUN_STATUSES : TERMINAL_STATUSES;
+  if (status && !sectionStatuses.includes(status)) return [];
+  const statuses = status ? [status] : [...sectionStatuses];
   const rows = await prisma.run.findMany({
-    where:
-      filter === "active"
-        ? {
-            spaceId: actor.spaceId,
-            bot: { archivedAt: null },
-            trigger: { notIn: [...ACTIVITY_HIDDEN_TRIGGERS] },
-            status: { in: [...ACTIVE_RUN_STATUSES] },
-          }
-        : { spaceId: actor.spaceId, id: { in: await latestFinishedRunPerChat(prisma, actor) } },
+    where: {
+      spaceId: actor.spaceId,
+      bot: { archivedAt: null },
+      trigger: { notIn: [...ACTIVITY_HIDDEN_TRIGGERS] },
+      status: { in: statuses },
+      ...(filter === "recent"
+        ? { id: { in: await latestFinishedRunPerChat(prisma, actor, statuses, chats) } }
+        : chats
+          ? {
+              OR: [
+                { botId: { in: chats.bots }, thread: { groupId: null } },
+                { thread: { groupId: { in: chats.groups } } },
+              ],
+            }
+          : {}),
+    },
     include: {
       bot: { select: { name: true, archivedAt: true, notifyOnFinish: true } },
       task: { select: { prompt: true } },
@@ -127,7 +146,12 @@ export async function listSpaceRuns(
 }
 
 /** Recent lists chats keyed like `activitySections`, so one busy chat must not push the others out of the limit. */
-async function latestFinishedRunPerChat(prisma: PrismaClient, actor: Actor): Promise<string[]> {
+async function latestFinishedRunPerChat(
+  prisma: PrismaClient,
+  actor: Actor,
+  statuses: RunStatus[],
+  chats?: RunActivityChatFilter,
+): Promise<string[]> {
   const rows = await prisma.$queryRaw<Array<{ id: string }>>`
     SELECT id FROM (
       SELECT DISTINCT ON (COALESCE('group:' || t."groupId", 'bot:' || r."botId")) r.id, r."completedAt", r."updatedAt"
@@ -137,7 +161,8 @@ async function latestFinishedRunPerChat(prisma: PrismaClient, actor: Actor): Pro
       WHERE r."spaceId" = ${actor.spaceId}
         AND b."archivedAt" IS NULL
         AND r.trigger NOT IN (${Prisma.join([...ACTIVITY_HIDDEN_TRIGGERS])})
-        AND r.status IN (${Prisma.join([...TERMINAL_STATUSES])})
+        AND r.status IN (${Prisma.join(statuses)})
+        ${chats ? Prisma.sql`AND ((t."groupId" IS NULL AND r."botId" = ANY(${chats.bots}::text[])) OR t."groupId" = ANY(${chats.groups}::text[]))` : Prisma.empty}
       ORDER BY COALESCE('group:' || t."groupId", 'bot:' || r."botId"), r."completedAt" DESC, r."updatedAt" DESC, r.id DESC
     ) latest
     ORDER BY "completedAt" DESC, "updatedAt" DESC, id DESC

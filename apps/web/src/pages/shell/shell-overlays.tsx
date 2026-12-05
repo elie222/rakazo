@@ -1,14 +1,6 @@
-import type {
-  Bot,
-  BotAvatarSet,
-  LabFeature,
-  Me,
-  Space,
-  SpaceMemoryConfig,
-} from "@rakazo/contracts";
+import type { Bot, BotAvatarSet, LabFeature, Me, Space } from "@rakazo/contracts";
 import { parseLabs } from "@rakazo/contracts";
 import type { connectedAppMarks } from "@rakazo/core";
-import { writeSaved } from "@rakazo/core/query";
 import type { RefObject } from "react";
 import { lazyOverlay } from "../../components/ErrorBoundary";
 import { setLabs } from "../../lib/bootstrap";
@@ -42,17 +34,6 @@ const AgentImportDialog = lazyOverlay(() =>
 const McpServersOverlay = lazyOverlay(() =>
   import("../integrations/McpServersOverlay").then((module) => module.McpServersOverlay),
 );
-
-/** Bound Settings leave so a hung voice status refresh cannot block dismissal. */
-const VOICE_STATUS_REFRESH_TIMEOUT_MS = 10_000;
-
-function voiceStatusRefreshTimeout(): Promise<never> {
-  return new Promise((_, reject) => {
-    AbortSignal.timeout(VOICE_STATUS_REFRESH_TIMEOUT_MS).addEventListener("abort", () => {
-      reject(new DOMException("Voice status refresh timed out", "TimeoutError"));
-    });
-  });
-}
 
 /** The integrations, skills, bot templates, import and MCP overlays the URL opens. */
 export function AppOverlays({
@@ -141,11 +122,12 @@ export function SettingsOverlays({
   bootstrapMe,
   setBootstrapMe,
   messagingEnabled,
-  memoryConfig,
   peerConversation,
   setPeerConversation,
   active,
   peerBot,
+  openNewSpace,
+  onOpenBot,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: SpaceQueries;
@@ -164,11 +146,12 @@ export function SettingsOverlays({
   bootstrapMe: Me | null | undefined;
   setBootstrapMe: (update: (prev: Me | null | undefined) => Me | null | undefined) => void;
   messagingEnabled: boolean;
-  memoryConfig: SpaceMemoryConfig | null | undefined;
   peerConversation: { peerBotId: string; peerBotName: string } | null;
   setPeerConversation: (peer: null) => void;
   active: Bot | undefined;
   peerBot: (botId: string) => { color: string; avatarSet?: BotAvatarSet } | undefined;
+  openNewSpace: () => void;
+  onOpenBot: (bot: Bot) => void;
 }) {
   const voiceStatusKey = queries.voice.status.queryKey();
   return (
@@ -188,6 +171,10 @@ export function SettingsOverlays({
             void leftSpace(spaceId, activeSpaceId);
           }}
           onOpenSpace={(spaceId) => setOverlay({ ...overlay, section: "space", spaceId })}
+          onNewSpace={() => {
+            setOverlay(null);
+            openNewSpace();
+          }}
           name={user?.name ?? ""}
           onNameSaved={async () => {
             await refetchSession();
@@ -198,7 +185,6 @@ export function SettingsOverlays({
           billingEnabled={bootstrapMe?.billingEnabled === true}
           sandboxProvider={bootstrapMe?.sandboxProvider}
           computerSettingsEnabled={bootstrapMe?.computerSettingsEnabled === true}
-          canConfigureComputers={bootstrapMe?.isAdmin === true}
           onSandboxProviderChange={(sandboxProvider) =>
             setBootstrapMe((prev) => (prev ? { ...prev, sandboxProvider } : prev))
           }
@@ -237,17 +223,11 @@ export function SettingsOverlays({
           }}
           onAccountImported={refreshSpaces}
           onImportAgent={() => setOverlay({ kind: "import" })}
-          memoryConfig={memoryConfig}
-          onMemoryConfigChange={(config) => {
-            void writeSaved(queryClient, queries.memory.providerConfig.queryKey(), () => config);
-          }}
+          onOpenBot={onOpenBot}
           onVoiceStatusMaybeChanged={async () => {
             invalidateVoiceConsent();
             try {
-              queryClient.setQueryData(
-                voiceStatusKey,
-                await Promise.race([rpc.voice.status(), voiceStatusRefreshTimeout()]),
-              );
+              queryClient.setQueryData(voiceStatusKey, await rpc.voice.status());
             } catch {
               // Prefer reopening Voice settings over starting a call with stale readiness.
               void queryClient.resetQueries({ queryKey: voiceStatusKey });

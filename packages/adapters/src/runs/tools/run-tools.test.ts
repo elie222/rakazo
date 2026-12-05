@@ -88,6 +88,16 @@ describe("dispatchTool audit outcomes", () => {
       expect(audited).toEqual([]);
     },
   );
+  it("refuses a computer tool before approval or execution when no computer is configured", async () => {
+    const ctx = { ...dispatchContext(false), computer: { available: false } };
+    vi.mocked(gateToolCall).mockClear();
+    const result = await applyTool(ctx as never, "shell", { command: "pwd" }, "call-1");
+    expect(result).toEqual({
+      error: "shell is not available because no computer is configured for this bot.",
+    });
+    expect(gateToolCall).not.toHaveBeenCalled();
+    expect(audited).toEqual([]);
+  });
   it("marks a replayed outside tool result before handing it to the model", async () => {
     const ctx = dispatchContext(false);
     vi.mocked(gateToolCall).mockResolvedValueOnce({
@@ -121,7 +131,7 @@ describe("dispatchTool audit outcomes", () => {
     ).resolves.toEqual({ deleted: "remote-object" });
     expect(execute).toHaveBeenCalledWith(
       expect.objectContaining({ tool: "delete_bot", args: { id: "remote-object" } }),
-      ctx.context,
+      expect.objectContaining(ctx.context),
     );
   });
 
@@ -233,7 +243,7 @@ describe("dispatchTool audit outcomes", () => {
   it("records an ordinary successful call as a success", async () => {
     const ctx = dispatchContext(true);
     const result = await applyTool(ctx as never, "update_preferences", {}, "call-1");
-    expect(result).toEqual({ timezone: "UTC", marketingEmails: true });
+    expect(result).toMatchObject({ timezone: "UTC", marketingEmails: true });
     expect(audited).toEqual([
       {
         tool: "update_preferences",

@@ -21,6 +21,11 @@ export const ModelRoleSettingsSchema = z.object({
   backups: modelChoiceListSchema(ModelRoleChoiceSchema),
 });
 export type ModelRoleSettings = z.infer<typeof ModelRoleSettingsSchema>;
+export const ReplaceModelFallbackSchema = z.object({
+  key: z.string().min(1),
+  choice: ModelRoleChoiceSchema,
+});
+export type ReplaceModelFallback = z.infer<typeof ReplaceModelFallbackSchema>;
 export const ModelRoleUpdateSchema = ModelRoleSettingsSchema.partial();
 /** A member's choices plus what the deployment runs when they chose no model. */
 export const ModelRoleViewSchema = ModelRoleSettingsSchema.extend({

@@ -16,14 +16,6 @@ export function listSpaceArtifacts(input: RpcInput<"artifacts/listSpace">) {
   return rpc("artifacts/listSpace", input);
 }
 
-export function listArtifactVersions(familyId: string) {
-  return rpc("artifacts/listVersions", { familyId });
-}
-
-export function getArtifactById(artifactId: string) {
-  return rpc("artifacts/getById", { artifactId }, { timeoutMs: ARTIFACT_DOWNLOAD_TIMEOUT_MS });
-}
-
 export function removeArtifact(artifactId: string) {
   return rpc("artifacts/remove", { artifactId });
 }
@@ -35,17 +27,4 @@ export function artifactThreadTarget(
   if (artifact.groupId) return { groupId: artifact.groupId };
   if (artifact.botId) return { botId: artifact.botId };
   return null;
-}
-
-/** Client-side search over an already-loaded page, matching the web Artifacts page. */
-export function matchesArtifactQuery(
-  item: Pick<Artifact, "name" | "description">,
-  query: string,
-): boolean {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return true;
-  return (
-    item.name.toLowerCase().includes(needle) ||
-    (item.description?.toLowerCase().includes(needle) ?? false)
-  );
 }

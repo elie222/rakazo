@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useListSearch } from "@rakazo/chat-ui/hooks";
 import { MAX_MODEL_CONNECTION_LABEL } from "@rakazo/contracts";
 import {
   Button,
@@ -7,21 +8,18 @@ import {
   CommandGroup,
   CommandItem,
   CommandList,
-  cn,
   Input,
   ListSearchInput,
   Popover,
   PopoverContent,
   PopoverTrigger,
-  SectionHeading,
 } from "@rakazo/ui-web";
-import { ChevronRight, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";
+import { SettingsGroup, SettingsListRow } from "../../components/settings/SettingsRows";
 import type { ModelCredential } from "../../lib/models/model-auth";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { errorText } from "../../lib/query/user-error";
-import { useListSearch } from "../../lib/use-list-search";
 import type { ConnectableProvider } from "./role-model-picker";
 
 /** Every connection the member has, with the way to add another, even for a connected provider. */
@@ -47,11 +45,8 @@ export function ProvidersSection({
   panel?: ReactNode;
 }) {
   return (
-    <section className="mb-8" data-testid="model-providers">
-      <SectionHeading className="mb-2.5">
-        <Trans>Providers</Trans>
-      </SectionHeading>
-      <ul className="divide-y divide-border rounded-xl border border-border">
+    <div className="mb-8" data-testid="model-providers">
+      <SettingsGroup as="ul" title={<Trans>Providers</Trans>}>
         {[...credentials]
           // Saving a key reorders the account's connections; this list stays put.
           .sort((left, right) => nameOf(left).localeCompare(nameOf(right)))
@@ -74,9 +69,9 @@ export function ProvidersSection({
         <li>
           <AddProvider providers={providers} disabled={disabled} onPick={onAdd} />
         </li>
-      </ul>
+      </SettingsGroup>
       {panel}
-    </section>
+    </div>
   );
 }
 
@@ -93,6 +88,7 @@ export function ConnectionNameField({
   const queries = useSpaceQueries();
   const [name, setName] = useState<string | null>(null);
   const rename = useSave({
+    failed: t`Could not rename connection`,
     save: (label: string, rpc) => rpc.models.rename({ credentialId: credential.id, label }),
     stale: [queries.models.credentials.key()],
     onSaved: () => setName(null),
@@ -102,9 +98,8 @@ export function ConnectionNameField({
     return (
       <Button
         type="button"
-        variant="ghost"
+        variant="secondary"
         size="sm"
-        className="-ms-2.5 text-muted-foreground"
         disabled={disabled}
         onClick={() => setName(credential.label)}
       >
@@ -145,11 +140,6 @@ export function ConnectionNameField({
           {saving ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
         </Button>
       </div>
-      {rename.error ? (
-        <p className="mt-2 text-body text-destructive">
-          {errorText(rename.error, t`Could not rename connection`)}
-        </p>
-      ) : null}
     </form>
   );
 }
@@ -236,43 +226,5 @@ function AddProvider({
         </Command>
       </PopoverContent>
     </Popover>
-  );
-}
-
-/** One row of a settings list that opens its own page. */
-export function SettingsListRow({
-  label,
-  labelTestId,
-  disabled,
-  onClick,
-  className,
-  children,
-}: {
-  label: ReactNode;
-  labelTestId?: string;
-  disabled?: boolean;
-  onClick: () => void;
-  className?: string;
-  children?: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      className={cn(
-        "flex min-h-[52px] w-full items-center gap-2.5 py-2 ps-3 pe-3 text-start outline-none first:rounded-t-xl hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-ring/50",
-        className,
-      )}
-    >
-      <span
-        data-testid={labelTestId}
-        className="min-w-0 flex-1 truncate text-body-lg text-foreground"
-      >
-        {label}
-      </span>
-      {children}
-      <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden />
-    </button>
   );
 }

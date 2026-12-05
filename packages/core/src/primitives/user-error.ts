@@ -6,9 +6,14 @@ const ERROR_GUIDES: Readonly<Record<string, string>> = {
     "https://rakazo.com/docs/troubleshooting/#mcp-oauth-redirect-mismatch",
 };
 
+/** The `code` an error or response body carries, if any. */
+export function errorCode(error: unknown): unknown {
+  return error && typeof error === "object" && "code" in error ? error.code : undefined;
+}
+
 /** A stable error code opts into troubleshooting without depending on message wording. */
 export function errorHelpUrl(error: unknown): string | undefined {
-  const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+  const code = errorCode(error);
   return typeof code === "string" && Object.hasOwn(ERROR_GUIDES, code)
     ? ERROR_GUIDES[code]
     : undefined;
@@ -43,6 +48,7 @@ const TECHNICAL_MESSAGE = [
   /\d+ bytes\b/,
   /unexpected token|is not a function|cannot read propert|undefined is not|null is not an object|json parse error/i,
   /^input validation failed\b/i, // oRPC's generic schema-rejection banner names no field
+  /^(?:internal server error|bad gateway|service unavailable|gateway timeout)$/i, // bare HTTP reason phrases
 ];
 
 /** True when a thrown value means the server could not be reached at all. */

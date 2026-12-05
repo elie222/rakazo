@@ -9,6 +9,7 @@ import { RoutineEditor } from "../routines/RoutineEditor";
 import type { RoutineList } from "../routines/RoutineList";
 import { CreateGroupForm, GroupSettings } from "../space/GroupPanel";
 import { BotSettings } from "./bots/bot-panel";
+import { PanelHeader } from "./panel-header";
 import { ResizableSidePanel } from "./resizable-side-panel";
 import type { Panel } from "./right-panel-state";
 import { firstThreadRoute } from "./use-shell-navigation";
@@ -36,6 +37,7 @@ export function ShellSidePanel({
   onClearBot,
   discardChatAttachments,
   onCoversChat,
+  onOverlays,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   panel: Panel;
@@ -59,6 +61,7 @@ export function ShellSidePanel({
   /** Drops a deleted chat's pending attachments with their previews. */
   discardChatAttachments: (threadKey: string) => void;
   onCoversChat: (covers: boolean) => void;
+  onOverlays: (overlays: boolean) => void;
 }) {
   const { t } = useLingui();
   const open = Boolean(panel && (active || activeGroup));
@@ -75,14 +78,20 @@ export function ShellSidePanel({
   }
 
   return (
-    <ResizableSidePanel open={open} panel={panel ?? "closed"} onCoversChat={onCoversChat}>
+    <ResizableSidePanel
+      open={open}
+      panel={panel ?? "closed"}
+      onCoversChat={onCoversChat}
+      onOverlays={onOverlays}
+      onEscape={panel === "settings" && !computerOpen ? () => setPanel(null) : undefined}
+    >
       {open ? (
-        <div className="rk-scroll h-full w-full overflow-y-auto px-5 pt-3.5 pb-[17px]">
+        <div className="rk-scroll h-full w-full scroll-pt-15.5 overflow-y-auto px-5 pb-[17px]">
           {!(botView && active) &&
           panel !== "routine" &&
           panel !== "create-group" &&
           panel !== "group-settings" ? (
-            <div className="mb-4 flex items-center justify-between">
+            <PanelHeader>
               {!active && panel !== "settings" ? (
                 <span className="text-body text-muted-foreground">
                   <Trans>Group</Trans>
@@ -90,15 +99,15 @@ export function ShellSidePanel({
               ) : null}
               <div className="ml-auto flex gap-1">
                 <Button
-                  variant="ghost"
-                  size="icon"
+                  variant="floating"
+                  size="icon-lg"
                   aria-label={t`Close panel`}
                   onClick={() => setPanel(null)}
                 >
                   <X className="size-4.5" strokeWidth={1.75} />
                 </Button>
               </div>
-            </div>
+            </PanelHeader>
           ) : null}
           {panel === "create-group" ? (
             <CreateGroupForm

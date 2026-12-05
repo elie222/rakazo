@@ -47,15 +47,16 @@ export const BUILTIN_TOOL_NAMES = [
   "secret_request",
   "forget_secret",
   "render_plot",
+  "show_products",
   "save_page",
   "generate_image",
   "generate_video",
   "add_mcp_server",
+  "remove_mcp_server",
   "remember",
-  "save_shared_memory",
+  "delete_shared_memory",
   "web_search",
   "web_fetch",
-  "service_search",
   "service_call",
   "cloud_agent_launch",
   "cloud_agent_status",
@@ -73,6 +74,7 @@ export const BUILTIN_TOOL_NAMES = [
   "list_reminders",
   "create_reminder",
   "complete_reminder",
+  "phone_app_usage",
   "read_email",
   "delete_email",
   "claim_email_address",
@@ -122,6 +124,7 @@ export const BuiltinToolNameSchema = z.enum(BUILTIN_TOOL_NAMES);
 export type BuiltinToolName = z.infer<typeof BuiltinToolNameSchema>;
 
 const builtinToolNameSet: ReadonlySet<string> = new Set(BUILTIN_TOOL_NAMES);
+const RETIRED_SERVICE_SEARCH = "service_search";
 
 export function isBuiltinToolName(name: string): name is BuiltinToolName {
   return builtinToolNameSet.has(name);
@@ -132,17 +135,19 @@ export function disabledBuiltinToolSet(names: readonly string[] | undefined): Se
   if (!names) return disabled;
   for (const raw of names) {
     const name = raw.trim();
-    if (isBuiltinToolName(name)) disabled.add(name);
+    // Keep the old paid discovery opt-out through the remaining paid tool's setting.
+    if (name === RETIRED_SERVICE_SEARCH) disabled.add("service_call");
+    else if (isBuiltinToolName(name)) disabled.add(name);
   }
   return disabled;
 }
 
 export const DisabledBuiltinToolsSchema = z
   .array(z.string().trim().min(1).max(64))
-  .max(BUILTIN_TOOL_NAMES.length)
+  .max(BUILTIN_TOOL_NAMES.length + 1)
   .superRefine((names, ctx) => {
     names.forEach((name, index) => {
-      if (!isBuiltinToolName(name)) {
+      if (name !== RETIRED_SERVICE_SEARCH && !isBuiltinToolName(name)) {
         ctx.addIssue({
           code: "custom",
           message: `Unknown built-in tool: ${name}`,
@@ -151,4 +156,4 @@ export const DisabledBuiltinToolsSchema = z
       }
     });
   })
-  .transform((names) => [...new Set(names)]);
+  .transform((names) => [...disabledBuiltinToolSet(names)]);

@@ -52,6 +52,7 @@ export type HomeCopy = {
     setupWithAgent: string;
     copiedForAgent: string;
     copyFailed: string;
+    usedBy: string;
   };
   selfHost: {
     heading: string;
@@ -124,9 +125,13 @@ export type HomeCopy = {
       submitPlugin: string;
       enterprise: string;
       alternatives: string;
+      marketplaces: string;
+      marketplaceSelfHosted: string;
+      marketplaceHosted: string;
       sandboxes: string;
       integrationPlatforms: string;
       voiceProviders: string;
+      costCalculator: string;
       all: string;
       about: string;
       brand: string;
@@ -975,6 +980,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Skonfiguruj ze swoim agentem",
       copiedForAgent: "Skopiowano dla agenta",
       copyFailed: "Nie udało się skopiować. Spróbuj ponownie.",
+      usedBy: "Dołącz do ponad 13 000 profesjonalistów, w tym osób z:",
     },
     selfHost: {
       heading: "Na własnym serwerze",
@@ -1064,7 +1070,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Czy mogę używać subskrypcji Claude Pro/Max lub ChatGPT Plus/Pro?",
           answer:
-            "Tak. Zaloguj się przez ChatGPT z odpowiednim planem. Aby używać Claude Pro lub Max, hostuj Rakazo samodzielnie z kodu źródłowego tylko dla siebie i uruchamiaj je przez oficjalne Claude Code CLI zalogowane na Twoje konto. Możesz też połączyć klucz API. Szczegóły opisano na stronie Model subscriptions w dokumentacji.",
+            "Tak. W ustawieniach modeli Rakazo zaloguj się planem Claude Pro lub Max albo odpowiednim planem ChatGPT. Możesz też połączyć klucz API. Szczegóły opisano na stronie Model subscriptions w dokumentacji.",
         },
         {
           question: "Czy mogę uruchomić model lokalnie?",
@@ -1080,7 +1086,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "Otwarty kod źródłowy",
-      copy: "Licencja Apache-2.0. Uruchom Rakazo i dostosuj kod do swoich potrzeb.",
+      copy: "Licencja Apache-2.0, bezpłatna także do użytku komercyjnego. Uruchom Rakazo i dostosuj kod do swoich potrzeb.",
       starOnGithub: "Dodaj gwiazdkę na GitHubie",
       readTheDocs: "Przeczytaj dokumentację",
       cloudTitle: "Chmura",
@@ -1108,9 +1114,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         submitPlugin: "Zgłoś wtyczkę",
         enterprise: "Dla firm",
         alternatives: "Alternatywy",
+        marketplaces: "Platformy zakupowe",
+        marketplaceSelfHosted: "Własny hosting",
+        marketplaceHosted: "Hosting Rakazo",
         sandboxes: "Piaskownice",
         integrationPlatforms: "Platformy integracyjne",
         voiceProviders: "Dostawcy głosu",
+        costCalculator: "Kalkulator kosztów agenta AI",
         all: "Wszystkie",
         about: "O nas",
         brand: "Marka",
@@ -1159,6 +1169,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Set up with your agent",
       copiedForAgent: "Copied for your agent",
       copyFailed: "Copy failed. Try again.",
+      usedBy: "Join 13,000+ professionals, including people at:",
     },
     selfHost: {
       heading: "Self-hosted",
@@ -1257,7 +1268,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "Open source",
-      copy: "Apache-2.0. Run it, change it, make it yours.",
+      copy: "Apache-2.0, free for commercial use. Run it, change it, make it yours.",
       starOnGithub: "Star on GitHub",
       readTheDocs: "Read the docs",
       cloudTitle: "Cloud",
@@ -1285,9 +1296,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         submitPlugin: "Submit a plugin",
         enterprise: "Enterprise",
         alternatives: "Alternatives",
+        marketplaces: "Marketplaces",
+        marketplaceSelfHosted: "Self-hosted",
+        marketplaceHosted: "Hosted",
         sandboxes: "Sandboxes",
         integrationPlatforms: "Integration platforms",
         voiceProviders: "Voice providers",
+        costCalculator: "AI agent cost calculator",
         all: "All",
         about: "About",
         brand: "Brand",
@@ -1338,6 +1353,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Mit deinem Agenten einrichten",
       copiedForAgent: "Für deinen Agenten kopiert",
       copyFailed: "Kopieren fehlgeschlagen. Erneut versuchen.",
+      usedBy: "Schließ dich über 13.000 Profis an, darunter Leute von:",
     },
     selfHost: {
       heading: "Self-hosted",
@@ -1430,7 +1446,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Kann ich mein Claude Pro/Max- oder ChatGPT Plus/Pro-Abo nutzen?",
           answer:
-            "Ja. Melde dich mit einem passenden Plan über ChatGPT an. Für Claude Pro oder Max hostest du Rakazo aus dem Quellcode nur für dich selbst und betreibst es über die offizielle Claude Code CLI, angemeldet mit deinem Konto. Du kannst auch einen API-Schlüssel verbinden. Details findest du unter Model subscriptions in der Dokumentation.",
+            "Ja. Melde dich in den Modelleinstellungen von Rakazo mit deinem Claude Pro- oder Max-Plan oder einem passenden ChatGPT-Plan an. Du kannst auch einen API-Schlüssel verbinden. Details findest du unter Model subscriptions in der Dokumentation.",
         },
         {
           question: "Kann ich ein lokales Modell nutzen?",
@@ -1446,7 +1462,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "Open Source",
-      copy: "Apache-2.0. Selbst betreiben, ändern und anpassen.",
+      copy: "Apache-2.0, auch kommerziell kostenlos nutzbar. Selbst betreiben, ändern und anpassen.",
       starOnGithub: "Auf GitHub mit Stern markieren",
       readTheDocs: "Docs lesen",
       cloudTitle: "Cloud",
@@ -1474,9 +1490,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         submitPlugin: "Plugin einreichen",
         enterprise: "Enterprise",
         alternatives: "Alternativen",
+        marketplaces: "Marktplätze",
+        marketplaceSelfHosted: "Selbst gehostet",
+        marketplaceHosted: "Von Rakazo gehostet",
         sandboxes: "Sandboxes",
         integrationPlatforms: "Integrationsplattformen",
         voiceProviders: "Sprachanbieter",
+        costCalculator: "KI-Agent-Kostenrechner",
         all: "Alle",
         about: "Über uns",
         brand: "Marke",
@@ -1526,6 +1546,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "에이전트로 설정하기",
       copiedForAgent: "에이전트용으로 복사됨",
       copyFailed: "복사 실패. 다시 시도하세요.",
+      usedBy: "13,000명 이상의 전문가와 함께하세요. 다음 회사의 사람들도 사용합니다:",
     },
     selfHost: {
       heading: "셀프 호스트",
@@ -1601,7 +1622,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Claude Pro/Max 또는 ChatGPT Plus/Pro 구독을 쓸 수 있나요?",
           answer:
-            "네. 해당 요금제로 ChatGPT에 로그인하세요. Claude Pro나 Max를 쓰려면 소스 코드에서 Rakazo를 본인 전용으로 직접 호스팅하고, 본인 계정으로 로그인한 공식 Claude Code CLI를 통해 실행하세요. API 키를 연결해도 됩니다. 자세한 내용은 문서의 Model subscriptions를 확인하세요.",
+            "네. Rakazo의 모델 설정에서 Claude Pro 또는 Max 요금제나 해당 ChatGPT 요금제로 로그인하세요. API 키를 연결해도 됩니다. 자세한 내용은 문서의 Model subscriptions를 확인하세요.",
         },
         {
           question: "로컬 모델을 쓸 수 있나요?",
@@ -1617,7 +1638,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "오픈소스",
-      copy: "Apache-2.0. 직접 실행하고 원하는 대로 수정하세요.",
+      copy: "Apache-2.0, 상업적 용도로도 무료입니다. 직접 실행하고 원하는 대로 수정하세요.",
       starOnGithub: "GitHub에서 Star",
       readTheDocs: "문서 읽기",
       cloudTitle: "Cloud",
@@ -1645,9 +1666,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         submitPlugin: "플러그인 제출",
         enterprise: "엔터프라이즈",
         alternatives: "대안",
+        marketplaces: "마켓플레이스",
+        marketplaceSelfHosted: "자체 호스팅",
+        marketplaceHosted: "Rakazo 호스팅",
         sandboxes: "샌드박스",
         integrationPlatforms: "통합 플랫폼",
         voiceProviders: "음성 제공업체",
+        costCalculator: "AI 에이전트 비용 계산기",
         all: "전체",
         about: "소개",
         brand: "브랜드",
@@ -1697,6 +1722,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "用你的智能体安装",
       copiedForAgent: "已为你的智能体复制",
       copyFailed: "复制失败。请重试。",
+      usedBy: "加入 13,000+ 位专业人士，其中包括来自以下公司的人：",
     },
     selfHost: {
       heading: "自托管",
@@ -1763,7 +1789,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "可以用我的 Claude Pro/Max 或 ChatGPT Plus/Pro 订阅吗？",
           answer:
-            "可以。使用符合条件的套餐登录 ChatGPT。若要使用 Claude Pro 或 Max，请从源码自行托管仅供你本人使用的 Rakazo，并通过用你的账号登录的官方 Claude Code CLI 运行。你也可以连接 API 密钥。详情见文档中的 Model subscriptions。",
+            "可以。在 Rakazo 的模型设置中，用你的 Claude Pro 或 Max 套餐，或符合条件的 ChatGPT 套餐登录。你也可以连接 API 密钥。详情见文档中的 Model subscriptions。",
         },
         {
           question: "可以用本地模型吗？",
@@ -1779,7 +1805,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "开源",
-      copy: "Apache-2.0。自由运行、修改，按需定制。",
+      copy: "Apache-2.0，可免费商用。自由运行、修改，按需定制。",
       starOnGithub: "在 GitHub 上点星",
       readTheDocs: "阅读文档",
       cloudTitle: "云端",
@@ -1807,9 +1833,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         submitPlugin: "提交插件",
         enterprise: "企业版",
         alternatives: "替代方案",
+        marketplaces: "云市场",
+        marketplaceSelfHosted: "自托管",
+        marketplaceHosted: "Rakazo 托管",
         sandboxes: "沙箱",
         integrationPlatforms: "集成平台",
         voiceProviders: "语音服务商",
+        costCalculator: "AI 智能体费用计算器",
         all: "全部",
         about: "关于",
         brand: "品牌",
@@ -1860,6 +1890,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "エージェントでセットアップ",
       copiedForAgent: "エージェント用にコピーしました",
       copyFailed: "コピーできませんでした。もう一度お試しください。",
+      usedBy: "13,000人以上のプロフェッショナルが利用中。利用者の所属先:",
     },
     selfHost: {
       heading: "セルフホスト",
@@ -1938,7 +1969,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Claude Pro/Max や ChatGPT Plus/Pro のサブスクリプションを使えますか？",
           answer:
-            "はい。対象プランで ChatGPT にサインインしてください。Claude Pro または Max を使う場合は、Rakazo をソースコードから自分専用にセルフホストし、自分のアカウントでサインインした公式の Claude Code CLI 経由で動かします。API キーを接続することもできます。詳しくはドキュメントの Model subscriptions をご覧ください。",
+            "はい。Rakazo のモデル設定で、Claude Pro または Max のプラン、あるいは対象の ChatGPT プランでサインインしてください。API キーを接続することもできます。詳しくはドキュメントの Model subscriptions をご覧ください。",
         },
         {
           question: "ローカルモデルを使えますか？",
@@ -1954,7 +1985,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "オープンソース",
-      copy: "Apache-2.0。自由に実行し、変更して、自分のものに。",
+      copy: "Apache-2.0、商用利用も無料。自由に実行し、変更して、自分のものに。",
       starOnGithub: "GitHub で Star する",
       readTheDocs: "ドキュメントを読む",
       cloudTitle: "クラウド",
@@ -1982,9 +2013,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         submitPlugin: "プラグインを申請",
         enterprise: "エンタープライズ",
         alternatives: "代替ツール",
+        marketplaces: "マーケットプレイス",
+        marketplaceSelfHosted: "セルフホスト",
+        marketplaceHosted: "Rakazo ホスト",
         sandboxes: "サンドボックス",
         integrationPlatforms: "連携プラットフォーム",
         voiceProviders: "音声プロバイダー",
+        costCalculator: "AI エージェント費用計算ツール",
         all: "すべて",
         about: "概要",
         brand: "ブランド",
@@ -2035,6 +2070,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Configurar con tu agente",
       copiedForAgent: "Copiado para tu agente",
       copyFailed: "No se pudo copiar. Inténtalo de nuevo.",
+      usedBy: "Únete a más de 13.000 profesionales, incluidas personas de:",
     },
     selfHost: {
       heading: "Autoalojado",
@@ -2121,7 +2157,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "¿Puedo usar mi suscripción a Claude Pro/Max o ChatGPT Plus/Pro?",
           answer:
-            "Sí. Inicia sesión con ChatGPT con un plan compatible. Para usar Claude Pro o Max, aloja Rakazo desde el código fuente solo para ti y ejecútalo con la CLI oficial de Claude Code, con tu propia cuenta. También puedes conectar una clave de API. Consulta Model subscriptions en la documentación para más detalles.",
+            "Sí. En la configuración de modelos de Rakazo, inicia sesión con tu plan Claude Pro o Max, o con un plan compatible de ChatGPT. También puedes conectar una clave de API. Consulta Model subscriptions en la documentación para más detalles.",
         },
         {
           question: "¿Puedo usar un modelo local?",
@@ -2137,7 +2173,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "Código abierto",
-      copy: "Apache-2.0. Ejecútalo, modifícalo, hazlo tuyo.",
+      copy: "Apache-2.0, gratis para uso comercial. Ejecútalo, modifícalo, hazlo tuyo.",
       starOnGithub: "Dar una estrella en GitHub",
       readTheDocs: "Leer la documentación",
       cloudTitle: "Cloud",
@@ -2165,9 +2201,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         submitPlugin: "Enviar un plugin",
         enterprise: "Empresas",
         alternatives: "Alternativas",
+        marketplaces: "Marketplaces",
+        marketplaceSelfHosted: "Alojamiento propio",
+        marketplaceHosted: "Alojado por Rakazo",
         sandboxes: "Sandboxes",
         integrationPlatforms: "Plataformas de integración",
         voiceProviders: "Proveedores de voz",
+        costCalculator: "Calculadora de costos de agentes de IA",
         all: "Todas",
         about: "Acerca de",
         brand: "Marca",
@@ -2218,6 +2258,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Configurer avec votre agent",
       copiedForAgent: "Copié pour votre agent",
       copyFailed: "Échec de la copie. Réessayez.",
+      usedBy: "Rejoignez plus de 13 000 professionnels, dont des personnes de :",
     },
     selfHost: {
       heading: "Auto-hébergé",
@@ -2310,7 +2351,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Puis-je utiliser mon abonnement Claude Pro/Max ou ChatGPT Plus/Pro ?",
           answer:
-            "Oui. Connectez-vous avec ChatGPT si votre offre est éligible. Pour Claude Pro ou Max, auto-hébergez Rakazo à partir du code source pour vous seul et faites-le tourner via la CLI officielle Claude Code, connectée à votre compte. Vous pouvez aussi connecter une clé API. Voir Model subscriptions dans la documentation pour les détails.",
+            "Oui. Dans les réglages des modèles de Rakazo, connectez-vous avec votre offre Claude Pro ou Max, ou avec une offre ChatGPT éligible. Vous pouvez aussi connecter une clé API. Consultez Model subscriptions dans la documentation pour en savoir plus.",
         },
         {
           question: "Puis-je utiliser un modèle local ?",
@@ -2326,7 +2367,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "Open source",
-      copy: "Apache-2.0. Exécutez-le, modifiez-le, appropriez-le-vous.",
+      copy: "Apache-2.0, gratuit pour un usage commercial. Exécutez-le, modifiez-le, appropriez-le-vous.",
       starOnGithub: "Ajouter une étoile sur GitHub",
       readTheDocs: "Lire la documentation",
       cloudTitle: "Cloud",
@@ -2354,9 +2395,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         submitPlugin: "Proposer un plugin",
         enterprise: "Entreprise",
         alternatives: "Alternatives",
+        marketplaces: "Places de marché",
+        marketplaceSelfHosted: "Auto-hébergé",
+        marketplaceHosted: "Hébergé par Rakazo",
         sandboxes: "Sandbox",
         integrationPlatforms: "Plateformes d'intégration",
         voiceProviders: "Fournisseurs de voix",
+        costCalculator: "Calculateur de coût d’agent IA",
         all: "Toutes",
         about: "À propos",
         brand: "Marque",
@@ -2407,6 +2452,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Configurar com seu agente",
       copiedForAgent: "Copiado para seu agente",
       copyFailed: "Falha ao copiar. Tente novamente.",
+      usedBy: "Junte-se a mais de 13.000 profissionais, incluindo pessoas da:",
     },
     selfHost: {
       heading: "Auto-hospedado",
@@ -2496,7 +2542,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Posso usar minha assinatura do Claude Pro/Max ou ChatGPT Plus/Pro?",
           answer:
-            "Sim. Entre com o ChatGPT em um plano elegível. Para usar Claude Pro ou Max, hospede o Rakazo a partir do código-fonte só para você e execute-o pela CLI oficial do Claude Code, conectada à sua conta. Você também pode conectar uma chave de API. Veja Model subscriptions na documentação para mais detalhes.",
+            "Sim. Nas configurações de modelos do Rakazo, entre com seu plano Claude Pro ou Max ou com um plano elegível do ChatGPT. Você também pode conectar uma chave de API. Veja Model subscriptions na documentação para mais detalhes.",
         },
         {
           question: "Posso usar um modelo local?",
@@ -2512,7 +2558,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "Código aberto",
-      copy: "Apache-2.0. Rode, modifique, deixe do seu jeito.",
+      copy: "Apache-2.0, gratuito para uso comercial. Rode, modifique, deixe do seu jeito.",
       starOnGithub: "Dar estrela no GitHub",
       readTheDocs: "Ler a documentação",
       cloudTitle: "Cloud",
@@ -2540,9 +2586,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         submitPlugin: "Enviar um plugin",
         enterprise: "Empresas",
         alternatives: "Alternativas",
+        marketplaces: "Marketplaces",
+        marketplaceSelfHosted: "Hospedagem própria",
+        marketplaceHosted: "Hospedado pelo Rakazo",
         sandboxes: "Sandboxes",
         integrationPlatforms: "Plataformas de integração",
         voiceProviders: "Provedores de voz",
+        costCalculator: "Calculadora de custo de agentes de IA",
         all: "Todas",
         about: "Sobre",
         brand: "Marca",
@@ -2593,6 +2643,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Instellen met je agent",
       copiedForAgent: "Gekopieerd voor je agent",
       copyFailed: "Kopiëren mislukt. Probeer het opnieuw.",
+      usedBy: "Sluit je aan bij meer dan 13.000 professionals, onder wie mensen van:",
     },
     selfHost: {
       heading: "Zelf gehost",
@@ -2679,7 +2730,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Kan ik mijn Claude Pro/Max- of ChatGPT Plus/Pro-abonnement gebruiken?",
           answer:
-            "Ja. Log in met ChatGPT met een geschikt abonnement. Voor Claude Pro of Max host je Rakazo vanuit de broncode alleen voor jezelf en draai je het via de officiële Claude Code CLI, ingelogd met je eigen account. Je kunt ook een API-sleutel koppelen. Zie Model subscriptions in de documentatie voor details.",
+            "Ja. Log in via de modelinstellingen van Rakazo met je Claude Pro- of Max-abonnement, of met een geschikt ChatGPT-abonnement. Je kunt ook een API-sleutel koppelen. Zie Model subscriptions in de documentatie voor details.",
         },
         {
           question: "Kan ik een lokaal model draaien?",
@@ -2695,7 +2746,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "Open source",
-      copy: "Apache-2.0. Draai het, pas het aan, maak het je eigen.",
+      copy: "Apache-2.0, gratis voor commercieel gebruik. Draai het, pas het aan, maak het je eigen.",
       starOnGithub: "Ster geven op GitHub",
       readTheDocs: "Lees de docs",
       cloudTitle: "Cloud",
@@ -2723,9 +2774,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         submitPlugin: "Plugin indienen",
         enterprise: "Enterprise",
         alternatives: "Alternatieven",
+        marketplaces: "Marktplaatsen",
+        marketplaceSelfHosted: "Zelf gehost",
+        marketplaceHosted: "Gehost door Rakazo",
         sandboxes: "Sandboxes",
         integrationPlatforms: "Integratieplatforms",
         voiceProviders: "Spraakproviders",
+        costCalculator: "Kostencalculator voor AI-agents",
         all: "Alle",
         about: "Over ons",
         brand: "Merk",
@@ -2776,6 +2831,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Настроить с помощью агента",
       copiedForAgent: "Скопировано для агента",
       copyFailed: "Не удалось скопировать. Попробуйте ещё раз.",
+      usedBy: "Присоединяйтесь к более чем 13 000 профессионалов, включая сотрудников:",
     },
     selfHost: {
       heading: "На своём сервере",
@@ -2862,7 +2918,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Можно ли использовать подписку Claude Pro/Max или ChatGPT Plus/Pro?",
           answer:
-            "Да. Войдите через ChatGPT с подходящим тарифом. Чтобы использовать Claude Pro или Max, разверните Rakazo из исходного кода только для себя и запускайте его через официальный Claude Code CLI, вошедший в ваш аккаунт. Можно также подключить API-ключ. Подробности — на странице Model subscriptions в документации.",
+            "Да. В настройках моделей Rakazo войдите с тарифом Claude Pro или Max либо с подходящим тарифом ChatGPT. Можно также подключить API-ключ. Подробности см. на странице Model subscriptions в документации.",
         },
         {
           question: "Можно ли запустить локальную модель?",
@@ -2878,7 +2934,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "Открытый исходный код",
-      copy: "Apache-2.0. Запускайте, меняйте, настраивайте под себя.",
+      copy: "Apache-2.0, бесплатно и для коммерческого использования. Запускайте, меняйте, настраивайте под себя.",
       starOnGithub: "Поставить звезду на GitHub",
       readTheDocs: "Читать документацию",
       cloudTitle: "Облако",
@@ -2906,9 +2962,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         submitPlugin: "Предложить плагин",
         enterprise: "Для бизнеса",
         alternatives: "Альтернативы",
+        marketplaces: "Маркетплейсы",
+        marketplaceSelfHosted: "Самостоятельное размещение",
+        marketplaceHosted: "Хостинг Rakazo",
         sandboxes: "Песочницы",
         integrationPlatforms: "Платформы интеграций",
         voiceProviders: "Голосовые провайдеры",
+        costCalculator: "Калькулятор стоимости ИИ-агента",
         all: "Все",
         about: "О нас",
         brand: "Бренд",
@@ -2959,6 +3019,8 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Ajanınızla kurun",
       copiedForAgent: "Ajanınız için kopyalandı",
       copyFailed: "Kopyalanamadı. Tekrar deneyin.",
+      usedBy:
+        "Aralarında şu şirketlerden kişilerin de olduğu 13.000'den fazla profesyonele katılın:",
     },
     selfHost: {
       heading: "Kendi sunucunuzda",
@@ -3045,7 +3107,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Claude Pro/Max veya ChatGPT Plus/Pro aboneliğimi kullanabilir miyim?",
           answer:
-            "Evet. Uygun bir planla ChatGPT ile giriş yapın. Claude Pro veya Max kullanmak için Rakazo'yu kaynak koddan yalnızca kendiniz için barındırın ve kendi hesabınızla giriş yapılmış resmi Claude Code CLI üzerinden çalıştırın. Bir API anahtarı da bağlayabilirsiniz. Ayrıntılar için belgelerdeki Model subscriptions sayfasına bakın.",
+            "Evet. Rakazo'nun model ayarlarında Claude Pro veya Max planınızla ya da uygun bir ChatGPT planıyla giriş yapın. Bir API anahtarı da bağlayabilirsiniz. Ayrıntılar için belgelerdeki Model subscriptions sayfasına bakın.",
         },
         {
           question: "Yerel bir model çalıştırabilir miyim?",
@@ -3061,7 +3123,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "Açık kaynak",
-      copy: "Apache-2.0. Çalıştırın, değiştirin, size göre uyarlayın.",
+      copy: "Apache-2.0, ticari kullanım için de ücretsiz. Çalıştırın, değiştirin, size göre uyarlayın.",
       starOnGithub: "GitHub'da yıldız verin",
       readTheDocs: "Belgeleri okuyun",
       cloudTitle: "Bulut",
@@ -3089,9 +3151,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         submitPlugin: "Eklenti gönder",
         enterprise: "Kurumsal",
         alternatives: "Alternatifler",
+        marketplaces: "Pazar yerleri",
+        marketplaceSelfHosted: "Kendi sunucunuzda",
+        marketplaceHosted: "Rakazo barındırır",
         sandboxes: "Sandbox'lar",
         integrationPlatforms: "Entegrasyon platformları",
         voiceProviders: "Ses sağlayıcıları",
+        costCalculator: "Yapay zekâ ajanı maliyet hesaplayıcı",
         all: "Tümü",
         about: "Hakkımızda",
         brand: "Marka",
@@ -3141,6 +3207,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "הגדרה עם הסוכן שלך",
       copiedForAgent: "הועתק עבור הסוכן שלך",
       copyFailed: "ההעתקה נכשלה. אפשר לנסות שוב.",
+      usedBy: "הצטרפו ליותר מ-13,000 אנשי מקצוע, כולל אנשים מ:",
     },
     selfHost: {
       heading: "באירוח עצמי",
@@ -3221,7 +3288,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "אפשר להשתמש במנוי Claude Pro/Max או ChatGPT Plus/Pro שלי?",
           answer:
-            "כן. התחברו עם ChatGPT בתוכנית מתאימה. כדי להשתמש ב-Claude Pro או Max, ארחו את Rakazo מקוד המקור לשימושכם בלבד והריצו אותו דרך ה-CLI הרשמי של Claude Code, מחובר לחשבון שלכם. אפשר גם לחבר מפתח API. פרטים נוספים בעמוד Model subscriptions בתיעוד.",
+            "כן. בהגדרות המודלים של Rakazo, התחברו עם תוכנית Claude Pro או Max, או עם תוכנית ChatGPT מתאימה. אפשר גם לחבר מפתח API. לפרטים, ראו את Model subscriptions בתיעוד.",
         },
         {
           question: "אפשר להריץ מודל מקומי?",
@@ -3237,7 +3304,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "קוד פתוח",
-      copy: "Apache-2.0. אפשר להריץ, לשנות ולהתאים לעצמך.",
+      copy: "Apache-2.0, חינם גם לשימוש מסחרי. אפשר להריץ, לשנות ולהתאים לעצמך.",
       starOnGithub: "סימון בכוכב ב-GitHub",
       readTheDocs: "לקריאת התיעוד",
       cloudTitle: "ענן",
@@ -3265,9 +3332,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         submitPlugin: "הגשת תוסף",
         enterprise: "ארגונים",
         alternatives: "חלופות",
+        marketplaces: "זירות מסחר",
+        marketplaceSelfHosted: "אירוח עצמי",
+        marketplaceHosted: "באירוח Rakazo",
         sandboxes: "ארגזי חול",
         integrationPlatforms: "פלטפורמות אינטגרציה",
         voiceProviders: "ספקי קול",
+        costCalculator: "מחשבון עלויות לסוכן AI",
         all: "הכול",
         about: "אודות",
         brand: "מותג",
@@ -3317,6 +3388,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "अपने एजेंट से सेट अप करें",
       copiedForAgent: "आपके एजेंट के लिए कॉपी किया गया",
       copyFailed: "कॉपी नहीं हो सका। फिर से कोशिश करें।",
+      usedBy: "13,000+ पेशेवरों से जुड़ें, जिनमें इन कंपनियों के लोग भी हैं:",
     },
     selfHost: {
       heading: "सेल्फ़-होस्टेड",
@@ -3403,7 +3475,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "क्या मेरा Claude Pro/Max या ChatGPT Plus/Pro सब्सक्रिप्शन इस्तेमाल हो सकता है?",
           answer:
-            "हाँ। योग्य प्लान के साथ ChatGPT से साइन इन करें। Claude Pro या Max इस्तेमाल करने के लिए Rakazo को सोर्स कोड से सिर्फ़ अपने लिए खुद होस्ट करें और अपने खाते से साइन इन किए गए आधिकारिक Claude Code CLI के ज़रिए चलाएँ। आप API कुंजी भी जोड़ सकते हैं। विवरण के लिए डॉक्स में Model subscriptions देखें।",
+            "हाँ। Rakazo की मॉडल सेटिंग्स में अपने Claude Pro या Max प्लान, या किसी योग्य ChatGPT प्लान से साइन इन करें। आप API कुंजी भी जोड़ सकते हैं। विवरण के लिए डॉक्स में Model subscriptions देखें।",
         },
         {
           question: "क्या लोकल मॉडल चलाया जा सकता है?",
@@ -3419,7 +3491,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "ओपन सोर्स",
-      copy: "Apache-2.0. इसे चलाएं, बदलें, अपने हिसाब से बनाएं।",
+      copy: "Apache-2.0, व्यावसायिक उपयोग के लिए भी मुफ़्त। इसे चलाएं, बदलें, अपने हिसाब से बनाएं।",
       starOnGithub: "GitHub पर स्टार करें",
       readTheDocs: "दस्तावेज़ पढ़ें",
       cloudTitle: "क्लाउड",
@@ -3447,9 +3519,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         submitPlugin: "प्लगइन सबमिट करें",
         enterprise: "एंटरप्राइज़",
         alternatives: "विकल्प",
+        marketplaces: "मार्केटप्लेस",
+        marketplaceSelfHosted: "स्वयं होस्ट किया गया",
+        marketplaceHosted: "Rakazo पर होस्ट किया गया",
         sandboxes: "सैंडबॉक्स",
         integrationPlatforms: "इंटीग्रेशन प्लेटफ़ॉर्म",
         voiceProviders: "वॉइस प्रदाता",
+        costCalculator: "AI एजेंट लागत कैलकुलेटर",
         all: "सभी",
         about: "हमारे बारे में",
         brand: "ब्रांड",
@@ -3499,6 +3575,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "用你的代理程式設定",
       copiedForAgent: "已為你的代理程式複製",
       copyFailed: "複製失敗，請重試。",
+      usedBy: "加入 13,000+ 位專業人士，其中包括來自以下公司的人：",
     },
     selfHost: {
       heading: "自行託管",
@@ -3565,7 +3642,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "可以用我的 Claude Pro/Max 或 ChatGPT Plus/Pro 訂閱嗎？",
           answer:
-            "可以。使用符合資格的方案登入 ChatGPT。若要使用 Claude Pro 或 Max，請從原始碼自行託管僅供你本人使用的 Rakazo，並透過以你的帳號登入的官方 Claude Code CLI 執行。你也可以連接 API 金鑰。詳情請見文件中的 Model subscriptions。",
+            "可以。在 Rakazo 的模型設定中，以你的 Claude Pro 或 Max 方案，或符合資格的 ChatGPT 方案登入。你也可以連接 API 金鑰。詳情請見文件中的 Model subscriptions。",
         },
         {
           question: "可以執行本機模型嗎？",
@@ -3581,7 +3658,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "開源",
-      copy: "Apache-2.0。自由執行、修改，打造成你要的樣子。",
+      copy: "Apache-2.0，可免費商用。自由執行、修改，打造成你要的樣子。",
       starOnGithub: "在 GitHub 上加星號",
       readTheDocs: "閱讀說明文件",
       cloudTitle: "雲端",
@@ -3609,9 +3686,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         submitPlugin: "提交外掛",
         enterprise: "企業版",
         alternatives: "替代方案",
+        marketplaces: "雲端市集",
+        marketplaceSelfHosted: "自行託管",
+        marketplaceHosted: "由 Rakazo 託管",
         sandboxes: "沙箱",
         integrationPlatforms: "整合平台",
         voiceProviders: "語音服務商",
+        costCalculator: "AI 代理程式費用計算機",
         all: "全部",
         about: "關於我們",
         brand: "品牌",

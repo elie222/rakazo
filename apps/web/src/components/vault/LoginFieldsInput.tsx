@@ -1,9 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { LoginFieldInput } from "@rakazo/contracts";
 import { LOGIN_FIELD_LIMIT } from "@rakazo/contracts";
-import { Button, Input, Label, Toggle } from "@rakazo/ui-web";
+import { Button, Field, FieldLabel, Input, Toggle } from "@rakazo/ui-web";
 import { Lock, LockOpen, Plus, X } from "lucide-react";
 import { useId } from "react";
+import { passwordManagerIgnore } from "./password-manager-ignore";
 
 /**
  * Whether a login value is hidden: a hidden one stays masked and is typed only into password
@@ -25,7 +26,6 @@ function HiddenToggle({
   return (
     <>
       <Toggle
-        size="sm"
         pressed={hidden}
         disabled={disabled}
         aria-label={t`Hidden`}
@@ -61,6 +61,7 @@ function ValueInput({
       type={field.hidden ? "password" : "text"}
       // "off" is ignored for username-like fields; this stops browsers saving the login.
       autoComplete="new-password"
+      {...passwordManagerIgnore}
       spellCheck={false}
       disabled={disabled}
       value={field.value}
@@ -95,16 +96,17 @@ export function LoginFieldsInput({
     return (
       <div className="flex flex-col gap-3" data-testid="login-fields">
         {fields.map((field, index) => (
-          <div key={field.label} className="flex flex-col gap-1.5" data-testid="login-field">
-            <Label htmlFor={`${ids}-${index}`} className="text-body-sm text-muted-foreground">
+          <Field key={field.label} data-testid="login-field">
+            <FieldLabel htmlFor={`${ids}-${index}`}>
               {displayLabels?.[index] ?? field.label}
-            </Label>
+            </FieldLabel>
             <div className="flex items-center gap-1.5">
               <Input
                 id={`${ids}-${index}`}
                 className="w-full"
                 type={field.hidden ? "password" : "text"}
                 autoComplete="new-password"
+                {...passwordManagerIgnore}
                 spellCheck={false}
                 disabled={disabled}
                 value={field.value}
@@ -117,7 +119,7 @@ export function LoginFieldsInput({
                 onChange={(hidden) => update(index, { hidden })}
               />
             </div>
-          </div>
+          </Field>
         ))}
       </div>
     );
@@ -131,6 +133,7 @@ export function LoginFieldsInput({
               aria-label={t`Label`}
               placeholder={t`Label`}
               autoComplete="off"
+              {...passwordManagerIgnore}
               spellCheck={false}
               disabled={disabled}
               value={field.label}
@@ -156,7 +159,7 @@ export function LoginFieldsInput({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 aria-label={t`Remove`}
                 aria-describedby={`${ids}-${index}-label`}
                 className="shrink-0 text-muted-foreground"

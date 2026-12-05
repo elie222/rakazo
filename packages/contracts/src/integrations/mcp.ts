@@ -179,6 +179,8 @@ export const McpSourcePresetSchema = z.object({
   /** The server signs the person in itself (OAuth), so no token is asked for. Otherwise
    * the preset connects with a bearer token. */
   signIn: z.boolean().optional(),
+  featured: z.boolean().optional(),
+  credentialHelpUrl: z.url({ protocol: /^https$/ }).optional(),
 });
 export type McpSourcePreset = z.infer<typeof McpSourcePresetSchema>;
 
@@ -196,10 +198,12 @@ const McpServerBaseInput = z.object({
 const McpOAuthClientFields = {
   clientId: z.string().trim().min(1).max(512),
   clientSecret: z.string().min(1).max(4096).optional(),
-  /** Space-separated scopes to request. Empty: the server's advertised scopes. */
+  /** Space-separated scopes to request. Empty: the server's advertised scopes. Left out of an
+   * update resending the stored client ID: its stored scope, which clients never read back. */
   scope: z.string().trim().max(2000).optional(),
   /** Extra authorization request parameters in query-string form, e.g. Google's
-   * `access_type=offline&prompt=consent` for a refresh token. */
+   * `access_type=offline&prompt=consent` for a refresh token. Kept like `scope` when left out of
+   * an update resending the stored client ID. */
   authorizationParams: z
     .string()
     .trim()
@@ -214,6 +218,34 @@ const McpOAuthClientFields = {
     }, "Extra authorization parameters cannot set the OAuth flow's own parameters")
     .optional(),
 };
+/**
+ * A deployment-wide OAuth client as an admin sees it. Its secret never comes back, only whether
+ * one is saved.
+ */
+export const McpDefaultOAuthClientSchema = z.object({
+  /** The authorization server's issuer URL the client is registered with. */
+  issuer: z.string(),
+  clientId: z.string(),
+  secretSaved: z.boolean(),
+  /** Origins of the MCP servers allowed to sign in with it. */
+  servers: z.array(z.string()),
+  scope: z.string().nullable(),
+  authorizationParams: z.string().nullable(),
+});
+export type McpDefaultOAuthClient = z.infer<typeof McpDefaultOAuthClientSchema>;
+export const McpDefaultOAuthClientsSchema = z.object({
+  clients: z.array(McpDefaultOAuthClientSchema),
+  /** Nothing is saved here, so clients set in the server's environment apply. */
+  fromEnvironment: z.boolean(),
+});
+export type McpDefaultOAuthClients = z.infer<typeof McpDefaultOAuthClientsSchema>;
+/** Adds a client, or replaces the one saved for the same issuer. */
+export const McpDefaultOAuthClientInput = z.object({
+  issuer: McpRemoteEndpointSchema,
+  ...McpOAuthClientFields,
+  servers: z.array(McpRemoteEndpointSchema).min(1).max(100),
+});
+export type McpDefaultOAuthClientInput = z.infer<typeof McpDefaultOAuthClientInput>;
 /** A client registered with the server's OAuth provider out of band, for
  * providers without dynamic client registration. On update, omit it to keep
  * the stored client and send null to remove it. A remote server discovers its
@@ -286,6 +318,7 @@ export const McpServerSchema = z.object({
   description: z.string(),
   transport: McpTransportSchema,
   endpoint: z.string().url().nullable(),
+  logo: z.string().nullable().optional(),
   command: z.string().nullable(),
   /** Arguments are stored encrypted and never returned. */
   hasArgs: z.boolean(),
@@ -297,6 +330,8 @@ export const McpServerSchema = z.object({
   oauthStatus: z.enum(["none", "connected", "reconnect"]),
   /** The pre-registered OAuth client, when one is configured. Its secret is never returned. */
   oauthClientId: z.string().nullable(),
+  /** The authorization server that client is bound to, once it is. */
+  oauthAuthorizationServer: z.string().nullable().optional(),
   health: McpServerHealthSchema,
   enabled: z.boolean(),
   /** Keep this server's tool results whole instead of cutting them to fit context. */
@@ -305,6 +340,10 @@ export const McpServerSchema = z.object({
   availability: SpaceAvailabilitySchema.optional(),
   /** Every agent can use it; when false, only the agents assigned to it. */
   allBots: z.boolean().optional(),
+  /** The organization owns it, so every member's agents in each of its Spaces can use it. */
+  organization: z.boolean().optional(),
+  /** The member can change or remove it: their own, or the organization's for its admins. */
+  manageable: z.boolean().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

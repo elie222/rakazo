@@ -22,11 +22,15 @@ export async function fetchArtifactBytes(
 export function downloadArtifactBytes(name: string, mimeType: string, bytes: Uint8Array): void {
   const blob = new Blob([new Uint8Array(bytes)], { type: mimeType });
   const url = URL.createObjectURL(blob);
+  downloadArtifactUrl(name, url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+export function downloadArtifactUrl(name: string, url: string): void {
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = name;
   anchor.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export async function downloadArtifact(

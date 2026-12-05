@@ -5,6 +5,8 @@ import { containsSecret, redactSecrets } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
+import type { Mock } from "vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   kickModelCredentialRefresh,
@@ -163,14 +165,6 @@ describe("model secrets", () => {
   });
   it("treats plaintext as an API key", () => {
     expect(parseModelSecret("sk-or-v1-abc")).toEqual({ kind: "api_key", key: "sk-or-v1-abc" });
-  });
-
-  it("round-trips an API key output limit", () => {
-    const parsed = parseModelSecret(
-      serializeModelSecret({ kind: "api_key", key: "sk-test-key", maxTokens: 8192 }),
-    );
-    expect(parsed).toEqual({ kind: "api_key", key: "sk-test-key", maxTokens: 8192 });
-    expect(secretValuesToRedact(parsed)).toEqual(["sk-test-key"]);
   });
 
   it("round-trips OAuth credentials", () => {
@@ -1623,33 +1617,41 @@ describe("PiOAuthLogins", () => {
     await logins.cancel(started.loginId, { userId: "u", spaceId: "w" });
   });
 
-  it("releases a pending manual-code prompt when the login is cancelled", async () => {
-    let promptSettled = false;
-    const logins = new PiOAuthLogins<string>(async (_provider, _type, interaction) => {
-      interaction.notify({
-        type: "auth_url",
-        url: "https://claude.ai/oauth/authorize?code=true",
-        instructions: "open",
+  it.each([false, true])(
+    "rejects a pending manual-code prompt after provider cleanup (shared signal: %s)",
+    async (sharedSignal) => {
+      const providerCleanup = vi.fn();
+      const promptRejected = vi.fn();
+      const logins = new PiOAuthLogins<string>(async (_provider, _type, interaction) => {
+        interaction.notify({
+          type: "auth_url",
+          url: "https://claude.ai/oauth/authorize?code=true",
+        });
+        interaction.signal?.addEventListener("abort", providerCleanup, { once: true });
+        await interaction
+          .prompt({
+            type: "manual_code",
+            message: "paste",
+            signal: sharedSignal ? interaction.signal : undefined,
+          })
+          .catch((error: unknown) => {
+            promptRejected(error);
+            throw error;
+          });
+        return oauthCred();
       });
-      try {
-        await interaction.prompt({ type: "manual_code", message: "paste" });
-      } finally {
-        promptSettled = true;
-      }
-      return oauthCred();
-    });
-    const started = await logins.begin({
-      userId: "u",
-      spaceId: "w",
-      provider: "anthropic",
-      persist: keep,
-    });
+      const actor = { userId: "u", spaceId: "w" };
+      const persist = vi.fn(keep);
+      const started = await logins.begin({ ...actor, provider: "anthropic", persist });
 
-    await logins.cancel(started.loginId, { userId: "u", spaceId: "w" });
-    await flushMicrotasks();
+      await logins.cancel(started.loginId, actor);
+      await flushMicrotasks();
 
-    expect(promptSettled).toBe(true);
-  });
+      expect(providerCleanup).toHaveBeenCalledTimes(1);
+      expect(promptRejected).toHaveBeenCalledExactlyOnceWith(new Error("Sign-in cancelled."));
+      expect(persist).not.toHaveBeenCalled();
+    },
+  );
 
   it("honors provider cancellation of a manual-code prompt", async () => {
     const promptAbort = new AbortController();
@@ -1679,9 +1681,39 @@ describe("PiOAuthLogins", () => {
     expect(promptSettled).toBe(true);
     await expect(logins.complete(started.loginId, actor)).resolves.toEqual({
       status: "error",
-      error: "Callback completed elsewhere",
+      error: "Sign-in failed. Start again.",
       provider: "anthropic",
     });
+  });
+
+  it("shows a fixed message for a provider failure and keeps the provider's words out", async () => {
+    const ended: PiOAuthEnded[] = [];
+    const logins = new PiOAuthLogins<string>(
+      async (_provider, _type, interaction) => {
+        interaction.notify({
+          type: "device_code",
+          userCode: "ABCD-1234",
+          verificationUri: "https://example.com/device",
+        });
+        await flushMicrotasks();
+        throw new Error("Device auth failed with status 503: <html>upstream trace 7f3a</html>");
+      },
+      undefined,
+      (end) => ended.push(end),
+    );
+    const actor = { userId: "u", spaceId: "w" };
+    const started = await logins.begin({
+      ...actor,
+      provider: CHATGPT_OAUTH_PROVIDER,
+      persist: keep,
+    });
+    await flushMicrotasks();
+
+    await expect(logins.complete(started.loginId, actor)).resolves.toMatchObject({
+      status: "error",
+      error: "Sign-in is unavailable right now. Try again in a minute.",
+    });
+    expect(ended).toMatchObject([{ reason: "provider_refused", errorClass: "unavailable" }]);
   });
 
   it("rejects non-HTTPS authorization URLs", async () => {
@@ -1798,6 +1830,38 @@ describe("PiOAuthLogins", () => {
       provider: CHATGPT_OAUTH_PROVIDER,
     });
     expect((await logins.complete(started.loginId, actor)).status).toBe("error");
+  });
+
+  it("keeps a device-code sign-in the app left, and saves it with the person's choices", async () => {
+    const control = createControlledOAuthLogins();
+    const actor = { userId: "owner", spaceId: "workspace" };
+    const saved: PiOAuthConnected[] = [];
+    const started = await control.logins.begin({
+      ...actor,
+      provider: CHATGPT_OAUTH_PROVIDER,
+      makeDefault: true,
+      settingsScope: "space",
+      persist: async (login) => {
+        saved.push(login);
+        return login.credential.access;
+      },
+    });
+
+    await control.logins.cancel(started.loginId, actor, "left");
+    control.resolve(0, oauthCred({ access: "approved-after-leaving" }));
+    await flushMicrotasks();
+
+    expect(saved).toEqual([
+      expect.objectContaining({
+        credential: expect.objectContaining({ access: "approved-after-leaving" }),
+        makeDefault: true,
+        settingsScope: "space",
+      }),
+    ]);
+    await expect(control.logins.complete(started.loginId, actor)).resolves.toEqual({
+      status: "connected",
+      provider: CHATGPT_OAUTH_PROVIDER,
+    });
   });
 
   it("only lets the owning user and workspace cancel a login", async () => {
@@ -2281,6 +2345,7 @@ describe("PiOAuthLogins across API processes", () => {
     error: string | null;
     result: unknown;
     leaseExpiresAt: Date | null;
+    leftAt?: Date | null;
     createdAt: Date;
   };
   type HandoffStore = ConstructorParameters<typeof PiOAuthLogins>[1];
@@ -2418,57 +2483,83 @@ describe("PiOAuthLogins across API processes", () => {
   });
 
   it("finishes a sign-in on the API process that receives the code", async () => {
-    const { rows, store, secrets } = handoffStore();
-    const before = apiProcess(store);
-    const started = await before.logins.begin({
-      ...member,
-      provider: "anthropic",
-      modelId: "claude-model",
-      label: "Claude",
-      codePage: true,
-      persist: keep,
-    });
-    const row = rows.get(started.loginId);
-    expect(row).toMatchObject({ ...member, provider: "anthropic", leaseExpiresAt: null });
-    expect(secrets.put).toHaveBeenCalledWith(expect.any(String), expect.anything(), {
-      recordId: started.loginId,
-      ephemeral: true,
-    });
-    // A deploy replaces the process that started the sign-in.
-    await before.logins.abortAll();
-    expect(rows.get(started.loginId)?.status).toBe("pending");
+    const previousLogger = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      const { rows, store, secrets } = handoffStore();
+      const before = apiProcess(store);
+      const started = await before.logins.begin({
+        ...member,
+        provider: "anthropic",
+        modelId: "claude-model",
+        label: "Claude",
+        codePage: true,
+        persist: keep,
+      });
+      const row = rows.get(started.loginId);
+      expect(row).toMatchObject({ ...member, provider: "anthropic", leaseExpiresAt: null });
+      expect(secrets.put).toHaveBeenCalledWith(expect.any(String), expect.anything(), {
+        recordId: started.loginId,
+        ephemeral: true,
+      });
+      // A deploy replaces the process that started the sign-in.
+      await before.logins.abortAll();
+      expect(rows.get(started.loginId)?.status).toBe("pending");
 
-    const after = apiProcess(store);
-    const saved: PiOAuthConnected[] = [];
-    await expect(
-      after.logins.submit(started.loginId, member, "the-code", async (login) => {
-        saved.push(login);
-        return login.credential.access;
-      }),
-    ).resolves.toEqual({ ok: true });
-    await flushMicrotasks();
-    const stored = JSON.parse(await secrets.load(row?.ciphertext ?? "")) as { verifier: string };
-    expect(stored.verifier).toEqual(expect.any(String));
-    expect(after.seen).toEqual([{ verifier: stored.verifier, code: "the-code" }]);
-    expect(saved).toEqual([
-      expect.objectContaining({ provider: "anthropic", modelId: "claude-model", label: "Claude" }),
-    ]);
+      const after = apiProcess(store);
+      const saved: PiOAuthConnected[] = [];
+      await expect(
+        after.logins.submit(started.loginId, member, "the-code", async (login) => {
+          saved.push(login);
+          return login.credential.access;
+        }),
+      ).resolves.toEqual({ ok: true });
+      await flushMicrotasks();
+      const stored = JSON.parse(await secrets.load(row?.ciphertext ?? "")) as { verifier: string };
+      expect(stored.verifier).toEqual(expect.any(String));
+      expect(after.seen).toEqual([{ verifier: stored.verifier, code: "the-code" }]);
+      expect(saved).toEqual([
+        expect.objectContaining({
+          provider: "anthropic",
+          modelId: "claude-model",
+          label: "Claude",
+        }),
+      ]);
 
-    // Any process reports and finishes it.
-    const elsewhere = apiProcess(store);
-    await expect(elsewhere.logins.complete(started.loginId, member)).resolves.toEqual({
-      status: "connected",
-      provider: "anthropic",
-    });
-    await expect(elsewhere.logins.finish(started.loginId, member)).resolves.toEqual({
-      status: "connected",
-      value: "exchanged-the-code",
-      provider: "anthropic",
-    });
-    expect(rows.size).toBe(0);
-    await expect(
-      apiProcess(store).logins.submit(started.loginId, member, "the-code", keep),
-    ).rejects.toThrow(/not found/);
+      // Any process reports and finishes it.
+      const elsewhere = apiProcess(store);
+      await expect(elsewhere.logins.complete(started.loginId, member)).resolves.toEqual({
+        status: "connected",
+        provider: "anthropic",
+      });
+      await expect(elsewhere.logins.finish(started.loginId, member)).resolves.toEqual({
+        status: "connected",
+        value: "exchanged-the-code",
+        provider: "anthropic",
+      });
+      const trace = sink.events.filter((event) => event.message === "model sign-in lifecycle");
+      expect(trace.map((event) => event["model.sign_in.stage"])).toEqual([
+        "started",
+        "authorization_ready",
+        "resumed",
+        "code_submitted",
+        "authorized",
+        "saving",
+        "connected",
+      ]);
+      expect(new Set(trace.map((event) => event["model.sign_in.id"]))).toEqual(
+        new Set([started.loginId]),
+      );
+      expect(JSON.stringify(trace)).not.toContain(stored.verifier);
+      expect(JSON.stringify(trace)).not.toContain("the-code");
+      expect(rows.size).toBe(0);
+      await expect(
+        apiProcess(store).logins.submit(started.loginId, member, "the-code", keep),
+      ).rejects.toThrow(/not found/);
+    } finally {
+      installLogger(previousLogger);
+    }
   });
 
   it("only hands a sign-in to the member who started it", async () => {
@@ -2515,6 +2606,35 @@ describe("PiOAuthLogins across API processes", () => {
     });
   });
 
+  it.each([
+    ["the app's reason", "left"],
+    ["a shutdown", "interrupted"],
+  ] as const)(
+    "reports a sign-in stopped before its row was stored with why it stopped: %s",
+    async (_case, expected) => {
+      const { store } = handoffStore();
+      const create = (store as unknown as { prisma: { modelOAuthSession: { create: Mock } } })
+        .prisma.modelOAuthSession.create;
+      const stored = create.getMockImplementation()!;
+      const held = deferred<void>();
+      create.mockImplementationOnce(async (args: unknown) => {
+        await held.promise;
+        return stored(args);
+      });
+      const ended: PiOAuthEnded[] = [];
+      const process = apiProcess(store, ended);
+      const started = process.logins.begin({ ...member, provider: "anthropic", persist: keep });
+      await vi.waitFor(() => expect(create).toHaveBeenCalledOnce());
+      const loginId = (create.mock.calls[0]![0] as { data: { id: string } }).data.id;
+      if (expected === "left") await process.logins.cancel(loginId, member, "left");
+      else await process.logins.abortAll();
+      held.resolve();
+      await started;
+
+      expect(ended.map((end) => end.reason)).toEqual([expected]);
+    },
+  );
+
   it("reports a sign-in another process cancels once, and not again when it runs out", async () => {
     vi.useFakeTimers();
     const { store } = handoffStore();
@@ -2547,7 +2667,7 @@ describe("PiOAuthLogins across API processes", () => {
     ]);
   });
 
-  it("reports a stored sign-in nobody finished in time as timed out", async () => {
+  it("reports a stored sign-in nobody finished in time as timed out, and says it expired", async () => {
     vi.useFakeTimers();
     const { rows, store } = handoffStore();
     const ended: PiOAuthEnded[] = [];
@@ -2560,10 +2680,19 @@ describe("PiOAuthLogins across API processes", () => {
     await vi.advanceTimersByTimeAsync(started.expiresInSeconds * 1000);
 
     expect(ended.map((end) => end.reason)).toEqual(["timed_out"]);
+    const after = apiProcess(store);
+    await expect(after.logins.submit(started.loginId, member, "the-code", keep)).rejects.toThrow(
+      "This code expired. Start again.",
+    );
+    await expect(after.logins.complete(started.loginId, member)).resolves.toMatchObject({
+      status: "error",
+      error: "This code expired. Start again.",
+    });
     expect(rows.has(started.loginId)).toBe(false);
+    expect(after.seen).toEqual([]);
   });
 
-  it("does not resume an expired sign-in", async () => {
+  it("does not resume an expired sign-in, and says it expired", async () => {
     const { rows, store } = handoffStore();
     const started = await apiProcess(store).logins.begin({
       ...member,
@@ -2574,7 +2703,7 @@ describe("PiOAuthLogins across API processes", () => {
     if (row) row.createdAt = new Date(Date.now() - 16 * 60_000);
     const after = apiProcess(store);
     await expect(after.logins.submit(started.loginId, member, "the-code", keep)).rejects.toThrow(
-      /not found/,
+      "This code expired. Start again.",
     );
     expect(after.seen).toEqual([]);
   });
@@ -2603,8 +2732,12 @@ describe("PiOAuthLogins across API processes", () => {
       provider: "anthropic",
       persist: keep,
     });
-    await local.logins.cancelProvider({ userId: "u", provider: "anthropic" });
+    const ended: PiOAuthEnded[] = [];
+    await apiProcess(store, ended).logins.cancelProvider({ userId: "u", provider: "anthropic" });
     expect(rows.has(elsewhere.loginId)).toBe(false);
+    expect(ended).toEqual([
+      expect.objectContaining({ provider: "anthropic", reason: "cancelled" }),
+    ]);
   });
 
   it("cancels a sign-in another process started", async () => {
@@ -2704,6 +2837,56 @@ describe("PiOAuthLogins across API processes", () => {
     expect(a.stopped).toBe(true);
   });
 
+  it("keeps a device-code sign-in the app left through another process, and saves it", async () => {
+    vi.useFakeTimers();
+    const { rows, store } = handoffStore();
+    const a = deviceCodeProcess(store);
+    const started = await a.logins.begin({
+      ...member,
+      provider: CHATGPT_OAUTH_PROVIDER,
+      persist: keep,
+    });
+
+    await deviceCodeProcess(store).logins.cancel(started.loginId, member, "left");
+    await vi.advanceTimersByTimeAsync(SIGN_IN_LEASE_RENEW_MS);
+    expect(a.stopped).toBe(false);
+    a.answer(oauthCred({ access: "approved-after-leaving" }));
+
+    await vi.waitFor(() =>
+      expect(rows.get(started.loginId)).toMatchObject({
+        status: "connected",
+        result: "approved-after-leaving",
+        leftAt: expect.any(Date),
+      }),
+    );
+    await a.logins.abortAll();
+  });
+
+  it("reports a device-code sign-in left through another process as left when it runs out", async () => {
+    vi.useFakeTimers();
+    const { store } = handoffStore();
+    const ended: PiOAuthEnded[] = [];
+    const a = new PiOAuthLogins<string>(
+      async (_provider, _type, interaction) => {
+        interaction.notify({
+          type: "device_code",
+          userCode: "CODE",
+          verificationUri: "https://auth.openai.com/codex/device",
+          expiresInSeconds: 60,
+        });
+        return new Promise<never>(() => {});
+      },
+      store,
+      (end) => ended.push(end),
+    );
+    const started = await a.begin({ ...member, provider: CHATGPT_OAUTH_PROVIDER, persist: keep });
+
+    await deviceCodeProcess(store).logins.cancel(started.loginId, member, "left");
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(ended.map((end) => end.reason)).toEqual(["left"]);
+  });
+
   it("does not save a sign-in cancelled elsewhere before its owner noticed", async () => {
     const { store } = handoffStore();
     const a = deviceCodeProcess(store);
@@ -2792,7 +2975,7 @@ describe("PiOAuthLogins across API processes", () => {
     expect(save.saved).toEqual(["access-token"]);
   });
 
-  it("drops an expired device-code sign-in at once on every process", async () => {
+  it("ends an expired device-code sign-in at once on every process, and says it expired", async () => {
     vi.useFakeTimers();
     const { rows, store } = handoffStore();
     const a = deviceCodeProcess(store);
@@ -2803,10 +2986,11 @@ describe("PiOAuthLogins across API processes", () => {
     });
     await vi.advanceTimersByTimeAsync(15 * 60_000 + 1);
     expect(a.stopped).toBe(true);
-    expect(rows.has(started.loginId)).toBe(false);
+    expect(rows.get(started.loginId)?.status).toBe("failed");
     await expect(
       deviceCodeProcess(store).logins.complete(started.loginId, member),
-    ).resolves.toMatchObject({ status: "error", error: expect.stringMatching(/not found/) });
+    ).resolves.toMatchObject({ status: "error", error: "This code expired. Start again." });
+    expect(rows.has(started.loginId)).toBe(false);
   });
 
   it("lets a save under way finish before shutdown completes", async () => {

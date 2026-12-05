@@ -15,16 +15,26 @@ import type {
   ScreenRequest,
   ScreenSession,
   TerminalRequest,
+  WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import {
   INVALID_BROWSER_REQUEST,
   SandboxDamagedError,
   SandboxFileTooLargeError,
   SandboxRequestRejectedError,
+  SandboxUnavailableError,
   SandboxUnresponsiveError,
+  WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
 import { COMPUTER_UNRESPONSIVE_ERROR } from "@rakazo/contracts";
-import { cancelResponseBody, ResponseTooLargeError, requestDeadline } from "@rakazo/core";
+import {
+  cancelResponseBody,
+  deadlineSignal,
+  errorCode,
+  readErrorTextWithin,
+  readResponseWithin,
+  requestDeadline,
+} from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { resolveSupervisorToken } from "@rakazo/core/node/secrets-guard";
 import { outgoingCorrelationHeaders } from "@rakazo/logging";
@@ -42,7 +52,7 @@ import {
   workspaceCwd,
 } from "../../../computers/screens/computer-support.js";
 import { shouldSkipPortableWorkspaceFile } from "../../../storage/workspace-save-policy.js";
-import { readBodyCapped, withAbort } from "../../../web/web-ssrf.js";
+import { withAbort } from "../../../web/web-ssrf.js";
 
 export const MAX_SANDBOX_ERROR_RESPONSE_BYTES = 8 * 1024;
 export const MAX_SANDBOX_SUCCESS_RESPONSE_BYTES = 16 * 1024 * 1024;
@@ -56,23 +66,35 @@ const SANDBOX_ERROR_RESPONSE_TIMEOUT_MS = 1_000;
 function unwritableHome() {
   return new SandboxDamagedError({ cause: new Error("the computer cannot write its home folder") });
 }
+
+// Failures before a connection to the supervisor existed: the request never reached it.
+const UNSENT_CODES = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+function neverReachedSupervisor(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; current instanceof Error && depth < 3; depth += 1) {
+    const code = errorCode(current);
+    if (typeof code === "string" && UNSENT_CODES.has(code)) return true;
+    current = current.cause;
+  }
+  return false;
+}
 const SANDBOX_SUCCESS_RESPONSE_TIMEOUT_MS = 30_000;
 
 async function safeBody(res: Response, signal?: AbortSignal): Promise<string> {
-  const declared = Number(res.headers.get("content-length") ?? 0);
-  if (Number.isFinite(declared) && declared > MAX_SANDBOX_ERROR_RESPONSE_BYTES) {
-    cancelResponseBody(res);
-    return "";
-  }
-  try {
-    const readSignal = signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(SANDBOX_ERROR_RESPONSE_TIMEOUT_MS)])
-      : AbortSignal.timeout(SANDBOX_ERROR_RESPONSE_TIMEOUT_MS);
-    const bytes = await readBodyCapped(res, MAX_SANDBOX_ERROR_RESPONSE_BYTES, readSignal);
-    return new TextDecoder().decode(bytes).slice(0, 200);
-  } catch {
-    return "";
-  }
+  const text = await readErrorTextWithin(res, {
+    maxBytes: MAX_SANDBOX_ERROR_RESPONSE_BYTES,
+    timeoutMs: SANDBOX_ERROR_RESPONSE_TIMEOUT_MS,
+    signal,
+  });
+  return text.slice(0, 200);
 }
 
 async function readSandboxJson<T>(
@@ -80,24 +102,11 @@ async function readSandboxJson<T>(
   signal: AbortSignal,
   maxBytes = MAX_SANDBOX_SUCCESS_RESPONSE_BYTES,
 ): Promise<T> {
-  const declared = Number(res.headers.get("content-length") ?? 0);
-  if (Number.isFinite(declared) && declared > maxBytes) {
-    cancelResponseBody(res);
-    throw new Error(`sandbox response exceeds ${maxBytes} bytes`);
-  }
-  const readSignal = AbortSignal.any([
-    signal,
-    AbortSignal.timeout(SANDBOX_SUCCESS_RESPONSE_TIMEOUT_MS),
-  ]);
-  let bytes: Uint8Array;
-  try {
-    bytes = await readBodyCapped(res, maxBytes, readSignal);
-  } catch (error) {
-    if (error instanceof ResponseTooLargeError) {
-      throw new Error(`sandbox response exceeds ${maxBytes} bytes`, { cause: error });
-    }
-    throw error;
-  }
+  const bytes = await readResponseWithin(res, {
+    maxBytes,
+    tooLargeMessage: `sandbox response exceeds ${maxBytes} bytes`,
+    signal: deadlineSignal(SANDBOX_SUCCESS_RESPONSE_TIMEOUT_MS, signal),
+  });
   return JSON.parse(new TextDecoder().decode(bytes)) as T;
 }
 
@@ -152,6 +161,19 @@ export class DockerSandboxProvider implements SandboxProvider {
     return `${this.supervisorUrl.replace(/\/$/, "")}${path}`;
   }
 
+  /**
+   * A request the supervisor never received means it is down or restarting, as it is for a
+   * moment when a release replaces it: an outage that runs wait out, not a failed computer.
+   */
+  private async send(path: string, init: RequestInit): Promise<Response> {
+    try {
+      return await fetch(this.url(path), init);
+    } catch (error) {
+      if (neverReachedSupervisor(error)) throw new SandboxUnavailableError({ cause: error });
+      throw error;
+    }
+  }
+
   private headers(context: AdapterContext, botId?: string) {
     return {
       authorization: `Bearer ${this.supervisorToken}`,
@@ -168,7 +190,7 @@ export class DockerSandboxProvider implements SandboxProvider {
     request: { botId: string; homePath: string; timezone?: string; language?: string },
     context: AdapterContext,
   ): Promise<ComputerRef> {
-    const res = await fetch(this.url("/computers"), {
+    const res = await this.send("/computers", {
       method: "POST",
       headers: { ...this.headers(context, request.botId), "content-type": "application/json" },
       body: JSON.stringify({
@@ -205,7 +227,7 @@ export class DockerSandboxProvider implements SandboxProvider {
 
   /** A command the computer never finished answering, unless the caller stopped waiting itself. */
   private unansweredCommand(computer: ComputerRef, error: unknown, callerSignal: AbortSignal) {
-    if (callerSignal.aborted) return error;
+    if (callerSignal.aborted || error instanceof SandboxUnavailableError) return error;
     this.stalls += 1;
     this.unresponsive.set(computer.id, this.stalls);
     return new SandboxUnresponsiveError(COMPUTER_UNRESPONSIVE_ERROR, { cause: error });
@@ -252,7 +274,8 @@ export class DockerSandboxProvider implements SandboxProvider {
     try {
       home = await this.checkHome(computer, { ...context, signal });
     } catch (error) {
-      if (isSandboxGoneError(error)) throw error;
+      // A supervisor that is down says nothing about the computer.
+      if (isSandboxGoneError(error) || error instanceof SandboxUnavailableError) throw error;
       throw new SandboxDamagedError({ cause: error });
     }
     if (!home.writable) throw unwritableHome();
@@ -287,7 +310,7 @@ export class DockerSandboxProvider implements SandboxProvider {
     const timeoutMs = boundedSandboxCommandTimeoutMs(request.timeoutMs);
     // The supervisor enforces timeoutMs; this only ends a command it never answers for.
     const streamSignal = AbortSignal.any([context.signal, AbortSignal.timeout(timeoutMs + 15_000)]);
-    const res = await fetch(this.url(`/computers/${computer.id}/exec`), {
+    const res = await this.send(`/computers/${computer.id}/exec`, {
       method: "POST",
       headers: { ...this.headers(context, computer.botId), "content-type": "application/json" },
       body: JSON.stringify({
@@ -616,8 +639,12 @@ export class DockerSandboxProvider implements SandboxProvider {
     if (!res.ok) throw new Error(`sandbox file write failed: ${res.status}`);
   }
 
-  async *exportWorkspace(computer: ComputerRef, context: AdapterContext) {
-    yield* this.walkWorkspace(computer, "", context);
+  async *exportWorkspace(
+    computer: ComputerRef,
+    context: AdapterContext,
+    limits?: WorkspaceExportLimits,
+  ) {
+    yield* this.walkWorkspace(computer, context, limits);
   }
 
   async importWorkspace(
@@ -700,35 +727,66 @@ export class DockerSandboxProvider implements SandboxProvider {
     throw new Error(`sandbox destroy failed: ${res.status} ${body}`.trim());
   }
 
-  private async *walkWorkspace(
+  /** Every file the export keeps, in walk order. */
+  private async *listWorkspace(
     computer: ComputerRef,
     directory: string,
     context: AdapterContext,
-  ): AsyncIterable<PortableFile> {
+  ): AsyncIterable<ComputerFileEntry> {
     const entries = (await this.listFiles(computer, directory, context)).filter(
       (entry) => !shouldSkipPortableWorkspaceFile(entry.path, entry.kind === "dir"),
     );
-    for (let index = 0; index < entries.length; ) {
-      const entry = entries[index]!;
-      if (entry.kind === "dir") {
-        yield* this.walkWorkspace(computer, entry.path, context);
-        index += 1;
-        continue;
-      }
-      const files = [];
-      while (index < entries.length && entries[index]?.kind === "file" && files.length < 8) {
-        files.push(entries[index]!);
-        index += 1;
-      }
-      const batch = await Promise.all(
-        files.map(async (file) => ({
+    for (const entry of entries) {
+      if (entry.kind === "dir") yield* this.listWorkspace(computer, entry.path, context);
+      else yield entry;
+    }
+  }
+
+  // Each listing and read is a command in the container, so with `limits` a home over them is
+  // refused from the listing alone instead of after copying gigabytes the save then throws away.
+  // The held listing is bounded by `maxFiles`; an export without limits streams as it lists.
+  private async *walkWorkspace(
+    computer: ComputerRef,
+    context: AdapterContext,
+    limits: WorkspaceExportLimits | undefined,
+  ): AsyncIterable<PortableFile> {
+    const listing = this.listWorkspace(computer, "", context);
+    if (!limits) {
+      yield* this.readWorkspaceFiles(computer, listing, context);
+      return;
+    }
+    const files: ComputerFileEntry[] = [];
+    let bytes = 0;
+    for await (const file of listing) {
+      files.push(file);
+      bytes += file.size;
+      if (files.length > limits.maxFiles) throw new WorkspaceTooLargeError("files");
+      if (bytes > limits.maxBytes) throw new WorkspaceTooLargeError("bytes");
+    }
+    yield* this.readWorkspaceFiles(computer, files, context);
+  }
+
+  private async *readWorkspaceFiles(
+    computer: ComputerRef,
+    files: AsyncIterable<ComputerFileEntry> | Iterable<ComputerFileEntry>,
+    context: AdapterContext,
+  ): AsyncIterable<PortableFile> {
+    const read = (batch: ComputerFileEntry[]) =>
+      Promise.all(
+        batch.map(async (file) => ({
           path: file.path,
           content: await this.readFile(computer, file.path, context),
           executable: file.executable,
         })),
       );
-      for (const file of batch) yield file;
+    let batch: ComputerFileEntry[] = [];
+    for await (const file of files) {
+      batch.push(file);
+      if (batch.length < 8) continue;
+      yield* await read(batch);
+      batch = [];
     }
+    yield* await read(batch);
   }
 }
 

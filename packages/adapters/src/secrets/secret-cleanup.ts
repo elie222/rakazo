@@ -126,6 +126,13 @@ const heldRef: Record<
         select: { computerProviderCipher: true },
       })
     )?.computerProviderCipher,
+  deployment_model: async (prisma) =>
+    (
+      await prisma.deploymentSettings.findUnique({
+        where: { id: "default" },
+        select: { deploymentModelCredentialCipher: true },
+      })
+    )?.deploymentModelCredentialCipher,
   purchase_request: async (prisma, recordId) =>
     (
       await prisma.purchase.findUnique({
@@ -207,7 +214,7 @@ async function deleteUnreferencedSecret(
     // A store can keep an entry under the record that wrote it. Another record's attempt is
     // refused the same way every time, so retrying it only repeats the refusal.
     getLogger().warn("secret cleanup cannot reach the entry under this record", {
-      "secret.kind": kind,
+      "cleanup.kind": kind,
     });
   }
   return "done";
@@ -278,7 +285,7 @@ export async function finishSecretCleanup(
   try {
     outcome = await deleteUnreferencedSecret(deps, cleanup);
   } catch (error) {
-    getLogger().error("secret cleanup failed; retrying", error, { "secret.kind": cleanup.kind });
+    getLogger().error("secret cleanup failed; retrying", error, { "cleanup.kind": cleanup.kind });
     // A backup already recorded still runs at its own time when this cannot reach the queue.
     await bestEffort("retry secret cleanup now", deps.jobs.enqueue(secretCleanupJob(cleanup)));
     return;
@@ -302,7 +309,7 @@ export async function cleanUpUnsavedSecret(
       await deps.jobs.enqueue(backupJob(cleanup));
     } catch (error) {
       getLogger().error("secret cleanup could not record its backup", error, {
-        "secret.kind": cleanup.kind,
+        "cleanup.kind": cleanup.kind,
       });
     }
   }
@@ -325,7 +332,7 @@ export async function retrySecretCleanup(
   try {
     await deleteUnreferencedSecret(deps, cleanup);
   } catch (error) {
-    getLogger().error("secret cleanup retry failed", error, { "secret.kind": cleanup.kind });
+    getLogger().error("secret cleanup retry failed", error, { "cleanup.kind": cleanup.kind });
     throw error;
   }
 }

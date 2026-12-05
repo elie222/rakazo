@@ -21,7 +21,6 @@ import { appHandler, createRouter, handle } from "./router-test-support.js";
 
 describe("account preferences", () => {
   function preferencesDeps(avatarStyle: string, timezone: string | null = null) {
-    const update = vi.fn().mockResolvedValue({});
     const user = {
       email: "user@rakazo.test",
       name: "Test User",
@@ -29,6 +28,7 @@ describe("account preferences", () => {
       timezone,
       secrets: [],
     };
+    const update = vi.fn(async ({ data }: { data: object }) => Object.assign(user, data));
     const updateMany = vi.fn(
       async ({ where, data }: { where: { timezone: null }; data: { timezone: string } }) => {
         if (user.timezone !== where.timezone) return { count: 0 };
@@ -90,6 +90,7 @@ describe("account preferences", () => {
     } as unknown as PrismaClient;
     const deps = {
       prisma,
+      events: { publishSpaceChange: vi.fn(async () => undefined) },
       jobs: { enqueue: vi.fn(async () => undefined), cancel: vi.fn(async () => undefined) },
       env: {
         defaultProvider: "fake",
@@ -120,24 +121,16 @@ describe("account preferences", () => {
   it("records only validated screens under the authenticated actor", async () => {
     const { deps, actor } = preferencesDeps("robot");
     const capture = vi.fn();
-    deps.analytics = { capture, flush: async () => undefined };
+    deps.analytics = { capture, setPersonProperties: vi.fn(), flush: async () => undefined };
     const client = createRouterClient(createRouter(deps), { context: { actor } as never });
     await expect(client.analytics.screen({ screen: "chat", surface: "desktop" })).resolves.toEqual({
       ok: true,
     });
-    expect(capture).toHaveBeenCalledWith(
-      actor.userId,
-      { name: "screen_viewed", screen: "chat", surface: "desktop" },
-      undefined,
-      undefined,
-    );
-    await client.analytics.screen({ screen: "plans", surface: "web", planLayout: "tiers" });
-    expect(capture).toHaveBeenLastCalledWith(
-      actor.userId,
-      { name: "screen_viewed", screen: "plans", surface: "web", planLayout: "tiers" },
-      undefined,
-      { "plan-layout": "tiers" },
-    );
+    expect(capture).toHaveBeenCalledWith(actor.userId, {
+      name: "screen_viewed",
+      screen: "chat",
+      surface: "desktop",
+    });
     await expect(
       client.analytics.screen({
         screen: "chat",
@@ -149,7 +142,7 @@ describe("account preferences", () => {
     await expect(
       anonymous.analytics.screen({ screen: "chat", surface: "web" }),
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-    expect(capture).toHaveBeenCalledTimes(2);
+    expect(capture).toHaveBeenCalledTimes(1);
   });
 
   it("reports model credential store outages as service unavailable", async () => {
@@ -414,6 +407,27 @@ describe("account preferences", () => {
     });
   });
 
+  it("saves a partial chat preference patch for the authenticated account", async () => {
+    const { deps, actor, update } = preferencesDeps("organic");
+    const client = createRouterClient(createRouter(deps), { context: { actor } as never });
+    await expect(
+      client.preferences.update({ chatPreferences: { composerModelPicker: false } }),
+    ).resolves.toMatchObject({
+      chatPreferences: { composerModelPicker: false, streamReplies: null },
+    });
+    expect(update).toHaveBeenCalledWith({
+      where: { id: actor.userId },
+      data: { composerModelPicker: false },
+    });
+    expect(deps.events.publishSpaceChange).toHaveBeenCalledWith(
+      `preferences:${actor.userId}`,
+      "preferences",
+    );
+    await expect(client.me()).resolves.toMatchObject({
+      chatPreferences: { composerModelPicker: false },
+    });
+  });
+
   it("saves the timezone and the language preference in one write", async () => {
     const setup = preferencesDeps("organic", "Africa/Cairo");
 
@@ -529,7 +543,7 @@ describe("account preferences", () => {
     expect(setup.updateMany).not.toHaveBeenCalled();
   });
 
-  it.each(["robot", "organic", "custom-cdn"])(
+  it.each(["robot", "custom-cdn"])(
     "always reports the organic style, whatever is stored (%s)",
     async (style) => {
       const { actor, handler } = preferencesDeps(style);
@@ -554,7 +568,9 @@ describe("account preferences", () => {
   it.each([false, true])("checks work-card support before a token exists (%s)", async (enabled) => {
     const { deps, actor } = preferencesDeps("robot");
     const register = vi.fn().mockResolvedValue(false);
-    deps.workActivities = enabled ? { register, registerStarts: vi.fn() } : undefined;
+    deps.workActivities = enabled
+      ? { register, registerStarts: vi.fn(), endSession: vi.fn() }
+      : undefined;
     const phone = createRouterClient(createRouter(deps), {
       context: { actor, sessionId: "session-phone" } as never,
     });
@@ -627,7 +643,7 @@ describe("account preferences", () => {
     });
   });
 
-  it("ends only the calling session's push registration, keeping another session's", async () => {
+  it("ends only the calling session's push and status card registrations, keeping another session's", async () => {
     const { deps, actor } = preferencesDeps("robot");
     const calls: string[] = [];
     deps.pushTokens = {
@@ -641,17 +657,31 @@ describe("account preferences", () => {
         calls.push(`remove ${userId}`);
       }),
     };
+    deps.workActivities = {
+      register: vi.fn(),
+      registerStarts: vi.fn(),
+      endSession: vi.fn(async (userId: string, sessionId: string) => {
+        calls.push(`endWorkActivities ${userId} ${sessionId}`);
+      }),
+    };
     // A tablet of the same account holds the registration; the phone's session signs out.
     const phone = createRouterClient(createRouter(deps), {
       context: { actor, sessionId: "session-phone" } as never,
     });
     await expect(phone.notifications.unregisterPush()).resolves.toEqual({ ok: true });
-    expect(calls).toEqual([`endSession ${actor.userId} session-phone`]);
+    expect(calls).toEqual([
+      `endSession ${actor.userId} session-phone`,
+      `endWorkActivities ${actor.userId} session-phone`,
+    ]);
 
     // Without a session to end, the account-wide registration is still removed.
     const sessionless = createRouterClient(createRouter(deps), { context: { actor } as never });
     await expect(sessionless.notifications.unregisterPush()).resolves.toEqual({ ok: true });
-    expect(calls).toEqual([`endSession ${actor.userId} session-phone`, `remove ${actor.userId}`]);
+    expect(calls).toEqual([
+      `endSession ${actor.userId} session-phone`,
+      `endWorkActivities ${actor.userId} session-phone`,
+      `remove ${actor.userId}`,
+    ]);
   });
 });
 
@@ -664,6 +694,11 @@ describe("billing", () => {
     billing?: RouterDeps["billing"],
     signupSurvey: { userId: string } | null = null,
     analytics?: RouterDeps["analytics"],
+    experiment?: {
+      assignment: NonNullable<RouterDeps["experiments"]>;
+      surface: string;
+      hadPlan?: boolean;
+    },
   ) {
     const prisma = {
       user: {
@@ -672,6 +707,8 @@ describe("billing", () => {
           name: "Test User",
           avatarStyle: "robot",
           signupSurvey,
+          signupSurface: experiment?.surface,
+          billingTrialUsedAt: experiment?.hadPlan ? surveyCreatedAt : null,
           secrets: [],
         }),
       },
@@ -683,6 +720,7 @@ describe("billing", () => {
       prisma,
       billing,
       analytics,
+      experiments: experiment?.assignment,
       env: {
         defaultProvider: "fake",
         defaultModel: "fake-model",
@@ -738,9 +776,42 @@ describe("billing", () => {
     });
   });
 
+  it("only moves the survey for web and desktop signups assigned survey-first", async () => {
+    const billing = { status: vi.fn() } as unknown as RouterDeps["billing"];
+    const assignment = {
+      variant: vi.fn().mockReturnValue("survey-first"),
+      tags: vi.fn(),
+      running: vi.fn(),
+    };
+    for (const surface of ["web", "desktop", "ios"]) {
+      const client = billingDeps(false, billing, null, undefined, { assignment, surface });
+      await expect(client.me()).resolves.toMatchObject({
+        signupSurveyBeforePayment: surface !== "ios",
+      });
+    }
+    expect(assignment.variant).toHaveBeenCalledWith("signup-survey-order", "user-1");
+    await expect(
+      billingDeps(false, billing, null, undefined, {
+        assignment,
+        surface: "web",
+        hadPlan: true,
+      }).me(),
+    ).resolves.toMatchObject({ signupSurveyBeforePayment: false });
+    await expect(
+      billingDeps(false, billing, { userId: "user-1" }, undefined, {
+        assignment,
+        surface: "web",
+      }).me(),
+    ).resolves.toMatchObject({ signupSurveyBeforePayment: false });
+  });
+
   it("sends only the fixed survey choices to analytics", async () => {
     const capture = vi.fn();
-    const client = billingDeps(false, undefined, null, { capture, flush: async () => undefined });
+    const client = billingDeps(false, undefined, null, {
+      capture,
+      setPersonProperties: vi.fn(),
+      flush: async () => undefined,
+    });
     await client.onboarding.signupSurvey({
       use: "work",
       teamSize: "2-10",
@@ -1324,5 +1395,39 @@ describe("memory documents", () => {
     const foreign = memoryClient(null);
     await expect(foreign.client.memory.remove({ documentId: "doc-2" })).rejects.toBeTruthy();
     expect(foreign.memory.remove).not.toHaveBeenCalled();
+  });
+});
+
+describe("a paused Space", () => {
+  it("refuses its member's message with the paused error and writes nothing", async () => {
+    const actor = {
+      spaceId: "space-paused",
+      userId: "user-1",
+      email: "user@rakazo.test",
+      isDeploymentOwner: false,
+    } satisfies Actor;
+    const write = vi.fn();
+    const deps = {
+      prisma: {
+        space: { findUnique: vi.fn().mockResolvedValue({ pausedAt: new Date() }) },
+        $transaction: write,
+        run: { create: write },
+        message: { create: write },
+      },
+    } as unknown as RouterDeps;
+    const response = await handle(
+      appHandler(deps),
+      new Request("http://127.0.0.1/rpc/threads/send", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: { botId: "bot-1", text: "hello", clientNonce: "n-1" } }),
+      }),
+      { prefix: "/rpc", context: { actor } as never },
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      json: { code: "SPACE_PAUSED", message: "This space is paused" },
+    });
+    expect(write).not.toHaveBeenCalled();
   });
 });

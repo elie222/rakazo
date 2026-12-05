@@ -58,6 +58,7 @@ import {
   modelProviderAllowed,
   modelProviderAllowlist,
 } from "./model-provider-allowlist.js";
+import { modelProviderDefinition } from "./model-provider-registry.js";
 import type { StoredModelSecret } from "./model-secret.js";
 import { parseModelSecret } from "./model-secret.js";
 import { connectionModelSettings } from "./model-settings.js";
@@ -156,6 +157,22 @@ export function defaultCatalogModelId(
     (item) => item.provider === canonicalPiProviderId(provider),
   );
   return usableModelId((entries.find((item) => item.recommended) ?? entries[0])?.id);
+}
+
+/**
+ * The model and effort a new subscription sign-in saves. Connect forms preselect the key
+ * default, so that untouched choice becomes the plan's default; another picked model stays.
+ */
+export function subscriptionSignInChoice(
+  provider: string,
+  modelId: string | undefined,
+  thinkingLevel: string | null | undefined,
+): { modelId: string | undefined; thinkingLevel: string | null | undefined } {
+  const definition = modelProviderDefinition(canonicalPiProviderId(provider));
+  const preset = definition?.subscriptionModel;
+  const untouched = !modelId || modelId === definition?.recommendedModel || modelId === preset?.id;
+  if (!preset || !untouched) return { modelId, thinkingLevel };
+  return { modelId: preset.id, thinkingLevel: thinkingLevel || preset.thinkingLevel };
 }
 
 /** A run pinned to a provider the user has no connection for. */
@@ -509,7 +526,11 @@ export function withLiveModelSettings(
     const secretId =
       auth.secretIdByModel[entry.provider]?.[entry.id] ?? auth.secretIdByProvider[entry.provider];
     const settings = secretId ? auth.modelSettingsBySecretId?.[secretId]?.[entry.id] : undefined;
-    const described = liveCatalogEntry(entry.provider, entry.id, settings);
+    const described = liveCatalogEntry(entry.provider, entry.id, {
+      ...settings,
+      images: settings?.images ?? entry.images,
+      reasoning: settings?.reasoning ?? entry.reasoning,
+    });
     return described
       ? {
           ...entry,
@@ -631,6 +652,8 @@ async function loadModelSecret(
 export type ConnectedModelResolution = {
   /** The connection a role row is pinned to; nothing else may serve it. */
   credentialId?: string | null;
+  /** A bot's connection: it serves the model when the member owns it, else selection runs as usual. */
+  preferredCredentialId?: string | null;
   hostedProvider?: string;
   codexCatalog?: CodexLiveCatalog;
   reads?: CatalogReads;
@@ -649,6 +672,15 @@ export async function findConnectedModelCredential(
 ): Promise<ModelCredential> {
   if (resolution.credentialId)
     return findModelCredentialById(prisma, actor, resolution.credentialId, provider);
+  if (resolution.preferredCredentialId) {
+    const preferred = await findModelCredentialById(
+      prisma,
+      actor,
+      resolution.preferredCredentialId,
+      provider,
+    );
+    if (preferred) return preferred;
+  }
   let selected = await findModelCredential(prisma, actor, provider, modelId);
   const replacement = resolution.replacement;
   if (
@@ -789,21 +821,31 @@ export async function validateBotModelChange(
     provider: string | null;
     model: string | null;
     thinkingLevel?: string | null;
-    current?: { provider: string | null; model: string | null };
+    /** The member's own connection to run the model on. */
+    credentialId?: string | null;
+    current?: { provider: string | null; model: string | null; credentialId?: string | null };
   },
 ): Promise<BotModelChangeResult> {
   const scope = { userId: input.userId, spaceId: input.spaceId };
   const { provider, model } = input;
-  const changing = provider !== input.current?.provider || model !== input.current?.model;
+  const credentialId = input.credentialId ?? null;
+  const changing =
+    provider !== input.current?.provider ||
+    model !== input.current?.model ||
+    credentialId !== (input.current?.credentialId ?? null);
   if (changing && provider && model) {
     if (!modelProviderAllowed(modelProviderAllowlist(), provider)) {
       return { ok: false, error: MODEL_PROVIDER_NOT_ALLOWED_ERROR };
     }
     const hosted =
-      Boolean(deps.hostedProvider) && (await hasHostedModelCredits(deps.prisma, scope, provider));
+      !credentialId &&
+      Boolean(deps.hostedProvider) &&
+      (await hasHostedModelCredits(deps.prisma, scope, provider));
     const credential = hosted
       ? null
-      : await findConnectedModelCredential(deps.prisma, deps.secretStore, scope, provider, model);
+      : await findConnectedModelCredential(deps.prisma, deps.secretStore, scope, provider, model, {
+          credentialId,
+        });
     if (!credential) {
       if (
         hosted &&
@@ -844,6 +886,7 @@ export async function validateBotModelChange(
         scope,
         provider,
         model,
+        { credentialId },
       );
       if (error) return { ok: false, error };
     } else if (!inCatalog && credential.defaultModel !== model) {
@@ -1061,6 +1104,8 @@ export type ModelChoice = {
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
+  /** The bot's preferred connection for its model. */
+  modelCredentialId?: string | null;
 };
 
 /**
@@ -1083,6 +1128,7 @@ export function runModelChoice(
     modelProvider: bot.modelProvider,
     modelId: bot.modelId,
     thinkingLevel: bot.thinkingLevel,
+    ...(bot.modelCredentialId ? { modelCredentialId: bot.modelCredentialId } : {}),
   };
 }
 

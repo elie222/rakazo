@@ -23,6 +23,7 @@ vi.mock("@lingui/core/macro", () => ({
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
   useLingui: () => ({
+    i18n: { locale: "en" },
     t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
   }),
 }));
@@ -31,6 +32,14 @@ let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // The product card row measures itself to place its arrows.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   window.matchMedia ??= ((query: string) => ({
     matches: false,
     media: query,
@@ -234,12 +243,15 @@ it("keeps an edit made after a save when the saved status arrives late", async (
       />,
     );
   act(() => render(draft));
-  const card = container.querySelector('[data-testid="skill-draft-card"]')!;
-  const button = () => card.querySelector("button")!;
+  const card = () => container.querySelector('[data-testid="skill-draft-card"]')!;
+  const button = () =>
+    [...card().querySelectorAll("button")].find((b) => /^Save/.test(b.textContent ?? ""))!;
   await act(async () => button().click());
   expect(button().textContent).toBe("Saved");
 
-  const input = card.querySelector("input")!;
+  const edit = () => [...card().querySelectorAll("button")].find((b) => b.textContent === "Edit")!;
+  act(() => edit().click());
+  let input = card().querySelector("input")!;
   const type = (value: string) =>
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
@@ -249,11 +261,14 @@ it("keeps an edit made after a save when the saved status arrives late", async (
   act(() => render({ ...draft, status: "saved" }));
 
   expect(input.value).toBe("Edited");
-  expect(button().textContent).toBe("Save");
+  expect(button().textContent).toBe("Save skill");
 
-  // A different skill always loads its own fields.
+  // A different skill loads its own fields and opens as its summary, not in the editor.
   act(() => render({ ...draft, skillId: "other", name: "Other" }));
-  expect(card.querySelector("input")!.value).toBe("Other");
+  expect(card().querySelector("input")).toBeNull();
+  act(() => edit().click());
+  input = card().querySelector("input")!;
+  expect(input.value).toBe("Other");
 
   // A second save is not undone when the first save's status arrives after it.
   await act(async () => button().click());
@@ -291,6 +306,25 @@ it("names someone else's message and keeps it on the people side", () => {
   expect(bubble.className).not.toContain("bg-chat-user");
 });
 
+function actionsLabel() {
+  return container
+    .querySelector('[role="group"][aria-label^="Message actions"]')
+    ?.getAttribute("aria-label");
+}
+
+it("names the sender in another person's message actions", () => {
+  renderAuthored(authored);
+
+  expect(actionsLabel()).toContain("Ana");
+});
+
+it("leaves my own message actions without a sender name", () => {
+  renderAuthored(authored, ana.id);
+
+  expect(actionsLabel()).toMatch(/^Message actions, /);
+  expect(actionsLabel()).not.toContain("Ana");
+});
+
 it("keeps my own message unnamed on the right", () => {
   const { bubble, row } = renderAuthored(authored, ana.id);
 
@@ -312,38 +346,54 @@ it("names the person a reply quotes instead of saying You", () => {
   );
 });
 
-it("speaks the message it renders", () => {
-  const onSpeak = vi.fn();
-  renderView("bot", [{ kind: "text", text: "Hello" }], { onSpeak, voiceReady: true });
-  const button = [...container.querySelectorAll("button")].find(
-    (node) => node.textContent === "Speak",
+function readAloudItem() {
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (entry) => entry.textContent === "Read aloud",
   );
-  act(() => button?.click());
+}
+
+async function openMore() {
+  const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="More"]');
+  await act(async () => trigger?.click());
+}
+
+it.each<ThreadMessage["blocks"]>([
+  [{ kind: "text", text: "Hello" }],
+  [
+    {
+      kind: "products",
+      items: [{ title: "Kettle", price: "$32", images: ["https://images.example.test/photo.png"] }],
+    },
+  ],
+])("reads the message aloud from its menu (%j)", async (...blocks) => {
+  const onSpeak = vi.fn();
+  renderView("bot", blocks, { onSpeak, voiceReady: true });
+  await openMore();
+  await act(async () => readAloudItem()?.click());
   expect(onSpeak).toHaveBeenCalledTimes(1);
   expect(onSpeak.mock.calls[0]?.[0]).toMatchObject({ id: "message" });
 });
 
-it("disables starting a read while a call holds the speaker, keeping stop available", () => {
+it("disables starting a read while a call holds the speaker, keeping stop available", async () => {
   renderView("bot", [{ kind: "text", text: "Hello" }], {
     voiceReady: true,
     callHoldsSpeaker: true,
   });
-  const startButtons = () => [
-    ...container.querySelectorAll<HTMLButtonElement>('button[aria-label="Speak this reply"]'),
-  ];
-  expect(startButtons().length).toBeGreaterThan(0);
-  for (const button of startButtons()) expect(button.disabled).toBe(true);
+  await openMore();
+  expect(readAloudItem()?.getAttribute("aria-disabled")).toBe("true");
 
+  const onSpeak = vi.fn();
   renderView("bot", [{ kind: "text", text: "Hello" }], {
     voiceReady: true,
     callHoldsSpeaker: true,
     speaking: true,
+    onSpeak,
   });
-  const stopButtons = () => [
-    ...container.querySelectorAll<HTMLButtonElement>('button[aria-label="Stop speaking"]'),
-  ];
-  expect(stopButtons().length).toBeGreaterThan(0);
-  for (const button of stopButtons()) expect(button.disabled).toBe(false);
+  const stop = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Stop reading aloud"]',
+  );
+  act(() => stop?.click());
+  expect(onSpeak).toHaveBeenCalledTimes(1);
 });
 
 it("opens one counted peer line without an inline reply toggle", () => {
@@ -412,4 +462,28 @@ it("stops a background helper from its saved running card, never a turn's live o
     botId: "bot-1",
     messageId: "card-1",
   });
+});
+
+it("draws a reply's pictures in one row instead of one under another", async () => {
+  vi.mocked(rpc.artifacts.get).mockResolvedValue({
+    contentBase64: btoa("image"),
+    mimeType: "image/png",
+  } as never);
+  vi.stubGlobal("URL", {
+    createObjectURL: () => "blob:image",
+    revokeObjectURL: () => undefined,
+  });
+  renderView("bot", [
+    { kind: "image", artifactId: "a", mimeType: "image/png", name: "a.png" },
+    { kind: "image", artifactId: "b", mimeType: "image/png", name: "b.png" },
+    { kind: "image", artifactId: "c", mimeType: "image/png", name: "c.png" },
+  ]);
+  await act(async () => {});
+  const tiles = [...container.querySelectorAll('[aria-label^="Show "]')];
+  expect(tiles.map((tile) => tile.getAttribute("aria-label"))).toEqual([
+    "Show a.png",
+    "Show b.png",
+    "Show c.png",
+  ]);
+  expect(new Set(tiles.map((tile) => tile.parentElement)).size).toBe(1);
 });

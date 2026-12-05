@@ -3,6 +3,7 @@ import type {
   Bot,
   BotAvatarSet,
   BotSection,
+  ListedBot,
   MessageBlock,
   SpaceBot,
 } from "@rakazo/contracts";
@@ -14,10 +15,11 @@ import {
   initialBotMemory,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
-import { displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
+import { ClientError, displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
 import type { ComputerMode } from "../computers/computers.js";
 import {
   ensureComputerRecord,
+  newComputerKind,
   parseComputerMode,
   resolveDefaultComputerMode,
   teamComputerUserId,
@@ -79,7 +81,6 @@ function mapBot(
     name: string;
     description: string;
     instructions: string;
-    instructionHistory?: unknown;
     color: string;
     avatarSet?: string;
     notifyOnFinish: boolean;
@@ -96,6 +97,7 @@ function mapBot(
     autoSpeak?: boolean;
     modelProvider?: string | null;
     modelId?: string | null;
+    modelCredentialId?: string | null;
     thinkingLevel?: string | null;
     teamChatAmbientEnabled?: boolean;
     teamChatRules?: string;
@@ -112,7 +114,7 @@ function mapBot(
   runErrorId: string | null = null,
   updatedAt: Date = bot.updatedAt,
   incomingCall: Bot["incomingCall"] = null,
-): Bot {
+): ListedBot {
   if (!bot.thread) {
     throw new IsolationError("Bot is missing its thread");
   }
@@ -123,7 +125,6 @@ function mapBot(
     title: "",
     description: bot.description,
     instructions: bot.instructions,
-    instructionHistory: InstructionVersionSchema.array().parse(bot.instructionHistory ?? []),
     color: bot.color,
     avatarSet: resolveBotAvatarSet(bot.avatarSet),
     notifyOnFinish: bot.notifyOnFinish,
@@ -145,6 +146,7 @@ function mapBot(
     autoSpeak: bot.autoSpeak ?? false,
     modelProvider: bot.modelProvider ? canonicalPiProviderId(bot.modelProvider) : null,
     modelId: bot.modelId ?? null,
+    modelCredentialId: bot.modelCredentialId ?? null,
     thinkingLevel: (bot.thinkingLevel as Bot["thinkingLevel"]) ?? null,
     teamChatAmbientEnabled: bot.teamChatAmbientEnabled ?? false,
     teamChatRules: bot.teamChatRules ?? "",
@@ -157,6 +159,12 @@ function mapBot(
     webhookConfigured: Boolean(bot.webhookSecretId),
     spawnKey: bot.spawnKey ?? null,
     incomingCall,
+  };
+}
+
+function botHistory(bot: { instructionHistory?: unknown }) {
+  return {
+    instructionHistory: InstructionVersionSchema.array().parse(bot.instructionHistory ?? []),
   };
 }
 
@@ -227,6 +235,82 @@ export function createRepos(
         threadStatus: threadRunStatus(bot.runs, bot.thread.id),
         runErrorId: rosterRunErrorId(bot.thread.runs[0], activeRun),
         updatedAt: rosterUpdatedAt(bot.thread.messages[0], bot.updatedAt).toISOString(),
+      };
+    });
+  }
+
+  async function readBotViews(
+    actor: Actor,
+    options: { archived?: boolean; botId?: string },
+  ): Promise<Bot[]> {
+    const bots = await withLatestBotRuns(
+      prisma,
+      await prisma.bot.findMany({
+        where: {
+          id: options.botId,
+          spaceId: actor.spaceId,
+          archivedAt: options.archived ? { not: null } : null,
+        },
+        omit: { instructionHistory: options.botId === undefined },
+        include: {
+          thread: { include: { reads: readStateFor(actor.userId) } },
+          runs: activeRunSelection,
+          computer: { select: { scope: true } },
+        },
+        orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
+      }),
+    );
+    const threadIds = bots.flatMap((bot) => (bot.thread ? [bot.thread.id] : []));
+    const callMessages =
+      capabilities.phoneCallsEnabled && threadIds.length
+        ? await prisma.message.findMany({
+            where: {
+              threadId: { in: threadIds },
+              createdAt: {
+                gt: new Date(
+                  Date.now() -
+                    (capabilities.phoneCallRingSeconds ??
+                      phoneCallSettings().phoneCallRingSeconds) *
+                      1000,
+                ),
+              },
+              role: "bot",
+              clientNonce: { startsWith: "call:", endsWith: ":request" },
+            },
+            orderBy: { seq: "desc" },
+            distinct: ["threadId"],
+            select: { threadId: true, role: true, blocks: true },
+          })
+        : [];
+    const callsByThread = new Map(callMessages.map((message) => [message.threadId, message]));
+    const profile = options.botId && bots[0]?.avatarSetPinned ? bots[0] : undefined;
+    const [{ previews, newestAt }, avatarOwner] = await Promise.all([
+      botThreadPreviews(prisma, threadIds),
+      profile &&
+        prisma.user.findUnique({
+          where: { id: profile.userId },
+          select: { botAvatarSet: true },
+        }),
+    ]);
+    return bots.map((bot) => {
+      const threadId = bot.thread?.id;
+      const activeRun = primaryActiveRun(bot.runs);
+      const mapped = mapBot(
+        bot,
+        (threadId && previews.get(threadId)) || "",
+        activeRun?.status ?? "idle",
+        rosterRunErrorId(bot.thread?.runs[0], activeRun),
+        (threadId && newestAt.get(threadId)) || bot.updatedAt,
+        ringingCall(threadId && callsByThread.has(threadId) ? [callsByThread.get(threadId)!] : []),
+      );
+      return {
+        ...mapped,
+        threadStatus: threadRunStatus(bot.runs, mapped.threadId),
+        ...(options.botId !== undefined && {
+          ...botHistory(bot),
+          avatarSetPinned: bot.avatarSetPinned,
+          defaultAvatarSet: avatarOwner ? resolveBotAvatarSet(avatarOwner.botAvatarSet) : undefined,
+        }),
       };
     });
   }
@@ -353,61 +437,14 @@ export function createRepos(
       });
     },
 
-    async listBots(actor: Actor, options: { archived?: boolean } = {}): Promise<Bot[]> {
-      const bots = await withLatestBotRuns(
-        prisma,
-        await prisma.bot.findMany({
-          where: {
-            spaceId: actor.spaceId,
-            archivedAt: options.archived ? { not: null } : null,
-          },
-          include: {
-            thread: { include: { reads: readStateFor(actor.userId) } },
-            runs: activeRunSelection,
-            computer: { select: { scope: true } },
-          },
-          orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
-        }),
-      );
-      const threadIds = bots.flatMap((bot) => (bot.thread ? [bot.thread.id] : []));
-      const callMessages =
-        capabilities.phoneCallsEnabled && threadIds.length
-          ? await prisma.message.findMany({
-              where: {
-                threadId: { in: threadIds },
-                createdAt: {
-                  gt: new Date(
-                    Date.now() -
-                      (capabilities.phoneCallRingSeconds ??
-                        phoneCallSettings().phoneCallRingSeconds) *
-                        1000,
-                  ),
-                },
-                role: "bot",
-                clientNonce: { startsWith: "call:", endsWith: ":request" },
-              },
-              orderBy: { seq: "desc" },
-              distinct: ["threadId"],
-              select: { threadId: true, role: true, blocks: true },
-            })
-          : [];
-      const callsByThread = new Map(callMessages.map((message) => [message.threadId, message]));
-      const { previews, newestAt } = await botThreadPreviews(prisma, threadIds);
-      return bots.map((bot) => {
-        const threadId = bot.thread?.id;
-        const activeRun = primaryActiveRun(bot.runs);
-        const mapped = mapBot(
-          bot,
-          (threadId && previews.get(threadId)) || "",
-          activeRun?.status ?? "idle",
-          rosterRunErrorId(bot.thread?.runs[0], activeRun),
-          (threadId && newestAt.get(threadId)) || bot.updatedAt,
-          ringingCall(
-            threadId && callsByThread.has(threadId) ? [callsByThread.get(threadId)!] : [],
-          ),
-        );
-        return { ...mapped, threadStatus: threadRunStatus(bot.runs, mapped.threadId) };
-      });
+    async listBots(actor: Actor, options: { archived?: boolean } = {}): Promise<ListedBot[]> {
+      return readBotViews(actor, options);
+    },
+
+    async getBotView(actor: Actor, botId: string): Promise<Bot> {
+      const [bot] = await readBotViews(actor, { botId });
+      if (!bot) throw new IsolationError();
+      return bot;
     },
 
     listSpaceBotsForSpaces,
@@ -446,6 +483,7 @@ export function createRepos(
         spawnKey?: string;
         modelProvider?: string | null;
         modelId?: string | null;
+        modelCredentialId?: string | null;
         thinkingLevel?: string | null;
         disabledBuiltinTools?: string[];
         initialMessage?: {
@@ -462,6 +500,7 @@ export function createRepos(
       const spawnKey = input.spawnKey ?? input.id;
       let modelProvider = input.modelProvider ?? null;
       let modelId = input.modelId ?? null;
+      let modelCredentialId = modelId ? (input.modelCredentialId ?? null) : null;
       let thinkingLevel = input.thinkingLevel ?? null;
       let disabledBuiltinTools = input.disabledBuiltinTools ?? [];
       if (input.parentBotId) {
@@ -475,6 +514,7 @@ export function createRepos(
         if (!modelId) {
           modelProvider = parent.modelProvider ?? null;
           modelId = parent.modelId ?? null;
+          modelCredentialId = parent.modelCredentialId ?? null;
         }
         if (thinkingLevel == null) thinkingLevel = parent.thinkingLevel ?? null;
         if (input.disabledBuiltinTools === undefined) {
@@ -483,9 +523,10 @@ export function createRepos(
       }
       const computerMode = input.computerMode ?? resolveDefaultComputerMode();
       const settings = await prisma.deploymentSettings.findUnique({ where: { id: "default" } });
-      const envKind = process.env.SANDBOX_PROVIDER ?? "docker";
-      const kind =
-        envKind === "docker" && settings?.computerHost === "this-mac" ? "desktop" : envKind;
+      const kind = newComputerKind(
+        process.env.SANDBOX_PROVIDER ?? "docker",
+        settings?.computerHost,
+      );
       const inTransaction = <T>(run: (tx: Prisma.TransactionClient) => Promise<T>) =>
         input.isolationLevel
           ? prisma.$transaction(run, { isolationLevel: input.isolationLevel })
@@ -557,6 +598,7 @@ export function createRepos(
               spawnKey,
               modelProvider,
               modelId,
+              modelCredentialId,
               thinkingLevel,
               disabledBuiltinTools,
             },
@@ -642,27 +684,37 @@ export function createRepos(
           }
         }
       }
-      return mapBot(bot);
+      return { ...mapBot(bot), ...botHistory(bot) };
     },
 
-    async reorderBots(actor: Actor, botIds: string[]): Promise<void> {
-      await prisma.$transaction(async (tx) => {
-        const bots = await tx.bot.findMany({
-          where: {
-            spaceId: actor.spaceId,
-            archivedAt: null,
+    async reorderBots(actor: Actor, botIds: string[], expectedBotIds?: string[]): Promise<void> {
+      await withTransactionRetry(() =>
+        prisma.$transaction(
+          async (tx) => {
+            const bots = await tx.bot.findMany({
+              where: { spaceId: actor.spaceId, archivedAt: null },
+              orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
+              select: { id: true },
+            });
+            if (
+              expectedBotIds &&
+              (expectedBotIds.length !== bots.length ||
+                bots.some(({ id }, index) => id !== expectedBotIds[index]))
+            ) {
+              throw new ClientError("CONFLICT", "The bot order changed. Refresh and try again.");
+            }
+            const existing = new Set(bots.map((bot) => bot.id));
+            if (existing.size !== botIds.length || botIds.some((id) => !existing.has(id))) {
+              throw new IsolationError();
+            }
+            // Rosters are small. Write every position together so a partial list cannot be saved.
+            await Promise.all(
+              botIds.map((id, position) => tx.bot.update({ where: { id }, data: { position } })),
+            );
           },
-          select: { id: true },
-        });
-        const existing = new Set(bots.map((bot) => bot.id));
-        if (existing.size !== botIds.length || botIds.some((id) => !existing.has(id))) {
-          throw new IsolationError();
-        }
-        // ponytail: rosters are small; switch to one SQL CASE update only if this becomes hot.
-        await Promise.all(
-          botIds.map((id, position) => tx.bot.update({ where: { id }, data: { position } })),
-        );
-      });
+          { isolationLevel: "Serializable" },
+        ),
+      );
     },
 
     async setBotComputer(actor: Actor, botId: string, mode: ComputerMode): Promise<Bot> {
@@ -695,7 +747,7 @@ export function createRepos(
           });
         }),
       );
-      return mapBot(updated);
+      return { ...mapBot(updated), ...botHistory(updated) };
     },
   };
 }

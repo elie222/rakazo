@@ -1,8 +1,23 @@
 import { ORPCError } from "@orpc/server";
 import { routineWakeupJob } from "@rakazo/adapter-kit";
-import { parseRoutineWatch, parseRoutineWatchState, routineRunModelPin } from "@rakazo/adapters";
+import type { OwnerComputerRefusal } from "@rakazo/adapters";
+import {
+  botEventRoutines,
+  firstWatchCheck,
+  listAgentSkillRecords,
+  ownerComputerRefusal,
+  parseRoutineWatch,
+  parseRoutineWatchState,
+  routineComputerFingerprint,
+  routineGroupThreadId,
+  routineRunModelPin,
+} from "@rakazo/adapters";
 import type { Actor, CreateRoutineInput, Routine } from "@rakazo/contracts";
-import { canonicalPiProviderId, RoutineEmailSendersSchema } from "@rakazo/contracts";
+import {
+  canonicalPiProviderId,
+  RoutineEmailSendersSchema,
+  RoutineEventFiltersSchema,
+} from "@rakazo/contracts";
 import {
   ClientError,
   displayName,
@@ -12,7 +27,7 @@ import {
   routineScheduleDelayed,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { IsolationError } from "@rakazo/db";
+import { IsolationError, readJsonColumn } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "../routes/context.js";
 
@@ -58,11 +73,13 @@ export function routineRowData(actor: Actor, input: CreateRoutineInput, nextRunA
     githubEnabled: input.githubEnabled,
     messageProvider: input.messageProvider,
     emailSenders: input.emailSenders,
+    eventFilters: input.eventFilters as Prisma.InputJsonValue,
     modelProvider: input.modelProvider,
     modelId: input.modelId,
     thinkingLevel: input.thinkingLevel,
     ...(input.watch ? { watch: input.watch as Prisma.InputJsonValue } : {}),
     nextRunAt,
+    endsAt: input.endsAt ? new Date(input.endsAt) : null,
   };
 }
 
@@ -76,11 +93,6 @@ export function nextRoutineDate(crons: string[], timezone: string): Date {
   }
   if (!next) throw new ORPCError("BAD_REQUEST", { message: "Enter a valid cron expression." });
   return next;
-}
-
-/** A new or re-armed watch takes its first reading a moment from now. */
-export function firstWatchCheck(): Date {
-  return new Date(Date.now() + 2_000);
 }
 
 export function mapRoutine(row: {
@@ -97,6 +109,7 @@ export function mapRoutine(row: {
   githubEnabled: boolean;
   messageProvider: string | null;
   emailSenders: string | null;
+  eventFilters: unknown;
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
@@ -104,6 +117,7 @@ export function mapRoutine(row: {
   watchState: unknown;
   lastRunAt: Date | null;
   nextRunAt: Date | null;
+  endsAt: Date | null;
   createdAt: Date;
 }): Routine {
   return {
@@ -120,6 +134,12 @@ export function mapRoutine(row: {
     githubEnabled: row.githubEnabled,
     messageProvider: row.messageProvider,
     emailSenders: RoutineEmailSendersSchema.safeParse(row.emailSenders).data ?? null,
+    eventFilters: readJsonColumn(
+      RoutineEventFiltersSchema,
+      row.eventFilters,
+      { table: "routines", column: "eventFilters", id: row.id },
+      { fallback: {} },
+    ),
     modelProvider: row.modelProvider ? canonicalPiProviderId(row.modelProvider) : null,
     modelId: row.modelId ?? null,
     thinkingLevel: (row.thinkingLevel as Routine["thinkingLevel"]) ?? null,
@@ -127,6 +147,7 @@ export function mapRoutine(row: {
     watchState: parseRoutineWatchState(row.watchState),
     lastRunAt: row.lastRunAt?.toISOString() ?? null,
     nextRunAt: row.nextRunAt?.toISOString() ?? null,
+    endsAt: row.endsAt?.toISOString() ?? null,
     scheduleDelayed: routineScheduleDelayed({
       active: row.active,
       nextRunAt: row.nextRunAt?.getTime() ?? null,
@@ -135,18 +156,108 @@ export function mapRoutine(row: {
   };
 }
 
-type RoutineRow = Parameters<typeof mapRoutine>[0] & { userId: string };
+type RoutineRow = Parameters<typeof mapRoutine>[0] & {
+  userId: string;
+  threadId: string | null;
+  computerPromptHash: string | null;
+};
+
+type RoutineViewDeps = Pick<RouterDeps, "prisma" | "userDevices">;
+
+/** Refusals the owner can't undo in the routine's editor, so the switch is left out. */
+const SWITCH_HIDDEN: ReadonlySet<OwnerComputerRefusal> = new Set([
+  "other_owner",
+  "group",
+  "event_routines",
+]);
+
+/**
+ * "Use my computer" for each routine the viewer may switch it on for, while they have a computer
+ * paired (see ownerComputerRefusal). It shows on only while a run would still get the computer.
+ */
+async function computerSwitches(
+  deps: RoutineViewDeps,
+  actor: Actor,
+  rows: RoutineRow[],
+  knownBotOwners: ReadonlyMap<string, string>,
+): Promise<Map<string, boolean>> {
+  const own = rows.filter((row) => row.userId === actor.userId);
+  if (own.length === 0 || !deps.userDevices) return new Map();
+  const botIds = [...new Set(own.map((row) => row.botId))];
+  const missingBotIds = botIds.filter((id) => !knownBotOwners.has(id));
+  const threadIds = [...new Set(own.flatMap((row) => (row.threadId ? [row.threadId] : [])))];
+  const [bots, eventRoutines, groupThreads, pairedSince] = await Promise.all([
+    missingBotIds.length > 0
+      ? deps.prisma.bot.findMany({
+          where: { id: { in: missingBotIds } },
+          select: { id: true, userId: true },
+        })
+      : Promise.resolve([]),
+    deps.prisma.routine.findMany({ where: botEventRoutines(botIds), select: { botId: true } }),
+    deps.prisma.thread.findMany({
+      where: { id: { in: threadIds }, groupId: { not: null } },
+      select: { id: true },
+    }),
+    deps.userDevices.pairedSince(actor.userId),
+  ]);
+  if (!pairedSince) return new Map();
+  const botOwners = new Map(knownBotOwners);
+  for (const bot of bots) botOwners.set(bot.id, bot.userId);
+  const eventBots = new Set(eventRoutines.map((routine) => routine.botId));
+  const groups = new Set(groupThreads.map((thread) => thread.id));
+  const skills = own.some((row) => row.computerPromptHash)
+    ? await listAgentSkillRecords(deps.prisma, actor)
+    : [];
+  const switches = new Map<string, boolean>();
+  for (const row of own) {
+    const refused = ownerComputerRefusal({
+      ownerId: actor.userId,
+      userId: row.userId,
+      botUserId: botOwners.get(row.botId) ?? "",
+      inChat: row.inChat,
+      watch: row.watch,
+      groupThread: row.threadId !== null && groups.has(row.threadId),
+      botEventRoutines: eventBots.has(row.botId),
+      approved: row.computerPromptHash,
+      current: routineComputerFingerprint(row.prompt, skills),
+    });
+    if (refused && SWITCH_HIDDEN.has(refused)) continue;
+    switches.set(row.id, Boolean(row.computerPromptHash) && refused === null);
+  }
+  return switches;
+}
 
 /**
  * The routines as a member of the Space sees them, each with whose accounts it runs with: the
  * owner's display name and whether that is the viewer, never their id or email.
  */
 export async function routineViews(
-  prisma: PrismaClient,
+  deps: RoutineViewDeps,
   actor: Actor,
   rows: RoutineRow[],
+  knownBotOwners?: ReadonlyMap<string, string>,
 ): Promise<Routine[]> {
   if (rows.length === 0) return [];
+  const { prisma } = deps;
+  const botOwners = new Map<string, string>();
+  if (knownBotOwners) {
+    for (const [botId, userId] of knownBotOwners) {
+      if (typeof userId === "string" && userId) botOwners.set(botId, userId);
+    }
+  }
+  const missingBotIds = [
+    ...new Set(rows.map((row) => row.botId).filter((id) => !botOwners.has(id))),
+  ];
+  if (missingBotIds.length > 0 && typeof prisma.bot?.findMany === "function") {
+    const bots = await prisma.bot.findMany({
+      where: { id: { in: missingBotIds } },
+      select: { id: true, userId: true },
+    });
+    for (const bot of bots) {
+      if (typeof bot.userId === "string" && bot.userId) botOwners.set(bot.id, bot.userId);
+    }
+  }
+  const computer = await computerSwitches(deps, actor, rows, botOwners);
   const owners = await prisma.spaceMember.findMany({
     where: { spaceId: actor.spaceId, userId: { in: [...new Set(rows.map((row) => row.userId))] } },
     select: {
@@ -163,34 +274,43 @@ export async function routineViews(
   );
   return rows.map((row) => {
     const name = names.get(row.userId);
+    const botOwner = botOwners.get(row.botId);
     return {
       ...mapRoutine(row),
       editable: row.userId === actor.userId,
+      ...(botOwner !== undefined ? { canUseInboundTriggers: botOwner === actor.userId } : {}),
       runsAs:
         name === undefined
           ? null
           : { name: displayName(name, "Member"), isViewer: row.userId === actor.userId },
+      ...(computer.has(row.id) ? { useComputer: computer.get(row.id) } : {}),
     };
   });
 }
 
 /** One routine as `routineViews` shows it, for the one a member just created or changed. */
 export async function routineView(
-  prisma: PrismaClient,
+  deps: RoutineViewDeps,
   actor: Actor,
   row: RoutineRow,
+  knownBotOwners?: ReadonlyMap<string, string>,
 ): Promise<Routine> {
-  const [view] = await routineViews(prisma, actor, [row]);
+  const [view] = await routineViews(deps, actor, [row], knownBotOwners);
   if (!view) throw new IsolationError();
   return view;
 }
 
 /** Only a routine's owner changes it; other members may turn it on or off (see routines.update). */
-export async function listRoutinesDto(deps: RouterDeps, actor: Actor, botId: string) {
+export async function listRoutinesDto(
+  deps: RouterDeps,
+  actor: Actor,
+  botId: string,
+  knownBotOwners?: ReadonlyMap<string, string>,
+) {
   const rows = await deps.prisma.routine.findMany({
     where: { botId, spaceId: actor.spaceId },
   });
-  return routineViews(deps.prisma, actor, rows);
+  return routineViews(deps, actor, rows, knownBotOwners);
 }
 
 export function createRoutineAnnouncer(deps: RouterDeps) {
@@ -232,11 +352,52 @@ export async function routineTestTarget(
 }
 
 /**
+ * Run now: the same chat a scheduled tick would use, so a routine made in a group chat runs there.
+ * Spaces share their groups, so a member who may run the routine may see its group.
+ */
+export async function routineRunNowTarget(
+  prisma: PrismaClient,
+  repos: RouterContext["repos"],
+  actor: Actor,
+  routineId: string,
+) {
+  const target = await routineTestTarget(prisma, repos, actor, routineId);
+  const groupThreadId = await routineGroupThreadId(prisma, target.routine, target.botId);
+  return groupThreadId ? { ...target, threadId: groupThreadId } : target;
+}
+
+/**
  * The run key of a test run. The caller's id keeps another member from ever taking it, and the
  * previous release wrote `routine-test:<client nonce>` as given, so it can never write this prefix.
  */
 export function routineTestRunNonce(actor: Actor, clientNonce: string): string {
   return `routine-run:${actor.userId}:${clientNonce}`;
+}
+
+/** A test run and the group chat it went to, null when it ran in the bot's own chat. */
+const testRunSelect = { id: true, thread: { select: { groupId: true } } } as const;
+
+/**
+ * The run a nonce already created. The database keeps a nonce unique across the Space, so the
+ * lookup is never narrowed to a thread: a retry must find the original run even after its group
+ * was archived and the target moved to the bot's chat.
+ */
+export async function findRoutineTestRun(
+  db: Pick<PrismaClient, "run">,
+  actor: Actor,
+  routineId: string,
+  nonce: string | undefined,
+) {
+  if (!nonce) return null;
+  return db.run.findFirst({
+    where: {
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      routineId,
+      clientNonce: nonce,
+    },
+    select: testRunSelect,
+  });
 }
 
 /** Task + run commit together; a run already saved under the nonce fails the insert. */
@@ -276,6 +437,6 @@ export async function createRoutineTestRun(
       ...routineRunModelPin(currentModel),
       clientNonce: nonce,
     },
-    select: { id: true, status: true },
+    select: { ...testRunSelect, status: true },
   });
 }

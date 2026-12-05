@@ -33,6 +33,7 @@ export type MobileBot = Pick<
   | "computerMode"
   | "modelProvider"
   | "modelId"
+  | "modelCredentialId"
   | "thinkingLevel"
   | "autoSpeak"
   | "fleetManagement"
@@ -50,6 +51,7 @@ export type MobileMe = Pick<
   | "spaceId"
   | "defaultProvider"
   | "defaultModel"
+  | "defaultCredentialId"
   | "hostCredentialProvider"
   | "hostCredentialSource"
   | "needsModel"
@@ -60,6 +62,7 @@ export type MobileMe = Pick<
   | "labs"
   | "labsAvailable"
   | "botAvatarSet"
+  | "chatPreferences"
 >;
 export type MobileModel = ModelCatalogEntry;
 /** Shared DTO includes headerNames only; header values remain in the server secret. */

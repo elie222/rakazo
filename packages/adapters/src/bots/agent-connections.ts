@@ -343,7 +343,7 @@ async function deliverToConnectedAgent(
   }
   const targetThreadId = target.thread.id;
   const deliveryKey = input.deliveryKey ? `agent-message:${input.deliveryKey}` : undefined;
-  const wakePrompt = buildBotMessageWakePrompt({ from: sender, text: message });
+  const wakePrompt = buildBotMessageWakePrompt({ from: sender, text: message, alwaysShown: true });
 
   let committed!: Awaited<ReturnType<typeof deliverTx>>;
   const deliverTx = () =>
@@ -485,8 +485,8 @@ async function deliverToConnectedAgent(
     return { ok: false as const, error: committed.error ?? "delivery failed" };
   }
 
-  await deps.events.notify(targetThreadId, committed.targetEventSeq).catch(() => undefined);
-  await deps.events.notify(run.threadId, committed.senderEventSeq).catch(() => undefined);
+  await deps.events.notify(targetThreadId, committed.targetEventSeq);
+  await deps.events.notify(run.threadId, committed.senderEventSeq);
   await wakeRun(deps.jobs, committed.runId);
   return {
     ok: true,

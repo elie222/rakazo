@@ -1,5 +1,16 @@
 import type { SearchHit } from "@rakazo/contracts";
-import { textBoundary, truncatePlainText } from "../messages/markdown-plain.js";
+import { SEARCH_QUERY_MAX_LENGTH } from "@rakazo/contracts";
+import {
+  plainTextFromMarkdown,
+  textBoundary,
+  truncatePlainText,
+} from "../messages/markdown-plain.js";
+import { sliceWellFormed } from "./slice-well-formed.js";
+
+/** The exact query the server receives after trimming and safely cutting the raw input. */
+export function normalizeSpaceSearchQuery(query: string): string {
+  return sliceWellFormed(query.trim(), SEARCH_QUERY_MAX_LENGTH);
+}
 
 // A bare link never contains CJK or typographic punctuation, or the quotes and guillemets that wrap
 // one. Ideographs, kana and hangul stay in the link: Wikipedia paths use them. A right single quote
@@ -95,26 +106,28 @@ function wordStart(text: string, start: number, match: number): number {
   return space < 0 ? start : start + space + 1;
 }
 
+/** Map an index in `lower` (the lowercase form of `text`) back to its original UTF-16 offset. */
+export function originalLowercaseOffset(text: string, lower: string, index: number): number {
+  if (index < 0 || lower.length === text.length) return index;
+  // Lowercasing can expand a character (İ → i + combining dot).
+  let lowerOffset = 0;
+  let originalOffset = 0;
+  for (const character of text) {
+    const lowerLength = character.toLowerCase().length;
+    if (lowerOffset + lowerLength > index) break;
+    lowerOffset += lowerLength;
+    originalOffset += character.length;
+  }
+  return originalOffset;
+}
+
 /** 按 UTF-16 长度生成搜索摘要，保持原有匹配逻辑并避免在边界切断代理对。 */
 export function snippetAroundMatch(text: string, query: string, maxLen = 120): string {
   const q = query.trim().toLowerCase();
   if (!q) return truncatePlainText(text, maxLen);
   const lower = text.toLowerCase();
-  const index = lower.indexOf(q);
-  if (index < 0) return truncatePlainText(text, maxLen);
-  let originalIndex = index;
-  if (lower.length !== text.length) {
-    // Lowercasing can expand a character (İ → i + combining dot).
-    // Map the match back to the original UTF-16 offset before slicing.
-    let lowerOffset = 0;
-    originalIndex = 0;
-    for (const character of text) {
-      const lowerLength = character.toLowerCase().length;
-      if (lowerOffset + lowerLength > index) break;
-      lowerOffset += lowerLength;
-      originalIndex += character.length;
-    }
-  }
+  const originalIndex = originalLowercaseOffset(text, lower, lower.indexOf(q));
+  if (originalIndex < 0) return truncatePlainText(text, maxLen);
   const start = wordStart(text, textBoundary(text, Math.max(0, originalIndex - 40)), originalIndex);
   const end = textBoundary(text, Math.min(text.length, start + maxLen));
   const prefix = start > 0 ? "…" : "";
@@ -161,4 +174,25 @@ export function dedupeSearchHits(hits: readonly SearchHit[]): SearchHit[] {
     unique.push(hit);
   }
   return unique;
+}
+
+// data:[<mediatype>][;base64],<data>. The comma is required, so `data:image/png`
+// stays text; an omitted mediatype (`data:,hello`, `data:;base64,...`) still matches.
+const DATA_URI = /(?<![\w])data:[^)\s,]*,[^\s)]*/gi;
+
+/** One plain line for a search row: no markdown syntax, no data: URI text. */
+export function searchHitPreview(snippet: string): string {
+  const cleaned = snippet.replace(/!\[[^\]]*]\(\s*data:[^)]*$/gi, " ").replace(DATA_URI, " ");
+  return plainTextFromMarkdown(cleaned);
+}
+
+/** The snippet, after the chat it came from unless the row title already names that chat. */
+export function searchHitRowPreview(
+  hit: Pick<SearchHit, "title" | "groupName" | "botName" | "snippet">,
+): string {
+  const context = hit.groupName ?? hit.botName ?? "";
+  const preview = searchHitPreview(hit.snippet);
+  if (!context || context === hit.title) return preview;
+  if (!preview) return context;
+  return `${context}: ${preview}`;
 }

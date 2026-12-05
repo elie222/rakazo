@@ -91,7 +91,9 @@ it("lets the Android ticket button open its menu without moving until a status i
         <BoardList
           sections={[{ status: "todo", tickets: [first, second] }]}
           error=""
+          refreshFailures={0}
           onMove={onMove}
+          onArchive={vi.fn()}
           onRefresh={onRefresh}
         />,
       ),

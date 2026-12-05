@@ -74,7 +74,9 @@ describe("routine rows from the schedule tools", () => {
       nextRunAt: new Date("2030-01-01T10:00:00Z"),
       userId: "u",
       threadId: "thread",
+      emailSenders: null,
       watch: null,
+      eventFilters: {},
     };
     const deps = {
       prisma: {
@@ -113,6 +115,7 @@ describe("routine rows from the schedule tools", () => {
     const deps = {
       prisma: {
         routine: {
+          count: vi.fn(async () => 1),
           findFirst: vi.fn(async () => ({ id: "routine-1", name: "Daily", threadId: "thread" })),
           deleteMany: vi.fn(async () => ({ count: 1 })),
         },
@@ -129,7 +132,13 @@ describe("routine rows from the schedule tools", () => {
 
   it("cancel of a routine that is not found leaves no row", async () => {
     const deps = {
-      prisma: { routine: { findFirst: vi.fn(async () => null), deleteMany: vi.fn() } },
+      prisma: {
+        routine: {
+          count: vi.fn(async () => 0),
+          findFirst: vi.fn(async () => null),
+          deleteMany: vi.fn(),
+        },
+      },
       events: { append: vi.fn() },
       jobs: jobs(),
     } as unknown as Parameters<typeof cancelScheduleFromTool>[0];

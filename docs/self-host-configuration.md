@@ -40,7 +40,7 @@ RAKAZO_EXTRA_AUTH_ORIGINS=   # extra origins allowed to sign in and call the API
 SIGNUPS_ENABLED=true
 SIGNUP_ALLOWLIST=you@example.com,@company.com
 SCIM_BEARER_TOKEN=        # lets your identity provider add and remove accounts; see self-host-accounts.md
-SANDBOX_PROVIDER=docker   # or none, e2b, novita, daytona, createos, boat. Keep fake only for pnpm test.
+SANDBOX_PROVIDER=docker   # none, docker, e2b, novita, daytona, createos, boat, boxd, instabox, digitalocean, wuying, incus, exe, local-vm, kubernetes, railway; desktop runs commands on this host; keep fake only for pnpm test. Each provider's own keys are in .env.example.
 AGENT_RUNTIME=pi          # Keep scripted only for pnpm test.
 WAKEUP_DRIVER=graphile
 SANDBOX_IDLE_MS=600000    # pause or stop after 10 minutes idle; 0 disables idle sleep
@@ -51,7 +51,7 @@ COMPUTER_MAX_ACTIVE_UNBILLED_MS=0 # uptime cap for providers that do not bill wh
 SANDBOX_COMMAND_TIMEOUT_MS=300000 # stop a shell command after 5 minutes; values above 3600000 (1 hour) use 3600000
 MAX_TOOL_CALLS_PER_TURN=  # optional Pi turn tool-call fuse; unset/0 = unlimited; any non-integer fails at startup
 RAKAZO_MESSAGE_USER_MAX_CHARS=500 # message_user length cap; narration stays at 500
-BOT_MESSAGE_MAX_HOPS=6    # bot-to-bot messages one chain may carry before the next is refused
+RAKAZO_BOT_MEMORY_MAX_KB=4 # what a bot may save in its MEMORY.md; each turn carries up to 32 KB of memory, or 4x this when larger
 E2B_API_KEY=              # when SANDBOX_PROVIDER=e2b
 NOVITA_API_KEY=           # when SANDBOX_PROVIDER=novita; build its template first
 DAYTONA_API_KEY=          # when SANDBOX_PROVIDER=daytona
@@ -113,12 +113,13 @@ callbacks.
 
 ## Feature switches
 
-| Variable               | Default         | Effect                                                                                                                                                  |
-| ---------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TICKET_BOARD_ENABLED` | `false`         | Turns the ticket board on for every account. Otherwise each person turns it on in **Settings → Labs**. Set it on the API and worker.                    |
-| `USER_DEVICES_ENABLED` | on              | `false` stops signed-in desktop apps from letting bots run commands on the user's own computer. Set it on the API and worker.                           |
-| `PI_SESSION_RECORDING` | off             | `true` records agent sessions as JSONL under `DATA_DIR/pi-sessions`. The files are not encrypted, so do not use it on a shared or multi-tenant install. |
-| `PRIVACY_POLICY_URL`   | Rakazo's policy | The privacy policy linked from the AI data-sharing notice. Set it on the API.                                                                           |
+| Variable                  | Default          | Effect                                                                                                                                                  |
+| ------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TICKET_BOARD_ENABLED`    | `false`          | Turns the ticket board on for every account. Otherwise each person turns it on in **Settings → Labs**. Set it on the API and worker.                    |
+| `USER_DEVICES_ENABLED`    | on               | `false` stops signed-in desktop apps from letting bots run commands on the user's own computer. Set it on the API and worker.                           |
+| `PI_SESSION_RECORDING`    | off              | `true` records agent sessions as JSONL under `DATA_DIR/pi-sessions`. The files are not encrypted, so do not use it on a shared or multi-tenant install. |
+| `PRIVACY_POLICY_URL`      | Rakazo's policy  | The privacy policy linked from the AI data-sharing notice. Set it on the API.                                                                           |
+| `AUTH_RATE_LIMIT_ENABLED` | on in production | Rate-limits sign-in and other credential routes. `true` turns it on for an install that runs without `NODE_ENV=production`. Set it on the API.          |
 
 ## Chat history retention
 
@@ -209,7 +210,9 @@ Chat runs execute in the API container that receives the message, and routines a
 background runs execute in the worker, so both hold live agent turns. In the production Compose
 file, `RAKAZO_API_MEMORY_LIMIT` and `RAKAZO_WORKER_MEMORY_LIMIT` cap them (Compose sizes such as
 `2g` or `3072m`, default `2g` each). Raise them on a larger host. Deploys briefly run the old and
-new container of each side by side, so leave room for both.
+new container of each side by side, so leave room for both. The containers never swap: a process
+that outgrows its cap restarts instead of stalling every request, so give it room above its
+usual peak.
 
 ## More API and worker containers
 
@@ -232,12 +235,18 @@ The production Compose file sizes Postgres for an 8 GB host: `POSTGRES_MEMORY_LI
 container (default `2560m`), `POSTGRES_SHARED_BUFFERS` sets its cache (default `1GB`, which counts
 against that cap) and `POSTGRES_EFFECTIVE_CACHE_SIZE` tells the planner how much data stays cached
 (default `2GB`). On a smaller host, lower them along with the API and worker caps above. Changing
-them restarts Postgres.
+them restarts Postgres. Postgres never swaps, so leave room under the cap beyond `shared_buffers` for
+its connections and some file cache.
 
 ## Listening addresses
 
 The API listens on `API_HOST` (default `127.0.0.1`) and `API_PORT` (default `3100`). Keep loopback
 unless a container or a trusted reverse proxy must reach it; the Compose files set this for you.
+When another API instance or worker reaches the socket-owning API through a separate private
+listener, set `USER_DEVICE_FORWARD_ORIGIN` on that API to the listener's HTTP(S) origin.
+Set it in that instance's process environment, such as a Compose override for a dedicated API
+service. Each configured address must reach exactly one API instance, which holds the WebSocket.
+
 The published-images stack publishes the web app on `127.0.0.1:5173` and the API on
 `127.0.0.1:3100`; set `RAKAZO_WEB_PORT` or `RAKAZO_API_PORT` to use other host ports.
 For LAN access, set `RAKAZO_WEB_BIND` as described in
@@ -267,3 +276,27 @@ RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS=api.example.com,*.downloads.example.com
 ```
 
 For mirrors of the installer and images, see [restricted networks](./self-host-restricted-network.md).
+
+## Protected sign-in for shared logins
+
+Organization owners and admins can save and revoke shared login sessions in the
+web and desktop organization settings. The sign-in form supports websites with
+a username field, a password field, and a submit button on the same page. It
+waits for the heading you identify on the signed-in page before saving.
+
+To enable protected sign-in, run the API on a trusted Linux host with access to
+its local container engine and a host-visible temporary directory. Build the
+image from `infra/sandboxes/protected-browser/Dockerfile`, then set
+`PROTECTED_BROWSER_IMAGE` to the local image name and
+`PROTECTED_BROWSER_SECCOMP_PROFILE` to the absolute host path of the Chromium
+sandbox profile used by the protected browser workflow. The API starts each
+sign-in in a fresh container and encrypts the saved session with the deployment
+encryption key. Removing a saved session in Rakazo removes its local copy.
+
+Each organization can run one sign-in at a time. The local container engine can
+run two protected browsers at once, shared by all API replicas using its socket.
+A request that reaches either limit returns immediately and can be retried.
+A later sign-in can reclaim a protected browser container that was created
+at least two minutes ago and never started, including after a slow container
+creation or API interruption. If an older deployment left a container behind,
+remove it after confirming its sign-in has ended.

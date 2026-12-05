@@ -229,27 +229,26 @@ class RetainTest(unittest.TestCase):
         self.assertEqual(shots.retain_section(shots.START + "Author text", current, self.sha), current)
 
 
-class PromptTest(unittest.TestCase):
+class ContextTest(unittest.TestCase):
     PR = {"title": "Fix", "body": "", "changed_files": ["apps/web/src/a.tsx"], "preview_url": "https://x"}
 
     def test_keeps_a_small_diff_whole(self):
-        text = shots.prompt("Do it.", self.PR, "+line\n")
-        self.assertTrue(text.startswith("Do it.\n\n<pull_request>\n"))
+        text = shots.context(self.PR, "+line\n")
+        self.assertTrue(text.startswith("<pull_request>\n"))
         self.assertTrue(text.endswith("<diff>\n+line\n\n</diff>\n"))
 
-    def test_fits_huge_inputs_in_one_environment_variable(self):
+    def test_fits_huge_inputs_in_the_context_budget(self):
         pr = {**self.PR, "body": "\u00e9\"" * 70_000, "changed_files": [f"f{i}" for i in range(5000)]}
-        text = shots.prompt("Do it.", pr, '"\\\n' * 200_000)
-        self.assertLessEqual(len(json.dumps(text)), shots.MAX_PROMPT_JSON)
-        self.assertLess(len(json.dumps(text, ensure_ascii=False).encode()), 128 * 1024)
+        text = shots.context(pr, '"\\\n' * 200_000)
+        self.assertLessEqual(len(json.dumps(text)), shots.MAX_CONTEXT_JSON)
         self.assertTrue(text.endswith("\n</diff>\n"))
         self.assertIn('"f299"', text)
         self.assertNotIn('"f300"', text)
 
 
     def test_an_emoji_body_alone_cannot_overflow(self):
-        text = shots.prompt("Do it.", {**self.PR, "body": "\U0001f600" * 8_000}, "")
-        self.assertLessEqual(len(json.dumps(text)), shots.MAX_PROMPT_JSON)
+        text = shots.context({**self.PR, "body": "\U0001f600" * 8_000}, "")
+        self.assertLessEqual(len(json.dumps(text)), shots.MAX_CONTEXT_JSON)
 
 class EfficiencyTest(unittest.TestCase):
     sha = "a" * 40
@@ -274,9 +273,9 @@ class EfficiencyTest(unittest.TestCase):
         self.assertEqual(shots.evidence(pages, self.sha), body)
         self.assertEqual(shots.evidence(pages, "b" * 40), "")
 
-    def test_evidence_cannot_overflow_prompt(self):
-        pr = {**PromptTest.PR, "existing_e2e_screenshots": '"' * 100_000}
-        self.assertLessEqual(shots.json_size(shots.prompt("Do it.", pr, "x" * 200_000)), shots.MAX_PROMPT_JSON)
+    def test_evidence_cannot_overflow_context(self):
+        pr = {**ContextTest.PR, "existing_e2e_screenshots": '"' * 100_000}
+        self.assertLessEqual(shots.json_size(shots.context(pr, "x" * 200_000)), shots.MAX_CONTEXT_JSON)
 
 
 class PullRequestDiscoveryTest(unittest.TestCase):
@@ -363,7 +362,7 @@ class SourcesReadyTest(unittest.TestCase):
 
 
 class CodexConfigTest(unittest.TestCase):
-    def test_browser_only_configuration(self):
+    def test_agent_configuration(self):
         import tomllib
         adapter_spec = importlib.util.spec_from_file_location("adapter", SCRIPT.with_name("pr-screenshot-codex.py"))
         adapter = importlib.util.module_from_spec(adapter_spec)
@@ -372,16 +371,22 @@ class CodexConfigTest(unittest.TestCase):
             root = pathlib.Path(directory)
             mcp = root / "mcp.json"
             mcp.write_text(json.dumps({"mcpServers": {"playwright": {"command": "sudo", "args": ["--isolated"]}}}))
-            adapter.configure(mcp, root)
+            adapter.configure(mcp, root, 18899)
             config = tomllib.loads((root / "config.toml").read_text())
             self.assertEqual(config["permissions"]["screenshots"]["filesystem"][str(root)], "deny")
             self.assertEqual(config["web_search"], "disabled")
+            self.assertEqual(config["project_doc_max_bytes"], 0)
+            provider = config["model_providers"][config["model_provider"]]
+            self.assertEqual(provider["base_url"], "http://127.0.0.1:18899/backend-api/codex")
+            self.assertFalse(provider["requires_openai_auth"])
+            self.assertNotIn("shell_tool", config["features"])
             self.assertTrue(all(value is False for value in config["features"].values()))
             allowed = config["mcp_servers"]["playwright"]["enabled_tools"]
             self.assertIn("browser_take_screenshot", allowed)
             self.assertNotIn("browser_evaluate", allowed)
             self.assertNotIn("browser_file_upload", allowed)
-            self.assertEqual(json.loads((root / "schema.json").read_text())["required"], ["screenshots", "complete"])
+            self.assertEqual(config["mcp_servers"]["playwright"]["default_tools_approval_mode"], "approve")
+            self.assertEqual(json.loads((root / "schema.json").read_text())["required"], ["screenshots", "complete", "blocker"])
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 self.assertEqual(shots.main(["x", "contract"]), 0)
@@ -446,23 +451,26 @@ class GalleryHelperTest(unittest.TestCase):
     helper = SCRIPT.parents[2] / ".agents/skills/pr-watch/pr-screenshots"
 
     @unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "needs Bash and jq")
-    def test_only_emits_current_pr_and_head(self):
-        for pr, sha, ok in ((42, "current", True), (42, "stale", False), (43, "current", False)):
-            with self.subTest(pr=pr, sha=sha), tempfile.TemporaryDirectory() as directory:
+    def test_only_emits_the_current_head(self):
+        current, stale = "a" * 40, "b" * 40
+        gallery = "https://example.com/gallery/runs/200-1/screenshots/index.html"
+        for commit, ok in ((current, True), (stale, False), (None, False)):
+            with self.subTest(commit=commit), tempfile.TemporaryDirectory() as directory:
                 root = pathlib.Path(directory)
+                marker = f"<!-- screenshot-commit:{commit} -->" if commit else ""
+                body = f"<!-- rakazo-playwright-screenshots -->\n{marker}\n[Open screenshot gallery]({gallery})"
                 gh = root / "gh"
-                gh.write_bytes(b"""#!/usr/bin/env bash
+                gh.write_text(f"""#!/usr/bin/env bash
 if [[ "$1" == pr ]]; then
-  echo current
+  echo {current}
 else
-  echo '[[{"user":{"login":"github-actions[bot]"},"body":"<!-- rakazo-playwright-screenshots --> https://example.com/gallery/prs/42/index.html"}]]'
+  printf '%s\\n' "$COMMENTS"
 fi
 """)
                 curl = root / "curl"
                 curl.write_bytes(b"""#!/usr/bin/env bash
 case "$2" in
-  */history.json) printf '%s\\n' "$HISTORY" ;;
-  */manifest.json) printf '%s\\n' 'manifest requested' >&2
+  */runs/200-1/screenshots/manifest.json) printf '%s\\n' 'manifest requested' >&2
     echo '{"screenshots":[{"captureType":"checkpoint","source":"sidebar.spec.ts","title":"Sidebar","fileName":"sidebar.png"}]}' ;;
   *) exit 2 ;;
 esac
@@ -474,11 +482,7 @@ esac
                      "test", root.as_posix(), self.helper.as_posix()],
                     env={
                         **os.environ,
-                        "HISTORY": json.dumps([{
-                            "pullRequestNumber": pr,
-                            "sha": sha,
-                            "screenshotsUrl": "https://example.com/gallery/prs/42/index.html",
-                        }]),
+                        "COMMENTS": json.dumps([[{"user": {"login": "github-actions[bot]"}, "body": body}]]),
                     },
                     check=False,
                     capture_output=True,
@@ -486,12 +490,14 @@ esac
                 )
                 if ok:
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertIn("![Sidebar](https://example.com/gallery/prs/42/sidebar.png)", result.stdout)
+                    self.assertIn(
+                        "![Sidebar](https://example.com/gallery/runs/200-1/screenshots/sidebar.png)",
+                        result.stdout,
+                    )
                 else:
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(result.stdout, "")
                     self.assertNotIn("manifest requested", result.stderr)
-
 
 if __name__ == "__main__":
     unittest.main()

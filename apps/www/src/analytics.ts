@@ -1,8 +1,8 @@
-import { rememberPartnerClick, rememberSignupAttribution } from "@rakazo/core/signup-attribution";
+import { rememberSignupAttribution } from "@rakazo/core/signup-attribution";
+import { rememberPartnerVisit } from "./partner-link";
 
 rememberSignupAttribution(window);
-// Partner links on the affiliate program add their click id under this parameter.
-rememberPartnerClick(window, "dub_id");
+void rememberPartnerVisit(window);
 
 const posthogKey = import.meta.env.PUBLIC_POSTHOG_KEY?.trim();
 

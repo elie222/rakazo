@@ -48,7 +48,7 @@ function reposFor(memoryScope: string | null) {
 }
 
 describe("createRepos.listBots", () => {
-  it.each([undefined, "organic", "rakazo"])(
+  it.each([undefined, "rakazo"])(
     "preserves appearance metadata on reload (set=%s)",
     async (avatarSet) => {
       const rows = ["#8B5CF6", "#8B5CF6::shape_3", "data:image/png;base64,aGVsbG8="].map(
@@ -579,6 +579,22 @@ describe("createRepos.reorderBots", () => {
       where: { id: "bot-1" },
       data: { position: 1 },
     });
+  });
+
+  it("rejects a roster reorder after a different order has already been saved", async () => {
+    const { repos, update } = reorderRepos(["bot-2", "bot-1"]);
+    await expect(
+      repos.reorderBots(actor, ["bot-1", "bot-2"], ["bot-1", "bot-2"]),
+    ).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("reports a stale order if a bot was added since the client read the roster", async () => {
+    const { repos, update } = reorderRepos(["bot-1", "bot-2", "new-bot"]);
+    await expect(
+      repos.reorderBots(actor, ["bot-2", "bot-1"], ["bot-1", "bot-2"]),
+    ).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect(update).not.toHaveBeenCalled();
   });
 
   it("rejects partial or foreign bot lists before writing", async () => {

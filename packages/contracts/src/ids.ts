@@ -1,6 +1,10 @@
 import * as z from "zod";
 
-export const Id = z.string().min(1);
+/** Postgres stores no NUL byte in text, so identifiers and exact lookup filters never contain one. */
+export const NO_NUL_MESSAGE = "Must not contain a NUL byte";
+export const hasNoNulByte = (value: string) => !value.includes("\u0000");
+
+export const Id = z.string().min(1).refine(hasNoNulByte, NO_NUL_MESSAGE);
 export const IsoDate = z.string().datetime({ offset: true });
 
 export const ActorSchema = z.object({
@@ -34,6 +38,9 @@ export const ThinkingLevelSchema = z.enum([
   "max",
 ]);
 export type ThinkingLevel = z.infer<typeof ThinkingLevelSchema>;
+
+/** The effort a thinking model runs at when nothing chose one. */
+export const DEFAULT_THINKING_LEVEL = "medium" satisfies ThinkingLevel;
 
 /** How a bot talks to people while it works: its written text, or only the messages it sends. */
 export const ReplyModeSchema = z.enum(["chat", "messages"]);

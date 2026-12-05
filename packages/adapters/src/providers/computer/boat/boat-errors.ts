@@ -6,8 +6,7 @@ import {
   SandboxUnavailableError,
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
-import { parseRetryAfter, redactSecrets } from "@rakazo/core";
-import { readBodyCapped } from "../../../web/web-ssrf.js";
+import { parseRetryAfter, readErrorTextWithin, redactSecrets } from "@rakazo/core";
 
 const MAX_BOAT_ERROR_RESPONSE_BYTES = 16 * 1024;
 const BOAT_ERROR_RESPONSE_TIMEOUT_MS = 2_000;
@@ -27,6 +26,8 @@ export class BoatApiError extends Error implements ResponseError {
     readonly retryAfterMs?: number,
     /** The span a start limit counts over: `minute`, `hour`, or `day`. */
     readonly window?: string,
+    /** Boat never ran the request, such as a command sent while the sandbox restores its disk. */
+    readonly retryable = false,
   ) {
     super(message);
   }
@@ -40,6 +41,12 @@ export function boatResumeInProgress(error: unknown): boolean {
         error.response.status === 409 &&
         /\bAgent resume already in progress\b/i.test(error.message)))
   );
+}
+
+/** Boat refused the request without running it, so sending it again is safe. */
+export function boatRetryableRefusal(error: unknown): boolean {
+  const refusal = error instanceof SandboxUnresponsiveError ? error.cause : error;
+  return refusal instanceof BoatApiError && refusal.retryable;
 }
 
 /** Boat's limit on API requests per minute from one IP address, across every endpoint. */
@@ -96,7 +103,7 @@ const TRANSIENT_STATUSES = new Set([500, 502, 503, 504, 520, 521, 522, 523, 524,
  */
 export function wrapBoatCall<Args extends unknown[], Result>(
   call: (...args: Args) => Promise<Result>,
-  apiKey: string,
+  apiKey: BoatSecret,
   idempotent = false,
   gate?: BoatRequestGate,
   timeoutMs?: number,
@@ -234,18 +241,22 @@ function billingRequired(error: unknown): error is BoatApiError {
   return error instanceof BoatApiError && error.response.status === 402;
 }
 
+/** The key, or a reader of the tokens recently sent, so Boat's error text never echoes one. */
+export type BoatSecret = string | (() => string[]);
+
 export async function boatResponseError(
   response: Response,
-  apiKey: string,
+  apiKey: BoatSecret,
   signal?: AbortSignal,
 ): Promise<BoatApiError> {
   const body = await readErrorBody(response, signal);
+  const secrets = (typeof apiKey === "string" ? [apiKey] : apiKey()).filter(Boolean);
   const code = safeIdentifier(body?.code);
   const requestId = safeIdentifier(body?.requestId);
   const prefix = `Boat API request failed (HTTP ${response.status}${code ? `, ${code}` : ""})`;
   const detail =
     typeof body?.message === "string"
-      ? redactSecrets(body.message, [apiKey])
+      ? redactSecrets(body.message, secrets)
           .replace(/https?:\/\/[^\s<>"']+/gi, "[redacted URL]")
           .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [redacted]")
           .replace(/\s+/g, " ")
@@ -256,11 +267,12 @@ export async function boatResponseError(
     response,
     redactSecrets(
       `${prefix}${detail ? `: ${detail}` : ""}${requestId ? ` (request ${requestId})` : ""}`,
-      [apiKey],
+      secrets,
     ),
     code,
     response.status === 429 ? retryAfterMs(response, body) : undefined,
     safeIdentifier(body?.window),
+    body?.retryable === true,
   );
 }
 
@@ -291,12 +303,13 @@ async function readErrorBody(
   response: Response,
   signal?: AbortSignal,
 ): Promise<Record<string, unknown> | undefined> {
-  const readSignal = signal
-    ? AbortSignal.any([signal, AbortSignal.timeout(BOAT_ERROR_RESPONSE_TIMEOUT_MS)])
-    : AbortSignal.timeout(BOAT_ERROR_RESPONSE_TIMEOUT_MS);
+  const text = await readErrorTextWithin(response, {
+    maxBytes: MAX_BOAT_ERROR_RESPONSE_BYTES,
+    timeoutMs: BOAT_ERROR_RESPONSE_TIMEOUT_MS,
+    signal,
+  });
   try {
-    const bytes = await readBodyCapped(response, MAX_BOAT_ERROR_RESPONSE_BYTES, readSignal);
-    const body: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    const body: unknown = JSON.parse(text);
     return body !== null && typeof body === "object" && !Array.isArray(body)
       ? (body as Record<string, unknown>)
       : undefined;

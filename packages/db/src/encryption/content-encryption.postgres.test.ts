@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { MessageBlock } from "@rakazo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { botThreadPreviews } from "../bots/bot-previews.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
@@ -45,6 +46,32 @@ describePostgres("content encryption (PostgreSQL)", () => {
     clients.push(db);
     return db;
   }
+  it("previews an encrypted undelivered peer answer ahead of an older ordinary reply", () =>
+    runAsSystem("test fixture", async () => {
+      const task = await prisma.task.create({
+        data: { ...scope, prompt: "Check the date", status: "completed" },
+      });
+      const run = await prisma.run.create({
+        data: { ...scope, taskId: task.id, trigger: "bot_message", status: "completed" },
+      });
+      await createThreadMessage(prisma, {
+        threadId,
+        botId,
+        role: "bot",
+        blocks: [{ kind: "text", text: "Earlier reply" }],
+      });
+      await createThreadMessage(prisma, {
+        threadId,
+        botId,
+        runId: run.id,
+        role: "bot",
+        blocks: [{ kind: "text", text: "The date is Friday.", peerInline: true }],
+      });
+
+      const { previews } = await botThreadPreviews(prisma, [threadId]);
+      expect(previews.get(threadId)).toBe("The date is Friday.");
+    }));
+
   it("decrypts confirmed image intent after filtering only the plain image kind", () =>
     runAsSystem("test fixture", async () => {
       const image: MessageBlock = {
@@ -361,6 +388,119 @@ describePostgres("content encryption (PostgreSQL)", () => {
       expect(await stored()).toBe(history);
       await migrateContent(prisma, { mode: "encrypt" });
       await prisma.message.delete({ where: { id }, select: { id: true } });
+    }));
+
+  it("seals a reply's quotes and keeps the reply findable by its comments", () =>
+    runAsSystem("test fixture", async () => {
+      const replyQuotes = [{ messageId: `enc-q-${suffix}`, quote: "WISTERIA", comment: "Gentian" }];
+      const message = await createThreadMessage(prisma, {
+        threadId,
+        role: "user",
+        blocks: [{ kind: "text", text: "Gentian" }],
+        replyQuote: "WISTERIA",
+        replyQuotes,
+      });
+      const {
+        rows: [stored],
+      } = await raw.query<{ quotes: string }>(
+        `SELECT "replyQuotes"::text AS quotes FROM messages WHERE id = $1`,
+        [message.id],
+      );
+      expect(stored!.quotes).not.toMatch(/WISTERIA|Gentian/);
+      const read = await prisma.message.findUniqueOrThrow({
+        where: { id: message.id },
+        select: { replyQuotes: true },
+      });
+      expect(read.replyQuotes).toEqual(replyQuotes);
+      const found = await searchHistory(prisma, scope, { query: "gentian" });
+      expect(found.messages.map((m) => m.messageId)).toEqual([message.id]);
+      await prisma.message.delete({ where: { id: message.id }, select: { id: true } });
+    }));
+
+  it("migrates a reply's quotes written with encryption off together with its blocks", () =>
+    runAsSystem("test fixture", async () => {
+      const id = `enc-quotes-plain-${suffix}`;
+      const replyQuotes = [{ messageId: `enc-q-${suffix}`, quote: "LARKSPUR passage" }];
+      await raw.query(
+        `INSERT INTO messages (id, "threadId", seq, role, blocks, "replyQuotes") VALUES ($1, $2, 9200, 'user', $3::jsonb, $4::jsonb)`,
+        [
+          id,
+          threadId,
+          JSON.stringify([{ kind: "text", text: "About the cormorants" }]),
+          JSON.stringify(replyQuotes),
+        ],
+      );
+      const stored = async () =>
+        (
+          await raw.query<{ quotes: string }>(
+            `SELECT "replyQuotes"::text AS quotes FROM messages WHERE id = $1`,
+            [id],
+          )
+        ).rows[0]!.quotes;
+      await migrateContent(prisma, { mode: "encrypt" });
+      expect(await stored()).not.toContain("LARKSPUR");
+      const found = await searchHistory(prisma, scope, { query: "cormorants" });
+      expect(found.messages.map((m) => m.messageId)).toEqual([id]);
+      await migrateContent(prisma, { mode: "decrypt" });
+      expect(JSON.parse(await stored())).toEqual(replyQuotes);
+      await migrateContent(prisma, { mode: "encrypt" });
+      await prisma.message.delete({ where: { id }, select: { id: true } });
+    }));
+
+  it("encrypts the text that starts a run, reads older plaintext and migrates it both ways", () =>
+    runAsSystem("test fixture", async () => {
+      const stored = async (id: string) =>
+        (await raw.query<{ prompt: string }>(`SELECT prompt FROM tasks WHERE id = $1`, [id]))
+          .rows[0]!.prompt;
+      const task = await prisma.task.create({
+        data: {
+          spaceId,
+          botId,
+          threadId,
+          userId,
+          prompt: "Log in with KESTREL-4471",
+          status: "queued",
+        },
+      });
+      expect(task.prompt).toBe("Log in with KESTREL-4471");
+      expect(await stored(task.id)).toMatch(/^rkz1:/);
+      expect(await stored(task.id)).not.toContain("KESTREL");
+      await prisma.task.update({
+        where: { id: task.id },
+        data: { prompt: "Answer: KESTREL-4472" },
+        select: { id: true },
+      });
+      expect(await stored(task.id)).not.toContain("KESTREL");
+      const nested = await prisma.thread.findUnique({
+        where: { id: threadId },
+        select: { tasks: { where: { id: task.id }, select: { prompt: true } } },
+      });
+      expect(nested?.tasks).toEqual([{ prompt: "Answer: KESTREL-4472" }]);
+
+      const legacy = `enc-task-plain-${suffix}`;
+      // As the previous release stores it.
+      await raw.query(
+        `INSERT INTO tasks (id, "spaceId", "botId", "threadId", "userId", prompt, status, "updatedAt")
+         VALUES ($1, $2, $3, $4, $5, 'Book the OSPREY table', 'queued', now())`,
+        [legacy, spaceId, botId, threadId, userId],
+      );
+      const plaintext = async () =>
+        (await contentEncryptionStatus(prisma)).tables.find((t) => t.table === "tasks")!.plaintext;
+      expect(await plaintext()).toBeGreaterThan(0);
+      expect((await prisma.task.findUnique({ where: { id: legacy } }))?.prompt).toBe(
+        "Book the OSPREY table",
+      );
+      await migrateContent(prisma, { mode: "encrypt" });
+      expect(await stored(legacy)).toMatch(/^rkz1:/);
+      expect(await stored(legacy)).not.toContain("OSPREY");
+      expect((await prisma.task.findUnique({ where: { id: legacy } }))?.prompt).toBe(
+        "Book the OSPREY table",
+      );
+      await migrateContent(prisma, { mode: "decrypt" });
+      expect(await stored(legacy)).toBe("Book the OSPREY table");
+      expect(await stored(task.id)).toBe("Answer: KESTREL-4472");
+      await migrateContent(prisma, { mode: "encrypt" });
+      await prisma.task.deleteMany({ where: { id: { in: [task.id, legacy] } } });
     }));
 
   it("encrypts memory, revisions, event payloads and thread summaries", () =>

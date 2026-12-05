@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { getPage, listPages, removePage, setPageVisibility } from "./pages.js";
+import { getPage, listPages, PageListCursorError, removePage, setPageVisibility } from "./pages.js";
 
 type Row = { id: string; title: string; visibility: string; shareSecretId: string | null };
 
@@ -45,6 +45,7 @@ function fakeDeps(hooks: { onUpdate?: (attempt: number) => void } = {}) {
         return { shareSecretId: deleted.shareSecretId };
       },
     },
+    pageImage: { findMany: async () => [] },
     secret: {
       create: async ({ data }: { data: { id: string; ciphertext: string } }) => {
         secrets.set(data.id, { id: data.id, ciphertext: data.ciphertext });
@@ -57,8 +58,9 @@ function fakeDeps(hooks: { onUpdate?: (attempt: number) => void } = {}) {
   };
   const prisma = {
     page: { findFirst: async () => (page ? summary(page) : null) },
-    pageVersion: { findUnique: async () => ({ code: "compiled" }) },
+    pageVersion: { findUnique: async () => ({ code: "compiled", abilities: [] }) },
     user: { findUnique: async () => ({ name: "Owner", image: null }) },
+    pageReaderState: { findUnique: async () => null },
     secret: tx.secret,
     $transaction: async (work: (client: typeof tx) => Promise<unknown>) => {
       const saved = { page, secrets: new Map(secrets) };
@@ -84,7 +86,8 @@ function fakeDeps(hooks: { onUpdate?: (attempt: number) => void } = {}) {
       tokens.delete(ref);
     }),
   };
-  const deps = { prisma, secrets: store, webOrigin: "https://rakazo.test" } as never;
+  const artifacts = { remove: vi.fn() };
+  const deps = { prisma, secrets: store, artifacts, webOrigin: "https://rakazo.test" } as never;
   return {
     deps,
     store,
@@ -187,6 +190,21 @@ describe("page links", () => {
     expect(fake.store.load).toHaveBeenCalledTimes(1);
   });
 
+  it("gives a private page an authenticated print URL on the web origin", async () => {
+    const fake = fakeDeps();
+    const detail = await getPage(fake.deps, actor, { pageId: "page-1", link: true });
+    expect(detail).toMatchObject({
+      shareUrl: null,
+      printUrl: "https://rakazo.test/page/page-1/print?space=space-1",
+    });
+  });
+
+  it("gives a private page an installable app URL in its Space", async () => {
+    const fake = fakeDeps();
+    const detail = await getPage(fake.deps, actor, { pageId: "page-1", link: true });
+    expect(detail.appUrl).toBe("https://rakazo.test/page/page-1?space=space-1");
+  });
+
   it("opens a shared page for its owner when its link token cannot be read", async () => {
     const fake = fakeDeps();
     await share(fake.deps, "link");
@@ -223,5 +241,27 @@ describe("page title search", () => {
       spaceId: "space-1",
       userId: "user-1",
     });
+  });
+
+  it("returns an empty page without querying when the title query contains a NUL byte", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    await expect(
+      listPages({ page: { findMany } } as never, actor, { query: "plan\u0000v2" }),
+    ).resolves.toEqual({
+      items: [],
+      nextCursor: null,
+    });
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects a list cursor whose id contains a NUL byte", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const cursor = Buffer.from(
+      JSON.stringify({ pinnedAt: null, updatedAt: new Date(0).toISOString(), id: "page\u00001" }),
+    ).toString("base64url");
+    await expect(
+      listPages({ page: { findMany } } as never, actor, { cursor, query: "plan\u0000v2" }),
+    ).rejects.toBeInstanceOf(PageListCursorError);
+    expect(findMany).not.toHaveBeenCalled();
   });
 });

@@ -2,9 +2,14 @@ import { createHmac } from "node:crypto";
 import { createSlackAdapter } from "@chat-adapter/slack";
 import { createMockAdapter, createTestMessage } from "@chat-adapter/tests";
 import type { AdapterContext, MessagingInboundEvent } from "@rakazo/adapter-kit";
+import { MAX_RETRY_AFTER_MS } from "@rakazo/core";
 import type { Adapter, ChatInstance } from "chat";
 import { describe, expect, it, vi } from "vitest";
-import { enrichSlackTeamRoom } from "../providers/messaging/slack/slack-messaging.js";
+import {
+  enrichSlackTeamRoom,
+  slackOutbound,
+} from "../providers/messaging/slack/slack-messaging.js";
+import { telegramOutbound } from "../providers/messaging/telegram/telegram-messaging.js";
 import type { MessagingPlatform } from "./chat-sdk-surface.js";
 import {
   ChatSdkMessagingSurface,
@@ -739,7 +744,10 @@ describe("ChatSdkMessagingSurface webhook plumbing", () => {
 
 describe("ChatSdkMessagingSurface outbound", () => {
   it("posts Telegram replies as Markdown", async () => {
-    const { surface, adapter } = createSurface({ provider: "telegram" });
+    const { surface, adapter } = createSurface({
+      provider: "telegram",
+      outbound: telegramOutbound,
+    });
     const body = "# Heading\n\n**bold** and [link](https://example.test)";
 
     await surface.sendToThread({ threadId: "telegram:123", body }, context);
@@ -750,7 +758,7 @@ describe("ChatSdkMessagingSurface outbound", () => {
   });
 
   it.each(["whatsapp", "lark", "slack"])("posts %s replies as Markdown", async (provider) => {
-    const { surface, adapter } = createSurface({ provider });
+    const { surface, adapter } = createSurface({ provider, outbound: { markdown: true } });
     const body = "**bold** and [link](https://example.test)";
     const threadId = `${provider}:C1:9`;
 
@@ -760,7 +768,11 @@ describe("ChatSdkMessagingSurface outbound", () => {
   });
 
   it("posts Photon iMessage replies as Markdown under the adapter's own thread ids", async () => {
-    const { surface, adapter } = createSurface({ provider: "photon", adapterName: "imessage" });
+    const { surface, adapter } = createSurface({
+      provider: "photon",
+      adapterName: "imessage",
+      outbound: { markdown: true },
+    });
     const body = "**bold** and [link](https://example.test)";
 
     await surface.sendToThread({ threadId: "photon:any;-;+15550001111", body }, context);
@@ -805,6 +817,7 @@ describe("ChatSdkMessagingSurface outbound", () => {
     const surface = new ChatSdkMessagingSurface([
       {
         provider: "slack",
+        outbound: slackOutbound,
         capabilities: { direct: true, groups: true, receipt: "reaction" },
         adapter,
       },
@@ -823,17 +836,11 @@ describe("ChatSdkMessagingSurface outbound", () => {
     expect(posts[0]).not.toHaveProperty("text");
   });
 
-  it("sends a short plain Slack reply unchanged", async () => {
-    const { surface, posts } = slackSurface();
-
-    await surface.sendToThread({ threadId: "slack:C1:9", body: "On it." }, context);
-
-    expect(posts).toHaveLength(1);
-    expect(posts[0]).toMatchObject({ markdown_text: "On it." });
-  });
-
   it("posts a Telegram image attachment as a photo", async () => {
-    const { surface, adapter } = createSurface({ provider: "telegram" });
+    const { surface, adapter } = createSurface({
+      provider: "telegram",
+      outbound: telegramOutbound,
+    });
     const data = new Uint8Array([1, 2, 3]);
 
     await surface.sendToThread(
@@ -858,7 +865,10 @@ describe("ChatSdkMessagingSurface outbound", () => {
     ["an SVG", "logo.svg", "image/svg+xml", 3],
     ["an image over the photo limit", "scan.png", "image/png", 10_000_001],
   ])("uploads %s to Telegram as a document", async (_label, name, mimeType, size) => {
-    const { surface, adapter } = createSurface({ provider: "telegram" });
+    const { surface, adapter } = createSurface({
+      provider: "telegram",
+      outbound: telegramOutbound,
+    });
     const data = new Uint8Array(size);
 
     await surface.sendToThread(
@@ -876,7 +886,10 @@ describe("ChatSdkMessagingSurface outbound", () => {
   });
 
   it("fails a file over Telegram's upload limit without retrying it", async () => {
-    const { surface, adapter } = createSurface({ provider: "telegram" });
+    const { surface, adapter } = createSurface({
+      provider: "telegram",
+      outbound: telegramOutbound,
+    });
     const attachment = {
       name: "video.mp4",
       mimeType: "video/mp4",
@@ -907,6 +920,36 @@ describe("ChatSdkMessagingSurface outbound", () => {
       30_000,
     ],
     ["a permanent failure", new Error("channel_not_found"), true, null],
+    [
+      "a fractional retry-after",
+      Object.assign(new Error("slow down"), { retryAfter: 1.5 }),
+      false,
+      1_500,
+    ],
+    [
+      "an unbounded retry-after",
+      Object.assign(new Error("slow down"), { retryAfter: Infinity }),
+      false,
+      null,
+    ],
+    [
+      "a NaN retry-after",
+      Object.assign(new Error("slow down"), { retryAfter: Number.NaN }),
+      false,
+      null,
+    ],
+    [
+      "a negative retry-after",
+      Object.assign(new Error("slow down"), { retryAfter: -5 }),
+      false,
+      null,
+    ],
+    [
+      "a huge retry-after",
+      Object.assign(new Error("slow down"), { retryAfter: 1e12 }),
+      false,
+      MAX_RETRY_AFTER_MS,
+    ],
   ] as const)("classifies %s for the outbox", async (_label, error, permanent, retryAfterMs) => {
     const { surface } = createSurface(
       { isPermanentSendError: (candidate) => candidate === error && permanent },

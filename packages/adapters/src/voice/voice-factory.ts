@@ -82,10 +82,18 @@ export function voiceDeploymentConnectionSupported(
 }
 
 /** Undefined requires explicit operator acceptance of manual cost reconciliation. */
-export function voiceDeploymentUsageUnit(
+export function voiceTranscriptionUsageUnit(
   provider: string,
   model: string,
-  operation: "synthesize" | "transcribe",
 ): VoiceUsage["unit"] | undefined {
-  return knownVoiceProvider(provider)?.deploymentUsageUnit?.(operation, model);
+  return knownVoiceProvider(provider)?.transcriptionUsageUnit?.(model);
+}
+
+/** A custom speech recipient, read from the credential about to be used. */
+export function voiceEndpoint(
+  provider: string,
+  credential: string,
+  operation: "synthesize" | "transcribe",
+): string | undefined {
+  return knownVoiceProvider(provider)?.endpoint?.(credential, operation);
 }

@@ -148,6 +148,7 @@ const routine = (id: string, name: string, partial: Partial<Routine> = {}): Rout
   githubEnabled: false,
   messageProvider: null,
   emailSenders: null,
+  eventFilters: {},
   modelProvider: null,
   modelId: null,
   thinkingLevel: null,
@@ -155,6 +156,7 @@ const routine = (id: string, name: string, partial: Partial<Routine> = {}): Rout
   watchState: null,
   lastRunAt: null,
   nextRunAt: null,
+  endsAt: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   ...partial,
 });

@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ModelHeaderRow } from "@rakazo/contracts";
 import { serverHeadersFromRows } from "@rakazo/contracts";
-import { Stack, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -11,7 +11,7 @@ import { cancelHeaderOptions, trailingHeaderOptions } from "../components/native
 import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
 import { LongPressMenu } from "../components/ui/long-press-menu";
 import { currentApiBase } from "../lib/api/api";
-import { resetApiBase, saveApiBase } from "../lib/api/api-server";
+import { forgetSavedServer, resetApiBase, saveApiBase } from "../lib/api/api-server";
 import {
   apiBaseWarning,
   defaultApiBase,
@@ -21,11 +21,12 @@ import {
   usesCustomApiBase,
 } from "../lib/api/endpoint";
 import type { SavedServer } from "../lib/api/saved-servers";
-import { removeSavedServer, savedServers } from "../lib/api/saved-servers";
+import { savedServers } from "../lib/api/saved-servers";
 import { serverHeaders } from "../lib/api/server-headers";
 import { errorText } from "../lib/api/user-error";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import { useSideInsets } from "../lib/layout/side-insets";
+import { announceToScreenReader } from "../lib/native/announce";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { confirmUnsentSendLoss } from "../lib/thread/send/unsent-send-warning";
 
@@ -36,9 +37,11 @@ export default function ServerScreen() {
   const tokens = useMobileTokens();
   const router = useRouter();
   const current = currentApiBase();
-  const [draft, setDraft] = useState(current);
+  const { mode } = useLocalSearchParams<{ mode?: string }>();
+  const adding = mode === "add";
+  const [draft, setDraft] = useState(adding ? "" : current);
   const [headerRows, setHeaderRows] = useState<ModelHeaderRow[]>(() =>
-    Object.entries(serverHeaders(current)).map(([name, value]) => ({ name, value })),
+    adding ? [] : Object.entries(serverHeaders(current)).map(([name, value]) => ({ name, value })),
   );
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -61,6 +64,12 @@ export default function ServerScreen() {
     else router.replace("/sign-in");
   }
 
+  // Save keeps focus while the check runs, so each failure is spoken as well as shown.
+  function fail(message: string) {
+    setError(message);
+    announceToScreenReader(message);
+  }
+
   const parsedDraft = normalizeApiBase(draft);
   const warning = parsedDraft.ok ? apiBaseWarning(parsedDraft.url) : null;
 
@@ -77,13 +86,13 @@ export default function ServerScreen() {
       try {
         headers = target ? target.headers : serverHeadersFromRows(headerRows);
       } catch (headerError) {
-        setError(errorText(headerError));
+        fail(errorText(headerError));
         return;
       }
       const probed = await probeApiBase(target ? target.apiBase : draft, fetch, headers);
       if (!active.current) return;
       if (!probed.ok) {
-        setError(probed.error);
+        fail(probed.error);
         return;
       }
       // Asked once the switch can happen. Only a different server clears the device; the same
@@ -92,7 +101,7 @@ export default function ServerScreen() {
       if (!active.current) return;
       const saved = await saveApiBase(probed.url, headers);
       if (!saved.ok) {
-        setError(saved.error);
+        fail(saved.error);
         return;
       }
       close();
@@ -108,8 +117,8 @@ export default function ServerScreen() {
     if (removing.current.has(apiBase)) return;
     removing.current.add(apiBase);
     try {
-      if (!(await removeSavedServer(apiBase))) {
-        if (active.current) setError(t`Could not remove the server`);
+      if (!(await forgetSavedServer(apiBase))) {
+        if (active.current) fail(t`Could not remove the server`);
         return;
       }
       if (active.current) {
@@ -132,7 +141,7 @@ export default function ServerScreen() {
       const saved = await resetApiBase();
       if (!active.current) return;
       if (!saved.ok) {
-        setError(saved.error);
+        fail(saved.error);
         return;
       }
       close();
@@ -168,6 +177,7 @@ export default function ServerScreen() {
             autoCapitalize="none"
             autoComplete="off"
             autoCorrect={false}
+            editable={!pending}
             keyboardType="url"
             onChangeText={(value) => {
               setDraft(value);
@@ -200,7 +210,11 @@ export default function ServerScreen() {
             }}
             disabled={pending}
           />
-          {error ? <Text style={{ color: tokens.destructive, marginTop: 12 }}>{error}</Text> : null}
+          {error ? (
+            <Text accessibilityRole="alert" style={{ color: tokens.destructive, marginTop: 12 }}>
+              {error}
+            </Text>
+          ) : null}
           <SettingsGroup label={t`Recent servers`}>
             {saved
               .filter((entry) => entry.apiBase !== current)

@@ -9,12 +9,21 @@ import type {
   MessageReaction,
   ThreadMessage,
 } from "@rakazo/contracts";
+import { consecutiveImageRun } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
-import { isPeerReceiptBlocks, isToolActivityBlock, otherAuthor } from "@rakazo/core";
-import { BotAvatar, Button, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
+import {
+  blocksWithoutQuoteComments,
+  isPeerReceiptBlocks,
+  isToolActivityBlock,
+  messageAuthorName,
+  otherAuthor,
+} from "@rakazo/core";
+import { skippedImageLabel } from "@rakazo/i18n/image-skip";
+import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { UserRound } from "lucide-react";
 import { memo, useCallback, useMemo } from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
+import { BuiCard } from "../../../components/ai/primitives";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
 import { ArtifactFileCard } from "../../../components/messages/ArtifactFileCard";
 import { AskCard } from "../../../components/messages/AskCard";
@@ -45,8 +54,10 @@ import { useOpenPage } from "../../../lib/pages/pages";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
-import { ReplyLine } from "./chat-context";
+import { QuoteWells, ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
+import type { GalleryImage } from "./image-gallery";
+import { MessageImageRow } from "./image-gallery";
 import {
   AppConnectCard,
   ArtifactImage,
@@ -55,6 +66,7 @@ import {
   McpApprovalCard,
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
+import { ProductsBlockView } from "./products-block";
 import { RoutineEventRow } from "./routine-event-row";
 
 export const MessageView = memo(function MessageView({
@@ -87,6 +99,7 @@ export const MessageView = memo(function MessageView({
   onOpenComputer,
   onReleaseComputer,
   onOpenImportSetup,
+  onOpenAgentImport,
   rpc,
   showToolActivity,
   onReply,
@@ -142,6 +155,8 @@ export const MessageView = memo(function MessageView({
   ) => Promise<void>;
   /** Opens where an imported item's setup is finished. */
   onOpenImportSetup?: (target: ImportSetupTarget) => void;
+  /** Opens the agent import, for the option a first bot's opening question offers. */
+  onOpenAgentImport?: () => void;
   rpc: ReturnType<typeof createSpaceRpc>;
   showToolActivity: boolean;
   onReply: (message: ThreadMessage) => void;
@@ -160,16 +175,16 @@ export const MessageView = memo(function MessageView({
   const quoteMessageId = message.id.includes(":") ? undefined : message.id;
 
   // Only what is drawn names the mentioned bots; copy, quote, and speech keep the original text.
-  const blocks = useMemo(
-    () =>
-      mentions?.length
-        ? withBlockMentions(
-            message.blocks,
-            mentions.map((bot) => ({ id: bot.botId, name: bot.name })),
-          )
-        : message.blocks,
-    [message.blocks, mentions],
-  );
+  // A reply's quote comments show under their quotes, not again in its text.
+  const blocks = useMemo(() => {
+    const own = blocksWithoutQuoteComments(message.blocks, message.replyQuotes);
+    return mentions?.length
+      ? withBlockMentions(
+          own,
+          mentions.map((bot) => ({ id: bot.botId, name: bot.name })),
+        )
+      : own;
+  }, [message.blocks, message.replyQuotes, mentions]);
   const openPage = useOpenPage();
   const pageCards = pages?.length ? (
     <div className="mt-3 flex flex-col gap-3">
@@ -197,14 +212,42 @@ export const MessageView = memo(function MessageView({
     },
     [mentions, onOpenBot, peerBot],
   );
-  const speak = () => onSpeak(message);
-  const replyBotId = message.replyPreview?.botId ?? replyParent?.botId;
   const author = message.role === "user" ? otherAuthor(message.author, meId) : undefined;
-  const replyAuthor = otherAuthor(message.replyPreview?.author ?? replyParent?.author, meId);
   const speakerBot = message.botId ? peerBot?.(message.botId) : undefined;
+  const quoteWells = message.replyQuotes?.length ? (
+    <QuoteWells quotes={message.replyQuotes} own={!author} onJump={onJumpToMessage} />
+  ) : null;
+  const firstTextIndex = blocks.findIndex((block) => block.kind === "text");
+  const quotesOnly = Boolean(quoteWells) && firstTextIndex === -1;
   const speakerColorDef = useMemo(
     () => resolvePersonaColorDef(message.botId ?? "bot", speakerBot?.color),
     [message.botId, speakerBot?.color],
+  );
+  // Anchored below the speaker and reply line so the rail centers on the bubble itself.
+  // A message with text and attachments anchors it on its first text bubble.
+  const textAnchorIndex = firstTextIndex;
+  const canReadAloud =
+    textAnchorIndex !== -1 ||
+    message.blocks.some((block) => block.kind === "feedback_receipt" || block.kind === "products");
+  const hoverAnchorIndex =
+    textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
+  const peerReceipt = isPeerReceiptBlocks(message.blocks);
+  const hoverActions = peerReceipt ? null : (
+    <MessageHoverActions
+      message={message}
+      side={message.role === "user" ? "start" : "end"}
+      speakerName={speakerName ?? author?.name}
+      onReply={onReply}
+      onMarkUnread={onMarkUnread}
+      markedUnread={markedUnread}
+      skipImageTarget={meId && message.author?.id === meId ? artifactTarget : undefined}
+      onReact={onReact}
+      speech={
+        voiceReady && !isLive && canReadAloud && message.role !== "user"
+          ? { speaking, disabled: callHoldsSpeaker && !speaking, onSpeak: () => onSpeak(message) }
+          : undefined
+      }
+    />
   );
   const messageContext = (
     <>
@@ -230,38 +273,39 @@ export const MessageView = memo(function MessageView({
           {author.name}
         </div>
       ) : null}
+      {quotesOnly ? (
+        <div className="flex justify-end">
+          <div className="relative flex w-fit max-w-full justify-end [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap">
+            <div
+              data-testid="message-user-bubble"
+              className={cn(
+                "max-w-full rounded-2xl p-2 text-body-lg",
+                author ? "bg-muted text-foreground/90" : "bg-chat-user text-chat-user-foreground",
+              )}
+            >
+              {quoteWells}
+            </div>
+            {hoverActions}
+          </div>
+        </div>
+      ) : null}
       <ReplyLine
         target={artifactTarget}
         message={message}
         fallbackText={replyParent ? previewMessageText(replyParent) : undefined}
-        author={
-          (message.replyPreview?.role ?? replyParent?.role) === "user"
-            ? (replyAuthor?.name ?? t`You`)
-            : ((replyBotId ? peerBot(replyBotId)?.name : undefined) ??
-              memberName?.(replyBotId) ??
-              t`Bot`)
-        }
+        author={messageAuthorName(
+          {
+            role: message.replyPreview?.role ?? replyParent?.role,
+            botId: message.replyPreview?.botId ?? replyParent?.botId,
+            author: message.replyPreview?.author ?? replyParent?.author,
+          },
+          meId,
+          (botId) => (botId ? peerBot(botId)?.name : undefined) ?? memberName?.(botId),
+          { you: t`You`, bot: t`Bot` },
+        )}
         onJump={onJumpToMessage}
       />
     </>
-  );
-  // Anchored below the speaker and reply line so the rail centers on the bubble itself.
-  // A message with text and attachments anchors it on its first text bubble.
-  const textAnchorIndex = message.blocks.findIndex((block) => block.kind === "text");
-  const hoverAnchorIndex =
-    textAnchorIndex === -1
-      ? message.blocks.findIndex((block) => block.kind === "ask")
-      : textAnchorIndex;
-  const peerReceipt = isPeerReceiptBlocks(message.blocks);
-  const hoverActions = peerReceipt ? null : (
-    <MessageHoverActions
-      message={message}
-      side={message.role === "user" ? "start" : "end"}
-      onReply={onReply}
-      onMarkUnread={onMarkUnread}
-      markedUnread={markedUnread}
-      onReact={onReact}
-    />
   );
   if (isNarration) {
     if (visibleNarrationBlocks.length === 0) return null;
@@ -321,19 +365,6 @@ export const MessageView = memo(function MessageView({
                 }
                 return null;
               })}
-              {!isLive && voiceReady && message.blocks.some((block) => block.kind === "text") ? (
-                <Button
-                  variant="text"
-                  size="xs"
-                  aria-label={speaking ? t`Stop speaking` : t`Speak this reply`}
-                  // Stopping the speech in progress stays available; a call blocks new reads.
-                  disabled={callHoldsSpeaker && !speaking}
-                  onClick={speak}
-                  className="font-normal"
-                >
-                  {speaking ? <Trans>Stop</Trans> : <Trans>Speak</Trans>}
-                </Button>
-              ) : null}
             </div>
           </div>
           {hoverActions}
@@ -424,7 +455,9 @@ export const MessageView = memo(function MessageView({
               </div>
             );
           }
-          if (block.kind === "routine_event") return <RoutineEventRow key={i} block={block} />;
+          if (block.kind === "routine_event") {
+            return <RoutineEventRow key={i} block={block} botId={message.botId} rpc={rpc} />;
+          }
           if (block.kind === "meta") {
             return (
               <div
@@ -508,6 +541,7 @@ export const MessageView = memo(function MessageView({
               />
             );
           }
+          if (block.kind === "products") return <ProductsBlockView key={i} items={block.items} />;
           if (block.kind === "chart") {
             return (
               <div key={i} className="flex justify-start">
@@ -534,6 +568,29 @@ export const MessageView = memo(function MessageView({
               </div>
             );
           }
+          if (block.kind === "feedback_receipt") {
+            return (
+              <BuiCard
+                key={i}
+                data-testid="feedback-receipt"
+                className="grid min-w-0 gap-1.5 px-4 py-3"
+              >
+                <div className="font-medium text-label">
+                  {block.reportKind === "bug" ? (
+                    <Trans>Bug report sent</Trans>
+                  ) : (
+                    <Trans>Feedback sent</Trans>
+                  )}
+                </div>
+                <p dir="auto" className="whitespace-pre-wrap wrap-anywhere text-body">
+                  {block.description}
+                </p>
+                <div className="wrap-anywhere text-caption text-muted-foreground">
+                  <Trans>Receipt {block.reportId}</Trans>
+                </div>
+              </BuiCard>
+            );
+          }
           if (block.kind === "import_setup") {
             return (
               <div key={i} className="flex justify-start">
@@ -550,21 +607,51 @@ export const MessageView = memo(function MessageView({
             if (!botId) return null;
             return (
               <div key={i} className="flex justify-start">
-                <McpApprovalCard botId={botId} threadId={message.threadId} block={block} />
+                <McpApprovalCard
+                  botId={botId}
+                  threadId={message.threadId}
+                  messageId={message.id}
+                  block={block}
+                />
               </div>
             );
           }
           if (block.kind === "image") {
+            // A message's pictures sit in one row, so only the first of a run draws it.
+            const run = consecutiveImageRun(blocks, i);
+            if (!run) return null;
+            const pictures: GalleryImage[] = run.map((next) => ({
+              artifactId: next.artifactId,
+              name: next.name,
+              target: artifactTarget,
+            }));
             return (
               <div
                 key={i}
-                className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
+                className={cn(
+                  "flex flex-col gap-1",
+                  message.role === "user" ? "items-end" : "items-start",
+                )}
               >
-                <ArtifactImage
-                  target={artifactTarget}
-                  artifactId={block.artifactId}
-                  name={block.name}
-                />
+                {pictures.length === 1 ? (
+                  <ArtifactImage
+                    target={artifactTarget}
+                    artifactId={block.artifactId}
+                    name={block.name}
+                  />
+                ) : (
+                  <MessageImageRow images={pictures} />
+                )}
+                {run
+                  .filter((image) => image.skipModel)
+                  .map((image) => (
+                    <span
+                      key={image.artifactId}
+                      className="max-w-full wrap-anywhere text-label text-muted-foreground"
+                    >
+                      {skippedImageLabel(image.name)}
+                    </span>
+                  ))}
               </div>
             );
           }
@@ -604,6 +691,7 @@ export const MessageView = memo(function MessageView({
                   )}
                   dir="auto"
                 >
+                  {i === firstTextIndex ? quoteWells : null}
                   <LinkifiedText onOpenPage={openPage}>{block.text}</LinkifiedText>
                 </div>
                 {i === hoverAnchorIndex ? hoverActions : null}
@@ -626,19 +714,6 @@ export const MessageView = memo(function MessageView({
                       {block.text}
                     </ChatMarkdown>
                   </div>
-                  {voiceReady ? (
-                    <Button
-                      variant="text"
-                      size="xs"
-                      aria-label={speaking ? t`Stop speaking` : t`Speak this reply`}
-                      // Stopping the speech in progress stays available; a call blocks new reads.
-                      disabled={callHoldsSpeaker && !speaking}
-                      onClick={speak}
-                      className="mt-2 font-normal"
-                    >
-                      {speaking ? <Trans>Stop</Trans> : <Trans>Speak</Trans>}
-                    </Button>
-                  ) : null}
                 </div>
                 {i === hoverAnchorIndex ? hoverActions : null}
               </div>
@@ -681,6 +756,7 @@ export const MessageView = memo(function MessageView({
                     }
                     onDismiss={() => onAnswer(message, "", undefined, true)}
                     rpc={rpc}
+                    onOpenAgentImport={onOpenAgentImport}
                   />
                 )}
                 {i === hoverAnchorIndex ? hoverActions : null}
@@ -690,7 +766,7 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "cloud_agent") return <CloudAgentCard key={i} block={block} />;
           if (block.kind === "skill_draft") {
             return (
-              <div key={i} className="flex justify-start">
+              <div key={`${i}:${block.skillId}`} className="flex justify-start">
                 <SkillDraftCard block={block} onRefresh={onRefresh} onAddRoutine={onAddRoutine} />
               </div>
             );
@@ -709,7 +785,7 @@ export const MessageView = memo(function MessageView({
           }
           return null;
         })}
-        {hoverAnchorIndex === -1 ? hoverActions : null}
+        {hoverAnchorIndex === -1 && !quotesOnly ? hoverActions : null}
       </div>
       {pageCards}
     </>

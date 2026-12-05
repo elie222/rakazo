@@ -18,6 +18,7 @@ import {
 import type { ModelBackupOutcome } from "@rakazo/core";
 import {
   abortableDelay,
+  isMalformedToolCallArguments,
   MODEL_CONTEXT_TOO_SMALL_ERROR,
   MODEL_OUTPUT_CUT_ERROR,
   MODEL_OUTPUT_LIMIT_ERROR,
@@ -432,7 +433,7 @@ export function fallbackAwareModelStream(
           config,
           models: resolved.models,
           model: modelForCompletion(resolved.model, config.maxTokens),
-          cardMaxTokens: cardOutputCeiling(resolved.model),
+          cardMaxTokens: cardOutputCeiling(resolved.model, resolved.hasCardCeiling),
           apiKey: resolved.apiKey,
           credentials: resolved.credentials,
         };
@@ -484,6 +485,7 @@ export function fallbackAwareModelStream(
     let firstRetryableError: Extract<AssistantMessageEvent, { type: "error" }> | undefined;
     // Set once this call has been repeated after spending its output budget on nothing visible.
     let lengthRecovered = false;
+    let regeneratedToolCall = false;
     let emptyRetries = 0;
     let outputBudget = state.nextCallRecovery?.maxTokens;
     let thinkingOverride = state.nextCallRecovery?.thinkingLevel;
@@ -608,6 +610,28 @@ export function fallbackAwareModelStream(
               !sizingFailure &&
               state.isProviderFailure(event.error)
             ) {
+              const malformedToolCall =
+                event.error.rawStopReason === "MALFORMED_FUNCTION_CALL" ||
+                isMalformedToolCallArguments(event.error.errorMessage ?? "");
+              if (
+                malformedToolCall &&
+                !regeneratedToolCall &&
+                state.selfRecoveries < MAX_SELF_RECOVERIES_PER_RUN
+              ) {
+                // The provider rejected its own output. Regenerate only this model step;
+                // the context already contains the results of all previously executed tools.
+                regeneratedToolCall = true;
+                state.selfRecoveries += 1;
+                getLogger().info("model.malformed_tool_call.retry", {
+                  runId: state.request.runId,
+                  provider: target.config.provider,
+                  model: target.config.id,
+                });
+                lastPartial = undefined;
+                buffered = [];
+                restart = true;
+                break;
+              }
               const requestWindow = groqRequestContextWindow(
                 target.config.provider,
                 event.error.errorMessage,

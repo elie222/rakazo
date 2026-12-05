@@ -28,6 +28,9 @@ export const signInProviderSchema = z.object({
 });
 export type SignInProvider = z.infer<typeof signInProviderSchema>;
 
+/** Where a sign-in in the browser returns to the Exact alpha, which installs beside the Rakazo app. */
+export const EXACT_SIGN_IN_CALLBACK_URL = "rakazo-exact://sign-in";
+
 /** Readable by the sign-in page; set only after a sign-in succeeds. Holds a provider id or `email`. */
 export const LAST_SIGN_IN_COOKIE = "rakazo_last_sign_in";
 
@@ -54,6 +57,9 @@ export const authCapabilitiesSchema = z.object({
   resetUrl: z.string().url().nullable(),
   // Older servers omit this field; clients treat omission as unavailable.
   emailCode: z.boolean().optional(),
+  /** Whether this request may create an account on the app-managed local stack. Omitted by other servers. */
+  registrationOpen: z.boolean().optional(),
+  firstAccountSetup: z.boolean().optional(),
   billing: z.boolean().optional(),
   /** WebAuthn relying party ID; null or omitted when this server does not offer passkeys. */
   passkeyRpId: z.string().min(1).nullable().optional(),

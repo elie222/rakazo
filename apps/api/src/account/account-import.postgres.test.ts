@@ -135,6 +135,7 @@ function sourceRecords(): AccountExportRecord[] {
       botId: "src-bot-child",
       replyToMessageId: "src-msg-1",
       replyQuote: "the secret plan",
+      replyQuotes: [{ messageId: "src-msg-1", quote: "the secret plan" }],
       createdAt: at,
     },
     {
@@ -254,11 +255,17 @@ function sourceRecords(): AccountExportRecord[] {
       active: true,
       notify: true,
       inChat: false,
-      messageProvider: null,
+      messageProvider: "slack",
+      eventFilters: {
+        chat: { contains: ["invoice"] },
+        webhook: { contains: ["deploy"] },
+        watch: { where: { status: ["urgent"] } },
+      },
       modelProvider: null,
       modelId: null,
       thinkingLevel: null,
-      watch: null,
+      watch: { kind: "tool", tool: "list_tickets", args: {}, track: ["id", "status"] },
+      endsAt: null,
       createdAt: at,
     },
     {
@@ -483,7 +490,11 @@ describePostgres("account import (PostgreSQL)", () => {
         { kind: "text", text: "done", mention: { botId: parent.id } },
       ],
     ]);
-    expect(messages[1]).toMatchObject({ botId: child.id, replyToMessageId: messages[0]!.id });
+    expect(messages[1]).toMatchObject({
+      botId: child.id,
+      replyToMessageId: messages[0]!.id,
+      replyQuotes: [{ messageId: messages[0]!.id, quote: "the secret plan" }],
+    });
 
     const [rawMessage] = await system.$queryRaw<Array<{ blocks: string }>>`
       SELECT blocks::text AS blocks FROM messages WHERE id = ${messages[0]!.id}
@@ -558,9 +569,25 @@ describePostgres("account import (PostgreSQL)", () => {
     expect(
       await system.routine.findFirstOrThrow({
         where: { spaceId },
-        select: { active: true, nextRunAt: true, threadId: true, botId: true },
+        select: {
+          active: true,
+          nextRunAt: true,
+          threadId: true,
+          botId: true,
+          messageProvider: true,
+          eventFilters: true,
+        },
       }),
-    ).toEqual({ active: false, nextRunAt: null, threadId: thread.id, botId: child.id });
+    ).toEqual({
+      active: false,
+      nextRunAt: null,
+      threadId: thread.id,
+      botId: child.id,
+      // The chat trigger and the watch come over with their conditions; the webhook it had stays
+      // behind with its own.
+      messageProvider: "slack",
+      eventFilters: { chat: { contains: ["invoice"] }, watch: { where: { status: ["urgent"] } } },
+    });
     expect(await system.agentSkill.findFirstOrThrow({ where: { spaceId } })).toMatchObject({
       name: "triage",
       source: "user",

@@ -70,11 +70,15 @@ describe("configured model selection", () => {
   }>([
     {
       name: "uses the bot's model with its own credential",
-      input: { override: bot, overrideCredential },
+      input: {
+        override: { ...bot, modelCredentialId: overrideCredential.id },
+        overrideCredential,
+      },
       expected: {
         provider: "bot-provider",
         id: "bot-model",
         credential: overrideCredential,
+        fixedPersonalConnection: true,
         thinkingLevel: "high",
       },
     },
@@ -100,11 +104,16 @@ describe("configured model selection", () => {
     },
     {
       name: "does not select an incomplete or sentinel bot override",
-      input: { override: { ...bot, modelId: "null" }, overrideCredential },
+      input: {
+        override: { ...bot, modelId: "null", modelCredentialId: spaceCredential.id },
+        overrideCredential,
+        main: { ...main, credentialId: spaceCredential.id },
+      },
       expected: {
         provider: "space-provider",
         id: "space-model",
         credential: spaceCredential,
+        connectionId: spaceCredential.id,
         thinkingLevel: "high",
       },
     },
@@ -327,6 +336,7 @@ describe("model roles", () => {
           thinkingLevel: null,
         },
       ]),
+      spaceMember: { findUnique: vi.fn(async () => null) },
       userModelPreference: { findMany: vi.fn(async () => preferences) },
       userModelCredential: { findMany: vi.fn(async () => [connectionA, connectionB]) },
       secret: {
@@ -447,4 +457,98 @@ it("uses the approved default when owner settings name an unapproved model", () 
       env,
     }).primary,
   ).toEqual({ provider: entry.provider, modelId: entry.modelId });
+});
+
+describe("an admin's default for everyone", () => {
+  const saved = {
+    deploymentModelProvider: "anthropic",
+    deploymentModelId: "claude-sonnet-5",
+    deploymentModelCredentialCipher: "sealed-admin-key",
+    modelCreditsEnabled: false,
+  };
+  const deployment = { provider: "openrouter", model: "anthropic/claude-haiku-5.5" };
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("replaces the environment's model", () => {
+    expect(deploymentModelRole("main", { settings: saved, deployment }).primary).toEqual({
+      provider: "anthropic",
+      modelId: "claude-sonnet-5",
+    });
+  });
+
+  it("leaves the environment's model in charge on a credits deployment", () => {
+    expect(
+      deploymentModelRole("main", {
+        settings: { ...saved, modelCreditsEnabled: true },
+        deployment,
+      }).primary,
+    ).toEqual({ provider: "openrouter", modelId: "anthropic/claude-haiku-5.5" });
+  });
+
+  it("falls back to the environment if an update removes the saved model", () => {
+    expect(
+      deploymentModelRole("main", {
+        settings: { ...saved, deploymentModelId: "example-retired-model" },
+        deployment,
+      }).primary,
+    ).toEqual({ provider: "openrouter", modelId: "anthropic/claude-haiku-5.5" });
+  });
+
+  it("leaves the environment's model in charge once the allowlist refuses its provider", () => {
+    vi.stubEnv("RAKAZO_MODEL_PROVIDER_ALLOWLIST", "openrouter");
+    expect(deploymentModelRole("main", { settings: saved, deployment }).primary).toEqual({
+      provider: "openrouter",
+      modelId: "anthropic/claude-haiku-5.5",
+    });
+  });
+});
+
+it("runs an own-key plan's credit on the cheapest offering, and on the deployment's model without offerings", () => {
+  const offering = (id: string, input: number, output: number) => ({
+    id,
+    connectionId: "operator-connection",
+    provider: "approved-provider",
+    modelId: `${id}-model`,
+    price: { input, output, cacheRead: 0, cacheWrite: 0 },
+  });
+  const env = {
+    MODEL_CREDIT_OFFERINGS: JSON.stringify({
+      defaultOfferingId: "frontier",
+      offerings: [offering("frontier", 5, 25), offering("small", 0.5, 2), offering("mid", 1, 4)],
+    }),
+  };
+  expect(deploymentModelRole("main", { ...deploymentDefaults, env }).primary).toEqual({
+    provider: "approved-provider",
+    modelId: "frontier-model",
+  });
+  expect(
+    deploymentModelRole("main", { ...deploymentDefaults, env, unspentCreditGrant: true }).primary,
+  ).toEqual({ provider: "approved-provider", modelId: "small-model" });
+  expect(
+    deploymentModelRole("main", { ...deploymentDefaults, env: {}, unspentCreditGrant: true }),
+  ).toEqual(deploymentModelRole("main", { ...deploymentDefaults, env: {} }));
+});
+
+it("skips a cheaper offering whose provider the deployment does not allow", () => {
+  vi.stubEnv("RAKAZO_MODEL_PROVIDER_ALLOWLIST", "allowed-provider");
+  const offering = (id: string, provider: string, price: number) => ({
+    id,
+    connectionId: "operator-connection",
+    provider,
+    modelId: `${id}-model`,
+    price: { input: price, output: price, cacheRead: 0, cacheWrite: 0 },
+  });
+  const env = {
+    MODEL_CREDIT_OFFERINGS: JSON.stringify({
+      defaultOfferingId: "frontier",
+      offerings: [
+        offering("frontier", "allowed-provider", 5),
+        offering("mid", "allowed-provider", 1),
+        offering("blocked", "blocked-provider", 0.1),
+      ],
+    }),
+  };
+  expect(
+    deploymentModelRole("main", { ...deploymentDefaults, env, unspentCreditGrant: true }).primary,
+  ).toEqual({ provider: "allowed-provider", modelId: "mid-model" });
 });

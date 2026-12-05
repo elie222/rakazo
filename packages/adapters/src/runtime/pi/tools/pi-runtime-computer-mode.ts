@@ -1,5 +1,6 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { AgentRunModel, AgentRunRequest } from "@rakazo/adapter-kit";
+import { DEFAULT_THINKING_LEVEL } from "@rakazo/contracts";
 import type {
   ComputerModeCheckpoint,
   ComputerModeSelection,
@@ -32,6 +33,7 @@ export function computerSelection(config: AgentRunModel): ComputerModeSelection 
     provider: config.provider,
     id: config.id,
     connectionId: config.connectionId,
+    ...(config.fixedPersonalConnection && { fixedPersonalConnection: true }),
     auth: config.oauth ? "oauth" : "api-key",
     thinkingLevel: config.thinkingLevel,
   };
@@ -45,6 +47,8 @@ function validSelection(value: ComputerModeSelection): boolean {
       typeof value.id === "string" &&
       value.id &&
       (value.connectionId === undefined || typeof value.connectionId === "string") &&
+      (value.fixedPersonalConnection === undefined ||
+        (value.fixedPersonalConnection === true && value.connectionId)) &&
       (value.auth === "oauth" || value.auth === "api-key") &&
       (value.thinkingLevel == null ||
         ["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(value.thinkingLevel)),
@@ -75,7 +79,11 @@ export async function restoreComputerModels(
       computerSelection(config).auth !== selection.auth
     )
       throw new Error("Pinned computer mode model is unavailable");
-    return { ...config, thinkingLevel: selection.thinkingLevel };
+    return {
+      ...config,
+      fixedPersonalConnection: selection.fixedPersonalConnection,
+      thinkingLevel: selection.thinkingLevel,
+    };
   };
   return { main: await resolve(state.main), computer: await resolve(state.computer) };
 }
@@ -89,10 +97,10 @@ export function computerTarget(config: AgentRunModel): RuntimeModelTarget {
   if (!selected.model.input.includes("image") || config.acceptsImages === false)
     throw new Error("Computer model must support image input");
   return {
-    config: { ...config, thinkingLevel: config.thinkingLevel ?? "medium" },
+    config: { ...config, thinkingLevel: config.thinkingLevel ?? DEFAULT_THINKING_LEVEL },
     models: selected.models,
     model: modelForCompletion(selected.model, config.maxTokens),
-    cardMaxTokens: cardOutputCeiling(selected.model),
+    cardMaxTokens: cardOutputCeiling(selected.model, selected.hasCardCeiling),
     apiKey: selected.apiKey,
     credentials: selected.credentials,
   };

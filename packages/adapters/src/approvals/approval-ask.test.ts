@@ -16,6 +16,42 @@ describe("truncate", () => {
 });
 
 describe("buildApprovalAskBlock", () => {
+  const scopedBatch = {
+    items: "calls",
+    action: "path",
+    arguments: "input",
+    acceptsSingle: true,
+    approvalScope: {
+      connectionId: "notes-1",
+      connectionName: "Personal notes",
+      resolve: async () => ({}),
+    },
+  };
+
+  it("offers only one-time approval when a scoped batch's paths exceed the preview", () => {
+    const calls = Array.from({ length: 16 }, (_, i) => ({
+      path: `tools.notes.action${i}${"x".repeat(400)}`,
+      input: {},
+    }));
+    const block = buildApprovalAskBlock("effect", "notes_call", { calls }, [], {
+      batch: scopedBatch,
+    });
+    expect(block).toMatchObject({
+      actions: [{ id: "allow" }, { id: "deny" }],
+    });
+  });
+
+  it("offers a saved rule when only the scoped action's input is truncated", () => {
+    const calls = { path: "tools.notes.writeNote", input: { body: "x".repeat(5_000) } };
+    const block = buildApprovalAskBlock("effect", "notes_call", { calls }, [], {
+      batch: scopedBatch,
+    });
+    expect(block).toMatchObject({
+      detail: expect.stringMatching(/^Personal notes\ntools\.notes\.writeNote\n/),
+      actions: [{ id: "allow" }, { id: "always" }, { id: "deny" }],
+    });
+  });
+
   it("binds the approval to its effect and redacts secrets", () => {
     const block = buildApprovalAskBlock(
       "effect-1",
@@ -266,7 +302,7 @@ describe("bot management approval cards", () => {
       actions:
         toolName === "set_child_instructions"
           ? [
-              { id: "allow", label: "Allow once" },
+              { id: "allow", label: "Apply now" },
               { id: "deny", label: "Deny" },
             ]
           : [
@@ -315,15 +351,36 @@ describe("bot management approval cards", () => {
     expect(block.detail).toBe("Socks: $9.00");
   });
 
-  it("never offers always allow on a tool that needs explicit approval", () => {
-    const block = buildApprovalAskBlock(
-      "effect-1",
-      "set_child_instructions",
-      { bot_id: "bot-a" },
-      [],
-    );
+  it("shows a redacted review reason in both versions of the routine card", () => {
+    const secret = "fake-review-token";
+    const changes = [{ field: "active", before: true, after: false }] as const;
+    const block = buildApprovalAskBlock("effect-1", "schedule_update", {}, [secret], {
+      summary: {
+        title: "Update “Groceries”?",
+        lines: ["Status: Paused", "Previously: Active"],
+        routineUpdate: { changes: [...changes] },
+      },
+      reviewReason: `Outside content included ${secret}`,
+    });
     if (block.kind !== "ask") throw new Error("expected ask block");
-    expect(block.actions?.map((action) => action.id)).toEqual(["allow", "deny"]);
+    expect(block.routineUpdate).toEqual({
+      changes,
+      reason: "Outside content included [redacted]",
+    });
+    expect(block.detail).toBe(
+      "Outside content included [redacted]\nStatus: Paused\nPreviously: Active",
+    );
+  });
+
+  it("never offers always allow on a tool that needs explicit approval", () => {
+    for (const toolName of ["set_child_instructions", "mcp__demo__resume", "resume"]) {
+      const block = buildApprovalAskBlock("effect-1", toolName, { bot_id: "bot-a" }, []);
+      if (block.kind !== "ask") throw new Error("expected ask block");
+      expect(
+        block.actions?.map((action) => action.id),
+        toolName,
+      ).toEqual(["allow", "deny"]);
+    }
   });
 });
 
@@ -455,10 +512,13 @@ describe("approval card arguments", () => {
       { batch: { items: "tools", action: "tool_slug", arguments: "arguments" } },
     );
     if (block.kind !== "ask") throw new Error("expected ask block");
-    expect(block.detail?.split("\n").slice(0, 3)).toEqual([
+    expect(block.detail?.split("\n").slice(0, 6)).toEqual([
       "Draft post",
+      "",
       "Gmail send email",
       "To email: g@example.test",
+      "",
+      "Draft post",
     ]);
   });
 
@@ -523,15 +583,11 @@ describe("approval card arguments", () => {
       { batch: { items: "tools", action: "tool_slug", arguments: "arguments" } },
     );
     if (block.kind !== "ask") throw new Error("expected ask block");
-    expect(block.detail?.split("\n")).toEqual([
-      "Send note",
-      "ID: 1",
-      "Send note",
-      "ID: 1",
-      "Archive",
-      "ID: 1",
-      "Send note",
-      "ID: 1",
+    expect(block.detail?.split("\n\n")).toEqual([
+      "Send note\nID: 1",
+      "Send note\nID: 1",
+      "Archive\nID: 1",
+      "Send note\nID: 1",
     ]);
   });
 
@@ -561,7 +617,7 @@ describe("approval card arguments", () => {
       { batch: { items: "tools", action: "tool_slug", arguments: "arguments" } },
     );
     if (block.kind !== "ask") throw new Error("expected ask block");
-    expect(block.detail?.split("\n")).toEqual(["Send note", "Send note"]);
+    expect(block.detail).toBe("Send note\n\nSend note");
   });
 
   it("redacts a secret in a tool name or argument key before rewording it", () => {

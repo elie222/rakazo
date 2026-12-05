@@ -10,6 +10,7 @@ import {
   TemporarilyUnavailableError,
   TooManyRequestsError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import type {
   AdapterContext,
@@ -28,7 +29,7 @@ import {
   resolveMcpOAuthFileTemplate,
 } from "@rakazo/contracts";
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { availableInSpace, itemSecretIn } from "@rakazo/db";
+import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
@@ -37,6 +38,7 @@ import {
   redactConnectorPayload,
   sanitizeConnectorError,
 } from "../integrations/connector-safety.js";
+import { mcpToolFields } from "../integrations/mcp-tool-metadata.js";
 import { appendToolCompletionAudit } from "../runs/turn/tool-completion-audit.js";
 import { credentialDigest } from "../secrets/credential-digest.js";
 import type { CatalogEntry } from "../tools/lazy-tool-catalog.js";
@@ -52,9 +54,15 @@ import {
   resolveCatalogCall,
   UnknownCatalogToolError,
 } from "../tools/lazy-tool-catalog.js";
+import type { McpToolOutcome } from "./mcp-action-approval.js";
+import { lookupMcpApprovalActions, McpApprovalConnectionChanged } from "./mcp-action-approval.js";
 import { mcpToolAppResourceUri, readMcpApp } from "./mcp-app.js";
 import { closeMcpResource } from "./mcp-close.js";
-import { UNAVAILABLE_TOOL, unavailableTool } from "./mcp-connector.tool-definition.js";
+import {
+  mcpCatalogGroups,
+  UNAVAILABLE_TOOL,
+  unavailableTool,
+} from "./mcp-connector.tool-definition.js";
 import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
 import {
   accessTokenExpiresAt,
@@ -72,12 +80,27 @@ import {
   isNpxCommand,
   parseNpxLaunch,
 } from "./mcp-package-installer.js";
+import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
 import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
-import { mcpToolAllowed } from "./mcp-tool-permissions.js";
+import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
+import {
+  currentMcpAssignment,
+  mcpContinuationApproval,
+  mcpPermissionTools,
+  mcpToolAllowed,
+  mcpToolName,
+  reportAllowlistDrift,
+  sharedMcpAssignment,
+} from "./mcp-tool-permissions.js";
 import { McpSession, mcpStdioRefusal } from "./mcp-transport.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
-import { ConnectorRedirectError, isMcpSessionGoneError, mcpToolFields } from "./remote-mcp.js";
+import { ConnectorRedirectError, isMcpSessionGoneError } from "./remote-mcp.js";
+
+/** A probe's health plus, when the server answered, the tools it listed under their approval names. */
+export type McpServerProbe = McpServerHealthUpdate & {
+  tools?: ReturnType<typeof mcpPermissionTools>;
+};
 
 type SessionEntry = {
   session: McpSession;
@@ -254,8 +277,9 @@ export type McpConnectorOptions = {
   stdioEnabled?: boolean;
   allowedCommands?: string[];
   network?: RemoteTransportDependencies;
-  /** Audit sink for failed discovery. Without it the log line stays the only trace. */
-  events?: Pick<ThreadEvents, "append">;
+  /** Audit sink for failed discovery. Without it the log line stays the only trace. With
+   * `notify`, an expired sign-in also leaves its authorization card in the run's chat. */
+  events?: Pick<ThreadEvents, "append"> & Partial<Pick<ThreadEvents, "notify">>;
   allowPrivateEndpoint?: boolean;
   /** Where `npx` packages are installed; see `defaultMcpPackagesRoot`. */
   packagesDir?: string;
@@ -296,50 +320,6 @@ export function mcpStdioOptionsFromEnv(
   };
 }
 
-/** Runtime MCP connector. Authorization is re-checked against the bot assignment on every call. */
-/**
- * Stale allowlist entries are filtered out below with no error. Discovery already has the
- * live tool list, so compare once and warn when string allowlist names are missing from the
- * server. Non-string JSON values are ignored for both the missing list and the ratio.
- */
-export function allowlistDrift(
-  allowedTools: unknown,
-  offered: Array<{ name: string }>,
-): { missing: string[]; offered: number; stringAllowedCount: number } {
-  const names = new Set(offered.map((tool) => tool.name));
-  const allowed = Array.isArray(allowedTools) ? allowedTools : [];
-  const stringAllowed = allowed.filter((name): name is string => typeof name === "string");
-  return {
-    missing: stringAllowed.filter((name) => !names.has(name)),
-    offered: names.size,
-    stringAllowedCount: stringAllowed.length,
-  };
-}
-
-/** A server every agent may use acts as an assignment that allows all its tools. */
-function sharedAssignment<Server extends { id: string }>(server: Server) {
-  return { serverId: server.id, allowAllTools: true, allowedTools: [] as unknown, server };
-}
-
-function reportAllowlistDrift(
-  assignment: { allowAllTools: boolean; allowedTools: unknown; server: { slug: string } },
-  offered: Array<{ name: string }>,
-  context: { spaceId: string; botId?: string },
-): void {
-  if (assignment.allowAllTools) return;
-  const drift = allowlistDrift(assignment.allowedTools, offered);
-  if (drift.missing.length === 0) return;
-  getLogger().warn(
-    `mcp allowlist drift on ${assignment.server.slug}: ${drift.missing.length}/${drift.stringAllowedCount} allowed tools are not offered (server offers ${drift.offered})`,
-    {
-      spaceId: context.spaceId,
-      botId: context.botId,
-      // Cap the list: the point is to name the drift, not to print an allowlist.
-      missing: drift.missing.slice(0, 10),
-    },
-  );
-}
-
 /** Redact complete credential documents and values a process may quote separately. */
 function credentialContentSecrets(content: string): string[] {
   const values = content.length >= 8 ? [content] : [];
@@ -378,13 +358,17 @@ async function closeEntry(entry: { session: McpSession; credentialDir?: string }
   );
 }
 
+/** Runtime MCP connector. Authorization is re-checked against the bot assignment on every call. */
 export class McpConnector implements ConnectorProvider {
   private readonly sessions = new Map<string, SessionEntry>();
   private readonly connecting = new Map<string, PendingSession>();
-  private readonly probes = new Map<string, Promise<McpServerHealthUpdate>>();
+  private readonly probes = new Map<string, Promise<McpServerProbe>>();
   /** Last discovery failure per session key, returned by the unavailable stand-in tool. */
   private readonly unavailable = new Map<string, string>();
-  private readonly healthWrites = new Map<string, { value: string; at: number }>();
+  private readonly healthWrites = new Map<
+    string,
+    { value: string; at: number; status: McpServerHealthUpdate["status"] }
+  >();
   /** Servers whose last discovery failed; runs skip them until `until`, per revision. */
   private readonly discoveryBackoff = new Map<
     string,
@@ -413,6 +397,11 @@ export class McpConnector implements ConnectorProvider {
         for (const entry of this.connecting.values())
           if (entry.ref === ref) entry.invalidated = true;
       }) ?? (() => {});
+  }
+
+  /** The grant's credentials and the deployment's default client secrets, which are not in the grant. */
+  private oauthSecrets(material: OAuthMaterial): string[] {
+    return [...oauthMaterialSecrets(material), ...(this.oauth?.defaultClientSecrets?.() ?? [])];
   }
 
   describe() {
@@ -490,7 +479,7 @@ export class McpConnector implements ConnectorProvider {
     refresh: (serverId: string, slug: string) => boolean = () => false,
   ): Promise<ConnectorTool[]> {
     if (!context.botId) return [];
-    const usable = { enabled: true, ...availableInSpace(context) };
+    const usable = { enabled: true, ...personalOrOrganizationItemIn(context) };
     const [assigned, shared] = await Promise.all([
       this.prisma.botMcpServer.findMany({
         where: {
@@ -503,14 +492,30 @@ export class McpConnector implements ConnectorProvider {
         include: { server: true },
       }),
       this.prisma.mcpServer.findMany({
-        where: { ...usable, allBots: true, assignments: { none: { botId: context.botId } } },
+        where: {
+          ...usable,
+          allBots: true,
+          assignments: {
+            none: { botId: context.botId, spaceId: context.spaceId, userId: context.userId },
+          },
+        },
       }),
     ]);
-    const assignments = [...assigned, ...shared.map(sharedAssignment)];
+    const all = [...assigned, ...shared.map(sharedMcpAssignment)];
+    // Tool names come from the slug, so a member's own server keeps a name the organization's
+    // server also uses, and that one waits until one of them is renamed.
+    const ownSlugs = new Set(
+      all.filter((item) => !item.server.organizationId).map((item) => item.server.slug),
+    );
+    const assignments = all.filter(
+      (item) => !item.server.organizationId || !ownSlugs.has(item.server.slug),
+    );
+    const catalogGroups = mcpCatalogGroups(assignments.map(({ server }) => server));
     const groups = await Promise.all(
       assignments.map(async (assignment): Promise<ConnectorTool[]> => {
         const startedAt = Date.now();
         const server = assignment.server;
+        const catalogGroup = catalogGroups.get(server.id);
         const key = this.sessionKey(server, context);
         const live = this.sessions.get(key)?.revision === server.revision;
         // As an idle connection that is closed and reopened would, a session nobody used for
@@ -524,6 +529,7 @@ export class McpConnector implements ConnectorProvider {
             unavailableTool(
               server,
               "it is still installing its package; its tools will be available on a later turn",
+              catalogGroup,
             ),
           ];
         // A server that just failed is not retried on every turn; a live session, a new
@@ -536,15 +542,17 @@ export class McpConnector implements ConnectorProvider {
           Date.now() < backoff.until &&
           !recoveredSince(server, backoff.since)
         )
-          return [unavailableTool(server, backoff.reason)];
+          return [unavailableTool(server, backoff.reason, catalogGroup)];
         let entry: SessionEntry | undefined;
         // Past the deadline this run stops waiting for its own tools/list request only;
         // the session and other calls on it carry on.
         const listing = new AbortController();
         try {
+          let peer: string | undefined;
           const listed = await withDeadline(
             this.withSession(server, context, (session) => {
               entry = this.sessions.get(key);
+              peer = session.client.getServerVersion()?.name;
               return session.listTools({
                 signal: AbortSignal.any([context.signal, listing.signal]),
                 refresh: idle || refresh(assignment.serverId, server.slug),
@@ -565,15 +573,38 @@ export class McpConnector implements ConnectorProvider {
           return listed.tools
             .filter((tool) => mcpToolAllowed(assignment, tool.name))
             .map((tool) => ({
-              name: `mcp__${assignment.server.slug}__${tool.name}`,
+              name: mcpToolName(server.slug, tool.name),
               description: tool.description ?? tool.name,
-              ...mcpToolFields(tool, server.transport === "stdio" ? undefined : server.endpoint),
+              ...mcpToolFields(tool, server.transport === "stdio" ? undefined : server.endpoint, {
+                peer,
+                approval: {
+                  connection: {
+                    id: server.id,
+                    name: server.name,
+                    revision: server.organizationId ? server.revision : undefined,
+                  },
+                  lookup: (name, args, signal) => {
+                    const lookupContext = { ...context, signal };
+                    return lookupMcpApprovalActions(
+                      this.prisma,
+                      server,
+                      tool.name,
+                      lookupContext,
+                      (current) =>
+                        this.invokeMcpTool(current, lookupContext, (session) =>
+                          session.callTool(name, args, { signal }),
+                        ),
+                    );
+                  },
+                },
+              }),
+              ...mcpContinuationApproval(tool.name),
               route: {
                 connectorId: "mcp",
                 resourceId: assignment.serverId,
                 resourceRevision: assignment.server.revision,
                 toolName: tool.name,
-                catalogGroup: assignment.server.slug,
+                catalogGroup,
                 appResourceUri: mcpToolAppResourceUri(tool),
               },
             }));
@@ -583,7 +614,7 @@ export class McpConnector implements ConnectorProvider {
           // same reason execute() captures it before callTool.
           const material = (entry ?? this.sessions.get(key))?.material;
           const secrets = [
-            ...(material ? oauthMaterialSecrets(material) : []),
+            ...(material ? this.oauthSecrets(material) : []),
             ...((entry ?? this.sessions.get(key))?.launchSecrets ?? []),
           ];
           const reason = this.installing.has(key)
@@ -637,7 +668,15 @@ export class McpConnector implements ConnectorProvider {
             startedAt,
             secrets,
           );
-          return [unavailableTool(assignment.server, reason)];
+          // Only the bot's own assignment: the card's Authorize re-approves it.
+          if ("botId" in assignment)
+            await reportExpiredMcpSignIn(
+              { prisma: this.prisma, events: this.options.events },
+              context,
+              server,
+              error,
+            );
+          return [unavailableTool(server, reason, catalogGroup)];
         }
       }),
     );
@@ -710,21 +749,7 @@ export class McpConnector implements ConnectorProvider {
       yield { type: "error", message: "MCP tools require a bot context" };
       return;
     }
-    const usable = { enabled: true, ...availableInSpace(context) };
-    const assignment =
-      (await this.prisma.botMcpServer.findFirst({
-        where: {
-          botId: context.botId,
-          serverId: call.route.resourceId,
-          spaceId: context.spaceId,
-          userId: context.userId,
-          server: usable,
-        },
-        include: { server: true },
-      })) ??
-      (await this.prisma.mcpServer
-        .findFirst({ where: { ...usable, id: call.route.resourceId, allBots: true } })
-        .then((server) => (server ? sharedAssignment(server) : null)));
+    const assignment = await currentMcpAssignment(this.prisma, call.route.resourceId, context);
     if (assignment && call.route.toolName === UNAVAILABLE_TOOL) {
       const reason =
         this.unavailable.get(this.sessionKey(assignment.server, context)) ??
@@ -739,50 +764,101 @@ export class McpConnector implements ConnectorProvider {
       yield { type: "error", message: "MCP tool is not assigned to this bot" };
       return;
     }
-    // Capture material before callTool so a concurrent eviction/replace cannot
-    // drop this call's OAuth secrets from model-visible redaction. Recompute via
-    // oauthMaterialSecrets(material) so in-place token refresh stays covered.
-    let material: OAuthMaterial | undefined;
-    let launchSecrets: string[] = [];
-    const sessionKey = this.sessionKey(assignment.server, context);
-    let used: McpSession | undefined;
-    try {
-      const toolName = call.route.toolName;
-      const result = await this.withSession(assignment.server, context, (session) => {
-        used = session;
-        material = this.sessions.get(sessionKey)?.material;
-        launchSecrets = this.sessions.get(sessionKey)?.launchSecrets ?? [];
+    if (call.approvalBinding && assignment.server.revision !== call.route.resourceRevision) {
+      yield { type: "error", message: new McpApprovalConnectionChanged().message };
+      return;
+    }
+    const { server } = assignment;
+    const { toolName, appResourceUri } = call.route;
+    const outcome = await this.invokeMcpTool(
+      server,
+      context,
+      async (session) => {
+        if (call.approvalBinding && server.organizationId) {
+          const current = await currentMcpAssignment(this.prisma, server.id, context);
+          if (
+            !current ||
+            current.server.revision !== server.revision ||
+            !mcpToolAllowed(current, toolName)
+          )
+            throw new McpApprovalConnectionChanged();
+        }
         return session.callTool(toolName, call.args, {
           signal: context.signal,
           asker: {
             owner: context.runId ?? context.operationId,
-            source: assignment.server.name,
+            source: server.name,
             ask: context.askPerson,
           },
         });
+      },
+      call.approvalBinding,
+    );
+    if ("error" in outcome) {
+      yield { type: "error", message: outcome.error };
+      return;
+    }
+    const { result, secrets } = outcome;
+    const deduplicatedContent = withoutDuplicatedStructuredText(
+      result.content,
+      result.structuredContent,
+      result.isError === true,
+    );
+    const modelResult =
+      deduplicatedContent === result.content ||
+      (Array.isArray(deduplicatedContent) &&
+        Array.isArray(result.content) &&
+        deduplicatedContent.length === result.content.length)
+        ? result
+        : { ...result, content: deduplicatedContent };
+    yield { type: "result", data: redactConnectorPayload(modelResult, secrets) };
+    const app = await readMcpApp(
+      server.name,
+      call.withApp ? appResourceUri : undefined,
+      result,
+      (uri) =>
+        this.withSession(server, context, (session) =>
+          session.readResource(uri, { signal: context.signal }),
+        ),
+      secrets,
+    );
+    if (app) yield { type: "app", app };
+  }
+
+  private async invokeMcpTool(
+    server: McpServer,
+    context: AdapterContext,
+    invoke: (session: McpSession) => Promise<CallToolResult>,
+    approvalBinding?: object,
+  ): Promise<McpToolOutcome> {
+    const key = this.sessionKey(server, context);
+    // Capture credentials before the call in case a concurrent call replaces the session.
+    // Read the material afterwards so redaction also covers in-place OAuth refresh.
+    let used: McpSession | undefined;
+    let material: OAuthMaterial | undefined;
+    let launchSecrets: string[] = [];
+    const secrets = () => [...(material ? this.oauthSecrets(material) : []), ...launchSecrets];
+    try {
+      return await this.withSession(server, context, async (session) => {
+        used = session;
+        if (approvalBinding && approvalBinding !== session)
+          throw new McpApprovalConnectionChanged();
+        const entry = this.sessions.get(key);
+        material = entry?.material;
+        launchSecrets = entry?.launchSecrets ?? [];
+        return {
+          result: await invoke(session),
+          binding: session,
+          secrets: secrets(),
+        };
       });
-      const secrets = [...(material ? oauthMaterialSecrets(material) : []), ...launchSecrets];
-      yield { type: "result", data: redactConnectorPayload(result, secrets) };
-      const app = await readMcpApp(
-        assignment.server.name,
-        call.withApp ? call.route.appResourceUri : undefined,
-        result,
-        (uri) =>
-          this.withSession(assignment.server, context, (session) =>
-            session.readResource(uri, { signal: context.signal }),
-          ),
-        secrets,
-      );
-      if (app) yield { type: "app", app };
     } catch (error) {
-      const secrets = [...(material ? oauthMaterialSecrets(material) : []), ...launchSecrets];
-      // Drop a broken, hung or unauthorized connection, so the next call reconnects. A
-      // cancelled run or the server's own error leaves a stdio process and the server's
-      // session state in place. A session another call already replaced stays replaced:
-      // evicting the key then would close the fresh one.
-      const replaced = used !== undefined && this.sessions.get(sessionKey)?.session !== used;
-      if (!replaced && !keepsMcpSession(used, error, context.signal)) await this.evict(sessionKey);
-      yield { type: "error", message: sanitizeConnectorError(error, secrets) };
+      if (error instanceof McpApprovalConnectionChanged) return { error: error.message };
+      // Drop broken connections. Leave a replacement session or an open session with a
+      // cancellation or protocol error alone.
+      const replaced = used !== undefined && this.sessions.get(key)?.session !== used;
+      if (!replaced && !keepsMcpSession(used, error, context.signal)) await this.evict(key);
+      return { error: sanitizeConnectorError(error, secrets()) };
     }
   }
 
@@ -790,12 +866,13 @@ export class McpConnector implements ConnectorProvider {
    * Launch (or reuse) a server once and list its tools, for the settings "Test connection"
    * and the check after a save. A live session in this process is reused; otherwise an
    * isolated session is started and stopped again. Concurrent probes of one server share a
-   * result. The outcome is recorded as the server's health and returned.
+   * result. The outcome is recorded as the server's health unless `recordHealth` is `false`,
+   * and returned.
    */
-  probe(
+  async probe(
     server: McpServer,
-    context: { spaceId: string; userId: string; signal?: AbortSignal },
-  ): Promise<McpServerHealthUpdate> {
+    context: { spaceId: string; userId: string; signal?: AbortSignal; recordHealth?: boolean },
+  ): Promise<McpServerProbe> {
     const timeoutMs =
       (this.options.installTimeoutMs ?? DEFAULT_MCP_INSTALL_TIMEOUT_MS) +
       (this.options.startupTimeoutMs ?? DEFAULT_MCP_STDIO_STARTUP_TIMEOUT_MS) +
@@ -807,59 +884,82 @@ export class McpConnector implements ConnectorProvider {
       userId: context.userId,
       signal: combineSignals(context.signal, AbortSignal.timeout(timeoutMs)),
     };
+    const recordHealth = context.recordHealth !== false;
     const key = this.sessionKey(server, adapterContext);
     const probeKey = `${key} ${server.revision}`;
-    const pending = this.probes.get(probeKey);
-    if (pending) return pending;
-    const promise = this.runProbe(server, adapterContext, key).finally(() => {
-      if (this.probes.get(probeKey) === promise) this.probes.delete(probeKey);
-    });
-    this.probes.set(probeKey, promise);
-    return promise;
+    let promise = this.probes.get(probeKey);
+    if (!promise) {
+      promise = this.runProbe(server, adapterContext, key, recordHealth).finally(() => {
+        if (this.probes.get(probeKey) === promise) this.probes.delete(probeKey);
+      });
+      this.probes.set(probeKey, promise);
+    }
+    const update = await promise;
+    if (recordHealth) {
+      await this.recordHealth(server.id, update, { force: true, revision: server.revision });
+    } else if (this.healthWrites.get(server.id)?.status !== "installing") {
+      // The caller may persist this result itself. Keep an active install's entry because its
+      // settlement checks that identity before clearing the installing status.
+      this.healthWrites.delete(server.id);
+    }
+    return update;
   }
 
   private async runProbe(
     server: McpServer,
     context: AdapterContext,
     key: string,
-  ): Promise<McpServerHealthUpdate> {
+    recordHealth: boolean,
+  ): Promise<McpServerProbe> {
     let secrets: string[] = [];
-    let update: McpServerHealthUpdate;
+    let update: McpServerProbe;
     // A process this one already runs (or is starting) answers; never launch a second.
     const shared =
       this.sessions.get(key)?.revision === server.revision ||
       this.connecting.get(key)?.revision === server.revision;
     try {
-      let toolCount: number;
+      let tools: Tool[];
+      let peer: string | undefined;
       if (shared) {
-        toolCount = (
-          await this.withSession(server, context, (session) => {
+        ({ tools } = await this.withSession(
+          server,
+          context,
+          (session) => {
+            peer = session.client.getServerVersion()?.name;
             const material = this.sessions.get(key)?.material;
             secrets = [
-              ...(material ? oauthMaterialSecrets(material) : []),
+              ...(material ? this.oauthSecrets(material) : []),
               ...(this.sessions.get(key)?.launchSecrets ?? []),
             ];
             return session.listTools({ signal: context.signal, refresh: true });
-          })
-        ).tools.length;
+          },
+          { recordHealth },
+        ));
       } else {
-        const connected = await this.connectSession(server, context, () => undefined);
-        secrets = [...oauthMaterialSecrets(connected.material), ...(connected.launchSecrets ?? [])];
+        const connected = await this.connectSession(server, context, () => undefined, {
+          recordHealth,
+        });
+        secrets = [...this.oauthSecrets(connected.material), ...(connected.launchSecrets ?? [])];
         try {
-          toolCount = (await connected.session.listTools({ signal: context.signal })).tools.length;
+          peer = connected.session.client.getServerVersion()?.name;
+          ({ tools } = await connected.session.listTools({ signal: context.signal }));
         } finally {
           await closeEntry(connected).catch(() => undefined);
         }
       }
       this.unavailable.delete(key);
       this.discoveryBackoff.delete(key);
-      update = { status: "ok", message: null, toolCount };
+      update = {
+        status: "ok",
+        message: null,
+        toolCount: tools.length,
+        tools: mcpPermissionTools(server, tools, peer),
+      };
     } catch (error) {
       // Like discovery: a shared session that cannot list its tools is dropped.
       if (shared) await this.evict(key).catch(() => undefined);
       update = { status: "error", message: sanitizeConnectorError(error, secrets) };
     }
-    await this.recordHealth(server.id, update, { force: true, revision: server.revision });
     return update;
   }
 
@@ -883,7 +983,7 @@ export class McpConnector implements ConnectorProvider {
     const last = this.healthWrites.get(serverId);
     const now = Date.now();
     if (!options.force && last?.value === value && now - last.at < HEALTH_REWRITE_MS) return;
-    this.healthWrites.set(serverId, { value, at: now });
+    this.healthWrites.set(serverId, { value, at: now, status: update.status });
     try {
       await recordMcpServerHealth(this.prisma, serverId, update, options.revision);
     } catch {
@@ -959,6 +1059,17 @@ export class McpConnector implements ConnectorProvider {
     await closeEntry(entry);
   }
 
+  private readCurrentSecretPointer(server: McpServer, context: AdapterContext) {
+    return this.prisma.mcpServer.findFirst({
+      where: {
+        id: server.id,
+        revision: server.revision,
+        ...personalOrOrganizationItemIn(context),
+      },
+      select: { secretId: true },
+    });
+  }
+
   /**
    * Streamable HTTP servers answer 404 for a session they expired or lost on restart; many
    * (including the SDK's own "Server not initialized") answer 400 naming the session instead.
@@ -969,6 +1080,7 @@ export class McpConnector implements ConnectorProvider {
     server: McpServer,
     context: AdapterContext,
     use: (session: McpSession) => Promise<T>,
+    options?: { recordHealth?: boolean },
   ): Promise<T> {
     const sessionKey = this.sessionKey(server, context);
     let retriedRotation = false;
@@ -976,14 +1088,11 @@ export class McpConnector implements ConnectorProvider {
     for (;;) {
       let session: McpSession;
       try {
-        session = await this.sessionFor(server, context);
+        session = await this.sessionFor(server, context, options);
         if (retriedRotation) {
           // A further rotation may have happened before this connection registered its ref.
           // Verify the adopted record once; a mismatch exhausts the existing retry budget.
-          const current = await this.prisma.mcpServer.findFirst({
-            where: { id: server.id, revision: server.revision, ...availableInSpace(context) },
-            select: { secretId: true },
-          });
+          const current = await this.readCurrentSecretPointer(server, context);
           if (
             !current ||
             (current.secretId ?? undefined) !== this.sessions.get(sessionKey)?.recordId
@@ -1000,10 +1109,7 @@ export class McpConnector implements ConnectorProvider {
         retriedRotation = true;
         // Cleanup may leave the old secret row readable after the server moved on.
         // Retry from its current pointer, rather than reconnecting with that old row.
-        const current = await this.prisma.mcpServer.findFirst({
-          where: { id: server.id, revision: server.revision, ...availableInSpace(context) },
-          select: { secretId: true },
-        });
+        const current = await this.readCurrentSecretPointer(server, context);
         if (!current) throw error;
         // Keep the caller's snapshot current too: execute reads the app resource
         // with this same object after the tool call has recovered its session.
@@ -1036,7 +1142,11 @@ export class McpConnector implements ConnectorProvider {
     }
   }
 
-  private async sessionFor(server: McpServer, context: AdapterContext): Promise<McpSession> {
+  private async sessionFor(
+    server: McpServer,
+    context: AdapterContext,
+    options?: { recordHealth?: boolean },
+  ): Promise<McpSession> {
     const sessionKey = this.sessionKey(server, context);
     const existing = this.sessions.get(sessionKey);
     if (existing && existing.revision === server.revision) {
@@ -1072,28 +1182,33 @@ export class McpConnector implements ConnectorProvider {
       }
       // A fresh read can detect rotation and synchronously evict this entry.
       if (this.sessions.get(sessionKey) === existing) return existing.session;
-      return this.sessionFor(server, context);
+      return this.sessionFor(server, context, options);
     }
     const pending = this.connecting.get(sessionKey);
     if (pending?.revision === server.revision) return pending.promise;
     if (pending) {
       await pending.promise.catch(() => undefined);
       await this.evict(sessionKey);
-      return this.sessionFor(server, context);
+      return this.sessionFor(server, context, options);
     }
     if (existing) await this.evict(sessionKey);
 
     let connected: SessionEntry | undefined;
-    const promise = this.connectSession(server, context, (ref, recordId, digest) => {
-      const entry = this.connecting.get(sessionKey);
-      if (entry?.promise === promise) entry.ref = ref;
-      const live = this.sessions.get(sessionKey);
-      if (live && live === connected) {
-        live.ref = ref;
-        live.recordId = recordId;
-        live.digest = digest;
-      }
-    }).then(
+    const promise = this.connectSession(
+      server,
+      context,
+      (ref, recordId, digest) => {
+        const entry = this.connecting.get(sessionKey);
+        if (entry?.promise === promise) entry.ref = ref;
+        const live = this.sessions.get(sessionKey);
+        if (live && live === connected) {
+          live.ref = ref;
+          live.recordId = recordId;
+          live.digest = digest;
+        }
+      },
+      options,
+    ).then(
       async ({
         session,
         material,
@@ -1144,6 +1259,7 @@ export class McpConnector implements ConnectorProvider {
     server: McpServer,
     context: AdapterContext,
     onRef: (ref: string, recordId: string, digest?: string) => void,
+    options?: { recordHealth?: boolean },
   ): Promise<{
     session: McpSession;
     material: OAuthMaterial;
@@ -1163,22 +1279,19 @@ export class McpConnector implements ConnectorProvider {
     try {
       let secret = server.secretId
         ? await this.prisma.secret.findFirst({
-            where: { id: server.secretId, ...itemSecretIn(context) },
+            where: { id: server.secretId, ...serverSecretIn(context) },
           })
         : null;
       if (server.secretId && !secret) {
         // OAuth refresh replaces the secret without updating this run's server snapshot.
-        const current = await this.prisma.mcpServer.findFirst({
-          where: { id: server.id, revision: server.revision, ...availableInSpace(context) },
-          select: { secretId: true },
-        });
+        const current = await this.readCurrentSecretPointer(server, context);
         // The server was edited, reconnected or removed from the space after this run read it.
         // Re-adding it keeps its revision, so only wait briefly.
         if (!current)
           throw new McpConnectFailure("MCP server changed while connecting", "unreachable");
         if (current.secretId) {
           secret = await this.prisma.secret.findFirst({
-            where: { id: current.secretId, ...itemSecretIn(context) },
+            where: { id: current.secretId, ...serverSecretIn(context) },
           });
         }
         if (!secret) throw new McpSecretChangedError(true);
@@ -1225,6 +1338,7 @@ export class McpConnector implements ConnectorProvider {
             ),
           );
           const installKey = this.sessionKey(server, context);
+          const recordInstallHealth = options?.recordHealth !== false;
           let installHealth: { value: string; at: number } | undefined;
           try {
             installedBin = await ensureMcpPackage(npx.spec, {
@@ -1234,7 +1348,11 @@ export class McpConnector implements ConnectorProvider {
               signal: context.signal,
               env: installEnv,
               onSettled: async () => {
-                if (installHealth && this.healthWrites.get(server.id) === installHealth)
+                if (
+                  recordInstallHealth &&
+                  installHealth &&
+                  this.healthWrites.get(server.id) === installHealth
+                )
                   await this.recordHealth(
                     server.id,
                     { status: "unknown", message: null },
@@ -1243,6 +1361,7 @@ export class McpConnector implements ConnectorProvider {
               },
               onInstall: () => {
                 this.installing.add(installKey);
+                if (!recordInstallHealth) return;
                 const installing = { status: "installing", message: null } as const;
                 void this.recordHealth(server.id, installing, {
                   force: true,
@@ -1267,7 +1386,9 @@ export class McpConnector implements ConnectorProvider {
           const tokens = await provider?.tokens();
           const expiresAt = accessTokenExpiresAt(material.oauth);
           if (!tokens || (expiresAt !== undefined && Date.now() >= expiresAt))
-            throw new McpReauthorizationRequiredError(server.id);
+            throw provider?.renewalPending
+              ? new McpConnectFailure("MCP sign-in could not be renewed yet", "unreachable")
+              : new McpReauthorizationRequiredError(server.id);
           values = {
             access_token: tokens.access_token,
             refresh_token: tokens.refresh_token,
@@ -1394,7 +1515,7 @@ export class McpConnector implements ConnectorProvider {
       if (!material) throw error;
       if (error instanceof McpReauthorizationRequiredError) throw error;
       throw new McpConnectFailure(
-        sanitizeConnectorError(error, [...oauthMaterialSecrets(material), ...launchSecrets]),
+        sanitizeConnectorError(error, [...this.oauthSecrets(material), ...launchSecrets]),
         isRejectedTokenError(error) ? "reconnect" : expectedFailure(error),
       );
     }

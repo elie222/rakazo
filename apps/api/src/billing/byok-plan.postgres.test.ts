@@ -1,4 +1,4 @@
-import type { SandboxProvider } from "@rakazo/adapter-kit";
+import type { MediaGenerationProvider, SandboxProvider } from "@rakazo/adapter-kit";
 import type * as Adapters from "@rakazo/adapters";
 import { BillingEmulator, sandboxAllowance } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
@@ -7,6 +7,8 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
   billingAccountForOrganization,
+  chargeMedia,
+  createBillingAccount,
   createDb,
   planComputerSize,
   spaceHasModelAccess,
@@ -61,6 +63,65 @@ dbTests("own-key plan", () => {
     await db.pool.end();
   });
 
+  it("reports when free access ends even if the granted tier expires sooner", async () => {
+    const tierExpiry = new Date(Date.now() + 86_400_000);
+    const accessExpiry = new Date(tierExpiry.getTime() + 86_400_000);
+    await prisma.modelCreditAccount.create({
+      data: {
+        organizationId,
+        mode: "byok",
+        byokFreeUntil: accessExpiry,
+        freeByokTiers: { create: { tier: "max", expiresAt: tierExpiry } },
+      },
+    });
+    try {
+      await expect(service.status(actor)).resolves.toMatchObject({
+        access: true,
+        byokTier: "max",
+        byokFreeUntil: accessExpiry.toISOString(),
+      });
+    } finally {
+      await prisma.modelCreditAccount.delete({ where: { organizationId } });
+    }
+  });
+
+  it("keeps the recoverable subscription visible during a named grant", async () => {
+    const expiry = new Date(Date.now() + 86_400_000);
+    await prisma.modelCreditAccount.create({
+      data: {
+        organizationId,
+        mode: "byok",
+        byokFreeUntil: expiry,
+        freeByokTiers: { create: { tier: "max", expiresAt: expiry } },
+      },
+    });
+    try {
+      await createBillingAccount(prisma, { organizationId, customerId: `recovery-${stamp}` });
+      await prisma.billingAccount.update({
+        where: { organizationId },
+        data: {
+          status: "past_due",
+          subscriptionId: `subscription-${stamp}`,
+          subscribedAt: new Date(),
+          byokTier: "pro",
+          byokInterval: "year",
+          byokPriceCents: BYOK_TIERS.pro.annualPriceCents,
+        },
+      });
+      await expect(service.status(actor)).resolves.toMatchObject({
+        access: false,
+        state: "past_due",
+        byokTier: "pro",
+        byokInterval: "year",
+        byokPriceCents: BYOK_TIERS.pro.annualPriceCents,
+        byokFreeUntil: null,
+      });
+    } finally {
+      await prisma.billingAccount.deleteMany({ where: { organizationId } });
+      await prisma.modelCreditAccount.delete({ where: { organizationId } });
+    }
+  });
+
   it("stays free without a checkout during the free period", async () => {
     const freeUntil = new Date(Date.now() + 86_400_000);
     await prisma.modelCreditAccount.create({
@@ -83,6 +144,7 @@ dbTests("own-key plan", () => {
     await expect(service.status(actor)).resolves.toMatchObject({
       access: false,
       byokFreeUntil: null,
+      freePeriodEnded: true,
     });
     await expect(spaceHasModelAccess(prisma, spaceId)).resolves.toBe(false);
   });
@@ -95,14 +157,27 @@ dbTests("own-key plan", () => {
     expect(provider.byokCheckouts.get(customer)?.trialDays).toBeUndefined();
     provider.completeByokCheckout(customer);
     await service.sync(customer);
-    await expect(service.status(actor)).resolves.toMatchObject({
-      access: true,
-      funding: "byok",
-      state: "active",
-      balanceUsd: 0,
-    });
+    const paid = await service.status(actor);
+    expect(paid).toMatchObject({ access: true, funding: "byok", state: "active", balanceUsd: 0 });
+    expect(paid.freePeriodEnded).toBeUndefined();
     await expect(spaceHasModelAccess(prisma, spaceId)).resolves.toBe(true);
     await expect(service.checkout(actor)).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  it("refuses an own-key change when the confirmed amount no longer matches", async () => {
+    await expect(
+      service.changeTier(actor, "pro", {
+        tier: "standard",
+        interval: "month",
+        state: "active",
+        amountCents: 1,
+        nextAmountCents: BYOK_TIERS.pro.monthlyPriceCents!,
+      }),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "Your plan changed. Review it and try again.",
+    });
+    await expect(service.status(actor)).resolves.toMatchObject({ byokTier: "standard" });
   });
 
   it("keeps showing the price the plan was bought at after the price changes", async () => {
@@ -211,6 +286,76 @@ dbTests("own-key plan", () => {
     await expect(service.switchToYearly(actor)).rejects.toMatchObject({ code: "CONFLICT" });
   });
 
+  it("asks to review an old monthly quote after the same yearly switch already happened", async () => {
+    await expect(
+      service.switchToYearly(actor, {
+        tier: "standard",
+        interval: "month",
+        state: "active",
+        amountCents: BYOK_TIERS.standard.monthlyPriceCents!,
+        nextAmountCents: BYOK_TIERS.standard.annualPriceCents!,
+      }),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "Your plan changed. Review it and try again.",
+    });
+  });
+
+  it("renews a cancelled yearly trial on a monthly plan, and no other subscription", async () => {
+    const customer = (await billingAccountForOrganization(prisma, organizationId))!.customerId;
+    for (const subscription of provider.subscriptions) subscription.status = "canceled";
+    await service.sync(customer);
+    await service.selectFunding(actor, "byok", undefined, "year");
+    provider.completeByokCheckout(customer);
+    const plan = provider.subscriptions.at(-1)!;
+    plan.status = "trialing";
+    await service.sync(customer);
+    // A trial that is not cancelling has nothing to renew.
+    await expect(service.renewTrial(actor, "standard", "month")).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    plan.cancelAtPeriodEnd = true;
+    await service.renewTrial(actor, "standard", "month");
+    await expect(service.status(actor)).resolves.toMatchObject({
+      state: "trialing",
+      cancelAtPeriodEnd: false,
+      byokPriceCents: BYOK_TIERS.standard.monthlyPriceCents,
+      byokInterval: "month",
+    });
+    // A paid plan set to cancel has a paid period to credit, so it resumes in the portal.
+    plan.status = "active";
+    plan.cancelAtPeriodEnd = true;
+    await expect(service.renewTrial(actor, "standard", "year")).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+  });
+
+  it("leaves a cancelled trial unchanged when the chosen renewal quote is stale", async () => {
+    const plan = provider.subscriptions.at(-1)!;
+    const original = { status: plan.status, cancelAtPeriodEnd: plan.cancelAtPeriodEnd };
+    plan.status = "trialing";
+    plan.cancelAtPeriodEnd = true;
+    try {
+      await expect(
+        service.renewTrial(actor, "standard", "year", {
+          tier: "standard",
+          interval: "month",
+          state: "trialing",
+          amountCents: BYOK_TIERS.standard.monthlyPriceCents!,
+          nextAmountCents: BYOK_TIERS.standard.annualPriceCents! - 1,
+        }),
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: "Your plan changed. Review it and try again.",
+      });
+      expect(plan.cancelAtPeriodEnd).toBe(true);
+    } finally {
+      Object.assign(plan, original);
+      const account = (await billingAccountForOrganization(prisma, organizationId))!;
+      await service.sync(account.customerId);
+    }
+  });
+
   it("subscribes to a tier and moves between tiers at the same interval", async () => {
     const customer = (await billingAccountForOrganization(prisma, organizationId))!.customerId;
     for (const subscription of provider.subscriptions) subscription.status = "canceled";
@@ -260,20 +405,16 @@ dbTests("own-key plan", () => {
       sandbox: { describe: () => ({ id: "boat" }) } as SandboxProvider,
       webOrigin: "https://example.test",
     });
-    await expect(sized.cloudComputers(actor)).resolves.toEqual({
-      computers: [
-        { id: computer.id, scope: "team", botName: null, size: "standard", savedSize: "standard" },
-      ],
+    await expect(sized.computerSizeSetting(actor, "space")).resolves.toEqual({
+      savedSize: null,
+      size: null,
       available: ["standard", "large"],
       canManage: true,
     });
-    await expect(sized.setComputerSize(actor, computer.id, "xlarge")).rejects.toMatchObject({
+    await expect(sized.saveComputerSizeSetting(actor, "space", "xlarge")).rejects.toMatchObject({
       message: "Your plan does not include this computer size",
     });
-    await expect(sized.setComputerSize(actor, "missing", "large")).rejects.toMatchObject({
-      code: "NOT_FOUND",
-    });
-    await sized.setComputerSize(actor, computer.id, "large");
+    await sized.saveComputerSizeSetting(actor, "space", "large");
     expect(await planComputerSize(prisma, computer.id)).toBe("large");
 
     await expect(service.changeTier(actor, "pro")).rejects.toMatchObject({ code: "CONFLICT" });
@@ -284,7 +425,7 @@ dbTests("own-key plan", () => {
       byokInterval: "year",
     });
     expect(await planComputerSize(prisma, computer.id)).toBe("large");
-    await sized.setComputerSize(actor, computer.id, "xlarge");
+    await sized.saveComputerSizeSetting(actor, "space", "xlarge");
     expect(await planComputerSize(prisma, computer.id)).toBe("xlarge");
     await service.changeTier(actor, "ultra");
     await expect(service.status(actor)).resolves.toMatchObject({
@@ -299,8 +440,9 @@ dbTests("own-key plan", () => {
     });
     // Above the new plan's limit, the computer runs at the largest size the plan allows.
     expect(await planComputerSize(prisma, computer.id)).toBe("large");
-    await expect(sized.cloudComputers(actor)).resolves.toMatchObject({
-      computers: [{ id: computer.id, size: "large", savedSize: "xlarge" }],
+    await expect(sized.computerSizeSetting(actor, "space")).resolves.toMatchObject({
+      size: "large",
+      savedSize: "xlarge",
     });
 
     await service.changeTier(actor, "max");
@@ -308,13 +450,57 @@ dbTests("own-key plan", () => {
 
     // Choosing the size a smaller plan held it at keeps it there once the plan grows again.
     await service.changeTier(actor, "pro");
-    await sized.setComputerSize(actor, computer.id, "large");
+    await sized.saveComputerSizeSetting(actor, "space", "large");
     await service.changeTier(actor, "max");
     expect(await planComputerSize(prisma, computer.id)).toBe("large");
+    await sized.saveComputerSizeSetting(actor, "space", null);
 
-    // A plan set to cancel stays as it is.
     provider.subscriptions.at(-1)!.cancelAtPeriodEnd = true;
     await expect(service.changeTier(actor, "pro")).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  // On the Max plan the previous test ends on.
+  it("sizes computers by their Space, else their owner's account, once a choice covers them", async () => {
+    const sized = createBillingService({
+      prisma,
+      provider,
+      sandbox: { describe: () => ({ id: "boat" }) } as SandboxProvider,
+      webOrigin: "https://example.test",
+    });
+    const { id } = await prisma.computer.upsert({
+      where: { scopeKey: `byok-team-${stamp}` },
+      create: {
+        spaceId,
+        userId,
+        scope: "team",
+        scopeKey: `byok-team-${stamp}`,
+        homeKey: `byok-home-${stamp}`,
+        kind: "boat",
+        size: "large",
+      },
+      update: { size: "large" },
+      select: { id: true },
+    });
+    // A size chosen for this computer alone outlasts the new settings until one covers it.
+    expect(await planComputerSize(prisma, id)).toBe("large");
+    // The Space follows its members but shows the size its computer kept for itself.
+    await expect(sized.computerSizeSetting(actor, "space")).resolves.toEqual({
+      savedSize: null,
+      size: "large",
+      available: ["standard", "large", "xlarge"],
+      canManage: true,
+    });
+
+    await sized.saveComputerSizeSetting(actor, "account", "xlarge");
+    expect(await planComputerSize(prisma, id)).toBe("xlarge");
+    await sized.saveComputerSizeSetting(actor, "space", "standard");
+    expect(await planComputerSize(prisma, id)).toBe("standard");
+    await sized.saveComputerSizeSetting(actor, "space", null);
+    expect(await planComputerSize(prisma, id)).toBe("xlarge");
+    await expect(sized.computerSizeSetting(actor, "account")).resolves.toMatchObject({
+      savedSize: "xlarge",
+      size: "xlarge",
+    });
   });
 
   it("moves to a smaller tier only once this month's computer use fits it", async () => {
@@ -348,5 +534,43 @@ dbTests("own-key plan", () => {
     await metered.changeTier(actor, "pro");
     await expect(metered.status(actor)).resolves.toMatchObject({ byokTier: "pro" });
     vi.mocked(sandboxAllowance).mockResolvedValue(null);
+  });
+
+  it("reports the paid plan's media balance apart from computer hours", async () => {
+    const withMedia = createBillingService({
+      prisma,
+      provider,
+      mediaGeneration: {
+        capabilities: { images: true, video: false, offline: false },
+        prices: { imageMicros: 40_000, videoMicros: 0 },
+      } as MediaGenerationProvider,
+      webOrigin: "https://example.test",
+    });
+    await prisma.$transaction((tx) =>
+      chargeMedia(tx, {
+        organizationId,
+        source: `media:${organizationId}`,
+        kind: "image",
+        amountMicros: 380_000,
+      }),
+    );
+    const settings = await prisma.deploymentSettings.findUnique({ where: { id: "default" } });
+    await prisma.deploymentSettings.upsert({
+      where: { id: "default" },
+      create: { id: "default", modelCreditsEnabled: true },
+      update: { modelCreditsEnabled: true },
+    });
+    try {
+      await expect(withMedia.status(actor)).resolves.toMatchObject({
+        media: { leftCents: 62, limitCents: 100 },
+      });
+    } finally {
+      if (settings)
+        await prisma.deploymentSettings.update({
+          where: { id: "default" },
+          data: { modelCreditsEnabled: settings.modelCreditsEnabled },
+        });
+      else await prisma.deploymentSettings.delete({ where: { id: "default" } });
+    }
   });
 });

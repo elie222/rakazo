@@ -121,6 +121,35 @@ OBJECT_STORAGE_ACCESS_KEY_ID=mystorageaccount
 OBJECT_STORAGE_SECRET_ACCESS_KEY=replace-me
 ```
 
+**Entra ID instead of the account key.** `OBJECT_STORAGE_AUTH` selects how the backend
+authenticates, so no account key needs to live in the configuration. The access key ID keeps its
+meaning — the storage account name — for every kind, and each kind adds its own settings:
+
+| `OBJECT_STORAGE_AUTH` | Settings                                                                                                                | Use                                                                      |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| unset (default)       | `OBJECT_STORAGE_SECRET_ACCESS_KEY` (the account key)                                                                    | the account key, as above                                                |
+| `client-secret`       | `OBJECT_STORAGE_TENANT`, `OBJECT_STORAGE_CLIENT_ID`, `OBJECT_STORAGE_SECRET_ACCESS_KEY` (the client secret)             | a service principal with a secret                                        |
+| `client-certificate`  | `OBJECT_STORAGE_TENANT`, `OBJECT_STORAGE_CLIENT_ID`, `OBJECT_STORAGE_CERTIFICATE` (a PEM bundle path or the PEM itself) | a service principal with a certificate                                   |
+| `federated-identity`  | `OBJECT_STORAGE_TENANT`, `OBJECT_STORAGE_CLIENT_ID`, `OBJECT_STORAGE_FEDERATED_TOKEN_FILE`                              | workload identity federation, such as a Kubernetes service account token |
+| `managed-identity`    | `OBJECT_STORAGE_CLIENT_ID` optional (user-assigned)                                                                     | a managed identity on the host                                           |
+
+```env
+OBJECT_STORAGE_PROTOCOL=azure-blob
+OBJECT_STORAGE_BUCKET=rakazo-homes
+OBJECT_STORAGE_ACCESS_KEY_ID=mystorageaccount
+OBJECT_STORAGE_AUTH=client-secret
+OBJECT_STORAGE_TENANT=00000000-0000-0000-0000-000000000000
+OBJECT_STORAGE_CLIENT_ID=11111111-1111-1111-1111-111111111111
+OBJECT_STORAGE_SECRET_ACCESS_KEY=replace-me
+```
+
+Whatever the identity is, give it the **Storage Blob Data Contributor** role on the storage
+account (or a narrower custom role with the same data actions). Entra ID tokens travel over TLS
+only, so these kinds need an `https` endpoint or the default account URL; a plain-`http`
+emulator endpoint keeps working with the account key. A certificate or federated-token file is
+read when the server starts, so under Compose it must be mounted into the containers and named
+by its in-container path.
+
 Only the API and worker read these settings. Bot computers never receive the credentials or
 links to stored objects; files still reach them through the server, as before. The settings
 apply to every provider, including Docker computers, which keep mounting their cached home.
@@ -191,6 +220,36 @@ Once a run reports no failures and nothing left to upload, remove the local copi
 computers, stop the API and worker, move `DATA_DIR/homes` and `DATA_DIR/home-revisions` aside,
 start them again and check a few bots' files, then delete the moved directories.
 
+### Keeping homes on local disk
+
+`HOME_STORAGE=local` keeps homes under `DATA_DIR/homes` even when object storage is configured,
+so the bucket holds only files and other uploads. Saving a home is then a local write, which
+matters on a small server where many bots share a large home. The default, `object`, stores
+homes in the bucket whenever it is set. Local homes have no copy off the server, so back up
+`DATA_DIR` yourself.
+
+The API and worker must share the same persistent data volume in local mode. To switch an
+existing deployment, stop the computers and wait for their final saves to finish. Then stop all
+API and worker replicas and leave the database and storage running. Run the conversion on the
+shared data volume while the home writers are stopped:
+
+```sh
+docker compose -f docker-compose.images.yml stop api worker
+docker compose -f docker-compose.images.yml run --rm --no-deps api pnpm --filter @rakazo/api home-storage localize --dry-run
+docker compose -f docker-compose.images.yml run --rm --no-deps api pnpm --filter @rakazo/api home-storage localize
+```
+
+The dry run lists candidates. After a successful conversion, set `HOME_STORAGE=local` in
+`.env` and recreate the API and worker with `docker compose up -d api worker` using the same
+Compose file. Keep the bucket's stored revisions for recovery and version history.
+
+To return to object storage, stop the computers and home writers the same way. Run
+`home-storage migrate` in the one-off API container while `HOME_STORAGE=local` is still set.
+This uploads and verifies all local homes, including edits to homes previously stored in the
+bucket. If interrupted, run it again before switching modes. After it succeeds, set
+`HOME_STORAGE=object` and recreate the API and worker. Space transfers require object mode so
+the transfer includes the current homes.
+
 ## Shared storage migration
 
 Push notification registrations now live in Postgres, encrypted with `ENCRYPTION_KEY`.
@@ -203,6 +262,7 @@ before upload using the space's content key and authenticated segments bound to 
 artifact identity. This applies even with `CONTENT_ENCRYPTION=off`. Metadata and access
 checks remain in Postgres; clients and sandboxes receive neither bucket credentials nor
 public object URLs. Without object storage, artifacts continue using the local volume.
+Pictures shown on pages are stored, encrypted and migrated the same way as other artifacts.
 
 Existing artifact rows continue reading their local files until migrated. Before spreading
 API or worker replicas across machines, migrate files from every original application
@@ -257,7 +317,7 @@ Files sent in direct messages from chat apps download in the background, up to
 `MAX_UPLOAD_SIZE_MB`, with retries. The sender is told when a file can't be received.
 
 `MAX_ATTACHMENTS_PER_MESSAGE` sets the chat attachment count per message. It defaults
-to `4` and accepts integers from `1` to `100`. Set it in `.env` and restart the API.
-Web, desktop, and mobile use the advertised count; older clients and clients connected
-to older servers keep the default of four. Chat bridges retain their existing safe
-platform limits, and model image budgets still apply.
+to `10` and accepts integers from `1` to `100`. Set the same value for the API and
+worker, then restart both. Web, desktop, and mobile use the server's advertised
+count when both sides support it and fall back to four otherwise. Chat bridges
+retain their platform limits, and model image budgets still apply.

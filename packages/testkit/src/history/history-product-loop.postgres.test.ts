@@ -29,12 +29,15 @@ describe.skipIf(!enabled)("product history diagnostic loop", () => {
       toolResults: number;
     }> = [];
     let previousToolContent: string[] = [];
+    // A shortened result starts with a one-line notice that names how to read the rest.
+    const withoutRecoveryNotice = (text: string) =>
+      text.startsWith("[") ? text.slice(text.indexOf("\n") + 1) : text;
     const latest = (request: ModelEmulatorRequest) => {
       expect(JSON.stringify(request.messages)).toContain("Do not deploy.");
       const tools = request.messages.filter((row) => row.role === "tool");
       const parsed = tools.map(
         (row) =>
-          JSON.parse(String(row.content)) as {
+          JSON.parse(withoutRecoveryNotice(String(row.content))) as {
             segment: number;
             nextCursor: string | null;
             diagnostic: string;
@@ -63,7 +66,7 @@ describe.skipIf(!enabled)("product history diagnostic loop", () => {
       previousToolContent = toolContent;
       const message = tools.at(-1);
       const content = String(message?.content);
-      const result = JSON.parse(content) as {
+      const result = JSON.parse(withoutRecoveryNotice(content)) as {
         segment: number;
         nextCursor: string | null;
         diagnostic: string;
@@ -77,7 +80,7 @@ describe.skipIf(!enabled)("product history diagnostic loop", () => {
         outgoingBytes: Buffer.byteLength(JSON.stringify(request)),
         toolResults: request.messages.filter((row) => row.role === "tool").length,
       });
-      expect(Buffer.byteLength(content)).toBeLessThanOrEqual(12_000);
+      expect(content.length).toBeLessThanOrEqual(12_000);
       if (result.segment < 12) expect(result.contextTruncated).toBe(true);
       expect(result.segment).toBe(observations.length);
       expect(result).toHaveProperty("nextCursor");

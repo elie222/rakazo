@@ -28,7 +28,8 @@ import {
 } from "../auth/api-auth";
 import { replaceWithSignIn } from "../auth/auth-routing";
 import { endCallBeforeSessionEnd } from "../calls/call-session";
-import { queryClient } from "../query/query";
+import { setResponseStreamingPreference } from "../preferences/response-streaming";
+import { accountRpcQuery, queryClient } from "../query/query";
 import { registerSettingsSheet } from "../settings/settings-sheet";
 import type * as ThreadFeedback from "../thread/send/thread-feedback";
 import { hasUnsentSends } from "../thread/send/thread-feedback";
@@ -64,12 +65,16 @@ const { element, account } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("../devices/app-usage", () => ({ appUsageSupported: false }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../thread/send/unsent-sends", () => ({ unsentSendsRestored: vi.fn(async () => true) }));
 // The unsent-message warning reads this without a screen subscription; tests flip it per case.
 vi.mock("../thread/send/thread-feedback", async (importOriginal) => ({
   ...(await importOriginal<typeof ThreadFeedback>()),
   hasUnsentSends: vi.fn(() => false),
+}));
+vi.mock("../../components/composer/composer-keyboard", () => ({
+  supportsComposerHardwareEnter: false,
 }));
 vi.mock("expo-notifications", () => ({
   getPermissionsAsync: vi.fn(async () => ({ status: "granted" })),
@@ -147,6 +152,7 @@ vi.mock("expo-router", () => {
   const router = { push: account.push, back: () => undefined };
   return {
     useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
+    useIsFocused: () => true,
     useLocalSearchParams: () => ({}),
     useRouter: () => router,
   };
@@ -155,6 +161,7 @@ vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: element("div"),
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
+vi.mock("../api/roster-signals", () => ({ useLiveStream: vi.fn() }));
 vi.mock("../../components/ui/app-mark", () => ({ AppMark: () => null }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../components/native/native-action-button", () => ({
@@ -310,6 +317,9 @@ vi.mock("../platform/store-update", () => ({
   openStoreListing: storeUpdate.open,
   useStoreUpdateAvailable: () => storeUpdate.available,
 }));
+vi.mock("../appearance/app-icon", () => ({
+  appIconRead: { queryKey: ["device", "app-icon"], queryFn: async () => ({ supported: false }) },
+}));
 vi.mock("../appearance/appearance", () => ({
   getCachedAppearancePreference: () => "system",
   mobileTokens: () => ({}),
@@ -460,6 +470,37 @@ it("keeps bot style visible when the account has no saved style", async () => {
   expect(container.textContent).not.toContain("Organic");
 });
 
+it("reads and saves the account's model picker preference", async () => {
+  account.me = { ...account.me, chatPreferences: { composerModelPicker: true } };
+  const { screen } = await renderAccount(General);
+  const toggle = screen.querySelector<HTMLButtonElement>('[aria-label="Model picker in chat"]')!;
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+
+  vi.mocked(rpc).mockImplementationOnce(async () => {
+    account.me = { ...account.me, chatPreferences: { composerModelPicker: false } };
+    return account.me as never;
+  });
+  await act(async () => toggle.click());
+  expect(rpc).toHaveBeenCalledWith(
+    "preferences/update",
+    { chatPreferences: { composerModelPicker: false } },
+    expect.anything(),
+  );
+  await act(flush);
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+});
+
+it("uses the device preference when the account read fails", async () => {
+  vi.mocked(rpc).mockRejectedValueOnce(new Error("offline"));
+  const { screen } = await renderAccount(General);
+  expect(queryClient.getQueryState(accountRpcQuery("me").queryKey)?.status).toBe("error");
+  const toggle = screen.querySelector<HTMLButtonElement>('[aria-label="Stream replies"]')!;
+  expect(toggle.disabled).toBe(false);
+  await act(async () => toggle.click());
+  expect(setResponseStreamingPreference).toHaveBeenCalledWith("off");
+  expect(rpc).not.toHaveBeenCalledWith("preferences/update", expect.anything(), expect.anything());
+});
+
 /** Answers one preference save when the test says so; the account read sees it only then. */
 function holdPreferenceSave() {
   const saving = deferred<unknown>();
@@ -504,7 +545,6 @@ it("puts the bot style back and releases it when the save fails", async () => {
   const { screen } = await renderAccount(General);
   const { saving } = holdPreferenceSave();
   await act(async () => botStyleButton(screen, "Original").click());
-  // A second choice while the first is saving is not sent.
   await act(async () => botStyleButton(screen, "Rakazo").click());
   expect(
     vi.mocked(rpc).mock.calls.filter(([method]) => method === "preferences/update"),
@@ -846,9 +886,9 @@ it.each([false, true])(
   "lists the settings in order, free of server controls (stored owner: %s)",
   async (isDeploymentOwner) => {
     account.me = { ...account.me, isDeploymentOwner };
-    const events: string[] = [];
+    const events: unknown[] = [];
     const unregister = registerSettingsSheet(() => events.push("close"));
-    account.push.mockImplementation((href: string) => events.push(href));
+    account.push.mockImplementation((href: unknown) => events.push(href));
     try {
       const view = await renderAccount();
       const titles = Array.from(
@@ -859,6 +899,7 @@ it.each([false, true])(
         "Integrations",
         "Skills",
         "Artifacts",
+        "Pages shared with you",
         "General",
         "Models",
         "Approvals",
@@ -868,16 +909,21 @@ it.each([false, true])(
         "Voice",
         "Messaging",
         "Labs",
-        "Members",
+        "Spaces",
       ];
       expect(titles).toEqual(["tester@example.test", "Usage", ...links]);
       const artifacts = view.button("Artifacts")!;
       expect(artifacts.getAttribute("role")).toBe("button");
       expect(artifacts.dataset.chevron).toBe("right");
 
-      // Artifacts lives on the root stack, so it closes the settings sheet first.
       await view.press("Artifacts");
-      expect(events).toEqual(["close", "/artifacts"]);
+      expect(events).toEqual([
+        "close",
+        { pathname: "/artifacts", params: { fromSettings: "/account" } },
+      ]);
+      events.length = 0;
+      await view.press("Pages shared with you");
+      expect(events).toEqual(["close", "/shared-pages"]);
       for (const [title, href] of [
         ["tester@example.test", "/profile"],
         ["General", "/general"],
@@ -886,6 +932,7 @@ it.each([false, true])(
         ["Computers", "/computers"],
         ["Memory", "/memory"],
         ["Messaging", "/messaging"],
+        ["Spaces", "/spaces"],
       ]) {
         events.length = 0;
         await view.press(title!);
@@ -992,12 +1039,24 @@ it("shows the Board shortcut only to accounts that turned it on in Labs", async 
   expect(titles(await renderAccount())).toContain("Board");
 });
 
-it("hides Labs when the server turns every feature on for everyone", async () => {
-  account.me = { ...account.me, labs: ["board"], labsAvailable: [] };
-  const view = await renderAccount();
-  const titles = Array.from(view.screen.querySelectorAll("[data-row]"), (row) => row.textContent);
-  expect(titles).not.toContain("Labs");
-  expect(titles).toContain("Board");
+it.each([{ available: [] }, { available: ["future_lab"] }])(
+  "hides Labs when no available feature is known ($available)",
+  async ({ available }) => {
+    account.me = { ...account.me, labs: ["board"], labsAvailable: available };
+    const view = await renderAccount();
+    const titles = Array.from(view.screen.querySelectorAll("[data-row]"), (row) => row.textContent);
+    expect(titles).not.toContain("Labs");
+    expect(titles).toContain("Board");
+  },
+);
+
+it("shows known Labs switches when the server advertises a newer feature", async () => {
+  account.me = { ...account.me, labsAvailable: ["board", "future_lab"] };
+  const view = await renderAccount(Labs);
+  const labels = Array.from(view.screen.querySelectorAll('[role="switch"]'), (control) =>
+    control.getAttribute("aria-label"),
+  );
+  expect(labels).toEqual(["Board"]);
 });
 
 it("holds a Labs switch while it saves, then reads the account again", async () => {

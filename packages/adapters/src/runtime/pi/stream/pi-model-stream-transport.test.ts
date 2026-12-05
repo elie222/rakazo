@@ -1,7 +1,10 @@
 import { once } from "node:events";
 import type { ServerResponse } from "node:http";
 import { createServer } from "node:http";
-import { connect } from "node:net";
+import type { AddressInfo, TcpNetConnectOpts } from "node:net";
+import net, { connect } from "node:net";
+import type { Api, Model } from "@earendil-works/pi-ai";
+import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type * as Undici from "undici";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -22,7 +25,13 @@ afterEach(() => {
   agentOptions.length = 0;
   vi.unstubAllEnvs();
   vi.resetModules();
+  vi.restoreAllMocks();
 });
+
+/** The spy is typed from the last overload, `connect(path)`; undici passes options. */
+function firstAttemptTimeout(spy: { mock: { calls: unknown[][] } }) {
+  return (spy.mock.calls[0]?.[0] as TcpNetConnectOpts | undefined)?.autoSelectFamilyAttemptTimeout;
+}
 
 const finished = `data: ${JSON.stringify({ id: "fixture", choices: [{ index: 0, delta: { role: "assistant", content: "Ready" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`;
 
@@ -89,6 +98,17 @@ describe.each(["local", "openai-compatible"] as const)("%s model stream transpor
     );
   });
 
+  it("gives each address of a connect longer than Node's default before trying the next", async () => {
+    const spy = vi.spyOn(net, "connect");
+    await runTurn(provider, (response) => {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end(finished);
+    });
+    expect(firstAttemptTimeout(spy)).toBeGreaterThan(
+      net.getDefaultAutoSelectFamilyAttemptTimeout(),
+    );
+  });
+
   it("still bounds the wait for response headers", async () => {
     await expect(runTurn(provider, () => {})).rejects.toThrow(/timeout|timed out/i);
   });
@@ -129,6 +149,50 @@ describe.each(["local", "openai-compatible"] as const)("%s model stream transpor
     expect(streamed).toBe("Ready");
     expect(events).toContainEqual({ type: "thinking", active: true });
   });
+});
+
+it("gives a hosted provider's connect the same longer wait per address", async () => {
+  let requests = 0;
+  const server = createServer((request, response) => {
+    requests += 1;
+    request.resume();
+    request.on("end", () => response.end());
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  const spy = vi.spyOn(net, "connect");
+  const { reliableModelStream } = await import("./pi-runtime-stream.js");
+  const model: Model<Api> = {
+    provider: "openai",
+    api: "openai-completions",
+    id: "example-model",
+    name: "Fixture",
+    baseUrl: `http://127.0.0.1:${port}/v1`,
+    reasoning: false,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 32_768,
+    maxTokens: 4_096,
+  };
+  try {
+    const stream = reliableModelStream(
+      builtinModels(),
+      model,
+      { messages: [{ role: "user", content: "Continue", timestamp: 0 }] },
+      { apiKey: "fake-key", maxRetries: 0 },
+      undefined,
+    );
+    await stream.result();
+    expect(requests).toBe(1);
+    expect(firstAttemptTimeout(spy)).toBeGreaterThan(
+      net.getDefaultAutoSelectFamilyAttemptTimeout(),
+    );
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await once(server, "close");
+  }
 });
 
 describe("local model stream through a proxy", () => {

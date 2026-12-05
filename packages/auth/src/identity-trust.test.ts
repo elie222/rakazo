@@ -54,7 +54,7 @@ function fixture({
   stalledDelivery?: boolean;
 } & Pick<
   AuthEnv,
-  | "singleAccount"
+  | "admitsSignup"
   | "afterDeleteSession"
   | "afterReplaceSession"
   | "beforeDeleteUser"
@@ -139,6 +139,10 @@ function fixture({
     member: { findMany: vi.fn(async () => []) },
     messagingIdentity: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     messagingLinkCode: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    pageApp: {
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+      updateMany: vi.fn(async () => ({ count: 0 })),
+    },
     account: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     userDevice: { updateMany: vi.fn(async () => ({ count: 0 })) },
     passkey: {
@@ -283,7 +287,11 @@ function fixture({
 beforeEach(() => vi.clearAllMocks());
 
 it("stores validated signup attribution once, hides it from auth responses, and captures it", async () => {
-  const analytics = { capture: vi.fn(), flush: vi.fn(async () => undefined) };
+  const analytics = {
+    capture: vi.fn(),
+    setPersonProperties: vi.fn(),
+    flush: vi.fn(async () => undefined),
+  };
   const f = fixture({ analytics });
   const attribution = { surface: "web", utmSource: "community", utmCampaign: "launch" };
   const response = await f.auth.handler(
@@ -1218,24 +1226,28 @@ describe("passkeys", () => {
 describe("account export tokens", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("names the issuing user once, and stores only a hash", async () => {
+  it("names the issuing user until spent, and stores only a hash", async () => {
     const f = fixture({ delivery: false });
     const token = await f.auth.issueAccountExportToken("user-a");
     const other = await f.auth.issueAccountExportToken("user-b");
     expect(JSON.stringify(f.data.verification)).not.toContain(token);
-    expect(await f.auth.consumeAccountExportToken(token)).toBe("user-a");
-    expect(await f.auth.consumeAccountExportToken(token)).toBeNull();
-    expect(await f.auth.consumeAccountExportToken(other)).toBe("user-b");
-    expect(await f.auth.consumeAccountExportToken("")).toBeNull();
-    expect(await f.auth.consumeAccountExportToken("made-up")).toBeNull();
+    expect(await f.auth.readAccountExportToken(token)).toBe("user-a");
+    expect(await f.auth.readAccountExportToken(token)).toBe("user-a");
+    expect(await f.auth.spendAccountExportToken(token)).toBe("user-a");
+    expect(await f.auth.readAccountExportToken(token)).toBeNull();
+    expect(await f.auth.spendAccountExportToken(token)).toBeNull();
+    expect(await f.auth.readAccountExportToken(other)).toBe("user-b");
+    expect(await f.auth.readAccountExportToken("")).toBeNull();
+    expect(await f.auth.readAccountExportToken("made-up")).toBeNull();
   });
 
-  it("expires after a minute", async () => {
+  it("expires after a minute, but a download that started in time can still spend it", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const f = fixture({ delivery: false });
     const token = await f.auth.issueAccountExportToken("user-a");
     vi.setSystemTime(Date.now() + 60_000);
-    expect(await f.auth.consumeAccountExportToken(token)).toBeNull();
+    expect(await f.auth.readAccountExportToken(token)).toBeNull();
+    expect(await f.auth.spendAccountExportToken(token)).toBe("user-a");
   });
 });
 
@@ -1352,25 +1364,33 @@ function cbor(value: unknown): Buffer {
   throw new Error("unsupported CBOR value");
 }
 
-describe("single-person deployments", () => {
+describe("deployments that admit signups only from some requests", () => {
   const password = "offline-password12";
 
-  it("admits the first account, then closes registration to anyone else", async () => {
-    const f = fixture({ delivery: false, singleAccount: true });
+  it("creates any number of accounts from accepted requests and none from others", async () => {
+    let accepted = true;
+    const admitsSignup = vi.fn(() => accepted);
+    const f = fixture({ admitsSignup });
     expect((await f.signup("owner@example.test")).status).toBe(200);
+    expect((await f.signup("second@example.test")).status).toBe(200);
+    expect(admitsSignup).toHaveBeenCalledWith(expect.any(Headers));
 
-    const second = await f.signup("someone@example.test");
-    expect(second.status).toBe(400);
-    expect(await second.json()).toMatchObject({ code: "REGISTRATION_CLOSED" });
-    expect(f.data.user!.map((user) => user.email)).toEqual(["owner@example.test"]);
-
-    expect((await f.signin("owner@example.test")).status).toBe(200);
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    accepted = false;
+    const stranger = await f.signup("stranger@example.test");
+    expect(stranger.status).toBe(400);
+    expect(await stranger.json()).toMatchObject({ code: "REGISTRATION_CLOSED" });
+    const sent = f.messages.length;
+    expect((await f.sendCode("stranger@example.test")).status).toBe(200);
+    expect(f.messages).toHaveLength(sent);
+    expect(f.data.user!.map((user) => user.email)).toEqual([
+      "owner@example.test",
+      "second@example.test",
+    ]);
+    expect((await f.signin("second@example.test")).status).toBe(200);
   });
 
-  it("refuses a session to an account that was never admitted", async () => {
-    const f = fixture({ delivery: false, singleAccount: true });
-    expect((await f.signup("owner@example.test")).status).toBe(200);
+  it("refuses a first session to an account made outside an accepted request", async () => {
+    const f = fixture({ delivery: false, admitsSignup: () => false });
     const now = new Date();
     f.data.user!.push({
       id: "late-user",
@@ -1393,43 +1413,6 @@ describe("single-person deployments", () => {
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({ code: "REGISTRATION_CLOSED" });
     expect(f.members.has("late-user")).toBe(false);
-  });
-
-  it("does not create an account from an emailed code once there is one", async () => {
-    const f = fixture({ singleAccount: true });
-    expect((await f.signup("owner@example.test")).status).toBe(200);
-    const sent = f.messages.length;
-    expect((await f.sendCode("someone@example.test")).status).toBe(200);
-    expect(f.messages).toHaveLength(sent);
-  });
-
-  it("ignores messaging-only users when admitting the first account", async () => {
-    const f = fixture({ delivery: false, singleAccount: true });
-    const now = new Date();
-    f.data.user!.push({
-      id: "msg-user",
-      name: "Chat",
-      email: "msg-abc@messaging.invalid",
-      emailVerified: false,
-      createdAt: now,
-      updatedAt: now,
-    });
-    expect((await f.signup("owner@example.test")).status).toBe(200);
-  });
-
-  it("is not closed by an earlier signup that never got in", async () => {
-    const f = fixture({ delivery: false, singleAccount: true });
-    const now = new Date();
-    f.data.user!.push({
-      id: "abandoned",
-      name: "Abandoned",
-      email: "abandoned@example.test",
-      emailVerified: false,
-      createdAt: now,
-      updatedAt: now,
-    });
-    expect((await f.signup("owner@example.test")).status).toBe(200);
-    expect((await f.signup("someone@example.test")).status).toBe(400);
   });
 
   it("keeps registration open on other deployments", async () => {
@@ -1468,6 +1451,13 @@ describe("ending sessions", () => {
     expect(reset.status).toBe(200);
     expect(f.data.session).toHaveLength(0);
     expect(ended(afterDeleteSession)).toEqual([...ids].sort());
+  });
+
+  it("still reports an ended session when its page apps could not be removed", async () => {
+    const { f, first, ids, afterDeleteSession } = await signedInTwice();
+    vi.mocked(f.prisma.pageApp.deleteMany).mockRejectedValue(new Error("database unavailable"));
+    await f.request("/sign-out", {}, first);
+    expect(ended(afterDeleteSession)).toEqual([ids[0]]);
   });
 
   it("reports every session that signing out everywhere ends", async () => {

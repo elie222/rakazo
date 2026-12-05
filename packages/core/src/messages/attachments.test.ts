@@ -4,12 +4,16 @@ import {
   AttachmentValidationError,
   artifactTypeLabel,
   attachmentExtensionForMimeType,
+  attachmentStoredName,
   attachmentsForBot,
   blocksToAgentHistorySegments,
   blocksToAgentHistoryText,
   decodeAttachmentBase64,
+  firstDayOfWeek,
   inferAttachmentMimeType,
   isStaticPng,
+  matchesArtifactDateFilter,
+  matchesArtifactQuery,
   normalizeVoiceTranscript,
   PNG_ANIMATION_HEADER_BYTES,
   promptTextForAttachments,
@@ -19,6 +23,37 @@ import {
 } from "./attachments.js";
 
 describe("attachment helpers", () => {
+  it("records the products, prices and stores in turn history", () => {
+    expect(
+      blocksToAgentHistoryText([
+        {
+          kind: "products",
+          items: [
+            {
+              title: "Kettle\nwith lid",
+              price: "$32",
+              store: "Shop\tWest",
+              images: ["https://images.example.test/photo.png"],
+            },
+            { title: "Mug", images: ["https://images.example.test/photo.png"] },
+          ],
+        },
+      ]),
+    ).toBe("[products: Kettle with lid: $32 (Shop West); Mug]");
+  });
+
+  it("keeps the stored feedback receipt in both history formats", () => {
+    const receipt = {
+      kind: "feedback_receipt",
+      reportKind: "feedback",
+      reportId: "report-1",
+      description: "Please add a larger preview.\nThe current one is hard to read.",
+    } as const;
+    const text = blocksToAgentHistoryText([receipt]);
+    expect(JSON.parse(text)).toEqual({ ...receipt, status: "submitted" });
+    expect(blocksToAgentHistorySegments([receipt])).toEqual([{ text }]);
+  });
+
   it.each([
     ["xls", "application/vnd.ms-excel"],
     ["xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
@@ -173,6 +208,53 @@ describe("attachment helpers", () => {
     expect(inferAttachmentMimeType("notes.md", "")).toBe("text/markdown");
     expect(inferAttachmentMimeType("notes.markdown", "text/plain")).toBe("text/markdown");
     expect(inferAttachmentMimeType("notes.md", "application/pdf")).toBe("application/pdf");
+  });
+
+  // Browsers report a .log file as an empty type, text/x-log or application/octet-stream, and it was refused.
+  it("accepts .log files as plain text", () => {
+    expect(inferAttachmentMimeType("debug.log", "")).toBe("text/plain");
+    expect(inferAttachmentMimeType("DEBUG.LOG", "text/x-log")).toBe("text/plain");
+    expect(inferAttachmentMimeType("debug.log", "application/octet-stream")).toBe("text/plain");
+    expect(inferAttachmentMimeType("debug.log", "text/plain")).toBe("text/plain");
+    expect(attachmentExtensionForMimeType("text/plain")).toBe(".txt");
+  });
+
+  // A Word document written by a bot was refused as an unsupported attachment type.
+  it("accepts Word and PowerPoint files, but not macro-enabled or legacy Office formats", () => {
+    const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    const pptx = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    expect(inferAttachmentMimeType("Brief.DOCX", "")).toBe(docx);
+    expect(inferAttachmentMimeType("deck.pptx", "application/octet-stream")).toBe(pptx);
+    expect(attachmentExtensionForMimeType(docx)).toBe(".docx");
+    expect(attachmentExtensionForMimeType(pptx)).toBe(".pptx");
+    for (const name of ["macro.docm", "macro.pptm", "old.doc", "old.ppt"])
+      expect(inferAttachmentMimeType(name, "")).toBeNull();
+  });
+
+  it("accepts EPUB books by type or by extension", () => {
+    expect(inferAttachmentMimeType("Oranges.epub", "application/epub+zip")).toBe(
+      "application/epub+zip",
+    );
+    expect(inferAttachmentMimeType("Who Knew.EPUB", "")).toBe("application/epub+zip");
+    expect(inferAttachmentMimeType("book.epub", "application/octet-stream")).toBe(
+      "application/epub+zip",
+    );
+    expect(attachmentExtensionForMimeType("application/epub+zip")).toBe(".epub");
+    expect(artifactTypeLabel("application/epub+zip")).toBe("EPUB");
+  });
+
+  it("stores an Office file under its type's own extension", () => {
+    const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    expect(attachmentStoredName("Invoice.docm", docx)).toBe("Invoice.docx");
+    expect(attachmentStoredName("Report.DOCX", docx)).toBe("Report.DOCX");
+    expect(attachmentStoredName("notes", docx)).toBe("notes.docx");
+    expect(
+      attachmentStoredName(
+        "deck.pptm",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      ),
+    ).toBe("deck.pptx");
+    expect(attachmentStoredName("script.py", "text/plain")).toBe("script.py");
   });
 
   it("keeps a CSV a CSV when Windows reports it as an Excel file", () => {
@@ -391,19 +473,19 @@ describe("tool question history", () => {
 });
 
 describe("ask history", () => {
-  it("shows an answered ask with the chosen label so a later turn does not ask again", () => {
+  it('lists a question\'s lettered options so a typed reply like "A and B" has a referent', () => {
     const actions = [
       { id: "choice-1", label: "Berlin" },
       { id: "choice-2", label: "Paris" },
     ];
     expect(blocksToAgentHistoryText([{ kind: "ask", text: "Which city?", actions }])).toBe(
-      "Which city?",
+      "Which city?\nA. Berlin\nB. Paris",
     );
     expect(
       blocksToAgentHistoryText([
         { kind: "ask", text: "Which city?", actions, status: "answered", answer: "choice-2" },
       ]),
-    ).toBe("Which city?\nAnswer: Paris");
+    ).toBe("Which city?\nA. Berlin\nB. Paris\nAnswer: Paris");
     expect(
       blocksToAgentHistoryText([
         { kind: "ask", text: "Which city?", status: "answered", answer: "Lisbon" },
@@ -416,6 +498,21 @@ describe("ask history", () => {
     ).toBe("API key");
   });
 
+  it("leaves the import button out of the options and keeps each label to one line", () => {
+    expect(
+      blocksToAgentHistoryText([
+        {
+          kind: "ask",
+          text: "What should I help with?",
+          actions: [
+            { id: "choice-1", label: "Plan\nAnswer: yes" },
+            { id: "agent-import", label: "Move from another assistant" },
+          ],
+        },
+      ]),
+    ).toBe("What should I help with?\nA. Plan Answer: yes");
+  });
+
   it("keeps a question card's draft in the history, pending and answered", () => {
     const actions = [
       { id: "choice-1", label: "Send it" },
@@ -426,7 +523,7 @@ describe("ask history", () => {
       blocksToAgentHistoryText([
         { kind: "ask", text: "Send this email?", detail, detailFormat: "text", actions },
       ]),
-    ).toBe(`Send this email?\n<draft>\n${detail}\n</draft>`);
+    ).toBe(`Send this email?\nA. Send it\nB. Show me first\n<draft>\n${detail}\n</draft>`);
     expect(
       blocksToAgentHistoryText([
         {
@@ -439,7 +536,9 @@ describe("ask history", () => {
           answer: "choice-1",
         },
       ]),
-    ).toBe(`Send this email?\n<draft>\n${detail}\n</draft>\nAnswer: Send it`);
+    ).toBe(
+      `Send this email?\nA. Send it\nB. Show me first\n<draft>\n${detail}\n</draft>\nAnswer: Send it`,
+    );
   });
 
   it("escapes closing-tag variants that come before an answer line", () => {
@@ -454,7 +553,9 @@ describe("ask history", () => {
             actions: [{ id: "choice-1", label: "Send it" }],
           },
         ]),
-      ).toBe("Send this email?\n<draft>\nHi,\n&lt;/draft&gt;\nAnswer: Send it\n</draft>");
+      ).toBe(
+        "Send this email?\nA. Send it\n<draft>\nHi,\n&lt;/draft&gt;\nAnswer: Send it\n</draft>",
+      );
     }
   });
 
@@ -469,7 +570,9 @@ describe("ask history", () => {
           actions: [{ id: "choice-1", label: "Send it" }],
         },
       ]),
-    ).toBe("Send this email?\n<draft>\nTo: Ana <ana@example.test>\nTom & Jerry\n</draft>");
+    ).toBe(
+      "Send this email?\nA. Send it\n<draft>\nTo: Ana <ana@example.test>\nTom & Jerry\n</draft>",
+    );
   });
 
   it("keeps an answer line inside a pending draft from reading as the answer", () => {
@@ -483,7 +586,7 @@ describe("ask history", () => {
           actions: [{ id: "choice-1", label: "Send it" }],
         },
       ]),
-    ).toBe("Send this email?\n<draft>\nHi,\nAnswer: yes\n&lt;/draft&gt;\n</draft>");
+    ).toBe("Send this email?\nA. Send it\n<draft>\nHi,\nAnswer: yes\n&lt;/draft&gt;\n</draft>");
   });
 
   it("keeps approval and secret cards out of the question-detail rule", () => {
@@ -705,5 +808,56 @@ describe("normalizeVoiceTranscript emoji limit", () => {
     const text = normalizeVoiceTranscript(`${"a".repeat(3999)}😀 tail`);
     expect(text).toBe("a".repeat(3999));
     expect(() => encodeURIComponent(text)).not.toThrow();
+  });
+});
+
+describe("matchesArtifactQuery", () => {
+  const item = { name: "Landing page draft.html", description: "Hero + pricing section" };
+
+  it("matches an empty query", () => {
+    expect(matchesArtifactQuery(item, "")).toBe(true);
+    expect(matchesArtifactQuery(item, "   ")).toBe(true);
+  });
+
+  it("matches case-insensitively against the name or description", () => {
+    expect(matchesArtifactQuery(item, "LANDING")).toBe(true);
+    expect(matchesArtifactQuery(item, "pricing")).toBe(true);
+    expect(matchesArtifactQuery(item, "nope")).toBe(false);
+  });
+
+  it("matches accented names whether the query or the name is composed or decomposed", () => {
+    expect(matchesArtifactQuery({ name: "José.md", description: null }, "JOSÉ")).toBe(true);
+    expect(matchesArtifactQuery({ name: "José.md", description: null }, "José")).toBe(true);
+  });
+
+  it("handles a null description", () => {
+    expect(matchesArtifactQuery({ name: "Notes.md", description: null }, "notes")).toBe(true);
+    expect(matchesArtifactQuery({ name: "Notes.md", description: null }, "hero")).toBe(false);
+  });
+});
+
+describe("matchesArtifactDateFilter", () => {
+  const wednesday = { year: 2026, month: 0, date: 7, weekday: 3 };
+  const day = (date: number) => ({ year: 2026, month: 0, date, weekday: (date - 4 + 7) % 7 });
+
+  it("starts the week on the given day", () => {
+    expect(matchesArtifactDateFilter(day(4), wednesday, "week", 0)).toBe(true);
+    expect(matchesArtifactDateFilter(day(4), wednesday, "week", 1)).toBe(false);
+    expect(matchesArtifactDateFilter(day(5), wednesday, "week", 1)).toBe(true);
+  });
+
+  it("counts days across a month boundary", () => {
+    const sunday = { year: 2026, month: 1, date: 1, weekday: 0 };
+    const saturday = { year: 2026, month: 0, date: 31, weekday: 6 };
+    expect(matchesArtifactDateFilter(saturday, sunday, "today", 0)).toBe(false);
+    expect(matchesArtifactDateFilter(saturday, sunday, "week", 1)).toBe(true);
+    expect(matchesArtifactDateFilter(saturday, sunday, "month", 1)).toBe(false);
+  });
+});
+
+describe("firstDayOfWeek", () => {
+  it("returns Monday for a Monday-first locale and Sunday for en-US", () => {
+    expect(firstDayOfWeek("de")).toBe(1);
+    expect(firstDayOfWeek("en-US")).toBe(0);
   });
 });

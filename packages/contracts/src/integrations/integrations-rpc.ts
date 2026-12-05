@@ -1,17 +1,19 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
-import { Id } from "../ids.js";
+import { hasNoNulByte, Id, NO_NUL_MESSAGE } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import { settingsScopeInput } from "../settings-scope.js";
 import {
   ActionApprovalRuleSchema,
   ActionAutoReviewSettingsSchema,
   ApprovalModeSchema,
+  EffectiveApprovalTargetSchema,
+  parseConnectionToolRuleValue,
 } from "./approvals.js";
 import {
   CATALOG_SEARCH_QUERY_MAX_LENGTH,
-  CONNECTION_LABEL_MAX_LENGTH,
   ConnectionCatalogItemSchema,
+  ConnectionLabelSchema,
   ConnectionSchema,
   IntegrationCatalogResultSchema,
 } from "./connections.js";
@@ -21,6 +23,8 @@ import {
 } from "./integration-settings.js";
 import {
   BotMcpServerSchema,
+  McpDefaultOAuthClientInput,
+  McpDefaultOAuthClientsSchema,
   McpRemoteEndpointSchema,
   McpServerConfigInput,
   McpServerSchema,
@@ -52,6 +56,49 @@ const McpOAuthBeginSchema = z.discriminatedUnion("status", [
   }),
   z.object({ status: z.enum(["already_connected", "authorization_not_requested"]) }),
 ]);
+
+/** A decision on a chat's MCP card; `messageId` names the card when it came from one. */
+const McpCardDecisionInput = z.object({
+  botId: Id,
+  serverId: Id,
+  threadId: Id.optional(),
+  messageId: Id.optional(),
+});
+
+/** Which agents can use an MCP server: all of them, or only `botIds`. */
+const McpServerAccessInput = z.object({
+  allBots: z.boolean(),
+  botIds: z.array(Id).max(500).default([]),
+});
+
+const McpServerEditInput = z.object({
+  id: Id,
+  config: McpServerConfigInput,
+  expectedRevision: z.number().int().nonnegative().optional(),
+});
+
+const approvalWriteInput = settingsScopeInput.extend({
+  /** When supplied, edit only if this copy still applies in the same Space. */
+  expectedTarget: EffectiveApprovalTargetSchema.optional(),
+});
+
+const AppPermissionToolSchema = z.object({
+  name: z.string(),
+  description: z.string(),
+  /** The provider's own read-only hint; the name decides when it is absent. */
+  readOnly: z.boolean().optional(),
+  approvalKey: z.string().optional(),
+});
+
+const ConnectionBeginInput = z.object({
+  connectorId: z.string().optional(),
+  provider: z.string(),
+  displayName: ConnectionLabelSchema,
+});
+const ConnectionBeginOutput = z.object({
+  connectionId: Id,
+  authorizationUrl: z.string().nullable(),
+});
 
 export const integrationsRpc = {
   marketplace: {
@@ -95,6 +142,7 @@ export const integrationsRpc = {
             .regex(/^sha256:[a-f0-9]{64}$/)
             .optional(),
           /** Plugins only: which parts to add; all supported parts when omitted. */
+          organization: z.boolean().optional(),
           pluginParts: z.array(PluginPartSchema).min(1).max(2).optional(),
         }),
       )
@@ -114,6 +162,16 @@ export const integrationsRpc = {
     servers: {
       list: oc.output(z.array(McpServerSchema)),
       create: oc.input(McpServerConfigInput).output(McpServerSchema),
+      /** `create` for only the chosen agents, so a server too old to know them rejects it
+       * instead of adding a server every agent can use. */
+      createForBots: oc
+        .input(
+          z.object({ config: McpServerConfigInput, botIds: McpServerAccessInput.shape.botIds }),
+        )
+        .output(McpServerSchema),
+      /** `create` owned by the organization, for its owner and admins. Every member's agents in
+       * each of its Spaces can use it. */
+      createForOrganization: oc.input(McpServerConfigInput).output(McpServerSchema),
       /** Adds a remote server by URL, or reuses the one already added, and starts its sign-in.
        * The bot gets the server once the sign-in finishes, or at once when none is needed. */
       connect: oc
@@ -130,29 +188,36 @@ export const integrationsRpc = {
         .output(z.object({ server: McpServerSchema, signIn: McpOAuthBeginSchema })),
       update: oc
         .input(
-          z.union([
-            z.object({ id: Id, config: McpServerConfigInput }),
-            z.object({ id: Id, secret: z.string().min(1).max(16384) }),
-          ]),
+          z.union([McpServerEditInput, z.object({ id: Id, secret: z.string().min(1).max(16384) })]),
         )
+        .output(McpServerSchema),
+      /** `update` with which agents can use the server, saved in one transaction. */
+      save: oc
+        .input(McpServerEditInput.extend({ access: McpServerAccessInput }))
         .output(McpServerSchema),
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
       /** Launch the server once (installing a stdio package if needed), list its tools, close it. */
       test: oc.input(z.object({ id: Id })).output(McpServerSchema),
+      /** The server's tools, listed as `test` does, to set each one's approval. */
+      tools: oc.input(z.object({ id: Id })).output(z.array(AppPermissionToolSchema)),
       /** Which agents can use the server: all of them, or only `botIds`. */
       agents: oc
-        .input(z.object({ id: Id, allBots: z.boolean(), botIds: z.array(Id).max(500).default([]) }))
+        .input(z.object({ id: Id }).merge(McpServerAccessInput))
         .output(z.object({ server: McpServerSchema, assignments: z.array(BotMcpServerSchema) })),
+    },
+    /** Admin-only: OAuth clients every user's remote servers can sign in with. */
+    defaultClients: {
+      get: oc.output(McpDefaultOAuthClientsSchema),
+      save: oc.input(McpDefaultOAuthClientInput).output(McpDefaultOAuthClientsSchema),
+      remove: oc
+        .input(z.object({ issuer: z.string().min(1).max(2048) }))
+        .output(McpDefaultOAuthClientsSchema),
     },
     assignments: {
       list: oc.input(botId).output(z.array(BotMcpServerSchema)),
       all: oc.output(z.array(BotMcpServerSchema)),
-      approve: oc
-        .input(z.object({ botId: Id, serverId: Id, threadId: Id.optional() }))
-        .output(BotMcpServerSchema),
-      dismiss: oc
-        .input(z.object({ botId: Id, serverId: Id, threadId: Id.optional() }))
-        .output(z.object({ ok: z.literal(true) })),
+      approve: oc.input(McpCardDecisionInput).output(BotMcpServerSchema),
+      dismiss: oc.input(McpCardDecisionInput).output(z.object({ ok: z.literal(true) })),
       replace: oc
         .input(
           z.object({
@@ -173,6 +238,7 @@ export const integrationsRpc = {
         .input(
           z.object({
             serverId: Id,
+            card: z.object({ botId: Id, threadId: Id, messageId: Id }).optional(),
             redirectUri: z.string().url().optional(),
             client: McpOAuthClientKindSchema,
             capturesLoopback: McpCapturesLoopbackSchema,
@@ -194,16 +260,9 @@ export const integrationsRpc = {
       .input(z.object({ query: z.string().optional(), connectorId: z.string().optional() }))
       .output(z.array(ConnectionCatalogItemSchema)),
     list: oc.output(z.array(ConnectionSchema)),
-    begin: oc
-      .input(
-        z.object({
-          /** Omitted for the server's default connector. */
-          connectorId: z.string().optional(),
-          provider: z.string(),
-          displayName: z.string(),
-        }),
-      )
-      .output(z.object({ connectionId: Id, authorizationUrl: z.string().nullable() })),
+    begin: oc.input(ConnectionBeginInput).output(ConnectionBeginOutput),
+    beginForOrganization: oc.input(ConnectionBeginInput).output(ConnectionBeginOutput),
+    reconnectOrganization: oc.input(z.object({ connectionId: Id })).output(ConnectionBeginOutput),
     complete: oc
       .input(z.object({ connectionId: Id, code: z.string().optional() }))
       .output(ConnectionSchema),
@@ -211,20 +270,15 @@ export const integrationsRpc = {
       .input(
         z.object({
           connectionId: Id,
-          displayName: z.string().trim().min(1).max(CONNECTION_LABEL_MAX_LENGTH),
+          displayName: ConnectionLabelSchema,
         }),
       )
       .output(ConnectionSchema),
     revoke: oc.input(z.object({ connectionId: Id })).output(z.object({ ok: z.literal(true) })),
     /** Tools the connected provider exposes. Read-only; no per-tool allowlist yet. */
-    tools: oc.input(z.object({ connectorId: z.string(), provider: z.string() })).output(
-      z.array(
-        z.object({
-          name: z.string(),
-          description: z.string(),
-        }),
-      ),
-    ),
+    tools: oc
+      .input(z.object({ connectorId: z.string(), provider: z.string() }))
+      .output(z.array(AppPermissionToolSchema)),
   },
   /** External messaging surface: link state, group channels, agent connections. */
   messaging: {
@@ -237,7 +291,9 @@ export const integrationsRpc = {
         .output(z.object({ ok: z.literal(true) })),
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
     },
-    status: oc.output(MessagingStatusSchema),
+    status: oc
+      .input(z.object({ includeLinkableBots: z.boolean().optional() }).optional())
+      .output(MessagingStatusSchema),
     link: {
       /** Issue a short-lived code the user sends to the line from a chat app. */
       start: oc.input(z.object({ botId: Id })).output(
@@ -274,17 +330,30 @@ export const integrationsRpc = {
   },
   approvalRules: {
     list: oc.input(settingsScopeInput.optional()).output(z.array(ActionApprovalRuleSchema)),
+    effective: oc.input(z.object({})).output(
+      z.object({
+        target: EffectiveApprovalTargetSchema,
+        rules: z.array(ActionApprovalRuleSchema),
+        mode: ApprovalModeSchema,
+      }),
+    ),
     set: oc
       .input(
-        settingsScopeInput.extend({
-          effect: z.enum(["always_allow", "require_approval", "deny"]),
-          matchKind: z.enum(["tool", "connector", "site"]),
-          matchValue: z.string().trim().min(1),
-        }),
+        approvalWriteInput
+          .extend({
+            effect: z.enum(["always_allow", "require_approval", "deny"]),
+            matchKind: z.enum(["tool", "connector", "site", "connection_tool"]),
+            matchValue: z.string().trim().min(1),
+          })
+          .refine(
+            ({ matchKind, matchValue }) =>
+              matchKind !== "connection_tool" || Boolean(parseConnectionToolRuleValue(matchValue)),
+            { path: ["matchValue"], error: "Invalid connection tool" },
+          ),
       )
       .output(ActionApprovalRuleSchema),
     remove: oc
-      .input(settingsScopeInput.extend({ id: Id }))
+      .input(approvalWriteInput.extend({ id: Id }))
       .output(z.object({ ok: z.literal(true) })),
   },
   /**
@@ -297,14 +366,14 @@ export const integrationsRpc = {
       .input(z.object({ url: z.string().min(1).max(8192) }))
       .output(z.object({ site: z.string() })),
     remove: oc
-      .input(z.object({ site: z.string().min(1).max(253) }))
+      .input(z.object({ site: z.string().min(1).max(253).refine(hasNoNulByte, NO_NUL_MESSAGE) }))
       .output(z.object({ ok: z.literal(true) })),
   },
   autoReview: {
     get: oc.input(settingsScopeInput.optional()).output(ActionAutoReviewSettingsSchema),
     set: oc
       .input(
-        settingsScopeInput.extend({
+        approvalWriteInput.extend({
           mode: ApprovalModeSchema.optional(),
           enabled: z.boolean().optional(),
           skipApprovals: z.boolean().optional(),

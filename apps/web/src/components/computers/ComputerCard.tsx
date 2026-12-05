@@ -3,11 +3,12 @@ import { Trans } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { ComputerReleaseReason, MessageBlock } from "@rakazo/contracts";
 import {
+  plainTextFromMarkdown,
   TAKEOVER_COMPUTER_DONE_STATE,
   TAKEOVER_COMPUTER_PENDING_STATE,
   TAKEOVER_COMPUTER_SKIPPED_STATE,
 } from "@rakazo/core";
-import { Button } from "@rakazo/ui-web";
+import { Button, toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Laptop, Monitor } from "lucide-react";
 import type { ReactNode } from "react";
@@ -91,7 +92,6 @@ function PendingComputerCard({
   ) => Promise<void>;
 }) {
   const [releasing, setReleasing] = useState<ComputerReleaseReason | null>(null);
-  const [releaseError, setReleaseError] = useState<string | null>(null);
   const queries = useSpaceQueries();
   const preview = useQuery({
     ...queries.computer.preview.queryOptions({ input: { botId: botId ?? "", runId } }),
@@ -106,13 +106,12 @@ function PendingComputerCard({
   const release = async (reason: ComputerReleaseReason) => {
     if (!botId) return;
     setReleasing(reason);
-    setReleaseError(null);
     // An answer that went through stays busy until the card settles, so it cannot be sent twice.
     try {
       await onRelease(botId, runId, reason);
     } catch (error) {
       setReleasing(null);
-      setReleaseError(errorText(error, t`Could not continue`));
+      toast.error(errorText(error, t`Could not continue`));
     }
   };
   return (
@@ -140,11 +139,6 @@ function PendingComputerCard({
         </button>
       ) : preview.isPending && botId && runId ? (
         <div className="mt-3 aspect-[16/10] w-full animate-pulse rounded-lg bg-foreground/5" />
-      ) : null}
-      {releaseError ? (
-        <p role="alert" className="mt-3 text-body-sm text-destructive">
-          {releaseError}
-        </p>
       ) : null}
       <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
         {runId ? (
@@ -209,7 +203,7 @@ function SettledComputerCard({
         <Header>
           {expanded ? null : (
             <span className="min-w-0 truncate text-body-lg text-muted-foreground" dir="auto">
-              {label} · {block.text}
+              {label} · {plainTextFromMarkdown(block.text)}
             </span>
           )}
         </Header>

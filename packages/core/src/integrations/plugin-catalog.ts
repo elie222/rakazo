@@ -1,5 +1,11 @@
-import type { PluginMarketplaceEntry, PluginPart } from "@rakazo/contracts";
-import { PluginPartSchema } from "@rakazo/contracts";
+import type {
+  CapabilityInstall,
+  ConnectionCatalogItem,
+  PluginMarketplaceEntry,
+  PluginPart,
+} from "@rakazo/contracts";
+import { PluginPartSchema, PluginPreviewSchema } from "@rakazo/contracts";
+import { catalogItemKey } from "./connection-catalog.js";
 
 export const PLUGIN_CATEGORIES = [
   "productivity",
@@ -219,23 +225,24 @@ export function matchesWordPrefixes(text: string, query: string): boolean {
   );
 }
 
+export function pluginSearchText(entry: PluginMarketplaceEntry, categoryLabel = ""): string {
+  return [
+    entry.name,
+    entry.displayName,
+    entry.description,
+    entry.category ?? "",
+    categoryLabel,
+    ...entry.keywords,
+    ...entry.domains,
+  ].join(" ");
+}
+
 export function matchesPluginQuery(
   entry: PluginMarketplaceEntry,
   query: string,
   categoryLabel = "",
 ): boolean {
-  return matchesWordPrefixes(
-    [
-      entry.name,
-      entry.displayName,
-      entry.description,
-      entry.category ?? "",
-      categoryLabel,
-      ...entry.keywords,
-      ...entry.domains,
-    ].join(" "),
-    query,
-  );
+  return matchesWordPrefixes(pluginSearchText(entry, categoryLabel), query);
 }
 
 function brandKey(name: string): string {
@@ -257,6 +264,124 @@ export function managedAppFor<T extends { name: string; slug: string }>(
   return apps.find((app) => keys.has(brandKey(app.name)) || keys.has(brandKey(app.slug)));
 }
 
+/**
+ * One row per brand: a plugin for a managed app lends that app its skills instead of being
+ * listed again, and skill packs with nothing to connect belong to Skills, not Integrations.
+ */
+export function browsablePlugins(
+  entries: readonly PluginMarketplaceEntry[],
+  managed: readonly ConnectionCatalogItem[],
+): { plugins: PluginMarketplaceEntry[]; pluginForApp: Map<string, PluginMarketplaceEntry> } {
+  const pluginForApp = new Map<string, PluginMarketplaceEntry>();
+  const plugins: PluginMarketplaceEntry[] = [];
+  const appIndex = new Map<string, number>();
+  managed.forEach((app, index) => {
+    for (const key of [brandKey(app.name), brandKey(app.slug)])
+      if (key && !appIndex.has(key)) appIndex.set(key, index);
+  });
+  for (const entry of entries) {
+    const found = [brandKey(entry.displayName), brandKey(entry.name)]
+      .map((key) => (key ? appIndex.get(key) : undefined))
+      .filter((index) => index !== undefined);
+    const app = found.length ? managed[Math.min(...found)] : undefined;
+    if (app) {
+      if (entry.skillCount && !pluginForApp.has(catalogItemKey(app)))
+        pluginForApp.set(catalogItemKey(app), entry);
+    } else if (entry.hasConnector) plugins.push(entry);
+  }
+  return { plugins, pluginForApp };
+}
+
+export type PluginBrand = { item: ConnectionCatalogItem; entry: PluginMarketplaceEntry };
+
+/** Managed apps standing in for a plugin keep that plugin's category, so a category lists them too. */
+export function pluginBrands(
+  managed: readonly ConnectionCatalogItem[],
+  pluginForApp: ReadonlyMap<string, PluginMarketplaceEntry>,
+): PluginBrand[] {
+  return managed.flatMap((item) => {
+    const entry = pluginForApp.get(catalogItemKey(item));
+    return entry ? [{ item, entry }] : [];
+  });
+}
+
+/** The categories the entries fill, in product order. */
+export function pluginCategories(
+  entries: readonly Pick<PluginMarketplaceEntry, "category">[],
+): PluginCategory[] {
+  return PLUGIN_CATEGORIES.filter((name) => entries.some((entry) => entry.category === name));
+}
+
+/** Apply a category and the catalog search to either a marketplace entry or a client row. */
+export function matchesPluginBrowse(
+  entry: { category: string | null; searchText: string },
+  query: string,
+  selected: string | null,
+  alsoMatches = false,
+): boolean {
+  return (
+    (!selected || entry.category === (selected === OTHER_PLUGINS ? null : selected)) &&
+    (alsoMatches || matchesWordPrefixes(entry.searchText, query))
+  );
+}
+
+/** Plugins in the category, if one is chosen, that match the query or their category's label. */
+export function filterPlugins(
+  entries: readonly PluginMarketplaceEntry[],
+  query: string,
+  category: string | null,
+  categoryLabel: (name: string) => string,
+): PluginMarketplaceEntry[] {
+  return entries.filter((entry) =>
+    matchesPluginBrowse(
+      {
+        category: entry.category,
+        searchText: pluginSearchText(entry, entry.category ? categoryLabel(entry.category) : ""),
+      },
+      query,
+      category,
+    ),
+  );
+}
+
+/** Managed apps listed under the chosen category; none until one is chosen. */
+export function filterPluginBrands(
+  brands: readonly PluginBrand[],
+  query: string,
+  category: string | null,
+  categoryLabel: (name: string) => string,
+): PluginBrand[] {
+  if (!category) return [];
+  return brands.filter(({ item, entry }) =>
+    matchesPluginBrowse(
+      {
+        category: entry.category,
+        searchText: pluginSearchText(entry, entry.category ? categoryLabel(entry.category) : ""),
+      },
+      query,
+      category,
+      matchesWordPrefixes(item.name, query),
+    ),
+  );
+}
+
+/** Catalog packs add skills on their own. Plugins with connectors are browsed in Integrations. */
+export function skillPacks(entries: readonly PluginMarketplaceEntry[], query = "") {
+  return entries.filter((entry) => !entry.hasConnector && matchesPluginQuery(entry, query));
+}
+
+/** The saved skills are readable independently of the rest of a plugin's preview. */
+export function installedPluginSkills(config: CapabilityInstall["config"]) {
+  return PluginPreviewSchema.shape.skills.safeParse(config.skills).data;
+}
+
+/** A missing count still leaves an explicitly enabled pack available to manage. */
+export function pluginSkillCount(install: CapabilityInstall): number | null {
+  const parts = savedPluginParts(install.config);
+  if (install.kind !== "plugin" || (parts && !parts.includes("skills"))) return 0;
+  return installedPluginSkills(install.config)?.length ?? (parts ? null : 0);
+}
+
 /** GitHub homepages would give every plugin the same mark, so they never stand in for a site. */
 export function pluginSite(
   entry: Pick<PluginMarketplaceEntry, "homepage" | "domains">,
@@ -274,8 +399,64 @@ export function pluginSite(
   }
 }
 
+function savedPluginParts(config: Record<string, unknown>): PluginPart[] | undefined {
+  return PluginPartSchema.array().safeParse(config.parts).data;
+}
+
 /** Installs from before parts could be chosen added everything they had. */
 export function installedPluginParts(config: Record<string, unknown>): PluginPart[] {
-  const parsed = PluginPartSchema.array().safeParse(config.parts);
-  return parsed.success ? parsed.data : ["connector", "skills"];
+  return savedPluginParts(config) ?? ["connector", "skills"];
+}
+
+export function selectPluginInstall(
+  installs: readonly CapabilityInstall[],
+  sources: readonly (string | undefined)[],
+  installId: string | undefined,
+  organization: boolean,
+): CapabilityInstall | undefined {
+  const exact = installId
+    ? installs.find((install) => install.kind === "plugin" && install.id === installId)
+    : undefined;
+  return (
+    exact ??
+    installs.find(
+      (install) =>
+        install.kind === "plugin" &&
+        sources.includes(install.source) &&
+        Boolean(install.organization) === organization,
+    )
+  );
+}
+
+export function pluginInstallScope(
+  selectedOrganization: boolean | undefined,
+  canShare: boolean,
+  forOrganization: boolean,
+): boolean {
+  return selectedOrganization ?? (canShare && forOrganization);
+}
+
+export function pluginInstallIsReadOnly(
+  install: CapabilityInstall | undefined,
+  organization: boolean,
+  canShare: boolean,
+): boolean {
+  return install?.manageable === false || (organization && !canShare);
+}
+
+export function installedPluginSelection(
+  install: CapabilityInstall,
+  entries: readonly PluginMarketplaceEntry[],
+) {
+  const entry = entries.find((row) => row.installedSource === install.source);
+  return {
+    source: entry?.source ?? install.source,
+    installedSource: install.source,
+    name: entry?.displayName ?? install.name,
+    description: entry?.description,
+    logo: entry?.logo ?? undefined,
+    site: entry ? (pluginSite(entry) ?? undefined) : undefined,
+    installId: install.id,
+    organization: install.organization,
+  };
 }

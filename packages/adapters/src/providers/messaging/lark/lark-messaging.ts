@@ -1,5 +1,7 @@
+import { splitMarkdown } from "../../../messaging/markdown-split.js";
 import { defineMessagingPlatform } from "../../../messaging/messaging-platform-descriptor.js";
 import { LazyLarkAdapter } from "./lazy-adapter.js";
+import { larkPostContent } from "./post-content.js";
 import { Domain } from "./thread-id.js";
 
 /** Unset or blank is Feishu. Any other value must be feishu or lark, or startup fails. */
@@ -8,6 +10,17 @@ function larkDomain(setting: string | undefined): Domain {
   if (!value || value === "feishu") return Domain.Feishu;
   if (value === "lark") return Domain.Lark;
   throw new Error("LARK_DOMAIN must be feishu or lark");
+}
+
+/**
+ * Lark refuses a post request over 30 KB. The room below that is for the request's other fields
+ * and for styled text, which Lark counts as longer than it is sent.
+ */
+const LARK_POST_BYTE_LIMIT = 28_000;
+
+/** The splitter counts characters, so each UTF-8 byte of the content in the request is one. */
+function larkPostBytes(markdown: string): string[] {
+  return [Buffer.from(JSON.stringify(larkPostContent(markdown))).toString("latin1")];
 }
 
 /**
@@ -37,6 +50,11 @@ export const larkMessaging = defineMessagingPlatform({
     });
     return {
       provider: "lark",
+      // Lark posts the body as an md block.
+      outbound: {
+        markdown: true,
+        split: (body) => splitMarkdown(body, { limit: LARK_POST_BYTE_LIMIT, sent: larkPostBytes }),
+      },
       capabilities: { direct: true, groups: false, receipt: null },
       adapter,
       postOnce: (threadId, message, idempotencyKey) =>

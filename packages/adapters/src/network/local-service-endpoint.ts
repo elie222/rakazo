@@ -262,7 +262,11 @@ export async function fetchLocalService(
   }
 }
 
-function releaseTransportWithBody(response: Response, close: () => Promise<void>): Response {
+/**
+ * Hands the caller a response whose body is still arriving, and runs `close` once that body is
+ * read to its end, fails or is cancelled. Closing the dispatcher first would wait on the body.
+ */
+export function releaseTransportWithBody(response: Response, close: () => Promise<void>): Response {
   let closed = false;
   const release = () => {
     if (closed) return;
@@ -322,14 +326,20 @@ export class LocalServiceHost {
     // One successful check per provider. Repeating it would let a DNS blip block
     // a host this provider already reached, and multi-request recall would redo it.
     if (this.hostReady) return null;
-    this.pinTask ??= this.resolvePin();
+    if (!this.pinTask) {
+      const task = this.resolvePin();
+      this.pinTask = task;
+      // Clear a failed pin even after every caller aborted, so the next check retries.
+      // Caller cancellation alone keeps the still-bounded pin shared by other requests.
+      task.catch(() => {
+        if (this.pinTask === task) this.pinTask = undefined;
+      });
+    }
     try {
       await withAbort(this.pinTask, signal);
       this.hostReady = true;
       return null;
     } catch (error) {
-      // Caller cancellation must not discard a still-bounded pin shared by other requests.
-      if (!signal?.aborted) this.pinTask = undefined;
       return error instanceof Error ? error.message : BLOCKED_TARGET_ERROR;
     }
   }

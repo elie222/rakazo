@@ -1,13 +1,16 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import type { Bot, MemoryDocument, Routine } from "@rakazo/contracts";
+import type { Bot, ExportManifest, MemoryDocument, Routine } from "@rakazo/contracts";
+import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
+import { AGENT_IMPORT_ARCHIVE_LIMITS, openExportArchive } from "@rakazo/core";
 import {
   activeBotId,
   captureScreenshot,
   clickAndWaitForRpc,
   completeOnboarding,
+  openIntegrationsAdd,
   rpc,
   signup,
 } from "../helpers/helpers";
@@ -122,14 +125,18 @@ test("imports an OpenClaw folder and another assistant's document as new bots", 
   await page.goto("/app");
   await page.waitForURL(/\/app\/[^/]+$/);
 
-  const importPanel = await openImport(page);
+  // The create menu offers it beside New bot, as Settings does.
+  await page.getByTestId("create-menu-trigger").click();
+  await page.getByTestId("bot-create-picker").getByTestId("create-import-agent").click();
+  const importPanel = page.getByTestId("agent-import");
+  await expect(importPanel.getByTestId("agent-import-choose")).toBeVisible();
   await importPanel.getByRole("button", { name: "Close", exact: true }).click();
   await expect(importPanel).toHaveCount(0);
 
   const panel = await openImport(page);
   // One step at a time: only where the agent comes from, with no Back on the first step.
-  await expect(panel.getByRole("button")).toHaveCount(5);
-  for (const name of ["OpenClaw", "Hermes", "Grok Bot", "Another assistant"]) {
+  await expect(panel.getByRole("button")).toHaveCount(6);
+  for (const name of ["OpenClaw", "Hermes", "Grok Bot", "Rakazo", "Another assistant"]) {
     await expect(origin(panel, name)).toBeVisible();
   }
   await captureScreenshot(page, testInfo, "agent-import-choose");
@@ -364,6 +371,75 @@ test("imports an OpenClaw folder and another assistant's document as new bots", 
   expect(library.map((item) => item.name)).toEqual(expect.arrayContaining(["trip-planner"]));
 });
 
+test("an import and its MCP server stay in their tab's Space when another tab switches Spaces", async ({
+  page,
+}, testInfo) => {
+  const stamp = Date.now();
+  await signup(page, `agent-import-space-${stamp}@rakazo.test`, "password12", "Import Space");
+  await completeOnboarding(page);
+
+  const home = await rpc<{ id: string }>(page, "spaces/create", { name: "Import Home" });
+  const other = await rpc<{ id: string }>(page, "spaces/create", { name: "Import Other" });
+  const inSpace = async <T>(spaceId: string, procedure: string, json: unknown) => {
+    const response = await page.request.post(`/rpc/${procedure}`, {
+      headers: { "x-rakazo-space-id": spaceId },
+      data: { json },
+    });
+    expect(response.ok()).toBe(true);
+    return ((await response.json()) as { json: T }).json;
+  };
+  const newBot = { description: "", notifyOnFinish: true, computerMode: "team" };
+  const scout = await inSpace<Bot>(home.id, "bots/create", { ...newBot, name: "Scout" });
+  const otherBot = await inSpace<Bot>(other.id, "bots/create", { ...newBot, name: "Other" });
+
+  await page.evaluate((id) => localStorage.setItem("rakazo:space-id", id), home.id);
+  await page.goto(`/app/${scout.id}`);
+  await expect(page.getByPlaceholder("Message Scout")).toBeVisible();
+  await page.getByTestId("create-menu-trigger").click();
+  await page.getByTestId("bot-create-picker").getByTestId("create-import-agent").click();
+  const panel = page.getByTestId("agent-import");
+  await origin(panel, "OpenClaw").click();
+  const folder = testInfo.outputPath("openclaw-mcp");
+  writeFolder(folder, {
+    "openclaw.json": '{ mcp: { servers: { docs: { url: "https://mcp.example.com/mcp" } } } }\n',
+    "workspace/SOUL.md": "Calm.\n",
+  });
+  await panel.getByTestId("agent-import-folder").setInputFiles(folder);
+  const preview = panel.getByTestId("agent-import-preview");
+  await preview.getByRole("textbox", { name: "Name" }).fill("Atlas");
+
+  const otherTab = await page.context().newPage();
+  await otherTab.addInitScript((id) => localStorage.setItem("rakazo:space-id", id), other.id);
+  await otherTab.goto(`/app/${otherBot.id}`);
+  await expect(otherTab.getByPlaceholder("Message Other")).toBeVisible();
+
+  await clickAndWaitForRpc(
+    page,
+    panel.getByRole("button", { name: "Create", exact: true }),
+    "bots/importCreate",
+  );
+  const names = async (spaceId: string) =>
+    (await inSpace<Bot[]>(spaceId, "bots/list", {})).map((bot) => bot.name);
+  expect(await names(home.id)).toContain("Atlas");
+  expect(await names(other.id)).not.toContain("Atlas");
+  await expect(page.getByPlaceholder("Message Atlas")).toBeVisible();
+
+  // The imported server's approval card and the MCP overlay act in this tab's Space too.
+  const card = page.getByTestId("mcp-approval-card");
+  await card.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(card.getByText("Connected")).toBeVisible();
+  await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  await openIntegrationsAdd(page, "Manage MCP servers");
+  await page.getByRole("button", { name: "Actions for docs" }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await page.getByLabel("Server name").fill("Docs v2");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Actions for Docs v2" })).toBeVisible();
+  const servers = await inSpace<{ name: string }[]>(home.id, "mcp/servers/list", {});
+  expect(servers.map((server) => server.name)).toEqual(["Docs v2"]);
+  await otherTab.close();
+});
+
 /** What a Grok Bot writes back for the export prompt: fake data, in a chat reply. */
 const grokBot = {
   name: "Bramble",
@@ -418,11 +494,11 @@ test("imports a Grok Bot export as a new bot", async ({ page }, testInfo) => {
     .getByRole("textbox", { name: "Paste the reply" })
     .fill(grokReply(grokBot, { name: "Wren", instructions: "Plan trips." }));
   await grok.getByRole("button", { name: "Continue" }).click();
-  await expect(grok.getByText("Which Bot?")).toBeVisible();
+  await expect(grok.getByRole("button", { name: "Import 2 Bots" })).toBeVisible();
   await captureScreenshot(page, testInfo, "agent-import-grok-choose-bot");
   await clickAndWaitForRpc(
     page,
-    grok.getByRole("button", { name: "Bramble", exact: true }),
+    grok.getByRole("button", { name: "Review Bramble" }),
     "bots/importPreview",
   );
 
@@ -472,4 +548,278 @@ test("imports a Grok Bot export as a new bot", async ({ page }, testInfo) => {
   expect(byName("Triage issues")).toMatchObject({ active: false, crons: [], webhookEnabled: true });
   expect(byName("Triage issues")!.prompt).toMatch(/^Trigger: linear \(Team ENG\)/);
   expect(byName("Receipts")).toMatchObject({ active: false, emailSenders: "owner" });
+});
+
+test("imports every Bot in a Grok Bot export at once", async ({ page }) => {
+  const stamp = Date.now();
+  await signup(page, `grok-import-many-${stamp}@rakazo.test`, "password12", "Grok User");
+  await completeOnboarding(page);
+  await page.goto("/app");
+  await page.waitForURL(/\/app\/[^/]+$/);
+
+  const panel = await openImport(page);
+  await origin(panel, "Grok Bot").click();
+  const grok = panel.getByTestId("agent-import-grok");
+  await grok
+    .getByRole("textbox", { name: "Paste the reply" })
+    .fill(
+      grokReply(
+        grokBot,
+        { name: "Wren", instructions: "Plan trips." },
+        { name: "Finch", instructions: "Track invoices." },
+      ),
+    );
+  await grok.getByRole("button", { name: "Continue" }).click();
+  await grok.getByRole("checkbox", { name: "Finch" }).uncheck();
+  await clickAndWaitForRpc(
+    page,
+    grok.getByRole("button", { name: "Import 2 Bots" }),
+    "bots/importMany",
+  );
+  await expect(page.getByPlaceholder("Message Bramble")).toBeVisible();
+  const bots = await rpc<Bot[]>(page, "bots/list", {});
+  const names = bots.map((bot) => bot.name);
+  expect(names).toEqual(expect.arrayContaining(["Bramble", "Wren"]));
+  expect(names).not.toContain("Finch");
+  const wren = bots.find((bot) => bot.name === "Wren")!;
+  expect((await rpc<Bot>(page, "bots/get", { botId: wren.id })).instructions).toBe("Plan trips.");
+  const routines = await rpc<Routine[]>(page, "routines/list", {
+    botId: bots.find((bot) => bot.name === "Bramble")!.id,
+  });
+  expect(routines.every((routine) => !routine.active)).toBe(true);
+});
+
+test("imports bots from their Rakazo exports", async ({ page, browser }, testInfo) => {
+  const stamp = Date.now();
+  // Bots set up and exported in another account, as a bot's Export saves them.
+  const elsewhere = await browser.newContext();
+  const other = await elsewhere.newPage();
+  await signup(other, `rakazo-export-${stamp}@rakazo.test`, "password12", "Export User");
+  await completeOnboarding(other);
+  const exportBot = async (name: string, instructions: string, memory: string) => {
+    const made = await rpc<Bot>(other, "bots/create", {
+      name,
+      description: "Keeps the garden on schedule",
+      instructions,
+      color: "#22C55E::shape_2",
+      notifyOnFinish: true,
+      computerMode: "team",
+    });
+    const index = (await rpc<MemoryDocument[]>(other, "memory/list", { botId: made.id })).find(
+      (doc) => doc.path === "MEMORY.md",
+    )!;
+    await rpc(other, "memory/update", { documentId: index.id, content: memory });
+    await rpc(other, "routines/create", {
+      botId: made.id,
+      name: "Morning watering",
+      prompt: "Plan today's watering from the forecast.",
+      crons: ["0 7 * * 1-5", "0 9 * * 0,6"],
+      timezone: "Europe/Lisbon",
+      active: true,
+    });
+    return made;
+  };
+  const exported = async (botId: string) => {
+    const manifest = await rpc<ExportManifest>(other, "export/bot", { botId });
+    // A bot that has been at work keeps notes on its computer.
+    manifest.files.push({ path: "notes/sowing.md", content: "Sow tomatoes in March.\n" });
+    return manifest;
+  };
+  const write = (name: string, content: unknown) => {
+    const file = testInfo.outputPath(name);
+    writeFileSync(file, JSON.stringify(content));
+    return file;
+  };
+  const juniperBot = await exportBot(
+    "Juniper",
+    "Check the forecast before the watering plan.",
+    "# Juniper\n\nBed 3 gets afternoon shade.\n",
+  );
+  // An event routine has no schedule in an export, so it goes to the new bot's chat.
+  await rpc(other, "routines/create", {
+    botId: juniperBot.id,
+    name: "Seed orders",
+    prompt: "File each seed order that arrives.",
+    webhookEnabled: true,
+    active: true,
+    notify: false,
+  });
+  const juniper = await exported(juniperBot.id);
+  // Instructions come over byte for byte, line endings and edge whitespace included.
+  const instructions =
+    "\n# Persona\r\n\r\nWarm and brief.  \r\n\r\n# Working instructions\r\n\r\nCheck the forecast first.\n\n";
+  juniper.bot.instructions = instructions;
+  const otterBot = await exportBot(
+    "Otter",
+    "Track the compost temperature.",
+    "# Otter\n\nPile B runs hot.\n",
+  );
+  const otter = await exported(otterBot.id);
+  // Both garden bots saved at once, from their Space's settings.
+  await rpc(other, "groups/create", {
+    name: "Garden team",
+    botIds: [juniperBot.id, otterBot.id],
+  });
+  await other.goto("/app?settings=spaces");
+  await other.getByRole("button", { name: /^Manage / }).click();
+  await other.getByTestId("space-settings").getByRole("button", { name: "Export bots" }).click();
+  const choice = other.getByTestId("export-bots");
+  await choice.getByRole("checkbox", { name: "Garden team" }).click();
+  await expect(other.getByRole("button", { name: "Export 1 bot" })).toBeVisible();
+  await choice.getByRole("checkbox", { name: "Garden team" }).click();
+  await choice.getByRole("checkbox", { name: "Chief" }).click();
+  await expect(choice.getByRole("checkbox", { name: "Juniper" })).toBeChecked();
+  await captureScreenshot(other, testInfo, "export-bots");
+  const [download] = await Promise.all([
+    other.waitForEvent("download"),
+    other.getByRole("button", { name: "Export 2 bots" }).click(),
+  ]);
+  const zipped = testInfo.outputPath(download.suggestedFilename());
+  await download.saveAs(zipped);
+  // Each file in it is the bot's own Export, byte for byte.
+  const archive = openExportArchive(readFileSync(zipped), AGENT_IMPORT_ARCHIVE_LIMITS);
+  expect(archive.paths).toEqual(["juniper-export.json", "otter-export.json"]);
+  for (const [file, bot] of [
+    ["juniper-export.json", juniperBot],
+    ["otter-export.json", otterBot],
+  ] as const) {
+    const text = archive.read(file);
+    const single = await rpc<ExportManifest>(other, "export/bot", { botId: bot.id });
+    const { exportedAt } = JSON.parse(text) as ExportManifest;
+    expect(text).toBe(JSON.stringify({ ...single, exportedAt }, null, 2));
+  }
+  // Settings close as usual once the export is done.
+  await other.getByRole("button", { name: "Close user settings" }).click();
+  await expect(other.getByTestId("user-settings")).toHaveCount(0);
+  // A bot whose memory is more than one import carries is named, and nothing downloads.
+  const index = (await rpc<MemoryDocument[]>(other, "memory/list", { botId: juniperBot.id })).find(
+    (doc) => doc.path === "MEMORY.md",
+  )!;
+  await rpc(other, "memory/update", {
+    documentId: index.id,
+    content: "Bed 3 gets afternoon shade.\n".repeat(40_000),
+  });
+  await other.goto("/app?settings=spaces");
+  await other.getByRole("button", { name: /^Manage / }).click();
+  await other.getByTestId("space-settings").getByRole("button", { name: "Export bots" }).click();
+  await other.getByRole("button", { name: "Export 3 bots" }).click();
+  await expect(other.getByRole("alertdialog").getByRole("alert")).toHaveText(
+    "Too large to export: Juniper.",
+  );
+  await captureScreenshot(other, testInfo, "export-bots-refused");
+  await elsewhere.close();
+
+  await signup(page, `rakazo-import-${stamp}@rakazo.test`, "password12", "Import User");
+  await completeOnboarding(page);
+  await page.goto("/app");
+  await page.waitForURL(/\/app\/[^/]+$/);
+  const panel = await openImport(page);
+  await origin(panel, "Rakazo").click();
+  const rakazo = panel.getByTestId("agent-import-rakazo");
+  const chooser = rakazo.getByTestId("agent-import-rakazo-file");
+  await chooser.setInputFiles(write("notes.json", { title: "Garden notes", items: [] }));
+  await expect(panel.getByTestId("agent-import-error")).toHaveText(
+    "That isn't a bot export from Rakazo.",
+  );
+  await captureScreenshot(page, testInfo, "agent-import-rakazo-not-export");
+  await chooser.setInputFiles(write("juniper-export.json", juniper));
+  const preview = panel.getByTestId("agent-import-preview");
+  await expect(preview.getByRole("textbox", { name: "Name" })).toHaveValue("Juniper");
+  const skipped = preview.getByTestId("agent-import-skipped");
+  for (const text of ["Workspace files", "Chat history"]) await expect(skipped).toContainText(text);
+  await expandRow(preview, "agent-import-memory");
+  await expandRow(preview, "agent-import-routines");
+  const watering = preview.getByRole("checkbox", { name: "Morning watering" });
+  // In view once its row has finished opening, so the screenshot shows it.
+  await expect(watering).toBeInViewport();
+  await expect(watering).toBeChecked();
+  await captureScreenshot(page, testInfo, "agent-import-rakazo-preview");
+  await clickAndWaitForRpc(
+    page,
+    panel.getByRole("button", { name: "Create", exact: true }),
+    "bots/importCreate",
+  );
+  await expect(page.getByPlaceholder("Message Juniper")).toBeVisible();
+  const botId = activeBotId(page);
+  const copy = await rpc<Bot>(page, "bots/get", { botId });
+  expect(copy.instructions).toBe(instructions);
+  expect(copy.color).toBe("#22C55E::shape_2");
+  expect((await rpc<Bot[]>(page, "bots/list", {})).map((bot) => bot.id)).toContain(botId);
+  const memory = await rpc<MemoryDocument[]>(page, "memory/list", { botId });
+  expect(memory.find((doc) => doc.path === "MEMORY.md")?.content).toContain(
+    "Bed 3 gets afternoon shade.",
+  );
+  await expect(page.getByText("The import could not set these up:").first()).toBeVisible();
+  await expect(page.getByText("File each seed order that arrives.").first()).toBeVisible();
+  const routines = await rpc<Routine[]>(page, "routines/list", { botId });
+  expect(routines).toMatchObject([
+    {
+      name: "Morning watering",
+      active: false,
+      crons: ["0 7 * * 1-5", "0 9 * * 0,6"],
+      timezone: "Europe/Lisbon",
+    },
+  ]);
+
+  // A hand-edited export the server refuses does not stop the others.
+  const heron = {
+    ...otter,
+    bot: { ...otter.bot, name: "Heron", instructions: "x".repeat(BOT_INSTRUCTIONS_MAX_LENGTH + 1) },
+  };
+  const again = await openImport(page);
+  await origin(again, "Rakazo").click();
+  const batch = again.getByTestId("agent-import-rakazo");
+  const files = batch.getByTestId("agent-import-rakazo-file");
+  await files.setInputFiles(
+    Array.from({ length: 101 }, (_, index) => write(`otter-${index}.json`, otter)),
+  );
+  await expect(again.getByTestId("agent-import-error")).toHaveText(
+    "Choose at most 100 exports at a time.",
+  );
+  await captureScreenshot(page, testInfo, "agent-import-rakazo-too-many-files");
+  // A bot with a long journal: five of them are more than one import carries.
+  const journal = { path: "journal.md", content: "- Turned pile B.\n".repeat(52_000) };
+  await files.setInputFiles(
+    Array.from({ length: 5 }, (_, index) =>
+      write(`journal-${index}.json`, { ...otter, memory: [...otter.memory, journal] }),
+    ),
+  );
+  await expect(batch).toContainText(
+    "Too many for one import. Untick some, then import the rest after.",
+  );
+  await expect(batch.getByRole("button", { name: "Import 5 bots" })).toBeDisabled();
+  await captureScreenshot(page, testInfo, "agent-import-rakazo-too-much");
+  await files.setInputFiles([write("otter-export.json", otter), write("heron-export.json", heron)]);
+  await expect(batch.getByRole("checkbox", { name: "Otter" })).toBeChecked();
+  await captureScreenshot(page, testInfo, "agent-import-rakazo-choose-bots");
+  await clickAndWaitForRpc(
+    page,
+    batch.getByRole("button", { name: "Import 2 bots" }),
+    "bots/importMany",
+  );
+  await expect(batch).toContainText("Its instructions are longer than a bot can have.");
+  await captureScreenshot(page, testInfo, "agent-import-rakazo-refused");
+  await batch.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByPlaceholder("Message Otter")).toBeVisible();
+  const names = (await rpc<Bot[]>(page, "bots/list", {})).map((bot) => bot.name);
+  expect(names).toEqual(expect.arrayContaining(["Juniper", "Otter"]));
+  expect(names).not.toContain("Heron");
+
+  // The .zip of both garden bots lists each of them, ticked.
+  const fromZip = await openImport(page);
+  await origin(fromZip, "Rakazo").click();
+  const zipBatch = fromZip.getByTestId("agent-import-rakazo");
+  await zipBatch.getByTestId("agent-import-rakazo-file").setInputFiles(zipped);
+  for (const name of ["Juniper", "Otter"]) {
+    await expect(zipBatch.getByRole("checkbox", { name })).toBeChecked();
+  }
+  await captureScreenshot(page, testInfo, "agent-import-rakazo-zip");
+  await clickAndWaitForRpc(
+    page,
+    zipBatch.getByRole("button", { name: "Import 2 bots" }),
+    "bots/importMany",
+  );
+  await expect(page.getByPlaceholder("Message Juniper")).toBeVisible();
+  const all = (await rpc<Bot[]>(page, "bots/list", {})).map((bot) => bot.name);
+  expect(all.filter((name) => name === "Juniper" || name === "Otter")).toHaveLength(4);
 });

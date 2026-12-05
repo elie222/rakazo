@@ -6,7 +6,9 @@ import { Button, cn, Dialog, DialogContent, DialogTitle, Spinner } from "@rakazo
 import { CheckCircle2, Circle, CircleAlert } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { computerUpdates } from "../../lib/computers/computer-updates";
+import { errorText } from "../../lib/query/user-error";
 import { LoadingState } from "../ai/primitives";
+import { Notice } from "../Notice";
 
 export function ComputerUpdateProgress({ onCompleted }: { onCompleted: () => void }) {
   const { t } = useLingui();
@@ -17,7 +19,8 @@ export function ComputerUpdateProgress({ onCompleted }: { onCompleted: () => voi
   const previous = useRef<ComputerUpdate[]>([]);
   const completed = useRef(onCompleted);
   completed.current = onCompleted;
-  const [error, setError] = useState(false);
+  // Keep the reason with its update so a late refusal cannot appear on another computer.
+  const [error, setError] = useState<{ id: string; cause: unknown } | null>(null);
   const [recovering, setRecovering] = useState(false);
   useEffect(() => computerUpdates.watch(), []);
   useEffect(() => {
@@ -61,7 +64,7 @@ export function ComputerUpdateProgress({ onCompleted }: { onCompleted: () => voi
             variant="outline"
             className="h-auto gap-3 rounded-xl bg-card px-4 py-2 shadow-sm"
             onClick={() => {
-              setError(false);
+              setError(null);
               computerUpdates.open(update.id);
             }}
           >
@@ -128,10 +131,7 @@ export function ComputerUpdateProgress({ onCompleted }: { onCompleted: () => voi
               </ol>
             ) : null}
             {computerUpdateNeedsAttention(selected) ? (
-              <p
-                role="alert"
-                className="mx-6 my-6 rounded-xl bg-muted px-4 py-4 text-body text-muted-foreground"
-              >
+              <p className="mx-6 my-6 rounded-xl bg-muted px-4 py-4 text-body text-muted-foreground">
                 {selected.status === "interrupted" ? (
                   <Trans>Recovery is unavailable until the previous operation has stopped.</Trans>
                 ) : (
@@ -145,23 +145,25 @@ export function ComputerUpdateProgress({ onCompleted }: { onCompleted: () => voi
                 {labels[COMPUTER_UPDATE_STAGES.indexOf(selected.stage)]}
               </span>
             )}
-            {error ? (
-              <p role="alert" className="px-6 pb-3 text-body text-destructive">
-                <Trans>Could not complete action</Trans>
-              </p>
+            {error?.id === selected.id ? (
+              <Notice tone="error" className="mx-6 mb-3">
+                {errorText(error.cause, t`Could not complete action`)}
+              </Notice>
             ) : null}
             <div className="flex justify-end gap-2 border-t border-border px-6 py-4">
               {selected.status === "failed" ? (
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   onClick={() =>
-                    void computerUpdates.dismiss(selected.id).catch(() => setError(true))
+                    void computerUpdates
+                      .dismiss(selected.id)
+                      .catch((cause) => setError({ id: selected.id, cause }))
                   }
                 >
                   <Trans>Dismiss</Trans>
                 </Button>
               ) : (
-                <Button variant="outline" onClick={() => computerUpdates.open(null)}>
+                <Button variant="secondary" onClick={() => computerUpdates.open(null)}>
                   <Trans>Continue in Background</Trans>
                 </Button>
               )}
@@ -170,10 +172,10 @@ export function ComputerUpdateProgress({ onCompleted }: { onCompleted: () => voi
                   disabled={recovering}
                   onClick={() => {
                     setRecovering(true);
-                    setError(false);
+                    setError(null);
                     void computerUpdates
                       .start(selected.botId, "recover")
-                      .catch(() => setError(true))
+                      .catch((cause) => setError({ id: selected.id, cause }))
                       .finally(() => setRecovering(false));
                   }}
                 >
