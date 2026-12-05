@@ -169,6 +169,10 @@ export const BillingStatusSchema = z.object({
   byokTier: ByokTierSchema.optional(),
   /** The server checks the plan terms the owner confirms before charging for a change. */
   canChangeByokPlan: z.literal(true).optional(),
+  /** The provider can start paid billing before the trial ends. */
+  canEndTrial: z.literal(true).optional(),
+  /** The server checks the chosen renewal terms before keeping a trial. */
+  canRenewByokTrial: z.literal(true).optional(),
   /** The tiers on offer, in order; absent when the own-key plan is free. */
   byokTiers: z
     .array(
