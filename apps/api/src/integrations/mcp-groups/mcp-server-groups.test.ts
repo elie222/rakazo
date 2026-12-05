@@ -132,7 +132,23 @@ describe("MCP server group configuration", () => {
       { name: "Files", url: "https://a.example.test/mcp", scopes: ["read"] },
       { name: "files", url: "https://b.example.test/mcp", scopes: ["read"] },
     ];
-    expect(() => parse([group({ servers: twice })])).toThrow('names two servers "files"');
+    expect(() => parse([group({ servers: twice })])).toThrow(
+      'uses the server slug "workspace-files" more than once',
+    );
+  });
+
+  it("refuses a slug two groups would share", () => {
+    const fooBar = group({
+      id: "acme",
+      servers: [{ name: "Foo Bar", url: "https://a.example.test/mcp", scopes: ["read"] }],
+    });
+    const bar = group({
+      id: "acme-foo",
+      servers: [{ name: "Bar", url: "https://b.example.test/mcp", scopes: ["read"] }],
+    });
+    expect(() => parse([fooBar, bar])).toThrow(
+      'uses the server slug "acme-foo-bar" more than once',
+    );
   });
 
   it("never repeats the client secret in a failure", () => {

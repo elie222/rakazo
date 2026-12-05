@@ -2751,6 +2751,9 @@ model McpServer {
   /// The operator-configured server group this server belongs to. Its servers share one
   /// credential row (secretId), so one sign-in and one refresh token serve them all.
   groupKey      String?
+  /// How many times this group's sign-in was disconnected. A connect still in flight
+  /// compares it, so a disconnect that lands during sign-in wins.
+  disconnectEpoch Int @default(0)
 
   @@unique([spaceId, userId, slug])
   @@unique([organizationId, slug])

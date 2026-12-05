@@ -350,6 +350,28 @@ export function pickedMcpGroupApps(
   return connected.length > 0 ? connected : group.servers.map((server) => server.name);
 }
 
+/** Ticking an app keeps the current picks in group order; unticking drops that app. */
+export function toggleMcpGroupApp(
+  group: Pick<McpServerGroup, "servers">,
+  picked: readonly string[],
+  name: string,
+  on: boolean,
+): string[] {
+  return on
+    ? group.servers
+        .map((server) => server.name)
+        .filter((other) => other === name || picked.includes(other))
+    : picked.filter((other) => other !== name);
+}
+
+/** Whether a picked app is not connected yet, which is an add rather than a first connect. */
+export function mcpGroupAdding(
+  group: Pick<McpServerGroup, "servers">,
+  picked: readonly string[],
+): boolean {
+  return group.servers.some((server) => !server.connected && picked.includes(server.name));
+}
+
 /** The `servers` a group connect sends: none (meaning every app) when every app is picked. */
 export function mcpGroupConnectServers(
   group: Pick<McpServerGroup, "servers">,

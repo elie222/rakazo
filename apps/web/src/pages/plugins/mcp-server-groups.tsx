@@ -1,6 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { McpServerGroup } from "@rakazo/contracts";
-import { mcpGroupConnectServers, pickedMcpGroupApps } from "@rakazo/contracts";
+import {
+  mcpGroupAdding,
+  mcpGroupConnectServers,
+  pickedMcpGroupApps,
+  toggleMcpGroupApp,
+} from "@rakazo/contracts";
 import { Button, Checkbox } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Check, TriangleAlert } from "lucide-react";
@@ -8,6 +13,7 @@ import { useState } from "react";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { connectMcpGroup } from "../../lib/integrations/mcp-connect";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { selectedSpaceId } from "../../lib/query/rpc";
 import { errorDetails } from "../../lib/query/user-error";
 import { ConnectorIcon } from "./parts";
 
@@ -17,8 +23,17 @@ type Action = { kind: "connect" | "disconnect"; group: McpServerGroup; servers?:
 export function McpServerGroups() {
   const { t } = useLingui();
   const queries = useSpaceQueries();
+  const spaceId = selectedSpaceId();
   const groupsQuery = useQuery(queries.mcp.groups.list.queryOptions());
-  const [ticked, setTicked] = useState<Record<string, string[]>>({});
+  const [ticks, setTicks] = useState<{ spaceId: string | null; byGroup: Record<string, string[]> }>(
+    () => ({ spaceId: selectedSpaceId(), byGroup: {} }),
+  );
+  const ticked = ticks.spaceId === spaceId ? ticks.byGroup : {};
+  const setTicked = (update: (current: Record<string, string[]>) => Record<string, string[]>) =>
+    setTicks((current) => {
+      const byGroup = current.spaceId === spaceId ? current.byGroup : {};
+      return { spaceId, byGroup: update(byGroup) };
+    });
   const change = useSave({
     save: async ({ kind, group, servers }: Action, rpc) => {
       if (kind === "connect") await connectMcpGroup(group.id, servers);
@@ -34,17 +49,11 @@ export function McpServerGroups() {
       {groups.map((group) => {
         const working = change.pending && change.input?.group.id === group.id;
         const picked = pickedMcpGroupApps(group, ticked[group.id]);
-        const adding = group.servers.some(
-          (server) => !server.connected && picked.includes(server.name),
-        );
+        const adding = mcpGroupAdding(group, picked);
         const toggle = (name: string, on: boolean) =>
           setTicked((current) => ({
             ...current,
-            [group.id]: on
-              ? group.servers
-                  .map((server) => server.name)
-                  .filter((other) => other === name || picked.includes(other))
-              : picked.filter((other) => other !== name),
+            [group.id]: toggleMcpGroupApp(group, picked, name, on),
           }));
         return (
           <div

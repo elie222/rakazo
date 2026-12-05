@@ -91,6 +91,9 @@ export type OAuthMaterial = {
   /** Raised whenever the stored OAuth state is discarded, so a write from a flow that
    * began before the discard cannot bring its tokens back. */
   oauthGeneration?: number;
+  /** The stored grant is for a narrower scope than `oauthClient`. The next sign-in asks
+   * for the client's scope and leaves this grant in place until that sign-in finishes. */
+  pendingScope?: boolean;
 };
 
 /** Values that must never appear in model-visible tool results or errors. */
@@ -392,6 +395,8 @@ type PreRegisteredClient = OAuthClientInformation & {
   scope?: string;
   /** Extra authorization request parameters, query-string form. */
   authorization_params?: string;
+  /** The operator's configuration supplied this client, so a later change of it replaces it. */
+  adopted?: true;
 };
 
 function boundClient(
@@ -408,6 +413,7 @@ function boundClient(
     authorization_server: _bound,
     scope: _scope,
     authorization_params: _params,
+    adopted: _adopted,
     ...information
   } = client;
   return information;
@@ -651,6 +657,10 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
   private served?: OAuthTokens;
   /** The grant storage held when this provider last read or wrote it. */
   private storedGrantKey: string | null;
+  /** The SDK must not refresh the held grant; this sign-in is asking for a wider scope. */
+  private withholdTokens = false;
+  /** The next tokens saved are the ones the person just consented to. */
+  private acceptConsent = false;
 
   constructor(
     readonly serverId: string,
@@ -740,11 +750,22 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
    * expiry, so the SDK's 401-driven refresh does not run. Renew from the stored
    * expiry before returning a token that has lapsed.
    */
+  /** Ask the authorization server for the client's scope without dropping the stored grant. */
+  withholdStoredTokens(): void {
+    this.withholdTokens = true;
+  }
+
+  /** A consent is about to finish, so the grant it issues replaces a pending wider scope. */
+  acceptingConsent(): void {
+    this.acceptConsent = true;
+  }
+
   async tokens({
     allowStale = true,
   }: {
     allowStale?: boolean;
   } = {}): Promise<OAuthTokens | undefined> {
+    if (this.withholdTokens) return undefined;
     if (this.options.refresh && accessTokenExpired(this.material.oauth)) {
       // Transient setup or transport failures must not discard a usable token.
       const refresh = this.renew();
@@ -839,6 +860,9 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     // The locked refresh behind `wrapFetch` already stored this grant.
     if (this.served && oauth.tokens === this.served && isDeepStrictEqual(value, this.served))
       return;
+    // A refresh of the grant the person already has must not forget that a wider scope
+    // is still waiting on consent. Only the consent itself retires that.
+    if (this.acceptConsent) delete this.material.pendingScope;
     oauth.tokens = value;
     oauth.obtainedAt = Date.now();
     await this.persist(true);
@@ -1309,6 +1333,36 @@ function sameOAuthClient(
   );
 }
 
+/** The same registered client, even when the scope it asks for has grown. */
+export function oauthClientKeepsGrant(
+  held: PreRegisteredClient | undefined,
+  wanted: PreRegisteredClient,
+): boolean {
+  if (!held) return false;
+  const bound = Boolean(held.authorization_server && wanted.authorization_server);
+  return (
+    held.client_id === wanted.client_id &&
+    held.client_secret === wanted.client_secret &&
+    held.authorization_params === wanted.authorization_params &&
+    (!bound || held.authorization_server === wanted.authorization_server)
+  );
+}
+
+/**
+ * Whether a lone server should take the operator's client. A client the person entered,
+ * and a grant obtained some other way, stay. An operator client is replaced when that
+ * configuration changes.
+ */
+export function operatorClientAdoption(
+  held: PreRegisteredClient | undefined,
+  hasGrant: boolean,
+  wanted: PreRegisteredClient,
+): "leave" | "current" | "replace" {
+  if (held ? held.adopted !== true : hasGrant) return "leave";
+  if (held && sameOAuthClient(held, wanted)) return "current";
+  return "replace";
+}
+
 /**
  * The authorization server a flow will send its client to: the binding it carries, else
  * the server its discovery found (a flow that began with an unbound client).
@@ -1351,7 +1405,13 @@ function hasCredential(material: OAuthMaterial): boolean {
 }
 
 function summarize(material: OAuthMaterial): McpOAuthSummary {
-  const status = material.oauth?.tokens ? "connected" : material.oauth ? "reconnect" : "none";
+  const status = material.pendingScope
+    ? "reconnect"
+    : material.oauth?.tokens
+      ? "connected"
+      : material.oauth
+        ? "reconnect"
+        : "none";
   return {
     status,
     clientId: material.oauthClient?.client_id ?? null,
@@ -1482,8 +1542,16 @@ export class McpOAuthBroker {
         // user re-authorizes instead of being told it is connected.
         const tokens = await provider.tokens();
         const expiresAt = accessTokenExpiresAt(loaded.material.oauth);
-        if (!tokens || (expiresAt !== undefined && Date.now() >= expiresAt))
+        if (
+          !tokens ||
+          (expiresAt !== undefined && Date.now() >= expiresAt) ||
+          loaded.material.pendingScope
+        ) {
+          // Hide the grant from this attempt only, so the wider scope is requested and a
+          // closed window leaves the apps that already work connected.
+          if (loaded.material.pendingScope) provider.withholdStoredTokens();
           await authorizeAtIssuer(provider, target, provider.wrapFetch(networkFetch.fetch));
+        }
       }
     } catch (error) {
       if (error instanceof McpOAuthServerMismatchError) throw error;
@@ -1677,6 +1745,7 @@ export class McpOAuthBroker {
       { oauth: { clientInformation: pending.provider.clientInformation() } },
       this.allowPrivateEndpoint,
     );
+    pending.provider.acceptingConsent();
     try {
       if (pending.stdio)
         await authorizeAtIssuer(pending.provider, pending.endpoint, networkFetch.fetch, input.code);
@@ -1763,9 +1832,10 @@ export class McpOAuthBroker {
     userId: string;
   }): Promise<number | undefined> {
     const server = await this.prisma.mcpServer.findFirst({
-      where: { id: input.serverId, ...availableInSpace(input) },
+      where: { id: input.serverId, ...personalOrOrganizationItemIn(input) },
     });
     // A group's servers share one grant, so disconnecting one disconnects them all.
+    // Group rows belong to the person, so the mate lookup stays on their own servers.
     const serverIds = server?.groupKey
       ? (
           await this.prisma.mcpServer.findMany({
@@ -1792,6 +1862,12 @@ export class McpOAuthBroker {
       },
     });
     if (!server) return undefined;
+    // A connect still signing this group in compares the epoch and drops that sign-in.
+    if (server.groupKey)
+      await this.prisma.mcpServer.updateMany({
+        where: { groupKey: server.groupKey, ...availableInSpace(input) },
+        data: { disconnectEpoch: { increment: 1 } },
+      });
     // With no stored credential the generation is still raised, so a first authorization
     // still in flight cannot connect the server after the disconnect.
     const row = server.secretId
@@ -1892,15 +1968,26 @@ export class McpOAuthBroker {
         const joins = Boolean(
           held && heldMaterial?.oauthClient && sameOAuthClient(heldMaterial.oauthClient, wanted),
         );
+        // A wider scope is still this client. Keep the grant so apps that already work
+        // stay connected when the person closes the new sign-in.
+        const widenScope = Boolean(
+          heldMaterial?.oauth?.tokens &&
+            oauthClientKeepsGrant(heldMaterial.oauthClient, wanted) &&
+            heldMaterial.oauthClient?.scope !== wanted.scope,
+        );
         if (joins && members.every((member) => member.secretId === held!.id)) return;
         const stored = joins
           ? undefined
           : await this.putMaterial(
-              {
-                oauthClient: wanted,
-                // A grant of the old client must not come back from a flow still in flight.
-                oauthGeneration: heldMaterial ? (heldMaterial.oauthGeneration ?? 0) + 1 : undefined,
-              },
+              widenScope
+                ? { ...heldMaterial, oauthClient: wanted, pendingScope: true }
+                : {
+                    oauthClient: wanted,
+                    // A grant of the old client must not come back from a flow still in flight.
+                    oauthGeneration: heldMaterial
+                      ? (heldMaterial.oauthGeneration ?? 0) + 1
+                      : undefined,
+                  },
               context,
             );
         const targetId = joins ? held!.id : stored!.id;
@@ -1985,10 +2072,9 @@ export class McpOAuthBroker {
           ? await this.read(snapshot.secret.ciphertext, snapshot.secret.id)
           : {};
         const held = material.oauthClient;
-        if (held && (held.client_id !== wanted.client_id || sameOAuthClient(held, wanted)))
+        if (operatorClientAdoption(held, Boolean(material.oauth?.tokens), wanted) !== "replace")
           return undefined;
-        if (!held && material.oauth?.tokens) return undefined;
-        const next: OAuthMaterial = { ...material, oauthClient: wanted };
+        const next: OAuthMaterial = { ...material, oauthClient: { ...wanted, adopted: true } };
         // State from another client, or from a registration that failed, is not this client's.
         delete next.oauth;
         if (held || material.oauth) next.oauthGeneration = (material.oauthGeneration ?? 0) + 1;

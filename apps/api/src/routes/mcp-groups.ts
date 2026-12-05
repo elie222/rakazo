@@ -3,6 +3,7 @@ import { recordMcpServerHealth } from "@rakazo/adapters";
 import type { Actor, McpOAuthClientKind } from "@rakazo/contracts";
 import { McpServerConfigInput } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import { AVAILABILITY_SELECT, availableInSpace, isUniqueViolation, lockOwner } from "@rakazo/db";
 import type { McpServerGroupConfig } from "../integrations/mcp-groups/mcp-server-groups.js";
 import {
@@ -12,6 +13,30 @@ import {
 } from "../integrations/mcp-groups/mcp-server-groups.js";
 import { assertMcpRemoteEndpoint, MCP_OAUTH_PENDING_MESSAGE } from "../integrations/mcp-servers.js";
 import type { RouterContext } from "./context.js";
+
+const GROUP_LOCK_WAIT_MS = 10_000;
+const GROUP_LOCK_TX_MS = 60_000;
+
+/** One person's connect and disconnect of a group wait on each other, then the lock ends. */
+function withGroupLock<T>(
+  prisma: PrismaClient,
+  userId: string,
+  groupId: string,
+  fn: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT set_config('lock_timeout', ${`${GROUP_LOCK_WAIT_MS}ms`}, true)`;
+      await lockOwner(tx, userId, `mcp-group:${groupId}`);
+      return fn(tx);
+    },
+    { maxWait: GROUP_LOCK_WAIT_MS, timeout: GROUP_LOCK_TX_MS },
+  );
+}
+
+function groupEpoch(rows: ReadonlyArray<{ disconnectEpoch?: number }>): number {
+  return rows.reduce((max, row) => Math.max(max, row.disconnectEpoch ?? 0), 0);
+}
 
 type BeginSignIn = (
   actor: Actor,
@@ -78,47 +103,55 @@ export function mcpGroupRoutes(ctx: RouterContext, beginMcpOAuth: BeginSignIn) {
       const chosen = chosenServers(group, input.servers);
       await assertMcpRemoteEndpoint(group.issuer, deps);
       for (const server of chosen) await assertMcpRemoteEndpoint(server.url, deps);
-      const rows = await deps.prisma
-        .$transaction(async (tx) => {
-          // Two connects of one group by one person share the servers they add.
-          await lockOwner(tx, actor.userId, `mcp-group:${group.id}`);
-          const existing = await tx.mcpServer.findMany({
-            where: { ...availableInSpace(actor), enabled: true, endpoint: { not: null } },
-            include: { availableIn: AVAILABILITY_SELECT },
-          });
-          for (const server of chosen) {
-            const row = existing.find((candidate) =>
-              sameMcpEndpoint(candidate.endpoint, server.url),
-            );
-            if (row && row.groupKey === group.id) continue;
-            if (row)
-              throw new ClientError(
-                "CONFLICT",
-                `${server.name} is already added. Remove it to connect ${group.name}.`,
-              );
-            await insertMcpServer(
-              tx,
-              actor,
-              McpServerConfigInput.parse({
-                slug: server.slug,
-                name: server.name,
-                transport: "streamable_http",
-                endpoint: server.url,
-              }),
-              null,
-              { everywhere: true, groupKey: group.id },
-            );
-          }
-          return tx.mcpServer.findMany({
-            where: { ...availableInSpace(actor), groupKey: group.id },
-            orderBy: { createdAt: "asc" },
-          });
-        })
-        .catch((error: unknown) => {
-          if (isUniqueViolation(error))
-            throw new ClientError("CONFLICT", `${group.name} is already being connected.`);
-          throw error;
+      const rows = await withGroupLock(deps.prisma, actor.userId, group.id, async (tx) => {
+        // A server the person turned off is still that group's server.
+        const existing = await tx.mcpServer.findMany({
+          where: { ...availableInSpace(actor), endpoint: { not: null } },
+          include: { availableIn: AVAILABILITY_SELECT },
         });
+        for (const server of chosen) {
+          const row = existing.find((candidate) => sameMcpEndpoint(candidate.endpoint, server.url));
+          if (row && row.groupKey === group.id) continue;
+          if (row)
+            throw new ClientError(
+              "CONFLICT",
+              `${server.name} is already added. Remove it to connect ${group.name}.`,
+            );
+          await insertMcpServer(
+            tx,
+            actor,
+            McpServerConfigInput.parse({
+              slug: server.slug,
+              name: server.name,
+              transport: "streamable_http",
+              endpoint: server.url,
+            }),
+            null,
+            { everywhere: true, groupKey: group.id },
+          );
+        }
+        return tx.mcpServer.findMany({
+          where: { ...availableInSpace(actor), groupKey: group.id },
+          orderBy: { createdAt: "asc" },
+        });
+      }).catch(async (error: unknown) => {
+        if (!isUniqueViolation(error)) throw error;
+        const taken = await deps.prisma.mcpServer.findFirst({
+          where: {
+            ...availableInSpace(actor),
+            slug: { in: chosen.map((server) => server.slug) },
+            NOT: { groupKey: group.id },
+          },
+          select: { id: true },
+        });
+        throw new ClientError(
+          "CONFLICT",
+          taken
+            ? "An MCP server with that name already exists."
+            : `${group.name} is already being connected.`,
+        );
+      });
+      const epoch = groupEpoch(rows);
       await mcpOAuth.shareGroupClient(actor, group.id, {
         clientId: group.clientId,
         clientSecret: group.clientSecret,
@@ -141,11 +174,32 @@ export function mcpGroupRoutes(ctx: RouterContext, beginMcpOAuth: BeginSignIn) {
         client: input.client,
         capturesLoopback: input.capturesLoopback,
       });
+      // A disconnect that landed after the servers were added wins: drop the sign-in it
+      // would otherwise start once this request returns.
+      const disconnected = await withGroupLock(deps.prisma, actor.userId, group.id, async (tx) => {
+        const now = await tx.mcpServer.findMany({
+          where: { id: { in: rows.map((row) => row.id) }, ...availableInSpace(actor) },
+          select: { disconnectEpoch: true },
+        });
+        if (groupEpoch(now) === epoch) return false;
+        if (signIn.status === "authorization_required")
+          await tx.mcpOAuthSession.deleteMany({
+            where: { id: signIn.sessionId, userId: actor.userId, spaceId: actor.spaceId },
+          });
+        return true;
+      });
+      if (disconnected) throw new ClientError("CONFLICT", `${group.name} was disconnected.`);
       return { serverId: first.id, signIn };
     }),
     disconnect: authed.mcp.groups.disconnect.handler(async ({ context, input }) => {
       const { actor } = context;
-      const members = await rowsOf(actor, configured(input.groupId).id);
+      const groupId = configured(input.groupId).id;
+      const members = await withGroupLock(deps.prisma, actor.userId, groupId, (tx) =>
+        tx.mcpServer.findMany({
+          where: { ...availableInSpace(actor), groupKey: groupId },
+          orderBy: { createdAt: "asc" },
+        }),
+      );
       const [first] = members;
       if (first) {
         await mcpOAuth.disconnect({

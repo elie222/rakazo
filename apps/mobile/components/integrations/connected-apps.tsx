@@ -6,7 +6,13 @@ import type {
   McpServerConnection,
   McpServerGroup,
 } from "@rakazo/contracts";
-import { mcpServerConnection, mcpServerNeedsSignIn, pickedMcpGroupApps } from "@rakazo/contracts";
+import {
+  mcpGroupAdding,
+  mcpServerConnection,
+  mcpServerNeedsSignIn,
+  pickedMcpGroupApps,
+  toggleMcpGroupApp,
+} from "@rakazo/contracts";
 import { mcpServerStatusLabel } from "@rakazo/i18n/plugin-catalog";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
@@ -179,17 +185,10 @@ function McpGroupRow({
   const { t } = useLingui();
   const tokens = mobileTokens();
   const picked = pickedMcpGroupApps(group, picks);
-  const adding = group.servers.some((server) => !server.connected && picked.includes(server.name));
+  const adding = mcpGroupAdding(group, picked);
   const busy = pending === `group:${group.id}`;
   const toggle = (name: string) =>
-    onTogglePick(
-      group.id,
-      picked.includes(name)
-        ? picked.filter((other) => other !== name)
-        : group.servers
-            .map((server) => server.name)
-            .filter((other) => other === name || picked.includes(other)),
-    );
+    onTogglePick(group.id, toggleMcpGroupApp(group, picked, name, !picked.includes(name)));
   const color =
     group.status === "connected"
       ? tokens.success

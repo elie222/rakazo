@@ -975,9 +975,9 @@ export function mcpRoutes(ctx: RouterContext) {
             );
           // Disconnecting one server of a group disconnects them all.
           const mates = await groupMates(context.actor, input.serverId);
-          if (mates.length)
+          if (mates)
             for (const mate of await deps.prisma.mcpServer.findMany({
-              where: { ...personalOrOrganizationItemIn(context.actor), OR: mates },
+              where: mates,
             }))
               await recordMcpServerHealth(
                 deps.prisma,

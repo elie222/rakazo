@@ -166,10 +166,11 @@ export function parseMcpServerGroups(text: string, source = SOURCE): McpServerGr
   }
   const ids = new Set<string>();
   const endpoints = new Set<string>();
+  // Slugs are unique per person across every group, not only within one.
+  const slugs = new Set<string>();
   return parsed.data.map((group) => {
     if (ids.has(group.id)) throw new Error(`${source} lists the group "${group.id}" twice`);
     ids.add(group.id);
-    const slugs = new Set<string>();
     const servers = group.servers.map((server) => {
       const href = new URL(server.url).href;
       if (endpoints.has(href))
@@ -177,7 +178,7 @@ export function parseMcpServerGroups(text: string, source = SOURCE): McpServerGr
       endpoints.add(href);
       const slug = serverSlug(group.id, server.name);
       if (slugs.has(slug))
-        throw new Error(`${source} names two servers "${server.name}" in group "${group.id}"`);
+        throw new Error(`${source} uses the server slug "${slug}" more than once`);
       slugs.add(slug);
       return { ...server, slug };
     });

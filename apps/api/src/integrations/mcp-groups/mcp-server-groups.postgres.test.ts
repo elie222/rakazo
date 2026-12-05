@@ -640,8 +640,10 @@ describe.skipIf(!enabled)("MCP server groups (PostgreSQL, local fake servers)", 
     const rows = await groupRows(actor);
     expect(rows).toHaveLength(4);
     expect(new Set(rows.map((row) => row.secretId)).size).toBe(1);
-    // The scope grew, so the old grant was dropped rather than reused under a new client.
-    expect((await storedGrant(actor)).oauth?.tokens).toBeUndefined();
+    // The scope grew, but the grant stays until the new sign-in finishes.
+    const grant = await storedGrant(actor);
+    expect(grant.oauth?.tokens).toBeDefined();
+    expect(grant.pendingScope).toBe(true);
   });
 
   it("connects only the apps picked, asks for their scopes, and adds more later", async () => {

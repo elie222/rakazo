@@ -243,7 +243,11 @@ export default function Integrations() {
     failure ?? (loadFailure ? errorText(loadFailure, t`Could not load integrations`) : null);
   const mcpError =
     mcpFailure ??
-    (serversQuery.error ? errorText(serversQuery.error, t`Could not load MCP servers`) : null);
+    (serversQuery.error
+      ? errorText(serversQuery.error, t`Could not load MCP servers`)
+      : groupsQuery.error
+        ? errorText(groupsQuery.error, t`Could not load MCP servers`)
+        : null);
 
   function retry() {
     resetFailures();
@@ -312,10 +316,15 @@ export default function Integrations() {
   );
   const pluginMatches = filterPlugins(plugins, query, category || null, pluginCategoryLabel);
   const installedSources = new Set(pluginInstalls.map((install) => install.source));
-  const standaloneServers = mcpServers.filter((server) => !server.installId);
+  const configuredGroupIds = new Set(mcpGroups.map((group) => group.id));
+  const savedServers = mcpServers.filter((server) => !server.installId);
+  // A configured group's apps are the group row. A server whose group was removed stays its own row.
+  const standaloneServers = savedServers.filter(
+    (server) => !(server.groupId && configuredGroupIds.has(server.groupId)),
+  );
   const savedServerMatches =
     query.trim() && !category
-      ? standaloneServers.filter((server) =>
+      ? savedServers.filter((server) =>
           matchesWordPrefixes(`${server.name} ${server.description}`, query),
         )
       : [];

@@ -15,7 +15,9 @@ import {
   McpOAuthStoreError,
   McpOAuthUnavailableError,
   McpReauthorizationRequiredError,
+  oauthClientKeepsGrant,
   oauthMaterialSecrets,
+  operatorClientAdoption,
   StoredMcpOAuthProvider,
 } from "./mcp-oauth.js";
 import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
@@ -4390,5 +4392,108 @@ describe("the lock on an MCP server's credential", () => {
       "server-1",
       "server-2",
     ]);
+  });
+});
+
+const wantedClient = {
+  client_id: "operator-client",
+  client_secret: "operator-secret",
+  scope: "mail",
+  authorization_server: "https://auth.example.test/",
+};
+
+describe("operatorClientAdoption", () => {
+  it("leaves a client the person entered, even when the client id matches", () => {
+    expect(
+      operatorClientAdoption(
+        { client_id: "operator-client", scope: "different" },
+        false,
+        wantedClient,
+      ),
+    ).toBe("leave");
+  });
+
+  it("replaces an operator client whose configuration changed, and keeps one that matches", () => {
+    expect(
+      operatorClientAdoption({ ...wantedClient, adopted: true, scope: "old" }, true, wantedClient),
+    ).toBe("replace");
+    expect(operatorClientAdoption({ ...wantedClient, adopted: true }, true, wantedClient)).toBe(
+      "current",
+    );
+  });
+
+  it("adopts when the server has no client and no grant, and leaves a grant obtained another way", () => {
+    expect(operatorClientAdoption(undefined, false, wantedClient)).toBe("replace");
+    expect(operatorClientAdoption(undefined, true, wantedClient)).toBe("leave");
+  });
+});
+
+describe("oauthClientKeepsGrant", () => {
+  it("keeps the grant when only the requested scope changed", () => {
+    expect(oauthClientKeepsGrant({ ...wantedClient, scope: "mail drive" }, wantedClient)).toBe(
+      true,
+    );
+    expect(oauthClientKeepsGrant({ ...wantedClient, client_id: "other" }, wantedClient)).toBe(
+      false,
+    );
+  });
+});
+
+describe("disconnecting an organization server", () => {
+  it("looks the server up where an admin can reach the organization's servers", async () => {
+    const server = {
+      id: "server-1",
+      endpoint: "https://mcp.example.test/mcp",
+      secretId: "secret-current",
+      organizationId: "org-1",
+      groupKey: null,
+      revision: 1,
+    };
+    const findFirst = vi.fn(async (query: { where: { userId?: string; OR?: unknown[] } }) => {
+      void query;
+      return server;
+    });
+    const tx = {
+      $executeRaw: vi.fn(async () => 1),
+      $queryRaw: vi.fn(async () => []),
+      mcpServer: {
+        findFirst,
+        update: vi.fn(async () => ({ ...server, revision: 2 })),
+        updateMany: vi.fn(async () => ({ count: 0 })),
+      },
+      secret: {
+        findFirst: vi.fn(async () => ({ id: "secret-current", ciphertext: "encrypted" })),
+        create: vi.fn(async () => ({})),
+        deleteMany: vi.fn(async () => ({ count: 1 })),
+      },
+    };
+    const prisma = {
+      mcpServer: {
+        findFirst,
+        findMany: vi.fn(async () => []),
+        updateMany: vi.fn(async () => ({ count: 0 })),
+      },
+      secret: {
+        findFirst: vi.fn(async () => ({ id: "secret-current", ciphertext: "encrypted" })),
+      },
+      mcpOAuthSession: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    };
+    const broker = new McpOAuthBroker(
+      prisma as never,
+      {
+        load: vi.fn(() => JSON.stringify({ oauth: { tokens: { access_token: "a" } } })),
+        put: vi.fn(async () => ({ id: "secret-next", ciphertext: "encrypted-next" })),
+      } as never,
+      TEST_NETWORK,
+    );
+
+    await broker.disconnect({ serverId: "server-1", spaceId: "space-1", userId: "admin-1" });
+
+    const where = findFirst.mock.calls[0]?.[0].where;
+    if (!where) throw new Error("disconnect did not look up the server");
+    expect(where.userId).toBeUndefined();
+    expect(where.OR).toEqual(expect.any(Array));
+    expect(tx.mcpServer.update).toHaveBeenCalled();
   });
 });

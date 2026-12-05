@@ -1,20 +1,34 @@
 import { recordMcpServerHealth } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import type { McpServer as McpServerRow } from "@rakazo/db";
+import type { McpServer as McpServerRow, Prisma } from "@rakazo/db";
 import { personalOrOrganizationItemIn } from "@rakazo/db";
 import { operatorClientFor } from "../integrations/mcp-groups/mcp-server-groups.js";
 import { assertMcpRemoteEndpoint, MCP_OAUTH_PENDING_MESSAGE } from "../integrations/mcp-servers.js";
 import type { RouterContext } from "./context.js";
 
+/**
+ * The other servers of a group this caller can see. `personalOrOrganizationItemIn` is only
+ * an `OR`, so it has to sit inside `AND`: a sibling `OR` would drop the caller's scope.
+ */
+export function otherGroupServersWhere(
+  actor: Actor,
+  groupKey: string,
+  serverId: string,
+): Prisma.McpServerWhereInput {
+  return {
+    AND: [personalOrOrganizationItemIn(actor), { groupKey, id: { not: serverId } }],
+  };
+}
+
 export function mcpGroupHelpers(ctx: RouterContext) {
   const { deps, mcpOAuth } = ctx;
-  /** Query clauses for the other servers of the group `serverId` belongs to; none for a lone server. */
+  /** The other servers of the group `serverId` belongs to; none for a lone server. */
   async function groupMates(actor: Actor, serverId: string) {
     const server = await deps.prisma.mcpServer.findFirst({
       where: { id: serverId, ...personalOrOrganizationItemIn(actor) },
       select: { groupKey: true },
     });
-    return server?.groupKey ? [{ groupKey: server.groupKey, id: { not: serverId } }] : [];
+    return server?.groupKey ? otherGroupServersWhere(actor, server.groupKey, serverId) : null;
   }
 
   /** Resets health and kicks off probes for the other servers sharing `serverId`'s group. */
@@ -24,9 +38,9 @@ export function mcpGroupHelpers(ctx: RouterContext) {
     probe: (server: McpServerRow) => Promise<unknown>,
   ): Promise<void> {
     const mates = await groupMates(actor, serverId);
-    if (!mates.length) return;
+    if (!mates) return;
     const rest = await deps.prisma.mcpServer.findMany({
-      where: { ...personalOrOrganizationItemIn(actor), OR: mates },
+      where: mates,
     });
     for (const mate of rest) {
       await recordMcpServerHealth(

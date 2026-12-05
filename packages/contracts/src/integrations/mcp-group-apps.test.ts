@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { McpServerGroup } from "./mcp.js";
-import { mcpGroupConnectServers, pickedMcpGroupApps } from "./mcp.js";
+import {
+  mcpGroupAdding,
+  mcpGroupConnectServers,
+  pickedMcpGroupApps,
+  toggleMcpGroupApp,
+} from "./mcp.js";
 
 const group = (connected: string[]): Pick<McpServerGroup, "servers"> => ({
   servers: ["Gmail", "Drive", "Sheets"].map((name) => ({
@@ -35,5 +40,20 @@ describe("mcpGroupConnectServers", () => {
 
   it("names the picked apps otherwise", () => {
     expect(mcpGroupConnectServers(group([]), ["Sheets"])).toEqual(["Sheets"]);
+  });
+});
+
+describe("toggleMcpGroupApp", () => {
+  it("keeps ticked apps in group order and drops an unticked one", () => {
+    const apps = group([]);
+    expect(toggleMcpGroupApp(apps, ["Sheets"], "Gmail", true)).toEqual(["Gmail", "Sheets"]);
+    expect(toggleMcpGroupApp(apps, ["Gmail", "Sheets"], "Gmail", false)).toEqual(["Sheets"]);
+  });
+});
+
+describe("mcpGroupAdding", () => {
+  it("is true when a picked app is not connected yet", () => {
+    expect(mcpGroupAdding(group(["Sheets"]), ["Sheets", "Drive"])).toBe(true);
+    expect(mcpGroupAdding(group(["Sheets"]), ["Sheets"])).toBe(false);
   });
 });
