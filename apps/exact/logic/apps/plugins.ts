@@ -1,9 +1,10 @@
 import type { CapabilityInstall, McpServer, PluginPart, PluginPreview } from "@rakazo/contracts";
-import { PluginPartSchema, PluginPreviewSchema } from "@rakazo/contracts";
+import { PluginPartSchema } from "@rakazo/contracts";
 import {
   browsablePlugins,
   catalogMcpServers,
   installedPluginParts,
+  installedPluginSkills,
   pluginInstallIsReadOnly,
   selectPluginInstall,
 } from "@rakazo/core/app-catalog";
@@ -63,19 +64,20 @@ async function installedPage(
       )
     : undefined;
   const parts = installedPluginParts(install.config);
-  const preview = PluginPreviewSchema.safeParse(install.config);
+  const skills = installedPluginSkills(install.config);
+  const skillsOn = parts.includes("skills");
   const connectors = servers.filter((server) => server.installId === install.id);
   const availability = installAvailability(install, navigation?.spaces ?? []);
   return {
     ...NO_PLUGIN,
     loaded: true,
     name: install.name,
-    skills: preview.success ? preview.data.skills.map((skill) => skill.name) : [],
+    skills: skills?.map((skill) => skill.name) ?? [],
     installId: install.id,
     servers: connectors.map((server) => server.name),
-    hasSkills: !preview.success || preview.data.skills.length > 0,
+    hasSkills: skillsOn || skills === undefined || skills.length > 0,
     hasConnector: true,
-    skillsOn: parts.includes("skills"),
+    skillsOn,
     connectorOn: parts.includes("connector"),
     readOnly: pluginInstallIsReadOnly(install, Boolean(install.organization), canShare),
     organization: Boolean(install.organization),
@@ -147,6 +149,8 @@ export const pluginSources: Pick<
     ]);
     const saved = selectPluginInstall(installs, [source], installId || undefined, organization);
     if (saved) return installedPage(store, spaceId, saved, servers, canShare);
+    if (!source)
+      return { ...NO_PLUGIN, loaded: true, error: "This plugin is no longer installed." };
     const previews: PluginPreview[] = [];
     const { error } = await reply(async () => {
       previews.push(await rpc(store, "capabilities/pluginPreview", { source }, scope));

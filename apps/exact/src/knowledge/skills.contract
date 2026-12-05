@@ -23,6 +23,7 @@ component SkillsPane
   state importing = false
   state gitUrl = ""
   state packOpened = false
+  state packSpace = ""
   state packSource = ""
   state packInstall = ""
   state packTitle = ""
@@ -37,14 +38,17 @@ component SkillsPane
     packSource = source
     packInstall = installId
     packTitle = title
-    openedIn = spaceId
+    packSpace = spaceId
     packOpened = true
   action previewImport
     let source = gitUrl.trim()
     if source != ""
       openPack(source, "", "Plugin preview")
+  task packSpaceChanged when spaceId != "" key=spaceId
+    change(closePack)
   action closePack
     packOpened = false
+    packSpace = ""
   action closePackForServer(_serverId: string)
     closePack()
   action packChanged(stillHere: bool)
@@ -72,9 +76,9 @@ component SkillsPane
   view
     if editing and openedIn == spaceId
       SkillEditor(inset=inset, skillId=open, spaceId=spaceId, back=closed, saved=changed)
-    else if packOpened and openedIn == spaceId
+    else if packOpened and packSpace == spaceId
       PluginView(spaceId=spaceId, source=packSource, installId=packInstall, skillsOnly=true, heading=packTitle, dismiss=closePack,
-        revision=(revision + serverRevision), openServer=closePackForServer, removed=closePack, availabilityChanged=packChanged)
+        revision=(revision + serverRevision), openServer=closePackForServer, removed=packChanged(false), availabilityChanged=packChanged)
     else
       SettingsPage(inset=inset, testId="skills-pane")
         if failed(skills)

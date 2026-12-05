@@ -1,8 +1,9 @@
-import { PluginPreviewSchema } from "@rakazo/contracts";
 import {
   installedPluginParts,
   matchesWordPrefixes,
   pluginSearchText,
+  pluginSkillCount,
+  skillPacks,
 } from "@rakazo/core/app-catalog";
 import { activeOrganizationForSpace, canShareWithOrganization } from "@rakazo/core/organizations";
 import type { Result, Sources } from "../../app.contract.d.ts";
@@ -61,10 +62,8 @@ export const skillSources: Pick<
     const installed = (installs.status === "fulfilled" ? installs.value : []).flatMap((install) => {
       if (install.kind !== "plugin" || !installedPluginParts(install.config).includes("skills"))
         return [];
-      const preview = PluginPreviewSchema.safeParse(install.config);
-      if (!preview.success || !preview.data.skills.length) return [];
       installedSources.add(install.source);
-      const count = preview.data.skills.length;
+      const count = pluginSkillCount(install);
       return [
         {
           id: install.id,
@@ -72,14 +71,16 @@ export const skillSources: Pick<
           name: install.name,
           detail: install.organization
             ? "Organization"
-            : `${count} ${count === 1 ? "skill" : "skills"}`,
+            : count === 0
+              ? "Skills"
+              : `${count} ${count === 1 ? "skill" : "skills"}`,
           search: "",
         },
       ];
     });
     const marketplace = catalog.status === "fulfilled" ? catalog.value : undefined;
-    const available = (marketplace?.entries ?? []).flatMap((entry) =>
-      !entry.hasConnector && entry.skillCount > 0 && !installedSources.has(entry.installedSource)
+    const available = skillPacks(marketplace?.entries ?? []).flatMap((entry) =>
+      entry.skillCount > 0 && !installedSources.has(entry.installedSource)
         ? [
             {
               id: entry.id,

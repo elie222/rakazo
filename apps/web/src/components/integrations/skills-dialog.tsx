@@ -1,7 +1,6 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { CapabilityInstall, PluginMarketplaceEntry } from "@rakazo/contracts";
-import { PluginPreviewSchema } from "@rakazo/contracts";
-import { installedPluginParts, installedPluginSelection, matchesPluginQuery } from "@rakazo/core";
+import { installedPluginSelection, pluginSkillCount, skillPacks } from "@rakazo/core";
 import {
   Button,
   Dialog,
@@ -33,11 +32,6 @@ const NO_ENTRIES: PluginMarketplaceEntry[] = [];
 const NO_SERVERS: never[] = [];
 const NOT_ASSIGNED = new Set<string>();
 
-function skillCount(install: CapabilityInstall) {
-  const parsed = PluginPreviewSchema.safeParse(install.config);
-  return parsed.success ? parsed.data.skills.length : 0;
-}
-
 /** Your skills in this space, the skills plugins added, and skill packs to browse. */
 export function SkillsDialog({
   onClose,
@@ -57,13 +51,9 @@ export function SkillsDialog({
     queries.marketplace.catalog.queryOptions({ input: { query: "" }, staleTime: 60_000 }),
   );
   const installs = useQuery(queries.capabilities.list.queryOptions());
-  const packs = (catalog.data?.entries ?? NO_ENTRIES).filter(
-    (entry) => !entry.hasConnector && matchesPluginQuery(entry, query),
-  );
+  const packs = skillPacks(catalog.data?.entries ?? NO_ENTRIES, query);
   const pluginInstalls = (installs.data ?? []).filter((row) => row.kind === "plugin");
-  const skillSets = pluginInstalls.filter(
-    (row) => installedPluginParts(row.config).includes("skills") && skillCount(row) > 0,
-  );
+  const skillSets = pluginInstalls.filter((row) => pluginSkillCount(row) > 0);
   const catalogEntries = catalog.data?.entries ?? NO_ENTRIES;
   function installedSelection(install: CapabilityInstall): PluginSelection {
     return installedPluginSelection(install, catalogEntries);
@@ -194,7 +184,11 @@ export function SkillsDialog({
                         {install.organization ? (
                           <Trans>Organization</Trans>
                         ) : (
-                          <Plural value={skillCount(install)} one="# skill" other="# skills" />
+                          <Plural
+                            value={pluginSkillCount(install)}
+                            one="# skill"
+                            other="# skills"
+                          />
                         )}
                       </span>
                     </span>

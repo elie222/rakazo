@@ -4,7 +4,7 @@ import type {
   PluginMarketplaceEntry,
   PluginPart,
 } from "@rakazo/contracts";
-import { PluginPartSchema } from "@rakazo/contracts";
+import { PluginPartSchema, PluginPreviewSchema } from "@rakazo/contracts";
 import { catalogItemKey } from "./connection-catalog.js";
 
 export const PLUGIN_CATEGORIES = [
@@ -351,6 +351,23 @@ export function filterPluginBrands(
       inCategory(entry, category) &&
       (matchesWordPrefixes(item.name, query) || matchesPluginSearch(entry, query, categoryLabel)),
   );
+}
+
+/** Catalog packs add skills on their own. Plugins with connectors are browsed in Integrations. */
+export function skillPacks(entries: readonly PluginMarketplaceEntry[], query = "") {
+  return entries.filter((entry) => !entry.hasConnector && matchesPluginQuery(entry, query));
+}
+
+/** The saved skills are readable independently of the rest of a plugin's preview. */
+export function installedPluginSkills(config: CapabilityInstall["config"]) {
+  return PluginPreviewSchema.shape.skills.safeParse(config.skills).data;
+}
+
+/** Number of known skills, provided the plugin has skills enabled. */
+export function pluginSkillCount(install: CapabilityInstall): number {
+  return installedPluginParts(install.config).includes("skills")
+    ? (installedPluginSkills(install.config)?.length ?? 0)
+    : 0;
 }
 
 /** GitHub homepages would give every plugin the same mark, so they never stand in for a site. */
