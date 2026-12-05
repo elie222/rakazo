@@ -1267,7 +1267,7 @@ msgstr "Додати елемент"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Add login"
-msgstr "Додати вхід"
+msgstr "Додати логін"
 
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 msgid "Add MCP server"
@@ -2360,7 +2360,7 @@ msgstr "Боти та їхні чати залишаться."
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "Bots can use each imported login until you change its Bots setting."
-msgstr "Боти можуть користуватися кожним імпортованим входом, доки ви не зміните його налаштування ботів."
+msgstr "Боти можуть користуватися кожним імпортованим логіном, доки ви не зміните його налаштування ботів."
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Bots in every Space without their own provider stop using it."
@@ -5522,7 +5522,7 @@ msgstr "Видалити групу"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Delete login"
-msgstr "Видалити вхід"
+msgstr "Видалити логін"
 
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -5563,7 +5563,7 @@ msgstr "Видалити цю рутину?"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Delete this shared login and its session?"
-msgstr "Видалити цей спільний вхід і його сеанс?"
+msgstr "Видалити цей спільний логін і його сеанс?"
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
@@ -6151,7 +6151,7 @@ msgstr "Введіть URL HTTPS"
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Enter each site as an HTTPS address a login can be saved for."
-msgstr "Вводьте кожен сайт як адресу HTTPS, для якої можна зберегти вхід."
+msgstr "Вводьте кожен сайт як адресу HTTPS, для якої можна зберегти логін."
 
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Enter the code sent to {email}"
@@ -7349,7 +7349,7 @@ msgstr "Його посилання перестане працювати. Ск�
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Its logins stop filling. Also run your provider's unpair command."
-msgstr "Його входи перестануть заповнюватися. Також виконайте команду від'єднання вашого постачальника."
+msgstr "Його логіни перестануть заповнюватися. Також виконайте команду від'єднання вашого постачальника."
 
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Its shared link stops working and its cards in chat show it as deleted. This can't be undone."
@@ -7787,18 +7787,18 @@ msgstr "Вийти"
 #: apps/mobile/lib/vault/vault.ts
 #: apps/web/src/components/vault/kinds.tsx
 msgid "Login"
-msgstr "Вхід"
+msgstr "Логін"
 
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "Login bot"
-msgstr "Бот для входу"
+msgstr "Бот для логінів"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Login from {label}"
-msgstr "Вхід із {label}"
+msgstr "Логін із {label}"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/web/src/components/vault/kinds.tsx
@@ -7868,7 +7868,7 @@ msgstr "Зробити учасником"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "Make this a login bot"
-msgstr "Зробити ботом для входу"
+msgstr "Зробити ботом для логінів"
 
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Manage"
@@ -8612,7 +8612,7 @@ msgstr "Новий елемент"
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "New login"
-msgstr "Новий вхід"
+msgstr "Новий логін"
 
 #: apps/mobile/components/thread/unread-divider.tsx
 #: apps/web/src/pages/shell/chat/chat-context.tsx
@@ -10772,12 +10772,12 @@ msgstr "Замінити ключ"
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Replaces the login saved for {0}"
-msgstr "Замінює збережений вхід для {0}"
+msgstr "Замінює збережений логін для {0}"
 
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Replaces the login saved for {site}"
-msgstr "Замінює збережений вхід для {site}"
+msgstr "Замінює збережений логін для {site}"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Replies and completed work"
@@ -11383,7 +11383,7 @@ msgstr "Збережено, але цей сервер не може обмеж�
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "Saved, but this server fills logins only on their own site."
-msgstr "Збережено, але цей сервер заповнює входи лише на їхніх власних сайтах."
+msgstr "Збережено, але цей сервер заповнює логіни лише на їхніх власних сайтах."
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/model-settings.tsx
@@ -11901,7 +11901,7 @@ msgstr "Спільне"
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Shared logins"
-msgstr "Спільні входи"
+msgstr "Спільні логіни"
 
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Shared notes"
@@ -12271,7 +12271,7 @@ msgstr "Відкладено"
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "Some logins may have been saved. Importing the file again skips them."
-msgstr "Частину входів могло бути збережено. Повторний імпорт файлу їх пропустить."
+msgstr "Частину логінів могло бути збережено. Повторний імпорт файлу їх пропустить."
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
@@ -13387,7 +13387,7 @@ msgstr "Цей шаблон щойно оновлено. Перевірте йо
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "This turns off its shell, file-writing, desktop and image tools, and deletes the files on its computer. Credential providers then fill logins on it."
-msgstr "Це вимикає його інструменти оболонки, запису файлів, робочого столу й зображень та видаляє файли на його комп'ютері. Далі входи на ньому заповнюватимуть постачальники облікових даних."
+msgstr "Це вимикає його інструменти оболонки, запису файлів, робочого столу й зображень та видаляє файли на його комп'ютері. Далі логіни на ньому заповнюватимуть постачальники облікових даних."
 
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This week"
@@ -13895,7 +13895,7 @@ msgstr "Потрібне оновлення"
 #: apps/mobile/lib/api/api.ts
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "Update your server to import logins."
-msgstr "Оновіть свій сервер, щоб імпортувати входи."
+msgstr "Оновіть свій сервер, щоб імпортувати логіни."
 
 #: apps/mobile/lib/api/api.ts
 msgid "Update your server to use AI data sharing in this mobile version."
