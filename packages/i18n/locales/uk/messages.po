@@ -7632,7 +7632,7 @@ msgstr "Налаштування живих оновлень"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Live working status"
-msgstr "Живий статус роботи"
+msgstr "Статус роботи в реальному часі"
 
 #: apps/mobile/components/thread/thread-list-controls.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
@@ -7803,11 +7803,11 @@ msgstr "Вхід із {label}"
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/web/src/components/vault/kinds.tsx
 msgid "Logins"
-msgstr "Входи"
+msgstr "Логіни"
 
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Logins and keys your bots can use."
-msgstr "Входи й ключі, якими можуть користуватися ваші боти."
+msgstr "Логіни й ключі, якими можуть користуватися ваші боти."
 
 #: apps/mobile/app/artifacts.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
