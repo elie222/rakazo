@@ -321,6 +321,7 @@ export async function requestUserCall(
         botId: run.botId,
         botName: result.botName,
         expiresAt: request.expiresAt.toISOString(),
+        spaceId: run.spaceId,
       })
       .catch((error: unknown) => getLogger().warn("call.push_failed", { error }));
   return { ok: true, status: "ringing" };

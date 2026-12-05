@@ -638,6 +638,7 @@ export type IncomingCallNotification = {
   botId: string;
   botName: string;
   expiresAt: string;
+  spaceId?: string;
   /** Stops a ring that is still going on Android devices for a call settled elsewhere. */
   ended?: true;
 };

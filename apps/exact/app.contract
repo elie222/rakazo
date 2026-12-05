@@ -45,6 +45,7 @@ use SpaceInviteScreen, OrganizationInviteScreen, RedeemScreen from "./src/invite
 use BoardScreen from "./src/board/board.contract"
 use TicketScreen from "./src/board/ticket.contract"
 use showNotification, setAppBadge, clearAppBadge from "@exact/notifications"
+use callincoming, callanswer, callhangup from "@exact/calls"
 
 routes nav
   inbox "/"
@@ -140,6 +141,7 @@ component App
   members "./src/thread/voice-call.contract"
   members "./src/thread/call-waiting.contract"
   members "./src/thread/incoming-call.contract"
+  members "./src/thread/system-calls.contract"
   members "./src/thread/hands-free.contract"
   members "./src/bots/bot-creation.contract"
   provide
@@ -773,6 +775,7 @@ component App
 
   view
     main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow interactive-widget="resizes-content"
+      callincoming=systemCallArrived callanswer=systemCallAnswered callhangup=systemCallEnded
       viewport-fit="cover" width="100%" height="100%" testId="home"
       for e in stack(nav) key=e.id
         if e.name == "inbox"

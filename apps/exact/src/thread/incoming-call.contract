@@ -21,13 +21,14 @@ members App
   state answerSession = 0
   state answerRoute = ""
   state answerChat = ""
+  state answerFromSystem = false
   state incomingError = ""
   state incomingSettings = ""
   state callClock = 0
   derive incoming = match first(inbox.incomingCalls.filter(c => !handledCalls.includes(c.id) and c.deadline > callClock)) { case some(c) => c, case none => noIncomingCall() }
   derive mainCallScreen = top(nav).name == "inbox" or top(nav).name == "chat"
   derive showIncomingCall = (callsAvailable and session.signedIn and mainCallScreen and not welcoming and page.presented
-    and page.visibilityState != "hidden" and current(inbox) and incoming.id != "" and callId == "" and not pending(calling))
+    and page.visibilityState != "hidden" and current(inbox) and incoming.id != "" and incoming.id != systemRinging and callId == "" and not pending(calling))
   derive respondingToCall = pending(acceptedCall) or pending(declinedCall)
   derive incomingErrorCurrent = respondingCall.id == incoming.id and answerSession == sessionEpoch and answerSpace == inbox.spaceId
   task expireIncomingCall when showIncomingCall key=incoming.id
@@ -40,6 +41,7 @@ members App
     answerSession = sessionEpoch
     answerRoute = top(nav).url
     answerChat = activeThreadKey
+    answerFromSystem = false
     incomingError = ""
     incomingSettings = ""
   action declineIncomingCall
@@ -59,31 +61,47 @@ members App
       case none
         incomingError = "Could not decline the call."
   action useIncomingCall
+    let system = answerFromSystem
+    let canJoin = session.signedIn and sessionEpoch == answerSession and inbox.spaceId == answerSpace
+    let mayOpen = system ? systemAnswerId == respondingCall.id : top(nav).url == answerRoute and activeThreadKey == answerChat and page.visibilityState != "hidden"
     match acceptedCall
       case some(result)
         if result.settled
           handledCalls = handledCalls.concat([respondingCall.id])
         if result.id == ""
+          if system and systemAnswerId != ""
+            rejectSystemAnswer(respondingCall.id)
           if result.settled and result.error != "" and answerSession == sessionEpoch
             notice = result.error
             noticed = noticed + 1
           else
             incomingError = result.error
             incomingSettings = result.settings
-        else if session.signedIn and sessionEpoch == answerSession and inbox.spaceId == answerSpace and top(nav).url == answerRoute and activeThreadKey == answerChat and page.visibilityState != "hidden"
+        else if canJoin and mayOpen
+          if system
+            systemActiveId = result.id
+            systemAnswerId = ""
+            systemRinging = ""
+            systemOpening = true
+            systemOpeningSounds = result.sounds
           if activeThreadKey != `bot:${respondingCall.botId}`
             openLinked("bot", respondingCall.botId)
           callChat = `bot:${respondingCall.botId}`
           callSpace = answerSpace
           callBot = respondingCall.botId
           callId = result.id
-          playCallOpening(result.id, respondingCall.botId, result.sounds, "")
+          if not system
+            playCallOpening(result.id, respondingCall.botId, result.sounds, "")
           callReply = ""
           callError = ""
           callSettings = ""
         else
+          if system and systemAnswerId != ""
+            rejectSystemAnswer(respondingCall.id)
           send discardedCall = hangUpVoiceCall(result.id)
       case none
+        if system and systemAnswerId != ""
+          rejectSystemAnswer(respondingCall.id)
         incomingError = "Could not answer the call."
 
 component IncomingCallOffer

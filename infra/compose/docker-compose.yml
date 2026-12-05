@@ -67,6 +67,7 @@ x-app-environment: &app-environment # Runtime
   APNS_VOIP_PRIVATE_KEY:
   APNS_VOIP_ENVIRONMENT:
   APNS_VOIP_BUNDLE_ID:
+  APNS_VOIP_ADDITIONAL_BUNDLE_IDS:
   # Secret storage
   SECRET_STORE: ${SECRET_STORE:-encrypted}
   INFISICAL_URL: ${INFISICAL_URL:-}

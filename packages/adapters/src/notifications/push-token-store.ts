@@ -15,6 +15,7 @@ export type CallPushRegistration = {
   platform: "ios" | "android";
   expoToken?: string;
   voipToken?: string;
+  voipAppId?: string;
 };
 export type CallPushDevice = CallPushRegistration & {
   userId: string;
@@ -89,6 +90,7 @@ export class PrismaPushTokenStore implements PushTokenStore {
                 ) as CallPushRegistration)
               : undefined;
           const merged = { ...previous, ...registration };
+          if (registration.voipToken && !registration.voipAppId) delete merged.voipAppId;
           const sealed = await this.encryption.put(
             JSON.stringify(merged),
             {
@@ -162,8 +164,10 @@ export class PrismaPushTokenStore implements PushTokenStore {
                   await this.encryption.load(row.ciphertext, `call-push:${id}`),
                 ) as CallPushRegistration);
           // Only the token that actually failed goes; a newer one registered meanwhile stays.
-          if (transport !== "expo" && registration.voipToken === failed.voipToken)
+          if (transport !== "expo" && registration.voipToken === failed.voipToken) {
             delete registration.voipToken;
+            delete registration.voipAppId;
+          }
           if (transport !== "voip" && registration.expoToken === failed.expoToken)
             delete registration.expoToken;
           if (!registration.voipToken && !registration.expoToken) {

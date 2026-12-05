@@ -66,6 +66,7 @@ import { mcpAppFrameSources } from "./thread/mcp-app-frames.ts";
 import { mentionSources } from "./thread/mentions.ts";
 import { messagePinSources } from "./thread/message-pins.ts";
 import { readAloudSources } from "./thread/read-aloud.ts";
+import { systemCallSources } from "./thread/system-calls.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
 import { voiceCallSources } from "./thread/voice-call.ts";
 import { usageSources } from "./usage/usage.ts";
@@ -79,6 +80,8 @@ import { vaultImportSources } from "./vault/vault-import.ts";
 // The displays are read to centre the Mac's Settings window. Alerts show as notifications.
 export const grants = [
   "device.notifications purpose.notifications",
+  "device.calls purpose.calls",
+  "device.calls-push",
   "device.microphone purpose.dictation",
   "device.speech-recognition purpose.deviceRecognition",
   "fs.read app:/cache/artifacts",
@@ -142,6 +145,7 @@ const sources: Sources = {
   ...deviceDictationSources,
   ...readAloudSources,
   ...voiceCallSources,
+  ...systemCallSources,
   ...panelSources,
   ...computersSources,
   ...routineSources,

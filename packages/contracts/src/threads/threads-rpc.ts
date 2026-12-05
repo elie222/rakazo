@@ -287,9 +287,17 @@ export const threadsRpc = {
               .string()
               .regex(/^[a-fA-F0-9]{64,200}$/)
               .optional(),
+            voipAppId: z
+              .string()
+              .max(255)
+              .regex(/^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/)
+              .optional(),
           })
           .refine((value) =>
             Boolean(value.expoToken || (value.platform === "ios" && value.voipToken)),
+          )
+          .refine(
+            (value) => !value.voipAppId || (value.platform === "ios" && Boolean(value.voipToken)),
           ),
       )
       .output(z.object({ ok: z.literal(true) })),

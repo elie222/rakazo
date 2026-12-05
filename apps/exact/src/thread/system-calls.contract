@@ -1,0 +1,116 @@
+use Call, CallsPushSubscription, calls, callsPushSubscription, endCall from "@exact/calls"
+use Reply from "../shapes.contract"
+use IncomingCall from "../inbox/shapes.contract"
+use CallDeclined, noIncomingCall from "./incoming-call.contract"
+
+shape SystemCallAddress
+  id: string
+  botId: string
+  space: string
+  expiresAt: string
+
+members App
+  resource systemCalls = calls() as shape Call[] else empty()
+  resource callPush = callsPushSubscription() as shape option<CallsPushSubscription>
+  mutation registeredCallPush as shape Reply
+  mutation offeredSystemCall as shape SystemCallAddress then afterSystemOffer
+  mutation declinedSystemCall as shape CallDeclined
+  state systemRinging = ""
+  state systemAnswerId = ""
+  state systemDeclineId = ""
+  state systemJoining = ""
+  state systemActiveId = ""
+  state systemSpaceTried = ""
+  state systemOpening = false
+  state systemOpeningSounds = false
+  derive callSubscription = match callPush { case some(s) => s, case none => CallsPushSubscription(token="", appId="", installationId="") }
+  derive systemAddress = match offeredSystemCall { case some(c) => c, case none => SystemCallAddress(id="", botId="", space="", expiresAt="") }
+  derive appleCall = systemActiveId != "" and systemActiveId == callId
+  derive appleCallConnected = systemCalls.filter(c => c.id == callId and c.audio and c.state == "connected")
+  derive appleCallAudio = not appleCall or appleCallConnected.filter(c => not c.muted).length > 0
+  task registerCallPush when page.platform == "ios" and session.signedIn and callsAvailable and callSubscription.token != "" key=`${sessionEpoch}:${callSubscription.installationId}:${callSubscription.token}`
+    change(registerCallDelivery)
+  action registerCallDelivery
+    send registeredCallPush = registerSystemCallPush(callSubscription.installationId, callSubscription.appId, callSubscription.token)
+  action systemCallArrived(call: Call, data: string)
+    if page.platform == "ios"
+      if call.id == callId and call.id != systemActiveId
+        endCall(id=call.id, reason="answeredElsewhere")
+      else
+        systemRinging = call.id
+        systemSpaceTried = ""
+        send offeredSystemCall = systemCallAddress(call.id, call.handle, data)
+  action afterSystemOffer
+    if systemAddress.id == systemRinging and systemAddress.botId == ""
+      endCall(id=systemRinging, reason="failed")
+      systemRinging = ""
+  action systemCallAnswered(call: Call)
+    if page.platform == "ios" and call.direction == "incoming"
+      systemAnswerId = call.id
+  action systemCallEnded(call: Call)
+    if page.platform == "ios" and call.direction == "incoming"
+      if call.id == systemActiveId
+        endVoiceCall()
+      else if systemAnswerId == call.id
+        systemAnswerId = ""
+        systemDeclineId = call.id
+      else if call.id == systemRinging and call.endedReason == some("local")
+        systemDeclineId = call.id
+      if call.id == systemRinging
+        systemRinging = ""
+  task takeSystemAnswer when systemAnswerId != "" and systemAnswerId != systemJoining and systemAnswerId == systemAddress.id and systemAddress.botId != "" and not pending(session) and not pending(inbox) and not pending(spaceChosen) and not pending(acceptedCall) key=`${systemAnswerId}:${inbox.spaceId}:${systemSpaceTried}`
+    after(1, joinSystemCall)
+  action joinSystemCall
+    let id = systemAnswerId
+    if not session.signedIn or not callsAvailable or callId != "" or pending(calling) or pending(callEnded) or dictation.busy
+      rejectSystemAnswer(id)
+    else if systemAddress.space != inbox.spaceId
+      if systemSpaceTried == id
+        rejectSystemAnswer(id)
+      else
+        systemSpaceTried = id
+        picked = ""
+        send spaceChosen = chooseSpace(systemAddress.space)
+    else
+      let blank = noIncomingCall()
+      respondingCall = IncomingCall(id=id, botId=systemAddress.botId, botName="", avatar=blank.avatar, reason="", expiresAt=systemAddress.expiresAt, deadline=0)
+      answerSpace = systemAddress.space
+      answerSession = sessionEpoch
+      answerFromSystem = true
+      systemJoining = id
+      send acceptedCall = startVoiceCall(systemAddress.space, systemAddress.botId, "", id, systemAddress.expiresAt)
+  task endSignedOutOffer when systemRinging != "" and not pending(session) and not session.signedIn key=systemRinging
+    after(1, endUnauthenticatedOffer)
+  action endUnauthenticatedOffer
+    if not session.signedIn
+      endCall(id=systemRinging, reason="failed")
+      systemRinging = ""
+      systemAnswerId = ""
+  action rejectSystemAnswer(id: string)
+    endCall(id=id, reason="failed")
+    systemAnswerId = ""
+    if systemRinging == id
+      systemRinging = ""
+  task declineNativeOffer when systemDeclineId != "" and systemDeclineId == systemAddress.id and systemAddress.botId != "" and not pending(session) key=systemDeclineId
+    after(1, declineSystemOffer)
+  action declineSystemOffer
+    if session.signedIn
+      send declinedSystemCall = declineVoiceCall(systemAddress.id, systemAddress.expiresAt)
+    systemDeclineId = ""
+  action closeSystemCall
+    if appleCall
+      if systemCalls.filter(c => c.id == callId and c.state != "ended").length > 0
+        endCall(id=callId, reason="local")
+      systemActiveId = ""
+      systemOpening = false
+  task playSystemOpening when appleCall and systemOpening and appleCallConnected.length > 0 key=callId
+    after(1, startSystemOpening)
+  action startSystemOpening
+    systemOpening = false
+    playCallOpening(callId, callBot, systemOpeningSounds, "")
+  task pauseSystemMic when appleCall and not appleCallAudio and callRecording == callId key=callId
+    after(1, stopSystemMic)
+  action stopSystemMic
+    if not appleCallAudio
+      discardCallTurn()
+      callListenReady = callHandsFree

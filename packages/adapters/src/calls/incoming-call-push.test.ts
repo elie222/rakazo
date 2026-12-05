@@ -44,7 +44,7 @@ describe("incoming call delivery", () => {
     const { provider, voip, tokens, fetch } = fixture();
     await provider.incomingCall("user-1", call);
     expect(tokens.devices).toHaveBeenCalledWith("user-1");
-    expect(voip.send).toHaveBeenCalledWith("fake-voip-token", call);
+    expect(voip.send).toHaveBeenCalledWith("fake-voip-token", call, undefined);
     expect(fetch).not.toHaveBeenCalled();
     await provider.incomingCall("another-user", call);
     expect(voip.send).toHaveBeenCalledTimes(1);
