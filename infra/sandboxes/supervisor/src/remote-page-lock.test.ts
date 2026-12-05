@@ -330,6 +330,34 @@ describe("attachPreviewGestures", () => {
     vi.useRealTimers();
   });
 
+  it.each([
+    ["two cancelled touches", ["touchcancel", "touchcancel"]],
+    ["a cancelled touch, then a tap", ["touchcancel", "touchend"]],
+    ["a tap, then a cancelled touch", ["touchend", "touchcancel"]],
+  ])("keeps the zoom after %s", (_label, ends) => {
+    vi.useFakeTimers();
+    const { fire, view } = previewFixture();
+    for (const end of ends) {
+      fire("touchstart", [[1, 100, 100]]);
+      fire(end, []);
+      vi.advanceTimersByTime(120);
+    }
+    expect(view.fit).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("returns to fit on a double tap after a cancelled touch", () => {
+    vi.useFakeTimers();
+    const { fire, view } = previewFixture();
+    for (const end of ["touchcancel", "touchend", "touchend"]) {
+      fire("touchstart", [[1, 100, 100]]);
+      fire(end, []);
+      vi.advanceTimersByTime(120);
+    }
+    expect(view.fit).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+  });
+
   it("does not treat a pan as a tap", () => {
     vi.useFakeTimers();
     const { fire, view } = previewFixture();

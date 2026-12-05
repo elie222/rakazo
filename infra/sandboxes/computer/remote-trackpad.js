@@ -150,11 +150,12 @@ export function attachPreviewGestures({ stage, view }) {
     fingers = next;
   }
 
-  function onEnd(event) {
+  function onEnd(event, cancelled = false) {
     consume(event);
     fingers = read(event);
     if (fingers.length > 0) return;
-    if (usedTwo || travelled > GESTURE.DEAD_ZONE_PX) {
+    // A cancelled touch was taken by the browser or the system, so it is never a tap.
+    if (cancelled || usedTwo || travelled > GESTURE.DEAD_ZONE_PX) {
       lastTapAt = Number.NEGATIVE_INFINITY;
       return;
     }
@@ -167,15 +168,17 @@ export function attachPreviewGestures({ stage, view }) {
     }
   }
 
+  const onCancel = (event) => onEnd(event, true);
+
   stage.addEventListener("touchstart", onStart, listen);
   stage.addEventListener("touchmove", onMove, listen);
   stage.addEventListener("touchend", onEnd, listen);
-  stage.addEventListener("touchcancel", onEnd, listen);
+  stage.addEventListener("touchcancel", onCancel, listen);
   return () => {
     stage.removeEventListener("touchstart", onStart, listen);
     stage.removeEventListener("touchmove", onMove, listen);
     stage.removeEventListener("touchend", onEnd, listen);
-    stage.removeEventListener("touchcancel", onEnd, listen);
+    stage.removeEventListener("touchcancel", onCancel, listen);
   };
 }
 
