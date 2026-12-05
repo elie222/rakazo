@@ -24,8 +24,9 @@ import {
   shippedBotAvatarShapePath,
 } from "@rakazo/core/avatar-art";
 import type { Result, Sources } from "../../app.contract.d.ts";
-import { reply, rpc } from "../api/client.ts";
-import { avatarRequest } from "./avatar-request.prompt.ts";
+import { KEPT, reply, rpc, serverBase } from "../api/client.ts";
+import { keepNewBotDraft } from "../thread/drafts.ts";
+import { avatarRequest, avatarSetRequest } from "./avatar-request.prompt.ts";
 
 type BotAvatar = Result<"newBotLook">["avatar"];
 
@@ -104,7 +105,11 @@ function avatarValue(color: string, shape: number): string {
 
 export const avatarSources: Pick<
   Sources,
-  "botAppearanceChoices" | "botAppearancePreview" | "botAvatarRequest" | "saveBotAppearance"
+  | "botAppearanceChoices"
+  | "botAppearancePreview"
+  | "botAvatarRequest"
+  | "createAvatarDesigner"
+  | "saveBotAppearance"
 > = {
   botAppearanceChoices: ([id, value, avatarSet]) => {
     const selected = botAvatar(id, value, avatarSet);
@@ -137,6 +142,19 @@ export const avatarSources: Pick<
       space: spaceId || undefined,
     });
     return available ? avatarRequest : "";
+  },
+  createAvatarDesigner: async ([space], store, storage) => {
+    let id = "";
+    const { error } = await reply(async () => {
+      const base = serverBase(store);
+      const token = store.get(KEPT.token);
+      if (!space || !token) return;
+      const bot = await rpc(store, "botAvatars/createDesigner", undefined, { base, token, space });
+      const isCurrent = () => store.get(KEPT.token) === token && serverBase(store) === base;
+      await keepNewBotDraft(storage, bot.id, avatarSetRequest, isCurrent);
+      if (isCurrent()) id = bot.id;
+    });
+    return { id, error };
   },
   saveBotAppearance: (
     [id, spaceId, expectedColor, expectedSet, color, shape, changedSet, followDefault, photo],

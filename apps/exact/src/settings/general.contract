@@ -33,12 +33,18 @@ component GeneralPane
     sidebarDensity: string
     setSidebarDensity: action
     showSidebarDensity: bool
+    accountSessionRevision: number
+    avatarDesignerSpace: string
+    avatarDesignerBusy: bool
+    avatarDesignerError: string
+    createAvatarSet: action
   // The switch being saved and where to, shown until the account answers.
   state switching = ""
   state switchingTo = false
   resource page = exactPage() as shape Page
   resource time = exactTime() as shape Time
   resource prefs = preferences(time.timeZone) as shape Preferences else empty()
+  resource avatarGeneration = botAvatarRequest(avatarDesignerSpace) with accountSessionRevision as shape string else empty()
   mutation saved as shape Reply refreshes prefs then afterSave
   derive busy = pending(saved)
   derive problem = busy ? "" : replyError(saved)
@@ -75,6 +81,11 @@ component GeneralPane
           ChoiceRow(label="Bot style", first=false)
             Segments(choices=avatarStyles(), value=prefs.botStyle, label="Bot style", enabled=(not busy), off=[],
               pick=pickStyle, testId="bot-style")
+          if avatarDesignerSpace != "" and current(avatarGeneration) and avatarGeneration != ""
+            ActionRow(label="Generate matching bot photos", destructive=false, busy=avatarDesignerBusy,
+              first=false, press=createAvatarSet, testId="generate-matching-bot-photos")
+          if avatarDesignerError != ""
+            SettingsError(message=avatarDesignerError, testId="avatar-designer-error")
         if showSidebarDensity
           ChoiceRow(label="Sidebar density", first=false)
             Segments(choices=sidebarDensities(), value=sidebarDensity, label="Sidebar density", enabled=true, off=[],

@@ -300,6 +300,20 @@ async function saveDraftChanges(
   }
 }
 
+/** A new bot's first message waits as a draft even if the person closes the screen that created it. */
+export async function keepNewBotDraft(
+  storage: Storage,
+  botId: string,
+  text: string,
+  isCurrent: () => boolean,
+): Promise<void> {
+  const local = await loaded(storage);
+  const key = chatKey("bot", botId);
+  if (!isCurrent() || local.drafts.has(key)) return;
+  local.drafts.set(key, { ...EMPTY, text });
+  await saveDraftChanges(storage, local, []);
+}
+
 /** A message that went out leaves its chat's draft empty, unless it was changed meanwhile. */
 export async function sentDraft(
   storage: Storage,
