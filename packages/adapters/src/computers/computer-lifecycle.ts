@@ -83,6 +83,86 @@ const RUNNING_CHECK_RETRY_MS = [250, 750];
  * boots past this window stay protected while their run worker lease still heartbeats.
  */
 const BOOT_CLAIM_STALE_MS = EXECUTION_LEASE_MS;
+const BOOT_CLAIM_HEARTBEAT_MS = 60_000;
+
+/**
+ * Keeps a long-running "booting" claim alive past BOOT_CLAIM_STALE_MS while serializing
+ * claim-stamp updates against markReplacement, auto-recovery, activation, and rollback.
+ */
+function startBootClaimMonitor(
+  prisma: PrismaClient,
+  computerId: string,
+  initialStamp: Date,
+  previousRef: { providerRef: string | null; kind: string },
+  maintenanceId: string | null,
+  onHeartbeatError: (error: unknown) => void,
+) {
+  let currentStamp = initialStamp;
+  let lost = false;
+  let stopped = false;
+  let chain: Promise<void> = Promise.resolve();
+  let timer: ReturnType<typeof setInterval> | undefined;
+
+  const serialize = <T>(work: (stamp: Date) => Promise<T>): Promise<T> => {
+    const run = chain.then(() => work(currentStamp));
+    chain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
+
+  const stop = () => {
+    stopped = true;
+    if (timer !== undefined) {
+      clearInterval(timer);
+      timer = undefined;
+    }
+    return chain;
+  };
+
+  const refreshStamp = async (allowAfterStop: boolean): Promise<boolean> => {
+    if (lost || (!allowAfterStop && stopped)) return false;
+    return serialize(async (stamp) => {
+      if (lost || (!allowAfterStop && stopped)) return false;
+      const nextStamp = new Date(Math.max(Date.now(), stamp.getTime() + 1));
+      const refreshed = await prisma.computer.updateMany({
+        where: {
+          id: computerId,
+          state: "booting",
+          updatedAt: stamp,
+          ...previousRef,
+          maintenanceId,
+        },
+        data: { updatedAt: nextStamp },
+      });
+      if (refreshed.count === 1) {
+        currentStamp = nextStamp;
+        return true;
+      }
+      lost = true;
+      stopped = true;
+      if (timer !== undefined) {
+        clearInterval(timer);
+        timer = undefined;
+      }
+      return false;
+    });
+  };
+
+  timer = setInterval(() => {
+    refreshStamp(false).catch(onHeartbeatError);
+  }, BOOT_CLAIM_HEARTBEAT_MS);
+  timer.unref?.();
+
+  return {
+    stamp: () => currentStamp,
+    isLost: () => lost,
+    serialize,
+    refresh: () => refreshStamp(true),
+    stop,
+  };
+}
 
 /**
  * Booting and suspending claims newer than an execution-lease TTL are live.
@@ -370,8 +450,9 @@ export async function provisionComputer(
   // Only reclaim stamps that were already older than an execution-lease TTL when we first
   // saw them. A fresher stamp means another caller may still be provisioning (dedicated and
   // lease-less boots can outlast the short boot-wait poll); stealing would double-provision
-  // and roll back their sandbox. Live team boots with an execution lease are already blocked
-  // by heldByNobodyElse; this guards the lease-less path (and expired-lease gaps).
+  // and roll back their sandbox. On Team Computers, !bootClaimIsStale fences live boots while
+  // stale reclaim uses CAS on reclaimStamp so concurrent per-bot leases do not deadlock peers.
+  const sharedTeam = existing.scope === "team";
   const reclaimStamp = existing.state === "booting" ? existing.updatedAt : null;
   const bootClaimIsStale =
     reclaimStamp !== null && Date.now() - reclaimStamp.getTime() >= BOOT_CLAIM_STALE_MS;
@@ -380,18 +461,18 @@ export async function provisionComputer(
   // stamps that were already abandoned when we first saw them, matching booting reclaim.
   const suspendStamp = existing.state === "suspending" ? existing.updatedAt : null;
   const suspendClaimIsStale = suspendStamp !== null && isAbandonedLifecycleClaim(suspendStamp);
-  // A fresh booting claim (or one whose run lease is still live) cannot be reclaimed after
-  // the wait either, so do not block workers for the full boot-wait window.
+  // Fresh booting claims cannot be reclaimed after the wait either.
   if (existing.state === "booting" && reclaimStamp !== null && !bootClaimIsStale) {
     throw busy("boot_in_progress");
   }
   if (
+    !sharedTeam &&
     existing.state === "booting" &&
     (await hasLiveForeignRunLease(deps.prisma, computerId, context.runId))
   ) {
     throw busy("boot_by_live_run");
   }
-  if (existing.state === "booting" || existing.state === "suspending") {
+  if ((!sharedTeam && existing.state === "booting") || existing.state === "suspending") {
     existing = await waitForComputerReady(deps.prisma, computerId, context);
   }
   // Team recovery uses the execution lease fence in the conditional claim below.
@@ -417,9 +498,9 @@ export async function provisionComputer(
   if (reclaimStamp !== null && existing.state === "running") {
     throw busy("started_by_other");
   }
-  // Stamp age is only a lower bound. Dedicated / lease-less boots can provision longer than
-  // BOOT_CLAIM_STALE_MS; a heartbeating foreign run lease means the holder is still alive.
+  // Stamp age is only a lower bound on dedicated/lease-less boots; Team reclaims via CAS.
   if (
+    !sharedTeam &&
     existing.state === "booting" &&
     reclaimStamp !== null &&
     (await hasLiveForeignRunLease(deps.prisma, computerId, context.runId))
@@ -445,7 +526,7 @@ export async function provisionComputer(
           state: existing.state,
           updatedAt: existing.state === "booting" ? reclaimStamp! : suspendStamp!,
           ...(existing.state === "suspending" ? previousRef : {}),
-          ...heldByNobodyElse(bootLease),
+          ...(sharedTeam ? {} : heldByNobodyElse(bootLease)),
         }
       : {
           state: existing.state,
@@ -470,6 +551,14 @@ export async function provisionComputer(
     data: { state: "booting", updatedAt: claimStamp },
   });
   if (claimed.count !== 1) throw busy("claim_lost");
+  const bootClaim = startBootClaimMonitor(
+    deps.prisma,
+    computerId,
+    claimStamp,
+    previousRef,
+    existing.maintenanceId ?? null,
+    (heartbeatError) => log.warn("computer.boot_heartbeat_failed", { error: heartbeatError }),
+  );
   let provisioned: ComputerRef | undefined;
   let recoverySpent = false;
   let incomplete = false;
@@ -549,16 +638,18 @@ export async function provisionComputer(
       )
         return;
       incomplete = true;
-      const claim = await deps.prisma.computer.updateMany({
-        where: {
-          id: computerId,
-          state: "booting",
-          updatedAt: claimStamp,
-          ...previousRef,
-          maintenanceId: existing.maintenanceId ?? null,
-        },
-        data: { restorePending: true, updatedAt: claimStamp },
-      });
+      const claim = await bootClaim.serialize((stamp) =>
+        deps.prisma.computer.updateMany({
+          where: {
+            id: computerId,
+            state: "booting",
+            updatedAt: stamp,
+            ...previousRef,
+            maintenanceId: existing.maintenanceId ?? null,
+          },
+          data: { restorePending: true, updatedAt: stamp },
+        }),
+      );
       if (claim.count !== 1) throw busy("restore_claim_lost");
     };
     // Damage can surface in any setup command, not only in prepare, so all of setup is retried.
@@ -603,7 +694,10 @@ export async function provisionComputer(
       replacement = await setUp(ref);
     } catch (error) {
       if (!isSandboxDamagedError(error)) throw error;
-      if (!(await claimAutoRecovery(deps.prisma, existing, claimStamp))) {
+      const recovered = await bootClaim.serialize((stamp) =>
+        claimAutoRecovery(deps.prisma, existing, stamp),
+      );
+      if (!recovered) {
         recoverySpent = true;
         throw error;
       }
@@ -655,12 +749,16 @@ export async function provisionComputer(
       !continued && usageSize ? { runningSize: usageSize, runningSizeSince: runningSince } : {};
     // One write stores the machine and leaves "booting", and the same transaction drops the
     // record that would delete the machine later: from here the computer answers for it.
+    await bootClaim.stop();
+    if (bootClaim.isLost()) {
+      throw busy("activation_lost");
+    }
     const activated = await deps.prisma.$transaction(async (tx) => {
       const stored = await tx.computer.updateMany({
         where: {
           id: computerId,
           state: "booting",
-          updatedAt: claimStamp,
+          updatedAt: bootClaim.stamp(),
           ...previousRef,
           maintenanceId: existing.maintenanceId ?? null,
           ...(context.botId ? { bots: { some: { id: context.botId, archivedAt: null } } } : {}),
@@ -722,18 +820,31 @@ export async function provisionComputer(
     logProvisioned(ref, replacement ? "create" : ref.started ? "resume" : "reuse");
     return { ...ref, startSize: size };
   } catch (error) {
+    await bootClaim.stop();
+    // The one automatic recovery was spent or failed, so this machine waits for Recover.
+    const damaged = recoverySpent && isSandboxDamagedError(error);
+    let ownsClaim = !bootClaim.isLost();
+    if (
+      ownsClaim &&
+      provisioned &&
+      !provisioned.fresh &&
+      (!reconnecting || damaged) &&
+      Date.now() - bootClaim.stamp().getTime() >= BOOT_CLAIM_STALE_MS
+    ) {
+      ownsClaim = await bootClaim.refresh().catch((refreshError) => {
+        log.warn("computer.boot_claim_check_failed", { error: refreshError });
+        return false;
+      });
+    }
     log.warn("computer.provision_failed", {
       provider: existing.kind,
       durationMs: Math.round(performance.now() - started),
       error,
     });
-    // The one automatic recovery was spent or failed, so this machine waits for Recover.
-    const damaged = recoverySpent && isSandboxDamagedError(error);
-    // A failed reconnect never owns an existing workspace, even if setup failed. A damaged one
-    // holds nothing readable, so it is stopped back to the provider's last good copy instead of
-    // billing while it waits.
+    // A failed reconnect never owns an existing workspace, even if setup failed. Also never
+    // stop a non-fresh sandbox after losing the claim: a successor may already own it.
     const rollbackError =
-      provisioned && (!reconnecting || provisioned.fresh === true || damaged)
+      provisioned && (provisioned.fresh === true || (ownsClaim && (!reconnecting || damaged)))
         ? await rollbackProvisionedComputer(deps.sandbox, provisioned, context, error)
         : undefined;
     const unsafeStop = isSandboxUnsafeStopError(error) || isSandboxUnsafeStopError(rollbackError);
@@ -744,48 +855,50 @@ export async function provisionComputer(
         : undefined;
     const parked = damaged && !rollbackError;
     let released = false;
-    try {
-      await deps.prisma.$transaction(async (tx) => {
-        const recorded = await tx.computer.updateMany({
-          where: {
-            id: computerId,
-            state: "booting",
-            updatedAt: claimStamp,
-            ...previousRef,
-            maintenanceId: existing.maintenanceId ?? null,
-          },
-          data: {
-            state:
-              damaged || ((reconnecting || rollbackError) && unsafeStop)
-                ? "quarantined"
-                : reconnecting && !existing.restorePending && !incomplete
-                  ? "running"
-                  : "error",
-            ...(kept
-              ? {
-                  providerRef: kept.providerRef,
-                  kind: kept.kind,
-                  ownConnection: kept.ownConnection === true,
-                  restorePending: replaces(kept),
-                }
-              : {}),
-            // Nothing is ever saved from a damaged machine over the stored workspace.
-            ...(incomplete || damaged ? { restorePending: true } : {}),
-            // A damaged machine confirmed stopped has no screen to control, and a lease left on
-            // it would hold off Recover until it expired.
-            ...(parked ? RELEASED_CONTROL : {}),
-          },
+    if (ownsClaim && !bootClaim.isLost()) {
+      try {
+        await deps.prisma.$transaction(async (tx) => {
+          const recorded = await tx.computer.updateMany({
+            where: {
+              id: computerId,
+              state: "booting",
+              updatedAt: bootClaim.stamp(),
+              ...previousRef,
+              maintenanceId: existing.maintenanceId ?? null,
+            },
+            data: {
+              state:
+                damaged || ((reconnecting || rollbackError) && unsafeStop)
+                  ? "quarantined"
+                  : reconnecting && !existing.restorePending && !incomplete
+                    ? "running"
+                    : "error",
+              ...(kept
+                ? {
+                    providerRef: kept.providerRef,
+                    kind: kept.kind,
+                    ownConnection: kept.ownConnection === true,
+                    restorePending: replaces(kept),
+                  }
+                : {}),
+              // Nothing is ever saved from a damaged machine over the stored workspace.
+              ...(incomplete || damaged ? { restorePending: true } : {}),
+              // A damaged machine confirmed stopped has no screen to control, and a lease left on
+              // it would hold off Recover until it expired.
+              ...(parked ? RELEASED_CONTROL : {}),
+            },
+          });
+          released = parked && recorded.count === 1;
+          // Stored, so its record goes too. One this write did not store keeps its record.
+          if (kept && recorded.count === 1)
+            await deps.jobs.cancelIn(tx, machineCleanupJobKey(kept.kind, kept.providerRef));
         });
-        released = parked && recorded.count === 1;
-        // Stored, so its record goes too. One this write did not store keeps its record.
-        if (kept && recorded.count === 1)
-          await deps.jobs.cancelIn(tx, machineCleanupJobKey(kept.kind, kept.providerRef));
-      });
-    } catch (recordError) {
-      throw new AggregateError(
-        [error, ...(rollbackError ? [rollbackError] : []), recordError],
-        "Computer provisioning failed and its failure could not be recorded",
-      );
+      } catch (recordError) {
+        throw new AggregateError(
+          [error, ...(rollbackError ? [rollbackError] : []), recordError],
+          "Computer provisioning failed and its failure could not be recorded",
+        );
+      }
     }
     if (released)
       await bestEffort(
