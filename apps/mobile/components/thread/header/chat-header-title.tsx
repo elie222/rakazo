@@ -3,12 +3,13 @@ import type { SpaceBot } from "@rakazo/contracts";
 import { displayName as safeDisplayName } from "@rakazo/core";
 import { useRouter } from "expo-router";
 import { useSyncExternalStore } from "react";
-import { Pressable } from "react-native";
+import { Pressable, View } from "react-native";
 import type { MobileBot, MobileGroup } from "../../../lib/api/mobile-types";
 import { useThemedStyles } from "../../../lib/native/native";
 import type { ChatTitleRoute } from "../../../lib/navigation/chat-settings-route";
 import { chatTitleRoute } from "../../../lib/navigation/chat-settings-route";
 import { useInboxBot, useInboxGroup } from "../../../lib/search/search-inbox";
+import { ComputerLoadCaption } from "../../computers/computer-load-line";
 import { GlassSurface } from "../../native/glass-surface";
 import { CHAT_TITLE_AVATAR_SIZE, ChatTitleAvatar } from "./chat-title-avatar";
 import { ChatTitleLabel } from "./chat-title-label";
@@ -26,6 +27,8 @@ export type ChatTitle = {
   opens: ChatTitleRoute | null;
   /** A group's members, in order, for its title. */
   members?: MobileGroup["members"];
+  /** The bot's computer is running and can report CPU and memory. */
+  loadAvailable?: boolean;
 };
 
 /** The route params a chat screen opens with. */
@@ -110,7 +113,15 @@ export function ChatHeaderTitle({
           <ChatTitleAvatar bot={title.bot} status={title.status} composing={title.composing} />
         ) : null}
         {inGroup ? <GroupSeats members={members ?? []} size={CHAT_TITLE_AVATAR_SIZE} /> : null}
-        <ChatTitleLabel label={label} placeholder={!title.name} style={styles.title} />
+        {!inGroup && params.botId ? (
+          // A bot's computer load sits under its name while the computer runs.
+          <View style={styles.titleText}>
+            <ChatTitleLabel label={label} placeholder={!title.name} style={styles.title} />
+            {title.loadAvailable ? <ComputerLoadCaption botId={params.botId} /> : null}
+          </View>
+        ) : (
+          <ChatTitleLabel label={label} placeholder={!title.name} style={styles.title} />
+        )}
       </GlassSurface>
     </Pressable>
   );

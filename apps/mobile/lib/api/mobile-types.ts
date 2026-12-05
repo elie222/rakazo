@@ -98,7 +98,7 @@ export type MobileSnapshot = Omit<
   activeRuns?: LiveThreadRun[];
   computer?: Pick<
     ComputerStatus,
-    "state" | "controlHolder" | "screenAvailable" | "mode" | "busyBotName"
+    "state" | "controlHolder" | "screenAvailable" | "mode" | "busyBotName" | "loadAvailable"
   >;
 };
 export function shouldApplyMobileThreadRefresh(input: {

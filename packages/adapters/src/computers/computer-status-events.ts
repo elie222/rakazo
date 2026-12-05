@@ -19,4 +19,8 @@ export async function announceComputerStatus(
       payload: { status },
     });
   }
+  // Sleep stores no new reading, so open meters read again and get none.
+  if (status === "suspended") {
+    await deps.events.publishSpaceChange?.(computer.spaceId, "computerLoad");
+  }
 }

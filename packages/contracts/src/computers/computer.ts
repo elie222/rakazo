@@ -60,6 +60,8 @@ export const ComputerStatusSchema = z.object({
   runsOnUserMachine: z.boolean().optional(),
   /** Set only while the user should see that the disk is nearly full. */
   diskFullPercent: z.number().int().min(0).max(100).optional(),
+  /** True while the computer can report its CPU and memory use, which `computer.load` reads. */
+  loadAvailable: z.boolean().optional(),
   /** True when other people share the Space, and with it this computer and its browser sign-ins. */
   shared: z.boolean().optional(),
   /** True when another person in the Space has control, so this viewer only watches. */
@@ -84,6 +86,14 @@ export function computerRepairBlocked(
 }
 
 export const COMPUTER_CONTROL_ALREADY_HELD = "COMPUTER_CONTROL_ALREADY_HELD";
+
+/** A computer's latest CPU and memory use; absent when it has no recent reading. */
+export const ComputerLoadSchema = z.object({
+  cpuPercent: z.number().int().min(0).max(100),
+  memUsedBytes: z.number().int().nonnegative(),
+  memTotalBytes: z.number().int().positive(),
+});
+export type ComputerLoad = z.infer<typeof ComputerLoadSchema>;
 
 /** A computer screen to load, and how its URL signs the viewer in. */
 export const ComputerScreenSchema = z.object({

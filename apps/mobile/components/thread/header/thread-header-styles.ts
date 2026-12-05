@@ -19,6 +19,10 @@ export function createThreadHeaderStyles() {
     titleCapsuleFill: {
       backgroundColor: tokens.glassFill,
     },
+    titleText: {
+      flexShrink: 1,
+      minWidth: 0,
+    },
     title: {
       // A long name gives way to the avatars beside it and ends in "…".
       flexShrink: 1,

@@ -5,6 +5,7 @@ import { botId } from "../rpc/inputs.js";
 import { SettingsScopeSchema } from "../settings-scope.js";
 import {
   ComputerHomeVersionSchema,
+  ComputerLoadSchema,
   ComputerProviderSettingsSchema,
   ComputerProviderUpdateSchema,
   ComputerReleaseReasonSchema,
@@ -66,6 +67,10 @@ export const computersRpc = {
       .input(z.object({ id: Id, workersStopped: z.literal(true) }))
       .output(z.object({ ok: z.literal(true) })),
     dismissUpdate: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+    /** The latest CPU and memory reading; read again on each `computerLoad` signal. */
+    load: oc.input(botId).output(ComputerLoadSchema.nullable()),
+    /** Says someone is looking at the load: a stale reading is taken again and signalled. */
+    watchLoad: oc.input(botId).output(z.object({ ok: z.literal(true) })),
     dismissDiskWarning: oc.input(botId).output(z.object({ ok: z.literal(true) })),
     /** Earlier saved copies of the computer's home, newest first. */
     homeVersions: oc.input(botId).output(z.array(ComputerHomeVersionSchema)),

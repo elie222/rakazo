@@ -488,6 +488,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     groupMembers,
     currentBotStatus,
     composingBots,
+    computerLoadAvailable:
+      snap?.computer?.state === "running" && snap.computer.loadAvailable === true,
     onShowPins: pins.show,
     onCleared: history.clear,
   });
