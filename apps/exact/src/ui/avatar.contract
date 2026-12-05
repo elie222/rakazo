@@ -10,11 +10,15 @@ component Avatar
     avatar: BotAvatar
     initial: string
     size: number
+  state failedPhoto = ""
+  action photoFailed(src: string, _message: string)
+    if src == avatar.photo
+      failedPhoto = src
   view
     box width=size height=size flex-shrink=0 aria-hidden="true"
-      if avatar.photo != ""
+      if avatar.photo != "" and avatar.photo != failedPhoto
         box width=size height=size border-radius=(size * 0.23) overflow="hidden"
-          image avatar.photo width=size height=size object-fit="cover" aria-hidden="true" testId="bot-avatar-photo"
+          image avatar.photo width=size height=size object-fit="cover" aria-hidden="true" error=photoFailed(avatar.photo) testId="bot-avatar-photo"
       else if avatar.path == ""
         box width=size height=size border-radius=(size / 2) display="flex" align-items="center"
           justify-content="center" background-color="secondary"
