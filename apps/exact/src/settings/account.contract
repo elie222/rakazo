@@ -47,6 +47,7 @@ component AccountPane
   derive changed = editing and draft.trim() != "" and draft.trim() != known.name
   derive renameError = replyError(renamed)
   derive canOpenSignIn = page.platform == "ios" or page.platform == "macos"
+  derive signInPlatform = canOpenSignIn ? page.platform : ""
   derive canSignInToDelete = security.deleteSignIn and canOpenSignIn and security.deleteWith != "fresh"
   derive dataError = match dataPage { case some(result) => result.error, case none => "" }
   derive dataUrl = match dataPage { case some(result) => result.url, case none => "" }
@@ -110,7 +111,7 @@ component AccountPane
         PasskeyList(items=passkeys.items, changed=passkeysChanged)
       if trusted.sites.length > 0
         TrustedSiteList(sites=trusted.sites, changed=sitesChanged)
-      ApiKeyList(revision=preferencesRevision)
+      ApiKeyList(revision=preferencesRevision, signInPlatform=signInPlatform)
       McpClientList(revision=preferencesRevision)
       SettingsSection(title="")
         link href="/artifacts" display="flex" align-items="center" gap=12 min-height="row.default"
@@ -129,7 +130,7 @@ component AccountPane
           text "Pages shared with you" flex=1
           image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
       SettingsSection(title="")
-        AccountExportRow(blocked=dataBusy, signInPlatform=(canOpenSignIn ? page.platform : ""))
+        AccountExportRow(blocked=dataBusy, signInPlatform=signInPlatform)
         ActionRow(label=(pending(importedBackup) ? "Importing…" : "Import account data"), destructive=false, busy=dataBusy, first=false,
           press=openImport, testId="account-import")
         if page.canOpenFiles

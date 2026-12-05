@@ -866,6 +866,31 @@ test "the Account section can confirm API key creation with an email code"
   clock data
   expect text "api-key-created" == "rkz_fixture_example"
 
+test "Account offers native sign-in again before creating an API key" on web, macos
+  prefer platform macos
+  answer fetch "https://rakazo.test/rpc/apiKeys/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/apiKeys/create" with 403 {"json":{"code":"IDENTITY_CONFIRMATION_REQUIRED","message":"Confirm it's you"}}
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":false,"passwordChangeEnabled":false,"freshOidcAuth":false,"ssoLinked":true,"emailDeletion":false,"sso":{"name":"Sample SSO"}}
+  answer fetch "https://rakazo.test/api/auth/sign-in/social" method POST with 400 {"message":"Sign-in is unavailable."}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/account"
+  clock data
+  clock settle
+  scroll "api-key-create"
+  tap "api-key-create"
+  type "api-key-name" "Reports"
+  tap "api-key-submit"
+  clock data
+  expect tree missing "api-key-created"
+  expect text "api-key-browser" == "Sign in again"
+  tap "api-key-browser"
+  clock data
+  expect text "api-key-error" == "Sign-in is unavailable."
+
 test "Desktop sidebar density hides chat previews and survives reload" on web
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
