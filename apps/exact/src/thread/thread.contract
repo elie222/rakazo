@@ -1,6 +1,7 @@
 // One chat: its transcript, kept current by the server's event stream, over a composer.
 use PageReplyOffer from "../pages/shapes.contract"
 use Reply, Time, Chat, Page from "../shapes.contract"
+use PagePreviewFrames from "./page-card.contract"
 use AutomaticReply from "./auto-read-aloud.contract"
 use EmptyState from "exact:content"
 use RoutineChatWebhookDialog, WebhookIdentityDestination from "./routine-chat-webhook.contract"
@@ -22,6 +23,7 @@ use CallProgress, VoiceCallControls, VoiceCallView from "./voice-call.contract"
 component ThreadPane
   members "./chart.contract"
   members "./routine-chat-webhook.contract"
+  members "./page-card.contract"
   members "./mcp-app-card.contract"
   members "./video-attachment.contract"
   members "./auto-read-aloud.contract"
@@ -44,7 +46,6 @@ component ThreadPane
     pinsRevision: number
     // Marked unread by hand while open: it stays unread until the chat is opened again.
     holdRead: bool
-    // A message to open the chat at, once per `jumpKey`; `jumped` says it was found or is gone.
     jump: string
     jumpKey: number
     jumped: action
@@ -68,6 +69,8 @@ component ThreadPane
     webhookIdentity: WebhookIdentityDestination
     webhookIdentityCanOpen: bool
     consumeWebhookIdentity: action
+    pagePreviewSpace: string
+    pagesRevision: number
     speechRosterRevision: number
     sendWithEnter: bool
     showToolActivity: bool
@@ -162,6 +165,7 @@ component ThreadPane
   derive shownRows = showingThread and current(requestPreviews) ? thread.rows.map(r => r.kind == "computer" ? Row(r, src=(match first(requestPreviews.filter(p => p.rowId == r.id)) { case some(p) => p.image, case none => "" })) : r) : showingThread or holdingPrevious ? thread.rows : []
   derive chartRows = showingThread and activeThreadKey == chatKey and page.visibilityState != "hidden" ? thread.rows.filter(r => r.kind == "chart" and chartInterest.chat == chatKey and chartInterest.rows.includes(r.id)).map(r => r.id) : []
   resource charts = chartFrames(kind, id, chartRows, chartTheme) with live.seq as shape ChartFrames else empty()
+  resource pagePreviews = pagePreviewFrames(shownChat.kind, shownChat.id, page.name, routeId, pagePreviewSpace, pagePreviewRows, chartTheme, pagesRevision) with `${pagesRevision}:${page.hasFocus}` as shape PagePreviewFrames else empty()
   resource mcpFrames = mcpAppFrames(kind, id, routeId, mcpRows, chartTheme, time.timeZone, page.platform, appViewport.pointer == "coarse" or page.platform == "ios") with live.seq as shape McpAppFrames else empty()
   state attachedPaths = []
   state attachedNames = []
@@ -232,7 +236,6 @@ component ThreadPane
   derive olderError = olderChat != chatKey ? "" : match older { case some(r) => r.error, case none => "" }
   derive fileError = fetchingChat != chatKey ? "" : match fetchedFile { case some(r) => r.error, case none => "" }
   derive shares = page.platform == "ios"
-
   // What the title and bubbles draw, so a renamed or recoloured chat is remembered as it now looks.
   derive chatLook = [chat.id, chat.name, chat.bubble, chat.initial, chat.more, chat.avatar.path, chat.avatar.color,
     chat.avatar.eye, `${chat.avatar.tilt}`].concat(chat.faces.map(f => `${f.avatar.path}${f.avatar.color}`)).join("\n")
@@ -240,12 +243,10 @@ component ThreadPane
     change(rememberChat)
   action rememberChat
     lastShownChat = chat
-
   task seen when showingThread and not holdRead and not thread.viewingHistory and not pending(visitOpened) key=`${chatKey}:${thread.latestMessageSeq}`
     change(markSeen)
   action markSeen
     send read = markRead(kind, id)
-
   task open when live.status == -1 and not pending(live) key=attempt
     after(1, again)
   // The stream ended: open it again. The data module re-reads the chat when it does.
@@ -613,7 +614,6 @@ component ThreadPane
     else if k == "Escape" and not e.isComposing
       closeFind()
       preventDefault()
-
   // An app or server card's sign-in: started here, opened in the browser, then asked after until it
   // finishes. It stays with the chat it was started in.
   state signingRow = ""
@@ -688,7 +688,7 @@ component ThreadPane
         for r in shownRows key=r.id
           Message(row=r, time=time, bubble=shownChat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
             setupMarks=setup, settingsTarget=(page.platform == "macos" ? "settings" : "_self"),
-            answer=answer, toggle=toggleSteps, chartFrames=(charts.chat == chatKey ? charts.items : []), chartVisible=chartVisible, appFrames=(shownMcpApps.chat == chatKey ? shownMcpApps.items : []), appVisible=mcpAppVisible, appPresentations=appPresentations, appMessage=hearMcpApp, appClosed=closeMcpApp, retryApp=retryMcpApp, retryingApp=pending(retriedMcpApp), retryCharts=retryCharts, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
+            answer=answer, toggle=toggleSteps, chartFrames=(charts.chat == chatKey ? charts.items : []), chartVisible=chartVisible, appFrames=(shownMcpApps.chat == chatKey ? shownMcpApps.items : []), appVisible=mcpAppVisible, appPresentations=appPresentations, appMessage=hearMcpApp, appClosed=closeMcpApp, retryApp=retryMcpApp, retryingApp=pending(retriedMcpApp), pageFrames=shownPagePreviews, pageVisible=pagePreviewVisible, retryCharts=retryCharts, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
             pointer=(page.platform != "ios" and (floatingTitle or page.platform == "macos")),
             marked=(r.id == marked), hoverMessage=hoverMessage, focusMessage=focusMessage, aimMessage=aimMessage, replyTo=replyTo,
             selectQuote=selectQuote(chatKey, r.id, r.quoteSource), jumpToQuote=jumpToMessage, viewPicture=viewPicture,

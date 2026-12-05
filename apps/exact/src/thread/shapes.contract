@@ -97,6 +97,7 @@ shape Row
   quotes: Quote[]
   reactions: string[]
   artifactId: string
+  artifactVersion: number
   skipModel: bool
   imageSkips: ImageSkip[]
   video: bool

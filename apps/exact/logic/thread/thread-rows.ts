@@ -89,6 +89,7 @@ export function blankRow(id: string, kind: string, at: number): Row {
     quoteSource: "",
     reactions: [],
     artifactId: "",
+    artifactVersion: 0,
     skipModel: false,
     imageSkips: [],
     video: false,
@@ -267,16 +268,18 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
       case "chart":
         rows.push({ ...blankRow(id, "chart", at), text: block.name });
         break;
-      case "page":
+      case "page": {
+        const superseded = pageCardSuperseded(reading.newestPages, message.id, block);
         rows.push({
           ...blankRow(id, "page", at),
           text: block.title,
-          note: pageCardSuperseded(reading.newestPages, message.id, block)
-            ? "Updated below"
-            : "Page",
+          note: superseded ? "Updated below" : "Page",
+          state: superseded ? "superseded" : "",
           artifactId: block.pageId,
+          artifactVersion: block.version,
         });
         break;
+      }
       case "steps":
         if (
           (reading.showToolActivity || reading.revealedToolMessage === message.id) &&
@@ -498,7 +501,7 @@ export function threadView(
     dismissable: viewerId ? dismissableAskMessageIds(snapshot, viewerId) : new Set(),
     answerShown: separateAskAnswers(messages as Parameters<typeof separateAskAnswers>[0]),
     newestPages: newestPageCards(
-      messages.map(({ id, blocks }) => ({ id, blocks: blocks as MessageBlock[] })),
+      snapshot.messages.map(({ id, blocks }) => ({ id, blocks: blocks as MessageBlock[] })),
     ),
     settled: thread.settled,
     showToolActivity,

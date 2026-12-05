@@ -156,6 +156,8 @@ component App
     webhookIdentity = identityForVaultVisit.webhook
     webhookIdentityCanOpen = vaultIdentityCanOpen
     consumeWebhookIdentity = consumeVaultIdentity
+    pagePreviewSpace
+    pagesRevision
     speechRosterRevision = signals.roster
     sendWithEnter
     setSendWithEnter
@@ -661,6 +663,8 @@ component App
     refresh inbox
   action openPage(id: string)
     nav = push(nav, path("pageView", id))
+  derive pagePreviewSpace = inbox.spaceId
+  derive pagesRevision = signals.pages
   derive pageReplyScope = `${sessionEpoch}:${inbox.spaceId}`
   state pageReplyOffer = PageReplyOffer(chat="", scope="", pageId="", title="", text="", revision=0)
   action offerPageReply(kind: string, id: string, pageId: string, title: string, text: string)

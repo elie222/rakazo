@@ -44,7 +44,7 @@ read aloud and its voice, check-ins, other bots), instructions and their history
 see it, its open work (added, completed, reopened) and its memory notes, export, clear conversation, archive and delete. A group chat's title opens its settings: rename it, change its members, or delete it. A bot's routines are listed beside its chat, where
 each pauses, resumes or is deleted, and opens in the same editor as the web's: its name, instruction,
 schedules and other triggers, model and thinking, Run now, Make a copy and its run history. A bot's or group's pages are listed in its settings (and beside a bot's chat on a window),
-where each opens, is renamed, pinned, shared or deleted; a page card in a chat opens it too. A page
+where each opens, is renamed, pinned, shared or deleted; a page card previews it in the chat and opens its latest version. A page
 shows in a sandboxed frame that keeps what its reader typed. Its sharing is only you, people added
 by email, or anyone with the link; its review takes comments on its sections, which are resolved,
 turned into a revision the bot drafts, previewed and published. Account settings list the pages
@@ -197,4 +197,4 @@ The Exact alpha builds with its own toolchain and is outside Rakazo's production
 ## Not here yet
 
 Voice and calls, meetings, push notifications while the app is closed, signing in or adding a passkey (an iPhone app may use one only for a domain that names it), sign-in providers on the web build (its page cannot receive the app's return link), choosing a plan during onboarding,
-translations, Android and Windows. In a transcript: computer cards and the import checklist are not drawn, and a page card shows no preview. A page's own reply, ask, copy and link buttons do nothing here. Files follow the server's attachment size setting up to just under 12 MiB, the Exact file reader's limit.
+translations, Android and Windows. In a transcript: computer cards and the import checklist are not drawn. Page previews open the page for scrolling. A page's own reply, ask, copy and link buttons do nothing here. Files follow the server's attachment size setting up to just under 12 MiB, the Exact file reader's limit.
