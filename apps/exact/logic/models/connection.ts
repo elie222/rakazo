@@ -182,10 +182,9 @@ function compatibleEndpoint(
   const preset = matchCompatibleEndpointPreset(compatibleEndpointPresets(read.catalog), baseUrl);
   const moved = !savedCompatibleEndpointMatches(baseUrl, read.credential?.baseUrl ?? "");
   const automatic = (moved && preset?.apiProtocol) || saved;
-  return {
-    preset,
-    apiProtocol: protocol === "auto" ? automatic : ModelApiProtocolSchema.parse(protocol),
-  };
+  const selected = ModelApiProtocolSchema.safeParse(protocol === "auto" ? automatic : protocol);
+  if (!selected.success) throw new Refusal("Choose a supported protocol.");
+  return { preset, apiProtocol: selected.data };
 }
 
 /** The sign-ins still waiting on their provider, so a cancel stops the wait before it saves. */

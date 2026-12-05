@@ -598,3 +598,25 @@ test "A hosted address pasted into a custom connection still requires a key"
   clock +500
   clock data
   expect enabled "connection-save"
+
+test "Correcting an address preserves the protocol chosen for the connection"
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["example-model"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/add/openai-compatible"
+  clock data
+  clock settle
+  type "connection-url" "https://models.example.test"
+  clock data
+  tap "connection-advanced"
+  tap "connection-protocol"
+  tap "connection-protocol-option-2"
+  type "connection-url" "https://models.example.test/v1"
+  clock +500
+  clock data
+  expect text "connection-protocol" == "Responses"
