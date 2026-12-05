@@ -32,6 +32,8 @@ const UPLOAD_ID = /^[0-9a-f-]{36}$/;
 const UPLOAD_WINDOW_SECONDS = 60 * 60;
 /** The most a direct upload may hold: 200 MiB. */
 export const DIRECT_UPLOAD_MAX_BYTES = 200 * 1024 * 1024;
+/** Unfinished uploads one person may have open at once, counting reservations and arrived files. */
+export const DIRECT_UPLOAD_MAX_OPEN = 8;
 
 /** Object contents are always sealed, even when plaintext database writes are enabled. */
 export class ObjectArtifactStore implements ArtifactStore {
@@ -63,6 +65,27 @@ export class ObjectArtifactStore implements ArtifactStore {
       // Scoped to the person, so nobody else can finish an upload they did not start.
       return `uploads/${context.spaceId}/${context.userId}/${uploadId}`;
     };
+    const reservationKey = (uploadId: string, context: AdapterContext) =>
+      `${stagingKey(uploadId, context)}.reserved`;
+    // Drop uploads older than the signing window, then refuse when this person already has enough open.
+    const reserveUpload = async (context: AdapterContext) => {
+      const prefix = `uploads/${context.spaceId}/${context.userId}/`;
+      const cutoff = Date.now() - UPLOAD_WINDOW_SECONDS * 1000;
+      const byId = new Map<string, { keys: string[]; newest: number }>();
+      for await (const object of storage.list(prefix)) {
+        const name = object.key.slice(prefix.length);
+        const id = name.endsWith(".reserved") ? name.slice(0, -".reserved".length) : name;
+        if (!UPLOAD_ID.test(id)) continue;
+        const entry = byId.get(id) ?? { keys: [], newest: 0 };
+        entry.keys.push(object.key);
+        entry.newest = Math.max(entry.newest, object.lastModified.getTime());
+        byId.set(id, entry);
+      }
+      const stale = [...byId.values()].filter((entry) => entry.newest < cutoff);
+      if (stale.length) await storage.delete(stale.flatMap((entry) => entry.keys));
+      if (byId.size - stale.length >= DIRECT_UPLOAD_MAX_OPEN)
+        throw new DirectUploadError("Too many unfinished uploads. Finish one, then try again.");
+    };
     return {
       maxBytes: DIRECT_UPLOAD_MAX_BYTES,
       begin: async (input, context) => {
@@ -73,29 +96,55 @@ export class ObjectArtifactStore implements ArtifactStore {
           input.size > DIRECT_UPLOAD_MAX_BYTES
         )
           throw new DirectUploadError("File size is outside the allowed range");
+        await reserveUpload(context);
         const uploadId = randomUUID();
-        const signed = await signUpload(stagingKey(uploadId, context), {
-          size: input.size,
-          contentType: input.mimeType,
-          expiresInSeconds: UPLOAD_WINDOW_SECONDS,
-        });
-        return {
-          uploadId,
-          ...signed,
-          expiresAt: new Date(Date.now() + UPLOAD_WINDOW_SECONDS * 1000).toISOString(),
-        };
+        const reserved = reservationKey(uploadId, context);
+        // The size lives with the reservation, so completion can require the file that arrived.
+        await storage.put(
+          reserved,
+          (async function* () {
+            yield Buffer.from(String(input.size));
+          })(),
+        );
+        try {
+          const signed = await signUpload(stagingKey(uploadId, context), {
+            size: input.size,
+            contentType: input.mimeType,
+            expiresInSeconds: UPLOAD_WINDOW_SECONDS,
+          });
+          return {
+            uploadId,
+            ...signed,
+            expiresAt: new Date(Date.now() + UPLOAD_WINDOW_SECONDS * 1000).toISOString(),
+          };
+        } catch (error) {
+          await bestEffort("delete unused upload", storage.delete([reserved]));
+          throw error;
+        }
       },
       finish: async (uploadId, context, options) => {
         context.signal.throwIfAborted();
         const staged = stagingKey(uploadId, context);
+        const reserved = reservationKey(uploadId, context);
         const info = await stat(staged);
-        if (!info) throw new DirectUploadError("The file did not arrive. Try uploading it again.");
+        if (!info)
+          throw new DirectUploadError(
+            "The file did not arrive. Try uploading it again.",
+            "missing",
+          );
+        let declared: number;
+        try {
+          declared = Number((await buffer(storage.get(reserved))).toString());
+        } catch {
+          declared = Number.NaN;
+        }
         const limit = Math.min(options.maxBytes, DIRECT_UPLOAD_MAX_BYTES);
-        if (info.size === 0 || info.size > limit) {
-          await storage.delete([staged]);
+        if (!Number.isSafeInteger(declared) || info.size !== declared || info.size > limit) {
+          await storage.delete([staged, reserved]);
           throw new DirectUploadError("The uploaded file is empty or too large");
         }
         const id = `object:${randomUUID()}`;
+        const sealedKey = this.key(id, context.spaceId);
         const key = await this.keys.current(context.spaceId);
         const hash = createHash("sha256");
         let size = 0;
@@ -103,20 +152,24 @@ export class ObjectArtifactStore implements ArtifactStore {
         async function* measured() {
           for await (const chunk of storage.get(staged)) {
             size += chunk.byteLength;
+            if (size > limit)
+              throw new DirectUploadError("The uploaded file is empty or too large");
             hash.update(chunk);
             yield chunk;
           }
+          if (size !== declared)
+            throw new DirectUploadError("The uploaded file is empty or too large");
         }
         try {
-          await storage.put(this.key(id, context.spaceId), sealArtifact(key, id, measured()));
+          await storage.put(sealedKey, sealArtifact(key, id, measured()));
         } catch (error) {
-          await bestEffort(
-            "delete unfinished upload",
-            storage.delete([this.key(id, context.spaceId)]),
-          );
+          await bestEffort("delete unfinished upload", storage.delete([sealedKey]));
+          if (error instanceof DirectUploadError)
+            await bestEffort("delete rejected upload", storage.delete([staged, reserved]));
           throw error;
         }
-        await storage.delete([staged]);
+        // A failed delete leaves the staged copy for the signing-window sweep. The sealed file is kept.
+        await bestEffort("delete finished upload", storage.delete([staged, reserved]));
         return { id, size, sha256: hash.digest("hex") };
       },
     };
@@ -140,20 +193,22 @@ export class ObjectArtifactStore implements ArtifactStore {
     return { id, hash: String(artifact.bytes.byteLength) };
   }
 
-  async get(id: string, context: AdapterContext) {
+  async *open(id: string, context: AdapterContext): AsyncGenerator<Uint8Array> {
     context.signal.throwIfAborted();
-    const bytes = await buffer(
-      openArtifact(
-        async (keyId) => {
-          const key = await this.keys.byId(keyId);
-          if (key.spaceId !== context.spaceId)
-            throw new ContentDecryptionError("Encrypted artifact belongs to another space");
-          return key;
-        },
-        id,
-        this.storage.get(this.key(id, context.spaceId)),
-      ),
+    yield* openArtifact(
+      async (keyId) => {
+        const key = await this.keys.byId(keyId);
+        if (key.spaceId !== context.spaceId)
+          throw new ContentDecryptionError("Encrypted artifact belongs to another space");
+        return key;
+      },
+      id,
+      this.storage.get(this.key(id, context.spaceId)),
     );
+  }
+
+  async get(id: string, context: AdapterContext) {
+    const bytes = await buffer(this.open(id, context));
     return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
 
@@ -174,6 +229,13 @@ export class DeploymentArtifactStore implements ArtifactStore {
   }
   get directUpload() {
     return this.object?.directUpload;
+  }
+  async *open(id: string, context: AdapterContext): AsyncGenerator<Uint8Array> {
+    if (id.startsWith("object:") && this.object?.open) {
+      yield* this.object.open(id, context);
+      return;
+    }
+    yield await this.get(id, context);
   }
   put(artifact: ArtifactPut, context: AdapterContext) {
     return (this.object ?? this.local).put(artifact, context);

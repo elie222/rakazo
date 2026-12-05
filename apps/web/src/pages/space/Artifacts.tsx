@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { Artifact, Bot } from "@rakazo/contracts";
-import { artifactPreviewKind } from "@rakazo/contracts";
+import { ATTACHMENT_MAX_BYTES, artifactPreviewKind } from "@rakazo/contracts";
 import type { ArtifactDateFilter } from "@rakazo/core";
 import {
   artifactTypeLabel,
@@ -65,7 +65,11 @@ import { WindowChrome } from "../../components/WindowChrome";
 import { takeInitialBootstrap } from "../../lib/bootstrap";
 import { useCopyText } from "../../lib/copy-text";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
-import { decodeArtifactBase64, downloadArtifactBytes } from "../../lib/pages/artifact-open";
+import {
+  decodeArtifactBase64,
+  downloadArtifactBytes,
+  downloadArtifactContent,
+} from "../../lib/pages/artifact-open";
 import { selectFilePreviewContents } from "../../lib/pages/file-preview-selection";
 import { useObjectUrl } from "../../lib/pages/use-object-url";
 import { desktopBridge } from "../../lib/platform/desktop";
@@ -123,6 +127,7 @@ export function ArtifactsPage() {
     () => listing.data?.pages.flatMap((page) => page.items) ?? null,
     [listing.data],
   );
+  const openItem = items?.find((item) => item.id === artifactId);
   const nextCursor = listing.data?.pages.at(-1)?.nextCursor ?? null;
   const loadingMore = listing.isFetchingNextPage;
   const loadError =
@@ -324,12 +329,21 @@ export function ArtifactsPage() {
                 empty={emptyState}
               />
             ) : null}
-            <PreviewPane
-              key={artifactId}
-              artifactId={artifactId}
-              maximized={maximized}
-              onToggleMaximize={() => setMaximized((value) => !value)}
-            />
+            {openItem && openItem.size > ATTACHMENT_MAX_BYTES ? (
+              <LargeArtifactPane
+                key={artifactId}
+                item={openItem}
+                maximized={maximized}
+                onToggleMaximize={() => setMaximized((value) => !value)}
+              />
+            ) : (
+              <PreviewPane
+                key={artifactId}
+                artifactId={artifactId}
+                maximized={maximized}
+                onToggleMaximize={() => setMaximized((value) => !value)}
+              />
+            )}
           </>
         ) : (
           <BrowsingPane
@@ -866,6 +880,64 @@ function ArtifactMimeIcon({ mimeType, small }: { mimeType: string; small?: boole
         </>
       )}
     </svg>
+  );
+}
+
+function LargeArtifactPane({
+  item,
+  maximized,
+  onToggleMaximize,
+}: {
+  item: ArtifactSummary;
+  maximized: boolean;
+  onToggleMaximize: () => void;
+}) {
+  const { t } = useLingui();
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const target = item.groupId
+    ? { groupId: item.groupId }
+    : item.botId
+      ? { botId: item.botId }
+      : null;
+  return (
+    <section aria-label={item.name} className="flex min-w-0 flex-1 flex-col">
+      <header className="flex items-center gap-3 border-b border-border px-6 py-3">
+        <p className="min-w-0 flex-1 truncate text-body-lg font-semibold">{item.name}</p>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            setDownloadError(null);
+            void downloadArtifactContent(target, item.id, item.name).catch(() => {
+              setDownloadError(t`Could not download ${item.name}. Try again.`);
+            });
+          }}
+        >
+          <Download className="me-1.5" size={15} strokeWidth={1.9} />
+          <Trans>Download</Trans>
+        </Button>
+        <IconTooltip label={maximized ? t`Show list` : t`Maximize`}>
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label={maximized ? t`Show list` : t`Maximize`}
+            onClick={onToggleMaximize}
+            className="text-muted-foreground"
+          >
+            {maximized ? (
+              <Minimize2 size={15} strokeWidth={1.9} />
+            ) : (
+              <Maximize2 size={15} strokeWidth={1.9} />
+            )}
+          </Button>
+        </IconTooltip>
+      </header>
+      {downloadError ? (
+        <Notice tone="error" className="m-5">
+          {downloadError}
+        </Notice>
+      ) : null}
+    </section>
   );
 }
 

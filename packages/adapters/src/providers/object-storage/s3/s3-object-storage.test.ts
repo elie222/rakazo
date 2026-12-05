@@ -553,7 +553,9 @@ describe("S3ObjectStorage signUpload", () => {
     const url = new URL(signed.url);
     expect(url.pathname).toBe("/test-bucket/deploy/uploads/s/u/1");
     expect(url.searchParams.get("X-Amz-Expires")).toBe("600");
-    expect(url.searchParams.get("X-Amz-SignedHeaders") ?? "").toContain("content-type");
+    const signedHeaders = (url.searchParams.get("X-Amz-SignedHeaders") ?? "").split(";");
+    expect(signedHeaders).toContain("content-type");
+    expect(signedHeaders).toContain("content-length");
     expect(signed.headers).toEqual({ "Content-Type": "video/mp4" });
     expect(signed.url).not.toContain("fake-secret-key");
   });

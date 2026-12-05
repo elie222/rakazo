@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   createArtifactStore,
   DeploymentArtifactStore,
+  DIRECT_UPLOAD_MAX_OPEN,
   ObjectArtifactStore,
 } from "./artifact-store-factory.js";
 import type { ArtifactKeys } from "./artifacts.js";
@@ -172,5 +173,54 @@ describe("direct uploads", () => {
     await expect(
       direct.begin({ size: 201 * 1024 * 1024, mimeType: "video/mp4" }, context()),
     ).rejects.toThrow(/outside/);
+    expect(storage.objects.size).toBe(0);
+  });
+
+  it("rejects a file whose size is not the one it was given", async () => {
+    const storage = signing(new MemoryObjectStorage());
+    const direct = new ObjectArtifactStore(storage, setup().keys).directUpload!;
+    const begun = await direct.begin({ size: 1000, mimeType: "video/mp4" }, context());
+    await storage.put(`uploads/space-1/user-1/${begun.uploadId}`, body(Buffer.alloc(500)));
+    await expect(direct.finish(begun.uploadId, context(), { maxBytes: 10_000 })).rejects.toThrow(
+      /too large/,
+    );
+    expect([...storage.objects.keys()].some((key) => key.startsWith("artifacts/"))).toBe(false);
+  });
+
+  it("stops sealing when the staged object grows past the declared size", async () => {
+    const storage = signing(new MemoryObjectStorage());
+    const realGet = storage.get.bind(storage);
+    storage.get = (key) =>
+      key.endsWith(".reserved")
+        ? realGet(key)
+        : (async function* () {
+            yield* realGet(key);
+            yield Buffer.alloc(10_000);
+          })();
+    const direct = new ObjectArtifactStore(storage, setup().keys).directUpload!;
+    const begun = await direct.begin({ size: 100, mimeType: "video/mp4" }, context());
+    await storage.put(`uploads/space-1/user-1/${begun.uploadId}`, body(Buffer.alloc(100, 3)));
+    await expect(direct.finish(begun.uploadId, context(), { maxBytes: 10_000 })).rejects.toThrow(
+      /too large/,
+    );
+    expect([...storage.objects.keys()].some((key) => key.startsWith("artifacts/"))).toBe(false);
+  });
+
+  it("refuses another upload while too many are unfinished, and drops expired ones", async () => {
+    const storage = signing(new MemoryObjectStorage());
+    const direct = new ObjectArtifactStore(storage, setup().keys).directUpload!;
+    const ids: string[] = [];
+    for (let index = 0; index < DIRECT_UPLOAD_MAX_OPEN; index += 1) {
+      ids.push((await direct.begin({ size: 10, mimeType: "video/mp4" }, context())).uploadId);
+    }
+    await expect(direct.begin({ size: 10, mimeType: "video/mp4" }, context())).rejects.toThrow(
+      /unfinished uploads/,
+    );
+    const expired = `uploads/space-1/user-1/${ids[0]}.reserved`;
+    storage.objects.get(expired)!.lastModified = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    await expect(
+      direct.begin({ size: 10, mimeType: "video/mp4" }, context()),
+    ).resolves.toMatchObject({ uploadId: expect.any(String) });
+    expect(storage.objects.has(expired)).toBe(false);
   });
 });

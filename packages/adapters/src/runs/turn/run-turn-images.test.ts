@@ -51,6 +51,34 @@ it("sends a PNG labeled as JPEG with its actual type on the current turn and in 
   ).toEqual([{ ...message, images }]);
 });
 
+it("does not read an image larger than the upload limit", async () => {
+  const get = vi.fn();
+  const deps = {
+    prisma: {
+      artifact: {
+        findMany: vi.fn(async () => [
+          { id: "art-1", storageKey: "stored-1", size: 11 * 1024 * 1024 },
+        ]),
+      },
+    },
+    artifacts: { get },
+  } as unknown as ExecutorDeps;
+  const blocks: MessageBlock[] = [
+    { kind: "image", artifactId: "art-1", mimeType: "image/png", name: "huge.png" },
+  ];
+  const context = {
+    operationId: "operation-1",
+    traceId: "trace-1",
+    spaceId: "space-1",
+    userId: "user-1",
+    botId: "bot-1",
+    runId: "run-1",
+    signal: new AbortController().signal,
+  };
+  expect(await loadCurrentTurnImages(deps, blocks, context)).toBeUndefined();
+  expect(get).not.toHaveBeenCalled();
+});
+
 let cachedOversizedPng: Promise<Buffer> | undefined;
 function oversizedPng(): Promise<Buffer> {
   cachedOversizedPng ??= (async () => {

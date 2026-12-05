@@ -269,6 +269,7 @@ export class S3ObjectStorage implements ObjectStorage {
     const { sdk, client } = await this.connect();
     const { getSignedUrl } = await import("@aws-sdk/s3-request-presigner");
     // The length and type are signed, so the browser can send only a body of that size.
+    // The browser sets Content-Length itself; script cannot, so it is not returned below.
     const url = await getSignedUrl(
       client,
       new sdk.PutObjectCommand({
@@ -277,7 +278,10 @@ export class S3ObjectStorage implements ObjectStorage {
         ContentLength: options.size,
         ContentType: options.contentType,
       }),
-      { expiresIn: options.expiresInSeconds, signableHeaders: new Set(["content-type"]) },
+      {
+        expiresIn: options.expiresInSeconds,
+        signableHeaders: new Set(["content-length", "content-type"]),
+      },
     );
     return { url, headers: { "Content-Type": options.contentType } };
   }

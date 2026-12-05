@@ -75,6 +75,8 @@ export async function loadCurrentTurnImages(
   for (const block of imageBlocks) {
     const row = byId.get(block.artifactId);
     if (!row || !isAttachmentImageMimeType(block.mimeType)) continue;
+    // Direct uploads can be far larger than a picture the model can take. Skip before reading.
+    if (row.size > (deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)) continue;
     try {
       const bytes = await deps.artifacts.get(row.storageKey, context);
       const prepared = await prepareImageForModel(bytes, block.mimeType);
