@@ -576,3 +576,25 @@ test "A custom address entered from a preset offers protocol selection"
   clock data
   expect text "connection-protocol" == "Anthropic Messages"
   expect enabled "connection-save"
+
+test "A hosted address pasted into a custom connection still requires a key"
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true,"endpointPresets":[{"name":"Hosted preset","baseUrl":"https://preset.example.test/v1","apiProtocol":"chat-completions","publicModels":true}]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["example-model"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/add/openai-compatible"
+  clock data
+  clock settle
+  type "connection-url" "https://preset.example.test"
+  clock +500
+  clock data
+  expect text "connection-model" == "example-model"
+  expect disabled "connection-save"
+  type "connection-key" "fixture-model-key"
+  clock +500
+  clock data
+  expect enabled "connection-save"

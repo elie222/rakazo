@@ -50,7 +50,7 @@ const NO_FORM: Form = {
   providerKey: "",
   credentialId: "",
   compatible: false,
-  preset: false,
+  presetUrls: [],
   baseUrl: "",
   apiProtocol: "auto",
   protocols: PROTOCOL_CHOICES,
@@ -193,6 +193,7 @@ async function cancelSignIn(store: Store, loginId: string, reason: "cancelled" |
 export const connectionSources: Pick<
   Sources,
   | "modelConnection"
+  | "modelEndpointPolicy"
   | "probeModels"
   | "connectModel"
   | "beginModelSignIn"
@@ -232,7 +233,9 @@ export const connectionSources: Pick<
       providerKey: key,
       credentialId: credential?.id ?? "",
       compatible,
-      preset: Boolean(preset),
+      presetUrls: compatible
+        ? compatibleEndpointPresets(catalog).map((entry) => entry.baseUrl)
+        : [],
       baseUrl: fields.baseUrl,
       apiProtocol: fields.apiProtocol,
       protocols: PROTOCOL_CHOICES,
@@ -278,6 +281,11 @@ export const connectionSources: Pick<
         : [],
     };
   },
+
+  modelEndpointPolicy: ([baseUrl, savedBaseUrl, hasKey, presets]) => ({
+    preset: presets.some((url) => savedCompatibleEndpointMatches(baseUrl, url)),
+    savedKey: hasKey && savedCompatibleEndpointMatches(baseUrl, savedBaseUrl),
+  }),
 
   // The models an OpenAI-compatible server lists, once its address (and key, where it needs one)
   // says enough to ask.

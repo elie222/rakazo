@@ -73,7 +73,7 @@ shape RoutingField
   label: string
 
 // A connection's own form. `providerKey` names the provider (and a hosted preset) it connects.
-// `compatible` is an OpenAI-compatible server, `preset` one of its hosted services.
+// `compatible` is an OpenAI-compatible server. `presetUrls` lists its hosted services.
 shape ConnectionForm
   loaded: bool
   error: string
@@ -81,7 +81,7 @@ shape ConnectionForm
   providerKey: string
   credentialId: string
   compatible: bool
-  preset: bool
+  presetUrls: string[]
   baseUrl: string
   apiProtocol: string
   protocols: Choice[]
@@ -106,6 +106,10 @@ shape ConnectionForm
   modelId: string
   models: Choice[]
   ownModels: Choice[]
+
+shape ModelEndpointPolicy
+  preset: bool
+  savedKey: bool
 
 // The models a compatible server lists, keyed by the form edit that asked.
 shape Probe
