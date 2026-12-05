@@ -18,7 +18,10 @@ import {
   returnBotMessageOutcome,
   returnDelegatedReplyQuietly,
 } from "../../messaging/bot-messages.js";
+import type * as TeamChatToolsModule from "../../messaging/team-chat/team-chat-tools.js";
+import { BROADCAST_TEAM_CHAT_REPLY } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import type * as ModelVisionModule from "../../models/model-vision.js";
+import type { RunContext } from "../assembly/run-context.js";
 import {
   GROUP_UNADDRESSED_REPLY_GUIDANCE,
   messagesModeReplyGuidance,
@@ -27,6 +30,7 @@ import { PEER_NOTHING_NEW_REPLY } from "../assembly/silent-reply.js";
 import type * as RunNotificationsModule from "../lifecycle/run-notifications.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
 import { userProgressClientNonce } from "../lifecycle/user-progress.js";
+import type { ToolCall } from "../tools/run-tool-gate.js";
 import { createJobReconciler } from "../wakeups/job-reconciler.js";
 import { createRunExecutor } from "./executor.js";
 
@@ -42,6 +46,26 @@ vi.mock("../../models/model-vision.js", async (importOriginal) => ({
   ...(await importOriginal<typeof ModelVisionModule>()),
   modelAcceptsImageInput: () => vision.seesImages,
 }));
+
+const teamChat = vi.hoisted(() => ({ offered: false, earlierBroadcast: false }));
+vi.mock("../../messaging/team-chat/team-chat-tools.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof TeamChatToolsModule>();
+  return {
+    ...actual,
+    teamChatRunCapabilities: async () => ({
+      broadcastReply: teamChat.offered,
+      messageLinks: false,
+      deleteOwnMessage: false,
+    }),
+    teamChatTools: {
+      ...actual.teamChatTools,
+      [BROADCAST_TEAM_CHAT_REPLY]: async (ctx: RunContext, call: ToolCall) => {
+        ctx.state.teamChatBroadcastSent = true;
+        return call.finish({ ok: true, message_id: "out-1" });
+      },
+    },
+  };
+});
 
 vi.mock("../lifecycle/run-notifications.js", async (importOriginal) => ({
   ...(await importOriginal<typeof RunNotificationsModule>()),
@@ -317,6 +341,7 @@ async function runTurn(
     agentSkill: { findMany: vi.fn(async () => []) },
     scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
     externalEffect: {
+      count: vi.fn(async () => (teamChat.earlierBroadcast ? 1 : 0)),
       findMany: vi.fn(async () => []),
       findFirst: vi.fn(async () => null),
       findUnique: vi.fn(async () => null),
@@ -2032,6 +2057,49 @@ describe("a stray NO_RESPONSE on runs that must reply", () => {
       expect(savedText(finalizeRun)).toBe(reply);
     },
   );
+
+  it("ends silently on the sentinel after the run shared its answer to the channel", async () => {
+    teamChat.offered = true;
+    try {
+      const { finalizeRun, append } = await runTurn("", false, undefined, [], "fyi", {
+        executeTools: true,
+        runtimeEvents: [
+          {
+            type: "tool",
+            name: BROADCAST_TEAM_CHAT_REPLY,
+            args: { message: "Shipped" },
+            executionId: "call-1",
+          },
+          { type: "text", text: "NO_RESPONSE" },
+          { type: "done", text: "NO_RESPONSE" },
+        ],
+      });
+      expect(savedText(finalizeRun)).toBe("");
+      const progress = append.mock.calls
+        .map(([event]) => event)
+        .filter((event) => event.type === "thread.progress");
+      expect(JSON.stringify(progress)).not.toContain("NO_RESPONSE");
+    } finally {
+      teamChat.offered = false;
+    }
+  });
+
+  it("ends silently on the sentinel when an attempt before a restart shared the answer", async () => {
+    teamChat.earlierBroadcast = true;
+    try {
+      const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+        trigger: "messaging",
+        directChat: true,
+        runtimeEvents: [
+          { type: "text", text: "NO_RESPONSE" },
+          { type: "done", text: "NO_RESPONSE" },
+        ],
+      });
+      expect(savedText(finalizeRun)).toBe("");
+    } finally {
+      teamChat.earlierBroadcast = false;
+    }
+  });
 
   it("leaves a sentinel-only user reply as it is today", async () => {
     const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {

@@ -114,6 +114,13 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
     message: string | PostableMarkdown,
     idempotencyKey: string,
   ) => Promise<{ id: string }>;
+  /**
+   * Posts a thread reply that also shows in the parent channel, for platforms with
+   * `broadcastReply`. `threadId` is the adapter's own.
+   */
+  postBroadcast?: (threadId: string, message: string | PostableMarkdown) => Promise<{ id: string }>;
+  /** A link that opens a message, for platforms with `messageLinks`; null when none is found. */
+  getMessageLink?: (threadId: string, handle: string) => Promise<string | null>;
   /** Group roster addresses from the raw inbound payload, excluding our line. */
   participants?: (raw: unknown) => string[];
   /**
@@ -314,12 +321,19 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
         retryAfterMs: null,
       });
     }
+    const { postBroadcast } = mounted.platform;
+    if (request.broadcastToChannel) {
+      if (attachment) throw permanentSendError("Broadcast replies do not support file attachments");
+      if (!mounted.platform.capabilities.broadcastReply || !postBroadcast)
+        throw permanentSendError("Platform does not support broadcasting thread replies");
+    }
     const text = outbound?.markdown ? { markdown: request.body } : request.body;
     try {
       const threadId = toAdapterThreadId(mounted, request.threadId);
       const postOnce = mounted.platform.postOnce;
-      const sent =
-        postOnce && request.idempotencyKey && !attachment
+      const sent = request.broadcastToChannel
+        ? await postBroadcast!(threadId, text)
+        : postOnce && request.idempotencyKey && !attachment
           ? await postOnce(threadId, text, request.idempotencyKey)
           : await mounted.chat
               .thread(threadId)
@@ -367,6 +381,43 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     // The Chat SDK adapter API takes no abort signal, so the underlying
     // request cannot be cancelled — but the caller's wait is still bounded.
     await raceWithSignal(sends[receipt](), context.signal);
+  }
+
+  async getMessageLink(
+    threadId: string,
+    handle: string,
+    context: AdapterContext,
+  ): Promise<string | null> {
+    const mounted = this.byProvider.get(providerOfThreadId(threadId));
+    const getMessageLink = mounted?.platform.getMessageLink;
+    if (!mounted?.platform.capabilities.messageLinks || !getMessageLink) return null;
+    await this.ensureInitialized();
+    context.signal.throwIfAborted();
+    try {
+      return await raceWithSignal(
+        getMessageLink(toAdapterThreadId(mounted, threadId), handle),
+        context.signal,
+      );
+    } catch (error) {
+      throw sendError(mounted.platform, error);
+    }
+  }
+
+  async deleteMessage(threadId: string, handle: string, context: AdapterContext): Promise<boolean> {
+    const mounted = this.byProvider.get(providerOfThreadId(threadId));
+    if (!mounted?.platform.capabilities.deleteOwnMessage) return false;
+    const { adapter } = mounted.platform;
+    await this.ensureInitialized();
+    context.signal.throwIfAborted();
+    try {
+      await raceWithSignal(
+        adapter.deleteMessage(toAdapterThreadId(mounted, threadId), handle),
+        context.signal,
+      );
+    } catch (error) {
+      throw sendError(mounted.platform, error);
+    }
+    return true;
   }
 
   async fetchThreadHistory(
@@ -794,6 +845,10 @@ export class MessagingSendError extends Error {
     this.permanent = options.permanent;
     this.retryAfterMs = options.retryAfterMs;
   }
+}
+
+function permanentSendError(message: string): MessagingSendError {
+  return new MessagingSendError(new Error(message), { permanent: true, retryAfterMs: null });
 }
 
 function sendError(platform: MessagingPlatform, error: unknown): MessagingSendError {

@@ -238,11 +238,16 @@ export function progressHeldForSilence(ctx: RunContext) {
 
 /** Text that may still become an allowed silent ending. */
 export function mayBeSilentEnding(
-  ctx: Pick<RunContext, "groupReplyOptional" | "allowSilentEmptyRun">,
+  ctx: Pick<RunContext, "groupReplyOptional" | "allowSilentEmptyRun"> & {
+    state?: Pick<RunContext["state"], "teamChatBroadcastSent">;
+  },
   text: string,
 ) {
   return (
-    ((ctx.groupReplyOptional || ctx.allowSilentEmptyRun) && couldBecomeNoResponse(text)) ||
+    ((ctx.groupReplyOptional ||
+      ctx.allowSilentEmptyRun ||
+      Boolean(ctx.state?.teamChatBroadcastSent)) &&
+      couldBecomeNoResponse(text)) ||
     (ctx.groupReplyOptional && isPlaceholderText(text))
   );
 }

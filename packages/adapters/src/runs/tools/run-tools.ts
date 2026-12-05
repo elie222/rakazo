@@ -12,6 +12,8 @@ import {
   meetingTranscriptArgs,
   READ_MEETING_TRANSCRIPT,
 } from "../../meetings/meeting-chat.tool-definition.js";
+import { teamChatTools } from "../../messaging/team-chat/team-chat-tools.js";
+import { BROADCAST_TEAM_CHAT_REPLY } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
 import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { personalCalendarTools } from "../../personal-calendar/personal-calendar.tool-definition.js";
@@ -83,6 +85,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(integrationTools),
   ...Object.entries(taskTools),
   ...Object.entries(messagingTools),
+  ...Object.entries(teamChatTools),
   ...Object.entries(secretTools),
   ...Object.entries(fleetTools),
   ["user_computer_list", userComputerList],
@@ -317,6 +320,13 @@ async function dispatchTool(
         byToolName: true,
       });
     }
+    // A replayed broadcast already answered in the channel, as a fresh one does.
+    if (
+      gate.replayed &&
+      request.name === BROADCAST_TEAM_CHAT_REPLY &&
+      (gate.result as { ok?: unknown } | null)?.ok === true
+    )
+      ctx.state.teamChatBroadcastSent = true;
     // A held call may still run and a replayed one already did, so neither read nothing.
     return logRefusal(gate.result, request.name);
   }
