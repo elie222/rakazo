@@ -1,4 +1,5 @@
 import { EmailEmulator, fetchAnonymousGitHubRepo } from "@rakazo/adapters";
+import { writeEmailCopyDir } from "@rakazo/auth/test-email-copy";
 import {
   INTEGRATION_CLAIMS_PATH,
   PLUGIN_SUBMISSION_PREVIEW_PATH,
@@ -73,13 +74,25 @@ function fakePrisma(users: Array<{ id: string; email: string; emailVerified: boo
       if (!row || !select?.integrationClaim) return row ?? null;
       return { integrationClaim: rows.find((claim) => claim.id === row.pageSubmissionId) ?? null };
     },
-    findUnique: async ({ where }: { where: { id?: string; confirmToken?: string } }) => {
+    findUnique: async ({
+      where,
+      include,
+    }: {
+      where: { id?: string; confirmToken?: string };
+      include?: { integrationClaim?: unknown };
+    }) => {
       const row = rows.find((candidate) =>
         where.confirmToken
           ? candidate.confirmToken === where.confirmToken
           : candidate.id === where.id,
       );
-      return row ? { ...row } : null;
+      if (!row) return null;
+      return include?.integrationClaim
+        ? {
+            ...row,
+            integrationClaim: rows.find((claim) => claim.id === row.pageSubmissionId) ?? null,
+          }
+        : { ...row };
     },
     create: async ({ data }: { data: Record<string, unknown> }) => {
       const row = stamp({
@@ -393,6 +406,31 @@ describe("reviewing submissions", () => {
       }),
     ]);
   });
+
+  it.each([
+    ["approved", "https://rakazo.com/integrations/acme-tickets/"],
+    ["pending", "https://rakazo.com/integrations/"],
+  ])(
+    "links to the right integration destination when the linked claim is %s",
+    async (status, url) => {
+      vi.stubEnv("EMAIL_COPY_DIR", writeEmailCopyDir({ "plugin-approved": true }));
+      const { deps, email, prisma, rows } = await submitted();
+      await routes(prisma).submit(claim);
+      rows[1]!.status = status;
+      rows[0]!.pageSubmissionId = rows[1]!.id;
+      preview.mockResolvedValue({
+        source: { gitUrl: "https://github.com/acme/plugins", subdir: "tickets" },
+        resolvedSha: SHA,
+        mcpServers: [],
+        skills: [{ name: "a" }],
+      });
+      await reviewPluginSubmission(deps, { id: "sub-1", decision: "approve" });
+      await vi.waitFor(() =>
+        expect(email.sent[0]?.text).toContain(`Test prompt ${valid.name} ${url}`),
+      );
+      vi.unstubAllEnvs();
+    },
+  );
 
   it("approves a plugin that leaves out a skill repeating a built-in one", async () => {
     const { deps, rows } = await submitted();

@@ -24,6 +24,7 @@ import type {
 import {
   INTEGRATION_CLAIM_CONFIRM_PATH,
   INTEGRATION_CLAIMS_PATH,
+  INTEGRATIONS_DIRECTORY_URL,
   IntegrationClaimInputSchema,
   integrationPageUrl,
   PLUGIN_SUBMISSION_PREVIEW_PATH,
@@ -467,7 +468,10 @@ export async function reviewPluginSubmission(
   input: PluginSubmissionReview,
   signal?: AbortSignal,
 ): Promise<PluginSubmission> {
-  const row = await deps.prisma.pluginSubmission.findUnique({ where: { id: input.id } });
+  const row = await deps.prisma.pluginSubmission.findUnique({
+    where: { id: input.id },
+    include: { integrationClaim: submissionRelations.integrationClaim },
+  });
   if (!row) throw new ORPCError("NOT_FOUND", { message: "Submission not found" });
   if (row.status !== "pending") throw new ORPCError("CONFLICT", { message: "Already reviewed" });
   let listing = {};
@@ -497,6 +501,11 @@ export async function reviewPluginSubmission(
   }
   const status = input.decision === "approve" ? "approved" : "rejected";
   const reason = input.decision === "reject" ? input.reason : null;
+  const claim = row.integrationClaim;
+  const integrationUrl =
+    claim?.status === "approved" && claim.claim
+      ? integrationPageUrl(claim.claim)
+      : INTEGRATIONS_DIRECTORY_URL;
   // During the preview another admin may decide or the author may resubmit; only the reviewed
   // version is decided, once.
   const decided = await deps.prisma.pluginSubmission.updateMany({
@@ -513,7 +522,14 @@ export async function reviewPluginSubmission(
       .catch(() => null)
       .then((author) =>
         pluginSubmissionReviewedEmail(
-          { email: row.email, name: row.name, status, reason, claim: row.claim !== null },
+          {
+            email: row.email,
+            name: row.name,
+            status,
+            reason,
+            claim: row.claim !== null,
+            integrationUrl,
+          },
           emailLocale(author?.locale),
         ),
       ),
