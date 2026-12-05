@@ -1,5 +1,6 @@
 // A chat's avatar, drawn from shared bot art. A chat with no avatar shows its initial.
 use BotAvatar, Chat, LabeledChoice from "../shapes.contract"
+use RosterAvatarPhoto from "../inbox/shapes.contract"
 
 fn avatarStyles(): LabeledChoice[] = [LabeledChoice(key="organic", label="Original"), LabeledChoice(key="rakazo", label="Rakazo")]
 
@@ -10,9 +11,21 @@ component Avatar
     avatar: BotAvatar
     initial: string
     size: number
+  inject
+    avatarPhotos: RosterAvatarPhoto[]
+  state failedPhoto = ""
+  derive resolvedPhoto = avatar.photo != "" or avatar.photoUrl == "" ? avatar.photo : match first(avatarPhotos.filter(photo => photo.url == avatar.photoUrl)) {
+    case some(photo) => photo.src, case none => ""
+  }
+  action photoFailed(src: string, _message: string)
+    if src == resolvedPhoto
+      failedPhoto = src
   view
     box width=size height=size flex-shrink=0 aria-hidden="true"
-      if avatar.path == ""
+      if resolvedPhoto != "" and resolvedPhoto != failedPhoto
+        box width=size height=size border-radius=(size * 0.23) overflow="hidden"
+          image resolvedPhoto width=size height=size object-fit="cover" aria-hidden="true" error=photoFailed(resolvedPhoto) testId="bot-avatar-photo"
+      else if avatar.path == ""
         box width=size height=size border-radius=(size / 2) display="flex" align-items="center"
           justify-content="center" background-color="secondary"
           text initial font-weight=600 font-size=(size * 0.4) color="foreground"

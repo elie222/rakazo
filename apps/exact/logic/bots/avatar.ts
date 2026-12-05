@@ -1,4 +1,4 @@
-import { BotAvatarSetSchema, resolveBotAvatarSet } from "@rakazo/contracts";
+import { BotAvatarSetSchema, isBotAvatarValue, resolveBotAvatarSet } from "@rakazo/contracts";
 import {
   avatarEyeRects,
   avatarIdentitySeed,
@@ -42,6 +42,8 @@ export function botAvatar(id: string, value: string, avatarSet?: string): BotAva
       eyes: avatarEyeRects(LOGO_AVATAR_EYES),
       color,
       eye: logoAvatarEyeInk(color),
+      photo: "",
+      photoUrl: "",
       tilt: 0,
       offset: LOGO_AVATAR_BODY_Y,
     };
@@ -58,6 +60,8 @@ export function botAvatar(id: string, value: string, avatarSet?: string): BotAva
       eyes: avatarEyeRects(SHIPPED_BOT_AVATAR_EYES),
       color,
       eye,
+      photo: "",
+      photoUrl: "",
       tilt: 0,
       offset: 0,
     };
@@ -69,6 +73,13 @@ export function botAvatar(id: string, value: string, avatarSet?: string): BotAva
     eyes: avatarEyeRects(ORGANIC_AVATAR_EYES),
     color,
     eye,
+    photo:
+      parsed.kind === "image" &&
+      !parsed.imageUrl.startsWith("/") &&
+      isBotAvatarValue(parsed.imageUrl)
+        ? parsed.imageUrl
+        : "",
+    photoUrl: parsed.kind === "image" && parsed.imageUrl.startsWith("/") ? parsed.imageUrl : "",
     tilt: organicAvatarEyeTilt(seed),
     offset: 0,
   };
@@ -80,6 +91,8 @@ export const NO_AVATAR: BotAvatar = {
   path: "",
   color: "",
   eye: "page",
+  photo: "",
+  photoUrl: "",
   tilt: 0,
   offset: 0,
 };

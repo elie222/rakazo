@@ -103,6 +103,7 @@ type RequestOptions = {
   timeout?: number;
   signal?: AbortSignal;
   headers?: Record<string, string>;
+  maxResponseBytes?: number;
 };
 
 function requestHeaders(store: Store, options: RequestOptions): Record<string, string> {
@@ -205,6 +206,9 @@ export async function serverRequest(
       headers: requestHeaders(store, options),
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
       ...(init.exactBodyTo ? { exactBodyTo: init.exactBodyTo } : {}),
+      ...(options.maxResponseBytes === undefined
+        ? {}
+        : { exactIndependentHttp: { maxResponseBytes: options.maxResponseBytes } }),
       exactTimeout: options.timeout ?? RPC_TIMEOUT_MS,
       ...(options.signal ? { signal: options.signal } : {}),
     });
