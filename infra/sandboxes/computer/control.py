@@ -282,6 +282,8 @@ def launch_spawn_poll_sec(argv):
 # empties or reuses its keys at any time, even while xdotool is typing with the keymap it read at
 # its start. Such a letter is placed here too. x11vnc's keys are the lowest empty ones, so xdotool
 # would still press x11vnc's copy; the service presses the key placed here by its keycode instead.
+# The same goes for a letter x11vnc put in the second group of a layout key for a person's press,
+# which xdotool would reach by locking group 2 while x11vnc may change it.
 # x11vnc puts a letter there as the keysym noVNC sends, which for most letters beyond Latin-1 is
 # their old X keysym, such as hebrew_aleph, and xdotool finds a key by the character it types, so
 # letters on keys are compared by character, not by keysym value.
@@ -357,7 +359,7 @@ def parse_keymap(text):
 
     Columns 3 and 4 are a key's second group, read as NoSymbol: a layout of one group repeats the
     first there, and x11vnc puts a person's letter there for one press and may change or clear it
-    at any time, so a letter there is never one to type with.
+    at any time, so a letter there is never one to type with (parse_second_groups reads them).
     """
     keymap = {}
     lowest = None
@@ -376,6 +378,21 @@ def parse_keymap(text):
     if lowest is None and keymap:
         lowest = min(keymap)
     return lowest, keymap
+
+
+def parse_second_groups(text):
+    """Columns 3 and 4 of `xmodmap -pk` output, a key's second group: {keycode: [keysym, ...]}.
+
+    xdotool finds a character on any group of any key and takes the lowest keycode, so a letter
+    x11vnc put in a key's second group shadows the key this service placed it on.
+    """
+    second = {}
+    for line in text.splitlines():
+        found = re.match(r"\s*(\d+)(?:\s|$)(.*)", line)
+        if found:
+            values = re.findall(r"(0x[0-9a-fA-F]+)\s*\(", found.group(2))
+            second[int(found.group(1))] = [int(value, 16) for value in values[2:4]]
+    return second
 
 
 def spare_keys(text):
@@ -457,8 +474,13 @@ def layout_characters(keymap, ours, spare):
     )
 
 
-def shadowed_characters(keymap, placed, spare):
-    """Characters off the layout on a key someone else added, which xdotool presses when lower."""
+def shadowed_characters(keymap, placed, spare, second=None):
+    """Characters off the layout that xdotool would press elsewhere when that key is lower.
+
+    Those on a key someone else added, and those in the second group (`second`, from
+    parse_second_groups) of a key this service did not place, such as x11vnc's letter for a
+    person's press: xdotool would lock group 2 for it, and x11vnc may change it meanwhile.
+    """
     ours = held_keys(keymap, placed)
     added = keysym_characters(
         keysym
@@ -466,7 +488,13 @@ def shadowed_characters(keymap, placed, spare):
         if keycode in spare and keycode not in ours
         for keysym in keysyms
     )
-    return added - layout_characters(keymap, ours, spare)
+    grouped = keysym_characters(
+        keysym
+        for keycode, keysyms in (second or {}).items()
+        if keycode not in ours
+        for keysym in keysyms
+    )
+    return (added | grouped) - layout_characters(keymap, ours, spare)
 
 
 def plan_typing(text, lowest, keymap, placed, reserve=KEYMAP_RESERVE, spare=frozenset()):
@@ -529,7 +557,8 @@ def read_keymap(env):
     )
     if result.returncode:
         raise RuntimeError("keymap unavailable")
-    return parse_keymap(result.stdout)
+    lowest, keymap = parse_keymap(result.stdout)
+    return lowest, keymap, parse_second_groups(result.stdout)
 
 
 def place_keys(changes, env):
@@ -554,7 +583,7 @@ def typing_plan(text, display, env):
     if all(ord(char) < 0x80 for char in text):
         return None
     try:
-        lowest, keymap = read_keymap(env)
+        lowest, keymap, second = read_keymap(env)
         if not keymap:
             return None
         spare = read_spare_keys(display)
@@ -562,7 +591,7 @@ def typing_plan(text, display, env):
         plan = plan_typing(text, lowest, keymap, placed, spare=spare)
         if plan is None:
             return None
-        return plan, held_keys(keymap, placed), shadowed_characters(keymap, placed, spare)
+        return plan, held_keys(keymap, placed), shadowed_characters(keymap, placed, spare, second)
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
         return None
 

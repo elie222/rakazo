@@ -2,8 +2,9 @@ Description: Send physical keys with their characters
  noVNC sends each PC key press as a QEMU extended key event (pseudo-encoding
  -258), the keysym together with the key's XT code, once the server confirms
  the event. With X11VNC_PHYSICAL_KEYS=chords or always, x11vnc confirms it
- (only with -xkb on evdev keycodes) and, while Control, Alt or Super is down
- and AltGr is not, presses the physical key for the shortcut: an ASCII letter
+ (only with -xkb on evdev keycodes, without -multiptr) and, while Control,
+ Alt or Super is down and AltGr is not, presses the physical key for the
+ shortcut: an ASCII letter
  on its US key with the Shift the person holds, any other character of a
  letter or digit key on that key in group 1, ASCII punctuation by keysym.
  So Ctrl+C is Ctrl+C whatever language the client's keyboard is set to.
@@ -12,7 +13,10 @@ Description: Send physical keys with their characters
  character put into group 2 of that key alone (one-level, or ALPHABETIC with
  both cases) and the group locked to 2 for that one press, inside a server
  grab. A character that group 1 of a key of the starting keymap has goes by
- keysym. No fill while X11VNC_KEYMAP_LOCK is held by someone else. Every key
+ keysym, and so does one whose other case is there. A key whose second
+ group is not x11vnc's own is never filled, nor is any for a key
+ keyboard() would drop. No fill while X11VNC_KEYMAP_LOCK is held by
+ someone else; a new fill is checked as the server applied it. Every key
  event x11vnc sends for a client locks group 1 (or 2) first, and the keysym
  lookup skips the second groups x11vnc filled. Modifiers, other typing and
  keys that are not safe (empty in the starting keymap, changed since or taken
@@ -28,7 +32,7 @@ Forwarded: no
 Last-Update: 2026-12-05
 ---
 diff --git a/src/keyboard.c b/src/keyboard.c
-index 789ee11..79cc234 100644
+index 789ee11..19cd05b 100644
 --- a/src/keyboard.c
 +++ b/src/keyboard.c
 @@ -49,6 +49,7 @@ so, delete this exception statement from your version.
@@ -149,7 +153,7 @@ index 789ee11..79cc234 100644
  	}
  	X_UNLOCK;
  }
-@@ -3271,6 +3286,1021 @@ int skip_cr_when_scaling(char *mode) {
+@@ -3271,6 +3286,1061 @@ int skip_cr_when_scaling(char *mode) {
  	}
  }
  
@@ -471,9 +475,14 @@ index 789ee11..79cc234 100644
 +static int physkeys_dev_id = -1;
 +
 +static int physkeys_usable(void) {
-+	/* the paths without -xkb use the core map; one client thread at a time */
++	/*
++	 * the paths without -xkb use the core map; one client thread at a
++	 * time; -multiptr types on each client's own keyboard device, whose
++	 * group physkeys_lock_press() does not lock
++	 */
 +	return physkeys_mode && dpy && ! raw_fb && xkb_present
-+	    && use_xkb_modtweak && use_modifier_tweak && ! use_threads;
++	    && use_xkb_modtweak && use_modifier_tweak && ! use_threads
++	    && ! use_multipointer;
 +}
 +
 +static KeySym physkeys_keysym(const char *name) {
@@ -665,12 +674,20 @@ index 789ee11..79cc234 100644
 +	return ks;
 +}
 +
-+/* whether group 1 of some key of the starting keymap has keysym */
++/*
++ * Whether group 1 of some key of the starting keymap has keysym, or the
++ * Latin 1 keysym of the same character (XConvertCase() gives the Unicode
++ * keysym of 'I' as the upper case of the Unicode dotless i).
++ */
 +static int physkeys_in_layout(KeySym keysym) {
 +	XkbDescPtr xkb = physkeys_xkb;
-+	KeySym *syms;
++	KeySym *syms, latin1 = keysym;
 +	int kc, lvl, width;
 +
++	if ((keysym >= 0x1000020 && keysym <= 0x100007e)
++	    || (keysym >= 0x10000a0 && keysym <= 0x10000ff)) {
++		latin1 = keysym & 0xff;
++	}
 +	for (kc = xkb->min_key_code; kc <= xkb->max_key_code && kc < 0x100;
 +	    kc++) {
 +		if (physkeys_snap[kc][0] == NoSymbol
@@ -683,7 +700,7 @@ index 789ee11..79cc234 100644
 +		syms = XkbKeySymsPtr(xkb, kc);
 +		width = XkbKeyGroupWidth(xkb, kc, XkbGroup1Index);
 +		for (lvl = 0; lvl < width; lvl++) {
-+			if (syms[lvl] == keysym) {
++			if (syms[lvl] == keysym || syms[lvl] == latin1) {
 +				return 1;
 +			}
 +		}
@@ -738,28 +755,28 @@ index 789ee11..79cc234 100644
 + * and Lock pick for a cased character, else 0), for one physical press.
 + * The key gets a second group with a one-level type for a caseless
 + * character (Hebrew), or ALPHABETIC with both cases for a cased one, so
-+ * Lock and Shift give the exact character.  1 when group 2 holds ks at
-+ * level, 0 when the fill was skipped: the character is in group 1 of some
-+ * key, the key has a second group that is not ours, it has actions, or
-+ * the keymap lock is busy.  Call with the X lock held, after
-+ * physkeys_map().
++ * Lock and Shift give the exact character.  1 when group 2 already holds
++ * ks at level, 2 when it was filled now, 0 when the fill was skipped: the
++ * character or its other case is in group 1 of some key, the key has a
++ * second group that is not ours, it has actions, or the keymap lock is
++ * busy.  Call with the X lock held, after physkeys_map().
 + */
 +static int physkeys_fill(KeyCode kc, KeySym ks, int level) {
 +	XkbDescPtr xkb = physkeys_xkb;
 +	XkbMapChangesRec changes;
 +	KeySym lower, upper, partner, *syms;
-+	int types[XkbNumKbdGroups], groups, width, cased, i;
++	int types[XkbNumKbdGroups], groups, width, cased, ours = 0, i;
 +
-+	if (physkeys_in_layout(ks)) {
-+		if (debug_keyboard) {
-+			rfbLog("physkeys: 0x%lx is in group 1 of a key, by "
-+			    "keysym\n", ks);
-+		}
-+		return 0;
-+	}
 +	physkeys_case(ks, &lower, &upper);
 +	cased = lower != upper;
 +	partner = ks == lower ? upper : lower;
++	if (physkeys_in_layout(ks) || (cased && physkeys_in_layout(partner))) {
++		if (debug_keyboard) {
++			rfbLog("physkeys: 0x%lx or 0x%lx is in group 1 of a key, "
++			    "by keysym\n", ks, partner);
++		}
++		return 0;
++	}
 +	groups = XkbKeyNumGroups(xkb, kc);
 +	if (groups == 2) {
 +		/* a fill to use again, checked against the server */
@@ -769,11 +786,20 @@ index 789ee11..79cc234 100644
 +		    || (width > 1 && syms[width + (1 - level)] == partner))) {
 +			return 1;
 +		}
++		/*
++		 * ours only while it still holds what we put there: a keymap
++		 * change since (setxkbmap us,ru) gave the key a group of its
++		 * own.  physkeys_filled[] stays set, so the keysym path still
++		 * never presses the key for its group 2.
++		 */
++		ours = physkeys_filled[kc] && physkeys_fill_sym[kc] != NoSymbol
++		    && (syms[width] == physkeys_fill_sym[kc] || (width > 1
++		    && syms[width + 1] == physkeys_fill_sym[kc]));
 +	}
-+	if (groups < 1 || groups > 2 || (groups == 2 && ! physkeys_filled[kc])) {
++	if (groups < 1 || groups > 2 || (groups == 2 && ! ours)) {
 +		if (debug_keyboard) {
-+			rfbLog("physkeys: keycode %d has %d groups, not filled\n",
-+			    (int) kc, groups);
++			rfbLog("physkeys: keycode %d has %d groups, not ours, "
++			    "not filled\n", (int) kc, groups);
 +		}
 +		return 0;
 +	}
@@ -834,7 +860,7 @@ index 789ee11..79cc234 100644
 +	keymap_settle_pending = 1;
 +	keymap_settle();
 +	physkeys_unlock();
-+	return 1;
++	return 2;
 +}
 +
 +/*
@@ -845,7 +871,7 @@ index 789ee11..79cc234 100644
 +static int physkeys_typing(rfbKeySym keysym, KeyCode phys,
 +    unsigned int mods, KeyCode *kc) {
 +	KeySym lower, upper;
-+	int level = 0;
++	int level = 0, filled;
 +
 +	/* chords mode; a dead key or IME press, which keyboard() drops */
 +	if (physkeys_mode != 2 || keysym == NoSymbol || ! physkeys_map()) {
@@ -865,7 +891,9 @@ index 789ee11..79cc234 100644
 +		/* ALPHABETIC: Shift or Lock, not both, is level 2 */
 +		level = ! (mods & ShiftMask) != ! (mods & LockMask);
 +	}
-+	if (! physkeys_fill(phys, (KeySym) keysym, level)) {
++	filled = physkeys_fill(phys, (KeySym) keysym, level);
++	/* a new fill is checked as the server applied it, not as we sent it */
++	if (! filled || (filled == 2 && ! physkeys_map())) {
 +		return PK_KEYSYM;
 +	}
 +	if (physkeys_sym(phys, 1, mods) != (KeySym) keysym) {
@@ -957,6 +985,21 @@ index 789ee11..79cc234 100644
 +	physkeys_lock_press(kc, group, (Bool) down);
 +}
 +
++/*
++ * Whether keyboard() would let a key of cl through to the X server: its
++ * gates run before physkeys_path() may change the keymap for the key.
++ */
++static int physkeys_gates_open(rfbClientPtr cl) {
++	allowed_input_t input;
++
++	if (threads_drop_input || unixpw_in_progress || view_only
++	    || pipeinput_fh != NULL || pipeinput_int) {
++		return 0;
++	}
++	get_allowed_input(cl, &input);
++	return input.keystroke != 0;
++}
++
 +/* one QEMU extended key event from a client */
 +static void physkeys_key(rfbClientPtr cl, struct physkeys_client *pc,
 +    rfbBool down, rfbKeySym keysym, unsigned int qnum) {
@@ -973,7 +1016,8 @@ index 789ee11..79cc234 100644
 +		path = pc->path[slot];
 +		kc = pc->kc[slot];
 +		group = pc->group[slot];
-+	} else if (slot >= 0 && down && physkeys_usable()) {
++	} else if (slot >= 0 && down && physkeys_usable()
++	    && physkeys_gates_open(cl)) {
 +		X_LOCK;
 +		path = physkeys_path(keysym, (unsigned int) slot, &kc);
 +		X_UNLOCK;
@@ -1171,7 +1215,7 @@ index 789ee11..79cc234 100644
  /*
   * key event handler.  See the above functions for contortions for
   * running under -modtweak.
-@@ -3611,6 +4641,20 @@ void keyboard(rfbBool down, rfbKeySym keysym, rfbClientPtr client) {
+@@ -3611,6 +4681,20 @@ void keyboard(rfbBool down, rfbKeySym keysym, rfbClientPtr client) {
  		return;
  	}
  

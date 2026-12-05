@@ -17,6 +17,7 @@ import argparse
 import ctypes
 import ctypes.util
 import fcntl
+import importlib.util
 import os
 import shutil
 import signal
@@ -57,6 +58,7 @@ XK = {
     "hebrew_shin": 0xCF9,
     "Cyrillic_ef": 0x6C6,
     "Cyrillic_EF": 0x6E6,
+    "U0131": 0x1000131,  # dotless i, whose upper case in Xlib is the Unicode keysym of 'I'
     "space": 0x20,
     "comma": 0x2C,
     "F5": 0xFFC2,
@@ -497,6 +499,29 @@ def ctrl_qemu(rfb, keysym, qnum):
     rfb.key(XK["Control_L"], False)
 
 
+def expect_group1_path(downs):
+    """x11vnc's -debug_keyboard log shows each (qnum, keysym, keycode) press went physically in group 1.
+
+    The keysym path lands on the same key for these, so only the log tells the two apart.
+    """
+    lines = ENV.log_lines("physkeys: down qnum")
+    for qnum, keysym, keycode in downs:
+        want = f"physkeys: down qnum {qnum:#x} keysym {keysym:#x} path 1 keycode {keycode}"
+        expect(any(line.endswith(want) for line in lines), f"no '{want}' in the log: {lines[-4:]}")
+
+
+def load_control():
+    """control.py from beside this script, with its keymap files in this case's folder."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "control.py")
+    spec = importlib.util.spec_from_file_location("rakazo_control", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.KEYMAP_ORIGINAL = os.path.join(ENV.dir, "keymap-original-{}")
+    module.KEYMAP_PLACED = os.path.join(ENV.dir, "keymap-placed-{}")
+    module.KEYMAP_LOCK = os.path.join(ENV.dir, "keymap-lock-{}")
+    return module
+
+
 # ---------------------------------------------------------------- cases
 
 
@@ -730,6 +755,7 @@ def case_us_typing_group1(rfb, rec):
     expect(small == [(38, 0, 0, XK["a"])], f"'a' gave {fmt(small)}")
     expect(big == [(38, 0, ShiftMask, XK["A"])], f"Shift + 'A' gave {fmt(big)}")
     expect(not rec.filled(38), f"KeyA filled: {ENV.key_line(38)}")
+    expect_group1_path([(0x1E, XK["a"], 38), (0x1E, XK["A"], 38)])
 
 
 def case_russian_case_exact(rfb, rec):
@@ -785,6 +811,7 @@ def case_space_digits_fkeys_arrows(rfb, rec):
     got = rec.presses()
     expect(got == [(kc, 0, 0, keysym) for keysym, _q, kc in keys], f"gave {fmt(got)}")
     expect(not any(rec.filled(kc) for _ks, _q, kc in keys), "a key was filled")
+    expect_group1_path([(qnum, keysym, kc) for keysym, qnum, kc in keys])
 
 
 def case_phone_letter_after_fill(rfb, rec):
@@ -810,6 +837,54 @@ def case_bot_after_hebrew(rfb, rec):
     got = rec.presses()
     expect(got == [(61, 0, 0, XK["slash"]), (59, 0, 0, XK["comma"])], f"xdotool type '/,' gave {fmt(got)}")
     expect(rec.group() == 0, f"group {rec.group() + 1} at the end")
+
+
+def case_bot_types_filled_letter_on_its_own_key(rfb, rec):
+    # x11vnc's ש in KeyA's group 2 is the lowest key xdotool finds for ש: the control service's
+    # typing must press the key it placed ש on, in group 1, and never x11vnc's fill
+    shin_on_key_a(rfb, rec)
+    control = load_control()
+    expect(control.KEYSYM_TO_UTF32, "no libxkbcommon: control.py cannot read hebrew_shin as ש")
+    control.run_control_argv(["env", f"DISPLAY={DISPLAY}", "xdotool", "type", "--clearmodifiers", "--", "ש"], DISPLAY)
+    got = typed(rec.presses())
+    expect(len(got) == 1 and got[0][0] != 38 and got[0][1] == 0 and control.keysym_character(got[0][3]) == "ש",
+           f"the bot's ש gave {fmt(got)}; KeyA: {ENV.key_line(38)}")
+    expect(rec.group() == 0, f"group {rec.group() + 1} at the end")
+
+
+def case_foreign_second_group_kept(rfb, rec):
+    # KeyA's group 2 was x11vnc's, then a keymap change gave KeyA a second group of its own
+    shin_on_key_a(rfb, rec)
+    ENV.xmodmap("-e", "keycode 38 = a A Cyrillic_ef Cyrillic_EF")
+    rec.presses()
+    expect(rec.level1(38, 1) == XK["Cyrillic_ef"], f"KeyA's group 2 is {rec.level1(38, 1):#x} after xmodmap")
+    rfb.tap(XK["hebrew_shin"], 0x1E)
+    got = rec.presses()
+    expect(rec.level1(38, 1) == XK["Cyrillic_ef"], f"KeyA's group 2 was overwritten: {ENV.key_line(38)}")
+    expect(len(got) == 1 and got[0][0] != 38 and got[0][1:] == (0, 0, XK["hebrew_shin"]),
+           f"shin gave {fmt(got)}")
+
+
+def case_case_partner_on_layout_by_keysym(rfb, rec):
+    # ı's upper case in Xlib is 'I', which KeyI has: group 2 must never get it, so ı goes by keysym
+    rfb.tap(XK["U0131"], 0x17)
+    got = rec.presses()
+    expect(len(got) == 1 and got[0][0] != 31 and got[0][1:] == (0, 0, XK["U0131"]), f"ı on KeyI gave {fmt(got)}")
+    expect(not rec.filled(31), f"KeyI filled: {ENV.key_line(31)}")
+
+
+def case_no_keyboard_input_no_fill(rfb, rec):
+    # -input M: the client may move the mouse only; its key press changes no key
+    rfb.tap(XK["hebrew_shin"], 0x1E)
+    got = rec.presses()
+    expect(got == [], f"shin from a client without keyboard input gave {fmt(got)}")
+    expect(not rec.filled(38), f"KeyA filled: {ENV.key_line(38)}")
+
+
+def case_multiptr_not_confirmed(rfb, rec):
+    # -multiptr: each client types on its own keyboard device, whose group x11vnc does not lock
+    expect(not rfb.confirmed(1.0), "x11vnc confirmed -258 with -multiptr")
+    expect(ENV.log_lines("physical keys need"), f"no 'physical keys need' line: {ENV.log_tail(6)}")
 
 
 def lock_held(path):
@@ -841,10 +916,12 @@ def case_fill_waits_for_bot_lock(rfb, rec):
 
 
 def case_interleaved_bot_no_group2(rfb, rec):
+    # without the grab, another client saw group 2 once in 75125 reads with 50 presses each
+    taps = 400
     errors = []
 
     def bot():
-        for _ in range(50):
+        for _ in range(taps):
             try:
                 ENV.xdotool("key", "slash")
             except Exception as e:  # noqa: BLE001
@@ -868,20 +945,20 @@ def case_interleaved_bot_no_group2(rfb, rec):
     threads = [threading.Thread(target=bot), threading.Thread(target=watcher)]
     for thread in threads:
         thread.start()
-    for _ in range(50):
+    for _ in range(taps):
         rfb.tap(XK["hebrew_shin"], 0x1E)
-        time.sleep(0.01)
+        time.sleep(0.005)
     threads[0].join()
     done.set()
     threads[1].join()
-    got = rec.presses(1.0)
+    got = rec.presses(2.0)
     expect(not errors, f"xdotool: {errors[:3]}")
     expect(seen["reads"] > 100 and not seen["group2"], f"another client saw group 2 in {seen['group2']} of {seen['reads']} reads")
     slashes = [p for p in got if p[0] == 61 or p[3] == XK["slash"]]
     shins = [p for p in got if p not in slashes]
-    expect(len(slashes) == 50 and all(p == (61, 0, 0, XK["slash"]) for p in slashes),
+    expect(len(slashes) == taps and all(p == (61, 0, 0, XK["slash"]) for p in slashes),
            f"{len(slashes)} slashes, wrong: {fmt([p for p in slashes if p != (61, 0, 0, XK['slash'])][:5])}")
-    expect(len(shins) == 50 and all(p == (38, 1, 0, XK["hebrew_shin"]) for p in shins),
+    expect(len(shins) == taps and all(p == (38, 1, 0, XK["hebrew_shin"]) for p in shins),
            f"{len(shins)} shins, wrong: {fmt([p for p in shins if p != (38, 1, 0, XK['hebrew_shin'])][:5])}")
     expect(rec.group() == 0, f"group {rec.group() + 1} at the end")
 
@@ -973,6 +1050,7 @@ def case_numpad_follows_numlock(rfb, rec):
     expect(on == [(87, 0, Mod2Mask, XK["KP_1"])], f"KP_1 with NumLock gave {fmt(on)}")
     expect(off == [(87, 0, 0, XK["KP_End"])], f"KP_End without NumLock gave {fmt(off)}")
     expect(not rec.filled(87), f"KP_1 filled: {ENV.key_line(87)}")
+    expect_group1_path([(0x4F, XK["KP_1"], 87), (0x4F, XK["KP_End"], 87)])
 
 
 def case_mapping_notify_arrives(rfb, rec):
@@ -1003,6 +1081,7 @@ CASES = {
         "release_same_path",
         "repeat_into_chord_keeps_path",
         "stale_ctrl_not_trusted",
+        "multiptr_not_confirmed",
     ],
 }
 CASES["always"] = [c for c in CASES["chords"] if c != "chords_leaves_typing"] + [
@@ -1014,6 +1093,10 @@ CASES["always"] = [c for c in CASES["chords"] if c != "chords_leaves_typing"] + 
     "phone_letter_after_fill",
     "shared_punct_not_filled",
     "bot_after_hebrew",
+    "bot_types_filled_letter_on_its_own_key",
+    "foreign_second_group_kept",
+    "case_partner_on_layout_by_keysym",
+    "no_keyboard_input_no_fill",
     "fill_waits_for_bot_lock",
     "interleaved_bot_no_group2",
     "release_after_refill",
@@ -1023,10 +1106,15 @@ CASES["always"] = [c for c in CASES["chords"] if c != "chords_leaves_typing"] + 
     "numpad_follows_numlock",
     "mapping_notify_arrives",
 ]
-# cases that read x11vnc's -debug_keyboard log
+# extra x11vnc arguments: -debug_keyboard for the cases that read its log
 CASE_ARGS = {
     "release_after_refill": ["-debug_keyboard"],
     "auto_repeat_fills_once": ["-debug_keyboard"],
+    "us_typing_group1": ["-debug_keyboard"],
+    "space_digits_fkeys_arrows": ["-debug_keyboard"],
+    "numpad_follows_numlock": ["-debug_keyboard"],
+    "no_keyboard_input_no_fill": ["-input", "M"],
+    "multiptr_not_confirmed": ["-multiptr"],
 }
 
 

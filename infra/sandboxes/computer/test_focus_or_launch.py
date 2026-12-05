@@ -1355,6 +1355,7 @@ class TypePlacedKeysTest(unittest.TestCase):
         # x11vnc's letter on the key's second group is never typed with; it counts as missing.
         self.assertNotIn("ש", control.layout_characters(keymap, {}, set()))
         self.assertIn("a", control.layout_characters(keymap, {}, set()))
+        self.assertEqual(control.parse_second_groups(text), {38: [0xCF9, 0]})
 
     def test_keys_already_on_the_keymap_need_nothing(self):
         fake = FakeKeymap(empty={93, 97})
@@ -1479,6 +1480,16 @@ class TypePlacedKeysTest(unittest.TestCase):
         # xdotool matches keys by character, so it would press x11vnc's lower key for א.
         self.assertEqual(fake.pressed, [[0x10005D0]])
         self.assertEqual([argv[6] for argv, _ in fake.typed], ["ב"])
+
+    def test_a_letter_in_a_second_group_x11vnc_filled_is_pressed_on_the_key_placed_here(self):
+        fake = FakeKeymap(empty={93, 97, 103, 120, 132, 149})
+        fake.keys[38] = [0x61, 0x41, 0x10005E9, 0]  # x11vnc's ש in KeyA's group 2, for a person's press
+        self.write_snapshot({93, 97, 103, 120, 132, 149})
+        self.type(fake, "aש")
+        self.assertEqual(fake.changes, [{149: 0x10005E9}])
+        # xdotool would lock group 2 and press KeyA, the lowest key with ש, which x11vnc may change.
+        self.assertEqual(fake.pressed, [[0x10005E9]])
+        self.assertEqual([argv[6] for argv, _ in fake.typed], ["a"])
 
     def test_a_layout_key_holding_an_old_keysym_counts_as_its_letter(self):
         fake = FakeKeymap(empty={93, 97, 103, 120})
