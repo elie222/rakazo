@@ -15,8 +15,14 @@ picks the provider and `PI_DEFAULT_MODEL` the model:
 | `openrouter` (default) | `OPENROUTER_API_KEY` | `anthropic/claude-haiku-5.5` |
 | `anthropic`            | `ANTHROPIC_API_KEY`  | `claude-sonnet-5`            |
 | `deepseek`             | `DEEPSEEK_API_KEY`   | `deepseek-flash`             |
+| `google`               | `GEMINI_API_KEY`     | `gemini-4-hydrogen`          |
 
 Pick a vision-capable model so screenshot computer tools stay available.
+
+Use a [Google AI Studio API key](https://ai.google.dev/gemini-api/docs/api-key) for `google`.
+This is the Gemini API, not the [Antigravity CLI](#antigravity-cli) sign-in or its subscription.
+To use Gemini on only one bot, connect Google in **Settings → Models**, then choose the connected
+Gemini model in that bot’s **Model** setting instead of changing the deployment default.
 
 A provider that authenticates from the host needs no key: for Amazon Bedrock with an ECS task,
 IRSA or EC2 instance role, opt in with `PI_DEFAULT_CREDENTIALS=host` and set

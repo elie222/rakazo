@@ -13,8 +13,14 @@
 | `openrouter`（默认）  | `OPENROUTER_API_KEY` | `anthropic/claude-haiku-5.5` |
 | `anthropic`           | `ANTHROPIC_API_KEY`  | `claude-sonnet-5`            |
 | `deepseek`            | `DEEPSEEK_API_KEY`   | `deepseek-flash`             |
+| `google`              | `GEMINI_API_KEY`     | `gemini-4-hydrogen`          |
 
 请选择支持视觉的模型，这样截图计算机工具才能保持可用。
+
+使用 [Google AI Studio API 密钥](https://ai.google.dev/gemini-api/docs/api-key?hl=zh-cn) 连接 `google`。
+这是 Gemini API，不使用 [Antigravity CLI](#antigravity-cli) 的登录或订阅额度。
+如果只想让一个机器人使用 Gemini，可以在 **Settings → Models** 连接 Google，
+再到该机器人的 **Model** 设置选择 Gemini，无需修改部署默认模型。
 
 通过宿主机认证的提供商不需要密钥：Amazon Bedrock 配合 ECS 任务、IRSA 或 EC2 实例角色时，用 `PI_DEFAULT_CREDENTIALS=host` 显式启用，并设置 `PI_DEFAULT_PROVIDER=amazon-bedrock`、`PI_DEFAULT_MODEL` 和 `AWS_REGION`。使用实例角色时，请保留[计算机出站限制（英文）](../self-host-docker-computers.md#restricted-computer-egress)，防止机器人计算机从元数据端点读取角色凭据。
 
