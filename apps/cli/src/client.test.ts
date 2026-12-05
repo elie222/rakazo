@@ -27,9 +27,9 @@ describe("readEvents", () => {
     ]);
   });
 
-  it("yields the last event when the stream ends without a blank line", async () => {
+  it("ends the last event at EOF without a blank line and drops a cut-off line", async () => {
     const events = [];
-    for await (const event of readEvents(streamOf("data: [DONE]"))) events.push(event);
+    for await (const event of readEvents(streamOf('data: [DONE]\ndata: {"cho'))) events.push(event);
     expect(events).toEqual([{ event: "message", data: "[DONE]" }]);
   });
 });

@@ -8,13 +8,8 @@ export async function* readEvents(
   let buffer = "";
   let event = "message";
   let data: string[] = [];
-  // A trailing blank line flushes an event the server closed the stream on without ending.
-  const text = (async function* () {
-    for await (const chunk of body) yield decoder.decode(chunk, { stream: true });
-    yield `${decoder.decode()}\n\n`;
-  })();
-  for await (const piece of text) {
-    buffer += piece;
+  for await (const chunk of body) {
+    buffer += decoder.decode(chunk, { stream: true });
     let newline = buffer.indexOf("\n");
     while (newline !== -1) {
       const line = buffer.slice(0, newline).replace(/\r$/, "");
@@ -28,4 +23,6 @@ export async function* readEvents(
       else if (line.startsWith("event:")) event = line.slice(6).trim();
     }
   }
+  // A stream closed without the blank line still ends its event; a cut-off last line is dropped.
+  if (data.length) yield { event, data: data.join("\n") };
 }
