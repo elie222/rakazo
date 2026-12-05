@@ -247,6 +247,8 @@ describe("McpOAuthDefaultClientSettings", () => {
     const { settings: defaults, store } = settings({ ciphertext: "v1" });
     store.load.mockRejectedValueOnce(new Error("cannot decrypt"));
     expect(await defaults.load()).toEqual({});
+    // So a refresh never takes the missing client for a removed one and drops the grant.
+    expect(defaults.intact()).toBe(false);
   });
 
   it("fails while the store is down rather than reading no saved clients", async () => {

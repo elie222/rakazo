@@ -78,4 +78,12 @@ test("an admin adds an OAuth client every user's MCP servers can sign in with", 
   await expect(block.getByText("auth.example.test")).toBeVisible();
   await expect(block.getByRole("button", { name: "Add client" })).toBeVisible();
   await captureScreenshot(page, testInfo, "mcp-default-clients");
+  // Editing opens the saved client; its secret never comes back, only that one is saved.
+  await block.getByRole("button", { name: "Edit client for auth.example.test" }).click();
+  await expect(block.getByLabel("Client ID")).toHaveValue("fake-client");
+  await expect(block.getByLabel("Client secret (optional)")).toHaveValue("");
+  await expect(block.getByLabel("Client secret (optional)")).toHaveAttribute(
+    "placeholder",
+    "Saved",
+  );
 });

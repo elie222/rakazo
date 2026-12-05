@@ -191,12 +191,18 @@ export interface McpOAuthDefaultClientSource {
   load(): Promise<McpOAuthDefaultClients>;
   /** The secrets of the defaults read so far, for redaction where no read can wait. */
   secrets(): string[];
+  /** Whether the last read saw every saved default, so a missing one was really removed. */
+  intact(): boolean;
 }
 
 export function fixedMcpOAuthDefaultClients(
   clients: McpOAuthDefaultClients = {},
 ): McpOAuthDefaultClientSource {
-  return { load: async () => clients, secrets: () => defaultClientSecrets(clients) };
+  return {
+    load: async () => clients,
+    secrets: () => defaultClientSecrets(clients),
+    intact: () => true,
+  };
 }
 
 /**
@@ -206,6 +212,7 @@ export function fixedMcpOAuthDefaultClients(
 export class McpOAuthDefaultClientSettings implements McpOAuthDefaultClientSource {
   /** Every saved secret read here, so one rotated while in use stays redacted. */
   private readonly seen = new Set<string>();
+  private unreadable = false;
   private reading?: Promise<McpOAuthDefaultClients>;
 
   constructor(
@@ -222,6 +229,7 @@ export class McpOAuthDefaultClientSettings implements McpOAuthDefaultClientSourc
     });
     if (!row) return undefined;
     let clients: McpOAuthDefaultClients = {};
+    this.unreadable = false;
     try {
       clients = parseMcpOAuthDefaultClients(
         await this.store.load(row.ciphertext, MCP_OAUTH_DEFAULT_CLIENTS_RECORD),
@@ -232,6 +240,7 @@ export class McpOAuthDefaultClientSettings implements McpOAuthDefaultClientSourc
       if (error instanceof SecretStoreUnavailableError) throw error;
       // Every user's servers read this, so a copy that can never be read means no defaults rather
       // than failing them all, and an admin can still save over it. Only the class is logged.
+      this.unreadable = true;
       getLogger().warn("mcp_default_clients.unreadable", {
         "error.name": error instanceof Error ? error.name : typeof error,
       });
@@ -248,6 +257,10 @@ export class McpOAuthDefaultClientSettings implements McpOAuthDefaultClientSourc
         this.reading = undefined;
       });
     return this.reading;
+  }
+
+  intact(): boolean {
+    return !this.unreadable;
   }
 
   secrets(): string[] {

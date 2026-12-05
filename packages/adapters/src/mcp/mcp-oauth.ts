@@ -1289,13 +1289,18 @@ async function requestRefresh(
   allowPrivateEndpoint: boolean,
   defaultClients: McpOAuthDefaultClients,
   mcpEndpoint: string | null,
+  /** The saved defaults were all read, so a missing client was removed, not misread. */
+  defaultsIntact: boolean,
 ): Promise<OAuthTokens> {
   const discovery = material.oauth?.discoveryState;
   const clientInformation = resolveClientInformation(material, defaultClients, mcpEndpoint);
   if (!discovery?.authorizationServerUrl) throw new Error("MCP OAuth state cannot refresh");
   // Only an admin removing the default client that signed this grant in leaves it without one:
   // the grant can never renew, so it is dropped and the user signs in again.
-  if (!clientInformation) throw new InvalidGrantError("The OAuth client was removed");
+  if (!clientInformation) {
+    if (defaultsIntact) throw new InvalidGrantError("The OAuth client was removed");
+    throw new Error("MCP OAuth state cannot refresh");
+  }
   return refreshAuthorization(discovery.authorizationServerUrl, {
     metadata: discovery.authorizationServerMetadata,
     clientInformation,
@@ -1933,6 +1938,7 @@ export class McpOAuthBroker {
                     this.allowPrivateEndpoint,
                     defaultClients,
                     endpoint,
+                    this.defaultClients.intact(),
                   ),
                 };
                 grant.obtainedAt = Date.now();

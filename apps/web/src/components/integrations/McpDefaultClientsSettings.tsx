@@ -11,7 +11,7 @@ import {
 } from "@rakazo/ui-web";
 import { Disclosure } from "@rakazo/ui-web/components/ui/disclosure";
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { mcpOAuthRedirectUri } from "../../lib/integrations/mcp-connect";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -114,6 +114,25 @@ export function McpDefaultClientsSettings() {
                   {client.servers.map(host).join(", ")}
                 </div>
               </div>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="text-muted-foreground"
+                aria-label={t`Edit client for ${host(client.issuer)}`}
+                disabled={save.pending}
+                onClick={() =>
+                  setDraft({
+                    issuer: client.issuer,
+                    clientId: client.clientId,
+                    clientSecret: "",
+                    servers: client.servers.join("\n"),
+                    scope: client.scope ?? "",
+                    authorizationParams: client.authorizationParams ?? "",
+                  })
+                }
+              >
+                <Pencil />
+              </Button>
               <Button
                 variant="ghost"
                 size="icon-sm"
