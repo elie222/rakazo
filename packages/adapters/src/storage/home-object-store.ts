@@ -67,7 +67,8 @@ export interface StoredHome {
   key: DataKey;
 }
 
-export type MountedHomeCheckpoint = { lease: HeldLease; at: Date };
+type MountedHomeCheckpoint = { lease: HeldLease; at: Date; screenGeneration: number };
+type FencedHomePublication = MountedHomeCheckpoint & { writeProposal: () => Promise<string> };
 
 /** The database side of stored homes: one row per home, deleted with its computer. */
 export interface AgentHomeRecords {
@@ -84,7 +85,7 @@ export interface AgentHomeRecords {
     storageId: string,
     from: string | null,
     to: string,
-    checkpoint?: MountedHomeCheckpoint & { writeProposal: () => Promise<string> },
+    checkpoint?: FencedHomePublication,
   ): Promise<boolean>;
   /** Forgets the versions no longer kept and returns their revisions, never the current one. */
   prune(homeKey: string, storageId: string, now: Date): Promise<string[]>;
@@ -452,7 +453,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       sealArtifact(
         stored.key,
         sealedId(stored.storageId, revision),
-        tap(packHome(home, this.limits, this.saveLimits), digest),
+        tap(packHome(home, this.limits, this.saveLimits), digest, signal),
       ),
     );
     const discard = () => this.storage.delete([key]).catch(() => undefined);
@@ -461,13 +462,13 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         await discard();
         throw error;
       });
-    // Publish the proposal atomically before the UPDATE. The API and worker share this
-    // marker, so either can recover a lost reply without replacing the mounted directory.
-    const cachedSave = !options.source && !options.checkpoint;
-    const previous = cachedSave ? await this.localRevision(botId) : undefined;
+    // Publish the shared marker before the revision commits so either process can recover a
+    // lost reply without replacing the mounted directory.
+    const unfencedCacheSave = !options.source && !options.checkpoint;
+    const previous = unfencedCacheSave ? await this.localRevision(botId) : undefined;
     const proposal = JSON.stringify({ version: 1, storageId: stored.storageId, base, revision });
     const writeProposal = () => super.writeRevision(botId, proposal);
-    if (cachedSave) await writeProposal();
+    if (unfencedCacheSave) await writeProposal();
     // Only a confirmed refusal discards the upload. An error may hide a committed update, so
     // that object is left for the sweep, which keeps whatever revision the home points at.
     const advanced = await this.records
@@ -491,7 +492,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         throw error;
       });
     if (!advanced) {
-      if (cachedSave && (await this.localRevision(botId)) === proposal) {
+      if (unfencedCacheSave && (await this.localRevision(botId)) === proposal) {
         // A confirmed refusal is an ordinary stale cache again. A previous proposal
         // matching the base was confirmed by the pre-save read; otherwise it still
         // represents an uncertain save and must keep protecting the live files.
@@ -744,7 +745,7 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     storageId: string,
     from: string | null,
     to: string,
-    checkpoint?: MountedHomeCheckpoint & { writeProposal: () => Promise<string> },
+    checkpoint?: FencedHomePublication,
   ) {
     const row = await this.updateKeepingClaim(
       "record an agent home's saved revision",
@@ -752,7 +753,7 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
       {
         homeStorageId: storageId,
         homeStorageRevision: from,
-        ...(checkpoint && { state: "running" }),
+        ...(checkpoint && { state: "running", screenGeneration: checkpoint.screenGeneration }),
       },
       {
         homeStorageRevision: to,
@@ -919,8 +920,13 @@ function keyLocation(computerId: string, storageId: string): ContentLocation {
   return { table: "computers", column: "homeStorageKey", rowId: computerId, owner: storageId };
 }
 
-async function* tap<T extends Uint8Array>(source: AsyncIterable<T>, hash: Hash): AsyncGenerator<T> {
+async function* tap<T extends Uint8Array>(
+  source: AsyncIterable<T>,
+  hash: Hash,
+  signal?: AbortSignal,
+): AsyncGenerator<T> {
   for await (const chunk of source) {
+    signal?.throwIfAborted();
     hash.update(chunk);
     yield chunk;
   }

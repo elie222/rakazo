@@ -55,6 +55,7 @@ interface ComputerRow {
   restorePending?: boolean;
   homeRevision?: string;
   homeRevisionAt?: Date | null;
+  screenGeneration?: number;
 }
 
 interface VersionRow {
@@ -441,6 +442,7 @@ describe("ObjectAgentHomeStore", () => {
     );
     rows[0]!.kind = "docker";
     rows[0]!.state = "running";
+    rows[0]!.screenGeneration = 1;
     await mkdir(store.pathFor("bot-1"), { recursive: true });
     const file = path.join(store.pathFor("bot-1"), "a.txt");
     await writeFile(file, "old");
@@ -455,6 +457,7 @@ describe("ObjectAgentHomeStore", () => {
     const checkpoint = (value: number) => ({
       lease: { key: "test-checkpoint", fence: value, signal: context.signal },
       at: new Date(value),
+      screenGeneration: 1,
     });
     const stale = store.revise("bot-1", checkpoint(1));
     try {
