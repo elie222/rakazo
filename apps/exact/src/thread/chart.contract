@@ -1,19 +1,19 @@
 use IconButton, SmallButton from "../ui/buttons.contract"
 use ChartFrame, Row from "./shapes.contract"
 
-shape ChartInterest
+shape ViewerInterest
   chat: string
   rows: string[]
 
 members ThreadPane
-  state chartInterest = ChartInterest(chat="", rows=[])
-  action chartVisible(rowId: string, visible: bool)
-    let rows = chartInterest.chat == chatKey ? chartInterest.rows : []
+  state viewerInterest = ViewerInterest(chat="", rows=[])
+  action viewerVisible(rowId: string, visible: bool)
+    let rows = viewerInterest.chat == chatKey ? viewerInterest.rows : []
     if visible and not rows.includes(rowId)
       // A virtualized row can unmount before it reports leaving the viewport.
-      chartInterest = ChartInterest(chat=chatKey, rows=rows.concat([rowId]).slice(-16))
+      viewerInterest = ViewerInterest(chat=chatKey, rows=rows.concat([rowId]).slice(-16))
     else if not visible and rows.includes(rowId)
-      chartInterest = ChartInterest(chat=chatKey, rows=rows.filter(r => r != rowId))
+      viewerInterest = ViewerInterest(chat=chatKey, rows=rows.filter(r => r != rowId))
   mutation chartRuntimeRetried as shape bool then reloadCharts
   action retryCharts
     if not pending(chartRuntimeRetried)

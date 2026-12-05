@@ -1,12 +1,13 @@
 // One row of a transcript: a day stamp, a bubble, a note, a card, or the bot at work.
 use Time from "../shapes.contract"
-use ChartFrame, Row, SetupMarks from "./shapes.contract"
+use ChartFrame, McpAppFrame, McpAppPresentation, Row, SetupMarks from "./shapes.contract"
 use AskCard, StepsLine, TableCard, PageCard from "./cards.contract"
 use PictureRow, FileRow from "./attachments.contract"
 use VideoAttachment, VideoPreview from "./video-attachment.contract"
 use DraftCard, HelperCard, CloudCard, UndoCard, ConnectCard, PeerChip, SetupCard from "./rich-cards.contract"
 use Avatar from "../ui/avatar.contract"
 use MessageQuotes from "./quote-selection.contract"
+use McpAppCard from "./mcp-app-card.contract"
 use ChartCard from "./chart.contract"
 use ComputerRequestCard from "./computer-request.contract"
 
@@ -22,6 +23,10 @@ component Message
     busy: bool
     chartFrames: ChartFrame[]
     chartVisible: action
+    appFrames: McpAppFrame[]
+    appPresentations: McpAppPresentation[]
+    appMessage: action
+    appClosed: action
     retryCharts: action
     answer: action
     toggle: action
@@ -115,15 +120,17 @@ component Message
                 ConnectCard(row=row, busy=busy, signing=(signing == row.id), answer=answer, signIn=signIn)
             if pointer and row.messageId != ""
               MessageActions(row=row, shown=hovered, aimMessage=aimMessage, replyTo=replyTo)
-        else if row.kind == "ask" or row.kind == "form" or row.kind == "steps" or row.kind == "table" or row.kind == "chart"
+        else if row.kind == "ask" or row.kind == "form" or row.kind == "steps" or row.kind == "table" or row.kind == "chart" or row.kind == "app"
           // A message of cards alone carries its actions on its first card.
           row align-items="center" gap=6 hover=hoverMessage(row.messageId)
             focusin=focusMessage(row.messageId, true) focusout=focusMessage(row.messageId, false)
             contextmenu=aimMessage(row.messageId, row.copy, row.reactable) contextPopover=(row.messageId == "" ? "" : "message-menu")
             // A question card takes the width it would beside nothing, which its own 100% cannot say here.
-            column flex-shrink=1 min-width=0 width=(row.kind == "ask" or row.kind == "form" ? "26.25rem" : row.kind == "chart" ? "34.5rem" : "auto") max-width=(pointer and row.messageId != "" ? "calc(100% - 96px)" : "100%")
+            column flex-shrink=1 min-width=0 width=(row.kind == "ask" or row.kind == "form" ? "26.25rem" : row.kind == "chart" or row.kind == "app" ? "34.5rem" : "auto") max-width=(pointer and row.messageId != "" ? "calc(100% - 96px)" : "100%")
               if row.kind == "chart"
                 ChartCard(row=row, frames=chartFrames, visible=chartVisible, retry=retryCharts)
+              else if row.kind == "app"
+                McpAppCard(row=row, frames=appFrames, presentations=appPresentations, visible=chartVisible, hear=appMessage, closed=appClosed)
               else if row.kind == "ask" or row.kind == "form"
                 AskCard(row=row, busy=busy, nativeSwitch=nativeSwitch, answer=answer)
               else if row.kind == "steps"

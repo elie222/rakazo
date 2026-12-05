@@ -1,0 +1,110 @@
+use Viewport from "../shapes.contract"
+use McpAppAnswer, McpAppFrame, McpAppLink, McpAppPresentation, McpComposerOffer, Row from "./shapes.contract"
+
+members ThreadPane
+  resource appViewport = exactViewport() as shape Viewport
+  derive mcpRows = showingThread and activeThreadKey == chatKey and page.visibilityState != "hidden" and viewerInterest.chat == chatKey ? thread.rows.filter(r => r.kind == "app" and viewerInterest.rows.includes(r.id)).map(r => r.id) : []
+  state appPresentations: McpAppPresentation[] = []
+  state pendingAppLink = McpAppLink(rowId="", frame="", url="")
+  state appOffer = McpComposerOffer(chat="", rowId="", frame="", text="")
+  state appOfferRevision = 0
+  mutation appHeard as shape McpAppAnswer queue then onAppReply
+  state appContextQueue: McpAppFrame[] = []
+  derive appContextFrames = mcpFrames.chat == chatKey ? mcpFrames.items.filter(f => f.wire != "") : []
+  derive appContextKey = appContextFrames.map(f => `${f.id}:${f.wire}`).join("\n")
+  task queueAppContext when activeThreadKey == chatKey and appContextKey != "" key=appContextKey
+    after(1, keepAppContext)
+  action keepAppContext
+    appContextQueue = appContextFrames
+  derive nextAppContext = match first(appContextQueue) { case some(frame) => frame, case none => McpAppFrame(rowId="", id="", file="", wire="") }
+  task forwardAppContext when activeThreadKey == chatKey and nextAppContext.id != "" key=nextAppContext.id
+    after(1, sendAppContext)
+  action sendAppContext
+    if mcpFrames.chat == chatKey and mcpFrames.items.map(f => f.id).includes(nextAppContext.id)
+      postMessage(nextAppContext.wire, nextAppContext.id)
+    appContextQueue = appContextQueue.slice(1)
+  action hearMcpApp(rowId: string, frame: string, text: string)
+    if activeThreadKey == chatKey and mcpRows.includes(rowId) and mcpFrames.items.map(f => f.id).includes(frame)
+      send appHeard = readMcpAppMessage(kind, id, routeId, rowId, frame, text, page.hasFocus)
+  action onAppReply
+    match appHeard
+      case some(answer)
+        if activeThreadKey == chatKey and mcpFrames.chat == chatKey and mcpRows.includes(answer.rowId) and mcpFrames.items.map(f => f.id).includes(answer.frame)
+          if answer.wire != ""
+            postMessage(answer.wire, answer.frame)
+          let previous = match first(appPresentations.filter(v => v.frame == answer.frame)) { case some(v) => v, case none => McpAppPresentation(frame=answer.frame, height=0, started=false, failed=false) }
+          if answer.started or answer.height > 0 or answer.failed
+            let next = McpAppPresentation(frame=answer.frame, height=(answer.height > 0 ? answer.height : previous.height), started=(previous.started or answer.started), failed=(previous.failed or answer.failed))
+            appPresentations = appPresentations.filter(v => v.frame != answer.frame and mcpFrames.items.map(f => f.id).includes(v.frame)).concat([next])
+          if answer.link != "" and pendingAppLink.url == ""
+            pendingAppLink = McpAppLink(rowId=answer.rowId, frame=answer.frame, url=answer.link)
+            showModal("mcp-app-link")
+          if answer.text != ""
+            appOffer = McpComposerOffer(chat=chatKey, rowId=answer.rowId, frame=answer.frame, text=answer.text)
+            appOfferRevision = appOfferRevision + 1
+      case none
+        clearAppReply()
+  action clearAppReply
+    appHeard = none
+  task acceptAppText when appOffer.text != "" and appOffer.chat == chatKey and activeThreadKey == chatKey and draftRestored and not pending(sent) key=appOfferRevision
+    after(1, addAppText)
+  action addAppText
+    if appOffer.chat == chatKey and activeThreadKey == chatKey and mcpRows.includes(appOffer.rowId) and mcpFrames.items.map(f => f.id).includes(appOffer.frame)
+      edit(draft.trim() == "" ? appOffer.text : `${draft}\n\n${appOffer.text}`)
+      focus("composer")
+    appOffer = McpComposerOffer(chat="", rowId="", frame="", text="")
+  task expireAppLink when pendingAppLink.url != "" and (activeThreadKey != chatKey or not mcpRows.includes(pendingAppLink.rowId) or not mcpFrames.items.map(f => f.id).includes(pendingAppLink.frame)) key=pendingAppLink.frame
+    after(1, dismissAppLink)
+  action dismissAppLink
+    close("mcp-app-link")
+  action confirmAppLink
+    if pendingAppLink.url != "" and activeThreadKey == chatKey and mcpRows.includes(pendingAppLink.rowId) and mcpFrames.items.map(f => f.id).includes(pendingAppLink.frame)
+      openURL(pendingAppLink.url)
+  action clearAppLink
+    pendingAppLink = McpAppLink(rowId="", frame="", url="")
+  action closeMcpApp(rowId: string, frame: string)
+    if pendingAppLink.frame == frame
+      close("mcp-app-link")
+    if frame != "" and mcpFrames.items.map(f => f.id).includes(frame)
+      viewerVisible(rowId, false)
+
+component McpAppCard
+  props
+    row: Row
+    frames: McpAppFrame[]
+    presentations: McpAppPresentation[]
+    visible: action
+    hear: action
+    closed: action
+  state near = false
+  derive frame = match first(frames.filter(f => f.rowId == row.id)) { case some(f) => f, case none => McpAppFrame(rowId="", id="", file="", wire="") }
+  derive opened = match first(presentations.filter(v => v.frame == frame.id)) { case some(v) => v, case none => McpAppPresentation(frame="", height=0, started=false, failed=false) }
+  derive title = row.text.trim() == "" ? "App" : row.text
+  action observe(event: IntersectionObserverEntry)
+    near = event.isIntersecting
+    visible(row.id, event.isIntersecting)
+  action frameClosed
+    closed(row.id, frame.id)
+  view
+    column width="34.5rem" max-width="100%" min-width=0 gap=6 intersect=observe intersect-margin="160px 0px" testId=`app-${row.id}`
+      if not opened.failed and (frame.rowId == "" or frame.file != "")
+        text title color="muted-foreground" font="-exact-caption1" line-clamp=1 padding="0 4px"
+        column min-height=(opened.started and opened.height > 0 ? opened.height : 160) overflow="hidden" border-radius="radius.card"
+          background-color=(row.state == "plain" ? "transparent" : "card")
+          border=(row.state == "plain" ? "none" : "1px solid border")
+          if near and frame.file != ""
+            iframe id=frame.id src=frame.file title=title sandbox="allow-scripts allow-forms" message=hear(row.id, frame.id) close=frameClosed
+              width="100%" height=(opened.started and opened.height > 0 ? opened.height : 160) border="none" testId=`app-frame-${row.id}`
+
+component McpAppLinkPrompt
+  props
+    request: McpAppLink
+    confirm: action
+    cancel: action
+  view
+    dialog id="mcp-app-link" role="alertdialog" aria-label="Open this link?" close=cancel testId="mcp-app-link"
+      text request.url
+      button press=confirm commandfor="mcp-app-link" command="close" testId="mcp-app-link-open"
+        text "Open link"
+      button commandfor="mcp-app-link" command="close"
+        text "Cancel"

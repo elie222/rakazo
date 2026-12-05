@@ -205,3 +205,40 @@ shape SetupMarks
   rowId: string
   complete: bool
   done: number[]
+
+shape McpAppFrame
+  rowId: string
+  id: string
+  file: string
+  wire: string
+
+shape McpAppFrames
+  chat: string
+  items: McpAppFrame[]
+
+shape McpAppAnswer
+  frame: string
+  rowId: string
+  height: number
+  started: bool
+  failed: bool
+  wire: string
+  link: string
+  text: string
+
+shape McpAppPresentation
+  frame: string
+  height: number
+  started: bool
+  failed: bool
+
+shape McpAppLink
+  rowId: string
+  frame: string
+  url: string
+
+shape McpComposerOffer
+  chat: string
+  rowId: string
+  frame: string
+  text: string

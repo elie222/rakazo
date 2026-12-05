@@ -128,21 +128,28 @@ export const MCP_APP_SHELL_HTML = `<!DOCTYPE html><meta http-equiv="Content-Secu
 (() => {
   const frame = document.getElementById("app");
   const native = Boolean(window.ReactNativeWebView);
+  const exact = window.__rakazoExactBridge === true;
   const up = (message) => native ? window.ReactNativeWebView.postMessage(JSON.stringify(message)) : parent.postMessage(message, "*");
   const GESTURE_WINDOW_MS = 1000;
-  let key = "", gesture = 0, gestureAt = 0;
+  let key = "", documentId = "", gesture = 0, gestureAt = 0;
+  let startupTimer;
   const guard = () => {
     key = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join("");
     return \`<script>(() => { const up = parent, key = "\${key}"; document.currentScript.remove(); const apply = Reflect.apply, repeat = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "repeat").get; const tell = () => up.postMessage({ type: "rakazo-app:gesture", key }, "*"); addEventListener("pointerup", (event) => { if (event.isTrusted) tell(); }, true); addEventListener("keydown", (event) => { if (event.isTrusted && !apply(repeat, event, [])) tell(); }, true); })();</\${"script"}>\`;
   };
   const load = (app) => {
     if (!app || typeof app.head !== "string" || typeof app.body !== "string") return;
+    documentId = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join("-");
     gesture = 0;
     frame.srcdoc = app.head + guard() + app.body;
+    clearTimeout(startupTimer);
+    if (exact) {
+      startupTimer = setTimeout(() => up({ type: "rakazo-app:timeout", documentId }), 15000);
+    }
   };
   const rpc = (data) => Boolean(data) && typeof data === "object" && data.jsonrpc === "2.0";
   addEventListener("message", (event) => {
-    const data = event.data;
+    let data = event.data;
     if (event.source === frame.contentWindow) {
       const active = navigator.userActivation ? navigator.userActivation.isActive : false;
       if (data && data.type === "rakazo-app:gesture") {
@@ -150,21 +157,33 @@ export const MCP_APP_SHELL_HTML = `<!DOCTYPE html><meta http-equiv="Content-Secu
         return;
       }
       if (!rpc(data)) return;
+      if (data.method === "ui/initialize") clearTimeout(startupTimer);
       const fresh = active && gesture > 0 && Date.now() - gestureAt <= GESTURE_WINDOW_MS ? key + ":" + gesture : null;
-      up({ type: "rakazo-app:view", message: data, gesture: fresh });
+      up({ type: "rakazo-app:view", documentId, message: data, gesture: fresh });
       return;
     }
-    const fromHost = native ? event.source === window : event.source === parent && parent !== window;
-    if (!fromHost || !data || typeof data !== "object") return;
+    // Exact’s local Apple frames are the top-level WebView document.
+    const directBridge = native || (exact && parent === window);
+    const fromHost = directBridge ? event.source === window : event.source === parent && parent !== window;
+    if (!fromHost) return;
+    // The Exact host sends strings through its iframe bridge.
+    if (typeof data === "string") { try { data = JSON.parse(data); } catch { return; } }
+    if (!data || typeof data !== "object") return;
     if (data.type === "rakazo-app:load") load(data);
     else if (data.type === "rakazo-app:host" && rpc(data.message)) frame.contentWindow.postMessage(data.message, "*");
+    else if (data.type === "rakazo-app:host-batch" && Array.isArray(data.messages)) {
+      for (const message of data.messages) if (rpc(message)) frame.contentWindow.postMessage(message, "*");
+    }
   });
   if (window.__rakazoApp) load(window.__rakazoApp);
 })();
 </script>`;
 
 /** The shell with the app already in it, for a WebView that loads one document. */
-export function mcpAppShellDocument(app: { head: string; body: string }): string {
+export function mcpAppShellDocument(
+  app: { head: string; body: string },
+  { exactBridge = false } = {},
+): string {
   const boot = JSON.stringify(app)
     .replace(/</g, "\\u003c")
     .replace(/\u2028/g, "\\u2028")
@@ -172,7 +191,8 @@ export function mcpAppShellDocument(app: { head: string; body: string }): string
   // A function, so `$&` and the like in the app's own code are not read as replacement patterns.
   return MCP_APP_SHELL_HTML.replace(
     "<!--rakazo-app-boot-->",
-    () => `<script>window.__rakazoApp=${boot};</script>`,
+    () =>
+      `<script>window.__rakazoApp=${boot};${exactBridge ? "window.__rakazoExactBridge=true;" : ""}</script>`,
   );
 }
 
