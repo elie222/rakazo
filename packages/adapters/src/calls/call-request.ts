@@ -14,7 +14,7 @@ import {
   ringingCall,
   sliceWellFormed,
 } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   changeMessageBlocks,
@@ -132,6 +132,9 @@ export async function settleCallRequest(
           threadId: input.threadId,
           clientNonce: callRequestClientNonce(input.callId),
         },
+        ...(input.userId && input.from.includes("ringing")
+          ? { thread: incomingCallThreadWhere(input.userId) }
+          : {}),
       },
       select: {
         id: true,
@@ -352,6 +355,18 @@ export async function requestUserCall(
 
 const botFields = { id: true, spaceId: true, name: true, color: true, avatarSet: true } as const;
 
+export function incomingCallThreadWhere(userId: string): Prisma.ThreadWhereInput {
+  return {
+    userId,
+    groupId: null,
+    externalConversationId: null,
+    OR: [
+      { bot: { userId, archivedAt: null, conversationMode: "shared" } },
+      { memberUserId: userId, memberBot: { archivedAt: null, conversationMode: "private" } },
+    ],
+  };
+}
+
 /** Load only the signed-in owner's ringing requests, across their Spaces. */
 export async function loadUserIncomingCalls(
   prisma: PrismaClient,
@@ -363,15 +378,7 @@ export async function loadUserIncomingCalls(
         role: "bot",
         clientNonce: { startsWith: CALL_CLIENT_NONCE_PREFIX, endsWith: ":request" },
         blocks: { path: ["0", "status"], equals: "ringing" },
-        thread: {
-          userId,
-          groupId: null,
-          externalConversationId: null,
-          OR: [
-            { bot: { userId, archivedAt: null } },
-            { memberUserId: userId, memberBot: { archivedAt: null } },
-          ],
-        },
+        thread: incomingCallThreadWhere(userId),
       },
       select: {
         role: true,

@@ -498,6 +498,11 @@ export class MemoryRevisionConflictError extends Error {
   }
 }
 
+export interface MemoryEditContext extends AdapterContext {
+  /** A person editing shared bot memory through settings, rather than a run writing its own memory. */
+  manualEdit?: boolean;
+}
+
 export interface MemoryCommitRequest {
   scope: MemoryDocumentScope;
   botId?: string;

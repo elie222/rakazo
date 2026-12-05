@@ -50,6 +50,14 @@ export class OwnerChatMovedError extends Error {
   }
 }
 
+type BotChatTarget = {
+  threadId: string;
+  botId: string;
+  userId: string;
+  spaceId: string;
+  privateOnly?: boolean;
+};
+
 /**
  * Whether a thread is still the chat its owner's own events reach on the bot, read inside the
  * send's transaction so a mode switch or a departure committed meanwhile is seen.
@@ -57,7 +65,7 @@ export class OwnerChatMovedError extends Error {
 async function matchesBotChat(
   tx: Pick<Prisma.TransactionClient, "thread" | "spaceMember"> &
     Partial<Pick<Prisma.TransactionClient, "$queryRaw">>,
-  target: { threadId: string; botId: string; userId: string; spaceId: string },
+  target: BotChatTarget,
   requireBotOwner: boolean,
 ): Promise<boolean> {
   // Hold the bot row FOR SHARE (after sendUserMessage's thread lock, matching assertBotIdleForModeSwitch's
@@ -79,7 +87,7 @@ async function matchesBotChat(
   if (!thread) return false;
   if (thread.botId === target.botId) {
     const bot = lockedBot ?? thread.bot;
-    return Boolean(bot) && !isPrivateBot(bot ?? {});
+    return !target.privateOnly && Boolean(bot) && !isPrivateBot(bot ?? {});
   }
   const bot = lockedBot ?? thread.memberBot;
   if (
@@ -100,7 +108,7 @@ async function matchesBotChat(
 export async function isOwnerChat(
   tx: Pick<Prisma.TransactionClient, "thread" | "spaceMember"> &
     Partial<Pick<Prisma.TransactionClient, "$queryRaw">>,
-  target: { threadId: string; botId: string; userId: string; spaceId: string },
+  target: BotChatTarget,
 ): Promise<boolean> {
   return matchesBotChat(tx, target, true);
 }
@@ -112,7 +120,7 @@ export async function isOwnerChat(
 export async function isLinkedChat(
   tx: Pick<Prisma.TransactionClient, "thread" | "spaceMember"> &
     Partial<Pick<Prisma.TransactionClient, "$queryRaw">>,
-  target: { threadId: string; botId: string; userId: string; spaceId: string },
+  target: BotChatTarget,
 ): Promise<boolean> {
   return matchesBotChat(tx, target, false);
 }

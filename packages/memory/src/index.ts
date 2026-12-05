@@ -1,6 +1,7 @@
 import type {
   AdapterContext,
   MemoryCommitRequest,
+  MemoryEditContext,
   MemoryExportRequest,
   MemoryReadRequest,
   MemoryRemoveRequest,
@@ -13,7 +14,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { Prisma, withTransactionRetry } from "@rakazo/db";
+import { assertCanChangeLockedBot, Prisma, withTransactionRetry } from "@rakazo/db";
 
 /**
  * Bot and user memory is the Space's: every member's runs read and write the same documents.
@@ -92,13 +93,15 @@ export class MarkdownMemoryStore implements MemoryStore {
       }));
   }
 
-  async commit(request: MemoryCommitRequest, context: AdapterContext): Promise<MemoryRevision> {
+  async commit(request: MemoryCommitRequest, context: MemoryEditContext): Promise<MemoryRevision> {
     if (request.scope === "member") return this.commitMember(request, context);
     // A save replaces the current content and appends its history atomically.
     // Conflicts retry the whole transaction so revision numbers use fresh state.
     return withTransactionRetry(() =>
       this.prisma.$transaction(
         async (tx) => {
+          if (context.manualEdit && request.scope === "bot" && request.botId)
+            await assertCanChangeLockedBot(tx, context, request.botId);
           const existing = await tx.memoryDocument.findFirst({
             where: {
               spaceId: context.spaceId,
@@ -183,7 +186,7 @@ export class MarkdownMemoryStore implements MemoryStore {
 
   async remove(
     request: MemoryRemoveRequest,
-    context: AdapterContext,
+    context: MemoryEditContext,
   ): Promise<{ removed: boolean }> {
     if (request.scope === "member") {
       const { count } = await this.prisma.memberMemoryDocument.deleteMany({
@@ -196,15 +199,24 @@ export class MarkdownMemoryStore implements MemoryStore {
       return { removed: count > 0 };
     }
     // Revisions cascade with the document row.
-    const { count } = await this.prisma.memoryDocument.deleteMany({
-      where: {
-        ...(request.id ? { id: request.id } : {}),
-        spaceId: context.spaceId,
-        scope: request.scope,
-        botId: request.botId ?? null,
-        path: request.path,
-      },
-    });
+    const remove = (db: Pick<PrismaClient, "memoryDocument">) =>
+      db.memoryDocument.deleteMany({
+        where: {
+          ...(request.id ? { id: request.id } : {}),
+          spaceId: context.spaceId,
+          scope: request.scope,
+          botId: request.botId ?? null,
+          path: request.path,
+        },
+      });
+    const { botId } = request;
+    const { count } =
+      context.manualEdit && request.scope === "bot" && botId
+        ? await this.prisma.$transaction(async (tx) => {
+            await assertCanChangeLockedBot(tx, context, botId);
+            return remove(tx);
+          })
+        : await remove(this.prisma);
     return { removed: count > 0 };
   }
 

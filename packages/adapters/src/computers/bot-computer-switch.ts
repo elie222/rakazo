@@ -5,6 +5,7 @@ import { ACTIVE_RUN_STATUSES, ClientError, computerUsingRuns } from "@rakazo/cor
 import type { createRepos, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertCanChangeBot,
+  assertCanChangeLockedBot,
   expireComputerExecutionLeases,
   hasActiveComputerControl,
   IsolationError,
@@ -43,6 +44,7 @@ export async function switchBotComputer(
   }
   const claimed = await deps.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM computers WHERE id = ${bot.computerId} FOR UPDATE`;
+    await assertCanChangeLockedBot(tx, actor, bot.id);
     return tx.bot.updateMany({
       where: { id: bot.id, computerSwitching: false, computer: { maintenanceId: null } },
       data: { computerSwitching: true },

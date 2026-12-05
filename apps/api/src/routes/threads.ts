@@ -558,6 +558,7 @@ export function threadsRoutes(ctx: RouterContext) {
           callId: input.callId,
           from: ["ringing"],
           status: input.outcome,
+          userId: context.actor.userId,
         });
         if (declined?.status !== input.outcome)
           throw new ORPCError("CONFLICT", { message: "This call is no longer ringing." });

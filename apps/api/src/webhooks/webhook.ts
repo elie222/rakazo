@@ -10,6 +10,7 @@ import { mountGithubWebhookRoute } from "./github-webhook.js";
 import type { WebhookDeps, WebhookSecretCache } from "./webhook-inbound.js";
 import {
   deliverWebhookEvent,
+  inboundRoutineOwnerWhere,
   loadWebhookTarget,
   parseWebhookPayload,
   WEBHOOK_MAX_BODY_BYTES,
@@ -89,7 +90,7 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
         botId: target.bot.id,
         spaceId: target.bot.spaceId,
         // The delivery runs as the bot's creator, so only their own routines may ride on it.
-        userId: target.bot.userId,
+        ...inboundRoutineOwnerWhere(target.bot.userId, target.threadId),
         active: true,
         webhookEnabled: true,
       },
@@ -101,6 +102,7 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
         modelId: true,
         thinkingLevel: true,
         eventFilters: true,
+        memberUserId: true,
       },
       orderBy: { updatedAt: "desc" },
     });

@@ -141,7 +141,14 @@ describe("locked-device declines", () => {
           thread: {
             userId: actor.userId,
             groupId: null,
-            OR: [{ bot: { userId: actor.userId } }, { memberUserId: actor.userId }],
+            externalConversationId: null,
+            OR: [
+              { bot: { userId: actor.userId, archivedAt: null, conversationMode: "shared" } },
+              {
+                memberUserId: actor.userId,
+                memberBot: { archivedAt: null, conversationMode: "private" },
+              },
+            ],
           },
         }),
       }),

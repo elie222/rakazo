@@ -43,6 +43,7 @@ import { readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-read
 import { chooseBotAvatar } from "./bot-avatar-choice.js";
 import { botThreadPreviews } from "./bot-previews.js";
 import {
+  assertCanChangeLockedBot,
   conversationModeOf,
   ensureMemberThread,
   ensureMemberThreads,
@@ -813,6 +814,7 @@ export function createRepos(
             botId,
             kind,
           });
+          await assertCanChangeLockedBot(tx, actor, botId);
           return tx.bot.update({
             where: { id: botId },
             data: { computerId: computer.id },

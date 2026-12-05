@@ -64,7 +64,7 @@ import {
   finishThreadStop,
   STOPPED_BY_MESSAGE_NOTE,
 } from "../threads/thread-stop.js";
-import { deliverWebhookEvent } from "../webhooks/webhook-inbound.js";
+import { deliverWebhookEvent, inboundRoutineOwnerWhere } from "../webhooks/webhook-inbound.js";
 import type { InboundAttachmentStore } from "./inbound-attachments.js";
 import { storeInboundAttachments } from "./inbound-attachments.js";
 import { formatMessagingEventPrompt } from "./inbound-delivery.prompt.js";
@@ -999,7 +999,7 @@ export async function wakeMessageRoutines(
       botId: target.botId,
       spaceId: target.spaceId,
       // The wake runs as the identity's person, so only their own routines may ride on it.
-      userId: target.userId,
+      ...inboundRoutineOwnerWhere(target.userId, target.threadId),
       active: true,
       messageProvider: event.provider,
     },
@@ -1011,6 +1011,7 @@ export async function wakeMessageRoutines(
       modelId: true,
       thinkingLevel: true,
       eventFilters: true,
+      memberUserId: true,
     },
     orderBy: { updatedAt: "desc" },
   });
@@ -1054,6 +1055,7 @@ export async function wakeMessageRoutines(
       {
         bot: { id: target.botId, spaceId: target.spaceId, userId: target.userId },
         threadId: target.threadId,
+        memberUserId: target.userId,
       },
       {
         prompt,

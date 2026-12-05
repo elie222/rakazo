@@ -1,10 +1,17 @@
 import { randomBytes } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
-import { cancelScheduleFromTool, updateScheduleFromTool } from "@rakazo/adapters";
+import {
+  cancelScheduleFromTool,
+  loadUserIncomingCalls,
+  updateScheduleFromTool,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { callRequestClientNonce } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
+  assertCanChangeBot,
+  commitBotUpdate,
   createDb,
   createThreadEvents,
   createThreadMessageInTransaction,
@@ -15,7 +22,7 @@ import { MarkdownMemoryStore } from "@rakazo/memory";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
-import { deliverWebhookEvent } from "../webhooks/webhook-inbound.js";
+import { deliverWebhookEvent, inboundRoutineOwnerWhere } from "../webhooks/webhook-inbound.js";
 
 // The runtime login applies row-level security as a deployment does; the owner login seeds.
 const runtimeUrl = process.env.DATABASE_URL;
@@ -390,6 +397,117 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     await system.run.updateMany({ where: { botId }, data: { status: "completed" } });
     await setMode(alice, "shared");
   });
+
+  it.each(["webhook", "github", "email"] as const)(
+    "excludes private %s routines at lookup and when an in-flight delivery moves to shared",
+    async (source) => {
+      await setMode(alice, "private");
+      const threadId = (await chatOf(alice))!;
+      const trigger =
+        source === "email"
+          ? { emailSenders: "owner" }
+          : source === "github"
+            ? { githubEnabled: true }
+            : { webhookEnabled: true };
+      const routine = await system.routine.create({
+        data: {
+          spaceId,
+          botId,
+          threadId,
+          userId: alice,
+          memberUserId: alice,
+          name: "Private",
+          prompt: "Private notes",
+          crons: [],
+          active: true,
+          ...trigger,
+        },
+      });
+      const lookup = (id: string) =>
+        system.routine.findMany({
+          where: {
+            id: routine.id,
+            botId,
+            active: true,
+            ...trigger,
+            ...inboundRoutineOwnerWhere(alice, id),
+          },
+        });
+      const routines = await lookup(threadId);
+      expect(routines).toHaveLength(1);
+      await setMode(alice, "shared");
+      expect(await lookup(sharedThreadId)).toEqual([]);
+      const count = () => system.message.count({ where: { threadId: sharedThreadId } });
+      const before = await count();
+      await expect(
+        runAsTenant(actor(alice), () =>
+          deliverWebhookEvent(
+            { prisma: db, events: createThreadEvents(db), jobs },
+            { bot: { id: botId, spaceId, userId: alice }, threadId, memberUserId: alice },
+            { prompt: "Inbound event", routines, source, ownerChat: true },
+          ),
+        ),
+      ).resolves.toEqual({ ok: true, ignored: true });
+      expect(await count()).toBe(before);
+    },
+  );
+
+  it("stops offering a ringing member call when the bot returns to shared", async () => {
+    await setMode(alice, "private");
+    const threadId = (await chatOf(bob))!;
+    const callId = `call-${suffix}`;
+    await system.$transaction((tx) =>
+      createThreadMessageInTransaction(tx, {
+        threadId,
+        role: "bot",
+        botId,
+        clientNonce: callRequestClientNonce(callId),
+        blocks: [
+          {
+            kind: "call_request",
+            callId,
+            reason: "Check in",
+            opening: "Hello",
+            status: "ringing",
+            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          },
+        ],
+      }),
+    );
+    expect(await loadUserIncomingCalls(db, bob)).toContainEqual(
+      expect.objectContaining({ threadId }),
+    );
+    await setMode(alice, "shared");
+    expect(await loadUserIncomingCalls(db, bob)).toEqual([]);
+  });
+
+  it.each([true, false])(
+    "rechecks a pending member edit under the bot lock (event=%s)",
+    async (emitBotUpdated) => {
+      await setMode(alice, "shared");
+      const before = await system.bot.findUniqueOrThrow({ where: { id: botId } });
+      await runAsTenant(actor(bob), () => assertCanChangeBot(db, actor(bob), before));
+      await setMode(alice, "private");
+      await expect(
+        runAsTenant(actor(bob), () =>
+          commitBotUpdate({
+            prisma: db,
+            actor: actor(bob),
+            spaceId,
+            threadId: sharedThreadId,
+            botId,
+            data: { description: "Pending edit" },
+            emitBotUpdated,
+            notify: vi.fn(),
+          }),
+        ),
+      ).rejects.toMatchObject({ kind: "FORBIDDEN" });
+      expect((await system.bot.findUniqueOrThrow({ where: { id: botId } })).description).toBe(
+        before.description,
+      );
+      await setMode(alice, "shared");
+    },
+  );
 
   it("lists a member's private files only to that member", async () => {
     await system.artifact.create({

@@ -1,10 +1,11 @@
+import type { Actor } from "@rakazo/contracts";
 import { displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystemInTransaction } from "../database/row-security.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { writeBotInstructions } from "./bot-instructions.js";
-import { assertBotIdleForModeSwitch } from "./member-threads.js";
+import { assertBotIdleForModeSwitch, assertCanChangeLockedBot } from "./member-threads.js";
 
 type AppendEvent = typeof appendEventInTransaction;
 
@@ -17,6 +18,7 @@ export async function commitBotUpdate(
   options: {
     prisma: PrismaClient;
     notify: (threadId: string, seq: number) => Promise<void>;
+    actor?: Pick<Actor, "spaceId" | "userId">;
     spaceId: string;
     threadId: string;
     botId: string;
@@ -72,14 +74,23 @@ export async function commitBotUpdate(
   };
   if (
     !options.emitBotUpdated &&
+    options.data.conversationMode === undefined &&
     options.data.instructions === undefined &&
     !options.instructionRestore
   ) {
-    return options.prisma.bot.update({
-      where,
-      data: options.data,
-      select: { id: true, name: true, description: true },
-    });
+    const update = (db: Pick<PrismaClient, "bot">) =>
+      db.bot.update({
+        where,
+        data: options.data,
+        select: { id: true, name: true, description: true },
+      });
+    const { actor } = options;
+    return actor
+      ? options.prisma.$transaction(async (tx) => {
+          await assertCanChangeLockedBot(tx, actor, options.botId);
+          return update(tx);
+        })
+      : update(options.prisma);
   }
 
   const { instructions, ...data } = options.data;
@@ -112,6 +123,13 @@ export async function commitBotUpdate(
       Array.isArray(lockedThreads) && lockedThreads.length > 0
         ? [...new Set(lockedThreads.map((row) => row.id))]
         : [options.threadId];
+    if (options.actor)
+      await assertCanChangeLockedBot(
+        tx,
+        options.actor,
+        options.botId,
+        data.conversationMode !== undefined,
+      );
     if (data.conversationMode !== undefined) await assertBotIdleForModeSwitch(tx, options.botId);
     if (typeof instructions === "string" || options.instructionRestore) {
       await writeBotInstructions(tx, {

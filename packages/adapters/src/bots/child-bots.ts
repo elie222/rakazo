@@ -17,6 +17,7 @@ import {
 import { ACTIVE_RUN_STATUSES, retry } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  assertCanChangeLockedBot,
   cancelRunsInTransaction,
   clearEndedRunState,
   computerScopeKey,
@@ -304,7 +305,7 @@ export async function archiveBot(
   deps: BotLifecycleDeps,
   bot: LifecycleBot,
   context: AdapterContext,
-  options?: { keepRunId?: string },
+  options?: { keepRunId?: string; actor?: Actor },
 ) {
   const [dedicated, activeRuns, activeRoutines] = await Promise.all([
     deps.prisma.computer.findUnique({
@@ -365,6 +366,7 @@ export async function archiveBot(
         data: { state: "stopped" },
       });
     }
+    if (options?.actor) await assertCanChangeLockedBot(tx, options.actor, bot.id);
     await tx.bot.update({
       where: { id: bot.id },
       data: { archivedAt: bot.archivedAt ?? now, pinned: false },

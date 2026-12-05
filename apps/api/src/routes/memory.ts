@@ -12,12 +12,15 @@ import {
 import type { Actor, SettingsScope } from "@rakazo/contracts";
 import { isDeletableMemoryDocument, MEMORY_INDEX_PATH } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import type { Prisma } from "@rakazo/db";
 import {
   accountPreferencesChangesScope,
-  assertCanChangeBot,
+  assertCanChangeLockedBot,
+  ChatMovedError,
   canManageBotConversationMode,
   IsolationError,
   isPrivateBot,
+  lockBotForSettings,
 } from "@rakazo/db";
 import {
   disconnectMemoryProvider,
@@ -44,17 +47,20 @@ export function memoryRoutes(ctx: RouterContext) {
     signal: new AbortController().signal,
   });
 
-  async function editableScratchpadItem(actor: Actor, itemId: string) {
-    const existing = await deps.prisma.scratchpadItem.findFirst({
+  async function editableScratchpadItem(
+    tx: Prisma.TransactionClient,
+    actor: Actor,
+    itemId: string,
+  ) {
+    const existing = await tx.scratchpadItem.findFirst({
       where: {
         id: itemId,
         spaceId: actor.spaceId,
         OR: [{ memberUserId: null }, { memberUserId: actor.userId }],
       },
-      include: { bot: { select: { userId: true, conversationMode: true } } },
     });
     if (!existing) throw new IsolationError();
-    if (existing.memberUserId === null) await assertCanChangeBot(deps.prisma, actor, existing.bot);
+    if (existing.memberUserId === null) await assertCanChangeLockedBot(tx, actor, existing.botId);
     return existing;
   }
 
@@ -177,11 +183,8 @@ export function memoryRoutes(ctx: RouterContext) {
               expectedRevision: input.expectedRevision,
             },
             {
-              operationId: "mem",
-              traceId: "mem",
-              spaceId: context.actor.spaceId,
-              userId: context.actor.userId,
-              signal: new AbortController().signal,
+              ...memoryContext(context.actor),
+              manualEdit: true,
             },
           )
           .catch((error: unknown) => {
@@ -216,11 +219,8 @@ export function memoryRoutes(ctx: RouterContext) {
             path: doc.path,
           },
           {
-            operationId: "mem",
-            traceId: "mem",
-            spaceId: context.actor.spaceId,
-            userId: context.actor.userId,
-            signal: new AbortController().signal,
+            ...memoryContext(context.actor),
+            manualEdit: true,
           },
         );
         return { ok: true as const };
@@ -279,38 +279,46 @@ export function memoryRoutes(ctx: RouterContext) {
         );
       }),
       create: authed.scratchpad.create.handler(async ({ context, input }) => {
-        const bot = await repos.getBot(context.actor, input.botId);
-        const row = await deps.prisma.scratchpadItem.create({
-          data: {
-            spaceId: context.actor.spaceId,
-            botId: input.botId,
-            userId: context.actor.userId,
-            memberUserId: isPrivateBot(bot) ? context.actor.userId : null,
-            title: input.title.trim(),
-            status: input.status,
-            notes: input.notes.trim(),
-          },
+        const before = await repos.getBot(context.actor, input.botId);
+        const row = await deps.prisma.$transaction(async (tx) => {
+          const bot = await lockBotForSettings(tx, context.actor, input.botId);
+          if (isPrivateBot(before) !== isPrivateBot(bot)) throw new ChatMovedError();
+          return tx.scratchpadItem.create({
+            data: {
+              spaceId: context.actor.spaceId,
+              botId: input.botId,
+              userId: context.actor.userId,
+              memberUserId: isPrivateBot(bot) ? context.actor.userId : null,
+              title: input.title.trim(),
+              status: input.status,
+              notes: input.notes.trim(),
+            },
+          });
         });
         return mapScratchpadItem(row);
       }),
       update: authed.scratchpad.update.handler(async ({ context, input }) => {
-        const existing = await editableScratchpadItem(context.actor, input.itemId);
         if (input.status !== undefined && !isScratchpadStatus(input.status)) {
           throw new ORPCError("BAD_REQUEST", { message: "Invalid scratchpad status." });
         }
-        const row = await deps.prisma.scratchpadItem.update({
-          where: { id: existing.id },
-          data: {
-            ...(input.title !== undefined ? { title: input.title.trim() } : {}),
-            ...(input.status !== undefined ? { status: input.status } : {}),
-            ...(input.notes !== undefined ? { notes: input.notes.trim() } : {}),
-          },
+        const row = await deps.prisma.$transaction(async (tx) => {
+          const existing = await editableScratchpadItem(tx, context.actor, input.itemId);
+          return tx.scratchpadItem.update({
+            where: { id: existing.id },
+            data: {
+              ...(input.title !== undefined ? { title: input.title.trim() } : {}),
+              ...(input.status !== undefined ? { status: input.status } : {}),
+              ...(input.notes !== undefined ? { notes: input.notes.trim() } : {}),
+            },
+          });
         });
         return mapScratchpadItem(row);
       }),
       remove: authed.scratchpad.remove.handler(async ({ context, input }) => {
-        const existing = await editableScratchpadItem(context.actor, input.itemId);
-        await deps.prisma.scratchpadItem.delete({ where: { id: existing.id } });
+        await deps.prisma.$transaction(async (tx) => {
+          const existing = await editableScratchpadItem(tx, context.actor, input.itemId);
+          await tx.scratchpadItem.delete({ where: { id: existing.id } });
+        });
         return { ok: true as const };
       }),
     },

@@ -20,6 +20,7 @@ import type { EmailAttachment, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
+  isPrivateBot,
   isUniqueViolation,
   SpaceDeletionInProgressError,
   spacePaused,
@@ -33,7 +34,7 @@ import {
   ownerEmailPrompt,
 } from "../messaging/inbound-delivery.prompt.js";
 import type { WebhookDeps } from "../webhooks/webhook-inbound.js";
-import { deliverWebhookEvent } from "../webhooks/webhook-inbound.js";
+import { deliverWebhookEvent, inboundRoutineOwnerWhere } from "../webhooks/webhook-inbound.js";
 
 export const INBOUND_EMAIL_PATH = "/api/v1/email/inbound";
 
@@ -194,7 +195,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
           botId: bot.id,
           spaceId: bot.spaceId,
           // The run acts as the bot's owner, so only their own routines may ride on it.
-          userId: bot.userId,
+          ...inboundRoutineOwnerWhere(bot.userId, thread.id),
           active: true,
           emailSenders: { in: allowed },
         },
@@ -206,6 +207,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
           modelId: true,
           thinkingLevel: true,
           eventFilters: true,
+          memberUserId: true,
         },
         orderBy: { updatedAt: "desc" },
       })
@@ -296,7 +298,11 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
 
   return deliverWebhookEvent(
     deps,
-    { bot: { id: bot.id, spaceId: bot.spaceId, userId: bot.userId }, threadId: thread.id },
+    {
+      bot: { id: bot.id, spaceId: bot.spaceId, userId: bot.userId },
+      threadId: thread.id,
+      memberUserId: isPrivateBot(bot) ? bot.userId : null,
+    },
     {
       prompt,
       attachmentBlocks: artifacts.map(({ id, name, mimeType, size }) => ({

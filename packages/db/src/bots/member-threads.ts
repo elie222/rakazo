@@ -189,6 +189,28 @@ export async function assertCanChangeBot(
     );
 }
 
+export async function lockBotForSettings(
+  tx: Prisma.TransactionClient,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  botId: string,
+) {
+  const [bot] = await tx.$queryRaw<Array<{ userId: string; conversationMode: string }>>`
+    SELECT "userId", "conversationMode" FROM bots
+    WHERE id = ${botId} AND "spaceId" = ${actor.spaceId} FOR UPDATE`;
+  if (!bot) throw new IsolationError();
+  return bot;
+}
+
+export async function assertCanChangeLockedBot(
+  tx: Prisma.TransactionClient,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  botId: string,
+  modeChange = false,
+) {
+  const bot = await lockBotForSettings(tx, actor, botId);
+  await assertCanChangeBot(tx, actor, bot, { modeChange });
+}
+
 /**
  * Holds the bot row and refuses a switch while a run is going in one of its own chats: a run
  * keeps the chat it started in, so its reply never lands where a member can no longer see it.
@@ -200,7 +222,13 @@ export async function assertBotIdleForModeSwitch(
   tx: Prisma.TransactionClient,
   botId: string,
 ): Promise<void> {
-  await tx.$queryRaw`SELECT id FROM bots WHERE id = ${botId} FOR UPDATE`;
+  const [bot] = await tx.$queryRaw<Array<{ computerSwitching: boolean }>>`
+    SELECT "computerSwitching" FROM bots WHERE id = ${botId} FOR UPDATE`;
+  if (bot?.computerSwitching)
+    throw new ClientError(
+      "CONFLICT",
+      "Wait for the computer switch to finish before changing who sees this bot's chats.",
+    );
   const [active] = await tx.$queryRaw<Array<{ count: number }>>`
     SELECT count(*)::int AS count FROM runs r
     WHERE r."botId" = ${botId} AND r.status = ANY(${[...ACTIVE_RUN_STATUSES]})
