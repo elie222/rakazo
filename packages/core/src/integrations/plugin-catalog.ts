@@ -312,8 +312,8 @@ export function pluginCategories(
   return PLUGIN_CATEGORIES.filter((name) => entries.some((entry) => entry.category === name));
 }
 
-function inCategory(entry: PluginMarketplaceEntry, category: string): boolean {
-  return entry.category === (category === OTHER_PLUGINS ? null : category);
+export function inPluginCategory(category: string | null, selected: string): boolean {
+  return category === (selected === OTHER_PLUGINS ? null : selected);
 }
 
 function matchesPluginSearch(
@@ -333,7 +333,7 @@ export function filterPlugins(
 ): PluginMarketplaceEntry[] {
   return entries.filter(
     (entry) =>
-      (!category || inCategory(entry, category)) &&
+      (!category || inPluginCategory(entry.category, category)) &&
       matchesPluginSearch(entry, query, categoryLabel),
   );
 }
@@ -348,7 +348,7 @@ export function filterPluginBrands(
   if (!category) return [];
   return brands.filter(
     ({ item, entry }) =>
-      inCategory(entry, category) &&
+      inPluginCategory(entry.category, category) &&
       (matchesWordPrefixes(item.name, query) || matchesPluginSearch(entry, query, categoryLabel)),
   );
 }

@@ -46,6 +46,22 @@ test "plugin categories include managed apps that stand in for a marketplace ent
   expect tree has "app-open-c1:notes"
 
 
+test "Other lists plugins with no category"
+  answer fetch "https://rakazo.test/rpc/marketplace/catalog" with 200 {"json":{"entries":[{"id":"p1","name":"alerts","displayName":"Alerts","description":"","keywords":[],"category":"ops","logo":null,"homepage":null,"domains":[],"registry":"main","source":"github:fixture/alerts","installedSource":"github:fixture/alerts","hasConnector":true,"skillCount":1},{"id":"p2","name":"facts","displayName":"Facts","description":"","keywords":[],"category":null,"logo":null,"homepage":null,"domains":[],"registry":"main","source":"github:fixture/facts","installedSource":"github:fixture/facts","hasConnector":true,"skillCount":1}],"unavailableRegistries":[],"skippedEntries":0}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/apps"
+  clock data
+  clock settle
+  type "apps-plugin-category" "other"
+  clock data
+  expect tree has "plugin-github:fixture/facts"
+  expect tree missing "plugin-github:fixture/alerts"
+
+
 test "a connected app opens its accounts, renames one and sets what a tool may do"
   answer fetch "https://rakazo.test/rpc/connections/tools" with 200 {"json": [{"name": "MAIL_SEND", "description": "Send an email", "readOnly": false, "approvalKey": "app-tool/send"}, {"name": "MAIL_LIST", "description": "MAIL_LIST", "readOnly": true, "approvalKey": "app-tool/list"}]}
   answer fetch "https://rakazo.test/rpc/approvalRules/effective" with 200 {"json": {"target": {"scope": "account", "spaceId": "s1"}, "rules": [], "mode": "ask"}}

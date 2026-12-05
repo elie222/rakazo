@@ -2,7 +2,7 @@ import type { PluginMarketplaceEntry } from "@rakazo/contracts";
 
 type PluginCategory = NonNullable<PluginMarketplaceEntry["category"]>;
 
-export const pluginCategoryMessages = {
+const pluginCategoryMessages = {
   productivity: /* i18n */ { id: "Productivity", message: "Productivity" },
   communication: /* i18n */ { id: "Communication", message: "Communication" },
   sales: /* i18n */ { id: "Sales & CRM", message: "Sales & CRM" },
@@ -14,3 +14,12 @@ export const pluginCategoryMessages = {
   data: /* i18n */ { id: "Data", message: "Data" },
   ops: /* i18n */ { id: "Security & Ops", message: "Security & Ops" },
 } satisfies Record<PluginCategory, { id: string; message: string }>;
+
+/** A shared category label, with optional translation for clients with a UI locale. */
+export function pluginCategoryName(
+  name: string,
+  translate: (descriptor: { id: string; message: string }) => string = ({ message }) => message,
+): string {
+  if (!Object.hasOwn(pluginCategoryMessages, name)) return name;
+  return translate(pluginCategoryMessages[name as keyof typeof pluginCategoryMessages]);
+}

@@ -1,7 +1,6 @@
 import { i18n } from "@lingui/core";
 import type { McpServerConnection } from "@rakazo/contracts";
-import type { PluginCategory } from "@rakazo/core";
-import { pluginCategoryMessages } from "./plugin-category-messages.js";
+import { pluginCategoryName } from "./plugin-category-messages.js";
 
 /**
  * Plugin catalog text both apps show, kept here so it can't drift between them. Static
@@ -10,8 +9,7 @@ import { pluginCategoryMessages } from "./plugin-category-messages.js";
 
 /** A plugin category's name, or the name itself when it is not one of ours. */
 export function pluginCategoryLabel(name: string): string {
-  if (!Object.hasOwn(pluginCategoryMessages, name)) return name;
-  return i18n._(pluginCategoryMessages[name as PluginCategory]);
+  return pluginCategoryName(name, (descriptor) => i18n._(descriptor));
 }
 
 /** How a saved MCP server's connection stands. */
