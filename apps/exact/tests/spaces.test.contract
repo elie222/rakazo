@@ -302,6 +302,26 @@ test "a Space export keeps its chosen bots after an archive size refusal"
   expect text "space-export-error" == "Too large to export: Project notes."
   expect text "space-export-confirm" == "Export 1 bot"
 
+test "a prepared Space export waits for its download button"
+  answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json":[{"id":"b3","name":"Project notes"}]}
+  answer fetch "https://rakazo.test/rpc/groups/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/api/bots/export" method POST with 200 {"token":"fixture-bot-export"}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2"
+  clock data
+  clock settle
+  scroll "space-export-bots"
+  tap "space-export-bots"
+  clock settle
+  tap "space-export-confirm"
+  clock data
+  expect text "space-export-download" == "Download ZIP"
+  expect tree missing "space-export-confirm"
+
 test "a new space is named from the create menu, given what it can use, and opened" on web, macos
   answer fetch "https://rakazo.test/rpc/spaces/create" with 200 {"json": {"id": "s3", "name": "Support"}}
   answer fetch "https://rakazo.test/rpc/availability/items" with 200 {"json": [{"kind": "skill", "id": "k1", "name": "Writing", "availability": {"allSpaces": true, "spaceIds": ["s1"]}}, {"kind": "mcpServer", "id": "m1", "name": "Docs", "availability": {"allSpaces": false, "spaceIds": ["s1"]}}]}

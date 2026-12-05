@@ -30,14 +30,21 @@ component SpaceBotExport
   resource choices = spaceBotExportChoices(spaceId) with revision + accountSessionRevision as shape SpaceBotExportChoices else empty()
   state openedScope = ""
   state chosen: string[] = []
-  mutation prepared as shape SpaceBotDownload then afterPrepare
+  mutation prepared as shape SpaceBotDownload
   derive scope = `${accountSessionRevision}:${spaceId}`
   derive opened = openedScope == scope
   derive ready = choices.spaceId == spaceId and not pending(choices) and not failed(choices)
   derive selected = choices.bots.filter(bot => chosen.includes(bot.id)).map(bot => bot.id)
   derive tooMany = selected.length > choices.limit
-  derive busy = pending(prepared)
+  derive busy = opened and pending(prepared)
   derive result = match prepared { case some(answer) => answer, case none => SpaceBotDownload(url="", error="") }
+  derive downloadReady = opened and result.url != "" and not busy
+  task clearOldPicker when openedScope != "" and not opened key=scope
+    after(1, closeStalePicker)
+  task expireDownload when downloadReady
+    after(45000, clearPrepared)
+  action clearPrepared
+    prepared = none
   action begin
     if not busy and ready
       openedScope = scope
@@ -47,19 +54,23 @@ component SpaceBotExport
     if not pending(choices)
       refresh choices
   action closeExport
-    if not busy
-      openedScope = ""
+    openedScope = ""
+    clearPrepared()
+  action closeStalePicker
+    if not opened
+      closeExport()
   action toggle(ids: string[], checked: bool)
     if opened and not busy
       let other = chosen.filter(id => not ids.includes(id))
       chosen = checked ? other.concat(ids) : other
+      clearPrepared()
   action prepare
     if opened and ready and not busy and selected.length > 0 and not tooMany
       send prepared = prepareSpaceBotExport(spaceId, selected)
-  action afterPrepare
-    if opened and result.url != ""
-      openedScope = ""
+  action download
+    if downloadReady
       openURL(result.url)
+      closeExport()
   view
     if failed(choices)
       SettingsSection(title="")
@@ -87,9 +98,12 @@ component SpaceBotExport
             if result.error != "" and not busy
               SettingsError(message=result.error, testId="space-export-error")
             row gap=8 flex-wrap="wrap"
-              SettingsButton(label=(busy ? "Preparing…" : `Export ${selected.length} ${selected.length == 1 ? "bot" : "bots"}`),
-                kind="primary", enabled=(ready and not busy and selected.length > 0 and not tooMany), press=prepare, testId="space-export-confirm")
-              SettingsButton(label="Cancel", kind="secondary", enabled=(not busy), press=closeExport, testId="space-export-cancel")
+              if downloadReady
+                SettingsButton(label="Download ZIP", kind="primary", enabled=true, press=download, testId="space-export-download")
+              else
+                SettingsButton(label=(busy ? "Preparing…" : `Export ${selected.length} ${selected.length == 1 ? "bot" : "bots"}`),
+                  kind="primary", enabled=(ready and not busy and selected.length > 0 and not tooMany), press=prepare, testId="space-export-confirm")
+              SettingsButton(label="Cancel", kind="secondary", enabled=true, press=closeExport, testId="space-export-cancel")
 
 component ExportBotCheck
   props
