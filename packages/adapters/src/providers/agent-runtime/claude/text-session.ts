@@ -66,11 +66,26 @@ function transcriptPath(scratch: string, sessionId: string) {
   return join(projectDir(scratch), `${sessionId}.jsonl`);
 }
 
+interface CompletedNativeTurn {
+  assistantUuid: string;
+  prompt: string;
+  previousTranscript?: string;
+}
+
+function isCurrentPrompt(message: unknown, prompt: string) {
+  if (!isRecord(message) || message.role !== "user") return false;
+  const content = message.content;
+  // The pinned CLI stores the SDK's single text input as one content block.
+  if (!Array.isArray(content) || content.length !== 1) return false;
+  const [block] = content;
+  return isRecord(block) && block.type === "text" && block.text === prompt;
+}
+
 function validateTranscript(
   transcript: string,
   sessionId: string,
   secrets: readonly string[],
-  assistantUuid?: string,
+  turn?: CompletedNativeTurn,
 ) {
   if (
     typeof transcript !== "string" ||
@@ -79,18 +94,26 @@ function validateTranscript(
     redactSecrets(transcript, secrets) !== transcript
   )
     throw new Error("Native transcript is incomplete, too large or unsafe to retain.");
+  const previous = turn?.previousTranscript ?? "";
+  // The pinned CLI appends on resume. Never sign a shortened or rewritten checkpoint.
+  if (!transcript.startsWith(previous))
+    throw new Error("The native transcript did not preserve the previous turn history.");
+  let offset = 0;
   let hasUser = false;
   let hasAssistant = false;
   for (const line of transcript.trimEnd().split("\n")) {
+    const newRecord = offset >= previous.length;
+    offset += line.length + 1;
     const entry: unknown = JSON.parse(line);
     if (!isRecord(entry) || (entry.sessionId !== undefined && entry.sessionId !== sessionId))
       throw new Error("Native transcript session does not match.");
-    if (entry.type === "user" && entry.sessionId === sessionId) hasUser = true;
+    if (!newRecord || entry.sessionId !== sessionId) continue;
     if (
-      entry.type === "assistant" &&
-      entry.sessionId === sessionId &&
-      (!assistantUuid || entry.uuid === assistantUuid)
+      entry.type === "user" &&
+      (!turn || (entry.isMeta !== true && isCurrentPrompt(entry.message, turn.prompt)))
     )
+      hasUser = true;
+    if (entry.type === "assistant" && (!turn || (hasUser && entry.uuid === turn.assistantUuid)))
       hasAssistant = true;
   }
   if (!hasUser || !hasAssistant) throw new Error("Native transcript is missing a complete turn.");
@@ -129,7 +152,7 @@ export async function captureNativeTextSession(
   scratch: string,
   scope: string,
   sessionId: string,
-  assistantUuid: string,
+  turn: CompletedNativeTurn,
   key: string,
   secrets: readonly string[],
 ): Promise<NativeTextSessionSnapshot> {
@@ -152,7 +175,7 @@ export async function captureNativeTextSession(
     }
     if (offset !== stat.size) throw new Error("Native transcript changed during capture.");
     const transcript = new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, offset));
-    validateTranscript(transcript, sessionId, secrets, assistantUuid);
+    validateTranscript(transcript, sessionId, secrets, turn);
     return {
       scope,
       sessionId,

@@ -79,6 +79,9 @@ export function createTextRuntime(start: Spawn, sessionTurn?: NativeTextSessionT
       if (!request.model.apiKey) throw new Error("The primary runtime needs its selected API key.");
       if (running.has(request.runId))
         throw new Error("The primary runtime is already executing this run.");
+      const level = request.model.thinkingLevel;
+      if (level === "minimal")
+        throw new Error("Choose a supported thinking level in bot settings before sending.");
       const controller = new AbortController();
       const signal = AbortSignal.any([
         controller.signal,
@@ -90,6 +93,7 @@ export function createTextRuntime(start: Spawn, sessionTurn?: NativeTextSessionT
       signal.addEventListener("abort", onAbort, { once: true });
       running.set(request.runId, controller);
       let scratch: string | undefined;
+      let accountingFailure: { error: unknown } | undefined;
       try {
         signal.throwIfAborted();
         const scope = sessionTurn ? nativeTextSessionScope(sessionTurn, request) : undefined;
@@ -113,16 +117,16 @@ export function createTextRuntime(start: Spawn, sessionTurn?: NativeTextSessionT
           });
           return child;
         };
+        const callId = randomUUID();
+        const prompt = nativeTextPrompt(
+          request.prompt,
+          scope
+            ? []
+            : request.history.filter((entry) => entry.id !== request.sourceMessageId || !entry.id),
+          secrets,
+        );
         const session = query({
-          prompt: nativeTextPrompt(
-            request.prompt,
-            scope
-              ? []
-              : request.history.filter(
-                  (entry) => entry.id !== request.sourceMessageId || !entry.id,
-                ),
-            secrets,
-          ),
+          prompt,
           options: {
             cwd: scratch,
             env: {
@@ -137,6 +141,11 @@ export function createTextRuntime(start: Spawn, sessionTurn?: NativeTextSessionT
             },
             abortController: interrupt,
             model: request.model.id,
+            ...(level === "off"
+              ? { thinking: { type: "disabled" } }
+              : level
+                ? { thinking: { type: "adaptive" }, effort: level }
+                : {}),
             systemPrompt: nativeTextInstructions(request.instructions, secrets),
             tools: [],
             disallowedTools: ["*"],
@@ -217,7 +226,7 @@ export function createTextRuntime(start: Spawn, sessionTurn?: NativeTextSessionT
           provider: request.model.provider,
           model: request.model.id,
           billing: "api_key",
-          callId: request.runId,
+          callId,
           inputTokens: completed.usage.input_tokens,
           outputTokens: completed.usage.output_tokens,
           cacheReadTokens: completed.usage.cache_read_input_tokens,
@@ -225,7 +234,12 @@ export function createTextRuntime(start: Spawn, sessionTurn?: NativeTextSessionT
           totalTokens: null,
           costUsd: null,
         } as const;
-        await request.onUsage?.(usage);
+        try {
+          await request.onUsage?.(usage);
+        } catch (error) {
+          accountingFailure = { error };
+          throw error;
+        }
         if (sessionTurn && scope && nativeSessionId) {
           if (!assistantUuid || !exitedCleanly || !(await withAbort(exitedCleanly, signal)))
             throw new Error("The native process did not flush a completed turn.");
@@ -234,20 +248,20 @@ export function createTextRuntime(start: Spawn, sessionTurn?: NativeTextSessionT
             scratch,
             scope,
             nativeSessionId,
-            assistantUuid,
+            { assistantUuid, prompt, previousTranscript: previous?.transcript },
             request.model.apiKey,
             secrets,
           );
-          if (previous?.transcript === snapshot.transcript)
-            throw new Error("Native session did not record the completed turn.");
           signal.throwIfAborted();
           sessionTurn.onCandidate(snapshot);
         }
         signal.throwIfAborted();
         yield { ...usage, accounted: Boolean(request.onUsage) };
         yield streamedText ? { type: "done" } : { type: "done", text: completed.result };
-      } catch {
+      } catch (error) {
         if (ctx?.signal?.aborted || controller.signal.aborted) return;
+        // The worker owns persistence failures and needs the host callback's original error.
+        if (accountingFailure && Object.is(error, accountingFailure.error)) throw error;
         // Never expose SDK stderr, errors or provider payloads; they can carry credentials.
         throw new Error("The primary runtime failed or timed out. No other runtime was used.");
       } finally {

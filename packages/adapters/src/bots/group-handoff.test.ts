@@ -41,6 +41,7 @@ function harness(
         modelProvider: "anthropic",
         modelId: "claude-sonnet-4-6",
         modelCredentialId: "recipient-key",
+        thinkingLevel: "off",
       })),
     },
     run: {
@@ -162,7 +163,7 @@ describe("group handoff ownership", () => {
   const pilotHandoff = { bot_id: "bot-b", message: "Do the next stage" };
 
   it.skipIf(process.platform !== "linux")(
-    "pins only the receiving pilot bot's connection",
+    "pins only the receiving pilot bot's connection and thinking level",
     async () => {
       enrolRecipient(true);
       const { deps, tx, runCreate } = harness([{ kind: "text", text: "user request" }]);
@@ -197,7 +198,12 @@ describe("group handoff ownership", () => {
       expect(deps.jobs.enqueue).toHaveBeenCalledExactlyOnceWith(runContinueJob("run-b"));
       expect(tx.bot.findFirst).toHaveBeenCalledWith({
         where: { id: "bot-b", spaceId: run.spaceId, userId: run.userId, archivedAt: null },
-        select: { modelProvider: true, modelId: true, modelCredentialId: true },
+        select: {
+          modelProvider: true,
+          modelId: true,
+          modelCredentialId: true,
+          thinkingLevel: true,
+        },
       });
       expect(runCreate).toHaveBeenCalledWith({
         data: {
@@ -214,6 +220,7 @@ describe("group handoff ownership", () => {
           modelProvider: "anthropic",
           modelId: "claude-sonnet-4-6",
           modelCredentialId: "recipient-key",
+          thinkingLevel: "off",
         },
       });
     },
@@ -250,9 +257,8 @@ describe("group handoff ownership", () => {
       tx.run.findFirst
         .mockResolvedValueOnce({ id: run.id } as never)
         .mockResolvedValueOnce(null as never);
-      await expect(
-        handoffToGroupBot(deps as never, run, "group-1", outboundDraft),
-      ).resolves.toMatchObject({ ok: true, botId: "bot-b" });
+      const delivered = await handoffToGroupBot(deps as never, run, "group-1", outboundDraft);
+      expect(delivered).toMatchObject({ ok: true, botId: "bot-b", runId: "run-b" });
       expect(tx.run.findFirst).toHaveBeenNthCalledWith(2, {
         where: expect.objectContaining({
           primaryRuntime: source.primaryRuntime,
@@ -275,9 +281,23 @@ describe("group handoff ownership", () => {
           botId: "bot-b",
           primaryRuntime: source.primaryRuntime,
           modelCredentialId: "recipient-key",
+          thinkingLevel: "off",
           modelPinned: true,
         }),
       });
+
+      tx.run.findFirst.mockResolvedValueOnce(source as never);
+      tx.message.findUnique.mockResolvedValueOnce({
+        id: "message-1",
+        sourceRuns: [{ id: "run-b", botId: "bot-b" }],
+      });
+      await expect(
+        handoffToGroupBot(deps as never, run, "group-1", outboundDraft),
+      ).resolves.toEqual(delivered);
+      expect(messageCreate).toHaveBeenCalledTimes(1);
+      expect(tx.task.create).toHaveBeenCalledTimes(1);
+      expect(runCreate).toHaveBeenCalledTimes(1);
+      expect(tx.event.create).toHaveBeenCalledTimes(1);
     },
   );
 
