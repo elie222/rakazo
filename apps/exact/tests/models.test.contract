@@ -620,3 +620,27 @@ test "Correcting an address preserves the protocol chosen for the connection"
   clock +500
   clock data
   expect text "connection-protocol" == "Responses"
+
+test "Refreshing discovery with a replacement key keeps the suggested model after a refusal"
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["example-model"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/add/openai-compatible"
+  clock data
+  clock settle
+  type "connection-url" "https://models.example.test"
+  clock +500
+  clock data
+  expect text "connection-model" == "example-model"
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 400 {"json":{"message":"Could not list models."}}
+  type "connection-key" "fixture-model-key"
+  expect enabled "connection-save"
+  clock +500
+  clock data
+  expect tree has "connection-probe-error"
+  expect enabled "connection-save"

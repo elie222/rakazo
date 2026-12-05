@@ -66,6 +66,7 @@ component ConnectionBody
   state loginId = ""
   state code = ""
   state probeAsked = ""
+  state previousSuggestion = ""
   mutation connected as shape Connected refreshes form then afterConnect
   mutation probed as shape Probe
   mutation started as shape SignInStart then afterStart
@@ -77,7 +78,7 @@ component ConnectionBody
   derive endpointReady = current(endpoint)
   derive usesPreset = endpoint.preset
   derive offersAdvanced = endpointReady and (not usesPreset or form.credentialId != "" or protocolDraft != "")
-  derive suggestedModel = match first(found) { case some(m) => m, case none => "" }
+  derive suggestedModel = match first(found) { case some(m) => m, case none => previousSuggestion }
   derive modelId = modelEdited ? modelDraft : (form.modelId != "" or typingModel ? form.modelId : suggestedModel)
   derive retention = retentionEdited ? retentionDraft : form.retentionOn
   derive probe = match probed { case some(p) => p, case none => Probe(asked="", models=[], error="") }
@@ -101,6 +102,7 @@ component ConnectionBody
   derive regionShown = routingEdited.includes("|region|") ? region : form.region
 
   action editKey(v: string)
+    previousSuggestion = suggestedModel
     apiKey = v
     probeRevision = probeRevision + 1
     notice = ""
@@ -108,6 +110,7 @@ component ConnectionBody
     // A typed key belongs to the server it was entered for.
     if baseUrl.trim() != "" and v.trim() != baseUrl.trim()
       apiKey = ""
+    previousSuggestion = ""
     baseUrlDraft = v
     baseUrlEdited = true
     probeRevision = probeRevision + 1
@@ -115,6 +118,7 @@ component ConnectionBody
   action toggleAdvanced
     showAdvanced = not showAdvanced
   action editProtocol(value: string)
+    previousSuggestion = ""
     protocolDraft = value
     probeRevision = probeRevision + 1
     notice = ""
