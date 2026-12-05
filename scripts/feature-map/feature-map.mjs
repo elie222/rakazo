@@ -335,7 +335,7 @@ export const areas = [
         mobile: ["bot-profile"],
         exact: ["route:botSettings"],
         status: "partial",
-        gap: "Exact can choose the icon set, color or shape and upload or remove a photo. Generating an avatar and pasting or dropping a photo into the editor remain.",
+        gap: "Exact can choose the icon set, color or shape and upload or remove a photo. The editor accepts pasted or dropped photos where the host supplies files. Generating an avatar remains.",
       },
       {
         id: "bot-instructions",
