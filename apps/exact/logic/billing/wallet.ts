@@ -10,39 +10,48 @@ function signInUrl(address: string): string {
   return url.href;
 }
 
-function describe(status: PaymentWalletStatus): Result<"readWallet"> {
+type WalletScope = Result<"readWallet">["scope"];
+
+function describe(status: PaymentWalletStatus, scope: WalletScope): Result<"readWallet"> {
   return {
+    scope,
     status: status.status,
     code: status.status === "connecting" ? status.userCode : "",
   };
 }
 
-function walletAccount(store: Store, server: string, email: string) {
+function walletAccount(store: Store, scope: WalletScope) {
   const token = store.get(KEPT.token);
-  if (!token || serverBase(store) !== server || keptProfile(store).email !== email)
+  const profile = keptProfile(store);
+  if (
+    !token ||
+    serverBase(store) !== scope.server ||
+    profile.email !== scope.email ||
+    profile.walletProviderId !== scope.providerId
+  )
     throw new Refusal("Your sign-in changed. Try again.");
-  return { base: server, token, space: null };
+  return { base: scope.server, token, space: null };
 }
 
 export const walletSources: Pick<Sources, "readWallet" | "changeWallet"> = {
-  readWallet: async ([server, email], store) => {
-    const options = walletAccount(store, server, email);
+  readWallet: async ([scope], store) => {
+    const options = walletAccount(store, scope);
     const status = await rpc(store, "paymentWallet/status", undefined, options);
-    if (walletAccount(store, server, email).token !== options.token)
+    if (walletAccount(store, scope).token !== options.token)
       throw new Refusal("Your sign-in changed. Try again.");
-    return describe(status);
+    return describe(status, scope);
   },
-  changeWallet: async ([server, email, action], store) => {
+  changeWallet: async ([scope, action], store) => {
     let url = "";
     const { error } = await reply(async () => {
       if (action !== "connect" && action !== "disconnect" && action !== "status")
         throw new Refusal("Could not update wallet.");
-      const options = walletAccount(store, server, email);
+      const options = walletAccount(store, scope);
       const status = await rpc(store, `paymentWallet/${action}`, undefined, options);
-      if (walletAccount(store, server, email).token !== options.token)
+      if (walletAccount(store, scope).token !== options.token)
         throw new Refusal("Your sign-in changed. Try again.");
       if (status.status === "connecting") url = signInUrl(status.verificationUrl);
     });
-    return { error, url, server, email };
+    return { error, url, scope };
   },
 };

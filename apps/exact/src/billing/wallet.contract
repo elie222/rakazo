@@ -2,15 +2,22 @@ use Page, Session from "../shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use ActionRow, SettingsError, SettingsPage, SettingsRow, SettingsSection, SettingsValue from "../ui/settings.contract"
 
+shape WalletScope
+  server: string
+  email: string
+  providerId: string
+
 shape WalletState
+  scope: WalletScope
   status: string
   code: string
 
 shape WalletChange
   error: string
   url: string
-  server: string
-  email: string
+  scope: WalletScope
+
+fn sameWallet(a: WalletScope, b: WalletScope): bool = a.server == b.server and a.email == b.email and a.providerId == b.providerId
 
 component WalletPane
   props
@@ -18,12 +25,15 @@ component WalletPane
     native: bool
     account: Session
   resource page = exactPage() as shape Page
-  resource wallet = readWallet(account.server, account.email) as shape WalletState else empty()
+  derive scope = WalletScope(server=account.server, email=account.email, providerId=account.walletProviderId)
+  resource wallet = readWallet(scope) as shape WalletState else empty()
+  state disconnectScope = WalletScope(server="", email="", providerId="")
   mutation changed as shape WalletChange refreshes wallet then afterChange
   mutation browser as shape BrowserResult then browserClosed
   derive provider = account.walletProvider
-  derive busy = pending(changed) or pending(browser) or pending(wallet)
-  derive currentChange = match changed { case some(r) => r.server == account.server and r.email == account.email ? some(r) : none, case none => none }
+  derive currentWallet = sameWallet(wallet.scope, scope)
+  derive busy = pending(changed) or pending(browser) or pending(wallet) or not currentWallet
+  derive currentChange = match changed { case some(r) => sameWallet(r.scope, scope) ? some(r) : none, case none => none }
   derive problem = match currentChange { case some(r) => r.error, case none => "" }
   task returnedToApp when page.visibilityState == "visible" key=page.visibilityState
     change(checkOnReturn)
@@ -34,15 +44,19 @@ component WalletPane
     refresh wallet
   action connect
     if not busy and not failed(wallet) and wallet.status == "disconnected"
-      send changed = changeWallet(account.server, account.email, "connect")
+      send changed = changeWallet(scope, "connect")
   action disconnect
     if not busy and not failed(wallet) and (wallet.status == "connecting" or wallet.status == "connected")
-      send changed = changeWallet(account.server, account.email, "disconnect")
+      send changed = changeWallet(scope, "disconnect")
+  action confirmDisconnect
+    if sameWallet(disconnectScope, scope)
+      disconnect()
   action askDisconnect
+    disconnectScope = scope
     showModal("wallet-confirm-disconnect")
   action openSignIn
     if not busy and not failed(wallet) and wallet.status == "connecting"
-      send changed = changeWallet(account.server, account.email, "status")
+      send changed = changeWallet(scope, "status")
   action afterChange
     let url = match currentChange { case some(r) => r.url, case none => "" }
     if url != ""
@@ -61,7 +75,7 @@ component WalletPane
         SettingsError(message="Could not load wallet.", testId="wallet-load-error")
         SettingsSection(title="")
           ActionRow(label="Retry", destructive=false, busy=pending(wallet), first=true, press=check, testId="wallet-retry")
-      else if wallet.status == ""
+      else if not currentWallet or wallet.status == ""
         row justify-content="center" padding="12px 0"
           progress aria-label="Loading wallet"
       else
@@ -87,7 +101,7 @@ component WalletPane
         SettingsError(message=problem, testId="wallet-change-error")
       dialog id="wallet-confirm-disconnect" role="alertdialog" aria-label=`Disconnect ${provider}?`
         text "Bots will stop using this wallet for approved payments."
-        button destructive=true press=disconnect commandfor="wallet-confirm-disconnect" command="close" testId="wallet-confirm"
+        button destructive=true press=confirmDisconnect commandfor="wallet-confirm-disconnect" command="close" testId="wallet-confirm"
           text "Disconnect"
         button commandfor="wallet-confirm-disconnect" command="close"
           text "Cancel"

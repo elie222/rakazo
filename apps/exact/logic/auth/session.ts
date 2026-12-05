@@ -42,13 +42,14 @@ type Profile = Pick<
   | "sounds"
   | "billingEnabled"
   | "walletProvider"
+  | "walletProviderId"
   | "phoneCallsEnabled"
 >;
 type Me = {
   name: string;
   email: string;
   billingEnabled?: boolean;
-  paymentWalletProvider?: { name: string } | null;
+  paymentWalletProvider?: { id: string; name: string } | null;
   phoneCallsEnabled?: boolean;
   maxUploadSizeBytes?: number;
   chatPreferences?: { composerModelPicker: boolean | null; notificationSounds?: boolean | null };
@@ -61,6 +62,7 @@ const NO_PROFILE: Profile = {
   sounds: false,
   billingEnabled: false,
   walletProvider: "",
+  walletProviderId: "",
   phoneCallsEnabled: false,
 };
 
@@ -76,6 +78,7 @@ const keptProfileSchema = z
     sounds: z.boolean(),
     billingEnabled: z.boolean(),
     walletProvider: z.string(),
+    walletProviderId: z.string(),
     phoneCallsEnabled: z.boolean(),
   })
   .partial();
@@ -99,6 +102,7 @@ export function profileOf(me: Me): Profile & { maxUploadSizeBytes?: number } {
     sounds: me.chatPreferences?.notificationSounds === true,
     billingEnabled: me.billingEnabled === true,
     walletProvider: me.paymentWalletProvider?.name ?? "",
+    walletProviderId: me.paymentWalletProvider?.id ?? "",
     phoneCallsEnabled: me.phoneCallsEnabled === true,
     maxUploadSizeBytes: me.maxUploadSizeBytes,
   };
@@ -476,6 +480,7 @@ export const sessionSources: Pick<
           now.modelPicker !== kept.modelPicker ||
           now.billingEnabled !== kept.billingEnabled ||
           now.walletProvider !== kept.walletProvider ||
+          now.walletProviderId !== kept.walletProviderId ||
           now.phoneCallsEnabled !== kept.phoneCallsEnabled ||
           now.sounds !== kept.sounds,
       };

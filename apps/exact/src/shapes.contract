@@ -32,6 +32,7 @@ shape Session
   sounds: bool
   billingEnabled: bool
   walletProvider: string
+  walletProviderId: string
   phoneCallsEnabled: bool
 
 // A choice a control offers: what it saves and what it reads as.
