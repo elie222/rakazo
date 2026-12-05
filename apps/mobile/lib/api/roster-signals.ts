@@ -7,6 +7,7 @@ import { invalidateWatchChat } from "../notifications/watch-chat";
 import { useAppForeground } from "../platform/app-foreground";
 import { refreshRpcQueries } from "../query/query";
 import { refreshOrganizationReads, refreshOrganizationUnread } from "../spaces/organizations";
+import { subscribeTailnetRoute } from "../tailscale/tailnet-route";
 import { subscribeSpaceSelection } from "./api";
 import { subscribeRosterSignals } from "./api-live";
 import { subscribeSessionGeneration } from "./session";
@@ -21,13 +22,18 @@ const spaceChangeListeners = new Set<(kind: SpaceChangeKind) => void>();
 let holders = 0;
 let close: (() => void) | undefined;
 
-/** The stream speaks for one session and Space, so either changing reopens it. */
+/**
+ * The stream speaks for one session and Space, so either changing reopens it. So does built-in
+ * Tailscale connecting or stopping: the server may only be reachable the new way.
+ */
 function followIdentity(listener: () => void): () => void {
   const unfollowSpace = subscribeSpaceSelection(listener);
   const unfollowSession = subscribeSessionGeneration(listener);
+  const unfollowTailnet = subscribeTailnetRoute(listener);
   return () => {
     unfollowSpace();
     unfollowSession();
+    unfollowTailnet();
   };
 }
 

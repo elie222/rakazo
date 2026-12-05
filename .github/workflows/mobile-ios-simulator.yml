@@ -54,6 +54,12 @@ jobs:
           xcodebuild -version
           major="$(xcodebuild -version | awk '/^Xcode /{split($2, v, "."); print v[1]; exit}')"
           test "${major:-0}" -ge 27 || { echo "::error::Xcode $major is too old: the app needs the iOS 27 SDK"; exit 1; }
+      # Prebuild builds built-in Tailscale's library (apps/mobile/modules/rakazo-tailscale) with a pinned
+      # Go; the cache skips that when its recipe is unchanged.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/Library/Caches/rakazo-tailscale
+          key: rakazo-tailscale-${{ runner.arch }}-${{ hashFiles('apps/mobile/modules/rakazo-tailscale/scripts/**') }}
       - name: Generate the iOS project
         run: pnpm --filter @rakazo/mobile exec expo prebuild --platform ios --clean
         env:

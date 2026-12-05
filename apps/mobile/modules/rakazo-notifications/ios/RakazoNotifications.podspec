@@ -8,6 +8,7 @@ Pod::Spec.new do |s|
   s.source = { git: '' }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
+  s.dependency 'RakazoTailscale'
   s.frameworks = 'ActivityKit', 'CallKit', 'PushKit', 'AVFAudio', 'Security'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
   s.source_files = '**/*.swift'

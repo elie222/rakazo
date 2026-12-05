@@ -1,0 +1,14 @@
+--- a/ipn/ipnlocal/peerapi.go
++++ b/ipn/ipnlocal/peerapi.go
+@@ -86,6 +86,11 @@
+ 		// [peerAPIServer.listen].
+ 		_, hasNetstack := s.b.sys.Netstack.GetOK()
+ 		return hasNetstack
++	case "ios":
++		// A netstack-only engine (tsnet, as in an app embedding libtailscale) has no tunnel
++		// interface to bind a kernel listener to, so it would listen on every interface of the
++		// phone. Netstack already serves peers, so keep the peer API inside it.
++		return s.b.sys.IsNetstack()
+ 	}
+ 	return false
+ }

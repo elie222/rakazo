@@ -148,6 +148,7 @@ vi.mock("../native/native", () => ({
 }));
 vi.mock("../api/saved-servers", () => ({ savedServers: () => saved.list }));
 vi.mock("../api/server-headers", () => ({ serverHeaders: () => server.headers }));
+vi.mock("../../components/settings/tailscale-settings", () => ({ TailscaleSettings: () => null }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../api/user-error", () => ({ errorText: (_: unknown, fallback: string) => fallback }));
 vi.mock("../thread/send/unsent-sends", () => ({ unsentSendsRestored: vi.fn(async () => true) }));

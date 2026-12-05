@@ -1,4 +1,5 @@
 import ExpoModulesCore
+import RakazoTailscale
 import CallKit
 import PushKit
 import AVFAudio
@@ -28,7 +29,11 @@ final class IncomingCalls: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
   private var token: String?
   private var active: UUID?
   private var accepted: Set<UUID> = []
-  private lazy var session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+  private lazy var session: URLSession = {
+    let configuration = URLSessionConfiguration.ephemeral
+    RakazoTailscaleRouting.apply(to: configuration)
+    return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+  }()
 
   override init() {
     let config = CXProviderConfiguration()

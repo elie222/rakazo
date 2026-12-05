@@ -37,6 +37,13 @@ your own branded build, use your own Expo and store accounts.
    `pnpm --filter @rakazo/mobile exec expo install --check`. Attachment pickers
    and other Expo native modules must match the SDK. Use
    `pnpm exec expo install --fix` from `apps/mobile` if that check fails.
+6. iOS prebuild also builds built-in Tailscale's library
+   (`apps/mobile/modules/rakazo-tailscale/scripts/build-libtailscale.sh`): it
+   downloads a pinned Go and the pinned libtailscale source, so it needs network
+   access and takes a few minutes the first time; later builds reuse the cache in
+   `~/Library/Caches/rakazo-tailscale`. The app then contains standard encryption
+   (WireGuard, TLS): if you distribute your own build, answer App Store Connect's
+   export compliance questions for it.
 
 From `apps/mobile`:
 
