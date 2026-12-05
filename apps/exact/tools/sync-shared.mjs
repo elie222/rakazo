@@ -92,6 +92,7 @@ const CODE = {
   "messaging-providers": "core/src/messaging/messaging-providers",
   "meeting-display": "core/src/meetings/meeting-display",
   "meeting-status": "i18n/src/meeting-status",
+  "plugin-category-messages": "i18n/src/plugin-category-messages",
   "run-status": "i18n/src/run-status",
   "activity-preview": "i18n/src/activity-preview",
   "routine-event-messages": "i18n/src/routine-event-messages",

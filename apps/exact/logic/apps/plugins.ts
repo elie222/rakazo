@@ -2,12 +2,18 @@ import type { CapabilityInstall, McpServer, PluginPart, PluginPreview } from "@r
 import { PluginPartSchema } from "@rakazo/contracts";
 import {
   browsablePlugins,
+  catalogItemKey,
   catalogMcpServers,
   installedPluginParts,
+  matchesWordPrefixes,
+  pluginBrands,
+  pluginCategories,
   pluginInstallIsReadOnly,
+  pluginSearchText,
   selectPluginInstall,
 } from "@rakazo/core/app-catalog";
 import { canShareWithOrganization, organizationOfSpace } from "@rakazo/core/organizations";
+import { pluginCategoryMessages } from "@rakazo/i18n/plugin-category-messages";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { reply, rethrowBake, rpc } from "../api/client.ts";
@@ -15,7 +21,14 @@ import { initial } from "../common/initial.ts";
 import { readCatalog } from "./apps.ts";
 import { installAvailability, installReachesOtherSpaces, serverRow } from "./owned.ts";
 
-const NO_PLUGINS: Result<"plugins"> = { loaded: false, failed: false, rows: [] };
+const NO_PLUGINS: Result<"plugins"> = {
+  spaceId: "",
+  loaded: false,
+  failed: false,
+  rows: [],
+  brands: [],
+  categories: [],
+};
 
 const NO_PLUGIN: Result<"plugin"> = {
   loaded: false,
@@ -37,6 +50,11 @@ const NO_PLUGIN: Result<"plugin"> = {
   availability: { allSpaces: false, spaceIds: [], choices: [] },
   connectors: [],
 };
+
+function categoryName(key: string | null): string {
+  if (!key || !Object.hasOwn(pluginCategoryMessages, key)) return "";
+  return pluginCategoryMessages[key as keyof typeof pluginCategoryMessages].message;
+}
 
 const NOT_FOUND: Result<"catalogSearch"> = { query: "", loaded: false, results: [], error: "" };
 
@@ -91,7 +109,7 @@ function partsOf(names: string[]): PluginPart[] {
 
 export const pluginSources: Pick<
   Sources,
-  "plugins" | "plugin" | "setPluginParts" | "catalogSearch"
+  "plugins" | "browsePlugins" | "plugin" | "setPluginParts" | "catalogSearch"
 > = {
   // Plugins that connect something, one row per brand: a managed app's plugin is not listed again.
   plugins: async ([signedIn, spaceId], store) => {
@@ -111,10 +129,21 @@ export const pluginSources: Pick<
           (install.organization ? organization : personal).add(install.source);
         }
       }
-      const { plugins } = browsablePlugins(marketplace.entries, catalog);
+      const { plugins, pluginForApp } = browsablePlugins(marketplace.entries, catalog);
+      const brands = pluginBrands(catalog, pluginForApp);
+
       return {
+        spaceId,
         loaded: true,
         failed: false,
+        categories: pluginCategories([...plugins, ...brands.map(({ entry }) => entry)]).map(
+          (key) => ({ key, title: categoryName(key) }),
+        ),
+        brands: brands.map(({ item, entry }) => ({
+          key: catalogItemKey(item),
+          category: entry.category ?? "",
+          searchText: `${item.name} ${pluginSearchText(entry, categoryName(entry.category))}`,
+        })),
         rows: plugins.map((entry) => ({
           source: entry.source,
           installedSource: entry.installedSource,
@@ -122,6 +151,8 @@ export const pluginSources: Pick<
           description: entry.description,
           logo: entry.logo ?? "",
           initial: initial(entry.displayName),
+          category: entry.category ?? "",
+          searchText: pluginSearchText(entry, categoryName(entry.category)),
           installed: canShare
             ? personal.has(entry.installedSource) && organization.has(entry.installedSource)
             : personal.has(entry.installedSource) || organization.has(entry.installedSource),
@@ -129,9 +160,23 @@ export const pluginSources: Pick<
       };
     } catch (error) {
       rethrowBake(error);
-      return { ...NO_PLUGINS, loaded: true, failed: true };
+      return { ...NO_PLUGINS, spaceId, loaded: true, failed: true };
     }
   },
+
+  browsePlugins: ([plugins, query, category]) => ({
+    rows: plugins.rows.filter(
+      (row) =>
+        !row.installed &&
+        (!category || row.category === category) &&
+        matchesWordPrefixes(row.searchText, query),
+    ),
+    brandKeys: category
+      ? plugins.brands
+          .filter((row) => row.category === category && matchesWordPrefixes(row.searchText, query))
+          .map(({ key }) => key)
+      : [],
+  }),
 
   // A plugin's page: an installed one from what it saved, any other from a fresh preview, since
   // its publisher can change it at any time.

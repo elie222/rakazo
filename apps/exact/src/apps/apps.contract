@@ -3,7 +3,7 @@
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use EmptyState from "exact:content"
 use Page, Reply, Viewport from "../shapes.contract"
-use Apps, AppRow, Connecting, AppCheck, Owned, OwnedRow, Plugins, PluginRow, McpSignInStarted from "./shapes.contract"
+use Apps, AppRow, Connecting, AppCheck, Owned, OwnedRow, PluginBrowse, Plugins, PluginRow, McpSignInStarted from "./shapes.contract"
 use AppIcon from "./app-icon.contract"
 use AppDetailView from "./app-detail.contract"
 use McpServerView from "./mcp-server.contract"
@@ -32,6 +32,8 @@ component AppsScreen
   derive sheetHeight = viewport.height - 240 > 560 ? 560 : viewport.height - 240
   derive tileWidth = sized and sheetWidth >= 640 ? "50%" : "100%"
   state query = ""
+  state categoryPick = ""
+  state categorySpace = ""
   // What the sheet shows over the catalog: "" for the catalog, or "app", "server", "source",
   // "plugin", "add" (a source by address), "github" or "domain"; `subject` names which one.
   state view = initialServer == "" ? "" : "server"
@@ -70,6 +72,10 @@ component AppsScreen
   resource apps = apps(signedIn, spaceId) with revision as shape Apps else empty()
   resource owned = owned(signedIn, spaceId) with revision + ownedChanged as shape Owned else empty()
   resource plugins = plugins(signedIn, spaceId) with revision + ownedChanged as shape Plugins else empty()
+  derive currentPlugins = plugins.loaded and plugins.spaceId == spaceId
+  derive categories = currentPlugins ? plugins.categories : []
+  derive category = categorySpace == spaceId and categories.map(choice => choice.key).includes(categoryPick) ? categoryPick : ""
+  resource browse = browsePlugins(plugins, query, category) as shape PluginBrowse else empty()
   mutation started as shape Connecting refreshes apps then afterStart
   mutation browser as shape BrowserResult then check
   mutation checked as shape AppCheck then afterCheck
@@ -79,11 +85,11 @@ component AppsScreen
   derive needle = query.trim().toLowerCase()
   derive currentApps = apps.loaded and apps.spaceId == spaceId
   derive currentOwned = owned.loaded and owned.spaceId == spaceId
-  derive shown = apps.rows.filter(a => needle == "" or a.name.toLowerCase().includes(needle))
+  derive shown = apps.rows.filter(a => category == "" ? (needle == "" or a.name.toLowerCase().includes(needle)) : (current(browse) and browse.brandKeys.includes(a.key)))
   derive connected = shown.filter(a => a.connected)
   derive available = shown.filter(a => not a.connected)
-  derive ownedShown = currentOwned ? owned.rows.filter(r => needle == "" or r.name.toLowerCase().includes(needle)) : []
-  derive pluginsShown = plugins.rows.filter(p => not p.installed and (needle == "" or p.name.toLowerCase().includes(needle) or p.description.toLowerCase().includes(needle)))
+  derive ownedShown = currentOwned and category == "" ? owned.rows.filter(r => needle == "" or r.name.toLowerCase().includes(needle)) : []
+  derive pluginsShown = currentPlugins and current(browse) ? browse.rows : []
   derive startedUrl = match started { case some(r) => r.url, case none => "" }
   derive startedId = match started { case some(r) => r.connectionId, case none => "" }
   derive checkStatus = match checked { case some(r) => r.status, case none => "" }
@@ -105,6 +111,10 @@ component AppsScreen
 
   action search(v: string)
     query = v
+    asked = ""
+  action pickCategory(key: string)
+    categoryPick = key
+    categorySpace = spaceId
     asked = ""
   // What the page changed (an account renamed or removed) shows in the catalog it returns to.
   action closeView
@@ -324,6 +334,12 @@ component AppsScreen
         else
           scroll id="apps-list" flex=1 min-height=0 testId="apps"
             column padding="4px 12px 20px" box-sizing="border-box"
+              if categories.length > 1 or category != ""
+                row padding="0 8px 8px" justify-content="flex-end"
+                  select value=category change=pickCategory aria-label="Plugin category" testId="apps-plugin-category"
+                    option "All categories" value=""
+                    for choice in categories key=choice.key
+                      option choice.title value=choice.key
               if connected.length + ownedShown.length > 0
                 SectionTitle(title="Your apps")
                 row flex-wrap="wrap"
@@ -354,13 +370,13 @@ component AppsScreen
                 row flex-wrap="wrap"
                   for p in pluginsShown key=p.source
                     PluginTile(plugin=p, width=tileWidth, open=openPlugin(p.source, p.name))
-              if apps.rows.length == 0 and ownedShown.length == 0 and pluginsShown.length == 0 and needle == ""
+              if apps.rows.length == 0 and ownedShown.length == 0 and pluginsShown.length == 0 and needle == "" and category == ""
                 text "Apps haven’t been enabled on this server." color="muted-foreground" text-align="center"
                   padding="24px" testId="apps-none"
-              if needle != "" and shown.length + ownedShown.length + pluginsShown.length == 0 and asked == ""
+              if (needle != "" or category != "") and not pending(browse) and shown.length + ownedShown.length + pluginsShown.length == 0 and asked == ""
                 text "No apps match your search." role="status" color="muted-foreground" text-align="center"
                   padding="16px 24px" testId="apps-no-match"
-              if needle.length >= 2 and asked == ""
+              if needle.length >= 2 and category == "" and asked == ""
                 row justify-content="center" padding="8px 0"
                   SmallButton(label="Search public MCP directory", height=32, inset=12, font="-exact-subheadline",
                     fill="transparent", busy=false, press=askDirectory, testId="apps-directory")

@@ -19,6 +19,7 @@
     "../../../packages/core/src/messaging/messaging-providers.ts",
     "../../../packages/core/src/meetings/meeting-display.ts",
     "../../../packages/i18n/src/meeting-status.ts",
+    "../../../packages/i18n/src/plugin-category-messages.ts",
     "../../../packages/i18n/src/run-status.ts",
     "../../../packages/i18n/src/activity-preview.ts",
     "../../../packages/i18n/src/routine-event-messages.ts",

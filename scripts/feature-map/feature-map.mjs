@@ -585,7 +585,7 @@ export const areas = [
         mobile: ["(settings)/integrations", "(settings)/integration-setup"],
         exact: ["route:apps"],
         status: "partial",
-        gap: "Personal MCP servers and connected apps work. Featured app tiles, plugin categories and links to chat from an app remain.",
+        gap: "Personal MCP servers and connected apps work. Plugin categories are available. Featured app tiles and links to chat from an app remain.",
       },
       {
         id: "tool-servers",

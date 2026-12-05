@@ -132,11 +132,25 @@ shape PluginRow
   logo: string
   initial: string
   installed: bool
+  category: string
+  searchText: string
+
+shape PluginBrand
+  key: string
+  category: string
+  searchText: string
 
 shape Plugins
+  spaceId: string
   loaded: bool
   failed: bool
   rows: PluginRow[]
+  brands: PluginBrand[]
+  categories: Choice[]
+
+shape PluginBrowse
+  rows: PluginRow[]
+  brandKeys: string[]
 
 // A plugin's page: what it adds and which of its parts are on. `installId` is "" until it is
 // installed. `connectors` are its MCP servers once installed, as owned rows.
