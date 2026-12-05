@@ -1,11 +1,19 @@
 import type { ThreadMessage } from "@rakazo/contracts";
-import { isDeliveryMessage, isPeerReceiptBlocks } from "@rakazo/core";
+import { ClientError, isDeliveryMessage, isPeerReceiptBlocks } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { historyMessageText } from "@rakazo/db";
 import { loadAllMessages } from "./thread-message-pages.js";
 import type { ThreadTarget } from "./thread-target.js";
 
 const EXPORT_MESSAGE_PAGE_SIZE = 500;
+/** Bounds the history one export holds in memory; a longer chat is refused before it is read. */
+const EXPORT_MAX_MESSAGES = 20_000;
+
+class ChatTooLongError extends ClientError {
+  constructor() {
+    super("UNPROCESSABLE_CONTENT", "This chat is too long to export", "chat_too_long");
+  }
+}
 
 /** `ada-chat.md`: the chat's name in any script, `chat.md` when it has no letters or digits. */
 export function chatExportFileName(name: string): string {
@@ -51,6 +59,11 @@ function oneLine(text: string): string {
 /** The chat the target names, as its Markdown file. The caller has already checked it can read it. */
 export async function exportChat(prisma: PrismaClient, spaceId: string, target: ThreadTarget) {
   const title = target.kind === "bot" ? target.bot.name : target.groupName;
+  if (
+    (await prisma.message.count({ where: { threadId: target.threadId } })) > EXPORT_MAX_MESSAGES
+  ) {
+    throw new ChatTooLongError();
+  }
   const messages = await loadAllMessages(prisma, target.threadId, EXPORT_MESSAGE_PAGE_SIZE, {
     includePeerRuns: false,
   });
