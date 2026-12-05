@@ -17,6 +17,7 @@ function describe(status: PaymentWalletStatus, scope: WalletScope): Result<"read
     scope,
     status: status.status,
     code: status.status === "connecting" ? status.userCode : "",
+    expiresAt: status.status === "connecting" ? Date.parse(status.expiresAt) : 0,
   };
 }
 

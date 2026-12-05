@@ -1,4 +1,4 @@
-use Page, Session from "../shapes.contract"
+use Page, Session, Time from "../shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use ActionRow, SettingsError, SettingsPage, SettingsRow, SettingsSection, SettingsValue from "../ui/settings.contract"
 
@@ -11,6 +11,7 @@ shape WalletState
   scope: WalletScope
   status: string
   code: string
+  expiresAt: number
 
 shape WalletChange
   error: string
@@ -24,7 +25,9 @@ component WalletPane
     inset: number
     native: bool
     account: Session
+  state checkedExpiry = 0
   resource page = exactPage() as shape Page
+  resource time = exactTime() as shape Time
   derive scope = WalletScope(server=account.server, email=account.email, providerId=account.walletProviderId)
   resource wallet = readWallet(scope) as shape WalletState else empty()
   state disconnectScope = WalletScope(server="", email="", providerId="")
@@ -37,6 +40,13 @@ component WalletPane
   derive problem = match currentChange { case some(r) => r.error, case none => "" }
   task returnedToApp when page.visibilityState == "visible" key=page.visibilityState
     change(checkOnReturn)
+  task waitingForSignIn when currentWallet and wallet.status == "connecting" and page.visibilityState == "visible" and checkedExpiry != wallet.expiresAt
+    every(3000, checkSignIn)
+  action checkSignIn
+    if not pending(wallet) and not pending(changed)
+      if time.epochAtZero + performanceNow() >= wallet.expiresAt
+        checkedExpiry = wallet.expiresAt
+      refresh wallet
   action checkOnReturn
     if wallet.status == "connecting" and not pending(wallet)
       refresh wallet
