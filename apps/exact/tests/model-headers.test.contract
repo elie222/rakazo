@@ -64,3 +64,22 @@ test "A reserved header name shows an error beside the header instead of saving"
   clock settle
   expect text "connection-header-error-0" == "Enter an HTTP header name that isn’t reserved."
   expect disabled "connection-save"
+
+test "An incomplete header draft stays visible until it is cancelled"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/connection/c1"
+  clock data
+  clock settle
+  tap "connection-advanced"
+  tap "connection-header-edit"
+  clock data
+  expect disabled "connection-advanced"
+  expect tree has "connection-header-value-0"
+  tap "connection-header-cancel"
+  clock data
+  expect enabled "connection-advanced"
+  expect enabled "connection-save"

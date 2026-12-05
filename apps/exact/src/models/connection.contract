@@ -100,6 +100,7 @@ component ConnectionBody
   derive headerRows = editingHeaders ? headerDrafts.map(h => ModelHeaderInput(name=h.name, value=h.value)) : []
   resource headerValidation = validateModelHeaders(headerRows, headerRevision) as shape ModelHeaderValidation else empty()
   derive headersReady = current(headerValidation) and headerValidation.ready
+  derive incompleteHeaderDraft = editingHeaders and not headersReady
   derive showHeaderError = headerValidation.revision == headerRevision and headerValidation.error != ""
   derive probeKey = `${providerKey}:${credentialId}:${probeRevision}`
   derive found = probe.asked == probeKey ? probe.models : []
@@ -136,7 +137,8 @@ component ConnectionBody
     probeRevision = probeRevision + 1
     notice = ""
   action toggleAdvanced
-    showAdvanced = not showAdvanced
+    if not incompleteHeaderDraft
+      showAdvanced = not showAdvanced
   action editProtocol(value: string)
     previousSuggestion = ""
     protocolDraft = value
@@ -308,7 +310,7 @@ component ConnectionBody
                 FormInput(value=modelId, label="Model", kind="text", placeholder="", disabled=busy, edit=editModel,
                   submit=save, testId="connection-model")
             if offersAdvanced
-              ActionRow(label="Advanced", destructive=false, busy=busy, first=false, press=toggleAdvanced,
+              ActionRow(label="Advanced", destructive=false, busy=(busy or incompleteHeaderDraft), first=false, press=toggleAdvanced,
                 testId="connection-advanced")
               if showAdvanced
                 SettingsRow(label="Protocol", first=false)
