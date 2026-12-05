@@ -54,7 +54,7 @@ import {
 import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
-  assertCanChangeConversationMode,
+  assertCanChangeBot,
   botModelCredentialAfter,
   botProfileLabelsChanged,
   commitBotUpdate,
@@ -439,7 +439,7 @@ export function botsRoutes(ctx: RouterContext) {
         const modeChange =
           input.conversationMode !== undefined &&
           input.conversationMode !== conversationModeOf(existing);
-        if (modeChange) await assertCanChangeConversationMode(deps.prisma, context.actor, existing);
+        await assertCanChangeBot(deps.prisma, context.actor, existing, { modeChange });
         const expectedTools = input.expectedDisabledBuiltinTools;
         if (expectedTools) {
           const current = disabledBuiltinToolSet(existing.disabledBuiltinTools);
@@ -565,6 +565,7 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       restoreInstructions: authed.bots.restoreInstructions.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
+        await assertCanChangeBot(deps.prisma, context.actor, bot);
         if (!bot.thread) throw new IsolationError();
         await commitBotUpdate({
           prisma: deps.prisma,
@@ -595,6 +596,7 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       archive: authed.bots.archive.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
+        await assertCanChangeBot(deps.prisma, context.actor, bot);
         await archiveBot(
           {
             prisma: deps.prisma,
@@ -612,6 +614,7 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       restore: authed.bots.restore.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
+        await assertCanChangeBot(deps.prisma, context.actor, bot);
         if (!bot.archivedAt) {
           // Finishes a restore that brought the bot back but stopped before its routines.
           await resumeRoutinesAfterRestore(deps, context.actor.userId, [bot.id]);

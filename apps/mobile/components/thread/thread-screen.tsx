@@ -228,6 +228,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     : snap && snap.botId === botId
       ? snap.threadId
       : (requestedThreadId ?? (inboxBot && "threadId" in inboxBot ? inboxBot.threadId : undefined));
+  const shownBotThreadIdRef = useRef(shownBotThreadId);
+  shownBotThreadIdRef.current = shownBotThreadId;
   const draftScope = useMemo(
     () => composerDraftScope(userId, botId, groupId, shownBotThreadId),
     [userId, botId, groupId, shownBotThreadId],
@@ -370,7 +372,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     history,
     scroll,
     botId,
-    chatThreadId: currentBot?.threadId,
+    chatThreadId: shownBotThreadId ?? currentBot?.threadId,
     groupId,
     messageId,
     readOnly,
@@ -456,6 +458,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     displayName,
     mentionBots,
     mentionBotsRef,
+    shownThreadIdRef: shownBotThreadIdRef,
     activeBotId,
   });
 

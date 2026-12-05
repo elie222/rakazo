@@ -28,6 +28,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
   const spaceId = `private-space-${suffix}`;
   const alice = `private-alice-${suffix}`;
   const bob = `private-bob-${suffix}`;
+  const carol = `private-carol-${suffix}`;
   const botId = `private-bot-${suffix}`;
   let owner: ReturnType<typeof createDb>;
   let app: ReturnType<typeof createDb>;
@@ -82,8 +83,10 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
   };
   const finds = async (userId: string, word: string) =>
     (await as(userId).search.query({ q: word })).hits.length > 0;
+  const setModeOf = (userId: string, id: string, conversationMode: "shared" | "private") =>
+    as(userId).bots.update({ botId: id, conversationMode });
   const setMode = (userId: string, conversationMode: "shared" | "private") =>
-    as(userId).bots.update({ botId, conversationMode });
+    setModeOf(userId, botId, conversationMode);
 
   beforeAll(async () => {
     owner = createDb(migrationUrl!);
@@ -97,6 +100,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     for (const [userId, role] of [
       [alice, "owner"],
       [bob, "member"],
+      [carol, "member"],
     ] as const) {
       await system.user.create({
         data: { id: userId, name: userId, email: `${userId}@rakazo.test`, emailVerified: true },
@@ -109,6 +113,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     for (const [userId, role] of [
       [alice, "owner"],
       [bob, "member"],
+      [carol, "member"],
     ] as const) {
       await system.spaceMember.upsert({
         where: { spaceId_userId: { spaceId, userId } },
@@ -125,7 +130,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
   afterAll(async () => {
     if (!owner) return;
     await system.space.deleteMany({ where: { id: spaceId } });
-    await system.user.deleteMany({ where: { id: { in: [alice, bob] } } });
+    await system.user.deleteMany({ where: { id: { in: [alice, bob, carol] } } });
     await system.organization.deleteMany({ where: { id: organizationId } });
     await owner.prisma.$disconnect();
     await owner.pool.end();
@@ -157,6 +162,49 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     expect(await texts(bob)).toEqual(["shared kickoff"]);
     expect(await finds(bob, "alicesecret")).toBe(false);
     expect(await finds(alice, "bobsecret")).toBe(false);
+  });
+
+  it("lets only a private bot's creator or a Space owner change what every member's chats run on", async () => {
+    const bobBotId = `private-bob-bot-${suffix}`;
+    await system.bot.create({
+      data: {
+        id: bobBotId,
+        spaceId,
+        userId: bob,
+        name: "Bob's",
+        color: "#000",
+        conversationMode: "private",
+      },
+    });
+    await system.thread.create({ data: { spaceId, botId: bobBotId, userId: bob } });
+    const forbidden = { code: "FORBIDDEN" };
+    await expect(
+      as(carol).bots.update({ botId: bobBotId, instructions: "carol steers" }),
+    ).rejects.toMatchObject(forbidden);
+    await expect(
+      as(carol).bots.restoreInstructions({
+        botId: bobBotId,
+        versionId: `version-${suffix}`,
+        expectedInstructions: "",
+      }),
+    ).rejects.toMatchObject(forbidden);
+    await expect(
+      as(carol).bots.setComputer({ botId: bobBotId, mode: "dedicated" }),
+    ).rejects.toMatchObject(forbidden);
+    await expect(as(carol).bots.archive({ botId: bobBotId })).rejects.toMatchObject(forbidden);
+    await expect(as(carol).bots.restore({ botId: bobBotId })).rejects.toMatchObject(forbidden);
+
+    await expect(
+      as(bob).bots.update({ botId: bobBotId, instructions: "creator edit" }),
+    ).resolves.toMatchObject({ instructions: "creator edit" });
+    await expect(
+      as(alice).bots.update({ botId: bobBotId, instructions: "owner edit" }),
+    ).resolves.toMatchObject({ instructions: "owner edit" });
+
+    await setModeOf(bob, bobBotId, "shared");
+    await expect(
+      as(carol).bots.update({ botId: bobBotId, instructions: "member edit" }),
+    ).resolves.toMatchObject({ instructions: "member edit" });
   });
 
   it("switches only while the bot has no run going in its own chats", async () => {

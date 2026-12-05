@@ -177,6 +177,24 @@ export async function assertCanChangeConversationMode(
 }
 
 /**
+ * A private bot's instructions and settings shape every member's private chats, so only its
+ * creator or a Space owner changes them; anyone in the Space still changes a shared bot.
+ */
+export async function assertCanChangeBot(
+  prisma: Pick<PrismaClient, "spaceMember">,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  bot: { userId: string; conversationMode?: string | null },
+  { modeChange = false }: { modeChange?: boolean } = {},
+): Promise<void> {
+  if (modeChange) return assertCanChangeConversationMode(prisma, actor, bot);
+  if (isPrivateBot(bot) && !(await canManageBotConversationMode(prisma, actor, bot)))
+    throw new ClientError(
+      "FORBIDDEN",
+      "Only this bot's creator or a Space owner can change this bot's settings.",
+    );
+}
+
+/**
  * Holds the bot row and refuses a switch while a run is going in one of its own chats: a run
  * keeps the chat it started in, so its reply never lands where a member can no longer see it.
  * Group chats stay as they are on a switch, so their runs do not count. Members' private chats
