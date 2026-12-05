@@ -13,6 +13,7 @@ function prismaForMembership(
 ) {
   return {
     $queryRaw: vi.fn(async () => lastActive.map((spaceId) => ({ spaceId }))),
+    organization: { findFirst: vi.fn(async () => null) },
     session: {
       findUnique: vi.fn(async () => ({ activeOrganizationId: session.winner ?? null })),
       updateMany: vi.fn(async () => ({ count: session.winner ? 0 : 1 })),
@@ -81,7 +82,12 @@ describe("requireMembership", () => {
     expect(prisma.spaceMember.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { userId: "user-1", organizationId: "org-first", space: { deletingAt: null } },
-        orderBy: [{ space: { isDefault: "desc" } }, { createdAt: "asc" }, { id: "asc" }],
+        orderBy: [
+          { space: { pausedAt: { sort: "asc", nulls: "first" } } },
+          { space: { isDefault: "desc" } },
+          { createdAt: "asc" },
+          { id: "asc" },
+        ],
       }),
     );
   });

@@ -10,7 +10,7 @@ import { cloudAgentBlockFromPayload } from "../integrations/cloud-agent.js";
 import { sliceWellFormed } from "../primitives/slice-well-formed.js";
 import { modelFallbackFailure, parseModelFallbackFailure } from "../runs/run-error.js";
 import { payloadAuthor } from "./message-replies.js";
-import { isFeedbackReceiptMessage } from "./message-text.js";
+import { isMidTurnCardMessage } from "./message-text.js";
 import type { SecretMatcher } from "./secret-matcher.js";
 import { createSecretMatcher } from "./secret-matcher.js";
 
@@ -78,7 +78,7 @@ export function projectMessages(
     if (event.type === "thread.message.created") {
       const role = (payload.role as ThreadMessage["role"]) ?? "bot";
       const blocks = (payload.blocks as MessageBlock[]) ?? [];
-      if (!isFeedbackReceiptMessage(blocks)) clearLive(event);
+      if (!isMidTurnCardMessage(blocks)) clearLive(event);
       for (const block of blocks) {
         if (block.kind === "subagent") {
           durableSubagents.add(block.agentId);

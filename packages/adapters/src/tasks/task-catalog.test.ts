@@ -35,6 +35,7 @@ describe("task catalog", () => {
           { id: "taught-1", name: "Export report", goal: "Export the report", status: "saved" },
         ]),
       },
+      space: { findFirst: vi.fn(async () => null) },
       agentSkill: {
         findMany: vi.fn(async () => [
           {
@@ -103,6 +104,7 @@ describe("task catalog", () => {
       scratchpadItem: { findMany: vi.fn(async () => []) },
       routine: { findMany },
       taughtSkill: { findMany: vi.fn(async () => []) },
+      space: { findFirst: vi.fn(async () => null) },
       agentSkill: { findMany: vi.fn(async () => []) },
     };
     const result = await taskCatalogFromTool(

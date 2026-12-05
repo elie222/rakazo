@@ -34,6 +34,8 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  SectionHeading,
+  toast,
 } from "@rakazo/ui-web";
 import { RefreshCw } from "lucide-react";
 import { useState } from "react";
@@ -41,6 +43,7 @@ import { analyticsSurface } from "../../lib/platform/desktop";
 import { useSave } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { SettingsCard } from "../settings/SettingsRows";
 import { ComputerUsage } from "./ComputerUsage";
 import type { CreditAmount } from "./PlanControls";
 import { ByokIntervalToggle, ByokTierSelect, CreditAmountSelect } from "./PlanControls";
@@ -141,14 +144,15 @@ export function ModelCreditsSettings({
   // Saves through the space the billing panel opened for, not the current selection.
   const change = useSave({
     save: (work: (client: RpcClient) => Promise<void>, client) => work(client),
+    onFailed: (error) =>
+      toast.error(
+        error instanceof ORPCError && error.status === 402
+          ? t`Your card was not charged`
+          : t`Could not update billing`,
+      ),
   });
   const action = change.run;
   const pending = change.pending;
-  const error = !change.error
-    ? null
-    : change.error instanceof ORPCError && change.error.status === 402
-      ? "uncharged"
-      : "failed";
   const balance = new Intl.NumberFormat(i18n.locale, {
     style: "currency",
     currency: "USD",
@@ -213,10 +217,10 @@ export function ModelCreditsSettings({
   return (
     <div data-testid="model-credits" className="space-y-5">
       {ownKeyPlan ? (
-        <div data-testid="own-key-plan" className="rounded-xl border border-border p-5">
-          <h3 className="text-body text-muted-foreground">
+        <SettingsCard data-testid="own-key-plan">
+          <SectionHeading variant="label">
             <Trans>Your subscription or API key</Trans>
-          </h3>
+          </SectionHeading>
           <p className="mt-2 text-display font-medium tabular-nums">{ownKeyPlan.price}</p>
           {ownKeyPlan.date ? (
             <p className="mt-2 text-body text-muted-foreground">{ownKeyPlan.date}</p>
@@ -249,15 +253,15 @@ export function ModelCreditsSettings({
               ) : null}
             </div>
           ) : null}
-        </div>
+        </SettingsCard>
       ) : null}
-      <div className="rounded-xl border border-border p-5">
+      <SettingsCard>
         <div className="flex items-center justify-between">
-          <h3 className="text-body text-muted-foreground">
+          <SectionHeading variant="label">
             <Trans>Available credits</Trans>
-          </h3>
+          </SectionHeading>
           <Button
-            size="icon-sm"
+            size="icon"
             variant="ghost"
             aria-label={t`Refresh credits`}
             disabled={pending}
@@ -323,12 +327,12 @@ export function ModelCreditsSettings({
             </Button>
           </div>
         ) : null}
-      </div>
+      </SettingsCard>
       {status.computerHoursLeft != null ? (
-        <div className="rounded-xl border border-border p-5">
-          <h3 className="text-body text-muted-foreground">
+        <SettingsCard>
+          <SectionHeading variant="label">
             <Trans>Computer hours left</Trans>
-          </h3>
+          </SectionHeading>
           <p className="mt-2 text-display font-medium tabular-nums">{status.computerHoursLeft}</p>
           {status.computerHoursResetAt ? (
             <p className="mt-2 text-body text-muted-foreground">
@@ -387,7 +391,7 @@ export function ModelCreditsSettings({
               ) : null}
             </>
           ) : null}
-        </div>
+        </SettingsCard>
       ) : null}
       <ConfirmDialog
         open={endTrialOpen}
@@ -478,10 +482,10 @@ export function ModelCreditsSettings({
         </AlertDialogContent>
       </AlertDialog>
       {status.canManage ? (
-        <div className="rounded-xl border border-border p-5">
-          <h3 className="font-medium">
+        <SettingsCard>
+          <SectionHeading variant="label">
             <Trans>Monthly credits</Trans>
-          </h3>
+          </SectionHeading>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <CreditAmountSelect
               monthly
@@ -543,7 +547,7 @@ export function ModelCreditsSettings({
               <Trans>Manage billing</Trans>
             </Button>
           ) : null}
-        </div>
+        </SettingsCard>
       ) : null}
       {status.canManage && status.funding === "byok" && (status.balanceUsd ?? 0) > 0 ? (
         <Button
@@ -575,15 +579,6 @@ export function ModelCreditsSettings({
         >
           <Trans>Use my subscription or API key</Trans>
         </Button>
-      ) : null}
-      {error ? (
-        <p role="alert" className="text-body text-destructive">
-          {error === "uncharged" ? (
-            <Trans>Your card was not charged</Trans>
-          ) : (
-            <Trans>Could not update billing</Trans>
-          )}
-        </p>
       ) : null}
       <Dialog open={purchaseOpen} onOpenChange={setPurchaseOpen}>
         <DialogContent className="sm:max-w-sm">

@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { ALWAYS_ALLOW_BATCH_LABEL } from "@rakazo/core/action-approval";
 import {
   askOptionLetter,
   isApprovalAskBlock,
@@ -6,6 +7,14 @@ import {
   resolveAskChoice,
 } from "@rakazo/core/thread-cards";
 import type { Result } from "../../app.contract.d.ts";
+import {
+  DISMISS,
+  SUBMIT,
+  secretDestination,
+  secretFields,
+  secretOutcome,
+  secretSubmitLabel,
+} from "./ask-forms.ts";
 
 type Row = Result<"thread">["rows"][number];
 type AskBlock = Extract<MessageBlock, { kind: "ask" }>;
@@ -13,11 +22,11 @@ type ChoiceBlock = Extract<MessageBlock, { kind: "choice" }>;
 type AskAction = NonNullable<AskBlock["actions"]>[number];
 
 /** The parts of an ask row the block decides; the caller adds its id and time. */
-type AskRow = Pick<Row, "text" | "detail" | "code" | "note" | "state" | "options">;
+type AskRow = Pick<Row, "text" | "detail" | "code" | "note" | "state" | "options" | "fields">;
 
 /** What the onboarding question stores as its answer when it was closed without one. */
-const DISMISSED_CHOICE = "_dismissed";
-/** The option that opens the agent import on other clients, which this one does not have. */
+export const DISMISSED_CHOICE = "_dismissed";
+/** The option that opens the agent import without answering the question. */
 const AGENT_IMPORT_ACTION = "agent-import";
 const ALLOW_IN_SPACE = new Set(["Allow in this space", "Allow for this chat"]);
 
@@ -27,7 +36,11 @@ function approvalLabel(action: AskAction, site: string | undefined): string {
   if (action.id === "allow" && ALLOW_IN_SPACE.has(action.label)) return "Allow in this space";
   if (action.id === "allow" && action.label === "Apply now") return "Apply now";
   if (action.id === "allow") return "Allow once";
-  if (action.id === "always") return site ? `Always allow ${site}` : "Always allow this tool";
+  if (action.id === "always") {
+    if (site) return `Always allow ${site}`;
+    if (action.label === ALWAYS_ALLOW_BATCH_LABEL) return action.label;
+    return "Always allow this tool";
+  }
   if (action.id === "deny") return "Deny";
   return action.label;
 }
@@ -46,32 +59,61 @@ function approvalOutcome(answer: string, actions: readonly AskAction[]): string 
 }
 
 /**
- * A question, an approval or a request for something typed. `answerable` is whether its run still
- * waits for this person; `answerShown` whether the answer already reads as their own message.
+ * A request for something protected: a code, a key, a login, a card or an address. It is typed
+ * into the card itself and goes only to the run's own user; another person sees it without fields.
  */
-export function askRow(block: AskBlock, answerable: boolean, answerShown: boolean): AskRow {
+function secretRow(block: AskBlock, answerable: boolean, dismissable: boolean): AskRow {
+  const base = { text: block.text, code: false, options: [], fields: [] };
+  if (block.status === "answered")
+    return { ...base, detail: secretDestination(block, false), ...secretOutcome(block) };
+  if (!answerable)
+    return {
+      ...base,
+      detail: secretDestination(block, false),
+      state: "closed",
+      note: "No longer active",
+    };
+  const ownerOnly = Boolean(block.credential || block.oneTimeCode) && !dismissable;
+  if (ownerOnly)
+    return { ...base, detail: secretDestination(block, false), state: "closed", note: "" };
+  return {
+    ...base,
+    detail: secretDestination(block, true),
+    state: "open",
+    note: "",
+    fields: secretFields(block),
+    options: [
+      ...(dismissable ? [{ id: DISMISS, letter: "", label: "Dismiss", chosen: false }] : []),
+      { id: SUBMIT, letter: "", label: secretSubmitLabel(block), chosen: false },
+    ],
+  };
+}
+
+/**
+ * A question, an approval or a request for something typed. `answerable` is whether its run still
+ * waits for this person, `dismissable` whether they may turn down a request for something protected,
+ * and `answerShown` whether the answer already reads as their own message.
+ */
+export function askRow(
+  block: AskBlock,
+  answerable: boolean,
+  dismissable: boolean,
+  answerShown: boolean,
+): AskRow {
   const answered = block.status === "answered";
-  const actions = (block.actions ?? []).filter((action) => action.id !== AGENT_IMPORT_ACTION);
+  const actions = (block.actions ?? []).filter(
+    (action) => action.id !== AGENT_IMPORT_ACTION || !answered,
+  );
   const base = {
     text: block.instructionUpdate ? "Update instructions?" : block.text,
     detail: block.receipt ? "" : (block.detail ?? ""),
     code: block.detailFormat !== "text",
     note: "",
     options: [],
+    fields: [],
   };
   if (block.expired) return { ...base, state: "closed", note: "Expired" };
-  // A masked field keeps a secret out of the transcript, and this client has none yet.
-  if (isSecretAskBlock(block) || block.loginFields || block.oneTimeCode || block.credential) {
-    return {
-      ...base,
-      state: "closed",
-      note: answered
-        ? block.dismissed
-          ? "Dismissed"
-          : "Answered"
-        : "Answer in another Rakazo app",
-    };
-  }
+  if (isSecretAskBlock(block)) return secretRow(block, answerable, dismissable);
   if (isApprovalAskBlock(block) || block.instructionUpdate) {
     if (answered) {
       const answer = block.answer ?? "";
@@ -130,12 +172,19 @@ export function choiceRow(block: ChoiceBlock): AskRow | null {
     detail: block.subtitle ?? "",
     code: false,
     note: "",
+    fields: [],
     state: block.answerId ? "chosen" : "open",
-    options: block.options.map((option) => ({
-      id: option.id,
-      letter: option.letter,
-      label: option.label,
-      chosen: block.answerId === option.id,
-    })),
+    options: [
+      ...block.options.map((option) => ({
+        id: option.id,
+        letter: option.letter,
+        label: option.label,
+        chosen: block.answerId === option.id,
+      })),
+      // The card's close button, drawn apart from its choices.
+      ...(block.answerId
+        ? []
+        : [{ id: DISMISSED_CHOICE, letter: "", label: "Dismiss", chosen: false }]),
+    ],
   };
 }

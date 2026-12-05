@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Bot, Group, RunActivityRow, RunStatus } from "@rakazo/contracts";
+import type { Bot, Group, RunActivityRow } from "@rakazo/contracts";
 import { activitySections } from "@rakazo/core";
+import { ACTIVITY_STATUSES } from "@rakazo/core/activity-filters";
 import { activityPreview, runStatusLabel } from "@rakazo/i18n/activity";
 import {
   BotAvatar,
@@ -214,17 +215,6 @@ export function ActivityList({
   );
 }
 
-const STATUS_FILTERS: RunStatus[] = [
-  "running",
-  "queued",
-  "leased",
-  "waiting_input",
-  "waiting_takeover",
-  "completed",
-  "failed",
-  "cancelled",
-];
-
 function ActivityError({
   error,
   onRetry,
@@ -279,7 +269,7 @@ function ActivityFilters({
                 className="mt-1"
                 options={[
                   { value: "all", label: t`All statuses` },
-                  ...STATUS_FILTERS.map((status) => ({
+                  ...ACTIVITY_STATUSES.map((status) => ({
                     value: status,
                     label: runStatusLabel(status),
                   })),

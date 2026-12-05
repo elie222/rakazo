@@ -18,6 +18,7 @@ import {
 import type { Prisma } from "@rakazo/db";
 import {
   connectionIn,
+  connectionListIn,
   IsolationError,
   managedOrganizationId,
   recordSecurityEvent,
@@ -146,6 +147,9 @@ async function reconcileConnections(
 
 export function connectionsRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
+  const chatApps = deps.messaging?.enabled
+    ? availableChatApps(deps.messaging.providers, Boolean(deps.messagingInstallations))
+    : [];
   const healthChecks = new Map<
     string,
     {
@@ -234,16 +238,13 @@ export function connectionsRoutes(ctx: RouterContext) {
             }
           }),
         );
-        const chatApps = deps.messaging?.enabled
-          ? availableChatApps(deps.messaging.providers, Boolean(deps.messagingInstallations))
-          : [];
         return catalogs
           .flat()
           .map((item) => (isAvailableChatApp(item, chatApps) ? { ...item, chatApp: true } : item));
       }),
       list: authed.connections.list.handler(async ({ context }) => {
         const rows = await deps.prisma.connection.findMany({
-          where: connectionIn(context.actor),
+          where: await connectionListIn(deps.prisma, context.actor),
         });
         const managed = rows.some((row) => row.organizationId)
           ? await managedOrganizationId(deps.prisma, context.actor)
@@ -274,13 +275,18 @@ export function connectionsRoutes(ctx: RouterContext) {
           }),
         );
         return rows.map((row) => {
-          if (
+          const needsReconnect =
             row.organizationId &&
             row.status === "connected" &&
-            reconnect.get(row.connectorId)?.(row)
-          )
-            return connectionDto({ ...row, status: "error" }, managed);
-          return connectionDto(row, managed);
+            reconnect.get(row.connectorId)?.(row);
+          const connection = connectionDto(
+            needsReconnect ? { ...row, status: "error" } : row,
+            managed,
+          );
+          const chatApp =
+            row.organizationId &&
+            isAvailableChatApp({ slug: row.provider, name: row.provider }, chatApps);
+          return chatApp ? { ...connection, chatApp: true } : connection;
         });
       }),
       begin: authed.connections.begin.handler(({ context, input }) =>

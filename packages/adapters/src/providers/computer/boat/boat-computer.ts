@@ -71,6 +71,7 @@ export const boatComputer: ComputerProviderDefinition = {
     return new BoatSandboxProvider({
       apiKey: opts.accessToken ?? opts.boatApiKey!,
       apiUrl: opts.boatApiUrl,
+      publicUrlsOnly: opts.publicUrlsOnly,
       unreferencedMachines: opts.unreferencedMachines,
     });
   },
