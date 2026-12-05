@@ -96,7 +96,7 @@ const CODE = {
   "run-status": "i18n/src/run-status",
   "activity-preview": "i18n/src/activity-preview",
   "routine-event-messages": "i18n/src/routine-event-messages",
-  "avatar-set-request": "i18n/src/avatar-set-request.prompt",
+  "avatar-set-request.prompt": "i18n/src/avatar-set-request.prompt",
   "import-need": "i18n/src/import-need",
   "activity-sections": "core/src/runs/activity-sections",
   "activity-filters": "core/src/runs/activity-filters",

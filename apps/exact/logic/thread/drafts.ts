@@ -58,7 +58,13 @@ const emptyStore = (): DraftStore => ({
 });
 let drafts: Promise<DraftStore> | null = null;
 let writing: Promise<void> | null = null;
-type DraftWrite = { key?: string; shares?: boolean; clear?: boolean };
+type DraftWrite = {
+  key?: string;
+  shares?: boolean;
+  clear?: boolean;
+  removed?: string[];
+  retry?: boolean;
+};
 let unwritten: DraftWrite[] = [];
 
 const chatKey = (kind: string, id: string) => `${kind}:${id}`;
@@ -71,16 +77,20 @@ function attachmentLists(files: SharedAttachment[]): Pick<Saved, "paths" | "name
   };
 }
 
-function persistentAttachments({ paths, names, types }: Saved): SharedAttachment[] {
-  return paths.flatMap((path, index) =>
-    isSharedAttachmentPath(path)
-      ? [{ path, name: names[index] ?? "", type: types[index] ?? "" }]
-      : [],
-  );
+function draftAttachments({ paths, names, types }: Saved): SharedAttachment[] {
+  return paths.map((path, index) => ({ path, name: names[index] ?? "", type: types[index] ?? "" }));
+}
+
+function persistentAttachments(draft: Saved): SharedAttachment[] {
+  return draftAttachments(draft).filter(({ path }) => isSharedAttachmentPath(path));
 }
 
 function draftAttachmentPaths(local: DraftStore): string[] {
   return Array.from(local.drafts.values()).flatMap((draft) => draft.paths);
+}
+
+function incomingAttachmentPaths(local: DraftStore): string[] {
+  return local.incoming.flatMap(({ files }) => files.map(({ path }) => path));
 }
 
 async function readDrafts(storage: Storage, recoverAttachments = true): Promise<DraftStore> {
@@ -145,7 +155,7 @@ async function readDrafts(storage: Storage, recoverAttachments = true): Promise<
       "recover Exact shared attachments",
       recoverSharedAttachments(storage, [
         ...draftAttachmentPaths(local),
-        ...local.incoming.flatMap(({ files }) => files.map(({ path }) => path)),
+        ...incomingAttachmentPaths(local),
       ]),
     );
     if (present) {
@@ -248,8 +258,14 @@ async function writeDraftBatch(
   const lock = exactHost() === "native" ? await storage.fs.flock(DRAFTS_LOCK) : null;
   try {
     const stored = lock ? await readDrafts(storage, false) : local;
+    const removed = edits.flatMap((edit) => edit.removed ?? []);
     if (lock) {
-      if (edits.some(({ clear }) => clear)) stored.drafts.clear();
+      if (edits.some(({ clear }) => clear)) {
+        removed.push(...draftAttachmentPaths(stored));
+        if (edits.some(({ clear, shares }) => clear && shares))
+          removed.push(...incomingAttachmentPaths(stored));
+        stored.drafts.clear();
+      }
       for (const { key } of edits) {
         if (key === undefined) continue;
         const draft = local.drafts.get(key);
@@ -294,6 +310,16 @@ async function writeDraftBatch(
         }),
       ),
     );
+    if (removed.length) {
+      const attached = new Set([
+        ...draftAttachmentPaths(stored),
+        ...incomingAttachmentPaths(stored),
+      ]);
+      await releaseSharedAttachments(
+        storage,
+        [...new Set(removed)].filter((path) => !attached.has(path)),
+      );
+    }
   } finally {
     await lock?.unlock();
   }
@@ -305,9 +331,15 @@ function writeDrafts(storage: Storage, local: DraftStore, edit: DraftWrite): Pro
   if (writing) return writing;
   writing = (async () => {
     while (unwritten.length) {
-      const edits = unwritten;
-      unwritten = [];
-      await writeDraftBatch(storage, local, edits);
+      const edits = unwritten.slice();
+      try {
+        await writeDraftBatch(storage, local, edits);
+      } catch (error) {
+        // Interactive writes roll back in their callers. Background saves stay dirty for the next write.
+        unwritten = unwritten.filter(({ retry }) => retry);
+        throw error;
+      }
+      unwritten.splice(0, edits.length);
     }
   })().finally(() => {
     writing = null;
@@ -322,14 +354,7 @@ async function saveDraftChanges(
   removed: string[],
 ): Promise<void> {
   try {
-    await writeDrafts(storage, local, { key });
-    if (removed.length) {
-      const attached = new Set(draftAttachmentPaths(local));
-      await releaseSharedAttachments(
-        storage,
-        removed.filter((path) => !attached.has(path)),
-      );
-    }
+    await writeDrafts(storage, local, { key, removed, retry: true });
   } catch (error) {
     rethrowBake(error);
     console.warn("Could not save drafts.");
@@ -375,13 +400,7 @@ export async function sentDraft(
         (sentQuote) => sentQuote.id === quote.id && sentQuote.comment === quote.comment,
       ),
   );
-  const keptAttachments = draft.paths
-    .map((path, index) => ({
-      path,
-      name: draft.names[index] ?? "",
-      type: draft.types[index] ?? "",
-    }))
-    .filter(({ path }) => !sent.paths.includes(path));
+  const keptAttachments = draftAttachments(draft).filter(({ path }) => !sent.paths.includes(path));
   const sentAttachments = keptAttachments.length !== draft.paths.length;
   const sentBody = draft.text.trim() === sent.text;
   const sentPage = draft.pageId === sent.pageId && draft.pageTitle === sent.pageTitle;
@@ -418,17 +437,20 @@ export async function forgetDrafts(storage: Storage, keepIncoming = false): Prom
   const files = draftAttachmentPaths(local);
   local.drafts.clear();
   if (!keepIncoming) {
-    files.push(...local.incoming.flatMap(({ files }) => files.map(({ path }) => path)));
+    files.push(...incomingAttachmentPaths(local));
     local.incoming = [];
     local.captureGeneration += 1;
   }
   try {
-    await writeDrafts(storage, local, { clear: true, shares: !keepIncoming });
+    await writeDrafts(storage, local, {
+      clear: true,
+      shares: !keepIncoming,
+      removed: files,
+      retry: true,
+    });
   } catch (error) {
     rethrowBake(error);
     console.warn("Could not clear saved drafts.");
-  } finally {
-    await releaseSharedAttachments(storage, files);
   }
 }
 
@@ -542,21 +564,33 @@ export const draftSources: Pick<Sources, "composerDraft" | "keepDraft"> = {
     const alreadyLoaded = drafts !== null;
     const local = await loaded(storage);
     const key = chatKey(kind, id);
-    if (multipleWindows && alreadyLoaded && kind === "bot" && id && !local.drafts.has(key)) {
-      // A separate Settings window can save a draft after this window read its own.
+    if (multipleWindows && alreadyLoaded && id) {
       const token = store.get(KEPT.token);
       const base = serverBase(store);
+      const previous = local.drafts.get(key);
       if (token) {
-        const saved = (
-          await bestEffort("read the draft saved in another window", readDrafts(storage, false))
-        )?.drafts.get(key);
+        const stored = await bestEffort(
+          "read the draft saved in another window",
+          readDrafts(storage, false),
+        );
         if (
-          saved &&
+          stored &&
           store.get(KEPT.token) === token &&
           serverBase(store) === base &&
-          !local.drafts.has(key)
-        )
-          local.drafts.set(key, saved);
+          local.drafts.get(key) === previous &&
+          !unwritten.some((edit) => edit.clear || edit.key === key)
+        ) {
+          const saved = stored.drafts.get(key);
+          const picked = draftAttachments(previous ?? EMPTY).filter(
+            ({ path }) => !isSharedAttachmentPath(path),
+          );
+          if (saved || picked.length)
+            local.drafts.set(key, {
+              ...(saved ?? EMPTY),
+              ...attachmentLists([...draftAttachments(saved ?? EMPTY), ...picked]),
+            });
+          else local.drafts.delete(key);
+        }
       }
     }
     return { visit, ...(local.drafts.get(key) ?? EMPTY) };
