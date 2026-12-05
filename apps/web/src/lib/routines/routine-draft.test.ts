@@ -73,6 +73,30 @@ it("saves an HTTPS watch with its URL and tracked fields", () => {
   ).toHaveProperty("error");
 });
 
+it("saves a restock watch with its page and its variant when given", () => {
+  const draft = {
+    ...emptyWatchDraft(),
+    kind: "restock" as const,
+    url: " https://shop.example.com/item ",
+    variant: " Blue / M ",
+    track: "id",
+  };
+  const saved = watchFromDraft(draft);
+  expect(saved).toEqual({
+    watch: {
+      kind: "restock",
+      url: "https://shop.example.com/item",
+      variant: "Blue / M",
+      everyMinutes: 15,
+      loud: false,
+    },
+  });
+  expect(watchFromDraft({ ...draft, variant: " " })).toEqual({
+    watch: { kind: "restock", url: "https://shop.example.com/item", everyMinutes: 15, loud: false },
+  });
+  expect(watchFromDraft({ ...draft, url: "http://shop.example.com/item" })).toHaveProperty("error");
+});
+
 it("leaves non-URL watch validation to the server, as other watch kinds do", () => {
   for (const invalid of [{ everyMinutes: 1 }, { track: "a,b,c,d,e,f" }]) {
     expect(

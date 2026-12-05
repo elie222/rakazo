@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { productLinkHref, productPhotos, productStoreName } from "./product-text.js";
+import {
+  productLinkHref,
+  productPhotos,
+  productStoreName,
+  restockNotifyPrompt,
+  restockWatchUrl,
+} from "./product-text.js";
 
 describe("productStoreName", () => {
   it("names the store as given, else the link's host without www", () => {
@@ -53,5 +59,43 @@ describe("productPhotos", () => {
         ],
       }),
     ).toEqual(["https://images.example.test/b.png"]);
+  });
+});
+
+describe("restockWatchUrl", () => {
+  it("keeps an HTTPS page and drops its fragment", () => {
+    expect(restockWatchUrl("https://shop.example.test/a?b=1#reviews")).toBe(
+      "https://shop.example.test/a?b=1",
+    );
+  });
+
+  it("refuses an address a restock watch cannot check", () => {
+    for (const href of [
+      undefined,
+      "http://shop.example.test/a",
+      "https://user:pass@shop.example.test/a",
+      "https://shop.example.test:8443/a",
+      `https://shop.example.test/${"a".repeat(2_000)}`,
+      "not a link",
+    ])
+      expect(restockWatchUrl(href)).toBeUndefined();
+  });
+});
+
+describe("restockNotifyPrompt", () => {
+  it("asks to watch the item, naming its variant when there is one", () => {
+    const item = { title: "Trail\nShoe", href: "https://shop.example.test/a#top" };
+    expect(restockNotifyPrompt(item)).toBe(
+      'Notify me when "Trail Shoe" is back in stock: https://shop.example.test/a',
+    );
+    expect(restockNotifyPrompt({ ...item, variant: "42" })).toBe(
+      'Notify me when "Trail Shoe" (42) is back in stock: https://shop.example.test/a',
+    );
+  });
+
+  it("offers nothing without an address it can watch", () => {
+    expect(
+      restockNotifyPrompt({ title: "Shoe", href: "http://shop.example.test/a" }),
+    ).toBeUndefined();
   });
 });

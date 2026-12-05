@@ -242,6 +242,8 @@ vi.mock("../../lib/api/api", async (original) => ({
 
 import { RemoteImagesContext } from "@rakazo/chat-ui/native";
 import { rpc } from "../../lib/api/api";
+import { subscribeComposerOffer } from "../../lib/composer/composer-offer";
+import { ThreadReadOnlyContext } from "../../lib/thread/thread-read-only";
 import { McpApprovalCard } from "../cards/McpApprovalCard";
 import { MessageBubble } from "./message-bubble";
 
@@ -560,6 +562,52 @@ describe("thread cards", () => {
       expect(card.textContent).toContain(detail);
     expect(card.querySelector('[aria-label="Rated 0 out of 5"]')).not.toBeNull();
     expect(card.querySelector('[aria-label="0 reviews"]')).not.toBeNull();
+  });
+
+  const soldOut: MessageBlock = {
+    kind: "products",
+    items: [
+      {
+        title: "Kettle",
+        href: "https://shop.example.test/kettle#top",
+        images: ["https://img.example.test/k.png"],
+        inStock: false,
+        variant: "Matte black",
+      },
+    ],
+  };
+
+  it("offers a sold-out item's restock watch to the composer, outside its link", () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    const offered = vi.fn();
+    const stop = subscribeComposerOffer("bot-1", offered);
+    renderBlocks([soldOut]);
+    const card = container.querySelector('[role="link"]')!;
+    expect(card.textContent).toContain("Out of stock");
+    expect(card.textContent).toContain("Matte black");
+    const watch = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Notify me",
+    );
+    expect(watch?.closest('[role="link"]')).toBeNull();
+    act(() => watch!.click());
+    stop();
+    expect(offered).toHaveBeenCalledExactlyOnceWith(
+      'Notify me when "Kettle" (Matte black) is back in stock: https://shop.example.test/kettle',
+    );
+    expect(linkConfirm).not.toHaveBeenCalled();
+  });
+
+  it("offers no restock watch in a chat the reader cannot write in", () => {
+    act(() =>
+      root.render(
+        <ThreadReadOnlyContext.Provider value={true}>
+          <Bubble message={{ id: "message-1", role: "bot", blocks: [soldOut] }} />
+        </ThreadReadOnlyContext.Provider>,
+      ),
+    );
+    expect(container.textContent).toContain("Out of stock");
+    expect(container.textContent).not.toContain("Notify me");
   });
 
   it("tries the next photo when one fails, then the store's letter", () => {

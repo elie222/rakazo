@@ -17,6 +17,7 @@ import {
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
+  restockNotifyPrompt,
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
@@ -47,6 +48,7 @@ import {
   shouldRenderToolCard,
   toolStepCount,
 } from "../../../lib/chat/tool-activity-view";
+import { composerDraftKey, offerComposerText } from "../../../lib/composer/composer-draft";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { PageBlock } from "../../../lib/pages/page-cards";
@@ -541,7 +543,17 @@ export const MessageView = memo(function MessageView({
               />
             );
           }
-          if (block.kind === "products") return <ProductsBlockView key={i} items={block.items} />;
+          if (block.kind === "products")
+            return (
+              <ProductsBlockView
+                key={i}
+                items={block.items}
+                onNotifyRestock={(item) => {
+                  const prompt = restockNotifyPrompt(item);
+                  if (prompt) offerComposerText(composerDraftKey(artifactTarget), prompt);
+                }}
+              />
+            );
           if (block.kind === "chart") {
             return (
               <div key={i} className="flex justify-start">

@@ -3556,6 +3556,33 @@ describe("HTTP watch creation approval", () => {
       expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
     },
   );
+  it("asks a person before a restock watch fetches a page, despite allow rules", async () => {
+    const f = fixture({
+      name: "schedule_create",
+      builtin: true,
+      autoReview: true,
+      rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "schedule_create" }],
+    });
+    f.setCalls([
+      {
+        args: {
+          name: "Restock",
+          prompt: "Tell me",
+          watch: { kind: "restock", url: "https://Shop.Example.test/item", variant: "42" },
+        },
+        executionId: "call-1",
+      },
+    ]);
+    await f.run();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
+    // The card and the stored effect name the address the gate checked.
+    expect(f.effects[0]?.request).toMatchObject({
+      watch: { kind: "restock", url: "https://shop.example.test/item", variant: "42" },
+    });
+  });
+
   it("asks a person about a new HTTP-watch destination in a webhook run", async () => {
     const f = fixture({
       name: "schedule_create",

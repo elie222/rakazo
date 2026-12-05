@@ -58,6 +58,10 @@ export const ProductItemSchema = z.strictObject({
   store: z.string().max(120).optional(),
   rating: z.number().min(0).max(5).optional(),
   reviews: z.number().int().nonnegative().optional(),
+  /** False for a sold-out item, which can offer to watch for its restock. */
+  inStock: z.boolean().optional(),
+  /** The option shown, such as a size or color. */
+  variant: z.string().trim().min(1).max(120).optional(),
 });
 
 const MAX_PRODUCTS = 10;

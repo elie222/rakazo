@@ -1,0 +1,237 @@
+import { expectLinearTime } from "@rakazo/contracts/test-timing";
+import { describe, expect, it } from "vitest";
+import { readRestockPage } from "./routine-restock-page.js";
+
+const ld = (...documents: unknown[]) =>
+  `<html><head>${documents
+    .map((document) => `<script type="application/ld+json">${JSON.stringify(document)}</script>`)
+    .join("")}</head><body></body></html>`;
+
+const shirt = {
+  "@context": "https://schema.org",
+  "@type": "ProductGroup",
+  name: "Field Shirt",
+  brand: { "@type": "Brand", name: "Example Outfitters" },
+  hasVariant: [
+    {
+      "@type": "Product",
+      name: "Field Shirt - Blue / M",
+      sku: "SHIRT-BLUE-M",
+      offers: {
+        "@type": "Offer",
+        availability: "https://schema.org/OutOfStock",
+        price: "49.00",
+        priceCurrency: "USD",
+      },
+    },
+    {
+      "@type": "Product",
+      name: "Field Shirt - Red / L",
+      sku: "SHIRT-RED-L",
+      offers: {
+        "@type": "Offer",
+        availability: "https://schema.org/InStock",
+        price: "45.00",
+        priceCurrency: "USD",
+        seller: { "@type": "Organization", name: "Example Store" },
+      },
+    },
+  ],
+};
+
+describe("readRestockPage", () => {
+  it("reads a JSON-LD product's offer, price and seller", () => {
+    const page = ld({
+      "@context": "https://schema.org",
+      "@type": "Product",
+      name: "Trail Shoe",
+      offers: {
+        "@type": "Offer",
+        availability: "https://schema.org/OutOfStock",
+        price: 199,
+        priceCurrency: "USD",
+        seller: { "@type": "Organization", name: "Example Store" },
+      },
+    });
+    expect(readRestockPage(page, "text/html")).toEqual({
+      availability: "unavailable",
+      productName: "Trail Shoe",
+      price: "USD 199",
+      seller: "Example Store",
+    });
+  });
+
+  it("finds a product inside @graph and reads an AggregateOffer's lowest price", () => {
+    const page = ld([
+      { "@type": "WebSite", name: "Example" },
+      {
+        "@graph": [
+          {
+            "@type": ["Thing", "http://schema.org/Product"],
+            name: "Desk Lamp",
+            brand: "Example Lights",
+            offers: {
+              "@type": "AggregateOffer",
+              lowPrice: "20.00",
+              priceCurrency: "EUR",
+              availability: "InStock",
+            },
+          },
+        ],
+      },
+    ]);
+    expect(readRestockPage(page, "text/html")).toEqual({
+      availability: "available",
+      productName: "Desk Lamp",
+      price: "EUR 20.00",
+      seller: "Example Lights",
+    });
+  });
+
+  it.each([
+    ["Blue / M", "unavailable"],
+    ["blue m", "unavailable"],
+    ["shirt-red-l", "available"],
+  ])("matches the variant %s to its own offer", (variant, availability) => {
+    expect(readRestockPage(ld(shirt), "text/html", variant).availability).toBe(availability);
+  });
+
+  it("names the matched variant and its price", () => {
+    expect(readRestockPage(ld(shirt), "text/html", "Blue / M")).toEqual({
+      availability: "unavailable",
+      productName: "Field Shirt",
+      variant: "Field Shirt - Blue / M",
+      price: "USD 49.00",
+      seller: "Example Outfitters",
+    });
+  });
+
+  it("never reads another variant's stock for one the page does not list", () => {
+    const page = `${ld(shirt)}<meta property="product:availability" content="instock">`;
+    expect(readRestockPage(page, "text/html", "Green / S")).toMatchObject({
+      availability: "unknown",
+      variant: "Green / S",
+    });
+  });
+
+  it("counts any variant in stock when none is asked for", () => {
+    expect(readRestockPage(ld(shirt), "text/html").availability).toBe("available");
+  });
+
+  it("maps every schema.org availability", () => {
+    const status = (value: string) =>
+      readRestockPage(ld({ "@type": "Product", offers: { availability: value } }), "text/html")
+        .availability;
+    for (const value of ["InStock", "LimitedAvailability", "OnlineOnly", "InStoreOnly"])
+      expect(status(`https://schema.org/${value}`)).toBe("available");
+    for (const value of [
+      "OutOfStock",
+      "SoldOut",
+      "Discontinued",
+      "BackOrder",
+      "PreOrder",
+      "PreSale",
+    ])
+      expect(status(`https://schema.org/${value}`)).toBe("unavailable");
+    expect(status("https://schema.org/Rumored")).toBe("unknown");
+  });
+
+  it("reads a JSON product response and its variants", () => {
+    const body = JSON.stringify({
+      product: {
+        title: "Wool Hat",
+        vendor: "Example Knits",
+        variants: [
+          { title: "Grey", option1: "Grey", available: false, price: "30.00" },
+          { title: "Navy", option1: "Navy", available: true, price: 3000 },
+        ],
+      },
+    });
+    expect(readRestockPage(body, "application/json", "grey")).toEqual({
+      availability: "unavailable",
+      productName: "Wool Hat",
+      variant: "Grey",
+      price: "30.00",
+      seller: "Example Knits",
+    });
+    // A numeric price may be in minor units, so it is left out.
+    expect(readRestockPage(body, "application/json", "navy")).toEqual({
+      availability: "available",
+      productName: "Wool Hat",
+      variant: "Navy",
+      seller: "Example Knits",
+    });
+    expect(readRestockPage(body, null, "Plum").availability).toBe("unknown");
+  });
+
+  it("falls back to Open Graph product tags", () => {
+    const page = `<html><head>
+      <meta property="og:title" content="Camp Stove &amp; Pot">
+      <meta property="og:site_name" content="Example Store">
+      <meta property="product:availability" content="oos">
+      <meta property="product:price:amount" content="89.50">
+      <meta property="product:price:currency" content="USD">
+    </head></html>`;
+    expect(readRestockPage(page, "text/html")).toEqual({
+      availability: "unavailable",
+      productName: "Camp Stove & Pot",
+      price: "USD 89.50",
+      seller: "Example Store",
+    });
+  });
+
+  it("falls back to microdata", () => {
+    const page = `<div itemscope itemtype="https://schema.org/Product">
+      <h1 itemprop="name">Water Bottle</h1>
+      <div itemprop="offers" itemscope itemtype="https://schema.org/Offer">
+        <span itemprop="priceCurrency" content="GBP"></span><span itemprop="price">12.00</span>
+        <link itemprop="availability" href="https://schema.org/InStock">
+      </div>
+    </div>`;
+    expect(readRestockPage(page, "text/html")).toEqual({
+      availability: "available",
+      productName: "Water Bottle",
+      price: "GBP 12.00",
+    });
+  });
+
+  it("ignores malformed and too deeply nested JSON-LD", () => {
+    let deep: unknown = { "@type": "Product", offers: { availability: "InStock" } };
+    for (let level = 0; level < 40; level += 1) deep = { wrap: deep };
+    const page = `<script type="application/ld+json">{"@type": "Product",</script>${ld(deep)}
+      <meta property="og:availability" content="out of stock">`;
+    expect(readRestockPage(page, "text/html").availability).toBe("unavailable");
+  });
+
+  it("reads at most 30 JSON-LD blocks", () => {
+    const filler = Array.from({ length: 30 }, () => ({ "@type": "WebPage" }));
+    const page = ld(...filler, { "@type": "Product", offers: { availability: "InStock" } });
+    expect(readRestockPage(page, "text/html").availability).toBe("unknown");
+  });
+
+  it("keeps each field to one line within its stored bounds", () => {
+    const page = ld({
+      "@type": "Product",
+      name: `Line one\nline\u0007two ${"x".repeat(400)}`,
+      offers: { availability: "InStock", seller: { name: "Example\r\nStore" } },
+    });
+    const observation = readRestockPage(page, "text/html");
+    expect(observation.productName).toMatch(/^Line one line two x+$/);
+    expect(observation.productName).toHaveLength(200);
+    expect(observation.seller).toBe("Example Store");
+  });
+
+  it("reads a hostile page in linear time", () => {
+    const size = 400_000;
+    const pages = [
+      "<a b='".repeat(size / 6),
+      "<".repeat(size),
+      `<meta itemprop="name" content="x">${"<i itemprop=price>".repeat(size / 18)}`,
+      `<script type="application/ld+json">${"[".repeat(size)}</script>`,
+      `<x a=${'"'.repeat(size)}>`,
+      `<p>${"&#1".repeat(size / 3)}</p><meta property="og:title" content="${"&amp".repeat(size / 4)}">`,
+    ];
+    for (const page of pages) expectLinearTime(() => readRestockPage(page, "text/html", "a b c"));
+    expectLinearTime(() => readRestockPage(`{"variants":${"[".repeat(size)}`, "application/json"));
+  });
+});

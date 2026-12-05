@@ -20,7 +20,6 @@ import type { ActionApprovalRule } from "@rakazo/core";
 import {
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
-  isAbandonedRequest,
   redactSecrets,
   watchToolRefusal,
 } from "@rakazo/core";
@@ -57,14 +56,17 @@ import { fetchSafeHttpRequest } from "../web/web-ssrf.js";
 import { endWatchPastItsEnd } from "./routine-end.js";
 import type { RoutineMcpEventBatch, RoutineMcpEvents } from "./routine-mcp-watch.js";
 import { checkRoutineMcpWatch, storedMcpWatchState } from "./routine-mcp-watch.js";
+import { checkRestockPage, compareRestockObservation } from "./routine-restock-watch.js";
 import { storedRoutineFilter } from "./routine-triggers.js";
 import {
   ROUTINE_WATCH_NOTE_START,
   routineMcpEventNote,
+  routineRestockNote,
   routineWatchNote,
 } from "./routine-watch.prompt.js";
 import { resolveWatchArgs } from "./routine-watch-args.js";
 import {
+  httpFailureKind,
   RoutineWatchError,
   RoutineWatchRetry,
   RoutineWatchToolFailure,
@@ -189,6 +191,8 @@ export function describeRoutineWatch(watch: RoutineWatch): string {
   if (watch.kind === "command") return `\`${watch.command ?? ""}\``;
   // A status URL can contain an access token, so do not copy it into messages.
   if (watch.kind === "http") return "HTTPS endpoint";
+  if (watch.kind === "restock")
+    return watch.variant ? `product restock (${watch.variant})` : "product restock";
   return watch.tool ?? "";
 }
 
@@ -203,6 +207,12 @@ export async function checkRoutineWatch(
   if (watch.kind === "mcp")
     return checkRoutineMcpWatch(deps.mcpEvents, routine, watch.mcpEvent, now, filter);
   const previous = parseRoutineWatchState(routine.watchState);
+  if (watch.kind === "restock")
+    return compareRestockObservation(
+      previous,
+      await checkRestockPage(deps.http, watch, routine.id),
+      now,
+    );
   const reading =
     watch.kind === "http"
       ? await readHttp(deps, watch, routine.id)
@@ -279,37 +289,6 @@ async function readHttp(
     ? readJsonItems(data, watch.track).fingerprint
     : sha256(stableStringify(data));
   return { fingerprint, detail: null };
-}
-
-const HTTP_FAILURE_CODES: Record<string, string> = {
-  ENOTFOUND: "dns",
-  EAI_AGAIN: "dns",
-  ECONNREFUSED: "connection",
-  ECONNRESET: "connection",
-  EHOSTUNREACH: "connection",
-  ENETUNREACH: "connection",
-  ETIMEDOUT: "timeout",
-  UND_ERR_CONNECT_TIMEOUT: "timeout",
-  UND_ERR_HEADERS_TIMEOUT: "timeout",
-  UND_ERR_BODY_TIMEOUT: "timeout",
-  CERT_HAS_EXPIRED: "tls",
-  ERR_TLS_CERT_ALTNAME_INVALID: "tls",
-  DEPTH_ZERO_SELF_SIGNED_CERT: "tls",
-  UNABLE_TO_VERIFY_LEAF_SIGNATURE: "tls",
-};
-
-/** Only fixed categories leave this boundary: error names, codes, and messages may contain secrets. */
-function httpFailureKind(error: unknown): string {
-  if (isEgressRefused(error)) return "destination_refused";
-  if (isAbandonedRequest(error)) return "timeout";
-  let current = error;
-  for (let depth = 0; current !== null && typeof current === "object" && depth < 4; depth += 1) {
-    const { code, cause } = current as { code?: unknown; cause?: unknown };
-    if (typeof code === "string" && Object.hasOwn(HTTP_FAILURE_CODES, code))
-      return HTTP_FAILURE_CODES[code]!;
-    current = cause;
-  }
-  return "transport";
 }
 
 function clip(text: string): string {
@@ -705,7 +684,8 @@ export async function tickRoutineWatch(
       if (error instanceof VaultKeyUnavailableError)
         getLogger().warn("routine.watch_deferred", { "routine.id": routine.id, error });
       // These wait a full interval and record the failure, so the next check can tell.
-      const remoteCheck = watch?.kind === "http" || watch?.kind === "mcp";
+      const remoteCheck =
+        watch?.kind === "http" || watch?.kind === "mcp" || watch?.kind === "restock";
       const recorded = watch && (remoteCheck || oneMoreCheck);
       const retryAt = recorded
         ? nextRoutineWatchAt(watch, now)
@@ -723,6 +703,7 @@ export async function tickRoutineWatch(
                   fingerprint: previous?.fingerprint ?? null,
                   ...(mcp ? { mcp } : {}),
                   ...(oneMoreCheck && previous?.entries ? { entries: previous.entries } : {}),
+                  ...(previous?.restock ? { restock: previous.restock } : {}),
                   detail: error.message,
                 } satisfies StoredRoutineWatchState,
               }
@@ -732,7 +713,8 @@ export async function tickRoutineWatch(
       if (deferred.count === 1) {
         await deps.jobs.enqueue(routineWakeupJob(routine.id, retryAt));
         if (remoteCheck && previous?.retrying !== true) {
-          const label = watch.kind === "http" ? "HTTPS" : "MCP event";
+          const label =
+            watch.kind === "http" ? "HTTPS" : watch.kind === "restock" ? "restock" : "MCP event";
           await postRoutineWatchMessage(deps, {
             spaceId: routine.spaceId,
             ...target,
@@ -759,6 +741,7 @@ export async function tickRoutineWatch(
           fingerprint: corruptState ? null : (previous?.fingerprint ?? null),
           ...(mcp ? { mcp } : {}),
           ...(!corruptState && previous?.entries ? { entries: previous.entries } : {}),
+          ...(previous?.restock ? { restock: previous.restock } : {}),
           detail: reason,
         } satisfies StoredRoutineWatchState,
       },
@@ -786,7 +769,9 @@ export async function tickRoutineWatch(
       nextRunAt,
       note: outcome.batch
         ? routineMcpEventNote(outcome.batch)
-        : routineWatchNote(describeRoutineWatch(watch), outcome.state.detail),
+        : watch.kind === "restock"
+          ? routineRestockNote(describeRoutineWatch(watch), outcome.state.detail)
+          : routineWatchNote(describeRoutineWatch(watch), outcome.state.detail),
     };
   }
   if (await endWatchPastItsEnd(deps, routine, nextRunAt, scheduledAt)) return { run: false };
