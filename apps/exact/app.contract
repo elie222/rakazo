@@ -700,6 +700,8 @@ component App
   state appsChanged = 0
   action openApps
     nav = push(nav, "/apps")
+  action openAppMessaging
+    nav = push(nav, path("settingsPane", "messaging"))
   action appsDidChange
     appsChanged = appsChanged + 1
   // A bot made from a template opens as a new bot does; one the template made before opens as it is.
@@ -1020,7 +1022,7 @@ component App
         if (e.name == "apps" or (e.name == "appMcpServer" and inbox.spaceId != "")) and session.signedIn
           AppsScreen(entry=e, signedIn=session.signedIn, revision=signals.integrations,
             spaceId=(e.name == "appMcpServer" and searchParam(e, "space") != "" ? searchParam(e, "space") : inbox.spaceId),
-            initialServer=(e.name == "appMcpServer" ? e.params.id : ""), sized=(not nativeBar), changed=appsDidChange, back=goBack)
+            initialServer=(e.name == "appMcpServer" ? e.params.id : ""), sized=(not nativeBar), changed=appsDidChange, openMessaging=openAppMessaging, back=goBack)
       if showIncomingCall
         IncomingCallOffer(call=incoming, busy=respondingToCall, canAnswer=(not dictation.busy and not pending(callEnded)),
           error=(incomingErrorCurrent ? incomingError : ""), settings=(incomingErrorCurrent ? incomingSettings : ""), answer=answerIncomingCall, decline=declineIncomingCall)
