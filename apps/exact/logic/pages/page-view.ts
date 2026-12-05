@@ -38,14 +38,17 @@ async function pageImages(
           { pageId, version, imageId },
           { space },
         );
-        return [name, image.src] as const;
+        return { name, src: image.src, retry: false };
       } catch (error) {
         rethrowBake(error);
-        return [name, ""] as const;
+        return { name, src: "", retry: !(error instanceof ApiError && error.status === 404) };
       }
     }),
   );
-  return Object.fromEntries(read.filter(([, src]) => src));
+  return {
+    sources: Object.fromEntries(read.filter(({ src }) => src).map(({ name, src }) => [name, src])),
+    retry: read.some(({ retry }) => retry),
+  };
 }
 
 let drawn = 0;
@@ -71,18 +74,18 @@ export async function drawPage(
   },
 ) {
   drawn += 1;
-  let complete = false;
+  let retry = false;
   const file = await keepMadeFile(storage, `page-${page.pageId}`, `${drawn}.html`, async () => {
     const [kit, images] = await Promise.all([
       pageRuntime(store),
       pageImages(store, page.pageId, page.version, page.images, options.space),
     ]);
-    complete = Object.keys(images).length === Object.keys(page.images ?? {}).length;
+    retry = images.retry;
     return withSandboxedArtifactCsp(
       pageViewerDocument({
         runtime: kit,
         code: page.code,
-        images,
+        images: images.sources,
         theme: theme === "dark" ? "dark" : "light",
         errorTitle: ERROR_TITLE,
         touch: !options.preview,
@@ -96,7 +99,7 @@ export async function drawPage(
       }),
     );
   });
-  return { file, complete };
+  return { file, retry };
 }
 
 function problemText(error: unknown): string {

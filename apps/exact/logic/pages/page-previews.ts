@@ -7,7 +7,7 @@ import { isGone, sharingLabel } from "./pages.ts";
 
 type Preview = Result<"pagePreviewFrames">["items"][number];
 const MAX_RECENT_PREVIEW_FILES = 32;
-type PreviewFile = { key: string; file: Promise<string>; incomplete: boolean };
+type PreviewFile = { key: string; file: Promise<string>; revision: number; retry: boolean };
 const latestPreviews = new Map<string, PreviewFile>();
 const recentPreviews = new Set<PreviewFile>();
 type PreviewView = { routeId: string; shown: Set<PreviewFile>; previous: Set<PreviewFile> };
@@ -48,11 +48,12 @@ function previewFile(
   space: string | null,
   page: PageDetail,
   theme: string,
+  revision: number,
   loading: Set<PreviewFile>,
 ) {
   const key = JSON.stringify([space, page.id, page.version, theme]);
   const previous = latestPreviews.get(key);
-  if (previous && (!previous.incomplete || loading.has(previous))) {
+  if (previous && (!previous.retry || previous.revision === revision)) {
     loading.add(previous);
     recentPreviews.delete(previous);
     recentPreviews.add(previous);
@@ -64,9 +65,9 @@ function previewFile(
     preview: true,
     space,
   }).then(
-    ({ file, complete }) => {
+    ({ file, retry }) => {
       if (!file) forgetPreview(entry);
-      entry.incomplete = !complete;
+      entry.retry = retry;
       return file;
     },
     (error: unknown) => {
@@ -74,7 +75,7 @@ function previewFile(
       throw error;
     },
   );
-  const entry: PreviewFile = { key, incomplete: false, file };
+  const entry: PreviewFile = { key, file, revision, retry: false };
   latestPreviews.set(key, entry);
   recentPreviews.add(entry);
   loading.add(entry);
@@ -90,7 +91,7 @@ export function forgetPagePreviews() {
 
 export const pagePreviewSources: Pick<Sources, "pagePreviewFrames"> = {
   pagePreviewFrames: async (
-    [kind, id, windowName, routeId, space, rows, theme],
+    [kind, id, windowName, routeId, space, rows, theme, revision],
     store,
     storage,
   ) => {
@@ -162,7 +163,7 @@ export const pagePreviewSources: Pick<Sources, "pagePreviewFrames"> = {
           if (store.get(KEPT.token) !== token || store.get(KEPT.space) !== selectedSpace)
             return empty;
           try {
-            const file = await previewFile(store, storage, space, shown, theme, loading);
+            const file = await previewFile(store, storage, space, shown, theme, revision, loading);
             return { ...detail, file };
           } catch (error) {
             rethrowBake(error);
