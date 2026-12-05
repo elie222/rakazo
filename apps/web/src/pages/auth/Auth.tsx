@@ -7,35 +7,31 @@ import {
   signupRequiresEmailVerification,
   suggestEmailCorrection,
 } from "@rakazo/core";
-import {
-  Button,
-  Input,
-  InputOTP,
-  InputOTPGroup,
-  InputOTPSlot,
-  Label,
-  LogoAvatar,
-} from "@rakazo/ui-web";
+import { Button, Field, FieldGroup, FieldLabel, Input, Label, LogoAvatar } from "@rakazo/ui-web";
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { EMAIL_CODE_LENGTH, EmailCodeInput } from "../../components/account/EmailCodeInput";
 import { PasskeySignIn, usePasskeySignIn } from "../../components/account/PasskeySignIn";
 import { SocialSignInButtons } from "../../components/account/SocialSignInButtons";
 import { WindowChrome } from "../../components/WindowChrome";
 import { authClient } from "../../lib/auth/auth";
 import type { AuthCapabilities } from "../../lib/auth/auth-capabilities";
 import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
+import {
+  readFirstAccountSetupToken,
+  storeFirstAccountSetupToken,
+} from "../../lib/auth/first-account-token";
 import { newAccountDestination, signInNext } from "../../lib/auth/sign-in-next";
 import { holdSsoAutoStart, ssoAutoStartAllowed } from "../../lib/auth/sso-auto-start";
 import { runSsoFlow } from "../../lib/auth/sso-flow";
-import { desktopBridge } from "../../lib/platform/desktop";
+import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
 import { clearSpaceSelection } from "../../lib/query/rpc";
 import { authErrorText, credentialIssueText } from "../../lib/query/user-error";
 
 type AuthMode = "in" | "up" | "forgot";
 
 const fieldClass = "mt-2";
-const CODE_LENGTH = 6;
 export const submitClass = "mt-3 w-full";
 
 export function AuthPage({
@@ -62,9 +58,14 @@ export function AuthPage({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
+  const setupPage = mode !== "forgot" && !at;
+  const fragmentSetupToken = setupPage
+    ? new URLSearchParams(location.hash.slice(1)).get("setup")
+    : null;
+  const [capturedSetupToken, setCapturedSetupToken] = useState(readFirstAccountSetupToken);
+  const setupToken = fragmentSetupToken ?? capturedSetupToken;
   const [emailBlurred, setEmailBlurred] = useState(false);
   const [warnedEmail, setWarnedEmail] = useState<string | null>(null);
-  const emailSuggestion = mode === "up" ? suggestEmailCorrection(email) : null;
   const [error, setError] = useState<string | null>(() => {
     const code = searchParams.get("error");
     if (!code) return null;
@@ -77,12 +78,41 @@ export function AuthPage({
   // Signup triggers a session refresh that remounts the anonymous auth page.
   const sent = resetSent || searchParams.get("verify") === "email";
   const [reset, setReset] = useState<AuthCapabilities | null>(null);
+  const firstAccountCreated = mode === "in" && location.state?.firstAccountCreated === true;
+  const firstAccountSetup = setupPage && !firstAccountCreated && reset?.firstAccountSetup === true;
+  const setupClosed = firstAccountCreated || (reset !== null && reset.firstAccountSetup !== true);
+  const emailSuggestion = mode === "up" || firstAccountSetup ? suggestEmailCorrection(email) : null;
+  useEffect(() => {
+    if (setupClosed && capturedSetupToken) {
+      storeFirstAccountSetupToken(null);
+      setCapturedSetupToken(null);
+    }
+    if (!fragmentSetupToken) return;
+    if (!setupClosed) {
+      storeFirstAccountSetupToken(fragmentSetupToken);
+      setCapturedSetupToken(fragmentSetupToken);
+      setError(null);
+    }
+    navigate(
+      { pathname: location.pathname, search: location.search, hash: "" },
+      { replace: true, state: location.state },
+    );
+  }, [
+    capturedSetupToken,
+    fragmentSetupToken,
+    location.pathname,
+    location.search,
+    location.state,
+    navigate,
+    setupClosed,
+  ]);
   const showAccountSwitch = mode !== "in" || reset?.registrationOpen !== false;
   const [capabilityError, setCapabilityError] = useState(false);
   const [capabilityAttempt, setCapabilityAttempt] = useState(0);
   const [codeSent, setCodeSent] = useState(false);
   const [code, setCode] = useState("");
-  const useCode = Boolean(reset?.passwordAuth && reset.emailCode) && mode !== "forgot";
+  const useCode =
+    Boolean(reset?.passwordAuth && reset.emailCode) && mode !== "forgot" && !firstAccountSetup;
   // A blank password asks for an emailed code, so code-only accounts need no toggle.
   const codeMode = useCode && !password;
   const codeStep = useCode && codeSent;
@@ -148,12 +178,30 @@ export function AuthPage({
     }
   }, [onlyProvider]);
 
+  function updateEmail(value: string) {
+    setEmail(value);
+    setEmailBlurred(false);
+  }
+
+  function clearSetupToken() {
+    storeFirstAccountSetupToken(null);
+    setCapturedSetupToken(null);
+  }
+
+  function goToSetupSignIn(accountCreated: boolean) {
+    setPassword("");
+    navigate(`/sign-in${nextQuery}`, {
+      replace: true,
+      state: { firstAccountCreated: accountCreated },
+    });
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!reset?.passwordAuth) return;
     if (codeStep) {
       // An unfinished code would spend one of the code's three attempts.
-      if (code.length === CODE_LENGTH) await verifyCode(code);
+      if (code.length === EMAIL_CODE_LENGTH) await verifyCode(code);
       return;
     }
     const issue = credentialIssue({
@@ -171,7 +219,51 @@ export function AuthPage({
     }
     setPending(true);
     setError(null);
+    let setupAccountCreated = false;
     try {
+      if (firstAccountSetup) {
+        if (!setupToken) return;
+        const response = await fetch("/api/auth/first-account", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: email.trim(), password, token: setupToken }),
+        });
+        if (response.status === 409) {
+          clearSetupToken();
+          setReset({ ...reset, firstAccountSetup: false });
+          goToSetupSignIn(false);
+          return;
+        }
+        if (response.status === 403) {
+          clearSetupToken();
+          setPassword("");
+          setError(t`This setup link is invalid or expired.`);
+          return;
+        }
+        if (!response.ok) {
+          const problem =
+            response.status === 400 &&
+            response.headers.get("content-type")?.includes("application/json")
+              ? await response.json()
+              : null;
+          setError(
+            response.status === 429
+              ? t`Setup is busy. Try again shortly.`
+              : authErrorText(problem, t`Could not create your account`),
+          );
+          return;
+        }
+        setupAccountCreated = true;
+        storeFirstAccountSetupToken(null);
+        const result = await authClient.signIn.email({ email: email.trim(), password });
+        setCapturedSetupToken(null);
+        if (result.error) {
+          goToSetupSignIn(true);
+          return;
+        }
+        enterApp();
+        return;
+      }
       if (mode === "forgot") {
         if (!reset?.passwordReset || !reset.resetUrl) {
           setError(t`Password recovery is not configured for this server`);
@@ -220,7 +312,12 @@ export function AuthPage({
       }
       enterApp();
     } catch {
-      setError(t`Could not reach the server`);
+      if (setupAccountCreated) {
+        clearSetupToken();
+        goToSetupSignIn(true);
+      } else {
+        setError(t`Could not reach the server`);
+      }
     } finally {
       if (!entering.current) setPending(false);
     }
@@ -304,9 +401,92 @@ export function AuthPage({
     }
   }
 
+  const emailTypoHint =
+    emailSuggestion && emailBlurred ? (
+      <p role="status" className="mt-2 text-body text-warning">
+        <Trans>
+          Did you mean{" "}
+          <button
+            type="button"
+            className="font-medium underline"
+            onClick={() => updateEmail(emailSuggestion)}
+          >
+            {emailSuggestion}
+          </button>
+          ?
+        </Trans>
+      </p>
+    ) : null;
+
   if (!sent && !reset && !capabilityError) {
     return <div className="h-full bg-background" />;
   }
+  if (firstAccountSetup) {
+    const setupError = error ? (
+      <p role="alert" className="mt-3 text-body-sm text-destructive">
+        {error}
+      </p>
+    ) : null;
+    return (
+      <AuthFrame title={<Trans>Set up Rakazo</Trans>} onSubmit={submit}>
+        {setupToken ? (
+          <>
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="setup-email">
+                  <Trans>Email</Trans>
+                </FieldLabel>
+                <Input
+                  id="setup-email"
+                  type="email"
+                  autoComplete="username"
+                  required
+                  value={email}
+                  onChange={(event) => updateEmail(event.target.value)}
+                  onBlur={() => setEmailBlurred(true)}
+                />
+                {emailTypoHint}
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="setup-password">
+                  <Trans>Password</Trans>
+                </FieldLabel>
+                <Input
+                  id="setup-password"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  minLength={16}
+                  maxLength={MAX_PASSWORD_LENGTH}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+              </Field>
+            </FieldGroup>
+            {setupError}
+            <Button className={submitClass} type="submit" disabled={pending}>
+              <Trans>Create account</Trans>
+            </Button>
+          </>
+        ) : (
+          <>
+            {setupError ?? (
+              <p className="text-center text-body text-muted-foreground">
+                <Trans>Open the setup link from your server.</Trans>
+              </p>
+            )}
+            <a
+              className="text-body text-muted-foreground underline"
+              href="https://github.com/elie222/rakazo/blob/main/docs/self-host-accounts.md#first-account-setup-link"
+            >
+              <Trans>Get a setup link</Trans>
+            </a>
+          </>
+        )}
+      </AuthFrame>
+    );
+  }
+
   if (!sent && mode === "up" && reset?.registrationOpen === false) {
     return <Navigate to={`/sign-in${nextQuery}`} replace />;
   }
@@ -335,6 +515,11 @@ export function AuthPage({
         ) : null
       }
     >
+      {firstAccountCreated ? (
+        <p role="status" className="mb-4 text-center text-body text-muted-foreground">
+          <Trans>Your account was created.</Trans>
+        </p>
+      ) : null}
       {sent ? (
         <div className="w-full text-center">
           <Link to={`/sign-in${nextQuery}`} className="font-medium text-foreground">
@@ -433,29 +618,11 @@ export function AuthPage({
                 </div>
               ) : null}
               {codeStep ? (
-                <div className="flex w-full justify-center">
-                  <InputOTP
-                    aria-label={t({ message: "Code", context: "email sign-in" })}
-                    maxLength={CODE_LENGTH}
-                    pattern={"^\\d+$"}
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    autoFocus
-                    value={code}
-                    onChange={setCode}
-                    onComplete={(value: string) => void verifyCode(value)}
-                  >
-                    <InputOTPGroup>
-                      {[0, 1, 2, 3, 4, 5].map((index) => (
-                        <InputOTPSlot
-                          key={index}
-                          index={index}
-                          className="size-12 text-heading3 first:rounded-l-xl last:rounded-r-xl"
-                        />
-                      ))}
-                    </InputOTPGroup>
-                  </InputOTP>
-                </div>
+                <EmailCodeInput
+                  value={code}
+                  onChange={setCode}
+                  onComplete={(value) => void verifyCode(value)}
+                />
               ) : (
                 <div className="w-full">
                   <Label htmlFor="email" className="text-muted-foreground">
@@ -466,10 +633,7 @@ export function AuthPage({
                     name="email"
                     autoComplete={mode === "in" ? "username webauthn" : "username"}
                     value={email}
-                    onChange={(e) => {
-                      setEmail(e.target.value);
-                      setEmailBlurred(false);
-                    }}
+                    onChange={(event) => updateEmail(event.target.value)}
                     onBlur={() => setEmailBlurred(true)}
                     placeholder={t`Your email address`}
                     type="email"
@@ -477,21 +641,7 @@ export function AuthPage({
                     size="xl"
                     className={fieldClass}
                   />
-                  {emailSuggestion && emailBlurred ? (
-                    <p role="status" className="mt-2 text-body text-warning">
-                      <Trans>
-                        Did you mean{" "}
-                        <button
-                          type="button"
-                          className="font-medium underline"
-                          onClick={() => setEmail(emailSuggestion)}
-                        >
-                          {emailSuggestion}
-                        </button>
-                        ?
-                      </Trans>
-                    </p>
-                  ) : null}
+                  {emailTypoHint}
                 </div>
               )}
               {mode !== "forgot" && !codeStep ? (
@@ -533,7 +683,7 @@ export function AuthPage({
               <Button
                 type="submit"
                 size="xl"
-                disabled={pending || (codeStep && code.length < CODE_LENGTH)}
+                disabled={pending || (codeStep && code.length < EMAIL_CODE_LENGTH)}
                 className={submitClass}
               >
                 {pending ? (
@@ -718,15 +868,19 @@ export function AuthFrame({
   onSubmit: (event: React.FormEvent) => void;
   children: React.ReactNode;
 }) {
-  const server = desktopBridge()?.server;
+  const desktop = desktopBridge();
+  const server = desktop?.server;
+  const hasWindowChrome = windowChromeKind(desktop) !== "none";
   return (
     <div
       className="flex min-h-full flex-col bg-background text-foreground"
       data-rakazo-surface="auth"
     >
-      <div className="app-drag flex items-center gap-2 px-5 py-[18px]">
-        <WindowChrome />
-      </div>
+      {hasWindowChrome ? (
+        <div className="app-drag flex items-center gap-2 px-5 py-[18px]">
+          <WindowChrome />
+        </div>
+      ) : null}
       <div className="flex flex-1 items-center justify-center px-6 pb-16">
         <form
           onSubmit={onSubmit}

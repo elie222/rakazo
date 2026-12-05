@@ -27,6 +27,9 @@ question with a follow-up message; approve or decline an action in the app.
 
 ## OpenAI-compatible endpoint
 
+`https://rakazo.example.com/api/v1/openapi.json` describes these endpoints and the task API for
+tools that read OpenAPI.
+
 Point any OpenAI SDK at `https://rakazo.example.com/api/v1` with your key. Models are your bots:
 `GET /models` lists them, and `model` takes a bot's id or its exact name.
 
@@ -129,12 +132,11 @@ to `wait_seconds` (60 by default) for the task to settle before they return.
 
 ## CLI
 
-The `rakazo` CLI wraps the same API. Build it from a checkout of the repository:
+The Rakazo CLI lets you chat with bots and delegate tasks from your terminal. Install
+[`@rakazo/cli` from npm](https://www.npmjs.com/package/@rakazo/cli) with Node.js 24 or later.
 
 ```sh
-pnpm install
-pnpm --filter @rakazo/cli build
-alias rakazo="node $PWD/apps/cli/dist/rakazo.js"
+npm install --global @rakazo/cli
 ```
 
 ```sh
@@ -148,3 +150,13 @@ rakazo task send <task id> "Yes, post it"
 
 `RAKAZO_URL` and `RAKAZO_API_KEY` override the saved login. Add `--json` for machine-readable
 output.
+
+### Build from source
+
+From a checkout of the repository, run:
+
+```sh
+pnpm install
+pnpm --filter @rakazo/cli build
+alias rakazo="node $PWD/apps/cli/dist/rakazo.js"
+```

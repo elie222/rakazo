@@ -1,5 +1,7 @@
 import * as z from "zod";
+import { PAGE_WEB_APP_SPACE_PARAM } from "../artifacts/page-apps.js";
 import { Id } from "../ids.js";
+import { ThreadMessageSchema } from "./thread-message.js";
 
 export const TEAM_CHAT_RULES_MAX_LENGTH = 4000;
 export const AutomatedSenderPolicyModeSchema = z.enum(["ignore", "rollup", "action", "user"]);
@@ -44,6 +46,7 @@ export type ExternalConversationPolicy = z.infer<typeof ExternalConversationPoli
 
 export const UpdateExternalConversationPolicyInput = ExternalConversationPolicySchema.extend({
   externalConversationId: Id,
+  previousPolicy: ExternalConversationPolicySchema.optional(),
 });
 export type UpdateExternalConversationPolicyInput = z.infer<
   typeof UpdateExternalConversationPolicyInput
@@ -66,3 +69,15 @@ export const ExternalConversationSchema = z.object({
   updatedAt: z.string(),
 });
 export type ExternalConversation = z.infer<typeof ExternalConversationSchema>;
+
+/** Where the web app answers what a team-chat conversation's runs wait on, in its Space. */
+export function externalConversationAsksPath(externalConversationId: string, spaceId: string) {
+  return `/app/c/${encodeURIComponent(externalConversationId)}?${PAGE_WEB_APP_SPACE_PARAM}=${encodeURIComponent(spaceId)}`;
+}
+
+/** A team-chat conversation's waiting requests, which its linking member answers in the app. */
+export const ExternalConversationAsksSchema = z.object({
+  title: z.string(),
+  messages: z.array(ThreadMessageSchema),
+});
+export type ExternalConversationAsks = z.infer<typeof ExternalConversationAsksSchema>;

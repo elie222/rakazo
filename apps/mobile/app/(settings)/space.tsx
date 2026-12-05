@@ -6,6 +6,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { Alert, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { ComputerSizeRow, computerSizeRead } from "../../components/computers/computer-size-row";
 import { NativeSwitch } from "../../components/native/native-switch";
 import {
   ApprovalModeRow,
@@ -39,6 +40,11 @@ export default function SpaceSettings() {
   const overridesRead = rpcQuery("spaceSettings/overrides", undefined, space);
   const overridesQuery = useQuery({ ...overridesRead, enabled: isSpace }, queryClient);
   const overrides = overridesQuery.data ?? null;
+  const computerSizeQuery = useQuery(
+    { ...computerSizeRead(target), enabled: isSpace },
+    queryClient,
+  );
+  const computerSize = computerSizeQuery.data;
   const loadError = overridesQuery.error
     ? errorText(overridesQuery.error, t`Something went wrong. Try again.`)
     : null;
@@ -65,10 +71,13 @@ export default function SpaceSettings() {
   const approvals = useApprovalSettings(target, overrides?.includes("confirmations") ?? false);
 
   const { refetch } = overridesQuery;
+  const { refetch: refetchComputerSize } = computerSizeQuery;
   useFocusEffect(
     useCallback(() => {
-      if (isSpace) void refetch();
-    }, [isSpace, refetch]),
+      if (!isSpace) return;
+      void refetch();
+      void refetchComputerSize();
+    }, [isSpace, refetch, refetchComputerSize]),
   );
 
   if (!isSpace) return null;
@@ -151,6 +160,17 @@ export default function SpaceSettings() {
           {row("voice", t`Voice`)}
           {row("confirmations", t`Approvals`)}
           {row("credentials", t`Vault`)}
+          {computerSize ? (
+            <ComputerSizeRow target={target} setting={computerSize} />
+          ) : computerSizeQuery.error ? (
+            <SettingsRow
+              accessibilityRole="button"
+              title={t`Computer size`}
+              value={t`Retry`}
+              detail={errorText(computerSizeQuery.error, t`Could not load`)}
+              onPress={() => void refetchComputerSize()}
+            />
+          ) : null}
         </SettingsGroup>
         {overrides?.includes("confirmations") ? (
           <SettingsGroup>

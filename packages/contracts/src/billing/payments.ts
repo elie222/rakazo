@@ -1,11 +1,13 @@
 import * as z from "zod";
 import { IsoDate } from "../ids.js";
 
+export const WalletVerificationUrlSchema = httpsUrl("Could not open wallet sign-in.");
+
 export const PaymentWalletStatusSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("disconnected") }),
   z.object({
     status: z.literal("connecting"),
-    verificationUrl: z.string().url(),
+    verificationUrl: WalletVerificationUrlSchema,
     userCode: z.string(),
     expiresAt: IsoDate,
   }),

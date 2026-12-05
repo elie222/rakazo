@@ -14,6 +14,7 @@ import {
   PAGE_IMAGE_SOURCE_MAX_BYTES,
 } from "../../pages/page-image.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { chatResourceScope, conversationGroupId } from "../assembly/run-context.js";
 import { PASSED_EFFECT_STATUSES } from "../lifecycle/run-effects.js";
 import type { ToolCall } from "./run-tool-gate.js";
 
@@ -55,12 +56,15 @@ async function addressGiven(ctx: RunContext, url: string, site: string): Promise
 }
 
 function reachableFiles(ctx: RunContext, ids: string[]) {
-  const { run, bot, thread } = ctx;
+  const { run, bot } = ctx;
   return {
     id: { in: ids },
-    spaceId: run.spaceId,
-    userId: run.userId,
-    OR: thread.groupId ? [{ botId: bot.id }, { groupId: thread.groupId }] : [{ botId: bot.id }],
+    ...chatResourceScope({
+      spaceId: run.spaceId,
+      userId: run.userId,
+      botId: bot.id,
+      groupId: conversationGroupId(ctx),
+    }),
   };
 }
 
@@ -109,7 +113,10 @@ async function pictureBytes(
     if (artifact.size > PAGE_IMAGE_SOURCE_MAX_BYTES) return "the picture is larger than 10 MB";
     return deps.artifacts.get(artifact.storageKey, context);
   }
-  if (!ctx.tools.offered.some((tool) => tool.name === "read_file"))
+  if (
+    ctx.computer.available === false ||
+    !ctx.tools.offered.some((tool) => tool.name === "read_file")
+  )
     return "no chat file with that artifactId";
   try {
     return await deps.sandbox.readFile(
