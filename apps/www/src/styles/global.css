@@ -4240,24 +4240,6 @@ td:last-child .pricing-hint__tip {
   font-weight: 500;
 }
 
-.self-host-tag {
-  margin-left: auto;
-  padding: 2px 7px;
-  border: 1px solid var(--line-2);
-  border-radius: 999px;
-  color: var(--muted-2);
-  font-size: 11px;
-  white-space: nowrap;
-  text-decoration: none;
-  transition: border-color 160ms ease, color 160ms ease;
-}
-
-.self-host-tag:hover,
-.self-host-tag:focus-visible {
-  border-color: var(--muted);
-  color: var(--ink);
-}
-
 .slack-mock {
   overflow: hidden;
   border: 1px solid var(--line-2);
