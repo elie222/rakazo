@@ -51,6 +51,7 @@ COMPUTER_MAX_ACTIVE_UNBILLED_MS=0 # uptime cap for providers that do not bill wh
 SANDBOX_COMMAND_TIMEOUT_MS=300000 # stop a shell command after 5 minutes; values above 3600000 (1 hour) use 3600000
 MAX_TOOL_CALLS_PER_TURN=  # optional Pi turn tool-call fuse; unset/0 = unlimited; any non-integer fails at startup
 RAKAZO_MESSAGE_USER_MAX_CHARS=500 # message_user length cap; narration stays at 500
+RAKAZO_BOT_MEMORY_MAX_KB=4 # what a bot may save in its MEMORY.md; each turn carries up to 32 KB of memory, or 4x this when larger
 E2B_API_KEY=              # when SANDBOX_PROVIDER=e2b
 NOVITA_API_KEY=           # when SANDBOX_PROVIDER=novita; build its template first
 DAYTONA_API_KEY=          # when SANDBOX_PROVIDER=daytona
@@ -209,7 +210,9 @@ Chat runs execute in the API container that receives the message, and routines a
 background runs execute in the worker, so both hold live agent turns. In the production Compose
 file, `RAKAZO_API_MEMORY_LIMIT` and `RAKAZO_WORKER_MEMORY_LIMIT` cap them (Compose sizes such as
 `2g` or `3072m`, default `2g` each). Raise them on a larger host. Deploys briefly run the old and
-new container of each side by side, so leave room for both.
+new container of each side by side, so leave room for both. The containers never swap: a process
+that outgrows its cap restarts instead of stalling every request, so give it room above its
+usual peak.
 
 ## More API and worker containers
 
@@ -232,7 +235,8 @@ The production Compose file sizes Postgres for an 8 GB host: `POSTGRES_MEMORY_LI
 container (default `2560m`), `POSTGRES_SHARED_BUFFERS` sets its cache (default `1GB`, which counts
 against that cap) and `POSTGRES_EFFECTIVE_CACHE_SIZE` tells the planner how much data stays cached
 (default `2GB`). On a smaller host, lower them along with the API and worker caps above. Changing
-them restarts Postgres.
+them restarts Postgres. Postgres never swaps, so leave room under the cap beyond `shared_buffers` for
+its connections and some file cache.
 
 ## Listening addresses
 

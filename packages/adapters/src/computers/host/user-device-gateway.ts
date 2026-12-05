@@ -397,12 +397,16 @@ export class UserDevices implements UserDeviceGateway {
   async releaseSignedOut(userId: string): Promise<void> {
     const devices = await runAsSystem("find a user's signed-in devices", () =>
       this.deps.prisma.userDevice.findMany({
-        where: { userId, revokedAt: null, kind: PAIRED_DEVICE_KIND.computer },
-        select: { id: true, userId: true, sessionId: true },
+        where: { userId, revokedAt: null },
+        select: { id: true, userId: true, sessionId: true, kind: true },
       }),
     );
+    const computers = new Set(
+      devices.flatMap((device) => (device.kind === PAIRED_DEVICE_KIND.computer ? [device.id] : [])),
+    );
+    // A phone holds no socket; revoking it is enough.
     for (const id of await revokeSignedOut(this.deps.prisma, devices))
-      await this.disconnect(id, "session-ended");
+      if (computers.has(id)) await this.disconnect(id, "session-ended");
   }
 
   /** The user's paired devices, newest first, each with its own live connection. */

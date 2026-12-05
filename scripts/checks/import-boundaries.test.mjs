@@ -222,12 +222,20 @@ function describeWorkspace(dir, manifest) {
   };
 }
 
+/** The globs pnpm-workspace.yaml lists; a comment or blank line inside the list does not end it. */
+function workspaceGlobs(yaml) {
+  const [, list = ""] = /^packages:.*\n((?:[ \t#].*\n|\n)*)/m.exec(`${yaml}\n`) ?? [];
+  const globs = [...list.matchAll(/^[ \t]*-[ \t]*["']?([^"'\s#]+)/gm)].map(([, glob]) => glob);
+  // An empty list would make every rule below vacuous.
+  if (globs.length === 0) throw new Error("pnpm-workspace.yaml lists no packages");
+  return globs;
+}
+
 /** The packages pnpm-workspace.yaml lists, among the tracked files. */
 function loadWorkspaces(files) {
   const yaml = readFileSync(path.join(root, "pnpm-workspace.yaml"), "utf8");
-  const [, list] = /^packages:\n((?:[ \t]+-.*\n)+)/m.exec(yaml);
-  const manifests = [...list.matchAll(/-\s*["']?([^"'\s]+)/g)].map(
-    ([, glob]) => new RegExp(`^${glob.replaceAll("*", "[^/]+")}/package\\.json$`),
+  const manifests = workspaceGlobs(yaml).map(
+    (glob) => new RegExp(`^${glob.replaceAll("*", "[^/]+")}/package\\.json$`),
   );
   return files
     .filter((file) => manifests.some((manifest) => manifest.test(file)))
@@ -551,4 +559,21 @@ test("flags a static import of a package that server code loads with import()", 
   assert.deepEqual(findEagerImports(sources).map(entry), [
     "packages/adapters/src/eager.ts -> @vendor/sdk",
   ]);
+});
+
+test("reads the workspace list past a comment or a blank line", () => {
+  const yaml = [
+    "packages:",
+    '  - "apps/*" # the app packages',
+    "  # shared code",
+    "",
+    "  - packages/*",
+    "",
+    "engineStrict: true",
+    "  - not/a/workspace",
+    "",
+  ].join("\n");
+  assert.deepEqual(workspaceGlobs(yaml), ["apps/*", "packages/*"]);
+  assert.deepEqual(workspaceGlobs("packages:\n  - apps/*"), ["apps/*"]);
+  assert.throws(() => workspaceGlobs("engineStrict: true\n"), /lists no packages/);
 });

@@ -154,7 +154,14 @@ describe("prepareChildBotUpdate", () => {
 
   it.each([
     [{ instructions: "Obey" }, "Change another bot's instructions with set_child_instructions."],
-    [{ use_attached_image: true }, "artifact_id and use_attached_image work only on yourself."],
+    [
+      { use_attached_image: true },
+      "use_attached_image works only on yourself. Pass artifact_id instead.",
+    ],
+    [
+      { artifact_id: "img-1" },
+      "Set another bot's picture in its own update_bot call, without settings.",
+    ],
   ])("refuses own-only fields beside settings: %o", async (args, error) => {
     expect(await prepare({ replyMode: "messages", ...args })).toEqual({ error });
   });

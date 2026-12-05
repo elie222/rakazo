@@ -1,3 +1,5 @@
+export { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
+export * from "./analytics/experiments.js";
 export * from "./analytics/product-analytics.js";
 export * from "./approvals/auto-review.js";
 export {
@@ -83,6 +85,12 @@ export * from "./credential-providers/external-login-use.js";
 export * from "./credential-providers/external-login-value.js";
 export * from "./credential-providers/provider-logins-sync.js";
 export * from "./credential-providers/strict-login-bot.js";
+export {
+  claimDeviceWork,
+  deviceWorkScope,
+  submitDeviceResult,
+} from "./devices/execution/device-invocations.js";
+export * from "./devices/registry/paired-phones.js";
 export * from "./email/email-emulator.js";
 export * from "./email/email-provider.js";
 export * from "./email/inbound-email.js";
@@ -124,7 +132,7 @@ export { MEETING_TRANSCRIPT_STORAGE_PREFIX } from "./meetings/meeting-transcript
 export * from "./memory/account-memory-provider.js";
 export { purgeClearedConversationMemory } from "./memory/conversation-memory-cleanup.js";
 export { readAgentMemory } from "./memory/memory-context.js";
-export { AGENT_MEMORY_MAX_BYTES, buildAgentMemoryPrompt } from "./memory/memory-context.prompt.js";
+export { agentMemoryMaxBytes, buildAgentMemoryPrompt } from "./memory/memory-context.prompt.js";
 export { latestEndedDate } from "./memory/memory-expiry.js";
 export * from "./memory/memory-provider-factory.js";
 export * from "./messaging/bot-messages.js";
@@ -274,7 +282,7 @@ export * from "./runtime/pi/models/pi-openai-compatible-provider.js";
 export * from "./runtime/pi/pi-runtime.js";
 export { TOOL_RESULT_TEXT_LIMIT } from "./runtime/pi/pi-runtime-limits.js";
 export * from "./runtime/pi/pi-session.js";
-export { serializeToolResult } from "./runtime/pi/tools/pi-runtime-tools.js";
+export { serializeToolResult } from "./runtime/pi/tools/pi-runtime-tool-result.js";
 export { shutdownPiTelemetry } from "./runtime/pi/usage/pi-telemetry.js";
 export * from "./runtime/scripted-runtime.js";
 export {

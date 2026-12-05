@@ -93,7 +93,7 @@ export function computerTarget(config: AgentRunModel): RuntimeModelTarget {
     config: { ...config, thinkingLevel: config.thinkingLevel ?? DEFAULT_THINKING_LEVEL },
     models: selected.models,
     model: modelForCompletion(selected.model, config.maxTokens),
-    cardMaxTokens: cardOutputCeiling(selected.model),
+    cardMaxTokens: cardOutputCeiling(selected.model, selected.hasCardCeiling),
     apiKey: selected.apiKey,
     credentials: selected.credentials,
   };

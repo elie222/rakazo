@@ -109,10 +109,14 @@ export async function exportSpaces(input: {
     client.release();
   }
   // Stored files take longest, so they stream after the snapshot ends.
+  const vanished: string[] = [];
   for (const key of selection.keys) {
     input.signal.throwIfAborted();
-    await writer.object(key, input.storage!.get(key));
+    const body = await openObject(input.storage!, key, Boolean(input.rehearsal));
+    if (body) await writer.object(key, body);
+    else vanished.push(key);
   }
+  selection.followUps.missingFiles(vanished);
   clock.step(`${selection.keys.length} stored files`);
   await writer.end({
     ...(input.rehearsal ? {} : { receipt: selection.receipt }),
@@ -131,6 +135,35 @@ export async function exportSpaces(input: {
  * Files keep their keys, so a source and destination sharing a bucket would have `delete-source`
  * remove the destination's files. `keys` leaves a marker in the destination's storage to tell.
  */
+/**
+ * A stored file's body, with its first chunk already read, so a missing file fails before the
+ * bundle names it. A rehearsal runs beside working computers, which replace their home versions
+ * as they go: there a file deleted since the listing is skipped (null) instead of ending the
+ * export. A real transfer runs paused, so a missing file still stops it.
+ */
+async function openObject(
+  storage: ObjectStorage,
+  key: string,
+  rehearsal: boolean,
+): Promise<AsyncIterable<Uint8Array> | null> {
+  const parts = storage.get(key)[Symbol.asyncIterator]();
+  let first: IteratorResult<Uint8Array>;
+  try {
+    first = await parts.next();
+  } catch (error) {
+    if (rehearsal && !(await stillStored(storage, key))) return null;
+    throw error;
+  }
+  return (async function* () {
+    for (let part = first; !part.done; part = await parts.next()) yield part.value;
+  })();
+}
+
+async function stillStored(storage: ObjectStorage, key: string) {
+  for await (const object of storage.list(key)) if (object.key === key) return true;
+  return false;
+}
+
 async function assertSeparateStorage(storage: ObjectStorage | undefined, marker?: string) {
   if (!storage || !marker) return;
   for await (const object of storage.list(marker))

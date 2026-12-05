@@ -127,6 +127,7 @@ export function SettingsOverlays({
   active,
   peerBot,
   openNewSpace,
+  onOpenBot,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: SpaceQueries;
@@ -150,6 +151,7 @@ export function SettingsOverlays({
   active: Bot | undefined;
   peerBot: (botId: string) => { color: string; avatarSet?: BotAvatarSet } | undefined;
   openNewSpace: () => void;
+  onOpenBot: (bot: Bot) => void;
 }) {
   const voiceStatusKey = queries.voice.status.queryKey();
   return (
@@ -221,6 +223,7 @@ export function SettingsOverlays({
           }}
           onAccountImported={refreshSpaces}
           onImportAgent={() => setOverlay({ kind: "import" })}
+          onOpenBot={onOpenBot}
           onVoiceStatusMaybeChanged={async () => {
             invalidateVoiceConsent();
             try {

@@ -1,4 +1,5 @@
 import { EmailEmulator, fetchAnonymousGitHubRepo } from "@rakazo/adapters";
+import { writeEmailCopyDir } from "@rakazo/auth/test-email-copy";
 import {
   INTEGRATION_CLAIMS_PATH,
   PLUGIN_SUBMISSION_PREVIEW_PATH,
@@ -92,8 +93,10 @@ function fakePrisma(users: Array<{ id: string; email: string; emailVerified: boo
       rows.push(row);
       return row;
     },
-    findUniqueOrThrow: async ({ where }: { where: { id: string } }) =>
-      rows.find((row) => row.id === where.id)!,
+    findUniqueOrThrow: async ({ where }: { where: { id: string } }) => {
+      const row = rows.find((row) => row.id === where.id)!;
+      return { ...row, integrationClaim: rows.find((claim) => claim.id === row.pageSubmissionId) };
+    },
     update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
       const row = rows.find((candidate) => candidate.id === where.id)!;
       Object.assign(row, data);
@@ -394,6 +397,33 @@ describe("reviewing submissions", () => {
     ]);
   });
 
+  it.each([
+    ["approved", "https://rakazo.com/integrations/acme-tickets/"],
+    ["pending", "https://rakazo.com/integrations/"],
+  ])(
+    "links to the right integration destination when the linked claim is %s",
+    async (status, url) => {
+      vi.stubEnv("EMAIL_COPY_DIR", writeEmailCopyDir({ "plugin-approved": true }));
+      const { deps, email, prisma, rows } = await submitted();
+      await routes(prisma).submit(claim);
+      rows[1]!.status = "pending";
+      rows[0]!.pageSubmissionId = rows[1]!.id;
+      preview.mockImplementation(async () => {
+        rows[1]!.status = status;
+        return {
+          source: { gitUrl: "https://github.com/acme/plugins", subdir: "tickets" },
+          resolvedSha: SHA,
+          mcpServers: [],
+          skills: [{ name: "a" }],
+        };
+      });
+      await reviewPluginSubmission(deps, { id: "sub-1", decision: "approve" });
+      await vi.waitFor(() =>
+        expect(email.sent[0]?.text).toContain(`Test prompt ${valid.name} ${url}`),
+      );
+    },
+  );
+
   it("approves a plugin that leaves out a skill repeating a built-in one", async () => {
     const { deps, rows } = await submitted();
     preview.mockResolvedValue({
@@ -403,6 +433,19 @@ describe("reviewing submissions", () => {
       skills: [{ name: "a" }],
       skipped: [],
       builtinNames: ["interrogate"],
+    });
+    await reviewPluginSubmission(deps, { id: "sub-1", decision: "approve" });
+    expect(rows[0]!.status).toBe("approved");
+  });
+
+  it("approves the parts that install and leaves out the rest", async () => {
+    const { deps, rows } = await submitted();
+    preview.mockResolvedValue({
+      source: { gitUrl: "https://github.com/acme/plugins" },
+      resolvedSha: SHA,
+      mcpServers: [],
+      skills: [{ name: "a" }],
+      skipped: [{ kind: "mcp_stdio", name: "local", reason: "Local MCP execution is disabled" }],
     });
     await reviewPluginSubmission(deps, { id: "sub-1", decision: "approve" });
     expect(rows[0]!.status).toBe("approved");
@@ -496,21 +539,6 @@ describe("reviewing submissions", () => {
     await expect(
       reviewPluginSubmission(deps, { id: "sub-1", decision: "approve" }),
     ).rejects.toMatchObject({ code: "CONFLICT" });
-    expect(rows[0]!.status).toBe("pending");
-  });
-
-  it("keeps a plugin that would install only in part pending", async () => {
-    const { deps, rows } = await submitted();
-    preview.mockResolvedValue({
-      source: { gitUrl: "https://github.com/acme/plugins" },
-      resolvedSha: SHA,
-      mcpServers: [],
-      skills: [],
-      skipped: [{ kind: "stdio_server" }],
-    });
-    await expect(
-      reviewPluginSubmission(deps, { id: "sub-1", decision: "approve" }),
-    ).rejects.toThrow("This plugin would only install in part");
     expect(rows[0]!.status).toBe("pending");
   });
 });

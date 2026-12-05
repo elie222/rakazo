@@ -1,8 +1,8 @@
 import path from "node:path";
 import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
 import { isSandboxProviderOutage, SandboxFileTooLargeError } from "@rakazo/adapter-kit";
-import type { ComputerMode } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
+import type { ComputerMode, MessageBlock } from "@rakazo/contracts";
+import { ATTACHMENT_MAX_BYTES, attachmentSizeLabel } from "@rakazo/contracts";
 import { inferAttachmentMimeType, redactSecrets } from "@rakazo/core";
 import { PLOT_TOOL_GUIDE, searchChartCatalog } from "@rakazo/core/plot-catalog";
 import { getLogger } from "@rakazo/logging";
@@ -13,11 +13,10 @@ import {
   teamBotWorkspaceDirectory,
 } from "../computers/screens/computer-support.js";
 import { imageToolResult, isToolImage, TOOL_IMAGE_MAX_BYTES } from "../media/tool-result-image.js";
-import { publishMessage } from "../runs/assembly/run-messages.js";
+import { publishOrReplaceRunBlock } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../runtime/pi/pi-runtime-limits.js";
 import { attachWorkspaceFileToThread } from "../storage/thread-artifacts.js";
-import { READ_FILE_MAX_BYTES, READ_FILE_MAX_KB } from "./builtin-computer.tool-definition.js";
 import type { PlotSpec } from "./plot-tool.js";
 import {
   assertPlotDataWithinLimits,
@@ -33,6 +32,8 @@ export type RunWorkspace = {
   markDirty: () => void;
   context: AdapterContext;
   runSecrets: string[];
+  /** The group of the chat the run works for, so a file it attaches is that group's. */
+  groupId?: string;
 };
 
 /** Names the file as the shell sees it: on a Team Computer the shell starts in the bot's home, not the Team root. */
@@ -42,8 +43,13 @@ function shellPathOf(computerMode: ComputerMode, botId: string, storedPath: stri
     : storedPath;
 }
 
-function fileTooLarge(computerMode: ComputerMode, botId: string, storedPath: string) {
-  return `file is over ${READ_FILE_MAX_KB} KB; read parts of ${shellPathOf(computerMode, botId, storedPath)} with shell (grep, sed -n, tail)`;
+function fileTooLarge(
+  computerMode: ComputerMode,
+  botId: string,
+  storedPath: string,
+  maxBytes: number,
+) {
+  return `file is over ${attachmentSizeLabel(maxBytes)}; read parts of ${shellPathOf(computerMode, botId, storedPath)} with shell (grep, sed -n, tail)`;
 }
 
 function imageTooLarge(computerMode: ComputerMode, botId: string, storedPath: string) {
@@ -80,10 +86,16 @@ function readFileRangeResult(
 ): ReadFileRangeResult | { error: string; path: string; totalLines: number } {
   // A trailing newline ends the last line; it does not start another one.
   const endsWithNewline = text.endsWith("\n");
-  const lines = (endsWithNewline ? text.slice(0, -1) : text).split("\n");
-  const totalLines = lines.length;
+  const body = endsWithNewline ? text.slice(0, -1) : text;
   const offset = positiveIntegerArg(args.offset) ?? 1;
   const limit = positiveIntegerArg(args.limit);
+  // Count lines without splitting, so a long file costs no more memory than one page.
+  let totalLines = 1;
+  let start = 0;
+  for (let at = body.indexOf("\n"); at !== -1; at = body.indexOf("\n", at + 1)) {
+    totalLines += 1;
+    if (totalLines === offset) start = at + 1;
+  }
   if (offset > totalLines) {
     return {
       error: `offset ${offset} is past the end of the file, which has ${totalLines} lines`,
@@ -91,15 +103,24 @@ function readFileRangeResult(
       totalLines,
     };
   }
-  const first = offset - 1;
-  const wanted = Math.min(limit ?? totalLines - first, totalLines - first);
+  // A line serializes to at least its own length, so lines past the limit can never fit.
+  const lines: string[] = [];
+  const cap = Math.min(limit ?? totalLines, totalLines - offset + 1);
+  for (let at = start, used = 0; lines.length < cap && used <= TOOL_RESULT_TEXT_LIMIT; ) {
+    const end = body.indexOf("\n", at);
+    const line = body.slice(at, end === -1 ? body.length : end);
+    lines.push(line);
+    used += line.length + 1;
+    at = end + 1;
+  }
+  const wanted = lines.length;
   const rangeResult = (count: number): ReadFileRangeResult => {
     const endLine = offset + count - 1;
-    const body = lines.slice(first, first + count).join("\n");
+    const range = lines.slice(0, count).join("\n");
     return {
       path: filePath,
       // A range that reaches the last line keeps the file's trailing newline, so chunks rejoin exactly.
-      content: endLine === totalLines && endsWithNewline ? `${body}\n` : body,
+      content: endLine === totalLines && endsWithNewline ? `${range}\n` : range,
       totalLines,
       startLine: offset,
       endLine,
@@ -137,7 +158,7 @@ function readFileRangeResult(
       (offset < totalLines ? `; continue with offset: ${offset + 1}` : ""),
   };
   const budget = TOOL_RESULT_TEXT_LIMIT - JSON.stringify({ ...cutBase, content: "" }).length;
-  return { ...cutBase, content: jsonEscapedPrefix(lines[first] ?? "", budget) };
+  return { ...cutBase, content: jsonEscapedPrefix(lines[0] ?? "", budget) };
 }
 
 /** The longest prefix of `text` whose JSON string form fits in `budget` characters. */
@@ -217,13 +238,13 @@ export async function readFileFromTool(
   const { botId, computerMode, computer, context, runSecrets } = workspace;
   const filePath = String(args.path ?? "");
   const storedPath = resolveBotWorkspacePath(computerMode, botId, filePath);
-  // Read up to the picture limit whatever the name: the bytes decide, and text keeps its limit below.
+  // Read up to the picture limit whatever the name: the bytes decide.
   const namedImage = inferAttachmentMimeType(filePath)?.startsWith("image/") === true;
   const maxBytes = TOOL_IMAGE_MAX_BYTES;
-  const tooLarge = () =>
+  const tooLarge = (limit: number) =>
     namedImage
       ? imageTooLarge(computerMode, botId, storedPath)
-      : fileTooLarge(computerMode, botId, storedPath);
+      : fileTooLarge(computerMode, botId, storedPath, limit);
   let bytes: Uint8Array;
   try {
     bytes =
@@ -231,21 +252,15 @@ export async function readFileFromTool(
       (await sandbox.readFile(await computer(), storedPath, context, { maxBytes }));
   } catch (error) {
     if (error instanceof SandboxFileTooLargeError) {
-      return { error: tooLarge(), path: filePath };
+      // A computer can hand over less than asked; name the limit that stopped the read.
+      return { error: tooLarge(Math.min(error.maxBytes, maxBytes)), path: filePath };
     }
     throw error;
   }
   if (bytes.byteLength > maxBytes) {
-    return { error: tooLarge(), path: filePath, size: bytes.byteLength };
+    return { error: tooLarge(maxBytes), path: filePath, size: bytes.byteLength };
   }
   if (isToolImage(bytes)) return imageToolResult(bytes, { path: filePath }, modelSeesImages);
-  if (bytes.byteLength > READ_FILE_MAX_BYTES) {
-    return {
-      error: fileTooLarge(computerMode, botId, storedPath),
-      path: filePath,
-      size: bytes.byteLength,
-    };
-  }
   let decoded: string;
   try {
     decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -258,6 +273,99 @@ export async function readFileFromTool(
   // Redact the whole decoded text before any line is selected, so a secret is never
   // split across a chunk boundary by the range cut.
   return readFileRangeResult(filePath, redactSecrets(decoded, runSecrets), args);
+}
+
+const PLOTTED_CHANNELS = ["x", "x1", "x2", "y", "y1", "y2", "fx", "fy"] as const;
+const SERIES_CHANNELS = ["fill", "stroke", "z", "r", "symbol"] as const;
+
+function normalizedChartTitle(spec: unknown): string | undefined {
+  if (!spec || typeof spec !== "object" || !("title" in spec)) return undefined;
+  const title = (spec as { title?: unknown }).title;
+  if (typeof title !== "string") return undefined;
+  const normalized = title.trim().replace(/\s+/g, " ").toLowerCase();
+  return normalized || undefined;
+}
+
+function rowColumns(data: unknown): Set<string> {
+  const columns = new Set<string>();
+  if (!Array.isArray(data)) return columns;
+  for (const row of data) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+    for (const key of Object.keys(row as Record<string, unknown>)) {
+      columns.add(key);
+    }
+  }
+  return columns;
+}
+
+function chartPlottedFields(spec: unknown, data?: unknown): string | undefined {
+  if (!spec || typeof spec !== "object" || !("marks" in spec)) return undefined;
+  const marks = (spec as { marks?: unknown }).marks;
+  if (!Array.isArray(marks)) return undefined;
+  const columns = rowColumns(data);
+  const fields = new Set<string>();
+  for (const mark of marks) {
+    if (!mark || typeof mark !== "object" || !("options" in mark)) continue;
+    const options = (mark as { options?: unknown }).options;
+    if (!options || typeof options !== "object") continue;
+    for (const channel of PLOTTED_CHANNELS) {
+      const value = (options as Record<string, unknown>)[channel];
+      if (typeof value === "string" && value.trim()) {
+        fields.add(`${channel}:${value.trim()}`);
+      }
+    }
+    // Include series/grouping channels only when bound to a data column, so static color
+    // tweaks (e.g. "steelblue" -> "#2563eb") still match as visual redraws.
+    for (const channel of SERIES_CHANNELS) {
+      const value = (options as Record<string, unknown>)[channel];
+      if (typeof value === "string") {
+        const trimmed = value.trim();
+        if (trimmed && columns.has(trimmed)) {
+          fields.add(`${channel}:${trimmed}`);
+        }
+      }
+    }
+  }
+  if (fields.size === 0) return undefined;
+  return [...fields].sort().join("|");
+}
+
+function chartDataKey(data: unknown): string | undefined {
+  if (!Array.isArray(data) || data.length === 0) return undefined;
+  return JSON.stringify(data);
+}
+
+/**
+ * Whether an earlier chart block in the same run represents the same chart being redrawn.
+ * Matches only `chart` blocks (never ordinary `image` attachments) by normalized title,
+ * explicit filename, or identical non-empty data and plotted axis/facet/series fields.
+ */
+export function matchesRunChart(
+  existing: MessageBlock,
+  target: {
+    name: string;
+    explicitName: boolean;
+    title?: string;
+    dataKey?: string;
+    plottedFields?: string;
+  },
+): boolean {
+  if (existing.kind !== "chart") return false;
+  if (target.title !== undefined && normalizedChartTitle(existing.spec) === target.title) {
+    return true;
+  }
+  if (target.explicitName && existing.name === target.name) {
+    return true;
+  }
+  if (
+    target.dataKey !== undefined &&
+    target.plottedFields !== undefined &&
+    chartPlottedFields(existing.spec, existing.data) === target.plottedFields &&
+    chartDataKey(existing.data) === target.dataKey
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /** render_plot: returns the chart guide or catalog, or renders a chart into the workspace and chat. */
@@ -310,8 +418,9 @@ export async function renderPlotFromTool(
     const svg = renderPlotSpecToSvg(args.spec as PlotSpec, rows, new JSDOM("").window.document);
     checkingSpec = false;
     const png = await plotSvgToPng(svg);
-    const outPath =
-      typeof args.path === "string" && args.path ? args.path : `charts/plot-${Date.now()}.png`;
+    const explicitPath =
+      typeof args.path === "string" && args.path.trim() ? args.path.trim() : undefined;
+    const outPath = explicitPath ?? `charts/plot-${Date.now()}.png`;
     workspace.markDirty();
     await deps.sandbox.writeFile(
       await computer(),
@@ -322,24 +431,34 @@ export async function renderPlotFromTool(
       context,
     );
     let attached = false;
-    const chartName = outPath.split("/").pop() ?? "chart";
+    const chartName = path.posix.basename(outPath.replace(/\\/g, "/")) || "chart";
     const chartRows = rows ?? (args.spec as { data?: unknown[] }).data ?? [];
     const chartSpec = { ...(args.spec as Record<string, unknown>) };
     delete chartSpec.data;
+    const chartTarget = {
+      name: chartName,
+      explicitName: explicitPath !== undefined,
+      title: normalizedChartTitle(chartSpec),
+      dataKey: chartDataKey(chartRows),
+      plottedFields: chartPlottedFields(chartSpec, chartRows),
+    };
     const chartFits =
       Array.isArray(chartRows) &&
       JSON.stringify({ spec: chartSpec, data: chartRows }).length <= 200_000;
     if (args.attach !== false && chartFits) {
       // Live inline chart: the client re-renders the validated spec
       // and the PNG stays on disk as the exportable copy.
-      await publishMessage(deps, run, "bot", [
+      await publishOrReplaceRunBlock(
+        deps,
+        run,
         {
           kind: "chart",
           name: chartName,
           spec: chartSpec,
           data: chartRows,
         },
-      ]);
+        (existing) => matchesRunChart(existing, chartTarget),
+      );
       attached = true;
     } else if (args.attach !== false && deps.artifacts) {
       const result = await attachWorkspaceFileToThread(
@@ -353,13 +472,16 @@ export async function renderPlotFromTool(
           spaceId: run.spaceId,
           userId: run.userId,
           botId,
+          groupId: workspace.groupId,
           runId: run.id,
           filePath: outPath,
           bytes: png,
           operationId: executionId,
         },
       );
-      await publishMessage(deps, run, "bot", [result.block]);
+      await publishOrReplaceRunBlock(deps, run, result.block, (existing) =>
+        matchesRunChart(existing, chartTarget),
+      );
       attached = true;
     }
     return finish({ ok: true, path: outPath, attached });

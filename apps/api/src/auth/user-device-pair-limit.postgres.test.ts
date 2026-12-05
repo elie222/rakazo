@@ -205,6 +205,11 @@ describe.skipIf(!databaseUrl)("pairing holds the per-user device limit under rac
         select: mobileFields,
       }),
     );
-    expect(mobileAfter).toEqual(mobileBefore);
+    // The phone's sign-in ended, so it is revoked too, without taking a computer slot.
+    expect(mobileAfter).toEqual({
+      ...mobileBefore,
+      revokedAt: expect.any(Date),
+      revokedBy: "session",
+    });
   });
 });

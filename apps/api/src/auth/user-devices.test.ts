@@ -8,6 +8,7 @@ import {
   UserDevices,
   userDeviceForwardSecret,
 } from "@rakazo/adapters";
+import { PAIRING_KEY_TAKEN } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { installSecurityEventStore } from "@rakazo/db";
 import { Hono } from "hono";
@@ -207,7 +208,7 @@ afterEach(async () => {
 });
 
 describe("device pairing", () => {
-  it("keeps the desktop pairing limit independent of other paired device kinds", async () => {
+  it("keeps the computer pairing limit apart from phones, which the owner can remove", async () => {
     const { app, pair, rows } = setup();
     expect((await pair("user-1")).status).toBe(201);
     rows[0]!.kind = "mobile";
@@ -217,8 +218,8 @@ describe("device pairing", () => {
       method: "DELETE",
       headers: { "x-test-user": "user-1" },
     });
-    expect(remove.status).toBe(404);
-    expect(rows[0]!.revokedAt).toBeNull();
+    expect(remove.status).toBe(204);
+    expect(rows[0]!.revokedAt).not.toBeNull();
   });
   it("recovers a lost response without adding devices or repeating security events", async () => {
     const { pair, rows, events } = setup();
@@ -249,6 +250,15 @@ describe("device pairing", () => {
     rows[0]!.revokedAt = new Date();
     expect((await pair("user-1", { body, session: "desktop" })).status).toBe(409);
     expect(new Set(rows.map((row) => row.tokenHash)).size).toBe(3);
+  });
+
+  it("answers a phone's taken retry key with a code, not a rejected sign-in", async () => {
+    const { pair } = setup();
+    const body = { name: "Pixel", platform: "android", pairingKey: "d".repeat(64) };
+    expect((await pair("user-1", { body, session: "phone" })).status).toBe(201);
+    const taken = await pair("user-1", { body, session: "other" });
+    expect(taken.status).toBe(409);
+    expect(await taken.json()).toMatchObject({ code: PAIRING_KEY_TAKEN });
   });
 
   it.each([1, 10])(

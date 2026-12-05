@@ -23,6 +23,7 @@ import type { RoutineDraftState } from "../../lib/routines/routine-draft";
 import {
   draftStateFromRoutine,
   emptyRoutineDraftState,
+  eventFiltersFromDraft,
   routineDefaults,
   routineDraftEventTriggered,
   routineNeedsOneShotArm,
@@ -245,6 +246,11 @@ export function useRoutineEditor({
             return;
           }
           const watch = watchResult?.watch ?? null;
+          const conditions = eventFiltersFromDraft(routineDraft);
+          if ("error" in conditions) {
+            setRoutineError(conditions.error);
+            return;
+          }
           const saveRequest = ++routineSaveRequest.current;
           routineSavePending.current = true;
           setSavingRoutine(true);
@@ -305,6 +311,8 @@ export function useRoutineEditor({
                 githubEnabled: routineDraft.githubEnabled,
                 messageProvider: routineDraft.messageProvider,
                 emailSenders: routineDraft.emailSenders,
+                // Sent only when edited: the server drops a removed trigger's condition itself.
+                ...(conditions.edited ? { eventFilters: conditions.filters } : {}),
                 watch,
                 ...(routineDraft.inChat !== targetRoutine.inChat
                   ? { inChat: routineDraft.inChat }
@@ -338,6 +346,7 @@ export function useRoutineEditor({
                 githubEnabled: routineDraft.githubEnabled,
                 messageProvider: routineDraft.messageProvider,
                 emailSenders: routineDraft.emailSenders,
+                eventFilters: conditions.filters,
                 watch,
                 inChat: routineDraft.inChat,
                 endsAt: routineDraftEndsAt(routineDraft.endsOn, repeats, createTimezone),

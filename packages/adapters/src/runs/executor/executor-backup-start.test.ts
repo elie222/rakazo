@@ -266,7 +266,9 @@ async function runTurn({
       billingAccount: { findUnique: vi.fn(async () => null) },
       modelCreditAccount: {
         upsert: vi.fn(async () => ({ mode: "credits", balanceMicros: 1_000_000n })),
+        findUnique: vi.fn(async () => ({ mode: "credits" })),
       },
+      modelCreditLot: { findFirst: vi.fn(async () => null) },
       taughtSkill: { findMany: vi.fn(async () => []) },
       vaultCredential: { findMany: vi.fn(async () => []) },
       agentSkill: { findMany: vi.fn(async () => []) },
