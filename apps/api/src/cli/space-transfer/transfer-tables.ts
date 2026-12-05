@@ -172,6 +172,8 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   boards: bySpace,
   tickets: bySpace,
   ticket_comments: bySpace,
+  ticket_fields: bySpace,
+  ticket_field_values: bySpace,
   external_conversations: bySpace,
   external_messages: {
     space: `"externalConversationId" IN (SELECT e.id FROM external_conversations e WHERE e."spaceId" = ANY($1))`,

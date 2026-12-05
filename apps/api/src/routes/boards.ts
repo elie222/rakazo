@@ -1,5 +1,12 @@
 import { ORPCError } from "@orpc/server";
-import { commentTicket, createTicket, updateTicket } from "@rakazo/adapters";
+import {
+  commentTicket,
+  createTicket,
+  createTicketField,
+  removeTicketField,
+  updateTicket,
+  updateTicketField,
+} from "@rakazo/adapters";
 import { parseTicketRef, TICKET_COMPLETED_STATUSES } from "@rakazo/contracts";
 import { escapeSearchWildcards } from "@rakazo/core";
 import type { Board as BoardRow, Prisma, PrismaClient } from "@rakazo/db";
@@ -9,9 +16,11 @@ import {
   IsolationError,
   listBoards,
   listTicketComments,
+  listTicketFields,
   toBoardDto,
   toTicketCommentDto,
   toTicketDto,
+  toTicketFieldDto,
 } from "@rakazo/db";
 import type { RouterContext } from "./context.js";
 import { HEARTBEAT, withHeartbeats } from "./shared.js";
@@ -131,8 +140,13 @@ export function boardsRoutes(ctx: RouterContext) {
         const rows = await deps.prisma.ticket.findMany({
           where,
           orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+          include: { fieldValues: true },
         });
-        return { tickets: rows.map((row) => toTicketDto(row, board.ticketPrefix)) };
+        const fields = await listTicketFields(deps.prisma, board.id);
+        return {
+          tickets: rows.map((row) => toTicketDto(row, board.ticketPrefix)),
+          fields: fields.map(toTicketFieldDto),
+        };
       }),
       get: boardEnabled.tickets.get.handler(async ({ context, input }) => {
         const board = await ensureBoard(deps.prisma, context.actor.spaceId);
@@ -196,6 +210,17 @@ export function boardsRoutes(ctx: RouterContext) {
         const rows = await listTicketComments(deps.prisma, context.actor.spaceId, ticket.id);
         return rows.map(toTicketCommentDto);
       }),
+    },
+    ticketFields: {
+      create: boardEnabled.ticketFields.create.handler(({ context, input }) =>
+        createTicketField(ticketDeps, { ...input, spaceId: context.actor.spaceId }),
+      ),
+      update: boardEnabled.ticketFields.update.handler(({ context, input }) =>
+        updateTicketField(ticketDeps, { ...input, spaceId: context.actor.spaceId }),
+      ),
+      remove: boardEnabled.ticketFields.remove.handler(({ context, input }) =>
+        removeTicketField(ticketDeps, { ...input, spaceId: context.actor.spaceId }),
+      ),
     },
   };
 }

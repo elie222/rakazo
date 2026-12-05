@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { TicketFieldTypeSchema, TicketFieldValueSchema } from "../artifacts/board.js";
 import { PageIconColorSchema, PageSourceSchema, PageTitleSchema } from "../artifacts/pages.js";
 import { BotSchema } from "../bots/bot.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
@@ -240,6 +241,15 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     ticketPrefix: z.string(),
   }),
   z.object({
+    type: z.literal("ticket_field"),
+    id: Id,
+    name: z.string(),
+    fieldType: TicketFieldTypeSchema,
+    required: z.boolean(),
+    choices: z.array(z.string()),
+    createdAt: IsoDate,
+  }),
+  z.object({
     type: z.literal("ticket"),
     id: Id,
     number: z.number().int().positive(),
@@ -255,6 +265,8 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     updatedAt: IsoDate,
     completedAt: IsoDate.nullable(),
     archivedAt: IsoDate.nullable().optional(),
+    /** Values of the fields exported before the ticket; archives from before fields have none. */
+    fields: z.array(z.object({ fieldId: Id, value: TicketFieldValueSchema })).default([]),
   }),
   z.object({
     type: z.literal("ticket_comment"),
