@@ -3,7 +3,7 @@
 // own settings can be set, and can be disconnected from Models.
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Reply, Choice from "../shapes.contract"
-use ConnectionForm, Probe, Connected, ModelHeaderInput, ModelHeaderValidation, SignInStart from "./shapes.contract"
+use ConnectionForm, ModelEndpointPolicy, ModelHeaderInput, ModelHeaderValidation, Probe, Connected, SignInStart from "./shapes.contract"
 use ActionRow, SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsButton, SettingsError from "../ui/settings.contract"
 use Switch from "../ui/switch.contract"
 use IconButton from "../ui/buttons.contract"
@@ -82,7 +82,9 @@ component ConnectionBody
   mutation finished as shape Connected refreshes form then afterFinish
   mutation cancelled as shape Reply
   derive baseUrl = baseUrlEdited ? baseUrlDraft : form.baseUrl
-  derive usesPreset = form.preset and baseUrl.trim() == form.baseUrl.trim()
+  resource endpoint = modelEndpointPolicy(baseUrl, form.baseUrl, form.hasKey, form.presetUrls) as shape ModelEndpointPolicy else empty()
+  derive endpointReady = current(endpoint)
+  derive usesPreset = endpoint.preset
   derive suggestedModel = match first(found) { case some(m) => m, case none => "" }
   derive modelId = modelEdited ? modelDraft : (form.modelId != "" or typingModel ? form.modelId : suggestedModel)
   derive retention = retentionEdited ? retentionDraft : form.retentionOn
@@ -106,7 +108,7 @@ component ConnectionBody
   derive keepsRoute = form.legacyRoute and projectShown.trim() == "" and (regionShown.trim() == "" or regionShown.trim() == "global")
   derive routingReady = form.routing.filter(f => (not keepsRoute or (f.key != "projectId" and f.key != "region")) and routingValue(f.key, accountShown, gatewayShown, projectShown, regionShown).trim() == "").length == 0
   derive gatewayOnly = form.credentialId != "" and (form.routing.length > 0 or form.retention) and apiKey.trim() == ""
-  derive canSave = not busy and (form.compatible ? (baseUrl.trim() != "" and modelId.trim() != "" and headersReady and (not usesPreset or apiKey.trim() != "" or (form.hasKey and baseUrl.trim() == form.baseUrl))) : (routingReady and (gatewayOnly or apiKey.trim().length >= 8)))
+  derive canSave = not busy and (form.compatible ? (endpointReady and baseUrl.trim() != "" and modelId.trim() != "" and headersReady and (not usesPreset or apiKey.trim() != "" or endpoint.savedKey)) : (routingReady and (gatewayOnly or apiKey.trim().length >= 8)))
   derive saveLabel = pending(connected) ? "Saving…" : form.compatible or gatewayOnly ? "Save" : form.credentialId != "" ? "Replace API key" : "Connect API key"
   derive accountShown = routingEdited.includes("|accountId|") ? accountId : form.accountId
   derive gatewayShown = routingEdited.includes("|gatewayId|") ? gatewayId : form.gatewayId
@@ -292,14 +294,14 @@ component ConnectionBody
               else
                 FormInput(value=modelId, label="Model", kind="text", placeholder="", disabled=busy, edit=editModel,
                   submit=save, testId="connection-model")
-            if not usesPreset or form.credentialId != ""
+            if endpointReady and (not usesPreset or form.credentialId != "")
               ActionRow(label="Advanced", destructive=false, busy=busy, first=false, press=toggleAdvanced,
                 testId="connection-advanced")
               if showAdvanced
                 SettingsRow(label="Protocol", first=false)
                   SettingsChoice(id="connection-protocol", optionTestId="connection-protocol-option", label="Protocol",
                     choices=form.protocols, selected=protocol, selectedTitle=protocolTitle, disabled=busy, pick=editProtocol)
-          if showAdvanced and (not usesPreset or form.credentialId != "")
+          if showAdvanced and endpointReady and (not usesPreset or form.credentialId != "")
             SettingsSection(title="Headers")
               if editingHeaders
                 for h, i in headerDrafts key=h.id
