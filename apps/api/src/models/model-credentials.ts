@@ -526,6 +526,7 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
               signal,
               { allowPrivate: options.allowPrivateEndpoint, catalogProbe: preset !== undefined },
             ).catch((error) => {
+              if (error instanceof Error && error.name === "AbortError") throw error;
               throw new Error(modelConnectionErrorMessage(error, "Could not list models", saved));
             }),
           );
