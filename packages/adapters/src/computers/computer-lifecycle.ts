@@ -144,6 +144,10 @@ export async function hasForeignExecutionLease(
   return live !== null;
 }
 
+export function computerReplacementRuns(): Prisma.RunWhereInput {
+  return { status: { in: [...ACTIVE_RUN_STATUSES] }, ...computerUsingRuns() };
+}
+
 /**
  * A live worker lease on another run that uses this computer.
  *
@@ -159,9 +163,8 @@ async function hasLiveForeignRunLease(
 ): Promise<boolean> {
   const live = await prisma.run.findFirst({
     where: {
-      status: { in: [...ACTIVE_RUN_STATUSES] },
+      ...computerReplacementRuns(),
       bot: { computerId },
-      ...computerUsingRuns(),
       leaseExpiresAt: { gt: new Date() },
       ...(exceptRunId ? { id: { not: exceptRunId } } : {}),
     },
@@ -1415,9 +1418,8 @@ export async function replaceComputer(
     }
     const activeBootRun = await deps.prisma.run.findFirst({
       where: {
-        status: { in: [...ACTIVE_RUN_STATUSES] },
+        ...computerReplacementRuns(),
         bot: { computerId },
-        ...computerUsingRuns(),
       },
       select: { id: true },
     });
@@ -1497,9 +1499,8 @@ export async function replaceComputer(
         })
       : await deps.prisma.run.findFirst({
           where: {
-            status: { in: [...ACTIVE_RUN_STATUSES] },
+            ...computerReplacementRuns(),
             bot: { computerId },
-            ...computerUsingRuns(),
           },
           select: { id: true },
         });

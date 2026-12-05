@@ -17,6 +17,7 @@ import { announceUnsavedHome, scheduleComputerSleep } from "./computer-idle.js";
 import {
   ComputerBusyError,
   ComputerSpaceDeletingError,
+  computerReplacementRuns,
   replaceComputer,
 } from "./computer-lifecycle.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
@@ -49,17 +50,26 @@ function botBusyForComputerUpdate(): Prisma.BotWhereInput {
   };
 }
 
-export async function hasComputerUpdateConflict(
+export async function hasComputerRepairConflict(
   prisma: PrismaClient,
   computerId: string,
   botId: string,
+  inPlace: boolean,
 ): Promise<boolean> {
   const conflict = await prisma.computer.findFirst({
     where: {
       id: computerId,
       OR: [
+        // resolveComputerWork reads this bot’s lease. A finished run releases it without
+        // another signal, so a late cleanup must not keep the clients’ repair button disabled.
         { executionLeases: { some: { botId: { not: botId }, expiresAt: { gt: new Date() } } } },
-        { bots: { some: botBusyForComputerUpdate() } },
+        {
+          bots: {
+            some: inPlace
+              ? botBusyForComputerUpdate()
+              : { runs: { some: computerReplacementRuns() } },
+          },
+        },
       ],
     },
     select: { id: true },

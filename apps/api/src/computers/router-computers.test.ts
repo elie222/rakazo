@@ -633,15 +633,32 @@ describe("computer terminal and file transfer", () => {
     });
   });
 
-  it("offers reset for a broken Team Computer with queued work and no foreign lease", async () => {
+  it("reports that a run waiting for input blocks reset without an execution lease", async () => {
     const { prisma, call } = setup({ kind: "wuying", state: "error" });
     vi.mocked(prisma.computer.findFirst).mockResolvedValue({ id: "computer-1" } as never);
-    const response = await call("status", {});
-    expect(response).toMatchObject({
+    await expect(call("status", {})).resolves.toMatchObject({
       status: 200,
-      body: { json: { canUpdate: false, state: "error" } },
+      body: { json: { canUpdate: false, repairBlocked: true, state: "error" } },
     });
-    expect((response.body as { json: Record<string, unknown> }).json.repairBlocked).toBeUndefined();
+    expect(prisma.computer.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: expect.arrayContaining([
+            {
+              bots: {
+                some: {
+                  runs: {
+                    some: expect.objectContaining({
+                      status: { in: expect.arrayContaining(["waiting_input"]) },
+                    }),
+                  },
+                },
+              },
+            },
+          ]),
+        }),
+      }),
+    );
   });
 
   it("prepares the bot's folders when boot reuses an already running Team Computer", async () => {

@@ -11,8 +11,7 @@ import {
   enqueueTakeoverContinuation,
   expireComputerControl,
   hasActiveComputerControl,
-  hasComputerUpdateConflict,
-  hasForeignExecutionLease,
+  hasComputerRepairConflict,
   holdsUserControl,
   isSandboxGoneError,
   releaseComputerControlLease,
@@ -110,9 +109,12 @@ export async function computerStatus(
     }),
     spaceIsShared(deps.prisma, actor.spaceId),
     computer &&
-      (sandboxKindCapabilities(computer.kind).inPlaceUpdate
-        ? hasComputerUpdateConflict(deps.prisma, computer.id, botId)
-        : computer.scope === "team" && hasForeignExecutionLease(deps.prisma, computer.id, botId)),
+      hasComputerRepairConflict(
+        deps.prisma,
+        computer.id,
+        botId,
+        sandboxKindCapabilities(computer.kind).inPlaceUpdate,
+      ),
   ]);
   const status = toComputerStatus(botId, computer, work, shared, actor.userId);
   const otherBotControls = status.controlHolder === "user" && status.controlBotId !== botId;
