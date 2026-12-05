@@ -52,7 +52,7 @@ component ProductCardsBody
               if item.price != ""
                 text item.price font="-exact-footnote" font-weight=600
               if item.store != ""
-                text item.store font="-exact-caption1" color="muted-foreground"
+                text item.store font="-exact-caption1" color="muted-foreground" testId=`product-store-${products.id}-${i}`
               if item.rating != "" or item.reviews != ""
                 row flex-wrap="wrap" column-gap=4
                   if item.rating != ""

@@ -93,16 +93,17 @@ export async function peerChat(
         mine: message.direction === "sent",
         text: message.text.trim(),
         attachments: attachments(blocks),
-        products: blocks.flatMap((block, blockIndex) => {
-          if (block.kind !== "products") return [];
-          const products = productCards(`peer:${message.messageId}:${blockIndex}`, block.items);
-          return products.items.length ? [products] : [];
-        }),
-        charts: blocks.flatMap((block, blockIndex) => {
-          if (block.kind !== "chart") return [];
-          const chartId = `peer:${message.messageId}:${blockIndex}`;
-          charts.set(chartId, block);
-          return [{ id: chartId, name: block.name }];
+        cards: blocks.flatMap<PeerChat["lines"][number]["cards"][number]>((block, blockIndex) => {
+          const id = `peer:${message.messageId}:${blockIndex}`;
+          if (block.kind === "products") {
+            const products = productCards(id, block.items);
+            return products.items.length ? [{ id, name: "", products }] : [];
+          }
+          if (block.kind === "chart") {
+            charts.set(id, block);
+            return [{ id, name: block.name, products: null }];
+          }
+          return [];
         }),
       };
     });

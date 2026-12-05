@@ -199,17 +199,17 @@ shape PeerAttachment
   kind: string
   name: string
 
-shape PeerChartAttachment
+shape PeerCard
   id: string
   name: string
+  products: option<ProductCardsRow>
 
 shape PeerLine
   id: string
   mine: bool
   text: string
   attachments: PeerAttachment[]
-  charts: PeerChartAttachment[]
-  products: ProductCardsRow[]
+  cards: PeerCard[]
 
 shape PeerChat
   error: string

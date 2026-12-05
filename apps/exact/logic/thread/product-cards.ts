@@ -20,7 +20,7 @@ export function productCards(id: string, items: readonly ProductItem[]): Cards {
         title,
         href,
         price: flatProductText(item.price) ?? "",
-        store: flatProductText(productStoreName({ store: item.store, href })) ?? "",
+        store: flatProductText(productStoreName(item)) ?? "",
         badge: flatProductText(item.badge) ?? "",
         rating: item.rating === undefined ? "" : String(item.rating),
         reviews:

@@ -321,6 +321,7 @@ test "product cards in the transcript ask before opening a store" on web
   clock settle
   expect tree has "product-m3#0-1"
   expect tree missing "product-open-m3#0-1"
+  expect text "product-store-m3#0-1" == "shop.example.test"
   expect tree has "product-photos-m3#0"
   tap "product-open-m3#0-0"
   clock settle
