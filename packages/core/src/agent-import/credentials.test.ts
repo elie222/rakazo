@@ -92,18 +92,21 @@ describe("imported items with key-looking text", () => {
   });
 });
 
-it("leaves imported notes with an opaque API-key header unselected", () => {
-  const key = body(40);
-  const result = parseAgentImport([
-    { path: "workspace/SOUL.md", content: "Use x-goog-api-key: $GEMINI_API_KEY.\n" },
-    { path: "workspace/MEMORY.md", content: `Copied header: "X-Goog-Api-Key": "${key}"\n` },
-  ]);
-  if ("error" in result) throw new Error(result.error);
+it.each(['"X-Goog-Api-Key"', "X_API_KEY"])(
+  "leaves imported notes with a literal %s header unselected",
+  (header) => {
+    const key = body(40);
+    const result = parseAgentImport([
+      { path: "workspace/SOUL.md", content: `Use ${header}: $GEMINI_API_KEY.\n` },
+      { path: "workspace/MEMORY.md", content: `Copied header: ${header}: "${key}"\n` },
+    ]);
+    if ("error" in result) throw new Error(result.error);
 
-  const [note] = result.memory;
-  expect(note?.containsKey).toBe(true);
-  expect(agentImportUncheckedByDefault(result)).toEqual([note?.id]);
-});
+    const [note] = result.memory;
+    expect(note?.containsKey).toBe(true);
+    expect(agentImportUncheckedByDefault(result)).toEqual([note?.id]);
+  },
+);
 
 describe("a key only in a title", () => {
   const key = join("sk", "-proj-", body(40));

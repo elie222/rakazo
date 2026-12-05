@@ -23,8 +23,8 @@ const SHAPES: { pattern: RegExp; random?: boolean }[] = [
   // Stripe live secret and restricted keys.
   { pattern: /\b[rs]k_live_[A-Za-z0-9]{20,}/g },
   { pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g },
-  // Match API-key header suffixes such as x-api-key, including quoted header objects.
-  { pattern: /\bapi-key["']?[ \t]*:[ \t]*["']?([A-Za-z0-9_-]{24,})/gi, random: true },
+  // An underscore is a word character, so \b alone misses prefixes such as X_.
+  { pattern: /(?:\b|_)api[-_]key["']?[ \t]*:[ \t]*["']?([A-Za-z0-9_-]{24,})/gi, random: true },
   { pattern: /\bbearer\s+([A-Za-z0-9._~+/-]{24,}=*)/gi, random: true },
 ];
 
