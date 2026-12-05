@@ -1,4 +1,5 @@
 use BillingBrowser, BillingChange, BillingRefresh, BillingSummary, OwnKeyChange, OwnKeyQuote, TrialRenewal from "./shapes.contract"
+use BillingComputerHours from "./computer-hours.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsError, ActionRow from "../ui/settings.contract"
 
@@ -7,6 +8,7 @@ component BillingPane
     inset: number
     spaceId: string
     revision: number
+  state computerUsageSpace = ""
   state buy = false
   state amount = ""
   state externalSpace = ""
@@ -129,6 +131,8 @@ component BillingPane
   action reloadBilling
     trialAdjusted = none
     send refreshed = refreshBilling(spaceId)
+  action toggleComputerUsage
+    computerUsageSpace = computerUsageSpace == spaceId ? "" : spaceId
   action retry
     refresh billing
   view
@@ -224,9 +228,15 @@ component BillingPane
             if billing.computerHours != ""
               SettingsRow(label="Computer hours left", first=true)
                 SettingsValue(value=billing.computerHours, testId="billing-computer-hours")
+              if billing.computerResetDate != ""
+                SettingsRow(label="Resets", first=false)
+                  SettingsValue(value=billing.computerResetDate, testId="billing-computer-reset")
             if billing.media != ""
               SettingsRow(label="Images and video", first=(billing.computerHours == ""))
                 SettingsValue(value=billing.media, testId="billing-media")
+            if billing.canSeeComputerUsage
+              BillingComputerHours(spaceId=spaceId, revision=revision, open=(computerUsageSpace == spaceId),
+                standard=billing.standardComputerHours, toggle=toggleComputerUsage)
         if problem != ""
           SettingsError(message=problem, testId="billing-error")
       dialog id="billing-confirm-plan" role="alertdialog" aria-label=planQuote.callout

@@ -756,7 +756,7 @@ export const areas = [
         mobile: ["(settings)/billing", "paywall"],
         exact: ["pane:billing"],
         status: "partial",
-        gap: "Exact supports first-plan onboarding, monthly credit changes, own-key tier and yearly changes, and ending or renewing a trial. Referral rewards and computer usage by computer are still missing from Billing.",
+        gap: "Exact supports first-plan onboarding, monthly credit changes, own-key tier and yearly changes, and ending or renewing a trial. Billing shows hours by computer. Referral rewards are still missing from Billing.",
       },
       {
         id: "wallet",
