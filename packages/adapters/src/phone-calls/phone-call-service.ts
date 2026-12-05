@@ -94,7 +94,12 @@ export const PlaceCallInput = z.object({
   name: z.string().trim().min(1).max(80),
   goal: z.string().trim().min(1).max(600),
   facts: z.array(PhoneCallFactSchema).max(MAX_FACTS).default([]),
-  language: z.string().trim().min(2).max(35).optional(),
+  /** A language name, such as "Spanish": it goes into the call agent's instructions. */
+  language: z
+    .string()
+    .trim()
+    .regex(/^[\p{L} -]{2,35}$/u)
+    .optional(),
 });
 export type PlaceCallInput = z.infer<typeof PlaceCallInput>;
 
@@ -130,6 +135,7 @@ export function placeCallCardSummary(
     title: `Call ${input.name} at ${displayPhoneNumber(input.to)}?`,
     lines: [
       `Goal: ${input.goal}`,
+      ...(input.language ? [`Speaks ${input.language}`] : []),
       ...input.facts.map((fact) => `May share ${fact.label}: ${fact.value}`),
       "Says it is an AI assistant calling for you. The call is transcribed.",
       `Hangs up after ${maxCallMinutes} minutes at most.`,
@@ -548,7 +554,8 @@ export class PhoneCallService {
           },
         });
         if (!call || call.status === "ended") return null;
-        const outcome = input.outcome ?? call.outcome ?? undefined;
+        const given = input.outcome && sliceWellFormed(input.outcome, 2000);
+        const outcome = given || call.outcome || undefined;
         const durationSeconds =
           input.durationSeconds ??
           (call.connectedAt
