@@ -609,11 +609,11 @@ export const threadSources: Pick<
     }),
 
   // An app or server card's sign-in, opened in the browser when it needs one.
-  cardSignIn: async ([kind, id, rowId], store) => {
+  cardSignIn: async ([kind, id, rowId, native], store) => {
     let started = { url: "", connectionId: "" };
     const answer = await reply(async () => {
       const card = rowCard(store, kind, id, rowId);
-      started = await beginCardSignIn(card);
+      started = await beginCardSignIn(card, native);
       card.thread.seq += 1;
     });
     return { ...answer, ...started };

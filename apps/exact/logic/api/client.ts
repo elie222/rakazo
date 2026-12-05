@@ -16,6 +16,7 @@ export const KEPT = {
   chats: "session.chats",
   // The provider sign-in this app started, which only its own return may finish.
   providerSignIn: "session.provider-sign-in",
+  mcpSignIns: "session.mcp-sign-ins",
   calendarSignIn: "session.calendar-sign-in",
 } as const;
 
