@@ -1,3 +1,4 @@
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { AppearancePreference, ResolvedAppearance } from "@rakazo/ui-tokens";
 import {
   persistAppearancePreference,
@@ -34,12 +35,20 @@ export function applyResolvedAppearance(
   }
 }
 
+function syncDesktopAppearance(preference: AppearancePreference): void {
+  if (typeof window === "undefined") return;
+  const set = window.rakazoDesktop?.appearance?.set;
+  if (!set) return;
+  void bestEffort("sync desktop window appearance", set(preference));
+}
+
 export function applyUiAppearance(
   preference: AppearancePreference = resolveAppearancePreference(),
   system: ResolvedAppearance = readSystemAppearance(),
 ): ResolvedAppearance {
   const resolved = resolveAppearance(preference, system);
   applyResolvedAppearance(resolved);
+  syncDesktopAppearance(preference);
   return resolved;
 }
 

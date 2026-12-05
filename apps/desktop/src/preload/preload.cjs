@@ -22,6 +22,9 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     get: () => ipcRenderer.invoke("desktop.appIcon.get"),
     set: (icon) => ipcRenderer.invoke("desktop.appIcon.set", icon),
   },
+  appearance: {
+    set: (preference) => ipcRenderer.invoke("desktop.appearance.set", preference),
+  },
   badge: {
     set: (count) => ipcRenderer.invoke("desktop.badge.set", count),
   },

@@ -3,10 +3,25 @@ import type { PathLike } from "node:fs";
 import path from "node:path";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
+import type { BrowserWindow } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { desktop } from "../desktop-state.js";
+import { appWindowTargets, desktop } from "../desktop-state.js";
 import { sessionPartitionForServerUrl } from "../setup/setup-config.js";
-import { PROBE_TIMEOUT_MS, resolveSessionForTarget } from "./app-window.js";
+import {
+  bindPendingAppearanceSender,
+  commitPendingAppearance,
+  createAppearanceHandler,
+  preparePendingAppearance,
+  setSetupAppearance,
+  startDesktopAppearance,
+} from "../system/appearance.js";
+import {
+  applyWindowThemeColor,
+  PROBE_TIMEOUT_MS,
+  refreshAppWindowBackground,
+  resolveSessionForTarget,
+} from "./app-window.js";
+import { systemWindowBackground } from "./window-options.js";
 
 /** A hidden probe window whose navigation never finishes. */
 type ProbeWindow = EventEmitter & {
@@ -37,12 +52,17 @@ const state = vi.hoisted(() => {
     fromPartition: vi.fn(() => partitioned),
     existsSync: (target: PathLike) => String(target).endsWith("Local Storage"),
     writeFile: vi.fn(async () => undefined),
+    writeFileSync: vi.fn(),
   };
 });
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
-  return { ...actual, existsSync: (target: PathLike) => state.existsSync(target) };
+  return {
+    ...actual,
+    existsSync: (target: PathLike) => state.existsSync(target),
+    writeFileSync: state.writeFileSync,
+  };
 });
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -308,5 +328,159 @@ describe("legacy session probe", () => {
     expect(probe.destroy).toHaveBeenCalledOnce();
     expect(desktop.liveProbeWindows).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("app window theme color persistence", () => {
+  it("skips saving background while setup forces dark mode and persists once restored", () => {
+    state.writeFileSync.mockClear();
+    const theme = {
+      themeSource: "system" as const,
+      shouldUseDarkColors: false,
+    };
+    startDesktopAppearance({}, theme);
+    const setBackgroundColor = vi.fn();
+
+    setSetupAppearance(true, theme);
+    applyWindowThemeColor(
+      { setBackgroundColor },
+      "#0A0A0A",
+      () => true,
+      "https://app.example.com",
+      theme,
+    );
+    expect(setBackgroundColor).toHaveBeenCalledWith("#0A0A0A");
+    expect(state.writeFileSync).not.toHaveBeenCalled();
+
+    setSetupAppearance(false, theme);
+    applyWindowThemeColor(
+      { setBackgroundColor },
+      "#FFFFFF",
+      () => false,
+      "https://app.example.com",
+      theme,
+    );
+    expect(state.writeFileSync).not.toHaveBeenCalled();
+
+    applyWindowThemeColor(
+      { setBackgroundColor },
+      "#FFFFFF",
+      () => true,
+      "https://app.example.com",
+      theme,
+    );
+    expect(state.writeFileSync).toHaveBeenCalledOnce();
+    expect(state.writeFileSync.mock.calls[0]?.[1]).toBe(
+      JSON.stringify({
+        color: "#FFFFFF",
+        systemUsesDarkColors: false,
+        origin: "https://app.example.com",
+      }),
+    );
+  });
+
+  it("refreshes the window background when setup releases forced dark after an OS theme change", async () => {
+    let source: "system" | "light" | "dark" = "system";
+    let osDark = false;
+    const theme = {
+      get themeSource() {
+        return source;
+      },
+      set themeSource(next: "system" | "light" | "dark") {
+        source = next;
+      },
+      get shouldUseDarkColors() {
+        return source === "dark" ? true : source === "light" ? false : osDark;
+      },
+    };
+    startDesktopAppearance({}, theme);
+    const setBackgroundColor = vi.fn();
+    const fakeWin = {
+      isDestroyed: () => false,
+      setBackgroundColor,
+    } as unknown as BrowserWindow;
+    desktop.mainWindow = fakeWin;
+    appWindowTargets.set(fakeWin, "https://app.example.com/chat");
+
+    try {
+      setSetupAppearance(true, theme);
+      preparePendingAppearance("https://app.example.com/chat", theme);
+      bindPendingAppearanceSender({});
+      await commitPendingAppearance(theme);
+      // OS switches to dark while setup is still forcing dark.
+      osDark = true;
+
+      setSetupAppearance(false, theme);
+      refreshAppWindowBackground(theme);
+      expect(setBackgroundColor).toHaveBeenCalledWith("#0A0A0A");
+    } finally {
+      desktop.mainWindow = null;
+    }
+  });
+
+  it("keeps and saves a new server's live renderer background when closing setup after switching", async () => {
+    const theme = { themeSource: "system" as const, shouldUseDarkColors: false };
+    startDesktopAppearance({ "https://old.example.com": "light" }, theme);
+    state.writeFileSync.mockClear();
+
+    const setBackgroundColor = vi.fn();
+    const switchedWin = {
+      setBackgroundColor,
+      isDestroyed: () => false,
+    } as never;
+    const sender = {};
+    desktop.mainWindow = switchedWin;
+    desktop.replacedAppWindow = null;
+    appWindowTargets.set(switchedWin, "https://new.example.com/chat");
+    try {
+      setSetupAppearance(true, theme);
+      preparePendingAppearance("https://new.example.com/chat", theme);
+      bindPendingAppearanceSender(sender);
+      await commitPendingAppearance(theme);
+      const setHandler = createAppearanceHandler(undefined, theme);
+      await setHandler({ sender }, "dark");
+
+      // Renderer reports its theme color during switch while setup is still open.
+      applyWindowThemeColor(switchedWin, "#141218", () => false, "https://new.example.com", theme);
+      expect(state.writeFileSync).not.toHaveBeenCalled();
+
+      setBackgroundColor.mockClear();
+      setSetupAppearance(false, theme);
+      refreshAppWindowBackground(theme);
+      expect(setBackgroundColor).toHaveBeenCalledWith("#141218");
+      expect(state.writeFileSync).toHaveBeenCalledOnce();
+      expect(JSON.parse(String(state.writeFileSync.mock.calls[0]?.[1]))).toEqual({
+        color: "#141218",
+        systemUsesDarkColors: false,
+        origin: "https://new.example.com",
+      });
+    } finally {
+      desktop.mainWindow = null;
+    }
+  });
+
+  it("discards a setup-forced dark renderer background when returning to a light system window", () => {
+    const theme = { themeSource: "system" as const, shouldUseDarkColors: false };
+    startDesktopAppearance({}, theme);
+    const setBackgroundColor = vi.fn();
+    const fakeWin = {
+      setBackgroundColor,
+      isDestroyed: () => false,
+    } as never;
+    desktop.mainWindow = fakeWin;
+    desktop.replacedAppWindow = null;
+    appWindowTargets.set(fakeWin, "https://app.example.com/chat");
+    try {
+      setSetupAppearance(true, theme);
+      applyWindowThemeColor(fakeWin, "#0B0D12", () => true, "https://app.example.com", theme);
+
+      setBackgroundColor.mockClear();
+      setSetupAppearance(false, theme);
+      refreshAppWindowBackground(theme);
+      expect(setBackgroundColor).not.toHaveBeenCalledWith("#0B0D12");
+      expect(setBackgroundColor).toHaveBeenCalledWith(systemWindowBackground(false));
+    } finally {
+      desktop.mainWindow = null;
+    }
   });
 });
