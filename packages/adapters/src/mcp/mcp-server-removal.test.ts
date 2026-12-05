@@ -61,7 +61,7 @@ describe("removeMcpServerInTransaction", () => {
         ),
         update: vi.fn(),
       },
-      mcpServer: { delete: vi.fn() },
+      mcpServer: { delete: vi.fn(), count: vi.fn(async () => 0) },
       secret: { deleteMany: vi.fn() },
     };
     const seqs = await removeMcpServerInTransaction(
@@ -88,5 +88,20 @@ describe("removeMcpServerInTransaction", () => {
     expect(tx.secret.deleteMany).toHaveBeenCalledWith({
       where: expect.objectContaining({ id: "sec-a" }),
     });
+  });
+
+  it("keeps a credential another server still uses", async () => {
+    const tx = {
+      message: { findMany: vi.fn(async () => []), update: vi.fn() },
+      mcpServer: { delete: vi.fn(), count: vi.fn(async () => 2) },
+      secret: { deleteMany: vi.fn() },
+    };
+    await removeMcpServerInTransaction(
+      tx as unknown as Prisma.TransactionClient,
+      { spaceId: "space", userId: "user" },
+      { id: "srv-a", secretId: "sec-a" },
+    );
+    expect(tx.mcpServer.delete).toHaveBeenCalled();
+    expect(tx.secret.deleteMany).not.toHaveBeenCalled();
   });
 });

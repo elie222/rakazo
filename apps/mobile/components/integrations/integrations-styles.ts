@@ -54,6 +54,8 @@ export function createIntegrationsStyles() {
       backgroundColor: native.fillPressed,
     },
     grow: { flex: 1, gap: 3, minWidth: 0 },
+    groupApps: { flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 4 },
+    groupApp: { flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 2 },
     title: { color: native.label, fontSize: 15, fontWeight: "600" },
     secondary: { color: native.secondaryLabel, fontSize: 13 },
     inlineLink: { color: native.label, fontSize: 13, textDecorationLine: "underline" },
