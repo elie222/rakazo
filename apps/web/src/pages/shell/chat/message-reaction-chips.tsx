@@ -118,7 +118,8 @@ export function MessageReactionChips({
   }, [chips, painted]);
 
   if (chips.length === 0) return null;
-  // The margin follows the live chips, so it does not drop when the last exiting chip unmounts.
+  // The margin follows the live chips, so nothing below moves when the last exiting chip unmounts;
+  // with only exiting chips left, `top-1` keeps them where they were painted.
   const hasLive = chips.some((chip) => chip.motion !== "exit");
   return (
     <div
@@ -126,7 +127,7 @@ export function MessageReactionChips({
       data-testid="message-reactions"
       className={cn(
         "relative flex flex-wrap gap-1",
-        hasLive && "mt-1",
+        hasLive ? "mt-1" : "top-1",
         align === "end" && "justify-end",
       )}
     >

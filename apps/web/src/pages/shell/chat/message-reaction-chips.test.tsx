@@ -140,6 +140,7 @@ describe("MessageReactionChips", () => {
     await render(undefined);
     expect(container.querySelector<HTMLElement>("[data-motion]")?.style.position).toBe("absolute");
     expect(row()?.className).not.toContain("mt-1");
+    expect(row()?.className).toContain("top-1");
   });
 
   it("lets a chip leave from where it was painted, not from where the same change pushes it", async () => {
