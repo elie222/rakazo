@@ -2,40 +2,33 @@ import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core";
 import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
-import { Button, Dialog, DialogContent, DialogTitle } from "@rakazo/ui-web";
+import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@rakazo/ui-web";
 import { ArrowUp, Box, Paperclip, Settings, Square, X } from "lucide-react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
-import { useState } from "react";
 import type { PendingAttachment } from "../chat/chat-shared";
 import { MentionOptionIcon, slashActionLabel } from "./composer-mentions";
 import type { useHoldToTalk } from "./hold-to-talk";
 import { HoldToTalkControls } from "./hold-to-talk";
 
-/** A small image chip that opens the picture full size in a popup (click outside, X or Esc closes). */
-function AttachmentImageThumb({ url, name }: { url: string; name: string }) {
+function AttachmentImageThumb({ url, file }: { url: string; file: File }) {
   const { t } = useLingui();
-  const [open, setOpen] = useState(false);
   return (
-    <>
-      <button
-        type="button"
-        aria-label={t`Preview ${name}`}
-        onClick={() => setOpen(true)}
-        className="shrink-0 cursor-zoom-in rounded"
+    <Dialog>
+      <DialogTrigger
+        aria-label={t`Preview ${file.name}`}
+        className="shrink-0 cursor-zoom-in rounded-md focus-visible:ring-3 focus-visible:ring-ring/50"
       >
-        <img src={url} alt={name} className="h-8 w-8 rounded object-cover" />
-      </button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent size="2xl" className="items-center bg-card p-4">
-          <DialogTitle className="sr-only">{name}</DialogTitle>
-          <img
-            src={url}
-            alt={name}
-            className="mx-auto max-h-[80vh] max-w-full rounded object-contain"
-          />
-        </DialogContent>
-      </Dialog>
-    </>
+        <img src={url} alt="" className="size-8 rounded-md object-cover" />
+      </DialogTrigger>
+      <DialogContent size="2xl" className="h-auto w-fit min-w-24 p-4 pt-14">
+        <DialogTitle className="sr-only">{file.name}</DialogTitle>
+        <img
+          src={url}
+          alt={file.name}
+          className="max-h-[calc(100dvh-6rem)] max-w-full self-center rounded-md object-contain"
+        />
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -57,7 +50,7 @@ export function PendingAttachmentChips({
           className="flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5 text-body-sm text-foreground/75"
         >
           {attachment.previewUrl ? (
-            <AttachmentImageThumb url={attachment.previewUrl} name={attachment.file.name} />
+            <AttachmentImageThumb url={attachment.previewUrl} file={attachment.file} />
           ) : (
             <Paperclip size={14} strokeWidth={1.8} />
           )}

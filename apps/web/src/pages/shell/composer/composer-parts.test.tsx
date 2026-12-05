@@ -1,15 +1,14 @@
 // @vitest-environment jsdom
 
-import { setupI18n } from "@lingui/core";
-import { I18nProvider } from "@lingui/react";
 import type { ComposerMention } from "@rakazo/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { MentionPicker } from "./composer-parts";
 
+vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: String.raw }) }));
+
 async function renderLabels(options: ComposerMention[]) {
-  const i18n = setupI18n({ locale: "en", messages: { en: {} } });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", () => ({
     matches: true,
@@ -21,15 +20,13 @@ async function renderLabels(options: ComposerMention[]) {
   try {
     await act(async () =>
       root.render(
-        <I18nProvider i18n={i18n}>
-          <MentionPicker
-            listboxId="test-mentions"
-            options={options}
-            activeIndex={0}
-            onPick={vi.fn()}
-            onHighlight={vi.fn()}
-          />
-        </I18nProvider>,
+        <MentionPicker
+          listboxId="test-mentions"
+          options={options}
+          activeIndex={0}
+          onPick={vi.fn()}
+          onHighlight={vi.fn()}
+        />,
       ),
     );
     return [...host.querySelectorAll('[role="option"]')].map((option) =>
