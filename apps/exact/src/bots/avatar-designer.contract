@@ -11,13 +11,14 @@ members App
   derive avatarDesignerError = match avatarDesigner { case some(result) => avatarDesignerCurrent and not pending(avatarDesigner) ? result.error : "", case none => "" }
   action createAvatarSet
     if session.signedIn and inbox.spaceId != "" and not pending(avatarDesigner)
+      let retryId = match avatarDesigner { case some(result) => avatarDesignerScope == accountSpaceScope and result.error != "" ? result.id : "", case none => "" }
       avatarDesignerVisit = top(nav).id
       avatarDesignerScope = accountSpaceScope
-      send avatarDesigner = createAvatarDesigner(inbox.spaceId)
+      send avatarDesigner = createAvatarDesigner(inbox.spaceId, retryId)
   action afterAvatarDesigner
     if avatarDesignerCurrent
       match avatarDesigner
         case some(result)
-          if result.id != ""
+          if result.error == "" and result.id != ""
             nav = replace(nav, path("chat", "bot", result.id))
         case none

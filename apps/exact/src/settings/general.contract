@@ -85,7 +85,7 @@ component GeneralPane
             ActionRow(label="Generate matching bot photos", destructive=false, busy=avatarDesignerBusy,
               first=false, press=createAvatarSet, testId="generate-matching-bot-photos")
           if avatarDesignerError != ""
-            SettingsError(message=avatarDesignerError, testId="avatar-designer-error")
+            text avatarDesignerError role="alert" color="destructive" font="-exact-footnote" margin="0 16px 8px" testId="avatar-designer-error"
         if showSidebarDensity
           ChoiceRow(label="Sidebar density", first=false)
             Segments(choices=sidebarDensities(), value=sidebarDensity, label="Sidebar density", enabled=true, off=[],

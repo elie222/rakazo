@@ -23,10 +23,11 @@ import {
   seededLogoAvatarColor,
   shippedBotAvatarShapePath,
 } from "@rakazo/core/avatar-art";
+import { avatarSetRequest } from "@rakazo/i18n/avatar-set-request";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { KEPT, reply, rpc, serverBase } from "../api/client.ts";
 import { keepNewBotDraft } from "../thread/drafts.ts";
-import { avatarRequest, avatarSetRequest } from "./avatar-request.prompt.ts";
+import { avatarRequest } from "./avatar-request.prompt.ts";
 
 type BotAvatar = Result<"newBotLook">["avatar"];
 
@@ -143,16 +144,19 @@ export const avatarSources: Pick<
     });
     return available ? avatarRequest : "";
   },
-  createAvatarDesigner: async ([space], store, storage) => {
+  createAvatarDesigner: async ([space, retryId], store, storage) => {
     let id = "";
     const { error } = await reply(async () => {
       const base = serverBase(store);
       const token = store.get(KEPT.token);
       if (!space || !token) return;
-      const bot = await rpc(store, "botAvatars/createDesigner", undefined, { base, token, space });
+      const createdId =
+        retryId ||
+        (await rpc(store, "botAvatars/createDesigner", undefined, { base, token, space })).id;
       const isCurrent = () => store.get(KEPT.token) === token && serverBase(store) === base;
-      await keepNewBotDraft(storage, bot.id, avatarSetRequest, isCurrent);
-      if (isCurrent()) id = bot.id;
+      if (!isCurrent()) return;
+      id = createdId;
+      await keepNewBotDraft(storage, id, avatarSetRequest.message, isCurrent);
     });
     return { id, error };
   },

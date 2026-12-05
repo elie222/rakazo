@@ -310,8 +310,15 @@ export async function keepNewBotDraft(
   const local = await loaded(storage);
   const key = chatKey("bot", botId);
   if (!isCurrent() || local.drafts.has(key)) return;
-  local.drafts.set(key, { ...EMPTY, text });
-  await saveDraftChanges(storage, local, []);
+  const draft = { ...EMPTY, text };
+  local.drafts.set(key, draft);
+  try {
+    await writeDrafts(storage, local);
+  } catch (error) {
+    if (local.drafts.get(key) === draft) local.drafts.delete(key);
+    rethrowBake(error);
+    throw new Refusal("Could not save the photo request. Try again.");
+  }
 }
 
 /** A message that went out leaves its chat's draft empty, unless it was changed meanwhile. */
