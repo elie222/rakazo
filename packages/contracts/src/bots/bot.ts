@@ -4,7 +4,11 @@ import { Id, ReplyModeSchema, ThinkingLevelSchema } from "../ids.js";
 import { TEAM_CHAT_RULES_MAX_LENGTH } from "../threads/external-conversations.js";
 import { BotSettingsValuesSchema } from "../threads/message-blocks.js";
 import { AGENT_SECRET_NAME_PATTERN } from "./agent-secret-name.js";
-import { BotAvatarSetSchema, BotAvatarValueSchema } from "./bot-avatar.js";
+import {
+  BOT_AVATAR_VALUE_MAX_LENGTH,
+  BotAvatarSetSchema,
+  BotAvatarValueSchema,
+} from "./bot-avatar.js";
 import { MemoryScopeSchema } from "./bot-memory.js";
 import { DisabledBuiltinToolsSchema } from "./builtin-tools.js";
 
@@ -110,6 +114,7 @@ export const ReorderBotsInput = z.object({
     .array(Id)
     .min(1)
     .refine((ids) => new Set(ids).size === ids.length, { error: "botIds must be distinct" }),
+  expectedBotIds: z.array(Id).optional(),
 });
 export type ReorderBotsInput = z.infer<typeof ReorderBotsInput>;
 
@@ -164,6 +169,8 @@ export const UpdateBotInput = z
     selfUpdateInstructions: z.boolean().optional(),
     notifyOnFinish: z.boolean().optional(),
     color: BotAvatarValueSchema.optional(),
+    /** The exact stored value the avatar editor opened, including older encodings. */
+    expectedColor: z.string().max(BOT_AVATAR_VALUE_MAX_LENGTH).optional(),
     avatarSet: BotAvatarSetSchema.optional(),
     pinned: z.boolean().optional(),
     memoryScope: MemoryScopeSchema.nullable().optional(),
@@ -182,6 +189,8 @@ export const UpdateBotInput = z
     fleetManagement: z.boolean().optional(),
     replyMode: ReplyModeSchema.optional(),
     disabledBuiltinTools: DisabledBuiltinToolsSchema.optional(),
+    /** Replace the disabled tools only while this set still holds. */
+    expectedDisabledBuiltinTools: DisabledBuiltinToolsSchema.optional(),
     /** Write only while these settings still hold, as an undo does. */
     expectedSettings: BotSettingsValuesSchema.optional(),
   })

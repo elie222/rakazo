@@ -25,7 +25,7 @@ export {
   dismissableAskMessageIds,
   resolveAskChoice,
 } from "../asks/answerable-ask.js";
-export { askOptionLetter, isSecretAskBlock } from "../asks/ask-kind.js";
+export { askOptionLetter, isQuestionAskBlock, isSecretAskBlock } from "../asks/ask-kind.js";
 export { separateAskAnswers } from "../asks/ask-replies.js";
 export {
   buildComposerMentionOptions,
@@ -52,16 +52,18 @@ export {
 export { previewSnippet } from "../messages/markdown-plain.js";
 export { projectMessageReactions } from "../messages/message-reactions.js";
 export {
+  blocksWithoutQuoteComments,
   channelMessageSender,
   isPageOriginReply,
   messageAuthorName,
   previewMessageText,
+  quotableTextBlocks,
   replyAttachment,
   replyLabel,
   replyLineLabel,
 } from "../messages/message-replies.js";
 export { copyableMessageText } from "../messages/message-text.js";
-export { foldPeerReplies } from "../messages/message-visibility.js";
+export { canPinMessage, foldPeerReplies, jumpTargetId } from "../messages/message-visibility.js";
 export { peerExchangeLines } from "../peers/peer-exchanges.js";
 export { loadPeerHistory } from "../peers/peer-history.js";
 export { peerConversations } from "../peers/peer-messages.js";
@@ -70,3 +72,7 @@ export { formatCompactDuration } from "../routines/routine-runs.js";
 export { isApprovalAskBlock } from "../runs/action-approval.js";
 export { normalizeRunError } from "../runs/run-error.js";
 export { canRetryRun, helperCardState, isRunWorking } from "../runs/run-state.js";
+export {
+  isPendingTakeoverComputer,
+  takeoverComputerSettledState,
+} from "./thread-message-updates.js";

@@ -219,7 +219,12 @@ export function modelsRoutes(ctx: RouterContext) {
         const deployment = await deploymentDefault(context.actor, role);
         const settings = await updateModelRole(
           deps.prisma,
-          { userId: context.actor.userId, spaceId: context.actor.spaceId, scope },
+          {
+            userId: context.actor.userId,
+            spaceId: context.actor.spaceId,
+            scope,
+            requireActiveOverride: input.requireActiveOverride,
+          },
           role,
           { primary, backups },
         );
@@ -230,6 +235,29 @@ export function modelsRoutes(ctx: RouterContext) {
             "preferences",
           );
         return withImageInput(context.actor, role, { ...settings, ...deployment }, reads);
+      }),
+      replaceFallback: authed.models.replaceFallback.handler(async ({ context, input }) => {
+        const { actor } = context;
+        if (input.expectedUserId && input.expectedUserId !== actor.userId)
+          throw new ORPCError("FORBIDDEN");
+        const { role, scope, key, choice } = input;
+        await validateRoleChoices(actor, role, [choice]);
+        await updateModelRole(
+          deps.prisma,
+          {
+            userId: actor.userId,
+            spaceId: actor.spaceId,
+            scope,
+            requireActiveOverride: input.requireActiveOverride,
+          },
+          role,
+          { replaceFallback: { key, choice } },
+        );
+        await deps.events?.publishSpaceChange?.(
+          accountPreferencesChangesScope(actor.userId),
+          "preferences",
+        );
+        return { ok: true as const };
       }),
       media: authed.models.media.handler(async ({ context, input }) => {
         if (input.expectedUserId && input.expectedUserId !== context.actor.userId)
@@ -244,7 +272,12 @@ export function modelsRoutes(ctx: RouterContext) {
         const { role, credentialId, modelId, scope } = input;
         await setMediaModel(
           deps.prisma,
-          { userId: actor.userId, spaceId: actor.spaceId, scope },
+          {
+            userId: actor.userId,
+            spaceId: actor.spaceId,
+            scope,
+            requireActiveOverride: input.requireActiveOverride,
+          },
           role,
           { credentialId, modelId },
         );

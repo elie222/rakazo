@@ -1,5 +1,5 @@
 // The chat list as the data module answers it.
-use Chat from "../shapes.contract"
+use Chat, BotAvatar from "../shapes.contract"
 
 shape SpaceRow
   id: string
@@ -22,6 +22,17 @@ shape ChatGroup
 shape SpaceBot
   id: string
   name: string
+  color: string
+  avatarSet: string
+
+shape IncomingCall
+  id: string
+  botId: string
+  botName: string
+  avatar: BotAvatar
+  reason: string
+  expiresAt: string
+  deadline: number
 
 // `chats` is every chat, snoozed ones too, for search and the chat a window shows. `nextWake` is
 // when the next snoozed chat returns, 0 when none is snoozed. `lastChat` is the chat last open in
@@ -29,11 +40,14 @@ shape SpaceBot
 // account's other Spaces that are not snoozed. `firstBotDue` while a new account's first bot is
 // still to be made.
 shape Inbox
+  requestedSpace: string
   spaceId: string
   spaceName: string
   spaces: SpaceRow[]
   chats: Chat[]
+  otherChats: SearchHit[]
   bots: SpaceBot[]
+  incomingCalls: IncomingCall[]
   sections: ChatSection[]
   groups: ChatGroup[]
   nextWake: number
@@ -61,6 +75,7 @@ shape Alert
 // `recent` holds alerts from the last minute so bursts can be delivered in order.
 shape Signals
   seq: number
+  roster: number
   alerts: number
   recent: Alert[]
   ended: bool
@@ -68,9 +83,14 @@ shape Signals
   computerUpdates: number
   integrations: number
   routines: number
+  runs: number
+  meetings: number
+  meetingCalendar: number
   organizations: number
   preferences: number
+  memory: number
   pages: number
+  messagePins: number
   artifacts: number
   board: number
 
@@ -94,6 +114,7 @@ shape SearchHit
   preview: string
   chatKind: string
   chatId: string
+  spaceId: string
   messageId: string
   routineId: string
 

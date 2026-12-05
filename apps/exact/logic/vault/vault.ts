@@ -1,4 +1,5 @@
 import type { AccountSecurity, VaultKind, VaultPolicy, VaultRevealed } from "@rakazo/contracts";
+import { identityConfirmationProviders } from "@rakazo/contracts/auth";
 import { VaultPolicy as Policies } from "@rakazo/contracts/bot-secrets";
 import { VAULT_KINDS, vaultKind } from "@rakazo/contracts/vault-items";
 import {
@@ -9,7 +10,8 @@ import {
   vaultSaveDrops,
 } from "@rakazo/core/vault";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
-import { ApiError, auth, reply, rethrowBake, rpc } from "../api/client.ts";
+import { ApiError, auth, KEPT, reply, rethrowBake, rpc, serverBase } from "../api/client.ts";
+import { signInHash } from "../auth/session.ts";
 import {
   blankDraft,
   itemDraft,
@@ -17,16 +19,15 @@ import {
   KIND_MANY,
   KIND_ONE,
   kindsPresent,
-  lastList,
-  listed,
   OWN_VAULT_TEXT,
   POLICY_LABELS,
   readable,
-  SCOPE,
   searchKey,
   subtitle,
 } from "./vault-items.ts";
 import { DROP_TEXT, vaultPut } from "./vault-save.ts";
+import type { VaultTarget } from "./vault-target.ts";
+import { vaultTarget } from "./vault-target.ts";
 
 type Reveal = Result<"revealVaultItem">;
 
@@ -40,10 +41,21 @@ async function optional<T>(read: Promise<T>): Promise<T | null> {
   }
 }
 
-/** Whether the Space keeps its own vault. Only a server from before Space overrides has no answer. */
-async function ownVault(store: Store): Promise<boolean> {
+/** Older servers only let a member manage their account item's bots one Space at a time. */
+async function accountBots(store: Store, request: VaultTarget["request"]) {
   try {
-    return (await rpc(store, "spaceSettings/overrides", {})).includes("credentials");
+    return await rpc(store, "vault/bots", {}, request);
+  } catch (error) {
+    rethrowBake(error);
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+/** Whether the Space keeps its own vault. Only a server from before Space overrides has no answer. */
+async function ownVault(store: Store, request: VaultTarget["request"]): Promise<boolean> {
+  try {
+    return (await rpc(store, "spaceSettings/overrides", {}, request)).includes("credentials");
   } catch (error) {
     rethrowBake(error);
     if (error instanceof ApiError && error.status === 404) return false;
@@ -55,10 +67,15 @@ async function ownVault(store: Store): Promise<boolean> {
  * How the person confirms it's them: their password, or for an account without one a code
  * emailed now. "" when only a fresh sign-in would do.
  */
-async function confirmMethod(store: Store): Promise<"password" | "code" | ""> {
+async function confirmMethod(
+  store: Store,
+  request: VaultTarget["request"],
+  native: boolean,
+): Promise<"password" | "code" | "sso" | "choice" | ""> {
   let security: AccountSecurity;
   try {
-    security = (await auth<AccountSecurity>(store, "account-security", { method: "GET" })).body;
+    security = (await auth<AccountSecurity>(store, "account-security", { method: "GET" }, request))
+      .body;
   } catch (error) {
     rethrowBake(error);
     // A server from before passwordless accounts confirms with a password.
@@ -66,8 +83,10 @@ async function confirmMethod(store: Store): Promise<"password" | "code" | ""> {
     throw error;
   }
   if (security.hasPassword) return "password";
+  if (native && identityConfirmationProviders(security).length)
+    return security.emailDeletion ? "choice" : "sso";
   if (!security.emailDeletion) return "";
-  await auth(store, "request-identity-code", { method: "POST", body: {} });
+  await auth(store, "request-identity-code", { method: "POST", body: {} }, request);
   return "code";
 }
 
@@ -87,9 +106,14 @@ const NO_REVEAL = (draft: Reveal["draft"]): Reveal => ({
 });
 
 /** The prompt to confirm first, with how; a failure to ask is said in its place. */
-async function confirmFirst(store: Store, blank: Reveal["draft"]): Promise<Reveal> {
+async function confirmFirst(
+  store: Store,
+  blank: Reveal["draft"],
+  request: VaultTarget["request"],
+  native: boolean,
+): Promise<Reveal> {
   try {
-    const method = await confirmMethod(store);
+    const method = await confirmMethod(store, request, native);
     if (!method) return { ...NO_REVEAL(blank), error: "Sign in again, then show it." };
     return { ...NO_REVEAL(blank), confirm: true, method };
   } catch (error) {
@@ -102,17 +126,20 @@ async function confirmFirst(store: Store, blank: Reveal["draft"]): Promise<Revea
 }
 
 /** A reveal's outcome: the item's lines with their values, or that the person must confirm first. */
-async function revealed(store: Store, name: string, work: () => Promise<VaultRevealed>) {
-  const saved = listed.get(name);
+async function revealed(store: Store, name: string, target: VaultTarget, native: boolean) {
+  const { scope, request, list } = target;
+  const saved = list.items.get(name);
   const item = saved && readable(saved);
   const blank = blankDraft("login", false);
   if (!item) return { ...NO_REVEAL(blank), error: "This item can't be shown." };
   try {
-    const value = await work();
+    const value: VaultRevealed = await rpc(store, "vault/reveal", { scope, name }, request);
+    if (store.get(KEPT.token) !== request.token || serverBase(store) !== request.base)
+      return { ...NO_REVEAL(blank), error: "This item can't be shown." };
     const kind = vaultKind(item.auth.type);
     return {
-      fields: itemFields(item, lastList.ownVault, value),
-      draft: kind === "login" || kind === "card" ? itemDraft(item, value) : blank,
+      fields: itemFields(item, list.ownVault, list.items, value),
+      draft: kind === "login" || kind === "card" ? itemDraft(item, list.items, value) : blank,
       confirm: false,
       method: "",
       error: "",
@@ -120,7 +147,7 @@ async function revealed(store: Store, name: string, work: () => Promise<VaultRev
   } catch (error) {
     rethrowBake(error);
     if (error instanceof ApiError && error.code === "IDENTITY_CONFIRMATION_REQUIRED")
-      return confirmFirst(store, blank);
+      return confirmFirst(store, blank, request, native);
     const message = error instanceof ApiError ? error.message : "Could not show the item.";
     return { ...NO_REVEAL(blank), error: message };
   }
@@ -150,26 +177,37 @@ export const vaultSources: Pick<
   | "vaultActivity"
   | "revealVaultItem"
   | "confirmVaultItem"
+  | "requestVaultIdentityCode"
   | "saveVaultItem"
   | "removeVaultItem"
 > = {
-  vault: async (_args, store) => {
-    const read = ++lastList.reads;
-    const [items, own, emails] = await Promise.all([
-      rpc(store, "vault/list", { scope: SCOPE }),
-      ownVault(store),
-      optional(rpc(store, "bots/emailAddresses", {})),
+  vault: async ([spaceId], store) => {
+    const { scope, request, list } = vaultTarget(store, spaceId);
+    const read = ++list.reads;
+    const override = ownVault(store, request);
+    const readItems = () =>
+      rpc(
+        store,
+        "vault/list",
+        scope === "account" ? { scope, everySpace: true } : { scope },
+        request,
+      );
+    const [items, customized, emails] = await Promise.all([
+      spaceId ? override.then((enabled) => (enabled ? readItems() : [])) : readItems(),
+      override,
+      optional(rpc(store, "bots/emailAddresses", {}, request)),
     ]);
-    // A read that finishes after a newer one, or after another sign-in, leaves the newer one's items.
-    if (read === lastList.reads) {
-      listed.clear();
-      for (const item of items) listed.set(item.name, item);
-      lastList.ownVault = own;
+    const own = !spaceId && customized;
+    const visible = new Map(items.map((item) => [item.name, item]));
+    if (read === list.reads) {
+      list.items = visible;
+      list.ownVault = own;
     }
     const kinds = kindsPresent(items);
     const choosable = vaultBotsChoosable(items);
     return {
       loaded: true,
+      customized: Boolean(!spaceId || customized),
       items: items.map((item) => {
         const entry = readable(item);
         const kind = entry ? vaultKind(entry.auth.type) : undefined;
@@ -185,8 +223,8 @@ export const vaultSources: Pick<
           mono: kind === "variable",
           revealable: kind !== undefined && kind !== "contact",
           revealToEdit: kind === "login" || kind === "card",
-          fields: itemFields(item, own),
-          draft: entry ? itemDraft(entry) : blankDraft("login", choosable),
+          fields: itemFields(item, own, visible),
+          draft: entry ? itemDraft(entry, visible) : blankDraft("login", choosable),
         };
       }),
       kinds: kinds.map((kind) => ({
@@ -210,14 +248,39 @@ export const vaultSources: Pick<
 
   // Read for each edit, so bots added or a vault changed since are what it offers. A chosen
   // archived bot is named so; when archived bots can't be read, no choice is offered.
-  vaultBots: async ([chosen], store) => {
-    const none = { loaded: true, choosable: false, bots: [], ownVault: false, note: "" };
-    if (!vaultBotsChoosable([...listed.values()])) return none;
-    const [bots, navigation, own, archived] = await Promise.all([
-      rpc(store, "bots/list", {}),
-      optional(rpc(store, "spaces/list", {})),
-      ownVault(store),
-      chosen.length ? optional(rpc(store, "bots/listArchived", {})) : [],
+  vaultBots: async ([spaceId, chosen], store) => {
+    const { request, list } = vaultTarget(store, spaceId);
+    const none = { loaded: true, choosable: false, bots: [], everySpace: false, note: "" };
+    if (!vaultBotsChoosable([...list.items.values()])) return none;
+    const [acrossSpaces, navigation] = spaceId
+      ? ([null, null] as const)
+      : await Promise.all([
+          accountBots(store, request),
+          optional(rpc(store, "spaces/list", {}, request)),
+        ]);
+    if (acrossSpaces) {
+      const namedSpaces =
+        (navigation?.spaces.length ?? new Set(acrossSpaces.map((bot) => bot.spaceId)).size) > 1;
+      const choices = vaultBotChoices(
+        acrossSpaces.filter((bot) => !bot.archived),
+        acrossSpaces.filter((bot) => bot.archived),
+        chosen,
+        (name) => `${name} (archived)`,
+      );
+      return {
+        ...none,
+        everySpace: true,
+        choosable: true,
+        bots: choices.map((bot) => ({
+          key: bot.id,
+          label: namedSpaces ? `${bot.name} (${bot.spaceName})` : bot.name,
+        })),
+      };
+    }
+    const [bots, own, archived] = await Promise.all([
+      rpc(store, "bots/list", {}, request),
+      spaceId ? false : ownVault(store, request),
+      chosen.length ? optional(rpc(store, "bots/listArchived", {}, request)) : [],
     ]);
     const note = own
       ? OWN_VAULT_TEXT
@@ -232,7 +295,7 @@ export const vaultSources: Pick<
         : vaultBotChoices(bots, archived ?? [], chosen, (name) => `${name} (archived)`).map(
             (bot) => ({ key: bot.id, label: bot.name }),
           ),
-      ownVault: own,
+      everySpace: false,
       note,
     };
   },
@@ -254,8 +317,9 @@ export const vaultSources: Pick<
     };
   },
 
-  vaultActivity: async ([name], store) => {
-    const uses = await rpc(store, "vault/activity", { scope: SCOPE, name });
+  vaultActivity: async ([spaceId, name], store) => {
+    const { scope, request } = vaultTarget(store, spaceId);
+    const uses = await rpc(store, "vault/activity", { scope, name }, request);
     return uses.map((use, index) => ({
       id: `${use.at}-${index}`,
       bot: use.botName,
@@ -269,31 +333,55 @@ export const vaultSources: Pick<
     }));
   },
 
-  revealVaultItem: ([name], store) =>
-    revealed(store, name, () => rpc(store, "vault/reveal", { scope: SCOPE, name })),
+  revealVaultItem: async ([spaceId, name, native, proof], store) => {
+    const target = vaultTarget(store, spaceId);
+    if (proof && (!target.request.token || (await signInHash(target.request.token)) !== proof))
+      return { ...NO_REVEAL(blankDraft("login", false)), error: "This confirmation has expired." };
+    return revealed(store, name, target, native);
+  },
+
+  requestVaultIdentityCode: async ([spaceId], store) => {
+    const target = vaultTarget(store, spaceId);
+    const { error } = await reply(async () => {
+      await auth(store, "request-identity-code", { method: "POST", body: {} }, target.request);
+    });
+    return {
+      ...NO_REVEAL(blankDraft("login", false)),
+      confirm: true,
+      method: error ? "choice" : "code",
+      error,
+    };
+  },
 
   // Confirms it's the person with their password or emailed code, then shows the item.
   // A refused entry keeps the prompt, with why, so the person can try again.
-  confirmVaultItem: async ([name, secret, method], store) => {
+  confirmVaultItem: async ([spaceId, name, secret, method, native], store) => {
+    const target = vaultTarget(store, spaceId);
     try {
-      await auth(store, "confirm-identity", {
-        method: "POST",
-        body: method === "code" ? { code: secret.trim() } : { password: secret },
-      });
+      await auth(
+        store,
+        "confirm-identity",
+        {
+          method: "POST",
+          body: method === "code" ? { code: secret.trim() } : { password: secret },
+        },
+        target.request,
+      );
     } catch (error) {
       rethrowBake(error);
       const message = error instanceof ApiError ? error.message : "Could not continue.";
       return { ...NO_REVEAL(blankDraft("login", false)), confirm: true, method, error: message };
     }
-    return revealed(store, name, () => rpc(store, "vault/reveal", { scope: SCOPE, name }));
+    return revealed(store, name, target, native);
   },
 
-  saveVaultItem: async ([draft, choosable], store) => {
+  saveVaultItem: async ([spaceId, draft, choosable, everySpace], store) => {
+    const target = vaultTarget(store, spaceId);
     let name = "";
     let notice = "";
     const { error } = await reply(async () => {
-      const input = vaultPut(draft, choosable);
-      const saved = await rpc(store, "vault/put", input);
+      const input = vaultPut(draft, choosable, everySpace, target);
+      const saved = await rpc(store, "vault/put", input, target.request);
       name = saved.name;
       // An older server drops what it doesn't know silently, but the item is saved, so say what.
       notice = vaultSaveDrops(input, saved)
@@ -303,8 +391,9 @@ export const vaultSources: Pick<
     return { error, name, notice };
   },
 
-  removeVaultItem: ([name], store) =>
+  removeVaultItem: ([spaceId, name], store) =>
     reply(async () => {
-      await rpc(store, "vault/remove", { scope: SCOPE, name });
+      const { scope, request } = vaultTarget(store, spaceId);
+      await rpc(store, "vault/remove", { scope, name }, request);
     }),
 };

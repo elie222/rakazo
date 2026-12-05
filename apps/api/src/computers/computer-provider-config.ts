@@ -32,6 +32,7 @@ import {
 } from "@rakazo/adapters";
 import type { Actor, ComputerProviderSettings, ComputerProviderUpdate } from "@rakazo/contracts";
 import { COMPUTER_SIGN_IN_CALLBACK_PATH } from "@rakazo/contracts";
+import { computerProviderProblems } from "@rakazo/contracts/computer";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { Prisma, runAsSystem, withTransactionRetry } from "@rakazo/db";
@@ -100,7 +101,7 @@ async function checkedSettings(
   account = false,
 ): Promise<StoredComputerSettings> {
   if (!computerProviderDescriptors().some((provider) => provider.id === input.provider))
-    throw new ClientError("BAD_REQUEST", "Unknown computer provider");
+    throw new ClientError("BAD_REQUEST", computerProviderProblems.unknownProvider);
   try {
     const descriptor = computerProviderDescriptor(input.provider);
     if (account && !descriptor.capabilities.perAccount)
@@ -145,7 +146,7 @@ async function checkedSettings(
       "user.id": actor.userId,
       "error.name": error instanceof Error ? error.name : typeof error,
     });
-    throw new ORPCError("BAD_REQUEST", { message: "Could not verify computer settings" });
+    throw new ClientError("BAD_REQUEST", computerProviderProblems.verificationFailed);
   }
 }
 
@@ -295,7 +296,7 @@ export async function getAccountComputerSettings(
 
 async function assertAccountCanChoose(deps: ComputerProviderConfigDeps) {
   if (!deps.env.computerSettingsEnabled || !accountCanChoose(await deploymentProvider(deps)))
-    throw new ClientError("BAD_REQUEST", "This deployment cannot use account computer settings");
+    throw new ClientError("BAD_REQUEST", computerProviderProblems.accountSettingsUnavailable);
 }
 
 function signInRedirectUri(deps: ComputerProviderConfigDeps) {

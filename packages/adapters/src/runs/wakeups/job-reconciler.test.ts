@@ -984,7 +984,7 @@ describe("createJobReconciler", () => {
         ? `Could not complete the delegated request: ${stuckWorkStatusMessages()[0]}`
         : stuckWorkStatusMessages()[0],
       "status",
-      { forceUnread: true },
+      status === "failed" ? { forceUnread: true, failed: true } : { forceUnread: true },
     );
     expect(prisma.message.findMany).not.toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ runId: expect.anything() }) }),

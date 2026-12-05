@@ -225,23 +225,24 @@ export function matchesWordPrefixes(text: string, query: string): boolean {
   );
 }
 
+export function pluginSearchText(entry: PluginMarketplaceEntry, categoryLabel = ""): string {
+  return [
+    entry.name,
+    entry.displayName,
+    entry.description,
+    entry.category ?? "",
+    categoryLabel,
+    ...entry.keywords,
+    ...entry.domains,
+  ].join(" ");
+}
+
 export function matchesPluginQuery(
   entry: PluginMarketplaceEntry,
   query: string,
   categoryLabel = "",
 ): boolean {
-  return matchesWordPrefixes(
-    [
-      entry.name,
-      entry.displayName,
-      entry.description,
-      entry.category ?? "",
-      categoryLabel,
-      ...entry.keywords,
-      ...entry.domains,
-    ].join(" "),
-    query,
-  );
+  return matchesWordPrefixes(pluginSearchText(entry, categoryLabel), query);
 }
 
 function brandKey(name: string): string {
@@ -311,16 +312,17 @@ export function pluginCategories(
   return PLUGIN_CATEGORIES.filter((name) => entries.some((entry) => entry.category === name));
 }
 
-function inCategory(entry: PluginMarketplaceEntry, category: string): boolean {
-  return entry.category === (category === OTHER_PLUGINS ? null : category);
-}
-
-function matchesPluginSearch(
-  entry: PluginMarketplaceEntry,
+/** Apply a category and the catalog search to either a marketplace entry or a client row. */
+export function matchesPluginBrowse(
+  entry: { category: string | null; searchText: string },
   query: string,
-  categoryLabel: (name: string) => string,
+  selected: string | null,
+  alsoMatches = false,
 ): boolean {
-  return matchesPluginQuery(entry, query, entry.category ? categoryLabel(entry.category) : "");
+  return (
+    (!selected || entry.category === (selected === OTHER_PLUGINS ? null : selected)) &&
+    (alsoMatches || matchesWordPrefixes(entry.searchText, query))
+  );
 }
 
 /** Plugins in the category, if one is chosen, that match the query or their category's label. */
@@ -330,10 +332,15 @@ export function filterPlugins(
   category: string | null,
   categoryLabel: (name: string) => string,
 ): PluginMarketplaceEntry[] {
-  return entries.filter(
-    (entry) =>
-      (!category || inCategory(entry, category)) &&
-      matchesPluginSearch(entry, query, categoryLabel),
+  return entries.filter((entry) =>
+    matchesPluginBrowse(
+      {
+        category: entry.category,
+        searchText: pluginSearchText(entry, entry.category ? categoryLabel(entry.category) : ""),
+      },
+      query,
+      category,
+    ),
   );
 }
 
@@ -345,10 +352,16 @@ export function filterPluginBrands(
   categoryLabel: (name: string) => string,
 ): PluginBrand[] {
   if (!category) return [];
-  return brands.filter(
-    ({ item, entry }) =>
-      inCategory(entry, category) &&
-      (matchesWordPrefixes(item.name, query) || matchesPluginSearch(entry, query, categoryLabel)),
+  return brands.filter(({ item, entry }) =>
+    matchesPluginBrowse(
+      {
+        category: entry.category,
+        searchText: pluginSearchText(entry, entry.category ? categoryLabel(entry.category) : ""),
+      },
+      query,
+      category,
+      matchesWordPrefixes(item.name, query),
+    ),
   );
 }
 
