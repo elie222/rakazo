@@ -176,9 +176,11 @@ async function keepSession(
   store.set(KEPT.token, token);
 }
 
-const vaultVerification = z.object({
+const accountVerification = z.object({
   accountId: z.string(),
   tokenHash: z.string(),
+});
+const vaultVerification = accountVerification.extend({
   spaceId: z.string(),
   item: z.string(),
   edit: z.boolean(),
@@ -188,9 +190,11 @@ const startedSignInSchema = z.object({
   server: z.string(),
   verifier: z.string(),
   vault: vaultVerification.optional(),
+  identity: accountVerification.optional(),
 });
 type StartedSignIn = z.infer<typeof startedSignInSchema>;
-type VaultVerification = z.infer<typeof vaultVerification>;
+type AccountVerification = z.infer<typeof accountVerification>;
+type VaultDestination = Pick<z.infer<typeof vaultVerification>, "spaceId" | "item" | "edit">;
 
 /** The provider sign-in this app started, kept so a relaunch during it still finishes it. */
 function startedSignIn(store: Store): StartedSignIn | null {
@@ -251,7 +255,7 @@ async function beginProviderSignIn(
   base: string,
   provider: string,
   platform: string,
-  verification?: { token: string; vault: VaultVerification },
+  verification?: { token: string; account: AccountVerification; vault?: VaultDestination },
 ): Promise<string> {
   const attempt = crypto.randomUUID();
   const { verifier, challenge } = await signInProof();
@@ -293,13 +297,37 @@ async function beginProviderSignIn(
   if (state) params.set("oauthState", decodeURIComponent(state));
   store.set(
     KEPT.providerSignIn,
-    JSON.stringify({ attempt, server: base, verifier, vault: verification?.vault }),
+    JSON.stringify({
+      attempt,
+      server: base,
+      verifier,
+      identity: verification?.account,
+      vault: verification?.vault && { ...verification.account, ...verification.vault },
+    }),
   );
   return `${base}/api/auth/expo-authorization-proxy?${params}`;
 }
 
 function sameSession(store: Store, base: string, token: string): boolean {
   return store.get(KEPT.token) === token && serverBase(store) === base;
+}
+
+async function startIdentitySignIn(store: Store, platform: string, vault?: VaultDestination) {
+  let url = "";
+  const { error } = await reply(async () => {
+    const base = serverBase(store);
+    const token = store.get(KEPT.token);
+    if (!token) throw new Refusal("Sign in again.");
+    const { userId: accountId } = await rpc(store, "me", {}, { base, token, space: null });
+    const tokenHash = await signInHash(token);
+    if (!sameSession(store, base, token)) throw new Refusal("The session changed. Try again.");
+    url = await beginProviderSignIn(store, base, "oidc", platform, {
+      token,
+      account: { accountId, tokenHash },
+      vault,
+    });
+  });
+  return { url, error };
 }
 
 async function exchangeProviderCode(
@@ -353,6 +381,7 @@ export const sessionSources: Pick<
   | "startProviderSignIn"
   | "finishProviderSignIn"
   | "startVaultSignIn"
+  | "startRoutineWebhookSignIn"
   | "finishVaultSignIn"
   | "sendSignInCode"
   | "signInWithCode"
@@ -448,7 +477,12 @@ export const sessionSources: Pick<
       if (failure) throw new Refusal(SIGN_IN_ERRORS[failure] ?? "Could not sign in.");
       const started = startedSignIn(store);
       // A link this app did not start must not spend the attempt of a sign-in still under way.
-      if (!started || started.vault || params.get("attempt") !== started.attempt)
+      if (
+        !started ||
+        started.identity ||
+        started.vault ||
+        params.get("attempt") !== started.attempt
+      )
         throw new Refusal("Sign-in did not return a session.");
       store.forget(KEPT.providerSignIn);
       await keepSession(
@@ -460,22 +494,10 @@ export const sessionSources: Pick<
       return true;
     }),
 
-  startVaultSignIn: async ([spaceId, item, edit, platform], store) => {
-    let url = "";
-    const { error } = await reply(async () => {
-      const base = serverBase(store);
-      const token = store.get(KEPT.token);
-      if (!token) throw new Refusal("Sign in again.");
-      const { userId } = await rpc(store, "me", {}, { base, token, space: null });
-      const tokenHash = await signInHash(token);
-      if (!sameSession(store, base, token)) throw new Refusal("The session changed. Try again.");
-      url = await beginProviderSignIn(store, base, "oidc", platform, {
-        token,
-        vault: { accountId: userId, tokenHash, spaceId, item, edit },
-      });
-    });
-    return { url, error };
-  },
+  startVaultSignIn: ([spaceId, item, edit, platform], store) =>
+    startIdentitySignIn(store, platform, { spaceId, item, edit }),
+
+  startRoutineWebhookSignIn: ([platform], store) => startIdentitySignIn(store, platform),
 
   finishVaultSignIn: async ([location], store) => {
     const none = { spaceId: "", item: "", edit: false, proof: "" };
@@ -484,20 +506,23 @@ export const sessionSources: Pick<
     const { error } = await reply(async () => {
       const params = parsedUrl(location, "app:/")?.searchParams ?? new URLSearchParams();
       const started = startedSignIn(store);
-      if (!started?.vault || params.get("attempt") !== started.attempt) return;
+      const identity = started?.identity ?? started?.vault;
+      if (!started || !identity || params.get("attempt") !== started.attempt) return;
       const token = store.get(KEPT.token);
       if (
         !token ||
-        started.vault.tokenHash !== (await signInHash(token)) ||
+        identity.tokenHash !== (await signInHash(token)) ||
         startedSignIn(store)?.attempt !== started.attempt ||
         !sameSession(store, started.server, token)
       ) {
-        throw new Refusal("This confirmation has expired. Open the Vault and try again.");
+        throw new Refusal("This confirmation has expired. Try again.");
       }
-      // Return to the selected item even when the provider refused the sign-in.
-      const { spaceId, item, edit, accountId } = started.vault;
+      const { accountId } = identity;
       previous = { base: started.server, token };
-      continued = { spaceId, item, edit, proof: "" };
+      if (started.vault) {
+        const { spaceId, item, edit } = started.vault;
+        continued = { spaceId, item, edit, proof: "" };
+      }
       store.forget(KEPT.providerSignIn);
       const fresh = await exchangeProviderCode(store, params, started);
       const request = { base: started.server, token: fresh, space: null };
@@ -517,12 +542,12 @@ export const sessionSources: Pick<
         // This is the same account. Its Space, drafts and local files still belong to it.
         store.set(KEPT.token, fresh);
         store.set(KEPT.profile, JSON.stringify(profileOf(me)));
-        continued = { spaceId, item, edit, proof };
+        continued = { ...continued, proof };
       } catch (error) {
         rethrowBake(error);
         if (store.get(KEPT.token) !== fresh) {
           await bestEffort(
-            "discard unused Exact Vault sign-in",
+            "discard unused Exact identity confirmation",
             auth(store, "sign-out", { method: "POST", body: {} }, request),
           );
         }

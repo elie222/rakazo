@@ -3,6 +3,7 @@ use PageReplyOffer from "../pages/shapes.contract"
 use Reply, Time, Chat, Page from "../shapes.contract"
 use AutomaticReply from "./auto-read-aloud.contract"
 use EmptyState from "exact:content"
+use RoutineChatWebhookDialog from "./routine-chat-webhook.contract"
 use ChartFrames, Row, Thread, Live, Kept, SetupMarks, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments, ComputerRequestPreview from "./shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Avatar, ChatAvatar from "../ui/avatar.contract"
@@ -17,9 +18,9 @@ use ReadAloudState, SpokenMessagePlayer from "./read-aloud.contract"
 use QuoteSelectionButton, DraftQuotes from "./quote-selection.contract"
 use CallProgress, VoiceCallControls, VoiceCallView from "./voice-call.contract"
 
-// The chat itself, wherever it is placed: a route on a phone, the middle pane of a window.
 component ThreadPane
   members "./chart.contract"
+  members "./routine-chat-webhook.contract"
   members "./video-attachment.contract"
   members "./auto-read-aloud.contract"
   members "./quote-selection.contract"
@@ -64,6 +65,7 @@ component ThreadPane
     openBotComputer: action
     computerUpdates: number
     pageReplyScope: string
+    routineWebhookSpace: string
     speechRosterRevision: number
     sendWithEnter: bool
     showToolActivity: bool
@@ -100,8 +102,6 @@ component ThreadPane
   derive mentioning = current(mention) and mention.options.length > 0 and not pending(sent) and dismissedRevision != draftRevision
   state mentionIndex = 0
   derive highlighted = mentionIndex < mention.options.length ? mentionIndex : 0
-  // Each chat keeps its own draft. `visit` counts the chats the pane has shown, so every opening
-  // reads its chat's draft afresh, and `openedRevision` tells whether it was typed over meanwhile.
   state visit = 0
   state openedRevision = 0
   state restoredVisit = 0
@@ -695,7 +695,8 @@ component ThreadPane
             selectQuote=selectQuote(chatKey, r.id, r.quoteSource), jumpToQuote=jumpToMessage, viewPicture=viewPicture,
             openFile=openFile, openPage=openPage, video=videoPreview, showVideo=showVideo, failVideo=failVideo, shares=shares, nativeSwitch=(page.platform == "ios"), filesBusy=pending(fetchedFile), fetchingFile=fetchingFile,
             signing=(signingKind == kind and signingId == id and (pending(cardStarted) or signingConnection != "") ? signingRow : ""),
-            signIn=signIn, openPeer=openPeer, openComputer=openBotComputer)
+            signIn=signIn, openPeer=openPeer, openComputer=openBotComputer, openWebhook=openChatWebhook)
+      RoutineChatWebhookDialog(dialogId=chatWebhookDialog, active=chatWebhookOpen, botId=chatWebhook.botId, space=routineWebhookSpace, platform=page.platform, visible=(page.visibilityState != "hidden"), closeDialog=closeChatWebhook, dismissed=clearChatWebhook)
       // One menu for every message: a right click or long press on a bubble, or its More button.
       column id="message-menu" popover="auto" role="menu"
         button press=replyAimed popovertarget="message-menu" popovertargetaction="hide" testId="menu-reply"

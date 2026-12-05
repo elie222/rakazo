@@ -152,6 +152,7 @@ component App
     pageReplyOffer
     takePageReply
     pageReplyScope
+    routineWebhookSpace = inbox.spaceId
     speechRosterRevision = signals.roster
     sendWithEnter
     setSendWithEnter

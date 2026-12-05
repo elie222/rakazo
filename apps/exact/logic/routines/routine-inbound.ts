@@ -1,12 +1,31 @@
 import type { ThinkingLevel } from "@rakazo/contracts";
+import { identityConfirmationProviders } from "@rakazo/contracts/auth";
 import { botModelState } from "@rakazo/core/bot-model";
 import { groupModelChoices } from "@rakazo/core/model-providers";
 import { botInboundUrl } from "@rakazo/core/routine-presets";
 import type { Result, Sources } from "../../app.contract.d.ts";
-import { ApiError, auth, rethrowBake, rpc, serverBase } from "../api/client.ts";
+import {
+  ApiError,
+  auth,
+  KEPT,
+  Refusal,
+  reply,
+  rethrowBake,
+  rpc,
+  serverBase,
+} from "../api/client.ts";
 import { botEmailDetails } from "../bots/bot-settings.ts";
+import { readAccountSecurity } from "../settings/account.ts";
 
 type Key = Result<"revealRoutineKey">;
+type ChatKey = Result<"revealRoutineChatWebhook">;
+const NO_CHAT_KEY: ChatKey = {
+  secret: "",
+  error: "",
+  password: false,
+  emailCode: false,
+  signIn: false,
+};
 
 const THINKING_LABELS: Record<ThinkingLevel, string> = {
   off: "Off",
@@ -56,6 +75,9 @@ export const routineInboundSources: Pick<
   | "confirmRoutineKey"
   | "rotateRoutineKey"
   | "ensureRoutineKey"
+  | "routineChatWebhookUrl"
+  | "revealRoutineChatWebhook"
+  | "sendRoutineChatWebhookCode"
 > = {
   // What can start this bot's routines from outside, read once for the editor.
   routineInbound: async ([botId], store) => {
@@ -75,6 +97,54 @@ export const routineInboundSources: Pick<
       githubUrl: botInboundUrl(origin, botId, "github"),
     };
   },
+
+  routineChatWebhookUrl: async ([botId, space], store) => {
+    const me = await rpc(store, "me", {}, { space });
+    return botInboundUrl(me.inboundOrigin ?? serverBase(store), botId, "webhook");
+  },
+
+  revealRoutineChatWebhook: async ([botId, space, method, proof], store) => {
+    const request = { base: serverBase(store), token: store.get(KEPT.token), space };
+    const selectedSpace = store.get(KEPT.space);
+    const sameSession = () =>
+      store.get(KEPT.token) === request.token &&
+      store.get(KEPT.space) === selectedSpace &&
+      serverBase(store) === request.base;
+    const result = await keyReply(async () => {
+      if (method) {
+        await auth(
+          store,
+          "confirm-identity",
+          {
+            method: "POST",
+            body: method === "code" ? { code: proof.trim() } : { password: proof },
+          },
+          request,
+        );
+      }
+      if (!sameSession()) return "";
+      return (await rpc(store, "bots/revealWebhookSecret", { botId }, request)).secret;
+    }, SEE_REFUSAL);
+    if (!sameSession()) return NO_CHAT_KEY;
+    if (!result.confirm) return { ...NO_CHAT_KEY, secret: result.secret, error: result.error };
+
+    let choices = NO_CHAT_KEY;
+    const { error } = await reply(async () => {
+      const security = await readAccountSecurity(store, request);
+      if (!sameSession()) return;
+      const password = security.hasPassword;
+      const emailCode = !password && security.emailDeletion;
+      const signIn = !password && identityConfirmationProviders(security).length > 0;
+      if (!password && !emailCode && !signIn) throw new Refusal("Could not confirm your identity.");
+      choices = { ...NO_CHAT_KEY, password, emailCode, signIn };
+    });
+    return sameSession() ? { ...choices, error } : NO_CHAT_KEY;
+  },
+
+  sendRoutineChatWebhookCode: ([space], store) =>
+    reply(async () => {
+      await auth(store, "request-identity-code", { method: "POST", body: {} }, { space });
+    }),
 
   // A routine's own model, picked from the connected ones, or "" for the bot's. Its thinking
   // levels are the picked model's, with "" for the model's default.

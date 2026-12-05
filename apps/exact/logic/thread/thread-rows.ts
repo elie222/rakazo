@@ -95,6 +95,7 @@ export function blankRow(id: string, kind: string, at: number): Row {
     body: "",
     link: "",
     computerBotId: "",
+    webhookBotId: "",
   };
 }
 
@@ -324,7 +325,15 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
         peerShown = true;
         break;
       }
-      case "routine_event":
+      case "routine_event": {
+        const line = eventLine(block, reading.memberName);
+        if (line) {
+          say(index, "note", line);
+          const row = rows.at(-1);
+          if (row && block.webhook && message.botId) row.webhookBotId = message.botId;
+        }
+        break;
+      }
       case "child_bot":
       case "handoff": {
         const line = eventLine(block, reading.memberName);

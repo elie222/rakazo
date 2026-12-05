@@ -1,0 +1,169 @@
+use Reply from "../shapes.contract"
+use ProviderStart from "../auth/shapes.contract"
+use CopyRow from "../routines/routine-triggers.contract"
+use TextField from "../ui/fields.contract"
+use SettingsError from "../ui/settings.contract"
+use IconButton, SmallButton from "../ui/buttons.contract"
+use openBrowser, BrowserResult from "@exact/in-app-browser"
+
+shape RoutineChatWebhookAnswer
+  secret: string
+  error: string
+  password: bool
+  emailCode: bool
+  signIn: bool
+
+shape WebhookConfirmation
+  password: bool
+  emailCode: bool
+  signIn: bool
+
+fn noWebhookConfirmation(): WebhookConfirmation = WebhookConfirmation(password=false, emailCode=false, signIn=false)
+
+shape RoutineWebhookTarget
+  botId: string
+  scope: string
+
+members ThreadPane
+  state chatWebhook = RoutineWebhookTarget(botId="", scope="")
+  derive chatWebhookScope = `${pageReplyScope}:${chatKey}`
+  derive chatWebhookOpen = chatWebhook.botId != "" and chatWebhook.scope == chatWebhookScope and activeThreadKey == chatKey
+  derive chatWebhookDialog = `routine-chat-webhook-${routeId}`
+  action openChatWebhook(botId: string)
+    if activeThreadKey == chatKey and routineWebhookSpace != "" and chatWebhook.botId == ""
+      chatWebhook = RoutineWebhookTarget(botId=botId, scope=chatWebhookScope)
+      showModal(chatWebhookDialog)
+  action clearChatWebhook
+    chatWebhook = RoutineWebhookTarget(botId="", scope="")
+  action closeChatWebhook
+    close(chatWebhookDialog)
+  task expireChatWebhook when chatWebhook.botId != "" and not chatWebhookOpen key=chatWebhook.scope
+    after(1, closeChatWebhook)
+
+component RoutineChatWebhook
+  props
+    botId: string
+    space: string
+    platform: string
+    visible: bool
+  state secret = ""
+  state proof = ""
+  state sentCode = false
+  state revealCount = 0
+  state error = ""
+  state confirmation = noWebhookConfirmation()
+  resource address = routineChatWebhookUrl(botId, space) as shape string else empty()
+  mutation keyAnswer as shape RoutineChatWebhookAnswer then acceptKeyAnswer
+  mutation codeAnswer as shape Reply then acceptCodeAnswer
+  mutation signInAnswer as shape ProviderStart then openSignIn
+  mutation browser as shape BrowserResult
+  derive result = match keyAnswer { case some(r) => r, case none => RoutineChatWebhookAnswer(secret="", error="", password=false, emailCode=false, signIn=false) }
+  derive busy = pending(keyAnswer) or pending(codeAnswer) or pending(signInAnswer) or pending(browser)
+  derive confirming = confirmation.password or confirmation.emailCode or confirmation.signIn
+  derive proofLabel = confirmation.password ? "Password" : "Code"
+  derive showProof = confirming and (confirmation.password or sentCode)
+  task revealOnOpen mount
+    after(1, revealKey)
+  task hideShownKey when secret != "" key=revealCount
+    after(30000, hideKey)
+  task hideInactiveKey when not visible key=visible
+    change(hideKey)
+  action revealKey
+    if visible and not busy
+      error = ""
+      send keyAnswer = revealRoutineChatWebhook(botId, space, "", "")
+  action acceptKeyAnswer
+    error = result.error
+    if result.password or result.emailCode or result.signIn
+      confirmation = WebhookConfirmation(password=result.password, emailCode=result.emailCode, signIn=result.signIn)
+    if result.secret != ""
+      secret = visible ? result.secret : ""
+      revealCount = revealCount + 1
+      sentCode = false
+      confirmation = noWebhookConfirmation()
+      keyAnswer = none
+  action hideKey
+    secret = ""
+    proof = ""
+  action flipKey
+    if secret == ""
+      revealKey()
+    else
+      hideKey()
+  action editProof(value: string)
+    proof = value
+  action confirmKey
+    if visible and showProof and proof != "" and not busy
+      error = ""
+      send keyAnswer = revealRoutineChatWebhook(botId, space, (confirmation.password ? "password" : "code"), proof)
+      proof = ""
+  action sendCode
+    if not busy
+      error = ""
+      send codeAnswer = sendRoutineChatWebhookCode(space)
+  action acceptCodeAnswer
+    let response = match codeAnswer { case some(r) => r.error, case none => "" }
+    error = response
+    if response == ""
+      sentCode = true
+  action signInAgain
+    if not busy
+      error = ""
+      send signInAnswer = startRoutineWebhookSignIn(platform)
+  action openSignIn
+    match signInAnswer
+      case some(result)
+        error = result.error
+        if result.url != ""
+          send browser = openBrowser(url=result.url)
+      case none
+  action copyValue(value: string)
+    copyText(value)
+  view
+    column gap=8 min-width=0
+      if address != ""
+        CopyRow(label="URL", value=address, copyable=true, copy=copyValue, testId="chat-webhook-url")
+      if failed(address)
+        SettingsError(message="Could not load the webhook URL.", testId="chat-webhook-url-error")
+      CopyRow(label="Header", value=`Authorization: Bearer ${secret == "" ? "••••••••" : secret}`,
+        copyable=(secret != ""), copy=copyValue, testId="chat-webhook-key")
+        if not confirming
+          SmallButton(label=(secret == "" ? "Show" : "Hide"), height=26, inset=9, font="-exact-caption1",
+            fill="transparent", busy=busy, press=flipKey, testId="chat-webhook-reveal")
+      if confirming
+        column gap=8
+          text "Confirm it's you" font-weight=600
+          if showProof
+            TextField(value=proof, label=proofLabel, placeholder=proofLabel, kind=(confirmation.password ? "password" : "text"),
+              align="start", limit=(confirmation.password ? 200 : 6), focus=true, disabled=busy, edit=editProof,
+              submit=confirmKey, testId="chat-webhook-proof")
+            SmallButton(label="Confirm", height=34, inset=12, font="-exact-footnote", fill="transparent",
+              busy=(busy or proof == ""), press=confirmKey, testId="chat-webhook-confirm")
+          if confirmation.emailCode
+            SmallButton(label=(sentCode ? "Send another code" : "Send code"), height=34, inset=12, font="-exact-footnote",
+              fill="transparent", busy=busy, press=sendCode, testId="chat-webhook-send-code")
+          if confirmation.signIn
+            SmallButton(label="Sign in again", height=34, inset=12, font="-exact-footnote", fill="transparent",
+              busy=busy, press=signInAgain, testId="chat-webhook-sign-in")
+      if error != ""
+        SettingsError(message=error, testId="chat-webhook-error")
+
+component RoutineChatWebhookDialog
+  props
+    dialogId: string
+    active: bool
+    botId: string
+    space: string
+    platform: string
+    visible: bool
+    closeDialog: action
+    dismissed: action
+  view
+    dialog id=dialogId aria-label="Webhook key" close=dismissed padding=16 width="min(26rem, 94vw)"
+      border="1px solid border" border-radius="radius.sheet" background-color="dialog" color="foreground" testId="chat-webhook"
+      column gap=12
+        row align-items="center" justify-content="space-between" gap=12
+          text "Webhook key" role="heading" aria-level=2 font="-exact-headline"
+          IconButton(symbol="symbol:close", label="Close", fill="transparent", press=closeDialog, testId="close-chat-webhook")
+        if active
+          RoutineChatWebhook(botId=botId, space=space, platform=platform, visible=visible)

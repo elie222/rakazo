@@ -103,6 +103,7 @@ shape Row
   body: string
   link: string
   computerBotId: string
+  webhookBotId: string
 
 shape ChartFrames
   chat: string
