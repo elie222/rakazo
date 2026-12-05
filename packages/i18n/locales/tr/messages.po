@@ -53,7 +53,8 @@ msgstr "{0, plural, one {# görsel} other {# görsel}}"
 msgid "{0, plural, one {# more} other {# more}}"
 msgstr "{0, plural, one {# tane daha} other {# tane daha}}"
 
-#. placeholder {0}: skillCount(install)
+#. placeholder {0}: count ?? 0
+#: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "{0, plural, one {# skill} other {# skills}}"
 msgstr "{0, plural, one {# beceri} other {# beceri}}"
@@ -64,11 +65,6 @@ msgstr "{0, plural, one {# beceri} other {# beceri}}"
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "{0, plural, one {# space} other {# spaces}}"
 msgstr "{0, plural, one {# alan} other {# alan}}"
-
-#. placeholder {0}: server.health.toolCount
-#: apps/web/src/pages/integrations/McpServersOverlay.tsx
-msgid "{0, plural, one {# tool} other {# tools}}"
-msgstr "{0, plural, one {# araç} other {# araç}}"
 
 #. placeholder {0}: picked.length
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
@@ -269,6 +265,10 @@ msgstr "Ben {bot}."
 msgid "{bot} here. Hi {name}."
 msgstr "Ben {bot}. Merhaba {name}."
 
+#: apps/mobile/app/(settings)/messaging.tsx
+msgid "{bot}, linked to {app}"
+msgstr ""
+
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "{botCount, plural, one {Delete {name} and its # bot?} other {Delete {name} and its # bots?}}"
 msgstr "{botCount, plural, other {{name} ve # botu silinsin mi?}}"
@@ -321,10 +321,6 @@ msgstr "{count, plural, one {# satır} other {# satır}}"
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, one {# seçili} other {# seçili}}"
-
-#: apps/mobile/app/(settings)/skills.tsx
-msgid "{count, plural, one {# skill} other {# skills}}"
-msgstr "{count, plural, one {# beceri} other {# beceri}}"
 
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "{count, plural, one {Switch # bot to the space default?} other {Switch # bots to the space default?}}"
@@ -451,6 +447,19 @@ msgstr "{inviterName} seni davet etti"
 msgid "{label} (optional)"
 msgstr "{label} (isteğe bağlı)"
 
+#: packages/i18n/src/routine-event-messages.ts
+msgid "{label} has {accepted}"
+msgstr ""
+
+#: packages/i18n/src/routine-event-messages.ts
+msgid "{label} is {accepted}"
+msgstr ""
+
+#: apps/mobile/lib/routines/routine.ts
+#: apps/web/src/pages/routines/RoutineList.tsx
+msgid "{label} with {words}"
+msgstr ""
+
 #: apps/mobile/components/inbox/unread-jump-overlay.tsx
 msgid "{label}, above"
 msgstr "{label}, yukarıda"
@@ -517,11 +526,11 @@ msgstr "{name} (desteklenmeyen tür)"
 msgid "{name} {part}"
 msgstr "{name} {part}"
 
-#: packages/i18n/src/activity.ts
+#: packages/i18n/src/activity-preview.ts
 msgid "{name} asked"
 msgstr "{name} soruyor"
 
-#: packages/i18n/src/activity.ts
+#: packages/i18n/src/activity-preview.ts
 msgid "{name} asked: {text}"
 msgstr "{name} soruyor: {text}"
 
@@ -556,6 +565,10 @@ msgstr "{name} seçenekleri"
 #: apps/web/src/lib/platform/browser-notifications.ts
 msgid "{name} stopped"
 msgstr "{name} durduruldu"
+
+#: packages/i18n/src/image-skip.ts
+msgid "{name} will be skipped in future turns"
+msgstr ""
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{name}, {price} / month"
@@ -810,6 +823,10 @@ msgstr "{summary} Sıfırlanma tarihi: {date}."
 msgid "{summary} Your backup models also failed."
 msgstr "{summary} Yedek modelleriniz de başarısız oldu."
 
+#: packages/i18n/src/routine-event.ts
+msgid "{text}; {part}"
+msgstr ""
+
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "{title}, {label}"
 msgstr "{title}, {label}"
@@ -823,6 +840,7 @@ msgid "{title}, saved as {savedAs}"
 msgstr "{title}, {savedAs} olarak kaydedilir"
 
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "{toolCount, plural, one {# tool} other {# tools}}"
 msgstr "{toolCount, plural, one {# araç} other {# araç}}"
 
@@ -1101,6 +1119,10 @@ msgstr "{name} için hesap menüsü"
 msgid "Accounts"
 msgstr "Hesaplar"
 
+#: packages/i18n/src/routine-event-messages.ts
+msgid "action"
+msgstr ""
+
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
 #. placeholder {0}: section.name
@@ -1348,6 +1370,10 @@ msgstr "Sunucu ekle…"
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Add skills"
 msgstr "Beceri ekle"
+
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
+msgid "Add the OAuth client's authorization server."
+msgstr ""
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Add to routine"
@@ -1700,7 +1726,7 @@ msgstr "{more} tane daha"
 msgid "Android blocked notifications."
 msgstr "Android bildirimleri engelledi."
 
-#: packages/i18n/src/activity.ts
+#: packages/i18n/src/activity-preview.ts
 msgid "Another agent"
 msgstr "Başka bir Agent"
 
@@ -1793,8 +1819,7 @@ msgstr "Bu anahtarı kullanan her şey çalışmayı durdurur."
 msgid "API key"
 msgstr "API anahtarı"
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "API key for {provider}"
 msgstr "{provider} için API anahtarı"
 
@@ -2019,6 +2044,10 @@ msgstr "Dosya ekle"
 msgid "Attachment"
 msgstr "Ek"
 
+#: packages/i18n/src/routine-event-messages.ts
+msgid "attachments"
+msgstr ""
+
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Authentication"
@@ -2111,6 +2140,7 @@ msgstr "Avatar Stüdyosu"
 #: apps/web/src/pages/auth/Auth.tsx
 #: apps/web/src/pages/ConversationAsksPage.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/NavLinkPage.tsx
 #: apps/web/src/pages/plugins/AdminPluginsPage.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
@@ -2401,6 +2431,10 @@ msgstr "Papyon"
 msgid "Brain label"
 msgstr "Beyin etiketi"
 
+#: packages/i18n/src/routine-event-messages.ts
+msgid "branch"
+msgstr ""
+
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Brief updates"
@@ -2638,9 +2672,13 @@ msgstr "İptal edildi"
 msgid "cancelled"
 msgstr "iptal edildi"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
+msgid "Cancelled"
+msgstr ""
+
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/web/src/components/messages/AskCard.tsx
-#: packages/i18n/src/activity.ts
 msgid "Cancelled"
 msgstr "İptal edildi"
 
@@ -2722,6 +2760,10 @@ msgstr "Sunucuyu değiştir"
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Changing…"
 msgstr "Değiştiriliyor…"
+
+#: packages/i18n/src/routine-event-messages.ts
+msgid "channel"
+msgstr ""
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Chart failed to render: {error}"
@@ -2927,6 +2969,10 @@ msgstr "Klasör seç"
 msgid "Choose how to use Rakazo"
 msgstr "Rakazo'yu nasıl kullanacağını seç"
 
+#: apps/mobile/lib/api/client-update.ts
+msgid "Choose where you installed Rakazo."
+msgstr ""
+
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose your {home} folder, or a backup of it."
 msgstr "{home} klasörünü veya yedeğini seç."
@@ -2945,6 +2991,10 @@ msgstr "Seçili botlar"
 #: apps/mobile/components/vault/vault-item-editor.tsx
 msgid "Chosen bots"
 msgstr "Seçili botlar"
+
+#: packages/i18n/src/routine-event-messages.ts
+msgid "CI result"
+msgstr ""
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -3195,7 +3245,7 @@ msgid "Comments"
 msgstr "Yorumlar"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Communication"
 msgstr "İletişim"
 
@@ -3409,8 +3459,7 @@ msgstr "Uygulamaları bağla"
 msgid "Connect it again"
 msgstr "Yeniden bağla"
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "Connect it to {app}"
 msgstr "Onu {app} uygulamasına bağla"
 
@@ -4302,8 +4351,10 @@ msgstr "Kuruluş modelleri yüklenemedi"
 msgid "Could not load pages."
 msgstr "Sayfalar yüklenemedi."
 
+#: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/mobile/components/integrations/tool-permissions.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
 msgid "Could not load permissions"
@@ -4851,6 +4902,10 @@ msgstr "Oturum açılamadı"
 msgid "Could not sign out"
 msgstr "Oturum kapatılamadı"
 
+#: packages/i18n/src/image-skip.ts
+msgid "Could not skip image"
+msgstr ""
+
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Could not speak"
 msgstr "Seslendirilemedi"
@@ -4883,6 +4938,10 @@ msgstr "Öğretme başlatılamadı"
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Could not start the call"
 msgstr "Arama başlatılamadı"
+
+#: apps/mobile/components/thread/special-message-card.tsx
+msgid "Could not stop"
+msgstr ""
 
 #: apps/mobile/components/cards/AskActions.tsx
 msgid "Could not submit answer"
@@ -5197,8 +5256,7 @@ msgstr "Kimlik bilgisi sağlayıcıları"
 msgid "Credentials are encrypted and never sent to the model."
 msgstr "Kimlik bilgileri şifrelenir ve modele asla gönderilmez."
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "Credentials: {names}"
 msgstr "Kimlik bilgileri: {names}"
 
@@ -5306,7 +5364,7 @@ msgid "Dark"
 msgstr "Koyu"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Data"
 msgstr "Veri"
 
@@ -5617,7 +5675,7 @@ msgid "Description"
 msgstr "Açıklama"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Design"
 msgstr "Tasarım"
 
@@ -5645,7 +5703,7 @@ msgid "Detect call language automatically"
 msgstr "Arama dilini otomatik algıla"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Developer"
 msgstr "Geliştirici"
 
@@ -5865,6 +5923,11 @@ msgstr "Belge değişti. Son sürümü düzenlemek için yeniden açın."
 msgid "Don’t have an account?"
 msgstr "Hesabın yok mu?"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
+msgid "Done"
+msgstr ""
+
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
@@ -5885,7 +5948,6 @@ msgstr "Hesabın yok mu?"
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
 #: apps/web/src/pages/space/ticket-status.ts
-#: packages/i18n/src/activity.ts
 msgid "Done"
 msgstr "Bitti"
 
@@ -6140,8 +6202,7 @@ msgstr "Ortam kimliği"
 msgid "Environment variables"
 msgstr "Ortam değişkenleri"
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "Environment variables: {names}"
 msgstr "Ortam değişkenleri: {names}"
 
@@ -6306,6 +6367,10 @@ msgstr "Son kullanma tarihi"
 msgid "Export"
 msgstr "Dışa aktar"
 
+#: apps/web/src/pages/settings/AccountDataPage.tsx
+msgid "Export account data"
+msgstr ""
+
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 msgid "Export data"
 msgstr "Verileri dışa aktar"
@@ -6343,9 +6408,13 @@ msgstr "Çok büyük ({rate}× saat kullanır)"
 msgid "failed"
 msgstr "başarısız"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
+msgid "Failed"
+msgstr ""
+
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
-#: packages/i18n/src/activity.ts
 msgid "Failed"
 msgstr "Başarısız"
 
@@ -6425,7 +6494,7 @@ msgid "Filters"
 msgstr "Filtreler"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Finance"
 msgstr "Finans"
 
@@ -6632,6 +6701,10 @@ msgstr "Hazırlanıyor"
 msgid "Git event"
 msgstr "Git olayı"
 
+#: apps/mobile/lib/api/client-update.ts
+msgid "GitHub APK"
+msgstr ""
+
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
 msgid "Give a friend {weeks} weeks free"
@@ -6644,6 +6717,10 @@ msgstr "Ana sayfaya git"
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Go to bot"
 msgstr "Bota git"
+
+#: apps/mobile/lib/api/client-update.ts
+msgid "Google Play"
+msgstr ""
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Grant"
@@ -6998,6 +7075,10 @@ msgstr "Görseller ve video"
 msgid "Import"
 msgstr "İçe aktar"
 
+#: apps/web/src/pages/settings/AccountDataPage.tsx
+msgid "Import account data"
+msgstr ""
+
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 #: apps/web/src/pages/shell/bots/agent-import-dialog.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
@@ -7233,6 +7314,10 @@ msgstr "Kişileri davet et"
 msgid "Invited"
 msgstr "Davet edildi"
 
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "invoice, past due"
+msgstr ""
+
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Isolated"
 msgstr "Yalıtılmış"
@@ -7437,6 +7522,11 @@ msgstr "Büyük yapıştırma"
 msgid "Large text pasted inline"
 msgstr "Büyük metin doğrudan yapıştırıldı"
 
+#. placeholder {0}: state.detail
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Last check {checkedAt}: {0}"
+msgstr ""
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: changed"
 msgstr "Son kontrol {checkedAt}: değişti"
@@ -7538,6 +7628,10 @@ msgstr "Bağlantı kopyalandı"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Link DMs"
 msgstr "Özel mesajları bağla"
+
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Linked to {linkedApp}"
+msgstr ""
 
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "List view"
@@ -7643,7 +7737,9 @@ msgstr "Eklentiler yükleniyor…"
 msgid "Loading preview…"
 msgstr "Önizleme yükleniyor…"
 
+#: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
 msgid "Loading tool permissions…"
 msgstr "Araç izinleri yükleniyor…"
@@ -7870,7 +7966,7 @@ msgid "Markdown table"
 msgstr "Markdown tablosu"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Marketing"
 msgstr "Pazarlama"
 
@@ -8078,7 +8174,7 @@ msgstr "Mesaj olayı"
 msgid "Message from {peer}"
 msgstr "{peer} botundan mesaj"
 
-#: packages/i18n/src/activity.ts
+#: packages/i18n/src/activity-preview.ts
 msgid "Message from another agent"
 msgstr "Başka bir Agent'tan mesaj"
 
@@ -8410,8 +8506,7 @@ msgstr "Adlar ve terimler (isteğe bağlı)"
 msgid "Needs an answer"
 msgstr "Yanıt bekliyor"
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "Needs an email address"
 msgstr "E-posta adresi gerekiyor"
 
@@ -8433,9 +8528,10 @@ msgstr "OAuth istemci kimliği gerekli"
 msgid "Needs attention"
 msgstr "İlgi gerekiyor"
 
-#: packages/i18n/src/activity.ts
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
 msgid "Needs input"
-msgstr "Girdi bekliyor"
+msgstr ""
 
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
@@ -8454,9 +8550,10 @@ msgstr "Oturum açılması gerekiyor"
 msgid "Needs sign-in"
 msgstr "Oturum açılması gerekiyor"
 
-#: packages/i18n/src/activity.ts
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
 msgid "Needs takeover"
-msgstr "Devralma bekliyor"
+msgstr ""
 
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
@@ -8464,8 +8561,7 @@ msgstr "Devralma bekliyor"
 msgid "Needs you"
 msgstr "Seni bekliyor"
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "Needs: {names}"
 msgstr "Gerekenler: {names}"
 
@@ -8708,6 +8804,11 @@ msgstr "Henüz yorum yok."
 #: packages/i18n/src/computer-usage.ts
 msgid "No computer hours used yet"
 msgstr "Henüz bilgisayar saati kullanılmadı"
+
+#: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
+msgid "No configurable tools."
+msgstr ""
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -9189,6 +9290,10 @@ msgstr "Plan yalnızca bu hesabın sahibi tarafından seçilebilir."
 msgid "Only this bot"
 msgstr "Yalnızca bu bot"
 
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Only when it contains"
+msgstr ""
+
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Only you"
@@ -9432,6 +9537,11 @@ msgstr "OTA {id}"
 msgid "OTA {id}, {date}"
 msgstr "OTA {id}, {date}"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/plugin-category-messages.ts
+msgid "Other"
+msgstr ""
+
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
 msgid "Other actions"
@@ -9673,10 +9783,9 @@ msgstr "Duraklat"
 msgid "Pause {name}"
 msgstr "Duraklat: {name}"
 
-#: apps/mobile/lib/cards/import-setup.ts
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/RoutineList.tsx
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 #: packages/i18n/src/routine-approval.ts
 msgid "Paused"
 msgstr "Duraklatıldı"
@@ -9848,8 +9957,7 @@ msgstr "Eklenti gönderimleri"
 msgid "Plugins"
 msgstr "Eklentiler"
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "Point its source at the new webhook"
 msgstr "Kaynağını yeni webhook'a yönlendir"
 
@@ -9970,7 +10078,7 @@ msgid "Private workspace with its own bots and groups."
 msgstr "Kendi botları ve grupları olan özel çalışma alanı."
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Productivity"
 msgstr "Verimlilik"
 
@@ -9983,8 +10091,7 @@ msgstr "Ürünler"
 msgid "Profile"
 msgstr "Profil"
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "Program: {name}"
 msgstr "Program: {name}"
 
@@ -10048,6 +10155,10 @@ msgstr "Revizyonu yayınla"
 msgid "Published in revision {version}"
 msgstr "{version}. revizyonda yayınlandı"
 
+#: packages/i18n/src/routine-event-messages.ts
+msgid "pull request"
+msgstr ""
+
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/CloudAgentCard.tsx
 msgid "Pull request"
@@ -10061,9 +10172,10 @@ msgstr "Botlarını işe koy"
 msgid "Questions, approvals, takeover"
 msgstr "Sorular, onaylar, kontrolü devralma"
 
-#: packages/i18n/src/activity.ts
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
 msgid "Queued"
-msgstr "Kuyrukta"
+msgstr ""
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
@@ -10318,7 +10430,7 @@ msgid "Recreating the computer"
 msgstr "Bilgisayar yeniden oluşturuluyor"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Recruiting & HR"
 msgstr "İşe Alım ve İK"
 
@@ -10580,6 +10692,10 @@ msgstr "{name} becerisini kaldır"
 msgid "Remove skills"
 msgstr "Becerileri kaldır"
 
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove the condition {condition}"
+msgstr ""
+
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Remove this saved session?"
 msgstr "Bu kayıtlı oturum kaldırılsın mı?"
@@ -10695,6 +10811,10 @@ msgstr "Yanıtlar ve tamamlanan işler"
 msgid "Replies to"
 msgstr "Yanıt verdiği"
 
+#: packages/i18n/src/routine-event-messages.ts
+msgid "reply"
+msgstr ""
+
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 #: apps/web/src/pages/shell/chat/quote-selection-button.tsx
@@ -10712,6 +10832,10 @@ msgstr "{replyName} kişisine yanıt veriliyor"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Report unchanged checks"
 msgstr "Değişiklik olmayan kontrolleri bildir"
+
+#: packages/i18n/src/routine-event-messages.ts
+msgid "repository"
+msgstr ""
 
 #: packages/i18n/src/user-error.ts
 msgid "Request a new code"
@@ -11082,11 +11206,15 @@ msgstr "Çalışma zamanı gelecekte olmalı."
 msgid "running"
 msgstr "çalışıyor"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
+msgid "Running"
+msgstr ""
+
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
 #: apps/web/src/pages/routines/RoutineList.tsx
-#: packages/i18n/src/activity.ts
 msgid "Running"
 msgstr "Çalışıyor"
 
@@ -11116,7 +11244,7 @@ msgid "Runs when this bot receives a verified message from this provider."
 msgstr "Bu bot bu sağlayıcıdan doğrulanmış bir mesaj aldığında çalışır."
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Sales & CRM"
 msgstr "Satış ve CRM"
 
@@ -11483,7 +11611,7 @@ msgid "Security"
 msgstr "Güvenlik"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Security & Ops"
 msgstr "Güvenlik ve Operasyon"
 
@@ -11582,6 +11710,10 @@ msgstr "Bu istemi asistanına gönder"
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Send with Enter"
 msgstr "Enter ile gönder"
+
+#: packages/i18n/src/routine-event-messages.ts
+msgid "sender"
+msgstr ""
 
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
@@ -12016,6 +12148,15 @@ msgstr "Oturum açma sayfası"
 msgid "Sign-up did not return a session"
 msgstr "Kaydolma bir oturum döndürmedi"
 
+#: packages/i18n/src/routine-event-messages.ts
+msgid "signed"
+msgstr ""
+
+#: apps/web/src/pages/settings/AccountApiKeysPage.tsx
+#: apps/web/src/pages/settings/AccountDataPage.tsx
+msgid "Signed in as {email}"
+msgstr ""
+
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Signing in deletes unsent messages."
 msgstr "Oturum açmak gönderilmemiş mesajları siler."
@@ -12087,6 +12228,10 @@ msgstr "Beceriler"
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
 msgid "Skip"
 msgstr "Atla"
+
+#: packages/i18n/src/image-skip.ts
+msgid "Skip {name} for the model"
+msgstr ""
 
 #: apps/web/src/lib/models/localized-provider-hint.ts
 msgid "Skip or deploy key"
@@ -12283,6 +12428,10 @@ msgstr "Konuşuyor"
 msgid "Specific people"
 msgstr "Belirli kişiler"
 
+#: packages/i18n/src/routine-event-messages.ts
+msgid "Specific sender"
+msgstr ""
+
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Speech model"
@@ -12380,9 +12529,10 @@ msgstr "{count} sa gecikmeyle başladı"
 msgid "Started {count}m late"
 msgstr "{count} dk gecikmeyle başladı"
 
-#: packages/i18n/src/activity.ts
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
 msgid "Starting"
-msgstr "Başlıyor"
+msgstr ""
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
@@ -12462,6 +12612,10 @@ msgstr "Yanıtları akışla göster"
 #: packages/i18n/src/identity-display.ts
 msgid "subagent"
 msgstr "alt ajan"
+
+#: packages/i18n/src/routine-event-messages.ts
+msgid "subject"
+msgstr ""
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -13385,7 +13539,9 @@ msgstr "Araç bağımsız değişkenleri JSON olmalıdır"
 msgid "Tool name"
 msgstr "Araç adı"
 
+#: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/tool-permissions.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
 msgid "Tool permissions"
 msgstr "Araç izinleri"
@@ -13499,11 +13655,11 @@ msgstr "Güvenilen siteler"
 #: apps/mobile/app/peer-chat.tsx
 #: apps/mobile/app/routines.tsx
 #: apps/mobile/app/search.tsx
+#: apps/mobile/components/cards/run-error-actions.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/mobile/components/routines/routine-run-history.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
-#: apps/mobile/components/thread/thread-error-notice.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -13547,6 +13703,7 @@ msgstr "Tekrar dene"
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/mobile/components/thread/thread-header.tsx
 #: apps/mobile/components/thread/thread-pins.ts
+#: apps/mobile/components/thread/thread-screen.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 #: apps/mobile/lib/composer/composer-dictation.ts
 #: apps/mobile/lib/inbox/use-inbox-chat-actions.ts
@@ -13725,11 +13882,11 @@ msgstr "Güncelle"
 msgid "Update failed"
 msgstr "Güncelleme başarısız oldu"
 
-#: packages/i18n/src/activity.ts
+#: packages/i18n/src/activity-preview.ts
 msgid "Update from {name}"
 msgstr "{name} tarafından güncelleme"
 
-#: packages/i18n/src/activity.ts
+#: packages/i18n/src/activity-preview.ts
 msgid "Update from {name}: {text}"
 msgstr "{name} tarafından güncelleme: {text}"
 
@@ -13931,6 +14088,10 @@ msgstr "Rakazo kredilerini kullan"
 msgid "Use space default"
 msgstr "Alan varsayılanını kullan"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Use up to {ROUTINE_EVENT_CONTAINS_MAX} words or phrases of at most {ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters each."
+msgstr ""
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Use up to 512 letters, digits, _ or -."
 msgstr "En fazla 512 harf, rakam, _ veya - kullan."
@@ -13953,6 +14114,10 @@ msgstr "Kullanıldı: {0}"
 msgid "Used {when} by {bot}"
 msgstr "{when} {bot} tarafından kullanıldı"
 
+#: packages/i18n/src/routine-event-messages.ts
+msgid "user"
+msgstr ""
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "User peer"
 msgstr "Kullanıcı eşi"
@@ -13971,13 +14136,11 @@ msgstr "Kullanıcı adı"
 msgid "Username field label"
 msgstr "Kullanıcı adı alanı etiketi"
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "Uses files that are not imported"
 msgstr "İçe aktarılmayan dosyaları kullanır"
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "Uses paths on your computer"
 msgstr "Bilgisayarınızdaki yolları kullanır"
 
@@ -14484,6 +14647,10 @@ msgstr "Hesabın"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Your account was created."
 msgstr "Hesabın oluşturuldu."
+
+#: apps/web/src/components/messages/AskCard.tsx
+msgid "Your answer"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
