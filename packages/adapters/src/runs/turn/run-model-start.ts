@@ -185,5 +185,10 @@ export async function startRunModel(
     if (retryPrimary) throw retryPrimary;
     return { failure: primaryFailure };
   }
-  return { start };
+  return {
+    start: {
+      ...start,
+      resolved: { ...start.resolved, fixedPersonalConnection: selected.fixedPersonalConnection },
+    },
+  };
 }

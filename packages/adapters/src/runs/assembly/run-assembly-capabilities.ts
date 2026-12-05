@@ -140,7 +140,7 @@ export async function startTurnModel(
         thinkingLevel: pinnedComputerModels.main.thinkingLevel,
         credential: null,
         connectionId: pinnedComputerModels.main.connectionId,
-        fixedPersonalConnection: false,
+        fixedPersonalConnection: pinnedComputerModels.main.fixedPersonalConnection,
       }
     : selectConfiguredModel({
         override: modelChoice,
@@ -502,6 +502,7 @@ export async function resolveRunCapabilities(
     provider: runModelProvider,
     id: runModelId,
     ...(credential ? { connectionId: credential.id } : {}),
+    fixedPersonalConnection: resolved.fixedPersonalConnection,
     ...resolvedModelRunFields(resolved, thinkingLevel),
   };
   // Saved identities win on resume, including when the setting was cleared meanwhile.
