@@ -18,10 +18,8 @@ import {
   returnBotMessageOutcome,
   returnDelegatedReplyQuietly,
 } from "../../messaging/bot-messages.js";
-import type * as TeamChatToolsModule from "../../messaging/team-chat/team-chat-tools.js";
 import { BROADCAST_TEAM_CHAT_REPLY } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import type * as ModelVisionModule from "../../models/model-vision.js";
-import type { RunContext } from "../assembly/run-context.js";
 import {
   GROUP_UNADDRESSED_REPLY_GUIDANCE,
   messagesModeReplyGuidance,
@@ -30,7 +28,6 @@ import { PEER_NOTHING_NEW_REPLY } from "../assembly/silent-reply.js";
 import type * as RunNotificationsModule from "../lifecycle/run-notifications.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
 import { userProgressClientNonce } from "../lifecycle/user-progress.js";
-import type { ToolCall } from "../tools/run-tool-gate.js";
 import { createJobReconciler } from "../wakeups/job-reconciler.js";
 import { createRunExecutor } from "./executor.js";
 
@@ -46,26 +43,6 @@ vi.mock("../../models/model-vision.js", async (importOriginal) => ({
   ...(await importOriginal<typeof ModelVisionModule>()),
   modelAcceptsImageInput: () => vision.seesImages,
 }));
-
-const teamChat = vi.hoisted(() => ({ offered: false, earlierBroadcast: false }));
-vi.mock("../../messaging/team-chat/team-chat-tools.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof TeamChatToolsModule>();
-  return {
-    ...actual,
-    teamChatRunCapabilities: async () => ({
-      broadcastReply: teamChat.offered,
-      messageLinks: false,
-      deleteOwnMessage: false,
-    }),
-    teamChatTools: {
-      ...actual.teamChatTools,
-      [BROADCAST_TEAM_CHAT_REPLY]: async (ctx: RunContext, call: ToolCall) => {
-        ctx.state.teamChatBroadcastSent = true;
-        return call.finish({ ok: true, message_id: "out-1" });
-      },
-    },
-  };
-});
 
 vi.mock("../lifecycle/run-notifications.js", async (importOriginal) => ({
   ...(await importOriginal<typeof RunNotificationsModule>()),
@@ -128,6 +105,11 @@ async function runTurn(
     repliesToRequest?: boolean;
     /** The run is in the bot's own chat, where a delegated request's answer can stay quiet. */
     ownThread?: boolean;
+    /**
+     * The run answers a team chat thread through a stub chat app that accepts `sends` posts
+     * (all by default); `earlierBroadcast` is a broadcast an attempt before a restart sent.
+     */
+    teamChat?: { sends?: number; earlierBroadcast?: boolean };
   } = {},
 ) {
   vi.mocked(loadBotMessageContext).mockResolvedValue({
@@ -194,6 +176,26 @@ async function runTurn(
   });
   const messages: { blocks: MessageBlock[] }[] = [];
   const savedEvents: AppendEventInput[] = [];
+  const teamChatConversation = options.teamChat
+    ? { id: "conv-1", provider: "team", conversationId: "team:C1", thread: { id: run.threadId } }
+    : null;
+  const teamChatPosts: { id: string; idempotencyKey: string; providerHandle: string }[] = [];
+  let teamChatSendsLeft = options.teamChat?.sends ?? Number.POSITIVE_INFINITY;
+  const teamChatSurface = {
+    platforms: () => [
+      {
+        provider: "team",
+        capabilities: { direct: true, groups: true, receipt: null, broadcastReply: true },
+        // Parts of at most 10 characters, so a longer reply splits.
+        outbound: { split: (body: string) => body.match(/.{1,10}/g) ?? [] },
+      },
+    ],
+    sendToThread: vi.fn(async () => {
+      if (teamChatSendsLeft <= 0) throw new Error("chat app unavailable");
+      teamChatSendsLeft -= 1;
+      return { handle: "2.001" };
+    }),
+  };
   let failMessage = options.failMessageOnce;
   const prisma = {
     space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
@@ -245,8 +247,10 @@ async function runTurn(
         nextMessageSeq: messages.length + 1,
         nextEventSeq: savedEvents.length + 1,
       })),
+      findUnique: vi.fn(async () => ({ externalConversationId: teamChatConversation?.id ?? null })),
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.threadId,
+        externalConversationId: teamChatConversation?.id ?? null,
         botId: options.ownThread ? run.botId : null,
         groupId: options.group ? "group-1" : null,
         historyCompactionSummary: null,
@@ -340,8 +344,36 @@ async function runTurn(
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },
     scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
+    externalConversation: {
+      findFirst: vi.fn(async () => teamChatConversation),
+      findUnique: vi.fn(async () => null),
+    },
+    externalMessage: {
+      findFirst: vi.fn(async () =>
+        teamChatConversation
+          ? {
+              id: "external-1",
+              providerEventId: "1.001",
+              replyThreadId: "1.001",
+              kind: "mention",
+              senderId: "member-1",
+              senderIsBot: false,
+            }
+          : null,
+      ),
+    },
+    messagingOutbound: {
+      findMany: vi.fn(async ({ where }: { where: { idempotencyKey: { in: string[] } } }) =>
+        teamChatPosts.filter((post) => where.idempotencyKey.in.includes(post.idempotencyKey)),
+      ),
+      upsert: vi.fn(async ({ create }: { create: { idempotencyKey: string } }) => {
+        const post = { id: `out-${teamChatPosts.length + 1}`, providerHandle: "2.001", ...create };
+        teamChatPosts.push(post);
+        return post;
+      }),
+    },
     externalEffect: {
-      count: vi.fn(async () => (teamChat.earlierBroadcast ? 1 : 0)),
+      count: vi.fn(async () => (options.teamChat?.earlierBroadcast ? 1 : 0)),
       findMany: vi.fn(async () => []),
       findFirst: vi.fn(async () => null),
       findUnique: vi.fn(async () => null),
@@ -411,6 +443,9 @@ async function runTurn(
     jobs,
     messagingDelivery,
     secrets,
+    ...(options.teamChat
+      ? { messaging: { hasIdentity: async () => false, surface: teamChatSurface } }
+      : {}),
     ...(options.graphical
       ? {
           browser: {
@@ -440,6 +475,7 @@ async function runTurn(
     runtimeRun,
     run,
     messagingDelivery,
+    teamChatSurface,
   };
 }
 
@@ -2058,47 +2094,55 @@ describe("a stray NO_RESPONSE on runs that must reply", () => {
     },
   );
 
-  it("ends silently on the sentinel after the run shared its answer to the channel", async () => {
-    teamChat.offered = true;
-    try {
-      const { finalizeRun, append } = await runTurn("", false, undefined, [], "fyi", {
+  const broadcastThenSentinel = (message: string): AgentRuntimeEvent[] => [
+    { type: "tool", name: BROADCAST_TEAM_CHAT_REPLY, args: { message }, executionId: "call-1" },
+    { type: "text", text: "NO_RESPONSE" },
+    { type: "done", text: "NO_RESPONSE" },
+  ];
+  const streamedSentinel = (append: Awaited<ReturnType<typeof runTurn>>["append"]) =>
+    JSON.stringify(
+      append.mock.calls.map(([event]) => event).filter((event) => event.type === "thread.progress"),
+    ).includes("NO_RESPONSE");
+
+  it.each([
+    ["shared its answer to the channel", "Shipped", undefined, 1],
+    [
+      "shared the first part of its answer before a later part failed",
+      "Shipped it all today",
+      1,
+      2,
+    ],
+  ])("ends silently on the sentinel after the run %s", async (_label, message, sends, posts) => {
+    const { finalizeRun, append, teamChatSurface } = await runTurn(
+      "",
+      false,
+      undefined,
+      [],
+      "fyi",
+      {
+        trigger: "messaging",
+        directChat: true,
         executeTools: true,
-        runtimeEvents: [
-          {
-            type: "tool",
-            name: BROADCAST_TEAM_CHAT_REPLY,
-            args: { message: "Shipped" },
-            executionId: "call-1",
-          },
-          { type: "text", text: "NO_RESPONSE" },
-          { type: "done", text: "NO_RESPONSE" },
-        ],
-      });
-      expect(savedText(finalizeRun)).toBe("");
-      const progress = append.mock.calls
-        .map(([event]) => event)
-        .filter((event) => event.type === "thread.progress");
-      expect(JSON.stringify(progress)).not.toContain("NO_RESPONSE");
-    } finally {
-      teamChat.offered = false;
-    }
+        teamChat: { sends },
+        runtimeEvents: broadcastThenSentinel(message),
+      },
+    );
+    expect(teamChatSurface.sendToThread).toHaveBeenCalledTimes(posts);
+    expect(savedText(finalizeRun)).toBe("");
+    expect(streamedSentinel(append)).toBe(false);
   });
 
   it("ends silently on the sentinel when an attempt before a restart shared the answer", async () => {
-    teamChat.earlierBroadcast = true;
-    try {
-      const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
-        trigger: "messaging",
-        directChat: true,
-        runtimeEvents: [
-          { type: "text", text: "NO_RESPONSE" },
-          { type: "done", text: "NO_RESPONSE" },
-        ],
-      });
-      expect(savedText(finalizeRun)).toBe("");
-    } finally {
-      teamChat.earlierBroadcast = false;
-    }
+    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      trigger: "messaging",
+      directChat: true,
+      teamChat: { earlierBroadcast: true },
+      runtimeEvents: [
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "done", text: "NO_RESPONSE" },
+      ],
+    });
+    expect(savedText(finalizeRun)).toBe("");
   });
 
   it("leaves a sentinel-only user reply as it is today", async () => {

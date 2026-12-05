@@ -341,6 +341,39 @@ describe("Slack thread broadcasts, links and deletes", () => {
       ]);
     }));
 
+  it("resolves mentions and emoji in a broadcast as in any reply, and shares only that post", () =>
+    withSurface(async (surface) => {
+      // A message from alice teaches the adapter her user id.
+      slack.results["users.info"] = { ok: true, user: { name: "alice", real_name: "alice" } };
+      surface.onInbound(async () => undefined);
+      await surface.handleWebhook("slack", mentionWebhook());
+      slack.requests.length = 0;
+
+      await Promise.all([
+        surface.sendToThread(
+          {
+            threadId: "slack:CTEST:1700000000.000001",
+            body: "@alice shipped {{emoji:rocket}}",
+            broadcastToChannel: true,
+          },
+          context,
+        ),
+        surface.sendToThread(
+          { threadId: "slack:CTEST:1700000000.000001", body: "In the thread only" },
+          context,
+        ),
+      ]);
+      const posts = requests("chat.postMessage").map((request) => request.params);
+      expect(posts).toHaveLength(2);
+      expect(posts.find((post) => post.markdown_text?.includes("shipped"))).toMatchObject({
+        reply_broadcast: "true",
+        markdown_text: "<@USENDER> shipped :rocket:",
+      });
+      expect(posts.find((post) => post.markdown_text === "In the thread only")).not.toHaveProperty(
+        "reply_broadcast",
+      );
+    }));
+
   it.each([
     ["a message outside a thread", { threadId: "slack:CTEST:" }],
     [

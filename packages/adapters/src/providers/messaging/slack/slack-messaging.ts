@@ -1,5 +1,6 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { replaceBareMentions } from "@chat-adapter/shared";
-import type { SlackAdapter, SlackFormatConverter } from "@chat-adapter/slack";
+import type { SlackAdapter } from "@chat-adapter/slack";
 import type {
   MessagingCapabilities,
   MessagingInboundMessage,
@@ -56,10 +57,20 @@ export const slackMessaging = defineMessagingPlatform({
         timeout: MESSAGING_SEND_TIMEOUT_MS,
       },
     };
-    let loaded: { slack: SlackAdapter; format: SlackFormatConverter } | undefined;
+    let loaded: SlackAdapter | undefined;
+    // Set while a post should also show in the channel; the adapter has no option for it.
+    const broadcastReply = new AsyncLocalStorage<boolean>();
     const adapter = lazyChatAdapter("slack", async () => {
-      const { createSlackAdapter, SlackFormatConverter } = await import("@chat-adapter/slack");
+      const { createSlackAdapter } = await import("@chat-adapter/slack");
       const slack = createSlackAdapter(config);
+      // The adapter posts through this client, whichever workspace token it resolves.
+      const { chat } = (slack as unknown as { _client: Pick<SlackAdapter["client"], "chat"> })
+        ._client;
+      const postMessage = chat.postMessage.bind(chat);
+      chat.postMessage = ((args: Parameters<typeof postMessage>[0]) =>
+        postMessage(
+          broadcastReply.getStore() ? ({ ...args, reply_broadcast: true } as typeof args) : args,
+        )) as typeof chat.postMessage;
       boundInboundMarkdown(slack);
       // Slack's reactions.add fails with already_reacted when a replayed inbound reacts twice.
       const addReaction = slack.addReaction.bind(slack);
@@ -78,7 +89,7 @@ export const slackMessaging = defineMessagingPlatform({
           });
         },
       } satisfies Pick<Adapter, "addReaction" | "deleteMessage">);
-      loaded = { slack, format: new SlackFormatConverter() };
+      loaded = slack;
       return slack;
     });
     // The surface initializes the adapter before calling these.
@@ -97,23 +108,16 @@ export const slackMessaging = defineMessagingPlatform({
         error instanceof SlackRequestError ||
         SLACK_PERMANENT_ERRORS.has(slackPlatformError(error) ?? ""),
       postBroadcast: async (threadId, message) => {
-        const { slack, format } = slackClient();
-        const { channel, threadTs } = slack.decodeThreadId(threadId);
-        if (!threadTs) throw new SlackRequestError("Only a thread reply can be broadcast");
-        const result = await slack.client.chat.postMessage({
-          token: env.slackBotToken,
-          channel,
-          thread_ts: threadTs,
-          reply_broadcast: true,
-          ...format.toSlackPayload(message),
-          unfurl_links: false,
-          unfurl_media: false,
-        });
-        return { id: typeof result.ts === "string" ? result.ts : "" };
+        const slack = slackClient();
+        if (!slack.decodeThreadId(threadId).threadTs)
+          throw new SlackRequestError("Only a thread reply can be broadcast");
+        // The adapter's own post resolves mentions and formats the message as any reply.
+        const sent = await broadcastReply.run(true, () => slack.postMessage(threadId, message));
+        return { id: typeof sent.id === "string" ? sent.id : "" };
       },
       getMessageLink: async (threadId, handle) => {
         if (!SLACK_MESSAGE_TS_RE.test(handle)) return null;
-        const { slack } = slackClient();
+        const slack = slackClient();
         const { channel } = slack.decodeThreadId(threadId);
         const result = await slack.client.chat
           .getPermalink({ token: env.slackBotToken, channel, message_ts: handle })

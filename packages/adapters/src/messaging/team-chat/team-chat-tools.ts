@@ -30,8 +30,10 @@ export function teamChatBroadcastKeyPrefix(conversationId: string, runId?: strin
 const EXTERNAL_MESSAGE_KEY = /^external-message:([^:]+)/;
 /** Replies a run recorded under its own id: a broadcast, or a delegated run's answer. */
 const RUN_REPLY_KEY = /^(?:team-chat-broadcast:[^:]+|team-chat-run):([^:]+)/;
-/** How many of the bot's latest sent messages a lookup reads. */
+/** How many of the bot's sent messages one lookup page reads. */
 const RECENT_SENT_LIMIT = 50;
+/** How many pages a search for the bot's latest eligible post reads before giving up. */
+const MAX_SENT_SCAN_PAGES = 20;
 
 type Conversation = {
   id: string;
@@ -145,6 +147,9 @@ function channelWhere(conversation: Conversation) {
   return { OR: [{ threadId: channel }, { threadId: { startsWith: `${channel}:` } }] };
 }
 
+type SentCursor = { createdAt: Date; id: string };
+type SentFilter = { messageId?: string; threadId?: string; keyStem?: string };
+
 type SentMessage = {
   id: string;
   idempotencyKey: string;
@@ -161,10 +166,20 @@ type SentMessage = {
 async function ownSentMessages(
   prisma: PrismaClient,
   conversation: Conversation,
-  where: { messageId?: string; threadId?: string } = {},
+  where: SentFilter = {},
 ): Promise<SentMessage[]> {
+  return (await sentPage(prisma, conversation, where)).rows;
+}
+
+/** One page of the bot's sent messages here, and where the next page starts when there is one. */
+async function sentPage(
+  prisma: PrismaClient,
+  conversation: Conversation,
+  where: SentFilter,
+  before?: SentCursor,
+): Promise<{ rows: SentMessage[]; next: SentCursor | null }> {
   const channel = channelWhere(conversation);
-  if (!channel) return [];
+  if (!channel) return { rows: [], next: null };
   const candidates = await prisma.messagingOutbound.findMany({
     where: {
       ...(where.threadId ? { threadId: where.threadId } : {}),
@@ -175,6 +190,26 @@ async function ownSentMessages(
         // A post is named by its own id or by the chat message it delivered.
         ...(where.messageId
           ? [{ OR: [{ id: where.messageId }, { sourceMessageId: where.messageId }] }]
+          : []),
+        ...(where.keyStem
+          ? [
+              {
+                OR: [
+                  { idempotencyKey: where.keyStem },
+                  { idempotencyKey: { startsWith: `${where.keyStem}:` } },
+                ],
+              },
+            ]
+          : []),
+        ...(before
+          ? [
+              {
+                OR: [
+                  { createdAt: { lt: before.createdAt } },
+                  { createdAt: before.createdAt, id: { lt: before.id } },
+                ],
+              },
+            ]
           : []),
         { providerHandle: { not: null } },
         { providerHandle: { not: "" } },
@@ -188,8 +223,14 @@ async function ownSentMessages(
       threadId: true,
       providerHandle: true,
       sourceMessageId: true,
+      createdAt: true,
     },
   });
+  const last = candidates.at(-1);
+  const next =
+    candidates.length === RECENT_SENT_LIMIT && last
+      ? { createdAt: last.createdAt, id: last.id }
+      : null;
   const sourceIds = [...new Set(candidates.flatMap((row) => row.sourceMessageId ?? []))];
   const externalIds = [
     ...new Set(
@@ -213,7 +254,7 @@ async function ownSentMessages(
   const threadMessages = new Set(inThread.map((row) => row.id));
   const conversationMessages = new Set(inConversation.map((row) => row.id));
   const broadcast = teamChatBroadcastKeyPrefix(conversation.id);
-  return candidates.flatMap(({ threadId, providerHandle, ...row }) =>
+  const rows = candidates.flatMap(({ threadId, providerHandle, createdAt: _, ...row }) =>
     threadId &&
     providerHandle &&
     ((row.sourceMessageId && threadMessages.has(row.sourceMessageId)) ||
@@ -222,6 +263,36 @@ async function ownSentMessages(
       ? [{ ...row, threadId, providerHandle }]
       : [],
   );
+  return { rows, next };
+}
+
+/**
+ * Every part of the bot's newest reply here that `eligible` keeps, paging back past newer posts
+ * it does not, up to a bound. Empty when none is found.
+ */
+async function latestReply(
+  prisma: PrismaClient,
+  conversation: Conversation,
+  where: SentFilter,
+  eligible: (rows: SentMessage[]) => Promise<SentMessage[]>,
+): Promise<SentMessage[]> {
+  let before: SentCursor | undefined;
+  for (let page = 0; page < MAX_SENT_SCAN_PAGES; page += 1) {
+    const { rows, next } = await sentPage(prisma, conversation, where, before);
+    const [match] = await eligible(rows);
+    if (match) {
+      // Its parts may straddle a page, so they are read together.
+      const keyStem = /^(.*):\d+$/.exec(match.idempotencyKey)?.[1] ?? match.idempotencyKey;
+      const parts = await ownSentMessages(prisma, conversation, {
+        threadId: match.threadId,
+        keyStem,
+      });
+      return replyParts(parts, match);
+    }
+    if (!next) break;
+    before = next;
+  }
+  return [];
 }
 
 /**
@@ -313,6 +384,8 @@ async function broadcastReply(ctx: RunContext, call: ToolCall) {
       })
     ).map((row) => [row.idempotencyKey, row]),
   );
+  // The reply shows in the channel once its first part is out, even if a later part fails.
+  if (sent.has(key)) ctx.state.teamChatBroadcastSent = true;
   // Each part is recorded once it is out, so a retried call sends only what is missing, and
   // only the first part shows in the channel.
   for (const [index, body] of parts.entries()) {
@@ -357,9 +430,9 @@ async function broadcastReply(ctx: RunContext, call: ToolCall) {
       select: { id: true, idempotencyKey: true, providerHandle: true },
     });
     sent.set(idempotencyKey, row);
+    if (index === 0) ctx.state.teamChatBroadcastSent = true;
   }
   const first = sent.get(key)!;
-  ctx.state.teamChatBroadcastSent = true;
   const permalink =
     scope.capabilities.messageLinks && first.providerHandle && !ctx.context.signal.aborted
       ? // The reply is out; a missing link never fails it.
@@ -494,12 +567,9 @@ async function deleteMessage(ctx: RunContext, call: ToolCall) {
       waking?.replyThreadId &&
       resolveMessagingThreadId(conversation.conversationId, waking.replyThreadId);
     const inThread = replyThread
-      ? await mine(await ownSentMessages(prisma, conversation, { threadId: replyThread }))
+      ? await latestReply(prisma, conversation, { threadId: replyThread }, mine)
       : [];
-    const rows = inThread.length
-      ? inThread
-      : await mine(await ownSentMessages(prisma, conversation));
-    targets = rows[0] ? replyParts(rows, rows[0]) : [];
+    targets = inThread.length ? inThread : await latestReply(prisma, conversation, {}, mine);
   }
   if (!targets.length)
     return call.finish({ error: "No message you sent in this conversation matches." });

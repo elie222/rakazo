@@ -13,21 +13,39 @@ import {
 type Row = Record<string, unknown>;
 type Where = Record<string, unknown>;
 
-/** Prisma's filters this module uses: equals, in, not, startsWith, OR and AND. */
+/** Prisma's filters this module uses: equals, in, not, lt, startsWith, OR and AND. */
 function matches(row: Row, where: Where = {}): boolean {
   return Object.entries(where).every(([key, condition]) => {
     if (key === "OR") return (condition as Where[]).some((part) => matches(row, part));
     if (key === "AND") return (condition as Where[]).every((part) => matches(row, part));
     const value = row[key];
+    if (condition instanceof Date) return value instanceof Date && +value === +condition;
     if (condition === null || typeof condition !== "object") return value === condition;
     return Object.entries(condition).every(([op, operand]) =>
       op === "in"
         ? (operand as unknown[]).includes(value)
         : op === "not"
           ? value !== operand
-          : op === "startsWith" && typeof value === "string" && value.startsWith(String(operand)),
+          : op === "lt"
+            ? (value as Date | string) < (operand as Date | string)
+            : op === "startsWith" && typeof value === "string" && value.startsWith(String(operand)),
     );
   });
+}
+
+/** Newest first by createdAt, then id, as the module orders sent messages. */
+function newestFirst(a: Row, b: Row): number {
+  return (
+    +(b.createdAt as Date) - +(a.createdAt as Date) || String(b.id).localeCompare(String(a.id))
+  );
+}
+
+/** Each sent row is a millisecond newer than the one before it. */
+let clock: number;
+
+function tick(): Date {
+  clock += 1;
+  return new Date(clock);
 }
 
 const conversations: Row[] = [
@@ -83,6 +101,7 @@ function received(overrides: Row): Row {
 
 function sent(overrides: Row): Row {
   return {
+    createdAt: tick(),
     kind: "team",
     status: "sent",
     threadId: "slack:C1:1.001",
@@ -122,12 +141,19 @@ const prisma = {
     },
   },
   messagingOutbound: {
-    findMany: async ({ where }: { where: Where }) =>
-      outbound.filter((row) => matches(row, where)).toReversed(),
+    findMany: async ({ where, take }: { where: Where; take?: number }) =>
+      outbound
+        .filter((row) => matches(row, where))
+        .sort(newestFirst)
+        .slice(0, take ?? outbound.length),
     upsert: async ({ where, create }: { where: { idempotencyKey: string }; create: Row }) => {
       const existing = outbound.find((row) => row.idempotencyKey === where.idempotencyKey);
       if (existing) return existing;
-      const row = { id: `out-${outbound.length + 1}`, ...create };
+      const row = {
+        id: `out-${outbound.length + 1}`,
+        createdAt: tick(),
+        ...create,
+      };
       outbound.push(row);
       return row;
     },
@@ -213,6 +239,7 @@ let runAbort: AbortController;
 const NOT_YOURS = "Only the person this post was written for or the bot's owner can delete it.";
 
 beforeEach(() => {
+  clock = 0;
   claimOrReturn.mockReset();
   secrets = [];
   runAbort = new AbortController();
@@ -354,10 +381,21 @@ describe(BROADCAST_TEAM_CHAT_REPLY, () => {
 
   it("posts nothing more once the run is cancelled", async () => {
     afterCall = () => runAbort.abort();
+    const state: Record<string, unknown> = {};
     expect(
-      await call(BROADCAST_TEAM_CHAT_REPLY, { message: "Shipped it all today" }),
+      await call(BROADCAST_TEAM_CHAT_REPLY, { message: "Shipped it all today" }, { state }),
     ).toMatchObject({ ok: true, partial: true });
     expect(sends).toHaveLength(1);
+    expect(state.teamChatBroadcastSent).toBe(true);
+  });
+
+  it("marks the run answered once the first part is out, though a later part fails", async () => {
+    failAfter.send = 1;
+    const state: Record<string, unknown> = {};
+    expect(
+      await call(BROADCAST_TEAM_CHAT_REPLY, { message: "Shipped it all today" }, { state }),
+    ).toMatchObject({ ok: true, partial: true });
+    expect(state.teamChatBroadcastSent).toBe(true);
   });
 
   it("refuses where the chat app cannot share a thread reply", async () => {
@@ -550,5 +588,25 @@ describe(DELETE_TEAM_CHAT_MESSAGE, () => {
       ok: true,
       deleted_count: 1,
     });
+  });
+
+  it.each([
+    ["with its parts split across a page", 49],
+    ["behind a full page of newer posts", 60],
+  ])("finds a requester's reply %s, and deletes every part", async (_label, newer) => {
+    for (let index = 0; index < newer; index += 1)
+      outbound.push(
+        sent({
+          id: `out-noise-${index}`,
+          idempotencyKey: `external-message:em-2:${index + 2}`,
+          providerHandle: `5.${index}`,
+          sourceMessageId: "reply-2",
+        }),
+      );
+    expect(await call(DELETE_TEAM_CHAT_MESSAGE, {}, { owner: false })).toEqual({
+      ok: true,
+      deleted_count: 2,
+    });
+    expect(deleted.map(([, handle]) => handle)).toEqual(["3.003", "3.002"]);
   });
 });
