@@ -53,6 +53,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "request_takeover",
   "run_subagent",
   "task_catalog",
+  "search_memory",
   "recall_memory",
   "reflect_memory",
   "schedule_list",
@@ -287,6 +288,7 @@ export function selectBuiltinToolsForRun(options: {
           !SKILL_TOOL_NAMES.has(tool.name) &&
           ![
             "remember",
+            "search_memory",
             "delete_shared_memory",
             "remove_mcp_server",
             "save_memory",

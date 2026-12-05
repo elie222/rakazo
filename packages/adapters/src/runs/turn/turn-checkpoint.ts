@@ -42,6 +42,8 @@ export interface TurnCheckpoint {
   ownInstructionsBaseline?: string;
   /** The origins each call's results came from (see RunState.resultOrigins). */
   resultOrigins?: [executionId: string, origins: string[]][];
+  /** MemoryEntry database ids already seen in prompt or search_memory before pause. */
+  seenMemoryEntryIds?: string[];
   /** See RunState.markedOutsideContent; absent on checkpoints that predate it. */
   markedOutsideContent?: boolean;
   /** Executor-assigned occurrences include canonical arguments and the paused call. */

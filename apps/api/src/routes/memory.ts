@@ -2,17 +2,21 @@ import { ORPCError } from "@orpc/server";
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import {
   buildAgentMemoryPrompt,
+  buildAgentMemoryPromptFromSnapshot,
   isScratchpadStatus,
   latestEndedDate,
   listScratchpadItems,
   mapScratchpadItem,
   memoryProviderDescriptors,
   readAgentMemory,
+  resolveMemoryEntryStore,
+  userMemoryDate,
 } from "@rakazo/adapters";
 import type { Actor, SettingsScope } from "@rakazo/contracts";
 import { isDeletableMemoryDocument } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { accountPreferencesChangesScope, IsolationError } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import {
   disconnectMemoryProvider,
   persistMemoryProviderConfig,
@@ -32,6 +36,23 @@ export function memoryRoutes(ctx: RouterContext) {
   return {
     memory: {
       list: authed.memory.list.handler(async ({ context, input }) => {
+        const memoryEntries = resolveMemoryEntryStore(deps);
+        if (memoryEntries) {
+          if (input.scope !== "user" && input.botId) {
+            await bestEffort(
+              "sync bot memory entries on list",
+              memoryEntries.ensureSynced("bot", input.botId, {
+                spaceId: context.actor.spaceId,
+              }),
+            );
+          }
+          if (input.scope !== "bot") {
+            await bestEffort(
+              "sync shared memory entries on list",
+              memoryEntries.ensureSynced("user", null, { spaceId: context.actor.spaceId }),
+            );
+          }
+        }
         const docs = await deps.prisma.memoryDocument.findMany({
           where: {
             spaceId: context.actor.spaceId,
@@ -51,6 +72,19 @@ export function memoryRoutes(ctx: RouterContext) {
       }),
       budget: authed.memory.budget.handler(async ({ context, input }) => {
         await repos.getBot(context.actor, input.botId);
+        const memoryEntries = resolveMemoryEntryStore(deps);
+        if (memoryEntries) {
+          const now = new Date();
+          const today = await userMemoryDate(deps.prisma, context.actor.userId, now);
+          const snapshot = await memoryEntries.loadPromptState({
+            spaceId: context.actor.spaceId,
+            botId: input.botId,
+            today,
+            endedBefore: latestEndedDate(now),
+            now,
+          });
+          return buildAgentMemoryPromptFromSnapshot(snapshot).plan;
+        }
         // Read through the store a run uses, so the numbers match what the bot receives.
         const documents = await readAgentMemory(
           deps.memory,
@@ -98,14 +132,49 @@ export function memoryRoutes(ctx: RouterContext) {
             }
             throw error;
           });
+        let updatedAt = new Date();
+        let responseContent = updated.content;
+        let responseRevision = updated.revision;
+        const memoryEntries = resolveMemoryEntryStore(deps);
+        if (memoryEntries) {
+          await bestEffort(
+            "sync memory document entries",
+            (async () => {
+              const refreshed = await deps.prisma.memoryDocument.findFirst({
+                where: { id: updated.id, spaceId: context.actor.spaceId },
+                select: { updatedAt: true },
+              });
+              updatedAt = refreshed?.updatedAt ?? updatedAt;
+              await memoryEntries.syncDocumentToEntries({
+                id: updated.id,
+                spaceId: doc.spaceId,
+                userId: doc.userId,
+                botId: doc.botId,
+                scope: doc.scope,
+                path: updated.path,
+                content: updated.content,
+                updatedAt,
+              });
+              const live = await deps.prisma.memoryDocument.findFirst({
+                where: { id: updated.id, spaceId: context.actor.spaceId },
+                select: { content: true, revision: true, updatedAt: true },
+              });
+              if (live && live.revision >= updated.revision) {
+                responseContent = live.content;
+                responseRevision = live.revision;
+                updatedAt = live.updatedAt;
+              }
+            })(),
+          );
+        }
         return {
           id: updated.id,
           scope: doc.scope as "bot" | "user",
           botId: doc.botId,
           path: updated.path,
-          content: updated.content,
-          revision: updated.revision,
-          updatedAt: new Date().toISOString(),
+          content: responseContent,
+          revision: responseRevision,
+          updatedAt: updatedAt.toISOString(),
         };
       }),
       remove: authed.memory.remove.handler(async ({ context, input }) => {
@@ -121,21 +190,32 @@ export function memoryRoutes(ctx: RouterContext) {
             message: `${doc.path} cannot be deleted; edit its content instead.`,
           });
         }
-        await deps.memory.remove(
-          {
+        const memoryEntries = resolveMemoryEntryStore(deps);
+        if (memoryEntries) {
+          await memoryEntries.removeDocumentWithEntries({
             id: doc.id,
-            scope: doc.scope as "bot" | "user",
-            botId: doc.botId ?? undefined,
-            path: doc.path,
-          },
-          {
-            operationId: "mem",
-            traceId: "mem",
             spaceId: context.actor.spaceId,
-            userId: context.actor.userId,
-            signal: new AbortController().signal,
-          },
-        );
+            scope: doc.scope as "bot" | "user",
+            botId: doc.botId,
+            documentPath: doc.path,
+          });
+        } else {
+          await deps.memory.remove(
+            {
+              id: doc.id,
+              scope: doc.scope as "bot" | "user",
+              botId: doc.botId ?? undefined,
+              path: doc.path,
+            },
+            {
+              operationId: "mem",
+              traceId: "mem",
+              spaceId: context.actor.spaceId,
+              userId: context.actor.userId,
+              signal: new AbortController().signal,
+            },
+          );
+        }
         return { ok: true as const };
       }),
       exportMarkdown: authed.memory.exportMarkdown.handler(async ({ context, input }) => {

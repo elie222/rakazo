@@ -52,6 +52,7 @@ describe("built-in tool bridge", () => {
       "schedule_create",
       "schedule_list",
       "search_history",
+      "search_memory",
       "shell",
       "skill_read",
       "update_bot",
@@ -81,8 +82,9 @@ describe("built-in tool bridge", () => {
     // stretch is one routine; find_tool also finds apps and paid services; attach_file says to
     // read a file the bot did not make before sending it; with create_child_routine offered,
     // schedule_create says a job in a teammate's area goes on that teammate; find_tool's name
-    // index lists show_products.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(39_400);
+    // index lists show_products; search_memory is core for cold-memory recall, and remember
+    // carries id/topic/kind/importance for structured entries.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(41_300);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "render_plot",

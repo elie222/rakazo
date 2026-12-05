@@ -1,21 +1,83 @@
 import type { AdapterContext, MemorySnapshot, MemoryStore } from "@rakazo/adapter-kit";
+import type { MemoryPromptBudget } from "@rakazo/contracts";
 import { MEMORY_ARCHIVE_PATH } from "@rakazo/contracts";
+import type { PrismaClient } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { MemoryEntryStore } from "@rakazo/memory";
 import type { MemoryPromptDocument } from "./memory-context.prompt.js";
-import { buildAgentMemoryPrompt } from "./memory-context.prompt.js";
-import { splitEndedEntries } from "./memory-expiry.js";
+import {
+  buildAgentMemoryPrompt,
+  buildAgentMemoryPromptFromSnapshot,
+} from "./memory-context.prompt.js";
+import { latestEndedDate, splitEndedEntries, userMemoryDate } from "./memory-expiry.js";
 import { appendMemoryFact } from "./memory-tools.js";
 
+export interface LoadedAgentMemoryContext {
+  text?: string | undefined;
+  plan: MemoryPromptBudget;
+  seenMemoryEntryIds: string[];
+}
+
+function hasMemoryEntryDelegate(prisma: unknown): prisma is PrismaClient {
+  if (!prisma || typeof prisma !== "object") return false;
+  const candidate = prisma as {
+    memoryEntry?: { findMany?: unknown };
+    memoryDocument?: { findMany?: unknown };
+  };
+  return (
+    typeof candidate.memoryEntry?.findMany === "function" &&
+    typeof candidate.memoryDocument?.findMany === "function"
+  );
+}
+
 /**
- * Renders the bot's and the Space's memory for a run, first moving entries whose end date has
- * passed to each one's archive.
+ * Resolves the active `MemoryEntryStore` when explicitly wired or when a real Prisma
+ * `memoryEntry` delegate is present, returning `undefined` for minimal unit-test mocks.
  */
-export async function loadAgentMemoryContext(
+export function resolveMemoryEntryStore(deps: {
+  memoryEntries?: MemoryEntryStore;
+  prisma?: unknown;
+}): MemoryEntryStore | undefined {
+  if (deps.memoryEntries) return deps.memoryEntries;
+  return hasMemoryEntryDelegate(deps.prisma) ? new MemoryEntryStore(deps.prisma) : undefined;
+}
+
+/**
+ * Renders the bot's and the Space's memory for a run and returns the rendered prompt text,
+ * budget plan, and the `seenMemoryEntryIds` lock set for `remember` edits/removals.
+ */
+export async function loadAgentMemoryContextWithState(
   memory: MemoryStore,
   botId: string,
   context: AdapterContext,
-  options: { today?: string; maxBytes?: number } = {},
-): Promise<string | undefined> {
+  options: {
+    today?: string;
+    endedBefore?: string;
+    now?: Date;
+    maxBytes?: number;
+    memoryEntries?: MemoryEntryStore;
+    prisma?: PrismaClient;
+  } = {},
+): Promise<LoadedAgentMemoryContext> {
+  const memoryEntries =
+    options.memoryEntries ?? resolveMemoryEntryStore({ prisma: options.prisma });
+  if (memoryEntries) {
+    const now = options.now ?? new Date();
+    const today =
+      options.today ??
+      (options.prisma
+        ? await userMemoryDate(options.prisma, context.userId, now)
+        : now.toISOString().slice(0, 10));
+    const endedBefore = options.endedBefore ?? options.today ?? latestEndedDate(now);
+    const snapshot = await memoryEntries.loadPromptState({
+      spaceId: context.spaceId,
+      botId,
+      today,
+      endedBefore,
+      now,
+    });
+    return buildAgentMemoryPromptFromSnapshot(snapshot, options.maxBytes);
+  }
   const stored = await readStoredMemory(memory, botId, context);
   const { today } = options;
   if (today) {
@@ -30,7 +92,31 @@ export async function loadAgentMemoryContext(
       ),
     ]);
   }
-  return buildAgentMemoryPrompt(promptDocuments(stored, options.today), options.maxBytes).text;
+  const { text, plan } = buildAgentMemoryPrompt(
+    promptDocuments(stored, options.today),
+    options.maxBytes,
+  );
+  return { text, plan, seenMemoryEntryIds: [] };
+}
+
+/**
+ * Renders the bot's and the Space's memory for a run, first moving entries whose end date has
+ * passed to each one's archive.
+ */
+export async function loadAgentMemoryContext(
+  memory: MemoryStore,
+  botId: string,
+  context: AdapterContext,
+  options: {
+    today?: string;
+    endedBefore?: string;
+    now?: Date;
+    maxBytes?: number;
+    memoryEntries?: MemoryEntryStore;
+    prisma?: PrismaClient;
+  } = {},
+): Promise<string | undefined> {
+  return (await loadAgentMemoryContextWithState(memory, botId, context, options)).text;
 }
 
 /**

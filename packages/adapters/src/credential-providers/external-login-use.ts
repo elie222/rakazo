@@ -110,6 +110,7 @@ export const NOT_CODE_CAPABLE_TOOLS: ReadonlySet<string> = new Set([
   "forget_secret",
   "save_page",
   "remember",
+  "search_memory",
   "save_shared_memory",
   "delete_shared_memory",
   "remove_mcp_server",

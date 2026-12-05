@@ -1396,6 +1396,263 @@ describe("memory documents", () => {
     await expect(foreign.client.memory.remove({ documentId: "doc-2" })).rejects.toBeTruthy();
     expect(foreign.memory.remove).not.toHaveBeenCalled();
   });
+
+  it("syncs MemoryEntry rows on memory/list, memory/update, memory/remove, and excludes ARCHIVE.md in memory/budget", async () => {
+    const actor = {
+      spaceId: "space-1",
+      userId: "user-1",
+      email: "user@rakazo.test",
+      isDeploymentOwner: true,
+    } satisfies Actor;
+    const now = new Date("2026-06-01T12:00:00Z");
+    const doc = {
+      id: "doc-1",
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      scope: "bot",
+      path: "USER.md",
+      content: "Original line",
+      revision: 1,
+      updatedAt: now,
+    };
+    const ensureSynced = vi.fn(async () => undefined);
+    const syncDocumentToEntries = vi.fn(async () => undefined);
+    const removeDocumentWithEntries = vi.fn(async () => ({ removed: true, count: 1 }));
+    const loadPromptState = vi.fn(async () => ({
+      botL1: [],
+      botL1Bytes: 0,
+      botL1Revision: 1,
+      botL2: [],
+      botL2Bytes: 0,
+      botL2Revision: 0,
+      otherBotDocs: [],
+      sharedL1: [],
+      sharedL1Bytes: 0,
+      sharedL1Revision: 0,
+      otherSharedDocs: [],
+      seenEntryIds: [],
+      coldTopics: [{ topic: "ArchiveTopic", count: 20 }],
+      totalColdCount: 20,
+    }));
+    const deps = {
+      prisma: {
+        bot: {
+          findFirst: vi.fn(async () => ({ id: "bot-1", spaceId: "space-1", archivedAt: null })),
+        },
+        user: { findUnique: vi.fn(async () => ({ timezone: "UTC" })) },
+        memoryDocument: {
+          findMany: vi.fn(async () => [doc]),
+          findFirst: vi.fn(async () => doc),
+        },
+      },
+      memory: {
+        commit: vi.fn(async () => ({
+          id: "doc-1",
+          path: "USER.md",
+          content: "Updated line",
+          revision: 2,
+        })),
+        remove: vi.fn(async () => ({ removed: true })),
+      },
+      memoryEntries: {
+        ensureSynced,
+        syncDocumentToEntries,
+        removeDocumentWithEntries,
+        loadPromptState,
+      },
+      env: { webOrigin: "https://example.test" },
+    } as unknown as RouterDeps;
+    const client = createRouterClient(createRouter(deps), { context: { actor } as never });
+
+    await expect(client.memory.list({ botId: "bot-1" })).resolves.toHaveLength(1);
+    expect(ensureSynced).toHaveBeenCalledWith("bot", "bot-1", { spaceId: "space-1" });
+    expect(ensureSynced).toHaveBeenCalledWith("user", null, { spaceId: "space-1" });
+
+    const budget = await client.memory.budget({ botId: "bot-1" });
+    expect(budget.omitted).toEqual([]);
+    expect(budget.documents).toEqual([]);
+
+    const updatedResult = await client.memory.update({
+      documentId: "doc-1",
+      content: "Updated line",
+      expectedRevision: 1,
+    });
+    expect(updatedResult.revision).toBe(2);
+    expect(syncDocumentToEntries).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "doc-1",
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        scope: "bot",
+        path: "USER.md",
+        content: "Updated line",
+      }),
+    );
+
+    await expect(client.memory.remove({ documentId: "doc-1" })).resolves.toEqual({ ok: true });
+    expect(deps.memory.remove).not.toHaveBeenCalled();
+    expect(removeDocumentWithEntries).toHaveBeenCalledWith({
+      id: "doc-1",
+      spaceId: "space-1",
+      scope: "bot",
+      botId: "bot-1",
+      documentPath: "USER.md",
+    });
+  });
+
+  it("returns live MemoryDocument state when concurrent writes advance revision during memory/update", async () => {
+    const actor = {
+      spaceId: "space-1",
+      userId: "user-1",
+      email: "user@rakazo.test",
+      isDeploymentOwner: true,
+    } satisfies Actor;
+    const t1 = new Date("2026-06-01T12:00:00Z");
+    const t2 = new Date("2026-06-01T12:00:05Z");
+    const findFirst = vi
+      .fn()
+      .mockResolvedValueOnce({
+        id: "doc-1",
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        scope: "bot",
+        path: "MEMORY.md",
+        content: "Original",
+        revision: 1,
+        updatedAt: t1,
+      })
+      .mockResolvedValueOnce({ updatedAt: t1 })
+      .mockResolvedValueOnce({
+        content: "Concurrent live content",
+        revision: 3,
+        updatedAt: t2,
+      });
+    const deps = {
+      prisma: { memoryDocument: { findFirst } },
+      memory: {
+        commit: vi.fn(async () => ({
+          id: "doc-1",
+          path: "MEMORY.md",
+          content: "Stale human edit",
+          revision: 2,
+        })),
+      },
+      memoryEntries: {
+        syncDocumentToEntries: vi.fn(async () => undefined),
+      },
+      env: { webOrigin: "https://example.test" },
+    } as unknown as RouterDeps;
+    const client = createRouterClient(createRouter(deps), { context: { actor } as never });
+
+    const res = await client.memory.update({
+      documentId: "doc-1",
+      content: "Stale human edit",
+      expectedRevision: 1,
+    });
+    expect(res).toMatchObject({
+      id: "doc-1",
+      content: "Concurrent live content",
+      revision: 3,
+      updatedAt: t2.toISOString(),
+    });
+  });
+
+  it("still returns committed memory/update revision when eager entry sync fails transiently", async () => {
+    const actor = {
+      spaceId: "space-1",
+      userId: "user-1",
+      email: "user@rakazo.test",
+      isDeploymentOwner: true,
+    } satisfies Actor;
+    const deps = {
+      prisma: {
+        memoryDocument: {
+          findFirst: vi.fn().mockResolvedValue({
+            id: "doc-1",
+            spaceId: "space-1",
+            userId: "user-1",
+            botId: "bot-1",
+            scope: "bot",
+            path: "USER.md",
+            content: "Old content",
+            revision: 1,
+            updatedAt: new Date("2026-06-01T12:00:00Z"),
+          }),
+        },
+        memoryEntry: {
+          findMany: vi.fn().mockResolvedValue([]),
+        },
+      },
+      memory: {
+        commit: vi.fn(async () => ({
+          id: "doc-1",
+          path: "USER.md",
+          content: "Committed edit",
+          revision: 2,
+        })),
+      },
+      memoryEntries: {
+        syncDocumentToEntries: vi.fn().mockRejectedValue(new Error("transient db error")),
+      },
+      env: { webOrigin: "https://example.test" },
+    } as unknown as RouterDeps;
+    const client = createRouterClient(createRouter(deps), { context: { actor } as never });
+
+    const res = await client.memory.update({
+      documentId: "doc-1",
+      content: "Committed edit",
+      expectedRevision: 1,
+    });
+    expect(res).toMatchObject({
+      id: "doc-1",
+      path: "USER.md",
+      content: "Committed edit",
+      revision: 2,
+    });
+  });
+
+  it("still returns memory/list documents when best-effort lazy sync fails", async () => {
+    const actor = {
+      spaceId: "space-1",
+      userId: "user-1",
+      email: "user@rakazo.test",
+      isDeploymentOwner: true,
+    } satisfies Actor;
+    const deps = {
+      prisma: {
+        memoryDocument: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: "doc-1",
+              scope: "bot",
+              botId: "bot-1",
+              path: "MEMORY.md",
+              content: "# Assistant\n\nStored rule.\n",
+              revision: 3,
+              updatedAt: new Date("2026-06-01T12:00:00Z"),
+            },
+          ]),
+        },
+      },
+      memoryEntries: {
+        ensureSynced: vi.fn().mockRejectedValue(new Error("transient sync failure")),
+      },
+      env: { webOrigin: "https://example.test" },
+    } as unknown as RouterDeps;
+    const client = createRouterClient(createRouter(deps), { context: { actor } as never });
+
+    const list = await client.memory.list({ botId: "bot-1" });
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({
+      id: "doc-1",
+      path: "MEMORY.md",
+      content: "# Assistant\n\nStored rule.\n",
+      revision: 3,
+    });
+  });
 });
 
 describe("a paused Space", () => {

@@ -5,7 +5,7 @@ import {
   loadCurrentRunImageMessages,
   storedMessageBlocks,
 } from "@rakazo/db";
-import { loadAgentMemoryContext } from "../../memory/memory-context.js";
+import { loadAgentMemoryContextWithState } from "../../memory/memory-context.js";
 import { latestEndedDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
 import { PARTIAL_REPLY_NOTE } from "../../messaging/automated-messages.prompt.js";
@@ -281,14 +281,20 @@ export async function loadTurnContext(
           context,
         )
       : Promise.resolve(null);
-  const [discovered, currentTurnImages, memoryContext, scratchpadContext, ticketContext, recalled] =
+  const now = deps.now?.() ?? new Date();
+  const endedBefore = latestEndedDate(now);
+  const [discovered, currentTurnImages, loadedMemory, scratchpadContext, ticketContext, recalled] =
     await Promise.all([
       discoveredPromise,
       loadCurrentTurnImages(deps, turnBlocks, context),
       savedContextHidden
-        ? Promise.resolve("")
-        : loadAgentMemoryContext(deps.memory, bot.id, context, {
-            today: latestEndedDate(deps.now?.() ?? new Date()),
+        ? Promise.resolve(undefined)
+        : loadAgentMemoryContextWithState(deps.memory, bot.id, context, {
+            now,
+            today: endedBefore,
+            endedBefore,
+            memoryEntries: deps.memoryEntries,
+            prisma: deps.prisma,
           }),
       savedContextHidden
         ? Promise.resolve("")
@@ -304,6 +310,8 @@ export async function loadTurnContext(
           }),
       recallPromise,
     ]);
+  const memoryContext = loadedMemory?.text ?? "";
+  const seenMemoryEntryIds = loadedMemory?.seenMemoryEntryIds ?? [];
   const semanticMemoryEnabled = Boolean(semanticMemory) && !savedContextHidden;
   let recalledMemory = "";
   let recallSucceeded = false;
@@ -339,6 +347,7 @@ export async function loadTurnContext(
     discovered,
     currentTurnImages,
     memoryContext,
+    seenMemoryEntryIds,
     scratchpadContext,
     ticketContext,
     semanticMemoryEnabled,

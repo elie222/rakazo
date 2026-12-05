@@ -271,6 +271,8 @@ export interface RunState {
    */
   pageUrlUncertain?: boolean;
   vaultUses: Set<string>;
+  /** MemoryEntry database ids shown in `<durable_memory>`, recalled by `search_memory`, or created this run. */
+  seenMemoryEntryIds?: Set<string>;
   handedOff: boolean;
   terminalCheckpointComplete: boolean;
 }
@@ -597,6 +599,9 @@ export async function saveTurnCheckpoint(
   saved.ownInstructionsBaseline = ctx.state.ownInstructionsBaseline;
   if (ctx.state.resultOrigins)
     saved.resultOrigins = [...ctx.state.resultOrigins].map(([id, origins]) => [id, [...origins]]);
+  if (ctx.state.seenMemoryEntryIds) {
+    saved.seenMemoryEntryIds = [...ctx.state.seenMemoryEntryIds];
+  }
   saved.markedOutsideContent = ctx.state.markedOutsideContent === true;
   if (reply) saved.reply = reply;
   await saveRunTurnCheckpoint(deps.prisma, run, workerId, fence, JSON.stringify(saved));
@@ -723,6 +728,11 @@ export function restoreTurnCheckpointEffects(
       ctx.state.resultOrigins = new Map(
         saved.resultOrigins.map(([id, origins]) => [String(id), new Set(origins.map(String))]),
       );
+    // The restored system prompt carries the memory snapshot it was built from, not newly
+    // loaded hot entries. Checkpoints without a saved list fail closed so edits require search.
+    ctx.state.seenMemoryEntryIds = Array.isArray(saved.seenMemoryEntryIds)
+      ? new Set(saved.seenMemoryEntryIds.map(String))
+      : new Set();
     // A checkpoint that predates the flag cannot say, so it counts.
     ctx.state.markedOutsideContent = saved.markedOutsideContent !== false;
     restoreReply(ctx.state.reply, saved.reply, ctx.runId);

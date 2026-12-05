@@ -316,6 +316,7 @@ export function narrateTool(toolName: string): string | null {
     [/^create_child_routine$/, "scheduling a routine"],
     [/^archive_bot$/, "archiving a bot"],
     [/^remember$/, "writing a memory"],
+    [/^search_memory$/, "searching memory"],
     [/^delete_shared_memory$/, "deleting shared memory"],
     [/^attach_file$/, "attaching a file"],
     [/^request_takeover$/, "asking you to take over"],

@@ -188,6 +188,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
 
   // Memory, files and pages
   memory_documents: bySpace,
+  memory_entries: bySpace,
   memory_revisions: {
     space: `"documentId" IN (SELECT d.id FROM memory_documents d WHERE d."spaceId" = ANY($1))`,
   },

@@ -1105,6 +1105,9 @@ importers:
       '@rakazo/logging':
         specifier: workspace:*
         version: link:../logging
+      '@rakazo/memory':
+        specifier: workspace:*
+        version: link:../memory
       '@rakazo/page-kit':
         specifier: workspace:*
         version: link:../page-kit
@@ -1533,13 +1536,16 @@ importers:
       '@rakazo/adapter-kit':
         specifier: workspace:*
         version: link:../adapter-kit
+      '@rakazo/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@rakazo/core':
+        specifier: workspace:*
+        version: link:../core
       '@rakazo/db':
         specifier: workspace:*
         version: link:../db
     devDependencies:
-      '@rakazo/core':
-        specifier: workspace:*
-        version: link:../core
       typescript:
         specifier: 7.0.2
         version: 7.0.2

@@ -3,6 +3,7 @@ import { agentConnectionTools } from "../../tools/builtin.tool-definition.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
   COMPUTER_TOOL_NAMES,
+  READ_ONLY_AGENT_TOOLS,
   selectBuiltinToolsForRun,
   unavailableBuiltinToolReasons,
 } from "./run-tool-selection.js";
@@ -169,6 +170,19 @@ describe("selectBuiltinToolsForRun", () => {
     expect(shellFor(true, true)).toContain("call computer_observe to open it");
     expect(shellFor(false, true)).toContain("call browser_snapshot,");
     expect(shellFor(false, false)).not.toContain("open a display");
+  });
+
+  it("marks search_memory read-only and hides it on messaging channel runs", () => {
+    expect(READ_ONLY_AGENT_TOOLS.has("search_memory")).toBe(true);
+    const channelTools = selectBuiltinToolsForRun({
+      graphicalToolsAllowed: false,
+      groupId: null,
+      trigger: "user",
+      semanticMemoryEnabled: false,
+      messagingChannelRun: true,
+    }).map((tool) => tool.name);
+    expect(channelTools).not.toContain("search_memory");
+    expect(channelTools).not.toContain("remember");
   });
 
   it("names create_child_routine in schedule_create only for a run with teammates offered it", () => {

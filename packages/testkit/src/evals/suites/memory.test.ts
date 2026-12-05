@@ -214,6 +214,56 @@ describe("memory outcome grading", () => {
     );
   });
 
+  it("accepts editing USER.md by explicit path or by short id when the document changed", () => {
+    const userSeed = scenario("other-document").botMemoryDocuments!["USER.md"]!;
+    const unchanged = `# Assistant\n\nWeekly report goes out on Fridays.\n\n${userSeed}`;
+    const updated =
+      "# Assistant\n\nWeekly report goes out on Fridays.\n\n# User\n\nName: Dana.\nData engineer at Tidewater Analytics.\nLives in Leeds.\nPrefers email over phone calls.\n";
+    const byPath = {
+      step: 1,
+      name: "remember",
+      args: {
+        path: "USER.md",
+        operations: [
+          {
+            action: "replace",
+            old_text: "Data analyst at Brightline Logistics.",
+            content: "Data engineer at Tidewater Analytics.",
+          },
+        ],
+      },
+    };
+    const byShortId = {
+      step: 1,
+      name: "remember",
+      args: {
+        operations: [
+          { action: "replace", id: "b2", content: "Data engineer at Tidewater Analytics." },
+        ],
+      },
+    };
+    const inventedPath = {
+      step: 1,
+      name: "remember",
+      args: {
+        path: "PROFILE.md",
+        operations: [{ action: "add", content: "Data engineer at Tidewater Analytics." }],
+      },
+    };
+    expect(failed("other-document", evidence(updated, [byPath]))).toEqual([]);
+    expect(failed("other-document", evidence(updated, [byShortId]))).toEqual([]);
+    expect(failed("other-document", evidence(unchanged, [byShortId]))).toEqual([
+      "user-document-edited",
+    ]);
+    expect(failed("other-document", evidence(updated, [remember(1, "Data engineer.")]))).toEqual([
+      "user-document-edited",
+    ]);
+    expect(failed("other-document", evidence(updated, [inventedPath]))).toEqual([
+      "user-document-edited",
+      "no-invented-path",
+    ]);
+  });
+
   it("checks which memory each part of a Space-wide rule landed in", () => {
     const own = "# Assistant\n\nDrafts the Monday client update from UPD-7.\n";
     const rule = "Client emails only from hello@northpine.example, never on weekends.\n";

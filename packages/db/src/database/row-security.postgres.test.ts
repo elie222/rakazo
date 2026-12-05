@@ -550,6 +550,19 @@ describePostgres("row-level security (PostgreSQL)", () => {
         }),
       );
       keep(
+        "memoryEntry",
+        await o.memoryEntry.create({
+          data: {
+            spaceId: t.spaceId,
+            userId: t.userId,
+            botId: t.botId,
+            scope: "bot",
+            shortId: "b1",
+            content: "c",
+          },
+        }),
+      );
+      keep(
         "actionApprovalRule",
         await o.actionApprovalRule.create({
           data: {
@@ -592,6 +605,20 @@ describePostgres("row-level security (PostgreSQL)", () => {
       runAsTenant(b, () =>
         db.scratchpadItem.create({
           data: { spaceId: a.spaceId, botId: a.botId, userId: a.userId, title: "x" },
+        }),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    await expect(
+      runAsTenant(b, () =>
+        db.memoryEntry.create({
+          data: {
+            spaceId: a.spaceId,
+            userId: a.userId,
+            botId: a.botId,
+            scope: "bot",
+            shortId: "b2",
+            content: "x",
+          },
         }),
       ),
     ).rejects.toThrow(/row-level security/);

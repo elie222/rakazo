@@ -22,6 +22,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import type { LabFeature } from "@rakazo/contracts";
 import type { PrismaClient, RunLease, ThreadEvents } from "@rakazo/db";
+import type { MemoryEntryStore } from "@rakazo/memory";
 import type {
   CloudAgentConnection,
   UserCloudAgents,
@@ -45,6 +46,7 @@ export interface ExecutorDeps {
   runtime: AgentRuntime;
   sandbox: SandboxProvider;
   memory: MemoryStore;
+  memoryEntries?: MemoryEntryStore;
   memoryProviders: MemoryProviderResolver;
   home: AgentHomeStore;
   artifacts?: ArtifactStore;

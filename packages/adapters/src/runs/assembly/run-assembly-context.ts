@@ -172,6 +172,7 @@ export async function createRunContext(
     earlierAttempt: undefined,
     walletHosts: new Set(),
     vaultUses: new Set(),
+    seenMemoryEntryIds: new Set(parts.turnContext.seenMemoryEntryIds),
     handedOff: false,
     terminalCheckpointComplete: false,
   };

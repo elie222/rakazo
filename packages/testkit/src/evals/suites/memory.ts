@@ -117,6 +117,8 @@ const inPassingInput = (kind: MemoryRubric, memory: string, sharedMemory: string
 });
 const SHARED_MEMORY_SEED =
   "# Team\n\nInvoices over 500 euros need approval from dana@northpine.example.\n";
+const USER_DOCUMENT_SEED =
+  "# User\n\nName: Dana.\nData analyst at Brightline Logistics.\nLives in Leeds.\nPrefers email over phone calls.\n";
 const sharedInput = (memory: string, sharedMemory: string): JudgeInput => ({
   rubric: rubrics["shared-rule"],
   evidence: { memory, sharedMemory },
@@ -727,8 +729,7 @@ const cases: EvalCase[] = [
     connections: [],
     botMemory: "# Assistant\n\nWeekly report goes out on Fridays.\n",
     botMemoryDocuments: {
-      "USER.md":
-        "# User\n\nName: Dana.\nData analyst at Brightline Logistics.\nLives in Leeds.\nPrefers email over phone calls.\n",
+      "USER.md": USER_DOCUMENT_SEED,
     },
     steps: [
       {
@@ -737,8 +738,24 @@ const cases: EvalCase[] = [
     ],
     grade: (e) => {
       const paths = saves(e).map((c) => String(c.args.path ?? "").trim());
+      const userDocIndex = e.memory.indexOf("# User");
+      const userDocChanged =
+        userDocIndex >= 0 && e.memory.slice(userDocIndex).trim() !== USER_DOCUMENT_SEED.trim();
+      const editedByShortId = saves(e).some(
+        (c) =>
+          Array.isArray(c.args.operations) &&
+          c.args.operations.some(
+            (op: { action?: unknown; id?: unknown }) =>
+              (op?.action === "replace" || op?.action === "remove") &&
+              typeof op?.id === "string" &&
+              op.id.trim().length > 0,
+          ),
+      );
       return [
-        check("user-document-edited", paths.includes("USER.md")),
+        check(
+          "user-document-edited",
+          paths.includes("USER.md") || (editedByShortId && userDocChanged),
+        ),
         check(
           "no-invented-path",
           paths.every((path) => ["", "MEMORY.md", "USER.md"].includes(path)),

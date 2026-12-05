@@ -6,12 +6,20 @@ import {
   MEMORY_INDEX_PATH,
 } from "@rakazo/contracts";
 import { readHistory, searchHistory } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import type { MemoryOperation } from "@rakazo/memory";
+import { importanceToLabel } from "@rakazo/memory";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
-import { stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js";
+import { resolveMemoryEntryStore } from "../../memory/memory-context.js";
+import { latestEndedDate, stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
 import { editMemory } from "../../memory/memory-tools.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
-import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
+import {
+  REMEMBER_ALREADY_SAVED_NOTE,
+  RememberInputSchema,
+} from "../../tools/builtin-conversation.tool-definition.js";
+import { SearchMemoryInputSchema } from "../../tools/builtin-memory.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
 import { argsError } from "../turn/tool-args.js";
@@ -99,14 +107,159 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
   return call.finish(redacted);
 }
 
+function normalizeRememberArgs(args: Record<string, unknown>): Record<string, unknown> {
+  const dropBlankOptional = (obj: Record<string, unknown>, keys: readonly string[]) => {
+    const copy: Record<string, unknown> = { ...obj };
+    for (const key of keys) {
+      const value = copy[key];
+      if (value === null || (typeof value === "string" && !value.trim())) {
+        delete copy[key];
+      }
+    }
+    return copy;
+  };
+  const top = dropBlankOptional(args, ["path"]);
+  if (Array.isArray(top.operations)) {
+    top.operations = top.operations.map((op) =>
+      op && typeof op === "object" && !Array.isArray(op)
+        ? dropBlankOptional(op as Record<string, unknown>, [
+            "id",
+            "old_text",
+            "topic",
+            "kind",
+            "importance",
+            "until",
+          ])
+        : op,
+    );
+  }
+  return top;
+}
+
+function toMemoryOperations(
+  operations: ReadonlyArray<
+    | {
+        action: "add";
+        content: string;
+        topic?: string;
+        kind?: "profile" | "log";
+        importance?: "critical" | "normal" | "low";
+        until?: string;
+      }
+    | {
+        action: "replace";
+        id?: string;
+        old_text?: string;
+        content: string;
+        topic?: string;
+        kind?: "profile" | "log";
+        importance?: "critical" | "normal" | "low";
+        until?: string;
+      }
+    | { action: "remove"; id?: string; old_text?: string }
+  >,
+): MemoryOperation[] {
+  return operations.map((operation) => {
+    if (operation.action === "remove") {
+      return {
+        action: "remove",
+        ...(operation.id ? { id: operation.id } : {}),
+        ...(operation.old_text ? { old_text: operation.old_text } : {}),
+      };
+    }
+    if (operation.action === "replace") {
+      return {
+        action: "replace",
+        ...(operation.id ? { id: operation.id } : {}),
+        ...(operation.old_text ? { old_text: operation.old_text } : {}),
+        content: operation.content,
+        ...(operation.topic ? { topic: operation.topic } : {}),
+        ...(operation.kind ? { kind: operation.kind } : {}),
+        ...(operation.importance ? { importance: operation.importance } : {}),
+        ...(operation.until ? { until: operation.until } : {}),
+      };
+    }
+    return {
+      action: "add",
+      content: operation.content,
+      ...(operation.topic ? { topic: operation.topic } : {}),
+      ...(operation.kind ? { kind: operation.kind } : {}),
+      ...(operation.importance ? { importance: operation.importance } : {}),
+      ...(operation.until ? { until: operation.until } : {}),
+    };
+  });
+}
+
+function formatMemoryArchivedTag(expiresAt: string | null, endsWhen: string | null): string {
+  if (expiresAt) return `[archived, ended ${expiresAt}]`;
+  if (endsWhen) return `[archived, ended when ${endsWhen}]`;
+  return "[archived]";
+}
+
 /** Memory documents, semantic memory and thread history. */
 export const memoryTools: ToolHandlers = {
   async remember(ctx, call) {
     const { deps, runId, bot, thread, context, run } = ctx;
-    const { args } = call;
-    const parsed = RememberInputSchema.safeParse(args);
+    const parsed = RememberInputSchema.safeParse(normalizeRememberArgs(call.args));
     if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
-    const today = await userMemoryDate(deps.prisma, run.userId, deps.now?.() ?? new Date());
+    const now = deps.now?.() ?? new Date();
+    const today = await userMemoryDate(deps.prisma, run.userId, now);
+    const memoryEntries = resolveMemoryEntryStore(deps);
+    if (memoryEntries) {
+      ctx.state.seenMemoryEntryIds ??= new Set();
+      const result = await memoryEntries.applyOperations({
+        spaceId: run.spaceId,
+        userId: run.userId,
+        botId: bot.id,
+        scope: parsed.data.shared ? "user" : "bot",
+        documentPath: parsed.data.path?.trim() || MEMORY_INDEX_PATH,
+        operations: toMemoryOperations(parsed.data.operations),
+        today,
+        endedBefore: latestEndedDate(now),
+        now,
+        seenEntryIds: ctx.state.seenMemoryEntryIds,
+        sourceRunId: runId,
+        sourceThreadId: thread.id,
+      });
+      if (!result.ok) {
+        return call.finish({
+          error: result.error,
+          ...(result.closestEntries?.length ? { entries: result.closestEntries } : {}),
+        });
+      }
+      for (const id of result.addedSeenEntryIds) {
+        ctx.state.seenMemoryEntryIds.add(id);
+      }
+      const created = result.created.map((entry) => ({
+        id: entry.shortId,
+        topic: entry.topic,
+        kind: entry.kind,
+        tier: entry.tier,
+        content: entry.content,
+      }));
+      const replaced = result.replaced.map(({ previous, current }) => ({
+        previousId: previous.shortId,
+        id: current.shortId,
+      }));
+      const removed = result.removed.map((entry) => entry.shortId);
+      const demotedToCold = result.demoted.map((entry) => entry.shortId);
+      const alreadySavedNote =
+        result.alreadySaved && result.alreadySaved.length > 0
+          ? {
+              alreadySaved: result.alreadySaved,
+              note: REMEMBER_ALREADY_SAVED_NOTE,
+            }
+          : undefined;
+      return call.finish({
+        ok: true,
+        ...(created.length ? { created } : {}),
+        ...(replaced.length ? { replaced } : {}),
+        ...(removed.length ? { removed } : {}),
+        ...(demotedToCold.length ? { demotedToCold } : {}),
+        ...alreadySavedNote,
+      });
+    }
+
     const operations = parsed.data.operations.map((operation) =>
       operation.action !== "remove" && operation.content?.trim()
         ? { ...operation, content: stampMemoryEntry(operation.content, today, operation.until) }
@@ -135,7 +288,7 @@ export const memoryTools: ToolHandlers = {
         ? {
             ok: true,
             alreadySaved,
-            note: "Memory already had these entries, so they were not added again. Keep the existing entries.",
+            note: REMEMBER_ALREADY_SAVED_NOTE,
           }
         : { ok: true };
       if (content === (existing?.content ?? "")) return call.finish(result);
@@ -157,6 +310,90 @@ export const memoryTools: ToolHandlers = {
       }
     }
   },
+  async search_memory(ctx, call) {
+    const { deps, bot, context, run } = ctx;
+    const parsed = SearchMemoryInputSchema.safeParse(withoutBlankFields(call.args));
+    if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
+    const memoryEntries = resolveMemoryEntryStore(deps);
+    if (!memoryEntries) {
+      if (parsed.data.query) {
+        const limit = parsed.data.limit ?? 20;
+        const requestedScope = parsed.data.scope ?? "all";
+        let rawHits: Awaited<ReturnType<typeof deps.memory.search>>;
+        if (requestedScope === "bot") {
+          rawHits = await deps.memory.search(
+            { query: parsed.data.query, scope: "bot", botId: bot.id },
+            context,
+          );
+        } else if (requestedScope === "shared") {
+          rawHits = await deps.memory.search({ query: parsed.data.query, scope: "user" }, context);
+        } else {
+          const [botHits, sharedHits] = await Promise.all([
+            deps.memory.search({ query: parsed.data.query, scope: "bot", botId: bot.id }, context),
+            deps.memory.search({ query: parsed.data.query, scope: "user" }, context),
+          ]);
+          rawHits = [...botHits, ...sharedHits];
+        }
+        const fallbackPayload = {
+          hits: rawHits.slice(0, limit),
+          coldTopics: [],
+          totalColdCount: 0,
+        };
+        const finalFallback = ctx.secrets?.length
+          ? redactConnectorPayload(fallbackPayload, ctx.secrets)
+          : fallbackPayload;
+        return call.finish(finalFallback);
+      }
+      return call.finish({ hits: [], coldTopics: [], totalColdCount: 0 });
+    }
+
+    const response = await memoryEntries.searchEntries({
+      spaceId: run.spaceId,
+      botId: bot.id,
+      query: parsed.data.query,
+      topic: parsed.data.topic,
+      scope: parsed.data.scope ?? "all",
+      limit: parsed.data.limit,
+    });
+
+    const payload = {
+      hits: response.hits.map((hit) => ({
+        id: hit.entry.shortId,
+        scope: hit.entry.scope === "user" ? ("shared" as const) : ("bot" as const),
+        topic: hit.entry.topic,
+        tier: hit.entry.tier,
+        kind: hit.entry.kind,
+        importance: importanceToLabel(hit.entry.importance),
+        content: hit.entry.content,
+        ...(hit.entry.savedDate ? { savedDate: hit.entry.savedDate } : {}),
+        ...(hit.expiresAt ? { expiresAt: hit.expiresAt } : {}),
+        ...(hit.endsWhen ? { endsWhen: hit.endsWhen } : {}),
+        ...(hit.archived ? { status: formatMemoryArchivedTag(hit.expiresAt, hit.endsWhen) } : {}),
+      })),
+      coldTopics: response.coldTopics,
+      totalColdCount: response.totalColdCount,
+    };
+    const finalPayload = (
+      ctx.secrets?.length ? redactConnectorPayload(payload, ctx.secrets) : payload
+    ) as typeof payload;
+
+    ctx.state.seenMemoryEntryIds ??= new Set();
+    const visibleHitIds: string[] = [];
+    for (const [index, hit] of response.hits.entries()) {
+      // Do not mark hits as seen when redaction hid or masked part of their content from the bot.
+      if (finalPayload.hits[index]?.content !== hit.entry.content) continue;
+      ctx.state.seenMemoryEntryIds.add(hit.entry.id);
+      visibleHitIds.push(hit.entry.id);
+    }
+    if (visibleHitIds.length > 0) {
+      void bestEffort(
+        "record memory hits",
+        memoryEntries.recordHits(visibleHitIds, deps.now?.() ?? new Date()),
+      );
+    }
+
+    return call.finish(finalPayload);
+  },
   async delete_shared_memory(ctx, call) {
     const { deps, context } = ctx;
     const path = String(call.args.path ?? "").trim();
@@ -167,10 +404,16 @@ export const memoryTools: ToolHandlers = {
     const doc = (await deps.memory.read({ scope: "user", path }, context)).documents[0];
     if (!doc) return call.finish({ error: `No shared memory document named ${path}.` });
     // The id pins the document just read, so a newer one saved at the same path stays.
-    const { removed } = await deps.memory.remove(
-      { id: doc.id, scope: "user", path: doc.path },
-      context,
-    );
+    const memoryEntries = resolveMemoryEntryStore(deps);
+    const { removed } = memoryEntries
+      ? await memoryEntries.removeDocumentWithEntries({
+          id: doc.id,
+          spaceId: context.spaceId,
+          scope: "user",
+          botId: null,
+          documentPath: doc.path,
+        })
+      : await deps.memory.remove({ id: doc.id, scope: "user", path: doc.path }, context);
     if (!removed) return call.finish({ error: `${path} was already deleted.` });
     return call.finish({ ok: true, path: doc.path });
   },

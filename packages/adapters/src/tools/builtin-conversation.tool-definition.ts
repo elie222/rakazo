@@ -12,6 +12,7 @@ import {
   SecretHttpRequest,
 } from "@rakazo/contracts";
 import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
+import { normalizeMemoryLine } from "@rakazo/memory";
 import { z } from "zod";
 import { messageUserMaxLength } from "../runs/lifecycle/user-progress.js";
 import { allowPrivateHttpSecretOrigins } from "../secrets/bot-secrets.js";
@@ -19,15 +20,47 @@ import { allowPrivateHttpSecretOrigins } from "../secrets/bot-secrets.js";
 const memoryEntryUntil = z
   .string()
   .optional()
-  .describe(
-    "For an instruction or state the user set for a period: the last date it holds (YYYY-MM-DD) or the event that ends it. Omit for lasting facts.",
-  );
-const memoryEntryOldText = (action: string) =>
-  z
-    .string({ error: `${action} needs old_text, the entry to change.` })
-    .min(1, `${action} needs old_text, the entry to change.`);
+  .describe('End date (YYYY-MM-DD) or end event; pass "none" on replace to clear.');
+export const REMEMBER_ALREADY_SAVED_NOTE =
+  "Memory already had these entries, so they were not added again. Keep the existing entries.";
+const memoryEntryId = z
+  .string()
+  .trim()
+  .min(1)
+  .optional()
+  .describe("Preferred short id (e.g. b2, s1).");
+const memoryEntryOldText = z.string().min(1).optional().describe("Fallback exact entry text.");
+const memoryEntryTopic = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .transform((value) => normalizeMemoryLine(value))
+  .optional()
+  .describe("Short topic label (default General).");
+const memoryEntryKind = z
+  .enum(["profile", "log"])
+  .optional()
+  .describe("profile (lasting) or log (recent dated update).");
+const memoryEntryImportance = z
+  .enum(["critical", "normal", "low"])
+  .optional()
+  .describe("critical (hard rule/safety), normal (default), or low.");
 const replaceContentError =
   "replace needs content, the entry's new text. Use remove to drop an entry.";
+
+function requireIdOrOldText(
+  operation: { action: "replace" | "remove"; id?: string; old_text?: string },
+  ctx: z.RefinementCtx,
+) {
+  if (!operation.id?.trim() && !operation.old_text?.trim()) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["id"],
+      message: `${operation.action} needs id or old_text.`,
+    });
+  }
+}
 
 export const RememberInputSchema = z.object({
   operations: z
@@ -36,18 +69,33 @@ export const RememberInputSchema = z.object({
         z.object({
           action: z.literal("add"),
           content: z.string({ error: "add needs content." }).min(1, "add needs content."),
+          topic: memoryEntryTopic,
+          kind: memoryEntryKind,
+          importance: memoryEntryImportance,
           until: memoryEntryUntil,
         }),
-        z.object({
-          action: z.literal("replace"),
-          old_text: memoryEntryOldText("replace"),
-          content: z
-            .string({ error: replaceContentError })
-            .min(1, replaceContentError)
-            .describe("The entry's new text."),
-          until: memoryEntryUntil,
-        }),
-        z.object({ action: z.literal("remove"), old_text: memoryEntryOldText("remove") }),
+        z
+          .object({
+            action: z.literal("replace"),
+            id: memoryEntryId,
+            old_text: memoryEntryOldText,
+            content: z
+              .string({ error: replaceContentError })
+              .min(1, replaceContentError)
+              .describe("The entry's new text."),
+            topic: memoryEntryTopic,
+            kind: memoryEntryKind,
+            importance: memoryEntryImportance,
+            until: memoryEntryUntil,
+          })
+          .superRefine(requireIdOrOldText),
+        z
+          .object({
+            action: z.literal("remove"),
+            id: memoryEntryId,
+            old_text: memoryEntryOldText,
+          })
+          .superRefine(requireIdOrOldText),
       ]),
     )
     .min(1),
@@ -59,7 +107,7 @@ export const RememberInputSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      "Edit the Space's shared memory, read by every bot here: rules, decisions and facts about the user or team that all bots should follow. Your own role and how you work stay in yours.",
+      "Default false (your own memory). Set true only for rules, decisions, or facts meant for every bot in this Space, or when editing an existing shared (s*) entry. Keep normal user facts, preferences, and your own work in your own memory, never using shared memory as overflow.",
     ),
 });
 
@@ -362,7 +410,7 @@ export const conversationTools: ConnectorTool[] = [
     name: "remember",
     // Read lazily: the limit comes from process.env, which may be filled after import.
     get description() {
-      return `Edit your memory; replace needs old_text and the new content. Each entry is one lasting fact in a short plain sentence, not an instruction to yourself. Record a decision as it now stands, not a dated log of who approved what when; when memory holds such a log, replace all of it with the current state; keep long approved text in a file and its path here. Open loops such as waiting for a reply, task progress, one-off details and promises do not belong; the lasting result of finished work, such as where it was saved, does. Operations apply all or none, and the ${botMemoryMaxBytes() / 1024} KB limit counts only the result, so one call can make room and add: remove what ended or is outdated, merge duplicates, rewrite dated histories as how things now stand, or move detail to a file, rather than abbreviating.`;
+      return `Edit durable memory (your own by default; set shared: true only for Space-wide facts). Replace and remove take short id (e.g. b2, s1) or old_text. Each entry is one lasting fact in a short plain sentence, not an instruction to yourself. Set topic, kind (profile/log), importance (critical/normal/low), and until when temporary. Record a decision as it now stands, not a dated log of who approved what when; when memory holds such a log, replace all of it with the current state. Open loops, task progress, one-off details and promises do not belong; the lasting result of finished work does. Operations apply all or none, and the ${botMemoryMaxBytes() / 1024} KB limit counts only the result, so one call can make room and add: remove what ended or is outdated, merge duplicates, and rewrite dated histories as how things now stand rather than abbreviating. Never offload facts into shared memory or nonexistent file paths; excess lower-priority entries automatically archive to searchable cold memory.`;
     },
     inputSchema: z.toJSONSchema(RememberInputSchema, { io: "input" }),
   },
