@@ -988,7 +988,8 @@ component App
             revision=artifactsRevision, time=time, cards=artifactCards, toggleView=toggleArtifactView, open=openArtifact, back=goBack)
         if e.name == "artifact" and session.signedIn
           ArtifactScreen(entry=e, artifactId=e.params.id, revision=artifactsRevision, time=time, shares=phone,
-            changed=artifactDidChange, back=goBack)
+            gallery=(e.id == artifactGalleryEntry and inbox.spaceId == artifactGallerySpace ? artifactGallery : []),
+            move=moveArtifact, changed=artifactDidChange, back=goBack)
         if e.name == "spaceInvite" and session.signedIn
           SpaceInviteScreen(entry=e, token=e.params.token, joined=inviteJoined, close=goBack)
         if e.name == "organizationInvite" and session.signedIn

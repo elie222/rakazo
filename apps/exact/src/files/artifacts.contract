@@ -8,7 +8,7 @@ use SettingsButton from "../ui/settings.contract"
 use IconButtonContent from "../ui/buttons.contract"
 use LayoutGridIcon from "../ui/icons.contract"
 
-fn artifactNamed(items: ArtifactItem[], id: string): ArtifactItem = match first(items.filter(a => a.id == id)) { case some(a) => a, case none => ArtifactItem(id=id, name="", description="", type="", version=0, versions=0, bot="", at=0) }
+fn artifactNamed(items: ArtifactItem[], id: string): ArtifactItem = match first(items.filter(a => a.id == id)) { case some(a) => a, case none => ArtifactItem(id=id, name="", description="", type="", media=false, version=0, versions=0, bot="", at=0) }
 
 component ArtifactsScreen
   props
@@ -54,6 +54,8 @@ component ArtifactsScreen
     refresh files
   action aim(id: string)
     aimed = id
+  action openFile(id: string)
+    open(id, files.items.filter(file => file.media).map(file => file.id))
   action askDelete
     showModal("delete-artifact")
   action confirmDelete
@@ -105,12 +107,12 @@ component ArtifactsScreen
               testId="artifacts-cards"
               for a in files.items key=a.id
                 ArtifactCard(file=a, bot=(bot == "" ? a.bot : ""), made=formatDate(a.at, time.utcOffset, "medium"),
-                  open=open, aim=aim)
+                  open=openFile, aim=aim)
           else
             column border-radius="radius.card" overflow="hidden" background-color="card" testId="artifacts-rows"
               for a, i in files.items key=a.id
                 ArtifactRow(file=a, bot=(bot == "" ? a.bot : ""), made=formatDate(a.at, time.utcOffset, "medium"),
-                  first=(i == 0), open=open, aim=aim)
+                  first=(i == 0), open=openFile, aim=aim)
           if files.more
             row justify-content="center"
               SettingsButton(label="Load more", kind="secondary", enabled=(not pending(files)), press=more,
@@ -118,7 +120,7 @@ component ArtifactsScreen
           if removeError != "" and not pending(removed)
             text removeError color="destructive" font="-exact-footnote" role="alert" testId="artifacts-remove-error"
       column id="artifact-menu" popover="auto" role="menu" aria-label=target.name
-        button press=open(aimed) popovertarget="artifact-menu" popovertargetaction="hide" testId="artifact-menu-open"
+        button press=openFile(aimed) popovertarget="artifact-menu" popovertargetaction="hide" testId="artifact-menu-open"
           text "Open"
         hr
         button press=askDelete destructive=true popovertarget="artifact-menu" popovertargetaction="hide"
@@ -219,5 +221,17 @@ members App
   derive artifactsRevision = signals.artifacts + artifactsChanged
   action artifactDidChange
     artifactsChanged = artifactsChanged + 1
-  action openArtifact(id: string)
-    nav = push(nav, path("artifact", id))
+  state artifactGallery = []
+  state artifactGalleryEntry = 0
+  state artifactGallerySpace = ""
+  action openArtifact(id: string, media: string[])
+    let opened = push(nav, path("artifact", id))
+    artifactGallery = media.length > 1 and media.includes(id) ? media : []
+    artifactGalleryEntry = top(opened).id
+    artifactGallerySpace = inbox.spaceId
+    nav = opened
+  action moveArtifact(id: string)
+    if top(nav).id == artifactGalleryEntry and artifactGallerySpace == inbox.spaceId and artifactGallery.includes(id)
+      let opened = replace(nav, path("artifact", id))
+      artifactGalleryEntry = top(opened).id
+      nav = opened

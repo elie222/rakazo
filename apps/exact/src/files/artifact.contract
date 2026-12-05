@@ -4,6 +4,7 @@ use Reply, Time from "../shapes.contract"
 use ArtifactShown from "./shapes.contract"
 use SettingsButton from "../ui/settings.contract"
 use MarkdownTable from "../ui/table.contract"
+use IconButton from "../ui/buttons.contract"
 
 component ArtifactScreen
   props
@@ -13,6 +14,8 @@ component ArtifactScreen
     time: Time
     // A phone shares the file, where Open In and Save to Files are; elsewhere it is saved.
     shares: bool
+    gallery: string[]
+    move: action
     changed: action
     back: action
   // The version picked here, "" for the newest.
@@ -21,6 +24,10 @@ component ArtifactScreen
   mutation removed as shape Reply then afterRemove
   derive removeError = match removed { case some(r) => r.error, case none => "" }
   derive copies = shown.preview == "markdown" or shown.preview == "text"
+  derive mediaPosition = gallery.indexOf(artifactId)
+  derive previous = match first(gallery.slice(max(0, mediaPosition - 1), mediaPosition)) { case some(id) => id, case none => "" }
+  derive next = match first(gallery.slice(mediaPosition + 1, mediaPosition + 2)) { case some(id) => id, case none => "" }
+  derive paging = mediaPosition >= 0 and gallery.length > 1 and not pending(removed)
   action pickVersion(v: string)
     versionPick = v
   action reload
@@ -81,19 +88,15 @@ component ArtifactScreen
       else if shown.file == ""
         column flex=1 align-items="center" justify-content="center"
           progress aria-label="Loading…"
-      else if shown.preview == "image"
-        column flex=1 min-height=0 align-items="center" justify-content="center" padding="8px 16px 16px"
-          image shown.file alt=shown.name max-width="100%" max-height="100%" object-fit="contain"
-            border-radius="radius.card" testId="artifact-image"
+      else if shown.preview == "image" or shown.preview == "video"
+        ArtifactMedia(file=shown.file, name=shown.name, video=(shown.preview == "video"),
+          previous=(paging ? previous : ""), next=(paging ? next : ""), move=move)
       else if shown.preview == "html"
         iframe id="artifact-frame" src=shown.frame sandbox="allow-scripts" title=shown.name flex=1 min-height=0
           width="100%" border="none" testId="artifact-frame"
       else if shown.preview == "pdf"
         iframe id="artifact-pdf" src=shown.file title=shown.name flex=1 min-height=0 width="100%" border="none"
           testId="artifact-pdf"
-      else if shown.preview == "video"
-        column flex=1 min-height=0 align-items="center" justify-content="center" padding="8px 16px 16px"
-          video shown.file controls=true max-width="100%" max-height="100%" testId="artifact-video"
       else if shown.preview == "markdown"
         scroll id="artifact-markdown" flex=1 min-height=0
           column gap=12 padding="8px 20px 32px" testId="artifact-markdown-body"
@@ -113,6 +116,17 @@ component ArtifactScreen
         column flex=1 align-items="center" justify-content="center" padding="24px"
           text "No preview for this file type." color="muted-foreground"
             text-align="center" testId="artifact-no-preview"
+      if paging
+        row gap=12 justify-content="center" align-items="center" padding="0 16px 12px" testId="artifact-gallery"
+          if previous != ""
+            IconButton(symbol="symbol:back", label="Previous artifact", fill="transparent", press=move(previous), testId="artifact-previous")
+          else
+            box width="control.sm"
+          text `${mediaPosition + 1} of ${gallery.length}` color="muted-foreground" font="-exact-footnote" testId="artifact-media-position"
+          if next != ""
+            IconButton(symbol="symbol:forward-chevron", label="Next artifact", fill="transparent", press=move(next), testId="artifact-next")
+          else
+            box width="control.sm"
       dialog id="delete-shown-artifact" role="alertdialog" aria-label=`Delete "${shown.name}"?`
         text (shown.versions.length > 1 ? `This deletes all ${shown.versions.length} versions of this artifact. This can't be undone.` : "This can't be undone.")
         button press=confirmDelete destructive=true commandfor="delete-shown-artifact" command="close"
@@ -120,3 +134,34 @@ component ArtifactScreen
           text "Delete"
         button commandfor="delete-shown-artifact" command="close"
           text "Cancel"
+
+component ArtifactMedia
+  props
+    file: string
+    name: string
+    video: bool
+    previous: string
+    next: string
+    move: action
+  state panX = 0
+  state panY = 0
+  derive paging = previous != "" or next != ""
+  action panMedia(dx: number, dy: number)
+    if paging
+      panX = panX + dx
+      panY = panY + dy
+  action releaseMedia(vx: number, vy: number)
+    if paging and (panX > 64 or panX < -64) and panX * panX > panY * panY * 2
+      let destination = panX < 0 ? next : previous
+      if destination != ""
+        move(destination)
+    panX = 0
+    panY = 0
+  view
+    column flex=1 min-height=0 align-items="center" justify-content="center" padding="8px 16px 16px"
+      pan=panMedia panrelease=releaseMedia touch-action="pan-y pinch-zoom" testId="artifact-media"
+      if video
+        video file controls=true max-width="100%" max-height="100%" testId="artifact-video"
+      else
+        image file alt=name max-width="100%" max-height="100%" object-fit="contain"
+          border-radius="radius.card" testId="artifact-image"
