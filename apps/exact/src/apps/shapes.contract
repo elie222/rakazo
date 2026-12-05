@@ -12,6 +12,7 @@ shape AppMark
 shape AppRow
   key: string
   name: string
+  featuredName: string
   logo: string
   initial: string
   connected: bool

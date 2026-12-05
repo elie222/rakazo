@@ -27,7 +27,7 @@ answer fetch "https://rakazo.test/rpc/health" with 200 {"json": {"ok": true, "ve
 answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
 
 test "featured apps appear in browse only and a search still finds them"
-  answer fetch "https://rakazo.test/rpc/connections/catalog" with 200 {"json":[{"connectorId":"c1","slug":"notes","name":"Notes","logo":null,"connected":false,"noAuth":false},{"connectorId":"c1","slug":"slack","name":"Slack","logo":null,"connected":false,"noAuth":false},{"connectorId":"c1","slug":"gmail","name":"Gmail","logo":null,"connected":false,"noAuth":false}]}
+  answer fetch "https://rakazo.test/rpc/connections/catalog" with 200 {"json":[{"connectorId":"c1","slug":"notes","name":"Notes","logo":null,"connected":false,"noAuth":false},{"connectorId":"c1","slug":"slack","name":"Slack","logo":null,"connected":false,"noAuth":false},{"connectorId":"c1","slug":"googlemail","name":"Google Mail","logo":null,"connected":false,"noAuth":false}]}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -37,12 +37,26 @@ test "featured apps appear in browse only and a search still finds them"
   clock data
   clock settle
   expect tree has "featured-apps"
-  expect tree has "app-open-c1:gmail"
+  expect tree has "app-open-c1:googlemail"
   type "apps-search" "gmail"
   clock data
   expect tree missing "featured-apps"
-  expect tree has "app-open-c1:gmail"
+  expect tree has "app-open-c1:googlemail"
   expect tree missing "app-open-c1:slack"
+
+test "a connected app alias keeps the provider out of Featured"
+  answer fetch "https://rakazo.test/rpc/connections/catalog" with 200 {"json":[{"connectorId":"c1","slug":"googlemail","name":"Google Mail","logo":null,"connected":false,"noAuth":false}]}
+  answer fetch "https://rakazo.test/rpc/connections/list" with 200 {"json":[{"id":"n1","connectorId":"c1","provider":"gmail","displayName":"Gmail","status":"connected","capabilities":[],"organization":true,"createdAt":"2026-01-01T08:00:00.000Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/apps"
+  clock data
+  clock settle
+  expect tree has "app-open-c1:gmail"
+  expect tree missing "featured-apps"
 
 test "plugin categories include managed apps that stand in for a marketplace entry"
   answer fetch "https://rakazo.test/rpc/marketplace/catalog" with 200 {"json":{"entries":[{"id":"p1","name":"notes","displayName":"Notes","description":"Team knowledge","keywords":["notebook"],"category":"productivity","logo":null,"homepage":null,"domains":[],"registry":"main","source":"github:fixture/notes","installedSource":"github:fixture/notes","hasConnector":true,"skillCount":1},{"id":"p2","name":"alerts","displayName":"Alerts","description":"Service monitoring","keywords":["incident"],"category":"ops","logo":null,"homepage":null,"domains":[],"registry":"main","source":"github:fixture/alerts","installedSource":"github:fixture/alerts","hasConnector":true,"skillCount":1}],"unavailableRegistries":[],"skippedEntries":0}}
