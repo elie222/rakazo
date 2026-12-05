@@ -22,9 +22,8 @@ import {
  *           files add: mode u16 (permission bits) | size u64 | bytes
  *   end:    kind u8 0
  *
- * Paths are relative and use "/", with no empty, "." or ".." segment. A name may hold a backslash,
- * which stays part of the name wherever "/" is the only separator; a Windows host refuses such a
- * name rather than let the join read it as a directory climb. Unpacking checks all of
+ * Paths are relative, use "/", and have no empty, "." or ".." segments (on Windows, "\\" also
+ * separates, see isArchivePath). Unpacking checks all of
  * this again, plus duplicate entries, sizes and counts, because file names and contents are
  * written by bots.
  */
@@ -216,25 +215,23 @@ function countEntry(
 }
 
 /**
- * A relative path made only of ordinary segments.
- *
- * The format separates on "/" alone, so a name is safe there wherever it is restored. Windows
- * separates on "\" as well and drops trailing dots and spaces from a name, so a segment that
- * would become "." or ".." is refused on a Windows host, where joining it could leave the
- * destination. `windows` is a parameter rather than a read of the host so both sides are testable
- * everywhere.
+ * A relative path made only of ordinary segments. Windows also separates on "\\" and drops
+ * trailing dots and spaces from a name, so there a segment made only of those reads as "." or
+ * "..". `windows` is a parameter so both rules are testable on any host.
  */
 export function isArchivePath(relative: string, windows = path.sep === "\\") {
   const bytes = Buffer.byteLength(relative, "utf8");
   if (bytes === 0 || bytes > MAX_PATH_BYTES || relative.includes("\0")) return false;
-  return relative.split("/").every((segment) => {
-    if (segment === "" || segment === "." || segment === "..") return false;
-    if (Buffer.byteLength(segment, "utf8") > MAX_SEGMENT_BYTES) return false;
-    if (!windows) return true;
-    if (segment.includes("\\")) return false;
-    const trimmed = segment.replace(/[. ]+$/, "");
-    return trimmed !== "" && trimmed !== "." && trimmed !== "..";
-  });
+  return relative
+    .split(windows ? /[/\\]/ : "/")
+    .every(
+      (segment) =>
+        segment !== "" &&
+        segment !== "." &&
+        segment !== ".." &&
+        !(windows && /^[. ]+$/.test(segment)) &&
+        Buffer.byteLength(segment, "utf8") <= MAX_SEGMENT_BYTES,
+    );
 }
 
 /**

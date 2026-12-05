@@ -275,13 +275,11 @@ describe("home archive", () => {
   });
 
   it("refuses the names a Windows host would read as a directory climb", () => {
-    // A backslash separates there, and a trailing dot or space is dropped from a name, so ".. "
-    // and "..." both become a parent segment once the name is joined and resolved.
-    for (const name of ["..\\..\\escaped", "dir\\file", ".. ", "...", "a/.. ."]) {
+    for (const name of ["..\\..\\escaped", "a\\..\\b", ".. ", "...", "a/.. ."]) {
       expect(isArchivePath(name, true)).toBe(false);
     }
-    // The same names are ordinary files where "/" is the only separator, so a home saved with one
-    // still restores there instead of failing or dropping the file.
+    expect(isArchivePath("dir\\file.", true)).toBe(true);
+    // Where "/" is the only separator these are ordinary names, so such a home still restores.
     expect(isArchivePath("..\\..\\escaped", false)).toBe(true);
     expect(isArchivePath(".. ", false)).toBe(true);
   });
