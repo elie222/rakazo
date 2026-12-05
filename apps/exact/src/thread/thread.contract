@@ -275,10 +275,11 @@ component ThreadPane
     after(1, acceptComposerOffer)
   action acceptComposerOffer
     if composerOffer.chat == chatKey and composerOffer.chat == activeThreadKey and composerOffer.scope == accountSpaceScope and draftRestored and not pending(sent)
-      replyId = ""
-      draftQuotes = []
-      replyPageId = composerOffer.pageId
-      replyPageTitle = composerOffer.title
+      if composerOffer.pageId != ""
+        replyId = ""
+        draftQuotes = []
+        replyPageId = composerOffer.pageId
+        replyPageTitle = composerOffer.title
       draft = draft.trim() == "" ? composerOffer.text : `${draft}\n\n${composerOffer.text}`
       changeDraft()
       takeComposerOffer(composerOffer.revision)

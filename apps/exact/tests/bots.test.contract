@@ -71,6 +71,30 @@ test "generating an avatar adds the request to the bot's unsent draft"
   clock settle
   expect text "composer" == "Use a mountain theme.\n\nMake four options for your profile picture, all at once, and show them to me. Base them on what you do. When I pick one, set it as your picture."
 
+test "generating an avatar keeps the draft's quoted message" on web
+  answer fetch "https://rakazo.test/rpc/botAvatars/generation" with 200 {"json":{"available":true}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":1,"olderCursor":null,"run":null,"messages":[{"id":"m1","threadId":"t1","seq":1,"role":"user","createdAt":"2026-01-01T08:59:00.000Z","blocks":[{"kind":"text","text":"Mountain"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "message-m1" dblclick
+  tap "quote-selection"
+  expect text "draft-quote-0" == "Mountain"
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  tap "bot-appearance-open"
+  clock settle
+  tap "bot-photo-generate"
+  clock data
+  clock +10
+  clock settle
+  expect text "draft-quote-0" == "Mountain"
+
 test "A bot can save an avatar color and shape"
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
