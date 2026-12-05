@@ -232,6 +232,48 @@ export class MessagingInstallations implements MessagingInstallationStore {
     });
   }
 
+  /** Moves a workspace, and the channels it brought in, to another of the owner's bots. */
+  async setBot(actor: Actor, id: string, botId: string): Promise<void> {
+    await runAsSystem("change the bot a messaging workspace answers as", async () => {
+      const installation = await this.prisma.messagingInstallation.findFirst({
+        where: { id, userId: actor.userId, provider: this.provider.provider },
+      });
+      const bot = installation
+        ? await this.prisma.bot.findFirst({
+            where: {
+              id: botId,
+              spaceId: installation.spaceId,
+              userId: actor.userId,
+              archivedAt: null,
+            },
+            select: { id: true },
+          })
+        : null;
+      if (!installation || !bot) throw new IsolationError("Bot not found");
+      const previousBotId = installation.botId;
+      if (previousBotId === bot.id) return;
+      await this.prisma.$transaction(async (tx) => {
+        const moved = await tx.messagingInstallation.updateMany({
+          where: { id, botId: previousBotId },
+          data: { botId: bot.id },
+        });
+        if (moved.count !== 1)
+          throw new MessagingInstallRefusedError("Workspace connection changed; try again");
+        // Its channels are keyed by the installation, so they follow it to the new bot.
+        await tx.externalConversation.updateMany({
+          where: {
+            provider: installation.provider,
+            workspaceId: installation.workspaceId,
+            spaceId: installation.spaceId,
+            botId: previousBotId,
+            externalKey: { startsWith: `${installation.id}:` },
+          },
+          data: { botId: bot.id },
+        });
+      });
+    });
+  }
+
   async remove(actor: Actor, id: string): Promise<void> {
     await runAsSystem("disconnect a user's messaging workspace", async () => {
       const installation = await this.prisma.messagingInstallation.findFirst({

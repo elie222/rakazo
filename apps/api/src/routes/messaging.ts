@@ -49,6 +49,17 @@ export function messagingRoutes(ctx: RouterContext) {
           }
           return { ok: true as const };
         }),
+        setBot: authed.messaging.installations.setBot.handler(async ({ context, input }) => {
+          if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
+          try {
+            await deps.messagingInstallations.setBot(context.actor, input.id, input.botId);
+          } catch (error) {
+            if (error instanceof MessagingInstallRefusedError)
+              throw new ClientError("CONFLICT", "Conflict");
+            throw error;
+          }
+          return { ok: true as const };
+        }),
         remove: authed.messaging.installations.remove.handler(async ({ context, input }) => {
           if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
           await deps.messagingInstallations.remove(context.actor, input.id);

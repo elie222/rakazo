@@ -96,7 +96,8 @@ export async function startMessagingRuntime({
   const bridges = new Map<string, TeamChatBridge>();
   /** One bridge per bot and connected workspace; it holds no timers, so it is never stopped. */
   const bridgeFor = (botId: string, installation?: { id: string; workspaceId: string }) => {
-    const key = installation?.id ?? `static:${botId}`;
+    // Keyed by the bot too: a workspace moved to another bot gets a bridge for that bot.
+    const key = installation ? `${installation.id}:${botId}` : `static:${botId}`;
     let bridge = bridges.get(key);
     if (!bridge) {
       bridge = new TeamChatBridge({

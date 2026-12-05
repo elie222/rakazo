@@ -247,8 +247,9 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+/** The last matching control: a link row follows the Connect row of the same app. */
 function button(row: string, label: string) {
-  const found = [...container.querySelectorAll(`[data-row="${row}"] button`)].find(
+  const found = [...container.querySelectorAll(`[data-row="${row}"] button`)].findLast(
     (candidate) => candidate.textContent === label,
   );
   if (!found) throw new Error(`Missing ${label} on ${row}`);
@@ -362,7 +363,7 @@ it("opens a team conversation's room settings", async () => {
   });
 });
 
-it("connects Slack to the default bot with workspace authorization", async () => {
+it("connects Slack to the only bot with workspace authorization", async () => {
   responses["messaging/status"] = { enabled: true, providers: ["slack"], identities: [] };
   responses["messaging/installations/list"] = { available: true, installations: [] };
   responses["messaging/installations/start"] = { url: "https://slack.example.test/authorize" };
@@ -374,7 +375,11 @@ it("connects Slack to the default bot with workspace authorization", async () =>
     ),
   ).toEqual(["Connect"]);
   await press("Slack", "Connect");
-  expect(rpc).toHaveBeenCalledWith("messaging/installations/start", {}, expect.anything());
+  expect(rpc).toHaveBeenCalledWith(
+    "messaging/installations/start",
+    { botId: "bot-1" },
+    expect.anything(),
+  );
   expect(rpc).not.toHaveBeenCalledWith(
     "messaging/link/start",
     expect.anything(),

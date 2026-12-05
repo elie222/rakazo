@@ -323,7 +323,7 @@ it("ignores a pending response after expiry", async () => {
   expect(messaging.status).toHaveBeenCalledTimes(calls);
 });
 
-it("connects Slack to the default bot through workspace authorization", async () => {
+it("connects Slack to the only bot through workspace authorization", async () => {
   messaging.status.mockResolvedValue({ ...statusWith([]), providers: ["slack"] });
   messaging.installations.list.mockResolvedValue({ available: true, installations: [] });
   const popup = { opener: window, location: { href: "about:blank" }, close: vi.fn() };
@@ -334,10 +334,29 @@ it("connects Slack to the default bot through workspace authorization", async ()
     const buttons = [...container.querySelectorAll("button")];
     expect(buttons.map((button) => button.textContent)).toEqual(["Connect"]);
     await act(async () => rowButton("Slack", "Connect").click());
-    expect(messaging.installations.start).toHaveBeenCalledWith({});
+    expect(messaging.installations.start).toHaveBeenCalledWith({ botId: "bot-1" });
     expect(messaging.link.start).not.toHaveBeenCalled();
     expect(popup.opener).toBeNull();
     expect(popup.location.href).toBe("https://slack.example.test/authorize");
+  } finally {
+    open.mockRestore();
+  }
+});
+
+it("asks which bot a Slack workspace answers as when there are several", async () => {
+  messaging.status.mockResolvedValue({ ...statusWith([]), providers: ["slack"] });
+  messaging.installations.list.mockResolvedValue({ available: true, installations: [] });
+  api.bots.list.mockResolvedValue([
+    { id: "bot-1", name: "Chief" },
+    { id: "bot-2", name: "Team" },
+  ]);
+  const popup = { opener: window, location: { href: "about:blank" }, close: vi.fn() };
+  const open = vi.spyOn(window, "open").mockReturnValue(popup as never);
+  messaging.installations.start.mockResolvedValue({ url: "https://slack.example.test/authorize" });
+  try {
+    await renderOverlay();
+    await act(async () => rowButton("Slack", "Team").click());
+    expect(messaging.installations.start).toHaveBeenCalledWith({ botId: "bot-2" });
   } finally {
     open.mockRestore();
   }
@@ -591,9 +610,9 @@ it("lets a member choose which bot their DMs link to in a teammate's workspace",
     { id: "bot-2", name: "Team" },
   ]);
   await renderOverlay();
-  // Its own row beside Connect, so each row keeps one control.
+  // Its own row beside Connect, so each row keeps one control: a bot menu, here of two bots.
   const slackRows = [...container.querySelectorAll('[data-testid="messaging-chat-apps"] .px-4')];
-  expect(slackRows.map((row) => row.querySelectorAll(":scope button").length)).toEqual([1, 3]);
+  expect(slackRows.map((row) => row.querySelectorAll(":scope button").length)).toEqual([3, 3]);
   const team = [...slackRows[1]!.querySelectorAll("button")].find((b) => b.textContent === "Team");
   await act(async () => team!.click());
   expect(messaging.link.start).toHaveBeenCalledWith({ botId: "bot-2" });
