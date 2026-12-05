@@ -972,7 +972,7 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 0;
+  gap: 10px;
 }
 
 .site-footer__store-badges img {
