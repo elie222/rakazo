@@ -243,7 +243,7 @@ test "a page shared with you opens its review from Account settings" on web
   clock settle
   expect text "page-review-title" == "Launch plan"
 
-test "a page card in a chat opens the page, and an older card says it was updated below" on web
+test "page cards preview a page in chat and open its latest version" on web
   size 390x844
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "bot", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "page", "pageId": "p1", "version": 1, "title": "Weekly metrics"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Updated it."}, {"kind": "page", "pageId": "p1", "version": 2, "title": "Weekly metrics"}]}]}}
   answer fetch "https://rakazo.test/rpc/pages/get" with 200 {"json": {"id": "p1", "title": "Weekly metrics", "botId": "b1", "groupId": null, "visibility": "private", "currentVersion": 2, "pinned": true, "icon": null, "iconColor": null, "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T09:00:00.000Z", "version": 2, "code": "\"use strict\";", "images": {}, "abilities": [], "owner": {"name": "Ada", "image": null}, "shareUrl": null, "readerState": {}}}
@@ -258,8 +258,41 @@ test "a page card in a chat opens the page, and an older card says it was update
   expect tree has "page-card-m1#0"
   expect text "page-card-note-m1#0" == "Updated below"
   expect text "page-card-note-m2#1" == "Page"
+  expect tree has "page-preview-m1#0"
+  expect tree has "page-preview-m2#1"
   tap "page-card-m2#1"
   clock data
   clock settle
   expect tree has "page-screen"
   expect text "page-title" == "Weekly metrics"
+
+
+test "A chat card for an unavailable page cannot be opened" on web
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "bot", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "page", "pageId": "p1", "version": 1, "title": "Weekly metrics"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Updated it."}, {"kind": "page", "pageId": "p1", "version": 2, "title": "Weekly metrics"}]}]}}
+  answer fetch "https://rakazo.test/rpc/pages/get" with 404 {"json":{"code":"NOT_FOUND"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock settle
+  expect text "page-card-note-m2#1" == "Unavailable"
+  expect disabled "page-card-m2#1"
+  expect tree missing "page-preview-m2#1"
+
+test "A failed preview leaves its page card openable" on web
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "bot", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "page", "pageId": "p1", "version": 1, "title": "Weekly metrics"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Updated it."}, {"kind": "page", "pageId": "p1", "version": 2, "title": "Weekly metrics"}]}]}}
+  answer fetch "https://rakazo.test/rpc/pages/get" with 200 {"json": {"id": "p1", "title": "Weekly metrics", "botId": "b1", "groupId": null, "visibility": "private", "currentVersion": 2, "pinned": true, "icon": null, "iconColor": null, "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T09:00:00.000Z", "version": 2, "code": "\"use strict\";", "images": {}, "abilities": [], "owner": {"name": "Ada", "image": null}, "shareUrl": null, "readerState": {}}}
+  answer fetch "https://rakazo.test/api/v1/assets/page-runtime.js" with 503 {}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock settle
+  expect text "page-preview-error-m2#1" == "This page couldn’t load"
+  expect enabled "page-card-m2#1"

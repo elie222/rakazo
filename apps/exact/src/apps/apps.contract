@@ -2,8 +2,8 @@
 // server, a source or a plugin opens over the catalog in the same sheet, as the web's does.
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use EmptyState from "exact:content"
-use Reply, Viewport from "../shapes.contract"
-use Apps, AppRow, Connecting, AppCheck, Owned, OwnedRow, Plugins, PluginRow, McpAdded from "./shapes.contract"
+use Page, Reply, Viewport from "../shapes.contract"
+use Apps, AppRow, Connecting, AppCheck, Owned, OwnedRow, PluginBrowse, Plugins, PluginRow, McpSignInStarted from "./shapes.contract"
 use AppIcon from "./app-icon.contract"
 use AppDetailView from "./app-detail.contract"
 use McpServerView from "./mcp-server.contract"
@@ -17,6 +17,7 @@ component AppsScreen
     entry: Entry
     signedIn: bool
     spaceId: string
+    initialServer: string
     // Moves when the server says the connected apps changed.
     revision: number
     // A window gives the sheet a size of its own. A phone's sheet fills the screen.
@@ -24,19 +25,22 @@ component AppsScreen
     // Tells the rest of the app that this screen changed what is connected.
     changed: action
     back: action
+  resource page = exactPage() as shape Page
   resource viewport = exactViewport() as shape Viewport
   // A wide dialog, as the other clients show: the window less a margin, up to 960 by 560, under the sheet's own title and button rows.
   derive sheetWidth = viewport.width - 96 > 960 ? 960 : viewport.width - 96
   derive sheetHeight = viewport.height - 240 > 560 ? 560 : viewport.height - 240
   derive tileWidth = sized and sheetWidth >= 640 ? "50%" : "100%"
   state query = ""
+  state categoryPick = ""
+  state categorySpace = ""
   // What the sheet shows over the catalog: "" for the catalog, or "app", "server", "source",
   // "plugin", "add" (a source by address), "github" or "domain"; `subject` names which one.
-  state view = ""
+  state view = initialServer == "" ? "" : "server"
   // What was opened belongs to the Space it was opened in, so switching Space shows the catalog.
-  state openedSpace = ""
-  state subject = ""
-  state title = ""
+  state openedSpace = spaceId
+  state subject = initialServer
+  state title = initialServer == "" ? "" : "MCP server"
   // A source being added: its kind, preset and what a catalog search filled in.
   state addKind = ""
   state addPreset = ""
@@ -50,6 +54,7 @@ component AppsScreen
   state asked = ""
   // The MCP server whose sign-in waits in the browser.
   state watchingServer = ""
+  state watchingAttempt = ""
   state ownedChanged = 0
   // Moves when a connection started here finishes, so an open app's page reads its accounts again.
   state connections = 0
@@ -67,20 +72,27 @@ component AppsScreen
   resource apps = apps(signedIn, spaceId) with revision as shape Apps else empty()
   resource owned = owned(signedIn, spaceId) with revision + ownedChanged as shape Owned else empty()
   resource plugins = plugins(signedIn, spaceId) with revision + ownedChanged as shape Plugins else empty()
+  derive currentPlugins = plugins.loaded and plugins.spaceId == spaceId
+  derive categories = currentPlugins ? plugins.categories : []
+  derive category = categorySpace == spaceId and categories.map(choice => choice.key).includes(categoryPick) ? categoryPick : ""
+  resource browse = browsePlugins(plugins, query, category) as shape PluginBrowse else empty()
   mutation started as shape Connecting refreshes apps then afterStart
   mutation browser as shape BrowserResult then check
   mutation checked as shape AppCheck then afterCheck
   mutation removed as shape Reply refreshes apps then afterRemove
-  mutation foundConnected as shape McpAdded then afterFound
+  mutation foundConnected as shape McpSignInStarted then afterFound
   mutation serverBrowser as shape BrowserResult
   derive needle = query.trim().toLowerCase()
   derive currentApps = apps.loaded and apps.spaceId == spaceId
   derive currentOwned = owned.loaded and owned.spaceId == spaceId
-  derive shown = apps.rows.filter(a => needle == "" or a.name.toLowerCase().includes(needle))
+  derive shown = apps.rows.filter(a => category == "" ? (needle == "" or a.name.toLowerCase().includes(needle) or a.featuredName.toLowerCase().includes(needle)) : (current(browse) and browse.brandKeys.includes(a.key)))
   derive connected = shown.filter(a => a.connected)
   derive available = shown.filter(a => not a.connected)
-  derive ownedShown = currentOwned ? owned.rows.filter(r => needle == "" or r.name.toLowerCase().includes(needle)) : []
-  derive pluginsShown = plugins.rows.filter(p => not p.installed and (needle == "" or p.name.toLowerCase().includes(needle) or p.description.toLowerCase().includes(needle)))
+  derive featured = needle == "" and category == "" ? apps.featured : []
+  derive featuredKeys = featured.map(a => a.key)
+  derive moreApps = available.filter(a => not featuredKeys.includes(a.key))
+  derive ownedShown = not currentOwned ? [] : category == "" ? owned.rows.filter(r => needle == "" or r.name.toLowerCase().includes(needle)) : currentPlugins and current(browse) ? owned.rows.filter(r => r.kind == "plugin" and (browse.ownedSources.includes(r.source) or (browse.categorySources.includes(r.source) and r.name.toLowerCase().includes(needle)))) : []
+  derive pluginsShown = currentPlugins and current(browse) ? browse.rows : []
   derive startedUrl = match started { case some(r) => r.url, case none => "" }
   derive startedId = match started { case some(r) => r.connectionId, case none => "" }
   derive checkStatus = match checked { case some(r) => r.status, case none => "" }
@@ -91,6 +103,7 @@ component AppsScreen
   derive foundError = match foundConnected { case some(r) => r.error, case none => "" }
   derive foundId = match foundConnected { case some(r) => r.id, case none => "" }
   derive foundUrl = match foundConnected { case some(r) => r.url, case none => "" }
+  derive foundAttempt = match foundConnected { case some(r) => r.attempt, case none => "" }
   derive shownView = openedSpace == spaceId ? view : ""
   derive heading = shownView == "" ? "Integrations" : shownView == "github" ? "From GitHub" : shownView == "domain" ? "Search by domain" : title
 
@@ -102,12 +115,17 @@ component AppsScreen
   action search(v: string)
     query = v
     asked = ""
+  action pickCategory(key: string)
+    categoryPick = key
+    categorySpace = spaceId
+    asked = ""
   // What the page changed (an account renamed or removed) shows in the catalog it returns to.
   action closeView
     refresh apps
     view = ""
     subject = ""
     watchingServer = ""
+    watchingAttempt = ""
   action open(to: string, id: string, name: string)
     openedSpace = spaceId
     view = to
@@ -149,7 +167,7 @@ component AppsScreen
   // any other opens the form that asks for its key.
   action pick(name: string, source: string, kind: string, oauth: bool, auth: string, header: string)
     if oauth
-      send foundConnected = connectFoundServer(spaceId, name, source)
+      send foundConnected = connectFoundServer(spaceId, name, source, page.platform == "ios" or page.platform == "macos")
     else
       addKind = kind
       addPreset = ""
@@ -165,6 +183,7 @@ component AppsScreen
       open("server", foundId, "MCP server")
       if foundUrl != ""
         watchingServer = foundId
+        watchingAttempt = foundAttempt
         send serverBrowser = openBrowser(url=foundUrl)
   action serverAdded(id: string)
     ownedChanged = ownedChanged + 1
@@ -179,13 +198,18 @@ component AppsScreen
     else
       closeView()
   action ownedGone
+    installAvailabilityChanged(false)
+  action installAvailabilityChanged(availableHere: bool)
     ownedChanged = ownedChanged + 1
     changed()
-    closeView()
-  action watchServer
+    if not availableHere
+      closeView()
+  action watchServer(attempt: string)
     watchingServer = subject
+    watchingAttempt = attempt
   action stopWatching
     watchingServer = ""
+    watchingAttempt = ""
     ownedChanged = ownedChanged + 1
   action connect(key: string)
     connectAs(key, "me")
@@ -261,16 +285,16 @@ component AppsScreen
       else if shownView == "server"
         McpServerView(spaceId=spaceId, serverId=subject, revision=revision + ownedChanged,
           organization=apps.organization, stdio=owned.stdio, startName=fillName, startEndpoint=fillUrl,
-          watching=(watchingServer != "" and watchingServer == subject), added=serverAdded, signingIn=watchServer,
+          signInAttempt=(watchingServer == subject ? watchingAttempt : ""), added=serverAdded, signingIn=watchServer,
           stopped=stopWatching, removed=ownedGone)
       else if shownView == "source"
-        ToolSourceView(spaceId=spaceId, sourceId=subject, revision=revision + ownedChanged, removed=ownedGone)
+        ToolSourceView(spaceId=spaceId, sourceId=subject, revision=revision + ownedChanged, removed=ownedGone, availabilityChanged=installAvailabilityChanged)
       else if shownView == "plugin"
-        PluginView(spaceId=spaceId, source=subject, installId="", revision=revision + ownedChanged,
-          openServer=openServer, removed=ownedGone)
+        PluginView(spaceId=spaceId, skillsOnly=false, heading="", dismiss=closeView, source=subject, installId="", revision=revision + ownedChanged,
+          openServer=openServer, removed=ownedGone, availabilityChanged=installAvailabilityChanged)
       else if shownView == "ownedPlugin"
-        PluginView(spaceId=spaceId, source="", installId=subject, revision=revision + ownedChanged,
-          openServer=openServer, removed=ownedGone)
+        PluginView(spaceId=spaceId, skillsOnly=false, heading="", dismiss=closeView, source="", installId=subject, revision=revision + ownedChanged,
+          openServer=openServer, removed=ownedGone, availabilityChanged=installAvailabilityChanged)
       else if shownView == "add"
         AddSourceView(spaceId=spaceId, kind=addKind, preset=addPreset, signIn=addSignIn, startName=fillName, startUrl=fillUrl,
           startAuth=fillAuth, startHeader=fillHeader, added=sourceAdded)
@@ -313,6 +337,12 @@ component AppsScreen
         else
           scroll id="apps-list" flex=1 min-height=0 testId="apps"
             column padding="4px 12px 20px" box-sizing="border-box"
+              if categories.length > 0
+                row padding="0 8px 8px" justify-content="flex-end"
+                  select value=category change=pickCategory aria-label="Plugin category" testId="apps-plugin-category"
+                    option "All categories" value=""
+                    for choice in categories key=choice.key
+                      option choice.title value=choice.key
               if connected.length + ownedShown.length > 0
                 SectionTitle(title="Your apps")
                 row flex-wrap="wrap"
@@ -324,32 +354,23 @@ component AppsScreen
                           testId=`app-disconnect-${a.key}`)
                   for r in ownedShown key=`${r.kind}:${r.id}`
                     OwnedTile(row=r, width=tileWidth, open=openOwned((r.kind == "plugin" ? "ownedPlugin" : r.kind), r.id, r.name))
-              if available.length > 0
-                if connected.length + ownedShown.length > 0
-                  SectionTitle(title="More apps")
-                row flex-wrap="wrap"
-                  for a in available key=a.key
-                    AppTile(app=a, width=tileWidth, note=(starting == a.key and waiting != "" ? "Waiting for sign-in" : ""),
-                      open=openApp(a.key, a.name))
-                      if starting == a.key and waiting != ""
-                        SmallAction(label="Cancel", busy=false, press=stopWaiting, testId=`app-cancel-${a.key}`)
-                      else if apps.organization != ""
-                        SmallAction(label="Connect", busy=false, press=openApp(a.key, a.name), testId=`app-connect-${a.key}`)
-                      else
-                        SmallAction(label=(starting == a.key ? "Connecting…" : "Connect"), busy=(starting == a.key),
-                          press=connect(a.key), testId=`app-connect-${a.key}`)
+              AvailableApps(title="Featured", apps=featured, width=tileWidth, starting=starting, waiting=(waiting != ""),
+                organization=(apps.organization != ""), open=openApp, connect=connect, cancel=stopWaiting, testId="featured-apps")
+              AvailableApps(title=(connected.length + ownedShown.length + featured.length > 0 ? "More apps" : ""),
+                apps=moreApps, width=tileWidth, starting=starting, waiting=(waiting != ""), organization=(apps.organization != ""),
+                open=openApp, connect=connect, cancel=stopWaiting, testId="more-apps")
               if pluginsShown.length > 0
                 SectionTitle(title="Plugins")
                 row flex-wrap="wrap"
                   for p in pluginsShown key=p.source
                     PluginTile(plugin=p, width=tileWidth, open=openPlugin(p.source, p.name))
-              if apps.rows.length == 0 and ownedShown.length == 0 and pluginsShown.length == 0 and needle == ""
+              if apps.rows.length == 0 and ownedShown.length == 0 and pluginsShown.length == 0 and needle == "" and category == ""
                 text "Apps haven’t been enabled on this server." color="muted-foreground" text-align="center"
                   padding="24px" testId="apps-none"
-              if needle != "" and shown.length + ownedShown.length + pluginsShown.length == 0 and asked == ""
+              if (needle != "" or category != "") and not pending(browse) and shown.length + ownedShown.length + pluginsShown.length == 0 and asked == ""
                 text "No apps match your search." role="status" color="muted-foreground" text-align="center"
                   padding="16px 24px" testId="apps-no-match"
-              if needle.length >= 2 and asked == ""
+              if needle.length >= 2 and category == "" and asked == ""
                 row justify-content="center" padding="8px 0"
                   SmallButton(label="Search public MCP directory", height=32, inset=12, font="-exact-subheadline",
                     fill="transparent", busy=false, press=askDirectory, testId="apps-directory")
@@ -379,6 +400,34 @@ component SectionTitle
     title: string
   view
     text title role="heading" aria-level=2 font="-exact-body" font-weight=600 margin="14px 10px 6px"
+
+component AvailableApps
+  props
+    title: string
+    apps: AppRow[]
+    width: string
+    starting: string
+    waiting: bool
+    organization: bool
+    open: action
+    connect: action
+    cancel: action
+    testId: string
+  view
+    if apps.length > 0
+      if title != ""
+        SectionTitle(title=title)
+      row flex-wrap="wrap" testId=testId
+        for app in apps key=app.key
+          AppTile(app=app, width=width, note=(starting == app.key and waiting ? "Waiting for sign-in" : ""),
+            open=open(app.key, app.name))
+            if starting == app.key and waiting
+              SmallAction(label="Cancel", busy=false, press=cancel, testId=`app-cancel-${app.key}`)
+            else if organization
+              SmallAction(label="Connect", busy=false, press=open(app.key, app.name), testId=`app-connect-${app.key}`)
+            else
+              SmallAction(label=(starting == app.key ? "Connecting…" : "Connect"), busy=(starting == app.key),
+                press=connect(app.key), testId=`app-connect-${app.key}`)
 
 // One app: its artwork, its name over a note on its state, and the action the caller indents under it.
 component AppTile

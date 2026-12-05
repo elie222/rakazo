@@ -10,6 +10,7 @@ import { blocksToAgentHistoryText } from "./attachments.js";
 import {
   compactReplyExcerpt,
   MAX_QUOTABLE_SOURCE_LENGTH,
+  quotableTextBlocks,
   replyAttachment,
 } from "./message-replies.js";
 import { isDeliveryMessage } from "./message-visibility.js";
@@ -111,21 +112,10 @@ export function deriveMessageQuote(
   quoteHint: string,
   format: "markdown" | "plain-text",
 ): string | undefined {
-  // A delivery's text is the bot's hidden prompt, never quoted.
-  if (isDeliveryMessage(blocks)) return undefined;
   const hint = normalizeWithOffsets(truncateReplyQuote(quoteHint.trim())).text;
   if (!hint) return undefined;
 
-  const textBlocks = blocks.filter(
-    (block): block is Extract<MessageBlock, { kind: "text" }> => block.kind === "text",
-  );
-  let sourceLength = 0;
-  for (const block of textBlocks) {
-    sourceLength += block.text.length;
-    if (sourceLength > MAX_QUOTABLE_SOURCE_LENGTH) return undefined;
-  }
-
-  for (const block of textBlocks) {
+  for (const block of quotableTextBlocks(blocks)) {
     // A selection holds the label the apps draw for a bare URL; the address itself still counts.
     const forms =
       format === "markdown"

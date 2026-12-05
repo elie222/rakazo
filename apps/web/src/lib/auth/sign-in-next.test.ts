@@ -3,6 +3,9 @@ import { newAccountDestination, signInNext } from "./sign-in-next.js";
 
 it("returns to integration setup, plugin admin, MCP sign-in and invite links only", () => {
   expect(signInNext("/integrations/setup")).toBe("/integrations/setup");
+  expect(signInNext("/account-data/export")).toBe("/account-data/export");
+  expect(signInNext("/account-data/import")).toBe("/account-data/import");
+  expect(signInNext("/account/api-keys")).toBe("/account/api-keys");
   expect(signInNext("/admin/plugins")).toBe("/admin/plugins");
   expect(signInNext("/onboarding/model")).toBe("/onboarding/model");
   expect(signInNext("/onboarding/model/../../app")).toBeNull();
@@ -40,7 +43,11 @@ it("returns to a Page review or the shared Pages list, including a trailing slas
 });
 
 it("returns to a page open on its own, in its Space", () => {
-  for (const next of ["/page/page-1", "/page/page-1?space=space_1"])
+  for (const next of [
+    "/page/page-1",
+    "/page/page-1?space=space_1",
+    "/page/page-1/print?space=space_1",
+  ])
     expect(signInNext(next)).toBe(next);
   for (const next of ["/page/../app", "/page/page-1?next=//evil.test", "/page/page-1/x"])
     expect(signInNext(next)).toBeNull();

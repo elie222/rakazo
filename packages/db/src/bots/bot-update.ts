@@ -21,11 +21,19 @@ export async function commitBotUpdate(
     data: Omit<Prisma.BotUncheckedUpdateInput, "instructions"> & { instructions?: string };
     emitBotUpdated: boolean;
     expectedInstructions?: string;
+    expectedDisabledBuiltinTools?: string[];
     /** Write only while these settings hold; otherwise Prisma throws P2025. */
     expectedSettings?: Partial<
       Pick<
         Bot,
-        "modelProvider" | "modelId" | "thinkingLevel" | "autoSpeak" | "voiceId" | "avatarSetPinned"
+        | "modelProvider"
+        | "modelId"
+        | "thinkingLevel"
+        | "autoSpeak"
+        | "voiceId"
+        | "avatarSet"
+        | "avatarSetPinned"
+        | "color"
       >
     >;
     /**
@@ -60,13 +68,20 @@ export async function commitBotUpdate(
       data: { ...options.data, name: displayName(options.data.name, "") },
     };
   }
+  const where: Prisma.BotWhereUniqueInput = {
+    id: options.botId,
+    ...options.expectedSettings,
+    ...(options.expectedDisabledBuiltinTools
+      ? { disabledBuiltinTools: { equals: options.expectedDisabledBuiltinTools } }
+      : {}),
+  };
   if (
     !options.emitBotUpdated &&
     options.data.instructions === undefined &&
     !options.instructionRestore
   ) {
     return options.prisma.bot.update({
-      where: { id: options.botId, ...options.expectedSettings },
+      where,
       data: options.data,
       select: { id: true, name: true, description: true },
     });
@@ -94,7 +109,7 @@ export async function commitBotUpdate(
       });
     }
     const updated = await tx.bot.update({
-      where: { id: options.botId, ...options.expectedSettings },
+      where,
       data,
       select: { id: true, name: true, description: true },
     });
