@@ -203,8 +203,8 @@ export function fixedMcpOAuthDefaultClients(
  * every use, so the API and workers apply a change without a restart.
  */
 export class McpOAuthDefaultClientSettings implements McpOAuthDefaultClientSource {
-  /** The last saved defaults read, kept only so their secrets stay redacted. */
-  private last: McpOAuthDefaultClients = {};
+  /** Every saved secret read here, so one rotated while in use stays redacted. */
+  private readonly seen = new Set<string>();
   private reading?: Promise<McpOAuthDefaultClients>;
 
   constructor(
@@ -233,7 +233,7 @@ export class McpOAuthDefaultClientSettings implements McpOAuthDefaultClientSourc
         "error.name": error instanceof Error ? error.name : typeof error,
       });
     }
-    this.last = clients;
+    for (const secret of defaultClientSecrets(clients)) this.seen.add(secret);
     return { ciphertext: row.ciphertext, clients };
   }
 
@@ -248,7 +248,7 @@ export class McpOAuthDefaultClientSettings implements McpOAuthDefaultClientSourc
   }
 
   secrets(): string[] {
-    return [...defaultClientSecrets(this.fallback), ...defaultClientSecrets(this.last)];
+    return [...defaultClientSecrets(this.fallback), ...this.seen];
   }
 
   /** Whether the environment's defaults are the ones in use. */

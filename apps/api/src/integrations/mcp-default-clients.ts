@@ -85,8 +85,9 @@ export async function removeMcpDefaultClient(
   issuer: string,
 ): Promise<McpDefaultOAuthClients> {
   await requireAdmin(deps, actor.userId);
+  const key = URL.canParse(issuer) ? new URL(issuer).href : issuer;
   return replaceClients(deps, actor, (clients) =>
-    Object.fromEntries(Object.entries(clients).filter(([key]) => key !== issuer)),
+    Object.fromEntries(Object.entries(clients).filter(([saved]) => saved !== key)),
   );
 }
 

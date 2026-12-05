@@ -254,6 +254,12 @@ describe("McpOAuthDefaultClientSettings", () => {
     expect(await defaults.usesFallback()).toBe(false);
     // Both stay redacted: the environment's could still sit in an older error.
     expect(defaults.secrets().sort()).toEqual(["admin-secret", "env-secret"]);
+    // A rotated secret stays redacted: a session may still be using it.
+    store.load.mockResolvedValueOnce(saved.replace("admin-secret", "rotated-secret"));
+    await defaults.load();
+    expect(defaults.secrets()).toEqual(
+      expect.arrayContaining(["admin-secret", "rotated-secret", "env-secret"]),
+    );
     store.load.mockClear();
     await Promise.all([defaults.load(), defaults.load()]);
     expect(store.load).toHaveBeenCalledTimes(1);

@@ -95,7 +95,7 @@ it.skipIf(!databaseUrl)(
         }),
       ).rejects.toThrow(/^(?!.*short)/s);
 
-      expect(await removeMcpDefaultClient(deps, admin, "https://issuer.example/")).toEqual({
+      expect(await removeMcpDefaultClient(deps, admin, "https://issuer.example")).toEqual({
         clients: [],
         fromEnvironment: true,
       });
