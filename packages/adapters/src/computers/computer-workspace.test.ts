@@ -21,7 +21,7 @@ import type {
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { SandboxDamagedError, WorkspaceTooLargeError } from "@rakazo/adapter-kit";
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import * as Logging from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -39,7 +39,6 @@ import {
   removeDeletedBotWorkspaces,
   restoreComputerWorkspace,
   shouldSkipPortableWorkspaceFile,
-  TEAM_HOME_SAVE_INTERVAL_MS,
   teamBrowserProfileName,
   WORKSPACE_SAVE_LIMITS,
 } from "./computer-workspace.js";
@@ -375,31 +374,50 @@ describe("mounted Kubernetes homes", () => {
 });
 
 describe("Team run checkpoints", () => {
-  it("keeps a mounted team home running while recording a checkpoint", async () => {
+  it("records one checkpoint when runs on a mounted team computer finish together", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "rakazo-mounted-checkpoint-"));
     roots.push(root);
     const home = new LocalAgentHomeStore(root);
+    const saving = deferred();
+    const finish = deferred();
+    const revise = home.revise.bind(home);
+    vi.spyOn(home, "revise").mockImplementationOnce(async (homeKey) => {
+      saving.resolve();
+      await finish.promise;
+      return revise(homeKey);
+    });
     const exportWorkspace = vi.fn();
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     const deps = {
       home,
       sandbox: { hasMountedHome: async () => true, exportWorkspace },
       prisma: {
+        $queryRaw: vi
+          .fn()
+          .mockResolvedValueOnce([{ fence: 1n }])
+          .mockResolvedValue([]),
         computer: {
           updateMany,
-          findUnique: async () => ({
-            homeRevisionAt: new Date(Date.now() - TEAM_HOME_SAVE_INTERVAL_MS - 1000),
-          }),
+          findUnique: async () => ({ homeRevisionAt: null }),
           findFirst: async () => ({ state: "running", restorePending: false, screenGeneration: 0 }),
         },
       },
     };
-    const revision = await checkpointRunComputerWorkspace(
-      deps as never,
-      { id: "team", homeKey: "team", scope: "team", spaceId: "space" },
-      { id: "pod", providerRef: "pod", kind: "kubernetes", botId: "team" },
-      context,
-    );
+    const checkpoint = () =>
+      checkpointRunComputerWorkspace(
+        deps as never,
+        { id: "team", homeKey: "team", scope: "team", spaceId: "space" },
+        { id: "pod", providerRef: "pod", kind: "kubernetes", botId: "team" },
+        context,
+      );
+    const first = checkpoint();
+    try {
+      await Promise.race([saving.promise, first]);
+      await expect(checkpoint()).resolves.toBeUndefined();
+    } finally {
+      finish.resolve();
+    }
+    const revision = await first;
     expect(revision).toMatch(/^rev-/);
     expect(exportWorkspace).not.toHaveBeenCalled();
     expect(updateMany).toHaveBeenCalledExactlyOnceWith({
@@ -416,6 +434,10 @@ describe("Team run checkpoints", () => {
       home: new LocalAgentHomeStore(root),
       sandbox: { hasMountedHome: async () => true, exportWorkspace: vi.fn() },
       prisma: {
+        $queryRaw: vi
+          .fn()
+          .mockResolvedValueOnce([{ fence: 1n }])
+          .mockResolvedValue([]),
         computer: {
           updateMany,
           findUnique: async () => ({ homeRevisionAt: new Date(Date.now() - 60_000) }),

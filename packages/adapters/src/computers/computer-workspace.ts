@@ -16,6 +16,7 @@ import type { ComputerMode } from "@rakazo/contracts";
 import { browserProfilePathForScreen } from "@rakazo/core/node/desktop-runtime";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
+import { LeaseHeldError, withLease } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { createStagingDirectory, LocalAgentHomeStore } from "../storage/home.js";
 import {
@@ -490,16 +491,7 @@ async function freeDisk(directory: string) {
   return Number(disk.bavail) * Number(disk.bsize) - SAVE_DISK_RESERVE_BYTES;
 }
 
-/** How often a run's end saves a Team computer whose home is the server's copy; idle sleep always saves. */
-export const TEAM_HOME_SAVE_INTERVAL_MS = 30 * 60_000;
-
-async function savedWithin(prisma: PrismaClient, computerId: string, intervalMs: number) {
-  const saved = await prisma.computer.findUnique({
-    where: { id: computerId },
-    select: { homeRevisionAt: true },
-  });
-  return saved?.homeRevisionAt != null && Date.now() - saved.homeRevisionAt.getTime() < intervalMs;
-}
+const TEAM_HOME_SAVE_INTERVAL_MS = 30 * 60_000;
 
 /** Remote exports quiesce browsers, so a run must not checkpoint while peers are driving them. */
 export async function checkpointRunComputerWorkspace(
@@ -514,10 +506,29 @@ export async function checkpointRunComputerWorkspace(
     sandboxKindCapabilities(computer.kind).serverHomeMount === "always" ||
     (await homeIsMounted(deps.home, deps.sandbox, computer, context))
   ) {
-    // The bots work in the server's own copy, so a stored one is only a backup. Every bot's run
-    // ends with a save, and repacking a large shared home that often holds up each finishing run.
-    if (await savedWithin(deps.prisma, computerRecord.id, TEAM_HOME_SAVE_INTERVAL_MS)) return;
-    return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
+    // Mounted homes already contain the live files. Rate-limit backups from runs, including
+    // runs finishing together. The idle stop still saves before stopping the computer.
+    return withLease(
+      deps.prisma,
+      `team-home-checkpoint:${computerRecord.id}`,
+      { ttlMs: 60_000 },
+      async ({ signal }) => {
+        const saved = await deps.prisma.computer.findUnique({
+          where: { id: computerRecord.id },
+          select: { homeRevisionAt: true },
+        });
+        if (
+          saved?.homeRevisionAt &&
+          Date.now() - saved.homeRevisionAt.getTime() < TEAM_HOME_SAVE_INTERVAL_MS
+        )
+          return undefined;
+        signal.throwIfAborted();
+        return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
+      },
+    ).catch((error: unknown) => {
+      if (error instanceof LeaseHeldError) return undefined;
+      throw error;
+    });
   }
   const now = new Date();
   const ownLease = context.screenLeaseId ? parseScreenLeaseId(context.screenLeaseId) : undefined;
