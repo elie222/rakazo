@@ -1,20 +1,16 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type {
-  RakazoDesktop,
-  UserDeviceList,
-  UserDeviceSummary,
-  UserPhoneSummary,
-} from "@rakazo/contracts";
+import type { RakazoDesktop, UserDeviceList } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
-import { Button, Label, Switch } from "@rakazo/ui-web";
+import { Button, toast } from "@rakazo/ui-web";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
-import { useId } from "react";
 import { listUserDevices, removeUserDevice } from "../../lib/auth/user-devices";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useQueryUserId, useSave } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
-import { SettingsGroup, SettingsRow } from "../settings/SettingsRows";
+import { errorText } from "../../lib/query/user-error";
+import { Notice } from "../Notice";
+import { SettingsGroup, SettingsRow, SettingsSwitchRow } from "../settings/SettingsRows";
 
 type ThisComputer = { allowed: boolean; setAllowed: (allowed: boolean) => Promise<unknown> };
 
@@ -93,7 +89,6 @@ export function ComputerDeviceSettings() {
   const devices = devicesRead.data?.devices ?? [];
   const phones = devicesRead.data?.phones ?? [];
   const devicesFailed = !devicesRead.data && devicesRead.isError;
-  const switchId = useId();
 
   // Neither change goes through the API: one is the desktop app's, the other a device route.
   const change = useSave({
@@ -102,11 +97,13 @@ export function ComputerDeviceSettings() {
     },
     stale: [devicesQuery.queryKey, thisComputerKey],
     // A failed removal or pairing may still have changed something, so both are read again.
-    onFailed: () =>
-      Promise.all([
+    onFailed: (error, { failure }) => {
+      toast.error(errorText(error, failure));
+      return Promise.all([
         queryClient.invalidateQueries({ queryKey: devicesQuery.queryKey }),
         queryClient.invalidateQueries({ queryKey: thisComputerKey }),
-      ]),
+      ]);
+    },
   });
   const pending = change.pending;
 
@@ -117,46 +114,34 @@ export function ComputerDeviceSettings() {
           <Trans>Plain HTTP does not pair this computer. Use HTTPS, or a loopback server.</Trans>
         </p>
       ) : thisComputer ? (
-        <SettingsRow
-          label={
-            <Label htmlFor={switchId} className="text-body font-normal text-foreground">
-              <Trans>Let bots use this computer</Trans>
-            </Label>
-          }
-          control={
-            <Switch
-              id={switchId}
-              data-testid="this-computer-toggle"
-              checked={thisComputer.allowed}
-              disabled={pending}
-              onCheckedChange={(allowed) =>
-                change.run({
-                  action: () => thisComputer.setAllowed(allowed),
-                  failure: t`Could not change`,
-                })
-              }
-            />
+        <SettingsSwitchRow
+          label={<Trans>Let bots use this computer</Trans>}
+          data-testid="this-computer-toggle"
+          checked={thisComputer.allowed}
+          disabled={pending}
+          onCheckedChange={(allowed) =>
+            change.run({
+              action: () => thisComputer.setAllowed(allowed),
+              failure: t`Could not change`,
+            })
           }
         />
       ) : null}
       {devicesFailed ? (
-        <SettingsRow
-          label={
-            <p className="text-destructive" role="alert">
-              <Trans>Could not load</Trans>
-            </p>
-          }
-          control={
+        <div className="px-4 py-3">
+          <Notice tone="error">
+            <Trans>Could not load</Trans>
             <Button
               variant="secondary"
-              size="sm"
+              size="xs"
+              className="ms-2"
               disabled={devicesRead.isFetching}
               onClick={() => void devicesRead.refetch()}
             >
               <Trans>Retry</Trans>
             </Button>
-          }
-        />
+          </Notice>
+        </div>
       ) : null}
       {/* Only once the list has answered, so loading never looks like having none. */}
       {devicesRead.isSuccess &&
@@ -237,11 +222,6 @@ export function ComputerDeviceSettings() {
           }
         />
       ))}
-      {change.error ? (
-        <p role="alert" className="px-4 py-3 text-body-sm text-destructive">
-          {change.input?.failure}
-        </p>
-      ) : null}
     </SettingsGroup>
   );
 }

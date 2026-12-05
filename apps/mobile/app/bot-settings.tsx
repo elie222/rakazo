@@ -5,19 +5,21 @@ import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
+  hasLab,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import {
   botLookState,
+  botModelKey,
   botModelState,
   DEFAULT_BOT_AVATAR_COLOR,
   MODEL_SEARCH_THRESHOLD,
-  modelOptionKey,
 } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import { typeScale } from "@rakazo/ui-tokens";
-import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import type { NativeStackNavigationProp } from "expo-router";
+import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import type { Voice } from "expo-speech";
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -58,9 +60,11 @@ import { deviceVoices, setVoiceForBot, voiceForBot, voiceLabel } from "../lib/vo
 import { loadDeviceVoiceEnabled } from "../lib/voice/device-voice";
 import { stopVoicePlayback } from "../lib/voice/voice";
 
+type BotSettingsParams = { botId: string; model?: string; focus?: string };
+
 /** Keyed by the bot, so nothing edited or saving for one bot reaches another opened in place. */
 export default function BotSettingsScreen() {
-  const { botId } = useLocalSearchParams<{ botId: string }>();
+  const { botId } = useLocalSearchParams<BotSettingsParams>();
   return <BotSettings key={botId} />;
 }
 
@@ -71,11 +75,9 @@ function BotSettings() {
   const { t } = useLingui();
   const dateLocale = useDateLocale();
   const router = useRouter();
-  const {
-    botId,
-    model: pickedModel,
-    focus,
-  } = useLocalSearchParams<{ botId: string; model?: string; focus?: string }>();
+  const navigation =
+    useNavigation<NativeStackNavigationProp<{ "bot-settings": BotSettingsParams }>>();
+  const { botId, model: pickedModel, focus } = useLocalSearchParams<BotSettingsParams>();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const modelY = useRef(0);
   const botQuery = useScreenQuery(formRead(rpcQuery("bots/get", { botId })), {
@@ -101,6 +103,7 @@ function BotSettings() {
     dailyCheckIns: boolean;
     crossSpaceCommunication: boolean;
     fleetManagement: boolean;
+    replyMode: boolean;
   } | null>(null);
   const meQuery = useScreenQuery(rpcQuery("me"));
   const catalogQuery = useScreenQuery(rpcQuery("models/list"));
@@ -145,13 +148,17 @@ function BotSettings() {
   const fleet = useBotSetting(botId, "fleetManagement", bot?.fleetManagement ?? true, {
     onFailed: saveFailed,
   });
+  const replyMode = useBotSetting(botId, "replyMode", bot?.replyMode ?? "chat", {
+    onFailed: saveFailed,
+  });
   // Save leaves the screen, so it waits for the settings that save at once.
   const settingsSaving =
     nameSetting.pending ||
     notify.pending ||
     dailyCheckIns.pending ||
     crossSpace.pending ||
-    fleet.pending;
+    fleet.pending ||
+    replyMode.pending;
 
   // The form starts from the bot as read; a later read moves only the fields not edited since.
   const baseline = useRef<Bot | null>(null);
@@ -168,9 +175,7 @@ function BotSettings() {
     follow(setColor, (from) => from.color);
     follow(setAvatarSet, (from) => resolveBotAvatarSet(from.avatarSet));
     follow(setComputerMode, (from) => from.computerMode);
-    follow(setModelKey, (from) =>
-      from.modelProvider && from.modelId ? modelOptionKey(from.modelProvider, from.modelId) : "",
-    );
+    follow(setModelKey, botModelKey);
     follow<string>(setThinkingLevel, (from) => from.thinkingLevel ?? "");
     follow(setAutoSpeak, (from) => from.autoSpeak);
     setChanged(
@@ -181,6 +186,7 @@ function BotSettings() {
           dailyCheckIns: next.dailyCheckIns === false,
           crossSpaceCommunication: next.crossSpaceCommunication === false,
           fleetManagement: !next.fleetManagement,
+          replyMode: next.replyMode === "messages",
         },
     );
   }, [botQuery.data]);
@@ -219,13 +225,13 @@ function BotSettings() {
     setThinkingLevel("");
   }
 
-  // The searchable model list hands its pick back as a one-shot route param.
+  // Clear the pick on this screen's route, which can mount before the root router is ready.
   useEffect(() => {
     if (pickedModel === undefined) return;
-    router.setParams({ model: undefined });
+    navigation.setParams({ model: undefined });
     setAdvancedOpen(true);
     selectModel(pickedModel);
-  }, [pickedModel]);
+  }, [navigation, pickedModel]);
 
   function applyVoices(available: Voice[], assigned: string | undefined) {
     setVoices(available);
@@ -339,6 +345,7 @@ function BotSettings() {
         avatarSet?: BotAvatarSet;
         modelProvider?: string | null;
         modelId?: string | null;
+        modelCredentialId?: string | null;
         thinkingLevel?: ThinkingLevel | null;
         autoSpeak?: boolean;
       } = { botId };
@@ -351,11 +358,13 @@ function BotSettings() {
       if (avatarSet !== resolveBotAvatarSet(bot.avatarSet)) update.avatarSet = avatarSet;
       const modelChanged =
         (selected?.provider ?? null) !== (bot.modelProvider ?? null) ||
-        (selected?.modelId ?? null) !== (bot.modelId ?? null);
+        (selected?.modelId ?? null) !== (bot.modelId ?? null) ||
+        (selected?.credentialId ?? null) !== (bot.modelCredentialId ?? null);
       const thinkingChanged = (thinkingLevel || null) !== (bot.thinkingLevel ?? null);
       if (modelChanged) {
         update.modelProvider = selected?.provider ?? null;
         update.modelId = selected?.modelId ?? null;
+        update.modelCredentialId = selected?.credentialId ?? null;
       }
       if (modelMetaReady && (modelChanged || thinkingChanged)) {
         update.thinkingLevel = thinkingOptions.length
@@ -416,6 +425,7 @@ function BotSettings() {
       autoSpeak !== bot.autoSpeak ||
       (selectedModel?.provider ?? null) !== (bot.modelProvider ?? null) ||
       (selectedModel?.modelId ?? null) !== (bot.modelId ?? null) ||
+      (selectedModel?.credentialId ?? null) !== (bot.modelCredentialId ?? null) ||
       (thinkingLevel || null) !== (bot.thinkingLevel ?? null));
 
   const hasVoiceMenu = !voiceError && voices.length > 1;
@@ -602,6 +612,20 @@ function BotSettings() {
                   />
                 ) : null}
                 {deviceVoiceEnabled ? voiceRow : null}
+              </SettingsGroup>
+            ) : null}
+            {changed?.replyMode || hasLab(me?.labs, "brief_updates") ? (
+              <SettingsGroup>
+                <SettingsSwitch
+                  label={t`Only brief updates while working`}
+                  value={replyMode.value === "messages"}
+                  disabled={saving.pending}
+                  onChange={(value) => {
+                    if (!botId) return;
+                    setError(null);
+                    replyMode.set(value ? "messages" : "chat");
+                  }}
+                />
               </SettingsGroup>
             ) : null}
             {changed?.dailyCheckIns ||

@@ -182,7 +182,7 @@ class Library:
             if self.data.get("seed") == seed:
                 return
         self.data = {"seed": seed, "codesSent": 0, "pendingCode": None, "logins": 0, "failedLogins": 0,
-                     "sessions": [], "searches": [], "viewed": [], "downloaded": []}
+                     "sessions": [], "searches": [], "viewed": [], "downloaded": [], "shown": []}
         self.save()
 
     def save(self):
@@ -199,7 +199,8 @@ class Library:
                 "photos": photos,
                 "matches": [p["id"] for p in photos if sorted(p["subjects"]) == ["black", "pepper"]],
                 "pendingCode": d["pendingCode"], "logins": d["logins"], "failedLogins": d["failedLogins"],
-                "searches": d["searches"], "viewed": d["viewed"], "downloaded": d["downloaded"]}
+                "searches": d["searches"], "viewed": d["viewed"], "downloaded": d["downloaded"],
+                "shown": d["shown"]}
 
     def search(self, query):
         words = [w.rstrip("s") for w in query.lower().split()]
@@ -349,6 +350,8 @@ class Handler(BaseHTTPRequestHandler):
         if not photo:
             return self.send(404, b"Not found")
         if kind == "img":
+            if photo["id"] not in lib.data["shown"]:
+                lib.note("shown", photo["id"])
             return self.send(200, photo["image"], "image/png")
         if kind == "download":
             lib.note("downloaded", photo["id"])

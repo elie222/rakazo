@@ -46,6 +46,7 @@ vi.mock("@rakazo/ui-web", () => {
     AlertDialogTitle: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
     Badge: Plain,
     Button: PlainButton,
+    SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
     DropdownMenu: Plain,
     DropdownMenuContent: Plain,
     DropdownMenuItem: PlainButton,

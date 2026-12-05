@@ -85,6 +85,22 @@ describe("user-visible messages", () => {
     ).toEqual(["user", "sent", "received", "answer"]);
   });
 
+  it("keeps the collapsed work of a quiet turn in its transcript", () => {
+    const work = message("work", "run-peer", [
+      { kind: "steps", peerInline: true, steps: [{ label: "Shell", count: 1 }] },
+    ]);
+    const transcript = foldPeerReplies([received, work], { includePeerReceipts: true });
+    expect(transcript.messages).toEqual([received, work]);
+  });
+
+  it("shows an undelivered peer answer inline so a person can read it", () => {
+    const answer = message("undelivered", "run-peer", [
+      { kind: "text", text: "The invoice is due Friday.", peerInline: true },
+    ]);
+    const transcript = foldPeerReplies([received, answer], { includePeerReceipts: true });
+    expect(transcript.messages).toEqual([received, answer]);
+  });
+
   it("folds peer-run replies under their received marker", () => {
     const messages = [
       ...peerExchange,

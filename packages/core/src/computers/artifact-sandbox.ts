@@ -1,4 +1,4 @@
-import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
+import type { MessageBlock, PageSectionAnchor, PageState } from "@rakazo/contracts";
 import {
   PAGE_ASK_MAX_LENGTH,
   PAGE_STATE_MAX_BYTES,
@@ -33,6 +33,60 @@ const HEX_COLOR = /^#[0-9a-f]{3,8}$/i;
 
 /** Served by the API; the viewer inlines it, since the sandbox policy loads nothing. */
 export const PAGE_RUNTIME_PATH = "/api/v1/assets/page-runtime.js";
+export const CHART_RUNTIME_PATH = "/api/v1/assets/chart-runtime.js";
+
+export function chartViewerDocument(
+  runtime: string,
+  { spec, data }: Extract<MessageBlock, { kind: "chart" }>,
+  theme: "light" | "dark",
+): string {
+  const boot = JSON.stringify({ spec, data }).replace(/</g, "\\u003c");
+  return withSandboxedArtifactCsp(
+    [
+      `<!DOCTYPE html><html lang="en" style="color-scheme:${theme}"><meta charset="utf-8">`,
+      '<meta name="viewport" content="width=device-width, initial-scale=1">',
+      `<style>
+        body{box-sizing:border-box;height:100dvh;margin:0;padding:12px 16px;color:CanvasText;background:transparent;font:14px system-ui}
+        main{height:100%;display:flex;flex-direction:column}
+        #plot{flex:1;min-height:180px}
+        [hidden]{display:none}
+        h1{font-size:16px;margin:0 0 6px;font-weight:600;overflow-wrap:anywhere}
+        ul{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0 0 6px;padding:0;list-style:none;font-size:12px}
+        li{display:inline-flex;align-items:center;gap:6px;overflow-wrap:anywhere}
+        li span{flex:none;width:0.75em;height:0.75em;border-radius:25%}
+        svg{display:block;max-width:100%;height:auto}
+        [role=alert]{font-size:14px}
+      </style>`,
+      '<main><h1 hidden></h1><ul hidden></ul><div id="plot"></div></main>',
+      `<script id="chart-data" type="application/json">${boot}</script>`,
+      `<script>${runtime.replace(/<\/script/gi, "<\\/script")}</script>`,
+    ].join(""),
+  );
+}
+
+export const PAGE_PREVIEW_SCROLL_MESSAGE = "rakazo-page:scroll-preview";
+export function pagePreviewScrollGuard(requireFinePointer: boolean): string {
+  const scrollbarRules = `
+  :root { overflow-anchor: none; scrollbar-width: none; }
+  :root::-webkit-scrollbar { display: none; }
+`;
+  const stylesheet = requireFinePointer
+    ? `@media (pointer: fine) {${scrollbarRules}}`
+    : scrollbarRules;
+  return `<style>${stylesheet}</style><script>
+(() => {
+  const shell = parent;
+  ${requireFinePointer ? 'const finePointer = matchMedia("(pointer: fine)");' : ""}
+  const scroll = window.scrollTo.bind(window);
+  addEventListener("message", (event) => {
+    const data = event.data;
+    if (${requireFinePointer ? "finePointer.matches && " : ""}event.source === shell && data?.type === "${PAGE_PREVIEW_SCROLL_MESSAGE}" && Number.isFinite(data.top) && data.top >= 0) {
+      scroll({ top: data.top, behavior: "instant" });
+    }
+  });
+})();
+</script>`;
+}
 
 /**
  * A page as one self-contained document for the same sandboxed viewers: the runtime
@@ -47,12 +101,16 @@ export function pageViewerDocument(input: {
   errorTitle: string;
   /** The host surface the page sits on, as a hex colour; it paints behind the page on screen. */
   surface?: string;
+  /** A scrollable, read-only preview follows the surrounding card’s scroll position. */
+  scrollPreview?: boolean;
   /** A touch tablet or phone, where pages sit closer to the edge. */
   touch?: boolean;
   /** The host can put a page's reply in a chat composer beside it; public pages have none. */
   reply?: boolean;
   /** The host can send the page's questions into its chat and answer them. */
   ask?: boolean;
+  /** The host replies with JSON strings and asks the reader to confirm page actions. */
+  confirmActions?: boolean;
   review?: boolean;
   reviewAnchor?: string;
   reviewAnchorOccurrence?: number;
@@ -79,8 +137,9 @@ export function pageViewerDocument(input: {
       ? `<style>:root{--rk-bottom-inset:${Math.round(input.bottomInset)}px}</style>`
       : "";
   return [
-    `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}><head><meta charset="utf-8">`,
+    `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}${input.confirmActions ? " data-confirm-actions" : ""}><head><meta charset="utf-8">`,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    input.scrollPreview ? pagePreviewScrollGuard(false) : "",
     `<script>${input.runtime}</script>`,
     input.surface !== undefined && HEX_COLOR.test(input.surface)
       ? `<style>@media screen{:root[data-theme]{--background:${input.surface}}}</style>`

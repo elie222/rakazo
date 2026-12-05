@@ -58,7 +58,7 @@ async function renderItem(
         item={row}
         contactTitles={new Map()}
         busy={false}
-        error={null}
+        notice={null}
         onClose={vi.fn()}
         onReveal={onReveal}
         onEdit={vi.fn()}

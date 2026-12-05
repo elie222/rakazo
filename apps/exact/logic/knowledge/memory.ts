@@ -1,5 +1,9 @@
 import type { MemoryDocument } from "@rakazo/contracts";
-import { isDeletableMemoryDocument, isEmptyBotMemory } from "@rakazo/contracts/bot-memory";
+import {
+  isDeletableMemoryDocument,
+  isEmptyBotMemory,
+  omittedMemoryKilobytes,
+} from "@rakazo/contracts/bot-memory";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { ApiError, reply, rpc } from "../api/client.ts";
 
@@ -34,7 +38,7 @@ function code(error: unknown): string {
 
 export const memorySources: Pick<
   Sources,
-  "memoryNotes" | "memoryNote" | "saveNote" | "removeNote"
+  "memoryNotes" | "memoryNote" | "botMemoryBudget" | "saveNote" | "removeNote"
 > = {
   // A bot's list leaves out the heading it was created with, until it has learned something.
   memoryNotes: async ([signedIn, spaceId, botId], store) => {
@@ -44,6 +48,10 @@ export const memorySources: Pick<
       .filter((doc) => !botId || !isEmptyBotMemory(doc))
       .map(({ id, path }) => ({ id, path }));
   },
+
+  botMemoryBudget: async ([botId], store) => ({
+    omittedKilobytes: omittedMemoryKilobytes(await rpc(store, "memory/budget", { botId })),
+  }),
 
   // There is no single-note read, so the note is found in its list.
   memoryNote: async ([spaceId, botId, noteId], store) => {
