@@ -111,7 +111,7 @@ export const areas = [
         mobile: ["index"],
         exact: ["src/inbox/chat-list.contract"],
         status: "partial",
-        gap: "Drag bots to reorder them or move them into sections from the window sidebar. Edit Profile is reached from the chat's title.",
+        gap: "Dragging bots to reorder them or move them into sections from the window sidebar remains.",
       },
       {
         id: "switch-space",
