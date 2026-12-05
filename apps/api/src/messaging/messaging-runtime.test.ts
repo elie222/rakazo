@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { InboundAttachmentStore } from "./inbound-attachments.js";
 import { DOWNLOAD_BUDGET_FILES } from "./intake/limits.js";
 import { createInboundAttachmentStores, startMessagingRuntime } from "./messaging-runtime.js";
+import { StaleInstallationBotError } from "./team-chat-bridge.js";
 
 const directMessages = vi.hoisted(() => ({
   prepareHandOff: vi.fn(async () => undefined),
@@ -17,6 +18,12 @@ vi.mock("./messaging-inbound.js", async (importOriginal) => ({
       vi.fn(async () => undefined),
       directMessages,
     ),
+}));
+
+const teamChatInbound = vi.hoisted(() => ({ handle: vi.fn() }));
+
+vi.mock("./team-chat-inbound.js", () => ({
+  createTeamChatInboundHandler: () => teamChatInbound.handle,
 }));
 
 describe("startMessagingRuntime", () => {
@@ -54,6 +61,58 @@ describe("startMessagingRuntime", () => {
     expect(directMessages.prepareHandOff.mock.invocationCallOrder[0]).toBeLessThan(
       directMessages.handOffPending.mock.invocationCallOrder[0]!,
     );
+  });
+});
+
+describe("a workspace message scoped before its workspace moved to another bot", () => {
+  async function receive(activeBotId: string | null) {
+    let deliver: ((event: unknown) => Promise<void>) | undefined;
+    const messaging = {
+      onInbound: vi.fn((sink) => {
+        deliver = sink;
+      }),
+      platforms: () => [],
+      acknowledge: vi.fn(),
+      handleWebhook: vi.fn(),
+      initialize: vi.fn(async () => undefined),
+    };
+    const messagingInstallations = { activeBotId: vi.fn(async () => activeBotId) };
+    await startMessagingRuntime({
+      app: new Hono(),
+      prisma: {} as never,
+      events: {} as never,
+      jobs: {} as never,
+      sandbox: {} as never,
+      secrets: {} as never,
+      artifacts: {} as never,
+      env: { maxUploadSizeBytes: 10, messagingOpenSignup: false } as never,
+      messaging: messaging as never,
+      messagingInstallations: messagingInstallations as never,
+      delivery: {} as never,
+      teamChat: {} as never,
+    });
+    teamChatInbound.handle
+      .mockReset()
+      .mockRejectedValueOnce(new StaleInstallationBotError())
+      .mockResolvedValue(undefined);
+    await deliver?.({
+      type: "message",
+      installationId: "installation-1",
+      installationBotId: "bot-old",
+      workspaceId: "T1",
+      isDirect: false,
+    });
+    return teamChatInbound.handle;
+  }
+
+  it("is handled by the bot the workspace answers as now", async () => {
+    const handle = await receive("bot-new");
+    expect(handle).toHaveBeenCalledTimes(2);
+    expect(handle.mock.calls[1]?.[0]).not.toBe(handle.mock.calls[0]?.[0]);
+  });
+
+  it("is dropped when the workspace is gone", async () => {
+    expect(await receive(null)).toHaveBeenCalledTimes(1);
   });
 });
 

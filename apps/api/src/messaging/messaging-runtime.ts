@@ -22,7 +22,7 @@ import { DOWNLOAD_BUDGET_FILES } from "./intake/limits.js";
 import { createMessagingInboundHandler } from "./messaging-inbound.js";
 import { createMessagingReceipts } from "./messaging-receipts.js";
 import { mountMessagingWebhookRoutes } from "./messaging-webhook.js";
-import { TeamChatBridge } from "./team-chat-bridge.js";
+import { StaleInstallationBotError, TeamChatBridge } from "./team-chat-bridge.js";
 import { createTeamChatInboundHandler } from "./team-chat-inbound.js";
 import { prefersTeamChatSurface } from "./team-chat-startup.js";
 
@@ -96,7 +96,8 @@ export async function startMessagingRuntime({
   const bridges = new Map<string, TeamChatBridge>();
   /** One bridge per bot and connected workspace; it holds no timers, so it is never stopped. */
   const bridgeFor = (botId: string, installation?: { id: string; workspaceId: string }) => {
-    const key = installation?.id ?? `static:${botId}`;
+    // Keyed by the bot too: a workspace moved to another bot gets a bridge for that bot.
+    const key = installation ? `${installation.id}:${botId}` : `static:${botId}`;
     let bridge = bridges.get(key);
     if (!bridge) {
       bridge = new TeamChatBridge({
@@ -108,6 +109,7 @@ export async function startMessagingRuntime({
         providerId: "slack",
         botId,
         workspaceId: installation?.workspaceId,
+        installationId: installation?.id,
         isAvailable: installation
           ? async () => Boolean(await messagingInstallations?.isActive(installation.id))
           : undefined,
@@ -124,13 +126,17 @@ export async function startMessagingRuntime({
     }
     if (event.installationBotId && !event.isDirect) {
       if (!event.installationId || !event.workspaceId) return;
-      await handleTeamChatInbound(
-        bridgeFor(event.installationBotId, {
-          id: event.installationId,
-          workspaceId: event.workspaceId,
-        }),
-        event,
-      );
+      const installation = { id: event.installationId, workspaceId: event.workspaceId };
+      try {
+        await handleTeamChatInbound(bridgeFor(event.installationBotId, installation), event);
+      } catch (error) {
+        if (!(error instanceof StaleInstallationBotError)) throw error;
+        // Moved to another bot after the event was scoped: it belongs to the bot answering now.
+        const current = await messagingInstallations?.activeBotId(installation.id);
+        if (!current) return;
+        if (current === event.installationBotId) throw error;
+        await handleTeamChatInbound(bridgeFor(current, installation), event);
+      }
       return;
     }
     if (

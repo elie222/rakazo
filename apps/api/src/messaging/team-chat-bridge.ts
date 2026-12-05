@@ -27,8 +27,17 @@ export interface TeamChatBridgeDeps {
   providerId: string;
   botId: string;
   workspaceId?: string;
+  /** The connected workspace this bridge serves; its channels are only created while it answers as `botId`. */
+  installationId?: string;
   isAvailable?: () => Promise<boolean>;
   acknowledge?: MessagingReceipts["acknowledge"];
+}
+
+/** The workspace this bridge serves was moved to another bot, or removed, after the message was scoped. */
+export class StaleInstallationBotError extends Error {
+  constructor() {
+    super("Messaging workspace no longer answers as this bot");
+  }
 }
 
 type TargetBot = { id: string; spaceId: string; userId: string };
@@ -331,7 +340,33 @@ export class TeamChatBridge {
 
   private async upsertConversation(message: TeamChatInboundMessage) {
     const target = await this.loadTarget();
-    const conversation = await this.deps.prisma.externalConversation.upsert({
+    const { installationId } = this.deps;
+    const conversation = installationId
+      ? await this.deps.prisma.$transaction(async (tx) => {
+          // Shared lock: a move waits for this channel to exist, so it carries the channel along.
+          const assigned = await tx.$queryRaw<
+            Array<{ id: string }>
+          >`SELECT id FROM messaging_installations WHERE id = ${installationId} AND "botId" = ${target.id} FOR SHARE`;
+          if (assigned.length === 0) throw new StaleInstallationBotError();
+          return this.upsertConversationRow(tx, target, message);
+        })
+      : await this.upsertConversationRow(this.deps.prisma, target, message);
+    if (
+      conversation.botId !== target.id ||
+      conversation.spaceId !== target.spaceId ||
+      !conversation.thread
+    ) {
+      throw new Error("Team chat conversation belongs to a different Rakazo target");
+    }
+    return { ...conversation, thread: conversation.thread };
+  }
+
+  private upsertConversationRow(
+    db: Prisma.TransactionClient,
+    target: TargetBot,
+    message: TeamChatInboundMessage,
+  ) {
+    return db.externalConversation.upsert({
       where: {
         spaceId: target.spaceId,
         botId: target.id,
@@ -360,14 +395,6 @@ export class TeamChatBridge {
       },
       include: { thread: { select: { id: true } } },
     });
-    if (
-      conversation.botId !== target.id ||
-      conversation.spaceId !== target.spaceId ||
-      !conversation.thread
-    ) {
-      throw new Error("Team chat conversation belongs to a different Rakazo target");
-    }
-    return { ...conversation, thread: conversation.thread };
   }
 }
 

@@ -13,6 +13,7 @@ import { MessagingSendError, messagingAddresses } from "./chat-sdk-surface.js";
 
 type CachedSurface = {
   workspaceId: string;
+  botId: string;
   digest: string;
   surface: MessagingSurface;
   users: number;
@@ -198,7 +199,9 @@ export class InstalledMessagingSurface implements MessagingSurface {
     const retired: CachedSurface[] = [];
     const digest = credentialDigest(installation.credential);
     let entry = this.surfaces.get(installation.id);
-    if (entry && entry.digest !== digest) {
+    // Inbound events are scoped by the installation the surface was built for, so a move to
+    // another bot retires it just as a new credential does.
+    if (entry && (entry.digest !== digest || entry.botId !== installation.botId)) {
       this.surfaces.delete(installation.id);
       retired.push(entry);
       entry = undefined;
@@ -208,7 +211,14 @@ export class InstalledMessagingSurface implements MessagingSurface {
       surface.onInbound(async (event) => {
         if (event.type === "message") await this.sink?.(scopeMessage(installation, event));
       });
-      entry = { workspaceId: installation.workspaceId, digest, surface, users: 0, retired: false };
+      entry = {
+        workspaceId: installation.workspaceId,
+        botId: installation.botId,
+        digest,
+        surface,
+        users: 0,
+        retired: false,
+      };
       if (this.surfaces.size >= MAX_CACHED_SURFACES) {
         const idle = [...this.surfaces].find(([, value]) => value.users === 0);
         if (idle) {

@@ -163,6 +163,22 @@ describe("installed messaging isolation", () => {
     ]);
   });
 
+  it("scopes the next webhook to the bot a workspace was moved to, with the same credential", async () => {
+    const f = fixture();
+    const events: MessagingInboundEvent[] = [];
+    f.messaging.onInbound(async (event) => {
+      events.push(event);
+    });
+    await f.messaging.handleWebhook("slack", webhook("Ta"));
+    f.installations.set("a", { ...f.installations.get("a")!, botId: "bot-moved" });
+    await f.messaging.handleWebhook("slack", webhook("Ta"));
+    expect(events).toMatchObject([
+      { installationBotId: "bot-a" },
+      { installationBotId: "bot-moved" },
+    ]);
+    expect(f.surfaces).toHaveBeenCalledTimes(2);
+  });
+
   it("resolves workspace credentials for queued replies, even in a fresh worker", async () => {
     const f = fixture();
     await f.messaging.sendToThread({ threadId: "slack~a:C1:1.001", body: "reply" }, context);
