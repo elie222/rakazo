@@ -155,7 +155,7 @@
         "useLXD": true,
         "confinement": "strict",
         "grade": "stable",
-        "summary": "Your own team of AI bots",
+        "summary": "Your team of AI bots",
         "description": "Rakazo gives you AI bots that each do a job for you. Use the model you choose, or connect to your own server.",
         "plugs": [
           "home",

@@ -9807,8 +9807,8 @@ msgid "Permissions"
 msgstr "权限"
 
 #: apps/mobile/app/sign-in.tsx
-msgid "Your own team of AI bots"
-msgstr "属于你自己的 AI Bot 团队"
+msgid "Your team of AI bots"
+msgstr "你的 AI Bot 团队"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Persona"
