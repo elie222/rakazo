@@ -148,11 +148,23 @@ export class PhoneCallBridge {
     start: Extract<PhoneMediaEvent, { type: "start" }>,
     listen: ListenMedia,
   ) {
+    // Registered before any wait, so a socket that drops during setup is noticed.
+    const socketClosed = new AbortController();
+    socket.once("close", () => socketClosed.abort());
     const callId = start.parameters.callId ?? "";
     const token = start.parameters.token ?? "";
     const call = await this.load(callId);
-    if (!call || call.status === "ended" || !phoneCallTokenMatches(token, call.streamTokenHash)) {
+    if (!call || !phoneCallTokenMatches(token, call.streamTokenHash)) {
       socket.close(1008, "unknown call");
+      return;
+    }
+    if (call.status === "ended") {
+      // Ended, for example by the user, before the far end answered: nobody should stay on.
+      await bestEffort(
+        "hang up an ended call",
+        this.deps.service.telephony.hangUp(start.callExternalId, AbortSignal.timeout(15_000)),
+      );
+      socket.close(1000, "ended");
       return;
     }
     // Media flows once the far end answers, which may be before the placing process has saved
@@ -165,8 +177,7 @@ export class PhoneCallBridge {
       call.connectedAt = new Date();
       await this.deps.service.setStatus(call, "connected", { connectedAt: call.connectedAt });
     }
-    const socketClosed = new AbortController();
-    socket.once("close", () => socketClosed.abort());
+    if (socketClosed.signal.aborted) return;
     // A call deleted with its Space, user or thread gets no signal, so each renewal checks.
     let removed = false;
     // The process handing the call over may still be letting go of it.
@@ -289,7 +300,11 @@ export class PhoneCallBridge {
           void record([{ speaker: event.speaker, text: event.text, atMs: atMs() }]);
           return;
         case "tool_call":
-          toolCalls.push(handleTool(event.callId, event.name, event.arguments));
+          toolCalls.push(
+            handleTool(event.callId, event.name, event.arguments).catch((error: unknown) =>
+              getLogger().error("phone_call.tool_failed", { callId: call.id, error }),
+            ),
+          );
           return;
         case "closed":
           if (event.error)

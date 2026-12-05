@@ -237,6 +237,11 @@ export class PhoneCallService {
       this.deps.prisma.phoneCall.findUnique({ where: { id: callId }, select: { status: true } }),
     );
     if (existing) return { ok: true, callId, status: existing.status as PhoneCallStatus };
+    // Checked again under the lock below; this keeps a refused call from buying a number.
+    const refused = await runAsSystem("count a user's calls today", () =>
+      this.dailyLimitRefusal(this.deps.prisma, run.userId),
+    );
+    if (refused) return refused;
     const line = await this.lineFor(run);
     if ("error" in line) return line;
     const token = randomBytes(32).toString("base64url");
@@ -264,13 +269,8 @@ export class PhoneCallService {
             select: { status: true },
           });
           if (placed) return placed;
-          const since = new Date(Date.now() - 24 * 60 * 60_000);
-          const today = await tx.phoneCall.count({
-            where: { userId: run.userId, createdAt: { gt: since } },
-          });
-          if (today >= this.deps.limits.dailyCalls) {
-            return { error: `You can place at most ${this.deps.limits.dailyCalls} calls a day.` };
-          }
+          const refused = await this.dailyLimitRefusal(tx, run.userId);
+          if (refused) return refused;
           await tx.phoneCall.create({
             data: {
               id: callId,
@@ -362,6 +362,16 @@ export class PhoneCallService {
     return { ok: true, callId, status: "dialing" };
   }
 
+  private async dailyLimitRefusal(
+    client: Pick<PrismaClient, "phoneCall">,
+    userId: string,
+  ): Promise<{ error: string } | undefined> {
+    const since = new Date(Date.now() - 24 * 60 * 60_000);
+    const today = await client.phoneCall.count({ where: { userId, createdAt: { gt: since } } });
+    if (today < this.deps.limits.dailyCalls) return undefined;
+    return { error: `You can place at most ${this.deps.limits.dailyCalls} calls a day.` };
+  }
+
   /** The user's line, bought on their first call. */
   private async lineFor(
     run: PlaceCallRun,
@@ -417,12 +427,23 @@ export class PhoneCallService {
    * process saves it, so whichever comes first does.
    */
   async started(callId: string, externalId: string): Promise<void> {
-    await runAsSystem("record the provider's call id", () =>
-      this.deps.prisma.phoneCall.updateMany({
+    const call = await runAsSystem("record the provider's call id", async () => {
+      await this.deps.prisma.phoneCall.updateMany({
         where: { id: callId, externalId: null },
         data: { externalId },
-      }),
-    );
+      });
+      return this.deps.prisma.phoneCall.findUnique({
+        where: { id: callId },
+        select: { status: true },
+      });
+    });
+    // The user ended it before the provider answered the request, so nothing hung it up.
+    if (!call || call.status === "ended") {
+      await bestEffort(
+        "hang up an ended call",
+        this.deps.telephony.hangUp(externalId, AbortSignal.timeout(15_000)),
+      );
+    }
   }
 
   /** Applies a provider status callback. */

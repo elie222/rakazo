@@ -465,8 +465,12 @@ export async function contentEncryptionStatus(
       AND NOT jsonb_exists("values"->0, '$sealed'))
       FROM page_reader_states
     UNION ALL
-    SELECT 'phone_calls', count(*), count(*) FILTER (WHERE goal NOT LIKE 'rkz1:%'
-      OR NOT jsonb_exists(facts, '$sealed') OR NOT jsonb_exists(transcript, '$sealed'))
+    SELECT 'phone_calls', count(*), count(*) FILTER (WHERE "toNumber" NOT LIKE 'rkz1:%'
+      OR "toLabel" NOT LIKE 'rkz1:%' OR goal NOT LIKE 'rkz1:%' OR outcome NOT LIKE 'rkz1:%'
+      OR (jsonb_typeof(facts) = 'array' AND jsonb_array_length(facts) > 0
+        AND NOT jsonb_exists(facts->0, '$sealed'))
+      OR (jsonb_typeof(transcript) = 'array' AND jsonb_array_length(transcript) > 0
+        AND NOT jsonb_exists(transcript->0, '$sealed')))
       FROM phone_calls
   `;
     },
