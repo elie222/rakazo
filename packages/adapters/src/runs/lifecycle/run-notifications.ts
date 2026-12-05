@@ -64,7 +64,7 @@ async function runNotice(
   if (!source) return null;
   return {
     routineNotify: routine?.notify ?? null,
-    mutedByDefault: chatMutedByDefault(source.thread.groupId ? null : source.bot),
+    mutedByDefault: chatMutedByDefault(source.bot, source.thread.groupId),
     groupId: source.thread.groupId,
     externalConversationId: source.thread.externalConversationId,
     bot: source.bot,
@@ -195,7 +195,7 @@ export async function notifyMemberMessage(
     },
     groupId: thread.groupId,
     bot: thread.groupId ? undefined : (thread.bot ?? undefined),
-    mutedByDefault: chatMutedByDefault(thread.groupId ? null : thread.bot),
+    mutedByDefault: chatMutedByDefault(thread.bot, thread.groupId),
   });
 }
 

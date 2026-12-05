@@ -40,11 +40,14 @@ export function snoozedUntilFor(thread: {
 
 /**
  * Muted for anyone who never muted or unmuted the chat: a bot's own chat follows the bot's own
- * notification setting, so a chat that was silent stays silent. Pass no bot for a group, which is
- * never muted until someone chooses.
+ * notification setting, so a chat that was silent stays silent. A group, whatever bot answers in
+ * it, is never muted until someone chooses.
  */
-export function chatMutedByDefault(bot?: { notifyOnFinish: boolean } | null): boolean {
-  return bot ? !bot.notifyOnFinish : false;
+export function chatMutedByDefault(
+  bot?: { notifyOnFinish: boolean } | null,
+  groupId?: string | null,
+): boolean {
+  return !groupId && bot ? !bot.notifyOnFinish : false;
 }
 
 /**
@@ -61,10 +64,10 @@ export function ownerHearsChat(
 
 /** Whether this person muted the chat, its default deciding until they choose. */
 export function mutedFor(
-  thread: { reads: Array<{ muted: boolean | null }> },
+  thread: { groupId?: string | null; reads: Array<{ muted: boolean | null }> },
   bot?: { notifyOnFinish: boolean } | null,
 ): boolean {
-  return thread.reads[0]?.muted ?? chatMutedByDefault(bot);
+  return thread.reads[0]?.muted ?? chatMutedByDefault(bot, thread.groupId);
 }
 
 /**
@@ -269,7 +272,7 @@ export async function setThreadMuteFor(prisma: PrismaClient, reader: Reader, mut
         reads: { where: { userId: reader.userId }, select: { muted: true } },
       },
     });
-    return !current || mutedFor(current, current.groupId ? null : current.bot) === muted;
+    return !current || mutedFor(current, current.bot) === muted;
   });
 }
 

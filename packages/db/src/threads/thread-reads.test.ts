@@ -9,8 +9,10 @@ describe("a chat's mute", () => {
     expect(mutedFor({ reads: [] }, { notifyOnFinish: false })).toBe(true);
     expect(mutedFor({ reads: [{ muted: false }] }, { notifyOnFinish: false })).toBe(false);
     expect(mutedFor({ reads: [{ muted: true }] }, { notifyOnFinish: true })).toBe(true);
-    // A group has no bot setting to follow, so it is muted only when the member chooses.
+    // A group has no bot setting to follow, so it is muted only when the member chooses, even
+    // when the bot that answers in it is silent.
     expect(mutedFor({ reads: [] })).toBe(false);
+    expect(mutedFor({ groupId: "group-1", reads: [] }, { notifyOnFinish: false })).toBe(false);
   });
 
   it("hears the owner's own run unless the chat is silent by its bot's switch", () => {

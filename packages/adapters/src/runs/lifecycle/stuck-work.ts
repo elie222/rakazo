@@ -169,7 +169,7 @@ async function noticesEnabled(
   run: StuckCandidate<ExpirableWaitStatus>,
 ): Promise<boolean> {
   const hold = (await chatHoldsFor(prisma, run.threadId, [run.userId])).get(run.userId);
-  return ownerHearsChat(hold?.muted, chatMutedByDefault(run.thread.groupId ? null : run.bot));
+  return ownerHearsChat(hold?.muted, chatMutedByDefault(run.bot, run.thread.groupId));
 }
 
 type StuckNoticePayload = {

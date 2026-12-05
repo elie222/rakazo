@@ -86,9 +86,9 @@ export function activityNotificationsEnabled(
   bot: { notifyOnFinish: boolean },
   ownerNeeded = false,
 ): boolean {
-  const chatBot = thread.groupId === null ? bot : null;
-  if (ownerNeeded) return ownerHearsChat(thread.reads[0]?.muted, chatMutedByDefault(chatBot));
-  return !mutedFor(thread, chatBot);
+  if (ownerNeeded)
+    return ownerHearsChat(thread.reads[0]?.muted, chatMutedByDefault(bot, thread.groupId));
+  return !mutedFor(thread, bot);
 }
 
 export async function listSpaceRuns(
