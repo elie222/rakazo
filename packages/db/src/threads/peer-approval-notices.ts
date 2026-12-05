@@ -1,4 +1,5 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
+import { bestEffort } from "@rakazo/logging";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { notifyRealtime } from "./event-stream.js";
@@ -12,6 +13,13 @@ const WAIT_NOTICE_NONCE_PREFIX = "bot-message:waiting:";
  * Marks the notices of an answered approval card as answered too, in the chats of the bots that
  * asked for the work, so their buttons close whichever chat the person answered in.
  */
+/** Once an answer is saved, a notice left open only offers buttons that no longer apply. */
+export async function settleAnsweredApprovalNotices(
+  ...args: Parameters<typeof settlePeerApprovalNotices>
+): Promise<void> {
+  await bestEffort("settle peer approval notices", settlePeerApprovalNotices(...args));
+}
+
 export async function settlePeerApprovalNotices(
   prisma: PrismaClient,
   realtime: RealtimeFanout | undefined,
