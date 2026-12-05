@@ -5,6 +5,7 @@ import {
   asSystem,
   createDb,
   createThreadMessage,
+  installSecurityEventStore,
   provisionMessagingIdentity,
   runAsSystem,
   runAsTenant,
@@ -31,6 +32,7 @@ describe.skipIf(!enabled)("a new message past a click card (PostgreSQL)", () => 
     const db = createDb(databaseUrl!);
     prisma = db.prisma;
     system = asSystem(prisma);
+    installSecurityEventStore(prisma);
     close = async () => {
       await prisma.$disconnect();
       await db.pool.end();
@@ -49,11 +51,13 @@ describe.skipIf(!enabled)("a new message past a click card (PostgreSQL)", () => 
   });
   afterEach(async () => {
     if (!actor) return;
+    await system.securityEvent.deleteMany({ where: { userId: actor.userId } });
     await system.messagingIdentity.deleteMany({ where: { userId: actor.userId } });
     await system.organization.deleteMany({ where: { id: actor.spaceId } });
     await system.user.deleteMany({ where: { id: actor.userId } });
   });
   afterAll(async () => {
+    installSecurityEventStore(undefined);
     await close?.();
   });
 
@@ -75,6 +79,34 @@ describe.skipIf(!enabled)("a new message past a click card (PostgreSQL)", () => 
     input: "secret",
     credential: { name: "site_login", origin: ORIGIN, auth: { type: "login" } },
   };
+
+  /** An effect of `runId`'s waiting on its person's click. */
+  async function effect(runId: string, kind: "secret" | "approval") {
+    const id = randomUUID();
+    await system.externalEffect.create({
+      data: {
+        id,
+        spaceId: actor.spaceId,
+        runId,
+        idempotencyKey: id,
+        kind: kind === "approval" ? "send_email" : "request_secret",
+        status: "intended",
+        request: {},
+      },
+    });
+    return id;
+  }
+
+  const approvalCard = (effectId: string): MessageBlock => ({
+    kind: "ask",
+    text: "Send it?",
+    status: "pending",
+    approvalEffectId: effectId,
+    actions: [
+      { id: "allow", label: "Allow once" },
+      { id: "deny", label: "Deny" },
+    ],
+  });
 
   /** A run of the sender's waiting on `kind`, with the effect its card stands for. */
   async function waiting(kind: "secret" | "approval") {
@@ -100,31 +132,8 @@ describe.skipIf(!enabled)("a new message past a click card (PostgreSQL)", () => 
       },
     });
     await system.attempt.create({ data: { runId: run.id, fence: 1, status: "waiting_input" } });
-    const effectId = randomUUID();
-    await system.externalEffect.create({
-      data: {
-        id: effectId,
-        spaceId: actor.spaceId,
-        runId: run.id,
-        idempotencyKey: effectId,
-        kind: kind === "approval" ? "send_email" : "request_secret",
-        status: "intended",
-        request: {},
-      },
-    });
-    const card: MessageBlock =
-      kind === "approval"
-        ? {
-            kind: "ask",
-            text: "Send it?",
-            status: "pending",
-            approvalEffectId: effectId,
-            actions: [
-              { id: "allow", label: "Allow once" },
-              { id: "deny", label: "Deny" },
-            ],
-          }
-        : loginCard;
+    const effectId = await effect(run.id, kind);
+    const card = kind === "approval" ? approvalCard(effectId) : loginCard;
     const message = await createThreadMessage(system, {
       threadId,
       botId,
@@ -253,5 +262,67 @@ describe.skipIf(!enabled)("a new message past a click card (PostgreSQL)", () => 
       status: "cancelled",
     });
     expect(await liveRuns()).toEqual([{ id: working.id, status: "running" }]);
+  });
+
+  it("ends a run waiting on more than one card, closing them all, and starts the one run", async () => {
+    const fixture = await waiting("secret");
+    const approvalId = await effect(fixture.run.id, "approval");
+    await system.message.update({
+      where: { id: fixture.message.id },
+      data: { blocks: [loginCard, approvalCard(approvalId)] },
+    });
+    const result = await send();
+    expect(result.runId).not.toBe(fixture.run.id);
+    expect(await liveRuns()).toEqual([{ id: result.runId, status: "queued" }]);
+    expect(await system.run.findUniqueOrThrow({ where: { id: fixture.run.id } })).toMatchObject({
+      status: "cancelled",
+    });
+    expect(await card(fixture.message.id)).toEqual([
+      expect.objectContaining({ status: "answered", superseded: true, dismissed: true }),
+      expect.objectContaining({ status: "answered", superseded: true, answer: "deny" }),
+    ]);
+    expect(
+      await system.externalEffect.findUniqueOrThrow({ where: { id: approvalId } }),
+    ).toMatchObject({ status: "denied", result: { superseded: true } });
+  });
+
+  it("leaves a run waiting only on a question to the question path", async () => {
+    const fixture = await waiting("secret");
+    const question: MessageBlock = { kind: "ask", text: "Which site?", status: "pending" };
+    await system.message.update({
+      where: { id: fixture.message.id },
+      data: { blocks: [question] },
+    });
+    await send();
+    const [answered] = await card(fixture.message.id);
+    expect(answered).toMatchObject({ status: "answered" });
+    expect(answered).not.toHaveProperty("superseded");
+  });
+
+  it("logs every approval a new message denies, older runs' included", async () => {
+    const older = await waiting("approval");
+    const newer = await waiting("approval");
+    await system.run.update({
+      where: { id: newer.run.id },
+      data: { updatedAt: new Date(older.run.updatedAt.getTime() + 1_000) },
+    });
+    await send();
+    const events = await system.securityEvent.findMany({
+      where: { userId: actor.userId, type: "approval.decided" },
+      select: { metadata: true },
+    });
+    expect(events.map((event) => event.metadata)).toEqual(
+      expect.arrayContaining(
+        [older, newer].map((fixture) =>
+          expect.objectContaining({
+            decision: "deny",
+            effectId: fixture.effectId,
+            runId: fixture.run.id,
+            by: "new_message",
+          }),
+        ),
+      ),
+    );
+    expect(events).toHaveLength(2);
   });
 });

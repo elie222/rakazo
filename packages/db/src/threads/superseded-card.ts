@@ -2,11 +2,11 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { isApprovalAskBlock, isConversationalRun, isSecretAskBlock } from "@rakazo/core";
 import { recordSecurityEvent } from "../account/security-events.js";
 import type { Prisma } from "../database/client.js";
-import { changeMessageBlocks } from "./message-blocks.js";
+import { changeMessageBlocks, readMessageBlocks } from "./message-blocks.js";
 import type { RetiredCardMessage } from "./retire-run.js";
 import { retireWaitingRunInTransaction } from "./retire-run.js";
 import { SUPERSEDED_APPROVAL_RESULT, SUPERSEDED_SECRET_RESULT } from "./superseded-card.prompt.js";
-import { commitAnswerRunInput, PENDING_ASK_SCAN, pendingAskIn } from "./thread-ask.js";
+import { commitAnswerRunInput } from "./thread-ask.js";
 
 type Ask = Extract<MessageBlock, { kind: "ask" }>;
 
@@ -24,21 +24,49 @@ function isClickCard(ask: Ask): boolean {
   return isSecretAskBlock(ask) || isApprovalAskBlock(ask);
 }
 
-async function pendingClickCard(
+/** An approval a newer message closed, denied; recorded once that message's transaction commits. */
+export interface SupersededApproval {
+  runId: string;
+  userId: string;
+  spaceId: string;
+  effectId: string;
+  effectKind: string;
+}
+
+/** Records each approval a newer message denied, after the transaction that denied it commits. */
+export async function recordSupersededApprovals(approvals: SupersededApproval[]): Promise<void> {
+  for (const approval of approvals) {
+    await recordSecurityEvent({
+      type: "approval.decided",
+      userId: approval.userId,
+      spaceId: approval.spaceId,
+      metadata: {
+        decision: "deny",
+        effectKind: approval.effectKind,
+        effectId: approval.effectId,
+        runId: approval.runId,
+        by: "new_message",
+      },
+    });
+  }
+}
+
+/** Every card the run still waits on, across its messages. */
+async function openCards(
   tx: Prisma.TransactionClient,
   input: { threadId: string; runId: string },
-): Promise<{ messageId: string; ask: Ask } | null> {
+): Promise<Array<{ messageId: string; ask: Ask }>> {
   const messages = await tx.message.findMany({
     where: { threadId: input.threadId, runId: input.runId, role: "bot" },
-    orderBy: { seq: "desc" },
-    take: PENDING_ASK_SCAN,
     select: { id: true, blocks: true },
   });
-  for (const message of messages) {
-    const found = pendingAskIn(message);
-    if (found) return isClickCard(found.ask) ? { messageId: message.id, ask: found.ask } : null;
-  }
-  return null;
+  return messages.flatMap((message) =>
+    readMessageBlocks(message).blocks.flatMap((block) =>
+      block.kind === "ask" && block.status !== "answered"
+        ? [{ messageId: message.id, ask: block }]
+        : [],
+    ),
+  );
 }
 
 /**
@@ -50,7 +78,7 @@ async function closeAndResume(
   threadId: string,
   run: WaitingRun,
   card: { messageId: string; ask: Ask },
-): Promise<boolean> {
+): Promise<SupersededApproval[] | null> {
   const secret = isSecretAskBlock(card.ask);
   const committed = await commitAnswerRunInput(tx, {
     spaceId: run.spaceId,
@@ -62,30 +90,27 @@ async function closeAndResume(
     ...(secret ? { dismiss: true } : {}),
     superseded: true,
   });
-  if (!committed) return false;
-  if (committed.approval) {
-    await recordSecurityEvent({
-      type: "approval.decided",
-      userId: run.userId,
-      spaceId: run.spaceId,
-      metadata: {
-        decision: committed.approval.decision,
-        effectKind: committed.approval.effectKind,
-        effectId: committed.approval.effectId,
-        runId: run.id,
-        by: "new_message",
-      },
-    });
-  }
-  return true;
+  if (!committed) return null;
+  const { approval } = committed;
+  return approval
+    ? [
+        {
+          runId: run.id,
+          userId: run.userId,
+          spaceId: run.spaceId,
+          effectId: approval.effectId,
+          effectKind: approval.effectKind,
+        },
+      ]
+    : [];
 }
 
-/** Ends an older waiting run the same way: every open card closes unanswered, nothing is stored. */
+/** Ends a waiting run the same way: every open card closes unanswered, nothing is stored. */
 async function retireSupersededRun(
   tx: Prisma.TransactionClient,
   input: { threadId: string; botId: string },
   run: WaitingRun,
-): Promise<void> {
+): Promise<SupersededApproval[]> {
   const messages = await tx.message.findMany({
     where: { threadId: input.threadId, runId: run.id, role: "bot" },
     select: { id: true, blocks: true },
@@ -113,24 +138,42 @@ async function retireSupersededRun(
     run,
     cards,
   );
-  if (!retired) return;
+  if (!retired) return [];
   await tx.externalEffect.updateMany({
     where: { runId: run.id, spaceId: run.spaceId, kind: "request_secret", status: "intended" },
     data: { status: "completed", result: SUPERSEDED_SECRET_RESULT },
   });
-  if (approvalIds.length)
-    await tx.externalEffect.updateMany({
-      where: { id: { in: approvalIds }, runId: run.id, spaceId: run.spaceId, status: "intended" },
-      data: { status: "denied", result: SUPERSEDED_APPROVAL_RESULT },
-    });
+  if (!approvalIds.length) return [];
+  const pending = {
+    id: { in: approvalIds },
+    runId: run.id,
+    spaceId: run.spaceId,
+    status: "intended",
+  };
+  const denied = await tx.externalEffect.findMany({
+    where: pending,
+    select: { id: true, kind: true },
+  });
+  await tx.externalEffect.updateMany({
+    where: pending,
+    data: { status: "denied", result: SUPERSEDED_APPROVAL_RESULT },
+  });
+  return denied.map((effect) => ({
+    runId: run.id,
+    userId: run.userId,
+    spaceId: run.spaceId,
+    effectId: effect.id,
+    effectKind: effect.kind,
+  }));
 }
 
 /**
  * A typed message from the person a run works for moves past that run's click card, which only a
  * click answers, so the chat keeps one run. With `resume`, the newest waiting conversational run
- * closes its card and goes on with the message; every other one ends. Returns the id of the run
- * that goes on, which the caller gives the message as steering. The caller holds the thread row
- * lock.
+ * closes its card and goes on with the message when that card is the only one it waits on; every
+ * other such run ends with all its cards closed. Returns the run that goes on, which the caller
+ * gives the message as steering, and the approvals denied, which the caller records once the
+ * transaction commits. The caller holds the thread row lock.
  */
 export async function supersedeWaitingCardsInTransaction(
   tx: Prisma.TransactionClient,
@@ -141,8 +184,9 @@ export async function supersedeWaitingCardsInTransaction(
     runIds: string[];
     resume: boolean;
   },
-): Promise<string | undefined> {
-  if (!input.runIds.length) return undefined;
+): Promise<{ resumedId?: string; approvals: SupersededApproval[] }> {
+  const approvals: SupersededApproval[] = [];
+  if (!input.runIds.length) return { approvals };
   const runs = await tx.run.findMany({
     where: {
       id: { in: input.runIds },
@@ -156,14 +200,19 @@ export async function supersedeWaitingCardsInTransaction(
   const newestFirst = runs
     .filter((run) => isConversationalRun(run.trigger))
     .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || b.id.localeCompare(a.id));
-  let resumed: string | undefined;
+  let resumedId: string | undefined;
   let newest = input.resume;
   for (const run of newestFirst) {
-    const card = await pendingClickCard(tx, { threadId: input.threadId, runId: run.id });
-    if (!card) continue;
-    if (newest && (await closeAndResume(tx, input.threadId, run, card))) resumed = run.id;
-    else await retireSupersededRun(tx, input, run);
+    const cards = await openCards(tx, { threadId: input.threadId, runId: run.id });
+    if (!cards.some((card) => isClickCard(card.ask))) continue;
+    // Resuming answers one card; a run waiting on more ends instead, so none stays open.
+    const closed =
+      newest && cards.length === 1
+        ? await closeAndResume(tx, input.threadId, run, cards[0]!)
+        : null;
+    if (closed) resumedId = run.id;
+    approvals.push(...(closed ?? (await retireSupersededRun(tx, input, run))));
     newest = false;
   }
-  return resumed;
+  return { resumedId, approvals };
 }

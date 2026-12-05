@@ -33,7 +33,7 @@ import {
   runReadsThreadHistory,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { Prisma, PrismaClient, SupersededApproval, ThreadEvents } from "@rakazo/db";
 import {
   answerWaitingRunWithTextInTransaction,
   appendEventInTransaction,
@@ -47,6 +47,7 @@ import {
   IsolationError,
   loadMessageAuthor,
   lockSpaceGroup,
+  recordSupersededApprovals,
   retireWaitingQuestionInTransaction,
   runHoldsChat,
   SpaceDeletionInProgressError,
@@ -564,8 +565,11 @@ export async function sendThreadMessage(
 
   // The person's words as saved: with picked quotes, their comments lead the text.
   let text = input.text;
+  // Approvals a new message denied, logged only once its transaction commits.
+  let supersededApprovals: SupersededApproval[] = [];
   const commit = () =>
     deps.prisma.$transaction(async (tx) => {
+      supersededApprovals = [];
       // A Space being deleted takes no new turns; its lock comes before the group and thread rows.
       if (!(await spaceTakesWork(tx, actor.spaceId))) throw new SpaceDeletionInProgressError();
       const author = await loadMessageAuthor(tx, actor.userId);
@@ -666,13 +670,14 @@ export async function sendThreadMessage(
         runs: readonly T[],
         resume: boolean,
       ) => {
-        const resumedId = await supersedeWaitingCardsInTransaction(tx, {
+        const { resumedId, approvals } = await supersedeWaitingCardsInTransaction(tx, {
           threadId: target.threadId,
           botId,
           actorUserId: actor.userId,
           runIds,
           resume,
         });
+        supersededApprovals.push(...approvals);
         const run = runs.find((candidate) => candidate.id === resumedId);
         if (run) answered.push({ ...run, status: "queued" });
         return run?.id;
@@ -1243,6 +1248,7 @@ export async function sendThreadMessage(
     throw error;
   });
   if ("replay" in committed) return committed.replay;
+  await recordSupersededApprovals(supersededApprovals);
   deps.analytics?.capture(
     actor.userId,
     { name: "message_sent", trigger: "user" },
