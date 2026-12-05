@@ -2,7 +2,7 @@
 use Page, Viewport, Session, Reply, Time, Chat, BotAvatar from "./src/shapes.contract"
 use WebhookReturnRetry from "./src/vault/vault-identity.contract"
 use SignInOptions, SignInReply, SessionCheck, ProviderStart from "./src/auth/shapes.contract"
-use Inbox, PhotoInbox, RosterAvatarPhoto, Signals, ArchivedChats, Alert from "./src/inbox/shapes.contract"
+use Inbox, RosterAvatarPhoto, Signals, ArchivedChats, Alert from "./src/inbox/shapes.contract"
 use Created from "./src/bots/shapes.contract"
 use TemplateCreated from "./src/templates/shapes.contract"
 use SignIn from "./src/auth/sign-in.contract"
@@ -166,7 +166,8 @@ component App
     scrollPagePreviews = page.platform == "macos" or (page.platform == "web" and viewport.pointer == "fine")
     pagesRevision
     speechRosterRevision = signals.roster
-    inboxBots = presentedInbox.bots
+    inboxBots = inbox.bots
+    avatarPhotos = rosterPhotos.filter(photo => photo.sessionEpoch == sessionEpoch and photo.src != "")
     sendWithEnter
     setSendWithEnter
     showToolActivity
@@ -403,15 +404,13 @@ component App
   state query = ""
   state attempt = 0
   resource signals = inboxSignals(session.signedIn, attempt) as shape Signals else empty()
-  resource inbox = inbox(session.signedIn) with signals.seq + signals.organizations as shape Inbox else empty()
-  resource rosterPhotos = rosterAvatarPhoto(url, sessionEpoch) for url in inbox.avatarUrls as shape RosterAvatarPhoto transient
-  resource avatarInbox = inboxAvatars(inbox, rosterPhotos, sessionEpoch) as shape PhotoInbox else empty() transient
-  derive useAvatarInbox = inbox.photoRevision != "" and avatarInbox.sessionEpoch == sessionEpoch and avatarInbox.inbox.photoRevision == inbox.photoRevision
-  derive presentedInbox = useAvatarInbox ? avatarInbox.inbox : inbox
+  resource inbox = inbox(session.signedIn, sessionEpoch) with signals.seq + signals.organizations as shape Inbox else empty()
+  derive avatarUrls = inbox.avatarEpoch == sessionEpoch ? inbox.avatarUrls : []
+  resource rosterPhotos = rosterAvatarPhoto(url, sessionEpoch) for url in avatarUrls as shape RosterAvatarPhoto transient
   resource archivedList = archivedChats(session.signedIn, inbox.spaceId) with signals.seq as shape ArchivedChats else empty()
   mutation spaceChosen as shape Reply refreshes inbox then afterChooseSpace
   mutation groupCreated as shape Created refreshes inbox then afterGroupCreate
-  derive pickedChat = chatOf(presentedInbox.chats, picked)
+  derive pickedChat = chatOf(inbox.chats, picked)
   derive groupCreateError = match groupCreated { case some(r) => r.error, case none => "" }
   derive createdGroupId = match groupCreated { case some(r) => r.id, case none => "" }
 
@@ -799,7 +798,7 @@ component App
               planReadFailed=planReadFailed, retryPlan=retryPlan)
           else
             if nativeBar
-              ChatList(entry=e, inbox=presentedInbox, searching=searching,
+              ChatList(entry=e, inbox=inbox, searching=searching,
                 loading=pending(inbox), failed=failed(inbox), query=query, time=time, search=search,
                 toggleSearch=toggleSearch, endSearch=endSearch, reload=reload, openNew=openNew, openNewGroup=openNewGroup,
                 openNewSpace=openNewSpace,
@@ -818,7 +817,7 @@ component App
             else
               row navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
                 background-color="background" focusin=focusedIn focusout=focusedOut testId="window"
-                Sidebar(inbox=presentedInbox, selected=picked, mini=sidebarCollapsed, toggleLayout=toggleSidebar, searching=searching, loading=pending(inbox),
+                Sidebar(inbox=inbox, selected=picked, mini=sidebarCollapsed, toggleLayout=toggleSidebar, searching=searching, loading=pending(inbox),
                   failed=failed(inbox), query=query, time=time,
                   account=(session.name == "" ? session.email : session.name), search=search, toggleSearch=toggleSearch,
                   reload=reload, openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace,
@@ -882,7 +881,7 @@ component App
             else
               progress aria-label="Confirming identity"
         if e.name == "chat" and session.signedIn
-          ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=routedChat(presentedInbox, e.params.id), time=time,
+          ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=routedChat(inbox, e.params.id), time=time,
             modelPicker=session.modelPicker, revision=botsChanged, pinsRevision=signals.messagePins, openBot=openBotSettings(e.params.id),
             openGroup=openGroupSettings(e.params.id), openPage=openPage, setupRevision=(signals.routines + signals.integrations + signals.preferences + modelsChanged), jump=(jumpChat == e.params.id ? jumpMessage : ""), jumpKey=jumps,
             jumped=jumpDone, invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=meetingsVisible, openMeetings=openMeetings(e.params.id))

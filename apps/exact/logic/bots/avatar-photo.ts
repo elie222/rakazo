@@ -16,8 +16,6 @@ const PHOTO_EXTENSIONS = new Map([
 ]);
 
 type Inbox = Result<"inbox">;
-type Chat = Inbox["chats"][number];
-type BotAvatar = Chat["avatar"];
 
 type PhotoSession = {
   base: string;
@@ -89,10 +87,7 @@ export function inboxAvatarUrls({
   ];
 }
 
-export const avatarPhotoSources: Pick<
-  Sources,
-  "avatarPhoto" | "rosterAvatarPhoto" | "inboxAvatars"
-> = {
+export const avatarPhotoSources: Pick<Sources, "avatarPhoto" | "rosterAvatarPhoto"> = {
   avatarPhoto: async ([photo], store, storage) => ({
     src: await avatarPhoto(store, storage, photo),
   }),
@@ -101,40 +96,4 @@ export const avatarPhotoSources: Pick<
     sessionEpoch,
     src: await avatarPhoto(store, storage, url),
   }),
-  inboxAvatars: ([inbox, files, sessionEpoch]) => {
-    const photos = new Map(
-      files.flatMap(({ url, src, sessionEpoch: epoch }) =>
-        epoch === sessionEpoch && src ? [[url, src] as const] : [],
-      ),
-    );
-    if (!photos.size) return { sessionEpoch, inbox };
-    const painted = (avatar: BotAvatar): BotAvatar => {
-      const src = photos.get(avatar.photoUrl);
-      return src ? { ...avatar, photo: src } : avatar;
-    };
-    const chats = inbox.chats.map(
-      (chat): Chat => ({
-        ...chat,
-        avatar: painted(chat.avatar),
-        faces: chat.faces.map((face) => ({ ...face, avatar: painted(face.avatar) })),
-      }),
-    );
-    const byId = new Map(chats.map((chat) => [chat.id, chat]));
-    return {
-      sessionEpoch,
-      inbox: {
-        ...inbox,
-        chats,
-        groups: inbox.groups.map((group) => ({
-          ...group,
-          chats: group.chats.map((chat) => byId.get(chat.id) ?? chat),
-        })),
-        bots: inbox.bots.map((bot) => ({ ...bot, photo: photos.get(bot.color) ?? "" })),
-        incomingCalls: inbox.incomingCalls.map((call) => ({
-          ...call,
-          avatar: painted(call.avatar),
-        })),
-      },
-    };
-  },
 };

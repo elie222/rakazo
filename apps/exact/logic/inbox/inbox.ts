@@ -233,10 +233,10 @@ async function readNavigation(store: Store, space: string | null): Promise<Space
 }
 
 export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace" | "keepChat"> = {
-  inbox: async ([signedIn], store) => {
+  inbox: async ([signedIn, avatarEpoch], store) => {
     if (!signedIn)
       return {
-        photoRevision: "",
+        avatarEpoch,
         avatarUrls: [],
         requestedSpace: "",
         spaceId: "",
@@ -253,7 +253,6 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
         firstBotDue: false,
         otherUnread: 0,
       };
-    const photoRevision = crypto.randomUUID();
     const requestedSpace = store.get(KEPT.space);
     const navigation = await readNavigation(store, requestedSpace);
     const current = navigation.spaces.find((space) => space.id === navigation.current.id);
@@ -263,7 +262,6 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
       name,
       color,
       avatarSet: avatarSet ?? "",
-      photo: "",
     }));
     const incomingCalls = (navigation.current.bots ?? []).flatMap((bot) => {
       const call = bot.incomingCall;
@@ -286,7 +284,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
     const grouped = chatGroups(listed, sections);
     const other = elsewhere(navigation, Date.now());
     return {
-      photoRevision,
+      avatarEpoch,
       avatarUrls: inboxAvatarUrls({ bots, chats: listed, incomingCalls }),
       requestedSpace: requestedSpace ?? "",
       spaceId: navigation.current.id,

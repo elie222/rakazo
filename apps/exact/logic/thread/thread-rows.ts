@@ -481,7 +481,7 @@ export function threadView(
   botName: string,
   showToolActivity: boolean,
   revealedToolMessage: string,
-  memberLooks?: ReadonlyMap<string, { color: string; avatarSet: string; photo: string }>,
+  memberLooks?: ReadonlyMap<string, { color: string; avatarSet: string }>,
   presented = presentThread(thread),
 ): Thread {
   const snapshot = thread.snapshot;
@@ -586,7 +586,6 @@ export function threadView(
           member.botId,
           look?.color ?? member.color,
           look?.avatarSet ?? member.avatarSet,
-          look?.photo || undefined,
         ),
       });
     }

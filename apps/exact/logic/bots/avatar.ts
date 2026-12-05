@@ -29,12 +29,7 @@ import { reply, rpc } from "../api/client.ts";
 type BotAvatar = Result<"newBotLook">["avatar"];
 
 /** The same still avatar in a bot's profile, chats and groups. */
-export function botAvatar(
-  id: string,
-  value: string,
-  avatarSet?: string,
-  photo?: string,
-): BotAvatar {
+export function botAvatar(id: string, value: string, avatarSet?: string): BotAvatar {
   const parsed = parseBotAvatarValue(value);
   if (avatarSet === "rakazo" && parsed.kind !== "shape" && parsed.kind !== "image") {
     const color = resolvePersonaColorDef(
@@ -79,12 +74,11 @@ export function botAvatar(
     color,
     eye,
     photo:
-      photo ??
-      (parsed.kind === "image" &&
+      parsed.kind === "image" &&
       !parsed.imageUrl.startsWith("/") &&
       isBotAvatarValue(parsed.imageUrl)
         ? parsed.imageUrl
-        : ""),
+        : "",
     photoUrl: parsed.kind === "image" && parsed.imageUrl.startsWith("/") ? parsed.imageUrl : "",
     tilt: organicAvatarEyeTilt(seed),
     offset: 0,
