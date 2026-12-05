@@ -60,6 +60,7 @@ routes nav
     settings "/settings"
     apps "/apps"
     appMcpServer "/apps/mcp/:id"
+    mcpSignInReturn "/mcp-oauth"
     activity "/activity"
     settingsPane "/settings/:pane"
     spaceSettings "/settings/space/:id"
@@ -118,6 +119,7 @@ fn routedChat(inbox: Inbox, id: string): Chat = chatWithFallback(inbox.chats, id
 // The web's address of an alert's chat. A notification opens it as any link does.
 fn alertLink(a: Alert): string = (a.externalConversationId != "" ? path("linkExternal", a.externalConversationId) : a.groupId != "" ? path("linkGroup", a.groupId) : path("linkBot", a.botId)) + `?space=${encodeURIComponent(a.spaceId)}`
 component App
+  members "./src/apps/mcp-sign-in.contract"
   members "./src/auth/session-actions.contract"
   members "./src/inbox/chat-history.contract"
   members "./src/onboarding/window-onboarding.contract"
@@ -993,6 +995,10 @@ component App
             time=time, sized=(not nativeBar), changed=boardDidChange, chat=openOwnerChat, back=goBack)
         if e.name == "activity" and session.signedIn
           ActivityScreen(entry=e, spaceId=inbox.spaceId, chats=inbox.chats, time=time, revision=signals.runs + signals.roster, open=openLinked, back=goBack)
+        if e.name == "mcpSignInReturn"
+          column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
+            justify-content="center" background-color="background"
+            progress aria-label="Finishing MCP connection"
         if (e.name == "apps" or (e.name == "appMcpServer" and inbox.spaceId != "")) and session.signedIn
           AppsScreen(entry=e, signedIn=session.signedIn, revision=signals.integrations,
             spaceId=(e.name == "appMcpServer" and searchParam(e, "space") != "" ? searchParam(e, "space") : inbox.spaceId),

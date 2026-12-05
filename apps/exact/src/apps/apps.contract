@@ -2,7 +2,7 @@
 // server, a source or a plugin opens over the catalog in the same sheet, as the web's does.
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use EmptyState from "exact:content"
-use Reply, Viewport from "../shapes.contract"
+use Page, Reply, Viewport from "../shapes.contract"
 use Apps, AppRow, Connecting, AppCheck, Owned, OwnedRow, Plugins, PluginRow, McpAdded from "./shapes.contract"
 use AppIcon from "./app-icon.contract"
 use AppDetailView from "./app-detail.contract"
@@ -25,6 +25,7 @@ component AppsScreen
     // Tells the rest of the app that this screen changed what is connected.
     changed: action
     back: action
+  resource page = exactPage() as shape Page
   resource viewport = exactViewport() as shape Viewport
   // A wide dialog, as the other clients show: the window less a margin, up to 960 by 560, under the sheet's own title and button rows.
   derive sheetWidth = viewport.width - 96 > 960 ? 960 : viewport.width - 96
@@ -150,7 +151,7 @@ component AppsScreen
   // any other opens the form that asks for its key.
   action pick(name: string, source: string, kind: string, oauth: bool, auth: string, header: string)
     if oauth
-      send foundConnected = connectFoundServer(spaceId, name, source)
+      send foundConnected = connectFoundServer(spaceId, name, source, page.platform == "ios" or page.platform == "macos")
     else
       addKind = kind
       addPreset = ""

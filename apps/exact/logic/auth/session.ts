@@ -116,6 +116,7 @@ export async function forgetSession(
   store.forget(KEPT.chats);
   store.forget(KEPT.providerSignIn);
   store.forget(KEPT.calendarSignIn);
+  store.forget(KEPT.mcpSignIns);
   forgetInbox();
   forgetThreads();
   forgetPagePreviews();

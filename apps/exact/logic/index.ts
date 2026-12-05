@@ -3,6 +3,7 @@ import type { Answer, Overlay, Sources } from "../app.contract.d.ts";
 import { appDetailSources } from "./apps/app-detail.ts";
 import { appsSources } from "./apps/apps.ts";
 import { mcpServerSources } from "./apps/mcp-servers.ts";
+import { mcpSignInSources } from "./apps/mcp-sign-in.ts";
 import { ownedSources } from "./apps/owned.ts";
 import { pluginSources } from "./apps/plugins.ts";
 import { toolPermissionSources } from "./apps/tool-permissions.ts";
@@ -111,6 +112,7 @@ export const grants = [
   "secret.keep session.chats",
   "secret.keep session.provider-sign-in",
   "secret.keep session.calendar-sign-in",
+  "secret.keep session.mcp-sign-ins",
 ].join("\n");
 
 installConsoleLogger("exact");
@@ -152,6 +154,7 @@ const sources: Sources = {
   ...appDetailSources,
   ...ownedSources,
   ...mcpServerSources,
+  ...mcpSignInSources,
   ...pluginSources,
   ...toolPermissionSources,
   ...settingsSources,

@@ -139,13 +139,6 @@ function settingsChanged(draft: Draft, server: McpServer): boolean {
   );
 }
 
-/** A sign-in started on the server's own web callback, which finishes it. */
-function signInUrl(signIn: { status: string; authorizationUrl?: string }): string {
-  if (signIn.status === "already_connected")
-    throw new Refusal("This server is already connected. Disconnect it first to sign in again.");
-  return signIn.authorizationUrl ?? "";
-}
-
 export const mcpServerSources: Pick<
   Sources,
   | "mcpServerPage"
@@ -153,9 +146,7 @@ export const mcpServerSources: Pick<
   | "saveMcpServer"
   | "testMcpServer"
   | "removeMcpServer"
-  | "signInMcpServer"
   | "signOutMcpServer"
-  | "connectFoundServer"
   | "checkMcpServer"
 > = {
   mcpServerPage: async ([spaceId, id], store) => {
@@ -259,14 +250,6 @@ export const mcpServerSources: Pick<
       await rpc(store, "mcp/servers/remove", { id }, { space: spaceId });
     }),
 
-  signInMcpServer: async ([spaceId, id], store) => {
-    let url = "";
-    const result = await reply(async () => {
-      url = signInUrl(await rpc(store, "mcp/oauth/begin", { serverId: id }, { space: spaceId }));
-    });
-    return { ...result, id, url };
-  },
-
   signOutMcpServer: ([spaceId, id], store) =>
     reply(async () => {
       await rpc(store, "mcp/oauth/disconnect", { serverId: id }, { space: spaceId });
@@ -282,23 +265,5 @@ export const mcpServerSources: Pick<
       if (server) status = server.oauthStatus === "connected" ? "connected" : "pending";
     });
     return { ...result, connectionId: id, status };
-  },
-
-  // A server from a catalog search that signs the person in: added, or the one already added
-  // reused, with its sign-in started.
-  connectFoundServer: async ([spaceId, name, endpoint], store) => {
-    let id = "";
-    let url = "";
-    const result = await reply(async () => {
-      const connected = await rpc(
-        store,
-        "mcp/servers/connect",
-        { name, endpoint },
-        { space: spaceId },
-      );
-      id = connected.server.id;
-      if (connected.signIn.status !== "already_connected") url = signInUrl(connected.signIn);
-    });
-    return { ...result, id, url };
   },
 };
