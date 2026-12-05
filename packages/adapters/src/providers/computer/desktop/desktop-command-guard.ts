@@ -47,41 +47,62 @@ function commandWords(command: string) {
   return { text, words, names };
 }
 
-// ssh options that take a value, attached (-p22) or as the next word (-p 22).
-const SSH_VALUE_FLAGS = "BbcDEeFIiJLlmOoPpQRSWw";
+// The ssh options let through: ones that cannot point ssh at another host or run a local
+// command. Any other option (-o, -F, -J...) keeps the whole command checked.
+const SSH_FLAGS = "46ACNTXaqtvx";
+const SSH_VALUE_FLAGS = "ilp";
 const SEPARATOR = " \t\n;&|()<>";
-const LOOPBACK_HOST = /^(?:[^@]*@)?(?:localhost|127(?:\.\d+){0,3}|::1|\[::1\]|0\.0\.0\.0)$/i;
+// A plainly remote host: a name with a letter, or an IPv4 address outside 0.x and 127.x.
+const REMOTE_HOST =
+  /^(?:[\w.-]+@)?(?!localhost|ip6-)(?:(?=[^@]*[a-z])[a-z\d-]+(?:\.[a-z\d-]+)*|(?!0\.|127\.)\d{1,3}(?:\.\d{1,3}){3})$/i;
 
 /**
- * The command with the remote command of each `ssh [options] host ...` blanked out. Only words
- * the local shell passes to ssh unexpanded are blanked; the rest of the command is kept as is.
+ * The command with the remote command of each plain `ssh [options] host ...` blanked out. Only
+ * words the local shell passes to ssh unexpanded are blanked; anything unusual (comments, new
+ * lines, other options, a local-looking host) leaves the command as is. An ssh config alias for
+ * this machine is not looked into, like the rest of this check.
  */
 function withoutSshRemoteCommands(command: string): string {
+  if (/[#\r\n]/.test(command)) return command;
   const words = shellWords(command);
   if (!words) return command;
   let result = command;
   for (let index = 0; index < words.length; index++) {
     const ssh = words[index];
     if (!ssh?.commandStart || !ssh.literal || ssh.value.split("/").at(-1) !== "ssh") continue;
-    let next = index + 1;
-    for (let word = words[next]; word?.value.startsWith("-"); word = words[next]) {
+    const next = sshHostIndex(words, index + 1);
+    const host = next === undefined ? undefined : words[next];
+    if (!host?.literal || host.commandStart || !REMOTE_HOST.test(host.value)) continue;
+    const remote: ShellWord[] = [];
+    for (const word of words.slice(next! + 1)) {
       if (word.commandStart || !word.literal) break;
-      next++;
-      const flags = word.value.slice(1);
-      const value = [...flags].findIndex((flag) => SSH_VALUE_FLAGS.includes(flag));
-      if (value === flags.length - 1) next++;
+      remote.push(word);
     }
-    const host = words[next];
-    // ssh reads options again after the host, and such an option may run a local command.
-    if (!host?.literal || host.commandStart || words[next + 1]?.value.startsWith("-")) continue;
-    // ssh to this machine still reaches the shared desktop.
-    if (LOOPBACK_HOST.test(host.value)) continue;
-    for (const word of words.slice(next + 1)) {
-      if (word.commandStart || !word.literal) break;
+    // ssh may read an option after the host, and such an option may run a local command.
+    if (remote.some((word) => word.value.startsWith("-"))) continue;
+    for (const word of remote) {
       result = `${result.slice(0, word.start)}${" ".repeat(word.end - word.start)}${result.slice(word.end)}`;
     }
   }
   return result;
+}
+
+/** Index of the host after ssh's options, or undefined when an option is not let through. */
+function sshHostIndex(words: ShellWord[], start: number): number | undefined {
+  let next = start;
+  for (let word = words[next]; word?.value.startsWith("-"); word = words[next]) {
+    if (word.commandStart || !word.literal) return undefined;
+    next++;
+    const flags = [...word.value.slice(1)];
+    for (const [at, flag] of flags.entries()) {
+      if (SSH_FLAGS.includes(flag)) continue;
+      if (!SSH_VALUE_FLAGS.includes(flag)) return undefined;
+      // -p22 carries its value; -p takes the next word.
+      if (at === flags.length - 1) next++;
+      break;
+    }
+  }
+  return next;
 }
 
 type ShellWord = {
