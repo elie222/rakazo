@@ -53,6 +53,18 @@ shape RowStep
   label: string
   state: string
 
+shape PaymentReceiptLine
+  name: string
+  amount: string
+
+shape PaymentReceipt
+  items: PaymentReceiptLine[]
+  more: string
+  total: string
+  amount: string
+  amountLabel: string
+  source: string
+
 shape ImageSkip
   artifactId: string
   name: string
@@ -97,6 +109,7 @@ shape Row
   state: string
   options: RowOption[]
   fields: RowField[]
+  receipt: option<PaymentReceipt>
   steps: RowStep[]
   mine: bool
   src: string

@@ -278,7 +278,7 @@ export const areas = [
           "src/thread/mcp-app-card.contract",
         ],
         status: "partial",
-        gap: "Drafts, helpers, cloud agents, undo, app and MCP server connections, computer requests, routine and onboarding rows, interactive charts, product cards, MCP app views, and live page previews with desktop scrolling are drawn. Webhook routine rows can reveal their key.",
+        gap: "Drafts, helpers, cloud agents, undo, app and MCP server connections, computer requests, routine and onboarding rows, interactive charts, product cards, MCP app views, and live page previews with desktop scrolling are drawn. Webhook routine rows can reveal their key. Payment approval cards show the order lines and the amount shown on the payment button.",
       },
       {
         id: "message-actions",

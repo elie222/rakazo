@@ -74,6 +74,7 @@ export function blankRow(id: string, kind: string, at: number): Row {
     state: "",
     options: [],
     fields: [],
+    receipt: null,
     steps: [],
     mine: false,
     src: "",
