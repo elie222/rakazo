@@ -68,6 +68,33 @@ describe("dormant Kimi Code runtime", () => {
     );
   });
 
+  it("sends the existing plain-text instructions, history and prompt envelope", async () => {
+    const f = fake([message("answer"), terminal]);
+    await collect(f.runtime, {
+      ...request,
+      instructions: "Fixture instructions",
+      history: [{ role: "assistant", content: "Previous answer" }],
+    });
+    expect(f.send).toHaveBeenCalledWith({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "session/prompt",
+      params: {
+        sessionId: "s",
+        prompt: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              instructions: "Fixture instructions",
+              history: [{ role: "assistant", content: "Previous answer" }],
+              prompt: "hello",
+            }),
+          },
+        ],
+      },
+    });
+  });
+
   it("never opens a child without positive interactive owner admission", async () => {
     const f = fake([], false);
     await expect(collect(f.runtime)).rejects.toThrow("eligible personal");

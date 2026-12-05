@@ -6,6 +6,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { deadlineSignal } from "@rakazo/core";
 import { createTextTurn } from "./acp-text.js";
+import { renderKimiTextPrompt } from "./runtime.prompt.js";
 
 /** A fresh, disposable process boundary. A real launcher must own the process tree,
  * cap line size before buffering, and free the isolated home on close/abort.
@@ -89,11 +90,7 @@ export function createKimiCodeRuntime(options: KimiRuntimeOptions): AgentRuntime
         signal.addEventListener("abort", close, { once: true });
         signal.throwIfAborted();
         // Use one ephemeral native session; conversation replay is plain text only.
-        const prompt = JSON.stringify({
-          instructions: request.instructions,
-          history: request.history.map(({ role, content }) => ({ role, content })),
-          prompt: request.prompt,
-        });
+        const prompt = renderKimiTextPrompt(request);
         const turn = createTextTurn({ cwd: child.cwd, prompt });
         await child.send(turn.initialize);
         const output: string[] = [];
