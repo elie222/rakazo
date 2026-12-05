@@ -24,8 +24,9 @@ import {
 } from "./server/preview-middleware.js";
 import { rakazoPwa } from "./server/pwa-plugin.js";
 import { dedupeTldtsTrie } from "./server/tldts-trie.js";
+import { voicePreviewProxy, voicePreviewTarget } from "./server/voice-preview-proxy.js";
 
-export default defineConfig(({ command, mode }) => {
+export default defineConfig(({ command, isPreview, mode }) => {
   // Names this build in every API request; the dev server has none, so the handshake stays off.
   const buildId = command === "build" ? buildIdAt(new Date()) : "";
   const rootEnv = loadEnv(mode, path.resolve(import.meta.dirname, "../.."), "");
@@ -39,6 +40,15 @@ export default defineConfig(({ command, mode }) => {
   // leave the last one's list.
   let proxyHosts: readonly string[] | true = [];
   const proxy = apiProxy(api, () => proxyHosts);
+  const voicePreview =
+    command === "serve" && !isPreview
+      ? voicePreviewTarget(
+          process.env.RAKAZO_LIVE_VOICE_URL ??
+            rootEnv.RAKAZO_LIVE_VOICE_URL ??
+            process.env.RAKAZO_QWEN_LIVE_URL ??
+            rootEnv.RAKAZO_QWEN_LIVE_URL,
+        )
+      : undefined;
   return {
     build: {
       sourcemap: true,
@@ -54,7 +64,10 @@ export default defineConfig(({ command, mode }) => {
         },
       },
     },
-    define: { "import.meta.env.RAKAZO_BUILD": JSON.stringify(buildId) },
+    define: {
+      "import.meta.env.RAKAZO_BUILD": JSON.stringify(buildId),
+      "import.meta.env.RAKAZO_VOICE_PREVIEW": JSON.stringify(Boolean(voicePreview)),
+    },
     plugins: [
       // Rolldown pastes tldts's suffix trie into every charCodeAt call.
       dedupeTldtsTrie(),
@@ -133,7 +146,7 @@ export default defineConfig(({ command, mode }) => {
       port: webPort,
       strictPort: true,
       allowedHosts,
-      proxy,
+      proxy: voicePreview ? { ...voicePreviewProxy(voicePreview), ...proxy } : proxy,
     },
     preview: {
       host: "0.0.0.0",

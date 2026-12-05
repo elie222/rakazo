@@ -185,6 +185,11 @@
       "development": "./src/account/signup-policy.ts",
       "default": "./src/account/signup-policy.ts"
     },
+    "./speech-backchannel": {
+      "types": "./src/calls/speech-backchannel.ts",
+      "development": "./src/calls/speech-backchannel.ts",
+      "default": "./src/calls/speech-backchannel.ts"
+    },
     "./speech-text": {
       "types": "./src/calls/speech-text.ts",
       "development": "./src/calls/speech-text.ts",
@@ -219,6 +224,11 @@
       "types": "./src/computers/screen-reconnect.ts",
       "development": "./src/computers/screen-reconnect.ts",
       "default": "./src/computers/screen-reconnect.ts"
+    },
+    "./async": {
+      "types": "./src/primitives/async.ts",
+      "development": "./src/primitives/async.ts",
+      "default": "./src/primitives/async.ts"
     },
     "./test-async": {
       "types": "./src/primitives/async.test-support.ts",

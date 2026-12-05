@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>实时语音 · Rakazo</title>
+    <link rel="stylesheet" href="./voice.css" />
+  </head>
+  <body>
+    <main class="voice">
+      <header class="voice-header">
+        <a href="/">Rakazo</a>
+        <h1>实时语音通话</h1>
+        <p id="status" role="status"></p>
+      </header>
+
+      <form id="connection" autocomplete="off" method="post">
+        <fieldset>
+          <legend>连接配置</legend>
+          <label class="field">
+            语音供应商
+            <select id="provider" name="provider" aria-describedby="provider-mode" disabled>
+              <option value="">正在加载…</option>
+            </select>
+          </label>
+          <p id="provider-mode" class="provider-mode" hidden></p>
+          <div class="provider-fields" id="provider-fields"></div>
+        </fieldset>
+        <p id="consent" class="consent">通话音频会发送至所选的语音供应商。</p>
+        <button class="primary" type="submit" disabled>开始通话</button>
+      </form>
+
+      <div id="controls" class="controls" hidden>
+        <button id="mute" type="button" aria-pressed="false" disabled>静音</button>
+        <button id="hangup" class="primary" type="button">挂断</button>
+      </div>
+      <p id="task-status" class="call-notice" role="status" hidden></p>
+      <p id="playback-notice" class="call-notice" role="status" hidden>
+        语音积压，已跳过这段播报的剩余部分。
+      </p>
+      <p id="error" class="error" role="alert" hidden></p>
+      <section id="transcript" class="transcript" aria-label="通话字幕" hidden>
+        <ol id="lines"></ol>
+      </section>
+    </main>
+    <script type="module" src="./voice.js"></script>
+  </body>
+</html>

@@ -27,7 +27,7 @@ async function listen(server: http.Server) {
   return (server.address() as AddressInfo).port;
 }
 
-async function start(handler?: http.RequestListener) {
+async function start(handler?: http.RequestListener, env?: NodeJS.ProcessEnv) {
   const api = http.createServer((req, res) => {
     apiRequests.push(req.url ?? "");
     if (handler) handler(req, res);
@@ -42,13 +42,17 @@ async function start(handler?: http.RequestListener) {
   const root = await mkdtemp(path.join(tmpdir(), "rakazo-standalone-web-"));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   await mkdir(path.join(root, "dist", "assets"), { recursive: true });
-  await writeFile(path.join(root, "dist", "index.html"), "<!doctype html><title>app</title>");
+  await writeFile(
+    path.join(root, "dist", "index.html"),
+    "<!doctype html><head><title>app</title></head>",
+  );
   await writeFile(path.join(root, "dist", "assets", "app-1.js"), "export {};");
   await writeFile(path.join(root, "dist", "build-id"), "test\n");
   const web = createWebServer(root, {
     API_PROXY_TARGET: `http://127.0.0.1:${apiPort}`,
     RAKAZO_HOST: "app.example.test",
     SCREEN_PROXY_SECRET: "test-screen-proxy-secret-0123456789abcdef",
+    ...env,
   });
   return listen(web);
 }
@@ -108,6 +112,23 @@ describe("standalone web server", () => {
     expect((await get(port, "/assets/gone.js")).status).toBe(404);
     expect((await get(port, "/p/shared")).headers["x-robots-tag"]).toBe("noindex, nofollow");
     expect((await get(port, "/", { host: "evil.example" })).status).toBe(403);
+  });
+
+  it("advertises hosted voice for its configured HTTPS origin when enabled", async () => {
+    const port = await start(undefined, { RAKAZO_LIVE_VOICE: "1" });
+    const host = "app.example.test";
+    const origin = `https://${host}`;
+    const page = await get(port, "/chat/1", { accept: "text/html", host });
+    expect(page.body).toContain(`<meta name="rakazo-live-voice" content="${origin}">`);
+    const catalog = await get(port, "/live-voice/providers", { host, origin });
+    expect(catalog.status).toBe(200);
+    expect(JSON.parse(catalog.body)).toHaveProperty("providers");
+  });
+
+  it("lets the hosted voice handler reject an unauthorized upgrade", async () => {
+    const port = await start(undefined, { RAKAZO_LIVE_VOICE: "1" });
+    expect(await upgrade(port, "app.example.test", "/live-voice/socket")).toBe(403);
+    expect(apiRequests).toEqual([]);
   });
 
   it("forwards API requests with the hop it saw", async () => {

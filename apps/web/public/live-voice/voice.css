@@ -1,0 +1,154 @@
+:root {
+  color-scheme: light dark;
+  color: var(--foreground, CanvasText);
+  background: var(--background, Canvas);
+  font:
+    1rem / 1.55 system-ui,
+    sans-serif;
+}
+
+body {
+  margin: 0;
+}
+
+.voice {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: clamp(2rem, 12vh, 7rem) 1.25rem 3rem;
+}
+
+.voice-header {
+  margin-bottom: 2rem;
+}
+
+.voice-header a {
+  color: currentColor;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.voice-header h1 {
+  margin: 0.5rem 0 0.2rem;
+  font-size: clamp(1.8rem, 6vw, 2.45rem);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+
+.voice-header p,
+.provider-mode,
+.consent {
+  margin: 0;
+  color: var(--muted-foreground, GrayText);
+}
+
+fieldset {
+  display: grid;
+  gap: 0.85rem;
+  margin: 0 0 0.8rem;
+  padding: 1rem;
+  border: 1px solid var(--border, color-mix(in srgb, CanvasText 18%, Canvas));
+  border-radius: 0.85rem;
+}
+
+legend,
+.field,
+.provider-mode,
+.consent {
+  font-size: 0.875rem;
+}
+
+.field:not([hidden]) {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.provider-fields:not(:empty) {
+  display: grid;
+  gap: 0.85rem;
+}
+
+button,
+input,
+select {
+  box-sizing: border-box;
+  min-height: 2.65rem;
+  padding: 0.55rem 0.8rem;
+  color: inherit;
+  background: var(--background, Canvas);
+  border: 1px solid var(--border, color-mix(in srgb, CanvasText 25%, Canvas));
+  border-radius: 0.6rem;
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--ring, Highlight);
+  outline-offset: 2px;
+}
+
+.primary {
+  color: var(--primary-foreground, Canvas);
+  background: var(--primary, CanvasText);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+form .primary {
+  margin-top: 1rem;
+}
+
+.controls:not([hidden]) {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.call-notice {
+  margin: 0.8rem 0 0;
+  overflow-wrap: anywhere;
+  color: var(--muted-foreground, GrayText);
+  font-size: 0.875rem;
+}
+
+.error {
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--border, color-mix(in srgb, CanvasText 25%, Canvas));
+  border-radius: 0.6rem;
+  overflow-wrap: anywhere;
+}
+
+.transcript {
+  margin-top: 1.35rem;
+  border-top: 1px solid var(--border, color-mix(in srgb, CanvasText 18%, Canvas));
+}
+
+.transcript ol {
+  max-height: 45vh;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.transcript li {
+  display: grid;
+  grid-template-columns: 3rem 1fr;
+  gap: 0.6rem;
+  padding: 0.65rem 0;
+  overflow-wrap: anywhere;
+}
+
+.speaker {
+  color: var(--muted-foreground, GrayText);
+  font-size: 0.875rem;
+}

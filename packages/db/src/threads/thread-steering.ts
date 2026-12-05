@@ -170,6 +170,7 @@ async function claimSteeringOnce(
       type: "run.steering.claimed",
       payload: {
         steeringIds: steering.map((item) => item.id),
+        messageIds: steering.map((item) => item.messageId),
         nextMessageSeq,
         ...(delegatedResult
           ? {

@@ -35,6 +35,7 @@ import type { Logger } from "@rakazo/logging";
 import { ASSET_ARCHIVE_DIR, archiveAssets } from "./asset-archive.js";
 import { indexPageMiddleware, publicOrigin, withAbsoluteSocialImage } from "./index-page.js";
 import { instanceThemeMiddleware, withInstanceThemeLink } from "./instance-theme.js";
+import type { createHostedVoicePreview } from "./live-voice-preview.mjs";
 import { missingAssetMiddleware } from "./missing-asset.js";
 import {
   collectNovncHtml,
@@ -535,6 +536,7 @@ export function attachNovncProxy(server: WebServerHost, settings: WebServerSetti
 /** The web server's environment, read once. Invalid CSP origins throw, so it refuses to start. */
 export function webServerSettings(read: (name: string) => string | undefined, log: Logger) {
   const themeFile = read("RAKAZO_THEME");
+  const origin = publicOrigin(read("RAKAZO_HOST"));
   return {
     log,
     api: read("API_PROXY_TARGET") ?? "http://127.0.0.1:3100",
@@ -559,7 +561,8 @@ export function webServerSettings(read: (name: string) => string | undefined, lo
       instanceThemeMiddleware(themeFile, (reason) =>
         log.warn("web.instance_theme_ignored", { reason }),
       ),
-    publicOrigin: publicOrigin(read("RAKAZO_HOST")),
+    publicOrigin: origin,
+    liveVoiceOrigin: read("RAKAZO_LIVE_VOICE") === "1" ? origin : undefined,
     imageTag: read("RAKAZO_IMAGE_TAG") ?? "edge",
     appPolicy: appContentSecurityPolicy({
       scriptSrc: parseContentSecuritySources(
@@ -576,6 +579,37 @@ export function webServerSettings(read: (name: string) => string | undefined, lo
 }
 
 export type WebServerSettings = ReturnType<typeof webServerSettings>;
+
+export function hostedVoiceSocket(url: string | undefined, settings: WebServerSettings): boolean {
+  return Boolean(settings.liveVoiceOrigin) && url === "/live-voice/socket";
+}
+
+function attachHostedVoice(server: WebServerHost, settings: WebServerSettings) {
+  const origin = settings.liveVoiceOrigin;
+  if (!origin) return;
+
+  let voice: Promise<ReturnType<typeof createHostedVoicePreview>> | undefined;
+  const loadVoice = () =>
+    (voice ??= import("./live-voice-preview.mjs").then(({ createHostedVoicePreview }) =>
+      createHostedVoicePreview({ origin, apiOrigin: settings.api }),
+    ));
+
+  server.middlewares.use((req, res, next) => {
+    if (req.url?.split("?", 1)[0] !== "/live-voice/providers") return next();
+    void loadVoice()
+      .then(({ middleware }) => middleware(req, res, next))
+      .catch(next);
+  });
+  server.httpServer?.on("upgrade", (req, socket, head) => {
+    if (!hostedVoiceSocket(req.url, settings)) return;
+    socket.once("error", () => socket.destroy());
+    void loadVoice()
+      .then(({ handleUpgrade }) => {
+        if (!socket.destroyed) handleUpgrade(req, socket, head);
+      })
+      .catch(() => socket.destroy());
+  });
+}
 
 /**
  * Everything the built app's server adds before its proxy and static files, in order. Returns
@@ -599,6 +633,7 @@ export function attachPreviewMiddleware(
   });
   // A shared page's link is its only key: keep it out of search results and Referer.
   middlewares.use(sharedPageHeaders);
+  attachHostedVoice(server, settings);
   let archive: string | null = null;
   try {
     archive = archiveAssets({
@@ -627,13 +662,19 @@ export function attachPreviewMiddleware(
   }
   attachNovncProxy(server, settings);
   return () => {
-    const { instanceTheme, publicOrigin } = settings;
+    const { instanceTheme, publicOrigin, liveVoiceOrigin } = settings;
     if (!instanceTheme && !publicOrigin) return;
     middlewares.use(
       indexPageMiddleware(site.outDir, (html) => {
         // Without RAKAZO_THEME the page never links the theme, so the default deploy is unchanged.
         const themed = instanceTheme ? withInstanceThemeLink(html) : html;
-        return publicOrigin ? withAbsoluteSocialImage(themed, publicOrigin) : themed;
+        const branded = publicOrigin ? withAbsoluteSocialImage(themed, publicOrigin) : themed;
+        return liveVoiceOrigin
+          ? branded.replace(
+              "</head>",
+              `<meta name="rakazo-live-voice" content="${liveVoiceOrigin}"></head>`,
+            )
+          : branded;
       }),
     );
   };

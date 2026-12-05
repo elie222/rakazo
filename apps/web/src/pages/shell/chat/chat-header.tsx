@@ -1,8 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import { MEETING_CALENDAR_RETURN_PARAM } from "@rakazo/contracts";
-import { BotAvatar, Button, GroupAvatar } from "@rakazo/ui-web";
-import { Gift, Menu, Phone, Video } from "lucide-react";
+import { isLoopbackHost } from "@rakazo/contracts/network-host";
+import { BotAvatar, Button, buttonVariants, GroupAvatar } from "@rakazo/ui-web";
+import { AudioLines, Gift, Menu, Phone, Video } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
@@ -47,6 +48,18 @@ export function ChatHeader({
   const referral = useBilling().status?.referral;
   const [inviteOpen, setInviteOpen] = useState(false);
   const macChrome = windowChromeKind(desktopBridge()) === "darwin";
+  const localVoicePreview =
+    import.meta.env.RAKAZO_VOICE_PREVIEW &&
+    location.protocol === "http:" &&
+    isLoopbackHost(location.hostname);
+  const hostedVoicePreview =
+    location.protocol === "https:" &&
+    document.querySelector<HTMLMetaElement>('meta[name="rakazo-live-voice"]')?.content ===
+      location.origin;
+  const voicePreviewHref =
+    (localVoicePreview || hostedVoicePreview) && !inGroup && active
+      ? `/live-voice/index.html?${new URLSearchParams({ botId: active.id, spaceId: active.spaceId })}`
+      : undefined;
   return (
     <div
       data-testid="chat-header"
@@ -115,6 +128,23 @@ export function ChatHeader({
             >
               <Phone strokeWidth={1.75} className="size-4.5" />
             </Button>
+          </IconTooltip>
+        ) : null}
+        {voicePreviewHref ? (
+          <IconTooltip label={t`Live voice preview`}>
+            <a
+              href={voicePreviewHref}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={t`Live voice preview`}
+              className={buttonVariants({
+                variant: "floating",
+                size: "icon-lg",
+                className: "app-no-drag pointer-events-auto",
+              })}
+            >
+              <AudioLines strokeWidth={1.75} className="size-4.5" />
+            </a>
           </IconTooltip>
         ) : null}
         {meetingsEnabled && !inGroup && active ? (

@@ -26,6 +26,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
   const Plain = ({ children }: { children?: ReactNode }) => <>{children}</>;
   return {
     useCopyText,
+    buttonVariants: () => "",
     BotAvatar: () => null,
     Input: (props: Record<string, unknown>) => <input {...props} />,
     GroupAvatar: () => null,
@@ -68,6 +69,7 @@ afterEach(() => {
   writeText.mockClear();
   delete window.rakazoDesktop;
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 function renderHeader({ inGroup = false } = {}) {
@@ -76,7 +78,9 @@ function renderHeader({ inGroup = false } = {}) {
       <ChatHeader
         inGroup={inGroup}
         active={
-          inGroup ? undefined : ({ id: "bot-1", name: "Helper", color: BOT_COLORS[0] } as Bot)
+          inGroup
+            ? undefined
+            : ({ id: "bot-1", spaceId: "space-1", name: "Helper", color: BOT_COLORS[0] } as Bot)
         }
         activeGroup={undefined}
         activeSnapshot={null}
@@ -91,6 +95,38 @@ function renderHeader({ inGroup = false } = {}) {
     ),
   );
 }
+
+it("opens the local live voice preview for the selected bot and space", () => {
+  vi.stubEnv("RAKAZO_VOICE_PREVIEW", "true");
+  vi.stubGlobal("location", new URL("http://127.0.0.1:5173/"));
+  renderHeader();
+  const link = container.querySelector<HTMLAnchorElement>('[aria-label="Live voice preview"]');
+  expect(link?.getAttribute("href")).toBe("/live-voice/index.html?botId=bot-1&spaceId=space-1");
+
+  renderHeader({ inGroup: true });
+  expect(container.querySelector('[aria-label="Live voice preview"]')).toBeNull();
+});
+
+it("opens hosted voice only on the origin advertised by the web server", () => {
+  const setting = document.createElement("meta");
+  setting.name = "rakazo-live-voice";
+  setting.content = "https://app.example.test";
+  document.head.append(setting);
+  const voice = () => container.querySelector('[aria-label="Live voice preview"]');
+  try {
+    vi.stubGlobal("location", new URL("https://other.example.test/"));
+    renderHeader();
+    expect(voice()).toBeNull();
+
+    vi.stubGlobal("location", new URL(setting.content));
+    renderHeader();
+    expect(voice()?.getAttribute("href")).toBe(
+      "/live-voice/index.html?botId=bot-1&spaceId=space-1",
+    );
+  } finally {
+    setting.remove();
+  }
+});
 
 const gift = () => container.querySelector<HTMLButtonElement>('[aria-label="Invite a friend"]');
 

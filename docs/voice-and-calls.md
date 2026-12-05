@@ -58,6 +58,18 @@ Bots can call you too: ask "call me at 5 to go over the day", or a bot may call 
 the same reminder several times. You'll see that the bot is calling you; answer or **Decline**. A
 missed call shows **Call back** in the chat.
 
+### Preview live voice on web
+
+Live voice lets you keep speaking while the bot replies. In an eligible one-to-one bot chat,
+open **Live voice preview**, choose a voice provider, enter your own provider credentials and
+start the call. The call page shows where it sends audio and task results before you connect.
+
+On a self-hosted deployment, set `RAKAZO_LIVE_VOICE=1` in the **web server's environment**
+and set `RAKAZO_HOST` to the public HTTPS hostname. If you use Compose, pass the variable
+to the web service in a Compose override. The HTTPS reverse proxy must forward WebSocket
+upgrades to that same web service. The preview uses per-call provider credentials and requires
+a signed-in user with access to the selected bot.
+
 ## On mobile
 
 Choose **Device voice** in a bot's settings to have the phone read its replies. Automatic call

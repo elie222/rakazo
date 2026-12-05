@@ -5,10 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:live-voice": "node server/live-voice-preview.mjs",
+    "stress:live-voice": "node --expose-gc server/live-voice-soak.mjs",
     "build": "lingui extract-template && cross-env NODE_ENV=production vite build",
     "preview": "vite preview",
     "check": "tsrs --noEmit -p tsconfig.json && tsrs --noEmit -p e2e/tsconfig.json",
-    "test": "vitest run --root ../.. apps/web/src apps/web/server",
+    "test": "pnpm test:live-voice && vitest run --root ../.. apps/web/src apps/web/server",
+    "test:live-voice": "node --test --test-timeout=10000 \"server/live-voice-*.test.mjs\" \"../../packages/adapters/src/providers/voice/*/*.test.mjs\"",
     "e2e": "playwright test"
   },
   "dependencies": {
