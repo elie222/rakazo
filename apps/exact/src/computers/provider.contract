@@ -102,6 +102,7 @@ component ComputerProviderSetting
   action openSignIn
     if available and authorization != "" and not busy
       openURL(authorization)
+      changed = none
   action afterChange
     if currentResult and result.error == "" and result.url == ""
       picked = ""
