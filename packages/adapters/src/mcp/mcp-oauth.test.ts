@@ -4052,6 +4052,8 @@ describe("MCP OAuth", () => {
         await provider.tokens();
 
         expect(server.requests).toHaveLength(0);
+        // The grant can never renew, so it is dropped and the server asks to reconnect.
+        expect((await shared.stored()).oauth?.tokens).toBeUndefined();
       });
     });
   });

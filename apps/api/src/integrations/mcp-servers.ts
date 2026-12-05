@@ -72,14 +72,7 @@ export function mcpServerDto(
     createdAt: Date;
     updatedAt: Date;
   },
-  oauth: McpOAuthSummary = {
-    status: "none",
-    clientId: null,
-    authorizationServer: null,
-    credential: true,
-    hasBearerToken: false,
-    defaultClient: false,
-  },
+  oauth: McpOAuthSummary,
   viewer: McpViewer,
 ): McpServer {
   const organizationId = row.organizationId ?? null;
