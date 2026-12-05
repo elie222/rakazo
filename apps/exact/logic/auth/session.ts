@@ -80,7 +80,7 @@ const keptProfileSchema = z
   })
   .partial();
 
-function keptProfile(store: Store): Profile {
+export function keptProfile(store: Store): Profile {
   try {
     const kept = keptProfileSchema.safeParse(JSON.parse(store.get(KEPT.profile) ?? "{}"));
     return kept.success ? { ...NO_PROFILE, ...kept.data } : NO_PROFILE;

@@ -326,7 +326,7 @@ component PaneBody
     else if pane == "billing" and session.billingEnabled
       BillingPane(inset=inset, spaceId=spaceId, revision=revision)
     else if pane == "wallet" and session.walletProvider != ""
-      WalletPane(inset=inset, native=native, provider=session.walletProvider)
+      WalletPane(inset=inset, native=native, account=session)
     else if pane == "computers"
       ComputersPane(inset=inset, billing=session.billingEnabled, revision=revision, go=go)
     else if pane == "server"

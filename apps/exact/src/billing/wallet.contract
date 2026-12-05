@@ -1,11 +1,10 @@
-use Page from "../shapes.contract"
+use Page, Session from "../shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use ActionRow, SettingsError, SettingsPage, SettingsRow, SettingsSection, SettingsValue from "../ui/settings.contract"
 
 shape WalletState
   status: string
   code: string
-  url: string
 
 shape WalletChange
   error: string
@@ -15,11 +14,12 @@ component WalletPane
   props
     inset: number
     native: bool
-    provider: string
+    account: Session
   resource page = exactPage() as shape Page
-  resource wallet = readWallet() as shape WalletState else empty()
+  resource wallet = readWallet(account.server, account.email) as shape WalletState else empty()
   mutation changed as shape WalletChange refreshes wallet then afterChange
   mutation browser as shape BrowserResult then browserClosed
+  derive provider = account.walletProvider
   derive busy = pending(changed) or pending(browser) or pending(wallet)
   derive problem = match changed { case some(r) => r.error, case none => "" }
   task returnedToApp when page.visibilityState == "visible" key=page.visibilityState
@@ -31,15 +31,15 @@ component WalletPane
     refresh wallet
   action connect
     if not busy and not failed(wallet) and wallet.status == "disconnected"
-      send changed = changeWallet("connect")
+      send changed = changeWallet(account.server, account.email, "connect")
   action disconnect
     if not busy and not failed(wallet) and (wallet.status == "connecting" or wallet.status == "connected")
-      send changed = changeWallet("disconnect")
+      send changed = changeWallet(account.server, account.email, "disconnect")
   action askDisconnect
     showModal("wallet-confirm-disconnect")
   action openSignIn
-    if not busy and not failed(wallet) and wallet.status == "connecting" and wallet.url != ""
-      showSignIn(wallet.url)
+    if not busy and not failed(wallet) and wallet.status == "connecting"
+      send changed = changeWallet(account.server, account.email, "status")
   action afterChange
     let url = match changed { case some(r) => r.url, case none => "" }
     if url != ""

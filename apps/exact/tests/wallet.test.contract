@@ -12,7 +12,7 @@ test "Wallet sign-in shows its code and recognizes a connection after checking"
   type "password" "correct-password"
   tap "sign-in-submit"
   clock data
-  type "home" "/settings/wallet"
+  type "home" "/app?settings=wallet"
   clock data
   clock settle
   expect text "wallet-connect" == "Connect Test Wallet"

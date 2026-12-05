@@ -1,6 +1,7 @@
 import type { PaymentWalletStatus } from "@rakazo/contracts";
-import type { Result, Sources } from "../../app.contract.d.ts";
+import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
+import { keptProfile } from "../auth/session.ts";
 
 function signInUrl(address: string): string {
   const url = new URL(address);
@@ -13,26 +14,32 @@ function describe(status: PaymentWalletStatus): Result<"readWallet"> {
   return {
     status: status.status,
     code: status.status === "connecting" ? status.userCode : "",
-    url: status.status === "connecting" ? signInUrl(status.verificationUrl) : "",
   };
 }
 
+function walletAccount(store: Store, server: string, email: string) {
+  const token = store.get(KEPT.token);
+  if (!token || serverBase(store) !== server || keptProfile(store).email !== email)
+    throw new Refusal("Your sign-in changed. Try again.");
+  return { base: server, token, space: null };
+}
+
 export const walletSources: Pick<Sources, "readWallet" | "changeWallet"> = {
-  readWallet: async (_args, store) =>
-    describe(await rpc(store, "paymentWallet/status", undefined, { space: null })),
-  changeWallet: async ([action], store) => {
+  readWallet: async ([server, email], store) => {
+    const options = walletAccount(store, server, email);
+    const status = await rpc(store, "paymentWallet/status", undefined, options);
+    if (walletAccount(store, server, email).token !== options.token)
+      throw new Refusal("Your sign-in changed. Try again.");
+    return describe(status);
+  },
+  changeWallet: async ([server, email, action], store) => {
     let url = "";
     const { error } = await reply(async () => {
-      if (action !== "connect" && action !== "disconnect")
+      if (action !== "connect" && action !== "disconnect" && action !== "status")
         throw new Refusal("Could not update wallet.");
-      const base = serverBase(store);
-      const token = store.get(KEPT.token);
-      const status = await rpc(store, `paymentWallet/${action}`, undefined, {
-        base,
-        token,
-        space: null,
-      });
-      if (store.get(KEPT.token) !== token || serverBase(store) !== base)
+      const options = walletAccount(store, server, email);
+      const status = await rpc(store, `paymentWallet/${action}`, undefined, options);
+      if (walletAccount(store, server, email).token !== options.token)
         throw new Refusal("Your sign-in changed. Try again.");
       if (status.status === "connecting") url = signInUrl(status.verificationUrl);
     });
