@@ -326,26 +326,20 @@ export class LocalServiceHost {
     // One successful check per provider. Repeating it would let a DNS blip block
     // a host this provider already reached, and multi-request recall would redo it.
     if (this.hostReady) return null;
-    let task = this.pinTask;
-    if (!task) {
-      const next = this.resolvePin();
-      // Clear a failed pin even when every awaiting caller already aborted, so later checks retry.
-      void next.then(
-        () => undefined,
-        () => {
-          if (this.pinTask === next) this.pinTask = undefined;
-        },
-      );
-      this.pinTask = next;
-      task = next;
+    if (!this.pinTask) {
+      const task = this.resolvePin();
+      this.pinTask = task;
+      // Clear a failed pin even after every caller aborted, so the next check retries.
+      // Caller cancellation alone keeps the still-bounded pin shared by other requests.
+      task.catch(() => {
+        if (this.pinTask === task) this.pinTask = undefined;
+      });
     }
     try {
-      await withAbort(task, signal);
+      await withAbort(this.pinTask, signal);
       this.hostReady = true;
       return null;
     } catch (error) {
-      // Caller cancellation must not discard a still-bounded pin shared by other requests.
-      if (!signal?.aborted && this.pinTask === task) this.pinTask = undefined;
       return error instanceof Error ? error.message : BLOCKED_TARGET_ERROR;
     }
   }
