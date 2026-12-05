@@ -7,6 +7,7 @@ import {
   VOICE_RESPONSE_TIMEOUT_MS,
 } from "@rakazo/core/voice-response";
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { z } from "zod";
 import type { Sources, Store } from "../../app.contract.d.ts";
 import { ApiError, KEPT, Refusal, reply, rpc, serverBase, serverRequest } from "../api/client.ts";
 import { keepMadeBytes } from "./attachments.ts";
@@ -35,9 +36,26 @@ function samePlayback(playback: Playback, store: Store): boolean {
   );
 }
 
+const DeviceBotVoicesSchema = z.array(
+  z.object({ server: z.string(), account: z.string(), botId: z.string(), voiceId: z.string() }),
+);
+
+function deviceBotVoices(store: Store) {
+  try {
+    const raw = JSON.parse(store.get(KEPT.deviceBotVoices) ?? "[]");
+    const result = DeviceBotVoicesSchema.safeParse(raw);
+    return result.success ? result.data : [];
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    return [];
+  }
+}
+
 export const readAloudSources: Pick<
   Sources,
   | "botAutomaticReading"
+  | "deviceBotVoiceAssignments"
+  | "saveDeviceBotVoice"
   | "automaticReply"
   | "prepareReadAloud"
   | "prepareDeviceVoice"
@@ -45,6 +63,28 @@ export const readAloudSources: Pick<
   | "cancelReadAloud"
   | "removeReadAloud"
 > = {
+  deviceBotVoiceAssignments: ([account, signedIn], store) => {
+    const server = serverBase(store);
+    const voices =
+      signedIn && account && store.get(KEPT.token)
+        ? deviceBotVoices(store).filter(
+            (entry) => entry.server === server && entry.account === account,
+          )
+        : [];
+    return { account, server, voices: voices.map(({ botId, voiceId }) => ({ botId, voiceId })) };
+  },
+  saveDeviceBotVoice: async ([server, account, botId, voiceId], store) => {
+    const { error } = await reply(async () => {
+      if (!store.get(KEPT.token) || serverBase(store) !== server)
+        throw new Refusal("The account changed. Open the bot’s settings again.");
+      const voices = deviceBotVoices(store).filter(
+        (entry) => entry.server !== server || entry.account !== account || entry.botId !== botId,
+      );
+      if (voiceId) voices.push({ server, account, botId, voiceId });
+      store.set(KEPT.deviceBotVoices, JSON.stringify(voices));
+    });
+    return { account, server, botId, error };
+  },
   botAutomaticReading: async ([botId], store) =>
     botId !== "" && (await rpc(store, "bots/get", { botId })).autoSpeak === true,
 

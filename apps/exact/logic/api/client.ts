@@ -10,6 +10,7 @@ export const KEPT = {
   callWaitingSound: "voice-call.waiting-sound",
   callGreeting: "voice-call.greeting",
   callAutoLanguage: "voice-call.auto-language",
+  deviceBotVoices: "device-voice.bots",
   server: "session.server",
   profile: "session.profile",
   space: "session.space",
