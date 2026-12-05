@@ -78,6 +78,22 @@ test "a chat app opens Messaging apps without connecting its tools"
   clock settle
   expect tree has "messaging-pane"
 
+test "a shared app retains its chat link while the tools catalog is unavailable"
+  answer fetch "https://rakazo.test/rpc/connections/catalog" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/connections/list" with 200 {"json":[{"id":"n1","connectorId":"c1","provider":"slack","displayName":"Team chat","status":"connected","capabilities":[],"organization":true,"manageable":false,"chatApp":true,"createdAt":"2026-01-01T08:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/messaging/status" with 200 {"json":{"enabled":true,"providers":["slack"],"openSignup":false,"identities":[]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/apps"
+  clock data
+  clock settle
+  tap "app-open-c1:slack"
+  clock data
+  expect text "app-detail-messaging" == "Chat from Team chat"
+
 test "plugin categories include managed apps that stand in for a marketplace entry"
   answer fetch "https://rakazo.test/rpc/marketplace/catalog" with 200 {"json":{"entries":[{"id":"p1","name":"notes","displayName":"Notes","description":"Team knowledge","keywords":["notebook"],"category":"productivity","logo":null,"homepage":null,"domains":[],"registry":"main","source":"github:fixture/notes","installedSource":"github:fixture/notes","hasConnector":true,"skillCount":1},{"id":"p2","name":"alerts","displayName":"Alerts","description":"Service monitoring","keywords":["incident"],"category":"ops","logo":null,"homepage":null,"domains":[],"registry":"main","source":"github:fixture/alerts","installedSource":"github:fixture/alerts","hasConnector":true,"skillCount":1}],"unavailableRegistries":[],"skippedEntries":0}}
   type "server" "rakazo.test"
