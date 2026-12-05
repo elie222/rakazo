@@ -36,6 +36,7 @@ component McpServerView
   state env = ""
   state files: McpCredentialFile[] = []
   state filesEdited = false
+  state fileRevision = 0
   state nextFileId = 0
   state token = ""
   state headerName = "Authorization"
@@ -94,6 +95,7 @@ component McpServerView
     env = server.envKeys.map(k => `${k}=`).join("\n")
     files = server.fileKeys.map((k, i) => McpCredentialFile(id=i, name=k, storedName=k, contents=""))
     filesEdited = false
+    fileRevision = server.revision
     nextFileId = server.fileKeys.length
     token = ""
     headerName = server.headerName
@@ -157,7 +159,7 @@ component McpServerView
   action toggleBot(id: string, on: bool)
     botIds = on ? botIds.filter(b => b != id).concat([id]) : botIds.filter(b => b != id)
   action save
-    let draft = McpDraft(name=name, transport=transport, endpoint=endpoint, command=command, args=args, env=env, filesEdited=filesEdited, files=files,
+    let draft = McpDraft(name=name, transport=transport, endpoint=endpoint, command=command, args=args, env=env, filesEdited=filesEdited, fileRevision=fileRevision, files=files,
       token=token, headerName=headerName, headerValue=headerValue, clientId=clientId, clientSecret=clientSecret,
       scope=scope, params=params, issuer=issuer, verbatim=verbatim, access=access, botIds=botIds)
     if canSave and adding

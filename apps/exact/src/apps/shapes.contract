@@ -221,6 +221,7 @@ shape McpDraft
   args: string
   env: string
   filesEdited: bool
+  fileRevision: number
   files: McpCredentialFile[]
   token: string
   headerName: string

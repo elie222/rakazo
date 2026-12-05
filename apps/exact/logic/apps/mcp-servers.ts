@@ -65,19 +65,15 @@ function envOf(text: string): Record<string, string> {
   return env;
 }
 
-function filesOf(
-  draft: Draft,
-  env: Record<string, string>,
-  storedKeys: readonly string[],
-): Record<string, string> {
+function filesOf(draft: Draft, env: Record<string, string>): Record<string, string> {
   const entries: [string, string][] = [];
   const names = new Set(Object.keys(env));
   for (const file of draft.files) {
     const name = file.name.trim();
-    if (!name && !file.contents) continue;
+    if (!name && !file.contents && !file.storedName) continue;
     if (!ENV_NAME.test(name)) throw new Refusal("Enter an environment variable for each file.");
     if (names.has(name)) throw new Refusal(`${name} is listed twice.`);
-    if (!file.contents && (file.storedName !== name || !storedKeys.includes(name)))
+    if (!file.contents && file.storedName !== name)
       throw new Refusal(`Enter file contents for ${name}.`);
     names.add(name);
     entries.push([name, file.contents]);
@@ -116,7 +112,7 @@ function configOf(draft: Draft, editing: McpServer | null): McpServerConfigInput
       command,
       args: draft.args.split(/\s+/).filter(Boolean),
       env,
-      files: draft.filesEdited ? filesOf(draft, env, editing?.fileKeys ?? []) : undefined,
+      files: draft.filesEdited ? filesOf(draft, env) : undefined,
       oauthClient: client ? { ...client, authorizationServer: draft.issuer.trim() } : undefined,
     };
   }
@@ -261,9 +257,14 @@ export const mcpServerSources: Pick<
       const access = accessOf(draft);
       const accessChanged = !server.organization && !sameMcpServerAccess(access, saved);
       const config = settingsChanged(draft, server) ? configOf(draft, server) : null;
+      const expectedRevision =
+        config?.transport === "stdio" && config.files !== undefined
+          ? draft.fileRevision
+          : undefined;
       if (config && accessChanged)
-        await rpc(store, "mcp/servers/save", { id, config, access }, scope);
-      else if (config) await rpc(store, "mcp/servers/update", { id, config }, scope);
+        await rpc(store, "mcp/servers/save", { id, config, access, expectedRevision }, scope);
+      else if (config)
+        await rpc(store, "mcp/servers/update", { id, config, expectedRevision }, scope);
       else if (accessChanged) await rpc(store, "mcp/servers/agents", { id, ...access }, scope);
     }),
 

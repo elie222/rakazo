@@ -69,6 +69,12 @@ const McpServerAccessInput = z.object({
   botIds: z.array(Id).max(500).default([]),
 });
 
+const McpServerEditInput = z.object({
+  id: Id,
+  config: McpServerConfigInput,
+  expectedRevision: z.number().int().nonnegative().optional(),
+});
+
 const approvalWriteInput = settingsScopeInput.extend({
   /** When supplied, edit only if this copy still applies in the same Space. */
   expectedTarget: EffectiveApprovalTargetSchema.optional(),
@@ -180,15 +186,12 @@ export const integrationsRpc = {
         .output(z.object({ server: McpServerSchema, signIn: McpOAuthBeginSchema })),
       update: oc
         .input(
-          z.union([
-            z.object({ id: Id, config: McpServerConfigInput }),
-            z.object({ id: Id, secret: z.string().min(1).max(16384) }),
-          ]),
+          z.union([McpServerEditInput, z.object({ id: Id, secret: z.string().min(1).max(16384) })]),
         )
         .output(McpServerSchema),
       /** `update` with which agents can use the server, saved in one transaction. */
       save: oc
-        .input(z.object({ id: Id, config: McpServerConfigInput, access: McpServerAccessInput }))
+        .input(McpServerEditInput.extend({ access: McpServerAccessInput }))
         .output(McpServerSchema),
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
       /** Launch the server once (installing a stdio package if needed), list its tools, close it. */

@@ -145,6 +145,30 @@ test "a saved MCP server shows how it stands, saves an edit and is deleted"
   expect tree missing "mcp-server"
   expect tree missing "owned-server-m1"
 
+test "clearing the name of a credential file does not remove it"
+  answer fetch "https://rakazo.test/rpc/mcp/servers/list" with 200 {"json":[{"id":"m1","spaceId":"s1","installId":null,"slug":"docs","name":"Docs","description":"","transport":"stdio","endpoint":null,"command":"fixture-server","hasArgs":false,"envKeys":[],"fileKeys":["KEEP_FILE","REMOVE_FILE"],"headerKeys":[],"hasSecret":true,"oauthStatus":"none","oauthClientId":null,"health":{"status":"ok","message":null,"code":null,"toolCount":null,"checkedAt":"2026-01-01T08:00:00.000Z"},"enabled":true,"verbatimResults":false,"revision":1,"allBots":true,"manageable":true,"createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T08:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/mcp/assignments/all" with 200 {"json": []}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  tap "owned-server-m1"
+  clock settle
+  clock data
+  expect tree missing "mcp-file-name-0"
+  tap "mcp-advanced"
+  expect text "mcp-file-name-0" == "KEEP_FILE"
+  expect text "mcp-file-contents-0" == ""
+  type "mcp-file-name-1" ""
+  tap "mcp-save"
+  clock data
+  expect text "mcp-save-error" == "Enter an environment variable for each file."
+
 test "renaming a stdio credential file needs its contents"
   answer fetch "https://rakazo.test/rpc/mcp/servers/list" with 200 {"json":[{"id":"m1","spaceId":"s1","installId":null,"slug":"docs","name":"Docs","description":"","transport":"stdio","endpoint":null,"command":"fixture-server","hasArgs":false,"envKeys":[],"fileKeys":["KEEP_FILE","REMOVE_FILE"],"headerKeys":[],"hasSecret":true,"oauthStatus":"none","oauthClientId":null,"health":{"status":"ok","message":null,"code":null,"toolCount":null,"checkedAt":"2026-01-01T08:00:00.000Z"},"enabled":true,"verbatimResults":false,"revision":1,"allBots":true,"manageable":true,"createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T08:00:00.000Z"}]}
   answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": []}
