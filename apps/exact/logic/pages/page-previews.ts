@@ -151,7 +151,15 @@ export const pagePreviewSources: Pick<Sources, "pagePreviewFrames"> = {
           if (store.get(KEPT.token) !== token || store.get(KEPT.space) !== selectedSpace)
             return empty;
           try {
-            const file = await previewFile(store, storage, space, shown, theme, scrollPreview, loading);
+            const file = await previewFile(
+              store,
+              storage,
+              space,
+              shown,
+              theme,
+              scrollPreview,
+              loading,
+            );
             return { ...detail, file };
           } catch (error) {
             rethrowBake(error);
