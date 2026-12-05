@@ -68,6 +68,7 @@ component ThreadPane
     routineWebhookSpace: string
     webhookIdentity: WebhookIdentityDestination
     webhookIdentityCanOpen: bool
+    webhookSignInReturning: bool
     consumeWebhookIdentity: action
     pagePreviewSpace: string
     pagesRevision: number
@@ -183,8 +184,7 @@ component ThreadPane
   mutation answered as shape Reply refreshes thread
   mutation retried as shape Reply refreshes thread
   state openSteps = []
-  // The message under the pointer, the one holding keyboard focus, the one a menu was opened on (with
-  // its text to copy), and the one the next message replies to, in the chat it was chosen in.
+  // Track the hovered, focused, selected and quoted messages in their chat.
   state hoveredId = ""
   state focusedId = ""
   state aimedId = ""

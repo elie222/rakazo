@@ -1,5 +1,6 @@
 // The root file: the routes, who is signed in, and the signed-in app's navigation.
 use Page, Viewport, Session, Reply, Time, Chat, BotAvatar from "./src/shapes.contract"
+use WebhookReturnRetry from "./src/vault/vault-identity.contract"
 use SignInOptions, SignInReply, SessionCheck, ProviderStart from "./src/auth/shapes.contract"
 use Inbox, Signals, ArchivedChats, Alert from "./src/inbox/shapes.contract"
 use Created from "./src/bots/shapes.contract"
@@ -155,6 +156,7 @@ component App
     routineWebhookSpace = inbox.spaceId
     webhookIdentity = identityForVaultVisit.webhook
     webhookIdentityCanOpen = vaultIdentityCanOpen
+    webhookSignInReturning = top(nav).name == "vaultSignInReturn"
     consumeWebhookIdentity = consumeVaultIdentity
     pagePreviewSpace
     scrollPagePreviews = page.platform == "macos" or (page.platform == "web" and viewport.pointer == "fine")
@@ -867,7 +869,10 @@ component App
         if e.name == "vaultSignInReturn"
           column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
             justify-content="center" background-color="background"
-            progress aria-label="Confirming identity"
+            if webhookReturnRetry
+              WebhookReturnRetry(retry=retryWebhookReturn, cancel=cancelWebhookReturn)
+            else
+              progress aria-label="Confirming identity"
         if e.name == "chat" and session.signedIn
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=routedChat(inbox, e.params.id), time=time,
             modelPicker=session.modelPicker, revision=botsChanged, pinsRevision=signals.messagePins, openBot=openBotSettings(e.params.id),

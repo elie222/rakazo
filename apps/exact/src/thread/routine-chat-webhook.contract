@@ -53,7 +53,7 @@ members ThreadPane
     chatWebhook = emptyWebhookIdentityDestination()
   action closeChatWebhook
     close(chatWebhookDialog)
-  task expireChatWebhook when chatWebhook.botId != "" and not chatWebhookOpen and not webhookResumeAllowed key=chatWebhookOpenScope
+  task expireChatWebhook when chatWebhook.botId != "" and not chatWebhookOpen and not webhookResumeAllowed and not webhookSignInReturning key=chatWebhookOpenScope
     after(1, closeChatWebhook)
   task reopenWebhookAfterSignIn when webhookResumeMatches key=webhookIdentity.visit
     after(1, resumeVerifiedWebhook)

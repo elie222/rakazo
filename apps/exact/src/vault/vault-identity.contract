@@ -1,3 +1,4 @@
+use SettingsButton, SettingsError from "../ui/settings.contract"
 use WebhookIdentityDestination, emptyWebhookIdentityDestination from "../thread/routine-chat-webhook.contract"
 
 shape VaultIdentityReturn
@@ -62,7 +63,14 @@ members App
         vaultIdentityCanOpen = false
   derive waitingForWebhookSpace = top(nav).name == "vaultSignInReturn" and top(nav).id == vaultIdentityVisit and vaultIdentity.webhook.botId != ""
   derive webhookRosterReady = current(inbox) and not pending(inbox) and inbox.requestedSpace == vaultIdentity.webhook.space
-  derive webhookSpaceUnavailable = failed(inbox) or (current(inbox) and inbox.spaceId != "" and not inbox.spaces.map(s => s.id).includes(vaultIdentity.webhook.space))
+  derive webhookSpaceUnavailable = current(inbox) and inbox.spaceId != "" and not inbox.spaces.map(s => s.id).includes(vaultIdentity.webhook.space)
+  derive webhookReturnRetry = waitingForWebhookSpace and not pending(spaceChosen) and not pending(inbox) and failed(inbox)
+  action retryWebhookReturn
+    if webhookReturnRetry
+      chooseSpace(vaultIdentity.webhook.space)
+  action cancelWebhookReturn
+    consumeVaultIdentity()
+    nav = go(nav, "/")
   task enterWebhookChat when waitingForWebhookSpace and not pending(spaceChosen) and not pending(inbox) and (webhookRosterReady or webhookSpaceUnavailable) key=vaultIdentityVisit
     after(1, openWebhookAfterSpace)
   action openWebhookAfterSpace
@@ -82,3 +90,14 @@ members App
         nav = go(nav, "/")
   action consumeVaultIdentity
     vaultIdentity = noVaultIdentity()
+
+component WebhookReturnRetry
+  props
+    retry: action
+    cancel: action
+  view
+    column gap=12 align-items="center"
+      SettingsError(message="Could not open the chat.", testId="webhook-return-error")
+      row gap=8
+        SettingsButton(label="Cancel", kind="secondary", enabled=true, press=cancel, testId="webhook-return-cancel")
+        SettingsButton(label="Retry", kind="primary", enabled=true, press=retry, testId="webhook-return-retry")

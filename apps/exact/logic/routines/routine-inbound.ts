@@ -62,8 +62,13 @@ async function optional<T>(read: Promise<T>): Promise<T | null> {
   }
 }
 
-function inboundOrigin(store: Store, origin: string | null | undefined): string {
-  return origin ?? serverBase(store);
+function inboundUrl(
+  origin: string | null | undefined,
+  store: Store,
+  botId: string,
+  kind: "webhook" | "github",
+): string {
+  return botInboundUrl(origin ?? serverBase(store), botId, kind);
 }
 
 const SEE_REFUSAL = "Only the bot's creator can see its webhook key.";
@@ -89,20 +94,19 @@ export const routineInboundSources: Pick<
       optional(rpc(store, "bots/emailAddress", { botId })),
       optional(rpc(store, "messaging/status", {})),
     ]);
-    const origin = inboundOrigin(store, me.inboundOrigin);
     return {
       email: botEmailDetails(email, bot.name),
       ownerDomain: me.email.slice(me.email.lastIndexOf("@") + 1),
       slack: (messaging?.providers ?? []).includes("slack"),
       keyConfigured: bot.webhookConfigured,
-      webhookUrl: botInboundUrl(origin, botId, "webhook"),
-      githubUrl: botInboundUrl(origin, botId, "github"),
+      webhookUrl: inboundUrl(me.inboundOrigin, store, botId, "webhook"),
+      githubUrl: inboundUrl(me.inboundOrigin, store, botId, "github"),
     };
   },
 
   routineChatWebhookUrl: async ([botId, space], store) => {
     const me = await rpc(store, "me", {}, { space });
-    return botInboundUrl(inboundOrigin(store, me.inboundOrigin), botId, "webhook");
+    return inboundUrl(me.inboundOrigin, store, botId, "webhook");
   },
 
   revealRoutineChatWebhook: async ([botId, space, platform, method, proof], store) => {
