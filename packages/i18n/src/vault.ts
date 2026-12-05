@@ -1,4 +1,5 @@
 import { i18n } from "@lingui/core";
+import type { ProviderSaveView } from "@rakazo/contracts";
 import type { VaultSaveDrop, VaultSaveSent } from "@rakazo/core";
 import { secretAnswerRefusal, vaultImportProblemList, vaultSaveDrops } from "@rakazo/core";
 
@@ -211,4 +212,52 @@ export function vaultImportProblemLines(
       ? [i18n._({ id: "And {more} more", message: "And {more} more", values: { more } })]
       : []),
   ];
+}
+
+/**
+ * A login sent to a provider, as both apps say it: how it stands, and while it waits the code its
+ * owner matches there and when it expires.
+ */
+export function providerSaveText(
+  save: Pick<ProviderSaveView, "state" | "code" | "expiresAt">,
+  label: string,
+): { status: string; request?: string; expires?: string } {
+  if (save.state !== "pending")
+    return {
+      status:
+        save.state === "saved"
+          ? i18n._({ id: "Saved to {label}.", message: "Saved to {label}.", values: { label } })
+          : save.state === "rejected"
+            ? i18n._({ id: "Not saved. It was rejected.", message: "Not saved. It was rejected." })
+            : i18n._({
+                id: "Not saved. It wasn't approved in time.",
+                message: "Not saved. It wasn't approved in time.",
+              }),
+    };
+  const { code } = save;
+  const until =
+    save.expiresAt &&
+    new Date(save.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return {
+    status: providerSaveWaitingText(label),
+    ...(code && {
+      request: i18n._({ id: "Request {code}", message: "Request {code}", values: { code } }),
+    }),
+    ...(until && {
+      expires: i18n._({
+        id: "Expires at {until}.",
+        message: "Expires at {until}.",
+        values: { until },
+      }),
+    }),
+  };
+}
+
+/** A save's row in the vault while it waits. */
+export function providerSaveWaitingText(label: string): string {
+  return i18n._({
+    id: "Waiting for approval in {label}",
+    message: "Waiting for approval in {label}",
+    values: { label },
+  });
 }

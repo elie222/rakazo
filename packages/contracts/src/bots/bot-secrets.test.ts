@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { expectLinearTime } from "../testing/timing.test-support.js";
 import { AGENT_SECRET_NAME_PATTERN } from "./agent-secret-name.js";
 import {
   authenticatorKey,
@@ -754,6 +755,13 @@ describe("authenticatorKey", () => {
     ["a counter-based setup link", `otpauth://hotp/x?secret=${K}`, undefined],
   ])("%s", (_, text, secret) => {
     expect(authenticatorKey(text)?.secret).toBe(secret);
+  });
+
+  it("refuses a long run of padding quickly", () => {
+    expectLinearTime(() => {
+      expect(authenticatorKey(`${K}${"=".repeat(50_000)}x`)).toBeUndefined();
+      expect(authenticatorKey(`${K}${"=".repeat(50_000)}`)).toBeUndefined();
+    });
   });
 
   it("refuses a login whose key no save accepts", () => {

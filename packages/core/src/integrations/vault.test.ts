@@ -9,6 +9,7 @@ import {
 import { describe, expect, it } from "vitest";
 import type { VaultBots } from "./vault.js";
 import {
+  providerSaveSiteLine,
   secretAnswerRefusal,
   siteHost,
   vaultAccessControls,
@@ -296,6 +297,17 @@ describe("vaultBotsChoosable", () => {
     ["a server that lists none", [{}, {}], false],
   ])("for %s: %s", (_, items, choosable) => {
     expect(vaultBotsChoosable(items)).toBe(choosable);
+  });
+});
+
+describe("providerSaveSiteLine", () => {
+  it("shows the site under a save's title only when the title isn't the site", () => {
+    expect(
+      providerSaveSiteLine({ title: "example.test", site: "https://www.example.test" }),
+    ).toBeUndefined();
+    expect(providerSaveSiteLine({ title: "Example site", site: "https://example.test" })).toBe(
+      "example.test",
+    );
   });
 });
 

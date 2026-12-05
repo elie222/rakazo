@@ -1,0 +1,128 @@
+{
+  "protocol": "ecp1 save",
+  "note": "Generated with node:crypto from the protocol in docs/external-credentials.md, with the master key and ids of ecp1-vectors.json. Strings are UTF-8; *Hex fields are lower-case hex.",
+  "masterKeyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "connectionId": "conn_01",
+  "userId": "user_01",
+  "sealedRequest": {
+    "nonce": "c2F2ZS1ub25jZS0xNmJ5dA",
+    "ts": "1793970100000",
+    "requestId": "c2F2ZS1yZXF1ZXN0LTAxAA",
+    "iv": "303132333435363738393a3b",
+    "plaintext": "{\"bot\":\"bot_01\",\"fields\":[{\"hidden\":false,\"label\":\"username\",\"value\":\"alex@example.test\"},{\"hidden\":true,\"label\":\"password\",\"value\":\"CANARY-vector-save-0001\"},{\"hidden\":true,\"label\":\"PIN\",\"value\":\"CANARY-4711\"}],\"origin\":\"https://site.example.test:8443\",\"otp\":\"otpauth://totp/Example%20site?secret=JBSWY3DPEHPK3PXP&algorithm=SHA1&digits=6&period=30\",\"title\":\"Example site\"}",
+    "keyHex": "6873c61ba8f9e589dce83bcaddea2073ea40433e11aed77107f223299f79aba9",
+    "aad": "save-req\nconn_01\n/v1/save\n1793970100000\nc2F2ZS1ub25jZS0xNmJ5dA\nc2F2ZS1yZXF1ZXN0LTAxAA",
+    "ciphertextHex": "50b9ad374dfb9cab735a54f4c49e2c81bb99d91ce7251ad27179c3fc64d9ed442bb2bb4bce4b94aeb83ae7f3a2590e1e6da91e1f2fccf4d979ef6c376381746c01685aac700b4508b17ae26bdfedd726f5d966212596c6c3ec8bfbed4bfafb80cb7972cf27b6965a5aac2d05e07221f43b943f22cd9c78b0937911a47ef511b36a0b7438c18595a5208e133cf840e846fd4ca33742121ffac7f6d2f2e7cfffdc372f14cabb90aee15703287712576f5ac62e0a128843163365b12269a00782e671aca3daa1914dba6b045e06f8c5d39547c3459e0c886826025342ca946d62751f4f0d18516ff21696b44f8479f79cfd4907cbbd9f041dc5b0d024b6bd2f712add9425174e2e70a8b5a2d456c5baad88e7488ac265d068152d4db1be0eaee5595a31df0e362d2a34c9dea2d7aa4235d610479a60aeb1a3c043afa0c74362c2916ec18aa93c65ad079cbf0d105600e6ccd787c32f66364f2dccce90f3941886c17e6efb25dd945cce6922bb440a70822719bf389057",
+    "tagHex": "eeb83f21a6fbfb9d743c28b4cd928c15",
+    "payload": "MDEyMzQ1Njc4OTo7ULmtN037nKtzWlT0xJ4sgbuZ2RznJRrScXnD_GTZ7UQrsrtLzkuUrrg65_OiWQ4ebakeHy_M9Nl572w3Y4F0bAFoWqxwC0UIsXria9_t1yb12WYhJZbGw-yL--1L-vuAy3lyzye2llparC0F4HIh9DuUPyLNnHiwk3kRpH71EbNqC3Q4wYWVpSCOEzz4QOhG_UyjN0ISH_rH9tLy58__3DcvFMq7kK7hVwModxJXb1rGLgoSiEMWM2WxImmgB4Lmcayj2qGRTbprBF4G-MXTlUfDRZ4MiGgmAlNCypRtYnUfTw0YUW_yFpa0T4R595z9SQfLvZ8EHcWw0CS2vS9xKt2UJRdOLnCotaLUVsW6rYjnSIrCZdBoFS1Nsb4OruVZWjHfDjYtKjTJ3qLXqkI11hBHmmCusaPAQ6-gx0NiwpFuwYqpPGWtB5y_DRBWAObM14fDL2Y2Ty3MzpDzlBiGwX5u-yXdlFzOaSK7RApwgicZvziQV-64PyGm-_uddDwotM2SjBU"
+  },
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/v1/save",
+      "ts": "1793970099000",
+      "nonce": "cHJvYi1ub25jZS0xNmJ5dA",
+      "body": "",
+      "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "canonical": "req\nGET\n/v1/save\n1793970099000\ncHJvYi1ub25jZS0xNmJ5dA\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sig": "ed553535f38f701a1db63d70569a34cd3772f69951ce77af8098e2bb5842fbe8"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/save",
+      "ts": "1793970100000",
+      "nonce": "c2F2ZS1ub25jZS0xNmJ5dA",
+      "body": "{\"payload\":\"MDEyMzQ1Njc4OTo7ULmtN037nKtzWlT0xJ4sgbuZ2RznJRrScXnD_GTZ7UQrsrtLzkuUrrg65_OiWQ4ebakeHy_M9Nl572w3Y4F0bAFoWqxwC0UIsXria9_t1yb12WYhJZbGw-yL--1L-vuAy3lyzye2llparC0F4HIh9DuUPyLNnHiwk3kRpH71EbNqC3Q4wYWVpSCOEzz4QOhG_UyjN0ISH_rH9tLy58__3DcvFMq7kK7hVwModxJXb1rGLgoSiEMWM2WxImmgB4Lmcayj2qGRTbprBF4G-MXTlUfDRZ4MiGgmAlNCypRtYnUfTw0YUW_yFpa0T4R595z9SQfLvZ8EHcWw0CS2vS9xKt2UJRdOLnCotaLUVsW6rYjnSIrCZdBoFS1Nsb4OruVZWjHfDjYtKjTJ3qLXqkI11hBHmmCusaPAQ6-gx0NiwpFuwYqpPGWtB5y_DRBWAObM14fDL2Y2Ty3MzpDzlBiGwX5u-yXdlFzOaSK7RApwgicZvziQV-64PyGm-_uddDwotM2SjBU\",\"requestId\":\"c2F2ZS1yZXF1ZXN0LTAxAA\",\"userId\":\"user_01\"}",
+      "bodySha256": "6df57e64b3970a8e96652ceb8fdf4c213ec05b2e402fc4e9a9549786dfc3ee85",
+      "canonical": "req\nPOST\n/v1/save\n1793970100000\nc2F2ZS1ub25jZS0xNmJ5dA\n6df57e64b3970a8e96652ceb8fdf4c213ec05b2e402fc4e9a9549786dfc3ee85",
+      "sig": "2e0db71d42873dc58a71fde2a3a0a2aeaa3c3bb143335af08956866859407f69"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/save/c2F2ZS1yZXF1ZXN0LTAxAA",
+      "ts": "1793970110000",
+      "nonce": "c3RhdC1ub25jZS0xNmJ5dA",
+      "body": "",
+      "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "canonical": "req\nGET\n/v1/save/c2F2ZS1yZXF1ZXN0LTAxAA\n1793970110000\nc3RhdC1ub25jZS0xNmJ5dA\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sig": "b0f40f250152f3cbb637b1beccb00ca9d865cc1a034f10508b1775fcc48310eb"
+    }
+  ],
+  "payloads": [
+    {
+      "name": "probe",
+      "kind": "save",
+      "nonce": "cHJvYi1ub25jZS0xNmJ5dA",
+      "requestId": "",
+      "iv": "515151515151515151515151",
+      "plaintext": "{\"maxPending\":5,\"ttlMs\":900000,\"v\":1}",
+      "keyHex": "14370aca802e7b282434a7ed4f359ca5760c9440ac3aa56f6bcc60fd4c8fea34",
+      "aad": "save\nconn_01\n\n\ncHJvYi1ub25jZS0xNmJ5dA",
+      "ciphertextHex": "b430eef9a7170783ee1eb0cb615ea66463ef04c556b4f4c0d4f33afc70b02a24e00ea24707",
+      "tagHex": "622a184bc58a226935407a4652fc3c64",
+      "payload": "UVFRUVFRUVFRUVFRtDDu-acXB4PuHrDLYV6mZGPvBMVWtPTA1PM6_HCwKiTgDqJHB2IqGEvFiiJpNUB6RlL8PGQ"
+    },
+    {
+      "name": "pending",
+      "kind": "save",
+      "nonce": "c2F2ZS1ub25jZS0xNmJ5dA",
+      "requestId": "c2F2ZS1yZXF1ZXN0LTAxAA",
+      "iv": "707172737475767778797a7b",
+      "plaintext": "{\"expiresAt\":1793971000000,\"requestId\":\"c2F2ZS1yZXF1ZXN0LTAxAA\",\"saveId\":\"ab3k7qzp\",\"state\":\"pending\"}",
+      "keyHex": "ae911d535c6831266f9d7af250faa451d79c6ed059e07cfb04c569b58a73912e",
+      "aad": "save\nconn_01\nc2F2ZS1yZXF1ZXN0LTAxAA\n\nc2F2ZS1ub25jZS0xNmJ5dA",
+      "ciphertextHex": "2b8838104ef832944266cfcb44994136466042a3102e61615861b3776683e15af9be5d5bfcb78a57184982aeff7c142dc1ad8326dbd10b85a4097a8f778b21b9064d23a864c03f8cd877659a815c5eef75b6b6983bf394d066d19a969e5658c241291f79f98b",
+      "tagHex": "3bc393296f68d22f0c4bbd2097d8c543",
+      "payload": "cHFyc3R1dnd4eXp7K4g4EE74MpRCZs_LRJlBNkZgQqMQLmFhWGGzd2aD4Vr5vl1b_LeKVxhJgq7_fBQtwa2DJtvRC4WkCXqPd4shuQZNI6hkwD-M2HdlmoFcXu91traYO_OU0GbRmpaeVljCQSkfefmLO8OTKW9o0i8MS70gl9jFQw"
+    },
+    {
+      "name": "saved",
+      "kind": "save",
+      "nonce": "c3RhdC1ub25jZS0xNmJ5dA",
+      "requestId": "c2F2ZS1yZXF1ZXN0LTAxAA",
+      "iv": "909192939495969798999a9b",
+      "plaintext": "{\"code\":true,\"fields\":[{\"hidden\":false,\"label\":\"username\"},{\"hidden\":true,\"label\":\"password\"},{\"hidden\":true,\"label\":\"PIN\"}],\"itemId\":\"item0000000000000000000002\",\"requestId\":\"c2F2ZS1yZXF1ZXN0LTAxAA\",\"saveId\":\"ab3k7qzp\",\"state\":\"saved\"}",
+      "keyHex": "f5276d52859a1103af2a3a1b64c61628f4e731ebed68e5f7930b907d327c168c",
+      "aad": "save\nconn_01\nc2F2ZS1yZXF1ZXN0LTAxAA\n\nc3RhdC1ub25jZS0xNmJ5dA",
+      "ciphertextHex": "4e856cfdbc0138981ec6f41cb7052e66ec8547eeef3c2d51d335116e244ed1fa7cf673d48e147fc9353e4ddb1a14e1420ccf4f1aabd379847627a0d59d8c35fc60d4872c80d8962efe03d175dcebe4924a35b0b7dbd8b59fd7cc1015240a474dd16c97943353b2fc4d3c4b560f3b0362b6d65f237dbbe6940d9e5d719532ceb9adf9dbf43e47081256a23c8e9912f7fe647300a7ff1c7682011c03ecc94fac0ddb3960f2e11ea7d23676fad609c639b5abc4110cf774eef3cbcc129783d6d0dcbe21e206952b31874b623b039774bc7a507ef567b2397bf045e8559d41df6350665212e7849dbef6c078ba6c",
+      "tagHex": "ca860de476034925b9678f72b291e76c",
+      "payload": "kJGSk5SVlpeYmZqbToVs_bwBOJgexvQctwUuZuyFR-7vPC1R0zURbiRO0fp89nPUjhR_yTU-TdsaFOFCDM9PGqvTeYR2J6DVnYw1_GDUhyyA2JYu_gPRddzr5JJKNbC329i1n9fMEBUkCkdN0WyXlDNTsvxNPEtWDzsDYrbWXyN9u-aUDZ5dcZUyzrmt-dv0PkcIElaiPI6ZEvf-ZHMAp_8cdoIBHAPsyU-sDds5YPLhHqfSNnb61gnGObWrxBEM93Tu88vMEpeD1tDcviHiBpUrMYdLYjsDl3S8elB-9WeyOXvwRehVnUHfY1BmUhLnhJ2-9sB4umzKhg3kdgNJJblnj3Kykeds"
+    },
+    {
+      "name": "rejected",
+      "kind": "save",
+      "nonce": "c3RhdC1ub25jZS0xNmJ5dA",
+      "requestId": "c2F2ZS1yZXF1ZXN0LTAxAA",
+      "iv": "b0b1b2b3b4b5b6b7b8b9babb",
+      "plaintext": "{\"requestId\":\"c2F2ZS1yZXF1ZXN0LTAxAA\",\"saveId\":\"ab3k7qzp\",\"state\":\"rejected\"}",
+      "keyHex": "f5276d52859a1103af2a3a1b64c61628f4e731ebed68e5f7930b907d327c168c",
+      "aad": "save\nconn_01\nc2F2ZS1yZXF1ZXN0LTAxAA\n\nc3RhdC1ub25jZS0xNmJ5dA",
+      "ciphertextHex": "7a52ef5a66d994c36412d2cf3d0fc7655cfd3d4e935189f87a257594fa68f418a5406fca2c7392a2bff7e283a096f9c9ee7578c97f8d1c215618e982a76d4bcc97f9cdc66a19a785dfeac53fa3",
+      "tagHex": "cc03acda54db8d6e566f04afbb773709",
+      "payload": "sLGys7S1tre4ubq7elLvWmbZlMNkEtLPPQ_HZVz9PU6TUYn4eiV1lPpo9BilQG_KLHOSor_34oOglvnJ7nV4yX-NHCFWGOmCp21LzJf5zcZqGaeF3-rFP6PMA6zaVNuNblZvBK-7dzcJ"
+    }
+  ],
+  "responses": [
+    {
+      "requestNonce": "c2F2ZS1ub25jZS0xNmJ5dA",
+      "status": 200,
+      "body": "{\"connectionId\":\"conn_01\",\"nonce\":\"c2F2ZS1ub25jZS0xNmJ5dA\",\"payload\":\"cHFyc3R1dnd4eXp7K4g4EE74MpRCZs_LRJlBNkZgQqMQLmFhWGGzd2aD4Vr5vl1b_LeKVxhJgq7_fBQtwa2DJtvRC4WkCXqPd4shuQZNI6hkwD-M2HdlmoFcXu91traYO_OU0GbRmpaeVljCQSkfefmLO8OTKW9o0i8MS70gl9jFQw\",\"status\":\"ok\",\"userId\":\"user_01\",\"v\":1}",
+      "canonical": "res\nc2F2ZS1ub25jZS0xNmJ5dA\n200\nbd7002e9cfb5ea3727ea14a9cbae31580cd8fee659f417e31602236498ff355b",
+      "sig": "33e208737f3588856fcdb1723579dd9770ef822c7a8d17e33a439d65b7ac2c72"
+    },
+    {
+      "requestNonce": "c2F2ZS1ub25jZS0xNmJ5dA",
+      "status": 409,
+      "body": "{\"error\":\"conflict\"}",
+      "canonical": "res\nc2F2ZS1ub25jZS0xNmJ5dA\n409\n80045078a17ef1ce692ab2981a8f93497034b388595d479bf4720baae29f6c69",
+      "sig": "1b5d0a1d2a852b2007d3cce3c249637346a1e6290bce721036703f25057df5f1"
+    },
+    {
+      "requestNonce": "cHJvYi1ub25jZS0xNmJ5dA",
+      "status": 404,
+      "body": "{\"error\":\"not_found\"}",
+      "canonical": "res\ncHJvYi1ub25jZS0xNmJ5dA\n404\nd2dfdc9511fbeaa0701d1f8730f4989313b062ca1b61a2bd8bed8f4f5d654b5d",
+      "sig": "da82513578a7b787c0d28e267bacca58cdefd16be6207ca702d773071583fbfa"
+    }
+  ]
+}

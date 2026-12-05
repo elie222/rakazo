@@ -42,6 +42,22 @@ code step works only with that site's own authenticator key.
 To see a refusal, set the practice login's `bots` to `["some-other-bot"]` in `logins.json` and
 ask again: the login is still listed, but the gateway refuses the fill and nothing is typed.
 
+## Save a login from Rakazo
+
+In Settings → Vault → New → Login, pick this provider under **Save in** and the bot that may use
+the login, fill it in and choose **Send to** the provider. Rakazo shows a short request code and
+waits. In a second terminal:
+
+```sh
+node gateway.ts pending
+node gateway.ts approve <code>
+```
+
+`approve` shows the login's title, site, username and bot, never the password, and asks before it
+adds the login and a rule for that bot and site to `logins.json`. `reject <code>` turns it down.
+Rakazo's page shows the result within seconds, and the login appears in the vault. A request waits
+15 minutes in `saves.json`, in plain text like the logins file.
+
 ## The logins file
 
 - `logins`: each has an `id`, a `title`, its `fields` (`label`, `value`, `hidden` for password
@@ -61,3 +77,5 @@ Edits apply on the next request. Rakazo reads the catalog again after 10 minutes
 - Replay protection that survives restarts (the highest accepted timestamp, kept on disk), and
   rate limits per bot.
 - An audit log kept where the person can review it.
+- Saves approved in the password manager or on the machine's own screen, and written into the
+  encrypted store.

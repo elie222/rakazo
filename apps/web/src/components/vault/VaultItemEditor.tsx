@@ -1,8 +1,11 @@
+import { ph } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   CardSecretValue,
   ContactFields,
   LoginFieldInput,
+  ProviderSaveTo,
+  SettingsScope,
   VaultKind,
   VaultPolicy,
 } from "@rakazo/contracts";
@@ -15,6 +18,7 @@ import {
   commandVariableProblem,
   encodeCardSecret,
   encodeContactSecret,
+  isIdentityConfirmationRequired,
   parseCardExpiry,
   VAULT_ALSO_ON_LIMIT,
 } from "@rakazo/contracts";
@@ -36,6 +40,7 @@ import {
 } from "@rakazo/ui-web";
 import type { ComponentProps, ReactNode } from "react";
 import { useId, useRef, useState } from "react";
+import { ProviderSaveHint, ProviderSaveTarget } from "../credential-providers/ProviderSave";
 import type { AgentAccess } from "../integrations/agent-access";
 import { Notice } from "../Notice";
 import { SettingsPageHeader } from "../settings/SettingsPageHeader";
@@ -59,6 +64,8 @@ export type VaultEditorResult = {
   allBots?: boolean;
   botIds?: string[];
   alsoOn?: string[];
+  /** A new login sent to a provider instead of saved in the vault. */
+  saveTo?: ProviderSaveTo;
 };
 
 /** What the form starts with: a saved item being edited, or what a chat card asks for. */
@@ -203,6 +210,8 @@ type EditorFormProps = {
   onSave: (result: VaultEditorResult) => Promise<void>;
   /** The message for a failed save; a chat card's never quotes the server, which may echo a value. */
   failureText: (error: unknown) => string;
+  /** The vault whose new logins may be saved in a provider instead. */
+  providerSaveScope?: SettingsScope;
 };
 
 type InputExtras = Partial<ComponentProps<typeof Input>> & { "data-testid"?: string };
@@ -215,6 +224,7 @@ function EditorForm({
   onDismiss,
   onSave,
   failureText,
+  providerSaveScope,
   busyRef,
   onDone,
   header,
@@ -278,6 +288,7 @@ function EditorForm({
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saveTo, setSaveTo] = useState<ProviderSaveTo | null>(null);
 
   const id = (field: string) => `${ids}-${field}`;
 
@@ -308,13 +319,13 @@ function EditorForm({
   const commandVariable = exported ? `$${exported}` : null;
   // An edit keeps the saved value of a key or variable when its field is left empty.
   const valueReady = value.length > 0 || editing;
-  // The same rules as the mobile editor's.
+  // The same rules as the mobile editor's. A login sent to a provider takes no other sites.
   const loginSave = vaultLoginSave({
     fields: login,
     otp,
     savedOtp: initial?.otp ?? "",
-    alsoOn,
-    savedAlsoOn,
+    alsoOn: saveTo ? "" : alsoOn,
+    savedAlsoOn: saveTo ? "" : savedAlsoOn,
     asking,
   });
   const { keyUnreadable, sites: otherSites } = loginSave;
@@ -357,8 +368,9 @@ function EditorForm({
         value: loginSave.save?.value,
         fields: login,
         ...(asking && !remember ? { remember: false as const } : {}),
-        ...(loginSave.save?.alsoOn ? { alsoOn: loginSave.save.alsoOn } : {}),
+        ...(loginSave.save?.alsoOn && !saveTo ? { alsoOn: loginSave.save.alsoOn } : {}),
         ...labels,
+        ...(saveTo ? { saveTo } : {}),
       };
     }
     if (kind === "card") {
@@ -399,6 +411,7 @@ function EditorForm({
     if (busy || !ready) return;
     const saving = result();
     const typedKey = otp;
+    const typedLogin = login;
     clearProtected();
     setError(null);
     setBusy(true);
@@ -409,7 +422,10 @@ function EditorForm({
     } catch (err) {
       // Kept, so saving again after fixing the password doesn't remove the key.
       setOtp(typedKey);
-      setError(failureText(err));
+      // A login that wasn't sent to its provider keeps what was typed, so it can be sent again.
+      if (saveTo) setLogin(typedLogin);
+      // Closing the identity confirmation is a choice, not a failure.
+      if (!(saveTo && isIdentityConfirmationRequired(err))) setError(failureText(err));
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -496,6 +512,14 @@ function EditorForm({
       }}
     >
       {header}
+      {kind === "login" && mode === "new" && providerSaveScope ? (
+        <ProviderSaveTarget
+          scope={providerSaveScope}
+          value={saveTo}
+          onChange={setSaveTo}
+          disabled={busy}
+        />
+      ) : null}
       {kind === "contact" && !asking
         ? text("title", t`Label`, title, setTitle, { placeholder: t`Home` })
         : editing
@@ -532,7 +556,7 @@ function EditorForm({
                   <Trans>This authenticator key can't be read.</Trans>
                 </FieldError>
               ) : null}
-              {alsoOnShown
+              {alsoOnShown && !saveTo
                 ? text("also-on", t`Also on`, alsoOn, setAlsoOn, {
                     placeholder: "https://login.example.com",
                     "aria-invalid": sitesInvalid ? true : undefined,
@@ -561,7 +585,7 @@ function EditorForm({
                       <Trans>Add an authenticator key</Trans>
                     </Button>
                   )}
-                  {alsoOnShown ? null : (
+                  {alsoOnShown || saveTo ? null : (
                     <Button
                       type="button"
                       variant="link"
@@ -722,7 +746,7 @@ function EditorForm({
           {protectedValue(t`Value`, editing ? "••••••••" : undefined)}
         </>
       ) : null}
-      {asking ? null : (
+      {asking || saveTo ? null : (
         <VaultItemAccess
           kind={kind}
           policy={policy}
@@ -734,7 +758,7 @@ function EditorForm({
           onAccessChange={setAccess}
         />
       )}
-      {asking ? null : noteShown ? (
+      {asking || saveTo ? null : noteShown ? (
         text("note", t`When to use`, note, setNote, { maxLength: 200 })
       ) : (
         <Button
@@ -779,6 +803,12 @@ function EditorForm({
             ) : (
               <Trans>Continue</Trans>
             )
+          ) : saveTo ? (
+            busy ? (
+              <Trans>Sending…</Trans>
+            ) : (
+              t`Send to ${ph({ label: saveTo.label })}`
+            )
           ) : busy ? (
             <Trans>Saving…</Trans>
           ) : (
@@ -786,6 +816,7 @@ function EditorForm({
           )}
         </Button>
       </div>
+      {saveTo ? <ProviderSaveHint label={saveTo.label} /> : null}
     </form>
   );
 }

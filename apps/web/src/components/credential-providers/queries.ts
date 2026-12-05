@@ -3,6 +3,8 @@ import type {
   CredentialProvidersStatus,
   LoginBotStatus,
   ProviderLogin,
+  ProviderSaveTargets,
+  ProviderSaveView,
   SettingsScope,
 } from "@rakazo/contracts";
 import { writeSaved } from "@rakazo/core/query";
@@ -35,6 +37,21 @@ function useProviderQueries() {
         queryKey: [...root, "login-bot", botId],
         queryFn: (): Promise<LoginBotStatus> => rpc.credentialProviders.loginBot({ botId }),
       }),
+    saveTargets: (scope: SettingsScope) =>
+      queryOptions({
+        queryKey: [...root, "save-targets", scope],
+        queryFn: (): Promise<ProviderSaveTargets> => rpc.credentialProviders.saveTargets({ scope }),
+      }),
+    saves: (scope: SettingsScope) =>
+      queryOptions({
+        queryKey: [...root, "saves", scope],
+        queryFn: (): Promise<ProviderSaveView[]> => rpc.credentialProviders.saves({ scope }),
+      }),
+    saveStatus: (requestId: string) =>
+      queryOptions({
+        queryKey: [...root, "save", requestId],
+        queryFn: (): Promise<ProviderSaveView> => rpc.credentialProviders.saveStatus({ requestId }),
+      }),
   };
 }
 
@@ -52,6 +69,30 @@ export function useProviderLogins(scope: SettingsScope) {
 /** Whether a bot is a login bot now. */
 export function useLoginBot(botId: string, enabled: boolean) {
   return useQuery({ ...useProviderQueries().loginBot(botId), enabled });
+}
+
+/** Providers that save logins, and the login bots a saved login may be offered to. */
+export function useProviderSaveTargets(scope: SettingsScope) {
+  const available = useCredentialProviders().data?.available === true;
+  return useQuery({ ...useProviderQueries().saveTargets(scope), enabled: available });
+}
+
+/** This vault's saves still waiting for approval, and those that ended within the hour. */
+export function useProviderSaves(scope: SettingsScope) {
+  const available = useCredentialProviders().data?.available === true;
+  return useQuery({ ...useProviderQueries().saves(scope), enabled: available });
+}
+
+/**
+ * How a save stands. Its owner approves it on the provider's machine, which sends Rakazo no
+ * signal, so it is asked again while someone watches it wait (the provider at most every 10 s).
+ */
+export function useProviderSaveStatus(requestId: string, initial: ProviderSaveView) {
+  return useQuery({
+    ...useProviderQueries().saveStatus(requestId),
+    initialData: initial,
+    refetchInterval: (query) => (query.state.data?.state === "pending" ? 5_000 : false),
+  });
 }
 
 /** Keeps the cached providers, logins and login bots in step with what a change returned. */
