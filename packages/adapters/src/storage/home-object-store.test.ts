@@ -14,7 +14,9 @@ import {
 } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  checkpointAndStopComputer,
   checkpointComputerWorkspace,
+  checkpointRunComputerWorkspace,
   restoreComputerWorkspace,
 } from "../computers/computer-workspace.js";
 import { LocalAgentHomeStore } from "./home.js";
@@ -104,18 +106,20 @@ function fakeComputers(
       ),
     );
   let nextVersion = 0;
+  const findComputer = async ({
+    where,
+    select,
+  }: {
+    where: Record<string, unknown>;
+    select: Record<string, unknown>;
+  }) => {
+    const row = rows.find((candidate) => matches(candidate, where));
+    return row ? pick(row, select) : null;
+  };
   const client = {
     computer: {
-      findUnique: async ({
-        where,
-        select,
-      }: {
-        where: Record<string, unknown>;
-        select: Record<string, unknown>;
-      }) => {
-        const row = rows.find((candidate) => matches(candidate, where));
-        return row ? pick(row, select) : null;
-      },
+      findUnique: findComputer,
+      findFirst: findComputer,
       findMany: async ({
         where,
         select,
@@ -217,10 +221,8 @@ async function setup(homeKeys = ["bot-1"], readLease?: (fence: number) => boolea
   }));
   const storage = new MemoryObjectStorage();
   const versions: VersionRow[] = [];
-  const records = new PrismaAgentHomeRecords(
-    fakeComputers(rows, versions, readLease),
-    memoryRing(),
-  );
+  const prisma = fakeComputers(rows, versions, readLease);
+  const records = new PrismaAgentHomeRecords(prisma, memoryRing());
   const store = new ObjectAgentHomeStore(root, storage, records);
   /** Another API or worker host: same bucket and database, its own empty cache. */
   const otherHost = async () => {
@@ -228,7 +230,7 @@ async function setup(homeKeys = ["bot-1"], readLease?: (fence: number) => boolea
     dirs.push(otherRoot);
     return new ObjectAgentHomeStore(otherRoot, storage, records);
   };
-  return { root, rows, versions, storage, records, store, otherHost };
+  return { root, rows, versions, storage, prisma, records, store, otherHost };
 }
 
 /** The object keys of the home's kept versions, the only objects a save may leave behind. */
@@ -483,6 +485,90 @@ describe("ObjectAgentHomeStore", () => {
     }
   });
 
+  it("keeps the winning checkpoint's marker when an overlapping cached save is refused", async () => {
+    const { root, store, storage, records, rows, versions } = await setup(["bot-1"], () => true);
+    Object.assign(rows[0]!, { kind: "docker", state: "running", screenGeneration: 1 });
+    await mkdir(store.pathFor("bot-1"), { recursive: true });
+    await store.revise("bot-1");
+    const markerFile = path.join(root, "home-revisions", "bot-1.txt");
+    const previous = await readFile(markerFile, "utf8");
+    const advance = records.advance.bind(records);
+    let winner: string | undefined;
+    records.advance = async (...args) => {
+      records.advance = advance;
+      expect(await readFile(markerFile, "utf8")).toBe(previous);
+      winner = await new ObjectAgentHomeStore(root, storage, records).revise("bot-1", {
+        lease: { key: "test-checkpoint", fence: 1, signal: context.signal },
+        at: new Date(),
+        screenGeneration: 1,
+      });
+      return advance(...args);
+    };
+    await expect(store.revise("bot-1")).rejects.toThrow(HomeSaveConflictError);
+    expect(JSON.parse(await readFile(markerFile, "utf8"))).toMatchObject({ revision: winner });
+    expect(rows[0]!.homeStorageRevision).toBe(winner);
+    expect([...storage.objects.keys()].sort()).toEqual(keptObjects(versions));
+    await expect(store.revise("bot-1")).resolves.toMatch(/^rev-/);
+  });
+
+  it("cancels a mounted object checkpoint during upload and still saves on stop", async () => {
+    const { store, storage, prisma, rows, otherHost } = await setup(["bot-1"], () => true);
+    const row = rows[0]!;
+    Object.assign(row, { kind: "docker", state: "running", screenGeneration: 1 });
+    await mkdir(store.pathFor("bot-1"), { recursive: true });
+    await writeFile(path.join(store.pathFor("bot-1"), "a.txt"), "initial");
+    const initial = await store.revise("bot-1");
+    const uploading = deferred();
+    const resume = deferred();
+    const released = deferred();
+    const put = storage.put.bind(storage);
+    vi.spyOn(storage, "put").mockImplementationOnce(async (...args) => {
+      uploading.resolve();
+      await resume.promise;
+      await put(...args);
+    });
+    const queryRaw = vi
+      .fn()
+      .mockResolvedValueOnce([{ fence: 1n }])
+      .mockImplementation(async () => {
+        released.resolve();
+        return [];
+      });
+    const stop = vi.fn();
+    const deps = { home: store, sandbox: { stop }, prisma: { ...prisma, $queryRaw: queryRaw } };
+    const record = { id: row.id, homeKey: row.homeKey, scope: "team", spaceId: row.spaceId };
+    const ref = {
+      id: "docker",
+      providerRef: "docker",
+      kind: "docker",
+      botId: row.homeKey,
+    } as const;
+    const controller = new AbortController();
+    const checkpoint = checkpointRunComputerWorkspace(deps as never, record, ref, {
+      ...context,
+      signal: controller.signal,
+    });
+    try {
+      await Promise.race([uploading.promise, checkpoint]);
+      controller.abort();
+      resume.resolve();
+      await expect(checkpoint).rejects.toBe(controller.signal.reason);
+    } finally {
+      resume.resolve();
+      await released.promise;
+    }
+    expect(row.homeStorageRevision).toBe(initial);
+    expect(storage.objects.size).toBe(1);
+
+    row.homeRevisionAt = new Date();
+    row.state = "suspending";
+    await writeFile(path.join(store.pathFor("bot-1"), "a.txt"), "final");
+    await checkpointAndStopComputer(deps as never, record, ref, context);
+    expect(stop).toHaveBeenCalledOnce();
+    expect(row.homeRevision).toBe(row.homeStorageRevision);
+    expect(await (await otherHost()).readFile("bot-1", "a.txt", context)).toBe("final");
+  });
+
   it.each([false, true])(
     "recovers after a confirmed refusal (previous proposal: %s)",
     async (previousProposal) => {
@@ -593,6 +679,7 @@ describe("ObjectAgentHomeStore", () => {
       };
       records.advance = async (...args) => {
         if (committed) await advance(...args);
+        else await args[4]?.writeProposal();
         unavailable = true;
         throw new Error("connection terminated");
       };
@@ -626,6 +713,7 @@ describe("ObjectAgentHomeStore", () => {
       const advance = records.advance.bind(records);
       records.advance = async (...args) => {
         if (committed) await advance(...args);
+        else await args[4]?.writeProposal();
         throw new Error("connection terminated");
       };
       await store.revise("bot-1").catch(() => undefined);
@@ -648,7 +736,8 @@ describe("ObjectAgentHomeStore", () => {
     await store.commit("bot-1", await staged({ "a.txt": "booted" }), context);
     await store.hydrate("bot-1");
     const advance = records.advance.bind(records);
-    records.advance = async () => {
+    records.advance = async (...args) => {
+      await args[4]?.writeProposal();
       throw new Error("connection terminated");
     };
     await expect(store.revise("bot-1")).rejects.toThrow("connection terminated");
@@ -1037,6 +1126,7 @@ describe("ObjectAgentHomeStore", () => {
       };
       records.advance = async (...args) => {
         if (committed) await advance(...args);
+        else await args[4]?.writeProposal();
         unavailable = true;
         throw new Error("connection terminated");
       };

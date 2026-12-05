@@ -68,7 +68,10 @@ export interface StoredHome {
 }
 
 type MountedHomeCheckpoint = { lease: HeldLease; at: Date; screenGeneration: number };
-type FencedHomePublication = MountedHomeCheckpoint & { writeProposal: () => Promise<string> };
+type HomePublication = {
+  writeProposal: () => Promise<string>;
+  checkpoint?: MountedHomeCheckpoint;
+};
 
 /** The database side of stored homes: one row per home, deleted with its computer. */
 export interface AgentHomeRecords {
@@ -85,7 +88,7 @@ export interface AgentHomeRecords {
     storageId: string,
     from: string | null,
     to: string,
-    checkpoint?: FencedHomePublication,
+    publication?: HomePublication,
   ): Promise<boolean>;
   /** Forgets the versions no longer kept and returns their revisions, never the current one. */
   prune(homeKey: string, storageId: string, now: Date): Promise<string[]>;
@@ -447,6 +450,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const home = options.source ?? this.pathFor(botId);
     await mkdir(home, { recursive: true });
     const signal = options.checkpoint?.lease.signal;
+    const discard = () => this.storage.delete([key]).catch(() => undefined);
     signal?.throwIfAborted();
     await this.storage.put(
       key,
@@ -456,19 +460,16 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         tap(packHome(home, this.limits, this.saveLimits), digest, signal),
       ),
     );
-    const discard = () => this.storage.delete([key]).catch(() => undefined);
+    if (signal?.aborted) {
+      await discard();
+      signal.throwIfAborted();
+    }
     if (options.verify)
       await this.verify(stored, revision, digest.digest("hex")).catch(async (error) => {
         await discard();
         throw error;
       });
-    // Publish the shared marker before the revision commits so either process can recover a
-    // lost reply without replacing the mounted directory.
-    const unfencedCacheSave = !options.source && !options.checkpoint;
-    const previous = unfencedCacheSave ? await this.localRevision(botId) : undefined;
     const proposal = JSON.stringify({ version: 1, storageId: stored.storageId, base, revision });
-    const writeProposal = () => super.writeRevision(botId, proposal);
-    if (unfencedCacheSave) await writeProposal();
     // Only a confirmed refusal discards the upload. An error may hide a committed update, so
     // that object is left for the sweep, which keeps whatever revision the home points at.
     const advanced = await this.records
@@ -477,10 +478,12 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         stored.storageId,
         base,
         revision,
-        options.checkpoint && {
-          ...options.checkpoint,
-          writeProposal,
-        },
+        options.source
+          ? undefined
+          : {
+              writeProposal: () => super.writeRevision(botId, proposal),
+              checkpoint: options.checkpoint,
+            },
       )
       .catch(async (error: unknown) => {
         if (error instanceof LeaseLostError) {
@@ -492,14 +495,6 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         throw error;
       });
     if (!advanced) {
-      if (unfencedCacheSave && (await this.localRevision(botId)) === proposal) {
-        // A confirmed refusal is an ordinary stale cache again. A previous proposal
-        // matching the base was confirmed by the pre-save read; otherwise it still
-        // represents an uncertain save and must keep protecting the live files.
-        const confirmed = previous?.startsWith("{") && JSON.parse(previous).revision === base;
-        if (confirmed) await this.markDownloaded(botId);
-        await super.writeRevision(botId, (confirmed ? base : previous) ?? "");
-      }
       await discard();
       throw new HomeSaveConflictError();
     }
@@ -745,8 +740,9 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     storageId: string,
     from: string | null,
     to: string,
-    checkpoint?: FencedHomePublication,
+    publication?: HomePublication,
   ) {
+    const checkpoint = publication?.checkpoint;
     const row = await this.updateKeepingClaim(
       "record an agent home's saved revision",
       homeKey,
@@ -761,8 +757,10 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
       },
       async (tx, before) => {
         await recordHomeVersion(tx, before, storageId, from, to);
-        // Publish the marker before commit, while the lease and the successful CAS are locked.
-        await checkpoint?.writeProposal();
+        checkpoint?.lease.signal.throwIfAborted();
+        // The successful CAS holds the row lock until commit. A losing save never touches
+        // the marker, and a lost commit reply still leaves a recoverable proposal.
+        await publication?.writeProposal();
       },
       checkpoint?.lease,
     );

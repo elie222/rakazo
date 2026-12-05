@@ -390,8 +390,12 @@ describe("Team run checkpoints", () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     const computer = {
       updateMany,
-      findUnique: async () => ({ homeRevisionAt: null }),
-      findFirst: async () => ({ state: "running", restorePending: false, screenGeneration: 0 }),
+      findUnique: async () => ({
+        homeRevisionAt: null,
+        state: "running",
+        restorePending: false,
+        screenGeneration: 0,
+      }),
     };
     const deps = {
       home,
@@ -429,13 +433,14 @@ describe("Team run checkpoints", () => {
     });
   });
 
-  it("leaves a mounted team home saved within the interval to the next save", async () => {
+  it("skips a recent mounted local checkpoint from a run but saves before stopping", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "rakazo-mounted-recent-"));
     roots.push(root);
-    const updateMany = vi.fn();
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const stop = vi.fn();
     const deps = {
       home: new LocalAgentHomeStore(root),
-      sandbox: { hasMountedHome: async () => true, exportWorkspace: vi.fn() },
+      sandbox: { hasMountedHome: async () => true, exportWorkspace: vi.fn(), stop },
       prisma: {
         $queryRaw: vi
           .fn()
@@ -443,18 +448,31 @@ describe("Team run checkpoints", () => {
           .mockResolvedValue([]),
         computer: {
           updateMany,
-          findUnique: async () => ({ homeRevisionAt: new Date(Date.now() - 60_000) }),
+          findUnique: async () => ({
+            homeRevisionAt: new Date(Date.now() - 60_000),
+            state: "running",
+            restorePending: false,
+            screenGeneration: 0,
+          }),
+          findFirst: async () => ({
+            state: "suspending",
+            restorePending: false,
+            screenGeneration: 0,
+          }),
         },
       },
     };
-    const revision = await checkpointRunComputerWorkspace(
-      deps as never,
-      { id: "team", homeKey: "team", scope: "team", spaceId: "space" },
-      { id: "pod", providerRef: "pod", kind: "kubernetes", botId: "team" },
-      context,
-    );
+    const record = { id: "team", homeKey: "team", scope: "team", spaceId: "space" };
+    const ref = { id: "pod", providerRef: "pod", kind: "kubernetes", botId: "team" } as const;
+    const revision = await checkpointRunComputerWorkspace(deps as never, record, ref, context);
     expect(revision).toBeUndefined();
     expect(updateMany).not.toHaveBeenCalled();
+    await checkpointAndStopComputer(deps as never, record, ref, context);
+    expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: "team" },
+      data: { homeRevision: expect.stringMatching(/^rev-/), homeRevisionAt: expect.any(Date) },
+    });
+    expect(updateMany).toHaveBeenCalledBefore(stop);
   });
 
   it("defers a remote export when another run prevents an exclusive checkpoint", async () => {

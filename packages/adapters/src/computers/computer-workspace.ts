@@ -15,7 +15,7 @@ import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import type { ComputerMode } from "@rakazo/contracts";
 import { browserProfilePathForScreen } from "@rakazo/core/node/desktop-runtime";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
-import type { HeldLease, PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld, LeaseHeldError, withLease } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { createStagingDirectory, LocalAgentHomeStore } from "../storage/home.js";
@@ -412,11 +412,10 @@ export async function checkpointComputerWorkspace(
   context: AdapterContext,
   /** The computer saved; its deleted bots' folders are read after the export, just before saving. */
   record?: {
-    prisma: Pick<PrismaClient, "botDeletion" | "computer" | "$transaction">;
+    prisma: Pick<PrismaClient, "botDeletion" | "computer">;
     computer: { id: string; scope: string; spaceId: string };
     /** Called once the export has finished, just before the files are stored. */
     onExported?: () => void;
-    mountedCheckpointLease?: HeldLease;
   },
   /** Defaults to the home store's configured limits. */
   saveLimits: WorkspaceExportLimits = home.saveLimits ?? WORKSPACE_SAVE_LIMITS,
@@ -432,30 +431,11 @@ export async function checkpointComputerWorkspace(
     });
   const before = await lifecycle();
   if (before?.restorePending || before?.state === "booting") return undefined;
-  const lease = record?.mountedCheckpointLease;
   if (
     home instanceof LocalAgentHomeStore &&
-    (lease || (await homeIsMounted(home, sandbox, computer, context)))
+    (await homeIsMounted(home, sandbox, computer, context))
   ) {
-    if (!lease) return home.revise(homeKey);
-    if (before?.state !== "running") return undefined;
-    lease.signal.throwIfAborted();
-    const at = new Date();
-    if (home instanceof ObjectAgentHomeStore)
-      return home.revise(homeKey, { lease, at, screenGeneration: before.screenGeneration });
-    return record.prisma.$transaction(async (tx) => {
-      await assertLeaseHeld(tx, lease);
-      const revision = await home.revise(homeKey);
-      const saved = await tx.computer.updateMany({
-        where: {
-          id: record.computer.id,
-          state: "running",
-          screenGeneration: before.screenGeneration,
-        },
-        data: { homeRevision: revision, homeRevisionAt: at },
-      });
-      return saved.count === 1 ? revision : undefined;
-    });
+    return home.revise(homeKey);
   }
   // On the data volume, never a container's own disk, and removed later if this process dies.
   const staging =
@@ -523,35 +503,49 @@ export async function checkpointRunComputerWorkspace(
 ): Promise<string | undefined> {
   if (computerRecord.scope !== "team")
     return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
-  if (await homeIsMounted(deps.home, deps.sandbox, computer, context)) {
+  const { home, prisma } = deps;
+  const { id, homeKey } = computerRecord;
+  if (
+    home instanceof LocalAgentHomeStore &&
+    (await homeIsMounted(home, deps.sandbox, computer, context))
+  ) {
     // Mounted homes already contain the live files. Rate-limit backups from runs, including
     // runs finishing together. The idle stop still saves before stopping the computer.
     return withLease(
-      deps.prisma,
-      `team-home-checkpoint:${computerRecord.id}`,
-      { ttlMs: 60_000 },
+      prisma,
+      `team-home-checkpoint:${id}`,
+      { ttlMs: 60_000, signal: context.signal },
       async (lease) => {
-        const saved = await deps.prisma.computer.findUnique({
-          where: { id: computerRecord.id },
-          select: { homeRevisionAt: true },
+        const saved = await prisma.computer.findUnique({
+          where: { id },
+          select: {
+            homeRevisionAt: true,
+            state: true,
+            restorePending: true,
+            screenGeneration: true,
+          },
         });
+        if (saved?.state !== "running" || saved.restorePending) return undefined;
+        const at = new Date();
         if (
-          saved?.homeRevisionAt &&
-          Date.now() - saved.homeRevisionAt.getTime() < TEAM_HOME_SAVE_INTERVAL_MS
+          saved.homeRevisionAt &&
+          at.getTime() - saved.homeRevisionAt.getTime() < TEAM_HOME_SAVE_INTERVAL_MS
         )
           return undefined;
-        return checkpointComputerWorkspace(
-          deps.home,
-          deps.sandbox,
-          computerRecord.homeKey,
-          computer,
-          context,
-          {
-            prisma: deps.prisma,
-            computer: computerRecord,
-            mountedCheckpointLease: lease,
-          },
-        );
+        const { screenGeneration } = saved;
+        if (home instanceof ObjectAgentHomeStore)
+          return home.revise(homeKey, { lease, at, screenGeneration });
+        return prisma.$transaction(async (tx) => {
+          await assertLeaseHeld(tx, lease);
+          lease.signal.throwIfAborted();
+          const revision = await home.revise(homeKey);
+          lease.signal.throwIfAborted();
+          const updated = await tx.computer.updateMany({
+            where: { id, state: "running", screenGeneration },
+            data: { homeRevision: revision, homeRevisionAt: at },
+          });
+          return updated.count === 1 ? revision : undefined;
+        });
       },
     ).catch((error: unknown) => {
       if (error instanceof LeaseHeldError) return undefined;
