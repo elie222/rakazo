@@ -141,8 +141,11 @@ it("answers another bot's approval card from its notice", async () => {
   const approval = {
     botId: "scout",
     runId: "run-scout",
+    userId: "me",
     messageId: "card",
     title: "Run npm test",
+    detail: "npm test",
+    detailFormat: "code" as const,
     actions: [
       { id: "allow", label: "Allow once" },
       { id: "deny", label: "Deny" },
@@ -160,17 +163,36 @@ it("answers another bot's approval card from its notice", async () => {
         approval,
       },
     ],
-    { onAnswerPeerApproval },
+    { onAnswerPeerApproval, meId: "me" },
   );
   expect(container.querySelector('[data-testid="peer-receipt-chip"]')?.textContent).toBe(
     "Scout needs your approval",
   );
   expect(container.textContent).toContain("Run npm test");
+  expect(container.querySelector('[data-testid="ask-detail"]')?.textContent).toContain("npm test");
   const allow = [...container.querySelectorAll("button")].find(
     (button) => button.textContent === "Allow once",
   );
   await act(async () => allow!.click());
   expect(onAnswerPeerApproval).toHaveBeenCalledWith(approval, "allow");
+
+  // Another member of the space sees the card but cannot answer someone else's run.
+  renderView(
+    "user",
+    [
+      {
+        kind: "bot_message_received",
+        fromBotId: "scout",
+        fromBotName: "Scout",
+        text: "Paused until the user responds in my chat: approve shell",
+        approval,
+      },
+    ],
+    { onAnswerPeerApproval, meId: "someone-else" },
+  );
+  expect(
+    [...container.querySelectorAll("button")].some((button) => button.textContent === "Allow once"),
+  ).toBe(false);
 });
 
 it("names a new bot inline in the reply, in its color", () => {

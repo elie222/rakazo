@@ -63,6 +63,22 @@ describePostgres("peer approval notices (PostgreSQL)", () => {
     const task = await system.task.create({
       data: { spaceId, botId, threadId, userId, prompt: "run the tests", status: "running" },
     });
+    // The bot asked itself here: one bot keeps the fixture small, and the lookup is the same.
+    const request = await system.message.create({
+      data: {
+        threadId,
+        seq: await nextSeq(),
+        role: "user",
+        blocks: [
+          {
+            kind: "bot_message_received",
+            fromBotId: botId,
+            fromBotName: "Scout",
+            text: "Run the tests",
+          },
+        ],
+      },
+    });
     const run = await system.run.create({
       data: {
         spaceId,
@@ -72,7 +88,11 @@ describePostgres("peer approval notices (PostgreSQL)", () => {
         userId,
         status: "waiting_input",
         trigger: "bot_message",
+        sourceMessageId: request.id,
       },
+    });
+    const attempt = await system.attempt.create({
+      data: { runId: run.id, fence: 1, status: "waiting" },
     });
     const effect = await system.externalEffect.create({
       data: {
@@ -113,6 +133,7 @@ describePostgres("peer approval notices (PostgreSQL)", () => {
       approval: {
         botId,
         runId: run.id,
+        userId,
         messageId: card.id,
         title: "Run npm test",
         actions,
@@ -124,7 +145,7 @@ describePostgres("peer approval notices (PostgreSQL)", () => {
         threadId,
         seq: await nextSeq(),
         role: "user",
-        clientNonce: `bot-message:waiting:${run.id}`,
+        clientNonce: `bot-message:waiting:${attempt.id}`,
         blocks: [noticeBlock],
       },
     });

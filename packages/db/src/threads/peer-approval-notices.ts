@@ -25,20 +25,36 @@ export async function settlePeerApprovalNotices(
   realtime: RealtimeFanout | undefined,
   input: { spaceId: string; cardMessageId: string; answer: string; expired: boolean },
 ): Promise<void> {
+  // A notice sits in the asking bot's one chat under a key per paused attempt, so it is found
+  // there by key instead of by searching the space.
   const card = await prisma.message.findUnique({
     where: { id: input.cardMessageId },
-    select: { createdAt: true },
+    select: { runId: true },
   });
-  if (!card) return;
+  if (!card?.runId) return;
+  const run = await prisma.run.findUnique({
+    where: { id: card.runId },
+    select: { sourceMessageId: true, attempts: { select: { id: true } } },
+  });
+  if (!run?.sourceMessageId) return;
+  const source = await prisma.message.findUnique({
+    where: { id: run.sourceMessageId },
+    select: { id: true, blocks: true },
+  });
+  const request = source
+    ? storedMessageBlocks(source).find((block) => block.kind === "bot_message_received")
+    : undefined;
+  if (request?.kind !== "bot_message_received") return;
+  const requester = await prisma.bot.findFirst({
+    where: { id: request.fromBotId, spaceId: input.spaceId },
+    select: { thread: { select: { id: true } } },
+  });
+  if (!requester?.thread) return;
   const notices = await prisma.message.findMany({
     where: {
-      role: "user",
-      clientNonce: { startsWith: WAIT_NOTICE_NONCE_PREFIX },
-      createdAt: { gte: card.createdAt },
-      thread: { spaceId: input.spaceId },
+      threadId: requester.thread.id,
+      clientNonce: { in: run.attempts.map((attempt) => WAIT_NOTICE_NONCE_PREFIX + attempt.id) },
     },
-    orderBy: { createdAt: "asc" },
-    take: 20,
     select: { id: true, threadId: true, blocks: true },
   });
   const pending = notices.filter((notice) => pendingNotice(notice, input.cardMessageId));

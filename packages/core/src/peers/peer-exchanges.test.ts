@@ -80,6 +80,7 @@ describe("peer exchanges", () => {
     block.approval = {
       botId: "peer",
       runId: "run-peer",
+      userId: "user-1",
       messageId: "card",
       title: "Run a command",
       actions: [{ id: "allow", label: "Allow once" }],

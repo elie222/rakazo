@@ -76,6 +76,8 @@ function peerApprovalAskBlock(approval: PeerApprovalNotice): AskBlock {
   return {
     kind: "ask",
     text: approval.title,
+    ...(approval.detail ? { detail: approval.detail } : {}),
+    ...(approval.detailFormat ? { detailFormat: approval.detailFormat } : {}),
     approvalEffectId: approval.runId,
     actions: approval.actions,
     status: approval.status,
@@ -466,7 +468,7 @@ export const MessageView = memo(function MessageView({
                 {marker}
                 <AskCard
                   block={peerApprovalAskBlock(approval)}
-                  canAnswer={approval.status === "pending"}
+                  canAnswer={approval.status === "pending" && approval.userId === meId}
                   canDismiss={false}
                   onAnswer={(text) => onAnswerPeerApproval(approval, text)}
                   onDismiss={async () => {}}

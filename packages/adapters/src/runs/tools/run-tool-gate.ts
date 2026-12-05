@@ -956,7 +956,7 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
           "peer approval notice",
           peerApprovalNotice(
             deps.prisma,
-            { id: runId, threadId: run.threadId, botId: bot.id },
+            { id: runId, threadId: run.threadId, botId: bot.id, userId: run.userId },
             applied!.effect.id,
           ),
         )
