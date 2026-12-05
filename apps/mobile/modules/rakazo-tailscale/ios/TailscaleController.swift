@@ -1,0 +1,264 @@
+import Expo
+import Foundation
+import Network
+import React
+import UIKit
+import WebKit
+
+/// Owns the app's tailnet device and routes the app's `*.ts.net` traffic through it while the
+/// device runs (see `SocksFront`).
+final class TailscaleController: @unchecked Sendable {
+  static let shared = TailscaleController()
+  private static let enabledKey = "rakazo.tailscale.enabled"
+  private static let logUploadKey = "rakazo.tailscale.logUpload"
+
+  var onChange: (([String: Any]) -> Void)?
+
+  private let queue = DispatchQueue(label: "rakazo.tailscale.node")
+  private var node: TailnetNode?
+  private var lastStatus: TailnetNode.Status?
+  private var front: SocksFront?
+  private var watch: DispatchSourceTimer?
+  private var hostname = "rakazo-device"
+
+  static var isSupported: Bool {
+    if #available(iOS 17.0, *) { return true }
+    return false
+  }
+
+  private var enabled: Bool {
+    get { UserDefaults.standard.bool(forKey: Self.enabledKey) }
+    set { UserDefaults.standard.set(newValue, forKey: Self.enabledKey) }
+  }
+
+  /// Whether the device sends Tailscale its diagnostic logs; on by default, as in Tailscale's apps.
+  private var logUpload: Bool {
+    get { UserDefaults.standard.object(forKey: Self.logUploadKey) as? Bool ?? true }
+    set { UserDefaults.standard.set(newValue, forKey: Self.logUploadKey) }
+  }
+
+  /// Called from `didFinishLaunching`, before any session exists.
+  @MainActor func launch() {
+    hostname = TailnetNode.hostname()
+    NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
+      self?.front?.resume()
+      self?.queue.async { self?.refresh() }
+    }
+    guard Self.isSupported else { return }
+    installRouting()
+    if enabled { queue.async { self.startNode() } }
+  }
+
+  func status() -> [String: Any] {
+    queue.sync { describe() }
+  }
+
+  func start() async throws -> [String: Any] {
+    guard Self.isSupported else { return describe() }
+    enabled = true
+    return try await onQueue {
+      if self.node == nil { try self.startNodeOrThrow() }
+      self.refresh()
+      return self.describe()
+    }
+  }
+
+  func stop() async -> [String: Any] {
+    enabled = false
+    return await onQueueQuietly {
+      self.closeNode()
+      return self.describe()
+    }
+  }
+
+  /// Takes effect at once: a running device restarts with the new setting.
+  func setLogUpload(_ on: Bool) async throws -> [String: Any] {
+    guard Self.isSupported else { return describe() }
+    logUpload = on
+    return try await onQueue {
+      TailnetNode.setLogUpload(on)
+      if self.node != nil {
+        self.closeNode(announce: false)
+        try self.startNodeOrThrow()
+      }
+      return self.describe()
+    }
+  }
+
+  /// Logs the device out of the tailnet when it can and deletes its keys and state either way.
+  func signOut() async -> [String: Any] {
+    enabled = false
+    let current = queue.sync { node }
+    if let current, lastStatus?.backendState == "Running" {
+      try? await current.logout()
+    }
+    return await onQueueQuietly {
+      self.closeNode()
+      try? FileManager.default.removeItem(at: Self.stateDirectory())
+      return self.describe()
+    }
+  }
+
+  // MARK: node (on `queue`)
+
+  private func startNode() {
+    do { try startNodeOrThrow() } catch { emit() }
+  }
+
+  private func startNodeOrThrow() throws {
+    guard node == nil else { return }
+    node = try TailnetNode(directory: try Self.prepareStateDirectory(), hostname: hostname, logUpload: logUpload)
+    refresh()
+  }
+
+  private func closeNode(announce: Bool = true) {
+    watch?.cancel()
+    watch = nil
+    front?.setRoute(viaTailnet: false)
+    node?.close()
+    node = nil
+    lastStatus = nil
+    if announce { emit() }
+  }
+
+  /// Reads the device's status and, while it is still signing in or connecting, checks again
+  /// every second; once it is running, only foregrounding and the app's own reads check.
+  private func refresh() {
+    guard let node else { return }
+    let next = try? node.status()
+    let running = next?.backendState == "Running"
+    if running != (lastStatus?.backendState == "Running") { front?.setRoute(viaTailnet: running) }
+    let changed = next?.backendState != lastStatus?.backendState
+      || next?.authURL != lastStatus?.authURL
+      || next?.deviceName != lastStatus?.deviceName
+      || next?.address != lastStatus?.address
+    lastStatus = next
+    if changed { emit() }
+    if next?.backendState == "Running" {
+      watch?.cancel()
+      watch = nil
+    } else if watch == nil {
+      let timer = DispatchSource.makeTimerSource(queue: queue)
+      timer.schedule(deadline: .now() + 1, repeating: 1)
+      timer.setEventHandler { [weak self] in self?.refresh() }
+      timer.resume()
+      watch = timer
+    }
+  }
+
+  private func emit() {
+    let snapshot = describe()
+    DispatchQueue.main.async { self.onChange?(snapshot) }
+  }
+
+  private func describe() -> [String: Any] {
+    guard Self.isSupported else { return ["state": "unsupported"] }
+    var result: [String: Any] = ["logUpload": logUpload]
+    guard node != nil else {
+      result["state"] = "off"
+      return result
+    }
+    switch lastStatus?.backendState {
+    case "Running": result["state"] = "connected"
+    case "NeedsLogin" where lastStatus?.authURL != nil: result["state"] = "needsLogin"
+    case "NeedsMachineAuth": result["state"] = "needsApproval"
+    default: result["state"] = "starting"
+    }
+    if let url = lastStatus?.authURL, result["state"] as? String == "needsLogin" { result["loginUrl"] = url }
+    if let name = lastStatus?.deviceName { result["deviceName"] = name }
+    if let tailnet = lastStatus?.tailnet { result["tailnet"] = tailnet }
+    if let address = lastStatus?.address { result["address"] = address }
+    return result
+  }
+
+  private func dial(host: String, port: UInt16) throws -> Int32 {
+    guard let node = queue.sync(execute: { node }) else { throw POSIXError(.ENETDOWN) }
+    return try node.dial(host: host, port: port)
+  }
+
+  // MARK: routing
+
+  /// Gives a session created elsewhere in the app the same ts.net route.
+  func applyRouting(to configuration: URLSessionConfiguration) {
+    if #available(iOS 17.0, *), let proxy = proxyConfiguration?() {
+      configuration.proxyConfigurations = [proxy]
+    }
+  }
+
+  @available(iOS 17.0, *)
+  private var proxyConfiguration: (() -> ProxyConfiguration)? {
+    get { proxyFactory as? () -> ProxyConfiguration }
+    set { proxyFactory = newValue }
+  }
+  private var proxyFactory: Any?
+
+  /// Points the app's sessions and WebViews at the front, before any of them exists. The front
+  /// connects directly while the device is off; while its port is closed, the system does.
+  @MainActor private func installRouting() {
+    guard #available(iOS 17.0, *),
+          let front = try? SocksFront(dialer: { [weak self] host, port in
+            guard let self else { throw POSIXError(.ENETDOWN) }
+            return try self.dial(host: host, port: port)
+          })
+    else { return }
+    self.front = front
+    let proxy = { () -> ProxyConfiguration in
+      var config = ProxyConfiguration(
+        socksv5Proxy: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: front.port)!))
+      config.applyCredential(username: front.username, password: front.password)
+      config.matchDomains = ["ts.net"]
+      config.allowFailover = true
+      return config
+    }
+    proxyConfiguration = proxy
+    // The same settings expo/fetch and React Native use without a provider, plus the proxy.
+    let sessionConfiguration: () -> URLSessionConfiguration = {
+      let config = URLSessionConfiguration.default
+      config.httpShouldSetCookies = true
+      config.httpCookieAcceptPolicy = .always
+      config.httpCookieStorage = HTTPCookieStorage.shared
+      if Bundle.main.infoDictionary?["ReactNetworkForceWifiOnly"] as? Bool == true {
+        config.allowsCellularAccess = false
+      }
+      config.proxyConfigurations = [proxy()]
+      return config
+    }
+    ExpoFetchCustomExtension.setCustomURLSessionConfigurationProvider(sessionConfiguration)
+    RCTSetCustomNSURLSessionConfigurationProvider(sessionConfiguration)
+    WKWebsiteDataStore.default().proxyConfigurations = [proxy()]
+  }
+
+  // MARK: state directory
+
+  private static func stateDirectory() -> URL {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("rakazo-tailscale", isDirectory: true)
+  }
+
+  /// The device's keys stay on this device: excluded from backups, readable after first unlock
+  /// so the app can connect while the phone is locked.
+  private static func prepareStateDirectory() throws -> URL {
+    var url = stateDirectory()
+    try FileManager.default.createDirectory(
+      at: url, withIntermediateDirectories: true,
+      attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try url.setResourceValues(values)
+    return url
+  }
+
+  // MARK: queue helpers
+
+  private func onQueue<T>(_ work: @escaping () throws -> T) async throws -> T {
+    try await withCheckedThrowingContinuation { continuation in
+      queue.async { continuation.resume(with: Result { try work() }) }
+    }
+  }
+
+  private func onQueueQuietly<T>(_ work: @escaping () -> T) async -> T {
+    await withCheckedContinuation { continuation in
+      queue.async { continuation.resume(returning: work()) }
+    }
+  }
+}

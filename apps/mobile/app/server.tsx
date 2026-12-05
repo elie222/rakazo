@@ -9,6 +9,7 @@ import { HeaderRowsEditor } from "../components/integrations/header-rows-editor"
 import { NativeActionButton } from "../components/native/native-action-button";
 import { cancelHeaderOptions, trailingHeaderOptions } from "../components/native/sheet-header";
 import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
+import { TailscaleSettings } from "../components/settings/tailscale-settings";
 import { LongPressMenu } from "../components/ui/long-press-menu";
 import { currentApiBase } from "../lib/api/api";
 import { forgetSavedServer, resetApiBase, saveApiBase } from "../lib/api/api-server";
@@ -215,6 +216,7 @@ export default function ServerScreen() {
               {error}
             </Text>
           ) : null}
+          <TailscaleSettings disabled={pending} />
           <SettingsGroup label={t`Recent servers`}>
             {saved
               .filter((entry) => entry.apiBase !== current)

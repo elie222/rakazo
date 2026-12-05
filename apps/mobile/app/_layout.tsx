@@ -115,6 +115,7 @@ import {
   trustLinkSite,
   useTrustedLinkSites,
 } from "../lib/settings/trusted-link-sites";
+import { watchTailnetRoute } from "../lib/tailscale/tailscale";
 import { startUnsentSends } from "../lib/thread/send/unsent-sends";
 import { InboxPane } from "./index";
 
@@ -396,6 +397,7 @@ function LayoutContent() {
   }, [ready]);
 
   useEffect(() => watchForegroundUpdates(), []);
+  useEffect(() => watchTailnetRoute(), []);
 
   useEffect(
     () =>
