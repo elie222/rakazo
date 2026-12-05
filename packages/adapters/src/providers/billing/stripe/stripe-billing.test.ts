@@ -315,6 +315,19 @@ describe("Stripe billing HTTP boundary", () => {
     });
   });
 
+  it("finds the first paid invoice even when the newest one is a renewal", async () => {
+    const { wire, provider } = setup();
+    const { customerId } = await provider.createCustomer(owner);
+    await provider.createCheckout({ customerId, seats: 1, ...urls });
+    const subscriptionId = wire.completeCheckout(customerId);
+    const firstInvoice = wire.invoices.at(-1)!;
+    firstInvoice.status_transitions.paid_at = 1720000000;
+    wire.billPeriod(customerId, "paid");
+    await expect(provider.firstPaymentAt(subscriptionId)).resolves.toEqual(
+      new Date(1720000000 * 1000),
+    );
+  });
+
   it("still counts a subscription as paid once a later charge fails and it ends", async () => {
     const { wire, provider } = setup();
     const { customerId } = await provider.createCustomer(owner);

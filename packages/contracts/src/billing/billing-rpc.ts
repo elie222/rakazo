@@ -8,7 +8,9 @@ import {
   BillingPortalFlowSchema,
   BillingStatusSchema,
   ByokIntervalSchema,
+  ByokPlanQuoteSchema,
   ByokTierSchema,
+  HeldCreditAmountSchema,
   ModelCreditAmountSchema,
 } from "./billing.js";
 import {
@@ -71,7 +73,12 @@ export const billingRpc = {
       )
       .output(z.object({ url: z.string().url() })),
     setMonthlyCredits: oc
-      .input(z.object({ amountCents: ModelCreditAmountSchema }))
+      .input(
+        z.object({
+          amountCents: ModelCreditAmountSchema,
+          expectedAmountCents: HeldCreditAmountSchema.optional(),
+        }),
+      )
       .output(z.object({ ok: z.literal(true) })),
     checkout: oc
       .input(
@@ -95,9 +102,23 @@ export const billingRpc = {
     /** Owners only: ends the running trial and bills the first period now. */
     endTrial: oc.output(BillingStatusSchema),
     /** Owners only: moves a monthly own-key plan to yearly, charging the difference now. */
-    switchToYearly: oc.output(BillingStatusSchema),
+    switchToYearly: oc
+      .input(z.object({ quote: ByokPlanQuoteSchema.optional() }).optional())
+      .output(BillingStatusSchema),
     /** Owners only: moves the own-key plan to another tier at the same interval, billing the difference now. */
-    changeTier: oc.input(z.object({ tier: ByokTierSchema })).output(BillingStatusSchema),
+    changeTier: oc
+      .input(z.object({ tier: ByokTierSchema, quote: ByokPlanQuoteSchema.optional() }))
+      .output(BillingStatusSchema),
+    /** Owners only: keeps a trial that was set to cancel, on the chosen own-key plan, billed when the trial ends. */
+    renewTrial: oc
+      .input(
+        z.object({
+          tier: ByokTierSchema,
+          interval: ByokIntervalSchema,
+          quote: ByokPlanQuoteSchema.optional(),
+        }),
+      )
+      .output(BillingStatusSchema),
     /** Records who invited this organization; ignored once it has subscribed. */
     claimReferral: oc
       .input(z.object({ code: z.string().min(1).max(64) }))

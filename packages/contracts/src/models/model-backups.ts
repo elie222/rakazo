@@ -1,6 +1,7 @@
 import type { ModelBackupChoice, ModelCatalogEntry, ModelCredential } from "./model-connections.js";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "./model-connections.js";
 import { canonicalPiProviderId } from "./model-provider.js";
+import type { ModelRoleChoice } from "./model-roles.js";
 
 export type ConnectedBackupOption = ModelBackupChoice & {
   label: string;
@@ -26,6 +27,19 @@ export function modelRoleChoiceKey(
     choice.modelId,
     modelRoleConnectionId(choice) ?? null,
   ]);
+}
+
+export function canAddModelRoleChoice(
+  choice: ModelRoleChoice,
+  existing: readonly ModelRoleChoice[],
+): boolean {
+  const key = modelRoleChoiceKey(choice);
+  const model = backupChoiceKey(choice);
+  return !existing.some(
+    (item) =>
+      modelRoleChoiceKey(item) === key ||
+      (!modelRoleConnectionId(item) && backupChoiceKey(item) === model),
+  );
 }
 
 /** A runtime identity keeps funding distinct through retries and checkpoints. */

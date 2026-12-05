@@ -10,7 +10,10 @@ import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import { Message } from "chat";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
-import { messagingPlatformsFromEnv } from "../../../messaging/messaging-platforms.js";
+import {
+  messagingPlatformsFromEnv,
+  splitOutboundBody,
+} from "../../../messaging/messaging-platforms.js";
 import { LazyLarkAdapter } from "./lazy-adapter.js";
 import { Domain, decodeThreadId, encodeThreadId } from "./thread-id.js";
 
@@ -60,7 +63,7 @@ function createSurface(encrypted = false) {
   surface.onInbound(async (event) => {
     events.push(event);
   });
-  return { surface, events, adapter: platforms[0]!.adapter };
+  return { surface, events, adapter: platforms[0]!.adapter, outbound: platforms[0]!.outbound };
 }
 
 function message(chatType = "p2p", sender = "ou-test") {
@@ -279,6 +282,27 @@ describe("Lark messaging conformance", () => {
     ]);
   });
 
+  it("splits a long reply so each post request stays within Lark's 30 KB", async () => {
+    const { surface, outbound } = createSurface();
+    const threadId = await surface.openDirectThread("lark", "ou-test", context);
+    const thai = "รายงานประจำวัน ".repeat(900);
+    const quoted = '> "ผลลัพธ์" 😀 done\n'.repeat(900);
+    for (const body of splitOutboundBody(outbound, `${thai}\n\n${quoted}`)) {
+      await surface.sendToThread({ threadId, body }, context);
+    }
+
+    const posts = request.mock.calls
+      .map(([config]) => config as { url: string; data?: { content?: string } })
+      .filter((config) => config.url.endsWith("/im/v1/messages"));
+    expect(posts.length).toBeGreaterThan(1);
+    for (const post of posts) {
+      expect(Buffer.byteLength(JSON.stringify(post.data))).toBeLessThanOrEqual(30 * 1024);
+    }
+    const sent = posts.map((post) => post.data?.content ?? "").join("");
+    expect(sent.split("รายงานประจำวัน")).toHaveLength(901);
+    expect(sent.split("ผลลัพธ์")).toHaveLength(901);
+  });
+
   it("rejects an invalid encrypted signature", async () => {
     const { surface, events } = createSurface(true);
     expect((await surface.handleWebhook("lark", encryptedWebhook(message(), false)))?.status).toBe(
@@ -388,6 +412,34 @@ describe("Lark messaging conformance", () => {
         },
       }),
     );
+  });
+
+  it("delivers replies to p2p messages even when Lark includes a thread_id", async () => {
+    const { surface, adapter, events } = createSurface();
+    const base = message();
+    const payload = {
+      ...base,
+      event: {
+        ...base.event,
+        message: { ...base.event.message, thread_id: "omt_123" },
+      },
+    };
+    await surface.handleWebhook("lark", webhook(payload));
+    expect(events).toHaveLength(1);
+    const inbound = events[0];
+    if (inbound?.type !== "message") throw new Error("expected message event");
+    const inboundThreadId = inbound.threadId;
+    expect(inboundThreadId).toBe(encodeThreadId({ chatId: "oc-test" }));
+
+    await expect(adapter.postMessage(inboundThreadId, "reply")).resolves.toMatchObject({
+      id: "om-reply",
+      threadId: inboundThreadId,
+    });
+    // Also allow replying to an already-persisted p2p thread ID carrying threadId.
+    const legacyP2pThreadId = encodeThreadId({ chatId: "oc-test", threadId: "omt_123" });
+    await expect(adapter.postMessage(legacyP2pThreadId, "reply")).resolves.toMatchObject({
+      id: "om-reply",
+    });
   });
 
   it("rejects an empty postable before sending a message", async () => {

@@ -60,6 +60,7 @@ describe("redaction", () => {
     expect(
       redactBindings({
         requestedMaxTokens: 2048,
+        configuredMaxTokens: 32768,
         nested: { effective_max_tokens: 512 },
         items: [{ effectiveMaxTokens: 0, accessToken: 1234 }],
         token: 1234,
@@ -67,6 +68,7 @@ describe("redaction", () => {
       }),
     ).toEqual({
       requestedMaxTokens: 2048,
+      configuredMaxTokens: 32768,
       nested: { effective_max_tokens: 512 },
       items: [{ effectiveMaxTokens: 0, accessToken: "[Redacted]" }],
       token: "[Redacted]",

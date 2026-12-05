@@ -22,8 +22,15 @@ import {
   runGeneratorAsTenant,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import type { ZipInputFile } from "fflate";
 import { Zip, ZipDeflate } from "fflate";
 import type { Hono } from "hono";
+import { isAccountHomePath } from "./account-home-path.js";
+import {
+  MAX_ARCHIVE_ENTRIES,
+  MAX_CENTRAL_DIRECTORY_BYTES,
+  withZip64EntryCount,
+} from "./account-zip-format.js";
 
 export type AccountExportStores = {
   artifacts: Pick<ArtifactStore, "get">;
@@ -33,11 +40,13 @@ export type AccountExportStores = {
 type ArchiveFile = { path: string; data: AsyncIterable<Uint8Array> | Iterable<Uint8Array> };
 
 const encoder = new TextEncoder();
+/** Fixed-Huffman empty deflate stream, byte-identical to `ZipDeflate` for a zero-byte file. */
+const EMPTY_DEFLATE_BLOCK = new Uint8Array([0x03, 0x00]);
 /** Records are batched into chunks about this size, so deflate is not fed one line at a time. */
 const RECORD_CHUNK_BYTES = 64 * 1024;
 /** Files go to deflate in slices this size, so the archive limit is checked between them. */
 const FILE_SLICE_BYTES = 1024 * 1024;
-/** fflate writes no Zip64 records, so an archive must stay under 4 GiB; this leaves headroom. */
+/** Keep file offsets and sizes within 32 bits. The ZIP64 footer extends only the entry count. */
 export const ACCOUNT_EXPORT_MAX_ARCHIVE_BYTES = 2 ** 32 - 64 * 1024 * 1024;
 
 /**
@@ -52,29 +61,61 @@ export function zipStream(
   const maxBytes = options.maxBytes ?? ACCOUNT_EXPORT_MAX_ARCHIVE_BYTES;
   const zip = new Zip();
   const output: Uint8Array[] = [];
+  let outputBytes = 0;
   let finished = false;
   let failure: Error | null = null;
   let written = 0;
+  let entries = 0;
+  let directoryBytes = 0;
   zip.ondata = (error, chunk, final) => {
     if (error) failure = error;
     else {
-      written += chunk.length;
+      const bytes = final ? withZip64EntryCount(chunk, entries) : chunk;
+      written += bytes.length;
       if (written > maxBytes) failure = new Error("Account export exceeds the zip size limit");
-      if (chunk.length) output.push(chunk);
+      if (bytes.length) {
+        output.push(bytes);
+        outputBytes += bytes.length;
+      }
       if (final) finished = true;
     }
   };
   async function* steps(): AsyncGenerator<void> {
     for await (const file of files) {
-      const entry = new ZipDeflate(file.path, { level: 6 });
-      zip.add(entry);
+      entries++;
+      // The writer adds a 46-byte directory header and a UTF-8 name per entry.
+      directoryBytes += 46 + Buffer.byteLength(file.path);
+      if (entries > MAX_ARCHIVE_ENTRIES || directoryBytes > MAX_CENTRAL_DIRECTORY_BYTES)
+        throw new Error("Account export has too many files or file names that are too long");
+      let fileBytes = 0;
+      let entry: ZipDeflate | undefined;
       for await (const chunk of file.data) {
+        if (!chunk.length) continue;
+        fileBytes += chunk.length;
+        if (fileBytes >= 0xffffffff) throw new Error("A file exceeds the export ZIP size limit");
+        if (!entry) {
+          entry = new ZipDeflate(file.path, { level: 6 });
+          zip.add(entry);
+        }
         for (let offset = 0; offset < chunk.length; offset += FILE_SLICE_BYTES) {
           entry.push(chunk.subarray(offset, offset + FILE_SLICE_BYTES));
           yield;
         }
       }
-      entry.push(new Uint8Array(0), true);
+      if (entry) {
+        entry.push(new Uint8Array(0), true);
+      } else {
+        // Emit the empty deflate block without allocating a deflate window per empty entry.
+        const empty: ZipInputFile = {
+          filename: file.path,
+          compression: 8,
+          flag: 0,
+          size: 0,
+          crc: 0,
+        };
+        zip.add(empty);
+        empty.ondata?.(null, EMPTY_DEFLATE_BLOCK, true);
+      }
       yield;
     }
     zip.end();
@@ -106,8 +147,20 @@ export function zipStream(
           if (cancelled) return;
           throw error;
         }
-        for (const chunk of output.splice(0)) controller.enqueue(chunk);
-        if (finished && !output.length) controller.close();
+        if (output.length === 1) {
+          controller.enqueue(output[0]!);
+        } else if (output.length > 1) {
+          const merged = new Uint8Array(outputBytes);
+          let offset = 0;
+          for (const chunk of output) {
+            merged.set(chunk, offset);
+            offset += chunk.length;
+          }
+          controller.enqueue(merged);
+        }
+        output.length = 0;
+        outputBytes = 0;
+        if (finished) controller.close();
       },
       async cancel() {
         cancelled = true;
@@ -169,6 +222,7 @@ export async function* accountArchiveFiles(
           "space.id": space.id,
           error: error instanceof Error ? error.message : String(error),
         });
+        if (error instanceof ObjectStorageUnavailableError) throw error;
         continue;
       }
       yield { path: accountExportPaths.artifact(space.id, artifact.id), data: [bytes] };
@@ -183,13 +237,19 @@ export async function* accountArchiveFiles(
       const files = stores.home.exportHome(home.homeKey, context(home.botId), {
         directory,
         skipHidden: true,
-      });
-      for await (const file of runGeneratorAsTenant(tenant, iterate(files))) {
-        if (file.content.length > ACCOUNT_EXPORT_MAX_HOME_FILE_BYTES) {
+        maxFileBytes: ACCOUNT_EXPORT_MAX_HOME_FILE_BYTES,
+        onOversizedFile: (sizeAtLeast) =>
           getLogger().warn("account.export.home_file_too_large", {
             "bot.id": home.botId,
             "space.id": space.id,
-            size: file.content.length,
+            sizeAtLeast,
+          }),
+      });
+      for await (const file of runGeneratorAsTenant(tenant, iterate(files))) {
+        if (!isAccountHomePath(file.path)) {
+          getLogger().warn("account.export.home_path_unsupported", {
+            "bot.id": home.botId,
+            "space.id": space.id,
           });
           continue;
         }

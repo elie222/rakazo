@@ -1,5 +1,21 @@
 import { isRetryableError, reconnectDelayMs, retryDelayMs } from "@rakazo/core";
 
+/** The first wait between failed stream opens, doubling per consecutive failure. */
+const OPEN_RETRY_BASE_MS = 1_000;
+/** Longest a stream loop waits between failed opens. */
+const OPEN_RETRY_MAX_MS = 30_000;
+
+/**
+ * The wait before another stream open after `consecutiveFailures` opens failed in a row: the wait
+ * the server asked for when it did, otherwise the jittered backoff.
+ */
+export function streamOpenRetryMs(error: unknown, consecutiveFailures: number): number {
+  return retryDelayMs(
+    error,
+    Math.min(OPEN_RETRY_BASE_MS * 2 ** consecutiveFailures, OPEN_RETRY_MAX_MS),
+  );
+}
+
 /**
  * Follows a server stream until stopped: reconnects after it drops, backs off while it cannot
  * open, and gives up on a refusal, calling `onRefused`. Returns the stop function.
@@ -12,6 +28,7 @@ export function followStream<T>(
   let active = true;
   let controller: AbortController | undefined;
   let cancelRetry: (() => void) | undefined;
+  let openFailures = 0;
   void (async () => {
     while (active) {
       controller = new AbortController();
@@ -34,11 +51,11 @@ export function followStream<T>(
         onRefused?.();
         return;
       }
+      // Opens back off while they keep failing; an open stream starts the count over.
+      const wait = opened ? reconnectDelayMs(failure) : streamOpenRetryMs(failure, openFailures);
+      openFailures = opened ? 0 : openFailures + 1;
       await new Promise<void>((resolve) => {
-        const timer = setTimeout(
-          resolve,
-          opened ? reconnectDelayMs(failure) : retryDelayMs(failure, 1_000),
-        );
+        const timer = setTimeout(resolve, wait);
         cancelRetry = () => {
           clearTimeout(timer);
           resolve();

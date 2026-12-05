@@ -1,17 +1,23 @@
+import { retry } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type Docker from "dockerode";
 import {
+  ADDRESS_POOL_EXHAUSTED_MESSAGE,
   computerBridgeNameFor,
   computerNetworkCreateOptions,
   computerNetworkNameFor,
   computerNetworkNamesForCleanup,
   computerNetworkOwnerFor,
   containerNameFor,
+  containerNetworkName,
+  isAddressPoolExhausted,
   isIpv6NetworkUnavailable,
   legacyNetworkOwnedSolelyBy,
   screenPeerNetworkConnectOptions,
 } from "./computer-spec.js";
+import { freeComputerSubnet } from "./computer-subnets.js";
 import {
+  computerSubnets,
   dataDir,
   docker,
   inspectSupervisorContainer,
@@ -29,7 +35,7 @@ let dockerApiVersion: string | undefined;
 export async function rejoinComputerNetwork(info: Docker.ContainerInspectInfo) {
   if (screenNetworkMode !== "isolated") return;
   const runtime = supervisorInfo ?? (await inspectSupervisorContainer());
-  const networkName = info.HostConfig.NetworkMode;
+  const networkName = containerNetworkName(info);
   if (runtime && networkName) await connectComposeScreenPeers(networkName, runtime);
 }
 
@@ -209,15 +215,15 @@ export async function reclaimComputerNetwork(container: Docker.Container, botId:
 
 export async function ensureBotNetwork(botId: string, owner: string) {
   const ensure = (ipv6: boolean) =>
-    docker
-      .createNetwork(computerNetworkCreateOptions(botId, owner, computerEgressMode, ipv6))
-      .catch(async (error) => {
-        // Existing networks and concurrent provision requests are both safe.
-        if (!/already exists/i.test(String(error))) throw error;
-        if (computerEgressMode === "restricted") {
-          await rekeyRestrictedBotNetwork(computerNetworkNameFor(botId), botId, owner);
-        }
-      });
+    createComputerNetwork((subnet) =>
+      computerNetworkCreateOptions(botId, owner, computerEgressMode, ipv6, subnet),
+    ).catch(async (error) => {
+      // Existing networks and concurrent provision requests are both safe.
+      if (!/already exists/i.test(String(error))) throw error;
+      if (computerEgressMode === "restricted") {
+        await rekeyRestrictedBotNetwork(computerNetworkNameFor(botId), botId, owner);
+      }
+    });
   return ensure(true).catch(async (error) => {
     // A daemon that cannot create the dual-stack network (Docker 26, Docker-in-Docker
     // without ip6_tables, IPv6 off in the kernel) still gets a plain IPv4 one.
@@ -230,6 +236,31 @@ export async function ensureBotNetwork(botId: string, owner: string) {
     // removes the network it created when a later step fails.
     return ensure(false);
   });
+}
+
+// Docker's default address pools hold about 31 networks for the whole host. Once other
+// projects or computers have used them up, the computer network takes a subnet the
+// supervisor picks from SANDBOX_COMPUTER_SUBNETS.
+async function createComputerNetwork(options: (subnet?: string) => Docker.NetworkCreateOptions) {
+  try {
+    return await docker.createNetwork(options());
+  } catch (error) {
+    if (!isAddressPoolExhausted(error)) throw error;
+  }
+  // A concurrent provision can take the same subnet first; Docker refuses the overlap
+  // and the next try picks again.
+  return retry(
+    async () => {
+      const networks = await docker.listNetworks();
+      const used = networks.flatMap(
+        (network) => network.IPAM?.Config?.flatMap((config) => config.Subnet ?? []) ?? [],
+      );
+      const subnet = freeComputerSubnet(computerSubnets, used);
+      if (!subnet) throw new Error(ADDRESS_POOL_EXHAUSTED_MESSAGE);
+      return docker.createNetwork(options(subnet));
+    },
+    { attempts: 5, delayMs: 0, retryable: (error) => /overlap/i.test(String(error)) },
+  );
 }
 
 // A network created before SANDBOX_COMPUTER_EGRESS=restricted has a generic br-*
@@ -268,11 +299,11 @@ async function rekeyRestrictedBotNetwork(name: string, botId: string, owner: str
   if (!info || !hasNamedBridge(info)) {
     // Restricted networks are IPv4-only (see computerNetworkCreateOptions), so
     // no IPv6 fallback is needed here.
-    await docker
-      .createNetwork(computerNetworkCreateOptions(botId, owner, "restricted"))
-      .catch((error) => {
-        if (!/already exists/i.test(String(error))) throw error;
-      });
+    await createComputerNetwork((subnet) =>
+      computerNetworkCreateOptions(botId, owner, "restricted", false, subnet),
+    ).catch((error) => {
+      if (!/already exists/i.test(String(error))) throw error;
+    });
   }
   if (!hasNamedBridge(await inspect())) {
     throw new Error(`cannot restrict egress: network ${name} is missing the named bridge`);

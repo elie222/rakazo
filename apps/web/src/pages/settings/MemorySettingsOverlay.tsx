@@ -1,11 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { SpaceMemoryConfig } from "@rakazo/contracts";
+import type { SettingsScope, SpaceMemoryConfig } from "@rakazo/contracts";
 import {
   Button,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
   Field,
   FieldLabel,
   OptionSelect,
@@ -14,14 +10,16 @@ import {
   Toggle,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { XIcon } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useEffect, useId, useState } from "react";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import type { ProviderSettingsDraft } from "../../components/models/ProviderSettingsForm";
 import { ProviderSettingsForm } from "../../components/models/ProviderSettingsForm";
+import { Notice } from "../../components/Notice";
 import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorCode, errorText } from "../../lib/query/user-error";
-import { SpaceMemorySection } from "../space/KnowledgeSection";
+import { SharedNotesSettings } from "../space/KnowledgeSection";
 
 type MemoryScope = "isolated" | "shared";
 
@@ -53,7 +51,7 @@ function ScopePicker({
             pressed={value === option}
             disabled={disabled}
             onPressedChange={() => onChange(option)}
-            className="text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
+            variant="segmented"
           >
             {option === "isolated" ? <Trans>Isolated</Trans> : <Trans>Shared</Trans>}
           </Toggle>
@@ -63,23 +61,41 @@ function ScopePicker({
   );
 }
 
+/** Settings › Memory: the provider every Space follows, then each Space's shared notes. */
 export function MemorySettingsOverlay({
-  onClose,
-  config,
-  onConfigChange,
-  embedded = false,
   onBusyChange,
 }: {
-  onClose: () => void;
-  config: SpaceMemoryConfig | null | undefined;
-  onConfigChange: (config: SpaceMemoryConfig | null) => void;
-  /** Render panel body only for the shared Settings shell. */
-  embedded?: boolean;
+  onBusyChange?: (busy: boolean) => void;
+}) {
+  return (
+    <div data-testid="memory-settings" className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="rk-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 pt-6 sm:px-8 sm:pb-8">
+        <div className={`space-y-8 ${SETTINGS_CONTENT_WIDTH}`}>
+          <MemoryProviderSettings scope="account" onBusyChange={onBusyChange} />
+          <SharedNotesSettings />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One copy of the memory provider: the account's, or a Space's own, shown inside that Space's
+ * override row, which already names it and offers going back to the account's.
+ */
+export function MemoryProviderSettings({
+  scope,
+  onBusyChange,
+}: {
+  scope: SettingsScope;
   onBusyChange?: (busy: boolean) => void;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const providerSelectId = useId();
+  const configQuery = useQuery(queries.memory.providerConfig.queryOptions({ input: { scope } }));
+  const config: SpaceMemoryConfig | null | undefined = configQuery.data;
+  const inSpace = scope === "space";
   const providersQuery = useQuery(queries.memory.providers.queryOptions());
   // A server from before this call has no providers to describe: nothing can be connected or
   // edited. Any other failure is a load to retry, not an empty list.
@@ -89,35 +105,40 @@ export function MemorySettingsOverlay({
   const [defaultScope, setDefaultScope] = useState<MemoryScope>(
     config?.defaultMemoryScope ?? "isolated",
   );
-  const [addingProvider, setAddingProvider] = useState(false);
+  // A Space's row opens only to customize it, so its form starts open.
+  const [addingProvider, setAddingProvider] = useState(inSpace);
   const [editingProvider, setEditingProvider] = useState(false);
+  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const change = useSave({
     save: async (input: Change, rpc): Promise<SpaceMemoryConfig | null> => {
       if (input.kind === "connect") {
         return rpc.memory.connectProvider({
+          scope,
           provider: input.provider,
           ...input.draft,
           defaultMemoryScope: input.scope,
         });
       }
-      if (input.kind === "update") return rpc.memory.updateProvider(input.draft);
+      if (input.kind === "update") return rpc.memory.updateProvider({ scope, ...input.draft });
       if (input.kind === "scope") {
-        return rpc.memory.setDefaultScope({ defaultMemoryScope: input.scope });
+        return rpc.memory.setDefaultScope({ scope, defaultMemoryScope: input.scope });
       }
-      await rpc.memory.disconnectProvider();
+      await rpc.memory.disconnectProvider({ scope });
       return null;
     },
-    // What is remembered and how much room it has are read through the connected provider.
+    // What is remembered and how much room it has are read through the connected provider, and
+    // a read without a scope follows whichever copy applies.
     stale: [
-      queries.memory.providerConfig.queryKey(),
+      queries.memory.providerConfig.key(),
       queries.memory.list.key(),
       queries.memory.budget.key(),
     ],
-    onSaved: (next, input) => {
+    onSaved: (_, input) => {
+      setConfirmingDisconnect(false);
       if (input.kind === "disconnect") setAddingProvider(false);
       if (input.kind === "disconnect" || input.kind === "update") setEditingProvider(false);
-      onConfigChange(next);
     },
+    onFailed: () => setConfirmingDisconnect(false),
   });
   const busy = change.pending;
 
@@ -148,54 +169,50 @@ export function MemorySettingsOverlay({
           ? errorText(change.error, t`Could not update the default memory scope`)
           : errorText(change.error, t`Could not disconnect memory provider`);
 
-  const body = (
+  return (
     <>
-      {!embedded ? (
-        <div className="flex items-start justify-between px-6 pt-6 sm:px-8 sm:pt-7">
-          <div>
-            <DialogTitle className="text-heading2 font-medium text-foreground">
-              <Trans>Memory</Trans>
-            </DialogTitle>
-          </div>
-          <DialogClose
-            aria-label={t`Close memory settings`}
-            disabled={busy}
-            render={<Button variant="ghost" size="icon-sm" />}
+      {(providers === undefined && providersQuery.isError) || configQuery.isError ? (
+        <Notice tone="error">
+          {errorText(configQuery.error ?? providersQuery.error)}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              if (providersQuery.isError) void providersQuery.refetch();
+              if (configQuery.isError) void configQuery.refetch();
+            }}
           >
-            <XIcon />
-          </DialogClose>
-        </div>
-      ) : null}
-
-      <div className="rk-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 pt-6 sm:px-8 sm:pb-8">
-        <div className={`space-y-5 ${SETTINGS_CONTENT_WIDTH}`}>
-          {error ? (
-            <p role="alert" className="text-body-sm text-destructive">
-              {error}
-            </p>
-          ) : null}
-
-          <SpaceMemorySection />
-
-          {providers === undefined && providersQuery.isError ? (
-            <div role="alert" className="text-body-sm text-destructive">
-              {errorText(providersQuery.error)}
-              <Button variant="ghost" size="sm" onClick={() => void providersQuery.refetch()}>
-                {t`Retry`}
-              </Button>
-            </div>
-          ) : config === undefined || providers === undefined ? (
-            <p className="text-body-sm text-muted-foreground">
-              <Spinner aria-label={t`Loading memory settings…`} />
-            </p>
-          ) : config ? (
-            <section className="rounded-xl border border-border px-4 py-4">
-              <div className="flex items-center justify-between gap-3">
-                <SectionHeading variant="heading">{nameOf(config.provider)}</SectionHeading>
+            {t`Retry`}
+          </Button>
+        </Notice>
+      ) : config === undefined || providers === undefined ? (
+        <p className="text-body-sm text-muted-foreground">
+          <Spinner aria-label={t`Loading memory settings…`} />
+        </p>
+      ) : (
+        <section className="space-y-3">
+          {inSpace ? null : (
+            <div className="flex items-center justify-between gap-3">
+              <SectionHeading variant="heading">
+                <Trans>Memory provider</Trans>
+              </SectionHeading>
+              {config ? (
                 <span className="text-body-sm text-success">
                   <Trans>Connected</Trans>
                 </span>
-              </div>
+              ) : !addingProvider ? (
+                <Button variant="secondary" type="button" onClick={() => setAddingProvider(true)}>
+                  <Plus data-icon="inline-start" />
+                  <Trans>Connect</Trans>
+                </Button>
+              ) : null}
+            </div>
+          )}
+          {/* Every save on this page acts on the provider, so its failures show here. */}
+          {error ? <Notice tone="error">{error}</Notice> : null}
+          {config ? (
+            <div className="rounded-xl bg-muted/50 p-4">
+              <p className="text-body font-medium text-foreground">{nameOf(config.provider)}</p>
               <p className="mt-1 text-body-sm text-muted-foreground">
                 {config.connectionLabel ?? config.provider}
               </p>
@@ -234,7 +251,7 @@ export function MemorySettingsOverlay({
                 <div className="mt-5 flex gap-2">
                   {descriptor ? (
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       type="button"
                       disabled={busy}
                       onClick={() => setEditingProvider(true)}
@@ -242,33 +259,27 @@ export function MemorySettingsOverlay({
                       <Trans>Edit</Trans>
                     </Button>
                   ) : null}
-                  <Button
-                    variant="outline"
-                    type="button"
-                    disabled={busy}
-                    onClick={() => change.run({ kind: "disconnect" })}
-                  >
-                    {busy && change.input?.kind === "disconnect" ? (
-                      <Trans>Disconnecting…</Trans>
-                    ) : (
-                      <Trans>Disconnect</Trans>
-                    )}
-                  </Button>
+                  {/* A Space disconnects its own by going back to the account's. */}
+                  {inSpace ? null : (
+                    <Button
+                      variant="secondary"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setConfirmingDisconnect(true)}
+                    >
+                      {busy && change.input?.kind === "disconnect" ? (
+                        <Trans>Disconnecting…</Trans>
+                      ) : (
+                        <Trans>Disconnect</Trans>
+                      )}
+                    </Button>
+                  )}
                 </div>
               )}
-            </section>
-          ) : !addingProvider ? (
-            <Button
-              variant="outline"
-              type="button"
-              onClick={() => setAddingProvider(true)}
-              className="rounded-full"
-            >
-              <Trans>Connect memory provider</Trans>
-            </Button>
-          ) : descriptor ? (
-            <section className="rounded-xl border border-border px-4 py-4">
-              <SectionHeading id={providerSelectId} variant="heading">
+            </div>
+          ) : !addingProvider ? null : descriptor ? (
+            <div className="rounded-xl bg-muted/50 p-4">
+              <SectionHeading id={providerSelectId} variant="label">
                 <Trans>Provider</Trans>
               </SectionHeading>
               {providers.length > 1 ? (
@@ -311,43 +322,24 @@ export function MemorySettingsOverlay({
                   </div>
                 }
               />
-            </section>
+            </div>
           ) : (
-            <p className="text-body-sm text-destructive">
+            <Notice tone="error">
               <Trans>The selected memory provider is not available in this build.</Trans>
-            </p>
+            </Notice>
           )}
-        </div>
-      </div>
+        </section>
+      )}
+      {confirmingDisconnect ? (
+        <ConfirmDialog
+          onCancel={() => setConfirmingDisconnect(false)}
+          title={t`Disconnect your memory provider?`}
+          description={t`Bots in every Space without their own provider stop using it.`}
+          busy={busy}
+          onConfirm={() => change.run({ kind: "disconnect" })}
+          confirmLabel={t`Disconnect`}
+        />
+      ) : null}
     </>
-  );
-
-  if (embedded) {
-    return (
-      <div data-testid="memory-settings" className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {body}
-      </div>
-    );
-  }
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(open, details) => {
-        if (open) return;
-        if (busy) {
-          details.cancel();
-          return;
-        }
-        onClose();
-      }}
-    >
-      <DialogContent
-        showCloseButton={false}
-        className="flex max-h-[min(760px,calc(100%-2rem))] w-[560px] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-h-[min(760px,calc(100%-5rem))] sm:max-w-[calc(100%-5rem)]"
-      >
-        {body}
-      </DialogContent>
-    </Dialog>
   );
 }

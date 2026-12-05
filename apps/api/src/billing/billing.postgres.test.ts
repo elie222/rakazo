@@ -1,6 +1,6 @@
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
 import { BillingEmulator } from "@rakazo/adapters";
-import type { Actor, AnalyticsEvent } from "@rakazo/contracts";
+import type { Actor, AnalyticsEvent, AnalyticsPersonProperties } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { billingAccountForOrganization, createBillingAccount, createDb } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -30,8 +30,10 @@ describePostgres("billing service (PostgreSQL)", () => {
   const member: Actor = { ...owner, userId: memberId, email: `${memberId}@rakazo.test` };
   const emulator = new BillingEmulator();
   const events: Array<[string, AnalyticsEvent]> = [];
+  const people: Array<[string, AnalyticsPersonProperties]> = [];
   const analytics: ProductAnalytics = {
     capture: (userId, event) => events.push([userId, event]),
+    setPersonProperties: (userId, properties) => people.push([userId, properties]),
     flush: async () => {},
   };
   let prisma: PrismaClient;
@@ -203,9 +205,15 @@ describePostgres("billing service (PostgreSQL)", () => {
     expect(events).toEqual([
       [
         ownerId,
-        { name: "subscription_cancel_feedback", reason: "missing_features", commented: true },
+        {
+          name: "subscription_cancel_feedback",
+          billingCustomerId: customerId,
+          reason: "missing_features",
+          commented: true,
+        },
       ],
     ]);
+    expect(people).toEqual([[ownerId, { billingCustomerId: customerId }]]);
     Object.assign(subscription, {
       cancelAtPeriodEnd: false,
       cancellationReason: undefined,

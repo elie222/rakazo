@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 
+const unpausedSpace = { findUnique: async () => null };
+
 const actor: Actor = {
   spaceId: "space-1",
   userId: "user-1",
@@ -20,7 +22,11 @@ describe("call route gates", () => {
       });
       const client = createRouterClient(
         createRouter({
-          prisma: new Proxy({}, { get: () => query }),
+          // Only the paused-Space check reads before the feature gate.
+          prisma: new Proxy(
+            {},
+            { get: (_target, table) => (table === "space" ? unpausedSpace : query) },
+          ),
           env: { phoneCallsEnabled },
         } as unknown as RouterDeps),
         { context: { actor } },
@@ -39,7 +45,10 @@ describe("call route gates", () => {
 
   it("requires authentication even when enabled", async () => {
     const client = createRouterClient(
-      createRouter({ env: { phoneCallsEnabled: true } } as unknown as RouterDeps),
+      createRouter({
+        env: { phoneCallsEnabled: true },
+        prisma: { space: unpausedSpace },
+      } as unknown as RouterDeps),
       { context: { actor: null } },
     );
     const input = { botId: "bot-1", callId: "call-1" };
@@ -61,6 +70,7 @@ describe("voice catalog", () => {
           createRouter({
             env: { mcpAllowPrivateEndpoint },
             prisma: {
+              space: unpausedSpace,
               userModelPreference: { findMany: vi.fn().mockResolvedValue([]) },
               userModelCredential: { findMany: vi.fn().mockResolvedValue([]) },
             },
@@ -107,7 +117,11 @@ describe("locked-device declines", () => {
     const incomingCall = vi.fn(async () => {});
     const client = createRouterClient(
       createRouter({
-        prisma: { ...tx, $transaction: async (fn: (value: typeof tx) => unknown) => fn(tx) },
+        prisma: {
+          ...tx,
+          space: unpausedSpace,
+          $transaction: async (fn: (value: typeof tx) => unknown) => fn(tx),
+        },
         env: { phoneCallsEnabled: true },
         events: { notify: vi.fn(async () => {}) },
         notifications: { incomingCall },
@@ -179,7 +193,7 @@ describe("incoming-call account stream", () => {
       const client = createRouterClient(
         createRouter({
           env: { phoneCallsEnabled: true },
-          prisma: { message: { findMany } },
+          prisma: { message: { findMany }, space: unpausedSpace },
           events: { followIncomingCalls },
         } as unknown as RouterDeps),
         { context: { actor, signal: controller.signal, stillAuthorized } },

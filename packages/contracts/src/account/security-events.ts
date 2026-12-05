@@ -24,6 +24,8 @@ export const SECURITY_EVENT_TYPES = [
   "device.paired",
   "device.tied",
   "device.revoked",
+  "device.granted",
+  "device.grant_revoked",
   "deployment.settings.changed",
   "approval.decided",
   "approval.policy.changed",

@@ -500,6 +500,14 @@ describe("CreateOSSandboxProvider", () => {
     },
   );
 
+  it("gives the image's python3 the unversioned python name while preparing", async () => {
+    const fixture = createosFixture();
+    await provider(fixture).prepare(computer, context);
+    expect(fixture.execs.map((exec) => exec.command).join("\n")).toContain(
+      'ln -s "$(command -v python3)" /usr/local/bin/python',
+    );
+  });
+
   it("launches and links each bot to the Chromium profile hard delete removes", async () => {
     const fixture = createosFixture();
     const target = provider(fixture);

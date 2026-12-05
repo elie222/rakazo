@@ -56,7 +56,7 @@ describe("model connect analytics", () => {
     const update = vi.fn(async () => ({ modelConnectStarts: ++count }));
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const deps = {
-      analytics: { capture, flush: async () => undefined },
+      analytics: { capture, setPersonProperties: vi.fn(), flush: async () => undefined },
       prisma: { user: { update, updateMany } },
     } as unknown as RouterDeps;
     return { deps, capture, update, updateMany };
@@ -133,7 +133,7 @@ describe("model connect analytics", () => {
 
   it("records a sign-in's outcome by how it began, not by what its person has since", () => {
     const capture = vi.fn();
-    const analytics = { capture, flush: async () => undefined };
+    const analytics = { capture, setPersonProperties: vi.fn(), flush: async () => undefined };
 
     signInRecorder(analytics, "user-1", undefined)("openai-codex", { name: "model_connected" });
     expect(capture).not.toHaveBeenCalled();
@@ -191,7 +191,7 @@ describe("model connect analytics", () => {
 
   it("reports sign-in steps and endings with fixed fields the contract accepts", () => {
     const capture = vi.fn();
-    const analytics = { capture, flush: async () => undefined };
+    const analytics = { capture, setPersonProperties: vi.fn(), flush: async () => undefined };
 
     recordSignInStep(analytics, signIn, "code_issued");
     recordSignInStep(analytics, { ...signIn, mode: "auth-url" }, "page_opened");
@@ -224,7 +224,7 @@ describe("model connect analytics", () => {
 
   it("leaves out a sign-in that is not measured, an unknown app and an unknown provider", () => {
     const capture = vi.fn();
-    const analytics = { capture, flush: async () => undefined };
+    const analytics = { capture, setPersonProperties: vi.fn(), flush: async () => undefined };
 
     recordSignInStep(analytics, { ...signIn, measure: undefined }, "code_issued");
     recordSignInEnded(analytics, { ...signIn, measure: undefined, reason: "cancelled" });

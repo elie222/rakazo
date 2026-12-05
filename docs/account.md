@@ -72,9 +72,11 @@ Both plans come in monthly or yearly, and include monthly hours on your bots' co
 **Settings → Billing** shows your plan, when it renews and the computer hours left. Choose
 **Manage** to change it. See [pricing](https://rakazo.com/pricing) for current plans.
 
-Cloud computers start at Standard size. On plans that offer larger sizes, the account owner can
-choose a size for each computer in **Settings → Computers → Cloud computers**. The change applies
-only to that computer the next time it starts. Large uses twice the allowance per hour, and
+Cloud computers start at Standard size. On plans that offer larger sizes, choose **Computer size**
+in **Settings → Computers** to size all your bots' computers, in every Space. A Space's own settings
+page can set a different size for that Space; the organization owner makes that choice. Each
+computer changes size the next time it starts, and never above what its plan allows. Large uses
+twice the allowance per hour, and
 Extra large uses four times as much. Where computer sizes are available, **Billing** shows the
 hours left and usage by computer in Standard hours.
 

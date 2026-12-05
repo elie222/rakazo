@@ -1,8 +1,10 @@
 import type {
   ModelCatalogEntry,
+  ModelRole,
   ModelRoleChoice,
   ModelRoleSettings,
   ModelRoleView,
+  RpcOutput,
   SettingsScope,
 } from "@rakazo/contracts";
 import { modelRoleChoiceKey } from "@rakazo/contracts";
@@ -145,3 +147,31 @@ export function modelRoleListPatch(
     ? { backups: list.slice(1) }
     : { primary, backups: list.slice(1) };
 }
+
+/** Shared models are offered in the main list this Space actually runs. */
+export function organizationModelRoleState(
+  role: ModelRole,
+  scope: SettingsScope,
+  overrides: RpcOutput<"spaceSettings/overrides"> | undefined,
+  available: RpcOutput<"models/organizationConnections/available"> | undefined,
+) {
+  const applies =
+    role === "main" && (scope === "space" || (overrides && !overrides.includes("models")));
+  const connections = (applies ? available?.connections : undefined) ?? [];
+  const selectedId = (applies ? available?.selectedId : undefined) ?? null;
+  return {
+    connections,
+    selectedId,
+    selected: connections.find((connection) => connection.id === selectedId),
+    loading: role === "main" && (!available || (scope === "account" && !overrides)),
+  };
+}
+
+const ORGANIZATION_CHOICE = "organization:";
+
+export const organizationChoiceKey = (connectionId: string) =>
+  `${ORGANIZATION_CHOICE}${connectionId}`;
+
+/** The organization connection a choice key names, or null for any other model. */
+export const organizationChoiceId = (key: string | undefined) =>
+  key?.startsWith(ORGANIZATION_CHOICE) ? key.slice(ORGANIZATION_CHOICE.length) : null;

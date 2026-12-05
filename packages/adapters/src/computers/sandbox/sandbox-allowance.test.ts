@@ -24,7 +24,7 @@ function allowanceDeps(input: {
     byokTier?: ByokTier | null;
     byokPriceCents?: number | null;
   };
-  hours?: Array<{ kind: string; hours: number; size?: string | null }>;
+  hours?: Array<{ kind: string; hours: number; size?: string | null; ownConnection?: boolean }>;
   sandbox?: Partial<SandboxProvider>;
   granted?: { creditCents: number; since: Date };
   extraCents?: number;
@@ -436,6 +436,19 @@ describe("computer allowance", () => {
     });
     expect((await sandboxAllowance(deps, "organization"))?.usedMicros).toBe(400_000);
   });
+
+  it("counts time on the owner's own provider account as free", async () => {
+    const { deps } = allowanceDeps({
+      billing: true,
+      mode: "byok",
+      hours: [
+        { kind: "boat", hours: 2 },
+        { kind: "boat", hours: 10, ownConnection: true },
+      ],
+      sandbox: { billsWhileRunning: () => true },
+    });
+    expect((await sandboxAllowance(deps, "organization"))?.usedMicros).toBe(400_000);
+  });
 });
 
 describe("computer allowance used up", () => {
@@ -464,6 +477,12 @@ describe("computer allowance used up", () => {
       await sandboxAllowanceUsedUp(usedUpDeps(25), { spaceId: "space", kind: "desktop" }),
     ).toBe(false);
     expect(await sandboxAllowanceUsedUp(usedUpDeps(25, null), paid)).toBe(false);
+  });
+
+  it("never stops a computer on its owner's own provider account", async () => {
+    expect(await sandboxAllowanceUsedUp(usedUpDeps(25), { ...paid, ownConnection: true })).toBe(
+      false,
+    );
   });
 });
 
@@ -501,12 +520,16 @@ describe("plan computer size", () => {
     mode: string | null,
     billing: { status: string | null; byokTier: string | null; byokPriceCents?: number } | null,
     computerSize = "standard",
+    chosen: { space?: string; owner?: string } = {},
   ) {
     const prisma = {
+      user: { findUnique: vi.fn().mockResolvedValue({ computerSize: chosen.owner ?? null }) },
       computer: {
         findUnique: vi.fn().mockResolvedValue({
           size: computerSize,
+          userId: "owner",
           space: {
+            computerSize: chosen.space ?? null,
             organization: {
               modelCredits: mode ? { mode } : null,
               billing: billing && { byokPriceCents: null, ...billing },
@@ -538,6 +561,15 @@ describe("plan computer size", () => {
     expect(await sizeFor("byok", { status: "canceled", byokTier: "max" }, "xlarge")).toBe(
       "standard",
     );
+  });
+
+  it("uses the Space's size, else its owner's, unless the computer kept a size of its own", async () => {
+    const max = { status: "active", byokTier: "max" };
+    expect(await sizeFor("byok", max, "standard", { owner: "large" })).toBe("large");
+    expect(await sizeFor("byok", max, "standard", { space: "xlarge", owner: "large" })).toBe(
+      "xlarge",
+    );
+    expect(await sizeFor("byok", max, "large", { space: "xlarge", owner: "xlarge" })).toBe("large");
   });
 
   it("keeps credits, lapsed plans and plans without a tier standard", async () => {
