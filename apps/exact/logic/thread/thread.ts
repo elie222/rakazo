@@ -118,6 +118,7 @@ async function readSnapshot(
   id: string,
   thread: OpenThread,
 ): Promise<void> {
+  const request = ++thread.snapshotRequest;
   const cleared = thread.cleared;
   const space = store.get(KEPT.space);
   const [next] = await Promise.all([
@@ -126,11 +127,13 @@ async function readSnapshot(
   ]);
   if (thread.cleared !== cleared) return;
   // Pages the reader already loaded stay; a snapshot older than what the events built is dropped.
+  const previous = thread.snapshot;
   thread.snapshot = mergeThreadSnapshot(
-    thread.snapshot,
+    previous,
     { ...next, spaceId: next.spaceId ?? space ?? thread.snapshot?.spaceId },
     true,
   );
+  if (thread.snapshot !== previous) thread.snapshotResponse = request;
   thread.stale = false;
   thread.seq += 1;
 }

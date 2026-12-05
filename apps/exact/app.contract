@@ -117,8 +117,6 @@ fn routedChat(inbox: Inbox, id: string): Chat = chatWithFallback(inbox.chats, id
 
 // The web's address of an alert's chat. A notification opens it as any link does.
 fn alertLink(a: Alert): string = (a.externalConversationId != "" ? path("linkExternal", a.externalConversationId) : a.groupId != "" ? path("linkGroup", a.groupId) : path("linkBot", a.botId)) + `?space=${encodeURIComponent(a.spaceId)}`
-// The root holds the routes: who is signed in decides between the sign-in screen and the app,
-// and the app is the chat list and what it pushes. A wide window shows the list beside the chat.
 component App
   members "./src/auth/session-actions.contract"
   members "./src/inbox/chat-history.contract"
@@ -139,6 +137,7 @@ component App
   members "./src/thread/read-aloud.contract"
   members "./src/thread/device-voice.contract"
   members "./src/thread/voice-call.contract"
+  members "./src/thread/call-waiting.contract"
   members "./src/thread/incoming-call.contract"
   members "./src/thread/hands-free.contract"
   members "./src/bots/bot-creation.contract"
@@ -164,6 +163,8 @@ component App
     sharedDraftChanged
     callsAvailable
     voiceCall
+    callWaitingRoute
+    reportCallWaiting
     dialVoiceCall
     recordVoiceTurn
     toggleHandsFreeCall
@@ -795,7 +796,6 @@ component App
                 background-color="background"
                 column width=(sidebarCollapsed ? "4.5rem" : "20rem") box-sizing="border-box" flex-shrink=0 background-color="sidebar" border-right="1px solid sidebar-border"
             else
-              // A window: the chats, the chat picked, and what belongs to its bot, side by side.
               row navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
                 background-color="background" focusin=focusedIn focusout=focusedOut testId="window"
                 Sidebar(inbox=inbox, selected=picked, mini=sidebarCollapsed, toggleLayout=toggleSidebar, searching=searching, loading=pending(inbox),
@@ -812,7 +812,7 @@ component App
                   column flex=1 min-width=0 align-items="center" justify-content="center"
                     text "Choose a chat" color="faint-foreground" testId="no-chat"
                 else
-                  ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time,
+                  ThreadPane(kind=pickedChat.kind, id=pickedChat.id, routeId=`${e.id}`, chat=pickedChat, floatingTitle=true, time=time,
                     modelPicker=session.modelPicker, revision=botsChanged, pinsRevision=signals.messagePins, holdRead=(heldUnread == pickedChat.id),
                     jump=(jumpChat == pickedChat.id ? jumpMessage : ""), jumpKey=jumps, jumped=jumpDone, openPage=openPage, setupRevision=(signals.routines + signals.integrations + signals.preferences + modelsChanged),
                     invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=meetingsVisible, openMeetings=openMeetings(pickedChat.id),

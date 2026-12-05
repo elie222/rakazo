@@ -3,6 +3,7 @@ use SettingsError, SettingsSection, SwitchRow from "../ui/settings.contract"
 
 shape DeviceCallPreferences
   sounds: bool
+  waitingSound: bool
   greeting: bool
   autoLanguage: bool
 
@@ -16,6 +17,9 @@ component CallPreferences
   action toggleSounds(enabled: bool)
     if canEdit
       send saved = saveCallSounds(enabled)
+  action toggleWaitingSound(enabled: bool)
+    if canEdit
+      send saved = saveCallWaitingSound(enabled)
   action toggleGreeting(enabled: bool)
     if canEdit
       send saved = saveCallGreeting(enabled)
@@ -26,6 +30,8 @@ component CallPreferences
     SettingsSection(title="Calls")
       SwitchRow(label="Call sounds", first=true, checked=preferences.sounds, enabled=canEdit,
         native=native, toggle=toggleSounds, testId="call-sounds")
+      SwitchRow(label="Waiting sound", first=false, checked=preferences.waitingSound, enabled=canEdit,
+        native=native, toggle=toggleWaitingSound, testId="call-waiting-sound")
       SwitchRow(label="Call greeting", first=false, checked=preferences.greeting, enabled=canEdit,
         native=native, toggle=toggleGreeting, testId="call-greeting")
       SwitchRow(label="Detect call language automatically", first=false, checked=preferences.autoLanguage, enabled=canEdit,

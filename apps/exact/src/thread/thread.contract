@@ -27,6 +27,7 @@ component ThreadPane
   props
     kind: string
     id: string
+    routeId: string
     chat: Chat
     // The pane names its chat in a pill floating over the transcript, where no bar does.
     floatingTitle: bool
@@ -72,6 +73,8 @@ component ThreadPane
     readMessage: action
     callsAvailable: bool
     voiceCall: VoiceCallView
+    callWaitingRoute: string
+    reportCallWaiting: action
     dialVoiceCall: action
     speakVoiceReply: action
     resumeHandsFreeCall: action
@@ -84,7 +87,7 @@ component ThreadPane
   state replyPageTitle = ""
   derive ownDictation = dictation.chat == chatKey
   derive ownSpeech = readAloud.chat == chatKey
-  derive ownCall = voiceCall.chat == chatKey
+  derive ownCall = routeId == callWaitingRoute and voiceCall.chat == chatKey
   derive aimedSpeech = showingThread ? thread.rows.filter(r => r.messageId == aimedId and r.spoken != "") : []
   derive aimedImages = showingThread ? match first(thread.rows.filter(r => r.messageId == aimedId)) { case some(r) => r.imageSkips, case none => [] } : []
   derive dictationBusy = ownDictation and dictation.busy
@@ -111,8 +114,13 @@ component ThreadPane
   resource thread = thread(kind, id, time.utcOffset, chat.name, showToolActivity, revealedToolMessage) with `${live.seq + pictures.count + revision}:${chat.memberIds.join(":")}` as shape Thread else empty()
   derive setupRows = thread.loaded and (showingThread or lastShownChat.id == id) ? thread.rows.filter(r => r.kind == "setup").map(r => r.id) : []
   resource setup = importSetupRead(kind, id, setupRows) with setupRevision as shape SetupMarks[] else empty()
-  resource callProgress = readVoiceCall(ownCall ? voiceCall.id : "") with live.seq as shape CallProgress else empty()
+  resource callProgress = readVoiceCall(ownCall ? voiceCall.id : "", voiceCall.turnRevision) with live.seq as shape CallProgress else empty()
   derive callReplyWaiting = callProgress.replyId != "" and callProgress.replyId != voiceCall.replyId
+  derive waitingOffer = ownCall and voiceCall.waitingSound and callProgress.turnRevision == voiceCall.turnRevision and callProgress.waiting and not callReplyWaiting and not voiceCall.playing
+  task offerWaiting when routeId == callWaitingRoute key=`${voiceCall.id}:${voiceCall.turnRevision}:${waitingOffer}`
+    change(reportWaiting)
+  action reportWaiting
+    reportCallWaiting(routeId, voiceCall.id, voiceCall.turnRevision, waitingOffer)
   task callBotSpoke when ownCall and voiceCall.id != "" and current(callProgress) and not voiceCall.playing and not dictation.busy and callReplyWaiting key=callProgress.replyId
     after(1, readCallReply)
   action readCallReply
