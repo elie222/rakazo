@@ -8,7 +8,7 @@ import {
   wakeRun,
   writeMcpServerHealth,
 } from "@rakazo/adapters";
-import type { Actor, McpOAuthClientKind } from "@rakazo/contracts";
+import type { Actor } from "@rakazo/contracts";
 import { MCP_OAUTH_REDIRECT_MISMATCH, McpServerConfigInput } from "@rakazo/contracts";
 import { ClientError, customMcpServerInput } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
@@ -447,12 +447,8 @@ export function mcpRoutes(ctx: RouterContext) {
   /** Starts a sign-in on the registered web callback; `botId` gets the server once it finishes. */
   async function beginMcpOAuth(
     actor: Actor,
-    input: {
-      serverId: string;
+    input: Omit<Parameters<typeof mcpOAuth.begin>[0], "redirectUri" | "spaceId" | "userId"> & {
       redirectUri?: string;
-      client?: McpOAuthClientKind;
-      botId?: string;
-      capturesLoopback?: boolean;
     },
   ) {
     const expectedRedirect = new URL("/mcp/oauth/callback", deps.env.webOrigin).toString();
@@ -872,14 +868,24 @@ export function mcpRoutes(ctx: RouterContext) {
               ...card,
               serverId: input.serverId,
             });
-          return beginMcpOAuth(context.actor, input);
+          return beginMcpOAuth(context.actor, {
+            ...input,
+            card: input.client === "exact" ? card : undefined,
+          });
         }),
         complete: authed.mcp.oauth.complete.handler(async ({ context, input }) => {
-          const { serverId, revision, botId } = await mcpOAuth.complete({
+          const { serverId, revision, botId, card } = await mcpOAuth.complete({
             ...input,
             spaceId: context.actor.spaceId,
             userId: context.actor.userId,
           });
+          // A dismissed, deleted or inaccessible card no longer authorizes an assignment.
+          // A retry after any other failure finds the server connected and can approve again.
+          const approval = card ?? (botId ? { botId } : undefined);
+          if (approval)
+            await approveMcpAssignment(context.actor, { ...approval, serverId }).catch((error) => {
+              if (!(error instanceof IsolationError)) throw error;
+            });
           // A check from before the sign-in would otherwise still read as failing. Only this
           // sign-in's revision: an edit since then has its own health and its own check.
           await recordMcpServerHealth(
@@ -900,12 +906,6 @@ export function mcpRoutes(ctx: RouterContext) {
                 await mcpOAuth.summaryFor(server, context.actor),
               );
           })().catch((error) => getLogger().error("mcp server probe after oauth failed", error));
-          // A bot removed since the sign-in began has nothing to get. Any other failure fails
-          // the call: signing in again finds the server connected and gives it to the bot.
-          if (botId)
-            await approveMcpAssignment(context.actor, { botId, serverId }).catch((error) => {
-              if (!(error instanceof IsolationError)) throw error;
-            });
           return { ok: true as const };
         }),
         disconnect: authed.mcp.oauth.disconnect.handler(async ({ context, input }) => {

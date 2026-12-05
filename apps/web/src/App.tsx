@@ -8,7 +8,7 @@ import {
   API_KEYS_PAGE_PATH,
   BOT_MCP_CONSENT_PATH,
   COMPUTER_SIGN_IN_CALLBACK_PATH,
-  mobileMcpOAuthReturnUrl,
+  mcpOAuthAppReturnUrl,
   PAGE_WEB_APP_SPACE_PARAM,
 } from "@rakazo/contracts";
 import { analyticsScreen } from "@rakazo/core";
@@ -370,8 +370,8 @@ function SessionApp() {
               <Route
                 path={MCP_OAUTH_CALLBACK_PATH}
                 element={
-                  // A sign-in the mobile app started goes back to the app, signed in here or not.
-                  user || mobileMcpOAuthReturnUrl(new URLSearchParams(search)) ? (
+                  // A native sign-in returns to the app without needing a web session.
+                  user || mcpOAuthAppReturnUrl(new URLSearchParams(search)) ? (
                     <McpOAuthCallbackPage />
                   ) : (
                     <Navigate

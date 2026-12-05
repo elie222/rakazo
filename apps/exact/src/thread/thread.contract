@@ -633,7 +633,7 @@ component ThreadPane
       signingRow = rowId
       signingKind = kind
       signingId = id
-      send cardStarted = cardSignIn(kind, id, rowId)
+      send cardStarted = cardSignIn(kind, id, rowId, page.platform == "ios" or page.platform == "macos")
   action afterCardStart
     let url = match cardStarted { case some(r) => r.url, case none => "" }
     let connection = match cardStarted { case some(r) => r.connectionId, case none => "" }
