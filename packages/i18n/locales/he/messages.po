@@ -267,7 +267,7 @@ msgstr "כאן {bot}. היי {name}."
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "{bot}, linked to {app}"
-msgstr ""
+msgstr "{bot}, מקושר ל-{app}"
 
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "{botCount, plural, one {Delete {name} and its # bot?} other {Delete {name} and its # bots?}}"
@@ -449,16 +449,16 @@ msgstr "{label} (אופציונלי)"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "{label} has {accepted}"
-msgstr ""
+msgstr "{label} מכיל {accepted}"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "{label} is {accepted}"
-msgstr ""
+msgstr "{label}: {accepted}"
 
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/RoutineList.tsx
 msgid "{label} with {words}"
-msgstr ""
+msgstr "{label} ({words})"
 
 #: apps/mobile/components/inbox/unread-jump-overlay.tsx
 msgid "{label}, above"
@@ -568,7 +568,7 @@ msgstr "{name} נעצר"
 
 #: packages/i18n/src/image-skip.ts
 msgid "{name} will be skipped in future turns"
-msgstr ""
+msgstr "{name} ידולג בתורות הבאים"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{name}, {price} / month"
@@ -825,7 +825,7 @@ msgstr "{summary} גם מודלי הגיבוי נכשלו."
 
 #: packages/i18n/src/routine-event.ts
 msgid "{text}; {part}"
-msgstr ""
+msgstr "{text}; {part}"
 
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "{title}, {label}"
@@ -1121,7 +1121,7 @@ msgstr "חשבונות"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "action"
-msgstr ""
+msgstr "פעולה"
 
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
@@ -1373,7 +1373,7 @@ msgstr "הוספת מיומנויות"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add the OAuth client's authorization server."
-msgstr ""
+msgstr "יש להוסיף את שרת ההרשאות של לקוח ה-OAuth."
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Add to routine"
@@ -2046,7 +2046,7 @@ msgstr "קובץ מצורף"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "attachments"
-msgstr ""
+msgstr "קבצים מצורפים"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -2433,7 +2433,7 @@ msgstr "תווית Brain"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "branch"
-msgstr ""
+msgstr "ענף"
 
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
@@ -2675,7 +2675,7 @@ msgstr "בוטל"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Cancelled"
-msgstr ""
+msgstr "בוטל"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -2763,7 +2763,7 @@ msgstr "משנה…"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "channel"
-msgstr ""
+msgstr "ערוץ"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Chart failed to render: {error}"
@@ -2971,7 +2971,7 @@ msgstr "בחירת אופן השימוש ב-Rakazo"
 
 #: apps/mobile/lib/api/client-update.ts
 msgid "Choose where you installed Rakazo."
-msgstr ""
+msgstr "יש לבחור מאיפה התקנת את Rakazo."
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose your {home} folder, or a backup of it."
@@ -2994,7 +2994,7 @@ msgstr "בוטים נבחרים"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "CI result"
-msgstr ""
+msgstr "תוצאת CI"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -4904,7 +4904,7 @@ msgstr "לא ניתן להתנתק"
 
 #: packages/i18n/src/image-skip.ts
 msgid "Could not skip image"
-msgstr ""
+msgstr "לא ניתן לדלג על התמונה"
 
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Could not speak"
@@ -4941,7 +4941,7 @@ msgstr "לא ניתן להתחיל את השיחה"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 msgid "Could not stop"
-msgstr ""
+msgstr "לא ניתן לעצור"
 
 #: apps/mobile/components/cards/AskActions.tsx
 msgid "Could not submit answer"
@@ -5926,7 +5926,7 @@ msgstr "אין חשבון?"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Done"
-msgstr ""
+msgstr "הושלם"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -6369,7 +6369,7 @@ msgstr "ייצוא"
 
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Export account data"
-msgstr ""
+msgstr "ייצוא נתוני החשבון"
 
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 msgid "Export data"
@@ -6411,7 +6411,7 @@ msgstr "נכשל"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Failed"
-msgstr ""
+msgstr "נכשל"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
@@ -6703,7 +6703,7 @@ msgstr "אירוע Git"
 
 #: apps/mobile/lib/api/client-update.ts
 msgid "GitHub APK"
-msgstr ""
+msgstr "GitHub APK"
 
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
@@ -6720,7 +6720,7 @@ msgstr "מעבר לבוט"
 
 #: apps/mobile/lib/api/client-update.ts
 msgid "Google Play"
-msgstr ""
+msgstr "Google Play"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Grant"
@@ -7077,7 +7077,7 @@ msgstr "ייבוא"
 
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Import account data"
-msgstr ""
+msgstr "ייבוא נתוני החשבון"
 
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 #: apps/web/src/pages/shell/bots/agent-import-dialog.tsx
@@ -7316,7 +7316,7 @@ msgstr "הוזמן"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "invoice, past due"
-msgstr ""
+msgstr "חשבונית, באיחור"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Isolated"
@@ -7525,7 +7525,7 @@ msgstr "טקסט גדול הודבק בתוך ההודעה"
 #. placeholder {0}: state.detail
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: {0}"
-msgstr ""
+msgstr "בדיקה אחרונה {checkedAt}: {0}"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: changed"
@@ -7631,7 +7631,7 @@ msgstr "קישור הודעות פרטיות"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Linked to {linkedApp}"
-msgstr ""
+msgstr "מקושר ל-{linkedApp}"
 
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "List view"
@@ -8531,7 +8531,7 @@ msgstr "דורש תשומת לב"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Needs input"
-msgstr ""
+msgstr "זקוק לקלט"
 
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
@@ -8553,7 +8553,7 @@ msgstr "נדרשת התחברות"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Needs takeover"
-msgstr ""
+msgstr "נדרשת השתלטות"
 
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
@@ -8808,7 +8808,7 @@ msgstr "עדיין לא נוצלו שעות מחשב"
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "No configurable tools."
-msgstr ""
+msgstr "אין כלים שניתן להגדיר."
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -9292,7 +9292,7 @@ msgstr "רק הבוט הזה"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Only when it contains"
-msgstr ""
+msgstr "רק כשמופיע בו"
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
@@ -9540,7 +9540,7 @@ msgstr "OTA {id}, {date}"
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-category-messages.ts
 msgid "Other"
-msgstr ""
+msgstr "אחר"
 
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
@@ -10157,7 +10157,7 @@ msgstr "פורסם בגרסה {version}"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "pull request"
-msgstr ""
+msgstr "pull request"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/CloudAgentCard.tsx
@@ -10175,7 +10175,7 @@ msgstr "שאלות, אישורים, השתלטות"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Queued"
-msgstr ""
+msgstr "בתור"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
@@ -10694,7 +10694,7 @@ msgstr "הסרת מיומנויות"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
-msgstr ""
+msgstr "הסרת התנאי {condition}"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Remove this saved session?"
@@ -10813,7 +10813,7 @@ msgstr "משיב ל"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "reply"
-msgstr ""
+msgstr "תשובה"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -10835,7 +10835,7 @@ msgstr "דיווח על בדיקות ללא שינויים"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "repository"
-msgstr ""
+msgstr "מאגר"
 
 #: packages/i18n/src/user-error.ts
 msgid "Request a new code"
@@ -11209,7 +11209,7 @@ msgstr "פועל"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Running"
-msgstr ""
+msgstr "פועל"
 
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/components/thread/special-message-card.tsx
@@ -11713,7 +11713,7 @@ msgstr "שליחה ב-Enter"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "sender"
-msgstr ""
+msgstr "שולח"
 
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
@@ -12150,12 +12150,12 @@ msgstr "ההרשמה לא החזירה סשן"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "signed"
-msgstr ""
+msgstr "חתום"
 
 #: apps/web/src/pages/settings/AccountApiKeysPage.tsx
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Signed in as {email}"
-msgstr ""
+msgstr "מחובר בתור {email}"
 
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Signing in deletes unsent messages."
@@ -12231,7 +12231,7 @@ msgstr "דילוג"
 
 #: packages/i18n/src/image-skip.ts
 msgid "Skip {name} for the model"
-msgstr ""
+msgstr "דילוג על {name} עבור המודל"
 
 #: apps/web/src/lib/models/localized-provider-hint.ts
 msgid "Skip or deploy key"
@@ -12430,7 +12430,7 @@ msgstr "אנשים מסוימים"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "Specific sender"
-msgstr ""
+msgstr "שולח מסוים"
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -12532,7 +12532,7 @@ msgstr "התחיל באיחור של {count} דק׳"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Starting"
-msgstr ""
+msgstr "מתחיל"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
@@ -12615,7 +12615,7 @@ msgstr "סוכן משנה"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "subject"
-msgstr ""
+msgstr "נושא"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -14090,7 +14090,7 @@ msgstr "שימוש בברירת המחדל של המרחב"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Use up to {ROUTINE_EVENT_CONTAINS_MAX} words or phrases of at most {ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters each."
-msgstr ""
+msgstr "אפשר להשתמש בעד {ROUTINE_EVENT_CONTAINS_MAX} מילים או ביטויים, באורך של עד {ROUTINE_EVENT_PHRASE_MAX_LENGTH} תווים כל אחד."
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Use up to 512 letters, digits, _ or -."
@@ -14116,7 +14116,7 @@ msgstr "{bot} השתמש בזה {when}"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "user"
-msgstr ""
+msgstr "משתמש"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "User peer"
@@ -14650,7 +14650,7 @@ msgstr "החשבון שלך נוצר."
 
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Your answer"
-msgstr ""
+msgstr "התשובה שלך"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

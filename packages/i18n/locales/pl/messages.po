@@ -267,7 +267,7 @@ msgstr "Tu {bot}. Cześć {name}."
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "{bot}, linked to {app}"
-msgstr ""
+msgstr "{bot}, połączony z {app}"
 
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "{botCount, plural, one {Delete {name} and its # bot?} other {Delete {name} and its # bots?}}"
@@ -449,16 +449,16 @@ msgstr "{label} (opcjonalnie)"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "{label} has {accepted}"
-msgstr ""
+msgstr "{label} zawiera {accepted}"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "{label} is {accepted}"
-msgstr ""
+msgstr "{label} to {accepted}"
 
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/RoutineList.tsx
 msgid "{label} with {words}"
-msgstr ""
+msgstr "{label}: {words}"
 
 #: apps/mobile/components/inbox/unread-jump-overlay.tsx
 msgid "{label}, above"
@@ -568,7 +568,7 @@ msgstr "{name}: zatrzymano"
 
 #: packages/i18n/src/image-skip.ts
 msgid "{name} will be skipped in future turns"
-msgstr ""
+msgstr "Model pominie {name} w kolejnych turach"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{name}, {price} / month"
@@ -825,7 +825,7 @@ msgstr "{summary} Modele zapasowe również zawiodły."
 
 #: packages/i18n/src/routine-event.ts
 msgid "{text}; {part}"
-msgstr ""
+msgstr "{text}; {part}"
 
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "{title}, {label}"
@@ -1121,7 +1121,7 @@ msgstr "Konta"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "action"
-msgstr ""
+msgstr "akcja"
 
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
@@ -1373,7 +1373,7 @@ msgstr "Dodaj umiejętności"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add the OAuth client's authorization server."
-msgstr ""
+msgstr "Dodaj serwer autoryzacji klienta OAuth."
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Add to routine"
@@ -2046,7 +2046,7 @@ msgstr "Załącznik"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "attachments"
-msgstr ""
+msgstr "załączniki"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -2433,7 +2433,7 @@ msgstr "Etykieta mózgu"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "branch"
-msgstr ""
+msgstr "gałąź"
 
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
@@ -2675,7 +2675,7 @@ msgstr "anulowano"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Cancelled"
-msgstr ""
+msgstr "Anulowano"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -2763,7 +2763,7 @@ msgstr "Zmienianie…"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "channel"
-msgstr ""
+msgstr "kanał"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Chart failed to render: {error}"
@@ -2971,7 +2971,7 @@ msgstr "Wybierz sposób korzystania z Rakazo"
 
 #: apps/mobile/lib/api/client-update.ts
 msgid "Choose where you installed Rakazo."
-msgstr ""
+msgstr "Wybierz, skąd zainstalowano Rakazo."
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose your {home} folder, or a backup of it."
@@ -2994,7 +2994,7 @@ msgstr "Wybrane boty"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "CI result"
-msgstr ""
+msgstr "wynik CI"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -4904,7 +4904,7 @@ msgstr "Nie udało się wylogować"
 
 #: packages/i18n/src/image-skip.ts
 msgid "Could not skip image"
-msgstr ""
+msgstr "Nie udało się pominąć obrazu"
 
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Could not speak"
@@ -4941,7 +4941,7 @@ msgstr "Nie udało się rozpocząć rozmowy"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 msgid "Could not stop"
-msgstr ""
+msgstr "Nie udało się zatrzymać"
 
 #: apps/mobile/components/cards/AskActions.tsx
 msgid "Could not submit answer"
@@ -5926,7 +5926,7 @@ msgstr "Nie masz konta?"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Done"
-msgstr ""
+msgstr "Gotowe"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -6369,7 +6369,7 @@ msgstr "Eksportuj"
 
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Export account data"
-msgstr ""
+msgstr "Eksportuj dane konta"
 
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 msgid "Export data"
@@ -6411,7 +6411,7 @@ msgstr "błąd"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Failed"
-msgstr ""
+msgstr "Błąd"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
@@ -6703,7 +6703,7 @@ msgstr "Zdarzenie Git"
 
 #: apps/mobile/lib/api/client-update.ts
 msgid "GitHub APK"
-msgstr ""
+msgstr "GitHub APK"
 
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
@@ -6720,7 +6720,7 @@ msgstr "Przejdź do bota"
 
 #: apps/mobile/lib/api/client-update.ts
 msgid "Google Play"
-msgstr ""
+msgstr "Google Play"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Grant"
@@ -7077,7 +7077,7 @@ msgstr "Importuj"
 
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Import account data"
-msgstr ""
+msgstr "Importuj dane konta"
 
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 #: apps/web/src/pages/shell/bots/agent-import-dialog.tsx
@@ -7316,7 +7316,7 @@ msgstr "Zaproszony"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "invoice, past due"
-msgstr ""
+msgstr "faktura, po terminie"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Isolated"
@@ -7525,7 +7525,7 @@ msgstr "Wklejono duży tekst do wiadomości"
 #. placeholder {0}: state.detail
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: {0}"
-msgstr ""
+msgstr "Ostatnie sprawdzenie {checkedAt}: {0}"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: changed"
@@ -7631,7 +7631,7 @@ msgstr "Połącz wiadomości prywatne"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Linked to {linkedApp}"
-msgstr ""
+msgstr "Połączony z {linkedApp}"
 
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "List view"
@@ -8531,7 +8531,7 @@ msgstr "Wymaga uwagi"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Needs input"
-msgstr ""
+msgstr "Wymaga odpowiedzi"
 
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
@@ -8553,7 +8553,7 @@ msgstr "Wymaga zalogowania"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Needs takeover"
-msgstr ""
+msgstr "Wymaga przejęcia kontroli"
 
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
@@ -8808,7 +8808,7 @@ msgstr "Nie wykorzystano jeszcze godzin pracy komputera"
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "No configurable tools."
-msgstr ""
+msgstr "Brak konfigurowalnych narzędzi."
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -9292,7 +9292,7 @@ msgstr "Tylko ten bot"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Only when it contains"
-msgstr ""
+msgstr "Tylko gdy zawiera"
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
@@ -9540,7 +9540,7 @@ msgstr "OTA {id}, {date}"
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-category-messages.ts
 msgid "Other"
-msgstr ""
+msgstr "Inne"
 
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
@@ -10157,7 +10157,7 @@ msgstr "Opublikowano w wersji {version}"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "pull request"
-msgstr ""
+msgstr "pull request"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/CloudAgentCard.tsx
@@ -10175,7 +10175,7 @@ msgstr "Pytania, zatwierdzenia, przejęcie kontroli"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Queued"
-msgstr ""
+msgstr "W kolejce"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
@@ -10694,7 +10694,7 @@ msgstr "Usuń umiejętności"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
-msgstr ""
+msgstr "Usuń warunek {condition}"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Remove this saved session?"
@@ -10813,7 +10813,7 @@ msgstr "Odpowiada na"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "reply"
-msgstr ""
+msgstr "odpowiedź"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -10835,7 +10835,7 @@ msgstr "Zgłaszaj sprawdzenia bez zmian"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "repository"
-msgstr ""
+msgstr "repozytorium"
 
 #: packages/i18n/src/user-error.ts
 msgid "Request a new code"
@@ -11209,7 +11209,7 @@ msgstr "działa"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Running"
-msgstr ""
+msgstr "Działa"
 
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/components/thread/special-message-card.tsx
@@ -11713,7 +11713,7 @@ msgstr "Wysyłaj klawiszem Enter"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "sender"
-msgstr ""
+msgstr "nadawca"
 
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
@@ -12150,12 +12150,12 @@ msgstr "Rejestracja nie zwróciła sesji"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "signed"
-msgstr ""
+msgstr "podpisany"
 
 #: apps/web/src/pages/settings/AccountApiKeysPage.tsx
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Signed in as {email}"
-msgstr ""
+msgstr "Zalogowano jako {email}"
 
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Signing in deletes unsent messages."
@@ -12231,7 +12231,7 @@ msgstr "Pomiń"
 
 #: packages/i18n/src/image-skip.ts
 msgid "Skip {name} for the model"
-msgstr ""
+msgstr "Pomiń {name} dla modelu"
 
 #: apps/web/src/lib/models/localized-provider-hint.ts
 msgid "Skip or deploy key"
@@ -12430,7 +12430,7 @@ msgstr "Wybrane osoby"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "Specific sender"
-msgstr ""
+msgstr "Określony nadawca"
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -12532,7 +12532,7 @@ msgstr "Uruchomiono {count} min później"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Starting"
-msgstr ""
+msgstr "Uruchamianie"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
@@ -12615,7 +12615,7 @@ msgstr "subagent"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "subject"
-msgstr ""
+msgstr "temat"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -14090,7 +14090,7 @@ msgstr "Użyj domyślnych przestrzeni"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Use up to {ROUTINE_EVENT_CONTAINS_MAX} words or phrases of at most {ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters each."
-msgstr ""
+msgstr "Użyj maksymalnie {ROUTINE_EVENT_CONTAINS_MAX} słów lub fraz, każda o długości do {ROUTINE_EVENT_PHRASE_MAX_LENGTH} znaków."
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Use up to 512 letters, digits, _ or -."
@@ -14116,7 +14116,7 @@ msgstr "Użyte {when} przez bota {bot}"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "user"
-msgstr ""
+msgstr "użytkownik"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "User peer"
@@ -14650,7 +14650,7 @@ msgstr "Konto zostało utworzone."
 
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Your answer"
-msgstr ""
+msgstr "Twoja odpowiedź"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

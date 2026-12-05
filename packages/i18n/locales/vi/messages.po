@@ -267,7 +267,7 @@ msgstr "{bot} đây. Chào {name}."
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "{bot}, linked to {app}"
-msgstr ""
+msgstr "{bot}, đã liên kết với {app}"
 
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "{botCount, plural, one {Delete {name} and its # bot?} other {Delete {name} and its # bots?}}"
@@ -449,16 +449,16 @@ msgstr "{label} (không bắt buộc)"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "{label} has {accepted}"
-msgstr ""
+msgstr "{label} chứa {accepted}"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "{label} is {accepted}"
-msgstr ""
+msgstr "{label} là {accepted}"
 
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/RoutineList.tsx
 msgid "{label} with {words}"
-msgstr ""
+msgstr "{label} ({words})"
 
 #: apps/mobile/components/inbox/unread-jump-overlay.tsx
 msgid "{label}, above"
@@ -568,7 +568,7 @@ msgstr "{name} đã dừng"
 
 #: packages/i18n/src/image-skip.ts
 msgid "{name} will be skipped in future turns"
-msgstr ""
+msgstr "{name} sẽ được bỏ qua ở các lượt sau"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{name}, {price} / month"
@@ -825,7 +825,7 @@ msgstr "{summary} Các mô hình dự phòng của bạn cũng thất bại."
 
 #: packages/i18n/src/routine-event.ts
 msgid "{text}; {part}"
-msgstr ""
+msgstr "{text}; {part}"
 
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "{title}, {label}"
@@ -1121,7 +1121,7 @@ msgstr "Tài khoản"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "action"
-msgstr ""
+msgstr "hành động"
 
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
@@ -1373,7 +1373,7 @@ msgstr "Thêm kỹ năng"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add the OAuth client's authorization server."
-msgstr ""
+msgstr "Thêm máy chủ uỷ quyền của client OAuth."
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Add to routine"
@@ -2046,7 +2046,7 @@ msgstr "Tệp đính kèm"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "attachments"
-msgstr ""
+msgstr "tệp đính kèm"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -2433,7 +2433,7 @@ msgstr "Nhãn bộ não"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "branch"
-msgstr ""
+msgstr "nhánh"
 
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
@@ -2675,7 +2675,7 @@ msgstr "đã huỷ"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Cancelled"
-msgstr ""
+msgstr "Đã huỷ"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -2763,7 +2763,7 @@ msgstr "Đang đổi…"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "channel"
-msgstr ""
+msgstr "kênh"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Chart failed to render: {error}"
@@ -2971,7 +2971,7 @@ msgstr "Chọn cách dùng Rakazo"
 
 #: apps/mobile/lib/api/client-update.ts
 msgid "Choose where you installed Rakazo."
-msgstr ""
+msgstr "Chọn nơi bạn đã cài Rakazo."
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose your {home} folder, or a backup of it."
@@ -2994,7 +2994,7 @@ msgstr "Trợ lý đã chọn"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "CI result"
-msgstr ""
+msgstr "kết quả CI"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -4904,7 +4904,7 @@ msgstr "Không đăng xuất được"
 
 #: packages/i18n/src/image-skip.ts
 msgid "Could not skip image"
-msgstr ""
+msgstr "Không bỏ qua được ảnh"
 
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Could not speak"
@@ -4941,7 +4941,7 @@ msgstr "Không bắt đầu được cuộc gọi"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 msgid "Could not stop"
-msgstr ""
+msgstr "Không dừng được"
 
 #: apps/mobile/components/cards/AskActions.tsx
 msgid "Could not submit answer"
@@ -5926,7 +5926,7 @@ msgstr "Chưa có tài khoản?"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Done"
-msgstr ""
+msgstr "Xong"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -6369,7 +6369,7 @@ msgstr "Xuất"
 
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Export account data"
-msgstr ""
+msgstr "Xuất dữ liệu tài khoản"
 
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 msgid "Export data"
@@ -6411,7 +6411,7 @@ msgstr "thất bại"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Failed"
-msgstr ""
+msgstr "Thất bại"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
@@ -6703,7 +6703,7 @@ msgstr "Sự kiện Git"
 
 #: apps/mobile/lib/api/client-update.ts
 msgid "GitHub APK"
-msgstr ""
+msgstr "GitHub APK"
 
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
@@ -6720,7 +6720,7 @@ msgstr "Đến trợ lý"
 
 #: apps/mobile/lib/api/client-update.ts
 msgid "Google Play"
-msgstr ""
+msgstr "Google Play"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Grant"
@@ -7077,7 +7077,7 @@ msgstr "Nhập"
 
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Import account data"
-msgstr ""
+msgstr "Nhập dữ liệu tài khoản"
 
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 #: apps/web/src/pages/shell/bots/agent-import-dialog.tsx
@@ -7316,7 +7316,7 @@ msgstr "Đã mời"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "invoice, past due"
-msgstr ""
+msgstr "hoá đơn, quá hạn"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Isolated"
@@ -7525,7 +7525,7 @@ msgstr "Đã dán đoạn văn bản lớn vào dòng"
 #. placeholder {0}: state.detail
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: {0}"
-msgstr ""
+msgstr "Lần kiểm tra cuối {checkedAt}: {0}"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: changed"
@@ -7631,7 +7631,7 @@ msgstr "Liên kết tin nhắn riêng"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Linked to {linkedApp}"
-msgstr ""
+msgstr "Đã liên kết với {linkedApp}"
 
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "List view"
@@ -8531,7 +8531,7 @@ msgstr "Cần chú ý"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Needs input"
-msgstr ""
+msgstr "Cần phản hồi"
 
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
@@ -8553,7 +8553,7 @@ msgstr "Cần đăng nhập"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Needs takeover"
-msgstr ""
+msgstr "Cần tiếp quản"
 
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
@@ -8808,7 +8808,7 @@ msgstr "Chưa dùng giờ máy tính nào"
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "No configurable tools."
-msgstr ""
+msgstr "Không có công cụ nào để cấu hình."
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -9292,7 +9292,7 @@ msgstr "Chỉ trợ lý này"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Only when it contains"
-msgstr ""
+msgstr "Chỉ khi có chứa"
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
@@ -9540,7 +9540,7 @@ msgstr "OTA {id}, {date}"
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-category-messages.ts
 msgid "Other"
-msgstr ""
+msgstr "Khác"
 
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
@@ -10157,7 +10157,7 @@ msgstr "Đã phát hành ở bản sửa {version}"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "pull request"
-msgstr ""
+msgstr "pull request"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/CloudAgentCard.tsx
@@ -10175,7 +10175,7 @@ msgstr "Câu hỏi, phê duyệt, tiếp quản"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Queued"
-msgstr ""
+msgstr "Đang xếp hàng"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
@@ -10694,7 +10694,7 @@ msgstr "Gỡ kỹ năng"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
-msgstr ""
+msgstr "Gỡ điều kiện {condition}"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Remove this saved session?"
@@ -10813,7 +10813,7 @@ msgstr "Trả lời"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "reply"
-msgstr ""
+msgstr "trả lời"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -10835,7 +10835,7 @@ msgstr "Báo cả lần kiểm tra không thay đổi"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "repository"
-msgstr ""
+msgstr "kho mã"
 
 #: packages/i18n/src/user-error.ts
 msgid "Request a new code"
@@ -11209,7 +11209,7 @@ msgstr "đang chạy"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Running"
-msgstr ""
+msgstr "Đang chạy"
 
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/components/thread/special-message-card.tsx
@@ -11713,7 +11713,7 @@ msgstr "Gửi bằng Enter"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "sender"
-msgstr ""
+msgstr "người gửi"
 
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
@@ -12150,12 +12150,12 @@ msgstr "Đăng ký không trả về phiên"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "signed"
-msgstr ""
+msgstr "chữ ký"
 
 #: apps/web/src/pages/settings/AccountApiKeysPage.tsx
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Signed in as {email}"
-msgstr ""
+msgstr "Đã đăng nhập bằng {email}"
 
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Signing in deletes unsent messages."
@@ -12231,7 +12231,7 @@ msgstr "Bỏ qua"
 
 #: packages/i18n/src/image-skip.ts
 msgid "Skip {name} for the model"
-msgstr ""
+msgstr "Bỏ qua {name} cho mô hình"
 
 #: apps/web/src/lib/models/localized-provider-hint.ts
 msgid "Skip or deploy key"
@@ -12430,7 +12430,7 @@ msgstr "Người cụ thể"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "Specific sender"
-msgstr ""
+msgstr "Người gửi cụ thể"
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -12532,7 +12532,7 @@ msgstr "Bắt đầu trễ {count} phút"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Starting"
-msgstr ""
+msgstr "Đang khởi động"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
@@ -12615,7 +12615,7 @@ msgstr "trợ lý phụ"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "subject"
-msgstr ""
+msgstr "tiêu đề"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -14090,7 +14090,7 @@ msgstr "Dùng mặc định của không gian"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Use up to {ROUTINE_EVENT_CONTAINS_MAX} words or phrases of at most {ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters each."
-msgstr ""
+msgstr "Dùng tối đa {ROUTINE_EVENT_CONTAINS_MAX} từ hoặc cụm từ, mỗi mục tối đa {ROUTINE_EVENT_PHRASE_MAX_LENGTH} ký tự."
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Use up to 512 letters, digits, _ or -."
@@ -14116,7 +14116,7 @@ msgstr "{bot} đã dùng {when}"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "user"
-msgstr ""
+msgstr "người dùng"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "User peer"
@@ -14650,7 +14650,7 @@ msgstr "Tài khoản của bạn đã được tạo."
 
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Your answer"
-msgstr ""
+msgstr "Câu trả lời của bạn"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

@@ -261,7 +261,7 @@ msgstr "{bot} นี่เอง สวัสดี {name}"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "{bot}, linked to {app}"
-msgstr ""
+msgstr "{bot} เชื่อมโยงกับ {app}"
 
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "{botCount, plural, one {Delete {name} and its # bot?} other {Delete {name} and its # bots?}}"
@@ -443,16 +443,16 @@ msgstr "{label} (ไม่บังคับ)"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "{label} has {accepted}"
-msgstr ""
+msgstr "{label} มี {accepted}"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "{label} is {accepted}"
-msgstr ""
+msgstr "{label} คือ {accepted}"
 
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/RoutineList.tsx
 msgid "{label} with {words}"
-msgstr ""
+msgstr "{label} ({words})"
 
 #: apps/mobile/components/inbox/unread-jump-overlay.tsx
 msgid "{label}, above"
@@ -562,7 +562,7 @@ msgstr "{name} หยุดแล้ว"
 
 #: packages/i18n/src/image-skip.ts
 msgid "{name} will be skipped in future turns"
-msgstr ""
+msgstr "{name} จะถูกข้ามในเทิร์นถัดไป"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{name}, {price} / month"
@@ -819,7 +819,7 @@ msgstr "{summary} โมเดลสำรองก็ล้มเหลวเ�
 
 #: packages/i18n/src/routine-event.ts
 msgid "{text}; {part}"
-msgstr ""
+msgstr "{text}; {part}"
 
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "{title}, {label}"
@@ -1115,7 +1115,7 @@ msgstr "บัญชี"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "action"
-msgstr ""
+msgstr "การดำเนินการ"
 
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
@@ -1367,7 +1367,7 @@ msgstr "เพิ่มสกิล"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add the OAuth client's authorization server."
-msgstr ""
+msgstr "เพิ่มเซิร์ฟเวอร์การให้สิทธิ์ของไคลเอนต์ OAuth"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Add to routine"
@@ -2040,7 +2040,7 @@ msgstr "ไฟล์แนบ"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "attachments"
-msgstr ""
+msgstr "ไฟล์แนบ"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -2427,7 +2427,7 @@ msgstr "ป้ายกำกับ Brain"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "branch"
-msgstr ""
+msgstr "branch"
 
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
@@ -2669,7 +2669,7 @@ msgstr "ยกเลิกแล้ว"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Cancelled"
-msgstr ""
+msgstr "ยกเลิกแล้ว"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -2757,7 +2757,7 @@ msgstr "กำลังเปลี่ยน…"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "channel"
-msgstr ""
+msgstr "แชนแนล"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Chart failed to render: {error}"
@@ -2965,7 +2965,7 @@ msgstr "เลือกวิธีใช้งาน Rakazo"
 
 #: apps/mobile/lib/api/client-update.ts
 msgid "Choose where you installed Rakazo."
-msgstr ""
+msgstr "เลือกแหล่งที่คุณติดตั้ง Rakazo"
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose your {home} folder, or a backup of it."
@@ -2988,7 +2988,7 @@ msgstr "บอทที่เลือก"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "CI result"
-msgstr ""
+msgstr "ผลลัพธ์ CI"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -4898,7 +4898,7 @@ msgstr "ออกจากระบบไม่สำเร็จ"
 
 #: packages/i18n/src/image-skip.ts
 msgid "Could not skip image"
-msgstr ""
+msgstr "ข้ามรูปภาพไม่สำเร็จ"
 
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Could not speak"
@@ -4935,7 +4935,7 @@ msgstr "เริ่มการโทรไม่สำเร็จ"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 msgid "Could not stop"
-msgstr ""
+msgstr "หยุดไม่สำเร็จ"
 
 #: apps/mobile/components/cards/AskActions.tsx
 msgid "Could not submit answer"
@@ -5920,7 +5920,7 @@ msgstr "ยังไม่มีบัญชี?"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Done"
-msgstr ""
+msgstr "เสร็จสิ้น"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -6363,7 +6363,7 @@ msgstr "ส่งออก"
 
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Export account data"
-msgstr ""
+msgstr "ส่งออกข้อมูลบัญชี"
 
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 msgid "Export data"
@@ -6405,7 +6405,7 @@ msgstr "ล้มเหลว"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Failed"
-msgstr ""
+msgstr "ไม่สำเร็จ"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
@@ -6697,7 +6697,7 @@ msgstr "อีเวนต์ Git"
 
 #: apps/mobile/lib/api/client-update.ts
 msgid "GitHub APK"
-msgstr ""
+msgstr "GitHub APK"
 
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
@@ -6714,7 +6714,7 @@ msgstr "ไปที่บอท"
 
 #: apps/mobile/lib/api/client-update.ts
 msgid "Google Play"
-msgstr ""
+msgstr "Google Play"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Grant"
@@ -7071,7 +7071,7 @@ msgstr "นำเข้า"
 
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Import account data"
-msgstr ""
+msgstr "นำเข้าข้อมูลบัญชี"
 
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 #: apps/web/src/pages/shell/bots/agent-import-dialog.tsx
@@ -7310,7 +7310,7 @@ msgstr "เชิญแล้ว"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "invoice, past due"
-msgstr ""
+msgstr "ใบแจ้งหนี้, เกินกำหนด"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Isolated"
@@ -7519,7 +7519,7 @@ msgstr "ข้อความยาวถูกวางในเนื้อห
 #. placeholder {0}: state.detail
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: {0}"
-msgstr ""
+msgstr "ตรวจสอบล่าสุด {checkedAt}: {0}"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: changed"
@@ -7625,7 +7625,7 @@ msgstr "เชื่อมต่อ DM"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Linked to {linkedApp}"
-msgstr ""
+msgstr "เชื่อมโยงกับ {linkedApp}"
 
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "List view"
@@ -8525,7 +8525,7 @@ msgstr "ต้องดำเนินการ"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Needs input"
-msgstr ""
+msgstr "ต้องการข้อมูล"
 
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
@@ -8547,7 +8547,7 @@ msgstr "ต้องเข้าสู่ระบบ"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Needs takeover"
-msgstr ""
+msgstr "ต้องเข้าควบคุมแทน"
 
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
@@ -8802,7 +8802,7 @@ msgstr "ยังไม่มีการใช้ชั่วโมงคอม
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "No configurable tools."
-msgstr ""
+msgstr "ไม่มีเครื่องมือที่ตั้งค่าได้"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -9286,7 +9286,7 @@ msgstr "เฉพาะบอทนี้"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Only when it contains"
-msgstr ""
+msgstr "เฉพาะเมื่อมีคำว่า"
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
@@ -9534,7 +9534,7 @@ msgstr "OTA {id}, {date}"
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-category-messages.ts
 msgid "Other"
-msgstr ""
+msgstr "อื่น ๆ"
 
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
@@ -10151,7 +10151,7 @@ msgstr "เผยแพร่ในฉบับแก้ไข {version}"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "pull request"
-msgstr ""
+msgstr "pull request"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/CloudAgentCard.tsx
@@ -10169,7 +10169,7 @@ msgstr "คำถาม, การอนุมัติ, การเข้า�
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Queued"
-msgstr ""
+msgstr "อยู่ในคิว"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
@@ -10688,7 +10688,7 @@ msgstr "นำสกิลออก"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
-msgstr ""
+msgstr "นำเงื่อนไข {condition} ออก"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Remove this saved session?"
@@ -10807,7 +10807,7 @@ msgstr "ตอบกลับถึง"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "reply"
-msgstr ""
+msgstr "การตอบกลับ"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -10829,7 +10829,7 @@ msgstr "รายงานการตรวจสอบที่ไม่มี
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "repository"
-msgstr ""
+msgstr "repository"
 
 #: packages/i18n/src/user-error.ts
 msgid "Request a new code"
@@ -11203,7 +11203,7 @@ msgstr "กำลังรัน"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Running"
-msgstr ""
+msgstr "กำลังรัน"
 
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/components/thread/special-message-card.tsx
@@ -11707,7 +11707,7 @@ msgstr "ส่งด้วย Enter"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "sender"
-msgstr ""
+msgstr "ผู้ส่ง"
 
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
@@ -12144,12 +12144,12 @@ msgstr "การสมัครใช้งานไม่ได้รับเ
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "signed"
-msgstr ""
+msgstr "ลงนาม"
 
 #: apps/web/src/pages/settings/AccountApiKeysPage.tsx
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Signed in as {email}"
-msgstr ""
+msgstr "เข้าสู่ระบบในชื่อ {email}"
 
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Signing in deletes unsent messages."
@@ -12225,7 +12225,7 @@ msgstr "ข้าม"
 
 #: packages/i18n/src/image-skip.ts
 msgid "Skip {name} for the model"
-msgstr ""
+msgstr "ข้าม {name} สำหรับโมเดล"
 
 #: apps/web/src/lib/models/localized-provider-hint.ts
 msgid "Skip or deploy key"
@@ -12424,7 +12424,7 @@ msgstr "บุคคลที่ระบุ"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "Specific sender"
-msgstr ""
+msgstr "ผู้ส่งที่ระบุ"
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -12526,7 +12526,7 @@ msgstr "เริ่มล่าช้า {count} นาที"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Starting"
-msgstr ""
+msgstr "กำลังเริ่ม"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
@@ -12609,7 +12609,7 @@ msgstr "ซับเอเจนต์"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "subject"
-msgstr ""
+msgstr "หัวเรื่อง"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -14084,7 +14084,7 @@ msgstr "ใช้ค่าเริ่มต้นของสเปซ"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Use up to {ROUTINE_EVENT_CONTAINS_MAX} words or phrases of at most {ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters each."
-msgstr ""
+msgstr "ใช้คำหรือวลีได้สูงสุด {ROUTINE_EVENT_CONTAINS_MAX} รายการ แต่ละรายการยาวไม่เกิน {ROUTINE_EVENT_PHRASE_MAX_LENGTH} อักขระ"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Use up to 512 letters, digits, _ or -."
@@ -14110,7 +14110,7 @@ msgstr "{bot} ใช้เมื่อ {when}"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "user"
-msgstr ""
+msgstr "ผู้ใช้"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "User peer"
@@ -14644,7 +14644,7 @@ msgstr "สร้างบัญชีของคุณแล้ว"
 
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Your answer"
-msgstr ""
+msgstr "คำตอบของคุณ"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

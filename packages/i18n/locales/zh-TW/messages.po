@@ -268,7 +268,7 @@ msgstr "我是 {bot}。你好 {name}。"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "{bot}, linked to {app}"
-msgstr ""
+msgstr "{bot}，已連結至 {app}"
 
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "{botCount, plural, one {Delete {name} and its # bot?} other {Delete {name} and its # bots?}}"
@@ -450,16 +450,16 @@ msgstr "{label}（選填）"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "{label} has {accepted}"
-msgstr ""
+msgstr "{label} 包含 {accepted}"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "{label} is {accepted}"
-msgstr ""
+msgstr "{label} 為 {accepted}"
 
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/RoutineList.tsx
 msgid "{label} with {words}"
-msgstr ""
+msgstr "{label}，條件：{words}"
 
 #: apps/mobile/components/inbox/unread-jump-overlay.tsx
 msgid "{label}, above"
@@ -569,7 +569,7 @@ msgstr "{name} 已停止"
 
 #: packages/i18n/src/image-skip.ts
 msgid "{name} will be skipped in future turns"
-msgstr ""
+msgstr "之後的輪次將略過 {name}"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{name}, {price} / month"
@@ -826,7 +826,7 @@ msgstr "{summary} 備援模型也失敗。"
 
 #: packages/i18n/src/routine-event.ts
 msgid "{text}; {part}"
-msgstr ""
+msgstr "{text}；{part}"
 
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "{title}, {label}"
@@ -1122,7 +1122,7 @@ msgstr "帳號"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "action"
-msgstr ""
+msgstr "動作"
 
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
@@ -1374,7 +1374,7 @@ msgstr "新增技能"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add the OAuth client's authorization server."
-msgstr ""
+msgstr "新增 OAuth 用戶端的授權伺服器。"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Add to routine"
@@ -2047,7 +2047,7 @@ msgstr "附件"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "attachments"
-msgstr ""
+msgstr "附件"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -2434,7 +2434,7 @@ msgstr "大腦標籤"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "branch"
-msgstr ""
+msgstr "分支"
 
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
@@ -2676,7 +2676,7 @@ msgstr "已取消"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Cancelled"
-msgstr ""
+msgstr "已取消"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -2764,7 +2764,7 @@ msgstr "正在修改…"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "channel"
-msgstr ""
+msgstr "頻道"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Chart failed to render: {error}"
@@ -2972,7 +2972,7 @@ msgstr "選擇 Rakazo 的使用方式"
 
 #: apps/mobile/lib/api/client-update.ts
 msgid "Choose where you installed Rakazo."
-msgstr ""
+msgstr "請選擇你安裝 Rakazo 的來源。"
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose your {home} folder, or a backup of it."
@@ -2995,7 +2995,7 @@ msgstr "指定的機器人"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "CI result"
-msgstr ""
+msgstr "CI 結果"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -4905,7 +4905,7 @@ msgstr "無法登出"
 
 #: packages/i18n/src/image-skip.ts
 msgid "Could not skip image"
-msgstr ""
+msgstr "無法略過圖片"
 
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Could not speak"
@@ -4942,7 +4942,7 @@ msgstr "無法開始通話"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 msgid "Could not stop"
-msgstr ""
+msgstr "無法停止"
 
 #: apps/mobile/components/cards/AskActions.tsx
 msgid "Could not submit answer"
@@ -5927,7 +5927,7 @@ msgstr "還沒有帳號？"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Done"
-msgstr ""
+msgstr "已完成"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -6370,7 +6370,7 @@ msgstr "匯出"
 
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Export account data"
-msgstr ""
+msgstr "匯出帳號資料"
 
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 msgid "Export data"
@@ -6412,7 +6412,7 @@ msgstr "失敗"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Failed"
-msgstr ""
+msgstr "失敗"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
@@ -6704,7 +6704,7 @@ msgstr "Git 事件"
 
 #: apps/mobile/lib/api/client-update.ts
 msgid "GitHub APK"
-msgstr ""
+msgstr "GitHub APK"
 
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
@@ -6721,7 +6721,7 @@ msgstr "前往機器人"
 
 #: apps/mobile/lib/api/client-update.ts
 msgid "Google Play"
-msgstr ""
+msgstr "Google Play"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Grant"
@@ -7078,7 +7078,7 @@ msgstr "匯入"
 
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Import account data"
-msgstr ""
+msgstr "匯入帳號資料"
 
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 #: apps/web/src/pages/shell/bots/agent-import-dialog.tsx
@@ -7317,7 +7317,7 @@ msgstr "已邀請"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "invoice, past due"
-msgstr ""
+msgstr "發票, 逾期"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Isolated"
@@ -7526,7 +7526,7 @@ msgstr "已在內文中貼上大量文字"
 #. placeholder {0}: state.detail
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: {0}"
-msgstr ""
+msgstr "上次檢查 {checkedAt}：{0}"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: changed"
@@ -7632,7 +7632,7 @@ msgstr "連結私訊"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Linked to {linkedApp}"
-msgstr ""
+msgstr "已連結至 {linkedApp}"
 
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "List view"
@@ -8532,7 +8532,7 @@ msgstr "需要處理"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Needs input"
-msgstr ""
+msgstr "需要輸入"
 
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
@@ -8554,7 +8554,7 @@ msgstr "需要登入"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Needs takeover"
-msgstr ""
+msgstr "需要接管"
 
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
@@ -8809,7 +8809,7 @@ msgstr "尚未使用電腦時數"
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "No configurable tools."
-msgstr ""
+msgstr "沒有可設定的工具。"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -9293,7 +9293,7 @@ msgstr "僅此機器人"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Only when it contains"
-msgstr ""
+msgstr "僅在包含以下內容時"
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
@@ -9541,7 +9541,7 @@ msgstr "OTA {id}，{date}"
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-category-messages.ts
 msgid "Other"
-msgstr ""
+msgstr "其他"
 
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
@@ -10158,7 +10158,7 @@ msgstr "已於第 {version} 版發布"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "pull request"
-msgstr ""
+msgstr "pull request"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/CloudAgentCard.tsx
@@ -10176,7 +10176,7 @@ msgstr "提問、核准和接管"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Queued"
-msgstr ""
+msgstr "排隊中"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
@@ -10695,7 +10695,7 @@ msgstr "移除技能"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
-msgstr ""
+msgstr "移除條件 {condition}"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Remove this saved session?"
@@ -10814,7 +10814,7 @@ msgstr "回覆對象"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "reply"
-msgstr ""
+msgstr "回覆"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -10836,7 +10836,7 @@ msgstr "回報無變化的檢查"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "repository"
-msgstr ""
+msgstr "儲存庫"
 
 #: packages/i18n/src/user-error.ts
 msgid "Request a new code"
@@ -11210,7 +11210,7 @@ msgstr "執行中"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Running"
-msgstr ""
+msgstr "執行中"
 
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/components/thread/special-message-card.tsx
@@ -11714,7 +11714,7 @@ msgstr "按 Enter 傳送"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "sender"
-msgstr ""
+msgstr "傳送者"
 
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
@@ -12151,12 +12151,12 @@ msgstr "註冊未返回工作階段"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "signed"
-msgstr ""
+msgstr "已簽署"
 
 #: apps/web/src/pages/settings/AccountApiKeysPage.tsx
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Signed in as {email}"
-msgstr ""
+msgstr "已登入為 {email}"
 
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Signing in deletes unsent messages."
@@ -12232,7 +12232,7 @@ msgstr "跳過"
 
 #: packages/i18n/src/image-skip.ts
 msgid "Skip {name} for the model"
-msgstr ""
+msgstr "讓模型略過 {name}"
 
 #: apps/web/src/lib/models/localized-provider-hint.ts
 msgid "Skip or deploy key"
@@ -12431,7 +12431,7 @@ msgstr "特定人員"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "Specific sender"
-msgstr ""
+msgstr "特定傳送者"
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -12533,7 +12533,7 @@ msgstr "延遲 {count} 分鐘開始"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
 msgid "Starting"
-msgstr ""
+msgstr "啟動中"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
@@ -12616,7 +12616,7 @@ msgstr "子代理程式"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "subject"
-msgstr ""
+msgstr "主旨"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -14091,7 +14091,7 @@ msgstr "使用空間預設模型"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Use up to {ROUTINE_EVENT_CONTAINS_MAX} words or phrases of at most {ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters each."
-msgstr ""
+msgstr "最多使用 {ROUTINE_EVENT_CONTAINS_MAX} 個字詞或片語，每個不超過 {ROUTINE_EVENT_PHRASE_MAX_LENGTH} 個字元。"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Use up to 512 letters, digits, _ or -."
@@ -14117,7 +14117,7 @@ msgstr "{bot} {when}使用過"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "user"
-msgstr ""
+msgstr "使用者"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "User peer"
@@ -14651,7 +14651,7 @@ msgstr "你的帳號已建立。"
 
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Your answer"
-msgstr ""
+msgstr "你的回答"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
