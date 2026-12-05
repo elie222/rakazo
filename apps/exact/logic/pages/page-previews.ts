@@ -49,9 +49,10 @@ function previewFile(
   page: PageDetail,
   theme: string,
   revision: number,
+  scrollPreview: boolean,
   loading: Set<PreviewFile>,
 ) {
-  const key = JSON.stringify([space, page.id, page.version, theme]);
+  const key = JSON.stringify([space, page.id, page.version, theme, scrollPreview]);
   const previous = latestPreviews.get(key);
   if (previous && (!previous.retry || previous.revision === revision)) {
     loading.add(previous);
@@ -63,6 +64,7 @@ function previewFile(
   // A partial preview stays readable while a later refresh replaces it.
   const file = drawPage(store, storage, { ...page, pageId: page.id }, theme, {
     preview: true,
+    scrollPreview,
     space,
   }).then(
     ({ file, retry }) => {
@@ -91,7 +93,7 @@ export function forgetPagePreviews() {
 
 export const pagePreviewSources: Pick<Sources, "pagePreviewFrames"> = {
   pagePreviewFrames: async (
-    [kind, id, windowName, routeId, space, rows, theme, revision],
+    [kind, id, windowName, routeId, space, rows, theme, revision, scrollPreview],
     store,
     storage,
   ) => {
@@ -163,7 +165,16 @@ export const pagePreviewSources: Pick<Sources, "pagePreviewFrames"> = {
           if (store.get(KEPT.token) !== token || store.get(KEPT.space) !== selectedSpace)
             return empty;
           try {
-            const file = await previewFile(store, storage, space, shown, theme, revision, loading);
+            const file = await previewFile(
+              store,
+              storage,
+              space,
+              shown,
+              theme,
+              revision,
+              scrollPreview,
+              loading,
+            );
             return { ...detail, file };
           } catch (error) {
             rethrowBake(error);
