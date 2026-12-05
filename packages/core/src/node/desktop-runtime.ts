@@ -659,43 +659,55 @@ function clipboardWatcherPattern(layout: DesktopLayout) {
 }
 
 // x11vnc types a character the keyboard lacks by putting it on an empty key, and keeps it there.
-// The display starts with only 19 empty keys, so one session could type 18 new letters, emoji or
-// signs, and later ones were dropped. Keys for media and power buttons mean nothing on a remote
-// desktop, so each control session empties them and the letters earlier sessions added: about 100.
-// Chromium reads some keys by their place on the keyboard whatever they hold: on the computer image
-// Copy, Paste, Cut, Favorites, Back, Forward, Home, Reload and Search act as browser commands, and
-// Screen Saver, Stop and Rewind never reach the page. Those keys get their own symbols back, so
-// x11vnc never puts a letter on them, even one an earlier session left there.
+// - The display starts with only 19 empty keys, so one session could type 18 new letters, emoji or
+//   signs, and later ones were dropped.
+// - Keys for media and power buttons mean nothing on a remote desktop, so each control session
+//   empties them and the letters earlier sessions added: about 100.
+// - These keys are kept: Chromium reads them by their place on the keyboard whatever they hold.
+//   On the computer image Copy, Paste, Cut, Favorites, Back, Forward, Home, Reload and Search act
+//   as browser commands, and Screen Saver, Stop and Rewind never reach the page.
+// - They get their own symbols back, so x11vnc never puts a letter on them, even one an earlier
+//   session left there.
 const KEYMAP_KEPT_KEYS = "141 143 145 160 164 166 167 174 176 180 181 225";
-// A Unicode keysym, 0x1000000 to 0x110ffff, by its value in `xmodmap -pk` and by its name or value
-// in `xmodmap -pke`. The control service puts a letter on a key as one.
+// A Unicode keysym, 0x1000000 to 0x110ffff. The control service puts a letter on a key as one.
+// - By its value, in `xmodmap -pk` and `xmodmap -pke`.
 const UNICODE_KEYSYM_VALUE =
   "^0x10[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$|^0x110[0-9a-f][0-9a-f][0-9a-f][0-9a-f]$";
+// - By its name, in `xmodmap -pke`.
 const UNICODE_KEYSYM_NAME = "/^U[0-9A-Fa-f]+$/";
-// A keysym that types a character, by its value in `xmodmap -pk`: one below 0xfd00 or a Unicode
-// keysym. x11vnc puts a person's letter on a key as the keysym noVNC sends, which is the old X
-// keysym for most letters beyond Latin-1 (hebrew_aleph is 0x0ce0) and the code point for Latin-1.
+// A keysym that types a character, by its value in `xmodmap -pk`:
+// - one below 0xfd00. x11vnc puts a person's letter on a key as the keysym noVNC sends: the old X
+//   keysym for most letters beyond Latin-1 (hebrew_aleph is 0x0ce0), the code point for Latin-1;
+// - or a Unicode keysym.
 const CHARACTER_KEYSYM_VALUE = `/^0x([0-9a-e][0-9a-f]|f[0-9a-c])[0-9a-f][0-9a-f]$|${UNICODE_KEYSYM_VALUE}/`;
-// Reads the keymap now (`xmodmap -pk`), the control service's record of the keys it placed letters
-// on ("<keycode> <keysym>" lines), the last control x11vnc's log, then the snapshot (`xmodmap
-// -pke`); a missing record or log reads as empty. A key is spare when the snapshot shows it with
-// nothing, media keysyms or Unicode keysyms, the last from a snapshot taken after a letter was
-// placed. A spare key is emptied only while everything on it is a letter x11vnc or the control
-// service added, or one of its own media keysyms. A layout or keymap the computer sets later can
-// put any character on a key the display started without (setxkbmap jp puts backslash and
-// underscore on 97, an ~/.Xmodmap can put U2014 there), so a character, a Unicode keysym too,
-// counts as added only on a key the record names for it, or on a key x11vnc's log names with a
-// letter it logged adding. x11vnc logs a letter the first time it adds it, with its key and the
-// keysym noVNC sent (0x01xxxxxx for one with no old X keysym), and once that it reuses an added
-// key. Only the key's own media keysyms are emptied with no such evidence.
+// Prints the xmodmap lines that empty the spare keys. It reads, in order:
+// 1. the keymap now (`xmodmap -pk`);
+// 2. the control service's record of the keys it placed letters on ("<keycode> <keysym>" lines);
+// 3. the last control x11vnc's log;
+// 4. the snapshot (`xmodmap -pke`).
+// A missing record or log reads as empty.
 const KEYMAP_SPARE_KEYS = [
   `function bare(v) { v = tolower(v); sub(/^0x0*/, "", v); return v }`,
   `BEGIN { n = split("${KEYMAP_KEPT_KEYS}", k, " "); for (i = 1; i <= n; i++) kept[k[i]] = 1;`,
+  // The keys the control service placed letters on, with each letter.
   `while ((getline line < ARGV[2]) > 0) if (split(line, f, " ") == 2 && f[1] ~ /^[0-9]+$/) placed[f[1] + 0] = bare(f[2]);`,
+  // x11vnc logs a letter the first time it adds it, with its key and the keysym noVNC sent
+  // (0x01xxxxxx for one with no old X keysym), and once that it reuses an added key.
   `while ((getline line < ARGV[3]) > 0) { if (match(line, /added missing keysym to X display: [0-9]+ 0x[0-9a-fA-F]+/)) { split(substr(line, RSTART, RLENGTH), f, " "); added[f[7] + 0] = 1; letter[bare(f[8])] = 1 } else if (match(line, /reusing added keycode [0-9]+/)) { split(substr(line, RSTART, RLENGTH), f, " "); added[f[4] + 0] = 1 } }`,
   `ARGV[2] = ""; ARGV[3] = "" }`,
+  // What each key holds now.
   `FILENAME == ARGV[1] { if ($1 ~ /^[0-9]+$/) for (i = 2; i < NF; i++) if ($i ~ /^0x/ && $i != "0x0000") { name = $(i + 1); gsub(/[()]/, "", name); held[$1] = held[$1] " " $i "=" name } next }`,
+  // A key is spare when the snapshot shows it with nothing, media keysyms or Unicode keysyms (the
+  // last from a snapshot taken after a letter was placed). A kept key gets its snapshot back.
   `/^keycode/ { if ($2 in kept) { print; next } media = " "; for (i = 4; i <= NF; i++) { if ($i ~ /^XF86/) media = media $i " "; else if ($i != "NoSymbol" && $i !~ ${UNICODE_KEYSYM_NAME} && $i !~ /${UNICODE_KEYSYM_VALUE}/) next }`,
+  // A spare key is emptied only while everything on it is one of its own media keysyms or a letter
+  // x11vnc or the control service added:
+  // - a layout or keymap the computer sets later can put any character on a key the display
+  //   started without (setxkbmap jp puts backslash and underscore on 97, an ~/.Xmodmap can put
+  //   U2014 there);
+  // - so a character, a Unicode keysym too, counts as added only on a key the record names for it,
+  //   or on a key x11vnc's log names with a letter it logged adding;
+  // - with no such evidence, only the key's own media keysyms are emptied.
   `if (!($2 in held)) next; m = split(held[$2], h, " "); for (i = 1; i <= m; i++) { split(h[i], p, "="); if (index(media, " " p[2] " ")) continue; if (p[1] !~ ${CHARACTER_KEYSYM_VALUE}) next; v = bare(p[1]); if (!(($2 in placed && placed[$2] == v) || ($2 in added && v in letter))) next } print "keycode " $2 " =" }`,
 ].join(" ");
 
