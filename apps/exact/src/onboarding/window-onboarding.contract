@@ -7,12 +7,12 @@ members App
   // is still to be made, before the chat list shows. Then the server makes that first bot.
   state welcomeEpoch = 0
   resource welcome = welcome(session.signedIn) with welcomeEpoch + modelsChanged as shape Welcome else empty()
-  derive billingSpace = session.signedIn and session.billingEnabled ? inbox.spaceId : ""
+  derive billingSpace = session.signedIn and session.billingEnabled and inbox.firstBotDue ? inbox.spaceId : ""
   resource setupBilling = billingOverview(billingSpace) with modelsChanged + signals.organizations as shape BillingSummary else empty()
   derive choosingPlan = billingSpace != "" and setupBilling.spaceId == billingSpace and setupBilling.requiresPlan
   derive billingReady = setupBilling.loaded and setupBilling.spaceId == billingSpace and not pending(setupBilling) and not failed(setupBilling)
-  derive waitingForPlan = billingSpace != "" and ((inbox.firstBotDue and not billingReady) or (pending(setupBilling) and setupBilling.spaceId != billingSpace))
-  derive planReadFailed = billingSpace != "" and inbox.firstBotDue and failed(setupBilling) and not pending(setupBilling)
+  derive waitingForPlan = billingSpace != "" and not billingReady
+  derive planReadFailed = waitingForPlan and failed(setupBilling) and not pending(setupBilling)
   derive welcoming = waitingForPlan or (welcome.loaded and (welcome.survey or choosingPlan or (welcome.model and inbox.firstBotDue)))
   action retryPlan
     refresh setupBilling

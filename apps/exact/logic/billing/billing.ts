@@ -149,15 +149,14 @@ export const billingSources: Pick<
       if (!status.canManage || !offer || (interval === "year" && !offer.yearly))
         throw new Refusal("That plan is no longer available.");
       if (!sameSession()) throw new Refusal("Your sign-in changed. Try again.");
+      if (status.access === true) return;
       const client = exactHost() === "native" ? "exact" : undefined;
-      const result = status.byokFreeUntil
-        ? await rpc(store, "billing/checkout", { client, tier, interval }, options)
-        : await rpc(
-            store,
-            "billing/selectFunding",
-            { funding: "byok", client, tier, interval },
-            options,
-          );
+      const result = await rpc(
+        store,
+        "billing/selectFunding",
+        { funding: "byok", client, tier, interval },
+        options,
+      );
       if (!sameSession()) throw new Refusal("Your sign-in changed. Try again.");
       if (result.url && !/^https?:\/\//.test(result.url))
         throw new Refusal("Could not open billing.");
