@@ -8,6 +8,11 @@ import type { MobileMessage } from "../../lib/api/mobile-types";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { ThreadColumnPadding } from "../../lib/thread/scroll/thread-edges";
 import type { ThreadListScroll } from "../../lib/thread/scroll/thread-list-scroll";
+import {
+  ThreadMediaViewportContext,
+  ThreadMediaViewportIdleCheck,
+  threadMediaViewport,
+} from "../../lib/thread/scroll/thread-media-viewport";
 import type { useThreadPaging } from "../../lib/thread/thread-paging";
 import { JumpToLatestButton } from "./thread-list-controls";
 import { ThreadScrollSurface } from "./thread-scroll-surface";
@@ -70,6 +75,26 @@ export function ThreadMessageList({
   const tokens = mobileTokens();
   const { showPinnedPage, pinnedTarget, pinnedNewerCursor, behavior, state } = scroll;
   const { jumpTarget } = scroll;
+  const { helperViewport } = scroll;
+  const mediaViewport = useMemo(
+    () => threadMediaViewport(() => helperViewport.current),
+    [helperViewport],
+  );
+  const listHandlers = showPinnedPage ? pinnedListHandlers : scroll.liveListHandlers;
+  const mediaHandlers = {
+    onLayout(event: Parameters<typeof listHandlers.onLayout>[0]) {
+      listHandlers.onLayout(event);
+      mediaViewport.requestRefresh();
+    },
+    onContentSizeChange(width: number, height: number) {
+      listHandlers.onContentSizeChange(width, height);
+      mediaViewport.requestRefresh();
+    },
+    onScroll(event: Parameters<typeof listHandlers.onScroll>[0]) {
+      listHandlers.onScroll(event);
+      mediaViewport.requestRefresh();
+    },
+  };
   const listContentStyle = useMemo(
     () => ({
       paddingBottom: headerClearance.padding,
@@ -89,72 +114,77 @@ export function ThreadMessageList({
       collapsable={false}
       style={{ flex: 1, minHeight: headerClearance.minHeight, position: "relative" }}
     >
-      {showPinnedPage ? (
-        <ThreadScrollSurface key={`pinned:${jumpTarget ?? pinnedTarget?.messageId ?? threadKey}`}>
-          <ScrollView
-            key={jumpTarget ?? pinnedTarget?.messageId ?? threadKey}
-            ref={scroll.pinnedList}
-            style={styles.list}
-            // A pinned page always shows the floating jump button (44pt, 12pt from the
-            // bottom), so its last message must be able to scroll clear of it.
-            contentContainerStyle={{
-              paddingTop: headerClearance.padding,
-              paddingBottom: bottomInset + 12 + 44 + 16,
-              ...columnPadding,
-            }}
-            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
-            maintainVisibleContentPosition={messageListPosition}
-            scrollEventThrottle={16}
-            {...pinnedListHandlers}
-          >
-            {loadEarlierControl}
-            {threadWindowMessages(visibleMessages, pinnedNewerCursor).map((message, index) =>
-              renderMessageRow(message, { enableJump: true, index }),
-            )}
-            {pinnedNewerCursor === null ? failedSendBubbles : null}
-            {errorNotice}
-            {pinnedNewerCursor === null ? (
-              workingFooter
-            ) : loadingNewer ? (
-              <ActivityIndicator color={tokens.mutedForeground} style={{ marginVertical: 12 }} />
-            ) : null}
-          </ScrollView>
-        </ThreadScrollSurface>
-      ) : (
-        <ThreadScrollSurface key={`live:${threadKey}`}>
-          <FlatList
-            key={threadKey}
-            ref={scroll.list}
-            data={liveItems}
-            inverted
-            keyExtractor={threadItemKey}
-            // This callback tracks every row input, including reply, reaction and highlight state.
-            extraData={renderMessageRow}
-            style={styles.list}
-            // On iOS a swipe down hides the keyboard, following the finger; Android keeps it open.
-            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
-            // Inverted, so the bottom padding is the visual top, clear of the transparent header.
-            contentContainerStyle={listContentStyle}
-            // Follow changes to the recovery card while already at the newest content.
-            maintainVisibleContentPosition={liveMessageListPosition}
-            scrollEventThrottle={16}
-            {...scroll.liveListHandlers}
-            ListFooterComponent={loadEarlierControl ?? undefined}
-            ListHeaderComponent={
-              <View onLayout={() => scroll.performScroll(behavior.current.onLayout())}>
-                {errorNotice}
-                {failedSendBubbles}
-                {workingFooter}
-              </View>
-            }
-            renderItem={renderItem}
-            // A screenful of the newest messages draws first and the rest follow in small
-            // batches, so opening a chat neither waits on rows off screen nor stalls behind them.
-            initialNumToRender={6}
-            maxToRenderPerBatch={4}
-          />
-        </ThreadScrollSurface>
-      )}
+      <ThreadMediaViewportIdleCheck viewport={mediaViewport} />
+      <ThreadMediaViewportContext value={mediaViewport}>
+        {showPinnedPage ? (
+          <ThreadScrollSurface key={`pinned:${jumpTarget ?? pinnedTarget?.messageId ?? threadKey}`}>
+            <ScrollView
+              key={jumpTarget ?? pinnedTarget?.messageId ?? threadKey}
+              ref={scroll.pinnedList}
+              style={styles.list}
+              // A pinned page always shows the floating jump button (44pt, 12pt from the
+              // bottom), so its last message must be able to scroll clear of it.
+              contentContainerStyle={{
+                paddingTop: headerClearance.padding,
+                paddingBottom: bottomInset + 12 + 44 + 16,
+                ...columnPadding,
+              }}
+              keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
+              maintainVisibleContentPosition={messageListPosition}
+              scrollEventThrottle={16}
+              {...pinnedListHandlers}
+              {...mediaHandlers}
+            >
+              {loadEarlierControl}
+              {threadWindowMessages(visibleMessages, pinnedNewerCursor).map((message, index) =>
+                renderMessageRow(message, { enableJump: true, index }),
+              )}
+              {pinnedNewerCursor === null ? failedSendBubbles : null}
+              {errorNotice}
+              {pinnedNewerCursor === null ? (
+                workingFooter
+              ) : loadingNewer ? (
+                <ActivityIndicator color={tokens.mutedForeground} style={{ marginVertical: 12 }} />
+              ) : null}
+            </ScrollView>
+          </ThreadScrollSurface>
+        ) : (
+          <ThreadScrollSurface key={`live:${threadKey}`}>
+            <FlatList
+              key={threadKey}
+              ref={scroll.list}
+              data={liveItems}
+              inverted
+              keyExtractor={threadItemKey}
+              // This callback tracks every row input, including reply, reaction and highlight state.
+              extraData={renderMessageRow}
+              style={styles.list}
+              // On iOS a swipe down hides the keyboard, following the finger; Android keeps it open.
+              keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
+              // Inverted, so the bottom padding is the visual top, clear of the transparent header.
+              contentContainerStyle={listContentStyle}
+              // Follow changes to the recovery card while already at the newest content.
+              maintainVisibleContentPosition={liveMessageListPosition}
+              scrollEventThrottle={16}
+              {...scroll.liveListHandlers}
+              {...mediaHandlers}
+              ListFooterComponent={loadEarlierControl ?? undefined}
+              ListHeaderComponent={
+                <View onLayout={() => scroll.performScroll(behavior.current.onLayout())}>
+                  {errorNotice}
+                  {failedSendBubbles}
+                  {workingFooter}
+                </View>
+              }
+              renderItem={renderItem}
+              // A screenful of the newest messages draws first and the rest follow in small
+              // batches, so opening a chat neither waits on rows off screen nor stalls behind them.
+              initialNumToRender={6}
+              maxToRenderPerBatch={4}
+            />
+          </ThreadScrollSurface>
+        )}
+      </ThreadMediaViewportContext>
       {showPinnedPage || state.detached ? (
         <JumpToLatestButton
           bottomInset={bottomInset}

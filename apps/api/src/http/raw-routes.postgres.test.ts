@@ -32,6 +32,8 @@ describe.skipIf(!databaseUrl)("raw routes", () => {
       sandboxProvider: "fake",
       agentRuntime: "scripted",
       wakeupDriver: "memory",
+      firstAccountSetup: true,
+      signupsEnabled: "false",
       scimBearerToken: "raw-routes-directory-token-0123456789",
       inboundEmail: { domain: "bots.rakazo.test", secret: "raw-routes-inbound-email-secret" },
       slackClientId: "raw-routes-client-id",

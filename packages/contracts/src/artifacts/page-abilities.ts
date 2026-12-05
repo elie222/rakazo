@@ -18,6 +18,16 @@ export function knownPageAbilities(values: readonly string[]): PageAbility[] {
   return PAGE_ABILITIES.filter((ability) => values.includes(ability));
 }
 
+/**
+ * The requested abilities that this release knows and the page version uses.
+ */
+export function approvedPageAbilities(
+  requested: readonly string[],
+  used: readonly string[],
+): PageAbility[] {
+  return knownPageAbilities(requested).filter((ability) => used.includes(ability));
+}
+
 /** The most a page may ask its bot in one question. */
 export const PAGE_ASK_MAX_LENGTH = 2_000;
 /** The most of an answer a page receives. */

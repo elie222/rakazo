@@ -1,6 +1,6 @@
 import type { DesktopSetup } from "@rakazo/contracts";
 import type { BrowserWindow } from "electron";
-import type { UserDeviceAccess } from "./auth/user-device.js";
+import type { UserDeviceAccess } from "./devices/user-device.js";
 import type { prepareHostComputer } from "./this-computer/host-computer.js";
 import type { StackController } from "./this-computer/local-stack.js";
 import type { DesktopUpdateController } from "./updates/auto-update.js";
@@ -12,6 +12,7 @@ export const desktop = {
   setupWindow: null,
   pageAppWindow: null,
   currentSetup: null,
+  savedServers: [] as DesktopSetup[],
   currentTargetUrl: null,
   setupError: null,
   quitting: false,
@@ -35,6 +36,8 @@ export const desktop = {
   /** In an installed page app, its one window. */
   pageAppWindow: BrowserWindow | null;
   currentSetup: DesktopSetup | null;
+  /** Servers used before the current one, most recent first, for the app menu to switch back to. */
+  savedServers: DesktopSetup[];
   currentTargetUrl: string | null;
   setupError: string | null;
   quitting: boolean;

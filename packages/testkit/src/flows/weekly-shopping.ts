@@ -151,6 +151,9 @@ export const weeklyShopping: Flow<World> = {
         { path: `freshcart-${name}`, content: readFileSync(path.join(SITE_DIR, name)) },
         computer.context,
       );
+    // A session's earlier run may have left its site running on this computer. Its own command,
+    // so the pattern cannot match the shell that runs it.
+    await runCommand(computer, "pkill -f '[f]reshcart/server[.]py'; rm -rf /tmp/freshcart");
     // Keep the store out of the bot's workspace; it is a website, not one of the person's files.
     // Start and readiness are separate commands: Boat ends a command early while a
     // background child is still attached to it.
