@@ -16,6 +16,7 @@ shape AppearanceShape
 
 shape AppearanceChoices
   color: string
+  avatarSet: string
   shape: number
   hasPhoto: bool
   colors: AppearanceColor[]
@@ -30,13 +31,15 @@ component BotAppearance
     spaceId: string
     savedValue: string
     avatarSet: string
+    keepsMatchingDefault: bool
     savedAvatar: BotAvatar
     refreshing: bool
     changed: action
   state editing = false
   state initialValue = ""
   state initialSet = ""
-  state style = "organic"
+  state style = ""
+  state followAccount = false
   state color = ""
   state shapeIndex = -1
   resource options = botAppearanceChoices(botId, savedValue, avatarSet) as shape AppearanceChoices else empty()
@@ -44,8 +47,8 @@ component BotAppearance
   mutation saved as shape Reply then afterSave
   derive busy = pending(saved) or refreshing
   derive open = editing and initialValue == savedValue and initialSet == avatarSet
-  derive styleChanged = style != (initialSet == "" ? "organic" : initialSet)
-  derive dirty = styleChanged or color != options.color or shapeIndex != options.shape
+  derive styleChanged = style != options.avatarSet
+  derive dirty = followAccount or styleChanged or color != options.color or shapeIndex != options.shape
   derive problem = match saved { case some(outcome) => outcome.error, case none => "" }
   action openEditor
     if current(options) and not options.hasPhoto and not busy
@@ -53,13 +56,17 @@ component BotAppearance
       shapeIndex = options.shape
       initialValue = savedValue
       initialSet = avatarSet
-      style = avatarSet == "" ? "organic" : avatarSet
+      style = options.avatarSet
+      followAccount = false
       editing = true
       saved = none
   action selectStyle(next: string)
     if style != next
       style = next
       shapeIndex = -1
+      followAccount = false
+  action toggleDefault
+    followAccount = not followAccount
   action selectColor(value: string)
     color = value
   action selectShape(index: number)
@@ -69,7 +76,7 @@ component BotAppearance
     saved = none
   action save
     if open and dirty and current(options) and not busy
-      send saved = saveBotAppearance(botId, spaceId, initialValue, initialSet, color, shapeIndex, (styleChanged ? style : ""))
+      send saved = saveBotAppearance(botId, spaceId, initialValue, initialSet, color, shapeIndex, (styleChanged ? style : ""), followAccount)
   action afterSave
     if problem == ""
       editing = false
@@ -92,6 +99,12 @@ component BotAppearance
           row justify-content="flex-start"
             Segments(choices=avatarStyles(), value=style, label="Icon set", enabled=(not busy), off=[],
               pick=selectStyle, testId="bot-appearance-style")
+          if keepsMatchingDefault and not styleChanged
+            row justify-content="flex-start"
+              button appearance="none" background-color=(followAccount ? "secondary" : "transparent")
+                color="foreground" min-height="control.sm" padding="0 10px" border-radius="radius.control"
+                aria-pressed=followAccount disabled=busy press=toggleDefault testId="bot-avatar-follow-default"
+                text "Use account default" font="-exact-footnote"
           text "Color" font="-exact-subheadline" font-weight=500
           row gap=4 flex-wrap="wrap" role="group" aria-label="Color"
             for option in options.colors key=option.id

@@ -475,15 +475,17 @@ export function botsRoutes(ctx: RouterContext) {
           },
         });
         if (!modelChange.ok) throw new ORPCError("BAD_REQUEST", { message: modelChange.error });
-        const thinkingLevel = input.thinkingLevel;
         if (!existing.thread) throw new IsolationError();
         const owner =
-          input.avatarSet === undefined
-            ? undefined
-            : await deps.prisma.user.findUniqueOrThrow({
+          input.avatarSet || input.followDefaultAvatarSet
+            ? await deps.prisma.user.findUniqueOrThrow({
                 where: { id: existing.userId },
                 select: { botAvatarSet: true },
-              });
+              })
+            : undefined;
+        const avatarSet = input.followDefaultAvatarSet
+          ? resolveBotAvatarSet(owner?.botAvatarSet)
+          : input.avatarSet;
         const compareAvatar =
           input.expectedColor !== undefined || input.expectedAvatarSet !== undefined;
         const updated = await commitBotUpdate({
@@ -493,7 +495,7 @@ export function botsRoutes(ctx: RouterContext) {
           threadId: existing.thread.id,
           botId: input.botId,
           emitBotUpdated:
-            botProfileLabelsChanged(input) ||
+            botProfileLabelsChanged({ ...input, avatarSet }) ||
             input.expectedSettings !== undefined ||
             input.dailyCheckIns !== undefined ||
             input.replyMode !== undefined,
@@ -513,10 +515,8 @@ export function botsRoutes(ctx: RouterContext) {
             instructions: input.instructions,
             notifyOnFinish: input.notifyOnFinish,
             color: input.color,
-            avatarSet: input.avatarSet,
-            avatarSetPinned: owner
-              ? input.avatarSet !== resolveBotAvatarSet(owner.botAvatarSet)
-              : undefined,
+            avatarSet,
+            avatarSetPinned: owner && avatarSet !== resolveBotAvatarSet(owner.botAvatarSet),
             pinned: input.pinned,
             memoryScope: input.memoryScope,
             sectionId: input.sectionId,
@@ -531,7 +531,7 @@ export function botsRoutes(ctx: RouterContext) {
                     : {}),
                 }
               : {}),
-            ...(input.thinkingLevel !== undefined ? { thinkingLevel } : {}),
+            thinkingLevel: input.thinkingLevel,
             ...(input.teamChatAmbientEnabled !== undefined
               ? { teamChatAmbientEnabled: input.teamChatAmbientEnabled }
               : {}),
