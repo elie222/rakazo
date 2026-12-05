@@ -1,5 +1,6 @@
-use PeerAttachment, PeerChat, KeptFile from "./shapes.contract"
+use ChartFrames, PeerAttachment, PeerChat, KeptFile from "./shapes.contract"
 use IconButton from "../ui/buttons.contract"
+use ChartCard from "./chart.contract"
 
 component PeerDialog
   props
@@ -14,7 +15,21 @@ component PeerDialog
     openPage: action
     viewPicture: action
     keep: action
+  inject
+    chartTheme: string
   resource peer = peerChat(kind, botId, peerId) with visit as shape PeerChat else empty()
+  state chartVisit = -1
+  state chartRows = []
+  derive chartRequests = current(peer) and peerId != "" and chartVisit == visit ? chartRows : []
+  resource frames = peerChartFrames((current(peer) ? peer.chartHistoryId : ""), chartRequests, chartTheme) as shape ChartFrames else empty()
+  mutation retried as shape bool refreshes frames
+  action chartVisible(id: string, visible: bool)
+    let rows = chartVisit == visit ? chartRows : []
+    chartVisit = visit
+    chartRows = visible ? (rows.includes(id) ? rows : rows.concat([id]).slice(-16)) : rows.filter(rowId => rowId != id)
+  action retryCharts
+    if not pending(retried)
+      send retried = retryChartRuntime()
   mutation fetched as shape KeptFile then afterFetch
   state attachment = PeerAttachment(id="", kind="", name="")
   state requestedVisit = -1
@@ -55,7 +70,7 @@ component PeerDialog
           Refusal(message=problem, testId="peer-attachment-error")
         column gap=6 overflow-y="auto" min-height=0 flex=1 testId="peer-chat-lines"
           if current(peer)
-            for line in peer.lines.filter(l => l.text != "" or l.attachments.length > 0) key=line.id
+            for line in peer.lines.filter(l => l.text != "" or l.attachments.length > 0 or l.charts.length > 0) key=line.id
               column align-self=(line.mine ? "flex-end" : "flex-start") max-width="85%" border-radius="radius.bubble"
                 background-color=(line.mine ? "secondary" : "card")
                 if line.text != ""
@@ -73,6 +88,9 @@ component PeerDialog
                     text item.name line-clamp=1 min-width=0 text-align="start"
                     if activeFetch and pending(fetched) and attachment.id == item.id
                       progress aria-label="Loading…"
+                for chart in line.charts key=chart.id
+                  ChartCard(rowId=chart.id, title=chart.name, frames=(frames.chat == peer.chartHistoryId ? frames.items : []),
+                    visible=chartVisible, retry=retryCharts)
 
 component Refusal
   props

@@ -182,16 +182,22 @@ shape PeerAttachment
   kind: string
   name: string
 
+shape PeerChartAttachment
+  id: string
+  name: string
+
 shape PeerLine
   id: string
   mine: bool
   text: string
   attachments: PeerAttachment[]
+  charts: PeerChartAttachment[]
 
 shape PeerChat
   error: string
   name: string
   lines: PeerLine[]
+  chartHistoryId: string
 
 // A sign-in a card opened in the browser: where, and what to ask about once it is back.
 shape CardSignIn
