@@ -74,7 +74,7 @@ export const productCards: MessageBlock = {
   ],
 };
 
-export const restockProductCards: MessageBlock = {
+const restockProductCards: MessageBlock = {
   kind: "products",
   items: [
     {
@@ -96,3 +96,12 @@ export const restockProductCards: MessageBlock = {
     },
   ],
 };
+
+// The gallery's restock scenario: a sold-out card with a variant beside an in-stock one.
+export const restockChat = <M>(user: (text: string) => M, bot: (blocks: MessageBlock[]) => M) => [
+  user("Can you find me a travel tumbler?"),
+  bot([
+    { kind: "text", text: "The sage tumbler is sold out. This travel mug is available." },
+    restockProductCards,
+  ]),
+];
