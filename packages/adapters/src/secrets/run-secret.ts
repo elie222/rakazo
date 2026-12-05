@@ -9,7 +9,13 @@ import {
 } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isSecretAskBlock } from "@rakazo/core";
 import type { PrismaClient, RunSecretWriter } from "@rakazo/db";
-import { runCodeKind, runLoginKind, runSecretKind, withTransactionRetry } from "@rakazo/db";
+import {
+  runCodeKind,
+  runCodeOfferKind,
+  runLoginKind,
+  runSecretKind,
+  withTransactionRetry,
+} from "@rakazo/db";
 import type { ApprovalPausedToolResult } from "../approvals/approval-effect.js";
 import {
   internalTerminatingResult,
@@ -228,13 +234,14 @@ export function createRunSecretWriter(secretStore: SecretStore): RunSecretWriter
                   },
                 });
               }
-              // A newer answer replaces a code the page has not taken yet.
+              // A newer answer replaces a code the page has not taken yet, and drops a
+              // texted code the card was offering.
               if (ask.oneTimeCode) {
                 await value.tx.secret.deleteMany({
                   where: {
                     userId: run.userId,
                     spaceId: input.spaceId,
-                    kind: runCodeKind(input.runId),
+                    kind: { in: [runCodeKind(input.runId), runCodeOfferKind(input.runId)] },
                   },
                 });
               }

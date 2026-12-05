@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { hasLab } from "@rakazo/contracts";
 import { Alert } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { dateLocaleForUi } from "../../lib/i18n/i18n";
@@ -7,22 +8,26 @@ import { useScreenQuery } from "../../lib/query/screen-query";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 
 /**
- * Bot settings → Make this a login bot: the only kind of bot a credential provider fills on.
- * Shown only where the deployment names a provider for this person.
+ * Bot settings → Make this a login bot: the only kind of bot a credential provider fills on, or
+ * texted codes are typed for. Shown where the deployment names a provider for this person, or
+ * where they turned on Texted codes in Labs.
  */
 export function LoginBotGroup({ botId }: { botId: string }) {
   const { t } = useLingui();
   // A server without these procedures shows nothing of them.
   const status = useScreenQuery(accountRpcQuery("credentialProviders/status")).data;
+  const me = useScreenQuery(accountRpcQuery("me")).data;
+  const providers = status?.available === true;
+  const available = providers || hasLab(me?.labs, "texted_codes");
   const read = rpcQuery("credentialProviders/loginBot", { botId });
-  const loginBot = useScreenQuery(read, { enabled: status?.available === true }).data;
+  const loginBot = useScreenQuery(read, { enabled: available }).data;
   const make = useSave({
     save: (_, send) => send("credentialProviders/makeLoginBot", { botId }),
     stale: [read.queryKey],
     onFailed: (error) => Alert.alert(errorText(error)),
   });
 
-  if (!status?.available || loginBot?.botId !== botId) return null;
+  if (!available || loginBot?.botId !== botId) return null;
 
   const since = loginBot.at
     ? new Date(loginBot.at).toLocaleDateString(dateLocaleForUi(), {
@@ -51,7 +56,9 @@ export function LoginBotGroup({ botId }: { botId: string }) {
           onPress={() =>
             Alert.alert(
               t`Make this a login bot`,
-              t`This turns off its shell, file-writing, desktop and image tools, and deletes the files on its computer. Credential providers then fill logins on it.`,
+              providers
+                ? t`This turns off its shell, file-writing, desktop and image tools, and deletes the files on its computer. Credential providers then fill logins on it.`
+                : t`This turns off its shell, file-writing, desktop and image tools, and deletes the files on its computer. Texted codes are then typed for it.`,
               [
                 { text: t`Cancel`, style: "cancel" },
                 {

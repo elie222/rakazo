@@ -45,6 +45,7 @@ import { ClientError } from "@rakazo/core";
 import { recordSecurityEvent } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
+import { textedCodesOn } from "../texted-codes/texted-code-gates.js";
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
 
@@ -348,7 +349,8 @@ export function credentialProviderRoutes(ctx: RouterContext) {
       }),
       makeLoginBot: authed.credentialProviders.makeLoginBot.handler(async ({ context, input }) => {
         const { actor } = context;
-        available(actor);
+        // Texted codes are typed only for a login bot, so they offer it too.
+        if (!(await textedCodesOn(deps, deps.prisma, actor.userId))) available(actor);
         const { at } = await makeStrictLoginBot(
           { ...deps, secretStore: deps.secrets },
           actor,

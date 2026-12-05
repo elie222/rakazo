@@ -3,17 +3,21 @@ import { Button, SectionHeading } from "@rakazo/ui-web";
 import { useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
+import { useLab } from "../../lib/use-lab";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { useCredentialProviders, useLoginBot, useProviderCache } from "./queries";
 
 /**
- * Bot settings → Make this a login bot: the only kind of bot a credential provider fills on.
- * Shown only where the deployment names a provider for this person.
+ * Bot settings → Make this a login bot: the only kind of bot a credential provider fills on, or
+ * texted codes are typed for. Shown where the deployment names a provider for this person, or
+ * where they turned on Texted codes in Labs.
  */
 export function LoginBotSettings({ botId }: { botId: string }) {
   const { t, i18n } = useLingui();
   const cache = useProviderCache();
-  const available = useCredentialProviders().data?.available === true;
+  const providers = useCredentialProviders().data?.available === true;
+  const textedCodes = useLab("texted_codes");
+  const available = providers || textedCodes;
   const loginBot = useLoginBot(botId, available).data;
   const [confirming, setConfirming] = useState(false);
   const queries = useSpaceQueries();
@@ -80,7 +84,11 @@ export function LoginBotSettings({ botId }: { botId: string }) {
         <ConfirmDialog
           onCancel={() => setConfirming(false)}
           title={t`Make this a login bot`}
-          description={t`This turns off its shell, file-writing, desktop and image tools, and deletes the files on its computer. Credential providers then fill logins on it.`}
+          description={
+            providers
+              ? t`This turns off its shell, file-writing, desktop and image tools, and deletes the files on its computer. Credential providers then fill logins on it.`
+              : t`This turns off its shell, file-writing, desktop and image tools, and deletes the files on its computer. Texted codes are then typed for it.`
+          }
           busy={busy}
           error={error}
           onConfirm={() => make.run()}

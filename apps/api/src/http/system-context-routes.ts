@@ -12,4 +12,5 @@ export const SYSTEM_CONTEXT_PATHS = [
   ["/api/v1/email/*", "inbound email"],
   ["/api/v1/messaging/*", "messaging webhook"],
   ["/api/v1/phone/*", "messaging webhook"],
+  ["/api/v1/texted-codes/*", "texted code relay"],
 ] as const;
