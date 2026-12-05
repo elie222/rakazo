@@ -368,6 +368,7 @@ export function createRunRuntime(
     messaging: messaging
       ? {
           ...createMessagingContextLoader(deps.prisma),
+          surface: messaging,
           chatApps: () =>
             availableChatApps(
               messaging.platforms().map((platform) => platform.provider),

@@ -271,6 +271,8 @@ export interface RunState {
    */
   pageUrlUncertain?: boolean;
   vaultUses: Set<string>;
+  /** The run shared its answer to a team chat channel, so it may end without another reply. */
+  teamChatBroadcastSent?: boolean;
   handedOff: boolean;
   terminalCheckpointComplete: boolean;
 }

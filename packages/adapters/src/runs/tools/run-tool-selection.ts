@@ -13,6 +13,11 @@ import { selectCloudAgentTools } from "../../cloud-agents/cloud-agent-tools-sele
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import { selectMemoryTools } from "../../memory/memory-tools.js";
+import {
+  BROADCAST_TEAM_CHAT_REPLY,
+  DELETE_TEAM_CHAT_MESSAGE,
+  GET_TEAM_CHAT_MESSAGE_LINK,
+} from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { filterImageReturningComputerTools } from "../../models/model-vision.js";
 import { agentConnectionTools, builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import {
@@ -45,6 +50,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "read_file",
   "read_history",
   READ_MEETING_TRANSCRIPT,
+  GET_TEAM_CHAT_MESSAGE_LINK,
   "read_email",
   "list_calendars",
   "list_calendar_events",
@@ -114,6 +120,8 @@ const BACKGROUND_DROPPED_TOOL_NAMES: ReadonlySet<string> = new Set([
   "message_agent",
   "generate_image",
   "generate_video",
+  BROADCAST_TEAM_CHAT_REPLY,
+  DELETE_TEAM_CHAT_MESSAGE,
 ]);
 
 /** Delegation stays one level deep; account settings and direct replies remain the parent's. */
@@ -127,6 +135,8 @@ export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "update_bot",
   "update_preferences",
   "feedback",
+  BROADCAST_TEAM_CHAT_REPLY,
+  DELETE_TEAM_CHAT_MESSAGE,
 ]);
 
 /** Cross-owner agent connections only exist for chat-linked bots, in turns that can talk. */
@@ -153,6 +163,12 @@ export function selectBuiltinToolsForRun(options: {
   /** A routine with its owner's computer: only OWN_PROMPT_ONLY_TOOLS. */
   ownPromptOnly?: boolean;
   meetingTranscriptsAvailable?: boolean;
+  /** What the team chat conversation this run answers in supports; absent outside one. */
+  teamChatCapabilities?: {
+    broadcastReply?: boolean;
+    messageLinks?: boolean;
+    deleteOwnMessage?: boolean;
+  };
   /** False when the bot's computer provider is unavailable (e.g. SANDBOX_PROVIDER=none). */
   computerAvailable?: boolean;
   graphicalToolsAllowed: boolean;
@@ -282,6 +298,9 @@ export function selectBuiltinToolsForRun(options: {
         !["search_history", "read_history"].includes(tool.name)) &&
       (!options.ownPromptOnly || OWN_PROMPT_ONLY_TOOLS.has(tool.name)) &&
       (options.meetingTranscriptsAvailable || tool.name !== READ_MEETING_TRANSCRIPT) &&
+      (options.teamChatCapabilities?.broadcastReply || tool.name !== BROADCAST_TEAM_CHAT_REPLY) &&
+      (options.teamChatCapabilities?.messageLinks || tool.name !== GET_TEAM_CHAT_MESSAGE_LINK) &&
+      (options.teamChatCapabilities?.deleteOwnMessage || tool.name !== DELETE_TEAM_CHAT_MESSAGE) &&
       (!options.messagingChannelRun ||
         (!SCHEDULE_TOOL_NAMES.has(tool.name) &&
           !SKILL_TOOL_NAMES.has(tool.name) &&

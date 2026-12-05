@@ -1,12 +1,18 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
+import { TEAM_CHAT_TOOL_NAMES } from "../messaging/team-chat/team-chat-tools.tool-definition.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
   selectBuiltinToolsForRun,
 } from "../runs/tools/run-tool-selection.js";
 import { describeToolActivity } from "../runtime/pi/tools/pi-runtime-tools.js";
 import { FIND_TOOL, USE_TOOL } from "./builtin.tool-definition.js";
-import { CORE_BUILTIN_TOOL_NAMES, findTools, partitionTools } from "./builtin-tool-bridge.js";
+import {
+  CORE_BUILTIN_TOOL_NAMES,
+  findTools,
+  isDeferredTool,
+  partitionTools,
+} from "./builtin-tool-bridge.js";
 
 const find = async (
   deferred: ConnectorTool[],
@@ -92,6 +98,10 @@ describe("built-in tool bridge", () => {
         "scratchpad_add",
       ]),
     );
+  });
+
+  it("lists the team-chat tools directly, since only a capable run is offered them", () => {
+    for (const name of TEAM_CHAT_TOOL_NAMES) expect(isDeferredTool(name)).toBe(false);
   });
 
   it("names only real built-ins as core", () => {

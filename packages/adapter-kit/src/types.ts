@@ -1406,6 +1406,12 @@ export interface MessagingCapabilities {
   receipt: MessagingReceipt | null;
   /** Sends image and file attachments. Absent means replies go out as text only. */
   files?: boolean;
+  /** Shows a reply inside a thread in its parent channel too. */
+  broadcastReply?: boolean;
+  /** Resolves a link that opens one message of a conversation. */
+  messageLinks?: boolean;
+  /** Deletes a message this bot posted. */
+  deleteOwnMessage?: boolean;
 }
 
 /**
@@ -1440,6 +1446,8 @@ export interface MessagingSendRequest {
   idempotencyKey?: string;
   /** A file to post as this message; only sent to platforms with the `files` capability. */
   attachment?: MessagingOutboundAttachment;
+  /** Also show this thread reply in its parent channel; needs `broadcastReply`. */
+  broadcastToChannel?: boolean;
 }
 
 /** An outbound file, already read from the artifact store. */
