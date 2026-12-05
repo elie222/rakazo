@@ -214,19 +214,19 @@ export function accountRoutes(ctx: RouterContext) {
         await billing.endTrial(context.actor);
         return billing.status(context.actor);
       }),
-      switchToYearly: authed.billing.switchToYearly.handler(async ({ context }) => {
+      switchToYearly: authed.billing.switchToYearly.handler(async ({ context, input }) => {
         const billing = requireBilling(deps);
-        await billing.switchToYearly(context.actor);
+        await billing.switchToYearly(context.actor, input?.quote);
         return billing.status(context.actor);
       }),
       changeTier: authed.billing.changeTier.handler(async ({ context, input }) => {
         const billing = requireBilling(deps);
-        await billing.changeTier(context.actor, input.tier);
+        await billing.changeTier(context.actor, input.tier, input.quote);
         return billing.status(context.actor);
       }),
       renewTrial: authed.billing.renewTrial.handler(async ({ context, input }) => {
         const billing = requireBilling(deps);
-        await billing.renewTrial(context.actor, input.tier, input.interval);
+        await billing.renewTrial(context.actor, input.tier, input.interval, input.quote);
         return billing.status(context.actor);
       }),
       claimReferral: authed.billing.claimReferral.handler(async ({ context, input }) => {

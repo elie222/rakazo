@@ -10,6 +10,7 @@ import { toolPermissionSources } from "./apps/tool-permissions.ts";
 import { sessionSources } from "./auth/session.ts";
 import { billingSources } from "./billing/billing.ts";
 import { referralSources } from "./billing/referral.ts";
+import { walletSources } from "./billing/wallet.ts";
 import { boardSources } from "./board/board.ts";
 import { agentImportSources } from "./bots/agent-import.ts";
 import { botModelSources } from "./bots/bot-model.ts";
@@ -36,6 +37,7 @@ import { connectionSources } from "./models/connection.ts";
 import { modelOptionsSources } from "./models/model-options.ts";
 import { modelsSources } from "./models/models.ts";
 import { onboardingSources } from "./onboarding/onboarding.ts";
+import { organizationModelSources } from "./organizations/model-connections.ts";
 import { organizationSources } from "./organizations/organizations.ts";
 import { pageActionSources } from "./pages/page-actions.ts";
 import { pagePreviewSources } from "./pages/page-previews.ts";
@@ -120,6 +122,7 @@ installConsoleLogger("exact");
 const sources: Sources = {
   ...sessionSources,
   ...billingSources,
+  ...walletSources,
   ...referralSources,
   ...inboxSources,
   ...inviteSources,
@@ -166,6 +169,7 @@ const sources: Sources = {
   ...calendarSignInSources,
   ...spaceSources,
   ...organizationSources,
+  ...organizationModelSources,
   ...onboardingSources,
   ...approvalSources,
   ...accountSources,

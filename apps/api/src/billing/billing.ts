@@ -1,6 +1,5 @@
 import { ORPCError } from "@orpc/server";
 import type {
-  BillingByokPlan,
   BillingPrice,
   BillingProvider,
   BillingSubscriptionSnapshot,
@@ -30,6 +29,7 @@ import type {
   BillingClient,
   BillingStatus,
   ByokInterval,
+  ByokPlanQuote,
   ByokTier,
 } from "@rakazo/contracts";
 import {
@@ -71,6 +71,7 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { applyAccessGrants, grantCreditCode } from "../auth/access-grants.js";
 import type { ScheduleLifecycleEmail } from "../email/lifecycle-email.js";
+import { createByokPlanChanger } from "./byok-plan-changes.js";
 import {
   byokTierOffers,
   byokTrialAvailable,
@@ -132,10 +133,15 @@ export interface BillingService extends ComputerSizes {
   portal(actor: Actor, client?: BillingClient): Promise<{ url: string }>;
   /** Ends the organization's trial and bills the first period now. */
   endTrial(actor: Actor): Promise<void>;
-  switchToYearly(actor: Actor): Promise<void>;
+  switchToYearly(actor: Actor, quote?: ByokPlanQuote): Promise<void>;
   /** Moves the own-key plan to another tier at the same interval, billing the difference now. */
-  changeTier(actor: Actor, tier: ByokTier): Promise<void>;
-  renewTrial(actor: Actor, tier: ByokTier, interval: ByokInterval): Promise<void>;
+  changeTier(actor: Actor, tier: ByokTier, quote?: ByokPlanQuote): Promise<void>;
+  renewTrial(
+    actor: Actor,
+    tier: ByokTier,
+    interval: ByokInterval,
+    quote?: ByokPlanQuote,
+  ): Promise<void>;
   /** Re-fetches the customer's subscription and bills the member count if it drifted. */
   sync(customerId: string): Promise<void>;
   /**
@@ -585,63 +591,13 @@ export function createBillingService(deps: {
     }
   }
 
-  /**
-   * Moves the organization's live own-key plan to the plan `target` picks for it, charging the
-   * difference now. Conflicts when there is no such plan or `target` offers no change.
-   */
-  async function changeByokPlan(
-    actor: Actor,
-    target: (from: BillingByokPlan) => BillingByokPlan | null,
-    resume = false,
-  ) {
-    if (!provider.changeByokPlan) throw new ORPCError("NOT_FOUND");
-    const { organizationId } = await managedOrganization(actor);
-    const stored = await billingAccountForOrganization(prisma, organizationId);
-    if (!stored) throw new ORPCError("NOT_FOUND", { message: "No billing account" });
-    // One change at a time, so a second owner's change is decided from the first one's result.
-    await withCheckoutLease(prisma, organizationId, async () => {
-      // Decide from the provider, not a snapshot a missed webhook may have left stale.
-      await sync(stored.customerId);
-      const account = await billingAccountForOrganization(prisma, organizationId);
-      const conflict = () => new ORPCError("CONFLICT", { message: "No own-key plan to change" });
-      const subscribed = subscribedByokPrice(account);
-      if (
-        !account?.subscriptionId ||
-        !subscribed ||
-        account.creditAmountCents ||
-        account.cancelAtPeriodEnd !== resume ||
-        // Paid up: an overdue period must not be credited against the new plan.
-        (resume
-          ? account.status !== "trialing"
-          : account.status !== "active" && account.status !== "trialing")
-      )
-        throw conflict();
-      const from = {
-        tier: subscribed.tier,
-        interval: subscribed.interval,
-        amountCents: subscribed.cents,
-      };
-      const to = target(from);
-      if (!to) throw conflict();
-      // A smaller allowance takes effect at once, so this period's computer use must already fit it;
-      // otherwise an upgrade could buy a period's hours and a downgrade refund almost all of it.
-      const allowanceCents = BYOK_TIERS[to.tier].computerAllowanceCents;
-      if (allowanceCents < BYOK_TIERS[from.tier].computerAllowanceCents && deps.sandbox) {
-        const allowance = await sandboxAllowance({ prisma, sandbox: deps.sandbox }, organizationId);
-        if (allowance && allowance.usedMicros > (allowanceCents * MICROS_PER_DOLLAR) / 100)
-          throw new ORPCError("CONFLICT", {
-            message: "This month's computer use is more than the smaller plan includes",
-          });
-      }
-      const changed = await provider.changeByokPlan!(account.customerId, account.subscriptionId, {
-        from,
-        to,
-        resume,
-      });
-      await sync(account.customerId);
-      if (!changed) throw conflict();
-    });
-  }
+  const changeByokPlan = createByokPlanChanger({
+    prisma,
+    provider,
+    sandbox: deps.sandbox,
+    managedOrganization,
+    sync,
+  });
 
   return {
     modelCreditsEnabled: modelCredits,
@@ -804,9 +760,15 @@ export function createBillingService(deps: {
           byokInterval: free ? "month" : (subscribed?.interval ?? "month"),
           byokAnnualPriceCents: byokTierPriceCents(tier, "year"),
           byokTier: tier,
+          ...(isOwner &&
+            provider.changeByokPlan && {
+              canChangeByokPlan: true as const,
+              canRenewByokTrial: true as const,
+            }),
           ...(offers.length ? { byokTiers: offers } : {}),
           byokFreeUntil: freeUntil?.toISOString() ?? null,
           canManage: isOwner,
+          ...(isOwner && provider.endTrial && { canEndTrial: true as const }),
           trialAvailable:
             BYOK_TIERS.standard.monthlyPriceCents !== null &&
             byokTrialAvailable(account, credits, hadTrial),
@@ -857,6 +819,7 @@ export function createBillingService(deps: {
       return {
         access: hasBillingAccess(status),
         canManage: isOwner,
+        ...(isOwner && provider.endTrial && { canEndTrial: true as const }),
         trialAvailable: !account?.subscribedAt && !hadTrial,
         trialDays: days,
         state: (status ?? "none") as BillingStatus["state"],
@@ -937,16 +900,19 @@ export function createBillingService(deps: {
       await sync(account.customerId);
     },
 
-    async switchToYearly(actor) {
-      await changeByokPlan(actor, yearlyPlan);
+    async switchToYearly(actor, quote) {
+      await changeByokPlan(actor, yearlyPlan, { quote });
     },
 
-    async changeTier(actor, tier) {
-      await changeByokPlan(actor, (from) => planAtTier(from, tier));
+    async changeTier(actor, tier, quote) {
+      await changeByokPlan(actor, (from) => planAtTier(from, tier), { quote });
     },
 
-    async renewTrial(actor, tier, interval) {
-      await changeByokPlan(actor, (from) => renewedPlan(from, tier, interval), true);
+    async renewTrial(actor, tier, interval, quote) {
+      await changeByokPlan(actor, (from) => renewedPlan(from, tier, interval), {
+        resume: true,
+        quote,
+      });
     },
 
     // Each billing event fixes missed seat counts; a failed update fails it, so it is redelivered.

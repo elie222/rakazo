@@ -57,6 +57,7 @@ component ConnectionBody
   state headerDrafts: HeaderDraft[] = []
   state nextHeaderId = 0
   state probeRevision = 0
+  state headerRevision = 0
   state baseUrlDraft = ""
   state baseUrlEdited = false
   state modelDraft = ""
@@ -75,6 +76,7 @@ component ConnectionBody
   state loginId = ""
   state code = ""
   state probeAsked = ""
+  state previousSuggestion = ""
   mutation connected as shape Connected refreshes form then afterConnect
   mutation probed as shape Probe
   mutation started as shape SignInStart then afterStart
@@ -86,7 +88,7 @@ component ConnectionBody
   derive endpointReady = current(endpoint)
   derive usesPreset = endpoint.preset
   derive offersAdvanced = endpointReady and (not usesPreset or form.credentialId != "" or protocolDraft != "")
-  derive suggestedModel = match first(found) { case some(m) => m, case none => "" }
+  derive suggestedModel = match first(found) { case some(m) => m, case none => previousSuggestion }
   derive modelId = modelEdited ? modelDraft : (form.modelId != "" or typingModel ? form.modelId : suggestedModel)
   derive retention = retentionEdited ? retentionDraft : form.retentionOn
   derive probe = match probed { case some(p) => p, case none => Probe(asked="", models=[], error="") }
@@ -96,9 +98,9 @@ component ConnectionBody
   derive editingHeaders = headersFor == headerScope
   derive savedHeaders = baseUrl.trim() == form.baseUrl.trim() ? form.headerNames : []
   derive headerRows = editingHeaders ? headerDrafts.map(h => ModelHeaderInput(name=h.name, value=h.value)) : []
-  resource headerValidation = validateModelHeaders(headerRows, probeRevision) as shape ModelHeaderValidation else empty()
+  resource headerValidation = validateModelHeaders(headerRows, headerRevision) as shape ModelHeaderValidation else empty()
   derive headersReady = current(headerValidation) and headerValidation.ready
-  derive showHeaderError = headerValidation.revision == probeRevision and headerValidation.error != ""
+  derive showHeaderError = headerValidation.revision == headerRevision and headerValidation.error != ""
   derive probeKey = `${providerKey}:${credentialId}:${probeRevision}`
   derive found = probe.asked == probeKey ? probe.models : []
   derive start = match started { case some(r) => r, case none => SignInStart(error="", loginId="", mode="", url="", userCode="", expires=0) }
@@ -117,6 +119,7 @@ component ConnectionBody
   derive regionShown = routingEdited.includes("|region|") ? region : form.region
 
   action editKey(v: string)
+    previousSuggestion = suggestedModel
     apiKey = v
     probeRevision = probeRevision + 1
     notice = ""
@@ -126,6 +129,8 @@ component ConnectionBody
       apiKey = ""
       headersFor = ""
       headerDrafts = []
+      headerRevision = headerRevision + 1
+    previousSuggestion = ""
     baseUrlDraft = v
     baseUrlEdited = true
     probeRevision = probeRevision + 1
@@ -133,33 +138,41 @@ component ConnectionBody
   action toggleAdvanced
     showAdvanced = not showAdvanced
   action editProtocol(value: string)
+    previousSuggestion = ""
     protocolDraft = value
     probeRevision = probeRevision + 1
     notice = ""
   action replaceHeaders
-    notice = ""
     headersFor = headerScope
-    headerDrafts = savedHeaders.length > 0 ? savedHeaders.map((name, i) => HeaderDraft(id=i, name=name, value="")) : [HeaderDraft(id=0, name="", value="")]
-    nextHeaderId = max(1, savedHeaders.length)
-    probeRevision = probeRevision + 1
+    headerDrafts = savedHeaders.map((name, i) => HeaderDraft(id=i, name=name, value=""))
+    nextHeaderId = savedHeaders.length
+    headersChanged()
   action abandonHeaders
     headersFor = ""
     headerDrafts = []
-    probeRevision = probeRevision + 1
+    headersChanged()
   action addHeader
-    if headerDrafts.length < 8
-      headerDrafts = headerDrafts.concat([HeaderDraft(id=nextHeaderId, name="", value="")])
-      nextHeaderId = nextHeaderId + 1
-      probeRevision = probeRevision + 1
+    let drafts = editingHeaders ? headerDrafts : []
+    let id = editingHeaders ? nextHeaderId : 0
+    if drafts.length < 8
+      headersFor = headerScope
+      headerDrafts = drafts.concat([HeaderDraft(id=id, name="", value="")])
+      nextHeaderId = id + 1
+      headersChanged()
   action removeHeader(id: number)
     if not busy
       headerDrafts = headerDrafts.filter(h => h.id != id)
-      probeRevision = probeRevision + 1
+      headersChanged()
   action editHeaderName(id: number, name: string)
     headerDrafts = headerDrafts.map(h => h.id == id ? HeaderDraft(id=h.id, name=name, value=h.value) : h)
-    probeRevision = probeRevision + 1
+    headersChanged()
   action editHeaderValue(id: number, value: string)
     headerDrafts = headerDrafts.map(h => h.id == id ? HeaderDraft(id=h.id, name=h.name, value=value) : h)
+    headersChanged()
+  action headersChanged
+    notice = ""
+    previousSuggestion = ""
+    headerRevision = headerRevision + 1
     probeRevision = probeRevision + 1
   action editModel(v: string)
     modelDraft = v
@@ -326,8 +339,12 @@ component ConnectionBody
                 for name, i in savedHeaders key=name
                   SettingsRow(label=name, first=(i == 0))
                     SettingsValue(value="Saved", testId=`connection-header-saved-${i}`)
-                ActionRow(label=(savedHeaders.length > 0 ? "Replace headers" : "Add header"), destructive=false,
-                  busy=busy, first=(savedHeaders.length == 0), press=replaceHeaders, testId="connection-header-edit")
+                if savedHeaders.length > 0
+                  ActionRow(label="Replace headers", destructive=false, busy=busy, first=false, press=replaceHeaders,
+                    testId="connection-header-edit")
+                else
+                  ActionRow(label="Add header", destructive=false, busy=busy, first=true, press=addHeader,
+                    testId="connection-header-edit")
           ChoiceMenu(menuId="compatible-models", label="Model",
             choices=found.map(m => Choice(key=m, title=m)).concat([Choice(key="\n", title="Other model…")]),
             selected=modelId, pick=pickModel, testId="compatible-model")

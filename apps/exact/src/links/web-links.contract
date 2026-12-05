@@ -1,7 +1,8 @@
 use visiblePanes from "../settings/settings.contract"
 
 // The settings pane a web `?settings=` section opens, or the chats for none.
-fn settingsLink(section: string, space: string, billing: bool): string = section == "" ? "/" : section == "space" and space != "" ? path("spaceSettings", space) : section == "confirmations" ? path("settingsPane", "approvals") : visiblePanes(billing).map(p => p.id).includes(section) ? path("settingsPane", section) : "/settings"
+// The Wallet pane checks its provider after the account profile loads.
+fn settingsLink(section: string, space: string, billing: bool): string = section == "" ? "/" : section == "space" and space != "" ? path("spaceSettings", space) : section == "confirmations" ? path("settingsPane", "approvals") : visiblePanes(billing, true).map(p => p.id).includes(section) ? path("settingsPane", section) : "/settings"
 
 members App
   // A link in the web's shape (`/app/<bot>`, `/app/g/<group>`, `/app?settings=<section>`, each
