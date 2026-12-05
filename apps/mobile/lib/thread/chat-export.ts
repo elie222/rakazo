@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { useRef, useState } from "react";
 import { Alert } from "react-native";
 import { errorText } from "../api/user-error";
 import { useSave } from "../query/query";
@@ -33,20 +34,35 @@ async function shareChatExport(fileName: string, markdown: string): Promise<void
 /** Exports a bot or group chat as Markdown and opens the share sheet to save or send it. */
 export function useChatExport(target: ChatExportTarget, settingsTarget?: SettingsTarget) {
   const { t } = useLingui();
+  // Through the share sheet too, which opens after the request has finished.
+  const sharing = useRef(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const exporting = useSave({
     target: settingsTarget,
     save: (_, send) => send("threads/exportMarkdown", target),
     // Runs only while this screen and session are still the ones the export was asked from.
-    onSaved: ({ fileName, markdown }) => shareChatExport(fileName, markdown).catch(failed),
+    onSaved: ({ fileName, markdown }) => {
+      sharing.current = true;
+      setShareOpen(true);
+      return shareChatExport(fileName, markdown)
+        .catch(failed)
+        .finally(() => {
+          sharing.current = false;
+          setShareOpen(false);
+        });
+    },
     onFailed: (error) => failed(error),
   });
   // A too-long chat keeps the server's own message.
   function failed(error: unknown) {
     Alert.alert(t`Could not export chat`, errorText(error, t`Try again.`));
   }
+  const pending = exporting.pending || shareOpen;
   return {
-    label: exporting.pending ? t`Exporting chat…` : t`Export chat`,
-    pending: exporting.pending,
-    run: () => exporting.run(undefined),
+    label: pending ? t`Exporting chat…` : t`Export chat`,
+    pending,
+    run: () => {
+      if (!sharing.current) exporting.run(undefined);
+    },
   };
 }
