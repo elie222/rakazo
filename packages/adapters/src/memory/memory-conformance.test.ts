@@ -68,6 +68,12 @@ const fixtures: Record<MemoryProviderId, MemoryConformanceFixture> = {
     credentials: key,
     elsewhere: {},
   },
+  mnemosyne: {
+    settings: { endpoint: `${PUBLIC_SERVER}/mcp` },
+    credentials: { token: "test-memory-token" },
+    selfHosted: (server) => ({ endpoint: `${server}/mcp` }),
+    elsewhere: { endpoint: `${OTHER_SERVER}/mcp`, recallBanks: "other-bank" },
+  },
 };
 
 /** DNS answers for the suite: the rebound name is private, every other name public. */

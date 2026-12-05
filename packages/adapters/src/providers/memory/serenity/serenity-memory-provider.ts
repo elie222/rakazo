@@ -9,35 +9,31 @@ import type {
   SemanticMemoryResult,
   SemanticMemorySaveRequest,
 } from "@rakazo/adapter-kit";
+import {
+  classifySerenityConnectionSettings,
+  MemoryProviderPrivateEndpointRequiredError,
+  requiredValue,
+  serenityRequiresPrivateEndpoint,
+} from "../../../memory/mcp-memory-endpoint.js";
+
+export {
+  classifySerenityConnectionSettings,
+  MemoryProviderPrivateEndpointRequiredError,
+  serenityRequiresPrivateEndpoint,
+};
+
 import { egressRefused } from "../../../network/network-address.js";
 import type { SerenityConnectionConfig, SerenityNetworkDependencies } from "./serenity-client.js";
 import {
-  classifySerenityEndpointTrust,
   forgetSerenity,
   normalizeSerenityEndpoint,
   parseSerenityEndpoint,
   probeSerenity,
   recallSerenity,
   rememberSerenity,
-  serenityEndpointRequiresPrivateEndpoint,
 } from "./serenity-client.js";
 
 export const SERENITY_PROVIDER_ID = "serenity";
-
-/** Thrown when prepare would probe a private endpoint without operator authorization. */
-export class MemoryProviderPrivateEndpointRequiredError extends Error {
-  readonly code = "PRIVATE_ENDPOINT_REQUIRED" as const;
-  constructor(message = "This memory provider endpoint requires operator authorization.") {
-    super(message);
-    this.name = "MemoryProviderPrivateEndpointRequiredError";
-  }
-}
-
-function requiredValue(values: Record<string, string>, key: string): string {
-  const value = values[key]?.trim();
-  if (!value) throw new Error(`${key} is required`);
-  return value;
-}
 
 function parseBooleanSetting(value: string | undefined, defaultValue: boolean): boolean {
   if (value === undefined || value === "") return defaultValue;
@@ -65,34 +61,6 @@ function parseSerenityConnection(
     brainLabel: settings.brainLabel?.trim() ?? "",
     allowWrites: parseBooleanSetting(settings.allowWrites, false),
   };
-}
-
-export function serenityRequiresPrivateEndpoint(settings: Record<string, string>): boolean {
-  if (settings.endpointTrust === "private") return true;
-  const endpoint = settings.endpoint?.trim();
-  if (!endpoint) return false;
-  try {
-    return serenityEndpointRequiresPrivateEndpoint(normalizeSerenityEndpoint(endpoint));
-  } catch {
-    return false;
-  }
-}
-
-/**
- * DNS/trust classification without probing. Callers must enforce operator
- * authorization on the result before any credentialed Serenity request.
- */
-export async function classifySerenityConnectionSettings(
-  settings: Record<string, string>,
-  network?: SerenityNetworkDependencies,
-): Promise<Record<string, string>> {
-  const endpoint = normalizeSerenityEndpoint(requiredValue(settings, "endpoint"));
-  parseSerenityEndpoint(endpoint);
-  const endpointTrust = await classifySerenityEndpointTrust(endpoint, network?.resolveHostname);
-  const classified: Record<string, string> = { ...settings, endpoint };
-  if (endpointTrust === "private") classified.endpointTrust = "private";
-  else delete classified.endpointTrust;
-  return classified;
 }
 
 export async function prepareSerenityConnection(
