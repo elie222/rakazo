@@ -80,6 +80,7 @@ import { fleetPrepareDeps } from "../turn/run-model.js";
 import { refusal } from "../turn/tool-refusal.js";
 import { BUILTIN_AGENT_TOOL_NAMES, FLEET_WRITE_TOOL_NAMES_SET } from "./run-tool-selection.js";
 import { holdSharedPageSave } from "./run-tools-pages.js";
+import { prepareFileShare } from "./run-tools-space-files.js";
 import { scheduleCreateRefusal, scheduleUpdatePreview } from "./run-tools-tasks.js";
 import { USER_COMPUTER_TOOLS } from "./run-tools-user-computer.js";
 
@@ -617,6 +618,10 @@ export async function prepareToolRequest(
     const refused = await holdSharedPageSave(ctx, request);
     if (refused) return refused;
     args = request.args;
+  }
+  if (name === "share_file_link") {
+    const refused = await prepareFileShare(ctx, request);
+    if (refused) return refused;
   }
   if (name === "update_bot" && !argumentGiven(args.bot_id)) {
     const refused = await prepareOwnBotUpdate(ctx, request);

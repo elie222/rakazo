@@ -589,6 +589,16 @@ function LayoutContent() {
                         }}
                       />
                       <Stack.Screen
+                        name="(files)/file-share"
+                        options={{
+                          headerShown: false,
+                          presentation: "formSheet",
+                          sheetAllowedDetents: [0.6, 1],
+                          sheetGrabberVisible: true,
+                          contentStyle: { backgroundColor: native.groupedPage },
+                        }}
+                      />
+                      <Stack.Screen
                         name="page-share"
                         options={{
                           title: t`Share`,

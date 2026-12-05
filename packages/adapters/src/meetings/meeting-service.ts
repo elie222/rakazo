@@ -12,7 +12,13 @@ import type { Actor } from "@rakazo/contracts";
 import { MeetingPlatformSchema, MeetingStatusSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { LeaseHeldError, runAsSystem, runAsSystemInTransaction, withLease } from "@rakazo/db";
+import {
+  deleteArtifactShareSecrets,
+  LeaseHeldError,
+  runAsSystem,
+  runAsSystemInTransaction,
+  withLease,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { parseMeetingUrl } from "./meeting-link.js";
 import { meetingTranscriptArtifact, readMeetingTurns } from "./meeting-transcript.js";
@@ -255,6 +261,10 @@ export class MeetingService {
         data: { transcript: null, status: "ended" },
       });
       if (!count) return false;
+      // A transcript shared by link stops being served with it; its sealed token row goes too.
+      await deleteArtifactShareSecrets(tx, {
+        rootArtifact: { is: { spaceId: row.spaceId, meetingSessionId: row.id } },
+      });
       const deleted = await tx.artifact.deleteMany({
         where: { spaceId: row.spaceId, meetingSessionId: row.id },
       });

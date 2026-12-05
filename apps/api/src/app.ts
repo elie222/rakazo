@@ -123,6 +123,7 @@ import { localSignupAdmitter, mountLocalComputerHost } from "./computers/local-s
 import { mountScreenTarget } from "./computers/screen-proxy.js";
 import { storeInboundAttachment } from "./content/artifacts.js";
 import { mountPageAppRoutes } from "./content/page-app-routes.js";
+import { mountSharedFiles } from "./content/shared-files.js";
 import { mountSharedPages } from "./content/shared-pages.js";
 import { apiEmail, emailErrorLogger } from "./email/email.js";
 import { mountEmailInboundRoute } from "./email/email-inbound.js";
@@ -556,6 +557,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       memoryProviders,
       home,
       artifacts,
+      webOrigin: env.webOrigin,
       secretStore: secrets,
       secretHttp: remoteConnectors,
       notifications,
@@ -804,6 +806,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   mountScriptAssets(app);
   mountBotAvatarFiles(app, prisma, async (request) => (await readSession(request, true))?.user.id);
   mountSharedPages(app, { prisma, artifacts }, requestClientIp);
+  mountSharedFiles(app, { prisma, artifacts }, requestClientIp);
   mountPageAppRoutes(app, { ...routerDeps, sessionActor }, requestClientIp);
   const auditAuthResponse = createAuthResponseAudit();
   for (const [path, reason] of SYSTEM_CONTEXT_PATHS) {

@@ -518,6 +518,11 @@ export function userTurnInstructions(parts: {
     ),
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
+      "open_space_file",
+      "To work with a file another bot or person put in this Space, find it with list_space_files and copy it to your computer with open_space_file. To give someone a file outside the app, make a download link with share_file_link and send them the url.",
+    ),
+    offeredBuiltinClause(
+      parts.disabledBuiltinTools,
       "add_mcp_server",
       "When the user asks you to add or connect an MCP server (and gives you its details), use add_mcp_server. When add_mcp_server posts an approval card, end with one short sentence asking the user to approve it. You will be told when they connect it.",
     ),

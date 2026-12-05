@@ -70,6 +70,7 @@ import { isExternalLoginValueText } from "./external-login-value.js";
 export const CODE_CAPABLE_TOOLS = [
   "shell",
   "write_file",
+  "open_space_file",
   "render_plot",
   "computer_act",
   "computer_observe",
@@ -96,6 +97,9 @@ export const NOT_CODE_CAPABLE_TOOLS: ReadonlySet<string> = new Set([
   "browser_snapshot",
   "browser_act",
   "list_files",
+  "list_space_files",
+  "share_file_link",
+  "stop_file_link",
   "read_file",
   "attach_file",
   "request_takeover",
