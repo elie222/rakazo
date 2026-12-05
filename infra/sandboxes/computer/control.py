@@ -615,23 +615,32 @@ def typing_runs(piece, keys, shadowed):
     return runs
 
 
+# The bot's typing commands. xdotool reads the text to type from stdin ("--file -").
+XDOTOOL_TYPE = ("xdotool", "type", "--clearmodifiers", "--file", "-")
+XDOTOOL_KEY = ("xdotool", "key", "--clearmodifiers")
+
+
 def run_type_argv(argv, display, env):
     """Type with every character's key already on the keymap, so xdotool remaps nothing."""
     deadline = time.monotonic() + CONTROL_TIMEOUT_SEC
     text = argv[6]
-    # Built here, not from the request: only the text comes from it, always after "--".
-    xdotool = ["env", f"DISPLAY={display}", "xdotool"]
 
-    def run_xdotool(command):
+    def run_xdotool(command, stdin=None):
         try:
-            result = subprocess.run(command, env=env, timeout=max(0.1, deadline - time.monotonic()))
+            result = subprocess.run(
+                command,
+                env=env,
+                input=None if stdin is None else stdin.encode("utf-8"),
+                timeout=max(0.1, deadline - time.monotonic()),
+            )
         except subprocess.TimeoutExpired as error:
             raise RuntimeError("computer action timed out") from error
         if result.returncode:
             raise RuntimeError("computer action failed")
 
     def type_piece(piece):
-        run_xdotool([*xdotool, "type", "--clearmodifiers", "--", piece])
+        # The text goes in on stdin, never on the command line, which is fixed; env sets DISPLAY.
+        run_xdotool([*XDOTOOL_TYPE], piece)
 
     if all(ord(char) < 0x80 for char in text):
         # Every character is on the keyboard: the keymap is neither read nor changed.
@@ -655,7 +664,7 @@ def run_type_argv(argv, display, env):
                 time.sleep(KEYMAP_SETTLE_SEC)
             for kind, value in typing_runs(piece, keys, shadowed):
                 if kind == "key":
-                    run_xdotool([*xdotool, "key", "--clearmodifiers", *map(str, value)])
+                    run_xdotool([*XDOTOOL_KEY, *map(str, value)])
                 else:
                     type_piece(value)
             typed += len(piece)
