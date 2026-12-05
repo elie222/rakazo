@@ -8,6 +8,7 @@ import {
   isPeerReceiptBlocks,
   isQuestionAskBlock,
   isSecretAskBlock,
+  MAX_RPC_RESPONSE_BYTES,
   productTextLines,
   resolveAskChoice,
 } from "@rakazo/core";
@@ -239,7 +240,7 @@ export async function exportChat(prisma: PrismaClient, spaceId: string, target: 
       })
     ).map((bot) => [bot.id, bot.name]),
   );
-  return {
+  const file = {
     fileName: chatExportFileName(title),
     markdown: chatMarkdown(
       title,
@@ -248,4 +249,9 @@ export async function exportChat(prisma: PrismaClient, spaceId: string, target: 
         (botId ? names.get(botId) : undefined) ?? (target.kind === "bot" ? title : undefined),
     ),
   };
+  // Measured as the RPC body carries it: JSON escapes grow the Markdown past its own byte length.
+  if (Buffer.byteLength(JSON.stringify({ json: file })) > MAX_RPC_RESPONSE_BYTES) {
+    throw new ChatTooLongError();
+  }
+  return file;
 }
