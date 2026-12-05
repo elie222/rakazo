@@ -7,6 +7,7 @@ use PictureRow, FileRow from "./attachments.contract"
 use VideoAttachment, VideoPreview from "./video-attachment.contract"
 use DraftCard, HelperCard, CloudCard, UndoCard, ConnectCard, PeerChip, SetupCard from "./rich-cards.contract"
 use Avatar from "../ui/avatar.contract"
+use KeyIcon from "../ui/icons.contract"
 use MessageQuotes from "./quote-selection.contract"
 use McpAppCard from "./mcp-app-card.contract"
 use ChartCard from "./chart.contract"
@@ -66,6 +67,7 @@ component Message
     signing: string
     signIn: action
     openPeer: action
+    openWebhook: action
   view
     column padding="2px 20px" align-items="center" background-color=(marked ? "accent" : "transparent")
       testId=(marked ? "marked-row" : "")
@@ -101,8 +103,12 @@ component Message
                 text row.text margin="8px 14px" white-space="pre-wrap" overflow-wrap="break-word"
                   color="chat-user-foreground" user-select="text" selectionchange=selectQuote testId=`message-${row.id}`
         else if row.kind == "note"
-          text row.text align-self="center" margin="4px 0" font="-exact-footnote" color="muted-foreground"
-            text-align="center" testId=`message-${row.id}`
+          row align-self="center" align-items="center" justify-content="center" gap=4 margin="4px 0" max-width="100%"
+            text row.text min-width=0 font="-exact-footnote" color="muted-foreground" text-align="center" testId=`message-${row.id}`
+            if row.webhookBotId != ""
+              button press=openWebhook(row.webhookBotId) appearance="none" min-width="control.sm" min-height="control.sm" flex-shrink=0
+                display="flex" align-items="center" justify-content="center" background-color="transparent" aria-label="Show webhook key" testId=`webhook-key-${row.id}`
+                KeyIcon(size=14, ink="muted-foreground")
         else if row.kind == "peer"
           PeerChip(row=row, openPeer=openPeer)
         else if row.kind == "draft" or row.kind == "helper" or row.kind == "cloud" or row.kind == "undo" or row.kind == "connect" or row.kind == "server" or row.kind == "setup" or row.kind == "computer"

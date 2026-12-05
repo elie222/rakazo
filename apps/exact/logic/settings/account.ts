@@ -1,4 +1,5 @@
 import type { AccountSecurity } from "@rakazo/contracts";
+import { identityConfirmationProviders } from "@rakazo/contracts/auth";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@rakazo/core/password-policy";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources } from "../../app.contract.d.ts";
@@ -47,6 +48,15 @@ export async function readAccountSecurity(
     if (error instanceof ApiError && error.status === 404) return LEGACY_SECURITY;
     throw error;
   }
+}
+
+export function identityConfirmationMethods(security: AccountSecurity) {
+  const password = security.hasPassword;
+  return {
+    password,
+    emailCode: !password && security.emailDeletion,
+    signIn: !password && identityConfirmationProviders(security).length > 0,
+  };
 }
 
 /** How a deletion is confirmed: the password, a code sent by email, nothing after a fresh SSO sign-in, or "" when only another client can confirm it. */

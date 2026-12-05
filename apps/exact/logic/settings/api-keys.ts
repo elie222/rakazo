@@ -1,12 +1,9 @@
-import {
-  identityConfirmationProviders,
-  isIdentityConfirmationRequired,
-} from "@rakazo/contracts/auth";
+import { isIdentityConfirmationRequired } from "@rakazo/contracts/auth";
 import { API_KEY_NAME_LIMIT } from "@rakazo/contracts/bot-access";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { ApiError, auth, KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
-import { readAccountSecurity } from "./account.ts";
+import { identityConfirmationMethods, readAccountSecurity } from "./account.ts";
 
 const LAST_USED = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 const NO_CONFIRMATION: Result<"createAccountKey">["confirm"] = {
@@ -108,12 +105,8 @@ export const apiKeySources: Pick<
           rpc(store, "me", undefined, request),
         ]);
         checkSession(store, request);
-        confirm = {
-          accountId: account.userId,
-          password: security.hasPassword,
-          emailCode: !security.hasPassword && security.emailDeletion,
-          browser: !security.hasPassword && identityConfirmationProviders(security).length > 0,
-        };
+        const { password, emailCode, signIn } = identityConfirmationMethods(security);
+        confirm = { accountId: account.userId, password, emailCode, browser: signIn };
         if (!confirm.password && !confirm.emailCode && !confirm.browser)
           throw new Refusal("Could not confirm your identity.");
       }

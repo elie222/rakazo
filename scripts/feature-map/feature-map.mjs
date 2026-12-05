@@ -272,6 +272,7 @@ export const areas = [
         mobile: ["thread"],
         exact: [
           "src/thread/cards.contract",
+          "src/thread/routine-chat-webhook.contract",
           "src/thread/rich-cards.contract",
           "src/thread/page-card.contract",
           "src/thread/computer-request.contract",
@@ -279,7 +280,7 @@ export const areas = [
           "src/thread/mcp-app-card.contract",
         ],
         status: "partial",
-        gap: "Drafts, helpers, cloud agents, undo, app and MCP server connections, computer requests, routine and onboarding rows, interactive charts, MCP app views, and live page previews are drawn. A webhook routine's key remains.",
+        gap: "Drafts, helpers, cloud agents, undo, app and MCP server connections, computer requests, routine and onboarding rows, interactive charts, MCP app views, and live page previews with desktop scrolling are drawn. Webhook routine rows can reveal their key.",
       },
       {
         id: "message-actions",
