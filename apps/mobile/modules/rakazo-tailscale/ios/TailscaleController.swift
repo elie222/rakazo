@@ -42,7 +42,11 @@ final class TailscaleController: @unchecked Sendable {
     hostname = TailnetNode.hostname()
     NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
       self?.front?.resume()
-      self?.queue.async { self?.refresh() }
+      self?.queue.async {
+        guard let self else { return }
+        // A launch before the phone's first unlock can't read the device's keys; try again.
+        if self.enabled && self.node == nil && Self.isSupported { self.startNode() } else { self.refresh() }
+      }
     }
     guard Self.isSupported else { return }
     installRouting()
@@ -79,7 +83,10 @@ final class TailscaleController: @unchecked Sendable {
       TailnetNode.setLogUpload(on)
       if self.node != nil {
         self.closeNode(announce: false)
-        try self.startNodeOrThrow()
+        do { try self.startNodeOrThrow() } catch {
+          self.emit()
+          throw error
+        }
       }
       return self.describe()
     }
@@ -88,8 +95,11 @@ final class TailscaleController: @unchecked Sendable {
   /// Logs the device out of the tailnet when it can and deletes its keys and state either way.
   func signOut() async -> [String: Any] {
     enabled = false
-    let current = queue.sync { node }
-    if let current, lastStatus?.backendState == "Running" {
+    // A device waiting for approval is registered with the tailnet too.
+    let current = queue.sync { () -> TailnetNode? in
+      ["Running", "NeedsMachineAuth"].contains(lastStatus?.backendState ?? "") ? node : nil
+    }
+    if let current {
       try? await current.logout()
     }
     return await onQueueQuietly {
