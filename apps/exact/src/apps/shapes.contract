@@ -241,3 +241,10 @@ shape ToolSource
   source: string
   everywhere: bool
   manageable: bool
+  allSpaces: bool
+  spaceIds: string[]
+  choices: Choice[]
+
+shape ToolSourcePlacement
+  error: string
+  availableHere: bool
