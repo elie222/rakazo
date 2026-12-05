@@ -499,7 +499,10 @@ export function botsRoutes(ctx: RouterContext) {
             input.dailyCheckIns !== undefined ||
             input.replyMode !== undefined,
           expectedInstructions: input.expectedInstructions,
-          expectedSettings: input.expectedSettings,
+          expectedSettings:
+            input.expectedColor === undefined
+              ? input.expectedSettings
+              : { ...input.expectedSettings, color: input.expectedColor },
           expectedDisabledBuiltinTools: expectedTools ? existing.disabledBuiltinTools : undefined,
           data: {
             name: input.name,
@@ -543,6 +546,8 @@ export function botsRoutes(ctx: RouterContext) {
         }).catch((error) => {
           if (expectedTools && isRecordNotFound(error))
             throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
+          if (input.expectedColor !== undefined && isRecordNotFound(error))
+            throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
           if (input.expectedSettings && isRecordNotFound(error))
             throw new ClientError(
               "CONFLICT",

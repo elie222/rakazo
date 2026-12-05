@@ -254,7 +254,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
     const navigation = await readNavigation(store, requestedSpace);
     const current = navigation.spaces.find((space) => space.id === navigation.current.id);
     const listed = current ? chats(current, Date.now()) : [];
-    const bots = (current?.bots ?? []).map(({ id, name }) => ({ id, name }));
+    const bots = (current?.bots ?? []).map(({ id, name, color }) => ({ id, name, color }));
     const incomingCalls = (navigation.current.bots ?? []).flatMap((bot) => {
       const call = bot.incomingCall;
       if (bot.parentBotId || !call || !callIsRinging(call)) return [];
