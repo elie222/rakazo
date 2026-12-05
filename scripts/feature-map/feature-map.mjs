@@ -519,7 +519,7 @@ export const areas = [
         mobile: ["artifacts", "artifact"],
         exact: ["route:artifacts", "route:botArtifacts", "route:artifact"],
         status: "partial",
-        gap: "List and card views are available. Swiping between pictures and videos remains.",
+        gap: "List and card views are verified in the browser and on the iOS simulator. Swiping between pictures and videos remains.",
       },
       {
         id: "board",
