@@ -667,6 +667,29 @@ describe("lazy tool catalog", () => {
     });
   });
 
+  it("leaves numbers that would lose precision for validation to reject", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        account_number: { type: "string" },
+        limit: { type: "integer" },
+        ratio: { type: "number" },
+      },
+    };
+    const args = {
+      account_number: 2 ** 64,
+      limit: "12345678901234567890",
+      ratio: "0x10",
+    };
+    expect(coerceToolArgs(schema, args)).toEqual(args);
+    expect(
+      coerceToolArgs(schema, { account_number: 1e21, limit: "1e3", ratio: "Infinity" }),
+    ).toEqual({ account_number: 1e21, limit: "1e3", ratio: "Infinity" });
+    expect(() =>
+      parseConnectorToolArgs(schema, coerceToolArgs(schema, args) as Record<string, unknown>),
+    ).toThrow(/invalid/i);
+  });
+
   it("coerces catalog call arguments but keeps stored arguments strict", () => {
     const entries = catalogEntries(tools(1));
     const resolved = resolveCatalogCall(

@@ -361,6 +361,14 @@ function resolveLocalRef(root: JsonObject, ref: string): unknown {
   return node;
 }
 
+const PLAIN_INTEGER = /^-?\d+$/;
+const PLAIN_NUMBER = /^-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
+/** A JSON number past these bounds was already rounded or prints in exponent form. */
+const printsExactly = (value: number) =>
+  Number.isSafeInteger(value) ||
+  (Number.isFinite(value) && !Number.isInteger(value) && Math.abs(value) < 1e21);
+
 /** Models often send an id as a number where the schema says string (or `"5"` for an integer).
  * Convert only those unambiguous scalar mismatches, following properties, items, local refs and
  * unions; anything else is left for validation to reject. Applied to model-supplied arguments
@@ -397,15 +405,20 @@ export function coerceToolArgs(
   }
   const types = schemaTypes(schema);
   if (typeof value === "number" || typeof value === "boolean") {
-    return types.includes("string") && !types.includes(typeof value) ? String(value) : value;
+    const exact = typeof value === "boolean" || printsExactly(value);
+    return exact && types.includes("string") && !types.includes(typeof value)
+      ? String(value)
+      : value;
   }
   if (typeof value === "string") {
     if (types.includes("string")) return value;
     const text = value.trim();
     if (types.includes("boolean") && (text === "true" || text === "false")) return text === "true";
-    const asNumber = text === "" ? Number.NaN : Number(text);
-    if (types.includes("integer") && Number.isInteger(asNumber)) return asNumber;
-    if (types.includes("number") && Number.isFinite(asNumber)) return asNumber;
+    const asNumber = PLAIN_NUMBER.test(text) ? Number(text) : Number.NaN;
+    if (types.includes("integer") && PLAIN_INTEGER.test(text) && Number.isSafeInteger(asNumber)) {
+      return asNumber;
+    }
+    if (types.includes("number") && printsExactly(asNumber)) return asNumber;
     return value;
   }
   if (Array.isArray(value) && isObject(schema.items)) {
