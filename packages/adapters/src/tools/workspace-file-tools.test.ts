@@ -543,12 +543,17 @@ describe("readFileFromTool images", () => {
 });
 
 describe("matchesRunChart", () => {
-  it("matches redraws by normalized title or explicit filename, without colliding untitled drafts", () => {
+  it("matches redraws by title, explicit path, or identical data and plotted fields without touching ordinary images", () => {
+    const rows = [{ day: "Mon", sessions: 10, revenue: 50 }];
+    const dataKey = JSON.stringify(rows);
     const existing = {
       kind: "chart" as const,
       name: "plot-1000.png",
-      spec: { title: "  Daily   Sessions " },
-      data: [],
+      spec: {
+        title: "  Daily   Sessions ",
+        marks: [{ type: "barY", options: { x: "day", y: "sessions" } }],
+      },
+      data: rows,
     };
     expect(
       matchesRunChart(existing, {
@@ -557,6 +562,24 @@ describe("matchesRunChart", () => {
         title: "daily sessions",
       }),
     ).toBe(true);
+    expect(
+      matchesRunChart(existing, {
+        name: "plot-2000.png",
+        explicitName: false,
+        title: "daily sessions (14 days)",
+        dataKey,
+        plottedFields: "x:day|y:sessions",
+      }),
+    ).toBe(true);
+    expect(
+      matchesRunChart(existing, {
+        name: "plot-2000.png",
+        explicitName: false,
+        title: "daily revenue",
+        dataKey,
+        plottedFields: "x:day|y:revenue",
+      }),
+    ).toBe(false);
     expect(
       matchesRunChart(
         { kind: "chart", name: "revenue.png", spec: { title: "Q1 draft" }, data: [] },
@@ -580,7 +603,7 @@ describe("matchesRunChart", () => {
         { kind: "image", artifactId: "a-1", mimeType: "image/png", name: "revenue.png" },
         { name: "revenue.png", explicitName: true, title: "q1 revenue" },
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 });
 
@@ -719,7 +742,7 @@ describe("renderPlotFromTool chart deduplication", () => {
     const { deps, workspace, run, messages, events, barSpec, rows } = plotHarness();
     const finish = async (result: unknown) => result;
 
-    // 1. Draft + revised chart with the same title (auto-generated paths): 1 message updated in place.
+    // 1. Draft + revised chart for the same data and plotted fields (even with revised title & auto-generated paths): 1 message updated in place.
     expect(
       await renderPlotFromTool(
         deps,
@@ -734,7 +757,7 @@ describe("renderPlotFromTool chart deduplication", () => {
       await renderPlotFromTool(
         deps,
         run,
-        { spec: barSpec("Daily sessions", "Fixed labels"), data: rows },
+        { spec: barSpec("Daily sessions (14 days)", "Fixed labels"), data: rows },
         "exec-2",
         workspace,
         finish,
@@ -743,15 +766,27 @@ describe("renderPlotFromTool chart deduplication", () => {
     expect(messages).toHaveLength(1);
     expect(messages[0]?.blocks[0]).toMatchObject({
       kind: "chart",
-      spec: { title: "Daily sessions", subtitle: "Fixed labels" },
+      spec: { title: "Daily sessions (14 days)", subtitle: "Fixed labels" },
     });
     expect(events.map((e) => e.type)).toEqual(["thread.message.created", "thread.message.updated"]);
 
-    // 2. A distinct chart in the same run creates a second message; redrawing it with the same explicit path updates only that second message.
+    // 2. A distinct chart plotting a different field of the same dataset creates a second message;
+    // redrawing it with the same explicit path updates only that second message.
+    const multiFieldRows = [
+      { day: "Mon", value: 10, revenue: 100 },
+      { day: "Tue", value: 18, revenue: 220 },
+    ];
     await renderPlotFromTool(
       deps,
       run,
-      { path: "charts/revenue.png", spec: barSpec("Revenue (v1)"), data: rows },
+      {
+        path: "charts/revenue.png",
+        spec: {
+          title: "Revenue (v1)",
+          marks: [{ type: "barY", options: { x: "day", y: "revenue" } }],
+        },
+        data: multiFieldRows,
+      },
       "exec-3",
       workspace,
       finish,
@@ -759,7 +794,14 @@ describe("renderPlotFromTool chart deduplication", () => {
     await renderPlotFromTool(
       deps,
       run,
-      { path: "charts/revenue.png", spec: barSpec("Revenue (final)"), data: rows },
+      {
+        path: "charts/revenue.png",
+        spec: {
+          title: "Revenue (final)",
+          marks: [{ type: "barY", options: { x: "day", y: "revenue" } }],
+        },
+        data: multiFieldRows,
+      },
       "exec-4",
       workspace,
       finish,
@@ -775,7 +817,7 @@ describe("renderPlotFromTool chart deduplication", () => {
     await renderPlotFromTool(
       deps,
       { ...run, id: "run-2" },
-      { spec: barSpec("Daily sessions", "Next day"), data: rows },
+      { spec: barSpec("Daily sessions (14 days)", "Next day"), data: rows },
       "exec-5",
       workspace,
       finish,

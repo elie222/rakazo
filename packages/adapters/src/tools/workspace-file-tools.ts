@@ -275,6 +275,8 @@ export async function readFileFromTool(
   return readFileRangeResult(filePath, redactSecrets(decoded, runSecrets), args);
 }
 
+const PLOTTED_CHANNELS = ["x", "x1", "x2", "y", "y1", "y2", "fx", "fy"] as const;
+
 function normalizedChartTitle(spec: unknown): string | undefined {
   if (!spec || typeof spec !== "object" || !("title" in spec)) return undefined;
   const title = (spec as { title?: unknown }).title;
@@ -283,23 +285,60 @@ function normalizedChartTitle(spec: unknown): string | undefined {
   return normalized || undefined;
 }
 
+function chartPlottedFields(spec: unknown): string | undefined {
+  if (!spec || typeof spec !== "object" || !("marks" in spec)) return undefined;
+  const marks = (spec as { marks?: unknown }).marks;
+  if (!Array.isArray(marks)) return undefined;
+  const fields = new Set<string>();
+  for (const mark of marks) {
+    if (!mark || typeof mark !== "object" || !("options" in mark)) continue;
+    const options = (mark as { options?: unknown }).options;
+    if (!options || typeof options !== "object") continue;
+    for (const channel of PLOTTED_CHANNELS) {
+      const value = (options as Record<string, unknown>)[channel];
+      if (typeof value === "string" && value.trim()) {
+        fields.add(`${channel}:${value.trim()}`);
+      }
+    }
+  }
+  if (fields.size === 0) return undefined;
+  return [...fields].sort().join("|");
+}
+
+function chartDataKey(data: unknown): string | undefined {
+  if (!Array.isArray(data) || data.length === 0) return undefined;
+  return JSON.stringify(data);
+}
+
 /**
- * Whether an earlier block in the same run represents the same chart being redrawn.
- * Matches by normalized chart title (so redraws without an explicit path replace the draft)
- * or by explicit filename (so redraws to the same path with a revised title replace it too).
+ * Whether an earlier chart block in the same run represents the same chart being redrawn.
+ * Matches only `chart` blocks (never ordinary `image` attachments) by normalized title,
+ * explicit filename, or identical non-empty data and plotted axis/facet fields.
  */
 export function matchesRunChart(
   existing: MessageBlock,
-  target: { name: string; explicitName: boolean; title?: string },
+  target: {
+    name: string;
+    explicitName: boolean;
+    title?: string;
+    dataKey?: string;
+    plottedFields?: string;
+  },
 ): boolean {
-  if (existing.kind === "chart") {
-    if (target.title !== undefined && normalizedChartTitle(existing.spec) === target.title) {
-      return true;
-    }
-    return target.explicitName && existing.name === target.name;
+  if (existing.kind !== "chart") return false;
+  if (target.title !== undefined && normalizedChartTitle(existing.spec) === target.title) {
+    return true;
   }
-  if (existing.kind === "image") {
-    return target.explicitName && existing.name === target.name;
+  if (target.explicitName && existing.name === target.name) {
+    return true;
+  }
+  if (
+    target.dataKey !== undefined &&
+    target.plottedFields !== undefined &&
+    chartPlottedFields(existing.spec) === target.plottedFields &&
+    chartDataKey(existing.data) === target.dataKey
+  ) {
+    return true;
   }
   return false;
 }
@@ -375,6 +414,8 @@ export async function renderPlotFromTool(
       name: chartName,
       explicitName: explicitPath !== undefined,
       title: normalizedChartTitle(chartSpec),
+      dataKey: chartDataKey(chartRows),
+      plottedFields: chartPlottedFields(chartSpec),
     };
     const chartFits =
       Array.isArray(chartRows) &&
