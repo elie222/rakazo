@@ -8,82 +8,6 @@ import {
   shouldForwardPeerThreadEvent,
 } from "./thread-message-pages.js";
 
-type StoredRow = {
-  id: string;
-  threadId: string;
-  seq: number;
-  blocks: unknown;
-  replyToMessageId: string | null;
-  replyQuote: string | null;
-  replyTo: { threadId: string; blocks: unknown } | null;
-};
-
-/** What the size query reads for these rows, newest first, as the database counts it. */
-function storedSizes(rows: StoredRow[]) {
-  const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
-  return [...rows]
-    .sort((a, b) => b.seq - a.seq)
-    .map((row) => ({
-      id: row.id,
-      seq: row.seq,
-      parentId: row.replyToMessageId,
-      blocks: bytes(row.blocks),
-      fields: row.replyQuote === null ? 0 : bytes(row.replyQuote),
-      preview: row.replyTo?.threadId === row.threadId,
-      parentBytes: row.replyTo ? bytes(row.replyTo.blocks) : 0,
-    }));
-}
-
-/** Pages of `rows` as the database reads them, newest first. */
-function pagedDb(rows: StoredRow[]) {
-  const findMany = vi.fn(
-    async ({ where, take }: { where: { seq?: { lt: number } }; take: number }) =>
-      [...rows]
-        .sort((a, b) => b.seq - a.seq)
-        .filter((row) => row.seq < (where.seq?.lt ?? Infinity))
-        .slice(0, take),
-  );
-  const prisma = {
-    $queryRaw: vi.fn(async () => storedSizes(rows)),
-    message: { findMany },
-    user: { findMany: vi.fn(async () => []) },
-  } as unknown as PrismaClient;
-  return { prisma, findMany };
-}
-
-/** A budget of `bytes` that charges each page as the export writes it. */
-function byteBudget(bytes: number) {
-  let used = 0;
-  return {
-    room: () => bytes - used,
-    take: (messages: unknown[]) => {
-      used += Buffer.byteLength(JSON.stringify(messages));
-      if (used > bytes) throw new Error("too large");
-    },
-    refuse: (): never => {
-      throw new Error("too large");
-    },
-  };
-}
-
-function storedMessage(id: string, seq: number, text: string, more: Partial<StoredRow> = {}) {
-  return {
-    id,
-    threadId: "thread-1",
-    seq,
-    role: "user",
-    blocks: [{ kind: "text", text }],
-    botId: null,
-    authorUserId: null,
-    replyToMessageId: null,
-    replyQuote: null,
-    replyTo: null,
-    runId: null,
-    createdAt: new Date("2026-10-22T00:00:00.000Z"),
-    ...more,
-  };
-}
-
 describe("thread message pages", () => {
   it("names each message's author with one lookup and omits deleted accounts", async () => {
     const row = (id: string, seq: number, authorUserId: string | null, replyTo?: unknown) => ({
@@ -127,67 +51,6 @@ describe("thread message pages", () => {
     expect(byId.get("reply")?.author).toEqual({ id: "user-b", name: "Bea" });
     expect(byId.get("reply")?.replyPreview?.author).toEqual({ id: "user-a", name: "Ana" });
     expect(byId.get("gone")).not.toHaveProperty("author");
-  });
-
-  it("reads a history only as far as its byte budget, never a whole page past it", async () => {
-    const text = "Bed 3 gets afternoon shade. ".repeat(40);
-    const { prisma, findMany } = pagedDb(
-      [3, 2, 1].map((seq) => storedMessage(`message-${seq}`, seq, text)),
-    );
-
-    await expect(loadAllMessages(prisma, "thread-1", 500, byteBudget(5_000))).rejects.toThrow(
-      "too large",
-    );
-    expect(findMany.mock.calls.map(([args]) => args.take)).toEqual([2]);
-  });
-
-  it("counts the message replies load toward a read, refusing one that could not fit", async () => {
-    const parent = storedMessage("long", 1, "Soil test results. ".repeat(500));
-    const { prisma, findMany } = pagedDb([
-      parent,
-      ...Array.from({ length: 10 }, (_, index) =>
-        storedMessage(`reply-${index}`, index + 2, "Noted.", {
-          replyToMessageId: parent.id,
-          replyTo: parent,
-        }),
-      ),
-    ]);
-
-    await expect(loadAllMessages(prisma, "thread-1", 500, byteBudget(9_000))).rejects.toThrow(
-      "too large",
-    );
-    expect(findMany).not.toHaveBeenCalled();
-  });
-
-  it("exports many short replies to one long message once they fit", async () => {
-    const parent = storedMessage("long", 1, "Soil test results. ".repeat(2_000));
-    const replies = Array.from({ length: 10 }, (_, index) =>
-      storedMessage(`reply-${index}`, index + 2, "Noted.", {
-        replyToMessageId: parent.id,
-        replyTo: parent,
-      }),
-    );
-    const { prisma } = pagedDb([parent, ...replies]);
-
-    const history = await loadAllMessages(prisma, "thread-1", 500, byteBudget(60_000));
-
-    expect(history.map((message) => message.id)).toEqual([
-      "long",
-      ...replies.map((reply) => reply.id),
-    ]);
-    expect(history[1]?.replyPreview?.text.length).toBeLessThanOrEqual(280);
-  });
-
-  it("refuses a page whose blocks fit but whose messages as exported do not", async () => {
-    const quote = "Keep the north bed shaded until noon. ".repeat(50);
-    const { prisma, findMany } = pagedDb(
-      [3, 2, 1].map((seq) => storedMessage(`message-${seq}`, seq, "Yes.", { replyQuote: quote })),
-    );
-
-    await expect(loadAllMessages(prisma, "thread-1", 500, byteBudget(3_000))).rejects.toThrow(
-      "too large",
-    );
-    expect(findMany).not.toHaveBeenCalled();
   });
 
   it("loads a page whose row holds no block list as a message without blocks", async () => {
@@ -254,7 +117,17 @@ describe("thread message pages", () => {
       const chart = { kind: "chart", name: "Results", spec: {}, data: [] };
       // A page a peer run saved is its reply too.
       const page = { kind: "page", pageId: "page-1", version: 1, title: "Results" };
-      for (const blocks of [[chart], [{ kind: "text", text: "Results" }, chart], [page]]) {
+      for (const blocks of [
+        [chart],
+        [{ kind: "text", text: "Results" }, chart],
+        [page],
+        [
+          {
+            kind: "products",
+            items: [{ title: "Kettle", images: ["https://images.example.test/photo.png"] }],
+          },
+        ],
+      ]) {
         expect(shouldForwardPeerThreadEvent({ type, payload: { blocks } })).toBe(true);
         expect(shouldForwardBackgroundThreadEvent({ type, payload: { blocks } })).toBe(false);
       }
@@ -284,6 +157,16 @@ describe("thread message pages", () => {
         },
         { id: "peer-chart", runId: "run-peer", blocks: [chart] },
         {
+          id: "peer-products",
+          runId: "run-peer",
+          blocks: [
+            {
+              kind: "products",
+              items: [{ title: "Kettle", images: ["https://images.example.test/photo.png"] }],
+            },
+          ],
+        },
+        {
           id: "peer-page",
           runId: "run-peer",
           blocks: [{ kind: "page", pageId: "page-1", version: 1, title: "Results" }],
@@ -291,7 +174,7 @@ describe("thread message pages", () => {
       ].map((row, index) => ({
         ...row,
         threadId: "thread-1",
-        seq: 5 - index,
+        seq: 6 - index,
         role: "bot",
         botId: "bot-1",
         replyToMessageId: null,
@@ -311,14 +194,16 @@ describe("thread message pages", () => {
         },
       } as unknown as PrismaClient;
 
-      const page = await loadMessagePage(prisma, "thread-1", undefined, 5, around);
+      const page = await loadMessagePage(prisma, "thread-1", undefined, 6, around);
 
       expect(page.messages.map((message) => message.id)).toEqual([
         "peer-page",
+        "peer-products",
         "peer-chart",
         "peer-mixed",
       ]);
       expect(page.messages.map((message) => message.blocks)).toEqual([
+        rows[5]?.blocks,
         rows[4]?.blocks,
         rows[3]?.blocks,
         rows[2]?.blocks,

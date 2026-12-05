@@ -112,10 +112,11 @@ preview again.
 ### 5. Submit to the marketplace
 
 1. Open [Submit a plugin](https://rakazo.com/plugins/submit/), also linked from Integrations.
-2. Enter your email, plugin name, HTTPS logo URL, public GitHub repository or folder URL,
-   description, and testing instructions. A website URL is optional.
-3. Explain how to exercise the tools and authentication without including real credentials.
-   Check **I've tested this plugin in Rakazo and it works**, then choose **Submit plugin**.
+2. Enter the public GitHub repository or folder URL and your email. Review the name and
+   description from the manifest and fill in anything missing.
+3. Add reviewer notes if access requires an invitation or there is a particular action to try.
+   To claim an existing integration page at the same time, paste its Rakazo URL and enter
+   a website to link and an email at that domain.
 
 Every submission is reviewed and the result is emailed to you. Approval checks the plugin
 preview and remote endpoint safety, requires at least one skill or MCP server, and refuses

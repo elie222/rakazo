@@ -26,17 +26,6 @@ export async function issueAccountExportToken(
   return token;
 }
 
-/** What an unexpired token was issued for, or null, leaving it unspent. */
-export async function readAccountExportToken(
-  adapter: { findVerificationValue(identifier: string): Promise<Verification | null> },
-  token: string,
-  prefix = ACCOUNT_EXPORT_TOKEN_PREFIX,
-): Promise<string | null> {
-  if (!token) return null;
-  const stored = await adapter.findVerificationValue(`${prefix}${token}`);
-  return stored && stored.expiresAt.getTime() > Date.now() ? stored.value : null;
-}
-
 /**
  * What the token was issued for (the user, for an account export), or null. Consuming is atomic,
  * so a token works once.

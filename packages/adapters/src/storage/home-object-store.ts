@@ -152,7 +152,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   ): AsyncGenerator<PortableFile> {
     const done = this.startReading(botId);
     try {
-      await this.hydrate(botId, { signal: options?.signal });
+      await this.hydrate(botId);
       yield* super.exportHome(botId, context, options);
     } finally {
       done();
@@ -315,10 +315,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    * migrated or next saved. A remote computer's copy of a stored home whose stored copy was
    * since deleted is removed, so the deleted files never reach a computer again.
    */
-  async hydrate(
-    botId: string,
-    { keepLiveCache = false, signal }: { keepLiveCache?: boolean; signal?: AbortSignal } = {},
-  ): Promise<void> {
+  async hydrate(botId: string, { keepLiveCache = false } = {}): Promise<void> {
     await this.withBotWrite(botId, async () => {
       // A running computer's mounted copy can be newer than any save, so it is never replaced.
       // A folder whose revision was forgotten is not that copy, even once something recreates it.
@@ -337,9 +334,8 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         return;
       }
       const revision = stored.revision;
-      // An abort between chunks fails the fill, so the staging copy is removed.
       await this.replaceHome(botId, (staging) =>
-        unpackHome(this.download(stored, revision, signal), staging, this.limits),
+        unpackHome(this.download(stored, revision), staging, this.limits),
       );
       await this.markDownloaded(botId);
       await super.writeRevision(botId, revision);
@@ -517,12 +513,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   }
 
   /** Decrypted archive bytes of one revision; any tampering fails authentication. */
-  private download(
-    stored: StoredHome,
-    revision: string,
-    signal?: AbortSignal,
-  ): AsyncIterable<Uint8Array> {
-    const object = this.storage.get(objectKey(stored.storageId, revision));
+  private download(stored: StoredHome, revision: string): AsyncIterable<Uint8Array> {
     return openArtifact(
       async (keyId) => {
         if (keyId !== stored.key.id)
@@ -530,7 +521,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         return stored.key;
       },
       sealedId(stored.storageId, revision),
-      signal ? abortable(object, signal) : object,
+      this.storage.get(objectKey(stored.storageId, revision)),
     );
   }
 
@@ -859,13 +850,6 @@ function sealedId(storageId: string, revision: string) {
 
 function keyLocation(computerId: string, storageId: string): ContentLocation {
   return { table: "computers", column: "homeStorageKey", rowId: computerId, owner: storageId };
-}
-
-async function* abortable<T>(source: AsyncIterable<T>, signal: AbortSignal): AsyncGenerator<T> {
-  for await (const chunk of source) {
-    signal.throwIfAborted();
-    yield chunk;
-  }
 }
 
 async function* tap<T extends Uint8Array>(source: AsyncIterable<T>, hash: Hash): AsyncGenerator<T> {

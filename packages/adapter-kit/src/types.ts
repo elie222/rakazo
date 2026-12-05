@@ -32,12 +32,20 @@ export interface AdapterContext {
   /** Asks the person who owns the run a tool server's question and waits for the answer. Absent
    * when the run has nobody to ask; the question is then declined. */
   askPerson?: ToolAsk;
+  /** Reads a file from the bot's computer for a tool's file input. Absent outside a run. */
+  readComputerFile?: (path: string) => Promise<ComputerFile>;
   /** Organization identity for a managed connector authorization. */
   organizationId?: string;
   /** Connected external accounts available to this run, including their owning connector. */
   connectedConnections?: ConnectedConnector[];
   /** @deprecated Prefer connectedConnections so providers with the same app slug cannot collide. */
   connectedProviders?: string[];
+}
+
+export interface ComputerFile {
+  name: string;
+  mimeType: string;
+  content: Uint8Array;
 }
 
 export type ToolAsk = (question: ToolQuestion, signal: AbortSignal) => Promise<ToolQuestionAnswer>;
@@ -327,6 +335,10 @@ export interface SandboxKindCapabilities {
   sizedUsage?: boolean;
   /** On the desktop app's own server, the person may give bots the host machine instead. */
   offersHostComputer?: boolean;
+  /** Deleting a computer's home is shown to leave nothing behind, so a strict login bot may use it. */
+  homeDeletionLeavesNothing?: boolean;
+  /** No sandbox host backs this kind, so every computer operation fails closed. */
+  unavailable?: boolean;
 }
 
 export interface SandboxCapabilities {
@@ -376,6 +388,15 @@ export interface ToolBatch {
   items: string;
   action: string;
   arguments: string;
+  /** The same wrapper may accept one action object in place of an array. */
+  acceptsSingle?: boolean;
+  /** Resolve exact actions before approval and scope saved rules to this connection. */
+  approvalScope?: {
+    connectionId: string;
+    connectionName: string;
+    connectionRevision?: number;
+    resolve: (paths: readonly string[], signal: AbortSignal) => Promise<object | undefined>;
+  };
   outgoingDrafts?: Readonly<Record<string, OutgoingDraftDescriptor>>;
 }
 
@@ -398,6 +419,8 @@ export interface ConnectorCall {
   connectionId?: string;
   executionId: string;
   route?: ConnectorRoute;
+  /** Opaque adapter binding for the connection that resolved the approved actions. */
+  approvalBinding?: object;
   /** Read the tool's app after a successful call. Only a caller that shows it asks. */
   withApp?: boolean;
   /** Include selected schemas in an internal catalog search. */
@@ -720,6 +743,8 @@ export interface AgentRunRequest {
   /** Awaited producer-side accounting, independent of event-consumer cancellation. */
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;
   contextStrategy?: AgentContextStrategy;
+  /** Assembly already selected recent owner turns and routine results for this history. */
+  recentRoutineHistory?: boolean;
   /**
    * MCP servers that must return tool results whole. Direct tools match `slugs`
    * (`mcp__<slug>__<tool>`); catalog calls match `ids` (`<server id>:<tool>`).
@@ -1099,8 +1124,10 @@ export interface BackgroundJobPayloads {
   /** Drop the run-only logins and codes of a run still waiting on someone after the expiry. */
   "run.forget-secrets": { runId: string };
   "approval.expire": { runId: string; effectId: string };
-  /** The bot's call rang out: mark it missed if nobody answered. */
-  "call.expire": { threadId: string; callId: string };
+  /** A paired device did not answer an invocation by its deadline. */
+  "device.invocation-expire": { invocationId: string };
+  /** Expire a call which rang out or a pickup which was never confirmed. */
+  "call.expire": { threadId: string; callId: string; releaseAnswerKey?: string };
   "history.compact": { threadId: string; userId?: string };
   /** Retry a failed post-clear purge without relying on deleted thread/run rows. */
   "memory.purge-history": {

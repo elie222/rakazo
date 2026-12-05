@@ -517,22 +517,19 @@ export interface JobQueueOrder {
 export interface JobWorkerHost {
   start(handlers: BackgroundJobHandlers): Promise<void>;
   stop(): Promise<void>;
+  /**
+   * When one of the host's job runners stopped taking jobs, while it has not come back. Unset
+   * while every runner takes jobs; a host with no runner that can stop leaves it out.
+   */
+  jobsDownSince?(): number | undefined;
 }
 
 export interface HomeExportOptions {
   directory?: string;
   skipHidden?: boolean;
-  /**
-   * Omit files larger than this many bytes, including files that grow while being read. As a
-   * function it is asked again before each file, for a limit that shrinks as files are read.
-   */
-  maxFileBytes?: number | (() => number);
+  /** Omit files larger than this many bytes, including files that grow while being read. */
+  maxFileBytes?: number;
   onOversizedFile?: (sizeAtLeast: number) => void;
-  /**
-   * Stops a restore of a stored copy not cached here, leaving nothing half restored, and the
-   * reading of files before each one.
-   */
-  signal?: AbortSignal;
 }
 
 export interface AgentHomeStore {
@@ -718,6 +715,8 @@ export interface BillingProvider {
   createPortal(input: { customerId: string; returnUrl: string }): Promise<{ url: string }>;
   /** Current subscription for the customer, preferring one that grants access. */
   getCustomerSubscription(customerId: string): Promise<BillingSubscriptionSnapshot | null>;
+  /** The earliest positive paid invoice, for providers whose snapshot may show a later charge. */
+  firstPaymentAt?(subscriptionId: string): Promise<Date | null>;
   /** Sets seats on the customer's subscription; a no-op when none can still take updates. */
   updateSeats(customerId: string, seats: number): Promise<void>;
   cancelCustomerSubscriptions(customerId: string): Promise<void>;

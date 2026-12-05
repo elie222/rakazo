@@ -3,6 +3,7 @@ import {
   AGENT_IMPORT_MAX_FILES,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   RAKAZO_BOT_EXPORT_PATH,
+  RAKAZO_EXPORT_MAX_BYTES,
   ROUTINE_NAME_MAX_LENGTH,
 } from "@rakazo/contracts";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
@@ -20,10 +21,10 @@ import {
   hasAgentImportSecrets,
   importedInstructions,
   isAgentImportCandidate,
+  isAgentImportFolderEntry,
   mcpServerImportable,
   parseAgentImport,
   parseDotEnv,
-  RAKAZO_BOT_EXPORT_MAX_BYTES,
   RAKAZO_BOTS_EXPORT_MAX,
   rakazoBotExportPaths,
   rakazoRoutineName,
@@ -304,6 +305,26 @@ describe("detection", () => {
     expect(isAgentImportCandidate("skills/a/b/SKILL.md")).toBe(true);
     expect(isAgentImportCandidate("sessions/today.md")).toBe(false);
     expect(isAgentImportCandidate("projects/readme.md")).toBe(false);
+  });
+
+  it("skips unrelated folder entries while retaining the paths a review needs", () => {
+    const relevant = [
+      "workspace-example",
+      "workspace-example/SOUL.md",
+      "memory",
+      "memory/2026-01-02.md",
+      "memories/MEMORY.md",
+      "cron",
+      "cron/jobs.json",
+      ".agents/skills/example/templates/letter.txt",
+    ];
+    const unrelated = [
+      "projects",
+      "workspace-example/downloads",
+      "sessions/today.md",
+      "cron/noise",
+    ];
+    expect([...relevant, ...unrelated].filter(isAgentImportFolderEntry)).toEqual(relevant);
   });
 });
 
@@ -1324,7 +1345,7 @@ describe("a Rakazo bot's export", () => {
   it("refuses an export too large to read without spending what its neighbours need", async () => {
     const json = JSON.stringify(exported);
     const zipped = zipSync({
-      "bramble-export.json": strToU8("x".repeat(RAKAZO_BOT_EXPORT_MAX_BYTES + 1)),
+      "bramble-export.json": strToU8("x".repeat(RAKAZO_EXPORT_MAX_BYTES + 1)),
       "juniper-export.json": strToU8(json),
     });
     const shared = { bytes: json.length };

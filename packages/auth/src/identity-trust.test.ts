@@ -1245,21 +1245,6 @@ describe("account export tokens", () => {
     vi.setSystemTime(Date.now() + 60_000);
     expect(await f.auth.consumeAccountExportToken(token)).toBeNull();
   });
-
-  it("reads a bots download token without spending it, until it is spent or expires", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    const f = fixture({ delivery: false });
-    const token = await f.auth.issueBotsExportToken("grant");
-    expect(await f.auth.readBotsExportToken(token)).toBe("grant");
-    expect(await f.auth.readBotsExportToken(token)).toBe("grant");
-    expect(await f.auth.readBotsExportToken("")).toBeNull();
-    expect(await f.auth.consumeBotsExportToken(token)).toBe("grant");
-    expect(await f.auth.readBotsExportToken(token)).toBeNull();
-
-    const later = await f.auth.issueBotsExportToken("grant");
-    vi.setSystemTime(Date.now() + 60_000);
-    expect(await f.auth.readBotsExportToken(later)).toBeNull();
-  });
 });
 
 function challengeCookie(response: Response): string {

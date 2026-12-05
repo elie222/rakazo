@@ -7,7 +7,6 @@ import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRo
 import { SpaceMembersSettings } from "../../components/spaces/SpaceMembersSettings";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
-import { errorText } from "../../lib/query/user-error";
 import type { SettingsSpace } from "../shell/create-delete-dialogs";
 import { DeleteSpaceDialog } from "../shell/create-delete-dialogs";
 import { ExportBotsDialog } from "./ExportBotsDialog";
@@ -25,6 +24,7 @@ export function SpaceSettingsPanel({
   onLeft,
   onClose,
   onBusyChange,
+  onUpgrade,
 }: {
   space: SettingsSpace;
   /** The only Space follows the account, so its overrides show only once one was customized. */
@@ -35,6 +35,8 @@ export function SpaceSettingsPanel({
   onLeft: (activeSpaceId: string) => void;
   onClose: () => void;
   onBusyChange?: (busy: boolean) => void;
+  /** Opens billing, offered when a size above the plan is picked. */
+  onUpgrade?: () => void;
 }) {
   const { t } = useLingui();
   const nameId = useId();
@@ -42,6 +44,7 @@ export function SpaceSettingsPanel({
   const rename = useSave({
     save: (name: string, client) => onRename(name, client),
     onSaved: (_, name) => setDraft(name),
+    failed: t`Could not rename space`,
   });
   const pending = rename.pending;
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -73,11 +76,8 @@ export function SpaceSettingsPanel({
       {space.canRename ? (
         <SettingsGroup>
           <SettingsRow
-            label={
-              <label htmlFor={nameId}>
-                <Trans>Name</Trans>
-              </label>
-            }
+            label={<Trans>Name</Trans>}
+            labelFor={nameId}
             control={
               <Input
                 id={nameId}
@@ -104,18 +104,14 @@ export function SpaceSettingsPanel({
                 }}
               />
             }
-          >
-            {rename.error ? (
-              <p role="alert" className="pt-2 text-body-sm text-destructive">
-                {errorText(rename.error, t`Could not rename space`)}
-              </p>
-            ) : null}
-          </SettingsRow>
+          />
         </SettingsGroup>
       ) : null}
       <SpaceMembersSettings space={space} onLeft={onLeft} />
       <SpaceSettingOverrides
         hideUntilCustomized={lone}
+        onUpgrade={onUpgrade}
+        ownsSpace={space.canRename}
         onClose={onClose}
         onBusyChange={setOverridesBusy}
       />
@@ -140,7 +136,12 @@ export function SpaceSettingsPanel({
         <ExportBotsDialog spaceId={space.id} onClose={() => setExportingBots(false)} />
       ) : null}
       {space.canDelete ? (
-        <Button variant="destructive-secondary" onClick={() => setConfirmingDelete(true)}>
+        // A setting still saving would race the deletion.
+        <Button
+          variant="destructive-secondary"
+          disabled={busy}
+          onClick={() => setConfirmingDelete(true)}
+        >
           <Trash2 data-icon="inline-start" />
           <Trans>Delete space</Trans>
         </Button>

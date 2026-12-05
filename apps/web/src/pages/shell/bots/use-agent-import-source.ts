@@ -12,6 +12,7 @@ import {
   GROK_BOT_EXPORT_MAX_LENGTH,
   GROK_BOT_EXPORT_PATH,
   RAKAZO_BOT_EXPORT_PATH,
+  RAKAZO_EXPORT_MAX_BYTES,
 } from "@rakazo/contracts";
 import type { AgentImportReader, GrokBot } from "@rakazo/core";
 import {
@@ -30,7 +31,6 @@ import {
   newClientId,
   openAgentImportArchive,
   parseGrokBotExport,
-  RAKAZO_BOT_EXPORT_MAX_BYTES,
   readRakazoBotArchive,
   readRakazoBotExport,
   spendRakazoReadBudget,
@@ -423,7 +423,7 @@ export function useAgentImportSource() {
           }
         });
       }
-      if (file.size > RAKAZO_BOT_EXPORT_MAX_BYTES) throw new GrokBotExportError("too_large");
+      if (file.size > RAKAZO_EXPORT_MAX_BYTES) throw new GrokBotExportError("too_large");
       spendRakazoReadBudget(budget, file.size);
       const text = await file.text();
       // Known by its name and whole text, so choosing it again keeps its import key.
@@ -461,7 +461,7 @@ export function useAgentImportSource() {
     const readable = chosen.filter(
       (file) =>
         file.size <=
-        (file.name.toLowerCase().endsWith(".zip") ? archiveBytes : RAKAZO_BOT_EXPORT_MAX_BYTES),
+        (file.name.toLowerCase().endsWith(".zip") ? archiveBytes : RAKAZO_EXPORT_MAX_BYTES),
     );
     if (readable.reduce((sum, file) => sum + file.size, 0) > archiveBytes) {
       setError(t`These files are too large to import.`);

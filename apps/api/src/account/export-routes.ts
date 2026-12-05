@@ -2,6 +2,7 @@ import type { Auth } from "@rakazo/auth";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import type { Hono } from "hono";
+import type { isTrustedOrigin } from "../auth/trusted-origins.js";
 import { mountBotsExportRoute } from "../bots/bot-export.js";
 import type { AccountExportStores } from "./account-export.js";
 import { mountAccountExportRoute } from "./account-export.js";
@@ -16,10 +17,10 @@ export function mountExportRoutes(
       Auth,
       | "consumeAccountExportToken"
       | "issueBotsExportToken"
-      | "readBotsExportToken"
       | "consumeBotsExportToken"
     >;
     sessionActor: (request: Request) => Promise<Actor | null>;
+    env: Parameters<typeof isTrustedOrigin>[1];
   },
 ): void {
   mountAccountExportRoute(app, deps);

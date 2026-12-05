@@ -1,15 +1,17 @@
 import type { MessageAuthor, ThreadMessage, ThreadMessagePage } from "@rakazo/contracts";
 import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
 import {
+  BACKGROUND_HELPER_TRIGGER,
   BACKGROUND_RUN_TRIGGERS,
   callIdFromClientNonce,
   isBackgroundInputBlock,
   isBackgroundRunTrigger,
   isPeerReceiptBlocks,
+  isPeerReplyBlock,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { loadMessageAuthors, storedMessageBlocks } from "@rakazo/db";
+import { loadMessageAuthors, storedMessageBlocks, storedReplyQuotes } from "@rakazo/db";
 
 type MessageDb = PrismaClient | Prisma.TransactionClient;
 
@@ -101,23 +103,38 @@ export async function loadMessagePage(
   }
 }
 
-/**
- * A byte budget for a read of a whole history: `room` is what is left, `take` charges a page and
- * throws to stop the read, and `refuse` stops it before a read that could not fit.
- */
-export type MessageReadBudget = {
-  room(): number;
-  take(messages: ThreadMessage[]): void;
-  refuse(): never;
-};
+/** The thread's messages with a card a waiting run still needs answered, oldest first. */
+export async function loadWaitingAskMessages(
+  prisma: PrismaClient,
+  threadId: string,
+): Promise<ThreadMessage[]> {
+  // A background helper's card sits under the message that started it, as the snapshot finds it.
+  const runs = await prisma.run.findMany({
+    where: {
+      status: "waiting_input",
+      OR: [{ threadId }, { trigger: BACKGROUND_HELPER_TRIGGER, sourceMessage: { threadId } }],
+    },
+    select: { id: true },
+  });
+  if (runs.length === 0) return [];
+  const rows = await prisma.message.findMany({
+    where: { threadId, role: "bot", runId: { in: runs.map((run) => run.id) } },
+    orderBy: { seq: "asc" },
+    include: { replyTo: { select: replySelection } },
+  });
+  return toThreadMessages(
+    prisma,
+    rows.filter((row) =>
+      storedMessageBlocks(row).some((block) => block.kind === "ask" && block.status !== "answered"),
+    ),
+  );
+}
 
 export async function loadAllMessages(
   prisma: PrismaClient,
   threadId: string,
   pageSize: number,
-  budget?: MessageReadBudget,
 ): Promise<ThreadMessage[]> {
-  if (budget) return loadMessagesWithin(prisma, threadId, pageSize, budget);
   const pages: ThreadMessage[][] = [];
   let before: number | undefined;
   do {
@@ -128,121 +145,7 @@ export async function loadAllMessages(
   return pages.reverse().flat();
 }
 
-/** A message's fields besides its blocks, quote, call and author names: keys, ids, seq and date. */
-const MESSAGE_FIELDS_BYTES = 1024;
-/**
- * What a reply's preview of its parent adds besides the parent's author: 280 characters of text
- * or an attachment's name, then the attachment's name and type (255 characters each, as an
- * artifact keeps them), ids and keys, at 6 bytes a character escaped as JSON. A preview past it
- * is still charged in full once its page is read.
- */
-const REPLY_PREVIEW_BYTES = 6 * 1024;
-
-type StoredMessageSize = {
-  id: string;
-  seq: number;
-  /** Its blocks as stored, which never read as more. */
-  blocks: number;
-  /** As JSON: its quote, call nonce and author's name, and its parent's author's when previewed. */
-  fields: number;
-  /** It replies to a message of the same thread, so it carries a preview of that one. */
-  preview: boolean;
-  parentId: string | null;
-  /** The blocks of the message it replies to, which a page read loads to make the preview. */
-  parentBytes: number;
-};
-
-/** The most a stored message comes to as the history holds it. */
-function exportedBytes(row: StoredMessageSize): number {
-  return MESSAGE_FIELDS_BYTES + row.blocks + row.fields + (row.preview ? REPLY_PREVIEW_BYTES : 0);
-}
-
-/**
- * What one page read loads: each row at most as exported, and once each, the message a row
- * replies to unless the read holds that one itself.
- */
-class PageRead {
-  bytes = 0;
-  private readonly rows = new Set<string>();
-  private readonly parents = new Map<string, number>();
-  constructor(private readonly sizes: readonly StoredMessageSize[]) {}
-
-  /** What the row at `index` would add. */
-  cost(index: number): number {
-    const row = this.sizes[index];
-    if (!row) return 0;
-    const parent = this.newParent(row) ? row.parentBytes : 0;
-    return exportedBytes(row) - (this.parents.get(row.id) ?? 0) + parent;
-  }
-
-  add(index: number) {
-    const row = this.sizes[index];
-    if (!row) return;
-    this.bytes += this.cost(index);
-    const parent = this.newParent(row);
-    this.rows.add(row.id);
-    this.parents.delete(row.id);
-    if (parent) this.parents.set(row.parentId!, row.parentBytes);
-  }
-
-  private newParent(row: StoredMessageSize): boolean {
-    return !!row.parentId && !this.rows.has(row.parentId) && !this.parents.has(row.parentId);
-  }
-}
-
-/**
- * Pages cut so that no page read loads more than the room left, by what each row comes to at most
- * as exported and the messages they reply to. A reply's parent is loaded to make its preview, so
- * it counts toward the read that loads it, but only the messages read are charged to `budget`:
- * many replies to one long message never each spend its length. A page of `count` reads one row
- * more, to know whether older ones remain, so that row is counted too. The most a message comes
- * to is above what most do, so a history within a few kilobytes of the room may be refused.
- */
-async function loadMessagesWithin(
-  prisma: PrismaClient,
-  threadId: string,
-  pageSize: number,
-  budget: MessageReadBudget,
-): Promise<ThreadMessage[]> {
-  const sizes = await prisma.$queryRaw<StoredMessageSize[]>`
-    SELECT m.id, m.seq, m."replyToMessageId" AS "parentId",
-      octet_length(m.blocks::text)::int AS blocks,
-      (coalesce(octet_length(to_json(m."replyQuote")::text), 0)
-        + coalesce(octet_length(to_json(m."clientNonce")::text), 0)
-        + coalesce(octet_length(to_json(a.name)::text), 0)
-        + CASE WHEN r."threadId" = m."threadId"
-            THEN coalesce(octet_length(to_json(ra.name)::text), 0) ELSE 0 END)::int AS fields,
-      coalesce(r."threadId" = m."threadId", false) AS preview,
-      coalesce(octet_length(r.blocks::text), 0)::int AS "parentBytes"
-    FROM messages m
-    LEFT JOIN messages r ON r.id = m."replyToMessageId"
-    LEFT JOIN "user" a ON a.id = m."authorUserId"
-    LEFT JOIN "user" ra ON ra.id = r."authorUserId"
-    WHERE m."threadId" = ${threadId} ORDER BY m.seq DESC`;
-  const pages: ThreadMessage[][] = [];
-  let before: number | undefined;
-  let at = 0;
-  do {
-    while (at < sizes.length && before !== undefined && sizes[at]!.seq >= before) at += 1;
-    const read = new PageRead(sizes);
-    read.add(at);
-    read.add(at + 1);
-    if (read.bytes > budget.room()) budget.refuse();
-    let count = 1;
-    while (count < pageSize && at + count + 1 < sizes.length) {
-      if (read.bytes + read.cost(at + count + 1) > budget.room()) break;
-      read.add(at + count + 1);
-      count += 1;
-    }
-    const page = await loadMessagePage(prisma, threadId, before, count, undefined, true);
-    budget.take(page.messages);
-    pages.push(page.messages);
-    before = page.olderCursor ?? undefined;
-  } while (before !== undefined);
-  return pages.reverse().flat();
-}
-
-async function withoutPeerRunMessages<
+export async function withoutPeerRunMessages<
   T extends {
     id: string;
     runId: string | null;
@@ -272,18 +175,14 @@ async function withoutPeerRunMessages<
       return blocks.some(isBackgroundInputBlock);
     }
     if (!peerRunIds.has(row.runId)) return true;
-    // Keep peer receipts (chips), ask cards, and the bot's text, chart, page or attachment reply.
+    // Keep peer receipts (chips), ask cards, and the bot's reply content.
     return blocks.some(
       (block) =>
         block.kind === "bot_message_sent" ||
         block.kind === "bot_message_received" ||
         block.kind === "ask" ||
-        block.kind === "text" ||
-        block.kind === "chart" ||
-        block.kind === "app" ||
-        block.kind === "file" ||
-        block.kind === "image" ||
-        block.kind === "page",
+        isPeerReplyBlock(block) ||
+        block.kind === "app",
     );
   });
 }
@@ -336,12 +235,8 @@ export function shouldForwardPeerThreadEvent(event: {
         (block.kind === "bot_message_received" ||
           block.kind === "bot_message_sent" ||
           block.kind === "ask" ||
-          block.kind === "text" ||
-          block.kind === "chart" ||
-          block.kind === "app" ||
-          block.kind === "file" ||
-          block.kind === "image" ||
-          block.kind === "page"),
+          isPeerReplyBlock(block) ||
+          block.kind === "app"),
     )
   );
 }
@@ -382,6 +277,7 @@ type MessageRow = {
   authorUserId?: string | null;
   replyToMessageId: string | null;
   replyQuote: string | null;
+  replyQuotes?: Prisma.JsonValue;
   replyTo?: {
     threadId: string;
     role: string;
@@ -417,6 +313,7 @@ function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): 
         ? null
         : undefined;
   const author = row.authorUserId ? authors.get(row.authorUserId) : undefined;
+  const replyQuotes = storedReplyQuotes(row);
   return {
     id: row.id,
     threadId: row.threadId,
@@ -427,6 +324,7 @@ function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): 
     ...(author ? { author } : {}),
     replyToMessageId: row.replyToMessageId ?? undefined,
     replyQuote: row.replyQuote ?? undefined,
+    ...(replyQuotes.length ? { replyQuotes } : {}),
     replyPreview,
     runId: row.runId ?? undefined,
     callId: callIdFromClientNonce(row.clientNonce),

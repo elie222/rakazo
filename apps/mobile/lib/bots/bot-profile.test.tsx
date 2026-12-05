@@ -96,7 +96,6 @@ vi.mock("../api/session", () => ({
 vi.mock("../notifications/live-notifications", () => ({ afterChatNotifyChange }));
 vi.mock("../artifacts/artifacts", () => ({
   listSpaceArtifacts,
-  matchesArtifactQuery: (item: { name: string }, query: string) => item.name.includes(query),
   removeArtifact,
 }));
 vi.mock("expo-router", () => ({
@@ -286,6 +285,7 @@ const routine = (id: string, name: string, partial: Partial<Routine> = {}) => ({
   githubEnabled: false,
   messageProvider: null,
   emailSenders: null,
+  eventFilters: {},
   nextRunAt: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   ...partial,

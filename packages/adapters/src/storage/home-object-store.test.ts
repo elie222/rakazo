@@ -337,30 +337,6 @@ describe("ObjectAgentHomeStore", () => {
     expect(await other.readFile("bot-1", "dir/b.txt", context)).toBe("two");
   });
 
-  it("stops a restore its reader aborts, leaving no half-restored copy", async () => {
-    const { store, storage, otherHost } = await setup();
-    await store.commit(
-      "bot-1",
-      await staged({ "a.txt": randomBytes(8000).toString("hex") }),
-      context,
-    );
-    const reading = new AbortController();
-    const chunks = storage.get.bind(storage);
-    let read = 0;
-    storage.get = async function* (key: string) {
-      for await (const chunk of chunks(key)) {
-        if (++read === 2) reading.abort();
-        yield chunk;
-      }
-    };
-    const other = await otherHost();
-    const files = other.exportHome("bot-1", context, { signal: reading.signal });
-
-    await expect(files.next()).rejects.toThrow();
-    expect(read).toBeLessThan(5);
-    expect(await readdir(path.dirname(other.pathFor("bot-1")))).toEqual([]);
-  });
-
   it("downloads again after the cache is evicted, and replaces a stale cache", async () => {
     const { root, store, otherHost } = await setup();
     await store.commit("bot-1", await staged({ "a.txt": "first" }), context);

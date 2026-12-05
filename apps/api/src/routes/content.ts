@@ -1,6 +1,10 @@
 import { planLimitsReader, readMemberPlanLimits } from "@rakazo/adapters";
 import type { UsageRecord } from "@rakazo/contracts";
-import { attachmentMaxBytes } from "@rakazo/contracts";
+import {
+  ACCOUNT_EXPORT_PAGE_PATH,
+  ACCOUNT_IMPORT_PAGE_PATH,
+  attachmentMaxBytes,
+} from "@rakazo/contracts";
 import { AttachmentValidationError, ClientError } from "@rakazo/core";
 import { IsolationError, LISTED_ARTIFACT } from "@rakazo/db";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
@@ -230,8 +234,14 @@ export function contentRoutes(ctx: RouterContext) {
     },
     export: {
       bot: authed.export.bot.handler(async ({ context, input }) =>
-        exportBotManifest(deps, context.actor, await repos.getBot(context.actor, input.botId)),
+        exportBotManifest(deps, context.actor, await repos.getBot(context.actor, input.botId), {
+          signal: context.signal,
+        }),
       ),
+      accountPage: authed.export.accountPage.handler(() => ({
+        url: new URL(ACCOUNT_EXPORT_PAGE_PATH, deps.env.webOrigin).href,
+        importUrl: new URL(ACCOUNT_IMPORT_PAGE_PATH, deps.env.webOrigin).href,
+      })),
       accountToken: authed.export.accountToken.handler(async ({ context }) => {
         await requireIdentityConfirmation(deps.auth, context);
         return { token: await deps.auth.issueAccountExportToken(context.actor.userId) };
@@ -247,7 +257,13 @@ export function contentRoutes(ctx: RouterContext) {
     },
     runs: {
       list: authed.runs.list.handler(async ({ context, input }) => ({
-        runs: await listSpaceRuns(deps.prisma, context.actor, input.filter, input.status),
+        runs: await listSpaceRuns(
+          deps.prisma,
+          context.actor,
+          input.filter,
+          input.status,
+          input.chats,
+        ),
       })),
     },
   };

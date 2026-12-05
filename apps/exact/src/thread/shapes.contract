@@ -1,5 +1,5 @@
 // A chat's transcript as the data module answers it.
-use BotAvatar from "../shapes.contract"
+use BotAvatar, RowLine from "../shapes.contract"
 
 // A chat's live stream: `seq` moves on every change it reports, and `status` is what ended it
 // (-1 once the chat is read and the stream can open).
@@ -10,6 +10,24 @@ shape Live
 
 shape ComposerIdentity
   id: string
+  maxQuotes: number
+  maxQuoteComment: number
+
+shape Quote
+  messageId: string
+  text: string
+  comment: string
+
+shape QuoteSelectionResult
+  messageId: string
+  text: string
+  error: string
+
+shape DraftQuote
+  id: string
+  messageId: string
+  text: string
+  comment: string
 
 // One choice of a question or approval. `letter` is "" for an approval's plain buttons.
 shape RowOption
@@ -35,12 +53,45 @@ shape RowStep
   label: string
   state: string
 
-// One line of a table: the first is its header.
-shape RowLine
-  cells: string[]
+shape PaymentReceiptLine
+  name: string
+  amount: string
+
+shape PaymentReceipt
+  items: PaymentReceiptLine[]
+  more: string
+  total: string
+  amount: string
+  amountLabel: string
+  source: string
+
+shape ImageSkip
+  artifactId: string
+  name: string
+
+shape ProductCardItem
+  id: string
+  title: string
+  price: string
+  store: string
+  badge: string
+  rating: string
+  reviews: string
+  href: string
+  photos: string[]
+
+shape ProductCardsRow
+  id: string
+  photoSet: string
+  items: ProductCardItem[]
 
 // One block of a message. `kind` is "mine", "bot", "note", "working", "day", "ask", "form" (a tool's question),
-// "steps", "image", "file", "table" or "author", which names the bot the rows under it are from, in a group.
+// "steps", "image", "file", "table", "page" (a page card: its title, `note` and the page in `artifactId`) or "author", which names the bot the rows under it are from, in a group.
+// The richer cards: "draft" (an email or message to review: `fields` are its values), "helper" (a
+// helper's name, task in `detail`, report in `body`), "cloud" (a cloud agent, opening `link`), "undo"
+// (a change a bot made, with its Undo), "connect" (an app to connect, its logo in `src`), "server"
+// (an MCP server to approve) and "peer" (a bot-to-bot exchange: the other bot in `link`, named `body`).
+// A card's `options` are what it offers to press; its `state` says what was done.
 // `mine` puts an attachment on your side; `src` is an image row's picture, "" until it is on this device.
 // `artifactId` is the file an image or file row shows.
 // An ask's `state` is "open", "chosen", "approved", "replied" or "closed"; a steps row's is "live" or "done".
@@ -58,17 +109,45 @@ shape Row
   state: string
   options: RowOption[]
   fields: RowField[]
+  receipt: option<PaymentReceipt>
   steps: RowStep[]
   mine: bool
   src: string
   avatar: BotAvatar
   table: RowLine[]
+  products: ProductCardsRow
   messageId: string
   reactable: bool
+  pinnable: bool
+  spoken: string
+  voiceBotId: string
   copy: string
   reply: string
+  quoteSource: string
+  quotes: Quote[]
   reactions: string[]
   artifactId: string
+  artifactVersion: number
+  skipModel: bool
+  imageSkips: ImageSkip[]
+  video: bool
+  body: string
+  link: string
+  computerBotId: string
+  webhookBotId: string
+
+shape ChartFrames
+  chat: string
+  items: ChartFrame[]
+
+shape ChartFrame
+  rowId: string
+  file: string
+  failed: bool
+
+shape ComputerRequestPreview
+  rowId: string
+  image: string
 
 // How many pictures this launch has brought onto the device.
 shape Kept
@@ -82,7 +161,9 @@ shape Thread
   error: string
   retryRunId: string
   hasOlder: bool
+  viewingHistory: bool
   lastId: string
+  latestMessageSeq: number
 
 // A bot the composer can name: the `@` word being typed spans `start` to `end` of the draft.
 shape MentionOption
@@ -100,12 +181,21 @@ shape MentionPicker
 // attached (paths beside names and types). `visit` is the opening it was read for.
 shape Draft
   visit: number
+  sharedRevision: number
   text: string
+  pageId: string
+  pageTitle: string
   mentioned: string[]
   mentionedNames: string[]
   paths: string[]
   names: string[]
   types: string[]
+  quotes: DraftQuote[]
+
+shape StagedAttachments
+  visit: number
+  files: Picked[]
+  error: string
 
 // Who and what a reply in the composer answers: "" when it names no message here.
 shape ReplyTarget
@@ -115,3 +205,86 @@ shape ReplyTarget
 shape KeptFile
   error: string
   path: string
+
+// A bot-to-bot exchange, read only: who said each message and what.
+shape PeerAttachment
+  id: string
+  kind: string
+  name: string
+
+shape PeerCard
+  id: string
+  name: string
+  products: option<ProductCardsRow>
+
+shape PeerLine
+  id: string
+  mine: bool
+  text: string
+  attachments: PeerAttachment[]
+  cards: PeerCard[]
+
+shape PeerChat
+  error: string
+  name: string
+  lines: PeerLine[]
+  chartHistoryId: string
+
+// A sign-in a card opened in the browser: where, and what to ask about once it is back.
+shape CardSignIn
+  error: string
+  url: string
+  connectionId: string
+
+shape CardCheck
+  error: string
+  status: string
+
+// The row a jump to a message lands on, "" when the chat no longer holds it.
+shape Found
+  error: string
+  rowId: string
+  revealedToolMessage: string
+
+shape SetupMarks
+  rowId: string
+  complete: bool
+  done: number[]
+
+shape McpAppFrame
+  rowId: string
+  id: string
+  file: string
+  wire: string
+  failed: bool
+
+shape McpAppFrames
+  chat: string
+  items: McpAppFrame[]
+
+shape McpAppAnswer
+  frame: string
+  rowId: string
+  height: number
+  started: bool
+  failed: bool
+  wire: string
+  link: string
+  text: string
+
+shape McpAppPresentation
+  frame: string
+  height: number
+  started: bool
+  failed: bool
+
+shape McpAppLink
+  rowId: string
+  frame: string
+  url: string
+
+shape McpComposerOffer
+  chat: string
+  rowId: string
+  frame: string
+  text: string

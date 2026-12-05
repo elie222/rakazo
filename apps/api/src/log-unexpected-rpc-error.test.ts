@@ -507,29 +507,9 @@ describe("handleHttpError with a client error its thrower already logged", () =>
     const response = await app.request("/inbound", { method: "POST" });
 
     expect(response.status).toBe(503);
-    await expect(response.json()).resolves.toEqual({ error: "Try again in a moment." });
-    expect(sink.events.filter((event) => event.level === "error")).toEqual([]);
-  });
-
-  it("answers a refusal carrying details for the client with them, as a warning", async () => {
-    const sink = createTestSink();
-    const logger = createLogger({ service: "rakazo-api", sinks: [sink] });
-    installLogger(logger);
-    const app = new Hono();
-    app.use("*", requestLogging(logger));
-    app.onError(handleHttpError);
-    app.post("/export", () => {
-      throw new ClientError("UNPROCESSABLE_CONTENT", "Too large to export", "not_exported", {
-        details: { tooLarge: ["Juniper"] },
-      });
-    });
-
-    const response = await app.request("/export", { method: "POST" });
-
-    expect(response.status).toBe(422);
     await expect(response.json()).resolves.toEqual({
-      error: "Too large to export",
-      tooLarge: ["Juniper"],
+      error: "Try again in a moment.",
+      code: "SERVICE_UNAVAILABLE",
     });
     expect(sink.events.filter((event) => event.level === "error")).toEqual([]);
   });

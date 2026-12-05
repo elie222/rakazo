@@ -306,15 +306,48 @@ test("an email trigger claims the bot's address and saves who can start it", asy
     page.getByRole("combobox", { name: "Who can start it" }),
     "Anyone at @rakazo.test",
   );
-  await captureScreenshot(page, testInfo, "routine-email-trigger");
+  await page.getByRole("textbox", { name: "Only when it contains" }).fill("invoice, past due");
+  await captureScreenshot(page, testInfo, "routine-email-trigger-condition");
 
-  expect(await saveAndReturn(page, "routines/create")).toMatchObject({ emailSenders: "domain" });
-  await expect(page.getByRole("button", { name: /Inbox triage/ })).toContainText("Email");
+  expect(await saveAndReturn(page, "routines/create")).toMatchObject({
+    emailSenders: "domain",
+    eventFilters: { email: { contains: ["invoice", "past due"] } },
+  });
+  await expect(page.getByRole("button", { name: /Inbox triage/ })).toContainText(
+    'Email with "invoice" or "past due"',
+  );
+  await captureScreenshot(page, testInfo, "routine-email-trigger-condition-summary");
   const [saved] = await rpc<Routine[]>(page, "routines/list", { botId });
-  expect(saved).toMatchObject({ name: "Inbox triage", crons: [], emailSenders: "domain" });
+  expect(saved).toMatchObject({
+    name: "Inbox triage",
+    crons: [],
+    emailSenders: "domain",
+    eventFilters: { email: { contains: ["invoice", "past due"] } },
+  });
   expect(await rpc(page, "bots/emailAddress", { botId })).toEqual({
     domain: "bots.rakazo.test",
     address: `triage-${stamp}@bots.rakazo.test`,
+  });
+
+  if (!saved) throw new Error("The email routine was not saved");
+  await rpc<Routine>(page, "routines/update", {
+    routineId: saved.id,
+    eventFilters: { email: { contains: ["invoice", "past due"], where: { subject: ["billing"] } } },
+  });
+  await page.reload();
+  await openBotPanel(page);
+  await page.getByRole("button", { name: /Inbox triage/ }).click();
+  const removeCondition = page.getByRole("button", {
+    name: 'Remove the condition subject has "billing"',
+  });
+  await expect(removeCondition).toBeVisible();
+  await captureScreenshot(page, testInfo, "routine-email-field-condition");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await captureScreenshot(page, testInfo, "routine-email-field-condition-dark");
+  await removeCondition.click();
+  expect(await saveAndReturn(page, "routines/update")).toMatchObject({
+    eventFilters: { email: { contains: ["invoice", "past due"] } },
   });
 });
 

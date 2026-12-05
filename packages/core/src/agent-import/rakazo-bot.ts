@@ -1,17 +1,15 @@
 import type { RakazoBotImport } from "@rakazo/contracts";
 import {
-  AGENT_IMPORT_MAX_FILES,
   AGENT_IMPORT_MAX_PATH_LENGTH,
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
   isAgentImportPath,
   isEmptyBotMemory,
   MEMORY_INDEX_PATH,
-  RakazoBotImportSchema,
+  RAKAZO_EXPORT_MAX_BYTES,
   ROUTINE_NAME_MAX_LENGTH,
 } from "@rakazo/contracts";
 import { abortableDelay } from "../primitives/async.js";
-import { isRecord } from "../primitives/records.js";
 import { textHash } from "../primitives/text-hash.js";
 import {
   InvalidRecurringCronError,
@@ -23,53 +21,17 @@ import {
   AgentImportArchiveError,
   openExportArchive,
 } from "./archive.js";
+import { GrokBotExportError } from "./bot-export-error.js";
 import { looksLikeCredential } from "./credentials.js";
-import { GrokBotExportError, routineLeftovers } from "./grok-bot.js";
+import { routineLeftovers } from "./grok-bot.js";
+import { readRakazoBotExport } from "./rakazo-export.js";
 import type { AgentImportParse } from "./types.js";
 import { memoryItem } from "./types.js";
 
+export { readRakazoBotExport, readRakazoBotImportJson } from "./rakazo-export.js";
+
 type RakazoRoutine = RakazoBotImport["routines"][number];
 
-function parseExportJson(source: string): unknown {
-  try {
-    return JSON.parse(source);
-  } catch (error) {
-    if (error instanceof SyntaxError) return null;
-    throw error;
-  }
-}
-
-/**
- * A bot's Export file, read on the device: only what an import uses is kept, and whether the
- * export also had workspace files or chat history.
- */
-export function readRakazoBotExport(source: string): RakazoBotImport {
-  const document = parseExportJson(source.replace(/^\uFEFF/, ""));
-  if (
-    !isRecord(document) ||
-    !isRecord(document.bot) ||
-    !Array.isArray(document.memory) ||
-    !Array.isArray(document.routines)
-  ) {
-    throw new GrokBotExportError("not_export");
-  }
-  if (typeof document.version === "number" && document.version > 1) {
-    throw new GrokBotExportError("newer_version");
-  }
-  if (Math.max(document.memory.length, document.routines.length) > AGENT_IMPORT_MAX_FILES) {
-    throw new GrokBotExportError("too_large");
-  }
-  const leftOut = (["files", "history"] as const).filter((key) => {
-    const items = document[key];
-    return Array.isArray(items) && items.length > 0;
-  });
-  const parsed = RakazoBotImportSchema.safeParse({ ...document, leftOut });
-  if (!parsed.success) throw new GrokBotExportError("not_export");
-  return parsed.data;
-}
-
-/** Keeps each synchronous JSON parse bounded, including the workspace and history it drops. */
-export const RAKAZO_BOT_EXPORT_MAX_BYTES = 16 * 1024 * 1024;
 /** The most bots one .zip of exports is made of: more than an import takes at once. */
 export const RAKAZO_BOTS_EXPORT_MAX = 1000;
 
@@ -140,7 +102,7 @@ export async function readRakazoBotArchive(
 ): Promise<RakazoBotArchiveEntry[]> {
   const archive = openExportArchive(data, {
     ...AGENT_IMPORT_ARCHIVE_LIMITS,
-    fileBytes: RAKAZO_BOT_EXPORT_MAX_BYTES,
+    fileBytes: RAKAZO_EXPORT_MAX_BYTES,
     readBytes: budget.bytes,
   });
   // An export holds at most this many bots, so a .zip with more saved exports is refused before
@@ -152,7 +114,7 @@ export async function readRakazoBotArchive(
   // A file refused as too large is never read, so it takes none of the budget.
   const sizes = archive.paths
     .map((path) => archive.size(path) ?? 0)
-    .filter((size) => size <= RAKAZO_BOT_EXPORT_MAX_BYTES);
+    .filter((size) => size <= RAKAZO_EXPORT_MAX_BYTES);
   spendRakazoReadBudget(
     budget,
     sizes.reduce((sum, size) => sum + size, 0),
@@ -162,7 +124,7 @@ export async function readRakazoBotArchive(
     await abortableDelay(0);
     let text: string;
     try {
-      if ((archive.size(path) ?? 0) > RAKAZO_BOT_EXPORT_MAX_BYTES) {
+      if ((archive.size(path) ?? 0) > RAKAZO_EXPORT_MAX_BYTES) {
         throw new GrokBotExportError("too_large");
       }
       text = archive.read(path);
@@ -184,11 +146,6 @@ export async function readRakazoBotArchive(
   }
   if (entries.length === 0) throw new GrokBotExportError("not_export");
   return entries;
-}
-
-export function readRakazoBotImportJson(source: string): RakazoBotImport | null {
-  const parsed = RakazoBotImportSchema.safeParse(parseExportJson(source));
-  return parsed.success ? parsed.data : null;
 }
 
 /** A routine's name as shown and saved; one shaped like a key is never echoed. */

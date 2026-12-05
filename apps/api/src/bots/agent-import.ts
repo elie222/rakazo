@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { AgentImportSettings, ImportedMcpServer } from "@rakazo/adapters";
@@ -43,6 +42,7 @@ import {
   importedInstructions,
   isRecord,
   looksLikeCredential,
+  mapConcurrent,
   messagingProviderName,
   parseAgentImport,
   readAgentImportFolder,
@@ -61,6 +61,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
+import { requestDigest } from "./agent-import-digest.js";
 
 type Reader = Pick<Prisma.TransactionClient, "memoryDocument" | "agentSkill" | "mcpServer">;
 type Stored = Awaited<ReturnType<SecretStore["put"]>> | null;
@@ -488,14 +489,15 @@ export async function writeImportedBot<PreparedKey>(
       select: { botId: true, requestDigest: true },
     });
     if (!found) return null;
-    if (found.requestDigest !== digest) {
+    const bot = await services.findBot(actor, found.botId);
+    if (found.requestDigest !== digest)
       throw refused(
         "PRECONDITION_FAILED",
         "import_reused",
         "This import was already used with different files or choices.",
+        bot?.id,
       );
-    }
-    return services.findBot(actor, found.botId);
+    return bot;
   };
   const retried = await already();
   if (retried) return { bot: retried, created: false };
@@ -916,7 +918,7 @@ export async function agentImportSetupState(
   };
   const serverIds = [...new Set(input.serverIds)];
   const serverStates = Object.fromEntries(
-    await Promise.all(serverIds.map(async (id) => [id, await serverState(id)] as const)),
+    await mapConcurrent(serverIds, 8, async (id) => [id, await serverState(id)] as const),
   );
   const providers = [...new Set(input.providers)];
   const connected = await services.connectedProviders(actor, providers);
@@ -927,26 +929,6 @@ export async function agentImportSetupState(
       input.routineIds.map((id) => [id, routines.some((row) => row.id === id && row.active)]),
     ),
   };
-}
-
-/** Every list in a create request is a set, so keys and lists are sorted before hashing. */
-export function requestDigest(request: unknown): string {
-  const canonical = (value: unknown): unknown =>
-    Array.isArray(value)
-      ? value
-          .map((item) => JSON.stringify(canonical(item)))
-          .sort()
-          .map((item) => JSON.parse(item) as unknown)
-      : value && typeof value === "object"
-        ? Object.fromEntries(
-            Object.keys(value)
-              .sort()
-              .map((key) => [key, canonical((value as Record<string, unknown>)[key])]),
-          )
-        : value;
-  return createHash("sha256")
-    .update(JSON.stringify(canonical(request)))
-    .digest("hex");
 }
 
 /** The provider's own error text is never passed on: it can echo details of the request. */
@@ -972,8 +954,9 @@ function refused(
   code: "BAD_REQUEST" | "CONFLICT" | "NOT_FOUND" | "PRECONDITION_FAILED",
   reason: AgentImportErrorReason,
   message: string,
+  botId?: string,
 ) {
-  return new ORPCError(code, { message, data: { reason } });
+  return new ORPCError(code, { message, data: botId ? { reason, botId } : { reason } });
 }
 
 function conflict(message: string) {

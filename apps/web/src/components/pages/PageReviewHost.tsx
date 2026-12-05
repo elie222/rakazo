@@ -3,6 +3,7 @@ import type { PageReview, PageSectionAnchor } from "@rakazo/contracts";
 import { pageReviewPath } from "@rakazo/contracts";
 import type { PageReviewSections } from "@rakazo/core";
 import { pageReviewContent } from "@rakazo/core";
+import { unavailablePageReviewText } from "@rakazo/i18n/page-review";
 import {
   Button,
   Dialog,
@@ -23,7 +24,7 @@ import { useMedia, usePageDocument, useReviewedPageContent } from "../../lib/pag
 import { followStream } from "../../lib/query/follow-stream";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
-import { errorText } from "../../lib/query/user-error";
+import { errorCode, errorText } from "../../lib/query/user-error";
 import { PageNotice } from "./PageNotice";
 import { PageReviewComments } from "./PageReviewComments";
 import { PageView } from "./PageView";
@@ -66,6 +67,7 @@ function ReviewPage({ pageId, onClose }: { pageId: string; onClose: () => void }
   const [anchors, setAnchors] = useState<PageReviewSections>();
   const read = queries.pageReviews.get.queryOptions({ input: { pageId, version } });
   const review = useQuery({ ...read, refetchOnMount: "always", refetchOnWindowFocus: "always" });
+  const unavailable = errorCode(review.error) === "NOT_FOUND";
   const page = review.isError ? undefined : review.data;
   const draft = useQuery({
     ...queries.pageReviews.draft.queryOptions({ input: { pageId, requestId: draftId ?? "" } }),
@@ -152,10 +154,11 @@ function ReviewPage({ pageId, onClose }: { pageId: string; onClose: () => void }
       notice={
         review.isError ? (
           <PageNotice
-            title={t`This page isn't available`}
-            detail={errorText(review.error)}
-            onRetry={() => void review.refetch()}
+            title={unavailable ? t`This page isn't available` : t`This page couldn't load`}
+            detail={unavailable ? unavailablePageReviewText() : errorText(review.error)}
+            onRetry={unavailable ? undefined : () => void review.refetch()}
             onClose={onClose}
+            closeLabel={t`Back`}
           />
         ) : draft.isError && draftId ? (
           <PageNotice

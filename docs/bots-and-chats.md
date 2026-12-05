@@ -45,6 +45,13 @@ in a preview and can be downloaded. Every file a bot has sent is also listed und
 the account menu. Bots can find files you sent them long ago, so "the lease I sent you" works
 without sending it again.
 
+For shopping questions, bots can show up to ten products in the chat, each with at least one photo
+and with prices, ratings, stores and links when available. Products appear as cards that scroll
+sideways, and if a product's photos fail to load, its card shows the store's letter instead. On the
+web, you can flip through up to five photos on each card. The mobile app shows the first photo that
+loads. Photos follow **Load web images automatically**: while it is off, cards show the store's
+letter and a **Show photos** button loads the photos that are waiting.
+
 When something is left open until a known time ("I'll send the contract on Friday"), the bot may
 set itself a follow-up for then. It stays quiet if the item is already done.
 

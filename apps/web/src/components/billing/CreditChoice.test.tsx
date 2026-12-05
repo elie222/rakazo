@@ -45,6 +45,8 @@ vi.mock("@rakazo/ui-web", () => {
   );
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    toast: { error: vi.fn() },
+    SectionHeading: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
     Button,
     Skeleton: (props: ComponentProps<"div">) => <div {...props} />,
     Card: Container,

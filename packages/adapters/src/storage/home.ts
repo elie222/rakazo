@@ -590,9 +590,8 @@ async function traversalTarget(root: string, candidate: string) {
 async function readTraversalFile(
   root: string,
   full: string,
-  { skipHidden, maxFileBytes: limit }: HomeExportOptions,
+  { skipHidden, maxFileBytes }: HomeExportOptions,
 ) {
-  const maxFileBytes = typeof limit === "function" ? limit() : limit;
   const handle = await open(
     full,
     constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
@@ -718,14 +717,12 @@ async function* walkFiles(
   outputPath = "",
   visited = new Set<string>(),
 ): AsyncGenerator<PortableFile> {
-  const { skipHidden = false, signal } = options;
-  signal?.throwIfAborted();
+  const { skipHidden = false } = options;
   const resolvedCurrent = await exportTarget(root, current, skipHidden);
   if (!resolvedCurrent || visited.has(resolvedCurrent)) return;
   visited.add(resolvedCurrent);
   const entries = await readdir(resolvedCurrent, { withFileTypes: true });
   for (const entry of entries) {
-    signal?.throwIfAborted();
     const portablePath = path.posix.join(outputPath, entry.name);
     if (skipHidden && portablePath.startsWith(".")) continue;
     const full = await exportTarget(root, path.join(resolvedCurrent, entry.name), skipHidden);
