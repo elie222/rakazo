@@ -41,3 +41,7 @@ Raising a count or adding a file is a hand edit that review will see. It is fine
 ## Compatibility shims
 
 Code kept only so the previous release keeps working during a deploy carries `compat-shim(after vX.Y.Z)` in a comment, naming the latest release in `CHANGELOG.md` when it was added. The shim ships in the next release; once a second one follows, nothing running needs it, and `compat-shims.test.mjs` fails until it is removed. That failure usually lands on the release pull request, which removes the shims it names.
+
+## Pull request metadata
+
+`pr-metadata.mjs` holds a pull request's title, description sections, public-text hygiene and file scope (CHANGELOG only in release PRs, translation catalogs only in translation PRs). The `PR metadata` workflow runs it on every pull request a person opens; its pure functions are tested in `pr-metadata.test.mjs` like the other checks.

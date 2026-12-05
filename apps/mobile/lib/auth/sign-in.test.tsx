@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SignIn from "../../app/sign-in";
 import { rpc } from "../api/api";
 import type * as Endpoint from "../api/endpoint";
-import { loadSessionToken } from "../api/session";
+import { settledSessionToken } from "../api/session";
 import type { NativeActionButtonProps } from "../native/native-controls";
 import { confirmUnsentSendLoss } from "../thread/send/unsent-send-warning";
 import {
@@ -159,7 +159,7 @@ vi.mock("../api/endpoint", async (importOriginal) => ({
 }));
 vi.mock("../api/session", () => ({
   currentSessionGeneration: () => 1,
-  loadSessionToken: vi.fn().mockResolvedValue(null),
+  settledSessionToken: vi.fn().mockResolvedValue(null),
 }));
 vi.mock("./api-auth", () => ({
   passwordResetCapabilities: vi.fn(),
@@ -658,7 +658,7 @@ it("returns to the pending share after SSO", async () => {
 
 it("returns an existing session to the pending share", async () => {
   route.waiting = true;
-  vi.mocked(loadSessionToken).mockResolvedValue("fake-session");
+  vi.mocked(settledSessionToken).mockResolvedValue("fake-session");
   await render();
   expect(route.redirect).toHaveBeenCalledWith("/share");
 });

@@ -5,6 +5,7 @@ import {
   accountDeactivated,
   appendEventInTransaction,
   cancelDeactivatedAccountRuns,
+  cancelPausedSpaceRuns,
   cancelRunsInTransaction,
   createPendingSteeringRun,
   databaseOutage,
@@ -12,6 +13,8 @@ import {
   readRunTimingFields,
   retryWhileDatabaseUnavailable,
   settleReleasedTakeoverCards,
+  spacePaused,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort, enrichLogContext, getLogger } from "@rakazo/logging";
 import type { ComputerExecutionLease } from "../../computers/computer-lifecycle.js";
@@ -87,6 +90,10 @@ export async function findContinuableRun(
   if (await accountDeactivated(deps.prisma, run.userId)) {
     // Nothing cancelled: the owner is back (or the run already ended), so carry on.
     if (await cancelDeactivatedAccountRuns(deps.prisma, deps.events, run.userId, runId)) return;
+  }
+  // A run that slipped in as its Space was paused stops instead of starting.
+  if (await spacePaused(deps.prisma, run.spaceId)) {
+    if (await cancelPausedSpaceRuns(deps.prisma, deps.events, run.spaceId, runId)) return;
   }
   if (await cancelRunOfFormerMember(deps, run)) return;
   return run;
@@ -315,7 +322,6 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
   const lease: RunLeaseState = {
     valid: true,
     completed: false,
-    lastCheckAt: 0,
     retainComputer: false,
     renewedAt: Date.now(),
     handedBack: false,
@@ -433,6 +439,7 @@ async function cancelRunOfFormerMember(
   });
   if (member) return false;
   const cancelled = await deps.prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
     const current = await tx.run.findUnique({
       where: { id: run.id },
       select: {
@@ -457,7 +464,7 @@ async function cancelRunOfFormerMember(
     // Remaining members' messages waited behind this run; give them their own.
     const continuationId = await createPendingSteeringRun(tx, run);
     return { seq: event.seq, continuationId };
-  });
+  }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (!cancelled) return true;
   await deps.events.notify(run.threadId, cancelled.seq);
   if (cancelled.continuationId) await wakeRun(deps.jobs, cancelled.continuationId);

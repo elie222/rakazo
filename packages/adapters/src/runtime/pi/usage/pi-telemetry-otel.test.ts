@@ -2,13 +2,19 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { NOOP_TELEMETRY_CONTEXT } from "@earendil-works/pi-telemetry";
+import type { SpanExporter } from "@opentelemetry/sdk-trace";
 import {
   InMemorySpanExporter,
   SimpleSpanProcessor,
   TracerProvider,
 } from "@opentelemetry/sdk-trace";
+import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, expect, it, vi } from "vitest";
-import { createPiTelemetryExporter, otelPiContext } from "./pi-telemetry-otel.js";
+import {
+  createPiTelemetryExporter,
+  otelPiContext,
+  warnOnFailedExport,
+} from "./pi-telemetry-otel.js";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -62,6 +68,77 @@ it("exports OTLP/HTTP with standard endpoint, headers and service name on shutdo
       server.close((error) => (error ? reject(error) : resolve())),
     );
   }
+});
+
+it("sends protobuf when the traces protocol asks for it, over the general protocol", async () => {
+  const contentTypes: Array<string | undefined> = [];
+  const server = createServer((request, response) => {
+    if (request.method === "POST" && request.url === "/v1/traces") {
+      contentTypes.push(request.headers["content-type"]);
+    }
+    request.resume();
+    request.on("end", () => response.writeHead(200).end());
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  vi.stubEnv(
+    "OTEL_EXPORTER_OTLP_ENDPOINT",
+    `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+  );
+  vi.stubEnv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/json");
+  vi.stubEnv("OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", "http/protobuf");
+  const exporter = await createPiTelemetryExporter();
+  try {
+    await exporter.context.startSpan({ name: "pi.ai.request" }, async () => {});
+    await exporter.shutdown();
+    expect(contentTypes).toEqual(["application/x-protobuf"]);
+  } finally {
+    await exporter.shutdown().catch(() => undefined);
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+it("warns when the collector refuses an export", async () => {
+  const server = createServer((request, response) => {
+    request.resume();
+    request.on("end", () => response.writeHead(415).end());
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  vi.stubEnv(
+    "OTEL_EXPORTER_OTLP_ENDPOINT",
+    `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+  );
+  vi.stubEnv("OTEL_EXPORTER_OTLP_HEADERS", "authorization=Bearer%20fake-fixture-token");
+  const sink = createTestSink();
+  installLogger(createLogger({ service: "test", sinks: [sink] }));
+  const exporter = await createPiTelemetryExporter();
+  try {
+    await exporter.context.startSpan({ name: "pi.ai.request" }, async () => {});
+    await expect(exporter.shutdown()).rejects.toThrow("Unsupported Media Type");
+    expect(sink.events).toMatchObject([{ level: "warn", status: 415 }]);
+    expect(JSON.stringify(sink.events)).not.toContain("fake-fixture-token");
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+it("warns once for each run of failed exports", () => {
+  const sink = createTestSink();
+  installLogger(createLogger({ service: "test", sinks: [sink] }));
+  const outcomes = [1, 1, 0, 1];
+  const exporter = warnOnFailedExport({
+    export: (_spans, done) => done({ code: outcomes.shift()! }),
+    shutdown: async () => {},
+  } satisfies SpanExporter);
+  for (let batch = 0; batch < 4; batch += 1) exporter.export([], () => {});
+  expect(sink.events).toHaveLength(2);
 });
 
 it("links Pi spans to the OTel spans this bridge started, before and after start", async () => {

@@ -2,9 +2,9 @@ import { stdin, stdout } from "node:process";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import type { PublicTask } from "@rakazo/contracts";
-import type { Client } from "./client.js";
 import { ApiError, createClient } from "./client.js";
 import { loadConfig, saveConfig } from "./config.js";
+import { waitFor } from "./wait.js";
 
 const USAGE = `Usage: rakazo <command>
 
@@ -31,29 +31,6 @@ function printTask(task: PublicTask & { callback_secret?: string }, json: boolea
 
 /** A task that stopped without finishing, which a script should see as a failure. */
 const ended = (task: PublicTask) => task.status === "failed" || task.status === "cancelled";
-
-/** Follows a task until it settles, reconnecting when a stream ends early. */
-async function waitFor(client: Client, task: PublicTask): Promise<PublicTask> {
-  let last = task;
-  // Reconnects after a dropped or closed stream; only quick drops with no news count against it.
-  for (let quickDrops = 0; last.status === "working"; ) {
-    const before = last.updated_at;
-    const openedAt = Date.now();
-    try {
-      for await (const next of client.followTask(task.id)) last = next;
-    } catch (error) {
-      if (error instanceof ApiError) throw error;
-      process.stderr.write(
-        `Reconnecting: ${error instanceof Error ? error.message : String(error)}\n`,
-      );
-    }
-    const quick = Date.now() - openedAt < 30_000 && last.updated_at === before;
-    quickDrops = quick ? quickDrops + 1 : 0;
-    if (last.status === "working" && quickDrops >= 3)
-      throw new Error(`Lost the connection while task ${task.id} was still working`);
-  }
-  return last;
-}
 
 /** Reads one line; with `hidden`, what is typed is not echoed, as for a password. */
 async function ask(question: string, hidden = false): Promise<string> {

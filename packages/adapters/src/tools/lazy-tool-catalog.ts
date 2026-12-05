@@ -34,6 +34,9 @@ export const DIRECT_TOOL_LIMIT = 20;
 export const SELECTED_SCHEMA_MAX_BYTES = 100_000;
 const MAX_TOOL_NAME_LENGTH = 200;
 export const MAX_DESCRIPTION_LENGTH = 500;
+// Loading is the step before a call, and servers put argument shapes and examples in the
+// description, so a load returns it nearly whole; search hits keep the short form.
+export const MAX_LOADED_DESCRIPTION_LENGTH = 20_000;
 
 export type CatalogEntry = { id: string; tool: ConnectorTool; group: string };
 
@@ -451,7 +454,7 @@ export async function* executeLazyCatalogControl(
       data: {
         id: call.withCatalogSchemas ? entry.id : call.args.id,
         name: entry.tool.name,
-        description: entry.tool.description.slice(0, MAX_DESCRIPTION_LENGTH),
+        description: entry.tool.description.slice(0, MAX_LOADED_DESCRIPTION_LENGTH),
         inputSchema: entry.tool.inputSchema,
         readOnly: entry.tool.readOnly === true,
       },

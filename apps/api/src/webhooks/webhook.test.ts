@@ -6,6 +6,7 @@ import {
   GithubWebhookEmulator,
   InfisicalSecretStore,
 } from "@rakazo/adapters";
+import { routinesStartedBy } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { SpaceDeletionInProgressError } from "@rakazo/db";
 import { createLogger, createTestSink } from "@rakazo/logging";
@@ -14,6 +15,7 @@ import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { infisicalFake } from "../../../../packages/adapters/src/secrets/secret-store-fake.js";
 import { readBoundedBody } from "../http/http-body.js";
+import { githubRoutineEvent } from "./github-webhook.js";
 import type { WebhookDeps } from "./webhook.js";
 import {
   formatGithubEventPrompt,
@@ -49,6 +51,8 @@ function createDeps(
     load?: (ciphertext: string) => string | Promise<string>;
     /** The bot owner's account is deactivated. */
     deactivated?: boolean;
+    /** The bot's Space is paused. */
+    paused?: boolean;
     routines?: Array<{
       id: string;
       name: string;
@@ -56,6 +60,7 @@ function createDeps(
       modelProvider?: string | null;
       modelId?: string | null;
       thinkingLevel?: string | null;
+      eventFilters?: unknown;
     }>;
   } = {},
 ): WebhookDeps & {
@@ -90,7 +95,9 @@ function createDeps(
     seq: 3,
   }));
   const enqueue = vi.fn(async () => undefined);
-  const findRoutines = vi.fn(async () => overrides.routines ?? []);
+  const findRoutines = vi.fn(async () =>
+    (overrides.routines ?? []).map((routine) => ({ eventFilters: {}, ...routine })),
+  );
 
   return {
     prisma: {
@@ -101,6 +108,9 @@ function createDeps(
       },
       bot: {
         findUnique: vi.fn(async () => bot),
+      },
+      space: {
+        findUnique: vi.fn(async () => ({ pausedAt: overrides.paused ? new Date() : null })),
       },
       secret: {
         findUnique: vi.fn(async () => secret),
@@ -202,6 +212,35 @@ describe("formatGithubEventPrompt", () => {
     expect(prompt).not.toContain('"number"');
     expect(prompt).not.toContain('"repositoryId"');
     expect(prompt).not.toContain("Sha");
+  });
+});
+
+describe("githubRoutineEvent", () => {
+  const forPullRequest = { eventFilters: { git: { where: { pull_request: ["42"] } } } };
+  const checkRun = (runPulls: number[], suitePulls: number[]) =>
+    githubRoutineEvent(
+      {
+        action: "completed",
+        check_run: {
+          conclusion: "failure",
+          pull_requests: runPulls.map((number) => ({ number })),
+          check_suite: {
+            head_branch: "fix",
+            pull_requests: suitePulls.map((number) => ({ number })),
+          },
+        },
+      },
+      "check_run",
+    );
+
+  it("reads a check run's pull requests from its check suite", () => {
+    const event = checkRun([], [42]);
+    expect(event.field?.("pull_request")).toEqual([42]);
+    expect(routinesStartedBy([forPullRequest], "git", event)).toEqual([forPullRequest]);
+  });
+
+  it("names a pull request once when the check run and its suite both carry it", () => {
+    expect(checkRun([42], [42, 7]).field?.("pull_request")).toEqual([42, 7]);
   });
 });
 
@@ -524,6 +563,101 @@ describe("inbound webhook HTTP route", () => {
         where: expect.objectContaining({ active: true, webhookEnabled: true }),
       }),
     );
+  });
+
+  it("starts only the routines whose words the delivery contains, past any it skips", async () => {
+    const skipped = Array.from({ length: 5 }, (_, index) => ({
+      id: `alerts-${index}`,
+      name: "Alerts",
+      prompt: "Page someone.",
+      eventFilters: { webhook: { contains: ["outage"] } },
+    }));
+    const invoices = {
+      ...WEBHOOK_ROUTINE,
+      name: "Invoices",
+      eventFilters: { webhook: { contains: ["Invoice"] } },
+    };
+    const deps = createDeps({ routines: [...skipped, invoices] });
+    const post = (body: unknown) =>
+      mount(deps).request("/api/v1/bots/bot-1/webhook", {
+        method: "POST",
+        headers: { authorization: `Bearer ${SECRET}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+    expect(await (await post({ subject: "Lunch on Friday?" })).json()).toEqual({
+      ok: true,
+      ignored: true,
+    });
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+
+    expect((await post({ subject: "Your invoice is ready" })).status).toBe(200);
+    const { prompt } = deps.sendUserMessage.mock.calls[0]![0];
+    expect(prompt).toContain('Run routine "Invoices"');
+    expect(prompt).not.toContain('Run routine "Alerts"');
+  });
+
+  it.each([
+    ["an escaped character", "application/json", '{"text":"caf\\u00e9 ouvert"}', "café"],
+    ["a form", "application/x-www-form-urlencoded", "Body=hello+world%21", "hello world!"],
+    ["spaced JSON", "application/json", '{\n  "action": "opened"\n}', '"action":"opened"'],
+  ])("finds a routine's words in a delivery sent with %s", async (_label, type, body, phrase) => {
+    const post = async (contains: string[]) => {
+      const eventFilters = { webhook: { contains } };
+      const deps = createDeps({ routines: [{ ...WEBHOOK_ROUTINE, eventFilters }] });
+      await mount(deps).request("/api/v1/bots/bot-1/webhook", {
+        method: "POST",
+        headers: { authorization: `Bearer ${SECRET}`, "content-type": type },
+        body,
+      });
+      return deps.sendUserMessage;
+    };
+    expect(await post([phrase])).toHaveBeenCalledTimes(1);
+    expect(await post(["closed"])).not.toHaveBeenCalled();
+  });
+
+  it("narrows a delivery by body fields, answering success when it does not match", async () => {
+    const where = { "data.status": ["past_due"], "data.event": ["invoice"] };
+    const deps = createDeps({
+      routines: [{ ...WEBHOOK_ROUTINE, eventFilters: { webhook: { where } } }],
+    });
+    const post = (status: string, event: string) =>
+      mount(deps).request("/api/v1/bots/bot-1/webhook", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${SECRET}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ data: { status, event } }),
+      });
+
+    const paid = await post("paid", "invoice.updated");
+    expect(paid.status).toBe(200);
+    expect(await paid.json()).toEqual({ ok: true, ignored: true });
+    await post("past_due", "customer.updated");
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+    await post("past_due", "invoice.updated");
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the fields of a JSON body sent with a form content type", async () => {
+    const deps = createDeps({
+      routines: [
+        {
+          ...WEBHOOK_ROUTINE,
+          eventFilters: { webhook: { where: { "data.status": ["past_due"] } } },
+        },
+      ],
+    });
+    await mount(deps).request("/api/v1/bots/bot-1/webhook", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${SECRET}`,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: JSON.stringify({ data: { status: "past_due" } }),
+    });
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
   });
 
   it("accepts a plain text payload as untrusted delivery data", async () => {
@@ -861,6 +995,144 @@ describe("GitHub event HTTP route", () => {
     );
   });
 
+  it("matches a Git delivery's words against the signed payload", async () => {
+    const deps = createDeps({
+      routines: [
+        {
+          id: "routine-1",
+          name: "Review PRs",
+          prompt: "Inspect the change",
+          eventFilters: { git: { contains: ["pull_request", "refs/heads/release"] } },
+        },
+      ],
+    });
+    const app = mount(deps);
+    const push = JSON.stringify({ ref: "refs/heads/main" });
+    const ignored = await app.request("/api/v1/bots/bot-1/github", await githubRequest(push));
+    expect(await ignored.json()).toEqual({ ok: true, ignored: true });
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+
+    const opened = JSON.stringify({ action: "opened", number: 7 });
+    const headerOnly = await app.request(
+      "/api/v1/bots/bot-1/github",
+      await githubRequest(opened, SECRET, "delivery-2", "pull_request"),
+    );
+    expect(await headerOnly.json()).toEqual({ ok: true, ignored: true });
+    const release = JSON.stringify({ ref: "refs/heads/release" });
+    await app.request("/api/v1/bots/bot-1/github", await githubRequest(release));
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("narrows a Git event by its pull request, CI result and branch", async () => {
+    const deps = createDeps({
+      routines: [
+        {
+          id: "routine-1",
+          name: "Failing CI",
+          prompt: "Look",
+          eventFilters: { git: { where: { pull_request: ["7"], result: ["failure"] } } },
+        },
+        {
+          id: "routine-2",
+          name: "Release",
+          prompt: "Ship",
+          eventFilters: { git: { where: { branch: ["release"] } } },
+        },
+      ],
+    });
+    const app = mount(deps);
+    const run = (number: number, conclusion: string) =>
+      JSON.stringify({
+        action: "completed",
+        workflow_run: { conclusion, head_branch: "fix", pull_requests: [{ number }] },
+      });
+    const send = async (body: string, id: string, event: string) =>
+      app.request("/api/v1/bots/bot-1/github", await githubRequest(body, SECRET, id, event));
+    await send(run(17, "failure"), "d-1", "workflow_run");
+    await send(run(7, "success"), "d-2", "workflow_run");
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+    await send(run(7, "failure"), "d-3", "workflow_run");
+    // A branch is matched whole, so a lookalike name does not pass.
+    await send(JSON.stringify({ ref: "refs/heads/release-2" }), "d-5", "push");
+    await send(JSON.stringify({ ref: "refs/heads/release" }), "d-4", "push");
+    // A deployment carries its branch in the deployment itself.
+    await send(JSON.stringify({ deployment: { ref: "release" } }), "d-6", "deployment");
+    const prompts = deps.sendUserMessage.mock.calls.map((call) => call[0].prompt);
+    expect(prompts).toEqual([
+      expect.stringContaining('Run routine "Failing CI"'),
+      expect.stringContaining('Run routine "Release"'),
+      expect.stringContaining('Run routine "Release"'),
+    ]);
+  });
+
+  it("reads a commit status's branch from the branches that hold its commit", async () => {
+    const deps = createDeps({
+      routines: [
+        {
+          id: "routine-1",
+          name: "Release",
+          prompt: "Ship",
+          eventFilters: { git: { where: { branch: ["release"] } } },
+        },
+      ],
+    });
+    const app = mount(deps);
+    const status = (name: string) => JSON.stringify({ state: "success", branches: [{ name }] });
+    await app.request(
+      "/api/v1/bots/bot-1/github",
+      await githubRequest(status("main"), SECRET, "d-1", "status"),
+    );
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+    await app.request(
+      "/api/v1/bots/bot-1/github",
+      await githubRequest(status("release"), SECRET, "d-2", "status"),
+    );
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the CI result of a workflow job and a deployment", async () => {
+    const deps = createDeps({
+      routines: [
+        {
+          id: "routine-1",
+          name: "Failed",
+          prompt: "Look",
+          eventFilters: { git: { where: { result: ["failure"] } } },
+        },
+      ],
+    });
+    const app = mount(deps);
+    const send = async (body: object, id: string, event: string) =>
+      app.request(
+        "/api/v1/bots/bot-1/github",
+        await githubRequest(JSON.stringify(body), SECRET, id, event),
+      );
+    await send({ workflow_job: { conclusion: "success" } }, "d-1", "workflow_job");
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+    await send({ workflow_job: { conclusion: "failure" } }, "d-2", "workflow_job");
+    await send({ deployment_status: { state: "failure" } }, "d-3", "deployment_status");
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it("finds a routine's words in a Git payload that escapes or spaces them", async () => {
+    const deps = createDeps({
+      routines: [
+        {
+          id: "routine-1",
+          name: "Review",
+          prompt: "Inspect",
+          eventFilters: { git: { contains: ["café", '"number":7'] } },
+        },
+      ],
+    });
+    const app = mount(deps);
+    const escaped = '{"ref":"refs/heads/caf\\u00e9"}';
+    await app.request("/api/v1/bots/bot-1/github", await githubRequest(escaped));
+    const spaced = '{\n  "number": 7\n}';
+    await app.request("/api/v1/bots/bot-1/github", await githubRequest(spaced, SECRET, "d-2"));
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(2);
+  });
+
   it("runs matching routines and deduplicates GitHub deliveries", async () => {
     const deps = createDeps({
       routines: [{ id: "routine-1", name: "Review pushes", prompt: "Inspect the change" }],
@@ -954,6 +1226,43 @@ describe("deliveries to a Space that is being deleted", () => {
 
       expect(res.status).toBe(409);
       expect(sink.events.filter((event) => event.level === "error")).toEqual([]);
+    },
+  );
+});
+
+describe("deliveries to a paused Space", () => {
+  const githubEmulator = new GithubWebhookEmulator();
+
+  it.each(["webhook", "github"] as const)(
+    "accepts an authenticated %s delivery and starts nothing",
+    async (route) => {
+      const deps = createDeps({
+        paused: true,
+        routines: [{ id: "routine-1", name: "Review PRs", prompt: "Inspect the change" }],
+      });
+      const app = mount(deps);
+
+      const res =
+        route === "webhook"
+          ? await app.request("/api/v1/bots/bot-1/webhook", {
+              method: "POST",
+              headers: { authorization: `Bearer ${SECRET}`, "content-type": "application/json" },
+              body: JSON.stringify({ event: "ci.failed" }),
+            })
+          : await app.request(
+              githubEmulator.buildDeliveryRequest({
+                botId: "bot-1",
+                event: "push",
+                deliveryId: "delivery-paused",
+                secret: SECRET,
+                payload: { ref: "refs/heads/main" },
+              }),
+            );
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true, ignored: true });
+      expect(deps.findRoutines).not.toHaveBeenCalled();
+      expect(deps.sendUserMessage).not.toHaveBeenCalled();
     },
   );
 });

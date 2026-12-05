@@ -22,6 +22,20 @@ if (command === "exec") {
   const stdin = argv.includes("--interactive") ? readStdin() : "";
   log(stdin);
   if (state.vms[name]?.status.state !== "running") { process.stderr.write("not running"); process.exit(1); }
+  const uid = argv.includes("--uid") ? option("--uid") : "";
+  const workdir = argv.includes("--workdir") ? option("--workdir") : "/home/rakazo";
+  // uid 0 has no DAC override, so a 0700 image home is not a cwd. Only "/" is.
+  if (uid === "0" && state.homeMode === "0700" && workdir !== "/") {
+    process.stderr.write(
+      "Error: failed to change directory to '/home/rakazo' " +
+        '... Code=13 "Permission denied"',
+    );
+    process.exit(13);
+  }
+  if (uid === "0" && state.rootStartError) {
+    process.stderr.write(state.rootStartError);
+    process.exit(13);
+  }
   if (program === "nft") {
     if (state.nftMissing) { process.stderr.write("exec failed: nft: not found"); process.exit(127); }
     if (rest[0] === "list") process.stdout.write("table inet rakazo {}\\n");
@@ -66,6 +80,13 @@ if (command === "exec") {
 
 const fakes: string[] = [];
 
+interface FakeContainerOptions {
+  /** Image home mode. `0700` denies uid 0 every cwd except `/`. */
+  homeMode?: "0700" | "0755";
+  /** Stderr a uid 0 exec writes before its program starts, then exits 13. */
+  rootStartError?: string;
+}
+
 export function removeFakeClis() {
   for (const dir of fakes.splice(0)) rmSync(dir, { recursive: true, force: true });
 }
@@ -74,6 +95,7 @@ export function fakeCli(
   vms: Record<string, { botId: string; state?: string }> = {},
   nftMissing = false,
   files: Record<string, Uint8Array> = {},
+  options: FakeContainerOptions = {},
 ) {
   const dir = mkdtempSync(path.join(tmpdir(), "rakazo-fake-container-"));
   fakes.push(dir);
@@ -97,6 +119,8 @@ export function fakeCli(
     JSON.stringify({
       vms: records,
       nftMissing,
+      homeMode: options.homeMode,
+      rootStartError: options.rootStartError,
       files: Object.fromEntries(
         Object.entries(files).map(([name, content]) => [
           name,
@@ -106,6 +130,7 @@ export function fakeCli(
     }),
   );
   return {
+    cli,
     provider: new AppleContainerSandboxProvider({
       cli,
       computerImage: "computer:test",

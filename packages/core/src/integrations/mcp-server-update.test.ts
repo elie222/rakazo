@@ -54,4 +54,21 @@ describe("mcpOAuthClientInput", () => {
       authorizationParams: undefined,
     });
   });
+
+  it("keeps a stored client by not resending it until something about it changes", () => {
+    const stored = {
+      oauthClientId: "id",
+      oauthAuthorizationServer: "https://issuer.example.test/",
+    };
+    const edit = { clientId: "id", clientSecret: "", scope: "", params: "", stored };
+    expect(mcpOAuthClientInput(edit)).toBe(undefined);
+    expect(
+      mcpOAuthClientInput({ ...edit, authorizationServer: "https://issuer.example.test/" }),
+    ).toBe(undefined);
+    expect(mcpOAuthClientInput({ ...edit, clientSecret: "new" })).toMatchObject({
+      clientId: "id",
+      clientSecret: "new",
+    });
+    expect(mcpOAuthClientInput({ ...edit, clientId: " " })).toBe(null);
+  });
 });

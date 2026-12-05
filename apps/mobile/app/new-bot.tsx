@@ -3,6 +3,7 @@ import type { BotAvatarSet } from "@rakazo/contracts";
 import { BOT_NAME_MAX_LENGTH, resolveBotAvatarSet } from "@rakazo/contracts";
 import {
   botLookState,
+  chooseSpaceId,
   newBotLook,
   newBotLookInput,
   newBotPreviewIdentity,
@@ -15,6 +16,7 @@ import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { cancelHeaderOptions } from "../components/native/sheet-header";
+import { MenuPicker } from "../components/ui/menu-picker";
 import { selectedSpaceId } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
 import type { InboxBotOutcome } from "../lib/inbox/create-inbox-bot";
@@ -22,10 +24,12 @@ import { askForModelBeforeFirstBot, createInboxBot } from "../lib/inbox/create-i
 import { openChatFromInbox } from "../lib/inbox/inbox-changes";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useMobileTokens } from "../lib/native/native";
-import { accountRpcQuery, useSave } from "../lib/query/query";
+import { accountRpcQuery, rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
 type NewBotInput = Parameters<typeof createInboxBot>[0]["input"];
+
+const NO_SPACES: never[] = [];
 
 /** Names a new bot and picks its look before creating it, as web's New bot dialog does. */
 export default function NewBot() {
@@ -39,6 +43,15 @@ export default function NewBot() {
   const meRead = useScreenQuery(accountRpcQuery("me"));
   const currentSet = meRead.data ? resolveBotAvatarSet(meRead.data.botAvatarSet) : undefined;
   const avatarSet = currentSet ?? resolveBotAvatarSet(params.avatarSet);
+  const spacesRead = useScreenQuery(rpcQuery("spaces/list"));
+  const spaces = spacesRead.data?.spaces ?? NO_SPACES;
+  const spacesReady = spacesRead.data !== undefined || spacesRead.isError;
+  const [spaceId, setSpaceId] = useState(() => params.spaceId ?? selectedSpaceId() ?? undefined);
+  useEffect(() => {
+    const available = spacesRead.data?.spaces ?? [];
+    if (available.length === 0) return;
+    setSpaceId((current) => chooseSpaceId(current, available, spacesRead.data?.current.id));
+  }, [spacesRead.data]);
   const [name, setName] = useState("");
   const [look, setLook] = useState(newBotLook);
   // Once the screen is gone, a creation still in flight must not open the chat.
@@ -51,7 +64,7 @@ export default function NewBot() {
   const identity = newBotPreviewIdentity(avatarSet, look);
   // The Space the bot is created in, kept from the Create tap so a later switch leaves it shown.
   const tappedIn = useRef<string | undefined>(undefined);
-  const createdIn = tappedIn.current ?? params.spaceId ?? selectedSpaceId() ?? undefined;
+  const createdIn = tappedIn.current ?? spaceId ?? selectedSpaceId() ?? undefined;
   const creation = useSave({
     // The bot's onboarding and focus prompt still reach its Space after another is selected.
     target: createdIn ? { scope: "space", spaceId: createdIn } : undefined,
@@ -101,21 +114,29 @@ export default function NewBot() {
       setLook((current) => ({ ...current, color: botLookState(current.color).color }));
   }, [currentSet]);
 
+  useEffect(
+    () => () => {
+      gone.current = true;
+    },
+    [],
+  );
+
   useEffect(() => {
-    gone.current = false;
+    // Wait for the space list to reconcile the selection, so the check targets the form's space.
+    if (spacesRead.isLoading) return;
+    if (spacesRead.data && spaces.length > 0 && !spaces.some((space) => space.id === spaceId)) {
+      return;
+    }
+    let cancelled = false;
     // A first bot needs a model; ask before the form is filled in rather than after.
-    // The same Space Create would ask about, so both open the same model settings.
-    modelCheck.current = askForModelBeforeFirstBot(
-      params.spaceId ?? selectedSpaceId() ?? undefined,
-      () => !gone.current,
-    );
+    modelCheck.current = askForModelBeforeFirstBot(spaceId, () => !cancelled && !gone.current);
     void modelCheck.current.then((asked) => {
-      if (asked && !gone.current) router.back();
+      if (asked && !cancelled && !gone.current) router.back();
     });
     return () => {
-      gone.current = true;
+      cancelled = true;
     };
-  }, [params.spaceId, router]);
+  }, [spaceId, spaces, spacesRead.data, spacesRead.isLoading, router]);
 
   // Android's Back would close the screen mid-create, like the Cancel it replaces.
   useEffect(() => {
@@ -125,7 +146,7 @@ export default function NewBot() {
   }, [pending]);
 
   function create() {
-    if (!trimmed) return;
+    if (!trimmed || !spacesReady) return;
     started.current = true;
     tappedIn.current = createdIn;
     creation.run({ name: trimmed, ...newBotLookInput(avatarSet, look) });
@@ -150,6 +171,17 @@ export default function NewBot() {
         <View style={{ alignItems: "center", marginTop: 8, marginBottom: 24 }}>
           <BotAvatar color={look.color} identity={identity} avatarSet={avatarSet} size={96} />
         </View>
+        {spaces.length > 1 ? (
+          <View style={{ marginBottom: 20 }}>
+            <MenuPicker
+              label={t`Space`}
+              choices={spaces.map((space) => ({ key: space.id, label: space.name }))}
+              value={spaceId ?? ""}
+              onChange={setSpaceId}
+              disabled={pending}
+            />
+          </View>
+        ) : null}
         <TextInput
           autoFocus
           accessibilityLabel={t`Name`}
@@ -194,7 +226,7 @@ export default function NewBot() {
         <NativeActionButton
           fill
           label={pending ? t`Creating…` : t`Create`}
-          disabled={!trimmed || pending}
+          disabled={!trimmed || pending || !spacesReady}
           onPress={create}
           style={{ marginTop: 28, borderRadius: 28 }}
         />
