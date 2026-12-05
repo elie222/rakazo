@@ -463,9 +463,13 @@ export class PhoneCallService {
   }
 
   /** Records transcript lines, refreshes the card's count, and returns how many fit. */
-  async addLines(call: { id: string; threadId: string }, lines: PhoneCallLine[]): Promise<number> {
+  async addLines(
+    call: { id: string; threadId: string },
+    lines: PhoneCallLine[],
+    liveOnly = false,
+  ): Promise<number> {
     const { length, added } = await runAsSystem("record call transcript lines", () =>
-      this.deps.prisma.$transaction((tx) => appendPhoneCallLines(tx, call.id, lines)),
+      this.deps.prisma.$transaction((tx) => appendPhoneCallLines(tx, call.id, lines, liveOnly)),
     );
     await updatePhoneCallCard(this.deps, call, (block) =>
       block.lines === length ? null : { ...block, lines: length },
@@ -723,10 +727,13 @@ export class PhoneCallService {
     if (!call) throw new ClientError("NOT_FOUND", "That call was not found.");
     if (call.status === "ended") throw new ClientError("CONFLICT", "The call has ended.");
     const startedAt = (call.connectedAt ?? call.createdAt).getTime();
-    const added = await this.addLines(call, [
-      { speaker: "user", text, atMs: Math.max(0, Date.now() - startedAt) },
-    ]);
-    if (!added) throw new ClientError("CONFLICT", "This call's transcript is full.");
+    const added = await this.addLines(
+      call,
+      [{ speaker: "user", text, atMs: Math.max(0, Date.now() - startedAt) }],
+      true,
+    );
+    // The call may have ended since it was read.
+    if (!added) throw new ClientError("CONFLICT", "The call has ended or its transcript is full.");
     await this.signal(call.id);
   }
 

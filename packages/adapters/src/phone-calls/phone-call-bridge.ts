@@ -167,6 +167,8 @@ export class PhoneCallBridge {
     }
     const socketClosed = new AbortController();
     socket.once("close", () => socketClosed.abort());
+    // A call deleted with its Space, user or thread gets no signal, so each renewal checks.
+    let removed = false;
     // The process handing the call over may still be letting go of it.
     try {
       const handOver = await retry(
@@ -178,6 +180,10 @@ export class PhoneCallBridge {
               ttlMs: PHONE_CALL_LEASE_MS,
               signal: socketClosed.signal,
               onRenew: async () => {
+                if (!(await this.load(call.id))) {
+                  removed = true;
+                  return false;
+                }
                 await this.deps.jobs.enqueue(phoneCallRecoverJob(call.id, phoneCallRecoverAt()));
                 return true;
               },
@@ -196,6 +202,13 @@ export class PhoneCallBridge {
     } catch (error) {
       // The provider hung up mid-call: the status callback settles it.
       if (!socketClosed.signal.aborted) throw error;
+    } finally {
+      if (removed && call.externalId) {
+        await bestEffort(
+          "hang up a removed call",
+          this.deps.service.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000)),
+        );
+      }
     }
   }
 
@@ -370,6 +383,8 @@ export class PhoneCallBridge {
         },
       );
     } catch (error) {
+      // The line dropped or the call moved while the agent connected: nothing failed here.
+      if (done.signal.aborted) return false;
       // Nobody would speak on the line: end the call rather than leave it silent.
       getLogger().warn("phone_call.voice_unavailable", { callId: call.id, error });
       if (call.externalId) {

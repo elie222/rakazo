@@ -78,20 +78,24 @@ const USER_RESERVED_LINES = 50;
 
 /**
  * Appends lines to the call's transcript, keeping at most PHONE_CALL_MAX_LINES. Returns its
- * length and how many of the lines fit. The transcript is sealed content, so it is read and
- * written whole under the row lock.
+ * length and how many of the lines fit; with `liveOnly`, none fit once the call has ended. The
+ * transcript is sealed content, so it is read and written whole under the row lock.
  */
 export async function appendPhoneCallLines(
   tx: Prisma.TransactionClient,
   callId: string,
   lines: PhoneCallLine[],
+  liveOnly = false,
 ): Promise<{ length: number; added: number }> {
   await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
   const call = await tx.phoneCall.findUnique({
     where: { id: callId },
-    select: { id: true, transcript: true },
+    select: { id: true, status: true, transcript: true },
   });
   if (!call) return { length: 0, added: 0 };
+  if (liveOnly && call.status === "ended") {
+    return { length: readPhoneCallLines(call).length, added: 0 };
+  }
   const current = readPhoneCallLines(call);
   const next = [...current];
   for (const line of lines) {
