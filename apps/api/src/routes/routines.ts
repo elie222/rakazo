@@ -19,6 +19,7 @@ import {
   routineEndError,
   routineEnded,
   routineEndInZone,
+  routineNoticeTarget,
   runBeforeEnd,
   stableStringify,
   validateRoutineWatch,
@@ -39,7 +40,14 @@ import {
   isOneShotRoutineCrons,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, isRecordNotFound, Prisma } from "@rakazo/db";
+import {
+  IsolationError,
+  isPrivateBot,
+  isRecordNotFound,
+  memberVisibleWhere,
+  Prisma,
+  routineActorVisibleWhere,
+} from "@rakazo/db";
 import { assertRoutineModel } from "../bots/model-pins.js";
 import { assertEmailTrigger } from "../email/bot-email-address.js";
 import { listRoutineRuns } from "../routines/routine-runs.js";
@@ -184,7 +192,11 @@ export function routinesRoutes(ctx: RouterContext) {
           select: { id: true, userId: true },
         });
         const rows = await deps.prisma.routine.findMany({
-          where: { botId: { in: bots.map((bot) => bot.id) }, spaceId: actor.spaceId },
+          where: {
+            botId: { in: bots.map((bot) => bot.id) },
+            spaceId: actor.spaceId,
+            AND: [routineActorVisibleWhere(actor.userId)],
+          },
         });
         const botOwners = new Map(bots.map((bot) => [bot.id, bot.userId]));
         const views = await routineViews(deps, actor, rows, botOwners);
@@ -229,6 +241,8 @@ export function routinesRoutes(ctx: RouterContext) {
             routineId: input.routineId,
             botId: input.botId,
             spaceId: actor.spaceId,
+            routine: routineActorVisibleWhere(actor.userId),
+            thread: memberVisibleWhere(actor.userId),
           },
           select: { threadId: true },
         });
@@ -260,7 +274,12 @@ export function routinesRoutes(ctx: RouterContext) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
         await assertRoutineModel(deps, context.actor, input, codexCatalog);
-        const data = routineRowData(context.actor, input, routineNextRunAt(input));
+        const data = routineRowData(
+          context.actor,
+          input,
+          routineNextRunAt(input),
+          isPrivateBot(bot),
+        );
         const endError = routineEndError(
           {
             ...data,
@@ -273,9 +292,7 @@ export function routinesRoutes(ctx: RouterContext) {
         const row = await deps.prisma.routine.create({ data });
         await announceRoutine(context.actor, bot, row);
         await postRoutineNotice(deps, {
-          spaceId: context.actor.spaceId,
-          threadId: row.threadId ?? bot.thread?.id,
-          botId: bot.id,
+          ...routineNoticeTarget(row),
           change: "created",
           name: row.name,
           routine: { webhookEnabled: row.webhookEnabled, active: row.active },
@@ -289,6 +306,7 @@ export function routinesRoutes(ctx: RouterContext) {
             id: input.routineId,
             spaceId: context.actor.spaceId,
             bot: { archivedAt: null },
+            AND: [routineActorVisibleWhere(context.actor.userId)],
           },
         });
         if (!existing) throw new ORPCError("NOT_FOUND");
@@ -597,7 +615,7 @@ export function routinesRoutes(ctx: RouterContext) {
           }
           throw error;
         });
-        if (bot.thread) {
+        if (bot.thread && (!existing.memberUserId || isPrivateBot(bot))) {
           await deps.events.append({
             spaceId: context.actor.spaceId,
             threadId: bot.thread.id,
@@ -621,9 +639,7 @@ export function routinesRoutes(ctx: RouterContext) {
         }
         if (routineEdited(existing, row)) {
           await postRoutineNotice(deps, {
-            spaceId: context.actor.spaceId,
-            threadId: existing.threadId ?? bot.thread?.id,
-            botId: bot.id,
+            ...routineNoticeTarget(existing),
             change: routineEditChange(existing, row),
             name: row.name,
             routine: { webhookEnabled: row.webhookEnabled, active: row.active },
@@ -634,15 +650,17 @@ export function routinesRoutes(ctx: RouterContext) {
       remove: authed.routines.remove.handler(async ({ context, input }) => {
         // Any member can delete a routine, as they can turn it off.
         const existing = await deps.prisma.routine.findFirst({
-          where: { id: input.routineId, spaceId: context.actor.spaceId },
+          where: {
+            id: input.routineId,
+            spaceId: context.actor.spaceId,
+            AND: [routineActorVisibleWhere(context.actor.userId)],
+          },
         });
         if (!existing) throw new IsolationError();
         await deps.prisma.routine.delete({ where: { id: existing.id } });
         await deps.jobs.cancel(routineJobKey(existing.id));
         await postRoutineNotice(deps, {
-          spaceId: context.actor.spaceId,
-          threadId: existing.threadId,
-          botId: existing.botId,
+          ...routineNoticeTarget(existing),
           change: "deleted",
           name: existing.name,
         });

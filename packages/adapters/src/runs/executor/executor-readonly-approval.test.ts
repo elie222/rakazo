@@ -608,7 +608,14 @@ function fixture({
   };
   const transactionalPrisma = Object.assign(prisma, {
     $executeRaw: vi.fn(async () => 0),
-    $queryRaw: vi.fn(async () => []),
+    // The settings lock on a fleet bot finds its row; every other raw query finds none.
+    $queryRaw: vi.fn(async (sql?: unknown, ...values: unknown[]) => {
+      const lockedBot =
+        Array.isArray(sql) &&
+        sql.join("?").includes('"conversationMode" FROM bots') &&
+        fleetBots.some((bot) => bot.id === values[0]);
+      return lockedBot ? [{ userId: "user-1", conversationMode: "shared" }] : [];
+    }),
     $transaction: vi.fn(async (action: (tx: typeof prisma) => unknown, _options?: unknown) =>
       action(prisma),
     ),
@@ -3723,6 +3730,7 @@ describe("command watch creation approval", () => {
       name: "Inbox check",
       prompt: "Summarize",
       threadId: "thread-1",
+      memberUserId: null,
     };
     const f = fixture({ name: "schedule_create", builtin: true, routines: [taken] });
     f.setCalls([

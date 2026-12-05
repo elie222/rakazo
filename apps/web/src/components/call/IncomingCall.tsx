@@ -68,7 +68,9 @@ export function IncomingCall({
   transcribe,
   onAnswered,
 }: {
-  bots: readonly Pick<Bot, "id" | "name" | "color" | "avatarSet" | "incomingCall">[];
+  bots: readonly (Pick<Bot, "id" | "name" | "color" | "avatarSet" | "incomingCall"> & {
+    threadId?: string;
+  })[];
   transcribe?: boolean;
   onAnswered: (botId: string) => void;
 }) {
@@ -187,6 +189,7 @@ export function IncomingCall({
         transcribe,
         autoLanguage,
         answered: { callId: call.callId, opening: answered.opening },
+        threadId: bot.threadId,
       });
       onAnswered(bot.id);
     } catch (cause) {

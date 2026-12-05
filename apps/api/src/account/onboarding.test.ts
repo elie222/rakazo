@@ -389,6 +389,49 @@ it("starts one follow-up for the same user and chat when a bot's card connects",
   );
 });
 
+it("completes a card in the member's own chat with a private bot and follows up there", async () => {
+  const { deps, tx, actor, card } = botConnectionFixture();
+  const memberThread = { id: "member-thread", memberBotId: "bot", memberUserId: actor.userId };
+  // The bot's shared chat is hidden from members while it is private.
+  Object.assign(deps.prisma, {
+    bot: {
+      findFirst: vi.fn(async () => ({ id: "bot", conversationMode: "private", thread: null })),
+    },
+    thread: {
+      findMany: vi.fn(async () => [memberThread]),
+      createMany: vi.fn(),
+      findUnique: vi.fn(async () => memberThread),
+    },
+  });
+  tx.run.findMany.mockResolvedValue([
+    {
+      id: "origin-run",
+      botId: "bot",
+      status: "running",
+      trigger: "user",
+      sourceMessage: {
+        id: "request",
+        threadId: "member-thread",
+        role: "user",
+        authorUserId: actor.userId,
+      },
+    },
+  ]);
+
+  for (const threadId of ["member-thread", undefined])
+    await markAppConnected(deps, actor, "bot", "calendar", "fixture", threadId, card.id);
+
+  expect(tx.message.update).toHaveBeenCalled();
+  expect(tx.message.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { threadId: "member-thread" } }),
+  );
+  expect(tx.run.create).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      data: expect.objectContaining({ threadId: "member-thread", sourceMessageId: "request" }),
+    }),
+  );
+});
+
 it("does not use a bot-authored source as the user's request", async () => {
   const { complete, tx } = botConnectionFixture();
   tx.run.findMany.mockResolvedValue([

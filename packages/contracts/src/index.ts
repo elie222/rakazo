@@ -106,5 +106,5 @@ export * from "./threads/search.js";
 export * from "./threads/thread.js";
 export * from "./threads/thread-message.js";
 export type { ReplyQuoteInput } from "./threads/thread-send.js";
-export { sendHasContent, threadSendInput } from "./threads/thread-send.js";
+export { CHAT_MOVED_ERROR_CODE, sendHasContent, threadSendInput } from "./threads/thread-send.js";
 export type { CardAnswer } from "./threads/threads-rpc.js";

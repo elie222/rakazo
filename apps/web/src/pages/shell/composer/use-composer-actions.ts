@@ -32,7 +32,11 @@ import {
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../../lib/chat/run-error-storage";
-import { setComposerUnsavedWork } from "../../../lib/composer/composer-draft";
+import {
+  chatThreadKey,
+  setComposerUnsavedWork,
+  shownBotThreadId,
+} from "../../../lib/composer/composer-draft";
 import { scheduleFocusPrompt } from "../../../lib/composer/focus-prompt";
 import {
   readFileAsBase64,
@@ -121,6 +125,24 @@ export function useComposerActions({
   const [sending, setSending] = useState(false);
   const [pendingSends, setPendingSends] = useState<PendingSend[]>([]);
   const activeThreadKey = inGroup ? groupId : activeId;
+  // Files wait in the thread on screen, so a bot that moves this person between its shared and
+  // private chats never carries them into the other one.
+  const attachmentKey = inGroup
+    ? groupId
+    : activeId &&
+      chatThreadKey(
+        activeId,
+        shownBotThreadId(
+          activeId,
+          activeSnapshot,
+          botsRef.current.find((bot) => bot.id === activeId)?.threadId,
+        ),
+      );
+  const attachmentTarget = useRef({ botId: activeId, key: attachmentKey });
+  attachmentTarget.current = { botId: inGroup ? undefined : activeId, key: attachmentKey };
+  /** The thread a bot chat's files wait in while that bot is still the one on screen. */
+  const botAttachmentKey = (botId: string | undefined) =>
+    botId && attachmentTarget.current.botId === botId ? attachmentTarget.current.key : botId;
   // Reselecting the same chat starts a new selection.
   const chatSelection = useRef({ threadKey: activeThreadKey, inGroup });
   if (
@@ -173,8 +195,8 @@ export function useComposerActions({
   const focusPromptBotIdRef = useRef<string | null>(null);
 
   const activePendingAttachments = useMemo(
-    () => attachmentsForThread(pendingAttachments, inGroup ? groupId : activeId),
-    [activeId, groupId, inGroup, pendingAttachments],
+    () => attachmentsForThread(pendingAttachments, attachmentKey),
+    [attachmentKey, pendingAttachments],
   );
   // Keep the armed reply even when its parent leaves the loaded page: the
   // server resolves a paged-out target and degrades a deleted one to a plain
@@ -394,7 +416,7 @@ export function useComposerActions({
   );
   const onAttachmentPick = useCallback(
     (files: FileList | readonly File[] | null) => {
-      const threadKey = activeGroupId.current ?? activeBotId.current;
+      const threadKey = activeGroupId.current ?? botAttachmentKey(activeBotId.current);
       if (!threadKey || !files?.length) return false;
       const ATTACHMENT_MAX_COUNT = attachmentMaxCount(bootstrapMe);
       const existing = attachmentsForThread(pendingAttachments, threadKey);
@@ -443,7 +465,10 @@ export function useComposerActions({
   /** A deleted chat's files can never be sent: drop them and release their previews. */
   const discardThreadAttachments = useCallback((threadKey: string) => {
     setPendingAttachments((current) => {
-      const discarded = attachmentsForThread(current, threadKey);
+      const discarded = current.filter(
+        (attachment) =>
+          attachment.threadKey === threadKey || attachment.threadKey.startsWith(`${threadKey}:`),
+      );
       if (!discarded.length) return current;
       revokePendingAttachmentPreviews(discarded);
       return current.filter((attachment) => !discarded.includes(attachment));
@@ -467,7 +492,10 @@ export function useComposerActions({
       // after this point is for the next message.
       const { target: replyAtSend, quotes: quotesAtSend } = armedReply.current;
       const originThreadKey = initialGroupTarget ?? initialBotTarget;
-      const attachments = attachmentsForThread(pendingAttachments, originThreadKey);
+      const attachments = attachmentsForThread(
+        pendingAttachments,
+        initialGroupTarget ?? botAttachmentKey(initialBotTarget),
+      );
       const plan = resolveComposerSendPlan({
         text: draft,
         mentions,
@@ -480,6 +508,9 @@ export function useComposerActions({
       );
       const groupTarget = plan.rerouteGroupId ?? initialGroupTarget;
       const botTarget = reroutedToGroup ? undefined : initialBotTarget;
+      // The chat on screen: a bot that has since switched between shared and private chats refuses it.
+      const expectedThreadId =
+        botTarget && activeSnapshot?.botId === botTarget ? activeSnapshot.threadId : undefined;
       if (
         plan.shouldSend &&
         (groupTarget || botsRef.current.find((bot) => bot.id === botTarget)?.notifyOnFinish)
@@ -620,6 +651,7 @@ export function useComposerActions({
                   mimeType,
                   contentBase64,
                   clientNonce: uploadNonce,
+                  expectedThreadId,
                 },
           );
           uploaded.set(pending.file, artifact.id);
@@ -638,6 +670,7 @@ export function useComposerActions({
               : (replyToMessageId ?? replyAtSend?.id),
           replyQuotes: sentQuotes.length ? sentQuotes : undefined,
           fromPage: !reroutedToGroup && replyToMessageId ? true : undefined,
+          expectedThreadId,
         } as const;
         // The routines run in the same server operation as the message: both or neither.
         const sent = plan.shouldRunRoutines
@@ -701,6 +734,8 @@ export function useComposerActions({
     },
     [
       activeSnapshot?.messages,
+      activeSnapshot?.botId,
+      activeSnapshot?.threadId,
       pageSession,
       clearSentReply,
       flushPendingBrowserNotifications,

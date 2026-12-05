@@ -773,6 +773,36 @@ describe("run tool selection", () => {
     expect(names("routine", true)).toContain("post_to_group");
   });
 
+  it("offers a member's private chat no way to create a bot for the shared Space", () => {
+    const names = (privateChat: boolean) =>
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: false,
+        groupId: null,
+        trigger: "user",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+        privateChat,
+      }).map((tool) => tool.name);
+    expect(names(false)).toContain("spawn_bot");
+    expect(names(true)).not.toContain("spawn_bot");
+  });
+
+  it("offers a member's private chat no way to post to a group or hand off to a group's bot", () => {
+    const names = (privateChat: boolean) =>
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: false,
+        groupId: null,
+        trigger: "user",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+        hasGroups: true,
+        privateChat,
+      }).map((tool) => tool.name);
+    expect(names(false)).toEqual(expect.arrayContaining(["post_to_group", "handoff_to_bot"]));
+    expect(names(true)).not.toContain("post_to_group");
+    expect(names(true)).not.toContain("handoff_to_bot");
+  });
+
   it("keeps schedule tools in group chats and offers creation to routines", () => {
     expect(toolNames("user", "group-1")).toEqual(
       expect.arrayContaining(["schedule_create", "schedule_list", "schedule_cancel"]),
@@ -1518,7 +1548,7 @@ describe("run notification preference", () => {
         bot: {
           select: { id: true, name: true, color: true, avatarSet: true, notifyOnFinish: true },
         },
-        thread: { select: { groupId: true, externalConversationId: true } },
+        thread: { select: { groupId: true, externalConversationId: true, memberUserId: true } },
       },
     });
 
@@ -2653,6 +2683,54 @@ describe("createRunExecutor", () => {
     });
     expect($transaction).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it("skips and reschedules a member's routine when its bot is shared", async () => {
+    const due = new Date("2030-01-01T09:00:00Z");
+    const next = new Date("2030-01-02T09:00:00Z");
+    vi.useFakeTimers({ now: due });
+    try {
+      const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+      const enqueue = vi.fn();
+      const executor = createRunExecutor({
+        prisma: {
+          routine: {
+            findUnique: vi.fn().mockResolvedValue({
+              id: "r",
+              userId: "u",
+              botId: "b",
+              memberUserId: "u",
+              active: true,
+              nextRunAt: due,
+              timezone: "UTC",
+              crons: ["0 9 * * *"],
+            }),
+            updateMany,
+          },
+          user: { findUnique: vi.fn().mockResolvedValue({ deactivatedAt: null }) },
+          bot: {
+            findUnique: vi
+              .fn()
+              .mockResolvedValue({ id: "b", conversationMode: "shared", thread: { id: "shared" } }),
+          },
+        },
+        jobs: { enqueue },
+      } as unknown as Parameters<typeof createRunExecutor>[0]);
+      await executor.wakeRoutine("r", due.toISOString());
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { id: "r", active: true, nextRunAt: due },
+        data: { nextRunAt: next },
+      });
+      expect(enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "routine.wakeup",
+          availableAt: next,
+          payload: { routineId: "r", scheduledFor: next.toISOString() },
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("wakes a tool-created group routine into the group thread, not the bot DM", async () => {

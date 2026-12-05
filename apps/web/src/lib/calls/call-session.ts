@@ -8,11 +8,13 @@ import {
   callTurn,
   createCallReplySpeech,
   createCallSendTracker,
+  createCallThreadGuard,
   createInterimBargeIn,
   errorStatus,
   isActive,
   isApprovalAskBlock,
   isCallBargeIn,
+  isChatMovedError,
   isFarewell,
   isRunTerminalEvent,
   isRunWorking,
@@ -97,6 +99,11 @@ let sessionEpoch = 0;
 let transcribe: boolean | undefined;
 let autoLanguage = false;
 let thread: ThreadSnapshot | null = null;
+type CallTurnReceipt =
+  | Awaited<ReturnType<typeof rpc.threads.answer>>
+  | Awaited<ReturnType<typeof rpc.threads.send>>;
+/** The chat the call began in; a turn is refused once the bot moves this person to another. */
+let callThread = createCallThreadGuard({ onFeedLost: () => undefined });
 let feed: {
   controller: AbortController;
   load: () => Promise<ThreadSnapshot | null>;
@@ -172,11 +179,22 @@ export function startCall(call: {
   autoLanguage?: boolean;
   /** The bot called and the user picked up: no ringing, and the bot speaks first. */
   answered?: { callId: string; opening: string };
+  /** The chat the call was placed from; a turn after the bot moves this person elsewhere ends it. */
+  threadId?: string;
 }): void {
   if (leaving) return;
   endCall();
   prepareCallAudio();
   callId = call.answered?.callId ?? newClientId();
+  const startedCallId = callId;
+  // The bot switched between shared and private chats: this call's chat is no longer the
+  // person's, so nothing more is said into it.
+  callThread = createCallThreadGuard({
+    threadId: call.threadId,
+    onFeedLost: () => {
+      if (callId === startedCallId) endCall();
+    },
+  });
   transcribe = call.transcribe;
   autoLanguage = call.autoLanguage ?? callAutoLanguage.get();
   spokenMemory.clear();
@@ -549,6 +567,7 @@ function speakFarewell(payload: Record<string, unknown>) {
 
 function commit(next: ThreadSnapshot | null) {
   if (!next) return null;
+  callThread.recordThreadId(next.threadId);
   const nextRuns = [...(next.activeRuns ?? []), ...(next.run ? [next.run] : [])];
   for (const run of [...(thread?.activeRuns ?? []), ...(thread?.run ? [thread.run] : [])]) {
     if (
@@ -703,7 +722,7 @@ async function handleTranscript(text: string) {
   let releasePendingSend: () => void = () => undefined;
   try {
     const clientNonce = callClientNonce(turnCallId);
-    const sendRequest =
+    const sendRequest = callThread.run<CallTurnReceipt>((expectedThreadId) =>
       turn.kind === "answer"
         ? rpc.threads.answer({
             botId,
@@ -713,14 +732,16 @@ async function handleTranscript(text: string) {
             clientNonce,
           })
         : turn.kind === "follow_up"
-          ? rpc.threads.followUp({ botId, text, clientNonce })
-          : rpc.threads.send({ botId, clientNonce, text });
+          ? rpc.threads.followUp({ botId, text, clientNonce, expectedThreadId })
+          : rpc.threads.send({ botId, clientNonce, text, expectedThreadId }),
+    );
     releasePendingSend = callSends.track(turnCallId, sendRequest);
     const receipt = await sendRequest;
     if (!state || state.botId !== botId || callId !== turnCallId) return;
     if ("runId" in receipt) awaitedRunId = receipt.runId;
   } catch (error) {
-    if (!state || state.botId !== botId || callId !== turnCallId) return;
+    // The call guard already ended a call whose chat moved.
+    if (!state || state.botId !== botId || callId !== turnCallId || isChatMovedError(error)) return;
     awaitingReply = false;
     set({ caption: errorText(error, t`Could not send that`) });
     void listen();

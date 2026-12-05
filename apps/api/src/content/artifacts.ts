@@ -28,9 +28,12 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  ChatMovedError,
   HIDDEN_ARTIFACT_MIME_TYPES,
   IsolationError,
+  isPrivateBot,
   isRecordNotFound,
+  memberVisibleWhere,
   Prisma,
   withResolvedArtifactVersion,
 } from "@rakazo/db";
@@ -54,7 +57,9 @@ export async function createOwnedArtifact(
     clientNonce?: string;
   },
 ) {
-  const replayed = await findReplayedArtifact(deps.prisma, actor, input);
+  const replayed = await findReplayedArtifact(deps.prisma, actor, input, () =>
+    input.groupId ? Promise.resolve(null) : privateMemberFor(deps.prisma, actor, input.botId),
+  );
   if (replayed) return createdArtifact(replayed);
   const inferredType = inferAttachmentMimeType(input.name, input.mimeType);
   const mimeType =
@@ -97,7 +102,9 @@ export async function storeInboundAttachment(
     standalone?: boolean;
   },
 ): Promise<StoredInboundAttachment> {
-  const replayed = await findReplayedArtifact(deps.prisma, owner, input);
+  const replayed = await findReplayedArtifact(deps.prisma, owner, input, () =>
+    privateMemberFor(deps.prisma, owner, input.botId),
+  );
   if (replayed) return createdArtifact(replayed);
   const { attachment } = input;
   const name = attachment.name.slice(0, ARTIFACT_NAME_MAX_LENGTH);
@@ -205,6 +212,10 @@ async function storeOwnedArtifact(
   // An Office file keeps its type's own extension (attachmentStoredName).
   input = { ...input, name: attachmentStoredName(input.name, mimeType) };
   const context = createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`);
+  // A file sent to a private bot belongs to the sender's own chat with it.
+  const memberUserId = input.groupId
+    ? null
+    : await privateMemberFor(deps.prisma, actor, input.botId);
   const stored = await deps.artifacts.put({ name: input.name, mimeType, bytes }, context);
   const hash = createHash("sha256").update(bytes).digest("hex");
   const { row, replay } = await withResolvedArtifactVersion(
@@ -213,11 +224,16 @@ async function storeOwnedArtifact(
       spaceId: actor.spaceId,
       botId: input.botId,
       groupId: input.groupId,
+      memberUserId,
       name: input.name,
     },
     async (tx, { rootArtifactId, version }) => {
+      // The bot may have switched between shared and private chats while the bytes were stored:
+      // the file is refused rather than shown to a different audience than the one it was sent to.
+      if (!input.groupId && (await lockedPrivateMember(tx, actor, input.botId)) !== memberUserId)
+        throw new ChatMovedError();
       // A retry of the same upload has the same name and target, so it waits on the same lock.
-      const raced = await findReplayedArtifact(tx, actor, input);
+      const raced = await findReplayedArtifact(tx, actor, input, memberUserId);
       if (raced) return { row: raced, replay: true };
       const created = await tx.artifact.create({
         data: {
@@ -225,6 +241,7 @@ async function storeOwnedArtifact(
           userId: actor.userId,
           botId: input.botId,
           groupId: input.groupId,
+          memberUserId,
           name: input.name,
           description: input.description?.trim() || null,
           mimeType,
@@ -247,11 +264,36 @@ async function storeOwnedArtifact(
   return createdArtifact(row);
 }
 
+async function privateMemberFor(
+  prisma: Pick<PrismaClient, "bot">,
+  actor: ArtifactOwner,
+  botId: string,
+): Promise<string | null> {
+  const bot = await prisma.bot.findFirst({
+    where: { id: botId, spaceId: actor.spaceId },
+    select: { conversationMode: true },
+  });
+  return bot && isPrivateBot(bot) ? actor.userId : null;
+}
+
+/** As privateMemberFor, holding the bot row so a mode switch waits for the upload to commit. */
+async function lockedPrivateMember(
+  tx: Prisma.TransactionClient,
+  actor: ArtifactOwner,
+  botId: string,
+): Promise<string | null> {
+  const [bot] = await tx.$queryRaw<Array<{ conversationMode: string }>>`
+    SELECT "conversationMode" FROM bots WHERE id = ${botId} AND "spaceId" = ${actor.spaceId}
+    FOR SHARE`;
+  return bot && isPrivateBot(bot) ? actor.userId : null;
+}
+
 /** The artifact an earlier upload with this nonce created; a nonce reused for another chat is refused. */
 async function findReplayedArtifact(
   db: Pick<Prisma.TransactionClient, "artifact">,
   actor: ArtifactOwner,
   input: { botId: string; groupId?: string; clientNonce?: string },
+  expectedMemberUserId: string | null | (() => Promise<string | null>),
 ) {
   if (!input.clientNonce) return null;
   const row = await db.artifact.findFirst({
@@ -263,6 +305,15 @@ async function findReplayedArtifact(
     ? row.groupId === input.groupId
     : row.botId === input.botId && row.groupId === null;
   if (!sameTarget) throw new IsolationError();
+  // A bot that switched between shared and private chats moved this upload's audience: refuse the
+  // stale replay rather than returning a file from the other chat.
+  if (!input.groupId) {
+    const memberUserId =
+      typeof expectedMemberUserId === "function"
+        ? await expectedMemberUserId()
+        : expectedMemberUserId;
+    if ((row.memberUserId ?? null) !== memberUserId) throw new ChatMovedError();
+  }
   return row;
 }
 
@@ -295,6 +346,7 @@ export async function getOwnedArtifact(
       botId: input.botId,
       groupId: null,
       spaceId: actor.spaceId,
+      AND: [memberVisibleWhere(actor.userId)],
     },
   });
   if (!row) throw new IsolationError();
@@ -314,6 +366,7 @@ export async function getSpaceArtifact(
       id: input.artifactId,
       groupId: input.groupId,
       spaceId: actor.spaceId,
+      AND: [memberVisibleWhere(actor.userId)],
     },
   });
   if (!row) throw new IsolationError();
@@ -333,6 +386,7 @@ export async function getSpaceArtifactById(
     where: {
       id: input.artifactId,
       spaceId: actor.spaceId,
+      AND: [memberVisibleWhere(actor.userId)],
     },
   });
   if (!row) throw new IsolationError();
@@ -488,6 +542,7 @@ export async function listSpaceArtifacts(
     WITH scoped AS (
       SELECT * FROM "artifacts"
       WHERE "spaceId" = ${actor.spaceId} ${botFilter}
+        AND ("memberUserId" IS NULL OR "memberUserId" = ${actor.userId})
         AND "createdAt" <= ${asOf} AND "mimeType" NOT IN (${Prisma.join(HIDDEN_ARTIFACT_MIME_TYPES)})
     ),
     latest AS (
@@ -553,7 +608,12 @@ export async function listArtifactVersions(
 ) {
   const anchor = await deps.prisma.artifact.findFirst({
     // A reply's kept screenshot is the bot's own, not a file a person manages.
-    where: { id: input.familyId, spaceId: actor.spaceId, ...NOT_STEP_SCREENSHOT },
+    where: {
+      id: input.familyId,
+      spaceId: actor.spaceId,
+      AND: [memberVisibleWhere(actor.userId)],
+      ...NOT_STEP_SCREENSHOT,
+    },
     select: { id: true, rootArtifactId: true },
   });
   if (!anchor) throw new IsolationError();
@@ -561,6 +621,7 @@ export async function listArtifactVersions(
   const rows = await deps.prisma.artifact.findMany({
     where: {
       spaceId: actor.spaceId,
+      AND: [memberVisibleWhere(actor.userId)],
       OR: [{ id: rootId }, { rootArtifactId: rootId }],
     },
     orderBy: { version: "desc" },
@@ -582,7 +643,12 @@ export async function deleteArtifactFamily(
   input: { familyId: string },
 ) {
   const anchor = await deps.prisma.artifact.findFirst({
-    where: { id: input.familyId, spaceId: actor.spaceId, ...NOT_STEP_SCREENSHOT },
+    where: {
+      id: input.familyId,
+      spaceId: actor.spaceId,
+      AND: [memberVisibleWhere(actor.userId)],
+      ...NOT_STEP_SCREENSHOT,
+    },
     select: { id: true, rootArtifactId: true, botId: true },
   });
   if (!anchor) throw new IsolationError();
@@ -592,6 +658,7 @@ export async function deleteArtifactFamily(
     const members = await deps.prisma.artifact.findMany({
       where: {
         spaceId: actor.spaceId,
+        AND: [memberVisibleWhere(actor.userId)],
         OR: [{ id: rootId }, { rootArtifactId: rootId }],
       },
       select: { id: true, storageKey: true, botId: true },
@@ -735,6 +802,7 @@ export async function resolveSendAttachments(
       botId,
       groupId: null,
       spaceId: actor.spaceId,
+      AND: [memberVisibleWhere(actor.userId)],
     },
   });
   return toAttachmentResolution(ids, rows);
@@ -754,6 +822,7 @@ export async function resolveGroupSendAttachments(
     where: {
       id: { in: ids },
       spaceId: actor.spaceId,
+      AND: [memberVisibleWhere(actor.userId)],
       OR: [
         { groupId },
         // Uploads from before group ownership was stored, still tied to a current member.

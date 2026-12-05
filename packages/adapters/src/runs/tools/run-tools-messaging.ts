@@ -7,6 +7,7 @@ import {
   redactSecrets,
   resolveBotAddress,
 } from "@rakazo/core";
+import { isPrivateBot } from "@rakazo/db";
 import {
   connectAgent,
   messageConnectedAgent,
@@ -66,6 +67,12 @@ async function prepareSentFiles(
       select: { id: true, name: true, thread: { select: { id: true } } },
     });
     return { error: `${unresolvedBotError(candidates, ctx.bot.id)}. Nothing was sent.` };
+  }
+  // Only a member's own private chat can message a private bot, and it has no files to send.
+  if (!recipient.groupId && isPrivateBot(target)) {
+    return {
+      error: `${target.name} keeps a private chat with each member, so only a member's own private chat can message it. Nothing was sent.`,
+    };
   }
   const { bot } = ctx;
   if (
@@ -146,7 +153,13 @@ async function findRecipient(
       archivedAt: null,
       ...(recipient.groupId ? { groupMembers: { some: { groupId: recipient.groupId } } } : {}),
     },
-    select: { id: true, name: true, computerId: true, computerSwitching: true },
+    select: {
+      id: true,
+      name: true,
+      conversationMode: true,
+      computerId: true,
+      computerSwitching: true,
+    },
   });
   const target = resolveBotAddress(candidates, recipient);
   return target && target.id !== bot.id ? target : undefined;
@@ -228,6 +241,9 @@ function deliveredMessage(
   }
   return { message: `${text.trim()}${list}` };
 }
+
+const PRIVATE_CHAT_STAYS =
+  "This is a member's private chat, so nothing from it goes to a group, another bot in a group, or a connected agent. Nothing was sent.";
 
 /** Messages to the user, other bots and connected agents, and calls. */
 export const messagingTools: ToolHandlers = {
@@ -397,6 +413,7 @@ export const messagingTools: ToolHandlers = {
     return call.finish(result);
   },
   async message_agent(ctx, call) {
+    if (ctx.privateMemberUserId) return call.finish({ error: PRIVATE_CHAT_STAYS });
     const { deps, run, bot } = ctx;
     const { args, effectKey } = call;
     const result = await messageConnectedAgent(
@@ -413,6 +430,7 @@ export const messagingTools: ToolHandlers = {
     return call.finish(result);
   },
   async handoff_to_bot(ctx, call) {
+    if (ctx.privateMemberUserId) return call.finish({ error: PRIVATE_CHAT_STAYS });
     const { deps, run, thread } = ctx;
     const { args, effectKey } = call;
     const groupId = args.group_id ? String(args.group_id).trim() : thread.groupId;
@@ -442,6 +460,7 @@ export const messagingTools: ToolHandlers = {
     return call.finish(result);
   },
   async post_to_group(ctx, call) {
+    if (ctx.privateMemberUserId) return call.finish({ error: PRIVATE_CHAT_STAYS });
     const { deps, run } = ctx;
     const { args, effectKey } = call;
     const invalid = messageError(ctx, args.message);

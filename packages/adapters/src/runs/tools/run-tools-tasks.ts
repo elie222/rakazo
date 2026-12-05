@@ -1,4 +1,5 @@
 import { redactSecrets, textEditsGiven } from "@rakazo/core";
+import { isPrivateBot, routineVisibleWhere } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../../approvals/approval-ask.js";
 import {
@@ -69,9 +70,22 @@ export async function scheduleCreateRefusal(
       botId: bot.id,
       userId: run.userId,
       threadId: thread.id,
+      memberUserId: ctx.privateMemberUserId,
       ...scheduleCreateFields(args),
     }));
   return error ? { error } : undefined;
+}
+
+/** The routines this run may see on a bot: a private chat's own, never another member's. */
+async function routineVisibilityFor(ctx: RunContext, botId: string) {
+  const bot =
+    botId === ctx.bot.id
+      ? ctx.bot
+      : await ctx.deps.prisma.bot.findFirst({
+          where: { id: botId, spaceId: ctx.run.spaceId },
+          select: { conversationMode: true },
+        });
+  return routineVisibleWhere(ctx.privateMemberUserId, bot ? isPrivateBot(bot) : false);
 }
 
 /** The task catalog, scratchpad, ticket board, schedules and skills. */
@@ -82,6 +96,8 @@ export const taskTools: ToolHandlers = {
       spaceId: run.spaceId,
       botId: bot.id,
       userId: run.userId,
+      memberUserId: ctx.privateMemberUserId,
+      visible: await routineVisibilityFor(ctx, bot.id),
       ...(thread.groupId ? { groupThreadId: thread.id } : {}),
     });
   },
@@ -91,6 +107,7 @@ export const taskTools: ToolHandlers = {
     return listScratchpadItemsFromTool(deps, {
       spaceId: run.spaceId,
       botId: bot.id,
+      memberUserId: ctx.privateMemberUserId,
       includeDone: Boolean(args.includeDone),
     });
   },
@@ -100,6 +117,7 @@ export const taskTools: ToolHandlers = {
     const created = await addScratchpadItemFromTool(deps, {
       spaceId: run.spaceId,
       botId: bot.id,
+      memberUserId: ctx.privateMemberUserId,
       userId: run.userId,
       title: String(args.title ?? ""),
       status: args.status ? String(args.status) : undefined,
@@ -113,6 +131,7 @@ export const taskTools: ToolHandlers = {
     const updated = await updateScratchpadItemFromTool(deps, {
       spaceId: run.spaceId,
       botId: bot.id,
+      memberUserId: ctx.privateMemberUserId,
       userId: run.userId,
       itemId: String(args.itemId ?? ""),
       title: args.title !== undefined ? String(args.title) : undefined,
@@ -127,6 +146,7 @@ export const taskTools: ToolHandlers = {
     const completed = await completeScratchpadItemFromTool(deps, {
       spaceId: run.spaceId,
       botId: bot.id,
+      memberUserId: ctx.privateMemberUserId,
       userId: run.userId,
       itemId: String(args.itemId ?? ""),
     });
@@ -138,6 +158,7 @@ export const taskTools: ToolHandlers = {
     const removed = await removeScratchpadItemFromTool(deps, {
       spaceId: run.spaceId,
       botId: bot.id,
+      memberUserId: ctx.privateMemberUserId,
       userId: run.userId,
       itemId: String(args.itemId ?? ""),
     });
@@ -222,6 +243,7 @@ export const taskTools: ToolHandlers = {
       botId: bot.id,
       userId: run.userId,
       threadId: thread.id,
+      memberUserId: ctx.privateMemberUserId,
       ...scheduleCreateFields(args),
     });
     return call.finish(created);
@@ -247,6 +269,7 @@ export const taskTools: ToolHandlers = {
     return listSchedulesFromTool(deps, {
       spaceId: run.spaceId,
       botId: target.botId,
+      visible: await routineVisibilityFor(ctx, target.botId),
       ...(target.groupThreadId ? { groupThreadId: target.groupThreadId } : {}),
     });
   },
@@ -258,6 +281,7 @@ export const taskTools: ToolHandlers = {
     const cancelled = await cancelScheduleFromTool(deps, {
       spaceId: run.spaceId,
       botId: target.botId,
+      visible: await routineVisibilityFor(ctx, target.botId),
       ...(target.groupThreadId ? { threadId: target.groupThreadId } : {}),
       routineId: args.routineId ? String(args.routineId) : undefined,
       name: args.name ? String(args.name) : undefined,
@@ -392,6 +416,7 @@ async function onScheduleUpdateCall<T>(
   return apply(deps, {
     spaceId: run.spaceId,
     botId: target.botId,
+    visible: await routineVisibilityFor(ctx, target.botId),
     userId: run.userId,
     threadId: target.threadId,
     ...(target.groupThreadId ? { scopeThreadId: target.groupThreadId } : {}),

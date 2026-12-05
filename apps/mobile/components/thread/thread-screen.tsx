@@ -203,7 +203,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     mentionBots,
     mentionBotsRef,
     mentionGroups,
-    rosterLoaded,
+    rosterSource,
     refreshMentionBots,
     refreshMentionRoster,
   } = useThreadBots({
@@ -220,9 +220,27 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     JSON.stringify([userId, sessionEpoch, botId, groupId, requestedThreadId]),
     mentionBots,
   );
+  // Until the chat's own roster arrives, the bot as the inbox last loaded it.
+  const inboxBot = useInboxBot(botId);
+  const currentBot =
+    botId && rosterSource ? mentionBots.find((bot) => bot.id === botId) : undefined;
+  const chatThreadId = groupId
+    ? undefined
+    : ((rosterSource === "live" ? currentBot?.threadId : undefined) ??
+      requestedThreadId ??
+      (inboxBot && "threadId" in inboxBot ? inboxBot.threadId : undefined) ??
+      currentBot?.threadId);
+  // The bot's thread on screen; switching between its shared and private chats changes it.
+  const shownBotThreadId = groupId
+    ? undefined
+    : snap && snap.botId === botId
+      ? snap.threadId
+      : chatThreadId;
+  const shownBotThreadIdRef = useRef(shownBotThreadId);
+  shownBotThreadIdRef.current = shownBotThreadId;
   const draftScope = useMemo(
-    () => composerDraftScope(userId, botId, groupId),
-    [userId, botId, groupId],
+    () => composerDraftScope(userId, botId, groupId, shownBotThreadId),
+    [userId, botId, groupId, shownBotThreadId],
   );
   const attachments = useThreadAttachments({ botId, groupId, readOnly, uploadConfig, draftScope });
   const echoed = useMemo(
@@ -284,10 +302,6 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       mentionRoutines,
     ],
   );
-  const currentBot =
-    botId && rosterLoaded ? mentionBots.find((bot) => bot.id === botId) : undefined;
-  // Until the chat's own roster arrives, the bot as the inbox last loaded it.
-  const inboxBot = useInboxBot(botId);
   const composerModel = useComposerModel(inGroup ? undefined : botId, uploadConfig);
   const titleBot = currentBot ?? inboxBot;
   // Without a name yet (a notification can leave it out), the title shows a placeholder.
@@ -364,6 +378,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     history,
     scroll,
     botId,
+    chatThreadId,
     groupId,
     messageId,
     readOnly,
@@ -449,6 +464,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     displayName,
     mentionBots,
     mentionBotsRef,
+    shownThreadIdRef: shownBotThreadIdRef,
     activeBotId,
   });
 
@@ -724,7 +740,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             }
           >
             <ThreadComposer
-              key={threadKey}
+              key={shownBotThreadId ? `${threadKey}:${shownBotThreadId}` : threadKey}
               ref={composer.composerRef}
               draftScope={draftScope}
               agentSkills={agentSkills}

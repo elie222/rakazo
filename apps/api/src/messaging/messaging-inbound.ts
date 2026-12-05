@@ -14,10 +14,13 @@ import type { MessagingDelivery, OutboundLane } from "@rakazo/adapters";
 import {
   filesNotReceivedReply,
   inboundArrivalTime,
+  isLinkedChat,
+  linkedChatThread,
   MESSAGING_DM_OUTBOUND_CAP,
   messagingAttachmentClientNonce,
   messagingMessageClientNonce,
   messagingWakeIdempotencyKey,
+  OwnerChatMovedError,
   ownerStopKey,
   sealSettleText,
   stoppedSince,
@@ -61,7 +64,7 @@ import {
   finishThreadStop,
   STOPPED_BY_MESSAGE_NOTE,
 } from "../threads/thread-stop.js";
-import { deliverWebhookEvent } from "../webhooks/webhook-inbound.js";
+import { deliverWebhookEvent, inboundRoutineOwnerWhere } from "../webhooks/webhook-inbound.js";
 import type { InboundAttachmentStore } from "./inbound-attachments.js";
 import { storeInboundAttachments } from "./inbound-attachments.js";
 import { formatMessagingEventPrompt } from "./inbound-delivery.prompt.js";
@@ -434,7 +437,7 @@ async function prepareDirectEvent(
 
   let ids: ProvisionedMessagingIdentity;
   if (existing) {
-    const thread = await deps.prisma.thread.findFirst({ where: { botId: existing.botId } });
+    const thread = await linkedChatThread(deps.prisma, existing);
     if (!thread) throw new Error(`messaging identity ${existing.id} has no thread`);
     ids = {
       provider: existing.provider,
@@ -805,21 +808,37 @@ async function deliverDirectMessage(
   )
     return stored.unavailable;
   const body = [text, ...stored.unavailable].filter(Boolean).join("\n");
-  const sent = await deps.events.sendUserMessage({
-    spaceId: ids.spaceId,
-    threadId: ids.threadId,
-    botId: ids.botId,
-    userId: ids.userId,
-    // The address is verified as this person\'s, so the line is theirs.
-    authorUserId: ids.userId,
-    blocks: [
-      ...(body ? [{ kind: "text" as const, text: body }] : []),
-      ...stored.artifacts.map((artifact) => messageBlockForArtifact(artifact)),
-    ],
-    prompt: promptTextForAttachments(body, stored.artifacts),
-    trigger: "messaging",
-    clientNonce: messagingMessageClientNonce(event.provider, event.handle),
-    ...(quiet ? { createRun: false } : {}),
+  const owner = { spaceId: ids.spaceId, userId: ids.userId, botId: ids.botId };
+  const send = (threadId: string) =>
+    deps.events.sendUserMessage({
+      spaceId: ids.spaceId,
+      threadId,
+      botId: ids.botId,
+      userId: ids.userId,
+      // The address is verified as this person\'s, so the line is theirs.
+      authorUserId: ids.userId,
+      blocks: [
+        ...(body ? [{ kind: "text" as const, text: body }] : []),
+        ...stored.artifacts.map((artifact) => messageBlockForArtifact(artifact)),
+      ],
+      prompt: promptTextForAttachments(body, stored.artifacts),
+      trigger: "messaging",
+      clientNonce: messagingMessageClientNonce(event.provider, event.handle),
+      ...(quiet ? { createRun: false } : {}),
+      claim: async (tx) => {
+        if (!(await isLinkedChat(tx, { ...owner, threadId }))) throw new OwnerChatMovedError();
+        return true;
+      },
+    });
+  // Recheck inside the send transaction: if the bot switched between shared and private chats
+  // after prepareDirectEvent resolved ids.threadId, never write into the stale chat.
+  const sent = await send(ids.threadId).catch(async (error: unknown) => {
+    if (!(error instanceof OwnerChatMovedError)) throw error;
+    // Artifacts were stored for the old chat's visibility; let retry/settlement handle media safely.
+    if (stored.artifacts.length > 0) throw error;
+    const moved = await linkedChatThread(deps.prisma, owner);
+    if (!moved || moved.id === ids.threadId) throw error;
+    return send(moved.id);
   });
   if (sent.runId) {
     const runId = sent.runId;
@@ -980,7 +999,7 @@ export async function wakeMessageRoutines(
       botId: target.botId,
       spaceId: target.spaceId,
       // The wake runs as the identity's person, so only their own routines may ride on it.
-      userId: target.userId,
+      ...inboundRoutineOwnerWhere(target.userId, target.threadId),
       active: true,
       messageProvider: event.provider,
     },
@@ -992,6 +1011,7 @@ export async function wakeMessageRoutines(
       modelId: true,
       thinkingLevel: true,
       eventFilters: true,
+      memberUserId: true,
     },
     orderBy: { updatedAt: "desc" },
   });
@@ -1031,10 +1051,11 @@ export async function wakeMessageRoutines(
   const externalMessageId = options?.externalMessageId;
   try {
     await deliverWebhookEvent(
-      { events: deps.events, jobs: deps.jobs },
+      { events: deps.events, jobs: deps.jobs, prisma: deps.prisma },
       {
         bot: { id: target.botId, spaceId: target.spaceId, userId: target.userId },
         threadId: target.threadId,
+        memberUserId: target.userId,
       },
       {
         prompt,
@@ -1167,10 +1188,8 @@ async function stopOwnerWork(
   identity: IdentityRow,
   event: MessagingInboundMessage,
 ): Promise<void> {
-  const thread = await deps.prisma.thread.findFirstOrThrow({
-    where: { botId: identity.botId },
-    select: { id: true },
-  });
+  const thread = await linkedChatThread(deps.prisma, identity);
+  if (!thread) throw new Error(`messaging identity ${identity.id} has no thread`);
   const key = ownerStopKey(identity.id, event.handle);
   const target = { kind: "bot", botId: identity.botId, threadId: thread.id } as const;
   const stop = await deps.prisma.$transaction(async (tx) => {
@@ -1599,7 +1618,7 @@ async function handleChannelEvent(
     });
     if (!identity || (await accountDeactivated(deps.prisma, identity.userId))) continue;
     if (await spacePaused(deps.prisma, identity.spaceId)) continue;
-    const thread = await deps.prisma.thread.findFirst({ where: { botId: identity.botId } });
+    const thread = await linkedChatThread(deps.prisma, identity);
     if (!thread) continue;
     const target = {
       spaceId: identity.spaceId,
@@ -1664,7 +1683,7 @@ async function announceInvite(
   identity: IdentityRow,
 ): Promise<void> {
   const name = channel.name ?? "a group chat";
-  const thread = await deps.prisma.thread.findFirst({ where: { botId: identity.botId } });
+  const thread = await linkedChatThread(deps.prisma, identity);
   if (thread) {
     const note = await createThreadMessage(deps.prisma, {
       threadId: thread.id,

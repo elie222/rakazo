@@ -338,7 +338,9 @@ export class MessagingDelivery {
         include: {
           sourceMessage: true,
           bot: { select: { name: true } },
-          thread: { select: { externalConversation: { select: { botId: true } } } },
+          thread: {
+            select: { memberUserId: true, externalConversation: { select: { botId: true } } },
+          },
           externalMessage: { include: { externalConversation: true } },
         },
       });
@@ -987,7 +989,14 @@ export class MessagingDelivery {
    * after it goes ahead of it.
    */
   private async recordDirectRun(
-    run: { id: string; spaceId: string; botId: string; userId: string; status: string },
+    run: {
+      id: string;
+      spaceId: string;
+      botId: string;
+      userId: string;
+      status: string;
+      thread?: { memberUserId?: string | null } | null;
+    },
     progress: boolean,
     onlyAsks = false,
   ): Promise<OutboundLane | undefined> {
@@ -997,6 +1006,9 @@ export class MessagingDelivery {
     // The linked DM is one person's chat. In a shared Space another member's run on this bot, such
     // as a reply to their message_bot, stays in the app instead of reaching that person's chat app.
     if (!identity || identity.userId !== run.userId) return undefined;
+    // Another member's private chat with the bot never reaches the linked person's chat app.
+    const member = run.thread?.memberUserId;
+    if (member && member !== identity.userId) return undefined;
     const messages = await this.deps.prisma.message.findMany({
       where: { runId: run.id, role: "bot" },
       orderBy: { seq: "asc" },

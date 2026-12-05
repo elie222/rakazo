@@ -4,14 +4,24 @@ import type { InboundSource } from "@rakazo/adapters";
 import {
   inboundDeliveryClientNonce,
   inboundRoutineModelPin,
+  isLinkedChat,
+  isOwnerChat,
   isPermanentDecryptFailure,
+  linkedChatThread,
+  OwnerChatMovedError,
+  ownerChatThreadId,
   wakeRun,
 } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
 import type { RoutineEvent } from "@rakazo/core";
 import { inboundRoutineBlock, jsonEventField } from "@rakazo/core";
-import type { PrismaClient, SendUserMessageInput } from "@rakazo/db";
-import { accountDeactivated, SpaceDeletionInProgressError } from "@rakazo/db";
+import type { Prisma, PrismaClient, SendUserMessageInput } from "@rakazo/db";
+import {
+  accountDeactivated,
+  ChatMovedError,
+  isPrivateBot,
+  SpaceDeletionInProgressError,
+} from "@rakazo/db";
 import type { Context } from "hono";
 
 export const WEBHOOK_MAX_BODY_BYTES = 64 * 1024;
@@ -51,12 +61,14 @@ export type WebhookTarget = {
     webhookSecretId: string;
   };
   threadId: string;
+  memberUserId: string | null;
   expected: string;
 };
 
 export type InboundTarget = {
   bot: Pick<WebhookTarget["bot"], "id" | "spaceId" | "userId">;
   threadId: string;
+  memberUserId?: string | null;
 };
 
 export function parseWebhookPayload(
@@ -222,6 +234,7 @@ export async function loadWebhookTarget(
       spaceId: true,
       userId: true,
       webhookSecretId: true,
+      conversationMode: true,
       thread: { select: { id: true } },
     },
   });
@@ -260,6 +273,8 @@ export async function loadWebhookTarget(
     return null;
   }
 
+  // On a bot that gives each member a private chat, the owner's events reach their own one.
+  const threadId = await ownerChatThreadId(deps.prisma, { ...bot, thread: bot.thread });
   return {
     bot: {
       id: bot.id,
@@ -267,7 +282,8 @@ export async function loadWebhookTarget(
       userId: bot.userId,
       webhookSecretId: bot.webhookSecretId,
     },
-    threadId: bot.thread.id,
+    threadId,
+    memberUserId: isPrivateBot(bot) ? bot.userId : null,
     expected,
   };
 }
@@ -289,13 +305,33 @@ export async function webhookDeliveryResponse(
   }
 }
 
+export function inboundRoutineOwnerWhere(
+  userId: string,
+  threadId: string,
+): Prisma.RoutineWhereInput {
+  return {
+    userId,
+    OR: [
+      { memberUserId: null },
+      {
+        memberUserId: userId,
+        bot: {
+          conversationMode: "private",
+          memberThreads: { some: { id: threadId, memberUserId: userId } },
+        },
+      },
+    ],
+  };
+}
+
 export async function deliverWebhookEvent(
-  deps: Pick<WebhookDeps, "events" | "jobs">,
+  deps: Pick<WebhookDeps, "events" | "jobs"> & Partial<Pick<WebhookDeps, "prisma">>,
   target: InboundTarget,
   input: {
     prompt: string;
     attachmentBlocks?: Extract<MessageBlock, { kind: "file" | "image" }>[];
     routines: Array<{
+      memberUserId: string | null;
       name: string;
       prompt: string;
       modelProvider: string | null;
@@ -308,55 +344,85 @@ export async function deliverWebhookEvent(
     allowParallelRun?: boolean;
     /** Claims what the wake answers in the transaction that starts its run. */
     claim?: SendUserMessageInput["claim"];
+    /** The target is the owner's own chat, checked again as the delivery commits. */
+    ownerChat?: boolean;
   },
 ) {
-  const promptText =
-    input.routines.length > 0
-      ? [
-          ...input.routines.map(inboundRoutineBlock),
-          "",
-          input.source === "github"
-            ? "Inbound GitHub event metadata:"
-            : input.source === "messaging"
-              ? "Inbound messaging event:"
-              : input.source === "email"
-                ? "Inbound email:"
-                : "Inbound webhook payload:",
-          input.prompt,
-        ].join("\n")
-      : input.prompt;
+  const owner = { botId: target.bot.id, spaceId: target.bot.spaceId, userId: target.bot.userId };
+  const send = async (threadId: string, memberUserId?: string | null) => {
+    const routines = input.routines.filter(
+      (routine) =>
+        routine.memberUserId == null ||
+        (routine.memberUserId === memberUserId && memberUserId === owner.userId),
+    );
+    if (input.routines.length && !routines.length) return null;
+    const promptText =
+      routines.length > 0
+        ? [
+            ...routines.map(inboundRoutineBlock),
+            "",
+            input.source === "github"
+              ? "Inbound GitHub event metadata:"
+              : input.source === "messaging"
+                ? "Inbound messaging event:"
+                : input.source === "email"
+                  ? "Inbound email:"
+                  : "Inbound webhook payload:",
+            input.prompt,
+          ].join("\n")
+        : input.prompt;
 
-  const clientNonce = input.idempotencyKey
-    ? inboundDeliveryClientNonce(input.source, target.bot.id, input.idempotencyKey)
-    : undefined;
-  const pin = inboundRoutineModelPin(input.routines);
+    const clientNonce = input.idempotencyKey
+      ? inboundDeliveryClientNonce(input.source, target.bot.id, input.idempotencyKey)
+      : undefined;
+    const pin = inboundRoutineModelPin(routines);
 
-  const sent = await deps.events.sendUserMessage({
-    spaceId: target.bot.spaceId,
-    threadId: target.threadId,
-    botId: target.bot.id,
-    userId: target.bot.userId,
-    blocks: [
-      { kind: "delivery" },
-      { kind: "text", text: promptText },
-      ...(input.attachmentBlocks ?? []),
-    ],
-    prompt: promptText,
-    trigger: "webhook",
-    clientNonce,
-    ...(input.allowParallelRun ? { allowParallelRun: true } : {}),
-    ...(input.claim ? { claim: input.claim } : {}),
-    ...(pin.modelProvider && pin.modelId
-      ? {
-          modelPin: {
-            modelProvider: pin.modelProvider,
-            modelId: pin.modelId,
-            thinkingLevel: pin.thinkingLevel ?? null,
-          },
-        }
-      : {}),
+    const message: Omit<Parameters<WebhookEvents["sendUserMessage"]>[0], "threadId"> = {
+      spaceId: target.bot.spaceId,
+      botId: target.bot.id,
+      userId: target.bot.userId,
+      blocks: [
+        { kind: "delivery" },
+        { kind: "text", text: promptText },
+        ...(input.attachmentBlocks ?? []),
+      ],
+      prompt: promptText,
+      trigger: "webhook",
+      clientNonce,
+      ...(input.allowParallelRun ? { allowParallelRun: true } : {}),
+      ...(pin.modelProvider && pin.modelId
+        ? {
+            modelPin: {
+              modelProvider: pin.modelProvider,
+              modelId: pin.modelId,
+              thinkingLevel: pin.thinkingLevel ?? null,
+            },
+          }
+        : {}),
+    };
+    const privateOnly = routines.some((routine) => routine.memberUserId != null);
+    const claim: SendUserMessageInput["claim"] =
+      input.ownerChat || privateOnly
+        ? async (tx, sent) => {
+            const matches = input.ownerChat ? isOwnerChat : isLinkedChat;
+            if (!(await matches(tx, { ...owner, threadId, privateOnly })))
+              throw new OwnerChatMovedError();
+            return input.claim ? input.claim(tx, sent) : true;
+          }
+        : input.claim;
+    return deps.events.sendUserMessage({ ...message, threadId, ...(claim ? { claim } : {}) });
+  };
+  // A mode switch committed after the target was read moves the owner's chat: deliver once more
+  // to where it is now, and fail if it moved again so the sender retries.
+  const sent = await send(target.threadId, target.memberUserId).catch(async (error: unknown) => {
+    const movedError = error instanceof OwnerChatMovedError || error instanceof ChatMovedError;
+    if (!movedError || !deps.prisma) throw error;
+    const moved = await linkedChatThread(deps.prisma, owner);
+    if (!moved || moved.id === target.threadId) throw error;
+    return send(moved.id, moved.memberUserId);
   });
 
+  if (!sent) return { ok: true as const, ignored: true as const };
   if (sent.runId) {
     await wakeRun(deps.jobs, sent.runId);
   }

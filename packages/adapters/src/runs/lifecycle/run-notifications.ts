@@ -32,6 +32,8 @@ async function runNotice(
   routineId?: string | null,
 ): Promise<{
   enabled: boolean;
+  /** The member a private chat belongs to: nobody else hears about it. */
+  privateTo?: string | null;
   groupId: string | null;
   externalConversationId?: string | null;
   bot?: { id: string; name: string; color: string; avatarSet: string };
@@ -49,11 +51,12 @@ async function runNotice(
     },
     select: {
       bot: { select: { id: true, name: true, color: true, avatarSet: true, notifyOnFinish: true } },
-      thread: { select: { groupId: true, externalConversationId: true } },
+      thread: { select: { groupId: true, externalConversationId: true, memberUserId: true } },
     },
   });
   if (!source) return { enabled: false, groupId: null };
   return {
+    privateTo: source.thread.memberUserId,
     enabled: routine ? routine.notify : Boolean(source.thread.groupId || source.bot.notifyOnFinish),
     groupId: source.thread.groupId,
     externalConversationId: source.thread.externalConversationId,
@@ -98,8 +101,9 @@ export async function notifyRun(
   if (!notice?.enabled) return;
   // A reply is news to everyone in the Space. Only the person whose run it is can answer its
   // questions, take its screen, or fix what made it fail, and a reply to another bot is theirs.
-  const recipients =
-    message.kind === "completion" && run.trigger !== "bot_message"
+  const recipients = notice.privateTo
+    ? [notice.privateTo]
+    : message.kind === "completion" && run.trigger !== "bot_message"
       ? await spaceMemberIds(deps.prisma, run.spaceId).catch((error) => {
           if (options.retryOnFailure) throw error;
           getLogger().error("notification recipients", error);
@@ -132,7 +136,13 @@ export async function notifyMemberMessage(
   if (!recipients.length) return;
   const [thread, author] = await Promise.all([
     deps.prisma.thread.findFirst({
-      where: { id: input.threadId, spaceId: input.spaceId, externalConversationId: null },
+      // A private chat has one member, who wrote the message: nobody else is told.
+      where: {
+        id: input.threadId,
+        spaceId: input.spaceId,
+        externalConversationId: null,
+        memberUserId: null,
+      },
       select: {
         bot: {
           select: { id: true, name: true, color: true, avatarSet: true, notifyOnFinish: true },
