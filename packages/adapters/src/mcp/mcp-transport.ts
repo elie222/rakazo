@@ -135,7 +135,13 @@ export interface McpClientOptions {
 }
 
 const DEFAULT_HEADERS = ["accept", "content-type", "authorization", "user-agent"];
-const RESOURCE_HEADERS = new Set(["mcp-session-id", "mcp-protocol-version", "last-event-id"]);
+const RESOURCE_HEADERS = new Set([
+  "mcp-session-id",
+  "mcp-protocol-version",
+  "mcp-method",
+  "mcp-name",
+  "last-event-id",
+]);
 const DEFAULT_MAX_URL_LENGTH = 2_048;
 /**
  * An authorization URL is opened by the browser, not fetched by the server, and carries
@@ -235,7 +241,7 @@ export function secureFetch(
     const headers = new Headers();
     for (const [name, value] of source.headers) {
       const normalized = name.toLowerCase();
-      if (RESOURCE_HEADERS.has(normalized)) {
+      if (RESOURCE_HEADERS.has(normalized) || normalized.startsWith("mcp-param-")) {
         if (url.origin !== resourceUrl.origin) continue;
       } else if (!allowed.has(normalized)) continue;
       if (url.origin !== resourceUrl.origin && configuredCredentialValues.has(value)) continue;
@@ -530,7 +536,11 @@ export class McpSession {
     if (cached && this.open && !options?.refresh && Date.now() < cached.freshUntil)
       return { ...cached.result, cached: true };
     const version = this.toolListVersion;
-    const { tools, ttlMs } = await listMcpTools(this.client, { signal: options?.signal });
+    const { tools, ttlMs } = await listMcpTools(
+      this.client,
+      { signal: options?.signal },
+      this.clientOptions.elicitation === true,
+    );
     const result = { tools };
     if (version === this.toolListVersion)
       this.toolList = {
@@ -547,7 +557,8 @@ export class McpSession {
   ): Promise<CallToolResult> {
     this.assertConnected();
     const timeout = options?.timeoutMs ?? MCP_TOOL_TIMEOUT_MS;
-    return (await callMcpToolAsking(this.client, this.elicitation, name, args, {
+    const router = this.clientOptions.elicitation ? this.elicitation : undefined;
+    return (await callMcpToolAsking(this.client, router, name, args, {
       signal: options?.signal,
       idleMs: timeout,
       totalMs: Math.max(timeout, MCP_TOOL_MAX_TOTAL_MS),

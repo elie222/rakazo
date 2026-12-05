@@ -528,5 +528,6 @@ export function withRunWorker(runs: RunWorkerHost, background: JobWorkerHost): J
       const failed = results.slice(0, 2).find((result) => result.status === "rejected");
       if (failed?.status === "rejected") throw failed.reason;
     },
+    jobsDownSince: () => background.jobsDownSince?.(),
   };
 }

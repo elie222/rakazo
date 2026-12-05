@@ -1,16 +1,36 @@
+import {
+  ROUTINE_EVENT_CONTAINS_MAX,
+  ROUTINE_EVENT_PHRASE_MAX_LENGTH,
+  RoutineWatchSchema,
+} from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { JsonColumnMismatchError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   canonicalToolEvents,
   EMAIL_NOT_RECEIVED,
+  eventFiltersAfterUpdate,
   resolveRoutineEvents,
   routineEventsView,
   storeBotWebhookKey,
+  storedRoutineEvents,
+  storedRoutinesStartedBy,
   toolEventsFromArg,
+  toolWatchFilter,
 } from "./routine-triggers.js";
 
+// Cleanup of an unheld key is covered against PostgreSQL in webhook-key.postgres.test.ts.
+vi.mock("../secrets/secret-persistence.js", () => ({
+  persistPreparedSecret: (
+    _prisma: unknown,
+    _store: unknown,
+    _written: unknown,
+    commit: () => unknown,
+  ) => commit(),
+}));
+
 const bot = { id: "bot-1", userId: "owner-1" };
-const none = { webhook: false, git: false, chat: null, email: null };
+const none = { webhook: false, git: false, chat: null, email: null, filters: {} };
 
 function triggerPrisma(options: { provider?: string; address?: boolean } = {}) {
   return {
@@ -60,6 +80,76 @@ describe("canonicalToolEvents", () => {
     expect(canonicalToolEvents({ chat: " Slack " })).toEqual({ ok: true, on: { chat: "Slack" } });
   });
 
+  it("shows each trigger's words as they are saved, beside that trigger", () => {
+    expect(
+      canonicalToolEvents({
+        webhook: { contains: [" invoice ", "", "invoice", "past due"] },
+        chat: { app: " Slack ", contains: "help" },
+        email: "owner",
+      }),
+    ).toEqual({
+      ok: true,
+      on: {
+        webhook: { contains: ["invoice", "past due"] },
+        chat: { app: "Slack", contains: ["help"] },
+        email: "owner",
+      },
+    });
+    expect(canonicalToolEvents({ git: { contains: [] } })).toEqual({ ok: true, on: { git: true } });
+  });
+
+  it("refuses words the routine could not store, and a condition without its trigger", () => {
+    const error = expect.stringContaining("on.webhook.contains");
+    expect(canonicalToolEvents({ webhook: { contains: ["x".repeat(201)] } })).toEqual({ error });
+    expect(canonicalToolEvents({ webhook: { contains: [7] } })).toEqual({ error });
+    expect(canonicalToolEvents({ email: { contains: ["invoice"] } })).toEqual({
+      error: "on.email needs senders beside its condition.",
+    });
+    expect(canonicalToolEvents({ git: { branch: "main" } })).toEqual({
+      error: "on.git takes contains and where, not branch.",
+    });
+  });
+
+  it("takes field conditions beside words, as the routine stores them", () => {
+    expect(
+      canonicalToolEvents({
+        git: { where: { pull_request: 7, " branch ": ["main", " main"], result: [] } },
+        email: { senders: "owner", where: { reply: false } },
+      }),
+    ).toEqual({
+      ok: true,
+      on: {
+        git: { where: { pull_request: ["7"], branch: ["main"] } },
+        email: { senders: "owner", where: { reply: ["false"] } },
+      },
+    });
+    expect(canonicalToolEvents({ email: { senders: "owner", where: { to: ["me"] } } })).toEqual({
+      error: "on.email.where takes from, subject, reply, authenticated, attachments, not to.",
+    });
+    expect(canonicalToolEvents({ webhook: { where: ["status"] } })).toEqual({
+      error: expect.stringContaining("on.webhook.where is up to 5 fields"),
+    });
+  });
+
+  it("reads a body field named like an object's member as a field, not a crash", () => {
+    expect(canonicalToolEvents({ webhook: { where: { constructor: ["x"] } } })).toEqual({
+      ok: true,
+      on: { webhook: { where: { constructor: ["x"] } } },
+    });
+    expect(canonicalToolEvents({ webhook: JSON.parse('{"where":{"__proto__":["x"]}}') })).toEqual({
+      error: expect.stringContaining("on.webhook.where is up to 5 fields"),
+    });
+  });
+
+  it("states the limits the routine stores words under", () => {
+    const long = "x".repeat(ROUTINE_EVENT_PHRASE_MAX_LENGTH + 1);
+    expect(canonicalToolEvents({ webhook: { contains: [long] } })).toEqual({
+      error: expect.stringContaining(
+        `up to ${ROUTINE_EVENT_CONTAINS_MAX} words or phrases, each at most ${ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters`,
+      ),
+    });
+  });
+
   it("keeps an empty object, which removes events on an update, apart from no on at all", () => {
     expect(canonicalToolEvents({})).toEqual({ ok: true, on: {} });
     expect(canonicalToolEvents(undefined)).toEqual({ ok: true, on: undefined });
@@ -89,6 +179,7 @@ describe("resolveRoutineEvents", () => {
         githubEnabled: false,
         messageProvider: "slack",
         emailSenders: null,
+        eventFilters: {},
       },
     });
     expect(
@@ -132,15 +223,90 @@ describe("resolveRoutineEvents", () => {
 });
 
 describe("routineEventsView", () => {
-  it("names the chat app and leaves out events that are off", () => {
+  it("names the chat app, puts each condition beside its trigger and leaves out events that are off", () => {
     expect(
       routineEventsView({
         webhookEnabled: true,
         githubEnabled: false,
         messageProvider: "slack",
         emailSenders: "domain",
+        eventFilters: { chat: { contains: ["invoice"] } },
       }),
-    ).toEqual({ webhook: true, chat: "Slack", email: "domain" });
+    ).toEqual({ webhook: true, chat: { app: "Slack", contains: ["invoice"] }, email: "domain" });
+  });
+});
+
+it("normalizes the words of a watch condition", () => {
+  const tracked = { kind: "tool", tool: "mail_search", track: ["id"], contains: " refund " };
+  expect(toolWatchFilter(tracked, RoutineWatchSchema.parse(tracked))).toEqual({
+    filter: { contains: ["refund"] },
+  });
+});
+
+describe("storedRoutineEvents", () => {
+  it("stops on stored email senders or a watch it cannot read, never saving them back as none", () => {
+    const row = {
+      id: "routine-1",
+      webhookEnabled: true,
+      githubEnabled: false,
+      messageProvider: null,
+      emailSenders: null,
+      eventFilters: { webhook: { contains: ["deploy"] } },
+      watch: null,
+    };
+    expect(() => storedRoutineEvents({ ...row, emailSenders: "everyone" })).toThrow(
+      JsonColumnMismatchError,
+    );
+    // Removing the webhook rewrites the conditions, which an unreadable watch must not decide.
+    expect(() =>
+      eventFiltersAfterUpdate({ ...row, watch: { kind: "teleport" } }, undefined, {
+        ...row,
+        webhookEnabled: false,
+      }),
+    ).toThrow(JsonColumnMismatchError);
+  });
+});
+
+describe("eventFiltersAfterUpdate", () => {
+  // A change trigger whose stored settings no longer read, as the watch tick pauses it.
+  const broken = {
+    id: "routine-1",
+    webhookEnabled: true,
+    githubEnabled: false,
+    messageProvider: null,
+    emailSenders: null,
+    eventFilters: { webhook: { contains: ["deploy"] }, watch: { contains: ["refund"] } },
+    watch: { kind: "teleport" },
+  };
+  const tracked = { kind: "tool", tool: "mail_search", track: ["id"] };
+
+  it("leaves the conditions alone on an edit that keeps an unreadable watch", () => {
+    expect(eventFiltersAfterUpdate(broken, undefined, { ...broken, watch: null })).toBeUndefined();
+  });
+
+  it("drops an unreadable watch's condition when the update replaces the watch", () => {
+    const replaced = (watch: typeof tracked | null) =>
+      eventFiltersAfterUpdate(broken, undefined, { ...broken, watch }, true);
+    expect(replaced(null)).toEqual({ webhook: { contains: ["deploy"] } });
+    expect(replaced({ kind: "files" } as never)).toEqual({ webhook: { contains: ["deploy"] } });
+    expect(replaced(tracked)).toBeUndefined();
+  });
+
+  it("saves the conditions sent with a watch that replaces an unreadable one", () => {
+    const requested = { watch: { contains: ["invoice"] } };
+    expect(eventFiltersAfterUpdate(broken, requested, { ...broken, watch: tracked }, true)).toEqual(
+      requested,
+    );
+  });
+});
+
+describe("storedRoutinesStartedBy", () => {
+  it("starts no routine whose stored condition cannot be read, rather than one with none", () => {
+    const every = { id: "every", eventFilters: {} };
+    const damaged = { id: "damaged", eventFilters: { webhook: { contains: "invoice" } } };
+    expect(storedRoutinesStartedBy([every, damaged], "webhook", { text: "lunch" })).toEqual([
+      every,
+    ]);
   });
 });
 
@@ -168,10 +334,16 @@ describe("storeBotWebhookKey", () => {
     return { prisma, tx, put };
   }
 
+  const store = (put: ReturnType<typeof keyPrisma>["put"]) => ({
+    put,
+    delete: vi.fn(async () => undefined),
+    isRemote: () => false,
+  });
+
   it("keeps a key the bot already has unless asked to replace it", async () => {
     const { prisma, put } = keyPrisma("secret-old");
     expect(
-      await storeBotWebhookKey({ prisma, secretStore: { put } }, target, context, {
+      await storeBotWebhookKey({ prisma, secretStore: store(put) }, target, context, {
         replace: false,
       }),
     ).toBeNull();
@@ -181,7 +353,7 @@ describe("storeBotWebhookKey", () => {
   it("saves a new key, and saves none when another landed first", async () => {
     const fresh = keyPrisma(null);
     const key = await storeBotWebhookKey(
-      { prisma: fresh.prisma, secretStore: { put: fresh.put } },
+      { prisma: fresh.prisma, secretStore: store(fresh.put) },
       target,
       context,
       { replace: false },
@@ -204,7 +376,7 @@ describe("storeBotWebhookKey", () => {
     const raced = keyPrisma(null, "secret-other");
     expect(
       await storeBotWebhookKey(
-        { prisma: raced.prisma, secretStore: { put: raced.put } },
+        { prisma: raced.prisma, secretStore: store(raced.put) },
         target,
         context,
         { replace: false },
@@ -215,7 +387,9 @@ describe("storeBotWebhookKey", () => {
 
   it("rotates and deletes the previous key when replacing", async () => {
     const { prisma, tx, put } = keyPrisma("secret-old");
-    await storeBotWebhookKey({ prisma, secretStore: { put } }, target, context, { replace: true });
+    await storeBotWebhookKey({ prisma, secretStore: store(put) }, target, context, {
+      replace: true,
+    });
     expect(tx.secret.deleteMany).toHaveBeenCalledWith({
       where: { id: "secret-old", spaceId: "space-1", userId: "owner-1", kind: "webhook" },
     });

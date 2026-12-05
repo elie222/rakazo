@@ -13,6 +13,7 @@ import type {
   NotificationProvider,
   PaidServiceProvider,
   PaymentWalletProvider,
+  ProductAnalytics,
   RealtimeFanout,
   SandboxProvider,
   SecretStore,
@@ -29,6 +30,7 @@ import type { UserDeviceGateway } from "../../computers/host/user-device-protoco
 import type { RemoteTransportDependencies } from "../../mcp/remote-mcp.js";
 import type { MemoryProviderResolver } from "../../memory/memory-provider-factory.js";
 import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
+import type { RoutineMcpEvents } from "../../routines/routine-mcp-watch.js";
 import type { CodexLiveCatalog } from "../../runtime/pi/models/pi-codex-catalog.js";
 import type { TicketChangeNotifier } from "../../tasks/ticket-changes.js";
 
@@ -47,6 +49,7 @@ export interface ExecutorDeps {
   home: AgentHomeStore;
   artifacts?: ArtifactStore;
   connector?: ConnectorProvider;
+  mcpEvents?: RoutineMcpEvents;
   connectors?: {
     managed(id: string): ManagedConnectorProvider | undefined;
     managedProviders?(): ManagedConnectorProvider[];
@@ -54,6 +57,8 @@ export interface ExecutorDeps {
   secrets: string[];
   secretStore: SecretStore;
   billingEnabled?: boolean;
+  /** Measures when a run first spends an own-key plan's credit grant. */
+  analytics?: ProductAnalytics;
   deploymentModelKey?: string;
   /** The deployment default model can run; see resolveDeploymentModel. */
   deploymentModelConfigured?: boolean;
