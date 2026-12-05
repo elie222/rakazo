@@ -220,6 +220,36 @@ Once a run reports no failures and nothing left to upload, remove the local copi
 computers, stop the API and worker, move `DATA_DIR/homes` and `DATA_DIR/home-revisions` aside,
 start them again and check a few bots' files, then delete the moved directories.
 
+### Keeping homes on local disk
+
+`HOME_STORAGE=local` keeps homes under `DATA_DIR/homes` even when object storage is configured,
+so the bucket holds only files and other uploads. Saving a home is then a local write, which
+matters on a small server where many bots share a large home. The default, `object`, stores
+homes in the bucket whenever it is set. Local homes have no copy off the server, so back up
+`DATA_DIR` yourself.
+
+The API and worker must share the same persistent data volume in local mode. To switch an
+existing deployment, stop the computers and wait for their final saves to finish. Then stop all
+API and worker replicas and leave the database and storage running. Run the conversion on the
+shared data volume while the home writers are stopped:
+
+```sh
+docker compose -f docker-compose.images.yml stop api worker
+docker compose -f docker-compose.images.yml run --rm --no-deps api pnpm --filter @rakazo/api home-storage localize --dry-run
+docker compose -f docker-compose.images.yml run --rm --no-deps api pnpm --filter @rakazo/api home-storage localize
+```
+
+The dry run lists candidates. After a successful conversion, set `HOME_STORAGE=local` in
+`.env` and recreate the API and worker with `docker compose up -d api worker` using the same
+Compose file. Keep the bucket's stored revisions for recovery and version history.
+
+To return to object storage, stop the computers and home writers the same way. Run
+`home-storage migrate` in the one-off API container while `HOME_STORAGE=local` is still set.
+This uploads and verifies all local homes, including edits to homes previously stored in the
+bucket. If interrupted, run it again before switching modes. After it succeeds, set
+`HOME_STORAGE=object` and recreate the API and worker. Space transfers require object mode so
+the transfer includes the current homes.
+
 ## Shared storage migration
 
 Push notification registrations now live in Postgres, encrypted with `ENCRYPTION_KEY`.

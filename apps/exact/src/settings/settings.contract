@@ -20,6 +20,7 @@ use ConnectionRoute, ConnectionBody from "../models/connection.contract"
 use ModelOptionsRoute, OptionsBody from "../models/model-options.contract"
 use AccountPane from "./account.contract"
 use GeneralPane, LabsPane, AiSharingPane from "./general.contract"
+use AppIconPane from "./app-icon.contract"
 use UsagePane from "../usage/usage.contract"
 use BillingPane from "../billing/billing.contract"
 use WalletPane from "../billing/wallet.contract"
@@ -37,12 +38,12 @@ fn dialogMaxHeight(): number = 760
 
 fn visiblePanes(billing: bool, wallet: bool, labs: bool): Pane[] = panes().filter(p => (p.id != "billing" or billing) and (p.id != "wallet" or wallet) and (p.id != "labs" or labs))
 
-fn paneTitle(id: string): string = id == "organization-models" ? "Organization models" : id == "organization-activity" ? "Activity log" : id == "organization-shared-logins" ? "Shared logins" : match first(panes().filter(p => p.id == id)) { case some(p) => p.title, case none => "Settings" }
+fn paneTitle(id: string): string = id == "app-icon" ? "App icon" : id == "organization-models" ? "Organization models" : id == "organization-activity" ? "Activity log" : id == "organization-shared-logins" ? "Shared logins" : match first(panes().filter(p => p.id == id)) { case some(p) => p.title, case none => "Settings" }
 
 fn spaceNamed(spaces: SpaceRow[], id: string): string = match first(spaces.filter(s => s.id == id)) { case some(s) => s.name, case none => "Space" }
 
 // One Space's settings sit under Spaces in the list of sections.
-fn sectionOf(pane: string): string = pane == "space" ? "spaces" : ["organization-models", "organization-activity", "organization-shared-logins"].includes(pane) ? "organization" : pane
+fn sectionOf(pane: string): string = pane == "app-icon" ? "general" : pane == "space" ? "spaces" : ["organization-models", "organization-activity", "organization-shared-logins"].includes(pane) ? "organization" : pane
 
 // One settings route. `pane` is "" for the list of sections; on a window that shows the first.
 // `sub` opens a screen under Models: "connection" (`subId` names it), "add" (`subId` names the
@@ -95,7 +96,7 @@ component SettingsScreen
   derive labsOffered = prefs.loaded ? prefs.labs.length > 0 : session.labsAvailable
   derive listed = visiblePanes(session.billingEnabled, session.walletProvider != "", labsOffered)
   // Settings links from before General replaced Appearance still open it.
-  derive shown = pane == "" or (pane == "billing" and not session.billingEnabled) or (pane == "wallet" and session.walletProvider == "") or (pane == "labs" and not labsOffered) ? "account" : pane == "appearance" ? "general" : pane
+  derive shown = pane == "" or (pane == "billing" and not session.billingEnabled) or (pane == "wallet" and session.walletProvider == "") or (pane == "labs" and not labsOffered) ? "account" : pane == "appearance" or (pane == "app-icon" and page.platform != "ios") ? "general" : pane
   derive spaceTitle = spaceNamed(spaces, subject)
   derive spaceDetail = shown == "space" and sub != ""
   derive organizationDetail = ["organization-models", "organization-activity", "organization-shared-logins"].includes(shown)
@@ -134,7 +135,7 @@ component SettingsScreen
             border-bottom="1px solid border"
             text title id="settings-title" font="-exact-title3" font-weight=600 role="heading" aria-level=2 testId="settings-title"
             button press=done aria-keyshortcuts="Escape" testId="settings-done"
-              text (spaceDetail or organizationDetail ? "Back" : "Done")
+              text (spaceDetail or organizationDetail or shown == "app-icon" ? "Back" : "Done")
           // exact-accept lower-list-beside-fixed
           row flex=1 min-height=0
             SectionList(panes=listed, shown=sectionOf(shown), top=12, width=200)
@@ -153,7 +154,7 @@ component SettingsScreen
         header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
           text title role="heading" aria-level=2 testId="settings-title"
           button id="back" press=done testId="settings-done"
-            text (spaceDetail or organizationDetail ? "Back" : "Done")
+            text (spaceDetail or organizationDetail or shown == "app-icon" ? "Back" : "Done")
         // exact-accept lower-list-beside-fixed
         row flex=1 min-height=0
           SectionList(panes=listed, shown=sectionOf(shown), top=12, width=(page.platform == "ios" ? 224 : 200))
@@ -308,7 +309,9 @@ component PaneBody
     else if pane == "voice"
       VoicePane(inset=inset, revision=(preferencesRevision + modelsRevision), spaceId="", go=go)
     else if pane == "general"
-      GeneralPane(inset=inset, scheme=scheme, chooseScheme=chooseScheme, profileChanged=profileChanged)
+      GeneralPane(inset=inset, scheme=scheme, chooseScheme=chooseScheme, profileChanged=profileChanged, go=go)
+    else if pane == "app-icon" and native
+      AppIconPane(inset=inset)
     else if pane == "approvals"
       ApprovalsPane(inset=inset, spaceId="", revision=revision)
     else if pane == "space" and sub == "models"

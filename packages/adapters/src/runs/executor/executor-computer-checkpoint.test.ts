@@ -1,10 +1,13 @@
-import type { AssistantMessage, Model, ToolCall } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Message, Model, ToolCall } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { beforeEach, expect, it, vi } from "vitest";
 import type * as AutoReviewModule from "../../approvals/auto-review.js";
 import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
+import { ComputerBusyError } from "../../computers/computer-lifecycle.js";
 import { PINNED_COMPUTER_MODEL_LOST_RUN_ERROR } from "../../computers/computer-model-settings.js";
+import { aiRecipient } from "../../models/ai-consent.js";
 import type * as ModelRolesModule from "../../models/model-roles.js";
 import type * as ModelSelectionModule from "../../models/model-selection.js";
 import {
@@ -46,8 +49,10 @@ import {
 } from "../turn/run-model.js";
 
 const fake = vi.hoisted(() => ({ stream: vi.fn(), unavailable: new Set<string>() }));
+const startComputer = vi.hoisted(() => vi.fn());
 vi.mock("@earendil-works/pi-ai/providers/all", () => ({
   builtinModels: () => ({
+    getProviders: () => [],
     getModel: (provider: string, id: string) => ({
       provider,
       id,
@@ -115,7 +120,22 @@ vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
     _prisma: unknown,
     input: { computerId: string; botId: string; runId: string },
   ) => ({ ...input, fence: 7 }),
-  provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
+  provisionComputer: startComputer,
+}));
+
+// Delivery is idempotent per effect key, like the recipient's (threadId, clientNonce) row.
+const delivered = vi.hoisted(() => new Map<string, string>());
+vi.mock("../../messaging/bot-messages.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  messageBot: async (
+    _deps: unknown,
+    _run: unknown,
+    _sender: unknown,
+    input: { message: string; deliveryKey: string },
+  ) => {
+    if (!delivered.has(input.deliveryKey)) delivered.set(input.deliveryKey, input.message);
+    return { ok: true, botId: "bot-2", name: "Helper", note: "Sent." };
+  },
 }));
 
 vi.mock("../../approvals/auto-review.js", async (importOriginal) => ({
@@ -247,6 +267,9 @@ function fixture(runId = "run-1") {
     spaceMember: { findUnique: async () => ({ id: "member-1" }) },
     usageRecord: {
       createMany: vi.fn(async (_input: { data: Array<{ model: string }> }) => ({ count: 1 })),
+    },
+    aiDataDecline: {
+      findMany: vi.fn<() => Promise<{ recipientKey: string }[]>>().mockResolvedValue([]),
     },
     modelCreditEntry: { findUnique: vi.fn(async () => null) },
     user: { findUnique: vi.fn(async () => null) },
@@ -465,6 +488,8 @@ function script(tail: ToolCall[] = []) {
 }
 beforeEach(() => {
   fake.stream.mockReset();
+  startComputer.mockReset().mockResolvedValue({ id: "computer-1", kind: "desktop" });
+  delivered.clear();
   fake.unavailable.clear();
   vi.mocked(resolveModelKey).mockClear();
   vi.mocked(resolveConnectedModelKey).mockClear();
@@ -617,6 +642,27 @@ it("resolves saved A/C before unavailable current B and executes the pending eff
     f.prisma.usageRecord.createMany.mock.calls.slice(-2).map((call) => call[0].data[0]?.model),
   ).toEqual(["computer-c", "main-a"]);
 });
+it.each(["openrouter", "anthropic"])(
+  "does not dispatch an approved action when the member declines %s while paused",
+  async (provider) => {
+    const f = await paused([leave]);
+    f.effect.status = "approved";
+    f.runtimeRun.mockClear();
+    const recipient = aiRecipient({ provider, use: "model" })!;
+    f.prisma.aiDataDecline.findMany.mockResolvedValue([{ recipientKey: recipient.key }]);
+
+    await f.run();
+
+    expect(f.browserAct).not.toHaveBeenCalled();
+    expect(f.finalizeRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        outcome: "failed",
+        error: AI_CONSENT_REQUIRED,
+      }),
+    );
+    expect(f.runtimeRun).not.toHaveBeenCalled();
+  },
+);
 it("resumes a denied browser action plus leave without dispatching the denied effect", async () => {
   const f = await paused([leave]);
   const key = f.effect.idempotencyKey;
@@ -749,3 +795,41 @@ it.each(["main-a", "computer-c"])(
     expect(f.browserAct).not.toHaveBeenCalled();
   },
 );
+it("resumes at the call whose computer was busy instead of messaging the other bot again", async () => {
+  const f = fixture();
+  let asked = 0;
+  // Asked for the turn again, a model words the message differently, which is a new effect.
+  fake.stream.mockImplementation(
+    (target: Model<"openai-completions">, context: { messages: Message[] }) => {
+      const answered = new Set(
+        context.messages.flatMap((message) =>
+          message.role === "toolResult" ? [message.toolName] : [],
+        ),
+      );
+      if (!answered.has("message_bot"))
+        return respond(target, [
+          {
+            type: "toolCall",
+            id: `note-${++asked}`,
+            name: "message_bot",
+            arguments: { bot_id: "bot-2", message: `Please review draft ${asked}` },
+          },
+        ]);
+      if (!answered.has("shell"))
+        return respond(target, [
+          { type: "toolCall", id: "list", name: "shell", arguments: { command: "ls" } },
+        ]);
+      return respond(target);
+    },
+  );
+  f.prisma.bot.findMany.mockResolvedValue([
+    { id: "bot-2", name: "Helper", description: "Reviews drafts" },
+  ] as never);
+  startComputer.mockRejectedValueOnce(new ComputerBusyError());
+  await f.run().catch(() => undefined);
+  expect(f.finalizeRun).not.toHaveBeenCalled();
+  await f.run();
+  expect([...delivered.values()]).toEqual(["Please review draft 1"]);
+  expect(asked).toBe(1);
+  expect(startComputer).toHaveBeenCalledTimes(2);
+});

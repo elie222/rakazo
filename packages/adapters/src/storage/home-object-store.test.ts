@@ -1071,6 +1071,16 @@ describe("ObjectAgentHomeStore", () => {
     expect(await exported(await otherHost(), "bot-2")).toEqual({ "b.txt": "local two" });
   });
 
+  it("verifies and uploads local edits when returning to object mode", async () => {
+    const { root, store, otherHost } = await setup();
+    await store.commit("bot-1", await staged({ "a.txt": "old" }), context);
+    const local = new LocalAgentHomeStore(root);
+    await local.writeFile("bot-1", "a.txt", "local edit", context);
+
+    expect(await store.migrateLocal("bot-1", { replaceStored: true })).toBe("uploaded");
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ "a.txt": "local edit" });
+  });
+
   it("records a migrated home only after its upload verifies", async () => {
     const { root, storage, records, rows } = await setup();
     await new LocalAgentHomeStore(root).commit("bot-1", await staged({ "a.txt": "x" }), context);
@@ -1155,6 +1165,19 @@ describe("createAgentHomeStore", () => {
     expect(() =>
       createAgentHomeStore("/tmp/unused", {} as PrismaClient, { WORKSPACE_SAVE_MAX_GB: "0" }),
     ).toThrow("WORKSPACE_SAVE_MAX_GB");
+  });
+
+  it("keeps homes on local disk when HOME_STORAGE is local, even with object storage set", () => {
+    const store = createAgentHomeStore("/tmp/unused", {} as PrismaClient, {
+      HOME_STORAGE: "local",
+      OBJECT_STORAGE_BUCKET: "b",
+      OBJECT_STORAGE_ACCESS_KEY_ID: "id",
+      OBJECT_STORAGE_SECRET_ACCESS_KEY: "secret",
+    });
+    expect(store).not.toBeInstanceOf(ObjectAgentHomeStore);
+    expect(() =>
+      createAgentHomeStore("/tmp/unused", {} as PrismaClient, { HOME_STORAGE: "bucket" }),
+    ).toThrow("HOME_STORAGE");
   });
 
   it("refuses object storage without content keys", () => {

@@ -87,8 +87,10 @@ it("embeds one watch app with the correct sources, icon, and companion identity"
     const bundleIdentifier = "com.example.rakazo-custom";
     addWatchTarget(regenerated, directory, NAME, {
       ...config.expo,
+      name: "My App",
       ios: { ...config.expo.ios, bundleIdentifier },
     });
+    expect(regenerated.writeSync()).toContain('INFOPLIST_KEY_CFBundleDisplayName = "My App";');
     for (const { buildSettings } of settings) {
       expect(buildSettings.INFOPLIST_KEY_WKCompanionAppBundleIdentifier).toBe(bundleIdentifier);
       expect(buildSettings.PRODUCT_BUNDLE_IDENTIFIER.replaceAll('"', "")).toBe(
