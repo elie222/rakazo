@@ -32,8 +32,12 @@ function syncInput({
   refreshBots = vi.fn(async () => {}),
   commitSnapshot,
   bot = { status: "idle", threadStatus: "idle" },
+  groupMuted = false,
+  notifyBrowserForEvent = vi.fn(),
 }: {
   inGroup: boolean;
+  groupMuted?: boolean;
+  notifyBrowserForEvent?: () => void;
   get: (input: unknown, options?: { signal?: AbortSignal }) => Promise<ThreadSnapshot>;
   refreshBots?: () => Promise<void>;
   commitSnapshot: (next: ThreadSnapshot | null) => void;
@@ -74,7 +78,7 @@ function syncInput({
       isOwnAnswer: vi.fn(() => false),
     },
     active: inGroup ? undefined : { id: "bot-1", name: "Bot", ...bot },
-    activeGroup: inGroup ? { id: "group-1", name: "Group" } : undefined,
+    activeGroup: inGroup ? { id: "group-1", name: "Group", muted: groupMuted } : undefined,
     inGroup,
     groupId: inGroup ? "group-1" : undefined,
     activeBotId: ref(inGroup ? undefined : "bot-1"),
@@ -82,7 +86,7 @@ function syncInput({
     botsRef: ref([]),
     searchParamsRef: ref(new URLSearchParams()),
     refreshBots,
-    notifyBrowserForEvent: vi.fn(),
+    notifyBrowserForEvent,
     markBotReadIfVisible: vi.fn(),
     markGroupReadOnReply: vi.fn(),
     meId: "user-1",
@@ -216,6 +220,63 @@ it.each([false, true])(
     expect(subscription.signal.aborted).toBe(true);
   },
 );
+
+it("keeps a muted group's news out of browser alerts, and follows an unmute", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const snapshot = {
+    threadId: "thread-1",
+    cursor: 1,
+    messages: [],
+    run: null,
+  } as unknown as ThreadSnapshot;
+  const get = vi.fn(() => new Promise<ThreadSnapshot>(() => undefined));
+  const notify = vi.fn();
+  const muted = syncInput({
+    inGroup: true,
+    groupMuted: true,
+    get,
+    commitSnapshot: vi.fn(),
+    notifyBrowserForEvent: notify,
+  });
+  function Probe({ input }: { input: ReturnType<typeof syncInput> }) {
+    useThreadSync(input);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Probe, { input: muted })));
+  const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
+  subscription.onEvent({ type: "run.completed", payload: {} } as ProductEvent, snapshot);
+  expect(muted.notifyBrowserForEvent).toHaveBeenCalledWith(
+    expect.anything(),
+    "thread-1",
+    1,
+    true,
+    "Group",
+    false,
+    "group-1",
+  );
+
+  // The same subscription follows a later unmute, since its effect does not rebuild.
+  const unmuted = syncInput({
+    inGroup: true,
+    groupMuted: false,
+    get,
+    commitSnapshot: vi.fn(),
+    notifyBrowserForEvent: notify,
+  });
+  await act(async () => root.render(createElement(Probe, { input: unmuted })));
+  subscription.onEvent({ type: "run.completed", payload: {} } as ProductEvent, snapshot);
+  expect(unmuted.notifyBrowserForEvent).toHaveBeenCalledWith(
+    expect.anything(),
+    "thread-1",
+    1,
+    true,
+    "Group",
+    true,
+    "group-1",
+  );
+  act(() => root.unmount());
+});
 
 it("reads the group snapshot when a retry is queued", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

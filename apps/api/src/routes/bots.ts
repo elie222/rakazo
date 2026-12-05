@@ -54,6 +54,7 @@ import {
 import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
+  botAsSeenBy,
   botModelCredentialAfter,
   botProfileLabelsChanged,
   commitBotUpdate,
@@ -62,6 +63,7 @@ import {
   recordSecurityEvent,
   restoreBotUnderComputerQuota,
   runAsSystem,
+  setBotNotifyFor,
   settingsTarget,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
@@ -89,6 +91,7 @@ import { resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
 import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
+import { botUpdateData } from "./bot-update-data.js";
 import type { RouterContext } from "./context.js";
 import { computerContext, modelSetup, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
 
@@ -488,80 +491,72 @@ export function botsRoutes(ctx: RouterContext) {
           : input.avatarSet;
         const compareAvatar =
           input.expectedColor !== undefined || input.expectedAvatarSet !== undefined;
-        const updated = await commitBotUpdate({
-          prisma: deps.prisma,
-          notify: (threadId, seq) => deps.events.notify(threadId, seq),
-          spaceId: context.actor.spaceId,
-          threadId: existing.thread.id,
-          botId: input.botId,
-          emitBotUpdated:
-            botProfileLabelsChanged({ ...input, avatarSet }) ||
-            input.expectedSettings !== undefined ||
-            input.dailyCheckIns !== undefined ||
-            input.replyMode !== undefined,
-          expectedInstructions: input.expectedInstructions,
-          expectedSettings: {
-            ...input.expectedSettings,
-            color: input.expectedColor,
-            avatarSet: input.expectedAvatarSet,
-          },
-          expectedUserAvatarSet: owner
-            ? { userId: existing.userId, botAvatarSet: owner.botAvatarSet }
-            : undefined,
-          expectedDisabledBuiltinTools: expectedTools ? existing.disabledBuiltinTools : undefined,
-          data: {
-            name: input.name,
-            description: input.description,
-            instructions: input.instructions,
-            notifyOnFinish: input.notifyOnFinish,
-            color: input.color,
-            avatarSet,
-            avatarSetPinned: owner && avatarSet !== resolveBotAvatarSet(owner.botAvatarSet),
-            pinned: input.pinned,
-            memoryScope: input.memoryScope,
-            sectionId: input.sectionId,
-            voiceId: input.voiceId,
-            autoSpeak: input.autoSpeak,
-            ...(input.modelProvider !== undefined || input.modelCredentialId !== undefined
-              ? {
-                  modelProvider: provider,
-                  modelId: model,
-                  ...(input.modelCredentialId !== undefined
-                    ? { modelCredentialId: input.modelCredentialId }
-                    : {}),
-                }
-              : {}),
-            thinkingLevel: input.thinkingLevel,
-            ...(input.teamChatAmbientEnabled !== undefined
-              ? { teamChatAmbientEnabled: input.teamChatAmbientEnabled }
-              : {}),
-            ...(input.teamChatRules !== undefined ? { teamChatRules: input.teamChatRules } : {}),
-            ...(input.crossSpaceCommunication !== undefined
-              ? { crossSpaceCommunication: input.crossSpaceCommunication }
-              : {}),
-            ...(input.dailyCheckIns !== undefined ? { dailyCheckIns: input.dailyCheckIns } : {}),
-            ...(input.fleetManagement !== undefined
-              ? { fleetManagement: input.fleetManagement }
-              : {}),
-            ...(input.replyMode !== undefined ? { replyMode: input.replyMode } : {}),
-            ...(input.disabledBuiltinTools !== undefined
-              ? { disabledBuiltinTools: input.disabledBuiltinTools }
-              : {}),
-          },
-        }).catch((error) => {
-          if (expectedTools && isRecordNotFound(error))
-            throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
-          if (compareAvatar && isRecordNotFound(error))
-            throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
-          if (input.expectedSettings && isRecordNotFound(error))
-            throw new ClientError(
-              "CONFLICT",
-              "Settings changed; review the current settings first.",
-            );
-          throw error;
+        // Notifications are each member's own, so compare with the caller's own mute.
+        const before =
+          input.notifyOnFinish === undefined
+            ? existing
+            : await botAsSeenBy(
+                deps.prisma,
+                { botId: input.botId, userId: context.actor.userId },
+                existing,
+              );
+        const data = botUpdateData(input, {
+          provider,
+          model,
+          avatarSet,
+          avatarSetPinned: owner && avatarSet !== resolveBotAvatarSet(owner.botAvatarSet),
         });
-        if (!updated) throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
-        for (const setting of changedBotSettings(existing, input)) {
+        // A mute alone is the member's own: the shared bot and its updatedAt stay as they are.
+        if (
+          Object.values(data).some((value) => value !== undefined) ||
+          input.expectedInstructions !== undefined ||
+          input.expectedSettings !== undefined ||
+          compareAvatar ||
+          expectedTools
+        ) {
+          const updated = await commitBotUpdate({
+            prisma: deps.prisma,
+            notify: (threadId, seq) => deps.events.notify(threadId, seq),
+            spaceId: context.actor.spaceId,
+            threadId: existing.thread.id,
+            botId: input.botId,
+            emitBotUpdated:
+              botProfileLabelsChanged({ ...input, avatarSet }) ||
+              input.expectedSettings !== undefined ||
+              input.dailyCheckIns !== undefined ||
+              input.replyMode !== undefined,
+            expectedInstructions: input.expectedInstructions,
+            expectedSettings: {
+              ...input.expectedSettings,
+              color: input.expectedColor,
+              avatarSet: input.expectedAvatarSet,
+            },
+            expectedUserAvatarSet: owner
+              ? { userId: existing.userId, botAvatarSet: owner.botAvatarSet }
+              : undefined,
+            expectedDisabledBuiltinTools: expectedTools ? existing.disabledBuiltinTools : undefined,
+            data,
+          }).catch((error) => {
+            if (expectedTools && isRecordNotFound(error))
+              throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
+            if (compareAvatar && isRecordNotFound(error))
+              throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
+            if (input.expectedSettings && isRecordNotFound(error))
+              throw new ClientError(
+                "CONFLICT",
+                "Settings changed; review the current settings first.",
+              );
+            throw error;
+          });
+          if (!updated) throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
+        }
+        if (input.notifyOnFinish !== undefined)
+          await setBotNotifyFor(
+            deps.prisma,
+            { botId: input.botId, spaceId: context.actor.spaceId, userId: context.actor.userId },
+            input.notifyOnFinish,
+          );
+        for (const setting of changedBotSettings(before, input)) {
           deps.analytics?.capture(context.actor.userId, { name: "bot_setting_changed", setting });
         }
         return repos.getBotView(context.actor, input.botId);

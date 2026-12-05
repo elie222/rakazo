@@ -695,6 +695,7 @@ function noticePrisma(run: ReturnType<typeof candidate>, stamps: NoticeStamp[]) 
       }),
     },
     thread: { update: vi.fn(async () => ({ nextEventSeq: stamps.length + 1 })) },
+    threadRead: { findMany: vi.fn(async () => []) },
     $executeRaw: vi.fn(async () => 0),
     $queryRaw: vi.fn(async () => []),
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
@@ -728,6 +729,7 @@ function expireClient(run: ReturnType<typeof candidate>, options?: { cancelled?:
       create: vi.fn(async () => ({ id: "task-next" })),
     },
     thread: { update: vi.fn(async () => ({ nextMessageSeq: 2, nextEventSeq: 9 })) },
+    threadRead: { findMany: vi.fn(async () => []) },
     message: {
       create: vi.fn(async () => ({ id: "message-expired", seq: 1 })),
       findFirst: vi.fn(async () => null),
@@ -769,6 +771,7 @@ describe("expireWaitHoldingSecrets", () => {
         findUnique: vi.fn(async () => ({ ...candidate("queued", hours), status: "waiting_input" })),
       },
       secret: { findFirst: vi.fn(async () => (holdsSecret ? { id: "secret-1" } : null)) },
+      threadRead: { findMany: vi.fn(async () => []) },
       $transaction: vi.fn(async () => null),
     };
   }

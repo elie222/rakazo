@@ -26,7 +26,7 @@ type PendingBrowserNotification = {
   groupId: string | undefined;
 };
 
-type SnoozableChat = { id: string; snoozedUntil?: string | null };
+type SnoozableChat = { id: string; snoozedUntil?: string | null; muted?: boolean };
 
 type ChatAlertOptions = {
   rpc: Pick<RpcClient, "notifications">;
@@ -191,8 +191,11 @@ export function useBrowserNotifications(
   const deliverBrowserNotification = useCallback((pending: PendingBrowserNotification): boolean => {
     const currentBot = botsRef.current.find((bot) => bot.id === pending.botId);
     if (!currentBot || typeof Notification === "undefined") return true;
+    const chat = chatFor(pending);
     // A reply queued while permission was pending can be snoozed before it is shown.
-    if (snoozedOrdinaryReply(pending.event, chatFor(pending))) return true;
+    if (snoozedOrdinaryReply(pending.event, chat)) return true;
+    // A group muted after its alert was queued stays silent too.
+    if (pending.groupId && chat?.muted) return true;
     const result = deliverNativeBrowserNotification(
       pending.event,
       currentBot.name || pending.botName,

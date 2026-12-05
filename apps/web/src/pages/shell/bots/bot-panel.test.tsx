@@ -3,7 +3,7 @@
 import { i18n } from "@lingui/core";
 import { ORPCError } from "@orpc/client";
 import type { Bot, BotAvatarSet } from "@rakazo/contracts";
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
@@ -567,6 +567,50 @@ describe("BotSettings bot management saves", () => {
 });
 
 describe("BotSettings description saves", () => {
+  it("leaves the member's mute off a save that does not switch it", async () => {
+    await render();
+    await setDescription("Invoices");
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-own-computer"]')!.click(),
+    );
+    expect(onSave.mock.calls[0]?.[0]).toMatchObject({ description: "Invoices" });
+    expect(onSave.mock.calls[0]?.[0]).not.toHaveProperty("notifyOnFinish");
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!.click(),
+    );
+    expect(onSave.mock.lastCall?.[0]).toEqual({ notifyOnFinish: false });
+  });
+
+  it("applies a mute made elsewhere while a save is in flight", async () => {
+    await render("Billing", { muted: false });
+    const hold = deferred<undefined>();
+    onSave.mockReturnValueOnce(hold.promise);
+    await setDescription("Invoices");
+    // A save of another setting, held open like a slow network.
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-own-computer"]')!.click(),
+    );
+    // The chat menu mutes it while this panel's save is still running.
+    await render("Billing", { muted: true });
+    const notify = () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!;
+    expect(notify().getAttribute("aria-checked")).toBe("true");
+    hold.resolve(undefined);
+    await act(flush);
+    expect(notify().getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("follows a mute made in the chat menu, which leaves the bot's updatedAt alone", async () => {
+    await render();
+    const notify = () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!;
+    expect(notify().getAttribute("aria-checked")).toBe("true");
+    await render("Billing", { muted: true });
+    expect(notify().getAttribute("aria-checked")).toBe("false");
+    await act(async () => notify().click());
+    expect(onSave.mock.lastCall?.[0]).toMatchObject({ notifyOnFinish: true });
+  });
+
   it("leaves instructions off a save that does not edit the description", async () => {
     await render();
     await saveProfile();

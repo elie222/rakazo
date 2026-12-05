@@ -1431,16 +1431,15 @@ describe("updateChildBot", () => {
       prisma.$transaction.mockImplementation(async (write) => write(tx));
       // Stop after the write to inspect the normalized patch without needing the event fixture.
       tx.bot.update.mockRejectedValueOnce(new Error("write reached"));
+      const real = field === "description" ? { name: "Helper" } : { description: "Helps." };
       await expect(
         updateChild(writeDeps(prisma), run, {
           bot_id: "bot-child",
           [field]: "  ",
-          notify_on_finish: false,
+          ...real,
         }),
       ).rejects.toThrow("write reached");
-      expect(tx.bot.update).toHaveBeenCalledWith(
-        expect.objectContaining({ data: { notifyOnFinish: false } }),
-      );
+      expect(tx.bot.update).toHaveBeenCalledWith(expect.objectContaining({ data: real }));
     },
   );
 

@@ -10,6 +10,7 @@ import {
   clearThreadReads,
   markThreadReadFor,
   markThreadUnreadFromFor,
+  setThreadMuteFor,
   setThreadSnoozeFor,
   setThreadUnreadFor,
 } from "./thread-reads.js";
@@ -274,6 +275,35 @@ describePostgres("each member's own read state (PostgreSQL)", () => {
     expect(await unread(bea)).toBe(false);
     await as(bea, () => setThreadSnoozeFor(prisma, reader(bea), null));
     expect(await snoozeOf(bea)).toBeNull();
+  });
+
+  it("records no mute for a chat already silent by its bot's switch", async () => {
+    const mutedOf = async (userId: string) =>
+      (
+        await as(userId, () =>
+          prisma.threadRead.findFirst({ where: { threadId, userId }, select: { muted: true } }),
+        )
+      )?.muted ?? null;
+    await asSystem(prisma).thread.update({
+      where: { id: threadId },
+      data: { bot: { update: { notifyOnFinish: false } } },
+    });
+    try {
+      // A recorded mute would let Bea's own urgent alerts through a chat that is silent for her.
+      await as(bea, () => setThreadMuteFor(prisma, reader(bea), true));
+      expect(await mutedOf(bea)).toBeNull();
+      await as(bea, () => setThreadMuteFor(prisma, reader(bea), false));
+      expect(await mutedOf(bea)).toBe(false);
+    } finally {
+      await asSystem(prisma).threadRead.updateMany({
+        where: { threadId, userId: bea },
+        data: { muted: null },
+      });
+      await asSystem(prisma).thread.update({
+        where: { id: threadId },
+        data: { bot: { update: { notifyOnFinish: true } } },
+      });
+    }
   });
 
   it("clears every member's state with the chat", async () => {

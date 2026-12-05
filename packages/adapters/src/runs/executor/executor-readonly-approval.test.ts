@@ -389,6 +389,10 @@ function fixture({
     spendingLimit: spending.client.spendingLimit,
     payment: spending.client.payment,
     user: { findUnique: vi.fn(async () => null), count: vi.fn(async () => 0) },
+    threadRead: {
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
+    },
     run: {
       findFirst: vi.fn(
         async (_query?: {

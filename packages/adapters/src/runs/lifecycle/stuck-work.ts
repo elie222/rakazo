@@ -14,7 +14,10 @@ import {
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  chatHoldsFor,
+  chatMutedByDefault,
   expireStuckRun,
+  ownerHearsChat,
   runHoldsOwnSecrets,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
@@ -160,8 +163,13 @@ function readyStuckRun(
   };
 }
 
-function noticesEnabled(run: StuckCandidate<ExpirableWaitStatus>): boolean {
-  return Boolean(run.thread.groupId || run.bot.notifyOnFinish);
+/** Reminders are for the person whose run it is, as its questions are. */
+async function noticesEnabled(
+  prisma: PrismaClient,
+  run: StuckCandidate<ExpirableWaitStatus>,
+): Promise<boolean> {
+  const hold = (await chatHoldsFor(prisma, run.threadId, [run.userId])).get(run.userId);
+  return ownerHearsChat(hold?.muted, chatMutedByDefault(run.bot, run.thread.groupId));
 }
 
 type StuckNoticePayload = {
@@ -215,7 +223,7 @@ async function remindStuckRun(
 ) {
   // A skipped push (notices off, no provider, or no push token yet) stays unmarked
   // so a later sweep can still remind during this same wait.
-  if (!deps.notifications || !noticesEnabled(run)) return;
+  if (!deps.notifications || !(await noticesEnabled(deps.prisma, run))) return;
   if (!(await pushCanDeliver(deps.notifications, run.userId))) return;
   const claimId = await withTransactionRetry(() =>
     deps.prisma.$transaction(
@@ -370,6 +378,9 @@ async function expireOne(
   },
   run: StuckCandidate<ExpirableWaitStatus>,
 ) {
+  // Read before the run expires: a failed lookup then leaves the run for the next sweep, which
+  // retries the notice with it.
+  const hears = await noticesEnabled(deps.prisma, run);
   const expired = await withTransactionRetry(() =>
     deps.prisma.$transaction(
       (tx) =>
@@ -387,7 +398,7 @@ async function expireOne(
   await deps.events?.notify(run.threadId, expired.seq);
   await deps.events?.publishSpaceChange?.(run.spaceId, "runs");
   if (expired.continuationRunId) await wakeRun(deps.jobs, expired.continuationRunId);
-  if (!noticesEnabled(run)) return;
+  if (!hears) return;
   const stopped = stuckWorkStoppedNotification(run.status, run.bot.name);
   const message = {
     kind: stopped.kind,

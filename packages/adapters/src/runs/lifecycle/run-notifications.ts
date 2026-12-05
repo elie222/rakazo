@@ -10,7 +10,12 @@ import {
   truncatePlainText,
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { countUnreadInboxChats, membersSnoozing } from "@rakazo/db";
+import {
+  chatHoldsFor,
+  chatMutedByDefault,
+  countUnreadInboxChats,
+  ownerHearsChat,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { notificationIdentity } from "../../notifications/notification-identity.js";
 import { messageBlocksText } from "../assembly/run-replies.prompt.js";
@@ -23,7 +28,8 @@ export async function runNotificationsEnabled(
   prisma: PrismaClient,
   run: { spaceId: string; userId: string; botId: string; threadId: string },
 ): Promise<boolean> {
-  return (await runNotice(prisma, run)).enabled;
+  const notice = await runNotice(prisma, run);
+  return Boolean(notice && !notice.mutedByDefault);
 }
 
 async function runNotice(
@@ -31,11 +37,14 @@ async function runNotice(
   run: { spaceId: string; userId: string; botId: string; threadId: string },
   routineId?: string | null,
 ): Promise<{
-  enabled: boolean;
+  /** A routine's own notify setting, which decides on its failures. */
+  routineNotify: boolean | null;
+  /** Muted for whoever never muted or unmuted the chat: a bot's chat with its own switch off. */
+  mutedByDefault: boolean;
   groupId: string | null;
   externalConversationId?: string | null;
   bot?: { id: string; name: string; color: string; avatarSet: string };
-}> {
+} | null> {
   // A routine carries its own notify setting, which decides on its failures.
   const routine = routineId
     ? await prisma.routine.findUnique({ where: { id: routineId }, select: { notify: true } })
@@ -52,9 +61,10 @@ async function runNotice(
       thread: { select: { groupId: true, externalConversationId: true } },
     },
   });
-  if (!source) return { enabled: false, groupId: null };
+  if (!source) return null;
   return {
-    enabled: routine ? routine.notify : Boolean(source.thread.groupId || source.bot.notifyOnFinish),
+    routineNotify: routine?.notify ?? null,
+    mutedByDefault: chatMutedByDefault(source.bot, source.thread.groupId),
     groupId: source.thread.groupId,
     externalConversationId: source.thread.externalConversationId,
     bot: source.bot,
@@ -95,7 +105,22 @@ export async function notifyRun(
     getLogger().error("notification preference lookup", error);
     return null;
   });
-  if (!notice?.enabled) return;
+  if (!notice || notice.routineNotify === false) return;
+  // A question, takeover or failure needs the person whose run it is. A chat they muted still
+  // reaches them here, since only they can answer; a bot silent by its own switch stays silent
+  // until they choose.
+  if (message.kind !== "completion") {
+    // A routine's own notify setting overrides a bot that is silent by its own switch.
+    const mutedByDefault = notice.routineNotify === null && notice.mutedByDefault;
+    const hold = await chatHoldsFor(deps.prisma, message.threadId, [run.userId])
+      .then((holds) => holds.get(run.userId))
+      .catch((error) => {
+        if (options.retryOnFailure) throw error;
+        getLogger().error("run owner notification lookup", error);
+        return undefined;
+      });
+    if (!ownerHearsChat(hold?.muted, mutedByDefault)) return;
+  }
   // A reply is news to everyone in the Space. Only the person whose run it is can answer its
   // questions, take its screen, or fix what made it fail, and a reply to another bot is theirs.
   const recipients =
@@ -113,6 +138,7 @@ export async function notifyRun(
     groupId: notice.groupId,
     externalConversationId: notice.externalConversationId,
     bot: notice.bot,
+    mutedByDefault: notice.mutedByDefault,
     retryOnFailure: options.retryOnFailure,
   });
 }
@@ -153,7 +179,7 @@ export async function notifyMemberMessage(
     deps.prisma.user.findUnique({ where: { id: input.authorUserId }, select: { name: true } }),
   ]);
   const botId = thread?.bot?.id ?? thread?.group?.members[0]?.botId;
-  if (!thread || !botId || (!thread.groupId && !thread.bot?.notifyOnFinish)) return;
+  if (!thread || !botId) return;
   const chatName = thread.group?.name ?? thread.bot?.name ?? "";
   const authorName = displayName(author?.name ?? "", "Someone");
   await deliverChatNotice(deps, {
@@ -169,6 +195,7 @@ export async function notifyMemberMessage(
     },
     groupId: thread.groupId,
     bot: thread.groupId ? undefined : (thread.bot ?? undefined),
+    mutedByDefault: chatMutedByDefault(thread.bot, thread.groupId),
   });
 }
 
@@ -191,22 +218,30 @@ async function deliverChatNotice(
     groupId: string | null;
     externalConversationId?: string | null;
     bot?: { id: string; name: string; color: string; avatarSet: string };
+    /** Muted for whoever never muted or unmuted the chat. */
+    mutedByDefault: boolean;
     retryOnFailure?: boolean;
   },
 ) {
   const { spaceId, message, groupId, bot } = input;
-  // News in a chat waits for whoever snoozed it. Questions, takeovers and failures still reach
-  // the person whose run it is: the chat is hidden, so this is how they would hear of it.
-  const snoozing =
+  // News in a chat waits for whoever snoozed or muted it. Questions, takeovers and failures only
+  // go to the person whose run it is, which `notifyRun` already let through.
+  const holds =
     message.kind === "completion"
-      ? await membersSnoozing(deps.prisma, message.threadId, input.recipients).catch((error) => {
-          // A retried delivery waits for the answer; otherwise everyone hears, rather than no one.
+      ? await chatHoldsFor(deps.prisma, message.threadId, input.recipients).catch((error) => {
+          // A retried delivery waits for the answer.
           if (input.retryOnFailure) throw error;
-          getLogger().error("snoozed chat lookup", error);
-          return new Set<string>();
+          getLogger().error("chat hold lookup", error);
+          return undefined;
         })
-      : new Set<string>();
-  const recipients = input.recipients.filter((userId) => !snoozing.has(userId));
+      : null;
+  // News whose holds could not be read reaches no one, so a failed read never overrides a mute.
+  if (holds === undefined) return;
+  const recipients = input.recipients.filter((userId) => {
+    if (!holds) return true;
+    const hold = holds.get(userId);
+    return !(hold?.snoozed || (hold?.muted ?? input.mutedByDefault));
+  });
   for (const userId of recipients) {
     publishChatAlert(
       deps.events,

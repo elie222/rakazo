@@ -526,6 +526,7 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
         color: "#123456",
         avatarSet: "organic",
         notifyOnFinish: false,
+        muted: true,
         pinned: true,
         sectionId: null,
         unread: true,
