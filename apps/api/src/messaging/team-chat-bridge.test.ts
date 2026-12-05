@@ -955,6 +955,24 @@ describe("TeamChatBridge voice notes", () => {
     }
   });
 
+  it("commits no transcript once its mirror lease lapsed, before its holder noticed", async () => {
+    const chat = setup({
+      transcribe: async () => {
+        chat.leases.lapse(teamChatMirrorLeaseKey(chat.byEvent("Ev-1")!.id));
+        return "Ship it Friday";
+      },
+    });
+    downloading(chat);
+
+    await expect(
+      chat.bridge.receive(inbound({ content: "", attachments: [voice] })),
+    ).rejects.toBeInstanceOf(LeaseLostError);
+
+    expect(chat.sendUserMessage).toHaveBeenCalledOnce();
+    expect(chat.threadMessages.size).toBe(0);
+    expect(chat.byEvent("Ev-1")).toMatchObject({ threadMessageId: null, voiceTranscripts: null });
+  });
+
   it("refuses a write from a holder whose mirror lease another process has since taken", async () => {
     const chat = setup();
     const target = await chat.bridge.receive(inbound());

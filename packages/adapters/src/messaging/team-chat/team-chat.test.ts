@@ -926,7 +926,7 @@ describe("TeamChat.ambientJob", () => {
   });
 
   it("judges and answers a voice note by its transcript", async () => {
-    const chat = setup({ judge: async () => ({ act: true, reason: "Asked a question." }) });
+    const chat = setup({ judge: async () => ({ act: true, reason: "They asked: Ready?" }) });
     const note = { name: "voice.ogg", mimeType: "audio/ogg", size: 9, transcript: "Ready?" };
     const voice = chat.ambient({
       content: "",
@@ -942,23 +942,25 @@ describe("TeamChat.ambientJob", () => {
         messages: [{ eventId: voice.providerEventId, ...heard[0] }],
       }),
     );
-    const prompt = (messages: typeof heard) =>
+    const prompt = (messages: typeof heard, reason?: string) =>
       teamChatAmbientPrompt({
         provider: "slack",
         channelId: "slack:C-1",
         channelName: "launch",
         rules: "Help with launches.",
-        reason: "Asked a question.",
+        reason,
         messages,
       });
     // The words go only to the encrypted prompt; the batch keeps what the previous release reads.
-    expect(chat.row(voice.id)?.batchPrompt).toBe(prompt(heard));
+    // The judge's reason can quote them, so it goes there alone too.
+    const spoken = prompt(heard, "They asked: Ready?");
+    expect(chat.row(voice.id)).toMatchObject({ batchPrompt: spoken, engagementReason: null });
     expect(JSON.parse(chat.row(voice.id)?.batchContext ?? "{}")).toEqual({
       messageIds: [voice.id],
       prompt: prompt([{ ...heard[0]!, content: "" }]),
     });
     expect(chat.row(voice.id)?.batchContext).not.toContain("Ready?");
-    expect(chat.runSends()).toEqual([expect.objectContaining({ prompt: prompt(heard) })]);
+    expect(chat.runSends()).toEqual([expect.objectContaining({ prompt: spoken })]);
   });
 
   it("judges a voice note by the words a mirror kept after its batch was read", async () => {

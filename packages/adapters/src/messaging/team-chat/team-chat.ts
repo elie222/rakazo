@@ -209,6 +209,14 @@ export function teamChatMirrorLeaseKey(externalMessageId: string): string {
   return `teamchat-mirror:${externalMessageId}`;
 }
 
+/** A send claim that commits only while `lease` is still held. */
+function claimUnderLease(lease: HeldLease) {
+  return async (tx: Prisma.TransactionClient) => {
+    await assertLeaseHeld(tx, lease);
+    return true;
+  };
+}
+
 /** Updates a message, only while `lease` is still held when one is given. */
 export async function updateUnderLease(
   prisma: PrismaClient,
@@ -278,6 +286,8 @@ export class TeamChat {
       trigger: "messaging",
       clientNonce: `teamchat-transcript:${conversation.provider}:${message.providerEventId}`,
       createRun: false,
+      // A holder that lost the lease commits no transcript.
+      ...(options.lease ? { claim: claimUnderLease(options.lease) } : {}),
     });
     // Its transcript was mirrored once and has since aged out of the chat; there is nothing to link.
     if (visible.pruned) return;
@@ -668,13 +678,13 @@ export class TeamChat {
     }
     const trigger =
       judged.find((message) => message.providerEventId === decision.askedByEventId) ?? latest;
-    const batchPrompt = (read: (message: AmbientMessage) => string) =>
+    const batchPrompt = (read: (message: AmbientMessage) => string, reason?: string) =>
       teamChatAmbientPrompt({
         provider: conversation.provider,
         channelId: conversation.conversationId,
         channelName: conversation.displayName,
         rules,
-        reason: decision.reason,
+        reason,
         messages: judged.map((message) => ({
           senderId: message.senderId,
           senderName: message.senderName,
@@ -682,20 +692,22 @@ export class TeamChat {
         })),
       });
     // Voice note words go only to the encrypted prompt column. The batch keeps the typed text,
-    // which the previous release still reads during a deploy.
+    // which the previous release still reads during a deploy. The judge's reason can quote the
+    // words, so it stays out of the plaintext columns too; a configured sender's reason cannot.
     const heard = judged.some((message) => voiceTranscriptsOf(message).length > 0);
+    const plainReason = heard && !actionable ? undefined : decision.reason;
     const promoted = await this.deps.prisma.$transaction(async (tx) => {
       const claimed = await tx.externalMessage.updateMany({
         where: { id: trigger.id, status: "observed" },
         data: {
           status: "received",
           judgedAt: now,
-          engagementReason: decision.reason ?? null,
+          engagementReason: plainReason ?? null,
           batchContext: JSON.stringify({
             messageIds: judged.map(({ id }) => id),
-            prompt: batchPrompt((message) => message.content),
+            prompt: batchPrompt((message) => message.content, heard ? undefined : decision.reason),
           }),
-          ...(heard ? { batchPrompt: batchPrompt(said) } : {}),
+          ...(heard ? { batchPrompt: batchPrompt(said, decision.reason) } : {}),
         },
       });
       if (claimed.count !== 1) return false;
