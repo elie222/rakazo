@@ -1166,15 +1166,9 @@ it("gives every concurrent caller the real shared peer setup failure", async () 
     { baseUrl: "https://api.honcho.dev", apiKey: "hch-test", reasoningLevel: "low", fetch },
     {},
   );
-  const f1 = memory.recall(
-    { query: "tone", scope: "isolated", botId: "bot-1", limit: 1 },
-    context,
-  );
+  const f1 = memory.recall({ query: "tone", scope: "isolated", botId: "bot-1", limit: 1 }, context);
   await failStarted.promise;
-  const f2 = memory.recall(
-    { query: "tone", scope: "isolated", botId: "bot-1", limit: 1 },
-    context,
-  );
+  const f2 = memory.recall({ query: "tone", scope: "isolated", botId: "bot-1", limit: 1 }, context);
   failRelease.resolve();
   const [res1, res2] = await Promise.all([f1, f2]);
   expect(res1.ok).toBe(false);
