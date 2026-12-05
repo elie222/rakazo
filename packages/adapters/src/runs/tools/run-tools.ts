@@ -4,6 +4,12 @@ import {
   isInternalTermination,
   isTerminatingReplyResult,
 } from "../../approvals/approval-effect.js";
+import { readUsage, readUsageRefusal } from "../../billing/read-usage.js";
+import {
+  READ_USAGE,
+  READ_USAGE_ARGS_ERROR,
+  readUsageArgs,
+} from "../../billing/read-usage.tool-definition.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
 import { phoneAppUsage } from "../../devices/tools/phone-app-usage.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
@@ -95,6 +101,16 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(emailTools),
   ...personalCalendarTools.map(({ name }) => [name, calendarTool] as const),
   [PHONE_APP_USAGE_TOOL, phoneAppUsage],
+  [
+    READ_USAGE,
+    async (ctx, call) => {
+      const input = readUsageArgs.safeParse(call.args);
+      if (!input.success) return call.finish({ error: READ_USAGE_ARGS_ERROR });
+      const refused = readUsageRefusal(ctx.source, await ctx.trust.receivedOutsideMessage());
+      if (refused) return call.finish({ error: refused });
+      return call.finish(await readUsage(ctx.deps.prisma, ctx.fleetRun, input.data));
+    },
+  ],
   ...[...PAGE_BROWSER_TOOL_NAMES].map((name) => [name, pageBrowserTool] as const),
 ]);
 

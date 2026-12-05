@@ -9,6 +9,7 @@ import {
   isBackgroundRunTrigger,
   isOwnerStartedRun,
 } from "@rakazo/core";
+import { READ_USAGE } from "../../billing/read-usage.tool-definition.js";
 import { selectCloudAgentTools } from "../../cloud-agents/cloud-agent-tools-select.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
@@ -45,6 +46,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "read_file",
   "read_history",
   READ_MEETING_TRANSCRIPT,
+  READ_USAGE,
   "read_email",
   "list_calendars",
   "list_calendar_events",
