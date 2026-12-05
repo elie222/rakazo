@@ -287,7 +287,7 @@ export class PiAgentRuntime implements AgentRuntime {
           config: request.model,
           models,
           model: completionModel,
-          cardMaxTokens: cardOutputCeiling(model),
+          cardMaxTokens: cardOutputCeiling(model, selectedModel.listed),
           apiKey,
           credentials: selectedModel.credentials,
         };

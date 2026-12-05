@@ -3,7 +3,7 @@ import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { REASONING_MODEL_MAX_TOKENS } from "../pi-runtime-limits.js";
-import { resolveRuntimeModel } from "../pi-runtime-models.js";
+import { cardOutputCeiling, resolveRuntimeModel } from "../pi-runtime-models.js";
 import { CodexCatalogCache } from "./pi-codex-catalog.js";
 import { liveModelCatalogEnabled } from "./pi-live-cache.js";
 import {
@@ -146,16 +146,23 @@ describe("live catalog merge and execution", () => {
   });
   it("gives a live-only model the default window and bounded output cap instead of an unrelated sibling's", () => {
     const unrelated = resolveRuntimeModel({ provider: "openrouter", id: "vendor/new-chat:free" });
+    expect(unrelated.listed).toBe(false);
     expect(unrelated.model?.contextWindow).toBe(DEFAULT_MODEL_CONTEXT_WINDOW);
     expect(unrelated.model?.maxTokens).toBeLessThanOrEqual(REASONING_MODEL_MAX_TOKENS);
     expect(unrelated.model?.maxTokens).toBeLessThan(unrelated.model!.contextWindow);
+    expect(cardOutputCeiling(unrelated.model!, unrelated.listed)).toBeUndefined();
     const preset = resolveRuntimeModel({
       provider: "openrouter",
       id: "@preset/deepseek-v4-1-flash-fp8",
     });
+    expect(preset.listed).toBe(false);
     expect(preset.model?.contextWindow).toBe(DEFAULT_MODEL_CONTEXT_WINDOW);
     expect(preset.model?.maxTokens).toBeLessThanOrEqual(REASONING_MODEL_MAX_TOKENS);
-    const sibling = resolveRuntimeModel({ provider: "openai", id: "gpt-4o" }).model!;
+    expect(cardOutputCeiling(preset.model!, preset.listed)).toBeUndefined();
+    const listedSibling = resolveRuntimeModel({ provider: "openai", id: "gpt-4o" });
+    const sibling = listedSibling.model!;
+    expect(listedSibling.listed).toBe(true);
+    expect(cardOutputCeiling(sibling, listedSibling.listed)).toBe(sibling.maxTokens);
     const dated = resolveRuntimeModel({ provider: "openai", id: "gpt-4o-2099-01-01" }).model;
     expect(dated?.contextWindow).toBe(sibling.contextWindow);
     expect(dated?.maxTokens).toBe(sibling.maxTokens);

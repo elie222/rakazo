@@ -91,6 +91,8 @@ export function resolveRuntimeModel(modelConfig: AgentRunRequest["model"]): {
   modelId: string;
   models: Models;
   model: Model<Api> | undefined;
+  /** True when the model came from the provider's bundled catalog rather than fallback inference. */
+  listed: boolean;
   apiKey: string | undefined;
   /** Live credential store; OAuth refreshes swap the credential mid-run. */
   credentials: PiRuntimeCredentialStore | undefined;
@@ -143,7 +145,7 @@ export function resolveRuntimeModel(modelConfig: AgentRunRequest["model"]): {
         (provider === "openrouter" ? process.env.OPENROUTER_API_KEY : undefined));
   if (model) model = withVertexRouting(model, modelConfig);
   if (model) model = withDataRetention(model, modelConfig);
-  return { provider, modelId, models, model, apiKey, credentials };
+  return { provider, modelId, models, model, listed, apiKey, credentials };
 }
 
 function credentialStoreForRequest(
@@ -232,11 +234,12 @@ export function resizeRuntimeTarget(
 }
 
 /**
- * An OpenAI-compatible model's card carries the default, not the endpoint's ceiling, which
- * is unknown unless the connection sets one; then only the input reserve bounds a raise.
+ * An OpenAI-compatible or synthesized (unlisted) model's card carries an inferred default,
+ * not the endpoint's ceiling, which is unknown unless the connection sets one; then only
+ * the input reserve (and any provider cap) bounds a raise.
  */
-export function cardOutputCeiling(model: Model<Api>): number | undefined {
-  return model.provider === OPENAI_COMPATIBLE_PROVIDER_ID ? undefined : model.maxTokens;
+export function cardOutputCeiling(model: Model<Api>, listed = true): number | undefined {
+  return !listed || model.provider === OPENAI_COMPATIBLE_PROVIDER_ID ? undefined : model.maxTokens;
 }
 
 export function withOutputBudget(
