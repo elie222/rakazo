@@ -85,7 +85,6 @@ you are.
 - Cmd+Shift+F (desktop app): search for bots in the sidebar.
 - Cmd+B: show or hide the sidebar.
 - Cmd+, (desktop app): open Settings.
-- Esc in the message box: stop the bot's reply.
 - Typing anywhere outside a text field starts a message.
 
 The dock icon shows a badge count of unread chats.

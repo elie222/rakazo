@@ -15,7 +15,6 @@ import {
   normalizeOneTimeCode,
 } from "@rakazo/contracts";
 import {
-  ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
   callIdFromClientNonce,
   instructionUpdateDiff,
@@ -45,11 +44,7 @@ import {
 } from "../database/json-column.js";
 import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
-import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
-import {
-  RUN_TURN_CHECKPOINT_KIND,
-  retireIntroTurnCheckpoint,
-} from "../runs/run-turn-checkpoint.js";
+import { retireIntroTurnCheckpoint } from "../runs/run-turn-checkpoint.js";
 import { publishSpaceChange } from "../spaces/space-changes.js";
 import { notifyCommittedEvent, notifyRealtime } from "./event-stream.js";
 import type { FinalizeRunResult } from "./events.js";
@@ -57,6 +52,13 @@ import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
 import { changeMessageBlocks, readMessageBlocks } from "./message-blocks.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "./messages.js";
 import { editOutgoingDraft } from "./outgoing-draft.js";
+import type { RetiredCardMessage } from "./retire-run.js";
+import { retireWaitingRunInTransaction } from "./retire-run.js";
+import {
+  SUPERSEDED_APPROVAL_RESULT,
+  SUPERSEDED_SECRET_PROMPT,
+  SUPERSEDED_SECRET_RESULT,
+} from "./superseded-card.prompt.js";
 import { createPendingSteeringRun, releaseUnreadHandovers } from "./thread-steering.js";
 
 export const STRATEGIC_INITIATIVE_NONCE_PREFIX = "strategic-initiative";
@@ -154,6 +156,8 @@ export interface AnswerRunInput {
   dismiss?: boolean;
   /** Ends an approval card nobody answered in time, as a deny the run is told expired. */
   expired?: boolean;
+  /** Closes the card because its person typed a new message instead; the run is told so. */
+  superseded?: true;
 }
 
 /** What a call whose approval card expired unanswered returns to the bot. */
@@ -233,7 +237,7 @@ async function findPendingAsk(
   return null;
 }
 
-async function commitAnswerRunInput(
+export async function commitAnswerRunInput(
   tx: Prisma.TransactionClient,
   input: AnswerRunInput,
   runSecretWriter?: RunSecretWriter,
@@ -493,6 +497,7 @@ async function commitAnswerRunInput(
         status: allowed ? "approved" : "denied",
         ...(editedDraft ? { request: editedDraft.request as Prisma.InputJsonValue } : {}),
         ...(expired ? { result: APPROVAL_EXPIRED_RESULT } : {}),
+        ...(input.superseded ? { result: SUPERSEDED_APPROVAL_RESULT } : {}),
       },
     });
     if (standingApproval) {
@@ -518,11 +523,20 @@ async function commitAnswerRunInput(
     // run is told why.
     await tx.externalEffect.updateMany({
       where: secretRequest,
-      data: { status: "completed", result: DISMISSED_SECRET_RESULT },
+      data: {
+        status: "completed",
+        result: input.superseded ? SUPERSEDED_SECRET_RESULT : DISMISSED_SECRET_RESULT,
+      },
     });
     await tx.task.update({
       where: { id: run.taskId },
-      data: { prompt: resumePrompt(run, pendingAsk.text, DISMISSED_SECRET_PROMPT) },
+      data: {
+        prompt: resumePrompt(
+          run,
+          pendingAsk.text,
+          input.superseded ? SUPERSEDED_SECRET_PROMPT : DISMISSED_SECRET_PROMPT,
+        ),
+      },
       select: { id: true },
     });
   } else if (secretAsk) {
@@ -579,6 +593,7 @@ async function commitAnswerRunInput(
             : {}),
           ...(dismissed ? { dismissed: true as const } : {}),
           ...(expired ? { expired: true as const } : {}),
+          ...(input.superseded ? { superseded: true as const } : {}),
           ...(input.remember === false ? { remembered: false as const } : {}),
           ...(editedDraft && pendingAsk.outgoingDraft
             ? { outgoingDraft: { ...pendingAsk.outgoingDraft, values: editedDraft.values } }
@@ -684,15 +699,12 @@ export async function retireWaitingQuestionInTransaction(
     where: { threadId: input.threadId, runId: input.runId, role: "bot" },
     select: { id: true, blocks: true },
   });
-  const questions: Array<{
-    id: string;
-    stored: Prisma.InputJsonArray;
-    blocks: MessageBlock[];
-  }> = [];
+  const questions: RetiredCardMessage[] = [];
   for (const message of messages) {
     const { blocks } = readMessageBlocks(message);
     const pending = blocks.filter((block) => block.kind === "ask" && block.status !== "answered");
-    // Never implicitly dismiss credentials or authorize an external effect, even on a mixed card.
+    // Typed text never answers a secret request or an approval, even on a mixed card. A new
+    // message closes those unanswered instead (superseded-card.ts), never authorizing anything.
     if (
       pending.some(
         (block) => block.kind === "ask" && (block.input === "secret" || block.approvalEffectId),
@@ -715,43 +727,7 @@ export async function retireWaitingQuestionInTransaction(
     questions.push({ id: message.id, stored: edited.stored, blocks: edited.blocks });
   }
   if (!questions.length) return false;
-  const now = new Date();
-  const retired = await tx.run.updateMany({
-    where,
-    data: {
-      status: "cancelled",
-      completedAt: now,
-      checkpoint: null,
-      leaseOwner: null,
-      leaseExpiresAt: null,
-    },
-  });
-  if (retired.count !== 1) return false;
-  await tx.externalEffect.deleteMany({
-    where: { runId: input.runId, kind: RUN_TURN_CHECKPOINT_KIND, status: RUN_TURN_CHECKPOINT_KIND },
-  });
-  await deleteRunSecretsInTransaction(tx, [
-    { id: input.runId, userId: run.userId, spaceId: input.spaceId },
-  ]);
-  await tx.attempt.updateMany({
-    where: { runId: input.runId, status: "waiting_input" },
-    data: { status: "cancelled", finishedAt: now },
-  });
-  await tx.task.updateMany({
-    where: { id: run.taskId, runs: { none: { status: { in: [...ACTIVE_RUN_STATUSES] } } } },
-    data: { status: "cancelled" },
-  });
-  for (const question of questions) {
-    await tx.message.update({ where: { id: question.id }, data: { blocks: question.stored } });
-    await appendEventInTransaction(tx, {
-      ...input,
-      type: "thread.message.updated",
-      allowCancelledRun: true,
-      payload: { messageId: question.id, role: "bot", blocks: question.blocks },
-    });
-  }
-  await appendEventInTransaction(tx, { ...input, type: "run.cancelled", payload: {} });
-  return true;
+  return retireWaitingRunInTransaction(tx, input, run, questions);
 }
 
 /**

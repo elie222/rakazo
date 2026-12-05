@@ -77,7 +77,6 @@ const COMPOSER_TEXT = "rk-scroll whitespace-pre-wrap break-words px-0.5 py-0.5 t
 const ComposerBody = memo(function Composer({
   artifactTarget,
   activeName,
-  running,
   disabled,
   pendingAttachments,
   attachmentNotice,
@@ -97,7 +96,6 @@ const ComposerBody = memo(function Composer({
   onAttachmentPick,
   onRemoveAttachment,
   onSend,
-  onStop,
   phoneCallsEnabled,
   dictationTranscribe,
   replyTarget,
@@ -116,7 +114,6 @@ const ComposerBody = memo(function Composer({
   docked = false,
 }: {
   activeName?: string;
-  running: boolean;
   disabled?: boolean;
   pendingAttachments: PendingAttachment[];
   attachmentNotice: string | null;
@@ -142,7 +139,6 @@ const ComposerBody = memo(function Composer({
     clientNonce: string,
     imageHandling?: "file",
   ) => Promise<boolean>;
-  onStop: () => Promise<void>;
   phoneCallsEnabled?: boolean;
   /** Hold-to-talk falls back to the voice provider's transcription; undefined while unknown. */
   dictationTranscribe?: boolean;
@@ -898,22 +894,6 @@ const ComposerBody = memo(function Composer({
                 if (action.type === "send") {
                   event.preventDefault();
                   void send();
-                  return;
-                }
-                if (
-                  event.key !== "Escape" ||
-                  event.repeat ||
-                  event.nativeEvent.isComposing ||
-                  event.keyCode === 229 ||
-                  event.shiftKey ||
-                  event.ctrlKey ||
-                  event.metaKey ||
-                  event.altKey
-                )
-                  return;
-                if (running && !sending && !talk.recording?.locked) {
-                  event.preventDefault();
-                  void onStop();
                 }
               }}
               disabled={disabled}
@@ -952,15 +932,12 @@ const ComposerBody = memo(function Composer({
           actionsRef={composerActionsRef}
           expanded={expanded}
           talk={talk}
-          running={running}
           showTalk={Boolean(phoneCallsEnabled) && draft.trim().length === 0}
           talkDisabled={disabled || onCall}
           sendDisabled={sending || !canSend || disabled}
-          stopDisabled={sending}
           sendColors={sendColors}
           modelPicker={modelPicker}
           onSend={() => void send()}
-          onStop={() => void onStop()}
         />
       </div>
     </fieldset>

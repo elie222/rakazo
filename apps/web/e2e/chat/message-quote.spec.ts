@@ -91,9 +91,7 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   await expect(sourceRow).toBeVisible({ timeout: 20_000 });
   // The chat shows the send before the server stores it, and only the stored message can be quoted.
   await expectStoredSend(sourceRow);
-  // Escape in the composer stops a working bot before it reaches the pill, so let the run finish.
   await expect(botRow).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
 
   await selectAndRelease(page, sourceRow, "**forty two percent**");
   await expect(quoteButton).toBeVisible();

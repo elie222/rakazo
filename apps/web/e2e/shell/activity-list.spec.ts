@@ -5,6 +5,7 @@ import {
   chooseOption,
   completeOnboarding,
   createNamedBot,
+  openChatWorking,
   refocus,
   rpc,
   signup,
@@ -63,9 +64,7 @@ test("sidebar Working and Recent surface active and terminal runs", async ({ pag
   const composer = page.getByPlaceholder(/Message/);
   await composer.fill("keep working until I stop you");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible({
-    timeout: 30_000,
-  });
+  await expect(openChatWorking(page)).toBeVisible({ timeout: 30_000 });
 
   await activityToggle.click();
   await expect(activityToggle).toHaveAttribute("aria-pressed", "true");
@@ -77,9 +76,6 @@ test("sidebar Working and Recent surface active and terminal runs", async ({ pag
   await page.reload();
   await expect(activityToggle).toHaveAttribute("aria-pressed", "true");
   await expect(activityToggle).toHaveAttribute("data-activity-mode", "on");
-  await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible({
-    timeout: 30_000,
-  });
   await expect(page.getByRole("status", { name: "Loading activity…" })).toBeHidden({
     timeout: 20_000,
   });
@@ -147,8 +143,10 @@ test("sidebar Working and Recent surface active and terminal runs", async ({ pag
   await expect(filtersButton).toHaveAttribute("aria-expanded", "false");
   await expect(activityRow(page, "Chief")).toBeVisible();
 
-  await page.getByRole("button", { name: "Stop", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Send" })).toBeVisible({ timeout: 30_000 });
+  // The bot list is hidden here, so the run stops by message.
+  await composer.fill("Stop now");
+  await page.keyboard.press("Enter");
+  await expect(aside.getByText("Working", { exact: true })).toHaveCount(0, { timeout: 30_000 });
 
   await page.reload();
   await expect(activityToggle).toHaveAttribute("aria-pressed", "true");
@@ -338,7 +336,7 @@ test("activity groups what needs you, what is working, and unread chats", async 
   const researcher = await createNamedBot(page, "Researcher");
   await page.getByPlaceholder("Message Researcher").fill("keep working until I stop you");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  await expect(openChatWorking(page)).toBeVisible();
   await page.getByRole("button", { name: "Activity", exact: true }).click();
 
   const aside = page.locator("aside").first();

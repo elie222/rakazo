@@ -107,6 +107,7 @@ export function ChatContextMenu({
   dialogs,
   openChatSettings,
   navigate,
+  runningChat,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   bot: Bot | undefined;
@@ -120,6 +121,8 @@ export function ChatContextMenu({
   dialogs: ShellDialogsState;
   openChatSettings: (kind: "bot" | "group", id: string) => void;
   navigate: (path: string) => void;
+  /** The open chat while its reply runs, and how to stop it. */
+  runningChat: { id: string | undefined; stop: () => unknown } | null;
 }) {
   const chat = bot ?? group;
   if (!chat) return null;
@@ -203,6 +206,15 @@ export function ChatContextMenu({
         else dialogs.setDeleteGroupTarget(group!);
         onClose();
       }}
+      onStop={
+        runningChat && runningChat.id === chat.id
+          ? () => {
+              onClose();
+              void runningChat.stop();
+            }
+          : undefined
+      }
+      stopsGroup={target.kind === "group"}
     />
   );
 }
