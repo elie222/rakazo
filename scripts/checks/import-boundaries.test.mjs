@@ -224,7 +224,7 @@ function describeWorkspace(dir, manifest) {
 
 /** The globs pnpm-workspace.yaml lists; a comment or blank line inside the list does not end it. */
 function workspaceGlobs(yaml) {
-  const [, list = ""] = /^packages:.*\n((?:[ \t#].*\n|\n)*)/m.exec(yaml) ?? [];
+  const [, list = ""] = /^packages:.*\n((?:[ \t#].*\n|\n)*)/m.exec(`${yaml}\n`) ?? [];
   const globs = [...list.matchAll(/^[ \t]*-[ \t]*["']?([^"'\s#]+)/gm)].map(([, glob]) => glob);
   // An empty list would make every rule below vacuous.
   if (globs.length === 0) throw new Error("pnpm-workspace.yaml lists no packages");
@@ -574,5 +574,6 @@ test("reads the workspace list past a comment or a blank line", () => {
     "",
   ].join("\n");
   assert.deepEqual(workspaceGlobs(yaml), ["apps/*", "packages/*"]);
+  assert.deepEqual(workspaceGlobs("packages:\n  - apps/*"), ["apps/*"]);
   assert.throws(() => workspaceGlobs("engineStrict: true\n"), /lists no packages/);
 });
