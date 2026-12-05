@@ -166,6 +166,7 @@ component App
     scrollPagePreviews = page.platform == "macos" or (page.platform == "web" and viewport.pointer == "fine")
     pagesRevision
     speechRosterRevision = signals.roster
+    inboxBots = inbox.bots
     sendWithEnter
     setSendWithEnter
     showToolActivity

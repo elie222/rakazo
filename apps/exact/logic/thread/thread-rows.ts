@@ -481,6 +481,7 @@ export function threadView(
   botName: string,
   showToolActivity: boolean,
   revealedToolMessage: string,
+  memberColors?: ReadonlyMap<string, string>,
   presented = presentThread(thread),
 ): Thread {
   const snapshot = thread.snapshot;
@@ -580,7 +581,7 @@ export function threadView(
       rows.push({
         ...blankRow(`author:${message.id}`, "author", at),
         text: member.name,
-        avatar: botAvatar(member.botId, member.color),
+        avatar: botAvatar(member.botId, memberColors?.get(member.botId) ?? member.color),
       });
     speaker = member?.botId ?? "";
     rows.push(...next);
@@ -623,7 +624,7 @@ export function locateMessageRow(
   viewerId: string,
 ): { rowId: string; revealedToolMessage: string } {
   const presented = presentThread(thread);
-  const rows = threadView(thread, 0, viewerId, "", false, messageId, presented).rows;
+  const rows = threadView(thread, 0, viewerId, "", false, messageId, undefined, presented).rows;
   const rowFor = (id: string) =>
     rows.find((entry) => entry.messageId === id) ??
     rows.find((entry) => entry.id === id || entry.id.startsWith(`${id}#`));
