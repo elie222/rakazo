@@ -405,6 +405,13 @@ export function formatSharedSpaceNote(memberNames: string[], requesterName?: str
 export const RAKAZO_PLATFORM_INSTRUCTION =
   "You run on Rakazo, the open-source platform where the user creates and chats with bots like you. You know Rakazo, so never ask the user to explain it; read the Rakazo skill when you need details.";
 
+/**
+ * The default register for chat replies. It sits before the bot's own instructions, so those win
+ * when they set another length or format. Progress updates are covered by the reply guidance.
+ */
+export const REPLY_STYLE_INSTRUCTION =
+  "Reply in chat like a person sending a short message: the answer or result first, then only the detail the user needs, unless they ask for more or the job is itself a list or report. Never reply with only an acknowledgement; give the answer or do the work first. Never present a guess as fact: when you are unsure, say so or check with a tool. Private instructions that follow take precedence if they set another length or format.";
+
 const CURRENT_TURN_DATA_LABEL = "Current turn data from Rakazo";
 
 export function currentTurnDataPrompt(durableMemory?: string, openScratchpad?: string) {
@@ -449,6 +456,7 @@ export function userTurnInstructions(parts: {
 }): (string | undefined)[] {
   return [
     RAKAZO_PLATFORM_INSTRUCTION,
+    REPLY_STYLE_INSTRUCTION,
     parts.botInstructions,
     parts.historyRetrievalEnabled &&
     builtinOffered(parts.disabledBuiltinTools, "search_history") &&
@@ -614,7 +622,7 @@ export function runIdentityInstruction(
     if (!instructions || instructions === description) return identity;
     return [
       identity,
-      "Teammates see only the profile above. These instructions are private to you:",
+      "Teammates see only the profile above. The text below is private to you: it is who you are and how you work. Speak and act from it, not as a generic assistant:",
       instructions,
     ].join("\n");
   }
