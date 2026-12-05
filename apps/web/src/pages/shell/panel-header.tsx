@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
 
+/** Fills what is left of the panel under the 62px row, for a body that scrolls inside itself. */
+export const panelBodyFill = "h-[calc(100%-3.875rem)]";
+
 /**
  * The top row of a right-hand panel. It stays at the top while the panel scrolls, so the panel's
  * scroll container carries no top padding of its own. From md up its 36px buttons sit on the
  * sidebar and chat header's centre line (8px plus 18px). The row is 62px tall at every width; the
  * scroll container's `scroll-pt-15.5` matches it, so focus never scrolls under the row.
  */
-/** Fills what is left of the panel under the 62px row, for a body that scrolls inside itself. */
-export const panelBodyFill = "h-[calc(100%-3.875rem)]";
-
 export function PanelHeader({
   align = "between",
   children,
@@ -18,7 +18,7 @@ export function PanelHeader({
 }) {
   return (
     <div
-      className={`sticky top-0 z-10 -mx-5 flex items-center bg-background px-5 pt-3 md:pt-2 pb-3.5 md:pb-4.5 ${align === "end" ? "justify-end gap-2" : "justify-between"}`}
+      className={`sticky top-0 z-10 -mx-5 flex items-center bg-background px-5 pt-3 pb-3.5 md:pt-2 md:pb-4.5 ${align === "end" ? "justify-end gap-2" : "justify-between"}`}
     >
       {children}
     </div>
