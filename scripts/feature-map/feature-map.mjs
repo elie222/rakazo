@@ -110,8 +110,7 @@ export const areas = [
         web: ["pages/shell/chat/chat-context-menu.tsx", "pages/shell/sidebar/snoozed-chats.tsx"],
         mobile: ["index"],
         exact: ["src/inbox/chat-list.contract"],
-        status: "partial",
-        gap: "Dragging bots to reorder them or move them into sections from the window sidebar remains.",
+        status: "done",
       },
       {
         id: "switch-space",
@@ -501,7 +500,7 @@ export const areas = [
         mobile: ["pages", "page"],
         exact: ["route:pages", "route:pageView"],
         status: "partial",
-        gap: "Page installs through the browser. A desktop launcher and emailing a page remain.",
+        gap: "Page installs through the browser. The desktop launcher remains.",
       },
       {
         id: "page-sharing",
@@ -569,8 +568,7 @@ export const areas = [
         web: ["settings:voice"],
         mobile: ["(settings)/voice"],
         exact: ["src/settings/voice.contract", "pane:voice", "route:spaceVoice"],
-        status: "partial",
-        gap: "Account and Space provider connections, speech models, voice selection, playback previews and separate transcription settings work. Device settings include local voice, call greetings, call cues, a waiting sound and automatic call language detection. Voice-language filtering remains.",
+        status: "done",
       },
     ],
   },
