@@ -1,11 +1,14 @@
+use WebhookIdentityDestination, emptyWebhookIdentityDestination from "../thread/routine-chat-webhook.contract"
+
 shape VaultIdentityReturn
   spaceId: string
   item: string
   edit: bool
   proof: string
   error: string
+  webhook: WebhookIdentityDestination
 
-fn noVaultIdentity(): VaultIdentityReturn = VaultIdentityReturn(spaceId="", item="", edit=false, proof="", error="")
+fn noVaultIdentity(): VaultIdentityReturn = VaultIdentityReturn(spaceId="", item="", edit=false, proof="", error="", webhook=emptyWebhookIdentityDestination())
 
 members App
   mutation verifiedVault as shape VaultIdentityReturn then afterVaultSignIn
@@ -14,7 +17,7 @@ members App
   state vaultIdentityCanOpen = false
   state vaultReturnVisit = -1
   derive identityForVaultVisit = top(nav).id == vaultIdentityVisit ? vaultIdentity : noVaultIdentity()
-  task discardVaultIdentity when vaultIdentity.item != "" and top(nav).id != vaultIdentityVisit key=vaultIdentityVisit
+  task discardVaultIdentity when (vaultIdentity.item != "" or vaultIdentity.webhook.botId != "") and top(nav).id != vaultIdentityVisit key=vaultIdentityVisit
     after(1, consumeVaultIdentity)
   task vaultSignInReturned when top(nav).name == "vaultSignInReturn" key=top(nav).id
     after(1, finishVaultReturn)
@@ -31,7 +34,13 @@ members App
       attempt = attempt + 1
     let entry = top(nav)
     if entry.id == vaultReturnVisit
-      if result.item == ""
+      if result.webhook.botId != "" and result.proof != ""
+        let returned = entry.name == "vaultSignInReturn" ? go(nav, path("chat", result.webhook.kind, result.webhook.chatId)) : nav
+        nav = returned
+        vaultIdentity = result
+        vaultIdentityVisit = top(returned).id
+        vaultIdentityCanOpen = entry.name == "vaultSignInReturn"
+      else if result.item == ""
         if result.error != ""
           notice = result.error
           noticed = noticed + 1

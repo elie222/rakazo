@@ -153,6 +153,9 @@ component App
     takePageReply
     pageReplyScope
     routineWebhookSpace = inbox.spaceId
+    webhookIdentity = identityForVaultVisit.webhook
+    webhookIdentityCanOpen = vaultIdentityCanOpen
+    consumeWebhookIdentity = consumeVaultIdentity
     speechRosterRevision = signals.roster
     sendWithEnter
     setSendWithEnter

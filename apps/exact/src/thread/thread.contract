@@ -3,7 +3,7 @@ use PageReplyOffer from "../pages/shapes.contract"
 use Reply, Time, Chat, Page from "../shapes.contract"
 use AutomaticReply from "./auto-read-aloud.contract"
 use EmptyState from "exact:content"
-use RoutineChatWebhookDialog from "./routine-chat-webhook.contract"
+use RoutineChatWebhookDialog, WebhookIdentityDestination from "./routine-chat-webhook.contract"
 use ChartFrames, Row, Thread, Live, Kept, SetupMarks, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments, ComputerRequestPreview from "./shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Avatar, ChatAvatar from "../ui/avatar.contract"
@@ -31,7 +31,6 @@ component ThreadPane
     id: string
     routeId: string
     chat: Chat
-    // The pane names its chat in a pill floating over the transcript, where no bar does.
     floatingTitle: bool
     detailsOpen: bool
     toggleDetails: action
@@ -48,9 +47,7 @@ component ThreadPane
     jumpKey: number
     jumped: action
     openPage: action
-    // Moves when what a checklist item waits on may have changed, so its done marks read again.
     setupRevision: number
-    // The account can invite a friend, which a bot's chat offers beside its title.
     invite: bool
     openInvite: action
     openImport: action
@@ -66,6 +63,9 @@ component ThreadPane
     computerUpdates: number
     pageReplyScope: string
     routineWebhookSpace: string
+    webhookIdentity: WebhookIdentityDestination
+    webhookIdentityCanOpen: bool
+    consumeWebhookIdentity: action
     speechRosterRevision: number
     sendWithEnter: bool
     showToolActivity: bool
@@ -696,7 +696,7 @@ component ThreadPane
             openFile=openFile, openPage=openPage, video=videoPreview, showVideo=showVideo, failVideo=failVideo, shares=shares, nativeSwitch=(page.platform == "ios"), filesBusy=pending(fetchedFile), fetchingFile=fetchingFile,
             signing=(signingKind == kind and signingId == id and (pending(cardStarted) or signingConnection != "") ? signingRow : ""),
             signIn=signIn, openPeer=openPeer, openComputer=openBotComputer, openWebhook=openChatWebhook)
-      RoutineChatWebhookDialog(dialogId=chatWebhookDialog, active=chatWebhookOpen, botId=chatWebhook.botId, space=routineWebhookSpace, platform=page.platform, visible=(page.visibilityState != "hidden"), closeDialog=closeChatWebhook, dismissed=clearChatWebhook)
+      RoutineChatWebhookDialog(dialogId=chatWebhookDialog, active=chatWebhookOpen, target=WebhookIdentityDestination(kind=kind, chatId=id, botId=chatWebhook.botId, space=routineWebhookSpace, visit=chatWebhookToken), platform=page.platform, visible=(page.visibilityState != "hidden"), closeDialog=closeChatWebhook, dismissed=clearChatWebhook)
       // One menu for every message: a right click or long press on a bubble, or its More button.
       column id="message-menu" popover="auto" role="menu"
         button press=replyAimed popovertarget="message-menu" popovertargetaction="hide" testId="menu-reply"

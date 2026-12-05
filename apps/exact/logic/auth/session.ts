@@ -185,16 +185,27 @@ const vaultVerification = accountVerification.extend({
   item: z.string(),
   edit: z.boolean(),
 });
+const webhookDestination = z.object({
+  kind: z.enum(["bot", "group"]),
+  chatId: z.string().min(1),
+  botId: z.string().min(1),
+  space: z.string().min(1),
+  visit: z.string().min(1),
+});
+const NO_WEBHOOK_DESTINATION = { kind: "", chatId: "", botId: "", space: "", visit: "" };
 const startedSignInSchema = z.object({
   attempt: z.string(),
   server: z.string(),
   verifier: z.string(),
   vault: vaultVerification.optional(),
   identity: accountVerification.optional(),
+  webhook: webhookDestination.optional(),
 });
 type StartedSignIn = z.infer<typeof startedSignInSchema>;
 type AccountVerification = z.infer<typeof accountVerification>;
 type VaultDestination = Pick<z.infer<typeof vaultVerification>, "spaceId" | "item" | "edit">;
+type WebhookDestination = z.infer<typeof webhookDestination>;
+type VerificationDestination = { vault?: VaultDestination; webhook?: WebhookDestination };
 
 /** The provider sign-in this app started, kept so a relaunch during it still finishes it. */
 function startedSignIn(store: Store): StartedSignIn | null {
@@ -255,7 +266,7 @@ async function beginProviderSignIn(
   base: string,
   provider: string,
   platform: string,
-  verification?: { token: string; account: AccountVerification; vault?: VaultDestination },
+  verification?: VerificationDestination & { token: string; account: AccountVerification },
 ): Promise<string> {
   const attempt = crypto.randomUUID();
   const { verifier, challenge } = await signInProof();
@@ -303,6 +314,7 @@ async function beginProviderSignIn(
       verifier,
       identity: verification?.account,
       vault: verification?.vault && { ...verification.account, ...verification.vault },
+      webhook: verification?.webhook,
     }),
   );
   return `${base}/api/auth/expo-authorization-proxy?${params}`;
@@ -312,7 +324,11 @@ function sameSession(store: Store, base: string, token: string): boolean {
   return store.get(KEPT.token) === token && serverBase(store) === base;
 }
 
-async function startIdentitySignIn(store: Store, platform: string, vault?: VaultDestination) {
+async function startIdentitySignIn(
+  store: Store,
+  platform: string,
+  destination: VerificationDestination,
+) {
   let url = "";
   const { error } = await reply(async () => {
     const base = serverBase(store);
@@ -324,7 +340,7 @@ async function startIdentitySignIn(store: Store, platform: string, vault?: Vault
     url = await beginProviderSignIn(store, base, "oidc", platform, {
       token,
       account: { accountId, tokenHash },
-      vault,
+      ...destination,
     });
   });
   return { url, error };
@@ -495,12 +511,16 @@ export const sessionSources: Pick<
     }),
 
   startVaultSignIn: ([spaceId, item, edit, platform], store) =>
-    startIdentitySignIn(store, platform, { spaceId, item, edit }),
+    startIdentitySignIn(store, platform, { vault: { spaceId, item, edit } }),
 
-  startRoutineWebhookSignIn: ([platform], store) => startIdentitySignIn(store, platform),
+  startRoutineWebhookSignIn: ([platform, target], store) => {
+    const webhook = webhookDestination.safeParse(target);
+    if (!webhook.success) return { url: "", error: "Open the chat and try again." };
+    return startIdentitySignIn(store, platform, { webhook: webhook.data });
+  },
 
   finishVaultSignIn: async ([location], store) => {
-    const none = { spaceId: "", item: "", edit: false, proof: "" };
+    const none = { spaceId: "", item: "", edit: false, proof: "", webhook: NO_WEBHOOK_DESTINATION };
     let continued = none;
     let previous: { base: string; token: string } | undefined;
     const { error } = await reply(async () => {
@@ -521,7 +541,7 @@ export const sessionSources: Pick<
       previous = { base: started.server, token };
       if (started.vault) {
         const { spaceId, item, edit } = started.vault;
-        continued = { spaceId, item, edit, proof: "" };
+        continued = { ...none, spaceId, item, edit };
       }
       store.forget(KEPT.providerSignIn);
       const fresh = await exchangeProviderCode(store, params, started);
@@ -542,7 +562,7 @@ export const sessionSources: Pick<
         // This is the same account. Its Space, drafts and local files still belong to it.
         store.set(KEPT.token, fresh);
         store.set(KEPT.profile, JSON.stringify(profileOf(me)));
-        continued = { ...continued, proof };
+        continued = { ...continued, proof, webhook: started.webhook ?? NO_WEBHOOK_DESTINATION };
       } catch (error) {
         rethrowBake(error);
         if (store.get(KEPT.token) !== fresh) {
