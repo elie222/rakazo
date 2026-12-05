@@ -38,6 +38,24 @@ function runPreload(
 }
 
 describe("desktop preload bridge", () => {
+  it("delivers close-to-tray without exposing the IPC event and removes the listener", () => {
+    const { on, off, exposeInMainWorld } = runPreload("preload.cjs", {}, "win32");
+    const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
+    const listener = vi.fn();
+    const stop = bridge.window.onCloseToTray!(listener);
+    const handler = on.mock.calls.find(([channel]) => channel === "desktop.window.closeToTray")![1];
+    handler({ sender: "private IPC event" });
+    expect(listener).toHaveBeenCalledWith();
+    stop();
+    expect(off).toHaveBeenCalledWith("desktop.window.closeToTray", handler);
+  });
+
+  it("registers the current web document's close-to-tray support", async () => {
+    const { invoke, exposeInMainWorld } = runPreload("preload.cjs");
+    const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
+    await bridge.window.closeToTrayReady!();
+    expect(invoke).toHaveBeenCalledWith("desktop.window.closeToTrayReady");
+  });
   it.each(["win32", "darwin", "linux"])(
     "advertises native framing only on Windows (%s)",
     (platform) => {
@@ -75,7 +93,9 @@ describe("desktop preload bridge", () => {
     ]);
     expect(Object.keys(bridge.window).sort()).toEqual([
       "close",
+      "closeToTrayReady",
       "minimize",
+      "onCloseToTray",
       "state",
       "toggleMaximize",
     ]);

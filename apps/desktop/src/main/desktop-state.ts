@@ -56,6 +56,8 @@ export const desktop = {
 };
 
 export const appWindowTargets = new WeakMap<BrowserWindow, string>();
+/** Only documents that can cancel composer recording may be retained on Windows close. */
+export const closeToTrayReadyWindows = new WeakSet<BrowserWindow>();
 
 function appTarget(win: BrowserWindow | null): AppTarget | null {
   if (win === null || win.isDestroyed()) return null;

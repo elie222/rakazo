@@ -206,6 +206,10 @@ export interface RakazoDesktop {
   /** Absent on older frameless releases, which still need in-app controls. */
   nativeWindowFrame?: boolean;
   window: {
+    /** New web builds opt in after loading support for composer cancellation. Absent on older desktops. */
+    closeToTrayReady?: () => Promise<void>;
+    /** Absent on older desktops. Only a Windows close that retains the renderer fires this. */
+    onCloseToTray?: (listener: () => void) => () => void;
     close: () => Promise<void>;
     minimize: () => Promise<void>;
     toggleMaximize: () => Promise<void>;

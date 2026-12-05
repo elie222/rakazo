@@ -1,6 +1,7 @@
 import "./zod-config";
 import "./monitoring-bootstrap";
 import { rememberSignupAttribution } from "@rakazo/core/signup-attribution";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { BotAvatarActivityProvider, Toaster, TooltipProvider } from "@rakazo/ui-web";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useEffect, useLayoutEffect, useRef } from "react";
@@ -14,6 +15,7 @@ import { webLogoAvatarActivity } from "./lib/bots/logo-avatar-activity";
 import { applyUiDirection } from "./lib/locale/apply-ui-direction";
 import { resolveUiLocale } from "./lib/locale/ui-locale";
 import { clientUpdates } from "./lib/platform/client-update";
+import { desktopBridge } from "./lib/platform/desktop";
 import { reportCaughtReactError } from "./lib/platform/monitoring";
 import { markAfterPaint, markOnce } from "./lib/platform/performance";
 import { installPreloadRecovery } from "./lib/platform/preload-recovery";
@@ -25,6 +27,7 @@ import "./styles.css";
 
 markOnce("rk:renderer:module-evaluated");
 installPreloadRecovery();
+void bestEffort("register close-to-tray support", desktopBridge()?.window.closeToTrayReady?.());
 clientUpdates().install();
 registerServiceWorker();
 lockStandaloneZoom();

@@ -1,6 +1,6 @@
 import type { BrowserWindow, WebContents } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appWindowTargets, desktop } from "../desktop-state.js";
+import { appWindowTargets, closeToTrayReadyWindows, desktop } from "../desktop-state.js";
 import type { IpcCaller } from "../ipc/ipc.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import { registerWindowControls } from "./window-controls.js";
@@ -76,6 +76,17 @@ afterEach(() => {
 });
 
 describe("window controls", () => {
+  it("accepts close-to-tray readiness only from the current app's own main frame", () => {
+    const { previous, next } = switching();
+    const ready = mocks.invoke.get("desktop.window.closeToTrayReady")!;
+    ready(previous.event);
+    ready({ ...next.event, senderFrame: { ...next.frame } } as never);
+    expect(closeToTrayReadyWindows.has(asWindow(previous))).toBe(false);
+    expect(closeToTrayReadyWindows.has(asWindow(next))).toBe(false);
+    ready(next.event);
+    expect(closeToTrayReadyWindows.has(asWindow(next))).toBe(true);
+    expect(acted(next)).toEqual([]);
+  });
   it("act on the app window for its own page", () => {
     const app = appWindow("https://app.example.com");
     desktop.mainWindow = asWindow(app);

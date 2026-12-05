@@ -11,7 +11,7 @@ import {
   mcpOAuthCallbackFrom,
   oauthCallbackFrom,
 } from "../auth/oauth-callback.js";
-import { appWindowTargets, desktop } from "../desktop-state.js";
+import { appWindowTargets, closeToTrayReadyWindows, desktop } from "../desktop-state.js";
 import { t, withDetail } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
 import { PAGE_APPS_ARGUMENT, pageAppsSupported } from "../page-apps/page-apps-support.js";
@@ -460,15 +460,25 @@ export function createWindow(url: string, partition: string | null) {
     popup.webContents.on("will-redirect", (details) => capture(details));
     popup.webContents.on("will-navigate", (details) => capture(details));
   });
+  win.webContents.on("did-navigate", () => closeToTrayReadyWindows.delete(win));
+  win.webContents.on("did-fail-load", (_event, code, _description, _url, isMainFrame) => {
+    // ERR_ABORTED leaves the original document in place.
+    if (isMainFrame && code !== -3) closeToTrayReadyWindows.delete(win);
+  });
+  win.webContents.on("render-process-gone", () => closeToTrayReadyWindows.delete(win));
   win.on("close", (event) => {
     const action = appWindowCloseAction(process.platform, {
       quitting: desktop.quitting,
-      closeToTray: desktop.closeToTray,
+      closeToTray:
+        desktop.closeToTray &&
+        closeToTrayReadyWindows.has(win) &&
+        !win.webContents.isLoadingMainFrame(),
       trayAvailable: desktop.trayAvailable,
       warmWindow: process.env.RAKAZO_DISABLE_WARM_WINDOW !== "1",
     });
     if (action === "close") return;
     event.preventDefault();
+    if (action === "hide") win.webContents.send("desktop.window.closeToTray");
     win.hide();
     if (action === "warm") {
       clearTimeout(desktop.warmWindowTimer);
@@ -478,6 +488,7 @@ export function createWindow(url: string, partition: string | null) {
     }
   });
   win.once("closed", () => {
+    closeToTrayReadyWindows.delete(win);
     clearTimeout(desktop.warmWindowTimer);
     if (desktop.mainWindow === win) desktop.mainWindow = null;
   });

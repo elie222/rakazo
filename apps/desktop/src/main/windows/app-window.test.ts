@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { desktop } from "../desktop-state.js";
+import { closeToTrayReadyWindows, desktop } from "../desktop-state.js";
 import { sessionPartitionForServerUrl } from "../setup/setup-config.js";
 import { createWindow, PROBE_TIMEOUT_MS, resolveSessionForTarget } from "./app-window.js";
 import { DEFAULT_WARM_WINDOW_TTL_MS } from "./window-options.js";
@@ -14,6 +14,8 @@ type ProbeWindow = EventEmitter & {
   webContents: EventEmitter & {
     executeJavaScript: ReturnType<typeof vi.fn<(script: string) => Promise<unknown>>>;
     stop: ReturnType<typeof vi.fn>;
+    send: ReturnType<typeof vi.fn>;
+    isLoadingMainFrame: ReturnType<typeof vi.fn<() => boolean>>;
     setWindowOpenHandler: ReturnType<typeof vi.fn>;
     session: { webRequest: { onCompleted: ReturnType<typeof vi.fn> } };
     loadURL: ReturnType<typeof vi.fn>;
@@ -74,6 +76,8 @@ vi.mock("electron", () => ({
     probe.webContents = Object.assign(new EventEmitter(), {
       executeJavaScript: vi.fn(() => new Promise(() => {})),
       stop: vi.fn(),
+      send: vi.fn(),
+      isLoadingMainFrame: vi.fn(() => false),
       setWindowOpenHandler: vi.fn(),
       session: { webRequest: { onCompleted: vi.fn() } },
       loadURL: vi.fn(() => new Promise<void>(() => {})),
@@ -176,8 +180,96 @@ describe("app window close handler", () => {
 
   function openWindow() {
     createWindow(TARGET, null);
-    return state.probes.at(-1)!;
+    const win = state.probes.at(-1)!;
+    closeToTrayReadyWindows.add(win as never);
+    return win;
   }
+
+  it("closes normally with an older web version that cannot cancel composer recording", () => {
+    const win = openWindow();
+    closeToTrayReadyWindows.delete(win as never);
+    const event = { preventDefault: vi.fn() };
+    win.emit("close", event);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(win.webContents.send).not.toHaveBeenCalled();
+    expect(win.hide).not.toHaveBeenCalled();
+  });
+
+  it("requires the next document to register again after full navigation or reload", () => {
+    const win = openWindow();
+    win.webContents.emit("did-navigate-in-page");
+    expect(closeToTrayReadyWindows.has(win as never)).toBe(true);
+    win.webContents.emit("did-frame-navigate");
+    expect(closeToTrayReadyWindows.has(win as never)).toBe(true);
+    win.webContents.emit("did-navigate");
+    expect(closeToTrayReadyWindows.has(win as never)).toBe(false);
+    const event = { preventDefault: vi.fn() };
+    win.emit("close", event);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(win.hide).not.toHaveBeenCalled();
+  });
+
+  it("keeps readiness with the live window during server-switch rollback", () => {
+    const previous = openWindow();
+    createWindow("https://next.example.com", null);
+    const replacement = state.probes.at(-1)!;
+    expect(closeToTrayReadyWindows.has(replacement as never)).toBe(false);
+    expect(closeToTrayReadyWindows.has(previous as never)).toBe(true);
+    desktop.mainWindow = previous as never;
+    replacement.destroy();
+    expect(closeToTrayReadyWindows.has(previous as never)).toBe(true);
+  });
+
+  it("closes normally after a renderer crash, before recovery has reloaded it", async () => {
+    const { loaded, win: nativeWindow } = createWindow(TARGET, null);
+    const win = state.probes.at(-1)!;
+    closeToTrayReadyWindows.add(nativeWindow);
+    const failed = expect(loaded).rejects.toThrow("Renderer stopped (crashed).");
+    win.webContents.emit("render-process-gone", {}, { reason: "crashed" });
+    await failed;
+    const event = { preventDefault: vi.fn() };
+    win.emit("close", event);
+    expect(closeToTrayReadyWindows.has(win as never)).toBe(false);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(win.webContents.send).not.toHaveBeenCalled();
+    expect(win.hide).not.toHaveBeenCalled();
+  });
+
+  it("closes normally when a main-frame reload fails", async () => {
+    const { loaded, win: nativeWindow } = createWindow(TARGET, null);
+    const win = state.probes.at(-1)!;
+    closeToTrayReadyWindows.add(nativeWindow);
+    const failed = expect(loaded).rejects.toThrow("ERR_CONNECTION_RESET");
+    win.webContents.emit("did-fail-load", {}, -101, "ERR_CONNECTION_RESET", TARGET, true);
+    await failed;
+    const event = { preventDefault: vi.fn() };
+    win.emit("close", event);
+    expect(closeToTrayReadyWindows.has(nativeWindow)).toBe(false);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(win.hide).not.toHaveBeenCalled();
+  });
+
+  it("closes normally while a main-frame reload is still settling", () => {
+    const win = openWindow();
+    win.webContents.isLoadingMainFrame.mockReturnValue(true);
+    const event = { preventDefault: vi.fn() };
+    win.emit("close", event);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(win.hide).not.toHaveBeenCalled();
+    expect(win.webContents.send).not.toHaveBeenCalled();
+  });
+
+  it("keeps readiness after a cancelled navigation or a failed subframe", async () => {
+    const { loaded, win: nativeWindow } = createWindow(TARGET, null);
+    const win = state.probes.at(-1)!;
+    closeToTrayReadyWindows.add(nativeWindow);
+    const failed = expect(loaded).rejects.toThrow("ERR_ABORTED");
+    win.webContents.emit("did-fail-load", {}, -3, "ERR_ABORTED", TARGET, true);
+    await failed;
+    expect(closeToTrayReadyWindows.has(win as never)).toBe(true);
+    win.webContents.emit("did-fail-load", {}, -101, "ERR_CONNECTION_RESET", TARGET, false);
+    expect(closeToTrayReadyWindows.has(win as never)).toBe(true);
+  });
 
   it("hides a Windows window without closing it or scheduling a warm-window timer", () => {
     const win = openWindow();
@@ -185,6 +277,10 @@ describe("app window close handler", () => {
     win.emit("close", event);
     expect(event.preventDefault).toHaveBeenCalledOnce();
     expect(win.hide).toHaveBeenCalledOnce();
+    expect(win.webContents.send).toHaveBeenCalledWith("desktop.window.closeToTray");
+    expect(win.webContents.send.mock.invocationCallOrder[0]).toBeLessThan(
+      win.hide.mock.invocationCallOrder[0]!,
+    );
     expect(win.destroy).not.toHaveBeenCalled();
     expect(desktop.mainWindow).toBe(win);
     expect(desktop.warmWindowTimer).toBeUndefined();
@@ -198,6 +294,7 @@ describe("app window close handler", () => {
     win.emit("close", event);
     expect(event.preventDefault).not.toHaveBeenCalled();
     expect(win.hide).not.toHaveBeenCalled();
+    expect(win.webContents.send).not.toHaveBeenCalled();
     expect(desktop.warmWindowTimer).toBeUndefined();
     expect(vi.getTimerCount()).toBe(0);
     win.emit("closed");
@@ -222,6 +319,7 @@ describe("app window close handler", () => {
       win.emit("close", event);
       expect(event.preventDefault).not.toHaveBeenCalled();
       expect(win.hide).not.toHaveBeenCalled();
+      expect(win.webContents.send).not.toHaveBeenCalled();
       expect(vi.getTimerCount()).toBe(0);
       win.emit("closed");
       expect(desktop.mainWindow).toBeNull();
@@ -236,6 +334,7 @@ describe("app window close handler", () => {
     expect(event.preventDefault).toHaveBeenCalledOnce();
     expect(win.hide).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(1);
+    expect(win.webContents.send).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(DEFAULT_WARM_WINDOW_TTL_MS - 1);
     expect(win.destroy).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
@@ -258,6 +357,7 @@ describe("app window close handler", () => {
     win.destroy();
     expect(win.hide).not.toHaveBeenCalled();
     expect(desktop.mainWindow).toBeNull();
+    expect(closeToTrayReadyWindows.has(win as never)).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
   });
 });
