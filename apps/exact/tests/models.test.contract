@@ -551,3 +551,26 @@ test "Changing the compatible protocol refreshes model discovery" on web, macos
   clock data
   expect text "connection-protocol" == "responses"
   expect text "connection-model" == "another-model"
+
+test "A custom address entered from a preset offers protocol selection" on web, macos
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true,"endpointPresets":[{"name":"Hosted preset","baseUrl":"https://preset.example.test/v1","apiProtocol":"chat-completions"}]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["example-model"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/add/openai-compatible.0"
+  clock data
+  clock settle
+  expect tree missing "connection-advanced"
+  type "connection-url" "https://custom.example.test/v1"
+  clock +500
+  clock data
+  tap "connection-advanced"
+  type "connection-protocol" "anthropic-messages"
+  clock +500
+  clock data
+  expect text "connection-protocol" == "anthropic-messages"
+  expect enabled "connection-save"
