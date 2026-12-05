@@ -16,9 +16,11 @@ import type { ComputerMode } from "@rakazo/contracts";
 import { browserProfilePathForScreen } from "@rakazo/core/node/desktop-runtime";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
-import { LeaseHeldError, withLease } from "@rakazo/db";
+import { assertLeaseHeld, LeaseHeldError, withLease } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { createStagingDirectory, LocalAgentHomeStore } from "../storage/home.js";
+import type { MountedHomeCheckpoint } from "../storage/home-object-store.js";
+import { ObjectAgentHomeStore } from "../storage/home-object-store.js";
 import {
   shouldSkipPortableWorkspaceFile,
   WORKSPACE_SAVE_LIMITS,
@@ -411,10 +413,11 @@ export async function checkpointComputerWorkspace(
   context: AdapterContext,
   /** The computer saved; its deleted bots' folders are read after the export, just before saving. */
   record?: {
-    prisma: Pick<PrismaClient, "botDeletion" | "computer">;
+    prisma: Pick<PrismaClient, "botDeletion" | "computer" | "$transaction">;
     computer: { id: string; scope: string; spaceId: string };
     /** Called once the export has finished, just before the files are stored. */
     onExported?: () => void;
+    mountedCheckpoint?: MountedHomeCheckpoint;
   },
   /** Defaults to the home store's configured limits. */
   saveLimits: WorkspaceExportLimits = home.saveLimits ?? WORKSPACE_SAVE_LIMITS,
@@ -430,11 +433,28 @@ export async function checkpointComputerWorkspace(
     });
   const before = await lifecycle();
   if (before?.restorePending || before?.state === "booting") return undefined;
+  const checkpoint = record?.mountedCheckpoint;
   if (
     home instanceof LocalAgentHomeStore &&
-    (await homeIsMounted(home, sandbox, computer, context))
+    (checkpoint || (await homeIsMounted(home, sandbox, computer, context)))
   ) {
-    return home.revise(homeKey);
+    if (!checkpoint) return home.revise(homeKey);
+    if (before?.state !== "running") return undefined;
+    checkpoint.lease.signal.throwIfAborted();
+    if (home instanceof ObjectAgentHomeStore) return home.revise(homeKey, checkpoint);
+    return record.prisma.$transaction(async (tx) => {
+      await assertLeaseHeld(tx, checkpoint.lease);
+      const revision = await home.revise(homeKey);
+      const saved = await tx.computer.updateMany({
+        where: {
+          id: record.computer.id,
+          state: "running",
+          screenGeneration: before.screenGeneration,
+        },
+        data: { homeRevision: revision, homeRevisionAt: checkpoint.at },
+      });
+      return saved.count === 1 ? revision : undefined;
+    });
   }
   // On the data volume, never a container's own disk, and removed later if this process dies.
   const staging =
@@ -502,17 +522,14 @@ export async function checkpointRunComputerWorkspace(
 ): Promise<string | undefined> {
   if (computerRecord.scope !== "team")
     return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
-  if (
-    sandboxKindCapabilities(computer.kind).serverHomeMount === "always" ||
-    (await homeIsMounted(deps.home, deps.sandbox, computer, context))
-  ) {
+  if (await homeIsMounted(deps.home, deps.sandbox, computer, context)) {
     // Mounted homes already contain the live files. Rate-limit backups from runs, including
     // runs finishing together. The idle stop still saves before stopping the computer.
     return withLease(
       deps.prisma,
       `team-home-checkpoint:${computerRecord.id}`,
       { ttlMs: 60_000 },
-      async ({ signal }) => {
+      async (lease) => {
         const saved = await deps.prisma.computer.findUnique({
           where: { id: computerRecord.id },
           select: { homeRevisionAt: true },
@@ -522,8 +539,18 @@ export async function checkpointRunComputerWorkspace(
           Date.now() - saved.homeRevisionAt.getTime() < TEAM_HOME_SAVE_INTERVAL_MS
         )
           return undefined;
-        signal.throwIfAborted();
-        return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
+        return checkpointComputerWorkspace(
+          deps.home,
+          deps.sandbox,
+          computerRecord.homeKey,
+          computer,
+          context,
+          {
+            prisma: deps.prisma,
+            computer: computerRecord,
+            mountedCheckpoint: { lease, at: new Date() },
+          },
+        );
       },
     ).catch((error: unknown) => {
       if (error instanceof LeaseHeldError) return undefined;

@@ -388,6 +388,11 @@ describe("Team run checkpoints", () => {
     });
     const exportWorkspace = vi.fn();
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const computer = {
+      updateMany,
+      findUnique: async () => ({ homeRevisionAt: null }),
+      findFirst: async () => ({ state: "running", restorePending: false, screenGeneration: 0 }),
+    };
     const deps = {
       home,
       sandbox: { hasMountedHome: async () => true, exportWorkspace },
@@ -396,11 +401,9 @@ describe("Team run checkpoints", () => {
           .fn()
           .mockResolvedValueOnce([{ fence: 1n }])
           .mockResolvedValue([]),
-        computer: {
-          updateMany,
-          findUnique: async () => ({ homeRevisionAt: null }),
-          findFirst: async () => ({ state: "running", restorePending: false, screenGeneration: 0 }),
-        },
+        $transaction: async <T>(work: (tx: unknown) => Promise<T>) =>
+          work({ $queryRaw: async () => [1], computer }),
+        computer,
       },
     };
     const checkpoint = () =>
@@ -421,7 +424,7 @@ describe("Team run checkpoints", () => {
     expect(revision).toMatch(/^rev-/);
     expect(exportWorkspace).not.toHaveBeenCalled();
     expect(updateMany).toHaveBeenCalledExactlyOnceWith({
-      where: { id: "team" },
+      where: { id: "team", state: "running", screenGeneration: 0 },
       data: { homeRevision: revision, homeRevisionAt: expect.any(Date) },
     });
   });

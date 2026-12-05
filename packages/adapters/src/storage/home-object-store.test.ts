@@ -6,7 +6,12 @@ import type { PortableFile, SandboxProvider, StreamedPortableFile } from "@rakaz
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient, SpaceKeyRecord, SpaceKeyStore } from "@rakazo/db";
-import { ContentDecryptionError, ContentKeyRing, LocalKeyProvider } from "@rakazo/db";
+import {
+  ContentDecryptionError,
+  ContentKeyRing,
+  LeaseLostError,
+  LocalKeyProvider,
+} from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   checkpointComputerWorkspace,
@@ -61,7 +66,11 @@ interface VersionRow {
 }
 
 /** The slice of `prisma.computer` and its kept versions the records use, over arrays of rows. */
-function fakeComputers(rows: ComputerRow[], versions: VersionRow[] = []) {
+function fakeComputers(
+  rows: ComputerRow[],
+  versions: VersionRow[] = [],
+  readLease?: (fence: number) => boolean,
+) {
   const matches = <Row extends object>(row: Row, where: Record<string, unknown>) =>
     Object.entries(where).every(([field, value]) => {
       const actual = row[field as keyof Row];
@@ -161,6 +170,8 @@ function fakeComputers(rows: ComputerRow[], versions: VersionRow[] = []) {
         return { count: doomed.length };
       },
     },
+    $queryRaw: async (_query: TemplateStringsArray, _key: string, fence: number) =>
+      readLease?.(fence) ? [1] : [],
     $transaction: async <T>(work: (tx: unknown) => Promise<T>) => work(client),
   };
   return client as unknown as Pick<
@@ -184,7 +195,7 @@ function memoryRing() {
   return new ContentKeyRing(new LocalKeyProvider([{ id: "k1", key: randomBytes(32) }]), store);
 }
 
-async function setup(homeKeys = ["bot-1"]) {
+async function setup(homeKeys = ["bot-1"], readLease?: (fence: number) => boolean) {
   const root = await mkdtemp(path.join(tmpdir(), "rakazo-object-homes-"));
   dirs.push(root);
   const rows: ComputerRow[] = homeKeys.map((homeKey, index) => ({
@@ -205,7 +216,10 @@ async function setup(homeKeys = ["bot-1"]) {
   }));
   const storage = new MemoryObjectStorage();
   const versions: VersionRow[] = [];
-  const records = new PrismaAgentHomeRecords(fakeComputers(rows, versions), memoryRing());
+  const records = new PrismaAgentHomeRecords(
+    fakeComputers(rows, versions, readLease),
+    memoryRing(),
+  );
   const store = new ObjectAgentHomeStore(root, storage, records);
   /** Another API or worker host: same bucket and database, its own empty cache. */
   const otherHost = async () => {
@@ -417,6 +431,53 @@ describe("ObjectAgentHomeStore", () => {
     await expect(racing.revise("bot-1")).rejects.toThrow(HomeSaveConflictError);
     expect(await (await otherHost()).readFile("bot-1", "a.txt", context)).toBe("newer");
     expect([...storage.objects.keys()].sort()).toEqual(keptObjects(versions));
+  });
+
+  it("rejects an expired checkpoint before it can publish its uploaded revision or cache marker", async () => {
+    let fence = 1;
+    const { root, store, storage, records, rows, versions } = await setup(
+      ["bot-1"],
+      (value) => value === fence,
+    );
+    rows[0]!.kind = "docker";
+    rows[0]!.state = "running";
+    await mkdir(store.pathFor("bot-1"), { recursive: true });
+    const file = path.join(store.pathFor("bot-1"), "a.txt");
+    await writeFile(file, "old");
+    const uploaded = deferred();
+    const resume = deferred();
+    const put = storage.put.bind(storage);
+    vi.spyOn(storage, "put").mockImplementationOnce(async (...args) => {
+      await put(...args);
+      uploaded.resolve();
+      await resume.promise;
+    });
+    const checkpoint = (value: number) => ({
+      lease: { key: "test-checkpoint", fence: value, signal: context.signal },
+      at: new Date(value),
+    });
+    const stale = store.revise("bot-1", checkpoint(1));
+    try {
+      await Promise.race([uploaded.promise, stale]);
+      fence = 2;
+      await writeFile(file, "new");
+      const writer = new ObjectAgentHomeStore(root, storage, records);
+      const revision = await writer.revise("bot-1", checkpoint(2));
+      const markerFile = path.join(root, "home-revisions", "bot-1.txt");
+      const marker = await readFile(markerFile, "utf8");
+      resume.resolve();
+      await expect(stale).rejects.toThrow(LeaseLostError);
+      expect(rows[0]).toMatchObject({
+        homeStorageRevision: revision,
+        homeRevision: revision,
+        homeRevisionAt: new Date(2),
+      });
+      expect(await readFile(markerFile, "utf8")).toBe(marker);
+      expect([...storage.objects.keys()]).toEqual(keptObjects(versions));
+    } finally {
+      resume.resolve();
+      await Promise.allSettled([stale]);
+    }
   });
 
   it.each([false, true])(
