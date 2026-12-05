@@ -2,21 +2,22 @@ import { parseArgs } from "node:util";
 import {
   contentKeyProviderFromEnv,
   createAgentHomeStore,
+  homeStorageMode,
   ObjectAgentHomeStore,
   unwrapEnvFromKeyManager,
 } from "@rakazo/adapters";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
-import { createDb } from "@rakazo/db";
+import { createDb, runAsSystem } from "@rakazo/db";
 
 loadRootEnv();
 await unwrapEnvFromKeyManager();
 
 const USAGE = `Usage: home-storage migrate|localize [--dry-run]
-  migrate   Upload homes that exist only under DATA_DIR/homes to object storage and verify
-            each upload. Homes already stored are skipped, so it can be rerun. Local copies
-            are kept; see docs/self-host-storage.md#bot-homes-in-object-storage to remove them.
-  localize  Download every stored home to DATA_DIR/homes before setting HOME_STORAGE=local.
-            A running computer's live copy is kept. Stored objects are left in the bucket.`;
+  migrate   Upload and verify local homes. In local mode, upload all local homes before
+            switching to object mode. Otherwise, skip homes already stored.
+  localize  Bring local copies up to date before switching to local mode.
+            Stop computers and home writers first. Stored objects are kept.
+  See docs/self-host-storage.md#bot-homes-in-object-storage.`;
 
 function parseCommand() {
   try {
@@ -53,18 +54,18 @@ const stop = () => {
 process.once("SIGINT", stop);
 process.once("SIGTERM", stop);
 
-async function localize(home: ObjectAgentHomeStore, dryRun: boolean) {
-  const counts = { downloaded: 0, "would-download": 0, current: 0, failed: 0 };
-  const computers = await prisma.computer.findMany({
-    where: { homeStorageId: { not: null } },
-    select: { homeKey: true },
-  });
-  for (const { homeKey } of computers) {
+async function runHomes<Status extends string>(
+  homeKeys: readonly string[],
+  runHome: (homeKey: string) => Promise<Status>,
+  counts: Record<Status | "failed", number>,
+  quietStatus?: Status,
+) {
+  for (const homeKey of homeKeys) {
     if (stopping) break;
     try {
-      const status = await home.localize(homeKey, { dryRun });
+      const status = await runHome(homeKey);
       counts[status] += 1;
-      if (status !== "current") write(`home ${homeKey}: ${status}`);
+      if (status !== quietStatus) write(`home ${homeKey}: ${status}`);
     } catch (error) {
       counts.failed += 1;
       write(
@@ -73,21 +74,55 @@ async function localize(home: ObjectAgentHomeStore, dryRun: boolean) {
       process.exitCode = 1;
     }
   }
+}
+
+async function localize(home: ObjectAgentHomeStore, dryRun: boolean) {
+  const computers = await runAsSystem("list stored homes for localization", () =>
+    prisma.computer.findMany({
+      where: { homeStorageId: { not: null } },
+      select: { homeKey: true },
+    }),
+  );
+  const counts = { localized: 0, "would-localize": 0, failed: 0 };
+  await runHomes(
+    computers.map(({ homeKey }) => homeKey),
+    async (homeKey) => {
+      if (dryRun) return "would-localize";
+      await home.hydrate(homeKey);
+      return "localized";
+    },
+    counts,
+  );
   write(
-    `homes: ${counts.downloaded} downloaded, ${counts["would-download"]} to download, ${counts.current} already local, ${counts.failed} failed`,
+    `homes: ${counts.localized} localized, ${counts["would-localize"]} to check for localization, ${counts.failed} failed`,
   );
 }
 
 try {
-  // Localizing reads the stored homes, so it always opens the object store.
+  const mode = homeStorageMode();
+  if (parsed.command === "localize" && mode === "local")
+    throw new Error("Run localize before setting HOME_STORAGE=local");
   const home = createAgentHomeStore(process.env.DATA_DIR ?? "./data", prisma, {
     ...process.env,
-    ...(parsed.command === "localize" ? { HOME_STORAGE: "object" } : {}),
+    HOME_STORAGE: "object",
   });
   if (!(home instanceof ObjectAgentHomeStore))
     throw new Error("Set OBJECT_STORAGE_BUCKET and its credentials first");
-  if (parsed.command === "localize") await localize(home, parsed.dryRun);
-  else await migrate(home, parsed.dryRun);
+  if (parsed.command === "localize") {
+    await localize(home, parsed.dryRun);
+  } else {
+    const counts = { uploaded: 0, "would-upload": 0, stored: 0, "no-computer": 0, failed: 0 };
+    await runHomes(
+      await home.localHomes(),
+      (homeKey) =>
+        home.migrateLocal(homeKey, { dryRun: parsed.dryRun, replaceStored: mode === "local" }),
+      counts,
+      "stored",
+    );
+    write(
+      `homes: ${counts.uploaded} uploaded and verified, ${counts["would-upload"]} to upload, ${counts.stored} already stored, ${counts["no-computer"]} without a computer (left alone), ${counts.failed} failed`,
+    );
+  }
   if (stopping) write("stopped early; run it again to continue");
 } catch (error) {
   process.stderr.write(
@@ -97,25 +132,4 @@ try {
 } finally {
   await prisma.$disconnect().catch(() => undefined);
   await pool.end().catch(() => undefined);
-}
-
-async function migrate(home: ObjectAgentHomeStore, dryRun: boolean) {
-  const counts = { uploaded: 0, "would-upload": 0, stored: 0, "no-computer": 0, failed: 0 };
-  for (const homeKey of await home.localHomes()) {
-    if (stopping) break;
-    try {
-      const status = await home.migrateLocal(homeKey, { dryRun });
-      counts[status] += 1;
-      if (status !== "stored") write(`home ${homeKey}: ${status}`);
-    } catch (error) {
-      counts.failed += 1;
-      write(
-        `home ${homeKey}: failed (${error instanceof Error ? error.message : "unknown error"})`,
-      );
-      process.exitCode = 1;
-    }
-  }
-  write(
-    `homes: ${counts.uploaded} uploaded and verified, ${counts["would-upload"]} to upload, ${counts.stored} already stored, ${counts["no-computer"]} without a computer (left alone), ${counts.failed} failed`,
-  );
 }

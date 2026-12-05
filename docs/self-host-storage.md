@@ -228,16 +228,27 @@ matters on a small server where many bots share a large home. The default, `obje
 homes in the bucket whenever it is set. Local homes have no copy off the server, so back up
 `DATA_DIR` yourself.
 
-To move homes that are already in the bucket back to local disk, download them first, then set
-`HOME_STORAGE=local` in `.env` and restart the API and worker:
+The API and worker must share the same persistent data volume in local mode. To switch an
+existing deployment, stop the computers and wait for their final saves to finish. Then stop all
+API and worker replicas and leave the database and storage running. Run the conversion on the
+shared data volume while the home writers are stopped:
 
 ```sh
-docker compose -f docker-compose.images.yml exec api pnpm --filter @rakazo/api home-storage localize --dry-run
-docker compose -f docker-compose.images.yml exec api pnpm --filter @rakazo/api home-storage localize
+docker compose -f docker-compose.images.yml stop api worker
+docker compose -f docker-compose.images.yml run --rm --no-deps api pnpm --filter @rakazo/api home-storage localize --dry-run
+docker compose -f docker-compose.images.yml run --rm --no-deps api pnpm --filter @rakazo/api home-storage localize
 ```
 
-It keeps a running computer's live copy, skips homes already current, and can be run again.
-Stored home objects stay in the bucket; delete the `homes/` prefix once the bots' files check out.
+The dry run lists candidates. After a successful conversion, set `HOME_STORAGE=local` in
+`.env` and recreate the API and worker with `docker compose up -d api worker` using the same
+Compose file. Keep the bucket's stored revisions for recovery and version history.
+
+To return to object storage, stop the computers and home writers the same way. Run
+`home-storage migrate` in the one-off API container while `HOME_STORAGE=local` is still set.
+This uploads and verifies all local homes, including edits to homes previously stored in the
+bucket. If interrupted, run it again before switching modes. After it succeeds, set
+`HOME_STORAGE=object` and recreate the API and worker. Space transfers require object mode so
+the transfer includes the current homes.
 
 ## Shared storage migration
 

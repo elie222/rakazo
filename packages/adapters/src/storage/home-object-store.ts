@@ -575,44 +575,22 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   }
 
   /**
-   * Uploads a home that exists only on local disk, downloads it again and checks it decrypts to
-   * the same archive, and only then records it as stored. Homes already stored were verified
-   * this way (or saved by a running computer), so a rerun after an interruption skips them.
-   * Local files are never deleted.
+   * Uploads a local home and verifies the archive before recording the new revision. Skip homes
+   * already stored unless the deployment is switching from local mode, where the disk copy is
+   * authoritative.
    */
   async migrateLocal(
     botId: string,
-    { dryRun = false }: { dryRun?: boolean } = {},
+    { dryRun = false, replaceStored = false } = {},
   ): Promise<"uploaded" | "would-upload" | "stored" | "no-computer"> {
     return this.withBotWrite(botId, async () => {
-      if ((await this.records.load(botId))?.revision) return "stored";
+      const base = (await this.records.load(botId))?.revision ?? null;
+      if (base && !replaceStored) return "stored";
       if (dryRun) return "would-upload";
       if (!(await this.records.create(botId))) return "no-computer";
-      await this.upload(botId, { base: null, verify: true });
+      await this.upload(botId, { base, verify: true });
       return "uploaded";
     });
-  }
-
-  /**
-   * Makes the local copy of every stored home current, for moving homes back to local disk.
-   * A running computer's live copy is newer than any save, so it is kept.
-   */
-  async localize(
-    homeKey: string,
-    { dryRun = false } = {},
-  ): Promise<"downloaded" | "would-download" | "current"> {
-    const stored = await this.records.load(homeKey);
-    if (!stored?.revision) return "current";
-    const local = await this.localRevision(homeKey);
-    if (
-      local &&
-      (await this.hasCache(homeKey)) &&
-      (local === stored.revision || local.startsWith("{"))
-    )
-      return "current";
-    if (dryRun) return "would-download";
-    await this.hydrate(homeKey, { keepLiveCache: true });
-    return "downloaded";
   }
 
   private async verify(stored: StoredHome, revision: string, expected: string) {

@@ -337,21 +337,6 @@ describe("ObjectAgentHomeStore", () => {
     expect(await other.readFile("bot-1", "dir/b.txt", context)).toBe("two");
   });
 
-  it("brings stored homes to local disk for a move back", async () => {
-    const { store, storage, records } = await setup();
-    await store.commit("bot-1", await staged({ "a.txt": "stored" }), context);
-    const localRoot = await mkdtemp(path.join(tmpdir(), "rakazo-localized-homes-"));
-    dirs.push(localRoot);
-    const host = new ObjectAgentHomeStore(localRoot, storage, records);
-
-    expect(await host.localize("bot-1", { dryRun: true })).toBe("would-download");
-    expect(await host.localize("bot-1")).toBe("downloaded");
-    expect(await host.localize("bot-1")).toBe("current");
-    expect(await exported(new LocalAgentHomeStore(localRoot), "bot-1")).toEqual({
-      "a.txt": "stored",
-    });
-  });
-
   it("downloads again after the cache is evicted, and replaces a stale cache", async () => {
     const { root, store, otherHost } = await setup();
     await store.commit("bot-1", await staged({ "a.txt": "first" }), context);
@@ -1081,6 +1066,16 @@ describe("ObjectAgentHomeStore", () => {
     expect(storage.objects.size).toBe(2);
     expect(await readFile(path.join(root, "homes/bot-1/a.txt"), "utf8")).toBe("local one");
     expect(await exported(await otherHost(), "bot-2")).toEqual({ "b.txt": "local two" });
+  });
+
+  it("verifies and uploads local edits when returning to object mode", async () => {
+    const { root, store, otherHost } = await setup();
+    await store.commit("bot-1", await staged({ "a.txt": "old" }), context);
+    const local = new LocalAgentHomeStore(root);
+    await local.writeFile("bot-1", "a.txt", "local edit", context);
+
+    expect(await store.migrateLocal("bot-1", { replaceStored: true })).toBe("uploaded");
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ "a.txt": "local edit" });
   });
 
   it("records a migrated home only after its upload verifies", async () => {
