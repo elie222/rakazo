@@ -3740,6 +3740,11 @@ td:last-child .pricing-hint__tip {
     grid-template-columns: 1fr;
   }
 
+  .card-grid-4,
+  .capability-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .stats-band {
     display: grid;
     padding: 38px 28px;
