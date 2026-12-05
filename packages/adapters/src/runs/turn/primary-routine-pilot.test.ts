@@ -23,6 +23,7 @@ const bot = {
   modelProvider: "anthropic",
   modelId: "test-model",
   modelCredentialId: "named-key",
+  thinkingLevel: "off",
   thread: { id: threadId, userId, spaceId, botId, groupId: null, externalConversationId: null },
 };
 const routine = {
@@ -51,6 +52,7 @@ const pin = {
   modelId: bot.modelId,
   modelProvider: bot.modelProvider,
   modelCredentialId: bot.modelCredentialId,
+  thinkingLevel: bot.thinkingLevel,
   modelPinned: true,
 };
 const run = {
@@ -109,6 +111,7 @@ it.each([
   { emailSenders: "owner" },
   { messageProvider: "slack" },
   { modelId: "another-model" },
+  { thinkingLevel: "low" },
   { prompt: "Edited instructions" },
 ])("does not pin the runtime for an ineligible routine (%j)", (change) => {
   expect(

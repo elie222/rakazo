@@ -92,7 +92,12 @@ export function pilotLauncher(environment = process.env): string | undefined {
 
 export function pilotRunModel(
   runtimeId: string,
-  bot: { modelProvider: string | null; modelId: string | null; modelCredentialId: string | null },
+  bot: {
+    modelProvider: string | null;
+    modelId: string | null;
+    modelCredentialId: string | null;
+    thinkingLevel: string | null;
+  },
 ) {
   if (
     runtimeId !== nativeTextRuntime.id ||
@@ -106,6 +111,7 @@ export function pilotRunModel(
     modelProvider: bot.modelProvider,
     modelId: bot.modelId,
     modelCredentialId: bot.modelCredentialId,
+    thinkingLevel: bot.thinkingLevel,
     modelPinned: true,
   } as const;
 }

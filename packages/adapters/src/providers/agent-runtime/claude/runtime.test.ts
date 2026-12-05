@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import type { AgentRunRequest, AgentRuntimeEvent } from "@rakazo/adapter-kit";
+import type { AgentRunRequest, AgentRuntime, AgentRuntimeEvent } from "@rakazo/adapter-kit";
 import { expect, it, vi } from "vitest";
 import { createTextRuntime } from "./runtime.js";
 import type { NativeTextSessionSnapshot, NativeTextSessionTurn } from "./text-session.js";
@@ -26,8 +26,10 @@ async function collect(events: AsyncIterable<AgentRuntimeEvent>) {
   return result;
 }
 
+type SeenMessage = { key: string | undefined; body: Record<string, unknown> };
+
 async function offlineApi() {
-  const seen: Array<{ key: string | undefined; body: Record<string, unknown> }> = [];
+  const seen: SeenMessage[] = [];
   const server = createServer(async (req, res) => {
     if (!req.url?.startsWith("/v1/messages")) {
       res.writeHead(404).end();
@@ -72,7 +74,9 @@ async function offlineApi() {
   return { seen, server };
 }
 
-it("runs the pinned SDK against an offline API with separate per-run keys and no tools", async () => {
+async function withTextRuntimeFixture(
+  run: (runtime: AgentRuntime, seen: SeenMessage[]) => Promise<void>,
+) {
   const { seen, server } = await offlineApi();
   try {
     const addr = server.address();
@@ -85,6 +89,15 @@ it("runs the pinned SDK against an offline API with separate per-run keys and no
         stdio: ["pipe", "pipe", "pipe"],
       }),
     );
+    await run(runtime, seen);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
+it("runs the pinned SDK against an offline API with separate per-run keys and no tools", async () => {
+  await withTextRuntimeFixture(async (runtime, seen) => {
     const results = await Promise.all([
       collect(runtime.run(request("bot-a", "fixture-key-a"))),
       collect(runtime.run(request("bot-b", "fixture-key-b"))),
@@ -102,11 +115,55 @@ it("runs the pinned SDK against an offline API with separate per-run keys and no
       );
       expect(result.at(-1)).toEqual({ type: "done" });
     }
-  } finally {
-    server.closeAllConnections();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
+  });
 }, 30_000);
+
+it("records a separate usage call for a recovered invocation of the same run", async () => {
+  await withTextRuntimeFixture(async (runtime) => {
+    const onUsage = vi.fn();
+    const turn = { ...request("recover", "fixture-key"), onUsage };
+    const first = (await collect(runtime.run(turn))).find((event) => event.type === "usage");
+    const recovered = (await collect(runtime.run(turn))).find((event) => event.type === "usage");
+    expect(onUsage).toHaveBeenCalledTimes(2);
+    expect(first).toMatchObject({ accounted: true, callId: expect.any(String) });
+    expect(recovered).toMatchObject({ accounted: true, callId: expect.any(String) });
+    expect(first?.callId).not.toBe(recovered?.callId);
+    expect(onUsage).toHaveBeenNthCalledWith(1, expect.objectContaining({ callId: first?.callId }));
+    expect(onUsage).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ callId: recovered?.callId }),
+    );
+  });
+}, 30_000);
+
+it("sends the selected thinking effort or explicitly disables thinking", async () => {
+  await withTextRuntimeFixture(async (runtime, seen) => {
+    const low = request("low", "fixture-low");
+    const off = request("off", "fixture-off");
+    low.model.thinkingLevel = "low";
+    off.model.thinkingLevel = "off";
+    await Promise.all([collect(runtime.run(low)), collect(runtime.run(off))]);
+    const lowBody = seen.find(({ key }) => key === "fixture-low")?.body;
+    const offBody = seen.find(({ key }) => key === "fixture-off")?.body;
+    expect(lowBody?.thinking).toMatchObject({ type: "adaptive" });
+    expect(lowBody?.output_config).toMatchObject({ effort: "low" });
+    expect(offBody).toBeDefined();
+    if (offBody?.thinking !== undefined)
+      expect(offBody.thinking).toMatchObject({ type: "disabled" });
+  });
+}, 30_000);
+
+it("rejects the unsupported minimal level before starting the native SDK", async () => {
+  const start = vi.fn(() => {
+    throw new Error("unexpected spawn");
+  });
+  const turn = request("minimal", "fixture-key");
+  turn.model.thinkingLevel = "minimal";
+  await expect(collect(createTextRuntime(start).run(turn))).rejects.toThrow(
+    "supported thinking level",
+  );
+  expect(start).not.toHaveBeenCalled();
+});
 
 it("does not start a process for an already cancelled run", async () => {
   const controller = new AbortController();
@@ -194,19 +251,34 @@ it("restores an exact native session in a fresh process without replaying app hi
       connectionId: "shared-fixture",
     },
     prompt: "Synthetic first-turn fact: lavender-checkpoint.",
+    onUsage: vi.fn(),
   };
   try {
-    expect(await collect(createTextRuntime(start, scope).run(first))).toContainEqual({
-      type: "done",
-    });
+    const initialEvents = await collect(createTextRuntime(start, scope).run(first));
+    expect(initialEvents).toContainEqual({ type: "done" });
     expect(previous).toBeDefined();
     const snapshot = previous!;
-    const second = { ...first, prompt: "Recall the checkpoint.", runId: "native-a-next" };
-    expect(
-      await collect(
-        createTextRuntime(start, { ...scope, mode: "resume", previous: snapshot }).run(second),
-      ),
-    ).toContainEqual({ type: "done" });
+    const second = {
+      ...first,
+      prompt: "Recall the checkpoint.",
+      model: { ...first.model, thinkingLevel: "off" as const },
+    };
+    const recoveredEvents = await collect(
+      createTextRuntime(start, { ...scope, mode: "resume", previous: snapshot }).run(second),
+    );
+    expect(recoveredEvents).toContainEqual({ type: "done" });
+    const initialUsage = initialEvents.find((event) => event.type === "usage");
+    const recoveredUsage = recoveredEvents.find((event) => event.type === "usage");
+    expect(initialUsage).toMatchObject({ accounted: true, callId: expect.any(String) });
+    expect(recoveredUsage).toMatchObject({ accounted: true, callId: expect.any(String) });
+    expect(recoveredUsage?.callId).not.toBe(initialUsage?.callId);
+    expect(first.onUsage).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ callId: recoveredUsage?.callId }),
+    );
+    const recoveredBody = seen[1]?.body;
+    if (recoveredBody?.thinking !== undefined)
+      expect(recoveredBody.thinking).toMatchObject({ type: "disabled" });
     expect(previous?.sessionId).toEqual(snapshot.sessionId);
     expect(spawned).toHaveLength(2);
     expect(spawned[0]?.cwd).not.toEqual(spawned[1]?.cwd);

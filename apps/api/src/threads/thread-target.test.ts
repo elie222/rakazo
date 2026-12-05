@@ -3158,7 +3158,12 @@ describe("sendThreadMessage", () => {
         trigger: string;
       }> = [],
       replyTo?: { role: string; botId: string | null },
-      pilotOwnerBot?: { modelProvider: string; modelId: string; modelCredentialId: string } | null,
+      pilotOwnerBot?: {
+        modelProvider: string;
+        modelId: string;
+        modelCredentialId: string;
+        thinkingLevel: string | null;
+      } | null,
       observation?: { assert: (tx: { message: { create: ReturnType<typeof vi.fn> } }) => void },
       signedInApp = true,
     ) {
@@ -3329,6 +3334,7 @@ describe("sendThreadMessage", () => {
             modelProvider: "anthropic",
             modelId: "claude-sonnet-4-6",
             modelCredentialId: "fixture-b",
+            thinkingLevel: "off",
           };
           const plan = resolveComposerSendPlan({
             text: "@Beta what is the plan?",
@@ -3344,7 +3350,12 @@ describe("sendThreadMessage", () => {
           );
           expect(tx.bot.findFirst).toHaveBeenCalledExactlyOnceWith({
             where: { id: "bot-b", spaceId: "workspace-1", userId: "user-1", archivedAt: null },
-            select: { modelProvider: true, modelId: true, modelCredentialId: true },
+            select: {
+              modelProvider: true,
+              modelId: true,
+              modelCredentialId: true,
+              thinkingLevel: true,
+            },
           });
           expect(created).toEqual([
             expect.objectContaining({
@@ -3420,6 +3431,7 @@ describe("sendThreadMessage", () => {
               modelProvider: "anthropic",
               modelId: "claude-sonnet-4-6",
               modelCredentialId: "fixture-b",
+              thinkingLevel: "off",
             },
             { assert: (tx) => expect(tx.message.create).not.toHaveBeenCalled() },
             false,

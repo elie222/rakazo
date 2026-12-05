@@ -39,7 +39,14 @@ type PilotRoutine = Pick<
 > & {
   bot: Pick<
     Bot,
-    "id" | "userId" | "spaceId" | "archivedAt" | "modelProvider" | "modelId" | "modelCredentialId"
+    | "id"
+    | "userId"
+    | "spaceId"
+    | "archivedAt"
+    | "modelProvider"
+    | "modelId"
+    | "modelCredentialId"
+    | "thinkingLevel"
   > & {
     thread: Pick<
       Thread,

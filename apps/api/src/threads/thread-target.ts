@@ -701,7 +701,6 @@ export async function sendThreadMessage(
             input.fromPage ||
             callId ||
             startRoutines ||
-            input.nativeCalendarSessionId ||
             input.mentions?.length ||
             activeRuns.length
           )
@@ -711,7 +710,12 @@ export async function sendThreadMessage(
             );
           const bot = await tx.bot.findFirst({
             where: { id: target.botId, spaceId: actor.spaceId, userId: actor.userId },
-            select: { modelProvider: true, modelId: true, modelCredentialId: true },
+            select: {
+              modelProvider: true,
+              modelId: true,
+              modelCredentialId: true,
+              thinkingLevel: true,
+            },
           });
           if (!bot)
             throw new ClientError(
@@ -744,8 +748,9 @@ export async function sendThreadMessage(
           replyToMessageId,
           replyQuote,
           clientNonce: input.clientNonce,
-          nativeCalendarSessionId: input.nativeCalendarSessionId,
-          nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
+          // Native sends advertise a calendar bridge, but the pilot never uses tools.
+          nativeCalendarSessionId: pilotId ? undefined : input.nativeCalendarSessionId,
+          nativeCalendarDeviceDigest: pilotId ? undefined : input.nativeCalendarDeviceDigest,
         });
         // A bare "stop" from the owner while work is active is the Stop button, not a reply.
         const stopping = activeRuns.length > 0 && !routineRuns.length && isStopMessage(input);
@@ -992,7 +997,12 @@ export async function sendThreadMessage(
           );
         const bot = await tx.bot.findFirst({
           where: { id: botId, spaceId: actor.spaceId, userId: actor.userId, archivedAt: null },
-          select: { modelProvider: true, modelId: true, modelCredentialId: true },
+          select: {
+            modelProvider: true,
+            modelId: true,
+            modelCredentialId: true,
+            thinkingLevel: true,
+          },
         });
         if (!bot)
           throw new ClientError(
