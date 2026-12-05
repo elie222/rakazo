@@ -20,7 +20,7 @@ async function shareChatExport(fileName: string, markdown: string): Promise<void
   directory.create({ intermediates: true });
   const file = new File(directory, "chat.md");
   file.create();
-  file.writeSync(markdown);
+  await file.write(markdown);
   await shareLocalFile(file.uri, "text/markdown", fileName);
 }
 
