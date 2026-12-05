@@ -5,6 +5,7 @@ use BotAvatar from "../shapes.contract"
 shape BotDetails
   spaceId: string
   avatarValue: string
+  avatarSet: string
   avatar: BotAvatar
   id: string
   name: string

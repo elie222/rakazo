@@ -481,7 +481,7 @@ export function threadView(
   botName: string,
   showToolActivity: boolean,
   revealedToolMessage: string,
-  memberColors?: ReadonlyMap<string, string>,
+  memberLooks?: ReadonlyMap<string, { color: string; avatarSet: string }>,
   presented = presentThread(thread),
 ): Thread {
   const snapshot = thread.snapshot;
@@ -577,12 +577,14 @@ export function threadView(
     }
     day = messageDay;
     const member = message.role === "bot" && message.botId ? members.get(message.botId) : undefined;
-    if (member && member.botId !== speaker)
+    if (member && member.botId !== speaker) {
+      const look = memberLooks?.get(member.botId) ?? member;
       rows.push({
         ...blankRow(`author:${message.id}`, "author", at),
         text: member.name,
-        avatar: botAvatar(member.botId, memberColors?.get(member.botId) ?? member.color),
+        avatar: botAvatar(member.botId, look.color, look.avatarSet),
       });
+    }
     speaker = member?.botId ?? "";
     rows.push(...next);
   }

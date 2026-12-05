@@ -4,6 +4,11 @@ import {
   BOT_COLOR_LIST,
   botEyeTone,
   botLookWithShape,
+  LOGO_AVATAR_BODY_Y,
+  LOGO_AVATAR_EYES,
+  LOGO_AVATAR_VIEWBOX,
+  LOGO_BODY_PATH,
+  logoAvatarEyeInk,
   ORGANIC_AVATAR_EYES,
   ORGANIC_AVATAR_VIEWBOX,
   organicAvatarEyeTilt,
@@ -14,6 +19,7 @@ import {
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
   SHIPPED_BOT_AVATAR_SHAPE_NAMES,
   SHIPPED_BOT_AVATAR_VIEWBOX,
+  seededLogoAvatarColor,
   shippedBotAvatarShapePath,
 } from "@rakazo/core/avatar-art";
 import type { Result, Sources } from "../../app.contract.d.ts";
@@ -22,8 +28,23 @@ import { reply, rpc } from "../api/client.ts";
 type BotAvatar = Result<"newBotLook">["avatar"];
 
 /** The same still avatar in a bot's profile, chats and groups. */
-export function botAvatar(id: string, value: string): BotAvatar {
+export function botAvatar(id: string, value: string, avatarSet?: string): BotAvatar {
   const parsed = parseBotAvatarValue(value);
+  if (avatarSet === "rakazo" && parsed.kind !== "shape" && parsed.kind !== "image") {
+    const color = resolvePersonaColorDef(
+      id,
+      parsed.kind === "color" ? parsed.color : seededLogoAvatarColor(id),
+    ).hex;
+    return {
+      path: LOGO_BODY_PATH,
+      frame: LOGO_AVATAR_VIEWBOX,
+      eyes: avatarEyeRects(LOGO_AVATAR_EYES),
+      color,
+      eye: logoAvatarEyeInk(color),
+      tilt: 0,
+      offset: LOGO_AVATAR_BODY_Y,
+    };
+  }
   const color = resolvePersonaColorDef(
     id,
     parsed.kind === "color" || parsed.kind === "shape" ? parsed.color : undefined,
@@ -37,6 +58,7 @@ export function botAvatar(id: string, value: string): BotAvatar {
       color,
       eye,
       tilt: 0,
+      offset: 0,
     };
   }
   const seed = avatarIdentitySeed(id);
@@ -47,6 +69,7 @@ export function botAvatar(id: string, value: string): BotAvatar {
     color,
     eye,
     tilt: organicAvatarEyeTilt(seed),
+    offset: 0,
   };
 }
 
@@ -57,6 +80,7 @@ export const NO_AVATAR: BotAvatar = {
   color: "",
   eye: "page",
   tilt: 0,
+  offset: 0,
 };
 
 function avatarValue(color: string, shape: number): string {
@@ -67,8 +91,8 @@ export const avatarSources: Pick<
   Sources,
   "botAppearanceChoices" | "botAppearancePreview" | "saveBotAppearance"
 > = {
-  botAppearanceChoices: ([id, value]) => {
-    const selected = botAvatar(id, value);
+  botAppearanceChoices: ([id, value, avatarSet]) => {
+    const selected = botAvatar(id, value, avatarSet);
     const parsed = parseBotAvatarValue(value);
     const colors = BOT_COLOR_LIST.map(({ id, name, hex }) => ({ id, title: name, value: hex }));
     if (!colors.some(({ value }) => value === selected.color)) {
@@ -79,17 +103,19 @@ export const avatarSources: Pick<
       shape: parsed.kind === "shape" ? parsed.shapeIndex : -1,
       hasPhoto: parsed.kind === "image",
       colors,
-      shapes: [
-        { index: -1, title: "Automatic shape", avatar: botAvatar(id, selected.color) },
-        ...SHIPPED_BOT_AVATAR_SHAPE_KEYS.map((key, index) => ({
-          index,
-          title: SHIPPED_BOT_AVATAR_SHAPE_NAMES[key],
-          avatar: botAvatar(id, avatarValue(selected.color, index)),
-        })),
-      ],
     };
   },
-  botAppearancePreview: ([id, color, shape]) => botAvatar(id, avatarValue(color, shape)),
+  botAppearancePreview: ([id, color, shape, avatarSet]) => ({
+    avatar: botAvatar(id, avatarValue(color, shape), avatarSet),
+    shapes: [
+      { index: -1, title: "Automatic shape", avatar: botAvatar(id, color, avatarSet) },
+      ...SHIPPED_BOT_AVATAR_SHAPE_KEYS.map((key, index) => ({
+        index,
+        title: SHIPPED_BOT_AVATAR_SHAPE_NAMES[key],
+        avatar: botAvatar(id, avatarValue(color, index)),
+      })),
+    ],
+  }),
   saveBotAppearance: ([id, spaceId, expectedColor, color, shape], store) =>
     reply(async () => {
       await rpc(
