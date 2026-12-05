@@ -12,6 +12,7 @@ export const exeComputer: ComputerProviderDefinition = {
     serverHomeMount: "never",
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
+    sleepStopsMachine: false,
   },
   env: {
     exeKey: { name: "EXE_SANDBOX_KEY", required: true },
