@@ -3,10 +3,13 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { artifactPreviewKind } from "@rakazo/contracts";
 import { formatFileSize } from "@rakazo/core";
 import type { ComponentProps } from "react";
+import { lazy, Suspense } from "react";
 import { Alert, Pressable, Text } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { openMobileArtifact } from "../../lib/artifacts/artifact-open";
+
+const VideoAttachment = lazy(() => import("./video-attachment"));
 
 type FileBlock = Extract<MessageBlock, { kind: "file" }>;
 
@@ -38,12 +41,26 @@ export function AttachmentFile({
       Alert.alert(t`Could not open file`, errorText(error, t`Try again.`)),
     );
   };
-  return (
+  const file = (
     <Pressable {...pressableProps} onPress={open}>
       <Text style={{ color, fontSize: 15 }}>📎 {name}</Text>
       {size ? (
         <Text style={{ color: secondaryColor, marginTop: 4, fontSize: 13 }}>{size}</Text>
       ) : null}
     </Pressable>
+  );
+  if (!artifactId || !mimeType || artifactPreviewKind(mimeType) !== "video") return file;
+  return (
+    <Suspense fallback={file}>
+      <VideoAttachment
+        key={JSON.stringify([target, artifactId, mimeType])}
+        target={target}
+        artifactId={artifactId}
+        mimeType={mimeType}
+        name={name}
+        pressableProps={pressableProps}
+        fallback={file}
+      />
+    </Suspense>
   );
 }

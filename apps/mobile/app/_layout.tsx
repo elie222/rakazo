@@ -25,10 +25,11 @@ import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { I18nManager, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
-import { KeyboardAvoidingView, KeyboardProvider } from "react-native-keyboard-controller";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CallCard } from "../components/calls/CallCard";
+import { CallKeyboardFrame } from "../components/calls/call-keyboard-frame";
 import { IncomingCall } from "../components/calls/IncomingCall";
 import { VoicePlayerBar } from "../components/calls/voice-player-bar";
 import { ComputerUpdateProgress } from "../components/computers/computer-update-progress";
@@ -69,6 +70,7 @@ import { useCallActive } from "../lib/calls/call-session";
 import { startIncomingCalls } from "../lib/calls/incoming-calls";
 import { loadComposerEnterToSendPreference } from "../lib/composer/composer-enter-to-send-preference";
 import { loadComposerModelPickerPreference } from "../lib/composer/composer-model-picker-preference";
+import { useDeviceRuntime } from "../lib/devices/device-runtime";
 import { bootstrapI18n, refreshDeviceDateFormat } from "../lib/i18n/i18n";
 import { clearLastBot } from "../lib/inbox/last-bot";
 import { clearSavedChats } from "../lib/inbox/saved-chats";
@@ -295,6 +297,7 @@ function LayoutContent() {
   const [ready, setReady] = useState(false);
   useNavigatorMounted(ready);
   useNotificationResponses(ready);
+  useDeviceRuntime();
   useEffect(() => {
     if (Platform.OS !== "ios") return;
     let active = true;
@@ -440,7 +443,7 @@ function LayoutContent() {
             <ThemeProvider value={navigationTheme}>
               <StatusBar style={resolved === "light" ? "dark" : "light"} />
               <CallKeyboardContext.Provider value={call}>
-                <KeyboardAvoidingView enabled={call} behavior="padding" style={{ flex: 1 }}>
+                <CallKeyboardFrame call={call}>
                   <SplitFrame>
                     <Stack
                       screenLayout={({ navigation, options, children }) => (
@@ -675,7 +678,7 @@ function LayoutContent() {
                     <CallCard />
                     <VoicePlayerBar style={{ marginTop: 8, marginBottom: insets.bottom + 8 }} />
                   </ScrollView>
-                </KeyboardAvoidingView>
+                </CallKeyboardFrame>
               </CallKeyboardContext.Provider>
               <ComputerUpdateProgress />
               <MessageMenuHost />

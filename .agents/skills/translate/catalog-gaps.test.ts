@@ -39,6 +39,13 @@ msgid "**Inbox**\\n"
 msgstr ""
 `;
 
+const sourceTranslations = translationsOf(po);
+const explicitSource = `#. js-lingui-explicit-id
+msgctxt "billing"
+msgid "example-id"
+msgstr "Trial ends {day}"
+`;
+
 describe("catalog gaps", () => {
   it("lists only empty entries, keyed by context and id", () => {
     expect(listGaps(po).map((gap) => gap.key)).toEqual([
@@ -83,8 +90,10 @@ describe("catalog gaps", () => {
       'msgid "**Inbox**\\n"\n"- {count} new"\nmsgstr "**Posteingang**\\n"\n"- {count} neu"',
     );
     expect(filled).toContain('msgstr "**Heute**\\n"\n"- {count} neu"');
-    expect(findMismatches(filled)).toEqual([]);
-    expect(findMismatches(filled.replace('"- {count} neu"', '"- neu"'))).toHaveLength(1);
+    expect(findMismatches(filled, sourceTranslations)).toEqual([]);
+    expect(
+      findMismatches(filled.replace('"- {count} neu"', '"- neu"'), sourceTranslations),
+    ).toHaveLength(1);
   });
 
   it("writes every real translation back exactly as Lingui formats it", () => {
@@ -106,14 +115,30 @@ describe("catalog gaps", () => {
         "{count, plural, one {# Datei} other {# Dateien}}",
       "Open <0>{name}</0>": "{name} öffnen",
     });
-    expect(findMismatches(filled)).toHaveLength(2);
+    expect(findMismatches(filled, sourceTranslations)).toHaveLength(2);
     const { po: noCount } = applyTranslations(po, {
       "{0, plural, one {# file} other {# files}}": "{0, plural, one {eine Datei} other {Dateien}}",
     });
-    expect(findMismatches(noCount)).toHaveLength(1);
+    expect(findMismatches(noCount, sourceTranslations)).toHaveLength(1);
     const { po: good } = applyTranslations(po, {
       "{0, plural, one {# file} other {# files}}": "{0, plural, one {# Datei} other {# Dateien}}",
     });
-    expect(findMismatches(good)).toEqual([]);
+    expect(findMismatches(good, sourceTranslations)).toEqual([]);
+  });
+
+  it("checks an explicit id against the English source text", () => {
+    const translated = explicitSource.replace("Trial ends {day}", "Testphase endet am {day}");
+    expect(findMismatches(translated, translationsOf(explicitSource))).toEqual([]);
+  });
+
+  it("flags a missing placeholder in an explicit-id translation", () => {
+    const translated = explicitSource.replace("Trial ends {day}", "Testphase endet");
+    expect(findMismatches(translated, translationsOf(explicitSource))).toHaveLength(1);
+  });
+
+  it("reports an explicit id missing from the English catalog", () => {
+    expect(findMismatches(explicitSource, sourceTranslations)).toEqual([
+      '"explicit-id:billing\\u0004example-id" has no source text in the English catalog',
+    ]);
   });
 });

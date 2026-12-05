@@ -65,12 +65,34 @@ export function providerFailureText(message: unknown): string | undefined {
   return undefined;
 }
 
+function redactJwtText(message: string): string {
+  if (!message.includes("eyJ")) return message;
+  // Scan each run of token segments once. Trying a match at every "eyJ" inside a long
+  // segment repeatedly scans the same suffix when the separator is missing.
+  return message.replace(/[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*/g, (candidate) => {
+    if (!candidate.includes("eyJ") || !candidate.includes(".")) return candidate;
+    const segments = candidate.split(".");
+    const kept: string[] = [];
+    for (let index = 0; index < segments.length; index++) {
+      const segment = segments[index]!;
+      const start = index + 2 < segments.length ? segment.indexOf("eyJ") : -1;
+      if (start < 0 || start + 3 === segment.length) kept.push(segment);
+      else {
+        kept.push(`${segment.slice(0, start)}[redacted]`);
+        index += 2;
+      }
+    }
+    return kept.join(".");
+  });
+}
+
 export function sanitizeSensitiveText(message: string) {
-  return message
-    .replace(/sk-or-v1-[a-zA-Z0-9]+/g, "[redacted]")
-    .replace(/sk-[a-zA-Z0-9-]+/g, "[redacted]")
-    .replace(/Bearer\s+[^\s"',;&]+/gi, "Bearer [redacted]")
-    .replace(/eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/g, "[redacted]")
+  return redactJwtText(
+    message
+      .replace(/sk-or-v1-[a-zA-Z0-9]+/g, "[redacted]")
+      .replace(/sk-[a-zA-Z0-9-]+/g, "[redacted]")
+      .replace(/Bearer\s+[^\s"',;&]+/gi, "Bearer [redacted]"),
+  )
     .replace(/COMPOSIO_API_KEY[=:]?\s*\S+/gi, "COMPOSIO_API_KEY=[redacted]")
     .replace(
       /((?:api[_-]?key|access[_-]?token|password|secret)\s*[=:]\s*)[^\s"',;&]+/gi,

@@ -52,7 +52,8 @@ model_key="${OPENROUTER_API_KEY:-$(read_setting OPENROUTER_API_KEY)}"
 domain="$(tr '[:upper:]' '[:lower:]' <<<"$domain")"
 domain="${domain#https://}"
 domain="${domain%/}"
-if [[ -n "$domain" ]] && ! [[ "$domain" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]]; then
+# The last label is letters, or the ASCII form of an internationalized one.
+if [[ -n "$domain" ]] && ! [[ "$domain" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{0,58}[a-z0-9])$ ]]; then
   fail "--domain takes a hostname such as app.example.com, not '${domain}'."
 fi
 

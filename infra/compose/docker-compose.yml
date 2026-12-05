@@ -42,6 +42,7 @@ x-app-environment: &app-environment # Runtime
   AUTH_RATE_LIMIT_ENABLED:
   USER_DEVICES_ENABLED:
   RAKAZO_MESSAGE_USER_MAX_CHARS:
+  RAKAZO_BOT_MEMORY_MAX_KB:
   TEACH_RECORDING_TTL_MS:
   STUCK_WORK_NOTIFY_AFTER_MS:
   STUCK_WORK_EXPIRE_AFTER_MS:
@@ -95,8 +96,11 @@ x-app-environment: &app-environment # Runtime
   OTEL_EXPORTER_OTLP_HEADERS:
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
   OTEL_EXPORTER_OTLP_TRACES_HEADERS:
+  OTEL_EXPORTER_OTLP_PROTOCOL:
+  OTEL_EXPORTER_OTLP_TRACES_PROTOCOL:
   OTEL_SERVICE_NAME:
   OTEL_CAPTURE_CONTENT:
+  EXPERIMENTS:
   ANALYTICS_PROVIDER:
   ANALYTICS_HOST:
   ANALYTICS_KEY:
@@ -135,6 +139,7 @@ x-app-environment: &app-environment # Runtime
   RAKAZO_AUTO_REVIEW_MODEL:
   RAKAZO_AUTO_REVIEW_MIN_CONFIDENCE:
   RAKAZO_AUTO_REVIEW_TIMEOUT_MS:
+  RAKAZO_CREDENTIAL_PROVIDER_ORIGINS:
   RELEASE_WATCH_EVAL_MODEL:
   FISH_TTS_MODEL:
   FISH_ASR_MODEL:
@@ -250,9 +255,12 @@ x-app-environment: &app-environment # Runtime
   DAYTONA_SNAPSHOT:
   BOAT_API_KEY:
   BOAT_API_URL:
+  BOAT_OAUTH_CLIENT_ID:
+  BOAT_OAUTH_CLIENT_SECRET:
   BOXD_API_KEY:
   BOXD_ORG:
   INSTABOX_API_KEY:
+  DIGITALOCEAN_TOKEN:
   RAILWAY_API_TOKEN:
   RAILWAY_ENVIRONMENT_ID:
   RAILWAY_SANDBOX_REGION:
@@ -274,6 +282,11 @@ x-app-environment: &app-environment # Runtime
   INCUS_SANDBOX_CPU_LIMIT:
   INCUS_SANDBOX_MEMORY_LIMIT:
   INCUS_SANDBOX_PROCESS_LIMIT:
+  EXE_SANDBOX_KEY:
+  EXE_SANDBOX_TAG:
+  EXE_SANDBOX_COMPUTER_IMAGE:
+  EXE_SANDBOX_CPUS:
+  EXE_SANDBOX_MEMORY:
   CREATEOS_SANDBOX_API_KEY:
   CREATEOS_SANDBOX_BASE_URL:
   CREATEOS_SANDBOX_ROOTFS:
@@ -285,6 +298,8 @@ x-app-environment: &app-environment # Runtime
   CURSOR_API_KEY: ${CURSOR_API_KEY:-}
   # Tools and integrations
   WEB_PROVIDER:
+  WEB_SEARCH_API_KEY:
+  WEB_SEARCH_URL:
   KEENABLE_API_KEY:
   PARALLEL_API_KEY:
   COMPOSIO_API_KEY:
@@ -293,6 +308,7 @@ x-app-environment: &app-environment # Runtime
   PIPEDREAM_CLIENT_SECRET:
   PIPEDREAM_PROJECT_ID:
   PIPEDREAM_ENVIRONMENT:
+  DIGITALOCEAN_ACTION_GATEWAY_TOKEN:
   MCP_STDIO_ENABLED:
   MCP_STDIO_ALLOWED_COMMANDS:
   MCP_STDIO_INSTALL_TIMEOUT_MS:
@@ -392,6 +408,7 @@ services:
       DOCKER_SOCKET: /var/run/docker.sock
       RAKAZO_COMPUTER_IMAGE: rakazo/computer:local
       RAKAZO_COMPUTER_MEMORY: ${RAKAZO_COMPUTER_MEMORY:-2g}
+      RAKAZO_COMPUTER_SWAP: ${RAKAZO_COMPUTER_SWAP:-0}
       RAKAZO_COMPUTER_CPUS: ${RAKAZO_COMPUTER_CPUS:-2}
       RAKAZO_COMPUTER_PIDS_LIMIT: ${RAKAZO_COMPUTER_PIDS_LIMIT:-2048}
       SANDBOX_COMMAND_TIMEOUT_MS: ${SANDBOX_COMMAND_TIMEOUT_MS:-300000}
@@ -401,6 +418,7 @@ services:
       SANDBOX_SCREEN_NETWORK: isolated
       SANDBOX_COMPUTER_EGRESS: ${SANDBOX_COMPUTER_EGRESS:-auto}
       SANDBOX_COMPUTER_DNS: ${SANDBOX_COMPUTER_DNS:-}
+      SANDBOX_COMPUTER_SUBNETS: ${SANDBOX_COMPUTER_SUBNETS:-}
       SANDBOX_COMPUTER_MOUNTS: ${SANDBOX_COMPUTER_MOUNTS:-}
       SANDBOX_COMPUTER_GPU: ${SANDBOX_COMPUTER_GPU:-}
       SANDBOX_COMPUTER_COMPUTE_GPUS: ${SANDBOX_COMPUTER_COMPUTE_GPUS:-}
@@ -518,6 +536,7 @@ services:
       APPLE_PRIVATE_KEY_FILE: ${APPLE_PRIVATE_KEY_FILE:-}
       SCIM_BEARER_TOKEN: ${SCIM_BEARER_TOKEN:-}
       SIGNUPS_ENABLED:
+      RAKAZO_FIRST_ACCOUNT_SETUP:
       SIGNUP_ALLOWLIST:
       SCREEN_PROXY_SECRET: ${SCREEN_PROXY_SECRET:?Set SCREEN_PROXY_SECRET in .env}
       RAKAZO_DESKTOP_STACK_TOKEN:
@@ -526,7 +545,6 @@ services:
       SENTRY_BROWSER_DSN: ${SENTRY_BROWSER_DSN:-}
       PRIVACY_POLICY_URL:
       INBOUND_EMAIL_SECRET:
-      EXPERIMENTS:
       STRIPE_SECRET_KEY:
       STRIPE_WEBHOOK_SECRET:
       STRIPE_PRICE_ID:
@@ -648,9 +666,34 @@ services:
       api:
         condition: service_healthy
 
+  # Opt-in (COMPOSE_PROFILES=tailscale): a tailnet node that serves the web app over HTTPS to
+  # tailnet devices only, at https://<TAILSCALE_HOSTNAME>.<tailnet>.ts.net (docs/self-host-clients.md).
+  tailscale:
+    image: ${TAILSCALE_IMAGE:-tailscale/tailscale:v1.94.2@sha256:95e528798bebe75f39b10e74e7051cf51188ee615934f232ba7ad06a3390ffa1}
+    profiles: [tailscale]
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TS_AUTHKEY: ${TAILSCALE_AUTH_KEY:-}
+      TS_HOSTNAME: ${TAILSCALE_HOSTNAME:-rakazo}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_SERVE_CONFIG: /tmp/serve.json
+      RAKAZO_SERVE_CONFIG: '{"TCP": {"443": {"HTTPS": true}}, "Web": {"$${TS_CERT_DOMAIN}:443": {"Handlers": {"/": {"Proxy": "http://web:5173"}}}}}'
+    entrypoint:
+      - /bin/sh
+      - -c
+      - printf "%s" "$$RAKAZO_SERVE_CONFIG" > /tmp/serve.json && exec /usr/local/bin/containerboot
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+    depends_on:
+      - web
+
 volumes:
   ingress:
   tailscale-ingress-state:
+  tailscale-state:
   postgres:
   pgdata:
   webassets:

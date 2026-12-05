@@ -18,7 +18,7 @@ const SOURCE_LOCALE = "en";
 
 export type Gap = { key: string; msgctxt: string | null; msgid: string; notes: string[] };
 
-type Entry = Gap & { msgstr: string; msgstrAt: [number, number] };
+type Entry = Gap & { explicitId: boolean; msgstr: string; msgstrAt: [number, number] };
 
 // A field is its keyword line plus any quoted continuation lines, joined.
 function readField(block: string, keyword: string) {
@@ -38,12 +38,15 @@ function parseEntry(block: string): Entry | null {
   const str = readField(block, "msgstr");
   if (!id || !str || id.value === "") return null;
   const msgctxt = context?.value ?? null;
+  const notes = block.split("\n").filter((line) => line.startsWith("#.") || line.startsWith("#:"));
+  const explicitId = notes.includes("#. js-lingui-explicit-id");
   return {
     // An explicit-id message can share its text with a source-text one, so its key differs.
-    key: `${block.includes("#. js-lingui-explicit-id") ? "explicit-id:" : ""}${msgctxt ? `${msgctxt}\u0004` : ""}${id.value}`,
+    key: `${explicitId ? "explicit-id:" : ""}${msgctxt ? `${msgctxt}\u0004` : ""}${id.value}`,
     msgctxt,
     msgid: id.value,
-    notes: block.split("\n").filter((line) => line.startsWith("#.") || line.startsWith("#:")),
+    notes,
+    explicitId,
     msgstr: str.value,
     msgstrAt: str.at,
   };
@@ -102,19 +105,26 @@ function tokens(text: string) {
   return JSON.stringify([[...names].sort(), tags.sort()]);
 }
 
-// Returns one line per translation that drops or adds a placeholder or tag, or drops a plural `#`.
-export function findMismatches(po: string): string[] {
-  return po
-    .split("\n\n")
-    .map(parseEntry)
-    .filter((entry): entry is Entry => entry !== null && entry.msgstr !== "")
-    .filter(
-      ({ msgid, msgstr }) =>
-        tokens(msgid) !== tokens(msgstr) ||
-        (showsCount(msgid) && !showsCount(msgstr)) ||
-        msgstr.split("{").length !== msgstr.split("}").length,
-    )
-    .map(({ key, msgstr }) => `${JSON.stringify(key)} -> ${JSON.stringify(msgstr)}`);
+export function findMismatches(po: string, sourceTranslations: Readonly<Record<string, string>>) {
+  const mismatches: string[] = [];
+  for (const block of po.split("\n\n")) {
+    const entry = parseEntry(block);
+    if (!entry?.msgstr) continue;
+    const { explicitId, key, msgid, msgstr } = entry;
+    const source = explicitId ? sourceTranslations[key] : msgid;
+    if (source === undefined) {
+      mismatches.push(`${JSON.stringify(key)} has no source text in the English catalog`);
+      continue;
+    }
+    if (
+      tokens(source) !== tokens(msgstr) ||
+      (showsCount(source) && !showsCount(msgstr)) ||
+      msgstr.split("{").length !== msgstr.split("}").length
+    ) {
+      mismatches.push(`${JSON.stringify(key)} -> ${JSON.stringify(msgstr)}`);
+    }
+  }
+  return mismatches;
 }
 
 const catalogPath = (locale: string) => join(LOCALES_DIR, locale, "messages.po");
@@ -140,11 +150,12 @@ function main([command, ...args]: string[]) {
     return 0;
   }
   if (command === "check") {
+    const sourceTranslations = translationsOf(readFileSync(catalogPath(SOURCE_LOCALE), "utf8"));
     let failed = false;
     for (const locale of args.length ? args : targetLocales()) {
       const po = readFileSync(catalogPath(locale), "utf8");
       const gaps = listGaps(po).length;
-      const mismatches = findMismatches(po);
+      const mismatches = findMismatches(po, sourceTranslations);
       console.log(`${locale}: ${gaps} untranslated, ${mismatches.length} placeholder mismatches`);
       for (const line of mismatches) console.log(`  ${line}`);
       failed ||= gaps > 0 || mismatches.length > 0;

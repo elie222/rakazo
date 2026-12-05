@@ -8,11 +8,13 @@ export function PageNotice({
   detail,
   onRetry,
   onClose,
+  closeLabel,
 }: {
   title: string;
   detail: string;
   onRetry?: () => void;
   onClose?: () => void;
+  closeLabel?: string;
 }) {
   return (
     <div role="alert" className="absolute inset-0 grid place-items-center bg-card px-6 text-center">
@@ -28,7 +30,7 @@ export function PageNotice({
           ) : null}
           {onClose ? (
             <Button size="sm" variant="outline" onClick={onClose}>
-              <Trans>Back to chat</Trans>
+              {closeLabel ?? <Trans>Back to chat</Trans>}
             </Button>
           ) : null}
         </div>

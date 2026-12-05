@@ -24,6 +24,7 @@ import { startBackgroundHelper } from "../../tasks/background-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
   canPostLongTaskHeadsUp,
+  canPostUnwatchedUpdate,
   canPublishDurableProgress,
   flushProgress,
   publishInterimMessage,
@@ -103,6 +104,9 @@ async function savedCopies(
   paths: string[],
   owner: { botId: string; groupId?: string },
 ): Promise<{ error: string } | AttachmentBlock[]> {
+  if (ctx.computer.available === false) {
+    return { error: "no computer is configured for this bot. Nothing was sent." };
+  }
   const read: Array<{ path: string; bytes: Uint8Array }> = [];
   for (const path of paths) {
     const file = await readWorkspaceFile(ctx, call, path);
@@ -154,6 +158,9 @@ async function sharedFiles(
   call: ToolCall,
   paths: string[],
 ): Promise<{ error: string } | SentFiles> {
+  if (ctx.computer.available === false) {
+    return { error: "no computer is configured for this bot. Nothing was sent." };
+  }
   let computer: Awaited<ReturnType<typeof ctx.computer.get>>;
   try {
     computer = await ctx.computer.get("tool", call.name);
@@ -308,7 +315,8 @@ export const messagingTools: ToolHandlers = {
       !repeat &&
       ctx.replyMode === "chat" &&
       !canPublishDurableProgress(reply) &&
-      !canPostLongTaskHeadsUp(ctx)
+      !canPostLongTaskHeadsUp(ctx) &&
+      !canPostUnwatchedUpdate(ctx)
     ) {
       reply.workingNotes.length = 0;
       reply.lastDiscardedMidTurnNarration = text;

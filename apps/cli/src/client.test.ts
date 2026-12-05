@@ -26,6 +26,12 @@ describe("readEvents", () => {
       { event: "message", data: "[DONE]" },
     ]);
   });
+
+  it("ends the last event at EOF without a blank line and drops a cut-off line", async () => {
+    const events = [];
+    for await (const event of readEvents(streamOf('data: [DONE]\ndata: {"cho'))) events.push(event);
+    expect(events).toEqual([{ event: "message", data: "[DONE]" }]);
+  });
 });
 
 describe("createClient", () => {

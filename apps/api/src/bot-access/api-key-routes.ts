@@ -1,5 +1,9 @@
+import { MCP_SCOPE } from "@rakazo/auth/mcp-oauth-config";
 import type { ApiKey } from "@rakazo/contracts";
+import { API_KEYS_PAGE_PATH } from "@rakazo/contracts";
+import { mcpClientLabel } from "@rakazo/contracts/mcp-paths";
 import { ClientError } from "@rakazo/core";
+import { accountPreferencesChangesScope } from "@rakazo/db";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import type { RouterContext } from "../routes/context.js";
 
@@ -27,8 +31,50 @@ function apiKeyDto(row: {
 /** The account's API keys. They belong to the person, not the Space they are signed in to. */
 export function apiKeysRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
+  const notify = (userId: string) =>
+    deps.events.publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences");
   return {
+    mcpConsent: authed.mcpConsent.handler(async ({ context, input }) => {
+      if (!context.browserSessionCookie)
+        throw new ClientError("UNAUTHORIZED", "MCP consent requires a browser sign-in");
+      if (!deps.auth.api.oauth2Consent)
+        throw new ClientError("NOT_FOUND", "MCP sign-in is unavailable");
+      const { answerMcpConsent } = await import("@rakazo/auth/mcp-oauth");
+      const result = await answerMcpConsent(deps.auth, context.browserSessionCookie, input);
+      if (input.accept) await notify(context.actor.userId);
+      return result;
+    }),
+    mcpClients: {
+      list: authed.mcpClients.list.handler(async ({ context }) => {
+        const consents = await deps.prisma.oauthConsent.findMany({
+          where: { userId: context.actor.userId, scopes: { has: MCP_SCOPE } },
+          distinct: ["clientId"],
+          orderBy: { updatedAt: "desc" },
+          select: { clientId: true, client: { select: { redirectUris: true } } },
+        });
+        return consents.map(({ clientId, client }) => ({
+          id: clientId,
+          label: mcpClientLabel(client.redirectUris[0]),
+        }));
+      }),
+      disconnect: authed.mcpClients.disconnect.handler(async ({ context, input }) => {
+        const userId = context.actor.userId;
+        const where = { userId, clientId: input.id };
+        await deps.prisma.$transaction(async (tx) => {
+          const { count } = await tx.oauthConsent.deleteMany({ where });
+          if (!count) throw new ClientError("NOT_FOUND", "MCP client connection not found");
+          // Old refresh and access tokens must stay revoked if this client is approved again.
+          await tx.oauthRefreshToken.deleteMany({ where });
+          await tx.oauthAccessToken.deleteMany({ where });
+        });
+        await notify(userId);
+        return { ok: true as const };
+      }),
+    },
     apiKeys: {
+      settingsPage: authed.apiKeys.settingsPage.handler(() => ({
+        url: new URL(API_KEYS_PAGE_PATH, deps.env.webOrigin).href,
+      })),
       list: authed.apiKeys.list.handler(async ({ context }) => {
         const rows = await deps.prisma.apiKey.findMany({
           where: { referenceId: context.actor.userId },
@@ -46,6 +92,7 @@ export function apiKeysRoutes(ctx: RouterContext) {
         if (count >= MAX_API_KEYS_PER_ACCOUNT)
           throw new ClientError("CONFLICT", "Delete a key before adding another");
         const created = await deps.auth.createApiKey(context.actor.userId, input.name);
+        await notify(context.actor.userId);
         return {
           ...apiKeyDto({ ...created, createdAt: new Date(created.createdAt), lastRequest: null }),
           key: created.key,
@@ -56,6 +103,7 @@ export function apiKeysRoutes(ctx: RouterContext) {
           where: { id: input.id, referenceId: context.actor.userId },
         });
         if (count === 0) throw new ClientError("NOT_FOUND", "Not Found");
+        await notify(context.actor.userId);
         return { ok: true as const };
       }),
     },

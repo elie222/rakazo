@@ -1,4 +1,6 @@
 import type { BotAvatarSet } from "@rakazo/contracts";
+import type { GroupAvatarSlot } from "@rakazo/core";
+import { groupAvatarLayout } from "@rakazo/core";
 import { memo } from "react";
 import type { ViewStyle } from "react-native";
 import { StyleSheet, Text, View } from "react-native";
@@ -59,28 +61,23 @@ export const GroupAvatar = memo(function GroupAvatar({
     );
   }
 
-  const pair = members.length === 2;
-  const miniSize = Math.round(size * (pair ? 0.65 : 0.54));
-  const positions: ViewStyle[] = pair
-    ? [
-        { top: 0, left: 0 },
-        { right: 0, bottom: 0 },
-      ]
-    : [
-        { top: 0, left: (size - miniSize) / 2 },
-        { bottom: 0, left: 0 },
-        { right: 0, bottom: 0 },
-      ];
-  const visibleMembers = members.slice(0, pair || members.length === 3 ? members.length : 2);
+  const layout = groupAvatarLayout(members);
+  const miniSize = Math.round(size * layout.scale);
+  const place = (slot: GroupAvatarSlot): ViewStyle => ({
+    ...(slot.x === "end"
+      ? { right: 0 }
+      : { left: slot.x === "center" ? (size - miniSize) / 2 : 0 }),
+    ...(slot.y === "end" ? { bottom: 0 } : { top: 0 }),
+  });
 
   return (
     <View style={{ width: size, height: size, position: "relative" }}>
-      {visibleMembers.map((member, index) => (
+      {layout.shown.map(({ member, slot }, index) => (
         <View
           key={member.botId ?? index}
           style={{
             position: "absolute",
-            ...positions[index],
+            ...place(slot),
             zIndex: index + 1,
           }}
         >
@@ -93,7 +90,7 @@ export const GroupAvatar = memo(function GroupAvatar({
           />
         </View>
       ))}
-      {members.length > 3 ? (
+      {layout.more > 0 ? (
         <View
           style={{
             position: "absolute",
@@ -109,7 +106,7 @@ export const GroupAvatar = memo(function GroupAvatar({
           }}
         >
           <Text style={{ color: native.label, fontSize: 10, fontWeight: "600" }}>
-            +{members.length - 2}
+            +{layout.more}
           </Text>
         </View>
       ) : null}

@@ -20,6 +20,7 @@ import {
 import { fetchFresh } from "@rakazo/core/query";
 import { modelDisconnectWarning } from "@rakazo/i18n/model-disconnect";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { toast } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
@@ -108,7 +109,6 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     setError,
     setHeaderRows,
     setModelId,
-    setNotice,
     setProvider,
     setThinkingLevel,
     thinkingLevel,
@@ -388,7 +388,6 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     if (request.status === "incomplete") return;
     const { input, savingWithoutKey, activeModelId } = request;
     setError(null);
-    setNotice(null);
     setPending(settingsOnly ? "settings" : "connect");
     // Opening another connection while this saves leaves that form alone; field edits
     // in this form still adopt the connection the save creates.
@@ -412,7 +411,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
           credentialId: saved?.id,
         });
       // A fresh connection speaks for itself through the Active model row.
-      if (isOpenAiCompatible || savingWithoutKey) setNotice(t`Saved.`);
+      if (isOpenAiCompatible || savingWithoutKey) toast.success(t`Saved`);
     } catch (err) {
       if (stillSelected()) setError(connectionErrorText(err, t`Could not connect this provider`));
     } finally {
@@ -424,7 +423,6 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     if (!selected || !credential) return;
     cancelOAuthAttempt();
     setError(null);
-    setNotice(null);
     setPending("disconnect");
     try {
       await rpc.models.disconnect({ provider: selected.provider, credentialId: credential.id });
@@ -432,7 +430,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
       setApiKey("");
       setThinkingLevel(null);
       await refresh();
-      setNotice(t`Disconnected ${disconnectName}.`);
+      toast.success(t`Disconnected ${disconnectName}`);
     } catch (err) {
       setError(errorText(err, t`Could not disconnect this provider`));
     } finally {
@@ -447,7 +445,6 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
 
   function beginSelectedSubscriptionSignIn() {
     if (!selected) return;
-    setNotice(null);
     const intent = intentRef.current;
     oauthChoiceRef.current = {
       choice: { provider: selected.provider, modelId: selected.id },

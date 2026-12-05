@@ -145,11 +145,16 @@
     inset 0 0.5px 0 var(--glass-shine),
     0 0 0 0.5px var(--glass-edge),
     0 2px 8px var(--glass-drop);
-  &:where(:hover, [data-active], [aria-pressed="true"], [aria-expanded="true"]) {
+  /* An open menu tints its trigger; a toggled panel does not, since the panel shows it. */
+  &:where(:hover, [data-active], [aria-pressed="true"], [aria-haspopup][aria-expanded="true"]) {
     background-image: linear-gradient(var(--accent), var(--accent));
   }
   /* Hovering an open or pressed control deepens its tint, so the hover still shows. */
-  &:where(:hover):where([data-active], [aria-pressed="true"], [aria-expanded="true"]) {
+  &:where(:hover):where(
+      [data-active],
+      [aria-pressed="true"],
+      [aria-haspopup][aria-expanded="true"]
+    ) {
     background-image:
       linear-gradient(var(--accent), var(--accent)), linear-gradient(var(--accent), var(--accent));
   }

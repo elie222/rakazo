@@ -52,6 +52,8 @@ describe("current model compatibility", () => {
     ["amazon-bedrock", "us.openai.gpt-6.1-sol"],
     ["amazon-bedrock", "us.xai.grok-4.7"],
     ["amazon-bedrock", "us.zai.glm-5.3"],
+    ["zai", "glm-5.4"],
+    ["zai-coding-cn", "glm-5.4"],
   ])("ships %s/%s natively", (provider, id) => {
     expect(builtinModels().getModel(provider, id)).toBeDefined();
     expect(listPiCatalog().some((entry) => entry.provider === provider && entry.id === id)).toBe(
@@ -94,17 +96,23 @@ describe("current model compatibility", () => {
         ?.thinkingLevels,
     ).toEqual(levels);
   });
+  const allLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+  // Sonnet 5.5 always thinks, as on Anthropic's own API.
+  const alwaysThinking = allLevels.filter((level) => level !== "off");
   it.each([
-    ["us.anthropic.claude-sonnet-5-5", "us.anthropic.claude-sonnet-5"],
-    ["global.anthropic.claude-sonnet-5-5", "global.anthropic.claude-sonnet-5"],
-    ["us.openai.gpt-6.1-sol", "us.openai.gpt-6-astra"],
-  ])("lists Bedrock %s with the endpoint and efforts of %s", (id, baseId) => {
+    ["us.anthropic.claude-sonnet-5-5", "us.anthropic.claude-sonnet-5", alwaysThinking],
+    ["global.anthropic.claude-sonnet-5-5", "global.anthropic.claude-sonnet-5", alwaysThinking],
+    [
+      "us.openai.gpt-6.1-sol",
+      "us.openai.gpt-6-astra",
+      ["off", "minimal", "low", "medium", "high", "xhigh"],
+    ],
+  ])("lists Bedrock %s with the endpoint of %s and efforts %j", (id, baseId, levels) => {
     const catalog = listPiCatalog();
-    const levels = (modelId: string) =>
-      catalog.find((entry) => entry.provider === "amazon-bedrock" && entry.id === modelId)
-        ?.thinkingLevels;
-    expect(levels(id)).toBeDefined();
-    expect(levels(id)).toEqual(levels(baseId));
+    expect(
+      catalog.find((entry) => entry.provider === "amazon-bedrock" && entry.id === id)
+        ?.thinkingLevels,
+    ).toEqual(levels);
     const models = builtinModels();
     const model = models.getModel("amazon-bedrock", id);
     expect(model?.baseUrl).toBe(models.getModel("amazon-bedrock", baseId)?.baseUrl);
@@ -131,9 +139,6 @@ describe("current model compatibility", () => {
     const models = builtinModels();
     expect(models.getModel("amazon-bedrock", id)?.cost).toEqual(cost);
   });
-  const allLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
-  // Sonnet 5.5 always thinks, as on Anthropic's own API.
-  const alwaysThinking = allLevels.filter((level) => level !== "off");
   it.each([
     ["opencode", "claude-haiku-5-5", "claude-haiku-4-5", allLevels],
     ["opencode", "claude-sonnet-5-5", "claude-sonnet-5", alwaysThinking],

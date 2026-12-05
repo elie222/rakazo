@@ -1,6 +1,9 @@
 import type { PageVisibility } from "@rakazo/contracts";
+import { PAGE_LIST_MAX_LIMIT, PAGE_TITLE_MAX_LENGTH } from "@rakazo/contracts";
 import sharp from "sharp";
+import type { Mock } from "vitest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TOOL_RESULT_TEXT_LIMIT } from "../../runtime/pi/pi-runtime-limits.js";
 import type { RunContext } from "../assembly/run-context.js";
 
 const publishMessage = vi.fn();
@@ -75,6 +78,17 @@ describe("save_page", () => {
     expect(result).toMatchObject({ pageId: "page-1", version: 1, title: "Plan" });
     expect(result.error).toMatch(/saved, but its card could not be posted/);
     expect(result.error).toContain("[Plan](page:page-1)");
+  });
+
+  it("files a helper's new page under the group of the chat it works for", async () => {
+    const tx = { page: { create: vi.fn(async () => ({ id: "page-1", title: "Plan" })) } };
+    const ctx = context(tx);
+    // A helper runs on its own thread, which has no group.
+    Object.assign(ctx, { fleetRun: { groupId: "group-1" } });
+    await pageTools.save_page!(ctx, call({ title: "Plan", source: source("Plan") }));
+    expect(tx.page.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ groupId: "group-1" }),
+    });
   });
 
   it("signals the owner's page list even when the page is new", async () => {
@@ -196,6 +210,129 @@ describe("save_page", () => {
   });
 });
 
+describe("listing pages", () => {
+  function listing(rows: unknown[], groupId: string | null = null) {
+    const ctx = context({}) as RunContext;
+    const findMany = vi.fn(async (_query: unknown) => rows);
+    Object.assign(ctx.deps.prisma.page, { findMany });
+    Object.assign(ctx.thread, { groupId });
+    return { ctx, findMany };
+  }
+
+  it("lists only the bot's own pages, newest first and bounded, with what a save needs", async () => {
+    const { ctx, findMany } = listing([
+      { id: "page-2", title: "Deals", visibility: "link", updatedAt: new Date("2026-11-02") },
+      { id: "page-1", title: "Plan", visibility: "private", updatedAt: new Date("2026-11-01") },
+    ]);
+    const result = await pageTools.save_page!(ctx, call({ list: true }));
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { spaceId: "space-1", userId: "user-1", OR: [{ botId: "bot-1" }] },
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        take: PAGE_LIST_MAX_LIMIT + 1,
+      }),
+    );
+    expect(result).toEqual({
+      pages: [
+        {
+          pageId: "page-2",
+          title: "Deals",
+          updatedAt: "2026-11-02T00:00:00.000Z",
+          sharedByLink: true,
+        },
+        { pageId: "page-1", title: "Plan", updatedAt: "2026-11-01T00:00:00.000Z" },
+      ],
+    });
+    expect((ctx as { state: { tainted: boolean } }).state.tainted).toBe(true);
+  });
+
+  it("adds the group's pages in a group chat", async () => {
+    const { ctx, findMany } = listing([], "group-1");
+    await pageTools.save_page!(ctx, call({ list: true }));
+    expect(findMany.mock.calls[0]?.[0]).toMatchObject({
+      where: { OR: [{ botId: "bot-1" }, { groupId: "group-1" }] },
+    });
+  });
+
+  it("filters reachable pages by a literal title fragment", async () => {
+    const { ctx, findMany } = listing([]);
+    await pageTools.save_page!(ctx, call({ list: true, query: "  50% off  " }));
+    expect(findMany.mock.calls[0]?.[0]).toMatchObject({
+      where: { title: { contains: "50\\% off", mode: "insensitive" } },
+    });
+  });
+
+  it("returns the last listed page as the cursor when more pages match", async () => {
+    const { ctx } = listing(
+      Array.from({ length: PAGE_LIST_MAX_LIMIT + 1 }, (_, index) => ({
+        id: String(index),
+        title: "Plan",
+        visibility: "private",
+        updatedAt: new Date("2026-11-01"),
+      })),
+    );
+    const result = (await pageTools.save_page!(ctx, call({ list: true }))) as {
+      pages: unknown[];
+      nextCursor?: { pageId: string; updatedAt: string };
+    };
+    expect(result.pages).toHaveLength(PAGE_LIST_MAX_LIMIT);
+    expect(result.nextCursor).toEqual({
+      pageId: String(PAGE_LIST_MAX_LIMIT - 1),
+      updatedAt: "2026-11-01T00:00:00.000Z",
+    });
+  });
+
+  it("continues a title search after the cursor within the same access scope", async () => {
+    const { ctx, findMany } = listing([], "group-1");
+    const updatedAt = new Date("2026-11-01");
+    await pageTools.save_page!(
+      ctx,
+      call({
+        list: true,
+        query: "Plan",
+        cursor: { pageId: "page-1", updatedAt: updatedAt.toISOString() },
+      }),
+    );
+    expect(findMany.mock.calls[0]?.[0]).toMatchObject({
+      where: {
+        spaceId: "space-1",
+        userId: "user-1",
+        OR: [{ botId: "bot-1" }, { groupId: "group-1" }],
+        title: { contains: "Plan", mode: "insensitive" },
+        AND: { OR: [{ updatedAt: { lt: updatedAt } }, { updatedAt, id: { lt: "page-1" } }] },
+      },
+    });
+  });
+
+  it("keeps long escaped titles and their continuation cursor within the tool result budget", async () => {
+    const updatedAt = new Date("2026-11-01");
+    const { ctx } = listing(
+      Array.from({ length: PAGE_LIST_MAX_LIMIT }, (_, index) => ({
+        id: `page-${index}`,
+        title: '"'.repeat(PAGE_TITLE_MAX_LENGTH),
+        visibility: "private",
+        updatedAt,
+      })),
+    );
+    const result = (await pageTools.save_page!(ctx, call({ list: true }))) as {
+      pages: { pageId: string }[];
+      nextCursor?: { pageId: string; updatedAt: string };
+    };
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(TOOL_RESULT_TEXT_LIMIT);
+    expect(result.pages.length).toBeLessThan(PAGE_LIST_MAX_LIMIT);
+    expect(result.nextCursor).toEqual({
+      pageId: result.pages.at(-1)!.pageId,
+      updatedAt: updatedAt.toISOString(),
+    });
+  });
+
+  it("answers an empty list when the bot has no pages", async () => {
+    const { ctx } = listing([]);
+    expect(await pageTools.save_page!(ctx, call({ list: true }))).toEqual({ pages: [] });
+    expect((ctx as { state: { tainted: boolean } }).state.tainted).toBe(false);
+  });
+});
+
 describe("saving a shared page", () => {
   const edit = { find: "Hi", replace: "Hello" };
 
@@ -295,10 +432,14 @@ describe("saving a shared page", () => {
     expect(tx.page.updateMany).not.toHaveBeenCalled();
   });
 
-  it("does not hold a private page, a read, a new page, or any save under Never ask", async () => {
+  it("does not hold a private page, a read, a listing, a new page, or any save under Never ask", async () => {
     const cases = [
       [request({ pageId: "page-1", edits: [edit] }), context({}, { currentVersion: 1 })],
       [request({ pageId: "page-1" }), context({}, { currentVersion: 1, visibility: "link" })],
+      [
+        request({ list: true, pageId: "page-1", edits: [edit] }),
+        context({}, { currentVersion: 1, visibility: "link" }),
+      ],
       [request({ title: "New", source: source("New") }), context({})],
       [
         request({ pageId: "page-1", edits: [edit] }),
@@ -401,6 +542,30 @@ describe("saving a page's pictures", () => {
     });
     return ctx as never;
   }
+
+  it("lets a helper picture a page with a file from the group chat it works for", async () => {
+    const tx = {
+      page: { create: vi.fn(async () => ({ id: "page-1", title: "Trip", spaceId: "space-1" })) },
+      pageImage: {
+        findUnique: vi.fn(async () => null),
+        create: vi.fn(async () => ({ id: "image-1" })),
+      },
+      pageVersion: { updateMany: vi.fn() },
+    };
+    const ctx = withFiles(context(tx), { storageKey: "object:1" }, await png());
+    // A helper runs on its own thread, which has no group.
+    Object.assign(ctx, { fleetRun: { groupId: "group-1" } });
+    await pageTools.save_page!(
+      ctx,
+      call({ title: "Trip", source: pictured("hotel"), images: { hotel: "artifact-1" } }),
+    );
+    const { prisma } = (ctx as { deps: { prisma: { artifact: { findFirst: Mock } } } }).deps;
+    expect(prisma.artifact.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ OR: [{ botId: "bot-1" }, { groupId: "group-1" }] }),
+      }),
+    );
+  });
 
   it("keeps a chat file's picture with a new page under the name its source shows", async () => {
     const tx = {

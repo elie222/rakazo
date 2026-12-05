@@ -1290,6 +1290,20 @@ describe("computer screen", () => {
       expect(view.querySelector("iframe")).not.toBeNull();
     });
 
+    it("names the bot using the computer when a boot is refused as busy", async () => {
+      const view = await render();
+      status = { ...status, busyBotName: "Atlas" };
+      await act(async () =>
+        boots[0]?.reject(Object.assign(new Error("Computer is busy"), { code: "COMPUTER_BUSY" })),
+      );
+      await settle();
+
+      expect(view.textContent).toContain("Atlas is using it");
+      expect(view.textContent).not.toContain("Couldn't start the computer");
+      expect(view.textContent).not.toContain("Computer is busy");
+      expect(tryAgain(view)).toBeUndefined();
+    });
+
     it("keeps a failed boot's error and Try again through later status checks", async () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       try {

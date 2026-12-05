@@ -10,7 +10,9 @@ import type {
   ProviderHeaders,
 } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
-import { fetchPairedWithDispatcher } from "../../../network/undici-fetch.js";
+import type { Dispatcher } from "undici";
+import { createNodeFetchDispatcher } from "../../../network/proxy-dispatcher.js";
+import { fetchPairedWithDispatcher, isNodeFetch } from "../../../network/undici-fetch.js";
 import { codexComputeResidency } from "../models/pi-oauth.js";
 import {
   modelStreamIdleTimeoutMs,
@@ -186,20 +188,27 @@ function boundRetryableErrorBody(response: Response, idleTimeoutMs: number): Res
   });
 }
 
+let modelDispatcher: Dispatcher | undefined;
+
 function modelRequestFetch(
   fetchImpl: ModelsSimpleStreamOptions["fetch"],
   idleTimeoutMs: number,
   streamSignal: AbortSignal,
 ): NonNullable<ModelsSimpleStreamOptions["fetch"]> {
   return async (input, init) => {
-    // Compatible providers attach a package undici Agent after this wrapper is
-    // installed. Pair that dispatcher without replacing other providers' fetch.
+    // Compatible providers attach a package undici Agent after this wrapper is installed.
+    // A request bound for Node's own fetch gets one too: Node's global dispatcher gives each
+    // address of a connect only 250 ms. Pair that dispatcher; any other fetch is kept as is.
+    const viaNodeFetch =
+      !(init && "dispatcher" in init) && isNodeFetch(fetchImpl ?? globalThis.fetch);
+    if (viaNodeFetch) modelDispatcher ??= createNodeFetchDispatcher();
+    const request = viaNodeFetch ? { ...init, dispatcher: modelDispatcher } : init;
     const transport =
-      init && "dispatcher" in init
+      request && "dispatcher" in request
         ? fetchPairedWithDispatcher(fetchImpl)
         : (fetchImpl ?? globalThis.fetch);
     try {
-      return boundRetryableErrorBody(await transport(input, init), idleTimeoutMs);
+      return boundRetryableErrorBody(await transport(input, request), idleTimeoutMs);
     } catch (error) {
       const requestSignal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
       // The SDK's per-request timer aborts its fetch while the stream's signal is still live.
