@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import type { AgentRunRequest, AgentRuntime, AgentRuntimeEvent } from "@rakazo/adapter-kit";
 import { expect, it, vi } from "vitest";
 import { createTextRuntime } from "./runtime.js";
 import type { NativeTextSessionSnapshot, NativeTextSessionTurn } from "./text-session.js";
+import { NATIVE_TEXT_PROJECT } from "./text-session.js";
 
 function request(runId: string, apiKey: string): AgentRunRequest {
   return {
@@ -217,6 +218,9 @@ it("restores an exact native session in a fresh process without replaying app hi
   const addr = server.address();
   if (!addr || typeof addr === "string") throw new Error("Fixture listener is unavailable");
   let dropTranscript = false;
+  let omitUserText: string | undefined;
+  let fixtureSessionId: string | undefined;
+  const removedUserRecords: string[] = [];
   const spawned: Array<{ cwd: string | undefined; pid: number | undefined }> = [];
   const start: Parameters<typeof createTextRuntime>[0] = (options) => {
     const child = spawn(options.command, options.args, {
@@ -228,6 +232,19 @@ it("restores an exact native session in a fresh process without replaying app hi
     const cwd = options.cwd;
     if (dropTranscript && cwd) {
       child.once("exit", () => rmSync(join(cwd, "projects"), { recursive: true, force: true }));
+    }
+    if (cwd && fixtureSessionId && omitUserText) {
+      const path = join(cwd, "projects", NATIVE_TEXT_PROJECT, `${fixtureSessionId}.jsonl`);
+      const missing = omitUserText;
+      child.once("exit", () => {
+        const transcript = readFileSync(path, "utf8");
+        const remaining = transcript.split("\n").filter((line) => {
+          if (!line || JSON.parse(line).type !== "user" || !line.includes(missing)) return true;
+          removedUserRecords.push(missing);
+          return false;
+        });
+        writeFileSync(path, remaining.join("\n"), "utf8");
+      });
     }
     spawned.push({ cwd, pid: child.pid });
     return child;
@@ -348,6 +365,26 @@ it("restores an exact native session in a fresh process without replaying app hi
     expect(previous?.sessionId).not.toBe(snapshot.sessionId);
     expect(JSON.stringify(seen[2]?.body.messages)).not.toContain("lavender-checkpoint");
     expect(onCandidate).toHaveBeenCalledTimes(3);
+    fixtureSessionId = snapshot.sessionId;
+    const rejected: string[] = [];
+    for (const missing of ["Recall the checkpoint.", "lavender-checkpoint"]) {
+      omitUserText = missing;
+      try {
+        await collect(
+          createTextRuntime(start, { ...scope, mode: "resume", previous: snapshot }).run(second),
+        );
+      } catch (error) {
+        expect(error).toHaveProperty(
+          "message",
+          expect.stringContaining("No other runtime was used"),
+        );
+        rejected.push(missing);
+      }
+    }
+    expect(removedUserRecords).toEqual(["Recall the checkpoint.", "lavender-checkpoint"]);
+    expect(rejected).toEqual(removedUserRecords);
+    expect(onCandidate).toHaveBeenCalledTimes(3);
+    omitUserText = undefined;
     // Provider success alone is not a transcript receipt.
     dropTranscript = true;
     await expect(
@@ -355,7 +392,7 @@ it("restores an exact native session in a fresh process without replaying app hi
         createTextRuntime(start, { ...scope, mode: "resume", previous: snapshot }).run(second),
       ),
     ).rejects.toThrow("No other runtime was used");
-    expect(seen).toHaveLength(4);
+    expect(seen).toHaveLength(6);
     expect(onCandidate).toHaveBeenCalledTimes(3);
   } finally {
     server.closeAllConnections();

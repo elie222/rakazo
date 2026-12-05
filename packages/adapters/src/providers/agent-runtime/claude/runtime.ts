@@ -117,16 +117,15 @@ export function createTextRuntime(start: Spawn, sessionTurn?: NativeTextSessionT
           return child;
         };
         const callId = randomUUID();
+        const prompt = nativeTextPrompt(
+          request.prompt,
+          scope
+            ? []
+            : request.history.filter((entry) => entry.id !== request.sourceMessageId || !entry.id),
+          secrets,
+        );
         const session = query({
-          prompt: nativeTextPrompt(
-            request.prompt,
-            scope
-              ? []
-              : request.history.filter(
-                  (entry) => entry.id !== request.sourceMessageId || !entry.id,
-                ),
-            secrets,
-          ),
+          prompt,
           options: {
             cwd: scratch,
             env: {
@@ -243,12 +242,10 @@ export function createTextRuntime(start: Spawn, sessionTurn?: NativeTextSessionT
             scratch,
             scope,
             nativeSessionId,
-            assistantUuid,
+            { assistantUuid, prompt, previousTranscript: previous?.transcript },
             request.model.apiKey,
             secrets,
           );
-          if (previous?.transcript === snapshot.transcript)
-            throw new Error("Native session did not record the completed turn.");
           signal.throwIfAborted();
           sessionTurn.onCandidate(snapshot);
         }
