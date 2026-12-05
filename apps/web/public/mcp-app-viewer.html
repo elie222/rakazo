@@ -15,6 +15,7 @@
     if (!app || typeof app.head !== "string" || typeof app.body !== "string") return;
     documentId = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join("-");
     gesture = 0;
+    if (exact) up({ type: "rakazo-app:document", documentId });
     frame.srcdoc = app.head + guard() + app.body;
     clearTimeout(startupTimer);
     if (exact) {
