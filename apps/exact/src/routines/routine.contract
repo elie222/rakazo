@@ -1,4 +1,6 @@
 use Page, Reply, BotModel from "../shapes.contract"
+use ProviderStart from "../auth/shapes.contract"
+use openBrowser, BrowserResult from "@exact/in-app-browser"
 use BotEmail, ClaimedBotEmail from "../bots/shapes.contract"
 use RoutineTimezone, RoutineTiming, RoutineScheduleOptions, RoutineScheduleDraft, RoutineInterval, RoutineDraft, RoutineWatchDraft, RoutineEdit, RoutineInbound, RoutineKey from "./shapes.contract"
 use FieldFrame, FieldLabel, TextField from "../ui/fields.contract"
@@ -88,6 +90,8 @@ component RoutineForm
   mutation activeSaved as shape Reply refreshes edit
   mutation key as shape RoutineKey refreshes inbound then afterKey
   mutation requestedCode as shape Reply then afterCode
+  mutation keySignIn as shape ProviderStart then openKeySignIn
+  mutation keyBrowser as shape BrowserResult
   mutation claimed as shape ClaimedBotEmail
   derive claimedAddress = match claimed { case some(r) => r.address, case none => "" }
   derive email = claimedAddress == "" ? inbound.email : BotEmail(inbound.email, address=claimedAddress)
@@ -96,13 +100,14 @@ component RoutineForm
   derive claimError = match claimed { case some(r) => r.error, case none => "" }
   derive saveError = match saved { case some(r) => r.error, case none => "" }
   derive actionError = match ran { case some(r) => r.error, case none => "" } + match removed { case some(r) => r.error, case none => "" } + match activeSaved { case some(r) => r.error, case none => "" }
-  derive currentKeyScope = `${accountSessionRevision}:${routineWebhookSpace}:${botId}`
+  derive currentKeyScope = `${accountSessionRevision}:${routineWebhookSpace}:${botId}:${routineId}`
   derive keyActive = keyShown and keyScope == currentKeyScope
-  derive keyBusy = pending(key) or pending(requestedCode)
+  derive keyBusy = pending(key) or pending(requestedCode) or pending(keySignIn) or pending(keyBrowser)
   derive shownKey = match key { case some(k) => k, case none => RoutineKey(secret="", error="", confirmation="") }
   derive secret = keyActive and not keyBusy ? shownKey.secret : ""
   derive codeProblem = match requestedCode { case some(r) => r.error, case none => "" }
-  derive keyProblem = codeProblem != "" ? codeProblem : shownKey.error
+  derive signInProblem = match keySignIn { case some(r) => r.error, case none => "" }
+  derive keyProblem = signInProblem != "" ? signInProblem : (codeProblem != "" ? codeProblem : shownKey.error)
   derive proofLabel = confirmation == "password" ? "Password" : "Code"
   derive busy = pending(saved) or pending(removed) or pending(ran)
   derive events = d.webhook or d.github or d.message != "" or d.email != ""
@@ -208,7 +213,8 @@ component RoutineForm
       proof = ""
       codeSent = false
       requestedCode = none
-      send key = routineKey(botId, routineWebhookSpace, operation, "", "")
+      keySignIn = none
+      send key = routineKey(botId, routineWebhookSpace, operation, "", "", page.platform)
   action revealKey
     requestKey("reveal")
   action hideKey
@@ -228,8 +234,18 @@ component RoutineForm
   action confirmKey
     if keyActive and proof != "" and (confirmation == "password" or codeSent) and not keyBusy
       requestedCode = none
-      send key = routineKey(botId, routineWebhookSpace, keyOperation, confirmation, proof)
+      send key = routineKey(botId, routineWebhookSpace, keyOperation, confirmation, proof, page.platform)
       proof = ""
+  action signInForKey
+    if keyActive and confirmation == "sign-in" and not keyBusy
+      send keySignIn = startAccountIdentitySignIn(page.platform)
+  action openKeySignIn
+    if keyActive
+      match keySignIn
+        case some(result)
+          if result.url != ""
+            send keyBrowser = openBrowser(url=result.url)
+        case none
   action afterKey
     if keyActive
       if shownKey.confirmation != "" or shownKey.error == ""
@@ -386,6 +402,9 @@ component RoutineForm
                   if confirmation == "code"
                     SmallButton(label=(codeSent ? "Send another code" : "Send code"), height=36, inset=12, font="-exact-subheadline",
                       fill="transparent", busy=keyBusy, press=sendCode, testId="routine-key-send-code")
+                  if confirmation == "sign-in"
+                    SmallButton(label="Sign in again", height=36, inset=12, font="-exact-subheadline",
+                      fill="transparent", busy=keyBusy, press=signInForKey, testId="routine-key-sign-in")
               if keyActive and keyProblem != "" and not keyBusy
                 text keyProblem color="destructive" role="alert" font="-exact-footnote" testId="routine-key-error"
               if d.watch.on
