@@ -228,4 +228,65 @@ describe("searchMemoryEntries", () => {
       });
     });
   });
+
+  it("expands folded Other topic queries and avoids colliding with a real Other topic", () => {
+    const seed = [
+      ...["Finance", "Ops", "Compliance", "Admin", "Fleet"].flatMap((topic, idx) => [
+        makeEntry({ id: `top-${idx}-1`, topic, content: `${topic} rule 1` }),
+        makeEntry({ id: `top-${idx}-2`, topic, content: `${topic} rule 2` }),
+      ]),
+      makeEntry({ id: "tail-hr", topic: "HR", content: "Onboarding handbook" }),
+      makeEntry({ id: "tail-legal", topic: "Legal", content: "Sign MSA before dispatch" }),
+    ];
+
+    const folded = searchMemoryEntries(seed, {
+      spaceId: "space-1",
+      botId: "bot-1",
+      topic: "Other",
+    });
+    expect(folded.hits.map((hit) => hit.entry.id).sort()).toEqual(["tail-hr", "tail-legal"]);
+
+    const foldedWithQuery = searchMemoryEntries(seed, {
+      spaceId: "space-1",
+      botId: "bot-1",
+      topic: "Other",
+      query: "MSA",
+    });
+    expect(foldedWithQuery.hits[0]?.entry.id).toBe("tail-legal");
+
+    const withRealOther = [
+      ...["Finance", "Ops", "Compliance", "Admin"].flatMap((topic, idx) => [
+        makeEntry({ id: `other-top-${idx}-1`, topic, content: `${topic} rule 1` }),
+        makeEntry({ id: `other-top-${idx}-2`, topic, content: `${topic} rule 2` }),
+      ]),
+      makeEntry({ id: "real-other-1", topic: "Other", content: "Real other note 1" }),
+      makeEntry({ id: "real-other-2", topic: "Other", content: "Real other note 2" }),
+      makeEntry({ id: "real-other-3", topic: "Other", content: "Real other note 3" }),
+      makeEntry({ id: "tail-hr", topic: "HR", content: "Onboarding handbook" }),
+      makeEntry({ id: "tail-legal", topic: "Legal", content: "Sign MSA before dispatch" }),
+    ];
+    const dir = buildColdTopicDirectory(withRealOther);
+    expect(dir.coldTopics.some((item) => item.topic === "Other" && item.count === 3)).toBe(true);
+    expect(dir.coldTopics.some((item) => item.topic === "Other topics" && item.count === 2)).toBe(
+      true,
+    );
+
+    const realRes = searchMemoryEntries(withRealOther, {
+      spaceId: "space-1",
+      botId: "bot-1",
+      topic: "Other",
+    });
+    expect(realRes.hits.map((hit) => hit.entry.id).sort()).toEqual([
+      "real-other-1",
+      "real-other-2",
+      "real-other-3",
+    ]);
+
+    const overflowRes = searchMemoryEntries(withRealOther, {
+      spaceId: "space-1",
+      botId: "bot-1",
+      topic: "Other topics",
+    });
+    expect(overflowRes.hits.map((hit) => hit.entry.id).sort()).toEqual(["tail-hr", "tail-legal"]);
+  });
 });

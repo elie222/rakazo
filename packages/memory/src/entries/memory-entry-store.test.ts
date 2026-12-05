@@ -1,7 +1,7 @@
 import { MEMORY_ARCHIVE_PATH, MEMORY_INDEX_PATH, MEMORY_LOG_PATH } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { MAX_MEMORY_SEARCH_SCAN_ROWS, MemoryEntryStore } from "./memory-entry-store.js";
+import { MEMORY_SEARCH_BATCH_SIZE, MemoryEntryStore } from "./memory-entry-store.js";
 
 const ENCRYPTED_ENTRY_FIELDS = new Set(["content", "topic", "endsWhen"]);
 
@@ -76,6 +76,7 @@ function matchesWhere<T extends object>(row: T, where: Record<string, unknown> =
       if ("in" in obj && Array.isArray(obj.in)) {
         if (!obj.in.includes(val)) return false;
       }
+      if ("gt" in obj && !(String(val ?? "") > String(obj.gt ?? ""))) return false;
       continue;
     }
     if (val !== cond) return false;
@@ -1552,23 +1553,62 @@ describe("MemoryEntryStore.applyOperations, security locks & projections", () =>
       endsWhen: null,
     });
 
+    const totalRows = MEMORY_SEARCH_BATCH_SIZE + 25;
+    const bulkRows = [];
+    const topTopics = ["Operations", "Finance", "Compliance", "Fleet", "Support"];
+    for (let i = 1; i <= totalRows; i += 1) {
+      const isTail = i === totalRows;
+      const isHr = i === totalRows - 1;
+      const topic = isTail ? "Legal" : isHr ? "HR" : topTopics[(i - 1) % topTopics.length]!;
+      bulkRows.push({
+        id: `entry-${String(i).padStart(4, "0")}`,
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        scope: "bot",
+        tier: "cold",
+        shortId: `b${i + 10}`,
+        topic,
+        importance: isTail ? 20 : 80,
+        content: isTail
+          ? "Needlestick-99 archived low-importance compliance clause."
+          : isHr
+            ? "Folded HR rule across cursor page."
+            : `Bulk entry ${i}`,
+        createdAt: isTail ? new Date("2025-01-01T00:00:00Z") : new Date("2026-12-01T00:00:00Z"),
+        updatedAt: isTail ? new Date("2025-01-01T00:00:00Z") : new Date("2026-12-01T00:00:00Z"),
+      });
+    }
+    await db.prisma.memoryEntry.createMany({ data: bulkRows });
+
     const spy = vi.spyOn(db.prisma.memoryEntry, "findMany");
-    await store.searchEntries({
+    const tailRes = await store.searchEntries({
       spaceId: "space-1",
       botId: "bot-1",
-      query: "gateway",
+      query: "Needlestick-99",
     });
-    expect(spy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        take: MAX_MEMORY_SEARCH_SCAN_ROWS,
-        orderBy: [
-          { importance: "desc" },
-          { updatedAt: "desc" },
-          { createdAt: "desc" },
-          { id: "asc" },
-        ],
+    expect(tailRes.hits.map((hit) => hit.entry.shortId)).toEqual([`b${totalRows + 10}`]);
+    expect(tailRes.totalColdCount).toBe(totalRows);
+    const batchCalls = spy.mock.calls.filter(([arg]) => typeof arg?.take === "number");
+    expect(batchCalls.length).toBeGreaterThanOrEqual(2);
+    expect(batchCalls[0]?.[0]).toMatchObject({
+      take: MEMORY_SEARCH_BATCH_SIZE,
+      orderBy: [{ id: "asc" }],
+    });
+    expect(batchCalls[1]?.[0]).toMatchObject({
+      take: MEMORY_SEARCH_BATCH_SIZE,
+      orderBy: [{ id: "asc" }],
+      where: expect.objectContaining({
+        id: { gt: expect.any(String) },
       }),
-    );
+    });
+
+    const otherRes = await store.searchEntries({
+      spaceId: "space-1",
+      botId: "bot-1",
+      topic: "Other",
+    });
+    expect(otherRes.hits.map((hit) => hit.entry.topic).sort()).toEqual(["HR", "Legal"]);
   });
 
   it("syncDocumentToEntries reconciles same-millisecond edits when entriesSyncedAt was reset to null", async () => {

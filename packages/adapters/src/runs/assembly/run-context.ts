@@ -728,12 +728,11 @@ export function restoreTurnCheckpointEffects(
       ctx.state.resultOrigins = new Map(
         saved.resultOrigins.map(([id, origins]) => [String(id), new Set(origins.map(String))]),
       );
-    if (Array.isArray(saved.seenMemoryEntryIds)) {
-      ctx.state.seenMemoryEntryIds ??= new Set();
-      for (const id of saved.seenMemoryEntryIds) {
-        ctx.state.seenMemoryEntryIds.add(String(id));
-      }
-    }
+    // The restored system prompt carries the memory snapshot it was built from, not newly
+    // loaded hot entries. Checkpoints without a saved list fail closed so edits require search.
+    ctx.state.seenMemoryEntryIds = Array.isArray(saved.seenMemoryEntryIds)
+      ? new Set(saved.seenMemoryEntryIds.map(String))
+      : new Set();
     // A checkpoint that predates the flag cannot say, so it counts.
     ctx.state.markedOutsideContent = saved.markedOutsideContent !== false;
     restoreReply(ctx.state.reply, saved.reply, ctx.runId);

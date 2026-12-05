@@ -287,4 +287,33 @@ describe("parseMemoryDocument & renderMemoryDocument", () => {
       { topic: "Planning", content: "## Q3 goals stay private." },
     ]);
   });
+
+  it("preserves full human headings over 80 chars across parse and render while keeping explicit cap", () => {
+    const sharedPrefix =
+      "Regional Carrier Escalation & Customs Compliance Protocols for Northern Routes ";
+    expect(sharedPrefix.length).toBeGreaterThanOrEqual(79);
+    const topicA = `${sharedPrefix}Alpha`;
+    const topicB = `${sharedPrefix}Beta`;
+
+    const parsed = parseMemoryDocument(
+      [
+        "# Assistant",
+        "",
+        `## ${topicA}`,
+        "Call depot A.",
+        "",
+        `## ${topicB}`,
+        "Call depot B.",
+      ].join("\n"),
+    );
+
+    expect(parsed.entries.map((entry) => entry.topic)).toEqual([topicA, topicB]);
+    const rendered = renderMemoryDocument(parsed.entries, {
+      path: MEMORY_INDEX_PATH,
+      heading: parsed.heading,
+    });
+    expect(rendered).toContain(`## ${topicA}`);
+    expect(rendered).toContain(`## ${topicB}`);
+    expect(normalizeMemoryTopic(topicA, 80).length).toBeLessThanOrEqual(80);
+  });
 });

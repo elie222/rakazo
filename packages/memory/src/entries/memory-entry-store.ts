@@ -23,7 +23,7 @@ import {
   findExpiredEntries,
   partitionBotLogEntries,
 } from "./memory-entry-scoring.js";
-import { buildColdTopicDirectory, searchMemoryEntries } from "./memory-entry-search.js";
+import { buildColdTopicDirectory, createMemorySearchAccumulator } from "./memory-entry-search.js";
 import type {
   ApplyEntriesOptions,
   ApplyEntriesResult,
@@ -36,7 +36,7 @@ import type {
 } from "./types.js";
 
 const MAX_SHORT_ID_ATTEMPTS = 3;
-export const MAX_MEMORY_SEARCH_SCAN_ROWS = 2_000;
+export const MEMORY_SEARCH_BATCH_SIZE = 500;
 
 /**
  * Structured MemoryEntry persistence, bidirectional Markdown projection, lazy document sync,
@@ -427,6 +427,24 @@ export class MemoryEntryStore {
     });
   }
 
+  private async scanEntryBatches(
+    where: Prisma.MemoryEntryWhereInput,
+    onBatch: (records: MemoryEntryRecord[]) => void,
+  ): Promise<void> {
+    let lastId: string | undefined;
+    while (true) {
+      const rows = await this.prisma.memoryEntry.findMany({
+        where: lastId ? { ...where, id: { gt: lastId } } : where,
+        orderBy: [{ id: "asc" }],
+        take: MEMORY_SEARCH_BATCH_SIZE,
+      });
+      if (rows.length === 0) break;
+      onBatch(rows.map(toEntryRecord));
+      if (rows.length < MEMORY_SEARCH_BATCH_SIZE) break;
+      lastId = rows[rows.length - 1]!.id;
+    }
+  }
+
   /** Searches decrypted memory entries within the bot's Space & permission boundary. */
   async searchEntries(options: MemorySearchOptions): Promise<MemorySearchResponse> {
     const scope = options.scope ?? "all";
@@ -449,22 +467,23 @@ export class MemoryEntryStore {
               ],
             };
 
-    const rows = await this.prisma.memoryEntry.findMany({
-      where: {
-        spaceId: options.spaceId,
-        ...whereScope,
-        ...(options.includeSuperseded ? {} : { supersededById: null }),
-      },
-      orderBy: [
-        { importance: "desc" },
-        { updatedAt: "desc" },
-        { createdAt: "desc" },
-        { id: "asc" },
-      ],
-      take: MAX_MEMORY_SEARCH_SCAN_ROWS,
-    });
+    const baseWhere: Prisma.MemoryEntryWhereInput = {
+      spaceId: options.spaceId,
+      ...whereScope,
+      ...(options.includeSuperseded ? {} : { supersededById: null }),
+    };
 
-    return searchMemoryEntries(rows.map(toEntryRecord), options);
+    await loadSpaceContentKeys(this.prisma, options.spaceId);
+    const acc = createMemorySearchAccumulator(options);
+    await this.scanEntryBatches(baseWhere, (batch) => acc.addBatch(batch));
+
+    const overflowKeys = acc.needsOverflowTopicPass();
+    if (overflowKeys) {
+      acc.startOverflowPass(overflowKeys);
+      await this.scanEntryBatches(baseWhere, (batch) => acc.addOverflowBatch(batch));
+    }
+
+    return acc.finish();
   }
 
   /** Increments `hitCount` and updates `lastUsedAt` on non-encrypted scalar columns only. */

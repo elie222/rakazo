@@ -16,11 +16,15 @@ export function normalizeMemoryLine(value?: string | null): string {
     .trim();
 }
 
+export const MAX_BOT_MEMORY_TOPIC_LENGTH = 80;
+
 /** Collapses line breaks and repeated whitespace in a topic label, defaulting blank to `"General"`. */
-export function normalizeMemoryTopic(topic?: string | null, maxLength = 80): string {
+export function normalizeMemoryTopic(topic?: string | null, maxLength?: number): string {
   const cleaned = normalizeMemoryLine(topic);
   if (!cleaned) return DEFAULT_MEMORY_TOPIC;
-  return cleaned.length > maxLength ? cleaned.slice(0, maxLength).trimEnd() : cleaned;
+  return maxLength !== undefined && cleaned.length > maxLength
+    ? cleaned.slice(0, maxLength).trimEnd()
+    : cleaned;
 }
 
 export interface ParsedEntryLine {

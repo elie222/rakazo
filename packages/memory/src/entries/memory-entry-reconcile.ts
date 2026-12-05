@@ -2,6 +2,10 @@ import { MEMORY_ARCHIVE_PATH, MEMORY_INDEX_PATH, MEMORY_LOG_PATH } from "@rakazo
 import { unescapePromptData } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  REMEMBER_AMBIGUOUS_OLD_TEXT_ERROR,
+  REMEMBER_UNKNOWN_OLD_TEXT_ERROR,
+} from "./memory-entry.prompt.js";
+import {
   extractLeadingHeading,
   normalizedEntryContent,
   normalizedEntryKey,
@@ -267,14 +271,13 @@ export function resolveTargetByOldText(
     if (matches.length === 0) continue;
     if (matches.length === 1) return { entry: matches[0]! };
     return {
-      error: "old_text matches more than one entry. Use id or quote more of the entry.",
+      error: REMEMBER_AMBIGUOUS_OLD_TEXT_ERROR,
       closestEntries: matches.slice(0, 3).map((entry) => entry.content),
     };
   }
 
   return {
-    error:
-      "No entry matches old_text. Use id from memory or call search_memory to inspect entries.",
+    error: REMEMBER_UNKNOWN_OLD_TEXT_ERROR,
     closestEntries: closestMatchingContents(entries, cleanTarget),
   };
 }

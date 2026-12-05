@@ -9,6 +9,7 @@ import type {
 
 const DEFAULT_SEARCH_LIMIT = 20;
 const MAX_COLD_TOPICS_SHOWN = 5;
+const OVERFLOW_TOPIC_CANDIDATES = ["Other", "Other topics", "More cold topics"] as const;
 
 const EN_STOPWORDS = new Set([
   "the",
@@ -303,9 +304,77 @@ function topicMatchRank(entryTopic: string, requestedTopic: string): number {
   return 0;
 }
 
+interface BuiltColdTopicDirectory {
+  coldTopics: ColdTopicSummary[];
+  totalColdCount: number;
+  overflowLabel: string | null;
+  overflowTopicKeys: ReadonlySet<string>;
+}
+
+function topicKey(rawTopic: string): string {
+  return (rawTopic.trim() || DEFAULT_MEMORY_TOPIC).toLowerCase();
+}
+
+function pickOverflowLabel(existingLowerTopics: ReadonlySet<string>): string {
+  for (const candidate of OVERFLOW_TOPIC_CANDIDATES) {
+    if (!existingLowerTopics.has(candidate.toLowerCase())) {
+      return candidate;
+    }
+  }
+  let suffix = 2;
+  while (existingLowerTopics.has(`other topics (${suffix})`)) {
+    suffix += 1;
+  }
+  return `Other topics (${suffix})`;
+}
+
+function buildColdTopicDirectoryFromCounts(
+  counts: ReadonlyMap<string, number>,
+  totalColdCount: number,
+): BuiltColdTopicDirectory {
+  if (totalColdCount === 0 || counts.size === 0) {
+    return {
+      coldTopics: [],
+      totalColdCount: 0,
+      overflowLabel: null,
+      overflowTopicKeys: new Set(),
+    };
+  }
+
+  const sorted: ColdTopicSummary[] = [...counts.entries()]
+    .map(([topic, count]) => ({ topic, count }))
+    .sort((left, right) => {
+      if (right.count !== left.count) return right.count - left.count;
+      if (left.topic === right.topic) return 0;
+      return left.topic < right.topic ? -1 : 1;
+    });
+
+  if (sorted.length <= MAX_COLD_TOPICS_SHOWN) {
+    return {
+      coldTopics: sorted,
+      totalColdCount,
+      overflowLabel: null,
+      overflowTopicKeys: new Set(),
+    };
+  }
+
+  const top = sorted.slice(0, MAX_COLD_TOPICS_SHOWN);
+  const rest = sorted.slice(MAX_COLD_TOPICS_SHOWN);
+  const otherCount = rest.reduce((sum, item) => sum + item.count, 0);
+  const overflowLabel = pickOverflowLabel(new Set(sorted.map((item) => topicKey(item.topic))));
+  const overflowTopicKeys = new Set(rest.map((item) => topicKey(item.topic)));
+  return {
+    coldTopics: [...top, { topic: overflowLabel, count: otherCount }],
+    totalColdCount,
+    overflowLabel,
+    overflowTopicKeys,
+  };
+}
+
 /**
  * Builds the Cold memory topic directory (top 5 topics sorted by count DESC then topic ASC,
- * folding remaining topics into `Other (N)`). Returns an empty list when cold+archived count is 0.
+ * folding remaining topics under a non-colliding aggregate label such as `Other`).
+ * Returns an empty list when cold+archived count is 0.
  */
 export function buildColdTopicDirectory(entries: readonly MemoryEntryRecord[]): {
   coldTopics: ColdTopicSummary[];
@@ -322,27 +391,135 @@ export function buildColdTopicDirectory(entries: readonly MemoryEntryRecord[]): 
     counts.set(topic, (counts.get(topic) ?? 0) + 1);
   }
 
-  if (totalColdCount === 0) {
-    return { coldTopics: [], totalColdCount: 0 };
-  }
+  const built = buildColdTopicDirectoryFromCounts(counts, totalColdCount);
+  return { coldTopics: built.coldTopics, totalColdCount: built.totalColdCount };
+}
 
-  const sorted: ColdTopicSummary[] = [...counts.entries()]
-    .map(([topic, count]) => ({ topic, count }))
-    .sort((left, right) => {
-      if (right.count !== left.count) return right.count - left.count;
-      if (left.topic === right.topic) return 0;
-      return left.topic < right.topic ? -1 : 1;
-    });
+export interface MemorySearchAccumulator {
+  addBatch(entries: readonly MemoryEntryRecord[]): void;
+  needsOverflowTopicPass(): ReadonlySet<string> | null;
+  startOverflowPass(overflowKeys: ReadonlySet<string>): void;
+  addOverflowBatch(entries: readonly MemoryEntryRecord[]): void;
+  finish(): MemorySearchResponse;
+}
 
-  if (sorted.length <= MAX_COLD_TOPICS_SHOWN) {
-    return { coldTopics: sorted, totalColdCount };
-  }
+/**
+ * Stateful bounded-memory search accumulator supporting batched cursor scans, complete cold-topic
+ * tallying after decryption, top-K pruning per batch, and optional overflow-bucket recall.
+ */
+export function createMemorySearchAccumulator(
+  options: MemorySearchOptions,
+): MemorySearchAccumulator {
+  const limit = Math.max(1, options.limit ?? DEFAULT_SEARCH_LIMIT);
+  const topic = options.topic?.trim() ?? "";
+  const query = options.query?.trim() ?? "";
+  const topicLower = topic.toLowerCase();
+  const features = query ? extractQueryFeatures(query) : null;
 
-  const top = sorted.slice(0, MAX_COLD_TOPICS_SHOWN);
-  const otherCount = sorted.slice(MAX_COLD_TOPICS_SHOWN).reduce((sum, item) => sum + item.count, 0);
+  const counts = new Map<string, number>();
+  let totalColdCount = 0;
+  let matched: MemorySearchHit[] = [];
+  let supplemental: MemorySearchHit[] = [];
+  let directory: BuiltColdTopicDirectory | null = null;
+  let overflowKeys: ReadonlySet<string> | null = null;
+
+  const trimHits = (hits: MemorySearchHit[]) => {
+    if (hits.length === 0) return hits;
+    hits.sort(compareHitPriority);
+    return hits.length > limit ? hits.slice(0, limit) : hits;
+  };
+
+  const getDirectory = () => {
+    directory ??= buildColdTopicDirectoryFromCounts(counts, totalColdCount);
+    return directory;
+  };
+
   return {
-    coldTopics: [...top, { topic: "Other", count: otherCount }],
-    totalColdCount,
+    addBatch(entries) {
+      for (const entry of entries) {
+        if (!matchesScopePermission(entry, options)) continue;
+
+        if (entry.supersededById === null && (entry.tier === "cold" || entry.tier === "archived")) {
+          totalColdCount += 1;
+          const label = entry.topic.trim() || DEFAULT_MEMORY_TOPIC;
+          counts.set(label, (counts.get(label) ?? 0) + 1);
+        }
+
+        if (!topic && !query) continue;
+
+        if (topic && !query) {
+          const rank = topicMatchRank(entry.topic, topic);
+          if (rank > 0) matched.push(toHit(entry, rank));
+          continue;
+        }
+
+        if (!topic && features) {
+          const score = scoreEntryAgainstFeatures(entry, features);
+          if (score > 0) matched.push(toHit(entry, score));
+          continue;
+        }
+
+        if (features) {
+          const rank = topicMatchRank(entry.topic, topic);
+          if (rank <= 0) continue;
+          const queryScore = scoreEntryAgainstFeatures(entry, features);
+          if (queryScore > 0) {
+            matched.push(toHit(entry, queryScore + rank));
+          } else {
+            supplemental.push(toHit(entry, rank * 0.1));
+          }
+        }
+      }
+      matched = trimHits(matched);
+      supplemental = trimHits(supplemental);
+    },
+
+    needsOverflowTopicPass() {
+      if (!topic) return null;
+      const dir = getDirectory();
+      if (!dir.overflowLabel || topicLower !== dir.overflowLabel.toLowerCase()) {
+        return null;
+      }
+      return dir.overflowTopicKeys;
+    },
+
+    startOverflowPass(keys) {
+      overflowKeys = keys;
+      matched = [];
+      supplemental = [];
+    },
+
+    addOverflowBatch(entries) {
+      if (!overflowKeys) return;
+      for (const entry of entries) {
+        if (!matchesScopePermission(entry, options)) continue;
+        if (entry.supersededById !== null) continue;
+        if (entry.tier !== "cold" && entry.tier !== "archived") continue;
+        if (!overflowKeys.has(topicKey(entry.topic))) continue;
+
+        if (!features) {
+          matched.push(toHit(entry, 2));
+        } else {
+          const queryScore = scoreEntryAgainstFeatures(entry, features);
+          if (queryScore > 0) {
+            matched.push(toHit(entry, queryScore + 2));
+          } else {
+            supplemental.push(toHit(entry, 0.2));
+          }
+        }
+      }
+      matched = trimHits(matched);
+      supplemental = trimHits(supplemental);
+    },
+
+    finish() {
+      const dir = getDirectory();
+      return {
+        hits: [...matched, ...supplemental].slice(0, limit),
+        coldTopics: dir.coldTopics,
+        totalColdCount: dir.totalColdCount,
+      };
+    },
   };
 }
 
@@ -355,58 +532,12 @@ export function searchMemoryEntries(
   entries: readonly MemoryEntryRecord[],
   options: MemorySearchOptions,
 ): MemorySearchResponse {
-  const scoped = entries.filter((entry) => matchesScopePermission(entry, options));
-  const { coldTopics, totalColdCount } = buildColdTopicDirectory(scoped);
-  const limit = Math.max(1, options.limit ?? DEFAULT_SEARCH_LIMIT);
-  const topic = options.topic?.trim() ?? "";
-  const query = options.query?.trim() ?? "";
-
-  if (!topic && !query) {
-    return { hits: [], coldTopics, totalColdCount };
+  const acc = createMemorySearchAccumulator(options);
+  acc.addBatch(entries);
+  const overflowKeys = acc.needsOverflowTopicPass();
+  if (overflowKeys) {
+    acc.startOverflowPass(overflowKeys);
+    acc.addOverflowBatch(entries);
   }
-
-  if (topic && !query) {
-    const hits = scoped
-      .map((entry) => ({ entry, rank: topicMatchRank(entry.topic, topic) }))
-      .filter(({ rank }) => rank > 0)
-      .map(({ entry, rank }) => toHit(entry, rank))
-      .sort(compareHitPriority)
-      .slice(0, limit);
-    return { hits, coldTopics, totalColdCount };
-  }
-
-  const features = extractQueryFeatures(query);
-
-  if (!topic && query) {
-    const hits = scoped
-      .map((entry) => toHit(entry, scoreEntryAgainstFeatures(entry, features)))
-      .filter((hit) => hit.score > 0)
-      .sort(compareHitPriority)
-      .slice(0, limit);
-    return { hits, coldTopics, totalColdCount };
-  }
-
-  // Topic + query: in-topic query hits first, supplemented by remaining core rules in that topic.
-  const inTopic = scoped
-    .map((entry) => ({ entry, rank: topicMatchRank(entry.topic, topic) }))
-    .filter(({ rank }) => rank > 0);
-  const matched: MemorySearchHit[] = [];
-  const supplemental: MemorySearchHit[] = [];
-
-  for (const { entry, rank } of inTopic) {
-    const queryScore = scoreEntryAgainstFeatures(entry, features);
-    if (queryScore > 0) {
-      matched.push(toHit(entry, queryScore + rank));
-    } else {
-      supplemental.push(toHit(entry, rank * 0.1));
-    }
-  }
-
-  matched.sort(compareHitPriority);
-  supplemental.sort(compareHitPriority);
-  return {
-    hits: [...matched, ...supplemental].slice(0, limit),
-    coldTopics,
-    totalColdCount,
-  };
+  return acc.finish();
 }

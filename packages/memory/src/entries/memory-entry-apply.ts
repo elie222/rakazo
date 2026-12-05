@@ -2,7 +2,19 @@ import { MEMORY_ARCHIVE_PATH, MEMORY_INDEX_PATH, MEMORY_LOG_PATH } from "@rakazo
 import { byteLength, unescapePromptData } from "@rakazo/core";
 import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import {
+  rememberAddMissingContentError,
+  rememberCriticalOverflowError,
+  rememberEntryNotSeenError,
+  rememberMissingTargetError,
+  rememberOldTextFailureError,
+  rememberOperationPrefix,
+  rememberReplaceMissingContentError,
+  rememberSharedOwnershipError,
+  rememberUnknownIdError,
+} from "./memory-entry.prompt.js";
+import {
   extractLeadingHeading,
+  MAX_BOT_MEMORY_TOPIC_LENGTH,
   normalizedEntryKey,
   normalizeMemoryTopic,
   parseUntil,
@@ -139,17 +151,18 @@ export async function applyEntriesInTx(
   };
 
   for (const [index, operation] of options.operations.entries()) {
-    const prefix = options.operations.length > 1 ? `Operation ${index + 1}: ` : "";
+    const prefix = rememberOperationPrefix(index, options.operations.length);
 
     if (operation.action === "add") {
       const content = unescapePromptData(operation.content)
         .replace(/\r?\n+/g, " ")
         .trim();
       if (!content) {
-        return { ok: false, error: `${prefix}add needs content. Nothing was saved.` };
+        return { ok: false, error: rememberAddMissingContentError(prefix) };
       }
       const topic = normalizeMemoryTopic(
         operation.topic ? unescapePromptData(operation.topic) : undefined,
+        MAX_BOT_MEMORY_TOPIC_LENGTH,
       );
       const kind: MemoryEntryKind =
         options.scope === "user"
@@ -239,7 +252,7 @@ export async function applyEntriesInTx(
       if (!target) {
         return {
           ok: false,
-          error: `${prefix}No entry with id "${operation.id.trim()}". Call search_memory first. Nothing was saved.`,
+          error: rememberUnknownIdError(prefix, operation.id.trim()),
         };
       }
     } else if (operation.old_text?.trim()) {
@@ -248,7 +261,7 @@ export async function applyEntriesInTx(
       if ("error" in resolved) {
         return {
           ok: false,
-          error: `${prefix}${resolved.error} Nothing was saved.`,
+          error: rememberOldTextFailureError(prefix, resolved.error),
           closestEntries: resolved.closestEntries,
         };
       }
@@ -256,14 +269,14 @@ export async function applyEntriesInTx(
     } else {
       return {
         ok: false,
-        error: `${prefix}${operation.action} needs id or old_text. Nothing was saved.`,
+        error: rememberMissingTargetError(prefix, operation.action),
       };
     }
 
     if (!workingSeenIds.has(target.id)) {
       return {
         ok: false,
-        error: `${prefix}Entry ${target.shortId} is not in current context. Call search_memory first before modifying or removing it. Nothing was saved.`,
+        error: rememberEntryNotSeenError(prefix, target.shortId),
       };
     }
 
@@ -274,7 +287,7 @@ export async function applyEntriesInTx(
     ) {
       return {
         ok: false,
-        error: `${prefix}Cannot modify shared entry ${target.shortId}: it was written by another bot. Nothing was saved.`,
+        error: rememberSharedOwnershipError(prefix, target.shortId),
       };
     }
 
@@ -319,12 +332,12 @@ export async function applyEntriesInTx(
     if (!nextContent) {
       return {
         ok: false,
-        error: `${prefix}replace needs content. Use remove to drop an entry. Nothing was saved.`,
+        error: rememberReplaceMissingContentError(prefix),
       };
     }
 
     const nextTopic = operation.topic?.trim()
-      ? normalizeMemoryTopic(unescapePromptData(operation.topic))
+      ? normalizeMemoryTopic(unescapePromptData(operation.topic), MAX_BOT_MEMORY_TOPIC_LENGTH)
       : normalizeMemoryTopic(target.topic);
     const nextKind: MemoryEntryKind =
       options.scope === "user" ? "profile" : (operation.kind ?? target.kind);
@@ -402,7 +415,7 @@ export async function applyEntriesInTx(
       if (simulatedOverflow.bytes > effectiveCap) {
         return {
           ok: false,
-          error: `${docPath} critical entries exceed the ${effectiveCap}-byte hot memory limit; remove, merge, or lower the importance of entries in the same remember call. Nothing was saved.`,
+          error: rememberCriticalOverflowError(docPath, effectiveCap),
         };
       }
     }
