@@ -145,6 +145,34 @@ test "a saved MCP server shows how it stands, saves an edit and is deleted"
   expect tree missing "mcp-server"
   expect tree missing "owned-server-m1"
 
+test "stdio credential files can be edited without reading stored contents"
+  answer fetch "https://rakazo.test/rpc/mcp/servers/list" with 200 {"json":[{"id":"m1","spaceId":"s1","installId":null,"slug":"docs","name":"Docs","description":"","transport":"stdio","endpoint":null,"command":"fixture-server","hasArgs":false,"envKeys":[],"fileKeys":["KEEP_FILE","REMOVE_FILE"],"headerKeys":[],"hasSecret":true,"oauthStatus":"none","oauthClientId":null,"health":{"status":"ok","message":null,"code":null,"toolCount":null,"checkedAt":"2026-01-01T08:00:00.000Z"},"enabled":true,"verbatimResults":false,"revision":1,"allBots":true,"manageable":true,"createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T08:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/mcp/assignments/all" with 200 {"json": []}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  tap "owned-server-m1"
+  clock settle
+  clock data
+  expect tree missing "mcp-file-name-0"
+  tap "mcp-advanced"
+  expect text "mcp-file-name-0" == "KEEP_FILE"
+  expect text "mcp-file-contents-0" == ""
+  tap "mcp-file-remove-1"
+  tap "mcp-file-add"
+  type "mcp-file-name-2" "NEW_FILE"
+  type "mcp-file-contents-2" "fixture first line\nfixture second line"
+  answer fetch "https://rakazo.test/rpc/mcp/servers/update" with 200 {"json":{"id":"m1","spaceId":"s1","installId":null,"slug":"docs","name":"Docs","description":"","transport":"stdio","endpoint":null,"command":"fixture-server","hasArgs":false,"envKeys":[],"fileKeys":["KEEP_FILE","NEW_FILE"],"headerKeys":[],"hasSecret":true,"oauthStatus":"none","oauthClientId":null,"health":{"status":"ok","message":null,"code":null,"toolCount":null,"checkedAt":"2026-01-01T08:00:00.000Z"},"enabled":true,"verbatimResults":false,"revision":1,"allBots":true,"manageable":true,"createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T08:00:00.000Z"}}
+  tap "mcp-save"
+  clock data
+  expect tree missing "mcp-save-error"
+
 test "editing a server tool permission refreshes its rule without launching the server again"
   answer fetch "https://rakazo.test/rpc/mcp/servers/list" with 200 {"json": [{"id": "m1", "spaceId": "s1", "installId": null, "slug": "docs", "name": "Docs", "description": "", "transport": "streamable_http", "endpoint": "https://docs.rakazo.test/mcp", "command": null, "hasArgs": false, "envKeys": [], "fileKeys": [], "headerKeys": [], "hasSecret": false, "oauthStatus": "none", "oauthClientId": null, "health": {"status": "unknown", "message": null, "code": null, "toolCount": null, "checkedAt": null}, "enabled": true, "verbatimResults": false, "revision": 1, "allBots": true, "manageable": true, "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
   answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": []}

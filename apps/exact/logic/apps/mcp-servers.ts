@@ -1,5 +1,5 @@
 import type { McpServer, McpServerConfigInput } from "@rakazo/contracts";
-import { mcpServerConnection } from "@rakazo/contracts";
+import { McpStdioFilesSchema, mcpServerConnection } from "@rakazo/contracts";
 import type { McpServerAccess } from "@rakazo/core/app-catalog";
 import {
   deriveMcpSlug,
@@ -28,6 +28,7 @@ const NO_PAGE: Page = {
   endpoint: "",
   command: "",
   envKeys: [],
+  fileKeys: [],
   hasArgs: false,
   hasSecret: false,
   headerName: "Authorization",
@@ -64,6 +65,22 @@ function envOf(text: string): Record<string, string> {
   return env;
 }
 
+function filesOf(draft: Draft, env: Record<string, string>): Record<string, string> {
+  const entries: [string, string][] = [];
+  const names = new Set(Object.keys(env));
+  for (const file of draft.files) {
+    const name = file.name.trim();
+    if (!name && !file.contents) continue;
+    if (!ENV_NAME.test(name)) throw new Refusal("Enter an environment variable for each file.");
+    if (names.has(name)) throw new Refusal(`${name} is listed twice.`);
+    names.add(name);
+    entries.push([name, file.contents]);
+  }
+  const parsed = McpStdioFilesSchema.safeParse(Object.fromEntries(entries));
+  if (!parsed.success) throw new Refusal(parsed.error.issues[0].message);
+  return parsed.data;
+}
+
 /** The settings a draft saves. Blank secrets keep what `editing` stores. */
 function configOf(draft: Draft, editing: McpServer | null): McpServerConfigInput {
   const name = draft.name.trim();
@@ -86,12 +103,14 @@ function configOf(draft: Draft, editing: McpServer | null): McpServerConfigInput
     const command = draft.command.trim();
     if (!command) throw new Refusal("Add a stdio command.");
     if (client && !draft.issuer.trim()) throw new Refusal("Add the authorization server.");
+    const env = envOf(draft.env);
     return {
       ...base,
       transport: "stdio",
       command,
       args: draft.args.split(/\s+/).filter(Boolean),
-      env: envOf(draft.env),
+      env,
+      files: draft.filesEdited ? filesOf(draft, env) : undefined,
       oauthClient: client ? { ...client, authorizationServer: draft.issuer.trim() } : undefined,
     };
   }
@@ -131,6 +150,7 @@ function settingsChanged(draft: Draft, server: McpServer): boolean {
     draft.command.trim() !== (server.command ?? "") ||
     Boolean(draft.args.trim()) ||
     draft.env.trim() !== server.envKeys.map((key) => `${key}=`).join("\n") ||
+    (draft.transport === "stdio" && draft.filesEdited) ||
     Boolean(draft.token.trim()) ||
     Boolean(draft.headerValue.trim()) ||
     (draft.headerName.trim() || "Authorization") !== (server.headerKeys[0] ?? "Authorization") ||
@@ -188,6 +208,7 @@ export const mcpServerSources: Pick<
       endpoint: server.endpoint ?? "",
       command: server.command ?? "",
       envKeys: [...server.envKeys],
+      fileKeys: server.fileKeys ?? [],
       hasArgs: server.hasArgs,
       hasSecret: server.hasSecret,
       headerName: server.headerKeys[0] ?? "Authorization",
