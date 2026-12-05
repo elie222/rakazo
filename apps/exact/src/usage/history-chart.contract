@@ -8,7 +8,7 @@ component UsageHistoryChart
   state selected = ""
   state showValues = false
   resource viewport = exactViewport() as shape Viewport
-  derive touchPicker = (viewport.pointer == "coarse" or viewport.width < 640) and points.length * 48 > viewport.width - 64
+  derive touchPicker = viewport.pointer == "coarse" or viewport.width < 640
   derive current = match first(points.filter(point => point.line.key == selected)) { case some(point) => point.line, case none => match first(points.slice(-1)) { case some(point) => point.line, case none => UsageLine(key="", label="", detail="", count="", cost="") } }
   action choose(key: string)
     selected = key
