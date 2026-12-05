@@ -774,9 +774,14 @@ export const areas = [
           "(settings)/organization/models",
           "new-organization",
         ],
-        exact: ["pane:organization", "route:newOrganization", "src/organizations/models.contract"],
+        exact: [
+          "pane:organization",
+          "route:newOrganization",
+          "src/organizations/models.contract",
+          "src/organizations/shared-logins.contract",
+        ],
         status: "partial",
-        gap: "Organization model connections can be managed and selected. Members can switch organizations from the Space menu. Shared logins and activity history remain.",
+        gap: "Organization model connections can be managed and selected. Members can switch organizations from the Space menu, and owners and admins can manage shared logins. Activity history remains.",
       },
       {
         id: "admin",
