@@ -127,6 +127,21 @@ export const ComputerProviderUpdateSchema = z.object({
   values: z.record(z.string().max(64), z.string().trim().max(4096)).default({}),
 });
 export type ComputerProviderUpdate = z.infer<typeof ComputerProviderUpdateSchema>;
+
+/** Messages authored by the server before it accepts a computer connection. */
+export const computerProviderProblems = {
+  unknownProvider: "Unknown computer provider",
+  verificationFailed: "Could not verify computer settings",
+  accountSettingsUnavailable: "This deployment cannot use account computer settings",
+} as const;
+
+const safeComputerProviderProblems = new Set<string>(Object.values(computerProviderProblems));
+
+export function safeComputerProviderProblem(message: string): string {
+  return safeComputerProviderProblems.has(message)
+    ? message
+    : "Could not save the computer provider.";
+}
 /** The web page a computer provider sends a sign-in back to: its registered redirect URI. */
 export const COMPUTER_SIGN_IN_CALLBACK_PATH = "/computers/sign-in/callback";
 export const ComputerSignInCompleteSchema = z.object({
