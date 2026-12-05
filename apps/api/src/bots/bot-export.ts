@@ -42,7 +42,7 @@ type ExportedBot = Awaited<ReturnType<ReturnType<typeof createRepos>["getBot"]>>
 class BotExportTooLargeError extends Error {}
 
 /** Bots a check pass found too large to export, by name, for the person to untick. */
-export class BotsNotExportedError extends ClientError {
+class BotsNotExportedError extends ClientError {
   constructor(readonly tooLarge: string[]) {
     super("UNPROCESSABLE_CONTENT", "Too large to export", "not_exported", {
       details: { tooLarge },
