@@ -3,6 +3,7 @@ import type { PageComment, PageReview, PageSectionAnchor } from "@rakazo/contrac
 import type { PageCommentSubmission } from "@rakazo/core";
 import {
   ensureAiDataConsent,
+  pageCanAskAll,
   pageCommentActions,
   pageCommentSubmission,
   pageSectionChoices,
@@ -29,6 +30,7 @@ import { errorText } from "../../lib/query/user-error";
 type CommentAction =
   | { kind: "resolve"; id: string; resolved: boolean }
   | { kind: "ask"; id: string; retryOf?: string }
+  | { kind: "askAll" }
   | ({ kind: "add" } & PageCommentSubmission);
 
 export function PageReviewComments({
@@ -67,18 +69,18 @@ export function PageReviewComments({
       const pageId = page.id;
       if (action.kind === "resolve")
         return rpc.pageReviews.resolve({ pageId, commentId: action.id, resolved: action.resolved });
-      if (action.kind === "ask") {
+      if (action.kind === "ask" || action.kind === "askAll") {
         await ensureAiDataConsent({
           uses: ["model"],
           status: () => rpc.aiConsent.status({ pageId, uses: ["model"] }),
           prompt: promptDataConsent,
           allow: (input) => rpc.aiConsent.allow({ ...input, pageId }),
         });
-        return rpc.pageReviews.askRevision({
-          pageId,
-          commentId: action.id,
-          retryOf: action.retryOf,
-        });
+        return rpc.pageReviews.askRevision(
+          action.kind === "askAll"
+            ? { pageId, all: true }
+            : { pageId, commentId: action.id, retryOf: action.retryOf },
+        );
       }
       await rpc.pageReviews.comment({
         pageId,
@@ -157,6 +159,16 @@ export function PageReviewComments({
         </p>
       ) : null}
       {comments.isPending ? <Spinner /> : null}
+      {current && pageCanAskAll(page, rows) ? (
+        <Button
+          variant="outline"
+          className="self-start"
+          disabled={save.pending}
+          onClick={() => save.run({ kind: "askAll" })}
+        >
+          <Trans>Ask bot to revise all</Trans>
+        </Button>
+      ) : null}
       {rows.length ? (
         <ul className="divide-y border-t border-border">
           {rows.map((comment) => {

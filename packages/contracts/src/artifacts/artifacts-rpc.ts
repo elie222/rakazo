@@ -136,7 +136,13 @@ export const artifactsRpc = {
       .input(PageAccessInput.extend({ commentId: Id, resolved: z.boolean() }))
       .output(z.object({ ok: z.literal(true) })),
     askRevision: oc
-      .input(PageAccessInput.extend({ commentId: Id, retryOf: Id.optional() }))
+      .input(
+        z.union([
+          PageAccessInput.extend({ commentId: Id, retryOf: Id.optional() }),
+          // One draft for every open comment the caller could ask about one at a time.
+          PageAccessInput.extend({ all: z.literal(true) }),
+        ]),
+      )
       .output(z.object({ ok: z.literal(true) })),
     draft: oc
       .input(PageAccessInput.extend({ requestId: Id }))

@@ -2,7 +2,12 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { PageComment, PageReview, PageSectionAnchor } from "@rakazo/contracts";
 import type { PageCommentSubmission } from "@rakazo/core";
-import { pageCommentActions, pageCommentSubmission, pageSectionChoices } from "@rakazo/core";
+import {
+  pageCanAskAll,
+  pageCommentActions,
+  pageCommentSubmission,
+  pageSectionChoices,
+} from "@rakazo/core";
 import { pageCommentStatusLabel } from "@rakazo/i18n/page-review";
 import { useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
@@ -21,6 +26,7 @@ import { ACCOUNT_SETTINGS } from "../query/settings-target";
 type CommentAction =
   | { kind: "resolve"; id: string; resolved: boolean }
   | { kind: "ask"; id: string; retryOf?: string }
+  | { kind: "askAll" }
   | ({ kind: "add" } & PageCommentSubmission);
 
 export function PageReviewComments({
@@ -56,6 +62,7 @@ export function PageReviewComments({
   const save = useSave({
     target: ACCOUNT_SETTINGS,
     save: async (action: CommentAction, send) => {
+      if (action.kind === "askAll") return send("pageReviews/askRevision", { pageId, all: true });
       if (action.kind === "ask")
         return send("pageReviews/askRevision", {
           pageId,
@@ -151,6 +158,15 @@ export function PageReviewComments({
           <SettingsRow title={t`Back to latest`} onPress={onLatest} />
         </SettingsGroup>
       )}
+      {current && !cursor && pageCanAskAll(page, rows) ? (
+        <SettingsGroup>
+          <SettingsRow
+            title={t`Ask bot to revise all`}
+            disabled={save.pending}
+            onPress={() => save.run({ kind: "askAll" })}
+          />
+        </SettingsGroup>
+      ) : null}
       {failure ? (
         <Text accessibilityRole="alert" style={[styles.notice, { color: tokens.destructive }]}>
           {errorText(failure)}
