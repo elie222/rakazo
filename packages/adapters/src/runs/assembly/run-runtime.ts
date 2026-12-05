@@ -409,6 +409,7 @@ export function createRunRuntime(
     userCloudAgents: connectors.userCloudAgents,
     paymentWallet: deps.paymentWallet,
     mediaGeneration: deps.mediaGeneration,
+    phoneCalls: deps.phoneCalls,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
     lifecycleEmail,
     meetingWork,

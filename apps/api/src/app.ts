@@ -158,6 +158,7 @@ import { mountMeetingWebhook } from "./meetings/meeting-routes.js";
 import { startMessagingRuntime } from "./messaging/messaging-runtime.js";
 import { settleWithTimeout } from "./messaging/team-chat-startup.js";
 import { recordSignInEnded } from "./models/model-connect-analytics.js";
+import { apiPhoneCalls } from "./phone-calls/app-phone-calls.js";
 import type { RouterDeps } from "./router.js";
 import { createRouter, routerEnv } from "./router.js";
 import { handleHttpError } from "./rpc-errors.js";
@@ -537,9 +538,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       url: env.sandboxOptions.hostComputerUrl,
       token: env.sandboxOptions.hostComputerToken,
     });
+  const phoneCalls = await apiPhoneCalls({ ...foundation, jobs, notifications, env });
   const { runtime, executor, jobHandlers, messagingDelivery, teamChat, pageRevisions } =
     createRunRuntime(runtimeEnv, connectors, {
       billingEnabled: modelCreditsEnabled,
+      phoneCalls: phoneCalls.service,
       analytics,
       mediaGeneration,
       meetingWork: meetingProvider && meetings.work.bind(meetings),
@@ -666,6 +669,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       enabled: (spaceId) => meetings.enabled(spaceId),
     });
   const routerDeps: RouterDeps = {
+    phoneCalls: phoneCalls.service,
     organizationLoginBrowser: await organizationLoginBrowser(env.encryptionKey),
     // The server's own screen is independent of a routine's paired-computer approval.
     userDevices: userDevicesOverride ?? userDevices,
@@ -873,6 +877,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     sessionActor,
   );
   if (meetingProvider) mountMeetingWebhook(app, meetings);
+  phoneCalls.mount(app);
   meetingMedia?.mount(app);
   if (meetingCalendar) mountMeetingCalendarHttp(app, meetingCalendar, sessionActor);
   mountWebhookHttpRoutes(app, { prisma, secrets, events, jobs });
@@ -953,7 +958,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     runtime,
     awaitIdle: inMemoryJobs ? () => inMemoryJobs.awaitIdle() : undefined,
     backgroundFailures: inMemoryJobs ? () => inMemoryJobs.failureCounts() : undefined,
-    handleUpgrade: userDeviceHub?.handleUpgrade,
+    ...phoneCalls.upgrades(userDeviceHub),
     stop: (options = {}) => {
       if (!options.letRunsFinish) runDrain.end();
       stopped ??= (async () => {
@@ -963,6 +968,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         shutdown.abort();
         // Aborted runs hand themselves back while realtime is still open to announce them.
         const runsStopped = runs?.stop();
+        await phoneCalls.drain();
         // The next release polls for chat messages now; replies from turns still running send.
         await messagingRuntime?.stopReceiving();
         await options.connectionsClosed;

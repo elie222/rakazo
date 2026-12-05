@@ -337,6 +337,13 @@ function blockHistoryText(block: MessageBlock): string {
     }[block.status];
     return `[you called the user about: ${block.reason}; ${outcome}]${block.status === "answered" ? `\n${block.opening}` : ""}`;
   }
+  // What the call reached stays out of history: its outcome and transcript are the far end's
+  // words, read on demand through read_phone_call so they taint the run that reads them.
+  if (block.kind === "phone_call") {
+    const state =
+      block.status === "ended" ? `ended (${block.endReason ?? "completed"})` : block.status;
+    return `[you phoned ${block.toLabel} about: ${block.goal}; call ${block.callId} ${state}]`;
+  }
   // Whether the person answered a tool's question, never what was asked or sent: the question
   // is the server's own text and the answer went to the server.
   if (block.kind === "tool_question") {

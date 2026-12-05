@@ -11,6 +11,8 @@ export const INBOUND_DELIVERY_ROUTES = {
   "ALL /api/v1/messaging/webhook/:provider": "the platform's signature, checked by its adapter",
   "POST /api/v1/phone/webhook": "the platform's signature, checked by its adapter",
   "POST /api/v1/billing/webhook": "the billing provider's signature, checked by its adapter",
+  "POST /api/phone-calls/events": "the telephony provider's signature over the URL and body",
+  "POST /api/phone-calls/inbound": "the telephony provider's signature over the URL and body",
 } as const satisfies Readonly<Record<string, string>>;
 
 /**
