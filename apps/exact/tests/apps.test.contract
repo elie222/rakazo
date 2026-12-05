@@ -338,3 +338,28 @@ test "a search with no app found offers the public MCP directory, which connects
   clock settle
   clock data
   expect tree has "owned-source-k4"
+
+test "moving a tool source out of this Space returns to the catalog" on web
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json": [{"id": "k1", "kind": "api", "name": "Orders", "source": "https://orders.rakazo.test/openapi.json", "version": null, "digest": null, "secretConfigured": false, "config": {}, "createdAt": "2026-01-01T08:00:00.000Z", "availability": {"allSpaces": true, "spaceIds": ["s1"]}}]}
+  answer fetch "https://rakazo.test/rpc/availability/set" with 200 {"json": {"allSpaces": false, "spaceIds": ["s2"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  tap "owned-source-k1"
+  clock data
+  clock settle
+  expect text "tool-source-spaces" == "All spaces"
+  tap "tool-source-spaces"
+  tap "tool-source-all-spaces"
+  tap "tool-source-space-s1"
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json": []}
+  tap "tool-source-space-save"
+  clock data
+  clock settle
+  expect tree missing "tool-source"
+  expect tree missing "owned-source-k1"

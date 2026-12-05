@@ -583,7 +583,7 @@ export const areas = [
         mobile: ["(settings)/integrations", "(settings)/integration-setup"],
         exact: ["route:apps"],
         status: "partial",
-        gap: "No integration provider setup form, featured app tiles, plugin categories or links to chat from an app.",
+        gap: "Personal MCP servers and connected apps work. Featured app tiles, plugin categories and links to chat from an app remain.",
       },
       {
         id: "tool-servers",
@@ -592,7 +592,7 @@ export const areas = [
         mobile: ["(settings)/mcp-server", "(settings)/plugin", "(settings)/tool-source"],
         exact: ["route:apps", "route:appMcpServer"],
         status: "partial",
-        gap: "Exact edits individual MCP server tool permissions. An MCP sign-in finishes on the web callback, so it needs a browser signed in to the web app. No plugin install for the organization, choosing the Spaces a source or plugin reaches, or credential files for a stdio server.",
+        gap: "Exact edits individual MCP server tool permissions. An MCP sign-in finishes on the web callback, so it needs a browser signed in to the web app. No plugin install for the organization, choosing the Spaces a plugin reaches, or credential files for a stdio server.",
       },
       {
         id: "skills",

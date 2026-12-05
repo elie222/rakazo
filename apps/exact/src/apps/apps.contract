@@ -180,9 +180,12 @@ component AppsScreen
     else
       closeView()
   action ownedGone
+    sourceAvailabilityChanged(false)
+  action sourceAvailabilityChanged(availableHere: bool)
     ownedChanged = ownedChanged + 1
     changed()
-    closeView()
+    if not availableHere
+      closeView()
   action watchServer
     watchingServer = subject
   action stopWatching
@@ -265,7 +268,7 @@ component AppsScreen
           watching=(watchingServer != "" and watchingServer == subject), added=serverAdded, signingIn=watchServer,
           stopped=stopWatching, removed=ownedGone)
       else if shownView == "source"
-        ToolSourceView(spaceId=spaceId, sourceId=subject, revision=revision + ownedChanged, removed=ownedGone)
+        ToolSourceView(spaceId=spaceId, sourceId=subject, revision=revision + ownedChanged, removed=ownedGone, availabilityChanged=sourceAvailabilityChanged)
       else if shownView == "plugin"
         PluginView(spaceId=spaceId, source=subject, installId="", revision=revision + ownedChanged,
           openServer=openServer, removed=ownedGone)
