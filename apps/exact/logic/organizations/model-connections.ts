@@ -1,5 +1,4 @@
 import {
-  OPENAI_COMPATIBLE_PROVIDER_ID,
   OrganizationModelConnectInputSchema,
   organizationModelProviders,
 } from "@rakazo/contracts/model-connections";
@@ -32,9 +31,11 @@ export const organizationModelSources: Pick<
       return { scope, loaded: false, canManage: false, connections: [], providers: [] };
     const request = requestFor(store, scope);
     const data = await rpc(store, "models/organizationConnections/available", undefined, request);
-    const providers = data.canManage
-      ? connectableProviders(await rpc(store, "models/list", undefined, request))
-      : [];
+    const catalog = data.canManage ? await rpc(store, "models/list", undefined, request) : [];
+    const providers = connectableProviders(catalog);
+    const customEndpoints = new Set(
+      catalog.filter((entry) => entry.endpointPresets !== undefined).map((entry) => entry.provider),
+    );
     return {
       scope,
       loaded: true,
@@ -45,7 +46,7 @@ export const organizationModelSources: Pick<
       ).map(({ id, name }) => ({
         key: id,
         title: name,
-        customEndpoint: id === OPENAI_COMPATIBLE_PROVIDER_ID,
+        customEndpoint: customEndpoints.has(id),
       })),
     };
   },
@@ -54,8 +55,7 @@ export const organizationModelSources: Pick<
       const request = requestFor(store, scope);
       const form = OrganizationModelConnectInputSchema.safeParse({
         ...draft,
-        baseUrl:
-          draft.provider === OPENAI_COMPATIBLE_PROVIDER_ID ? draft.baseUrl.trim() : undefined,
+        baseUrl: draft.baseUrl.trim() || undefined,
       });
       if (!form.success) throw new Refusal("Check the model settings and try again.");
       try {

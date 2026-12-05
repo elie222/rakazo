@@ -5,7 +5,7 @@ answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name"
 answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal"},"spaces":[{"id":"s1","name":"Personal","bots":[],"groups":[]}]}}
 answer fetch "https://rakazo.test/rpc/organizations/list" with 200 {"json":{"activeOrganizationId":"o1","organizations":[{"id":"o1","name":"Example organization","role":"owner","defaultSpaceId":"s1","spaceIds":["s1"],"canManage":true}]}}
 answer fetch "https://rakazo.test/rpc/organizations/members/list" with 200 {"json":{"canManage":true,"members":[],"invitations":[]}}
-answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true}]}
+answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true,"endpointPresets":[]}]}
 
 test "An organization owner can add a shared compatible model from Settings"
   answer fetch "https://rakazo.test/rpc/models/organizationConnections/available" with 200 {"json":{"connections":[],"selectedId":null,"canManage":true}}
@@ -69,3 +69,21 @@ test "An organization member can see shared models without changing them"
   expect text "organization-model-o-model-title" == "Shared gateway"
   expect tree missing "organization-model-add"
   expect tree missing "organization-model-remove-o-model"
+
+test "Back from organization models returns to Organization settings" on web
+  answer fetch "https://rakazo.test/rpc/models/organizationConnections/available" with 200 {"json":{"connections":[],"selectedId":null,"canManage":true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/organization"
+  clock data
+  clock settle
+  tap "organization-models"
+  clock data
+  clock settle
+  tap "settings-done"
+  clock data
+  clock settle
+  expect tree has "organization-pane"
