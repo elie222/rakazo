@@ -77,6 +77,7 @@ component VoicePane
   resource page = exactPage() as shape Page
   resource settings = voiceSettings(spaceId) with revision as shape VoiceSettings else empty()
   state selected = ""
+  state showAllDeviceVoiceLanguages = false
   state editing = false
   state apiKey = ""
   state baseUrl = ""
@@ -106,12 +107,17 @@ component VoicePane
   derive changesDefault = provider.id != settings.defaultProvider
   derive sampling = samplePlayback and readAloud.message != ""
   derive deviceVoiceAvailable = deviceVoiceSettings.voices.length > 0
+  derive deviceLanguage = deviceVoiceSettings.defaultLanguage
+  derive deviceVoiceChoices = showAllDeviceVoiceLanguages or deviceLanguage == "" ? deviceVoiceSettings.voices : deviceVoiceSettings.voices.filter(v => v.language == deviceLanguage or v.id == deviceVoiceSettings.picked)
+  derive hasMoreDeviceVoiceLanguages = deviceLanguage != "" and deviceVoiceSettings.voices.filter(v => v.language != deviceLanguage).length > 0
   derive showDeviceVoice = spaceId == "" and (deviceVoiceSettings.enabled or deviceVoiceAvailable)
   derive showDeviceDictation = spaceId == "" and (deviceDictationEnabled or deviceDictationAvailable)
   derive savedDefault = settings.providers.filter(p => p.id == settings.defaultProvider and p.connected and p.available).length > 0
   derive voiceLabel = changesDefault ? (spaceId == "" ? "Choose account default" : "Choose Space default") : "Voice"
   derive canConnect = provider.available and (provider.serverEndpoint ? baseUrl.trim() != "" : apiKey.trim().length >= provider.minKeyLength)
   derive speechModelDraftChanged = editingSpeechModel and speechModelDraft.trim() != provider.speechModel
+  action revealDeviceVoiceLanguages(enabled: bool)
+    showAllDeviceVoiceLanguages = enabled
   action hearSample
     readSample(spaceId)
   action reportSampleError(_code: string)
@@ -390,8 +396,11 @@ component VoicePane
               SettingsRow(label="Device voice", first=false)
                 select value=deviceVoiceSettings.picked change=setDeviceVoiceChoice aria-label="Device voice" testId="device-voice-choice"
                   option `System default (${deviceVoiceSettings.defaultName})` value=""
-                  for voice in deviceVoiceSettings.voices key=voice.id
+                  for voice in deviceVoiceChoices key=voice.id
                     option voice.label value=voice.id
+              if hasMoreDeviceVoiceLanguages
+                SwitchRow(label="Show all voice languages", first=false, checked=showAllDeviceVoiceLanguages, enabled=true,
+                  native=(page.platform == "ios"), toggle=revealDeviceVoiceLanguages, testId="device-voice-all-languages")
           if showDeviceDictation
             SwitchRow(label="On-device dictation", first=(not showDeviceVoice), checked=deviceDictationEnabled, enabled=true,
               native=(page.platform == "ios"), toggle=setDeviceDictation, testId="device-dictation")
