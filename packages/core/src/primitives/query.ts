@@ -15,29 +15,21 @@ export async function writeSaved<T, E>(
   client.setQueryData(queryKey, update);
 }
 
+const freshAnswersByClient = new WeakMap<QueryClient, Map<string, Promise<unknown>>>();
+
 /**
  * Reads data again. After a change, a read already in flight started before it, so that read is
  * cancelled rather than reused and the answer comes from a request sent afterwards. `reuse` is
  * for a screen opening, where sharing an in-flight read is fine.
  */
-const freshAnswersByClient = new WeakMap<QueryClient, Map<string, Promise<unknown>>>();
-
-function clientFreshAnswers(client: QueryClient): Map<string, Promise<unknown>> {
-  let answers = freshAnswersByClient.get(client);
-  if (!answers) {
-    answers = new Map<string, Promise<unknown>>();
-    freshAnswersByClient.set(client, answers);
-  }
-  return answers;
-}
-
 export async function fetchFresh<T, E>(
   client: QueryClient,
   options: { queryKey: DataTag<QueryKey, T, E>; queryFn: QueryFunction<T> },
   { reuse = false } = {},
 ): Promise<T> {
   if (reuse) return client.fetchQuery({ ...options, staleTime: 0 });
-  const freshAnswers = clientFreshAnswers(client);
+  const freshAnswers = freshAnswersByClient.get(client) ?? new Map<string, Promise<unknown>>();
+  freshAnswersByClient.set(client, freshAnswers);
   // Claimed before cancelling, so a refresh this one cancels can wait for its final answer.
   const key = hashKey(options.queryKey);
   let settle!: (answer: Promise<T>) => void;
