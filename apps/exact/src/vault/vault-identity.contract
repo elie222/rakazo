@@ -16,7 +16,7 @@ members App
   state vaultIdentityVisit = -1
   state vaultIdentityCanOpen = false
   state vaultReturnVisit = -1
-  derive identityForVaultVisit = top(nav).id == vaultIdentityVisit ? vaultIdentity : noVaultIdentity()
+  derive identityForVaultVisit = top(nav).id == vaultIdentityVisit and top(nav).name != "vaultSignInReturn" ? vaultIdentity : noVaultIdentity()
   task discardVaultIdentity when (vaultIdentity.item != "" or vaultIdentity.webhook.botId != "") and top(nav).id != vaultIdentityVisit key=vaultIdentityVisit
     after(1, consumeVaultIdentity)
   task vaultSignInReturned when top(nav).name == "vaultSignInReturn" key=top(nav).id
@@ -35,11 +35,11 @@ members App
     let entry = top(nav)
     if entry.id == vaultReturnVisit
       if result.webhook.botId != "" and result.proof != ""
-        let returned = entry.name == "vaultSignInReturn" ? go(nav, path("chat", result.webhook.kind, result.webhook.chatId)) : nav
-        nav = returned
         vaultIdentity = result
-        vaultIdentityVisit = top(returned).id
-        vaultIdentityCanOpen = entry.name == "vaultSignInReturn"
+        vaultIdentityVisit = entry.id
+        vaultIdentityCanOpen = false
+        if entry.name == "vaultSignInReturn"
+          chooseSpace(result.webhook.space)
       else if result.item == ""
         if result.error != ""
           notice = result.error
@@ -56,5 +56,22 @@ members App
         vaultIdentity = result
         vaultIdentityVisit = entry.id
         vaultIdentityCanOpen = false
+  derive waitingForWebhookSpace = top(nav).name == "vaultSignInReturn" and top(nav).id == vaultIdentityVisit and vaultIdentity.webhook.botId != ""
+  derive webhookRosterReady = current(inbox) and not pending(inbox) and inbox.requestedSpace == vaultIdentity.webhook.space
+  derive webhookSpaceUnavailable = failed(inbox) or (current(inbox) and inbox.spaceId != "" and not inbox.spaces.map(s => s.id).includes(vaultIdentity.webhook.space))
+  task enterWebhookChat when waitingForWebhookSpace and not pending(spaceChosen) and not pending(inbox) and (webhookRosterReady or webhookSpaceUnavailable) key=vaultIdentityVisit
+    after(1, openWebhookAfterSpace)
+  action openWebhookAfterSpace
+    if waitingForWebhookSpace
+      if webhookRosterReady and inbox.spaceId == vaultIdentity.webhook.space
+        let returned = go(nav, path("chat", vaultIdentity.webhook.kind, vaultIdentity.webhook.chatId))
+        nav = returned
+        vaultIdentityVisit = top(returned).id
+        vaultIdentityCanOpen = true
+      else
+        consumeVaultIdentity()
+        notice = "Open the chat and try again."
+        noticed = noticed + 1
+        nav = go(nav, "/")
   action consumeVaultIdentity
     vaultIdentity = noVaultIdentity()
