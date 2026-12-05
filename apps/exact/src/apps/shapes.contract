@@ -12,6 +12,7 @@ shape AppMark
 shape AppRow
   key: string
   name: string
+  featuredName: string
   logo: string
   initial: string
   connected: bool
@@ -24,6 +25,7 @@ shape Apps
   spaceId: string
   loaded: bool
   rows: AppRow[]
+  featured: AppRow[]
   marks: AppMark[]
   organization: string
 
