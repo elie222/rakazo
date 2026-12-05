@@ -6,6 +6,7 @@ import type { PointerEvent } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { dictation } from "../../../lib/calls/dictation";
+import { desktopBridge } from "../../../lib/platform/desktop";
 
 /** How far the finger travels up before the recording locks hands-free. */
 export const LOCK_DISTANCE_PX = 64;
@@ -45,6 +46,7 @@ export function useHoldToTalk({
   /** Dictation reported listening for this recording, so a later idle means it ended. */
   const started = useRef(false);
   const gesture = useRef<{ startY: number; startedAt: number } | null>(null);
+  const submitted = useRef(false);
 
   const showNotice = useCallback((text: string) => setNotice({ text }), []);
 
@@ -79,6 +81,7 @@ export function useHoldToTalk({
   const start = useCallback(
     (locked: boolean) => {
       started.current = false;
+      submitted.current = false;
       setNotice(null);
       setTranscript("");
       const next = { locked, startedAt: Date.now() };
@@ -95,6 +98,7 @@ export function useHoldToTalk({
 
   const submit = useCallback(() => {
     if (!recordingRef.current) return;
+    submitted.current = true;
     dictation.submitHold();
   }, []);
 
@@ -107,6 +111,14 @@ export function useHoldToTalk({
     setLift(0);
     dictation.stop("cancel");
   }, []);
+
+  useEffect(
+    () =>
+      desktopBridge()?.window.onCloseToTray?.(() => {
+        if (recordingRef.current && !submitted.current) cancel();
+      }),
+    [cancel],
+  );
 
   const lock = useCallback(() => {
     gesture.current = null;

@@ -1,4 +1,5 @@
 export const DE_MESSAGES: Record<string, string> = {
+  "Close to tray": "Beim Schließen in den Infobereich minimieren",
   "About {name}": "Über {name}",
   "Check for Updates…": "Nach Updates suchen …",
   "Computer Access…": "Computerzugriff …",

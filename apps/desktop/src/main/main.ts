@@ -12,10 +12,9 @@ import type {
   RakazoDesktopDevice,
 } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
-import type { Session } from "electron";
+import type { BrowserWindow, Session } from "electron";
 import {
   app,
-  BrowserWindow,
   clipboard,
   desktopCapturer,
   dialog,
@@ -50,6 +49,7 @@ import {
 } from "./setup/setup-config.js";
 import {
   clearSetup,
+  readCloseToTray,
   readSavedSetup,
   readUiLocale,
   savedStartupTarget,
@@ -59,7 +59,6 @@ import {
 import {
   destroySetupWindow,
   isSetupSaveInProgress,
-  leftBehindStopSettled,
   registerSetupIpc,
   showSetupWindow,
 } from "./setup/setup-window.js";
@@ -72,6 +71,7 @@ import {
   refreshDesktopMonitoringUser,
   reportDesktopError,
 } from "./system/monitoring.js";
+import { registerBeforeQuit } from "./system/quit.js";
 import { createSystemSpeech } from "./system/system-speech.js";
 import { focusDesktopComposer, registerDesktopTrayQuickAsk } from "./system/tray-quick-ask.js";
 import {
@@ -577,6 +577,7 @@ app.whenReady().then(async () => {
   if (app.isPackaged) app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
   installSessionPermissions(session.defaultSession, permissionTarget);
   const userDataDir = app.getPath("userData");
+  if (process.platform === "win32") desktop.closeToTray = await readCloseToTray(userDataDir);
   startDesktopLocale(
     await readUiLocale(userDataDir),
     app.getPreferredSystemLanguages()[0] ?? app.getLocale(),
@@ -975,26 +976,4 @@ app.on("window-all-closed", () => {
 app.on("quit", (_event, exitCode) => {
   if (exitCode === 0) desktop.desktopUpdater?.installOnQuit();
 });
-app.on("before-quit", (event) => {
-  desktop.quitting = true;
-  // A stop from a server switch must settle before the updater can take over the quit.
-  const waiting =
-    leftBehindStopSettled() ??
-    desktop.desktopUpdater?.installBeforeQuit() ??
-    (desktop.localStack instanceof NativeStackController
-      ? desktop.localStack.stopBeforeQuit()
-      : null);
-  if (waiting) {
-    event.preventDefault();
-    for (const window of BrowserWindow.getAllWindows()) window.hide();
-    void waiting.then(() => app.quit());
-    return;
-  }
-  clearTimeout(desktop.warmWindowTimer);
-  // Containers keep running; only an in-flight pull/up is cut short.
-  desktop.hostComputer?.activate(false);
-  void desktop.hostComputer?.close();
-  desktop.userDevices?.close();
-  void hostScreen?.close();
-  desktop.localStack?.abort();
-});
+registerBeforeQuit(() => hostScreen?.close());

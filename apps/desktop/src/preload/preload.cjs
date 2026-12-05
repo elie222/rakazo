@@ -87,6 +87,8 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
       }
     : {}),
   window: {
+    closeToTrayReady: () => ipcRenderer.invoke("desktop.window.closeToTrayReady"),
+    onCloseToTray: subscribe("desktop.window.closeToTray"),
     close: () => ipcRenderer.invoke("desktop.window.close"),
     minimize: () => ipcRenderer.invoke("desktop.window.minimize"),
     toggleMaximize: () => ipcRenderer.invoke("desktop.window.toggleMaximize"),

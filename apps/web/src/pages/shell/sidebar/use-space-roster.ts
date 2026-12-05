@@ -28,6 +28,7 @@ import {
   linkedBotRoute,
   linkedGroupRoute,
 } from "../../../lib/bootstrap-target";
+import { desktopBridge } from "../../../lib/platform/desktop";
 import { markOnce } from "../../../lib/platform/performance";
 import type { ChatTarget } from "../../../lib/query/query";
 import {
@@ -562,7 +563,8 @@ export function useSpaceBootstrap({
       });
     let refreshTimer: number | undefined;
     refreshRosterRef.current = () => {
-      if (document.visibilityState !== "visible" && !callsEnabledRef.current) return;
+      if (document.visibilityState !== "visible" && !callsEnabledRef.current && !desktopBridge())
+        return;
       window.clearTimeout(refreshTimer);
       refreshTimer = window.setTimeout(() => void refreshBots().catch(() => undefined), 50);
     };

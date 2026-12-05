@@ -9,6 +9,7 @@ import {
   showSetupWindow,
   switchToSavedServer,
 } from "../setup/setup-window.js";
+import { trayPreferenceSaveSettled } from "../system/tray-quick-ask.js";
 import type { createLocalComputerChoice } from "../this-computer/local-settings.js";
 import { quitAndStopBotsItem } from "../this-computer/stop-local-stack.js";
 import { updaterSupport } from "../updates/auto-update.js";
@@ -81,6 +82,7 @@ async function runMenuUpdateCheck() {
 export async function installUpdate() {
   if (desktop.desktopUpdater.state().phase !== "ready") return desktop.desktopUpdater.state();
   desktop.quitting = true;
+  await trayPreferenceSaveSettled();
   await leftBehindStopSettled();
   // Another install already replaced the app on disk: open that one instead of this download.
   if (desktop.desktopUpdater.installedElsewhere()) {

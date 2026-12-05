@@ -1,4 +1,5 @@
 export const ES_MESSAGES: Record<string, string> = {
+  "Close to tray": "Minimizar a la bandeja al cerrar",
   // Menus
   "About {name}": "Acerca de {name}",
   "Check for Updates…": "Buscar actualizaciones…",
