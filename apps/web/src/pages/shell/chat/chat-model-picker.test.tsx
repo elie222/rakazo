@@ -84,6 +84,35 @@ describe("ChatModelPicker", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
 
+  it("lists the Space default first under its model and account, labeled as the default", () => {
+    const list = choices(3)
+      .slice(1)
+      .map((choice) =>
+        choice.modelId === "vendor/model-2b"
+          ? { ...choice, providerLabel: "OpenRouter (Work)" }
+          : choice,
+      );
+    // A bot pinned to a model whose connection is gone has it listed first, with no connection.
+    list.unshift({ key: "gone::vendor/old-model", label: "Old model" });
+    act(() =>
+      root.render(
+        <ChatModelPicker
+          id="model"
+          choices={list}
+          value="openrouter::vendor/model-3c"
+          defaultKey="openrouter::vendor/model-2b"
+          onChange={onChange}
+        />,
+      ),
+    );
+    act(() => container.querySelector<HTMLButtonElement>("button#model")!.click());
+    expect(options()[0]?.textContent).toBe("Model 2 (Work)Space default");
+    expect(options()[0]?.getAttribute("aria-label")).toBe("Model 2 (Work), Space default");
+    expect(options()[1]?.textContent).toBe("Old model");
+    expect(options()[0]?.closest("[cmdk-group]")?.querySelector("[cmdk-group-heading]")).toBeNull();
+    expect(options().filter((option) => option.textContent?.startsWith("Model 2"))).toHaveLength(1);
+  });
+
   it("lists a short list in the popover without a search box", () => {
     render(choices(9), "");
     expect(container.querySelector("select")).toBeNull();
