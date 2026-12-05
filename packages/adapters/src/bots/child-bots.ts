@@ -22,6 +22,7 @@ import {
   computerScopeKey,
   createRepos,
   createThreadMessageInTransaction,
+  deleteArtifactShareSecrets,
   deletePageShareSecrets,
   draftRecordingsOfLeaseInTransaction,
   expireComputerExecutionLeases,
@@ -471,12 +472,18 @@ export async function destroyBot(
         where: { botId: bot.id, groupId: null, spaceId: bot.spaceId },
         select: { storageKey: true },
       });
-      await tx.artifact.deleteMany({
-        where: { botId: bot.id, groupId: null, spaceId: bot.spaceId },
+      const botFiles = { botId: bot.id, groupId: null, spaceId: bot.spaceId };
+      // Their download links end first; the removed secrets leave the store with the pages' below.
+      const fileShareSecrets = await deleteArtifactShareSecrets(tx, {
+        rootArtifact: { is: botFiles },
       });
+      await tx.artifact.deleteMany({ where: botFiles });
       // Like its files, the bot's own pages and their links go with it; group pages stay.
       const botPages = { botId: bot.id, groupId: null, spaceId: bot.spaceId };
-      const pageShareSecrets = await deletePageShareSecrets(tx, botPages);
+      const pageShareSecrets = [
+        ...fileShareSecrets,
+        ...(await deletePageShareSecrets(tx, botPages)),
+      ];
       const pageImageKeys = await pageImageStorageKeys(tx, botPages);
       await tx.page.deleteMany({ where: botPages });
       const groupCleanup = await detachBotFromGroups(tx, bot.id);

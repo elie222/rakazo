@@ -301,6 +301,14 @@ function ArtifactDetail({
           ? [{ text: t`Download`, onPress: () => void exportArtifact(true, isCurrent) }]
           : []),
         { text: t`Share`, onPress: () => void exportArtifact(false, isCurrent) },
+        {
+          text: t`Download link`,
+          onPress: () =>
+            router.push({
+              pathname: "/file-share",
+              params: { artifactId: activeId, name: content.artifact.name },
+            }),
+        },
         { text: t`Delete`, onPress: () => confirmDelete(isCurrent) },
       ],
     });

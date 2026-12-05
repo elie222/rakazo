@@ -19,6 +19,7 @@ import {
   attachFileWithScreenshot,
   shellDescription,
 } from "../../tools/builtin-computer.tool-definition.js";
+import { SPACE_FILE_TOOL_NAMES } from "../../tools/builtin-files.tool-definition.js";
 import { searchHistoryThisChat } from "../../tools/builtin-memory.tool-definition.js";
 import { scheduleCreateWithTeammates } from "../../tools/builtin-work.tool-definition.js";
 import {
@@ -64,6 +65,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "web_fetch",
   "browser_snapshot",
   "list_secrets",
+  "list_space_files",
   "cloud_agent_status",
   "purchase_status",
 ]);
@@ -267,6 +269,9 @@ export function selectBuiltinToolsForRun(options: {
       (emailMailbox || !EMAIL_INBOX_TOOL_NAMES.has(tool.name)) &&
       ((emailMailbox && options.emailSend) || tool.name !== "send_email") &&
       (emailClaimOffered || tool.name !== "claim_email_address") &&
+      // Another person in a chat app could be reading, and this Space's files are not theirs.
+      (!options.messagingChannelRun ||
+        !(SPACE_FILE_TOOL_NAMES as readonly string[]).includes(tool.name)) &&
       (options.userComputer || tool.name !== "user_computer_shell") &&
       (options.userComputer || options.userComputerScreen || tool.name !== "user_computer_list") &&
       (options.userComputerScreen || !USER_COMPUTER_SCREEN_TOOLS.has(tool.name)) &&

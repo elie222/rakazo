@@ -399,8 +399,13 @@ describe("destroyBot", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 0 }),
           deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
+        artifactShare: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         secret: {
-          findMany: vi.fn().mockResolvedValue([{ id: "secret-1", ciphertext: "ref-1" }]),
+          // The first read is the bot's files' download links, which it had none of.
+          findMany: vi
+            .fn()
+            .mockResolvedValueOnce([])
+            .mockResolvedValue([{ id: "secret-1", ciphertext: "ref-1" }]),
           deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         computerExecutionLease: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
@@ -469,6 +474,7 @@ describe("destroyBot", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 0 }),
           deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
         },
+        artifactShare: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         secret: {
           findMany: vi.fn().mockResolvedValue([]),
           deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -561,6 +567,7 @@ describe("destroyBot", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 0 }),
           deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
         },
+        artifactShare: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         secret: {
           findMany: vi.fn().mockResolvedValue([]),
           deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -623,6 +630,7 @@ describe("destroyBot", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 0 }),
           deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
         },
+        artifactShare: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         secret: {
           findMany: vi.fn().mockResolvedValue([]),
           deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -648,6 +656,7 @@ describe("destroyBot", () => {
       },
       externalEffect: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       message: { findMany: vi.fn(async () => []) },
+      artifactShare: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       secret: { findMany: vi.fn().mockResolvedValue([]), deleteMany: deleteSecrets },
       routine: { findMany: vi.fn().mockResolvedValue([]) },
       $transaction: transaction,
@@ -789,6 +798,7 @@ describe("destroyBot", () => {
           },
           attempt: { updateMany: cancelAttempts },
           task: { updateMany: cancelTasks },
+          artifactShare: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
           secret: { findMany: vi.fn().mockResolvedValue([]), deleteMany: vi.fn() },
           chatGroupMember: { deleteMany: deleteMemberships },
           artifact: {
@@ -994,6 +1004,7 @@ describe("destroyBot", () => {
             updateMany: vi.fn().mockResolvedValue({ count: 0 }),
             deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
           },
+          artifactShare: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
           secret: {
             findMany: vi.fn().mockResolvedValue([]),
             deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -2555,6 +2566,7 @@ describe("archiveBot", () => {
         },
         attempt: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
         task: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+        artifactShare: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         secret: { findMany: vi.fn().mockResolvedValue([]), deleteMany: deleteSecrets },
         routine: { updateMany: disableRoutines },
         computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
@@ -2936,6 +2948,7 @@ function deletionPrisma(team: { id: string }) {
         updateMany: vi.fn().mockResolvedValue({ count: 0 }),
         deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
+      artifactShare: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       secret: {
         findMany: vi.fn().mockResolvedValue([]),
         deleteMany: vi.fn().mockResolvedValue({ count: 0 }),

@@ -1,0 +1,22 @@
+import { describe, expect, it } from "vitest";
+import { fileShareToken, fileShareUrl } from "./file-shares.js";
+
+describe("file share links", () => {
+  const token = "A".repeat(43);
+
+  it("puts the token before a plain file name", () => {
+    expect(fileShareUrl("https://app.example.test", "Q3 Report (final).PDF", token)).toBe(
+      `https://app.example.test/api/v1/files/shared/${token}/q3-report-final-.pdf`,
+    );
+    expect(fileShareUrl("https://app.example.test", "日本語", token)).toBe(
+      `https://app.example.test/api/v1/files/shared/${token}`,
+    );
+  });
+
+  it("accepts only a whole token", () => {
+    expect(fileShareToken(token)).toBe(token);
+    expect(fileShareToken(`x${token}`)).toBeNull();
+    expect(fileShareToken("short")).toBeNull();
+    expect(fileShareToken(`${"A".repeat(42)}.`)).toBeNull();
+  });
+});
