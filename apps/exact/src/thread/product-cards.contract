@@ -4,13 +4,19 @@ use SmallButton from "../ui/buttons.contract"
 component ProductCards
   props
     products: ProductCardsRow
-  state approvedPhotos = ""
+  view
+    for current in [products] key=current.photoSet
+      ProductCardsBody(products=current)
+
+component ProductCardsBody
+  props
+    products: ProductCardsRow
+  state photosVisible = false
   state destination = ""
-  derive photosVisible = products.photoSet != "" and approvedPhotos == products.photoSet
   derive listId = `product-list-${products.id}`
   derive dialogId = `product-link-${products.id}`
   action showPhotos
-    approvedPhotos = products.photoSet
+    photosVisible = true
     focus(listId)
   action ask(href: string)
     destination = href
