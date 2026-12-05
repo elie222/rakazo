@@ -1079,7 +1079,7 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
 
 .site-footer__columns {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, auto));
+  grid-template-columns: repeat(5, minmax(0, auto));
   gap: clamp(24px, 3vw, 48px);
 }
 
@@ -3726,6 +3726,14 @@ td:last-child .pricing-hint__tip {
 @media (max-width: 1000px) {
   .site-header__left {
     gap: 26px;
+  }
+
+  .site-footer {
+    flex-direction: column;
+  }
+
+  .site-footer__columns {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .site-nav {
