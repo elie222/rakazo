@@ -82,6 +82,8 @@ vi.mock("@rakazo/ui-web", () => {
     DropdownMenuSub: Pass,
     DropdownMenuSubContent: Pass,
     SectionHeading: Pass,
+    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
+    toast: { error: vi.fn() },
     DropdownMenuTrigger: ({
       children,
       disabled,
@@ -713,7 +715,7 @@ it("shows bots already linked elsewhere as unavailable", async () => {
   await renderOverlay();
   // The only bot answers Telegram: Connect still opens the menu, which says why.
   expect(rowButton("WhatsApp", "Connect").disabled).toBe(false);
-  expect(rowButton("WhatsApp", "Chief").disabled).toBe(true);
+  expect(rowButton("WhatsApp", "ChiefLinked to Telegram").disabled).toBe(true);
 });
 
 it("links a free bot when another is already linked elsewhere", async () => {

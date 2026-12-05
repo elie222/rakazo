@@ -56,7 +56,7 @@ async function targets(store: Store, kind: string, id: string) {
     currentGroupId: kind === "group" ? id : null,
     groupMemberNames: members.map((member) => member.name),
     groupMemberBotIds: members.map((member) => member.botId),
-    bots: bots.map((bot) => ({ id: bot.id, name: bot.name, color: bot.color })),
+    bots,
     groups: [],
     routines: [],
     connectors: [],
@@ -109,7 +109,10 @@ export const mentionSources: Pick<Sources, "mentionPicker"> = {
         .map((target) => ({
           id: optionId(target),
           name: target.name,
-          avatar: target.kind === "bot" ? botAvatar(target.id, target.color ?? "") : NO_AVATAR,
+          avatar:
+            target.kind === "bot"
+              ? botAvatar(target.id, target.color ?? "", target.avatarSet)
+              : NO_AVATAR,
           initial: target.kind === "bot" ? initial(target.name) : "@",
         })),
     };

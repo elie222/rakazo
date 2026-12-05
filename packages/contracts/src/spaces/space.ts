@@ -132,6 +132,7 @@ export const SpaceMemoryConfigSchema = z.object({
   settings: z.record(z.string(), z.string()),
   defaultMemoryScope: MemoryScopeSchema,
   updatedAt: z.string(),
+  connectionVersion: z.string().optional(),
   /** One line naming the connection, written by the provider. Absent from older servers. */
   connectionLabel: z.string().optional(),
 });
@@ -151,6 +152,8 @@ export const SpaceChangeKind = z.enum([
   "pages",
   "nativeCalendar",
   "preferences",
+  "memory",
+  "messagePins",
   "integrations",
   "vault",
   /** Work is waiting for one of the user's paired phones. */

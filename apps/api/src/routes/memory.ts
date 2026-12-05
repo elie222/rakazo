@@ -9,9 +9,10 @@ import {
   memoryProviderDescriptors,
   readAgentMemory,
 } from "@rakazo/adapters";
+import type { Actor, SettingsScope } from "@rakazo/contracts";
 import { isDeletableMemoryDocument } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { IsolationError } from "@rakazo/db";
+import { accountPreferencesChangesScope, IsolationError } from "@rakazo/db";
 import {
   disconnectMemoryProvider,
   persistMemoryProviderConfig,
@@ -23,6 +24,11 @@ import type { RouterContext } from "./context.js";
 
 export function memoryRoutes(ctx: RouterContext) {
   const { deps, repos, taughtSkills, agentSkills, authed } = ctx;
+  const memoryChanged = (actor: Actor, scope: SettingsScope | undefined) =>
+    Promise.all([
+      deps.events.publishSpaceChange?.(accountPreferencesChangesScope(actor.userId), "memory"),
+      scope === "account" ? undefined : deps.events.publishSpaceChange?.(actor.spaceId, "memory"),
+    ]);
   return {
     memory: {
       list: authed.memory.list.handler(async ({ context, input }) => {
@@ -83,7 +89,7 @@ export function memoryRoutes(ctx: RouterContext) {
               traceId: "mem",
               spaceId: context.actor.spaceId,
               userId: context.actor.userId,
-              signal: new AbortController().signal,
+              signal: context.signal ?? new AbortController().signal,
             },
           )
           .catch((error: unknown) => {
@@ -127,7 +133,7 @@ export function memoryRoutes(ctx: RouterContext) {
             traceId: "mem",
             spaceId: context.actor.spaceId,
             userId: context.actor.userId,
-            signal: new AbortController().signal,
+            signal: context.signal ?? new AbortController().signal,
           },
         );
         return { ok: true as const };
@@ -145,18 +151,31 @@ export function memoryRoutes(ctx: RouterContext) {
         readMemoryProviderConfig(deps, context.actor, input?.scope),
       ),
       providers: authed.memory.providers.handler(() => memoryProviderDescriptors()),
-      connectProvider: authed.memory.connectProvider.handler(async ({ context, input }) =>
-        persistMemoryProviderConfig(deps, context.actor, input),
-      ),
-      updateProvider: authed.memory.updateProvider.handler(async ({ context, input }) =>
-        updateMemoryProviderConfig(deps, context.actor, input),
-      ),
-      setDefaultScope: authed.memory.setDefaultScope.handler(async ({ context, input }) =>
-        updateMemoryProviderDefaultScope(deps, context.actor, input),
-      ),
-      disconnectProvider: authed.memory.disconnectProvider.handler(async ({ context, input }) =>
-        disconnectMemoryProvider(deps, context.actor, input?.scope),
-      ),
+      connectProvider: authed.memory.connectProvider.handler(async ({ context, input }) => {
+        const result = await persistMemoryProviderConfig(deps, context.actor, input);
+        await memoryChanged(context.actor, input?.scope);
+        return result;
+      }),
+      updateProvider: authed.memory.updateProvider.handler(async ({ context, input }) => {
+        const result = await updateMemoryProviderConfig(deps, context.actor, input);
+        await memoryChanged(context.actor, input?.scope);
+        return result;
+      }),
+      setDefaultScope: authed.memory.setDefaultScope.handler(async ({ context, input }) => {
+        const result = await updateMemoryProviderDefaultScope(deps, context.actor, input);
+        await memoryChanged(context.actor, input?.scope);
+        return result;
+      }),
+      disconnectProvider: authed.memory.disconnectProvider.handler(async ({ context, input }) => {
+        const result = await disconnectMemoryProvider(
+          deps,
+          context.actor,
+          input?.scope,
+          input?.expectedConnection,
+        );
+        await memoryChanged(context.actor, input?.scope);
+        return result;
+      }),
     },
     scratchpad: {
       list: authed.scratchpad.list.handler(async ({ context, input }) => {

@@ -66,6 +66,7 @@ export function catalogWithOrganizationConnections(
         connected: false,
         noAuth: false,
         logo: null,
+        ...(row.chatApp && { chatApp: true }),
       };
       const key = catalogItemKey({ ...item, slug: item.slug.toLowerCase() });
       if (known.has(key)) return [];

@@ -63,9 +63,16 @@ Bot's computer and sign-ins stay in Grok Bot.
 ## From Rakazo
 
 A bot's **Export** saves its setup as a file, for instance to bring it over from another Rakazo
-server or account:
+server or account. To save several bots at once, open the space's settings and choose **Export**
+next to **Bots**: tick the bots, or a group to tick all of its bots, and you get one `.zip` with
+each bot's export file in it. A bot that is too large for Import an agent to take, or that cannot
+be exported, is named instead and nothing downloads.
 
-1. Pick **Rakazo** and choose **Choose bot exports** for one or more export files (up to 16 MiB each).
+1. Pick **Rakazo** and choose **Choose bot exports** for one or more export files (up to 16 MiB each)
+   or `.zip` files of them. Each export in a `.zip` is its own bot. Other files in it are skipped,
+   except a file named like an export (`…-export.json`) that is too large or cannot be read, which
+   is listed with why. One import takes up to 100 bots and about 4 million characters, so for a
+   large `.zip` untick some bots and import the rest after.
 2. One export opens its review. Several are listed, all ticked, as for Grok Bot: choose
    **Import**, or open one with its arrow to review it first. A chosen file that holds no export
    is listed with why, and the others still import. The list stays open until every bot in it

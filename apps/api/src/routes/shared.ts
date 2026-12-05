@@ -50,6 +50,8 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
         notificationSounds: true,
         labs: true,
         signupSurvey: { select: { userId: true } },
+        signupSurface: true,
+        billingTrialUsedAt: true,
       },
     }),
     modelSetup(deps, actor),
@@ -109,6 +111,12 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     billingEnabled: Boolean(deps.billing),
     // Only billing deployments ask; self-hosted installs never see the survey.
     needsSignupSurvey: Boolean(deps.billing) && !user.signupSurvey,
+    signupSurveyBeforePayment:
+      Boolean(deps.billing) &&
+      !user.signupSurvey &&
+      !user.billingTrialUsedAt &&
+      (user.signupSurface === "web" || user.signupSurface === "desktop") &&
+      deps.experiments?.variant("signup-survey-order", actor.userId) === "survey-first",
     paymentWalletProvider: deps.paymentWallet
       ? { id: deps.paymentWallet.describe().id, name: deps.paymentWallet.displayName }
       : null,

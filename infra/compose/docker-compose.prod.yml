@@ -110,6 +110,7 @@ x-app-environment: &app-environment # Runtime
   OTEL_EXPORTER_OTLP_TRACES_PROTOCOL:
   OTEL_SERVICE_NAME:
   OTEL_CAPTURE_CONTENT:
+  EXPERIMENTS:
   ANALYTICS_PROVIDER:
   ANALYTICS_HOST:
   ANALYTICS_KEY:
@@ -408,6 +409,8 @@ services:
       - no-new-privileges:true
     pids_limit: 200
     mem_limit: ${POSTGRES_MEMORY_LIMIT:-2560m}
+    # No swap: at the cap the kernel would swap shared_buffers out and stall queries holding locks.
+    memswap_limit: ${POSTGRES_MEMORY_LIMIT:-2560m}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-rakazo}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
@@ -543,6 +546,8 @@ services:
     # Chat runs execute in the API that receives them, so it gets the worker's headroom.
     pids_limit: 512
     mem_limit: ${RAKAZO_API_MEMORY_LIMIT:-2g}
+    # No swap: a garbage collection over a swapped heap freezes every request for minutes.
+    memswap_limit: ${RAKAZO_API_MEMORY_LIMIT:-2g}
     deploy:
       replicas: ${RAKAZO_API_REPLICAS:-1}
     environment:
@@ -589,7 +594,6 @@ services:
       SENTRY_BROWSER_DSN: ${SENTRY_BROWSER_DSN:-}
       PRIVACY_POLICY_URL:
       INBOUND_EMAIL_SECRET:
-      EXPERIMENTS:
       STRIPE_SECRET_KEY:
       STRIPE_WEBHOOK_SECRET:
       STRIPE_PRICE_ID:
@@ -664,6 +668,7 @@ services:
       - ALL
     pids_limit: 512
     mem_limit: ${RAKAZO_WORKER_MEMORY_LIMIT:-2g}
+    memswap_limit: ${RAKAZO_WORKER_MEMORY_LIMIT:-2g}
     deploy:
       replicas: ${RAKAZO_WORKER_REPLICAS:-1}
     environment:
