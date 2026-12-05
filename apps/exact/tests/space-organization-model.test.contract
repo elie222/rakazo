@@ -96,3 +96,21 @@ test "The computer hint uses the active shared model's image capability"
   clock data
   clock settle
   expect text "role-computer-empty" == "Choose a model that can see the screen"
+
+test "A removed shared model can be cleared so the Space model runs again"
+  answer fetch "https://rakazo.test/rpc/models/organizationConnections/available" with 200 {"json":{"connections":[],"selectedId":"o-model","canManage":false}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2/models"
+  clock data
+  clock settle
+  expect text "role-main-0-title" == "Shared model unavailable"
+  tap "role-main-0-menu"
+  answer fetch "https://rakazo.test/rpc/models/organizationConnections/available" with 200 {"json":{"connections":[],"selectedId":null,"canManage":false}}
+  tap "role-main-0-remove"
+  clock data
+  clock settle
+  expect text "role-main-0-title" == "Swift"

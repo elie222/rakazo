@@ -167,9 +167,10 @@ function roleList(
 
   const rows = listOf(view);
   const shared = organization?.selected;
-  const sharedKey = shared ? organizationChoiceKey(shared.id) : "";
-  const primary = shared ? null : view.primary;
-  const displayedRows = shared ? view.backups : rows;
+  const sharedId = organization?.selectedId;
+  const sharedKey = sharedId ? organizationChoiceKey(sharedId) : "";
+  const primary = sharedId ? null : view.primary;
+  const displayedRows = sharedId ? view.backups : rows;
   const levels =
     spec.role === "main" && primary
       ? modelThinkingLevels(connectionFor(primary), entryFor(primary), primary.modelId).filter(
@@ -196,14 +197,14 @@ function roleList(
     empty: deploymentName || fallbackLabel,
     emptyDetail: deployment ? included || names(deployment).providerName : "",
     primaryKey: sharedKey || (primary ? modelRoleChoiceKey(primary) : ""),
-    sharedPrimary: Boolean(shared),
+    sharedPrimary: Boolean(sharedId),
     rows: [
-      ...(shared
+      ...(sharedId
         ? [
             {
               key: sharedKey,
-              model: shared.label,
-              detail: "Organization",
+              model: shared?.label ?? "Shared model unavailable",
+              detail: shared ? "Organization" : "",
               connectionId: "",
               modelRef: "",
               replacements: [],
@@ -255,7 +256,7 @@ function roleList(
       })),
     ],
     fallbacks: options.filter((option) => canAddModelRoleChoice(option, rows)).map(choice),
-    canAdd: Boolean(shared || primary || deployment) && view.backups.length < MAX_MODEL_BACKUPS,
+    canAdd: Boolean(sharedId || primary || deployment) && view.backups.length < MAX_MODEL_BACKUPS,
     thinking,
     levels: levels.length
       ? [
@@ -377,8 +378,8 @@ export const modelsSources: Pick<
     const mainSeesImages =
       organization === null
         ? undefined
-        : organization?.selected
-          ? organization.selected.supportsImages
+        : organization?.selectedId
+          ? organization.selected?.supportsImages
           : !main?.primary || main.seesImages === true;
     const connectable = unconnectedProviders(all, credentials).map((provider) => ({
       key: provider.key,
