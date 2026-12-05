@@ -237,6 +237,13 @@ describe("searchMemoryEntries", () => {
       ]),
       makeEntry({ id: "tail-hr", topic: "HR", content: "Onboarding handbook" }),
       makeEntry({ id: "tail-legal", topic: "Legal", content: "Sign MSA before dispatch" }),
+      makeEntry({
+        id: "tail-legal-old",
+        topic: "Legal",
+        tier: "archived",
+        supersededById: "tail-legal",
+        content: "Old MSA clause",
+      }),
     ];
 
     const folded = searchMemoryEntries(seed, {
@@ -245,6 +252,18 @@ describe("searchMemoryEntries", () => {
       topic: "Other",
     });
     expect(folded.hits.map((hit) => hit.entry.id).sort()).toEqual(["tail-hr", "tail-legal"]);
+
+    const foldedWithSuperseded = searchMemoryEntries(seed, {
+      spaceId: "space-1",
+      botId: "bot-1",
+      topic: "Other",
+      includeSuperseded: true,
+    });
+    expect(foldedWithSuperseded.hits.map((hit) => hit.entry.id).sort()).toEqual([
+      "tail-hr",
+      "tail-legal",
+      "tail-legal-old",
+    ]);
 
     const foldedWithQuery = searchMemoryEntries(seed, {
       spaceId: "space-1",

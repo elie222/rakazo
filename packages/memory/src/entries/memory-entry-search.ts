@@ -493,7 +493,6 @@ export function createMemorySearchAccumulator(
       if (!overflowKeys) return;
       for (const entry of entries) {
         if (!matchesScopePermission(entry, options)) continue;
-        if (entry.supersededById !== null) continue;
         if (entry.tier !== "cold" && entry.tier !== "archived") continue;
         if (!overflowKeys.has(topicKey(entry.topic))) continue;
 
