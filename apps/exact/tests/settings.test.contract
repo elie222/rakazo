@@ -8,6 +8,8 @@ fail fetch "http://127.0.0.1"
 answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null}
 answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token": "fixture-token.signature"}
 answer fetch "https://rakazo.test/api/auth/sign-out" with 200 {}
+answer fetch "https://rakazo.test/rpc/mcpClients/list" with 200 {"json": []}
+answer fetch "https://rakazo.test/rpc/apiKeys/list" with 404 {"json": {"code": "NOT_FOUND"}}
 answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1"}}
 answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}, {"id": "s2", "name": "Work", "groups": [], "bots": []}]}}
 answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The report is ready."}]}]}}
@@ -44,6 +46,125 @@ test "settings rename the account, and say why when the server refuses" on web, 
   clock data
   expect text "account-name" == "Ada Lovelace"
   expect disabled "account-save"
+
+test "Account imports a picked Rakazo backup as a ZIP"
+  answer fetch "https://rakazo.test/api/account/import" method POST with 200 {"spaces":[{"id":"restored","name":"Saved Space"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  tap "account-import"
+  pick "account-import-file" "../fixtures/account-backup.zip"
+  clock data
+  expect text "account-import-done" == "Imported"
+
+test "Account uses the import page when the host cannot pick files"
+  prefer can-open-files false
+  answer fetch "https://rakazo.test/rpc/export/accountPage" with 200 {"json":{"url":"https://rakazo.test/account/export"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  expect tree missing "account-import-file"
+  tap "account-import"
+  clock data
+  expect text "account-data-error" == "Account import is unavailable on this server."
+
+test "Account confirms a password before preparing the export download"
+  answer fetch "https://rakazo.test/rpc/export/accountToken" with 403 {"json":{"code":"IDENTITY_CONFIRMATION_REQUIRED","message":"Confirm it's you"}}
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":true,"passwordChangeEnabled":true,"freshOidcAuth":false,"ssoLinked":false,"emailDeletion":false,"sso":null}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  tap "account-export"
+  clock data
+  expect tree has "account-export-proof"
+  expect tree missing "account-export-download"
+  answer fetch "https://rakazo.test/api/auth/confirm-identity" method POST with 200 {}
+  answer fetch "https://rakazo.test/rpc/export/accountToken" with 200 {"json":{"token":"fixture-export-token"}}
+  type "account-export-proof" "correct-password"
+  tap "account-export-submit"
+  clock data
+  expect text "account-export-download" == "Download ZIP"
+
+test "Account can still export with a code when resending is refused"
+  answer fetch "https://rakazo.test/rpc/export/accountToken" with 403 {"json":{"code":"IDENTITY_CONFIRMATION_REQUIRED","message":"Confirm it's you"}}
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":false,"passwordChangeEnabled":false,"freshOidcAuth":false,"ssoLinked":false,"emailDeletion":true,"sso":null}
+  answer fetch "https://rakazo.test/api/auth/request-identity-code" method POST with 200 {}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  tap "account-export"
+  clock data
+  tap "account-export-send-code"
+  clock data
+  type "account-export-proof" "432109"
+  answer fetch "https://rakazo.test/api/auth/request-identity-code" method POST with 429 {"message":"Try again in a minute."}
+  tap "account-export-send-code"
+  clock data
+  expect text "account-export-error" == "Try again in a minute."
+  expect enabled "account-export-submit"
+  answer fetch "https://rakazo.test/api/auth/confirm-identity" method POST with 200 {}
+  answer fetch "https://rakazo.test/rpc/export/accountToken" with 200 {"json":{"token":"fixture-export-token"}}
+  tap "account-export-submit"
+  clock data
+  expect text "account-export-download" == "Download ZIP"
+
+test "Account offers native sign-in again to export ZIP data" on web, macos
+  prefer platform macos
+  answer fetch "https://rakazo.test/rpc/export/accountToken" with 403 {"json":{"code":"IDENTITY_CONFIRMATION_REQUIRED","message":"Confirm it's you"}}
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":false,"passwordChangeEnabled":false,"freshOidcAuth":false,"ssoLinked":true,"emailDeletion":false,"sso":{"name":"Sample SSO"}}
+  answer fetch "https://rakazo.test/api/auth/sign-in/social" method POST with 400 {"message":"Sign-in is unavailable."}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  tap "account-export"
+  clock data
+  expect tree missing "account-export-download"
+  expect text "account-export-browser" == "Sign in again"
+  tap "account-export-browser"
+  clock data
+  expect text "account-export-error" == "Sign-in is unavailable."
+
+test "the settings dialog grows with the window up to the web's size" on web
+  size 1600x1000
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  expect layout "settings" width == 936
+  expect layout "settings" height == 760
+  expect layout "settings-sections" width == 200
+  type "settings" key "Escape"
+  clock settle
+  expect tree missing "settings"
 
 test "the appearance chosen is kept across launches" on web, macos
   type "server" "rakazo.test"
@@ -96,6 +217,54 @@ test "the Account section removes a trusted site" on web, macos
   tap "trusted-remove-docs.example"
   clock data
   expect tree missing "trusted-docs.example"
+
+test "the Account section disconnects only the confirmed MCP client"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/mcpClients/list" with 200 {"json": [{"id": "client-1", "label": "notes.example.test"}, {"id": "client-2", "label": null}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/account"
+  clock data
+  clock settle
+  expect text "mcp-client-name-client-1" == "notes.example.test"
+  expect text "mcp-client-name-client-2" == "MCP client"
+  scroll "mcp-client-disconnect-client-1"
+  tap "mcp-client-disconnect-client-1"
+  clock settle
+  tap "mcp-client-cancel"
+  clock settle
+  expect tree has "mcp-client-client-1"
+  scroll "mcp-client-disconnect-client-1"
+  tap "mcp-client-disconnect-client-1"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/mcpClients/disconnect" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/mcpClients/list" with 200 {"json": [{"id": "client-2", "label": null}]}
+  tap "mcp-client-confirm"
+  clock data
+  expect tree missing "mcp-client-client-1"
+  expect tree has "mcp-client-client-2"
+
+test "the Account section can retry loading MCP clients"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/mcpClients/list" with 503 {"json": {"code": "SERVICE_UNAVAILABLE"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/account"
+  clock data
+  clock settle
+  expect tree has "mcp-clients-load-error"
+  answer fetch "https://rakazo.test/rpc/mcpClients/list" with 200 {"json": [{"id": "client-1", "label": "notes.example.test"}]}
+  scroll "mcp-clients-retry"
+  tap "mcp-clients-retry"
+  clock data
+  expect tree missing "mcp-clients-load-error"
+  expect text "mcp-client-name-client-1" == "notes.example.test"
 
 test "the Account section deletes a password account once the password is right" on web, macos
   answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword": true, "passwordChangeEnabled": true, "freshOidcAuth": false, "ssoLinked": false, "emailDeletion": false, "sso": null}
@@ -151,6 +320,59 @@ test "an account without a password is deleted with an emailed code" on web, mac
   clock data
   clock settle
   expect tree has "sign-in"
+
+test "an account with SSO asks for fresh sign-in before deletion" on web, macos
+  prefer platform macos
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":false,"passwordChangeEnabled":false,"freshOidcAuth":false,"ssoLinked":true,"emailDeletion":false,"sso":{"name":"Sample SSO"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  tap "delete-account"
+  expect tree has "delete-account-sign-in"
+  expect tree missing "delete-account-confirm"
+  expect tree missing "delete-send-code"
+
+test "a configured organization sign-in can be linked from the native Account section" on web, macos
+  prefer platform macos
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":true,"passwordChangeEnabled":true,"freshOidcAuth":false,"ssoLinked":false,"emailDeletion":false,"sso":{"name":"Sample SSO"}}
+  answer fetch "https://rakazo.test/api/auth/link-social" with 400 {"message":"Linking is unavailable."}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  expect tree has "account-link-sso"
+  tap "account-link-sso"
+  clock data
+  expect text "account-link-sign-in-error" == "Linking is unavailable."
+
+test "Account offers the configured sign-ins that are not yet linked" on web, macos
+  prefer platform macos
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":true,"passwordChangeEnabled":true,"freshOidcAuth":false,"ssoLinked":true,"linkedProviderIds":["credential","oidc","fixture-linked"],"emailDeletion":false,"sso":{"name":"Sample SSO"}}
+  answer fetch "https://rakazo.test/api/auth/link-social" with 400 {"message":"Linking is unavailable."}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth":true,"passwordReset":false,"resetUrl":null,"sso":{"name":"Sample SSO","availability":"available"},"providers":[{"id":"fixture-linked","name":"Linked sign-in"},{"id":"fixture-personal","name":"Sample personal sign-in"},{"id":"oidc","name":"Sample SSO"}]}
+  type "home" "/settings"
+  clock data
+  clock settle
+  expect tree missing "account-link-provider-fixture-linked"
+  expect tree missing "account-link-provider-oidc"
+  expect text "account-link-provider-fixture-personal" == "Link Sample personal sign-in"
+  tap "account-link-provider-fixture-personal"
+  clock data
+  expect text "account-link-sign-in-error" == "Linking is unavailable."
 
 test "the account's passkeys are renamed and deleted" on web, macos
   answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null, "passkeyRpId": "rakazo.test"}
@@ -295,6 +517,26 @@ test "the Spaces section opens a Space, where its owner sees its members and ren
   clock settle
   expect text "server-address" == "https://rakazo.test"
   expect text "server-version" == "1.2.3"
+
+test "a saved connection action shows its exact path and can be blocked" on web, macos
+  answer fetch "https://rakazo.test/rpc/autoReview/get" with 200 {"json": {"mode": "ask", "enabled": false, "checkerAvailable": false, "skipApprovals": false}}
+  answer fetch "https://rakazo.test/rpc/approvalRules/list" with 200 {"json": [{"id": "scoped", "effect": "always_allow", "matchKind": "connection_tool", "matchValue": "connection-tool:{\"connectionId\":\"fixture\",\"path\":\"tools.notes.renameNote\",\"connectionName\":\"Notes Personal\"}", "createdAt": "2026-01-01T09:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/spendingLimit/get" with 200 {"json": {"limit": null, "spent": 0, "shown": false}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/approvals"
+  clock data
+  clock settle
+  expect text "approval-rule-path-scoped" == "tools.notes.renameNote"
+  answer fetch "https://rakazo.test/rpc/approvalRules/set" with 200 {"json": {"id": "scoped", "effect": "deny", "matchKind": "connection_tool", "matchValue": "connection-tool:{\"connectionId\":\"fixture\",\"path\":\"tools.notes.renameNote\",\"connectionName\":\"Notes Personal\"}", "createdAt": "2026-01-01T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/approvalRules/list" with 200 {"json": [{"id": "scoped", "effect": "deny", "matchKind": "connection_tool", "matchValue": "connection-tool:{\"connectionId\":\"fixture\",\"path\":\"tools.notes.renameNote\",\"connectionName\":\"Notes Personal\"}", "createdAt": "2026-01-01T09:00:00.000Z"}]}
+  type "approval-rule-effect-scoped" "deny"
+  clock data
+  expect tree missing "approval-rules-always_allow"
+  expect tree has "approval-rules-deny"
 
 test "the Approvals section switches the mode and edits, removes and adds rules" on web, macos
   answer fetch "https://rakazo.test/rpc/autoReview/get" with 200 {"json": {"mode": "ask", "enabled": false, "checkerAvailable": false, "skipApprovals": false}}
@@ -453,3 +695,241 @@ test "the Skills section edits, creates and deletes a skill" on web, macos
   clock data
   expect tree missing "skill-k1"
   expect tree has "skill-new"
+
+test "Skills finds a catalog pack and lists it after installation" on web, macos
+  answer fetch "https://rakazo.test/rpc/agentSkills/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/organizations/list" with 200 {"json":{"activeOrganizationId":null,"organizations":[]}}
+  answer fetch "https://rakazo.test/rpc/mcp/servers/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/marketplace/catalog" with 200 {"json":{"entries":[{"id":"p1","name":"meeting-pack","displayName":"Meeting Pack","description":"Prepare meeting notes","keywords":["minutes"],"category":"productivity","logo":null,"homepage":null,"domains":[],"registry":"main","source":"github:fixture/meeting-pack","installedSource":"github:fixture/meeting-pack","hasConnector":false,"skillCount":1}],"unavailableRegistries":[],"skippedEntries":0}}
+  answer fetch "https://rakazo.test/rpc/capabilities/pluginPreview" with 200 {"json":{"format":"agent-plugins","name":"Meeting Pack","version":null,"description":"Prepare meeting notes","author":null,"homepage":null,"repository":null,"license":null,"keywords":[],"resolvedSha":"0123456789abcdef0123456789abcdef01234567","pinnedSource":"github:fixture/meeting-pack@0123456","installedSource":"github:fixture/meeting-pack","digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","skills":[{"name":"prepare-notes","description":"Draft meeting notes"}],"mcpServers":[],"skipped":[]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/skills"
+  clock data
+  clock settle
+  type "skill-pack-search" "minute"
+  clock data
+  tap "skill-pack-p1"
+  clock data
+  clock settle
+  expect tree has "plugin-install"
+  answer fetch "https://rakazo.test/rpc/capabilities/install" with 200 {"json":{"id":"k1","kind":"plugin","name":"Meeting Pack","source":"github:fixture/meeting-pack","version":null,"digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","secretConfigured":false,"config":{"format":"agent-plugins","name":"Meeting Pack","version":null,"description":"Prepare meeting notes","author":null,"homepage":null,"repository":null,"license":null,"keywords":[],"resolvedSha":"0123456789abcdef0123456789abcdef01234567","pinnedSource":"github:fixture/meeting-pack@0123456","installedSource":"github:fixture/meeting-pack","digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","skills":[{"name":"prepare-notes","description":"Draft meeting notes"}],"mcpServers":[],"skipped":[],"parts":["skills"]},"createdAt":"2026-01-01T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json":[{"id":"k1","kind":"plugin","name":"Meeting Pack","source":"github:fixture/meeting-pack","version":null,"digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","secretConfigured":false,"config":{"format":"agent-plugins","name":"Meeting Pack","version":null,"description":"Prepare meeting notes","author":null,"homepage":null,"repository":null,"license":null,"keywords":[],"resolvedSha":"0123456789abcdef0123456789abcdef01234567","pinnedSource":"github:fixture/meeting-pack@0123456","installedSource":"github:fixture/meeting-pack","digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","skills":[{"name":"prepare-notes","description":"Draft meeting notes"}],"mcpServers":[],"skipped":[],"parts":["skills"]},"createdAt":"2026-01-01T09:00:00.000Z"}]}
+  tap "plugin-install"
+  clock data
+  clock settle
+  expect tree has "plugin-skills"
+  tap "skill-pack-back"
+  clock data
+  expect tree has "skill-pack-installed-k1"
+  expect tree missing "skill-pack-p1"
+
+test "a GitHub plugin preview opened from Skills offers only the skill part" on web, macos
+  answer fetch "https://rakazo.test/rpc/agentSkills/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/organizations/list" with 200 {"json":{"activeOrganizationId":null,"organizations":[]}}
+  answer fetch "https://rakazo.test/rpc/mcp/servers/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/marketplace/catalog" with 200 {"json":{"entries":[{"id":"p1","name":"meeting-pack","displayName":"Meeting Pack","description":"Prepare meeting notes","keywords":["minutes"],"category":"productivity","logo":null,"homepage":null,"domains":[],"registry":"main","source":"github:fixture/meeting-pack","installedSource":"github:fixture/meeting-pack","hasConnector":false,"skillCount":1}],"unavailableRegistries":[],"skippedEntries":0}}
+  answer fetch "https://rakazo.test/rpc/capabilities/pluginPreview" with 200 {"json":{"format":"agent-plugins","name":"Dual Pack","version":null,"description":"Prepare meeting notes","author":null,"homepage":null,"repository":null,"license":null,"keywords":[],"resolvedSha":"0123456789abcdef0123456789abcdef01234567","pinnedSource":"github:fixture/dual-pack@0123456","installedSource":"github:fixture/dual-pack","digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","skills":[{"name":"prepare-notes","description":"Draft meeting notes"}],"mcpServers":[{"name":"tasks","transport":"streamable_http","endpoint":"https://tasks.rakazo.test/mcp","staticHeaderKeys":[]}],"skipped":[]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/skills"
+  clock data
+  clock settle
+  tap "skill-pack-git"
+  type "skill-pack-url" "https://github.com/fixture/dual-pack"
+  tap "skill-pack-preview"
+  clock data
+  clock settle
+  expect tree has "plugin-install"
+  expect tree missing "plugin-connector"
+  answer fetch "https://rakazo.test/rpc/capabilities/install" with 200 {"json":{"id":"k1","kind":"plugin","name":"Dual Pack","source":"github:fixture/dual-pack","version":null,"digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","secretConfigured":false,"config":{"format":"agent-plugins","name":"Dual Pack","version":null,"description":"Prepare meeting notes","author":null,"homepage":null,"repository":null,"license":null,"keywords":[],"resolvedSha":"0123456789abcdef0123456789abcdef01234567","pinnedSource":"github:fixture/dual-pack@0123456","installedSource":"github:fixture/dual-pack","digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","skills":[{"name":"prepare-notes","description":"Draft meeting notes"}],"mcpServers":[{"name":"tasks","transport":"streamable_http","endpoint":"https://tasks.rakazo.test/mcp","staticHeaderKeys":[]}],"skipped":[],"parts":["skills"]},"createdAt":"2026-01-01T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json":[{"id":"k1","kind":"plugin","name":"Dual Pack","source":"github:fixture/dual-pack","version":null,"digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","secretConfigured":false,"config":{"format":"agent-plugins","name":"Dual Pack","version":null,"description":"Prepare meeting notes","author":null,"homepage":null,"repository":null,"license":null,"keywords":[],"resolvedSha":"0123456789abcdef0123456789abcdef01234567","pinnedSource":"github:fixture/dual-pack@0123456","installedSource":"github:fixture/dual-pack","digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","skills":[{"name":"prepare-notes","description":"Draft meeting notes"}],"mcpServers":[{"name":"tasks","transport":"streamable_http","endpoint":"https://tasks.rakazo.test/mcp","staticHeaderKeys":[]}],"skipped":[],"parts":["skills"]},"createdAt":"2026-01-01T09:00:00.000Z"}]}
+  tap "plugin-install"
+  clock data
+  clock settle
+  expect tree has "plugin-skills"
+  expect tree missing "plugin-connector"
+
+test "an installed pack with older metadata can turn off its last skill part" on web, macos
+  answer fetch "https://rakazo.test/rpc/agentSkills/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/organizations/list" with 200 {"json":{"activeOrganizationId":null,"organizations":[]}}
+  answer fetch "https://rakazo.test/rpc/mcp/servers/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/marketplace/catalog" with 200 {"json":{"entries":[{"id":"p1","name":"meeting-pack","displayName":"Meeting Pack","description":"Prepare meeting notes","keywords":["minutes"],"category":"productivity","logo":null,"homepage":null,"domains":[],"registry":"main","source":"github:fixture/meeting-pack","installedSource":"github:fixture/meeting-pack","hasConnector":false,"skillCount":1}],"unavailableRegistries":[],"skippedEntries":0}}
+  answer fetch "https://rakazo.test/rpc/capabilities/pluginPreview" with 200 {"json":{"format":"agent-plugins","name":"Meeting Pack","version":null,"description":"Prepare meeting notes","author":null,"homepage":null,"repository":null,"license":null,"keywords":[],"resolvedSha":"0123456789abcdef0123456789abcdef01234567","pinnedSource":"github:fixture/meeting-pack@0123456","installedSource":"github:fixture/meeting-pack","digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","skills":[{"name":"prepare-notes","description":"Draft meeting notes"}],"mcpServers":[],"skipped":[]}}
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json":[{"id":"k2","kind":"plugin","name":"Meeting Pack","source":"github:fixture/meeting-pack","version":null,"digest":null,"secretConfigured":false,"config":{"parts":["skills"]},"createdAt":"2026-01-01T09:00:00.000Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/skills"
+  clock data
+  clock settle
+  tap "skill-pack-installed-k2"
+  clock data
+  clock settle
+  expect tree has "plugin-skills"
+  answer fetch "https://rakazo.test/rpc/capabilities/pluginParts" with 200 {"json":{"ok":true}}
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json":[]}
+  tap "plugin-skills"
+  clock data
+  clock settle
+  expect tree has "skills-pane"
+  expect tree missing "skill-pack-installed-k2"
+  expect tree has "skill-pack-p1"
+
+test "turning off a pack leaves its connector installed and closes the Skills detail" on web, macos
+  answer fetch "https://rakazo.test/rpc/agentSkills/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/organizations/list" with 200 {"json":{"activeOrganizationId":null,"organizations":[]}}
+  answer fetch "https://rakazo.test/rpc/mcp/servers/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/marketplace/catalog" with 200 {"json":{"entries":[],"unavailableRegistries":[],"skippedEntries":0}}
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json":[{"id":"k3","kind":"plugin","name":"Meeting Pack","source":"github:fixture/meeting-pack","version":null,"digest":null,"secretConfigured":false,"config":{"parts":["connector","skills"],"skills":[{"name":"prepare-notes","description":"Draft notes"}]},"createdAt":"2026-01-01T09:00:00.000Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/skills"
+  clock data
+  clock settle
+  tap "skill-pack-installed-k3"
+  clock data
+  clock settle
+  expect tree has "plugin-skills"
+  answer fetch "https://rakazo.test/rpc/capabilities/pluginParts" with 200 {"json":{"ok":true}}
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json":[{"id":"k3","kind":"plugin","name":"Meeting Pack","source":"github:fixture/meeting-pack","version":null,"digest":null,"secretConfigured":false,"config":{"parts":["connector"],"skills":[{"name":"prepare-notes","description":"Draft notes"}]},"createdAt":"2026-01-01T09:00:00.000Z"}]}
+  tap "plugin-skills"
+  clock data
+  clock settle
+  expect sent setPluginParts.4 == ["connector"]
+  expect tree has "skills-pane"
+  expect tree missing "skill-pack-installed-k3"
+
+test "the Account section confirms API key creation, shows the key once, and can revoke it"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/apiKeys/list" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/apiKeys/create" with 403 {"json": {"message": "Confirm it's you", "code": "IDENTITY_CONFIRMATION_REQUIRED"}}
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword": true, "passwordChangeEnabled": true, "freshOidcAuth": false, "ssoLinked": false, "emailDeletion": false, "sso": null}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/account"
+  clock data
+  clock settle
+  scroll "api-key-create"
+  tap "api-key-create"
+  type "api-key-name" "Reports"
+  tap "api-key-submit"
+  clock data
+  expect tree has "api-key-proof"
+  answer fetch "https://rakazo.test/api/auth/confirm-identity" with 401 {"message": "Invalid password", "code": "INVALID_PASSWORD"}
+  type "api-key-proof" "wrong-password"
+  tap "api-key-submit"
+  clock data
+  expect text "api-key-error" == "Invalid password"
+  expect tree missing "api-key-created"
+  answer fetch "https://rakazo.test/api/auth/confirm-identity" with 200 {"status": true}
+  answer fetch "https://rakazo.test/rpc/apiKeys/create" with 200 {"json": {"id": "key-1", "name": "Reports", "start": "rkz_fi", "createdAt": "2026-01-01T08:00:00.000Z", "lastUsedAt": null, "key": "rkz_fixture_example"}}
+  answer fetch "https://rakazo.test/rpc/apiKeys/list" with 200 {"json": [{"id": "key-1", "name": "Reports", "start": "rkz_fi", "createdAt": "2026-01-01T08:00:00.000Z", "lastUsedAt": null}]}
+  type "api-key-proof" "correct-password"
+  tap "api-key-submit"
+  clock data
+  expect text "api-key-created" == "rkz_fixture_example"
+  tap "api-key-done"
+  expect tree missing "api-key-created"
+  scroll "api-key-delete-key-1"
+  tap "api-key-delete-key-1"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/apiKeys/revoke" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/apiKeys/list" with 200 {"json": []}
+  tap "api-key-delete-confirm"
+  clock data
+  expect tree missing "api-key-key-1"
+
+test "the Account section can confirm API key creation with an email code"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/apiKeys/list" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/apiKeys/create" with 403 {"json": {"message": "Confirm it's you", "code": "IDENTITY_CONFIRMATION_REQUIRED"}}
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword": false, "passwordChangeEnabled": false, "freshOidcAuth": false, "ssoLinked": false, "emailDeletion": true, "sso": null}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/account"
+  clock data
+  clock settle
+  scroll "api-key-create"
+  tap "api-key-create"
+  type "api-key-name" "Reports"
+  tap "api-key-submit"
+  clock data
+  expect tree missing "api-key-proof"
+  answer fetch "https://rakazo.test/api/auth/request-identity-code" with 200 {"status": true}
+  tap "api-key-send-code"
+  clock data
+  expect tree has "api-key-proof"
+  answer fetch "https://rakazo.test/api/auth/confirm-identity" with 200 {"status": true}
+  answer fetch "https://rakazo.test/rpc/apiKeys/create" with 200 {"json": {"id": "key-1", "name": "Reports", "start": "rkz_fi", "createdAt": "2026-01-01T08:00:00.000Z", "lastUsedAt": null, "key": "rkz_fixture_example"}}
+  type "api-key-proof" "123456"
+  tap "api-key-submit"
+  clock data
+  expect text "api-key-created" == "rkz_fixture_example"
+
+test "Account offers native sign-in again before creating an API key" on web, macos
+  prefer platform macos
+  answer fetch "https://rakazo.test/rpc/apiKeys/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/apiKeys/create" with 403 {"json":{"code":"IDENTITY_CONFIRMATION_REQUIRED","message":"Confirm it's you"}}
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":false,"passwordChangeEnabled":false,"freshOidcAuth":false,"ssoLinked":true,"emailDeletion":false,"sso":{"name":"Sample SSO"}}
+  answer fetch "https://rakazo.test/api/auth/sign-in/social" method POST with 400 {"message":"Sign-in is unavailable."}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/account"
+  clock data
+  clock settle
+  scroll "api-key-create"
+  tap "api-key-create"
+  type "api-key-name" "Reports"
+  tap "api-key-submit"
+  clock data
+  expect tree missing "api-key-created"
+  expect text "api-key-browser" == "Sign in again"
+  tap "api-key-browser"
+  clock data
+  expect text "api-key-error" == "Sign-in is unavailable."
+
+test "Desktop sidebar density hides chat previews and survives reload" on web
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect text "preview-b1" == "The report is ready."
+  type "home" "/settings/general"
+  clock settle
+  tap "sidebar-density-compact"
+  tap "settings-done"
+  expect tree has "chat-b1"
+  expect tree missing "preview-b1"
+  reload
+  clock data
+  expect tree has "chat-b1"
+  expect tree missing "preview-b1"
+  type "home" "/settings/general"
+  clock settle
+  tap "sidebar-density-comfortable"
+  tap "settings-done"
+  expect text "preview-b1" == "The report is ready."

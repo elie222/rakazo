@@ -288,6 +288,8 @@ export interface RunComputerContext {
   copyEarlierFiles: (files: Array<Extract<MessageBlock, { kind: "file" | "image" }>>) => void;
   checkpoint: ReturnType<typeof createRunWorkspaceCheckpoint>;
   hostEnvironment: Awaited<ReturnType<NonNullable<SandboxProvider["environment"]>>> | undefined;
+  /** False when the resolved computer provider cannot start a computer (e.g. SANDBOX_PROVIDER=none). */
+  available: boolean;
   graphical: boolean;
   graphicalToolsAllowed: boolean;
   pageBrowserAllowed: boolean;
@@ -731,4 +733,20 @@ export function restoreTurnCheckpointEffects(
     // Decryption happens earlier and must still fail closed.
     return undefined;
   }
+}
+
+/** The group of the chat the run works for, which a helper's own thread does not carry. */
+export function conversationGroupId(ctx: Pick<RunContext, "fleetRun" | "thread">): string | null {
+  return ctx.fleetRun ? ctx.fleetRun.groupId : ctx.thread.groupId;
+}
+
+/** The pages and files a bot reaches in a chat: its own, and its group's when the chat has one. */
+export function chatResourceScope(owner: {
+  spaceId: string;
+  userId: string;
+  botId: string;
+  groupId: string | null;
+}) {
+  const { spaceId, userId, botId, groupId } = owner;
+  return { spaceId, userId, OR: groupId ? [{ botId }, { groupId }] : [{ botId }] };
 }

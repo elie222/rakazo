@@ -15,7 +15,7 @@ import {
 } from "./email.js";
 import { writeEmailCopyDir } from "./email-copy/email-copy.test-support.js";
 import { homeDeletionEmail } from "./home-deletion-email.js";
-import { modelConnectionEmail, modelCreditEmail } from "./model-connection-email.js";
+import { modelCreditEmail } from "./model-connection-email.js";
 import {
   organizationInvitationEmail,
   spaceInvitationEmail,
@@ -32,7 +32,6 @@ import { welcomeEmail } from "./welcome-email.js";
 const copyDir = writeEmailCopyDir({
   welcome: true,
   referral: true,
-  "model-connection": true,
   "model-credit": true,
   "agent-import": true,
 });
@@ -82,7 +81,6 @@ it("shares the layout across account, product and marketplace emails", async () 
     homeDeletionEmail(user, new Date(), "plan-ended", url),
     homeDeletionEmail(user, new Date(), "unused", url),
     referralEmail(user, url, url),
-    modelConnectionEmail(user, { webOrigin: url, unsubscribeUrl: url }),
     modelCreditEmail(user, { webOrigin: url, unsubscribeUrl: url }),
     agentImportEmail(user, { webOrigin: url, unsubscribeUrl: url }),
     organizationInvitationEmail(user.email, {
@@ -245,6 +243,24 @@ describe("email languages", () => {
     expect(message.html).toContain('dir="ltr"');
   });
 
+  it("renders configured plugin approval copy without adding it to other review emails", async () => {
+    vi.stubEnv("EMAIL_COPY_DIR", writeEmailCopyDir({ "plugin-approved": true }));
+    const submission = {
+      email: "user@example.test",
+      name: "Example <Plugin>",
+      status: "approved",
+      reason: null,
+      integrationUrl: "https://app.example.test/integrations/example/",
+    } as const;
+    const approved = await pluginSubmissionReviewedEmail(submission);
+    expect(approved.subject).toBe("Test subject Example <Plugin>");
+    expect(approved.html).toContain("Example &lt;Plugin&gt;");
+    expect(approved.text).toContain(`Test prompt ${submission.name} ${submission.integrationUrl}`);
+    const rejected = await pluginSubmissionReviewedEmail({ ...submission, status: "rejected" });
+    const claim = await pluginSubmissionReviewedEmail({ ...submission, claim: true });
+    for (const email of [rejected, claim]) expect(email.text).not.toContain("Test prompt");
+  });
+
   it("lays a right-to-left language out right to left", async () => {
     const message = await signInCodeEmail("user@example.test", "123456", "he");
     expect(message.html).toContain('lang="he"');
@@ -292,30 +308,6 @@ describe("email languages", () => {
       }
     },
   );
-});
-
-it("asks for one thing in the model connection email: the connect step", async () => {
-  const unsubscribeUrl = "https://app.example.test/unsubscribe?token=fake-token";
-  const message = await modelConnectionEmail(
-    { name: "Ana", email: "user@example.test" },
-    { webOrigin: "https://app.example.test", unsubscribeUrl },
-  );
-  expect(message.subject).toBe("Test subject");
-  expect(message.text).toContain("Hi Ana,");
-  expect(message.text).toContain("Test connect ChatGPT or Claude");
-  const links = [...message.html!.matchAll(/href="([^"]+)"/g)].map((match) => match[1]);
-  expect(links).toEqual([
-    "https://app.example.test/sign-in?next=%2Fonboarding%2Fmodel",
-    unsubscribeUrl,
-  ]);
-  expect(message.headers?.["List-Unsubscribe"]).toBe(`<${unsubscribeUrl}>`);
-  const german = await modelConnectionEmail(
-    { name: "Ana", email: "user@example.test" },
-    { webOrigin: "https://app.example.test", unsubscribeUrl },
-    "de",
-  );
-  expect(german.text).toContain("Hallo Ana,");
-  expect(german.text).toContain("Test connect ChatGPT oder Claude");
 });
 
 it("leads the model credit email with chatting, and offers connecting a model after", async () => {

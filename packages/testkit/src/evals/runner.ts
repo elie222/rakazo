@@ -903,9 +903,9 @@ export async function runTrial(
       }
       runIds.push(runId);
       runSteps.set(runId, stepIndex + 1);
-      // Every reply to a peer is graded, so it is never setup.
+      // Deliberation grades intermediate peer replies too.
       if (
-        !("fromPeer" in step) &&
+        (!("fromPeer" in step) || step.setup) &&
         scenario.steps
           .slice(stepIndex + 1)
           .some(

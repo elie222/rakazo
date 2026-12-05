@@ -1,11 +1,6 @@
 import type { JobPublisher, TransactionalEmail } from "@rakazo/adapter-kit";
 import { lifecycleEmailJob } from "@rakazo/adapter-kit";
-import {
-  agentImportEmail,
-  emailLocale,
-  modelConnectionEmail,
-  modelCreditEmail,
-} from "@rakazo/auth";
+import { agentImportEmail, emailLocale, modelCreditEmail } from "@rakazo/auth";
 import type { LifecycleEmailKind } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { unsubscribeUrl } from "./marketing-email.js";
@@ -32,8 +27,6 @@ const TEMPLATES: Record<
     locale: string,
   ) => Promise<TransactionalEmail>
 > = {
-  // compat-shim(after v0.17.0): no longer scheduled.
-  "model-connection": modelConnectionEmail,
   "model-credit": modelCreditEmail,
   "agent-import": agentImportEmail,
 };

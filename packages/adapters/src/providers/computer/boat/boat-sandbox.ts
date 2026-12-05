@@ -237,7 +237,12 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   private readonly machines: UnreferencedMachineRecords | undefined;
 
   constructor(
-    config: { apiKey: BoatKey; apiUrl?: string; unreferencedMachines?: UnreferencedMachineRecords },
+    config: {
+      apiKey: BoatKey;
+      apiUrl?: string;
+      publicUrlsOnly?: boolean;
+      unreferencedMachines?: UnreferencedMachineRecords;
+    },
     api?: BoatSandboxSdk,
   ) {
     super();

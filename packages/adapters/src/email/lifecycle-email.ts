@@ -25,8 +25,6 @@ const STILL_WANTED: Record<
   LifecycleEmailKind,
   (prisma: PrismaClient, target: Target) => Promise<boolean>
 > = {
-  // compat-shim(after v0.17.0): only jobs the previous release queued.
-  "model-connection": needsModelConnection,
   "model-credit": needsModelConnection,
   "agent-import": hasImportedNothing,
 };

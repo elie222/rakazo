@@ -23,13 +23,6 @@ export const EMAIL_COPY_KEYS = {
     afterLink: [],
     signature: [],
   },
-  // compat-shim(after v0.17.0): only for model-connection jobs the previous release queued.
-  "model-connection": {
-    subject: [],
-    intro: [],
-    connect: ["subscriptions"],
-    button: [],
-  },
   "model-credit": {
     subject: [],
     intro: [],
@@ -41,6 +34,15 @@ export const EMAIL_COPY_KEYS = {
     intro: ["assistants"],
     other: [],
     button: [],
+  },
+  "plugin-approved": {
+    subject: ["plugin_name"],
+    thanks: ["plugin_name"],
+    about: [],
+    request: [],
+    placement: [],
+    promptIntro: [],
+    prompt: ["plugin_name", "rakazo_integration_url"],
   },
 } as const satisfies Record<string, Record<string, readonly string[]>>;
 

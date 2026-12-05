@@ -68,7 +68,7 @@ it.each([
   expect(leadingActions.firstElementChild?.getAttribute("aria-label")).toBe("Minimize bots");
 
   const miniHeader = renderHeader(true);
-  expect(miniHeader.classList).toContain("pt-2");
+  expect(miniHeader.classList).toContain("pt-0.5");
   expect(miniHeader.classList).not.toContain("pt-5");
 });
 

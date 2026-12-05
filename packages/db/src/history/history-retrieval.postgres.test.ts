@@ -53,7 +53,7 @@ postgres("history retrieval (PostgreSQL)", () => {
         jsonb_build_array(jsonb_build_object('kind','text','text', CASE WHEN n = 100 THEN 'exports use batching' ELSE 'filler exchange ' || n END))
         FROM generate_series(1,10000) n;
       CREATE INDEX synthetic_history_fts ON messages USING GIN (to_tsvector('simple',jsonb_path_query_array(blocks,
-        '$[*] ? (@.kind == "text" || @.kind == "channel_message" || @.kind == "bot_message_received" || @.kind == "bot_message_sent" || @.kind == "handoff").text')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "subagent").task')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "subagent").result')::text || translate(jsonb_path_query_array(blocks, '$[*] ? (@.kind == "file" || @.kind == "image").name')::text, '._-', '   ') || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "steps").steps[*].label')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "steps").steps[*].note')::text));
+        '$[*] ? (@.kind == "text" || @.kind == "channel_message" || @.kind == "bot_message_received" || @.kind == "bot_message_sent" || @.kind == "handoff").text')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "subagent").task')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "subagent").result')::text || translate(jsonb_path_query_array(blocks, '$[*] ? (@.kind == "file" || @.kind == "image").name')::text, '._-', '   ') || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "steps").steps[*].label')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "steps").steps[*].note')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "products").items[*].title')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "products").items[*].price')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "products").items[*].store')::text));
       CREATE INDEX synthetic_history_seq ON messages ("threadId",seq);
       ${toolWorkIndex}
       ANALYZE messages;
@@ -284,7 +284,7 @@ postgres("history retrieval (PostgreSQL)", () => {
     expect(JSON.stringify(explained.rows[0]["QUERY PLAN"])).toContain("synthetic_history_fts");
     await pool.query(`DELETE FROM messages WHERE id = 'steps-reply'`);
   });
-  it("keeps a reply made only of tool steps when search is narrowed to bot replies", async () => {
+  it("keeps a reply made only of tool steps or products when search is narrowed to bot replies", async () => {
     await pool.query(
       `INSERT INTO messages VALUES ('steps-only-reply', 'synthetic-thread', 10002, 'bot', NULL, NULL,
       '2026-03-01T00:00:00Z', $1::jsonb)`,
@@ -297,12 +297,30 @@ postgres("history retrieval (PostgreSQL)", () => {
         ]),
       ],
     );
+    // So is one made only of product cards, found by a product's name.
+    await pool.query(
+      `INSERT INTO messages VALUES ('products-only-reply', 'synthetic-thread', 10004, 'bot', NULL, NULL,
+      '2026-03-01T00:00:00Z', $1::jsonb)`,
+      [
+        JSON.stringify([
+          {
+            kind: "products",
+            items: [{ title: "Larkspur kettle", images: ["https://images.example.test/k.png"] }],
+          },
+        ]),
+      ],
+    );
     const results = await searchHistory(prisma, scope, {
       query: "larkspur",
       kinds: ["bot_replies"],
     });
-    expect(results.messages.map((message) => message.messageId)).toEqual(["steps-only-reply"]);
-    await pool.query(`DELETE FROM messages WHERE id = 'steps-only-reply'`);
+    expect(results.messages.map((message) => message.messageId).sort()).toEqual([
+      "products-only-reply",
+      "steps-only-reply",
+    ]);
+    await pool.query(
+      `DELETE FROM messages WHERE id IN ('steps-only-reply', 'products-only-reply')`,
+    );
   });
   it("lists only replies that used tools when browsing tool work without a keyword", async () => {
     await pool.query(

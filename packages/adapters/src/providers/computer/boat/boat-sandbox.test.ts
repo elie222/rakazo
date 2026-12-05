@@ -33,6 +33,7 @@ import {
 } from "../../../computers/sandbox/sandbox-test-support.js";
 import { ComputerBrowserProvider } from "../../../computers/screens/computer-browser.js";
 import { PREPARE_LINUX_DESKTOP } from "../../../computers/screens/linux-desktop.js";
+import { isEgressRefused } from "../../../network/network-address.js";
 import { BOAT_COMPUTER_SNAPSHOT, BoatSandboxProvider } from "./boat-sandbox.js";
 import type { BoatRecovery } from "./boat-sandbox.test-support.js";
 import {
@@ -2192,6 +2193,28 @@ describe("BoatSandboxProvider", () => {
     expect(url.searchParams.get("path")).toBe(`/home/user/rakazo-home/${filePath}`);
     expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer test-key");
     expect(init?.signal).toBe(context.signal);
+  });
+
+  it("refuses a private address for an API URL saved in Settings", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    const provider = new BoatSandboxProvider({
+      apiKey: "test-key",
+      apiUrl: "http://127.0.0.1:9/api/v1",
+      publicUrlsOnly: true,
+    });
+    const computer = {
+      id: "bx_private",
+      providerRef: "bx_private",
+      kind: "boat" as const,
+      botId: "bot-a",
+    };
+
+    const error = await provider
+      .readFile(computer, "notes.txt", context)
+      .catch((failure: unknown) => failure);
+
+    expect(isEgressRefused(error)).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("restores mixed workspace files through inline writes and private binary uploads", async () => {

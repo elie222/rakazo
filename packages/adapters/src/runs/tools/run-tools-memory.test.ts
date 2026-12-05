@@ -180,6 +180,19 @@ describe("remembering in another private memory document", () => {
     );
   });
 
+  it("says an added fact was already saved instead of reporting a plain success", async () => {
+    const { memory, result } = remember(
+      { operations: [{ action: "add", content: "Invoices go to Dana." }] },
+      [{ path: "MEMORY.md", content: "Invoices go to Dana. (saved 2026-02-01)\n", revision: 4 }],
+    );
+    await expect(result).resolves.toEqual({
+      ok: true,
+      alreadySaved: ["Invoices go to Dana."],
+      note: expect.stringContaining("already had"),
+    });
+    expect(memory.commit).not.toHaveBeenCalled();
+  });
+
   it("stamps a temporary entry with its end", async () => {
     const { memory, result } = remember(
       {

@@ -40,6 +40,10 @@ const reply = (id: string, runId: string, text = "Answer") =>
 describe("peer exchanges", () => {
   it.each([
     { kind: "chart", name: "Summary", spec: {}, data: [] },
+    {
+      kind: "products",
+      items: [{ title: "Kettle", images: ["https://images.example.test/photo.png"] }],
+    },
     { kind: "page", pageId: "page", title: "Summary", version: 1 },
   ] satisfies ThreadMessage["blocks"])(
     "preserves $kind replies and their mixed text despite an echo",

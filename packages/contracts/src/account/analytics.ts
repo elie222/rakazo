@@ -139,12 +139,7 @@ export type AnalyticsPersonProperties = z.infer<typeof AnalyticsPersonProperties
  * The mails of a person's lifecycle sequence. One job sends each, no two within a day of each
  * other, and each at most once per person.
  */
-export const LIFECYCLE_EMAIL_KINDS = [
-  // compat-shim(after v0.17.0): plan starts now queue model-credit; kept for queued jobs.
-  "model-connection",
-  "model-credit",
-  "agent-import",
-] as const;
+export const LIFECYCLE_EMAIL_KINDS = ["model-credit", "agent-import"] as const;
 export const LifecycleEmailKind = z.enum(LIFECYCLE_EMAIL_KINDS);
 export type LifecycleEmailKind = z.infer<typeof LifecycleEmailKind>;
 
@@ -230,6 +225,13 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
     .strict(),
   z.object({ name: z.literal("checkout_opened"), ...planTerms }).strict(),
   z.object({ name: z.literal("subscription_started"), ...billing, trial: z.boolean() }).strict(),
+  z
+    .object({
+      name: z.literal("subscription_first_paid"),
+      ...billing,
+      paymentDateEstimated: z.literal(true).optional(),
+    })
+    .strict(),
   // Once per trial: converted only when its first charge was paid.
   z
     .object({

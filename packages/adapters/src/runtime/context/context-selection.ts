@@ -14,6 +14,9 @@ import {
   OMITTED_BEFORE_USE,
   OMITTED_TEXT_BEFORE_USE,
 } from "./runtime-context.prompt.js";
+import { shortenToolResultPage } from "./tool-result-recovery.js";
+import { RECOVERABLE_TEXT_OMITTED } from "./tool-result-recovery.prompt.js";
+import { READ_TOOL_RESULT } from "./tool-result-recovery.tool-definition.js";
 
 export type ContextStrategy = AgentContextStrategy;
 export interface ContextMessage {
@@ -40,6 +43,7 @@ export interface ContextSelectionOptions {
   strategy: ContextStrategy;
   /** Never drop current request, steering, approvals or authoritative constraints. */
   protectedIndexes?: readonly number[];
+  toolResultRecoveryNotice?: (toolCallId: string, shortenedFrom?: string) => string | undefined;
   recentExchanges?: number;
   /** A user message that rides along with an exchange (a recalled-memory note) without being one. */
   notAnExchange?: (message: ContextMessage) => boolean;
@@ -527,16 +531,34 @@ export function shortenToolResultText(
   source: string,
   size: number,
   tool: { name?: string; arguments?: unknown } = {},
-  options: { afterUse?: boolean } = {},
+  options: { afterUse?: boolean; recoveryNotice?: string; requireFit?: boolean } = {},
 ): string {
+  if (tool.name === READ_TOOL_RESULT) {
+    const page = shortenToolResultPage(source, size);
+    if (page) return page;
+  }
+  const { recoveryNotice } = options;
+  const lead = recoveryNotice ? `${recoveryNotice}\n` : "";
+  const budget = recoveryNotice ? Math.max(128, size - lead.length) : size;
+  const evidence = lead && source.startsWith(lead) ? source.slice(lead.length) : source;
   const afterUse = options.afterUse || source.includes(OMITTED_AFTER_USE);
-  const marker = afterUse ? OMITTED_AFTER_USE : OMITTED_BEFORE_USE;
-  return (
-    shortenHistoryResult(source, size, tool) ??
-    shortenMcpEnvelope(source, size, marker) ??
-    shortenStructuredResult(source, size, marker) ??
-    shortenPlainText(source, size, afterUse ? OMITTED_AFTER_USE : OMITTED_TEXT_BEFORE_USE)
-  );
+  const marker = recoveryNotice
+    ? RECOVERABLE_TEXT_OMITTED
+    : afterUse
+      ? OMITTED_AFTER_USE
+      : OMITTED_BEFORE_USE;
+  const preview =
+    shortenHistoryResult(evidence, budget, tool) ??
+    shortenMcpEnvelope(evidence, budget, marker) ??
+    shortenStructuredResult(evidence, budget, marker) ??
+    shortenPlainText(
+      evidence,
+      budget,
+      recoveryNotice || afterUse ? marker : OMITTED_TEXT_BEFORE_USE,
+    );
+  return recoveryNotice && options.requireFit && lead.length + preview.length > size
+    ? recoveryNotice
+    : lead + preview;
 }
 
 /** Keep the head and tail halves of plain text around an omission marker. */
@@ -677,8 +699,13 @@ export function selectContext<T extends ContextMessage>(
   if (used > available) {
     if (options.truncateToolResults !== false) {
       let keptVerbatimWhole = false;
-      // Shorten long results first; only when that leaves the protected step over budget, shorten the short ones too.
-      for (const floor of [256, 0]) {
+      // Shorten long results first. Give up protected fields only when the step still cannot fit
+      // and the bot can read those fields through the recovery reference.
+      for (const { floor, requireFit } of [
+        { floor: 256, requireFit: false },
+        { floor: 0, requireFit: false },
+        ...(options.toolResultRecoveryNotice ? [{ floor: 0, requireFit: true }] : []),
+      ]) {
         let shortenedCount = 0;
         const shortened = messages.map((message, index) => {
           if (!protectedGroupIndexes.has(index) || message.role !== "toolResult") return message;
@@ -718,7 +745,13 @@ export function selectContext<T extends ContextMessage>(
             serialized,
             size,
             nativeCall ?? { name: message.toolName },
-            { afterUse: index < latestAssistant },
+            {
+              afterUse: index < latestAssistant,
+              requireFit,
+              recoveryNotice: message.toolCallId
+                ? options.toolResultRecoveryNotice?.(message.toolCallId, serialized)
+                : undefined,
+            },
           );
           if (text.length >= serialized.length) return message;
           shortenedCount += 1;

@@ -3,7 +3,6 @@ import { Button } from "@rakazo/ui-web";
 import { useTrustedLinkSites } from "../../lib/integrations/trusted-link-sites";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { SpaceRpcProvider } from "../../lib/query/space-rpc";
-import { errorText } from "../../lib/query/user-error";
 import { SettingsGroup, SettingsRow } from "./SettingsRows";
 
 /** Sites the user chose to always open from chat links; shown only once there is one. */
@@ -22,8 +21,8 @@ function TrustedLinkSitesList() {
   const removal = useSave({
     save: (site: string, client) => remove(site, client),
     stale: [queries.trustedLinkSites.list.queryKey()],
+    failed: t`Could not continue`,
   });
-  const error = removal.error ? errorText(removal.error, t`Could not continue`) : null;
 
   if (sites.length === 0) return null;
   return (
@@ -46,11 +45,6 @@ function TrustedLinkSitesList() {
           }
         />
       ))}
-      {error ? (
-        <p role="alert" className="px-4 py-3 text-body-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
     </SettingsGroup>
   );
 }
