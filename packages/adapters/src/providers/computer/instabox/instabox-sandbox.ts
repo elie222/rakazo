@@ -10,7 +10,11 @@ import type {
   RemoteDesktop,
   RemoteDesktopSdk,
 } from "../../../computers/sandbox/remote-desktop-sandbox.js";
-import { RemoteDesktopSandboxProvider } from "../../../computers/sandbox/remote-desktop-sandbox.js";
+import {
+  listRemoteEntries,
+  RemoteDesktopSandboxProvider,
+  remoteEntryInfo,
+} from "../../../computers/sandbox/remote-desktop-sandbox.js";
 import {
   deleteUnreferencedMachine,
   recordUnreferencedMachine,
@@ -320,23 +324,16 @@ export function instaboxDesktop(
         await checked(machine, `mkdir -p -- ${shellQuote(path)}`, pause);
         return true;
       },
-      list: async (path, options) => listEntries(machine, path, pause, options.signal),
-      getInfo: async (path, options) => {
-        const result = await runCommand(
-          machine,
-          `stat -L -c '%s %a' -- ${shellQuote(path)}`,
-          { signal: options.signal },
-          pause,
-        );
-        if (result.exitCode !== 0) throw new Error(result.stderr.trim() || `no such file: ${path}`);
-        const [size, mode] = result.stdout.trim().split(" ");
-        return {
-          name: path.split("/").at(-1) ?? path,
-          type: "file",
-          size: Number(size),
-          mode: Number.parseInt(mode ?? "0", 8),
-        };
-      },
+      list: (path, options) =>
+        listRemoteEntries(
+          (command) => runCommand(machine, command, { signal: options.signal }, pause),
+          path,
+        ),
+      getInfo: (path, options) =>
+        remoteEntryInfo(
+          (command) => runCommand(machine, command, { signal: options.signal }, pause),
+          path,
+        ),
       read: async (path, options) => {
         options.signal?.throwIfAborted();
         try {
@@ -362,35 +359,6 @@ export function instaboxDesktop(
       },
     },
   };
-}
-
-/** One entry per line: type, size, octal mode, then the name, which ends at the NUL. */
-async function listEntries(
-  machine: InstaboxMachine,
-  path: string,
-  pause: () => Promise<void>,
-  signal?: AbortSignal,
-) {
-  const result = await runCommand(
-    machine,
-    `find ${shellQuote(path)} -mindepth 1 -maxdepth 1 -printf '%y %s %m %f\\0'`,
-    { signal },
-    pause,
-  );
-  if (result.exitCode !== 0) throw new Error(result.stderr.trim() || `cannot list ${path}`);
-  return result.stdout
-    .split("\0")
-    .filter(Boolean)
-    .map((line) => {
-      const [kind, size, mode] = line.split(" ", 3);
-      const name = line.split(" ").slice(3).join(" ");
-      return {
-        name,
-        type: kind === "f" ? "file" : kind === "d" ? "dir" : "other",
-        size: Number(size),
-        mode: Number.parseInt(mode ?? "0", 8),
-      };
-    });
 }
 
 async function checked(

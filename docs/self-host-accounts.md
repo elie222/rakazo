@@ -73,6 +73,40 @@ also removes its SSO links, passkeys and paired devices.
 Allowlisted signup requires mailbox verification and email delivery, including the first account.
 Without email delivery, use the server-side account bootstrap described below; public signup never marks an address verified or assigns server permissions.
 
+## First-account setup link
+
+For a fresh browser-accessible installation, configure its HTTPS address (or a local loopback
+address) and set these values before starting the stack:
+
+```dotenv
+SIGNUPS_ENABLED=false
+RAKAZO_FIRST_ACCOUNT_SETUP=true
+```
+
+Open the application's address to see the setup screen. On the server, run this command privately
+from the directory where you installed the published images:
+
+```sh
+bash install-images.sh --setup-link
+```
+
+Use the host console, such as the browser terminal in your hosting panel, to run the command.
+If you imported the standalone Docker Compose file, use the filename and project name of the
+running stack. For the default file and project name:
+
+```sh
+docker compose -f docker-compose.standalone.yml exec -T api sh /run/rakazo-secrets/start node dist/cli/first-account-link.js
+```
+
+If your hosting panel has a terminal for the `api` container, run
+`sh /run/rakazo-secrets/start node dist/cli/first-account-link.js` there.
+
+Open the link in your browser and set your email and password. The link grants permission to create
+the first account. Keep it private and out of shared logs. It expires after 15 minutes. Running the
+command again replaces the previous link. Setup closes permanently after the account is created.
+Public signups remain closed. The first account has its own workspace and no server privileges.
+Open setup in a browser, then use the same account to sign in on desktop or mobile.
+
 ## Installations without email
 
 For an installation without email, first set `SIGNUPS_ENABLED=false` in `.env` and start the stack.
@@ -142,13 +176,13 @@ metadata, never reset tokens. The inbox route is not registered in test, staging
 
 Rakazo can also send product emails, each with an unsubscribe link: a welcome email after a new
 account first signs in, a referral email when billing referrals are on, and, with billing
-configured, reminders after a plan starts (connect a model, import an agent). This repository
-holds no wording for them, so each one goes out only when you supply its copy, and only with one
-of the providers above.
+configured, mails after a plan starts (a one-time model credit when no model is connected yet,
+import an agent). This repository holds no wording for them, so each one goes out only when you
+supply its copy, and only with one of the providers above.
 
 Copy is a folder with one `<email>.json` file per email (`welcome`, `referral`,
-`model-connection`, `agent-import`). Each file maps an app language (`en`, `de`, `pt-BR`, ...) to
-that email's strings by key:
+`model-connection`, `model-credit`, `agent-import`). Each file maps an app language (`en`, `de`,
+`pt-BR`, ...) to that email's strings by key:
 
 ```json
 {
@@ -348,8 +382,11 @@ token. Native token submission is not supported: the browser flow binds authoriz
 server state and a nonce. The App Store requires an Apple option on a build that offers Google.
 
 Existing accounts connect Google, Apple, or generic OpenID Connect through authenticated
-linking in account settings. Matching provider and account emails never implicitly link them:
+linking in account settings. Matching provider and account emails do not implicitly link them:
 historical provider verification does not prove current control of a mailbox hosted elsewhere.
+The exception is a mailbox the provider hosts (Gmail or the signed-in Workspace domain for Google,
+Apple's own mailboxes and relay addresses for Apple): signing in there joins an existing account
+with the same address once that account's email is verified.
 
 Linking requires the provider's verified email to match the verified Rakazo email. A different
 provider address, including Apple's Hide My Email relay address, cannot be linked to that account.

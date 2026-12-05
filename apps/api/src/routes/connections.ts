@@ -18,6 +18,7 @@ import {
 import type { Prisma } from "@rakazo/db";
 import {
   connectionIn,
+  connectionListIn,
   IsolationError,
   managedOrganizationId,
   recordSecurityEvent,
@@ -243,7 +244,7 @@ export function connectionsRoutes(ctx: RouterContext) {
       }),
       list: authed.connections.list.handler(async ({ context }) => {
         const rows = await deps.prisma.connection.findMany({
-          where: connectionIn(context.actor),
+          where: await connectionListIn(deps.prisma, context.actor),
         });
         const managed = rows.some((row) => row.organizationId)
           ? await managedOrganizationId(deps.prisma, context.actor)

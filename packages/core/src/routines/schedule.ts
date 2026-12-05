@@ -437,21 +437,29 @@ export function resolveRoutineNextRunAt(
   return nextCronDate(cron, from, timezone);
 }
 
+export class InvalidRecurringCronError extends RangeError {}
+
 export function nextCronDate(cron: string, from: Date, timezone = "UTC"): Date {
   if (isOneShotRoutineCron(cron)) {
     throw new Error("nextCronDate does not apply to one-shot routines");
   }
   if (cron.trim().split(/\s+/).length !== 5) {
-    throw new RangeError("Cron expressions must contain five fields");
+    throw new InvalidRecurringCronError("Cron expressions must contain five fields");
   }
   const zone = validTimezoneOrUtc(timezone);
   // Croner only matches the fields, on a clock that never changes: its own zone conversion
   // returns past times while clocks go back. instantOfWallTime places each match in the zone.
-  const schedule = new Cron(cron, { paused: true, utcOffset: 0 });
+  let schedule: Cron;
+  try {
+    schedule = new Cron(cron, { paused: true, utcOffset: 0 });
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    throw new InvalidRecurringCronError(error.message, { cause: error });
+  }
   let wall = wallTime(from.getTime(), zone);
   for (;;) {
     const match = schedule.nextRun(new Date(wall));
-    if (!match) throw new RangeError(`Cron expression has no future run: ${cron}`);
+    if (!match) throw new InvalidRecurringCronError(`Cron expression has no future run: ${cron}`);
     wall = match.getTime();
     const next = instantOfWallTime(wall, zone);
     // In the second pass of a repeated hour, the times left in it already ran in the first.

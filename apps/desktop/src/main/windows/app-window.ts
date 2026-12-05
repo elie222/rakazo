@@ -166,6 +166,14 @@ export async function resolveSessionForTarget(targetUrl: string) {
   }
   return { partition, value: session.fromPartition(partition) };
 }
+/** Gets the showing window's session when available, without opening a profile probe window. */
+export function sessionLoading(url: string): Session {
+  const showing = desktop.mainWindow;
+  if (showing !== null && !showing.isDestroyed() && appWindowTargets.get(showing) === url)
+    return showing.webContents.session;
+  const partition = sessionPartitionForServerUrl(url);
+  return partition === null ? session.defaultSession : session.fromPartition(partition);
+}
 function defaultSessionProfileExists() {
   const root = app.getPath("userData");
   return (
@@ -320,7 +328,8 @@ export function createWindow(url: string, partition: string | null) {
           y: saved.y,
           width: saved.width,
           height: saved.height,
-          fullscreen: saved.fullScreen,
+          // On macOS, passing fullscreen: false also disables the native full-screen control.
+          ...(saved.fullScreen ? { fullscreen: true } : {}),
         }),
     ...(icon ? { icon } : {}),
     webPreferences: {

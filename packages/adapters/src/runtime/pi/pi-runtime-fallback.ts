@@ -18,6 +18,7 @@ import {
 import type { ModelBackupOutcome } from "@rakazo/core";
 import {
   abortableDelay,
+  isMalformedToolCallArguments,
   MODEL_CONTEXT_TOO_SMALL_ERROR,
   MODEL_OUTPUT_CUT_ERROR,
   MODEL_OUTPUT_LIMIT_ERROR,
@@ -432,7 +433,7 @@ export function fallbackAwareModelStream(
           config,
           models: resolved.models,
           model: modelForCompletion(resolved.model, config.maxTokens),
-          cardMaxTokens: cardOutputCeiling(resolved.model),
+          cardMaxTokens: cardOutputCeiling(resolved.model, resolved.hasCardCeiling),
           apiKey: resolved.apiKey,
           credentials: resolved.credentials,
         };
@@ -609,8 +610,11 @@ export function fallbackAwareModelStream(
               !sizingFailure &&
               state.isProviderFailure(event.error)
             ) {
+              const malformedToolCall =
+                event.error.rawStopReason === "MALFORMED_FUNCTION_CALL" ||
+                isMalformedToolCallArguments(event.error.errorMessage ?? "");
               if (
-                event.error.rawStopReason === "MALFORMED_FUNCTION_CALL" &&
+                malformedToolCall &&
                 !regeneratedToolCall &&
                 state.selfRecoveries < MAX_SELF_RECOVERIES_PER_RUN
               ) {

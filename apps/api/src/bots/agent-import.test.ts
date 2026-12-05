@@ -1,5 +1,9 @@
 import type { Actor, Bot } from "@rakazo/contracts";
-import { AgentImportCreateInput, GROK_BOT_EXPORT_PATH } from "@rakazo/contracts";
+import {
+  AgentImportCreateInput,
+  GROK_BOT_EXPORT_PATH,
+  RAKAZO_BOT_EXPORT_PATH,
+} from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentImportServices } from "./agent-import.js";
 import {
@@ -7,8 +11,8 @@ import {
   createImportedBot,
   createImportedBots,
   previewAgentImport,
-  requestDigest,
 } from "./agent-import.js";
+import { requestDigest } from "./agent-import-digest.js";
 
 const actor: Actor = {
   userId: "user-1",
@@ -281,6 +285,93 @@ describe("importing several Grok Bots at once", () => {
   });
 });
 
+describe("a Rakazo bot's export", () => {
+  it("keeps its color, avatar set and every schedule of a routine, paused", async () => {
+    const createBot = vi.fn<AgentImportServices["createBot"]>(async (_actor, request) => {
+      await request.seed(fakeDb(), bot.id);
+      return bot;
+    });
+    const rows: unknown[] = [];
+    const content = JSON.stringify({
+      version: 1,
+      bot: {
+        name: "Juniper",
+        description: "",
+        instructions: "Check the forecast first.",
+        color: "#22C55E::shape_2",
+        avatarSet: "organic",
+      },
+      memory: [],
+      routines: [
+        {
+          name: "Watering",
+          prompt: "Plan the watering.",
+          crons: ["0 7 * * 1-5", "0 9 * * 0,6"],
+          timezone: "Europe/Lisbon",
+        },
+      ],
+      leftOut: [],
+    });
+    const [result] = await createImportedBots(
+      services({
+        createBot,
+        routineRowData: (_actor, routine) => {
+          rows.push(routine);
+          return { ...routine } as never;
+        },
+      }),
+      actor,
+      {
+        agents: [{ importKey: "import-key-1", files: [{ path: RAKAZO_BOT_EXPORT_PATH, content }] }],
+      },
+    );
+    expect(result).toEqual({ bot });
+    expect(createBot.mock.calls[0]![1]).toMatchObject({
+      name: "Juniper",
+      color: "#22C55E::shape_2",
+      avatarSet: "organic",
+    });
+    expect(rows).toMatchObject([
+      {
+        name: "Watering",
+        active: false,
+        crons: ["0 7 * * 1-5", "0 9 * * 0,6"],
+        timezone: "Europe/Lisbon",
+      },
+    ]);
+  });
+});
+
+describe("a batch of Rakazo exports", () => {
+  it("refuses a bot with no name, as a single create would, and creates the others", async () => {
+    const exported = (name: string) => [
+      {
+        path: RAKAZO_BOT_EXPORT_PATH,
+        content: JSON.stringify({
+          version: 1,
+          bot: { name, description: "", instructions: "Check the forecast first." },
+          memory: [],
+          routines: [],
+          leftOut: [],
+        }),
+      },
+    ];
+    const createBot = vi.fn<AgentImportServices["createBot"]>(async (_actor, request) => {
+      await request.seed(fakeDb(), bot.id);
+      return { ...bot, name: request.name };
+    });
+    const results = await createImportedBots(services({ createBot }), actor, {
+      agents: [
+        { importKey: "import-key-1", files: exported("   ") },
+        { importKey: "import-key-2", files: exported("Juniper") },
+      ],
+    });
+    expect(results[0]).toMatchObject({ data: { reason: "name_required" } });
+    expect(results[1]).toMatchObject({ bot: { name: "Juniper" } });
+    expect(createBot).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the request digest", () => {
   it("is the same for the same import in another order, and differs for other choices", () => {
     const reordered = {
@@ -299,6 +390,21 @@ describe("the request digest", () => {
     expect(requestDigest({ ...input, selection: { ...input.selection, routines: [] } })).not.toBe(
       requestDigest(input),
     );
+  });
+
+  it("returns the existing bot’s ID when a recorded import is retried with different choices", async () => {
+    const importKey = "retry-import-1";
+    const findFirst = vi.fn(async () => ({ botId: bot.id, requestDigest: requestDigest(input) }));
+    const createBot = vi.fn(async () => bot);
+    const prisma = { agentImport: { findFirst } } as never;
+    await expect(
+      createImportedBot(services({ prisma, createBot }), actor, {
+        ...input,
+        importKey,
+        name: "A different name",
+      }),
+    ).rejects.toMatchObject({ data: { reason: "import_reused", botId: bot.id } });
+    expect(createBot).not.toHaveBeenCalled();
   });
 });
 

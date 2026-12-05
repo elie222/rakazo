@@ -8,6 +8,7 @@ import type {
 import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_SECRET_VALUE_MAX_LENGTH,
+  connectionToolRuleValue,
   encodeLoginSecret,
   loginAnswerValue,
   MessageBlock as MessageBlockSchema,
@@ -24,14 +25,24 @@ import {
   messageReaction,
   resolveAskChoice,
   SITE_SENDING_TOOLS,
+  toolAllowsStandingApproval,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import { recordSecurityEvent } from "../account/security-events.js";
-import { saveApprovalRule, storedBatchActions } from "../bots/approval-settings.js";
+import {
+  currentBatchStandingApproval,
+  saveApprovalRule,
+  storedBatchActions,
+} from "../bots/approval-settings.js";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
-import { JsonObject, readJsonColumn } from "../database/json-column.js";
+import {
+  JsonColumnMismatchError,
+  JsonObject,
+  readJsonColumn,
+  reportJsonColumnOnce,
+} from "../database/json-column.js";
 import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
 import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
@@ -329,7 +340,9 @@ async function commitAnswerRunInput(
       return null;
     }
   }
-  let approvalUserId: string | null = null;
+  let standingApproval:
+    | { site: string | undefined; tools: NonNullable<ReturnType<typeof storedBatchActions>> }
+    | undefined;
 
   if (approvalAsk) {
     if (pendingAsk.outgoingDraft && input.answer !== "deny") approvalAnswer = "allow";
@@ -358,7 +371,26 @@ async function commitAnswerRunInput(
     }
     if (input.answer === "always") {
       if (run.userId !== input.answeredByUserId) return null;
-      approvalUserId = input.answeredByUserId;
+      // A request to a site allows only that site. A batch allows its individual actions.
+      const site = alwaysAllowedSite(approvalEffect);
+      let tools: NonNullable<ReturnType<typeof storedBatchActions>> = [];
+      if (!site && approvalEffect.kind !== "web_fetch") {
+        try {
+          const actions = storedBatchActions(approvalEffect.batchActions, approvalEffect.id) ?? [
+            approvalEffect.kind,
+          ];
+          tools = await currentBatchStandingApproval(
+            tx,
+            actions.filter((tool) => typeof tool !== "string" || toolAllowsStandingApproval(tool)),
+          );
+        } catch (error) {
+          if (!(error instanceof JsonColumnMismatchError)) throw error;
+          reportJsonColumnOnce("Skipping standing approval for invalid batch actions", error.row);
+        }
+      }
+      standingApproval = { site, tools };
+      // A legacy card can still acknowledge one call. Show what was actually approved.
+      if (!site && tools.length === 0) approvalAnswer = "allow";
     }
   }
 
@@ -463,17 +495,21 @@ async function commitAnswerRunInput(
         ...(expired ? { result: APPROVAL_EXPIRED_RESULT } : {}),
       },
     });
-    // "Always" on a card for a request to a site allows that site, never every site the tool can
-    // reach, and on a batch allows each action in it, never every action the batch tool can run.
-    const site = alwaysAllowedSite(approvalEffect!);
-    const tools = storedBatchActions(approvalEffect!.batchActions) ?? [approvalEffect!.kind];
-    if (input.answer === "always" && (site || approvalEffect!.kind !== "web_fetch")) {
+    if (standingApproval) {
+      const { site, tools } = standingApproval;
       // Saved where the member's confirmations apply in this Space: the account or its override.
       for (const tool of site ? [site] : tools) {
+        const target =
+          typeof tool === "string"
+            ? { matchKind: site ? "site" : "tool", matchValue: tool }
+            : {
+                matchKind: "connection_tool",
+                matchValue: connectionToolRuleValue(tool),
+              };
         await saveApprovalRule(
           tx,
-          { userId: approvalUserId!, spaceId: input.spaceId },
-          { effect: "always_allow", matchKind: site ? "site" : "tool", matchValue: tool },
+          { userId: input.answeredByUserId, spaceId: input.spaceId },
+          { effect: "always_allow", ...target },
         );
       }
     }
@@ -734,6 +770,35 @@ export async function findTextAnswerableAsk(
 /** A waiting run's card that typed text can answer, with the message row that stores it. */
 export type TextAnswerableAsk = NonNullable<Awaited<ReturnType<typeof findTextAnswerableAsk>>>;
 
+/**
+ * True for a bot card that only asks a typed question of another group member. Plain messages
+ * from this sender never answer it, so it is not conversation that moved past the sender's card.
+ */
+async function waitsOnAnotherMember(
+  tx: Prisma.TransactionClient,
+  input: { spaceId: string; answeredByUserId: string },
+  message: { role: string; runId: string | null },
+  blocks: MessageBlock[],
+) {
+  if (
+    message.role !== "bot" ||
+    !message.runId ||
+    !blocks.every((block) => block.kind === "ask" && isTextAnswerableAsk(block)) ||
+    !blocks.some((block) => block.kind === "ask" && block.status !== "answered")
+  )
+    return false;
+  const run = await tx.run.findFirst({
+    where: {
+      id: message.runId,
+      spaceId: input.spaceId,
+      status: "waiting_input",
+      userId: { not: input.answeredByUserId },
+    },
+    select: { id: true },
+  });
+  return Boolean(run);
+}
+
 /** Read-only eligibility shared by image admission and composer free-text answers. */
 export async function eligibleWaitingTextAnswer(
   tx: Prisma.TransactionClient,
@@ -759,7 +824,8 @@ export async function eligibleWaitingTextAnswer(
   if (input.messageId !== undefined) {
     if (input.messageId !== found.messageId) return null;
   } else if (input.replyToMessageId !== found.messageId) {
-    // Reactions are projected beneath their target, not new transcript messages.
+    // Reactions are projected beneath their target, not new transcript messages, and an unquoted
+    // message also passes over newer questions that wait on other members.
     let beforeSeq = input.beforeMessageSeq;
     while (true) {
       const latest = await tx.message.findFirst({
@@ -768,15 +834,25 @@ export async function eligibleWaitingTextAnswer(
           ...(beforeSeq === undefined ? {} : { seq: { lt: beforeSeq } }),
         },
         orderBy: { seq: "desc" },
-        select: { id: true, seq: true, role: true, blocks: true, replyToMessageId: true },
+        select: {
+          id: true,
+          seq: true,
+          role: true,
+          runId: true,
+          blocks: true,
+          replyToMessageId: true,
+        },
       });
       if (!latest) return null;
       // A row that lost entries held more than the one emoji a reaction is.
       const { blocks, intact } = readMessageBlocks(latest);
-      if (!intact || !messageReaction({ ...latest, blocks })) {
-        if (latest.id !== found.messageId) return null;
-        break;
-      }
+      if (latest.id === found.messageId) break;
+      const passedOver =
+        intact &&
+        (messageReaction({ ...latest, blocks }) ||
+          (input.replyToMessageId === undefined &&
+            (await waitsOnAnotherMember(tx, input, latest, blocks))));
+      if (!passedOver) return null;
       beforeSeq = latest.seq;
     }
   }

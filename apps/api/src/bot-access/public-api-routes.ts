@@ -23,6 +23,7 @@ import {
   taskAnswer,
   unsentText,
 } from "./openai-compat.js";
+import { PUBLIC_API_OPENAPI } from "./openapi.js";
 
 /** Messages are text; this bounds a body before it is parsed. */
 const MAX_PUBLIC_API_BODY_BYTES = 1024 * 1024;
@@ -141,6 +142,10 @@ const taskError = (status: number, message: string) => ({ error: { message, stat
  * holding one of the person's API keys.
  */
 export function mountPublicApiRoutes(app: Hono, access: BotAccess) {
+  app.get("/api/v1/openapi.json", (c) =>
+    c.json(PUBLIC_API_OPENAPI, 200, { "cache-control": "public, max-age=300" }),
+  );
+
   for (const path of ["/api/v1/chat/*", "/api/v1/tasks", "/api/v1/tasks/*"])
     app.use(path, requestBodyLimit(MAX_PUBLIC_API_BODY_BYTES));
 
