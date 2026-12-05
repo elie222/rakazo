@@ -13,7 +13,7 @@ import {
   rpc,
   serverBase,
 } from "../api/client.ts";
-import { supportsWebhookSignIn, WEBHOOK_PROVIDER_SIGN_IN_UNAVAILABLE } from "../auth/session.ts";
+import { IDENTITY_SIGN_IN_UNAVAILABLE, supportsIdentitySignIn } from "../auth/session.ts";
 import { botEmailDetails } from "../bots/bot-settings.ts";
 import { identityConfirmationMethods, readAccountSecurity } from "../settings/account.ts";
 
@@ -141,13 +141,11 @@ export const routineInboundSources: Pick<
       const methods = identityConfirmationMethods(security);
       const confirmation = {
         ...methods,
-        signIn: methods.signIn && supportsWebhookSignIn(platform),
+        signIn: methods.signIn && supportsIdentitySignIn(platform),
       };
       if (!confirmation.password && !confirmation.emailCode && !confirmation.signIn)
         throw new Refusal(
-          methods.signIn
-            ? WEBHOOK_PROVIDER_SIGN_IN_UNAVAILABLE
-            : "Could not confirm your identity.",
+          methods.signIn ? IDENTITY_SIGN_IN_UNAVAILABLE : "Could not confirm your identity.",
         );
       choices = { ...NO_CHAT_KEY, confirmation };
     });
@@ -201,7 +199,7 @@ export const routineInboundSources: Pick<
     };
   },
 
-  routineKey: async ([botId, space, operation, method, proof], store) => {
+  routineKey: async ([botId, space, operation, method, proof, platform], store) => {
     const request = { base: serverBase(store), token: store.get(KEPT.token), space };
     const selection = store.get(KEPT.space);
     const current = () =>
@@ -239,7 +237,10 @@ export const routineInboundSources: Pick<
       if (!current()) return;
       if (methods.password) confirmation = "password";
       else if (methods.emailCode) confirmation = "code";
-      else throw new Refusal("Confirm your identity from this routine in the web app.");
+      else if (methods.signIn && supportsIdentitySignIn(platform)) confirmation = "sign-in";
+      else if (methods.signIn)
+        throw new Refusal("Confirm your identity from this routine in the web app.");
+      else throw new Refusal("Could not confirm your identity.");
     });
     return current() ? { ...empty, confirmation, error } : empty;
   },

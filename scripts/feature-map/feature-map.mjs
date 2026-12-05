@@ -335,7 +335,7 @@ export const areas = [
         mobile: ["bot-profile"],
         exact: ["route:botSettings"],
         status: "partial",
-        gap: "Exact can choose an avatar icon set, color and shape. Photos remain.",
+        gap: "Exact displays saved bot photos and can choose an avatar icon set, color and shape. Changing the photo remains.",
       },
       {
         id: "bot-instructions",
@@ -472,7 +472,7 @@ export const areas = [
         mobile: ["routine"],
         exact: ["route:newRoutine", "route:routine", "src/routines/routine.contract"],
         status: "partial",
-        gap: "MCP event triggers and per-trigger conditions can be edited. The Email trigger can claim the bot's address in the editor. The editor accepts a password or emailed code to confirm identity. Confirmation by signing in again remains.",
+        gap: "MCP event triggers and per-trigger conditions can be edited. The Email trigger can claim the bot's address in the editor. The editor accepts a password or emailed code to confirm identity. Mac and iPhone can confirm with a fresh sign-in and then retry the original action. The Exact browser build still uses Rakazo web for that confirmation.",
       },
       {
         id: "routine-runs",
@@ -569,7 +569,7 @@ export const areas = [
         mobile: ["(settings)/voice"],
         exact: ["src/settings/voice.contract", "pane:voice", "route:spaceVoice"],
         status: "partial",
-        gap: "Account and Space provider connections, speech models, voice selection, playback previews and separate transcription settings work. Device settings include local voice, call greetings, call cues, a waiting sound and automatic call language detection. Voice-language filtering remains.",
+        gap: "Account and Space provider connections, speech models, voice selection, playback previews and separate transcription settings work. Device settings include local voice, call greetings, call cues, a waiting sound and automatic call language detection. The device voice picker starts with the system language and can show all local voices. The device voice is shared by all bots.",
       },
     ],
   },

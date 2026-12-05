@@ -26,6 +26,7 @@ import {
   rpc,
   serverBase,
 } from "../api/client.ts";
+import { forgetAvatarPhotos, renewAvatarPhotoSession } from "../bots/avatar-photo.ts";
 import { forgetArtifacts } from "../files/artifacts.ts";
 import { forgetInbox } from "../inbox/inbox.ts";
 import { forgetAuditExports } from "../organizations/activity.ts";
@@ -139,6 +140,7 @@ export async function forgetSession(
   store.forget(KEPT.providerSignIn);
   store.forget(KEPT.calendarSignIn);
   store.forget(KEPT.mcpSignIns);
+  forgetAvatarPhotos();
   forgetInbox();
   forgetThreads();
   forgetPagePreviews();
@@ -376,10 +378,10 @@ function sameSession(store: Store, base: string, token: string): boolean {
   return store.get(KEPT.token) === token && serverBase(store) === base;
 }
 
-export const WEBHOOK_PROVIDER_SIGN_IN_UNAVAILABLE =
+export const IDENTITY_SIGN_IN_UNAVAILABLE =
   "Open Rakazo Exact on iPhone or Mac to confirm your identity.";
 
-export function supportsWebhookSignIn(platform: string): boolean {
+export function supportsIdentitySignIn(platform: string): boolean {
   return platform === "ios" || platform === "macos";
 }
 
@@ -456,6 +458,7 @@ export const sessionSources: Pick<
   | "startProviderSignIn"
   | "finishProviderSignIn"
   | "startVaultSignIn"
+  | "startAccountIdentitySignIn"
   | "startRoutineWebhookSignIn"
   | "cancelRoutineWebhookSignIn"
   | "finishVaultSignIn"
@@ -576,9 +579,13 @@ export const sessionSources: Pick<
   startVaultSignIn: ([spaceId, item, edit, platform], store) =>
     startIdentitySignIn(store, platform, { vault: { spaceId, item, edit } }),
 
+  startAccountIdentitySignIn: ([platform], store) =>
+    supportsIdentitySignIn(platform)
+      ? startIdentitySignIn(store, platform, {})
+      : { url: "", error: IDENTITY_SIGN_IN_UNAVAILABLE },
+
   startRoutineWebhookSignIn: async ([platform, target], store) => {
-    if (!supportsWebhookSignIn(platform))
-      return { url: "", error: WEBHOOK_PROVIDER_SIGN_IN_UNAVAILABLE };
+    if (!supportsIdentitySignIn(platform)) return { url: "", error: IDENTITY_SIGN_IN_UNAVAILABLE };
     const webhook = webhookDestination.safeParse(target);
     if (!webhook.success) return { url: "", error: "Open the chat and try again." };
     const pending = trackWebhookSignIn(webhook.data);
@@ -647,6 +654,7 @@ export const sessionSources: Pick<
         }
         pending?.signal.throwIfAborted();
         // This is the same account. Its Space, drafts and local files still belong to it.
+        renewAvatarPhotoSession(started.server, token, fresh);
         store.set(KEPT.token, fresh);
         store.set(KEPT.profile, JSON.stringify(profileOf(me)));
         continued = { ...continued, proof };

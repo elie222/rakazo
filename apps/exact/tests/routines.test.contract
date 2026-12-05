@@ -368,6 +368,36 @@ test "an emailed code resumes rotation of a webhook key" on web, macos
   clock data
   expect text "routine-webhook-key" == "Authorization: Bearer whsec-rotated-fixture"
 
+test "the native routine editor offers a fresh sign-in for a webhook key" on web, macos
+  prefer platform macos
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "timezone": "UTC"}}
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": [{"id": "routine-1", "botId": "b1", "name": "Morning digest", "prompt": "Summarize the report.", "crons": ["0 9 * * *"], "timezone": "UTC", "active": true, "notify": true, "inChat": false, "githubEnabled": false, "messageProvider": null, "emailSenders": null, "modelProvider": null, "modelId": null, "thinkingLevel": null, "watch": null, "watchState": null, "lastRunAt": null, "nextRunAt": "2026-01-02T09:00:00.000Z", "endsAt": null, "createdAt": "2026-01-01T09:00:00.000Z", "webhookEnabled": true}]}
+  answer fetch "https://rakazo.test/rpc/routines/history" with 200 {"json": {"runs": [], "nextCursor": null}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "webhookConfigured": true}}
+  answer fetch "https://rakazo.test/rpc/messaging/status" with 200 {"json": {"enabled": false, "providers": []}}
+  answer fetch "https://rakazo.test/rpc/bots/emailAddress" with 200 {"json": null}
+  answer fetch "https://rakazo.test/rpc/bots/rotateWebhookSecret" with 403 {"json": {"message": "Confirm it's you", "code": "IDENTITY_CONFIRMATION_REQUIRED"}}
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":false,"passwordChangeEnabled":false,"freshOidcAuth":false,"ssoLinked":true,"emailDeletion":false,"sso":{"name":"Company SSO"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "routine-open-routine-1"
+  clock settle
+  clock data
+  tap "routine-rotate-webhook"
+  clock data
+  expect tree has "routine-key-sign-in"
+  expect tree missing "routine-key-password"
+  expect tree missing "routine-key-send-code"
+  answer fetch "https://rakazo.test/api/auth/sign-in/social" method POST with 400 {"message":"Sign-in is unavailable in this fixture."}
+  tap "routine-key-sign-in"
+  clock data
+  expect text "routine-key-error" == "Sign-in is unavailable in this fixture."
+
 test "another member's routine is read only and copies as a new paused one" on web, macos
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "timezone": "UTC"}}
   answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": [{"id": "routine-1", "botId": "b1", "name": "Morning digest", "prompt": "Summarize the report.", "crons": ["0 9 * * *"], "timezone": "UTC", "active": true, "notify": true, "inChat": false, "webhookEnabled": false, "githubEnabled": false, "messageProvider": null, "emailSenders": null, "modelProvider": null, "modelId": null, "thinkingLevel": null, "watch": null, "watchState": null, "lastRunAt": null, "nextRunAt": "2026-01-02T09:00:00.000Z", "endsAt": null, "createdAt": "2026-01-01T09:00:00.000Z", "editable": false, "runsAs": {"name": "Grace", "isViewer": false}}]}

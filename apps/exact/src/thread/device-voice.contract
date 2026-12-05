@@ -3,12 +3,16 @@ use speak, cancelSpeech, speechUtterance, speechSynthesisVoices, SpeechUtterance
 shape DeviceVoiceChoice
   id: string
   label: string
+  language: string
 
 shape DeviceVoiceSettings
   enabled: bool
   picked: string
   defaultName: string
+  defaultLanguage: string
   voices: DeviceVoiceChoice[]
+
+fn voiceLanguage(tag: string): string = match tag.toLowerCase().split("-").at(0) { case some(language) => language, case none => "" }
 
 members App
   state deviceVoiceEnabled = false persist
@@ -30,7 +34,8 @@ members App
   derive deviceVoiceAvailable = deviceVoiceId != ""
   derive deviceVoiceSettings = DeviceVoiceSettings(enabled=deviceVoiceEnabled, picked=pickedVoice,
     defaultName=match systemVoice { case some(voice) => voice.name, case none => "" },
-    voices=localVoices.map(v => DeviceVoiceChoice(id=v.voiceURI, label=v.name)))
+    defaultLanguage=match first(defaultVoices) { case some(voice) => voiceLanguage(voice.lang), case none => "" },
+    voices=localVoices.map(v => DeviceVoiceChoice(id=v.voiceURI, label=v.name, language=voiceLanguage(v.lang))))
   derive canSpeakOnDevice = readingCurrent and readingOnDevice and readingMessage != "" and deviceSpeechText != "" and not pending(deviceSpeechStarted) and not pending(deviceSpeechStopped)
   task playDeviceSpeech when canSpeakOnDevice key=`${readingVersion}:${readingParts.length}`
     after(1, sayDevicePart)

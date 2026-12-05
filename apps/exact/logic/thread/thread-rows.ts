@@ -585,11 +585,15 @@ export function threadView(
     day = messageDay;
     const member = message.role === "bot" && message.botId ? members.get(message.botId) : undefined;
     if (member && member.botId !== speaker) {
-      const look = memberLooks?.get(member.botId) ?? member;
+      const look = memberLooks?.get(member.botId);
       rows.push({
         ...blankRow(`author:${message.id}`, "author", at),
         text: member.name,
-        avatar: botAvatar(member.botId, look.color, look.avatarSet),
+        avatar: botAvatar(
+          member.botId,
+          look?.color ?? member.color,
+          look?.avatarSet ?? member.avatarSet,
+        ),
       });
     }
     speaker = member?.botId ?? "";
