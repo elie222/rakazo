@@ -23,16 +23,14 @@ const SHAPES: { pattern: RegExp; random?: boolean }[] = [
   // Stripe live secret and restricted keys.
   { pattern: /\b[rs]k_live_[A-Za-z0-9]{20,}/g },
   { pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g },
-  // An underscore is a word character, so \b alone misses prefixes such as X_.
-  // Allow a wrapped value without crossing a blank line. Check the whole token
-  // so an address or other non-key value cannot match on a key-shaped prefix.
-  {
-    pattern:
-      /(?:\b|_)api[-_]?key["'`]?[ \t]*:[ \t]*(?:\r?\n[ \t]*)?["'`]?([A-Za-z0-9_+/-][A-Za-z0-9._+/-]{22,}[A-Za-z0-9_+/-])=*(?=\.?(?:[\s"'`,;)\]}]|$))/gi,
-    random: true,
-  },
   { pattern: /\bbearer\s+([A-Za-z0-9._~+/-]{24,}=*)/gi, random: true },
 ];
+
+// Leave the value available to scan as a header if it starts a new line.
+// Include the first colon in the token so a URL scheme fails validation.
+const API_KEY_HEADER =
+  /(?:\b|_)api[-_]?key["'`]?[ \t]*:[ \t]*(?:\r?\n[ \t]*)?["'`]?(?=([^\s"'`,:;)\]}]+:?))/gi;
+const API_KEY_VALUE = /^([A-Za-z0-9_+/-][A-Za-z0-9._+/-]{22,}[A-Za-z0-9_+/-])=*[.!?]*$/;
 
 function random(value: string): boolean {
   return /[A-Za-z]/.test(value) && /\d/.test(value) && new Set(value).size > 4;
@@ -45,6 +43,10 @@ export function looksLikeCredential(text: string): boolean {
     for (const match of text.matchAll(pattern)) {
       if (!needsRandom || random(match[1] ?? match[0])) return true;
     }
+  }
+  for (const [, token] of text.matchAll(API_KEY_HEADER)) {
+    const value = token?.match(API_KEY_VALUE)?.[1];
+    if (value && random(value)) return true;
   }
   return false;
 }

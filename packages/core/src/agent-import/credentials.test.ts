@@ -46,14 +46,6 @@ describe("credential shapes", () => {
     "A short id like sk-1 or sk-12345.",
     "Keep your API key in .env, never in a prompt. Rotate keys monthly.",
     "Set OPENAI_API_KEY=sk-... in your shell.",
-    `"apiKey": "\${DEPLOYMENT_API_KEY_FOR_REGION_2}"`,
-    `"apiKey":\r\n  "\${DEPLOYMENT_API_KEY_FOR_REGION_2}"`,
-    "X-ApiKey: https://example.invalid/integrations/v2",
-    `"X-ApiKey":\n  "${body(24)}://example.invalid/integrations/v2"`,
-    `X-ApiKey: ${body(24)}.example.invalid@example.invalid`,
-    "Where should I put my API-key:\n\nintegration-provider-v2-documentation has instructions.",
-    `metadataApiKey: ${body(40)}`,
-    `apiKeyDescription: ${body(40)}`,
     "sk-your-openrouter-key-goes-here",
     `sk-${"x".repeat(40)}`,
     "Send it as Authorization: Bearer <token>.",
@@ -101,23 +93,36 @@ describe("imported items with key-looking text", () => {
 });
 
 it.each([
-  ["provider-prefixed", `"X-Goog-Api-Key": "${body(40)}"`],
-  ["underscore", `X_API_KEY: "${body(40)}"`],
-  ["camel case", `"apiKey": "${body(40)}"`],
-  ["Base64", `X-ApiKey: "${body(15)}+/${body(14)}="`],
-  ["wrapped JSON", `{\n  "X-API-Key":\n    "${body(40)}"\n}`],
-  ["dotted", `"X-API-Key": "${body(20)}.${body(12)}"`],
-  ["wrapped Markdown", `\`X-API-Key\`:\r\n  \`${body(20)}.${body(12)}\``],
-])("leaves imported notes with a %s literal header unselected", (_, header) => {
+  ["provider-prefixed", `"X-Goog-Api-Key": "${body(40)}"`, true],
+  ["underscore", `X_API_KEY: '${body(40)}'`, true],
+  ["camel case", `"apiKey": "${body(40)}"`, true],
+  ["Base64 with trailing punctuation", `X-ApiKey: ${body(15)}+/${body(14)}==.`, true],
+  ["exclamation mark", `X-API-Key: ${body(40)}!`, true],
+  ["question mark", `X-API-Key: ${body(40)}?`, true],
+  ["closing parenthesis", `(X-API-Key: ${body(40)})`, true],
+  ["wrapped JSON", `{\n  "X-API-Key":\n    "${body(40)}"\n}`, true],
+  ["wrapped Markdown", `\`X-API-Key\`:\r\n  \`${body(20)}.${body(12)}\``, true],
+  ["header after an empty header", `X-API-Key:\nX-API-Key: ${body(40)}`, true],
+  ["bare variable-like token", "X-API-Key: DEPLOYMENT_API_KEY_FOR_REGION_2", true],
+  ["variable reference", '"apiKey": "$DEPLOYMENT_API_KEY_FOR_REGION_2"', false],
+  ["wrapped braced reference", `"apiKey":\r\n  "\${DEPLOYMENT_API_KEY_FOR_REGION_2}"`, false],
+  ["HTTPS URL", "X-ApiKey: https://example.invalid/integrations/v2", false],
+  ["URL with key-shaped scheme", `"X-ApiKey":\n  "${body(24)}://example.invalid/v2"`, false],
+  ["email address", `X-ApiKey: ${body(24)}.example.invalid@example.invalid!`, false],
+  ["question mark within a longer token", `X-API-Key: ${body(40)}?x=1`, false],
+  ["prose", "Where should I put my API-key: see the v2 docs.", false],
+  ["blank line before a token", `X-API-Key:\n\n${body(40)}`, false],
+  ["metadata name", `metadataApiKey: ${body(40)}`, false],
+  ["metadata description", `apiKeyDescription: ${body(40)}`, false],
+])("sets the imported note's default selection for %s", (_, header, containsKey) => {
   const result = parseAgentImport([
-    { path: "workspace/SOUL.md", content: 'Use "apiKey":\n  "$GEMINI_API_KEY".\n' },
     { path: "workspace/MEMORY.md", content: `Copied header:\n${header}\n` },
   ]);
   if ("error" in result) throw new Error(result.error);
 
   const [note] = result.memory;
-  expect(note?.containsKey).toBe(true);
-  expect(agentImportUncheckedByDefault(result)).toEqual([note?.id]);
+  expect(note?.containsKey).toBe(containsKey ? true : undefined);
+  expect(agentImportUncheckedByDefault(result)).toEqual(containsKey ? [note?.id] : []);
 });
 
 describe("a key only in a title", () => {
