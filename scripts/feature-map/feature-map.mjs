@@ -756,7 +756,7 @@ export const areas = [
         mobile: ["(settings)/billing", "paywall"],
         exact: ["pane:billing"],
         status: "partial",
-        gap: "Settings shows the current plan and allowances and opens checkout, credit purchases, and billing management. Plan selection during onboarding and plan changes in Exact are still missing.",
+        gap: "Exact offers a first plan during onboarding and shows the current plan and allowances in Billing. Changes to existing plans still go through the billing portal.",
       },
       {
         id: "wallet",

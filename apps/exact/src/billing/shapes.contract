@@ -9,6 +9,13 @@ shape Referral
   earned: string
   faces: BotAvatar[]
 
+shape OwnKeyOffer
+  key: string
+  name: string
+  monthly: string
+  yearly: string
+  computerHours: string
+
 shape BillingSummary
   spaceId: string
   loaded: bool
@@ -26,6 +33,10 @@ shape BillingSummary
   canSelectCredits: bool
   canStartMonthlyCredits: bool
   creditAmounts: LabeledChoice[]
+  requiresPlan: bool
+  canChoosePlan: bool
+  planAction: string
+  ownKeyOffers: OwnKeyOffer[]
 
 shape BillingBrowser
   spaceId: string
@@ -35,3 +46,4 @@ shape BillingBrowser
 shape BillingRefresh
   spaceId: string
   error: string
+  requiresPlan: bool

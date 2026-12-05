@@ -7,6 +7,7 @@ use LinkRow from "../models/models.contract"
 use ConnectionBody from "../models/connection.contract"
 use BillingSummary from "../billing/shapes.contract"
 use CreditChoice, CreditStep from "./credits.contract"
+use PlanStep from "./plan.contract"
 use SettingsPage, SettingsSection, SettingsError, ActionRow from "../ui/settings.contract"
 use PrimaryButton, TextButton from "../ui/buttons.contract"
 
@@ -17,6 +18,11 @@ component WelcomeScreen
     modelsRevision: number
     spaceId: string
     billingEnabled: bool
+    needsPlan: bool
+    plan: BillingSummary
+    waitingForPlan: bool
+    planReadFailed: bool
+    retryPlan: action
     go: action
     // The survey was answered or skipped, so what is still asked is read again.
     answered: action
@@ -33,6 +39,19 @@ component WelcomeScreen
           margin="16px 16px 0" testId="welcome-title"
         if welcome.survey
           SignupSurvey(answered=answered, signOut=signOut)
+        else if planReadFailed
+          SettingsPage(inset=16, testId="welcome-plan-unavailable")
+            SettingsSection(title="")
+              ActionRow(label="Retry loading plan", destructive=false, busy=false, first=true,
+                press=retryPlan, testId="welcome-plan-retry")
+            row justify-content="center"
+              TextButton(label="Sign out", enabled=true, press=signOut, testId="welcome-sign-out")
+        else if needsPlan
+          column flex=1 min-height=0
+            PlanStep(plan=plan, changed=modelsChanged, signOut=signOut)
+        else if waitingForPlan
+          row justify-content="center" padding="12px 0"
+            progress aria-label="Loading plan"
         else
           ModelStep(revision=modelsRevision, spaceId=spaceId, billingEnabled=billingEnabled,
             native=(page.platform == "ios"), go=go, changed=modelsChanged,
