@@ -23,7 +23,8 @@ interface TableSpec {
     | "meetingSession"
     | "nativeCalendarRequest"
     | "pageReaderState"
-    | "task";
+    | "task"
+    | "externalMessage";
   /** Scans return them in this order as `values`. */
   columns: string[];
   json: boolean;
@@ -166,6 +167,33 @@ const TABLES: TableSpec[] = [
       WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
     writePlaintext: (id, row) =>
       Prisma.sql`UPDATE tasks SET prompt = ${row.prompt as string} WHERE id = ${id}`,
+  },
+  {
+    model: "ExternalMessage",
+    delegate: "externalMessage",
+    columns: ["voiceTranscripts"],
+    json: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT m.id, jsonb_build_array(m."voiceTranscripts") AS values, c."spaceId",
+        m."externalConversationId" AS owner
+      FROM external_messages m JOIN external_conversations c ON c.id = m."externalConversationId"
+      WHERE m.id > ${cursor} AND m."voiceTranscripts" IS NOT NULL ORDER BY m.id LIMIT ${limit}`,
+    writePlaintext: (id, row) => Prisma.sql`
+      UPDATE external_messages SET "voiceTranscripts" = ${JSON.stringify(row.voiceTranscripts)}::jsonb
+      WHERE id = ${id}`,
+  },
+  {
+    model: "ExternalMessage",
+    delegate: "externalMessage",
+    columns: ["batchPrompt"],
+    json: false,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT m.id, jsonb_build_array(m."batchPrompt") AS values, c."spaceId",
+        m."externalConversationId" AS owner
+      FROM external_messages m JOIN external_conversations c ON c.id = m."externalConversationId"
+      WHERE m.id > ${cursor} AND m."batchPrompt" IS NOT NULL ORDER BY m.id LIMIT ${limit}`,
+    writePlaintext: (id, row) =>
+      Prisma.sql`UPDATE external_messages SET "batchPrompt" = ${row.batchPrompt as string} WHERE id = ${id}`,
   },
   {
     model: "BotEmailMessage",
@@ -421,6 +449,15 @@ export async function contentEncryptionStatus(
       count(*) FILTER (WHERE "historyCompactionSummary" NOT LIKE 'rkz1:%') FROM threads
     UNION ALL
     SELECT 'tasks', count(*), count(*) FILTER (WHERE prompt NOT LIKE 'rkz1:%') FROM tasks
+    UNION ALL
+    SELECT 'external_messages.voiceTranscripts', count(*) FILTER (WHERE "voiceTranscripts" IS NOT NULL),
+      count(*) FILTER (WHERE jsonb_typeof("voiceTranscripts") = 'array'
+        AND jsonb_array_length("voiceTranscripts") > 0
+        AND NOT jsonb_exists("voiceTranscripts"->0, '$sealed'))
+      FROM external_messages
+    UNION ALL
+    SELECT 'external_messages.batchPrompt', count(*) FILTER (WHERE "batchPrompt" IS NOT NULL),
+      count(*) FILTER (WHERE "batchPrompt" NOT LIKE 'rkz1:%') FROM external_messages
     UNION ALL
     SELECT 'bot_email_messages', count(*), count(*) FILTER (WHERE NOT (text LIKE 'rkz1:%'
       AND subject LIKE 'rkz1:%' AND "fromAddress" LIKE 'rkz1:%' AND "fromName" LIKE 'rkz1:%'))
