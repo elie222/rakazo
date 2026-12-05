@@ -1,7 +1,8 @@
 // Tool sources added by address: one saved source, the form that adds one, and a search of the
 // integration catalog by domain.
 use Reply from "../shapes.contract"
-use ToolSource, ToolSourcePlacement, CatalogFound, FoundServer, McpAdded from "./shapes.contract"
+use ToolSource, CatalogFound, FoundServer, McpAdded from "./shapes.contract"
+use InstallAvailabilityEditor from "./install-availability.contract"
 use Field from "./mcp-server.contract"
 use AppIcon from "./app-icon.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError, SettingsValue from "../ui/settings.contract"
@@ -20,42 +21,9 @@ component ToolSourceView
   resource source = toolSource(spaceId, sourceId) with revision as shape ToolSource else empty()
   mutation gone as shape Reply then afterRemove
   derive removeError = replyError(gone)
-  state choosing = false
-  state allSpaces = false
-  state chosen = []
-  mutation placed as shape ToolSourcePlacement then afterPlacement
-  derive placeError = match placed { case some(r) => r.error, case none => "" }
-  derive visibleChoiceIds = source.choices.map(s => s.key)
-  derive hiddenSpaceIds = source.spaceIds.filter(id => not visibleChoiceIds.includes(id))
-  derive nextSpaceIds = visibleChoiceIds.filter(id => chosen.includes(id)).concat(hiddenSpaceIds)
-  derive savedNames = source.choices.filter(s => source.spaceIds.includes(s.key)).map(s => s.title)
-  derive summary = source.allSpaces ? "All spaces" : source.spaceIds.length == 1 ? (match first(savedNames) { case some(name) => name, case none => "1 space" }) : `${source.spaceIds.length} spaces`
-  derive editingAvailability = choosing and source.choices.length > 1
-  derive placementChanged = allSpaces != source.allSpaces or (not allSpaces and (nextSpaceIds.length != source.spaceIds.length or nextSpaceIds.filter(id => not source.spaceIds.includes(id)).length > 0))
-  derive canPlace = editingAvailability and current(source) and placementChanged and (allSpaces or nextSpaceIds.length > 0) and not pending(placed)
-  action choose
-    if current(source) and not pending(gone)
-      placed = none
-      allSpaces = source.allSpaces
-      chosen = source.allSpaces ? source.choices.map(s => s.key) : source.spaceIds
-      choosing = true
-  action changeAll(value: bool)
-    allSpaces = value
-  action changeSpace(id: string, checked: bool)
-    chosen = checked ? chosen.filter(s => s != id).concat([id]) : chosen.filter(s => s != id)
-  action cancelPlacement
-    choosing = false
-    placed = none
-  action savePlacement
-    if canPlace
-      send placed = setToolSourceAvailability(spaceId, sourceId, allSpaces, (allSpaces ? source.spaceIds : nextSpaceIds))
-  action afterPlacement
-    match placed
-      case some(outcome)
-        if outcome.error == ""
-          choosing = false
-          availabilityChanged(outcome.availableHere)
-      case none
+  state editingAvailability = false
+  action editAvailability(value: bool)
+    editingAvailability = value
   action ask
     showModal("remove-source")
   action remove
@@ -73,34 +41,11 @@ component ToolSourceView
       else if not source.found
         text "This source was removed." color="muted-foreground" testId="tool-source-gone"
       else
-        SettingsSection(title="")
+        InstallAvailabilityEditor(spaceId=spaceId, installId=sourceId, availability=source.availability,
+          ready=(current(source) and not pending(gone)), editing=editAvailability,
+          availabilityChanged=availabilityChanged, testId="tool-source")
           SettingsRow(label=source.kind, first=true)
             SettingsValue(value=source.source, testId="tool-source-address")
-          if source.choices.length > 1 and not editingAvailability
-            SettingsRow(label="Available in", first=false)
-              SettingsButton(label=summary, kind="secondary", enabled=(not pending(gone)),
-                press=choose, testId="tool-source-spaces")
-        if editingAvailability
-          SettingsSection(title="Available in")
-            SettingsRow(label="All spaces", first=true)
-              input type="checkbox" checked=allSpaces change=changeAll disabled=pending(placed)
-                aria-label="All spaces" testId="tool-source-all-spaces"
-            if not allSpaces
-              for space in source.choices key=space.key
-                SettingsRow(label=space.title, first=false)
-                  input type="checkbox" checked=chosen.includes(space.key) change=changeSpace(space.key)
-                    disabled=pending(placed) aria-label=space.title testId=`tool-source-space-${space.key}`
-              if hiddenSpaceIds.length > 0
-                SettingsRow(label=(hiddenSpaceIds.length == 1 ? "1 other space" : `${hiddenSpaceIds.length} other spaces`), first=false)
-                  input type="checkbox" checked=true disabled=true aria-label="Other spaces"
-                    testId="tool-source-hidden-spaces"
-          if placeError != ""
-            SettingsError(message=placeError, testId="tool-source-space-error")
-          row justify-content="flex-end" gap=8
-            SettingsButton(label="Cancel", kind="secondary", enabled=(not pending(placed)),
-              press=cancelPlacement, testId="tool-source-space-cancel")
-            SettingsButton(label=(pending(placed) ? "Saving…" : "Save"), kind="primary", enabled=canPlace,
-              press=savePlacement, testId="tool-source-space-save")
         if removeError != ""
           SettingsError(message=removeError, testId="tool-source-remove-error")
         if source.manageable and not editingAvailability

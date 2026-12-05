@@ -1,6 +1,7 @@
 // A plugin: what it adds, which of its parts are on, and its connectors once installed.
 use Reply, Page from "../shapes.contract"
 use Plugin from "./shapes.contract"
+use InstallAvailabilityEditor from "./install-availability.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError, SettingsValue, NavRow, SwitchRow from "../ui/settings.contract"
 
 fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
@@ -14,14 +15,19 @@ component PluginView
     revision: number
     openServer: action
     removed: action
+    availabilityChanged: action
   resource page = exactPage() as shape Page
   state saves = 0
+  state editingAvailability = false
   resource plugin = plugin(spaceId, source, installId) with revision + saves as shape Plugin else empty()
   mutation changed as shape Reply then afterChange
   mutation gone as shape Reply then afterRemove
   derive changeError = replyError(changed) + replyError(gone)
-  derive busy = pending(changed) or pending(gone) or plugin.readOnly
+  derive savingPlugin = pending(changed) or pending(gone)
+  derive busy = savingPlugin or plugin.readOnly or (installed and editingAvailability)
   derive installed = plugin.installId != ""
+  action editAvailability(value: bool)
+    editingAvailability = value
   action setParts(skills: bool, connector: bool)
     let parts = (skills ? ["skills"] : []).concat(connector ? ["connector"] : [])
     send changed = setPluginParts(spaceId, source, plugin.installId, parts)
@@ -31,8 +37,10 @@ component PluginView
     setParts(installed ? plugin.skillsOn : false, on)
   action install
     setParts(plugin.hasSkills, plugin.hasConnector)
-  action afterChange
+  action retryAvailability
     saves = saves + 1
+  action afterChange
+    retryAvailability()
   action ask
     showModal("remove-plugin")
   action remove
@@ -59,16 +67,23 @@ component PluginView
         if changeError != ""
           SettingsError(message=changeError, testId="plugin-change-error")
         if installed
-          SettingsSection(title="")
+          InstallAvailabilityEditor(spaceId=spaceId, installId=plugin.installId, availability=plugin.availability,
+            ready=(current(plugin) and not savingPlugin and not plugin.readOnly), editing=editAvailability,
+            availabilityChanged=availabilityChanged, testId="plugin")
             SwitchRow(label="Skills", first=true, checked=plugin.skillsOn, enabled=(not busy),
               native=(page.platform == "ios"), toggle=toggleSkills, testId="plugin-skills")
             SwitchRow(label="Connector", first=false, checked=plugin.connectorOn, enabled=(not busy),
               native=(page.platform == "ios"), toggle=toggleConnector, testId="plugin-connector")
+          if plugin.availabilityLoadFailed
+            row gap=8 align-items="center" justify-content="space-between"
+              SettingsError(message="Could not load Spaces.", testId="plugin-availability-error")
+              SettingsButton(label="Retry", kind="secondary", enabled=(current(plugin) and not savingPlugin),
+                press=retryAvailability, testId="plugin-availability-retry")
           if plugin.connectors.length > 0
             SettingsSection(title="Connectors")
               for c, i in plugin.connectors key=c.id
                 NavRow(title=c.name, detail=c.detail, first=(i == 0), press=openServer(c.id), testId=`plugin-server-${c.id}`)
-          if not plugin.readOnly
+          if not plugin.readOnly and not editingAvailability
             row justify-content="flex-end"
               SettingsButton(label="Remove", kind="destructive", enabled=(not busy), press=ask, testId="plugin-remove")
         else
@@ -80,7 +95,7 @@ component PluginView
             SettingsSection(title="Connectors")
               for s, i in plugin.servers key=s
                 SettingsRow(label=s, first=(i == 0))
-      dialog id="remove-plugin" role="alertdialog" aria-label=`Remove ${plugin.name}?`
+      dialog id="remove-plugin" role="alertdialog" aria-label=(plugin.everywhere ? "Remove from every space?" : `Remove ${plugin.name}?`)
         text "Your bots will no longer have access to it."
         button press=remove destructive=true commandfor="remove-plugin" command="close" testId="plugin-remove-confirm"
           text "Remove"
