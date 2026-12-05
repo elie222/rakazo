@@ -284,6 +284,22 @@ describe("OpenAI-compatible model probes", () => {
     );
   });
 
+  it("gives a generic probe refusal when an upstream error echoes a short saved header", async () => {
+    const { client, fetch, load } = fixture();
+    load.mockResolvedValue(
+      JSON.stringify({
+        kind: "openai_compatible",
+        baseUrl,
+        apiKey: "fake-saved-key",
+        headers: { "x-session": "xyz" },
+      }),
+    );
+    fetch.mockRejectedValue(new TypeError("Provider refused credential-xyz."));
+    await expect(client.models.probeOpenAiCompatible({ baseUrl })).rejects.toThrow(
+      /^Could not list models$/,
+    );
+  });
+
   it("sends a saved key with Anthropic headers for the Anthropic Messages protocol", async () => {
     const { client, fetch, load } = fixture();
     load.mockResolvedValue(
