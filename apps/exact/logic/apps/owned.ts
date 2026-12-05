@@ -72,11 +72,14 @@ const NO_SOURCE: Result<"toolSource"> = {
   source: "",
   everywhere: false,
   manageable: false,
+  allSpaces: false,
+  spaceIds: [],
+  choices: [],
 };
 
 export const ownedSources: Pick<
   Sources,
-  "owned" | "toolSource" | "removeInstall" | "addToolSource"
+  "owned" | "toolSource" | "setToolSourceAvailability" | "removeInstall" | "addToolSource"
 > = {
   // What the person added beyond the catalog: plugins, saved MCP servers and tool sources, and
   // what the add menu offers on this server.
@@ -162,7 +165,27 @@ export const ownedSources: Pick<
         Boolean(source.organization) ||
         reachesOtherSpaces(source.availability, spaces.spaces.length),
       manageable: source.manageable !== false,
+      allSpaces: source.availability?.allSpaces ?? false,
+      spaceIds: source.availability?.spaceIds ?? [],
+      choices:
+        source.availability && !source.organization && source.manageable !== false
+          ? spaces.spaces.map(({ id: key, name: title }) => ({ key, title }))
+          : [],
     };
+  },
+
+  setToolSourceAvailability: async ([spaceId, id, allSpaces, spaceIds], store) => {
+    let availableHere = true;
+    const result = await reply(async () => {
+      const saved = await rpc(
+        store,
+        "availability/set",
+        { kind: "install", id, allSpaces, spaceIds },
+        { space: spaceId },
+      );
+      availableHere = saved.allSpaces || saved.spaceIds.includes(spaceId);
+    });
+    return { ...result, availableHere };
   },
 
   removeInstall: ([spaceId, id], store) =>
