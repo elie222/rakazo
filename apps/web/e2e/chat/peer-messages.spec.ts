@@ -290,20 +290,21 @@ test(
     await captureScreenshot(page, testInfo, "peer-line-read-only-chat");
     await view.getByRole("button", { name: "Close" }).click();
 
-    // A search hit on a folded reply expands its marker and scrolls to it.
+    // The delivered result is searchable through Researcher's outgoing peer receipt.
     await expect(page.getByRole("button", { name: "Send" })).toBeVisible({ timeout: 60_000 });
     await page.getByTestId("sidebar-search-trigger").click();
     const search = page.getByTestId("sidebar-search").getByRole("textbox");
     await search.fill(foldedReplyText);
-    // Researcher's "Messaged Chief" receipt also matches; jump to the folded reply itself.
+    // Find the copy sent by Researcher, rather than the one received by Chief.
     await page
       .getByRole("button")
       .filter({
-        hasText: new RegExp(`Researcher\\s*${foldedReplyText} and come back with a result`),
+        hasText: new RegExp(`Researcher\\s*.*${foldedReplyText}`),
       })
       .first()
       .click();
-    await expect(reply).toBeInViewport();
+    await expect(line).toBeInViewport();
+    await expect(reply).toHaveCount(0);
     await captureScreenshot(page, testInfo, "peer-reply-search-jump");
     await expect(search).toHaveCount(0);
 

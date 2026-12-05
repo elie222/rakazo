@@ -203,6 +203,9 @@ describe("Pi runtime errors", () => {
     '500: {"message":"unexpected tokens remaining in message header: Some(\\"analysis\\")"}',
     'unexpected tokens remaining in message header: Some("credit limit, timeout, model not found")',
     '400 {"type":"error","error":{"type":"api_error","message":"Upstream request failed: [api_error] Upstream response was not valid JSON"}}',
+    "Model returned invalid JSON arguments for function: shell",
+    "OpenAI API error (400): Model returned invalid JSON arguments for function: shell",
+    '400: {"error":{"message":"Model returned invalid JSON arguments for function: shell"}}',
     MODEL_OUTPUT_LIMIT_ERROR,
     "Upstream error from Example: HttpError: HTTP 400: Tool calls cutoff by max_tokens.",
   ])("marks unusable model output as the model's failure: %s", async (message) => {

@@ -73,6 +73,14 @@ describe("normalizeRunError", () => {
   beforeEach(() => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-01T00:00:00Z"));
   });
+  it("summarizes a run that lost authorization from its originating conversation", () => {
+    const message = "The originating conversation no longer authorizes this task.";
+    expect(normalizeRunError(userRunError(new Error(message)))).toEqual({
+      summary: message,
+      details: message,
+    });
+  });
+
   it("summarizes the weekly OpenRouter key limit without exposing diagnostics", () => {
     const details =
       '403: {"message":"Key limit exceeded (weekly limit). Manage it using https://openrouter.ai/workspaces/default/keys/<long hash> $20.05 of $20.00 used; resets 2026-10-12T00:00:00.000Z.","code":403,"metadata":{"limit_source":"openrouter_key_limit"}}';
@@ -501,6 +509,11 @@ describe("normalizeRunError", () => {
       'unexpected tokens remaining in message header: Some("credit limit, timeout, model not found")',
       "Failed to parse tool call arguments as JSON",
       '400: {"message":"Failed to parse tool call arguments as JSON","code":"tool_use_failed"}',
+      "Model returned invalid JSON arguments for function: shell",
+      "Model returned invalid JSON arguments for tool shell",
+      "Invalid JSON arguments for function call",
+      "invalid function arguments json string",
+      "Failed to parse function arguments",
       "Tool call validation failed: attempted to call tool 'commentary' which was not in request.tools",
       "tool call validation failed: attempted to call tool 'commentary' which was not in request.tools",
       "Parsing failed. The model generated output that could not be parsed. Please adjust your prompt. See 'failed_generation' for more details.",
@@ -515,12 +528,37 @@ describe("normalizeRunError", () => {
       MODEL_OUTPUT_LIMIT_ERROR,
       "Upstream error from Example: HttpError: HTTP 400: Tool calls cutoff by max_tokens.",
     ])("calls unusable model output what it is: %s", (details) => {
-      expect(classify(details)).toEqual({
+      expect(classify(details)).toMatchObject({
         summary: "The model returned an unusable response. Try again.",
         details,
         kind: "output",
         recovery: "model",
       });
+    });
+
+    it("says a retry may help only when the answer was garbled or empty", () => {
+      for (const garbled of [
+        "Unhandled stop reason: MALFORMED_RESPONSE",
+        "Provider returned an empty response",
+        "Provider finish_reason: error",
+        '400: {"error":{"message":"Model returned invalid JSON arguments for function: shell"}}',
+      ]) {
+        expect(normalizeRunError(garbled).retryMayHelp).toBe(true);
+      }
+      for (const sameAgain of [
+        "The model refused to complete the request",
+        "Provider stopped with: SAFETY",
+        "Provider stopped with: sensitive",
+        "Provider finish_reason: content_filter",
+        "Provider stopped with: IMAGE_PROHIBITED_CONTENT",
+        "Output data may contain inappropriate content.",
+        '400: {"code":"data_inspection_failed","param":null,"message":"Input text data may contain inappropriate content.","type":"data_inspection_failed"}',
+        MODEL_OUTPUT_LIMIT_ERROR,
+        MODEL_OUTPUT_CUT_ERROR,
+        "Upstream error from Example: HttpError: HTTP 400: Tool calls cutoff by max_tokens.",
+      ]) {
+        expect(normalizeRunError(sameAgain).retryMayHelp).toBeUndefined();
+      }
     });
 
     it("shows an operator cap without suggesting buying credits or changing connections", () => {

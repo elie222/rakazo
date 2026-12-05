@@ -1,5 +1,6 @@
 import { getCollection } from "astro:content";
 import { getMarkdownAlternate } from "./agent-content";
+import { AGENT_INTEGRATION_MARKDOWN, agentIntegrationCatalogEntries } from "./agent-integration";
 import { DOCS_PAGES, docsPath } from "./docs";
 import type { AgentResourceGroup } from "./marketing-site";
 import { marketing } from "./marketing-site";
@@ -47,6 +48,7 @@ export async function agentResourceGroups(): Promise<AgentResourceGroup[]> {
 export function agentInstructions(groups: readonly AgentResourceGroup[]): string {
   return [
     marketing.agentInstructionsIntro ?? AGENT_INSTRUCTIONS_INTRO,
+    AGENT_INTEGRATION_MARKDOWN,
     ...groups.flatMap((group) => [
       `### ${group.heading}`,
       "",
@@ -81,6 +83,7 @@ export function aiCatalog(groups: readonly AgentResourceGroup[]) {
         url: `${SITE_URL}/index.md`,
         description: "Features, model choices, self-hosting, and common questions.",
       },
+      ...agentIntegrationCatalogEntries,
       ...marketing.agentCatalogEntries,
       ...groups.flatMap((group) =>
         group.resources.map((resource) => ({

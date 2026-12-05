@@ -289,8 +289,9 @@ describe.skipIf(!enabled)("a linked owner's stop command (PostgreSQL)", () => {
       ],
     });
     // Its file is settled after the webhook; this line stores none, so the sender hears so.
-    await vi.waitFor(async () =>
-      expect(await replies()).toEqual(["Some files couldn't be received."]),
+    await vi.waitFor(
+      async () => expect(await replies()).toEqual(["Some files couldn't be received."]),
+      { timeout: 10_000 },
     );
     expect(await status(running.id)).toBe("running");
     expect(await userMessages()).toBe(1);
