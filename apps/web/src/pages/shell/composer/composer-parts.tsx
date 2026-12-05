@@ -2,13 +2,42 @@ import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core";
 import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
-import { Button } from "@rakazo/ui-web";
+import { Button, Dialog, DialogContent, DialogTitle } from "@rakazo/ui-web";
 import { ArrowUp, Box, Paperclip, Settings, Square, X } from "lucide-react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
+import { useState } from "react";
 import type { PendingAttachment } from "../chat/chat-shared";
 import { MentionOptionIcon, slashActionLabel } from "./composer-mentions";
 import type { useHoldToTalk } from "./hold-to-talk";
 import { HoldToTalkControls } from "./hold-to-talk";
+
+/** A small image chip that opens the picture full size in a popup (click outside, X or Esc closes). */
+function AttachmentImageThumb({ url, name }: { url: string; name: string }) {
+  const { t } = useLingui();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={t`Preview ${name}`}
+        onClick={() => setOpen(true)}
+        className="shrink-0 cursor-zoom-in rounded"
+      >
+        <img src={url} alt={name} className="h-8 w-8 rounded object-cover" />
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent size="2xl" className="items-center bg-card p-4">
+          <DialogTitle className="sr-only">{name}</DialogTitle>
+          <img
+            src={url}
+            alt={name}
+            className="mx-auto max-h-[80vh] max-w-full rounded object-contain"
+          />
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
 
 /** The files waiting to go with the next message, each with its remove button. */
 export function PendingAttachmentChips({
@@ -28,11 +57,7 @@ export function PendingAttachmentChips({
           className="flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5 text-body-sm text-foreground/75"
         >
           {attachment.previewUrl ? (
-            <img
-              src={attachment.previewUrl}
-              alt={attachment.file.name}
-              className="h-8 w-8 rounded object-cover"
-            />
+            <AttachmentImageThumb url={attachment.previewUrl} name={attachment.file.name} />
           ) : (
             <Paperclip size={14} strokeWidth={1.8} />
           )}
