@@ -1,5 +1,6 @@
+use Page from "../shapes.contract"
 use InstallAvailability, InstallPlacement from "./shapes.contract"
-use SettingsSection, SettingsRow, SettingsButton, SettingsError from "../ui/settings.contract"
+use SettingsSection, SettingsRow, SettingsButton, SettingsError, SwitchRow from "../ui/settings.contract"
 
 component InstallAvailabilityEditor
   props
@@ -11,6 +12,7 @@ component InstallAvailabilityEditor
     availabilityChanged: action
     testId: string
   slot
+  resource page = exactPage() as shape Page
   state choosing = false
   state allSpaces = false
   state chosen = []
@@ -61,9 +63,8 @@ component InstallAvailabilityEditor
             press=choose, testId=`${testId}-spaces`)
     if editingAvailability
       SettingsSection(title="Available in")
-        SettingsRow(label="All spaces", first=true)
-          input type="checkbox" checked=allSpaces change=changeAll disabled=pending(placed)
-            aria-label="All spaces" testId=`${testId}-all-spaces`
+        SwitchRow(label="All spaces", first=true, checked=allSpaces, enabled=(not pending(placed)),
+          native=(page.platform == "ios"), toggle=changeAll, testId=`${testId}-all-spaces`)
         if not allSpaces
           for space in availability.choices key=space.key
             SettingsRow(label=space.title, first=false)
