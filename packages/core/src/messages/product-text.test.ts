@@ -4,8 +4,25 @@ import {
   productPhotos,
   productRestockCard,
   productStoreName,
+  productTextLines,
   restockWatchUrl,
 } from "./product-text.js";
+
+describe("productTextLines", () => {
+  it("names a sold-out item's variant and says it is out of stock", () => {
+    const item = { title: "Boots", images: ["https://images.example.test/a.png"] };
+    expect(
+      productTextLines({
+        kind: "products",
+        items: [
+          { ...item, variant: "Size\n42", price: "$80", inStock: false, store: "Shop" },
+          { ...item, inStock: false },
+          { ...item, price: "$80", inStock: true },
+        ],
+      }),
+    ).toEqual(["Boots (Size 42): $80, out of stock (Shop)", "Boots: out of stock", "Boots: $80"]);
+  });
+});
 
 describe("productStoreName", () => {
   it("names the store as given, else the link's host without www", () => {

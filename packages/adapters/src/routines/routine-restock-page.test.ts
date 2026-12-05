@@ -133,6 +133,33 @@ describe("readRestockPage", () => {
     expect(readRestockPage(page, "text/html").availability).toBe("unavailable");
   });
 
+  it("reads a group's variants listed apart by @id in a @graph", () => {
+    const variant = (id: string, sku: string, availability: string) => ({
+      "@type": "Product",
+      "@id": id,
+      name: `Field Shirt - ${sku}`,
+      sku,
+      offers: { "@type": "Offer", availability: `https://schema.org/${availability}` },
+    });
+    const page = ld({
+      "@graph": [
+        {
+          "@type": "ProductGroup",
+          name: "Field Shirt",
+          hasVariant: [{ "@id": "#blue" }, { "@id": "#red" }],
+        },
+        variant("#blue", "SHIRT-BLUE-M", "OutOfStock"),
+        variant("#red", "SHIRT-RED-L", "InStock"),
+      ],
+    });
+    expect(readRestockPage(page, "text/html", "SHIRT-BLUE-M")).toMatchObject({
+      availability: "unavailable",
+      productName: "Field Shirt",
+      variant: "SHIRT-BLUE-M",
+    });
+    expect(readRestockPage(page, "text/html", "SHIRT-RED-L").availability).toBe("available");
+  });
+
   it("names the variant as asked, or as the label that names it exactly, with its price", () => {
     expect(readRestockPage(ld(shirt), "text/html", "shirt-blue-m").variant).toBe("SHIRT-BLUE-M");
     expect(readRestockPage(ld(shirt), "text/html", "Blue / M")).toEqual({

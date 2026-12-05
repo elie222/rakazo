@@ -8,13 +8,8 @@ import {
   useNativeLinkConfirm,
 } from "@rakazo/chat-ui/native";
 import type { ProductItem } from "@rakazo/contracts";
-import {
-  productLinkHref,
-  productPhotos,
-  productRestockCard,
-  productStoreName,
-  restockNotifyTarget,
-} from "@rakazo/core";
+import { productLinkHref, productPhotos, productRestockCard, productStoreName } from "@rakazo/core";
+import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import type { ColorTokens } from "@rakazo/ui-tokens";
 import { darkTokens, fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
@@ -55,15 +50,8 @@ export function ProductsBlockView({
   const onNotifyRestock = readOnly
     ? undefined
     : (item: ProductItem) => {
-        const watched = restockNotifyTarget(item);
-        if (!watched) return;
-        const { title, variant, url } = watched;
-        offerComposerText(
-          "botId" in target ? target.botId : target.groupId,
-          variant
-            ? t`Notify me when "${title}" (${variant}) is back in stock: ${url}`
-            : t`Notify me when "${title}" is back in stock: ${url}`,
-        );
+        const text = restockNotifyText(item);
+        if (text) offerComposerText("botId" in target ? target.botId : target.groupId, text);
       };
   const tokens = useMobileTokens();
   const { width: screenWidth } = useWindowDimensions();

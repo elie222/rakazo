@@ -17,9 +17,9 @@ import {
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
-  restockNotifyTarget,
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
+import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { UserRound } from "lucide-react";
 import { memo, useCallback, useMemo } from "react";
@@ -549,15 +549,8 @@ export const MessageView = memo(function MessageView({
                 key={i}
                 items={block.items}
                 onNotifyRestock={(item) => {
-                  const watched = restockNotifyTarget(item);
-                  if (!watched) return;
-                  const { title, variant, url } = watched;
-                  offerComposerText(
-                    composerDraftKey(artifactTarget),
-                    variant
-                      ? t`Notify me when "${title}" (${variant}) is back in stock: ${url}`
-                      : t`Notify me when "${title}" is back in stock: ${url}`,
-                  );
+                  const text = restockNotifyText(item);
+                  if (text) offerComposerText(composerDraftKey(artifactTarget), text);
                 }}
               />
             );

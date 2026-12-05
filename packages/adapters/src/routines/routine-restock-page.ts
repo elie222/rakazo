@@ -310,12 +310,21 @@ const VARIANT_KEYS = ["name", "sku", "color", "size", "material", "pattern"] as 
 const OFFER_KEYS = ["name", "sku"] as const;
 const PRODUCT_OPTION_KEYS = VARIANT_KEYS.filter((key) => key !== "name");
 
-/** A node another one points to by `@id` alone, as an offer listed apart in a `@graph`. */
-type Resolve = (node: Json) => Json;
+/**
+ * A node another one points to by `@id` alone, as an offer or a group's variant listed apart in a
+ * `@graph`: an offer reference resolves only to an offer, a variant only to a product.
+ */
+type Resolve = (node: Json, kind?: "offer" | "product") => Json;
 
-/** Each offer node the documents name with an `@id`, the first one for each, up to a bound. */
-function offersById(documents: unknown[]): Resolve {
+const REFERENCED_KINDS = { offer: ["offer", "aggregateoffer"], product: ["product"] } as const;
+
+/**
+ * Each offer and product node the documents name with an `@id`, the first one for each, up to a
+ * bound, and the ids a group lists as its variants, which are read as part of that group.
+ */
+function nodesById(documents: unknown[]): { resolve: Resolve; variantIds: Set<string> } {
   const byId = new Map<string, Json>();
+  const variantIds = new Set<string>();
   let nodes = 0;
   const pending = documents.map((value) => ({ value, depth: 0 }));
   for (let head = 0; head < pending.length && nodes < MAX_NODES; head += 1) {
@@ -329,22 +338,36 @@ function offersById(documents: unknown[]): Resolve {
     if (!isObject(value)) continue;
     const id = text(value["@id"]);
     const kind = types(value);
-    if (id && !byId.has(id) && (kind.has("offer") || kind.has("aggregateoffer")))
+    if (
+      id &&
+      !byId.has(id) &&
+      (kind.has("offer") || kind.has("aggregateoffer") || kind.has("product"))
+    )
       byId.set(id, value);
+    if (kind.has("productgroup"))
+      for (const variant of asArray(value.hasVariant).slice(0, MAX_OFFERS)) {
+        const variantId = isObject(variant) ? text(variant["@id"]) : undefined;
+        if (variantId) variantIds.add(variantId);
+      }
     for (const [key, child] of Object.entries(value))
       if (!RELATED_KEYS.has(key)) pending.push({ value: child, depth: depth + 1 });
   }
   // What the reference itself says wins over the node it points to.
-  return (node) => {
+  const resolve: Resolve = (node, kind = "offer") => {
     const id = text(node["@id"]);
     const target = id ? byId.get(id) : undefined;
-    return target && target !== node ? { ...target, ...node } : node;
+    if (!target || target === node) return node;
+    const targetKinds = types(target);
+    return REFERENCED_KINDS[kind].some((name) => targetKinds.has(name))
+      ? { ...target, ...node }
+      : node;
   };
+  return { resolve, variantIds };
 }
 
 /** Each schema.org Product, ProductGroup or loose Offer in the given JSON-LD documents. */
 function jsonLdProducts(documents: unknown[]): ProductFacts[] {
-  const resolve = offersById(documents);
+  const { resolve, variantIds } = nodesById(documents);
   const products: ProductFacts[] = [];
   const loose: Offer[] = [];
   let nodes = 0;
@@ -360,8 +383,11 @@ function jsonLdProducts(documents: unknown[]): ProductFacts[] {
     if (!isObject(value)) continue;
     const kind = types(value);
     if (kind.has("productgroup")) products.push(productGroup(value, resolve));
-    else if (kind.has("product")) products.push(product(value, resolve));
-    else if (kind.has("offer") || kind.has("aggregateoffer"))
+    else if (kind.has("product")) {
+      // A group's variant listed apart is read with its group, not as another product.
+      const id = text(value["@id"]);
+      if (!id || !variantIds.has(id)) products.push(product(value, resolve));
+    } else if (kind.has("offer") || kind.has("aggregateoffer"))
       loose.push(...offers(value, [], resolve));
     else
       for (const [key, child] of Object.entries(value))
@@ -407,9 +433,10 @@ function productGroup(node: Json, resolve: Resolve): ProductFacts {
     urls: urlsOf(node, resolve),
   };
   // The offers of every variant together stay within one bound.
-  for (const variant of asArray(node.hasVariant).slice(0, MAX_OFFERS)) {
+  for (const listed of asArray(node.hasVariant).slice(0, MAX_OFFERS)) {
     if (facts.offers.length >= MAX_OFFERS) break;
-    if (!isObject(variant)) continue;
+    if (!isObject(listed)) continue;
+    const variant = resolve(listed, "product");
     const labels = labelsOf(variant, VARIANT_KEYS);
     const found = offers(variant.offers, labels, resolve, [], MAX_OFFERS - facts.offers.length);
     facts.offers.push(...(found.length ? found : [{ labels }]));
