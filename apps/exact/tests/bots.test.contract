@@ -49,6 +49,28 @@ test "A device voice choice belongs to the bot that picked it"
   clock data
   expect text "bot-device-voice" == "fixture-alternate"
 
+test "generating an avatar adds the request to the bot's unsent draft"
+  answer fetch "https://rakazo.test/rpc/botAvatars/generation" with 200 {"json":{"available":true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  type "composer" "Use a mountain theme."
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  scroll "bot-appearance-open"
+  tap "bot-appearance-open"
+  clock settle
+  tap "bot-photo-generate"
+  clock data
+  clock +10
+  clock settle
+  expect text "composer" == "Use a mountain theme.\n\nMake four options for your profile picture, all at once, and show them to me. Base them on what you do. When I pick one, set it as your picture."
+
 test "A bot can save an avatar color and shape"
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"

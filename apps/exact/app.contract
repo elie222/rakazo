@@ -33,7 +33,7 @@ use TemplatesScreen from "./src/templates/templates.contract"
 use NoteScreen from "./src/knowledge/memory.contract"
 use PagesScreen from "./src/pages/pages.contract"
 use PageScreen from "./src/pages/page-view.contract"
-use PageReplyOffer from "./src/pages/shapes.contract"
+use ComposerOffer from "./src/thread/shapes.contract"
 use PageShareScreen from "./src/pages/page-share.contract"
 use PageReviewScreen, SharedPagesScreen from "./src/pages/page-review.contract"
 use Commands from "./src/commands/commands.contract"
@@ -154,9 +154,9 @@ component App
     runRevision = signals.runs
     memoryNotesRevision = signals.memory
     activeThreadKey
-    pageReplyOffer
-    takePageReply
-    pageReplyScope
+    composerOffer
+    takeComposerOffer
+    accountSpaceScope
     routineWebhookSpace = inbox.spaceId
     webhookIdentity = identityForVaultVisit.webhook
     webhookIdentityCanOpen = vaultIdentityCanOpen
@@ -682,10 +682,10 @@ component App
     nav = push(nav, path("pageView", id))
   derive pagePreviewSpace = inbox.spaceId
   derive pagesRevision = signals.pages
-  derive pageReplyScope = `${sessionEpoch}:${inbox.spaceId}`
-  state pageReplyOffer = PageReplyOffer(chat="", scope="", pageId="", title="", text="", revision=0)
-  action offerPageReply(kind: string, id: string, pageId: string, title: string, text: string)
-    pageReplyOffer = PageReplyOffer(chat=`${kind}:${id}`, scope=pageReplyScope, pageId=pageId, title=title, text=text, revision=pageReplyOffer.revision + 1)
+  derive accountSpaceScope = `${sessionEpoch}:${inbox.spaceId}`
+  state composerOffer = ComposerOffer(chat="", scope="", pageId="", title="", text="", revision=0)
+  action offerComposerText(kind: string, id: string, pageId: string, title: string, text: string)
+    composerOffer = ComposerOffer(chat=`${kind}:${id}`, scope=accountSpaceScope, pageId=pageId, title=title, text=text, revision=composerOffer.revision + 1)
     let below = top(back(nav))
     if below.name == "chat" and below.params.kind == kind and below.params.id == id
       nav = back(nav)
@@ -694,9 +694,9 @@ component App
     else
       pick(id)
       nav = go(nav, "/")
-  action takePageReply(revision: number)
-    if pageReplyOffer.revision == revision
-      pageReplyOffer = PageReplyOffer(chat="", scope="", pageId="", title="", text="", revision=revision)
+  action takeComposerOffer(revision: number)
+    if composerOffer.revision == revision
+      composerOffer = ComposerOffer(chat="", scope="", pageId="", title="", text="", revision=revision)
   action openPageShare(id: string)
     nav = push(nav, path("pageShare", id))
   action openPageReview(id: string)
@@ -940,7 +940,7 @@ component App
             startActivityExport=startAuditExport, saveActivityExport=savePreparedAuditExport, discardActivityExport=discardAuditExport)
         if e.name == "botSettings" and session.signedIn
           BotSettings(entry=e, botId=e.params.id, time=time, revision=botsChanged, preferencesRevision=(sessionEpoch + signals.preferences), done=goBack, changed=botDidChange,
-            removed=chatRemoved, rosterRevision=signals.roster)
+            removed=chatRemoved, rosterRevision=signals.roster, generateAvatar=offerComposerText("bot", e.params.id, "", ""))
         if e.name == "botNote" and session.signedIn
           NoteScreen(entry=e, botId=e.params.id, noteId=e.params.note, back=goBack, done=noteDone)
         if e.name == "groupSettings" and session.signedIn
@@ -982,7 +982,7 @@ component App
           PagesScreen(entry=e, kind=e.params.kind, ownerId=e.params.id, revision=signals.pages, time=time, open=openPage,
             share=openPageShare, back=goBack)
         if e.name == "pageView" and session.signedIn
-          PageScreen(entry=e, pageId=e.params.id, space=inbox.spaceId, active=(top(nav).id == e.id), theme=pageTheme, review=openPageReview, share=openPageShare, back=goBack, offerReply=offerPageReply)
+          PageScreen(entry=e, pageId=e.params.id, space=inbox.spaceId, active=(top(nav).id == e.id), theme=pageTheme, review=openPageReview, share=openPageShare, back=goBack, offerReply=offerComposerText)
         if e.name == "pageShare" and session.signedIn
           PageShareScreen(entry=e, pageId=e.params.id, revision=signals.pages, back=goBack)
         if e.name == "pageReview" and session.signedIn
