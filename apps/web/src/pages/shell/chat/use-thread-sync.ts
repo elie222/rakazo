@@ -66,6 +66,30 @@ function applyThreadEvent(
   }
 }
 
+/**
+ * While a reload catches the open chat up, the stream still reports new events. Their
+ * notifications wait until the chat shows them, so a reply never pops up before it appears.
+ */
+function notifyWhenShown(snapshotRef: RefObject<ThreadSnapshot | null>) {
+  let held: Array<{ event: ProductEvent; notify: () => void }> = [];
+  const shown = (event: ProductEvent) => {
+    if (!isThreadSnapshotEvent(event)) return true;
+    const current = snapshotRef.current;
+    return current !== null && (current.threadId !== event.threadId || current.cursor >= event.seq);
+  };
+  return {
+    notify(event: ProductEvent, notify: () => void) {
+      if (shown(event)) notify();
+      else held.push({ event, notify });
+    },
+    release() {
+      const due = held.filter(({ event }) => shown(event));
+      held = held.filter((entry) => !due.includes(entry));
+      for (const { notify } of due) notify();
+    },
+  };
+}
+
 /** Loads the open chat, keeps it live, and pages in its older history. */
 export function useThreadSync({
   rpc,
@@ -405,6 +429,7 @@ export function useThreadSync({
     const snapshotRefresh = createRefreshCoalescer(() => refreshThread(active.id));
     const abort = new AbortController();
     const avatarSource = newLogoAvatarActivitySource();
+    const notifications = notifyWhenShown(snapshotRef);
     void runThreadSubscription({
       signal: abort.signal,
       loadInitial: async () => {
@@ -418,7 +443,7 @@ export function useThreadSync({
             : refreshThread(active.id, abort.signal);
       },
       loadHead: () => rpc.threads.head({ botId: active.id }, { signal: abort.signal }),
-      refresh: () => refreshThread(active.id, abort.signal),
+      refresh: () => refreshThread(active.id, abort.signal).finally(notifications.release),
       currentSnapshot: () => snapshotRef.current,
       subscribe: (cursor, signal) =>
         openLogoAvatarActivityFeed(avatarSource, snapshotRef.current, cursor, signal, () =>
@@ -428,19 +453,23 @@ export function useThreadSync({
         webLogoAvatarActivity.apply(avatarSource, event);
         rememberTerminalRun(terminalRunReceipts.current, event);
       },
-      applyEvent: (event) =>
-        applyThreadEvent(event, commitSnapshot, commitComputer, snapshotRef, computerRef),
+      applyEvent: (event) => {
+        applyThreadEvent(event, commitSnapshot, commitComputer, snapshotRef, computerRef);
+        notifications.release();
+      },
       onEvent: (event, initial) => {
-        const currentBot = botsRef.current.find((bot) => bot.id === active.id);
-        notifyBrowserForEvent(
-          event,
-          initial.threadId,
-          initial.cursor,
-          true,
-          currentBot?.name ?? active.name,
-          currentBot?.notifyOnFinish ?? false,
-          undefined,
-        );
+        notifications.notify(event, () => {
+          const currentBot = botsRef.current.find((bot) => bot.id === active.id);
+          notifyBrowserForEvent(
+            event,
+            initial.threadId,
+            initial.cursor,
+            true,
+            currentBot?.name ?? active.name,
+            currentBot?.notifyOnFinish ?? false,
+            undefined,
+          );
+        });
         if (event.type === "thread.cleared") resetHistory();
         if (event.type === "bot.archived") {
           void refreshBots(true).catch(() => undefined);
@@ -514,6 +543,7 @@ export function useThreadSync({
     const snapshotRefresh = createRefreshCoalescer(() => refreshGroupThread(groupId));
     const abort = new AbortController();
     const avatarSource = newLogoAvatarActivitySource();
+    const notifications = notifyWhenShown(snapshotRef);
     void runThreadSubscription({
       signal: abort.signal,
       loadInitial: () =>
@@ -521,14 +551,14 @@ export function useThreadSync({
           ? rpc.threads.get({ groupId }, { signal: abort.signal })
           : refreshGroupThread(groupId, abort.signal),
       loadHead: () => rpc.threads.head({ groupId }, { signal: abort.signal }),
-      refresh: () => refreshGroupThread(groupId, abort.signal),
+      refresh: () => refreshGroupThread(groupId, abort.signal).finally(notifications.release),
       currentSnapshot: () => snapshotRef.current,
       subscribe: (cursor, signal) =>
         openLogoAvatarActivityFeed(avatarSource, snapshotRef.current, cursor, signal, () =>
           rpc.threads.subscribe({ groupId, cursor }, { signal }),
         ),
       beforeEvent: (event) => webLogoAvatarActivity.apply(avatarSource, event),
-      applyEvent: (event) =>
+      applyEvent: (event) => {
         applyThreadEvent(
           event,
           commitSnapshot,
@@ -538,18 +568,22 @@ export function useThreadSync({
           },
           snapshotRef,
           computerRef,
-        ),
-      onEvent: (event, initial) => {
-        const eventBot = botsRef.current.find((bot) => bot.id === event.botId);
-        notifyBrowserForEvent(
-          event,
-          initial.threadId,
-          initial.cursor,
-          true,
-          eventBot?.name ?? activeGroup.name,
-          true,
-          groupId,
         );
+        notifications.release();
+      },
+      onEvent: (event, initial) => {
+        notifications.notify(event, () => {
+          const eventBot = botsRef.current.find((bot) => bot.id === event.botId);
+          notifyBrowserForEvent(
+            event,
+            initial.threadId,
+            initial.cursor,
+            true,
+            eventBot?.name ?? activeGroup.name,
+            true,
+            groupId,
+          );
+        });
         if (event.type === "thread.message.created" && messageUnreadFor(event.payload, meId)) {
           markGroupReadOnReply(groupId);
         }
