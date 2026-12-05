@@ -89,6 +89,7 @@ shape ConnectionForm
   protocols: Choice[]
   acceptsKey: bool
   hasKey: bool
+  headerNames: string[]
   signIn: bool
   signInLabel: string
   setupLabel: string
@@ -112,6 +113,16 @@ shape ConnectionForm
 shape ModelEndpointPolicy
   preset: bool
   savedKey: bool
+
+shape ModelHeaderInput
+  name: string
+  value: string
+
+shape ModelHeaderValidation
+  revision: number
+  ready: bool
+  row: number
+  error: string
 
 // The models a compatible server lists, keyed by the form edit that asked.
 shape Probe

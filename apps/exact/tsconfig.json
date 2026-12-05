@@ -26,6 +26,7 @@
       "@rakazo/core/action-approval": ["./shared/action-approval"],
       "@rakazo/contracts/model-backups": ["./shared/model-backups"],
       "@rakazo/contracts/model-connections": ["./shared/model-connections"],
+      "@rakazo/contracts/model-headers": ["./shared/model-headers"],
       "@rakazo/contracts/model-provider": ["./shared/model-provider"],
       "@rakazo/contracts/openai-compatible-ui": ["./shared/openai-compatible-ui"],
       "@rakazo/core/app-catalog": ["./shared/app-catalog"],
