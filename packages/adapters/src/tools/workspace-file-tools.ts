@@ -276,6 +276,7 @@ export async function readFileFromTool(
 }
 
 const PLOTTED_CHANNELS = ["x", "x1", "x2", "y", "y1", "y2", "fx", "fy"] as const;
+const SERIES_CHANNELS = ["fill", "stroke", "z", "r", "symbol"] as const;
 
 function normalizedChartTitle(spec: unknown): string | undefined {
   if (!spec || typeof spec !== "object" || !("title" in spec)) return undefined;
@@ -285,10 +286,23 @@ function normalizedChartTitle(spec: unknown): string | undefined {
   return normalized || undefined;
 }
 
-function chartPlottedFields(spec: unknown): string | undefined {
+function rowColumns(data: unknown): Set<string> {
+  const columns = new Set<string>();
+  if (!Array.isArray(data)) return columns;
+  for (const row of data) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+    for (const key of Object.keys(row as Record<string, unknown>)) {
+      columns.add(key);
+    }
+  }
+  return columns;
+}
+
+function chartPlottedFields(spec: unknown, data?: unknown): string | undefined {
   if (!spec || typeof spec !== "object" || !("marks" in spec)) return undefined;
   const marks = (spec as { marks?: unknown }).marks;
   if (!Array.isArray(marks)) return undefined;
+  const columns = rowColumns(data);
   const fields = new Set<string>();
   for (const mark of marks) {
     if (!mark || typeof mark !== "object" || !("options" in mark)) continue;
@@ -298,6 +312,17 @@ function chartPlottedFields(spec: unknown): string | undefined {
       const value = (options as Record<string, unknown>)[channel];
       if (typeof value === "string" && value.trim()) {
         fields.add(`${channel}:${value.trim()}`);
+      }
+    }
+    // Include series/grouping channels only when bound to a data column, so static color
+    // tweaks (e.g. "steelblue" -> "#2563eb") still match as visual redraws.
+    for (const channel of SERIES_CHANNELS) {
+      const value = (options as Record<string, unknown>)[channel];
+      if (typeof value === "string") {
+        const trimmed = value.trim();
+        if (trimmed && columns.has(trimmed)) {
+          fields.add(`${channel}:${trimmed}`);
+        }
       }
     }
   }
@@ -313,7 +338,7 @@ function chartDataKey(data: unknown): string | undefined {
 /**
  * Whether an earlier chart block in the same run represents the same chart being redrawn.
  * Matches only `chart` blocks (never ordinary `image` attachments) by normalized title,
- * explicit filename, or identical non-empty data and plotted axis/facet fields.
+ * explicit filename, or identical non-empty data and plotted axis/facet/series fields.
  */
 export function matchesRunChart(
   existing: MessageBlock,
@@ -335,7 +360,7 @@ export function matchesRunChart(
   if (
     target.dataKey !== undefined &&
     target.plottedFields !== undefined &&
-    chartPlottedFields(existing.spec) === target.plottedFields &&
+    chartPlottedFields(existing.spec, existing.data) === target.plottedFields &&
     chartDataKey(existing.data) === target.dataKey
   ) {
     return true;
@@ -415,7 +440,7 @@ export async function renderPlotFromTool(
       explicitName: explicitPath !== undefined,
       title: normalizedChartTitle(chartSpec),
       dataKey: chartDataKey(chartRows),
-      plottedFields: chartPlottedFields(chartSpec),
+      plottedFields: chartPlottedFields(chartSpec, chartRows),
     };
     const chartFits =
       Array.isArray(chartRows) &&

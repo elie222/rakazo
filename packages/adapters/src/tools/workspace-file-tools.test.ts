@@ -604,6 +604,50 @@ describe("matchesRunChart", () => {
         { name: "revenue.png", explicitName: true, title: "q1 revenue" },
       ),
     ).toBe(false);
+
+    // Identical rows and axes with different data-bound series encodings stay separate,
+    // while static color literal tweaks still match as visual redraws.
+    const seriesRows = [
+      { day: "Mon", revenue: 100, region: "North", product: "Pro" },
+      { day: "Tue", revenue: 220, region: "South", product: "Starter" },
+    ];
+    const seriesDataKey = JSON.stringify(seriesRows);
+    const byRegion = {
+      kind: "chart" as const,
+      name: "plot-1000.png",
+      spec: {
+        title: "Revenue by region",
+        marks: [{ type: "lineY", options: { x: "day", y: "revenue", stroke: "region" } }],
+      },
+      data: seriesRows,
+    };
+    expect(
+      matchesRunChart(byRegion, {
+        name: "plot-2000.png",
+        explicitName: false,
+        title: "revenue by product",
+        dataKey: seriesDataKey,
+        plottedFields: "stroke:product|x:day|y:revenue",
+      }),
+    ).toBe(false);
+    const staticColored = {
+      kind: "chart" as const,
+      name: "plot-1000.png",
+      spec: {
+        title: "Draft",
+        marks: [{ type: "barY", options: { x: "day", y: "revenue", fill: "steelblue" } }],
+      },
+      data: seriesRows,
+    };
+    expect(
+      matchesRunChart(staticColored, {
+        name: "plot-2000.png",
+        explicitName: false,
+        title: "daily revenue",
+        dataKey: seriesDataKey,
+        plottedFields: "x:day|y:revenue",
+      }),
+    ).toBe(true);
   });
 });
 
@@ -813,16 +857,59 @@ describe("renderPlotFromTool chart deduplication", () => {
       spec: { title: "Revenue (final)" },
     });
 
-    // 3. A later reply (new run) drawing the same title posts its own chart.
+    // 3. Two charts over the same rows and axes with different data-bound fill/stroke series stay separate.
+    const seriesRows = [
+      { day: "Mon", revenue: 100, region: "North", product: "Pro" },
+      { day: "Tue", revenue: 220, region: "South", product: "Starter" },
+    ];
     await renderPlotFromTool(
       deps,
-      { ...run, id: "run-2" },
-      { spec: barSpec("Daily sessions (14 days)", "Next day"), data: rows },
+      run,
+      {
+        spec: {
+          title: "Revenue by region",
+          marks: [{ type: "barY", options: { x: "day", y: "revenue", fill: "region" } }],
+        },
+        data: seriesRows,
+      },
       "exec-5",
       workspace,
       finish,
     );
-    expect(messages).toHaveLength(3);
-    expect(messages[2]?.runId).toBe("run-2");
+    await renderPlotFromTool(
+      deps,
+      run,
+      {
+        spec: {
+          title: "Revenue by product",
+          marks: [{ type: "barY", options: { x: "day", y: "revenue", fill: "product" } }],
+        },
+        data: seriesRows,
+      },
+      "exec-6",
+      workspace,
+      finish,
+    );
+    expect(messages).toHaveLength(4);
+    expect(messages[2]?.blocks[0]).toMatchObject({
+      kind: "chart",
+      spec: { title: "Revenue by region" },
+    });
+    expect(messages[3]?.blocks[0]).toMatchObject({
+      kind: "chart",
+      spec: { title: "Revenue by product" },
+    });
+
+    // 4. A later reply (new run) drawing the same title posts its own chart.
+    await renderPlotFromTool(
+      deps,
+      { ...run, id: "run-2" },
+      { spec: barSpec("Daily sessions (14 days)", "Next day"), data: rows },
+      "exec-7",
+      workspace,
+      finish,
+    );
+    expect(messages).toHaveLength(5);
+    expect(messages[4]?.runId).toBe("run-2");
   });
 });
