@@ -42,6 +42,7 @@ export type ComputerHomeVersion = z.infer<typeof ComputerHomeVersionSchema>;
 
 export const ComputerStatusSchema = z.object({
   botId: Id,
+  computerId: Id.optional(),
   mode: ComputerModeSchema,
   kind: SandboxKind,
   state: z.enum(["stopped", "booting", "running", "suspended", "error"]),

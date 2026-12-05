@@ -57,7 +57,7 @@ component ComputerPreview
   state liveFault = false
   mutation switched as shape Reply refreshes computer
   mutation repaired as shape ComputerRepairReceipt then afterRepair
-  state repairTarget = ComputerRepairTarget(botId="", spaceId="", action="", state="")
+  state repairTarget = ComputerRepairTarget(computerId="", botId="", spaceId="", action="", state="")
   state repairUpdateId = ""
   resource repairProgress = computerRecovery((expanded and active ? botId : ""), spaceId, repairUpdateId) with revision as shape ComputerRecovery else empty()
   derive recovering = repairProgress.state == "queued" or repairProgress.state == "running"
@@ -65,7 +65,7 @@ component ComputerPreview
   derive repairRunning = repairTarget.action == "reset" and pending(repaired) ? "Resetting computer…" : "Recovering computer…"
   derive repairInterrupted = repairProgress.state == "interrupted"
   derive repairLabel = computer.repair == "recover" ? "Recover computer" : "Reset computer"
-  derive offerRepair = expanded and active and computer.repair != "" and (computer.state == "error" or (live and liveFault and computer.running))
+  derive offerRepair = expanded and active and computer.repair != "" and computer.computerId != "" and (computer.state == "error" or (live and liveFault and computer.running))
   derive mayRepair = offerRepair and spaceId != "" and current(computer) and not computer.repairBlocked and not repairing and not repairInterrupted and not pending(repairProgress)
   derive repairError = match repaired { case some(r) => r.error, case none => "" }
   derive switchError = match switched { case some(r) => r.error, case none => "" }
@@ -89,11 +89,11 @@ component ComputerPreview
   action askRepair
     if mayRepair
       repaired = none
-      repairTarget = ComputerRepairTarget(botId=botId, spaceId=spaceId, action=computer.repair, state=computer.state)
+      repairTarget = ComputerRepairTarget(computerId=computer.computerId, botId=botId, spaceId=spaceId, action=computer.repair, state=computer.state)
       showModal("computer-repair-dialog")
   action confirmRepair
-    if mayRepair and repairTarget.botId == botId and repairTarget.spaceId == spaceId and repairTarget.action == computer.repair and repairTarget.state == computer.state
-      send repaired = repairComputer(repairTarget.botId, repairTarget.spaceId, repairTarget.action, repairTarget.state)
+    if mayRepair and repairTarget.botId == botId and repairTarget.spaceId == spaceId and repairTarget.action == computer.repair and repairTarget.state == computer.state and repairTarget.computerId == computer.computerId
+      send repaired = repairComputer(repairTarget.botId, repairTarget.spaceId, repairTarget.action, repairTarget.state, repairTarget.computerId)
   action afterRepair
     let receipt = match repaired { case some(r) => r, case none => ComputerRepairReceipt(updateId="", error="Could not repair the computer.") }
     if receipt.error == ""

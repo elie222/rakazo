@@ -269,16 +269,26 @@ export async function waitingTakeoverRun(
   });
 }
 
+export function assertComputerRepairTarget(computerId: string, expectedComputerId?: string) {
+  if (expectedComputerId && expectedComputerId !== computerId)
+    throw new ClientError(
+      "CONFLICT",
+      "The computer changed. Check its status before trying again.",
+    );
+}
+
 export async function runComputerReplace(
   deps: RouterDeps,
   context: { actor: Actor },
   botId: string,
   mode: "recover" | "reset" | "update",
   operationId: string,
+  expectedComputerId?: string,
 ): Promise<ComputerStatus> {
   const repos = createRepos(deps.prisma);
   const bot = await repos.getBot(context.actor, botId);
   if (!bot.computer) throw new IsolationError();
+  assertComputerRepairTarget(bot.computer.id, expectedComputerId);
   // Stopping, resetting or updating would end someone else's control of the screen.
   assertNotAnotherPersonsControl(bot.computer, context.actor);
   if (mode === "update" && !sandboxKindCapabilities(bot.computer.kind).inPlaceUpdate) {
@@ -303,7 +313,7 @@ export async function runComputerReplace(
       },
       "none",
       undefined,
-      { handBackIdleTakeover: true },
+      { handBackIdleTakeover: true, requireAssignedBot: Boolean(expectedComputerId) },
     );
     scheduleComputerSleep(deps.jobs, bot.computer.id);
   } finally {

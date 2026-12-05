@@ -57,6 +57,7 @@ export interface ComputerWork {
 export function toComputerStatus(
   botId: string,
   computer: {
+    id?: string;
     kind: string;
     state: string;
     scope: string;
@@ -111,6 +112,7 @@ export function toComputerStatus(
     diskPercent > (computer?.diskDismissedPercent ?? 0);
   return {
     botId,
+    ...(computer?.id ? { computerId: computer.id } : {}),
     ...(shared ? { shared } : {}),
     ...(controlledByOther ? { controlledByOther } : {}),
     ...(ownLeaseId ? { controlLeaseId: ownLeaseId } : {}),

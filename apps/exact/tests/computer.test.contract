@@ -78,7 +78,7 @@ test "Live view opens from the computer preview"
   expect tree missing "computer-live-frame"
 
 test "A successful screen retry removes the offer to recover a running computer"
-  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","state":"running","canUpdate":true,"screenAvailable":true}}
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","computerId":"computer-1","state":"running","canUpdate":true,"screenAvailable":true}}
   answer fetch "https://rakazo.test/rpc/computer/preview" with 200 {"json":{"image":null}}
   answer fetch "https://rakazo.test/rpc/computer/screenUrl" with 200 {"json":{"url":null}}
   type "server" "rakazo.test"
@@ -189,7 +189,7 @@ test "A failed handback can be retried from the computer preview"
 
 test "A broken computer can still wake from the compact preview" on web
   size 1200x760
-  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","state":"error","canUpdate":true,"screenAvailable":false}}
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","computerId":"computer-1","state":"error","canUpdate":true,"screenAvailable":false}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -205,7 +205,7 @@ test "Recovery follows the computer's progress through live updates"
   answer stream "https://rakazo.test/rpc/notifications/subscribe" method POST with 200
     event {"json":{"type":"roster"}}
     event {"json":{"type":"computerUpdates"}} after 10000
-  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","state":"error","canUpdate":true,"screenAvailable":false}}
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","computerId":"computer-1","state":"error","canUpdate":true,"screenAvailable":false}}
   answer fetch "https://rakazo.test/rpc/computer/updates" with 200 {"json":[]}
   answer fetch "https://rakazo.test/rpc/computer/recover" with 200 {"json":{"id":"repair-1","botId":"b1","action":"recover","status":"queued","stage":"preparing","mode":"dedicated","name":"Research"}}
   type "server" "rakazo.test"
@@ -228,7 +228,7 @@ test "Recovery follows the computer's progress through live updates"
   expect sent repairComputer.2 == "recover"
   expect text "computer-repair-progress" == "Restoring your workspace"
   answer fetch "https://rakazo.test/rpc/computer/updates" with 200 {"json":[{"id":"earlier-repair","botId":"b1","action":"recover","status":"failed","stage":"restoring","mode":"dedicated","name":"Research"}]}
-  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","state":"running","canUpdate":true,"screenAvailable":false}}
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","computerId":"computer-1","state":"running","canUpdate":true,"screenAvailable":false}}
   clock +10000
   clock data
   clock settle
@@ -237,7 +237,7 @@ test "Recovery follows the computer's progress through live updates"
   expect tree has "computer-stop"
 
 test "A computer without in-place recovery offers a confirmed reset"
-  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","state":"error","canUpdate":false,"screenAvailable":false}}
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","computerId":"computer-1","state":"error","canUpdate":false,"screenAvailable":false}}
   answer fetch "https://rakazo.test/rpc/computer/updates" with 200 {"json":[]}
   answer fetch "https://rakazo.test/rpc/computer/reset" with 200 {"json":{"botId":"b1","state":"stopped","canUpdate":false,"screenAvailable":false}}
   type "server" "rakazo.test"
@@ -259,7 +259,7 @@ test "A computer without in-place recovery offers a confirmed reset"
   expect tree missing "computer-repair-error"
 
 test "Recovery rechecks the computer after confirmation"
-  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","state":"error","canUpdate":true,"screenAvailable":false}}
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","computerId":"computer-1","state":"error","canUpdate":true,"screenAvailable":false}}
   answer fetch "https://rakazo.test/rpc/computer/updates" with 200 {"json":[]}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -270,18 +270,37 @@ test "Recovery rechecks the computer after confirmation"
   clock data
   clock settle
   tap "computer-repair"
-  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","state":"running","canUpdate":true,"screenAvailable":false}}
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","computerId":"computer-1","state":"running","canUpdate":true,"screenAvailable":false}}
   tap "computer-repair-confirm"
   clock data
   clock settle
   expect text "computer-repair-error" == "The computer changed. Check its status before trying again."
   expect tree has "computer-stop"
 
+test "Recovery refuses a different computer with the same repair state"
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","computerId":"computer-1","state":"error","canUpdate":true,"screenAvailable":false}}
+  answer fetch "https://rakazo.test/rpc/computer/updates" with 200 {"json":[]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/computer"
+  clock data
+  clock settle
+  tap "computer-repair"
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","computerId":"computer-2","state":"error","canUpdate":true,"screenAvailable":false}}
+  tap "computer-repair-confirm"
+  clock data
+  clock settle
+  expect text "computer-repair-error" == "The computer changed. Check its status before trying again."
+  expect tree has "computer-repair"
+
 test "A person's screen lease can be handed back by a confirmed reset"
   answer stream "https://rakazo.test/rpc/notifications/subscribe" method POST with 200
     event {"json":{"type":"roster"}}
     event {"json":{"type":"computerUpdates"}} after 10000
-  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","state":"running","canUpdate":false,"screenAvailable":true}}
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","computerId":"computer-1","state":"running","canUpdate":false,"screenAvailable":true}}
   answer fetch "https://rakazo.test/rpc/computer/preview" with 200 {"json":{"image":null}}
   answer fetch "https://rakazo.test/rpc/computer/screenUrl" with 200 {"json":{"url":"https://screen.rakazo.test/novnc/session/view/test-screen/embed.html"}}
   answer fetch "https://rakazo.test/rpc/computer/takeover" with 200 {"json":{"leaseId":"lease-fixture","expiresAt":"2026-01-01T10:00:00.000Z"}}
@@ -302,7 +321,7 @@ test "A person's screen lease can be handed back by a confirmed reset"
   clock data
   clock settle
   expect text "computer-control" == "Hand back"
-  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","state":"error","canUpdate":false,"screenAvailable":false,"controlHolder":"user","controlBotId":"b1","controlLeaseId":"lease-fixture"}}
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","computerId":"computer-1","state":"error","canUpdate":false,"screenAvailable":false,"controlHolder":"user","controlBotId":"b1","controlLeaseId":"lease-fixture"}}
   clock +10000
   clock data
   expect enabled "computer-repair"
@@ -314,7 +333,7 @@ test "A person's screen lease can be handed back by a confirmed reset"
   expect tree missing "computer-repair-error"
 
 test "Another bot's active lease blocks repair of the shared computer"
-  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","state":"error","canUpdate":true,"screenAvailable":false,"repairBlocked":true}}
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","computerId":"computer-1","state":"error","canUpdate":true,"screenAvailable":false,"repairBlocked":true}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"

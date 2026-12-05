@@ -2,6 +2,7 @@
 
 // A bot's computer. `screen` is a still of it as an image address, "" when there is none to show.
 shape Computer
+  computerId: string
   state: string
   label: string
   running: bool
@@ -19,6 +20,7 @@ shape ComputerRepairReceipt
   error: string
 
 shape ComputerRepairTarget
+  computerId: string
   botId: string
   spaceId: string
   action: string

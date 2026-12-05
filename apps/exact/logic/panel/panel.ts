@@ -65,6 +65,7 @@ export const panelSources: Pick<
         ? await rpc(store, "computer/preview", { botId }, scope)
         : null;
     return {
+      computerId: status.computerId ?? "",
       state: status.state,
       label: STATE_LABEL[status.state] ?? status.state,
       running,
@@ -87,7 +88,7 @@ export const panelSources: Pick<
     return { state: update.status, stage: RECOVERY_STAGE_LABEL[update.stage] };
   },
 
-  repairComputer: async ([botId, spaceId, action, expectedState], store) => {
+  repairComputer: async ([botId, spaceId, action, expectedState, expectedComputerId], store) => {
     let updateId = "";
     const { error } = await reply(async () => {
       const scope = { space: spaceId, base: serverBase(store), token: store.get(KEPT.token) };
@@ -95,6 +96,8 @@ export const panelSources: Pick<
       const status = await rpc(store, "computer/status", { botId }, scope);
       if (
         !action ||
+        !expectedComputerId ||
+        status.computerId !== expectedComputerId ||
         status.state !== expectedState ||
         repairAction(status, botId) !== action ||
         computerRepairBlocked(status)
@@ -103,10 +106,15 @@ export const panelSources: Pick<
       if (scope.base !== serverBase(store) || scope.token !== store.get(KEPT.token))
         throw new Refusal("Open the computer again.");
       if (action === "recover") {
-        const update = await rpc(store, "computer/recover", { botId }, scope);
+        const update = await rpc(store, "computer/recover", { botId, expectedComputerId }, scope);
         updateId = update.id;
       } else if (action === "reset") {
-        await rpc(store, "computer/reset", { botId }, { ...scope, timeout: 120_000 });
+        await rpc(
+          store,
+          "computer/reset",
+          { botId, expectedComputerId },
+          { ...scope, timeout: 120_000 },
+        );
       }
     });
     return { updateId, error };

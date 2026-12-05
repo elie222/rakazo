@@ -616,7 +616,7 @@ describe("computer terminal and file transfer", () => {
     );
   });
 
-  it("reports that queued work blocks recovery on a dedicated computer", async () => {
+  it("includes a dedicated computer’s repair conflict in status", async () => {
     const { prisma, call } = setup({ scope: "dedicated", state: "error" });
     vi.mocked(prisma.computer.findFirst).mockResolvedValue({ id: "computer-1" } as never);
     await expect(call("status", {})).resolves.toMatchObject({
@@ -633,37 +633,12 @@ describe("computer terminal and file transfer", () => {
     });
   });
 
-  it("reports that a run waiting for input blocks reset without an execution lease", async () => {
-    const { prisma, call } = setup({ kind: "wuying", state: "error" });
-    vi.mocked(prisma.computer.findFirst).mockResolvedValue({ id: "computer-1" } as never);
-    await expect(call("status", {})).resolves.toMatchObject({
-      status: 200,
-      body: { json: { canUpdate: false, repairBlocked: true, state: "error" } },
+  it.each(["recover", "reset"])("refuses %s after the bot changes computers", async (action) => {
+    const { prisma, call } = setup({ state: "error" });
+    await expect(call(action, { expectedComputerId: "old-computer" })).resolves.toMatchObject({
+      status: 409,
     });
-    expect(prisma.computer.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          OR: expect.arrayContaining([
-            {
-              bots: {
-                some: {
-                  OR: [
-                    { computerSwitching: true },
-                    {
-                      runs: {
-                        some: expect.objectContaining({
-                          status: { in: expect.arrayContaining(["waiting_input"]) },
-                        }),
-                      },
-                    },
-                  ],
-                },
-              },
-            },
-          ]),
-        }),
-      }),
-    );
+    expect(prisma.computer.updateMany).not.toHaveBeenCalled();
   });
 
   it("prepares the bot's folders when boot reuses an already running Team Computer", async () => {
