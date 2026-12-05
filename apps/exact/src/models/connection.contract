@@ -88,8 +88,7 @@ component ConnectionBody
   derive retention = retentionEdited ? retentionDraft : form.retentionOn
   derive probe = match probed { case some(p) => p, case none => Probe(asked="", models=[], error="") }
   derive protocol = protocolDraft != "" ? protocolDraft : (baseUrlEdited ? "auto" : form.apiProtocol)
-  derive protocols = [Choice(key="auto", title="Automatic"), Choice(key="chat-completions", title="Chat Completions"), Choice(key="responses", title="Responses"), Choice(key="anthropic-messages", title="Anthropic Messages")]
-  derive protocolTitle = match first(protocols.filter(p => p.key == protocol)) { case some(p) => p.title, case none => "" }
+  derive protocolTitle = match first(form.protocols.filter(p => p.key == protocol)) { case some(p) => p.title, case none => "" }
   derive headerScope = `${providerKey}:${credentialId}:${baseUrl.trim()}`
   derive editingHeaders = headersFor == headerScope
   derive savedHeaders = baseUrl.trim() == form.baseUrl.trim() ? form.headerNames : []
@@ -297,7 +296,7 @@ component ConnectionBody
               if showAdvanced
                 SettingsRow(label="Protocol", first=false)
                   SettingsChoice(id="connection-protocol", optionTestId="connection-protocol-option", label="Protocol",
-                    choices=protocols, selected=protocol, selectedTitle=protocolTitle, disabled=busy, pick=editProtocol)
+                    choices=form.protocols, selected=protocol, selectedTitle=protocolTitle, disabled=busy, pick=editProtocol)
           if showAdvanced and (not usesPreset or form.credentialId != "")
             SettingsSection(title="Headers")
               if editingHeaders

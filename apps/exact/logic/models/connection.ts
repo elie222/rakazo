@@ -8,6 +8,7 @@ import type {
 } from "@rakazo/contracts";
 import { providerDisplayName } from "@rakazo/contracts/model-backups";
 import {
+  MODEL_API_PROTOCOLS,
   ModelApiProtocolSchema,
   modelRoutingForm,
   OPENAI_COMPATIBLE_PROVIDER_ID,
@@ -41,6 +42,7 @@ type Form = Result<"modelConnection">;
 /** A connect checks the key with the provider, which can take a while. */
 const CONNECT_TIMEOUT_MS = 60_000;
 const SCOPE = "account" as const;
+const PROTOCOL_CHOICES = [{ key: "auto", title: "Automatic" }, ...MODEL_API_PROTOCOLS];
 
 const NO_FORM: Form = {
   loaded: false,
@@ -52,6 +54,7 @@ const NO_FORM: Form = {
   preset: false,
   baseUrl: "",
   apiProtocol: "auto",
+  protocols: PROTOCOL_CHOICES,
   acceptsKey: false,
   hasKey: false,
   headerNames: [],
@@ -238,6 +241,7 @@ export const connectionSources: Pick<
       preset: Boolean(preset),
       baseUrl: fields.baseUrl,
       apiProtocol: fields.apiProtocol,
+      protocols: PROTOCOL_CHOICES,
       acceptsKey,
       hasKey: credential?.hasKey === true,
       headerNames: credential?.headerNames ?? [],

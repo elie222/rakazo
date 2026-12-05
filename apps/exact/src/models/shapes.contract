@@ -84,6 +84,7 @@ shape ConnectionForm
   preset: bool
   baseUrl: string
   apiProtocol: string
+  protocols: Choice[]
   acceptsKey: bool
   hasKey: bool
   headerNames: string[]
