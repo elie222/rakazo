@@ -28,7 +28,7 @@ export type ShellOverlay =
   | { kind: "skills" }
   | { kind: "templates" }
   | { kind: "import" }
-  | { kind: "mcp"; serverId?: string }
+  | { kind: "mcp"; serverId?: string; adding?: boolean }
   | null;
 
 const OVERLAY_KEYS = [

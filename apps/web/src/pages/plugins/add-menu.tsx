@@ -19,6 +19,7 @@ export function AddMenu({
   onBrowseMcp,
   onDomainSearch,
   onOpenMcp,
+  onAddMcp,
 }: {
   presets: McpSourcePreset[];
   onGithub: () => void;
@@ -27,6 +28,8 @@ export function AddMenu({
   /** Only where the deployment offers the domain catalog. */
   onDomainSearch?: () => void;
   onOpenMcp?: () => void;
+  /** Adds an MCP server where the bots that use it can be chosen; without it, a tool source. */
+  onAddMcp?: () => void;
 }) {
   const { t } = useLingui();
   return (
@@ -41,7 +44,7 @@ export function AddMenu({
           <Trans>From GitHub</Trans>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => onSource("mcp")}>
+        <DropdownMenuItem onClick={() => (onAddMcp ? onAddMcp() : onSource("mcp"))}>
           <Trans>MCP server</Trans>
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => onSource("api")}>OpenAPI</DropdownMenuItem>
