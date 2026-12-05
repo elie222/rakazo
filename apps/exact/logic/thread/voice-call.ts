@@ -34,7 +34,7 @@ type Call = CallRecord & {
   token: string;
   language?: string;
   opening?: string;
-  waiting?: { replyId: string; runId?: string; previousMessageId: string };
+  waiting?: { replyId: string; runId?: string; previousMessageId: string; snapshotRequest: number };
   closedAt?: number;
   closing?: Promise<void>;
 };
@@ -463,10 +463,7 @@ export const voiceCallSources: Pick<
     );
     const blocked = callPromptRefusal(callTurn(snapshot, "").kind) !== "";
     const waiting = call.waiting;
-    if (
-      waiting &&
-      (ended || blocked || !thread.connected || (lastReply && lastReply.id !== waiting.replyId))
-    )
+    if (waiting && (ended || blocked || (lastReply && lastReply.id !== waiting.replyId)))
       call.waiting = undefined;
     if (call.waiting && !call.waiting.runId) {
       const sent = lastCallUserMessage(snapshot, callId);
@@ -474,8 +471,18 @@ export const voiceCallSources: Pick<
       if (sent && sent.id !== call.waiting.previousMessageId) call.waiting.runId = sent.runId;
     }
     const runId = call.waiting?.runId;
-    if (runId && thread.terminalRuns.has(runId)) call.waiting = undefined;
     const status = runId ? callRunStatus(snapshot, runId) : undefined;
+    // A snapshot requested after the receipt has had a chance to see that run, even if
+    // reconnecting skipped its terminal event. Live events alone can arrive before the run does.
+    if (
+      runId &&
+      (thread.terminalRuns.has(runId) ||
+        (call.waiting &&
+          thread.snapshotResponse > call.waiting.snapshotRequest &&
+          status === undefined))
+    ) {
+      call.waiting = undefined;
+    }
     return {
       canSpeak: thread.connected && !thread.stale && !blocked,
       blocked,
@@ -485,6 +492,7 @@ export const voiceCallSources: Pick<
       waiting: Boolean(
         call.waiting &&
           store.get(KEPT.callWaitingSound) !== "0" &&
+          thread.connected &&
           !thread.stale &&
           (status === undefined || isRunWorking(status)),
       ),
@@ -528,7 +536,11 @@ export const voiceCallSources: Pick<
         const runId =
           turn.kind === "answer" ? turn.runId : "runId" in receipt ? receipt.runId : undefined;
         if (active === call && !call.closing && (runId || turn.kind === "follow_up"))
-          call.waiting = { ...waiting, runId: runId ?? undefined };
+          call.waiting = {
+            ...waiting,
+            runId: runId ?? undefined,
+            snapshotRequest: thread.snapshotRequest,
+          };
       } finally {
         release();
       }

@@ -278,6 +278,7 @@ test "A routed view of the current call keeps just one waiting sound"
   clock +10
   clock data
   expect sent nextCallWaitingClip times == 1
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":3,"olderCursor":null,"run":{"id":"run-fixture","botId":"b1","threadId":"t1","taskId":"task-fixture","status":"running","trigger":"user","routineId":null,"modelProvider":null,"modelId":null,"error":null,"startedAt":null,"completedAt":null,"createdAt":"2026-01-01T09:00:00.000Z"},"messages":[]}}
   type "home" "/chat/bot/b1"
   clock data
   clock settle
@@ -288,3 +289,62 @@ test "A routed view of the current call keeps just one waiting sound"
   clock +3400
   clock data
   expect sent nextCallWaitingClip times == 3
+
+test "Waiting resumes on reconnect only while the run is still active"
+  prefer permission.microphone granted
+  answer stream "https://rakazo.test/rpc/threads/subscribe" method POST with 200
+    event {"json":{"id":"ready","spaceId":"s1","threadId":"t1","botId":"b1","seq":2,"type":"thread.meta","createdAt":"2026-01-01T09:00:00.000Z","payload":{}}}
+    end after 6200
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"voice-fixture","voiceId":"warm"}}
+  answer fetch "https://rakazo.test/rpc/aiConsent/status" with 200 {"json":{"scope":"space","version":"fixture-version","recipients":[]}}
+  answer fetch "https://rakazo.test/rpc/voice/prepare" with 200 {"json":{"ready":true,"utterances":[]}}
+  answer fetch "https://rakazo.test/api/voice/speak" with 503 {"error":"Fixture greeting reached speech."}
+  answer fetch "https://rakazo.test/api/voice/transcribe" with 200 {"text":"What is the next item?"}
+  answer fetch "https://rakazo.test/rpc/threads/send" with 200 {"json":{"seq":3,"runId":"run-fixture","taskId":"task-fixture"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "start-voice-call"
+  clock data
+  clock +1220
+  clock data
+  clock settle
+  tap "record-voice-turn"
+  clock data
+  clock settle
+  clock +1500
+  tap "send-voice-turn"
+  clock data
+  clock settle
+  expect sent nextCallWaitingClip times == 0
+  expect tree missing "voice-call-error"
+  clock +1230
+  clock data
+  clock +10
+  clock data
+  expect sent nextCallWaitingClip times == 1
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":3,"olderCursor":null,"run":{"id":"run-fixture","botId":"b1","threadId":"t1","taskId":"task-fixture","status":"running","trigger":"user","routineId":null,"modelProvider":null,"modelId":null,"error":null,"startedAt":null,"completedAt":null,"createdAt":"2026-01-01T09:00:00.000Z"},"messages":[]}}
+  answer stream "https://rakazo.test/rpc/threads/subscribe" method POST with 200
+    event {"json":{"id":"ready-3","spaceId":"s1","threadId":"t1","botId":"b1","seq":3,"type":"thread.meta","createdAt":"2026-01-01T09:00:00.000Z","payload":{}}}
+    end after 3200
+  clock +2500
+  clock data
+  clock +1510
+  clock data
+  clock +10
+  clock data
+  expect sent nextCallWaitingClip times == 2
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":4,"olderCursor":null,"run":null,"messages":[]}}
+  answer stream "https://rakazo.test/rpc/threads/subscribe" method POST with 200
+    event {"json":{"id":"ready-4","spaceId":"s1","threadId":"t1","botId":"b1","seq":4,"type":"thread.meta","createdAt":"2026-01-01T09:00:00.000Z","payload":{}}}
+  clock +3400
+  clock data
+  clock +1510
+  clock data
+  clock +4000
+  clock data
+  expect sent nextCallWaitingClip times == 2
