@@ -1,0 +1,111 @@
+use Reply from "../shapes.contract"
+use AccountDataPage, AccountExport, KeyConfirmation from "./shapes.contract"
+use ActionRow, SettingsButton from "../ui/settings.contract"
+use TextField from "../ui/fields.contract"
+
+fn noConfirmation(): KeyConfirmation = KeyConfirmation(accountId="", password=false, emailCode=false, browser=false)
+
+component AccountExportRow
+  props
+    blocked: bool
+  inject
+    accountSessionRevision: number
+  state requested = -1
+  state confirmation = noConfirmation()
+  state proof = ""
+  state codeSent = false
+  state problem = ""
+  mutation prepared as shape AccountExport then afterPrepare
+  mutation emailed as shape Reply then afterEmail
+  mutation browser as shape AccountDataPage then afterBrowser
+  derive currentRequest = requested == accountSessionRevision
+  derive busy = blocked or pending(prepared) or pending(emailed) or pending(browser)
+  derive result = match prepared { case some(value) => value, case none => AccountExport(url="", download=false, confirm=noConfirmation(), error="") }
+  derive ready = currentRequest and result.url != ""
+  derive confirming = currentRequest and confirmation.accountId != "" and not ready
+  derive proofLabel = confirmation.password ? "Password" : "Code"
+  derive canConfirm = confirming and not busy and (confirmation.password ? proof != "" : codeSent and proof.trim() != "")
+  task resetOnAccountChange when requested >= 0 and not currentRequest key=accountSessionRevision
+    after(1, reset)
+  task expireDownload when ready and result.download key=requested
+    after(45000, reset)
+
+  action reset
+    confirmation = noConfirmation()
+    proof = ""
+    codeSent = false
+    problem = ""
+    prepared = none
+    emailed = none
+    browser = none
+    requested = -1
+  action start
+    if not busy
+      problem = ""
+      requested = accountSessionRevision
+      send prepared = prepareAccountExport("", "", "")
+  action afterPrepare
+    if currentRequest
+      problem = result.error
+      if result.confirm.accountId != ""
+        confirmation = result.confirm
+  action edit(value: string)
+    proof = value
+  action confirm
+    if canConfirm
+      problem = ""
+      send prepared = prepareAccountExport((confirmation.password ? "password" : "code"), proof, confirmation.accountId)
+      proof = ""
+  action sendCode
+    if confirming and not busy
+      proof = ""
+      problem = ""
+      send emailed = requestAccountIdentityCode(confirmation.accountId)
+  action afterEmail
+    if currentRequest
+      let error = match emailed { case some(value) => value.error, case none => "" }
+      problem = error
+      codeSent = error == ""
+  action confirmInBrowser
+    if confirming and not busy
+      problem = ""
+      send browser = accountDataPage(false)
+  action afterBrowser
+    if currentRequest
+      let page = match browser { case some(value) => value, case none => AccountDataPage(url="", error="") }
+      problem = page.error
+      if page.url != ""
+        reset()
+        openURL(page.url)
+  action download
+    if ready and not busy
+      let url = result.url
+      reset()
+      openURL(url)
+  view
+    if ready
+      ActionRow(label=(result.download ? "Download ZIP" : "Continue in browser"), destructive=false, busy=busy,
+        first=true, press=download, testId="account-export-download")
+    else if confirming
+      column gap=8 padding="12px 16px" testId="account-export-confirm"
+        text "Confirm it’s you" font-weight=600
+        if confirmation.password or codeSent
+          TextField(value=proof, label=proofLabel, placeholder=proofLabel, kind=(confirmation.password ? "password" : "text"),
+            align="start", limit=(confirmation.password ? 128 : 6), focus=true, disabled=busy,
+            edit=edit, submit=confirm, testId="account-export-proof")
+        row gap=8 flex-wrap="wrap"
+          if confirmation.password or codeSent
+            SettingsButton(label="Continue", kind="primary", enabled=canConfirm, press=confirm, testId="account-export-confirm-submit")
+          if confirmation.emailCode
+            SettingsButton(label=(codeSent ? "Send a new code" : "Email me a code"), kind="secondary", enabled=(not busy),
+              press=sendCode, testId="account-export-send-code")
+          if confirmation.browser
+            SettingsButton(label="Continue in browser", kind="secondary", enabled=(not busy), press=confirmInBrowser, testId="account-export-browser")
+          SettingsButton(label="Cancel", kind="secondary", enabled=(not busy), press=reset, testId="account-export-cancel")
+        if problem != ""
+          text problem role="alert" color="destructive" font="-exact-footnote" testId="account-export-error"
+    else
+      ActionRow(label=(pending(prepared) ? "Preparing…" : "Export account data"), destructive=false, busy=busy,
+        first=true, press=start, testId="account-export")
+      if currentRequest and problem != ""
+        text problem role="alert" color="destructive" font="-exact-footnote" margin="0 16px 8px" testId="account-export-error"

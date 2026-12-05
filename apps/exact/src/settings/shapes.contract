@@ -112,6 +112,12 @@ shape KeyCreation
   confirm: KeyConfirmation
   error: string
 
+shape AccountExport
+  url: string
+  download: bool
+  confirm: KeyConfirmation
+  error: string
+
 shape ApiKeysPage
   url: string
   error: string

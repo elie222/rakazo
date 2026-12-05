@@ -90,7 +90,7 @@ component ApiKeyList
       proof = ""
       problem = ""
       requestSession = accountSessionRevision
-      send sent = requestKeyCode(confirmation.accountId)
+      send sent = requestAccountIdentityCode(confirmation.accountId)
   action afterCode
     if currentReply
       let error = errorOf(sent)

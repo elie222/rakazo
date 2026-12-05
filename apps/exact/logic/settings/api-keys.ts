@@ -1,9 +1,16 @@
 import { isIdentityConfirmationRequired } from "@rakazo/contracts/auth";
 import { API_KEY_NAME_LIMIT } from "@rakazo/contracts/bot-access";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import type { Result, Sources, Store } from "../../app.contract.d.ts";
-import { ApiError, auth, KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
+import type { Result, Sources } from "../../app.contract.d.ts";
+import { ApiError, Refusal, reply, rpc } from "../api/client.ts";
 import { identityConfirmationMethods, readAccountSecurity } from "./account.ts";
+import {
+  accountScope,
+  checkSession,
+  confirmAccount,
+  confirmAccountIdentity,
+  sameSession,
+} from "./account-identity.ts";
 
 const LAST_USED = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 const NO_CONFIRMATION: Result<"createAccountKey">["confirm"] = {
@@ -13,38 +20,13 @@ const NO_CONFIRMATION: Result<"createAccountKey">["confirm"] = {
   browser: false,
 };
 
-function accountRequest(store: Store) {
-  const token = store.get(KEPT.token);
-  if (!token) throw new Refusal("Sign in again.");
-  return { base: serverBase(store), token, space: null };
-}
-
-type AccountRequest = ReturnType<typeof accountRequest>;
-
-function sameSession(store: Store, request: AccountRequest) {
-  return store.get(KEPT.token) === request.token && serverBase(store) === request.base;
-}
-
-function checkSession(store: Store, request: AccountRequest) {
-  if (!sameSession(store, request)) {
-    throw new Refusal("The account changed. Open Account settings again.");
-  }
-}
-
-async function confirmAccount(store: Store, request: AccountRequest, accountId: string) {
-  const account = await rpc(store, "me", undefined, request);
-  checkSession(store, request);
-  if (account.userId !== accountId)
-    throw new Refusal("The account changed. Open Account settings again.");
-}
-
 export const apiKeySources: Pick<
   Sources,
-  "accountKeys" | "createAccountKey" | "requestKeyCode" | "revokeAccountKey" | "apiKeysPage"
+  "accountKeys" | "createAccountKey" | "revokeAccountKey" | "apiKeysPage"
 > = {
   accountKeys: async ([sessionRevision], store) => {
     try {
-      const request = accountRequest(store);
+      const request = accountScope(store);
       const keys = await rpc(store, "apiKeys/list", undefined, request);
       checkSession(store, request);
       return {
@@ -70,19 +52,8 @@ export const apiKeySources: Pick<
     let key = "";
     let confirm = NO_CONFIRMATION;
     const { error } = await reply(async () => {
-      const request = accountRequest(store);
-      if (method) {
-        await confirmAccount(store, request, accountId);
-        await auth(
-          store,
-          "confirm-identity",
-          {
-            method: "POST",
-            body: method === "code" ? { code: proof.trim() } : { password: proof },
-          },
-          request,
-        );
-      }
+      const request = accountScope(store);
+      if (method) await confirmAccountIdentity(store, request, accountId, method, proof);
       checkSession(store, request);
       try {
         const created = await rpc(store, "apiKeys/create", { name: name.trim() }, request);
@@ -114,22 +85,15 @@ export const apiKeySources: Pick<
     return { key, confirm, error };
   },
 
-  requestKeyCode: ([accountId], store) =>
-    reply(async () => {
-      const request = accountRequest(store);
-      await confirmAccount(store, request, accountId);
-      await auth(store, "request-identity-code", { method: "POST", body: {} }, request);
-    }),
-
   revokeAccountKey: ([id], store) =>
     reply(async () => {
-      await rpc(store, "apiKeys/revoke", { id }, accountRequest(store));
+      await rpc(store, "apiKeys/revoke", { id }, accountScope(store));
     }),
 
   apiKeysPage: async ([accountId], store) => {
     let url = "";
     const { error } = await reply(async () => {
-      const request = accountRequest(store);
+      const request = accountScope(store);
       await confirmAccount(store, request, accountId);
       const page = await rpc(store, "apiKeys/settingsPage", undefined, request);
       checkSession(store, request);
