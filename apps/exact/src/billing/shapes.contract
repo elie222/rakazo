@@ -53,4 +53,3 @@ shape BillingRefresh
 shape MonthlyCreditsChange
   spaceId: string
   error: string
-  atRenewal: bool

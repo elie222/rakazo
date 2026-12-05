@@ -2,6 +2,7 @@ import type { BillingStatus } from "@rakazo/contracts";
 import {
   ByokIntervalSchema,
   ByokTierSchema,
+  HeldCreditAmountSchema,
   MODEL_CREDIT_AMOUNTS,
   ModelCreditAmountSchema,
   paymentOverdue,
@@ -58,7 +59,9 @@ function ownKeyOffers(status: BillingStatus) {
 }
 
 function editableMonthlyCredits(status: BillingStatus): number {
-  return status.canManage && status.creditPurchasesEnabled && subscriptionLive(status.state)
+  return status.canChangeMonthlyCredits &&
+    status.creditPurchasesEnabled &&
+    subscriptionLive(status.state)
     ? (status.monthlyAmountCents ?? 0)
     : 0;
 }
@@ -179,18 +182,17 @@ export const billingSources: Pick<
   },
   changeMonthlyCredits: async ([spaceId, shownAmount, nextAmount], store) => {
     const result = await reply(async () => {
-      const amountCents = ModelCreditAmountSchema.parse(nextAmount);
-      const options = { space: spaceId, base: serverBase(store), token: store.get(KEPT.token) };
-      const status = await rpc(store, "billing/status", undefined, options);
-      if (options.base !== serverBase(store) || options.token !== store.get(KEPT.token))
-        throw new Refusal("Your sign-in changed. Try again.");
-      const currentAmount = editableMonthlyCredits(status);
-      if (!currentAmount || shownAmount !== currentAmount)
-        throw new Refusal("Your monthly credits changed. Check the current amount and try again.");
-      if (amountCents !== currentAmount)
-        await rpc(store, "billing/setMonthlyCredits", { amountCents }, options);
+      await rpc(
+        store,
+        "billing/setMonthlyCredits",
+        {
+          amountCents: ModelCreditAmountSchema.parse(nextAmount),
+          expectedAmountCents: HeldCreditAmountSchema.parse(shownAmount),
+        },
+        { space: spaceId },
+      );
     });
-    return { ...result, spaceId, atRenewal: result.error === "" && nextAmount < shownAmount };
+    return { ...result, spaceId };
   },
   refreshBilling: async ([spaceId], store) => {
     let requiresPlan = false;

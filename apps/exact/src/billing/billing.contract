@@ -30,7 +30,6 @@ component BillingPane
   derive shownMonthlyKey = monthlyPick != "" and editingMonthly ? monthlyPick : activeMonthlyKey
   derive chosenMonthlyAmount = match parseNumber(shownMonthlyKey) { case some(n) => n, case none => 0 }
   derive currentMonthlyOffered = billing.creditAmounts.filter(c => c.key == activeMonthlyKey).length > 0
-  derive downgradeScheduled = match adjusted { case some(r) => r.spaceId == spaceId and r.atRenewal, case none => false }
   action toggleMonthly
     monthlyEditor = editingMonthly ? "" : spaceId
     monthlyPick = ""
@@ -41,9 +40,10 @@ component BillingPane
     if ready and not busy and editingMonthly and chosenMonthlyAmount > 0 and chosenMonthlyAmount != billing.monthlyCredits
       send adjusted = changeMonthlyCredits(spaceId, billing.monthlyCredits, chosenMonthlyAmount)
   action afterMonthlyChange
-    if match adjusted { case some(r) => r.spaceId == spaceId and r.error == "", case none => false }
-      monthlyEditor = ""
+    if match adjusted { case some(r) => r.spaceId == spaceId, case none => false }
       monthlyPick = ""
+      if adjustmentError == ""
+        monthlyEditor = ""
   action toggleBuy
     buy = not buy
     monthlyEditor = ""
@@ -115,9 +115,6 @@ component BillingPane
                       option "Monthly" value="monthly"
                 ActionRow(label="Continue to checkout", destructive=false, busy=(busy or amount == ""), first=false,
                   press=start((recurring and billing.monthlyCredits == 0) ? "monthly" : "once"), testId="billing-checkout")
-          if downgradeScheduled and not editingMonthly
-            text "Monthly credits will change at renewal." color="muted-foreground" role="status"
-              testId="billing-monthly-scheduled"
         SettingsSection(title="")
           if billing.plan != ""
             SettingsRow(label="Plan", first=true)

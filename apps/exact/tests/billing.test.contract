@@ -62,7 +62,7 @@ test "Billing shows the price of a paid own-key plan"
   expect text "billing-price" == "$240.00 / year"
 
 test "Owners can lower the monthly amount at renewal"
-  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"credits","state":"active","access":true,"canManage":true,"hasCustomer":true,"balanceUsd":12.35,"monthlyAmountCents":5000,"creditPurchasesEnabled":true}}
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"credits","state":"active","access":true,"canManage":true,"hasCustomer":true,"balanceUsd":12.35,"monthlyAmountCents":5000,"canChangeMonthlyCredits":true,"creditPurchasesEnabled":true}}
   answer fetch "https://rakazo.test/rpc/billing/setMonthlyCredits" with 200 {"json":{"ok":true}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -78,10 +78,10 @@ test "Owners can lower the monthly amount at renewal"
   tap "billing-monthly-save"
   clock data
   clock settle
-  expect tree has "billing-monthly-scheduled"
+  expect tree missing "billing-monthly-amount"
 
 test "A monthly amount change waits for the owner to review a changed plan"
-  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"credits","state":"active","access":true,"canManage":true,"hasCustomer":true,"monthlyAmountCents":5000,"creditPurchasesEnabled":true}}
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"credits","state":"active","access":true,"canManage":true,"hasCustomer":true,"monthlyAmountCents":5000,"canChangeMonthlyCredits":true,"creditPurchasesEnabled":true}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -92,8 +92,10 @@ test "A monthly amount change waits for the owner to review a changed plan"
   clock settle
   tap "billing-monthly-edit"
   type "billing-monthly-amount" "10000"
-  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"credits","state":"active","access":true,"canManage":true,"hasCustomer":true,"monthlyAmountCents":3000,"creditPurchasesEnabled":true}}
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"credits","state":"active","access":true,"canManage":true,"hasCustomer":true,"monthlyAmountCents":3000,"canChangeMonthlyCredits":true,"creditPurchasesEnabled":true}}
+  answer fetch "https://rakazo.test/rpc/billing/setMonthlyCredits" with 409 {"json":{"code":"CONFLICT","message":"Your monthly credits changed. Check the current amount and try again."}}
   tap "billing-monthly-save"
   clock data
   clock settle
+  expect tree missing "billing-monthly-save"
   expect text "billing-error" == "Your monthly credits changed. Check the current amount and try again."
