@@ -1039,7 +1039,12 @@ describe("computer provisioning", () => {
   });
 
   const createTeamReclaimPrisma = (
-    overrides: Partial<{ state: string; restorePending: boolean; updatedAt: Date }>,
+    overrides: Partial<{
+      state: string;
+      providerRef: string | null;
+      restorePending: boolean;
+      updatedAt: Date;
+    }>,
   ) => {
     const row = {
       id: "computer-1",
@@ -1212,6 +1217,126 @@ describe("computer provisioning", () => {
       );
     } finally {
       vi.unstubAllGlobals();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a live Team Computer booting claim fresh past the stale window so peers back off", async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-team-boot-heartbeat-"));
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+    });
+    try {
+      const { row, prisma } = createTeamReclaimPrisma({
+        state: "stopped",
+        providerRef: null,
+        updatedAt: new Date(Date.now() - 10 * 60_000),
+      });
+      const started = deferred<void>();
+      const release = deferred<void>();
+      const sandbox = new FakeSandboxProvider();
+      const baseProvision = sandbox.provision.bind(sandbox);
+      const provision = vi.spyOn(sandbox, "provision").mockImplementation(async (req, ctx) => {
+        started.resolve();
+        await release.promise;
+        return baseProvision(req, ctx);
+      });
+      const deps = {
+        prisma,
+        sandbox,
+        home: new LocalAgentHomeStore(dataDir),
+        jobs: jobQueue(),
+        events: {} as ThreadEvents,
+        dataDir,
+      };
+
+      const first = provisionComputer(deps, "computer-1", {
+        ...context,
+        botId: "team-bot-1",
+        runId: "run-1",
+        screenLeaseId: "run-1:1",
+      });
+      await started.promise;
+
+      await vi.advanceTimersByTimeAsync(6 * 60_000);
+
+      await expect(
+        provisionComputer(deps, "computer-1", {
+          ...context,
+          botId: "team-bot-2",
+          runId: "run-2",
+          screenLeaseId: "run-2:1",
+        }),
+      ).rejects.toBeInstanceOf(ComputerBusyError);
+      expect(provision).toHaveBeenCalledOnce();
+      expect(row.state).toBe("booting");
+
+      release.resolve();
+      await expect(first).resolves.toMatchObject({ kind: "fake" });
+      expect(row.state).toBe("running");
+    } finally {
+      vi.useRealTimers();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("does not stop a non-fresh sandbox when a peer claims its booting row mid-flight", async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-team-lost-activation-"));
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+    });
+    try {
+      const sandbox = new FakeSandboxProvider();
+      const sharedRef = await sandbox.provision({ botId: "team-1", homePath: dataDir }, context);
+      const { row, prisma } = createTeamReclaimPrisma({
+        state: "stopped",
+        providerRef: sharedRef.providerRef,
+        restorePending: false,
+        updatedAt: new Date(Date.now() - 6 * 60_000),
+      });
+      vi.spyOn(sandbox, "provision").mockResolvedValue({
+        ...sharedRef,
+        fresh: false,
+      });
+      const inPrepare = deferred<void>();
+      const releasePrepare = deferred<void>();
+      vi.spyOn(sandbox, "prepare").mockImplementation(async () => {
+        inPrepare.resolve();
+        await releasePrepare.promise;
+      });
+      const stop = vi.spyOn(sandbox, "stop").mockResolvedValue(undefined);
+      const destroy = vi.spyOn(sandbox, "destroy").mockResolvedValue(undefined);
+
+      const attempt = provisionComputer(
+        {
+          prisma,
+          sandbox,
+          home: new LocalAgentHomeStore(dataDir),
+          jobs: jobQueue(),
+          events: {} as ThreadEvents,
+          dataDir,
+        },
+        "computer-1",
+        {
+          ...context,
+          botId: "team-bot-1",
+          runId: "run-1",
+          screenLeaseId: "run-1:1",
+        },
+      );
+      await inPrepare.promise;
+
+      // Simulate another caller claiming the booting row before the 1m heartbeat fires.
+      row.updatedAt = new Date(row.updatedAt.getTime() + 10_000);
+      await vi.advanceTimersByTimeAsync(60_000);
+      releasePrepare.resolve();
+
+      await expect(attempt).rejects.toBeInstanceOf(ComputerBusyError);
+      expect(stop).not.toHaveBeenCalled();
+      expect(destroy).not.toHaveBeenCalled();
+      expect(row.state).toBe("booting");
+    } finally {
+      vi.useRealTimers();
       await rm(dataDir, { recursive: true, force: true });
     }
   });
