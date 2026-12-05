@@ -27,18 +27,21 @@ component BotAppearance
     savedAvatar: BotAvatar
     changed: action
   state editing = false
+  state initialValue = ""
   state color = ""
   state shapeIndex = -1
   resource options = botAppearanceChoices(botId, savedValue) as shape AppearanceChoices else empty()
   resource preview = botAppearancePreview(botId, color, shapeIndex) as shape BotAvatar else empty()
   mutation saved as shape Reply then afterSave
   derive busy = pending(saved)
+  derive open = editing and initialValue == savedValue
   derive dirty = color != options.color or shapeIndex != options.shape
   derive problem = match saved { case some(outcome) => outcome.error, case none => "" }
   action openEditor
     if current(options) and not busy
       color = options.color
       shapeIndex = options.shape
+      initialValue = savedValue
       editing = true
       saved = none
   action selectColor(value: string)
@@ -49,16 +52,16 @@ component BotAppearance
     editing = false
     saved = none
   action save
-    if editing and dirty and current(options) and not busy
-      send saved = saveBotAppearance(botId, spaceId, color, shapeIndex)
+    if open and dirty and current(options) and not busy
+      send saved = saveBotAppearance(botId, spaceId, initialValue, color, shapeIndex)
   action afterSave
     if problem == ""
       editing = false
-      changed()
+    changed()
   view
     SettingsSection(title="")
       SettingsRow(label="Avatar", first=true)
-        if editing
+        if open
           Avatar(avatar=(current(preview) ? preview : savedAvatar), initial="", size=28)
         else
           button press=openEditor disabled=busy aria-label="Edit avatar" testId="bot-appearance-open"
@@ -66,7 +69,7 @@ component BotAppearance
             min-height="control.default" background-color="transparent" color="foreground"
             Avatar(avatar=savedAvatar, initial="", size=28)
             NextIcon(size=14, ink="muted-foreground")
-      if editing
+      if open
         column padding="0 16px 12px" gap=8
           text "Color" font="-exact-subheadline" font-weight=500
           row gap=4 flex-wrap="wrap" role="group" aria-label="Color"
@@ -86,9 +89,9 @@ component BotAppearance
                 background-color=(shapeIndex == option.index ? "secondary" : "transparent")
                 display="flex" align-items="center" justify-content="center"
                 Avatar(avatar=BotAvatar(option.avatar, color=color, eye=(current(preview) ? preview.eye : option.avatar.eye)), initial="", size=27)
-          if problem != "" and not busy
-            SettingsError(message=problem, testId="bot-appearance-error")
           row gap=8 justify-content="flex-end"
             SettingsButton(label="Cancel", kind="secondary", enabled=(not busy), press=cancel, testId="bot-appearance-cancel")
             SettingsButton(label=(busy ? "Saving…" : "Save avatar"), kind="primary", enabled=(dirty and not busy),
               press=save, testId="bot-appearance-save")
+      if problem != "" and not busy
+        SettingsError(message=problem, testId="bot-appearance-error")

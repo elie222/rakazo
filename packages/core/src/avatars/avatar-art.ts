@@ -21,6 +21,7 @@ export {
 export {
   SHIPPED_BOT_AVATAR_EYES,
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
+  SHIPPED_BOT_AVATAR_SHAPE_NAMES,
   SHIPPED_BOT_AVATAR_VIEWBOX,
   shippedBotAvatarShapePath,
 } from "./bot-avatar-shapes.js";

@@ -12,6 +12,7 @@ import {
   resolvePersonaColorDef,
   SHIPPED_BOT_AVATAR_EYES,
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
+  SHIPPED_BOT_AVATAR_SHAPE_NAMES,
   SHIPPED_BOT_AVATAR_VIEWBOX,
   shippedBotAvatarShapePath,
 } from "@rakazo/core/avatar-art";
@@ -62,17 +63,6 @@ function avatarValue(color: string, shape: number): string {
   return shape < 0 ? color : botLookWithShape(color, shape);
 }
 
-const shapeNames = {
-  hex: "Hexagon",
-  wedge: "Wedge",
-  squircle: "Rounded square",
-  tablet: "Capsule",
-  pebble: "Pebble",
-  blob: "Round",
-  teardrop: "Teardrop",
-  cloud: "Cloud",
-} as const;
-
 export const avatarSources: Pick<
   Sources,
   "botAppearanceChoices" | "botAppearancePreview" | "saveBotAppearance"
@@ -92,19 +82,19 @@ export const avatarSources: Pick<
         { index: -1, title: "Automatic shape", avatar: botAvatar(id, selected.color) },
         ...SHIPPED_BOT_AVATAR_SHAPE_KEYS.map((key, index) => ({
           index,
-          title: shapeNames[key],
+          title: SHIPPED_BOT_AVATAR_SHAPE_NAMES[key],
           avatar: botAvatar(id, avatarValue(selected.color, index)),
         })),
       ],
     };
   },
   botAppearancePreview: ([id, color, shape]) => botAvatar(id, avatarValue(color, shape)),
-  saveBotAppearance: ([id, spaceId, color, shape], store) =>
+  saveBotAppearance: ([id, spaceId, expectedColor, color, shape], store) =>
     reply(async () => {
       await rpc(
         store,
         "bots/update",
-        { botId: id, color: avatarValue(color, shape) },
+        { botId: id, expectedColor, color: avatarValue(color, shape) },
         { space: spaceId || undefined },
       );
     }),
