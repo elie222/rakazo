@@ -7,28 +7,35 @@ import { isGone, sharingLabel } from "./pages.ts";
 
 type Preview = Result<"pagePreviewFrames">["items"][number];
 const MAX_RECENT_PREVIEW_FILES = 32;
-const previewFiles = new Map<string, Promise<string>>();
-type PreviewView = { routeId: string; shown: Set<string>; previous: Set<string> };
+type PreviewFile = { key: string; file: Promise<string>; revision: number; retry: boolean };
+const latestPreviews = new Map<string, PreviewFile>();
+const recentPreviews = new Set<PreviewFile>();
+type PreviewView = { routeId: string; shown: Set<PreviewFile>; previous: Set<PreviewFile> };
 const previewViews = new Map<string, PreviewView>();
-const pendingPreviews = new Set<Set<string>>();
+const pendingPreviews = new Set<Set<PreviewFile>>();
+
+function forgetPreview(entry: PreviewFile) {
+  recentPreviews.delete(entry);
+  if (latestPreviews.get(entry.key) === entry) latestPreviews.delete(entry.key);
+}
 
 function trimPreviewFiles(storage: Storage) {
-  if (previewFiles.size <= MAX_RECENT_PREVIEW_FILES) return;
-  const inUse = new Set<string>();
+  if (recentPreviews.size <= MAX_RECENT_PREVIEW_FILES) return;
+  const inUse = new Set<PreviewFile>();
   for (const view of previewViews.values()) {
-    for (const key of view.shown) inUse.add(key);
-    for (const key of view.previous) inUse.add(key);
+    for (const entry of view.shown) inUse.add(entry);
+    for (const entry of view.previous) inUse.add(entry);
   }
-  for (const keys of pendingPreviews) {
-    for (const key of keys) inUse.add(key);
+  for (const batch of pendingPreviews) {
+    for (const entry of batch) inUse.add(entry);
   }
-  for (const [key, file] of previewFiles) {
-    if (previewFiles.size <= MAX_RECENT_PREVIEW_FILES) break;
-    if (inUse.has(key)) continue;
-    previewFiles.delete(key);
+  for (const entry of recentPreviews) {
+    if (recentPreviews.size <= MAX_RECENT_PREVIEW_FILES) break;
+    if (inUse.has(entry)) continue;
+    forgetPreview(entry);
     void bestEffort(
       "remove old Exact page preview",
-      file.then(async (url) => {
+      entry.file.then(async (url) => {
         if (url) await storage.fs.rm(url);
       }),
     );
@@ -41,45 +48,52 @@ function previewFile(
   space: string | null,
   page: PageDetail,
   theme: string,
+  revision: number,
   scrollPreview: boolean,
-  loading: Set<string>,
+  loading: Set<PreviewFile>,
 ) {
   const key = JSON.stringify([space, page.id, page.version, theme, scrollPreview]);
-  loading.add(key);
-  const previous = previewFiles.get(key);
-  if (previous) {
-    previewFiles.delete(key);
-    previewFiles.set(key, previous);
-    return previous;
+  const previous = latestPreviews.get(key);
+  if (previous && (!previous.retry || previous.revision === revision)) {
+    loading.add(previous);
+    recentPreviews.delete(previous);
+    recentPreviews.add(previous);
+    return previous.file;
   }
 
+  // A partial preview stays readable while a later refresh replaces it.
   const file = drawPage(store, storage, { ...page, pageId: page.id }, theme, {
     preview: true,
     scrollPreview,
     space,
   }).then(
-    (result) => {
-      if (!result && previewFiles.get(key) === file) previewFiles.delete(key);
-      return result;
+    ({ file, retry }) => {
+      if (!file) forgetPreview(entry);
+      entry.retry = retry;
+      return file;
     },
     (error: unknown) => {
-      if (previewFiles.get(key) === file) previewFiles.delete(key);
+      forgetPreview(entry);
       throw error;
     },
   );
-  previewFiles.set(key, file);
-  return file;
+  const entry: PreviewFile = { key, file, revision, retry: false };
+  latestPreviews.set(key, entry);
+  recentPreviews.add(entry);
+  loading.add(entry);
+  return entry.file;
 }
 
 export function forgetPagePreviews() {
-  previewFiles.clear();
+  latestPreviews.clear();
+  recentPreviews.clear();
   previewViews.clear();
   pendingPreviews.clear();
 }
 
 export const pagePreviewSources: Pick<Sources, "pagePreviewFrames"> = {
   pagePreviewFrames: async (
-    [kind, id, windowName, routeId, space, rows, theme, scrollPreview],
+    [kind, id, windowName, routeId, space, rows, theme, revision, scrollPreview],
     store,
     storage,
   ) => {
@@ -90,11 +104,11 @@ export const pagePreviewSources: Pick<Sources, "pagePreviewFrames"> = {
       return { chat, space, items: [] };
     }
     const previous = previewViews.get(windowName);
-    const loading = new Set<string>();
+    const loading = new Set<PreviewFile>();
     const view = {
       routeId,
-      shown: previous?.shown ?? new Set<string>(),
-      previous: previous?.previous ?? new Set<string>(),
+      shown: previous?.shown ?? new Set<PreviewFile>(),
+      previous: previous?.previous ?? new Set<PreviewFile>(),
     };
     previewViews.set(windowName, view);
     pendingPreviews.add(loading);
@@ -157,6 +171,7 @@ export const pagePreviewSources: Pick<Sources, "pagePreviewFrames"> = {
               space,
               shown,
               theme,
+              revision,
               scrollPreview,
               loading,
             );

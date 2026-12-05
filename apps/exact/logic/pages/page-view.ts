@@ -39,21 +39,24 @@ async function pageImages(
           { pageId, version, imageId },
           { space },
         );
-        return [name, image.src] as const;
+        return { name, src: image.src, retry: false };
       } catch (error) {
         rethrowBake(error);
-        return [name, ""] as const;
+        return { name, src: "", retry: !(error instanceof ApiError && error.status === 404) };
       }
     }),
   );
-  return Object.fromEntries(read.filter(([, src]) => src));
+  return {
+    sources: Object.fromEntries(read.filter(({ src }) => src).map(({ name, src }) => [name, src])),
+    retry: read.some(({ retry }) => retry),
+  };
 }
 
 let drawn = 0;
 
 /**
  * A page as one document in a file, for a sandboxed frame: each drawing is a new file, so the
- * frame loads it afresh. "" when the session ended while it was made.
+ * frame loads it afresh. The file path is empty when the session ended while it was made.
  */
 export async function drawPage(
   store: Store,
@@ -71,18 +74,20 @@ export async function drawPage(
     scrollPreview?: boolean;
     space?: string | null;
   },
-): Promise<string> {
+) {
   drawn += 1;
-  return keepMadeFile(storage, `page-${page.pageId}`, `${drawn}.html`, async () => {
+  let retry = false;
+  const file = await keepMadeFile(storage, `page-${page.pageId}`, `${drawn}.html`, async () => {
     const [kit, images] = await Promise.all([
       pageRuntime(store),
       pageImages(store, page.pageId, page.version, page.images, options.space),
     ]);
+    retry = images.retry;
     const document = withSandboxedArtifactCsp(
       pageViewerDocument({
         runtime: kit,
         code: page.code,
-        images,
+        images: images.sources,
         theme: theme === "dark" ? "dark" : "light",
         errorTitle: ERROR_TITLE,
         touch: !options.preview,
@@ -98,6 +103,7 @@ export async function drawPage(
     );
     return options.scrollPreview ? scrollablePagePreview(document) : document;
   });
+  return { file, retry };
 }
 
 function problemText(error: unknown): string {
@@ -167,7 +173,7 @@ export const pageViewSources: Pick<
       const chatId = page.groupId ?? page.botId ?? "";
       const chatKind = page.groupId ? "group" : "bot";
       const ask = Boolean(chatId) && page.abilities?.includes("ask") === true;
-      const file = await drawPage(store, storage, { ...page, pageId }, theme, {
+      const { file } = await drawPage(store, storage, { ...page, pageId }, theme, {
         state: page.readerState,
         chat: Boolean(chatId),
         ask,
@@ -243,7 +249,7 @@ export const pageViewSources: Pick<
         draftId && page.owner
           ? await rpc(store, "pageReviews/draft", { pageId, requestId: draftId })
           : page;
-      const file = await drawPage(
+      const { file } = await drawPage(
         store,
         storage,
         { pageId, code: content.code, images: content.images, version: page.version },
