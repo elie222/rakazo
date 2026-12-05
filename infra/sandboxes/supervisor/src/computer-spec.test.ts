@@ -675,6 +675,10 @@ describe("graphical computer spec", () => {
     expect(physical).toContain("\n--- a/src/keyboard.c\n+++ b/src/keyboard.c\n");
     expect(physical).toContain("X11VNC_PHYSICAL_KEYS");
     expect(physical).toContain("-258");
+    // The second groups it fills go when the last client leaves, on exit and after a crash.
+    expect(physical).toContain("\n--- a/src/connections.c\n+++ b/src/connections.c\n");
+    expect(physical).toContain("\n--- a/src/cleanup.c\n+++ b/src/cleanup.c\n");
+    expect(physical).toContain("X11VNC_PHYSICAL_KEYS_RECORD");
   });
 
   it("pulls a missing computer image only from a registry the name spells out", () => {
