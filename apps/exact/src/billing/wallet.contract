@@ -9,6 +9,8 @@ shape WalletState
 shape WalletChange
   error: string
   url: string
+  server: string
+  email: string
 
 component WalletPane
   props
@@ -21,7 +23,8 @@ component WalletPane
   mutation browser as shape BrowserResult then browserClosed
   derive provider = account.walletProvider
   derive busy = pending(changed) or pending(browser) or pending(wallet)
-  derive problem = match changed { case some(r) => r.error, case none => "" }
+  derive currentChange = match changed { case some(r) => r.server == account.server and r.email == account.email ? some(r) : none, case none => none }
+  derive problem = match currentChange { case some(r) => r.error, case none => "" }
   task returnedToApp when page.visibilityState == "visible" key=page.visibilityState
     change(checkOnReturn)
   action checkOnReturn
@@ -41,7 +44,7 @@ component WalletPane
     if not busy and not failed(wallet) and wallet.status == "connecting"
       send changed = changeWallet(account.server, account.email, "status")
   action afterChange
-    let url = match changed { case some(r) => r.url, case none => "" }
+    let url = match currentChange { case some(r) => r.url, case none => "" }
     if url != ""
       showSignIn(url)
   action showSignIn(url: string)

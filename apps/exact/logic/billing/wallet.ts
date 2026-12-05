@@ -43,6 +43,6 @@ export const walletSources: Pick<Sources, "readWallet" | "changeWallet"> = {
         throw new Refusal("Your sign-in changed. Try again.");
       if (status.status === "connecting") url = signInUrl(status.verificationUrl);
     });
-    return { error, url };
+    return { error, url, server, email };
   },
 };
