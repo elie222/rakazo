@@ -1,24 +1,33 @@
-import type { TicketStatus } from "@rakazo/contracts";
+import type { Ticket, TicketField, TicketFieldValue, TicketStatus } from "@rakazo/contracts";
 import {
   CommentTicketInput,
   CreateTicketInput,
   isTicketCompletedStatus,
+  parseTicketFieldValue,
   TICKET_TITLE_MAX_LENGTH,
   TicketStatusSchema,
   UpdateTicketInput,
 } from "@rakazo/contracts";
 import { sliceWellFormed } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient, TicketField as TicketFieldRow } from "@rakazo/db";
 import {
   allocateTicketNumber,
   ensureBoard,
   findTicket,
   listTicketComments,
+  listTicketFields,
+  ticketFieldValueColumns,
   toTicketCommentDto,
   toTicketDto,
+  toTicketFieldDto,
 } from "@rakazo/db";
 import { TOOL_RESULT_TEXT_LIMIT } from "../runtime/pi/pi-runtime-limits.js";
 import type { TicketChangeNotifier } from "./ticket-changes.js";
+import {
+  describeTicketFields,
+  ticketValuesById,
+  ticketValuesByName,
+} from "./ticket-field-names.js";
 
 type TicketToolDeps = {
   prisma: PrismaClient;
@@ -33,6 +42,56 @@ function ticketInputError(error: { issues: Array<{ path: PropertyKey[]; message:
       return field ? `${field}: ${message}` : message;
     })
     .join("; ");
+}
+
+/** Thrown inside a transaction so the numbering and every other write it made roll back. */
+class TicketFieldInputError extends Error {}
+
+/** Answers a rejected field value the way these tools answer any bad input. */
+async function orFieldError<T>(work: Promise<T>): Promise<T | { error: string }> {
+  try {
+    return await work;
+  } catch (error) {
+    if (error instanceof TicketFieldInputError) return { error: error.message };
+    throw error;
+  }
+}
+
+type FieldValueWrite = { fieldId: string } & ReturnType<typeof ticketFieldValueColumns>;
+
+/**
+ * Checks values against the board's fields as read under the board lock. A create supplies every
+ * required field; an update changes only the listed ones, and null clears an optional one.
+ */
+function resolveFieldValues(
+  fields: TicketFieldRow[],
+  input: Record<string, TicketFieldValue | null>,
+  creating: boolean,
+): { set: FieldValueWrite[]; clear: string[] } {
+  const byId = new Map(fields.map((field) => [field.id, toTicketFieldDto(field)]));
+  const set: FieldValueWrite[] = [];
+  const clear: string[] = [];
+  for (const [fieldId, value] of Object.entries(input)) {
+    const field = byId.get(fieldId);
+    if (!field) throw new TicketFieldInputError(`Unknown field ${fieldId}.`);
+    if (value === null) {
+      if (field.required)
+        throw new TicketFieldInputError(`${field.name} is required and cannot be cleared.`);
+      clear.push(fieldId);
+      continue;
+    }
+    const parsed = parseTicketFieldValue(field, value);
+    if ("error" in parsed) throw new TicketFieldInputError(parsed.error);
+    set.push({ fieldId, ...ticketFieldValueColumns(field.type, parsed.value) });
+  }
+  if (creating) {
+    const missing = [...byId.values()].filter((field) => field.required && !(field.id in input));
+    if (missing.length)
+      throw new TicketFieldInputError(
+        `${missing.map((field) => field.name).join(", ")} ${missing.length === 1 ? "is" : "are"} required.`,
+      );
+  }
+  return { set, clear };
 }
 
 const STATUS_ERROR = `status must be one of ${TicketStatusSchema.options.join(", ")}.`;
@@ -105,9 +164,11 @@ function truncateDescription(value: string | null | undefined) {
 function toTicketListItem(
   row: Parameters<typeof toTicketDto>[0],
   ticketPrefix: string,
+  fields: TicketField[],
   useIdRef = false,
 ) {
   const dto = toTicketDto(row, ticketPrefix);
+  const values = ticketValuesByName(fields, dto.fields);
   return {
     id: dto.id,
     ref: useIdRef ? dto.id : dto.ref,
@@ -118,7 +179,12 @@ function toTicketListItem(
     assigneeBotId: dto.assigneeBotId,
     updatedAt: dto.updatedAt,
     ...(dto.archivedAt ? { archivedAt: dto.archivedAt } : {}),
+    ...(Object.keys(values).length ? { fields: values } : {}),
   };
+}
+
+async function loadBoardFields(deps: TicketToolDeps, boardId: string) {
+  return (await listTicketFields(deps.prisma, boardId)).map(toTicketFieldDto);
 }
 
 export async function listBoardTickets(
@@ -144,6 +210,8 @@ export async function listBoardTickets(
     pageCursor = decoded;
   }
   const board = await ensureBoard(deps.prisma, input.spaceId);
+  const fields = await loadBoardFields(deps, board.id);
+  const boardFields = fields.length ? { boardFields: describeTicketFields(fields) } : {};
   const rows = await deps.prisma.ticket.findMany({
     where: {
       spaceId: input.spaceId,
@@ -163,6 +231,7 @@ export async function listBoardTickets(
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: LIST_TICKETS_LIMIT + 1,
+    include: { fieldValues: true },
   });
   const tickets: ReturnType<typeof toTicketListItem>[] = [];
   let serializedTicketsLength = 0;
@@ -171,14 +240,16 @@ export async function listBoardTickets(
   const pageLimit = Math.min(rows.length, LIST_TICKETS_LIMIT);
   for (let index = 0; index < pageLimit; index += 1) {
     const row = rows[index]!;
-    let item = toTicketListItem(row, board.ticketPrefix, useIdRef);
+    let item = toTicketListItem(row, board.ticketPrefix, fields, useIdRef);
     let length = serializedTicketsLength + JSON.stringify(item).length + Number(tickets.length > 0);
     // Reserve space for nextCursor whenever another row remains after this one,
     // including when the result budget itself ends the page early.
     const cursorAfter = rows.length > index + 1 ? encodeTicketListCursor(row) : undefined;
-    const envelopeLength = JSON.stringify(
-      cursorAfter ? { tickets: [], nextCursor: cursorAfter } : { tickets: [] },
-    ).length;
+    const envelopeLength = JSON.stringify({
+      ...boardFields,
+      tickets: [],
+      ...(cursorAfter ? { nextCursor: cursorAfter } : {}),
+    }).length;
     if (length + envelopeLength > TOOL_RESULT_TEXT_LIMIT) {
       if (tickets.length > 0) break;
       // An imported board can store an unbounded ticketPrefix; fall back to id,
@@ -192,6 +263,7 @@ export async function listBoardTickets(
     nextCursor = cursorAfter;
   }
   return {
+    ...boardFields,
     tickets,
     ...(nextCursor ? { nextCursor } : {}),
   };
@@ -206,10 +278,47 @@ export async function getTicket(deps: TicketToolDeps, input: { spaceId: string; 
     (await findTicket(deps.prisma, input.spaceId, board, { id: ref }));
   if (!row) return { error: `Ticket ${ref} not found.` };
   const comments = await listTicketComments(deps.prisma, input.spaceId, row.id);
+  const fields = await loadBoardFields(deps, board.id);
+  const ticket = toTicketDto(row, board.ticketPrefix);
   return {
-    ticket: toTicketDto(row, board.ticketPrefix),
+    ...(fields.length ? { boardFields: describeTicketFields(fields) } : {}),
+    ticket: { ...ticket, fields: ticketValuesByName(fields, ticket.fields) },
     comments: comments.map(toTicketCommentDto),
   };
+}
+
+async function insertTicket(
+  prisma: PrismaClient,
+  boardId: string,
+  spaceId: string,
+  input: { botId?: string; userId: string },
+  data: CreateTicketInput,
+) {
+  return prisma.$transaction(async (tx) => {
+    // Numbering updates the board row, which serializes this create with any change to the
+    // board's fields: the fields are read only after that lock is held.
+    const number = await allocateTicketNumber(tx, boardId);
+    const { set } = resolveFieldValues(
+      await listTicketFields(tx, boardId),
+      data.fields ?? {},
+      true,
+    );
+    return tx.ticket.create({
+      data: {
+        boardId,
+        spaceId,
+        number,
+        title: data.title,
+        description: data.description ?? null,
+        priority: data.priority,
+        assigneeBotId: data.assigneeBotId,
+        createdByBotId: input.botId ?? null,
+        createdByUserId: input.userId,
+        fieldValues: { createMany: { data: set.map((value) => ({ ...value, spaceId })) } },
+      },
+      include: { fieldValues: true },
+    });
+  });
 }
 
 export async function createTicket(
@@ -222,6 +331,7 @@ export async function createTicket(
     description?: string;
     priority?: string;
     ownerBotId?: string;
+    fields?: Record<string, unknown>;
   },
 ) {
   const parsed = CreateTicketInput.safeParse({
@@ -232,22 +342,8 @@ export async function createTicket(
   const data = parsed.data;
   if (!(await ownBotInSpace(deps, input, data.assigneeBotId))) return { error: "Unknown bot." };
   const board = await ensureBoard(deps.prisma, input.spaceId);
-  const row = await deps.prisma.$transaction(async (tx) => {
-    const number = await allocateTicketNumber(tx, board.id);
-    return tx.ticket.create({
-      data: {
-        boardId: board.id,
-        spaceId: input.spaceId,
-        number,
-        title: data.title,
-        description: data.description ?? null,
-        priority: data.priority,
-        assigneeBotId: data.assigneeBotId,
-        createdByBotId: input.botId ?? null,
-        createdByUserId: input.userId,
-      },
-    });
-  });
+  const row = await orFieldError(insertTicket(deps.prisma, board.id, input.spaceId, input, data));
+  if ("error" in row) return row;
   await deps.onTicketChange?.({
     spaceId: input.spaceId,
     boardId: board.id,
@@ -258,33 +354,34 @@ export async function createTicket(
   return { ticket: toTicketDto(row, board.ticketPrefix) };
 }
 
-export async function updateTicket(
-  deps: TicketToolDeps,
-  input: {
-    spaceId: string;
-    botId?: string;
-    userId: string;
-    id: string;
-    title?: string;
-    description?: string | null;
-    priority?: string | null;
-    status?: string;
-    archived?: boolean;
-    ownerBotId?: string;
-  },
+async function applyTicketUpdate(
+  prisma: PrismaClient,
+  boardId: string,
+  spaceId: string,
+  data: UpdateTicketInput,
+  botId: string | undefined,
 ) {
-  const parsed = UpdateTicketInput.safeParse({ ...input, assigneeBotId: input.ownerBotId });
-  if (!parsed.success) return { error: ticketInputError(parsed.error) };
-  const data = parsed.data;
-  if (data.assigneeBotId && !(await ownBotInSpace(deps, input, data.assigneeBotId)))
-    return { error: "Unknown bot." };
-  const board = await ensureBoard(deps.prisma, input.spaceId);
-  const result = await deps.prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM tickets WHERE id = ${data.id} AND "spaceId" = ${input.spaceId} FOR UPDATE`;
+  return prisma.$transaction(async (tx) => {
+    // The board lock comes before the ticket lock, the order a field change takes them in.
+    if (data.fields) await tx.$queryRaw`SELECT id FROM boards WHERE id = ${boardId} FOR SHARE`;
+    await tx.$queryRaw`SELECT id FROM tickets WHERE id = ${data.id} AND "spaceId" = ${spaceId} FOR UPDATE`;
     const current = await tx.ticket.findFirst({
-      where: { id: data.id, spaceId: input.spaceId, boardId: board.id },
+      where: { id: data.id, spaceId, boardId },
     });
     if (!current) return null;
+    if (data.fields) {
+      const { set, clear } = resolveFieldValues(
+        await listTicketFields(tx, boardId),
+        data.fields,
+        false,
+      );
+      await tx.ticketFieldValue.deleteMany({
+        where: { ticketId: current.id, fieldId: { in: [...clear, ...set.map((v) => v.fieldId)] } },
+      });
+      await tx.ticketFieldValue.createMany({
+        data: set.map((value) => ({ ...value, ticketId: current.id, spaceId })),
+      });
+    }
     const row = await tx.ticket.update({
       where: { id: current.id },
       data: {
@@ -304,15 +401,43 @@ export async function updateTicket(
             }
           : {}),
       },
+      include: { fieldValues: true },
     });
     const reassigned = row.assigneeBotId !== current.assigneeBotId;
     const restored = current.archivedAt !== null && row.archivedAt === null;
     return {
       row,
-      wakeAssignee:
-        !row.archivedAt && (reassigned || restored) && row.assigneeBotId !== input.botId,
+      wakeAssignee: !row.archivedAt && (reassigned || restored) && row.assigneeBotId !== botId,
     };
   });
+}
+
+export async function updateTicket(
+  deps: TicketToolDeps,
+  input: {
+    spaceId: string;
+    botId?: string;
+    userId: string;
+    id: string;
+    title?: string;
+    description?: string | null;
+    priority?: string | null;
+    status?: string;
+    archived?: boolean;
+    ownerBotId?: string;
+    fields?: Record<string, unknown>;
+  },
+) {
+  const parsed = UpdateTicketInput.safeParse({ ...input, assigneeBotId: input.ownerBotId });
+  if (!parsed.success) return { error: ticketInputError(parsed.error) };
+  const data = parsed.data;
+  if (data.assigneeBotId && !(await ownBotInSpace(deps, input, data.assigneeBotId)))
+    return { error: "Unknown bot." };
+  const board = await ensureBoard(deps.prisma, input.spaceId);
+  const result = await orFieldError(
+    applyTicketUpdate(deps.prisma, board.id, input.spaceId, data, input.botId),
+  );
+  if (result && "error" in result) return result;
   if (!result) return { error: "Ticket not found." };
   await deps.onTicketChange?.({
     spaceId: input.spaceId,
@@ -322,6 +447,50 @@ export async function updateTicket(
     wakeAssignee: result.wakeAssignee,
   });
   return { ticket: toTicketDto(result.row, board.ticketPrefix) };
+}
+
+/**
+ * Models write and read custom field values by name. This translates a write to the ids the shared
+ * create and update take, and the ticket they return back to names.
+ */
+async function writeByFieldName(
+  deps: TicketToolDeps,
+  spaceId: string,
+  named: unknown,
+  keepNull: boolean,
+  write: (
+    byId: Record<string, TicketFieldValue | null> | undefined,
+  ) => Promise<{ ticket: Ticket } | { error: string }>,
+) {
+  const board = await ensureBoard(deps.prisma, spaceId);
+  const fields = await loadBoardFields(deps, board.id);
+  let byId: Record<string, TicketFieldValue | null> | undefined;
+  if (named !== undefined) {
+    const resolved = ticketValuesById(fields, named, keepNull);
+    if ("error" in resolved) return resolved;
+    byId = resolved.values;
+  }
+  const result = await write(byId);
+  if ("error" in result) return result;
+  return { ticket: { ...result.ticket, fields: ticketValuesByName(fields, result.ticket.fields) } };
+}
+
+export async function createTicketWithFieldNames(
+  deps: TicketToolDeps,
+  input: Omit<Parameters<typeof createTicket>[1], "fields"> & { fields?: unknown },
+) {
+  return writeByFieldName(deps, input.spaceId, input.fields, false, (fields) =>
+    createTicket(deps, { ...input, fields }),
+  );
+}
+
+export async function updateTicketWithFieldNames(
+  deps: TicketToolDeps,
+  input: Omit<Parameters<typeof updateTicket>[1], "fields"> & { fields?: unknown },
+) {
+  return writeByFieldName(deps, input.spaceId, input.fields, true, (fields) =>
+    updateTicket(deps, { ...input, fields }),
+  );
 }
 
 export async function commentTicket(
