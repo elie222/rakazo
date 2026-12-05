@@ -85,6 +85,14 @@ describe("vault list", () => {
     expect(filterVaultItems(all, "all", "  ")).toEqual(all);
   });
 
+  it("finds accented titles whether the query or the title is composed or decomposed", () => {
+    const decomposed = item({ title: "José" });
+    expect(filterVaultItems([decomposed], "all", "JOSÉ")).toEqual([decomposed]);
+    expect(filterVaultItems([decomposed], "all", "josé")).toEqual([decomposed]);
+    const composed = item({ title: "José" });
+    expect(filterVaultItems([composed], "all", "José")).toEqual([composed]);
+  });
+
   it("offers contacts to bill a card to, and replaces a saved item by name", () => {
     expect(billingChoices([login, card, home])).toEqual([{ key: "home", label: "Home" }]);
     const renamed = { ...home, title: "Our place" };

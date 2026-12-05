@@ -1,9 +1,10 @@
-import type { AssistantMessage, Model, ToolCall } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Message, Model, ToolCall } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { beforeEach, expect, it, vi } from "vitest";
 import type * as AutoReviewModule from "../../approvals/auto-review.js";
 import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
+import { ComputerBusyError } from "../../computers/computer-lifecycle.js";
 import { PINNED_COMPUTER_MODEL_LOST_RUN_ERROR } from "../../computers/computer-model-settings.js";
 import type * as ModelRolesModule from "../../models/model-roles.js";
 import type * as ModelSelectionModule from "../../models/model-selection.js";
@@ -46,6 +47,7 @@ import {
 } from "../turn/run-model.js";
 
 const fake = vi.hoisted(() => ({ stream: vi.fn(), unavailable: new Set<string>() }));
+const startComputer = vi.hoisted(() => vi.fn());
 vi.mock("@earendil-works/pi-ai/providers/all", () => ({
   builtinModels: () => ({
     getModel: (provider: string, id: string) => ({
@@ -115,7 +117,22 @@ vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
     _prisma: unknown,
     input: { computerId: string; botId: string; runId: string },
   ) => ({ ...input, fence: 7 }),
-  provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
+  provisionComputer: startComputer,
+}));
+
+// Delivery is idempotent per effect key, like the recipient's (threadId, clientNonce) row.
+const delivered = vi.hoisted(() => new Map<string, string>());
+vi.mock("../../messaging/bot-messages.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  messageBot: async (
+    _deps: unknown,
+    _run: unknown,
+    _sender: unknown,
+    input: { message: string; deliveryKey: string },
+  ) => {
+    if (!delivered.has(input.deliveryKey)) delivered.set(input.deliveryKey, input.message);
+    return { ok: true, botId: "bot-2", name: "Helper", note: "Sent." };
+  },
 }));
 
 vi.mock("../../approvals/auto-review.js", async (importOriginal) => ({
@@ -241,7 +258,7 @@ function fixture(runId = "run-1") {
   const choice = { modelId: "main-a" };
   const prisma = {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     $queryRaw: vi.fn(async () => []),
     $executeRaw: vi.fn(async () => 0),
     spaceMember: { findUnique: async () => ({ id: "member-1" }) },
@@ -465,6 +482,8 @@ function script(tail: ToolCall[] = []) {
 }
 beforeEach(() => {
   fake.stream.mockReset();
+  startComputer.mockReset().mockResolvedValue({ id: "computer-1", kind: "desktop" });
+  delivered.clear();
   fake.unavailable.clear();
   vi.mocked(resolveModelKey).mockClear();
   vi.mocked(resolveConnectedModelKey).mockClear();
@@ -749,3 +768,41 @@ it.each(["main-a", "computer-c"])(
     expect(f.browserAct).not.toHaveBeenCalled();
   },
 );
+it("resumes at the call whose computer was busy instead of messaging the other bot again", async () => {
+  const f = fixture();
+  let asked = 0;
+  // Asked for the turn again, a model words the message differently, which is a new effect.
+  fake.stream.mockImplementation(
+    (target: Model<"openai-completions">, context: { messages: Message[] }) => {
+      const answered = new Set(
+        context.messages.flatMap((message) =>
+          message.role === "toolResult" ? [message.toolName] : [],
+        ),
+      );
+      if (!answered.has("message_bot"))
+        return respond(target, [
+          {
+            type: "toolCall",
+            id: `note-${++asked}`,
+            name: "message_bot",
+            arguments: { bot_id: "bot-2", message: `Please review draft ${asked}` },
+          },
+        ]);
+      if (!answered.has("shell"))
+        return respond(target, [
+          { type: "toolCall", id: "list", name: "shell", arguments: { command: "ls" } },
+        ]);
+      return respond(target);
+    },
+  );
+  f.prisma.bot.findMany.mockResolvedValue([
+    { id: "bot-2", name: "Helper", description: "Reviews drafts" },
+  ] as never);
+  startComputer.mockRejectedValueOnce(new ComputerBusyError());
+  await f.run().catch(() => undefined);
+  expect(f.finalizeRun).not.toHaveBeenCalled();
+  await f.run();
+  expect([...delivered.values()]).toEqual(["Please review draft 1"]);
+  expect(asked).toBe(1);
+  expect(startComputer).toHaveBeenCalledTimes(2);
+});

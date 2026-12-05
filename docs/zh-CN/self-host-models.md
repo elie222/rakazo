@@ -124,16 +124,23 @@ CLI 在私有工作目录中运行，环境变量采用允许列表：API 密钥
 需要：
 
 - API 和 worker 在你自己的计算机上从源码检出运行，并与 CLI 使用同一个操作系统用户。和 OpenCode 一样，这只适用于你自己的机器。
-- 该用户的 `PATH` 中有 `agy`，并以该用户身份在终端中用 `agy acp --login` 登录一次。Rakazo 会在默认的 `~/.gemini` 中查找该登录，因此登录时不要设置 `GEMINI_HOME`。
+- 该用户的 `PATH` 中有新版 `agy`。`agy acp --help` 必须列出 `--gemini-dir` 和 `--process-per-session`。
 - 服务器上只有一个账号，与其他 CLI 方式相同。
+
+请以运行 Rakazo 的用户身份登录。如果之前为 Rakazo 登录的是 Antigravity 的默认配置，请为新的配置目录登录一次。如果 `.rakazo-antigravity` 已存在，请在登录前确认它是该用户拥有的私有目录。在 macOS 和 Linux 上使用 `700` 权限，并将任何符号链接替换为目录。在 macOS 或 Linux 上运行：
+
+```sh
+mkdir -p -m 700 "$HOME/.rakazo-antigravity"
+agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login
+```
+
+在 Windows 上，请在 PowerShell 中运行同一条 `agy` 命令。Rakazo 使用这个配置目录启动 CLI，由 CLI 管理登录、设置和会话。机器人使用单独的配置目录，与日常使用的 Antigravity hook、MCP 服务器和技能分开。
 
 ```env
 PI_DEFAULT_PROVIDER=antigravity-cli
 PI_DEFAULT_CREDENTIALS=host
 PI_DEFAULT_MODEL=<a model the CLI offers>
 ```
-
-CLI 使用 Rakazo 自己的主目录代替 `~/.gemini` 运行，该目录只链接到它保存登录信息的文件，因此你的 Antigravity hook、MCP 服务器、技能和其他设置都不会进入机器人的回合。CLI 刷新时保存到那里的登录信息会在下一回合前重新替换为链接，因此用 `agy` 退出登录或切换账号会影响你的机器人。
 
 如果模型 ID 不是 CLI 提供的模型，运行错误会列出它提供的模型。Antigravity 上的机器人可以使用其计算机屏幕并查看用户发送的图片，与 OpenCode 相同。用量计入你的 Google 套餐，Rakazo 不显示这些运行的费用。你的使用受 [Google 的 Antigravity 条款](https://antigravity.google/terms)约束。
 

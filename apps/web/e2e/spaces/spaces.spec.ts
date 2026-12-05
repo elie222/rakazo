@@ -80,11 +80,29 @@ test("a new space starts empty, is renamed in its settings, and is deleted with 
   await expect(sidebar.getByText("Temporary", { exact: true })).toBeVisible();
   await expect(sidebar.getByText("Typo space", { exact: true })).toHaveCount(0);
 
+  // The Space follows the account's memory provider until its owner gives it its own.
+  const memoryRow = settings.getByTestId("space-setting-memory");
+  await expect(memoryRow.getByText("Same as your account")).toBeVisible();
+  await memoryRow.getByRole("button", { name: "Customize Memory provider" }).click();
+  await expect(memoryRow.getByLabel("Provider", { exact: true })).toBeVisible();
+  await memoryRow.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "space-settings-memory-provider");
+  await memoryRow.getByRole("button", { name: "Use account settings for Memory provider" }).click();
+  await expect(memoryRow.getByText("Same as your account")).toBeVisible();
+
   // Back leads to Spaces, which lists every Space and explains what one is.
   await settings.getByRole("button", { name: "Back", exact: true }).click();
   await expect(settings).toHaveAttribute("data-settings-section", "spaces");
   await expect(settings.getByTestId("settings-nav-spaces")).toHaveAttribute("aria-current", "page");
   await captureScreenshot(page, testInfo, "settings-spaces");
+
+  // Memory has one provider for the account, and each Space's shared notes under its name.
+  await settings.getByTestId("settings-nav-memory").click();
+  const notes = settings.getByTestId("space-memory-documents");
+  await expect(notes.getByRole("heading", { name: "Temporary" })).toBeVisible();
+  await expect(notes.getByRole("heading", { name: "Shared notes" })).toBeVisible();
+  await captureScreenshot(page, testInfo, "settings-memory-spaces");
+  await settings.getByTestId("settings-nav-spaces").click();
   await settings.getByRole("button", { name: "Manage Temporary" }).click();
   await expect(settings).toHaveAttribute("data-settings-section", "space");
 

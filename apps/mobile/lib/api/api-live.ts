@@ -261,7 +261,8 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
           used = 0;
           previousLf = false;
           start = index + 1;
-        } else {
+        } else if (value[index] !== 13) {
+          // Skip CR so \r\n\r\n ends a frame like \n\n.
           previousLf = isLf;
         }
       }
