@@ -947,7 +947,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   pl: {
     title: "Rakazo | Otwarta alternatywa dla Grok Bot",
     description:
-      "Rakazo to otwarta alternatywa dla Grok Bot. Daj każdemu botowi AI zadanie, pisz do niego na Slacku lub z telefonu i korzystaj z planu Claude lub ChatGPT, który już masz.",
+      "Rakazo to otwarta alternatywa dla Grok Bot. Daj każdemu botowi AI zadanie. Pracuje na własnym komputerze, pamięta, czego się nauczył, i działa na wybranym przez Ciebie modelu.",
     ogImageAlt: "Rakazo. Twój zespół AI na Twoim komputerze, z Twoimi kluczami i modelem.",
     availableLanguage: "Polish",
     skipToContent: "Przejdź do treści",
@@ -967,7 +967,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Otwarty kod źródłowy",
       heading: "Otwarta alternatywa dla Grok Bot pod Twoją kontrolą",
-      lead: "Zleć botom zadanie. Korzystaj z planu Claude lub ChatGPT, który już masz.",
+      lead: "Daj każdemu botowi zadanie, na przykład porządkowanie poczty albo kontakt z leadami. Pracuje na własnym komputerze, pamięta, czego się nauczył, i odzywa się na Slacku lub w telefonie.",
       getStarted: "Zacznij",
       download: {
         mac: "Pobierz na macOS",
@@ -1156,7 +1156,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Open source",
       heading: "The open source Grok Bot alternative you actually own",
-      lead: "Give your bots a job. Use the Claude or ChatGPT plan you already pay for.",
+      lead: "Give each bot a job, like sorting email or chasing leads. It works on its own computer, remembers what it learns, and checks in with you on Slack or your phone.",
       getStarted: "Get started",
       download: {
         mac: "Download for macOS",
@@ -1319,7 +1319,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   de: {
     title: "Rakazo | Open-Source-Alternative zu Grok Bot",
     description:
-      "Rakazo ist die Open-Source-Alternative zu Grok Bot. Gib jedem KI-Bot eine Aufgabe, schreib ihm in Slack oder vom Handy und nutze dein Claude- oder ChatGPT-Abo, das du schon hast.",
+      "Rakazo ist die Open-Source-Alternative zu Grok Bot. Gib jedem KI-Bot eine Aufgabe. Er arbeitet auf seinem eigenen Computer, merkt sich, was er lernt, und läuft mit dem Modell deiner Wahl.",
     ogImageAlt:
       "Rakazo. KI-Teamkollegen, die dir wirklich gehören. Deine Keys, dein Modell, deine Maschine.",
     availableLanguage: "German",
@@ -1340,7 +1340,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Open Source",
       heading: "Die Open-Source-Alternative zu Grok Bot, die dir wirklich gehört",
-      lead: "Gib deinen Bots eine Aufgabe. Mit dem Claude- oder ChatGPT-Abo, das du schon hast.",
+      lead: "Gib jedem Bot eine Aufgabe, etwa E-Mails sortieren oder Leads nachfassen. Er arbeitet auf seinem eigenen Computer, merkt sich, was er lernt, und meldet sich in Slack oder auf deinem Handy.",
       getStarted: "Loslegen",
       download: {
         mac: "Für macOS laden",
@@ -1513,7 +1513,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   ko: {
     title: "Rakazo | 오픈소스 Grok Bot 대안",
     description:
-      "Rakazo는 오픈소스 Grok Bot 대안입니다. AI 봇마다 일을 맡기고, Slack이나 휴대폰으로 메시지를 보내고, 이미 쓰고 있는 Claude나 ChatGPT 요금제를 그대로 사용하세요.",
+      "Rakazo는 오픈소스 Grok Bot 대안입니다. AI 봇마다 일을 맡기세요. 봇은 자기 컴퓨터에서 일하고, 배운 것을 기억하며, 원하는 모델로 실행됩니다.",
     ogImageAlt: "Rakazo. 진짜로 내 것인 AI 팀원. 키, 모델, 머신, 모두 당신 것.",
     availableLanguage: "Korean",
     skipToContent: "본문으로 건너뛰기",
@@ -1533,7 +1533,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "오픈 소스",
       heading: "진짜로 내 것인 오픈소스 Grok Bot 대안",
-      lead: "봇에게 일을 맡기세요. 이미 쓰고 있는 Claude나 ChatGPT 요금제로 실행됩니다.",
+      lead: "이메일 정리나 리드 후속 연락처럼 봇마다 일을 맡기세요. 봇은 자기 컴퓨터에서 일하고, 배운 것을 기억하며, Slack이나 휴대폰으로 소식을 전합니다.",
       getStarted: "시작하기",
       download: {
         mac: "macOS용 다운로드",
@@ -1689,7 +1689,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   zh: {
     title: "Rakazo | 开源 Grok Bot 替代品",
     description:
-      "Rakazo 是开源的 Grok Bot 替代品。给每个 AI Bot 分配一份工作，在 Slack 或手机上给它发消息，直接用你已有的 Claude 或 ChatGPT 订阅。",
+      "Rakazo 是开源的 Grok Bot 替代品。给每个 AI Bot 分配一份工作。它在自己的电脑上干活，记住学到的东西，模型由你选。",
     ogImageAlt: "Rakazo：真正属于你的 AI 队友。密钥、模型、机器，都归你所有。",
     availableLanguage: "Chinese",
     skipToContent: "跳到主要内容",
@@ -1709,7 +1709,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "开源",
       heading: "真正属于你的开源 Grok Bot 替代品",
-      lead: "把工作交给 Bot，直接用你已有的 Claude 或 ChatGPT 订阅。",
+      lead: "给每个 Bot 分配一份工作，比如整理邮件或跟进潜在客户。它在自己的电脑上干活，记住学到的东西，并通过 Slack 或手机向你汇报。",
       getStarted: "开始使用",
       download: {
         mac: "下载 macOS 版",
@@ -1856,7 +1856,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   ja: {
     title: "Rakazo | オープンソースの Grok Bot 代替ツール",
     description:
-      "Rakazo はオープンソースの Grok Bot 代替ツールです。AI ボットごとに仕事を任せ、Slack やスマホからメッセージを送れます。いま契約している Claude や ChatGPT のプランをそのまま使えます。",
+      "Rakazo はオープンソースの Grok Bot 代替ツールです。AI ボットごとに仕事を任せましょう。ボットは自分のコンピューターで作業し、学んだことを覚え、好きなモデルで動きます。",
     ogImageAlt:
       "Rakazo。本当に自分のものにできる AI チームメイト。キーもモデルもマシンも、すべてあなたのもの。",
     availableLanguage: "Japanese",
@@ -1877,7 +1877,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "オープンソース",
       heading: "本当に自分のものにできる、オープンソースの Grok Bot 代替ツール",
-      lead: "ボットに仕事を任せましょう。いま契約している Claude や ChatGPT のプランで動きます。",
+      lead: "メールの整理やリードへのフォローなど、ボットごとに仕事を任せましょう。ボットは自分のコンピューターで作業し、学んだことを覚え、Slack やスマホで報告します。",
       getStarted: "はじめる",
       download: {
         mac: "macOS 版をダウンロード",
@@ -2036,7 +2036,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   es: {
     title: "Rakazo | Alternativa de código abierto a Grok Bot",
     description:
-      "Rakazo es la alternativa de código abierto a Grok Bot. Dale un trabajo a cada bot de IA, escríbele desde Slack o tu teléfono y usa el plan de Claude o ChatGPT que ya pagas.",
+      "Rakazo es la alternativa de código abierto a Grok Bot. Dale un trabajo a cada bot de IA. Trabaja en su propio ordenador, recuerda lo que aprende y usa el modelo que elijas.",
     ogImageAlt:
       "Rakazo. Compañeros de IA que de verdad son tuyos. Tus claves, tu modelo, tu máquina.",
     availableLanguage: "Spanish",
@@ -2057,7 +2057,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Código abierto",
       heading: "La alternativa de código abierto a Grok Bot que de verdad es tuya",
-      lead: "Dale un trabajo a tus bots. Usa el plan de Claude o ChatGPT que ya pagas.",
+      lead: "Dale un trabajo a cada bot, como ordenar el correo o dar seguimiento a clientes potenciales. Trabaja en su propio ordenador, recuerda lo que aprende y te avisa por Slack o en tu teléfono.",
       getStarted: "Empezar",
       download: {
         mac: "Descargar para macOS",
@@ -2224,7 +2224,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   fr: {
     title: "Rakazo | Alternative open source à Grok Bot",
     description:
-      "Rakazo est l’alternative open source à Grok Bot. Confiez une mission à chaque bot IA, écrivez-lui depuis Slack ou votre téléphone, et utilisez l’abonnement Claude ou ChatGPT que vous payez déjà.",
+      "Rakazo est l’alternative open source à Grok Bot. Confiez une mission à chaque bot IA. Il travaille sur son propre ordinateur, retient ce qu’il apprend et fonctionne avec le modèle de votre choix.",
     ogImageAlt:
       "Rakazo. Des coéquipiers IA qui vous appartiennent vraiment. Vos clés, votre modèle, votre machine.",
     availableLanguage: "French",
@@ -2245,7 +2245,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Open source",
       heading: "L’alternative open source à Grok Bot qui vous appartient vraiment",
-      lead: "Confiez une mission à vos bots. Utilisez l’abonnement Claude ou ChatGPT que vous payez déjà.",
+      lead: "Confiez une mission à chaque bot, comme trier vos e-mails ou relancer vos prospects. Il travaille sur son propre ordinateur, retient ce qu’il apprend et vous tient au courant sur Slack ou sur votre téléphone.",
       getStarted: "Commencer",
       download: {
         mac: "Télécharger pour macOS",
@@ -2418,7 +2418,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   "pt-br": {
     title: "Rakazo | Alternativa de código aberto ao Grok Bot",
     description:
-      "Rakazo é a alternativa de código aberto ao Grok Bot. Dê um trabalho a cada bot de IA, mande mensagens pelo Slack ou pelo celular e use o plano do Claude ou do ChatGPT que você já paga.",
+      "Rakazo é a alternativa de código aberto ao Grok Bot. Dê um trabalho a cada bot de IA. Ele trabalha no próprio computador, lembra do que aprende e roda com o modelo que você escolher.",
     ogImageAlt:
       "Rakazo. Colegas de IA que são realmente seus. Suas chaves, seu modelo, sua máquina.",
     availableLanguage: "Portuguese",
@@ -2439,7 +2439,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Código aberto",
       heading: "A alternativa de código aberto ao Grok Bot que é realmente sua",
-      lead: "Dê um trabalho aos seus bots. Use o plano do Claude ou do ChatGPT que você já paga.",
+      lead: "Dê um trabalho a cada bot, como organizar seus e-mails ou fazer follow-up com leads. Ele trabalha no próprio computador, lembra do que aprende e te avisa pelo Slack ou pelo celular.",
       getStarted: "Começar",
       download: {
         mac: "Baixar para macOS",
@@ -2609,7 +2609,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   nl: {
     title: "Rakazo | Open source alternatief voor Grok Bot",
     description:
-      "Rakazo is het open source alternatief voor Grok Bot. Geef elke AI-bot een taak, stuur hem een bericht via Slack of je telefoon en gebruik het Claude- of ChatGPT-abonnement dat je al hebt.",
+      "Rakazo is het open source alternatief voor Grok Bot. Geef elke AI-bot een taak. Hij werkt op zijn eigen computer, onthoudt wat hij leert en draait op het model dat jij kiest.",
     ogImageAlt:
       "Rakazo. AI-teamgenoten die echt van jou zijn. Jouw keys, jouw model, jouw machine.",
     availableLanguage: "Dutch",
@@ -2630,7 +2630,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Open source",
       heading: "Het open source alternatief voor Grok Bot dat echt van jou is",
-      lead: "Geef je bots een taak. Gebruik het Claude- of ChatGPT-abonnement dat je al hebt.",
+      lead: "Geef elke bot een taak, zoals je mail sorteren of leads opvolgen. Hij werkt op zijn eigen computer, onthoudt wat hij leert en houdt je op de hoogte via Slack of je telefoon.",
       getStarted: "Aan de slag",
       download: {
         mac: "Downloaden voor macOS",
@@ -2797,7 +2797,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   ru: {
     title: "Rakazo | Альтернатива Grok Bot с открытым исходным кодом",
     description:
-      "Rakazo: альтернатива Grok Bot с открытым исходным кодом. Дайте каждому ИИ-боту работу, пишите ему в Slack или с телефона и используйте подписку Claude или ChatGPT, которая у вас уже есть.",
+      "Rakazo: альтернатива Grok Bot с открытым исходным кодом. Дайте каждому ИИ-боту работу. Он работает на своём компьютере, запоминает то, чему научился, и использует выбранную вами модель.",
     ogImageAlt:
       "Rakazo. ИИ-коллеги, которые действительно принадлежат вам. Ваши ключи, ваша модель, ваш компьютер.",
     availableLanguage: "Russian",
@@ -2818,7 +2818,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Открытый исходный код",
       heading: "Альтернатива Grok Bot с открытым исходным кодом, которая действительно ваша",
-      lead: "Дайте ботам работу. Используйте подписку Claude или ChatGPT, которая у вас уже есть.",
+      lead: "Дайте каждому боту работу, например разбирать почту или напоминать о себе клиентам. Он работает на своём компьютере, запоминает то, чему научился, и пишет вам в Slack или на телефон.",
       getStarted: "Начать",
       download: {
         mac: "Скачать для macOS",
@@ -2985,7 +2985,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   tr: {
     title: "Rakazo | Açık kaynaklı Grok Bot alternatifi",
     description:
-      "Rakazo, açık kaynaklı Grok Bot alternatifidir. Her yapay zekâ botuna bir iş verin, Slack'ten veya telefonunuzdan yazın ve zaten ödediğiniz Claude veya ChatGPT planını kullanın.",
+      "Rakazo, açık kaynaklı Grok Bot alternatifidir. Her yapay zekâ botuna bir iş verin. Kendi bilgisayarında çalışır, öğrendiklerini hatırlar ve seçtiğiniz modeli kullanır.",
     ogImageAlt:
       "Rakazo. Gerçekten size ait yapay zekâ ekip arkadaşları. Sizin anahtarlarınız, sizin modeliniz, sizin makineniz.",
     availableLanguage: "Turkish",
@@ -3006,7 +3006,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Açık kaynak",
       heading: "Gerçekten size ait, açık kaynaklı Grok Bot alternatifi",
-      lead: "Botlarınıza bir iş verin. Zaten ödediğiniz Claude veya ChatGPT planını kullanın.",
+      lead: "Her bota bir iş verin: e-postaları ayıklamak ya da potansiyel müşterileri takip etmek gibi. Kendi bilgisayarında çalışır, öğrendiklerini hatırlar ve Slack'ten ya da telefonunuzdan size haber verir.",
       getStarted: "Başlayın",
       download: {
         mac: "macOS için indir",
@@ -3174,7 +3174,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   he: {
     title: "Rakazo | חלופת קוד פתוח ל-Grok Bot",
     description:
-      "Rakazo היא חלופת קוד פתוח ל-Grok Bot. נותנים לכל בוט AI משימה, כותבים לו ב-Slack או מהטלפון, ומשתמשים במנוי Claude או ChatGPT שכבר יש לך.",
+      "Rakazo היא חלופת קוד פתוח ל-Grok Bot. נותנים לכל בוט AI משימה. הוא עובד על מחשב משלו, זוכר מה שלמד ורץ על המודל שבחרת.",
     ogImageAlt: "Rakazo. עמיתי AI ששייכים לך באמת. המפתחות שלך, המודל שלך, המכונה שלך.",
     availableLanguage: "Hebrew",
     skipToContent: "דילוג לתוכן",
@@ -3194,7 +3194,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "קוד פתוח",
       heading: "חלופת הקוד הפתוח ל-Grok Bot ששייכת לך באמת",
-      lead: "נותנים לבוטים משימה. עם מנוי Claude או ChatGPT שכבר יש לך.",
+      lead: "נותנים לכל בוט משימה, כמו למיין מיילים או לעקוב אחרי לידים. הוא עובד על מחשב משלו, זוכר מה שלמד ומעדכן אותך ב-Slack או בטלפון.",
       getStarted: "להתחיל",
       download: {
         mac: "הורדה ל-macOS",
@@ -3355,7 +3355,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   hi: {
     title: "Rakazo | Grok Bot का ओपन सोर्स विकल्प",
     description:
-      "Rakazo, Grok Bot का ओपन सोर्स विकल्प है। हर AI बॉट को एक काम दें, Slack या फ़ोन से उसे मैसेज करें, और अपने मौजूदा Claude या ChatGPT प्लान का इस्तेमाल करें।",
+      "Rakazo, Grok Bot का ओपन सोर्स विकल्प है। हर AI बॉट को एक काम दें। वह अपने कंप्यूटर पर काम करता है, जो सीखता है उसे याद रखता है, और आपके चुने हुए मॉडल पर चलता है।",
     ogImageAlt: "Rakazo. ऐसे AI साथी जो सच में आपके अपने हैं। आपकी कुंजियाँ, आपका मॉडल, आपकी मशीन।",
     availableLanguage: "Hindi",
     skipToContent: "सामग्री पर जाएं",
@@ -3375,7 +3375,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "ओपन सोर्स",
       heading: "Grok Bot का ओपन सोर्स विकल्प, जो सच में आपका अपना है",
-      lead: "अपने बॉट्स को काम दें। अपने मौजूदा Claude या ChatGPT प्लान से चलाएँ।",
+      lead: "हर बॉट को एक काम दें, जैसे ईमेल छाँटना या लीड्स का फ़ॉलो-अप करना। वह अपने कंप्यूटर पर काम करता है, जो सीखता है उसे याद रखता है, और Slack या आपके फ़ोन पर आपको अपडेट देता है।",
       getStarted: "शुरू करें",
       download: {
         mac: "macOS के लिए डाउनलोड करें",
@@ -3542,7 +3542,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   "zh-tw": {
     title: "Rakazo | 開源 Grok Bot 替代方案",
     description:
-      "Rakazo 是開源的 Grok Bot 替代方案。給每個 AI 機器人一份工作，在 Slack 或手機上傳訊息給它，直接使用你已有的 Claude 或 ChatGPT 訂閱。",
+      "Rakazo 是開源的 Grok Bot 替代方案。給每個 AI 機器人一份工作。它在自己的電腦上工作，記住學到的東西，並使用你選擇的模型。",
     ogImageAlt: "Rakazo：真正屬於你的 AI 隊友。金鑰、模型、機器，全都屬於你。",
     availableLanguage: "Chinese (Traditional)",
     skipToContent: "跳至主要內容",
@@ -3562,7 +3562,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "開源",
       heading: "真正屬於你的開源 Grok Bot 替代方案",
-      lead: "把工作交給機器人，直接使用你已有的 Claude 或 ChatGPT 訂閱。",
+      lead: "給每個機器人一份工作，例如整理郵件或追蹤潛在客戶。它在自己的電腦上工作，記住學到的東西，並透過 Slack 或手機向你回報。",
       getStarted: "開始使用",
       download: {
         mac: "下載 macOS 版",

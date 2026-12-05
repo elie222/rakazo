@@ -156,7 +156,7 @@
         "confinement": "strict",
         "grade": "stable",
         "summary": "Give your AI bots a job",
-        "description": "Rakazo gives you AI bots that each do a job for you. Use your own model or your Claude or ChatGPT plan, or connect to your own server.",
+        "description": "Rakazo gives you AI bots that each do a job for you. Use the model you choose, or connect to your own server.",
         "plugs": [
           "home",
           "network",

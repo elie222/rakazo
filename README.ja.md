@@ -11,7 +11,7 @@
 
 Rakazo は、Grok Bot のオープンソースかつセルフホスト可能な代替ツールです。
 
-AI ボットごとに仕事を任せましょう。それぞれがメモリ、ルーティン、アプリ、コンピューターを持ちます。自分のマシンで好きなモデルを使うことも、いま契約している Claude や ChatGPT のプランで動かすこともできます。
+AI ボットごとに仕事を任せましょう。それぞれがメモリ、ルーティン、アプリ、コンピューターを持ちます。自分のマシンで、好きなモデルを使って動かせます。
 
 [Web](https://app.rakazo.com)、[デスクトップ](https://rakazo.com/download/)、[iPhone](https://apps.apple.com/app/rakazo/id6801531099)、
 [Android](https://play.google.com/store/apps/details?id=com.rakazo.app) で利用できます。
