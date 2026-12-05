@@ -4,28 +4,24 @@ import { Alert } from "react-native";
 import { errorText } from "../api/user-error";
 import { useSave } from "../query/query";
 import type { SettingsTarget } from "../query/settings-target";
-import { chatExportFileName } from "./chat-export-file";
 
 export type ChatExportTarget = { botId: string } | { groupId: string };
 
-/** Writes the chat's Markdown to a cache file under the server's file name and shares it. */
+/** Writes the chat's Markdown to a cache file and shares it under the server's file name. */
 async function shareChatExport(fileName: string, markdown: string): Promise<void> {
-  const [{ Directory, File, Paths }, Sharing] = await Promise.all([
+  const [{ Directory, File, Paths }, { shareLocalFile }] = await Promise.all([
     import("expo-file-system"),
-    import("expo-sharing"),
+    import("../artifacts/artifact-open"),
   ]);
   const exports = new Directory(Paths.cache, "chat-exports");
   // Only the latest export is kept: an earlier share is done, while a receiver may still be reading this one.
   if (exports.exists) exports.delete();
   const directory = new Directory(exports, String(Date.now()));
   directory.create({ intermediates: true });
-  const file = new File(directory, chatExportFileName(fileName));
+  const file = new File(directory, "chat.md");
   file.create();
   file.writeSync(markdown);
-  await Sharing.shareAsync(file.uri, {
-    mimeType: "text/markdown",
-    UTI: "net.daringfireball.markdown",
-  });
+  await shareLocalFile(file.uri, "text/markdown", fileName);
 }
 
 /** Exports a bot or group chat as Markdown and opens the share sheet to save or send it. */
