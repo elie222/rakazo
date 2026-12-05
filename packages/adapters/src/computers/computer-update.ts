@@ -39,12 +39,16 @@ const PENDING_HANDBACK_STATUSES = ["reserving", "revoking", "revoked"] as const;
 
 // A run waiting for someone's answer holds no compute. Once answered, it waits
 // for the computer like any other run.
-function botBusyForComputerUpdate(): Prisma.BotWhereInput {
+function botBusyForComputerRepair(inPlace: boolean): Prisma.BotWhereInput {
   return {
     OR: [
       { computerSwitching: true },
       {
-        runs: { some: { status: { in: [...QUEUE_HOLDING_RUN_STATUSES] }, ...computerUsingRuns() } },
+        runs: {
+          some: inPlace
+            ? { status: { in: [...QUEUE_HOLDING_RUN_STATUSES] }, ...computerUsingRuns() }
+            : computerReplacementRuns(),
+        },
       },
     ],
   };
@@ -63,13 +67,7 @@ export async function hasComputerRepairConflict(
         // resolveComputerWork reads this bot’s lease. A finished run releases it without
         // another signal, so a late cleanup must not keep the clients’ repair button disabled.
         { executionLeases: { some: { botId: { not: botId }, expiresAt: { gt: new Date() } } } },
-        {
-          bots: {
-            some: inPlace
-              ? botBusyForComputerUpdate()
-              : { runs: { some: computerReplacementRuns() } },
-          },
-        },
+        { bots: { some: botBusyForComputerRepair(inPlace) } },
       ],
     },
     select: { id: true },
@@ -193,7 +191,7 @@ export async function queueComputerUpdate(
         executionLeases: { none: { expiresAt: { gt: new Date() } } },
         bots: {
           some: { id: botId, archivedAt: null },
-          none: botBusyForComputerUpdate(),
+          none: botBusyForComputerRepair(true),
         },
       },
       data: { maintenanceId: update.id },

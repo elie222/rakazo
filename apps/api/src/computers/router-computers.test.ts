@@ -647,11 +647,16 @@ describe("computer terminal and file transfer", () => {
             {
               bots: {
                 some: {
-                  runs: {
-                    some: expect.objectContaining({
-                      status: { in: expect.arrayContaining(["waiting_input"]) },
-                    }),
-                  },
+                  OR: [
+                    { computerSwitching: true },
+                    {
+                      runs: {
+                        some: expect.objectContaining({
+                          status: { in: expect.arrayContaining(["waiting_input"]) },
+                        }),
+                      },
+                    },
+                  ],
                 },
               },
             },
