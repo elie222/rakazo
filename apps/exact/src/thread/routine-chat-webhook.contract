@@ -73,6 +73,8 @@ component RoutineChatWebhook
   state proof = ""
   state sentCode = false
   state revealCount = 0
+  state revealedVisit = ""
+  state revealInterrupted = false
   state error = ""
   state confirmation = noWebhookConfirmation()
   resource address = routineChatWebhookUrl(botId, space) as shape string else empty()
@@ -84,14 +86,16 @@ component RoutineChatWebhook
   derive confirming = confirmation.password or confirmation.emailCode or confirmation.signIn
   derive proofLabel = confirmation.password ? "Password" : "Code"
   derive showProof = confirming and (confirmation.password or sentCode)
-  task revealOnOpen when visible key=target.visit
+  task revealOnOpen when visible and not busy and revealedVisit != target.visit key=target.visit
     after(1, revealKey)
   task hideShownKey when secret != "" key=revealCount
     after(30000, hideKey)
   task hideInactiveKey when not visible key=visible
-    change(hideKey)
+    change(interruptReveal)
   action revealKey
     if visible and not busy
+      revealedVisit = target.visit
+      revealInterrupted = false
       error = ""
       send keyAnswer = revealRoutineChatWebhook(botId, space, "", "")
   action acceptKeyAnswer
@@ -101,12 +105,15 @@ component RoutineChatWebhook
         if result.confirmation.password or result.confirmation.emailCode or result.confirmation.signIn
           confirmation = result.confirmation
         if result.secret != ""
-          secret = visible ? result.secret : ""
+          secret = visible and not revealInterrupted ? result.secret : ""
           revealCount = revealCount + 1
           sentCode = false
           confirmation = noWebhookConfirmation()
           keyAnswer = none
       case none
+  action interruptReveal
+    revealInterrupted = true
+    hideKey()
   action hideKey
     secret = ""
     proof = ""
@@ -119,6 +126,7 @@ component RoutineChatWebhook
     proof = value
   action confirmKey
     if visible and showProof and proof != "" and not busy
+      revealInterrupted = false
       error = ""
       send keyAnswer = revealRoutineChatWebhook(botId, space, (confirmation.password ? "password" : "code"), proof)
       proof = ""
