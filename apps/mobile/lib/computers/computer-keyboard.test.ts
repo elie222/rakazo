@@ -131,11 +131,17 @@ describe("computer keyboard edits", () => {
     expect(script).toContain("window.rakazoComputerKeyboard");
     expect(script).toContain("ReactNativeWebView.postMessage");
     expect(script).not.toContain("<");
-    const literal = script.slice(
-      script.indexOf("postMessage(") + "postMessage(".length,
-      script.indexOf("+(bridge"),
-    );
-    expect(JSON.parse(literal)).toBe(`${COMPUTER_KEYBOARD_READY_MESSAGE}:1"</script>`);
+    const posted: string[] = [];
+    for (const capabilities of [undefined, { paste: true }]) {
+      new Function("window", script)({
+        rakazoComputerKeyboard: { run: () => {}, capabilities },
+        ReactNativeWebView: { postMessage: (message: string) => posted.push(message) },
+      });
+    }
+    expect(posted).toEqual([
+      `${COMPUTER_KEYBOARD_READY_MESSAGE}:1"</script>`,
+      `${COMPUTER_KEYBOARD_READY_MESSAGE}:1"</script>:paste`,
+    ]);
   });
 
   it("reads paste support from the ready message", () => {

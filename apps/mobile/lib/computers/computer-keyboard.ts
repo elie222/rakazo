@@ -87,13 +87,16 @@ export function commandsForKeyboardChange(
   return commands;
 }
 
-/** JSON embedded as a JS expression. Escapes break out of the injected call. */
-export function computerKeyboardScript(command: ComputerKeyboardCommand): string {
-  const json = JSON.stringify(command)
+/** A value as a JS expression in injected code. The escapes keep it from breaking out of the script. */
+function scriptValue(value: unknown): string {
+  return JSON.stringify(value)
     .replace(/</g, "\\u003c")
     .replace(/\u2028/g, "\\u2028")
     .replace(/\u2029/g, "\\u2029");
-  return `window.rakazoComputerKeyboard?.run(${json});true;`;
+}
+
+export function computerKeyboardScript(command: ComputerKeyboardCommand): string {
+  return `window.rakazoComputerKeyboard?.run(${scriptValue(command)});true;`;
 }
 
 export const COMPUTER_KEYBOARD_READY_MESSAGE = "rakazo-computer-keyboard-ready";
@@ -102,11 +105,10 @@ const COMPUTER_KEYBOARD_READY_POLLS = 300;
 const PASTE_READY_SUFFIX = ":paste";
 
 export function computerKeyboardReadyProbe(session: string): string {
-  const message = JSON.stringify(`${COMPUTER_KEYBOARD_READY_MESSAGE}:${session}`)
-    .replace(/</g, "\\u003c")
-    .replace(/\u2028/g, "\\u2028")
-    .replace(/\u2029/g, "\\u2029");
-  return `(function(){var left=${COMPUTER_KEYBOARD_READY_POLLS};function tick(){var bridge=window.rakazoComputerKeyboard;if(bridge&&typeof bridge.run==="function"&&window.ReactNativeWebView){window.ReactNativeWebView.postMessage(${message}+(bridge.capabilities&&bridge.capabilities.paste===true?${JSON.stringify(PASTE_READY_SUFFIX)}:""));return;}left-=1;if(left>0)setTimeout(tick,100);}tick();})();true;`;
+  const ready = `${COMPUTER_KEYBOARD_READY_MESSAGE}:${session}`;
+  const message = scriptValue(ready);
+  const pasteMessage = scriptValue(`${ready}${PASTE_READY_SUFFIX}`);
+  return `(function(){var left=${COMPUTER_KEYBOARD_READY_POLLS};function tick(){var bridge=window.rakazoComputerKeyboard;if(bridge&&typeof bridge.run==="function"&&window.ReactNativeWebView){window.ReactNativeWebView.postMessage(bridge.capabilities&&bridge.capabilities.paste===true?${pasteMessage}:${message});return;}left-=1;if(left>0)setTimeout(tick,100);}tick();})();true;`;
 }
 
 /** What this screen page's keyboard bridge can do, or null for any other message. */
