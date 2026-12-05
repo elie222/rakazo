@@ -128,6 +128,10 @@ export function CreditChoice({
   const interval = annualCents ? chosenInterval : "month";
   const credit = formatBillingAmount(amount, "usd", i18n.locale);
   const [pending, setPending] = useState(false);
+  const canOpenPortal =
+    status.canManage &&
+    status.hasCustomer &&
+    (status.state === "canceled" || status.state === "past_due" || status.state === "incomplete");
   const { logOut, signingOut } = useSignOut("/sign-in", toast.error);
   // A choice that answers after the plans were closed must not leave the app.
   const closed = useRef(false);
@@ -174,6 +178,16 @@ export function CreditChoice({
       toast.error(t`Could not open billing`);
     } finally {
       // Desktop opens the URL in the system browser and this page stays, so re-enable.
+      setPending(false);
+    }
+  }
+  async function openPortal() {
+    setPending(true);
+    try {
+      go((await client.billing.portal()).url);
+    } catch {
+      toast.error(t`Could not open billing`);
+    } finally {
       setPending(false);
     }
   }
@@ -295,6 +309,16 @@ export function CreditChoice({
           }
         />
       </div>
+      {canOpenPortal ? (
+        <Button
+          className="self-center"
+          variant="ghost"
+          disabled={pending}
+          onClick={() => void openPortal()}
+        >
+          <Trans>Manage billing</Trans>
+        </Button>
+      ) : null}
     </div>
   );
 }
