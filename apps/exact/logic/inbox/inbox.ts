@@ -1,4 +1,5 @@
 import type { SpaceNavigation } from "@rakazo/contracts";
+import { GROUP_MEMBER_MAX } from "@rakazo/contracts/groups";
 import { chatUserBubbleColors, groupAvatarLayout } from "@rakazo/core/avatar-art";
 import { callIsRinging } from "@rakazo/core/call-client";
 import { chatSnoozed, chatWoke, nextChatWake } from "@rakazo/core/chat-snooze";
@@ -103,16 +104,20 @@ type Member = Space["groups"][number]["members"][number];
 const OFFSET = { start: 0, center: 0.5, end: 1 } as const;
 
 /** A group's members as one avatar, placed as the other clients place them. */
-export function groupFaces(members: readonly Member[]): Pick<Chat, "faces" | "more"> {
+export function groupFaces(
+  members: readonly Member[],
+): Pick<Chat, "faces" | "more" | "memberIds" | "canAddMember"> {
   const { scale, shown, more } = groupAvatarLayout(members);
   return {
     faces: shown.map(({ member, slot }) => ({
-      avatar: botAvatar(member.botId, member.color),
+      avatar: botAvatar(member.botId, member.color, member.avatarSet),
       x: OFFSET[slot.x] * (1 - scale),
       y: OFFSET[slot.y] * (1 - scale),
       scale,
     })),
     more: more ? `+${more}` : "",
+    memberIds: members.map((member) => member.botId),
+    canAddMember: members.length < GROUP_MEMBER_MAX,
   };
 }
 
@@ -143,12 +148,14 @@ function chats(space: Space, now: number): Chat[] {
       preview: previewSnippet(bot.preview, PREVIEW_WORDS),
       unread: bot.unread,
       working: isRunWorking(status) || status === "working",
-      avatar: botAvatar(bot.id, bot.color),
+      avatar: botAvatar(bot.id, bot.color, bot.avatarSet),
       bubble: chatUserBubbleColors(bot.color, bot.id)?.background ?? "",
       initial: initial(bot.name),
       at: Date.parse(bot.updatedAt),
       faces: [],
       more: "",
+      memberIds: [],
+      canAddMember: false,
       ...placement(bot, now),
     };
     return chat;
@@ -247,7 +254,12 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
     const navigation = await readNavigation(store, requestedSpace);
     const current = navigation.spaces.find((space) => space.id === navigation.current.id);
     const listed = current ? chats(current, Date.now()) : [];
-    const bots = (current?.bots ?? []).map(({ id, name }) => ({ id, name }));
+    const bots = (current?.bots ?? []).map(({ id, name, color, avatarSet }) => ({
+      id,
+      name,
+      color,
+      avatarSet: avatarSet ?? "",
+    }));
     const incomingCalls = (navigation.current.bots ?? []).flatMap((bot) => {
       const call = bot.incomingCall;
       if (bot.parentBotId || !call || !callIsRinging(call)) return [];
@@ -256,7 +268,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
           id: call.callId,
           botId: bot.id,
           botName: bot.name,
-          avatar: botAvatar(bot.id, bot.color),
+          avatar: botAvatar(bot.id, bot.color, bot.avatarSet),
           reason: call.reason,
           expiresAt: call.expiresAt,
           deadline: Date.parse(call.expiresAt),
@@ -326,6 +338,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
             seq: signals.seq + 1,
             roster: signals.roster + 1,
             integrations: signals.integrations + Number(opening),
+            organizations: signals.organizations + Number(opening),
             routines: signals.routines + Number(opening),
             runs: signals.runs + Number(opening),
             preferences: signals.preferences + Number(opening),

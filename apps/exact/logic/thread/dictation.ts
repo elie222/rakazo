@@ -74,15 +74,15 @@ export const dictationSources: Pick<Sources, "prepareDictation" | "finishDictati
         if (size <= 0) return;
         if (size > INLINE_UPLOAD_MAX_BYTES) throw new Refusal("The recording is too long.");
         const bytes = new Uint8Array(await storage.fs.readFile(path));
-        const scope = callId
+        const { language, ...scope } = callId
           ? await callRecordingContext(callId, store, storage)
-          : { space: spaceId };
+          : { space: spaceId, language: undefined };
         const response = await serverRequest(
           store,
           TRANSCRIPTION_PATH,
           {
             method: "POST",
-            body: { audioBase64: toBase64(bytes), mimeType, callId: callId || undefined },
+            body: { audioBase64: toBase64(bytes), mimeType, callId: callId || undefined, language },
           },
           { ...scope, timeout: TRANSCRIPTION_TIMEOUT_MS },
         );

@@ -6,12 +6,18 @@ import type { Store } from "../../app.contract.d.ts";
 export const KEPT = {
   token: "session.token",
   callLifecycle: "voice-call.lifecycle",
+  callSounds: "voice-call.sounds",
+  callWaitingSound: "voice-call.waiting-sound",
+  callGreeting: "voice-call.greeting",
+  callAutoLanguage: "voice-call.auto-language",
   server: "session.server",
   profile: "session.profile",
   space: "session.space",
   chats: "session.chats",
+  organizationSpaces: "session.organization-spaces",
   // The provider sign-in this app started, which only its own return may finish.
   providerSignIn: "session.provider-sign-in",
+  mcpSignIns: "session.mcp-sign-ins",
   calendarSignIn: "session.calendar-sign-in",
 } as const;
 
@@ -190,7 +196,7 @@ export function accountRequest(
 export async function serverRequest(
   store: Store,
   path: string,
-  init: { method: "GET" | "POST" | "DELETE"; body?: unknown },
+  init: { method: "GET" | "POST" | "DELETE"; body?: unknown; exactBodyTo?: string },
   options: RequestOptions = {},
 ): Promise<Response> {
   try {
@@ -198,6 +204,7 @@ export async function serverRequest(
       method: init.method,
       headers: requestHeaders(store, options),
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      ...(init.exactBodyTo ? { exactBodyTo: init.exactBodyTo } : {}),
       exactTimeout: options.timeout ?? RPC_TIMEOUT_MS,
       ...(options.signal ? { signal: options.signal } : {}),
     });

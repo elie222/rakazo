@@ -186,6 +186,30 @@ test "an MCP server put off says where to connect it later"
   expect text "server-note-m2#0" == "Dismissed. Reconnect anytime from MCP settings."
   expect tree missing "server-approve-m2#0"
 
+test "native MCP sign-in from a chat card returns to that chat" on web
+  prefer platform macos
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "mcp_approval", "name": "Tickets", "serverId": "srv1", "transport": "http", "endpoint": "https://tickets.example/mcp", "needsOAuth": true, "status": "pending"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "server-approve-m2#0" == "Authorize"
+  answer fetch "https://rakazo.test/rpc/mcp/oauth/begin" with 200 {"json":{"status":"authorization_required","sessionId":"exact-card","authorizationUrl":"https://tickets.example.test/authorize"}}
+  tap "server-approve-m2#0"
+  clock data
+  tap "@browser" opened
+  answer fetch "https://rakazo.test/rpc/mcp/oauth/complete" with 200 {"json":{"ok":true}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "mcp_approval", "name": "Tickets", "serverId": "srv1", "transport": "http", "endpoint": "https://tickets.example/mcp", "needsOAuth": true, "status": "connected"}]}]}}
+  type "home" "/mcp-oauth?state=exact-card&code=fixture-code"
+  clock +10
+  clock data
+  clock +10
+  clock data
+  expect tree has "connected-m2#0"
+
 test "an app is connected from its card through the browser"
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "app_connect", "connectorId": "c1", "provider": "notes", "name": "Notes", "description": "Search and edit notes.", "logo": null, "status": "pending"}]}]}}
   type "server" "rakazo.test"
@@ -227,6 +251,63 @@ test "a bot-to-bot exchange is one chip that opens it to read"
   expect text "peer-chat-title" == "Research and Standup"
   expect text "peer-line-m2:0" == "Can you post the notes?"
   expect text "peer-line-m3:1" == "Posted."
+
+test "a peer reply can open its picture, file and page alongside its words" on web
+  answer fetch "https://rakazo.test/api/v1/assets/page-runtime.js" with 200 "window.RakazoPage = { mount() {} };"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":2,"olderCursor":null,"run":null,"messages":[{"id":"peer-1","threadId":"t1","seq":1,"role":"bot","runId":"peer-run","createdAt":"2026-01-01T09:01:00.000Z","blocks":[{"kind":"bot_message_received","fromBotId":"b2","fromBotName":"Standup","text":"Can you prepare the notes?","intent":"request"}]},{"id":"peer-2","threadId":"t1","seq":2,"role":"bot","runId":"peer-run","createdAt":"2026-01-01T09:02:00.000Z","blocks":[{"kind":"text","text":"Here are the notes."},{"kind":"file","artifactId":"a1","mimeType":"text/plain","name":"Notes.txt","size":4},{"kind":"image","artifactId":"a2","mimeType":"image/png","name":"Cover.png"},{"kind":"page","pageId":"p1","version":1,"title":"Meeting notes"}]}]}}
+  answer fetch "https://rakazo.test/rpc/threads/messages" with 200 {"json":{"messages":[{"id":"peer-1","threadId":"t1","seq":1,"role":"bot","runId":"peer-run","createdAt":"2026-01-01T09:01:00.000Z","blocks":[{"kind":"bot_message_received","fromBotId":"b2","fromBotName":"Standup","text":"Can you prepare the notes?","intent":"request"}]},{"id":"peer-2","threadId":"t1","seq":2,"role":"bot","runId":"peer-run","createdAt":"2026-01-01T09:02:00.000Z","blocks":[{"kind":"text","text":"Here are the notes."},{"kind":"file","artifactId":"a1","mimeType":"text/plain","name":"Notes.txt","size":4},{"kind":"image","artifactId":"a2","mimeType":"image/png","name":"Cover.png"},{"kind":"page","pageId":"p1","version":1,"title":"Meeting notes"}]}],"olderCursor":null}}
+  answer fetch "https://rakazo.test/rpc/pages/get" with 200 {"json":{"id":"p1","title":"Meeting notes","botId":"b1","groupId":null,"visibility":"private","currentVersion":1,"pinned":false,"icon":null,"iconColor":null,"createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T09:00:00.000Z","version":1,"code":"\"use strict\";","images":{},"abilities":[],"owner":{"name":"Ada","image":null},"shareUrl":null,"readerState":{}}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "peer-peer-1#0"
+  clock data
+  expect text "peer-line-peer-2:1" == "Here are the notes."
+  answer fetch "https://rakazo.test/rpc/artifacts/get" with 404 {"json":{"code":"NOT_FOUND","message":"Not found"}}
+  tap "peer-attachment-peer-2:1-0"
+  clock data
+  expect sent keptFile.1 == "b1"
+  expect sent keptFile.2 == "a1"
+  expect tree has "peer-attachment-error"
+  answer fetch "https://rakazo.test/rpc/artifacts/get" with 200 {"json":{"id":"a2","botId":"b1","groupId":null,"runId":null,"name":"Cover.png","description":null,"mimeType":"image/png","size":68,"version":1,"createdAt":"2026-01-01T09:00:00.000Z","contentBase64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}}
+  tap "peer-attachment-peer-2:1-1"
+  clock data
+  clock settle
+  expect tree has "picture-full"
+  tap "close-picture"
+  tap "peer-peer-1#0"
+  clock data
+  tap "peer-attachment-peer-2:1-2"
+  clock data
+  clock settle
+  expect text "page-title" == "Meeting notes"
+
+test "a chart from older peer history opens in the exchange and expands" on web
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":2,"olderCursor":null,"run":null,"messages":[{"id":"peer-1","threadId":"t1","seq":1,"role":"bot","runId":"run-peer","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"bot_message_received","fromBotId":"b2","fromBotName":"Standup","text":"How steep is the trail?","intent":"request"}]}]}}
+  answer fetch "https://rakazo.test/rpc/threads/messages" with 200 {"json":{"messages":[{"id":"peer-1","threadId":"t1","seq":1,"role":"bot","runId":"run-peer","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"bot_message_received","fromBotId":"b2","fromBotName":"Standup","text":"How steep is the trail?","intent":"request"}]},{"id":"peer-2","threadId":"t1","seq":2,"role":"bot","runId":"run-peer","createdAt":"2026-01-01T09:00:01.000Z","blocks":[{"kind":"text","text":"Here is the elevation."},{"kind":"chart","name":"Trail elevation","spec":{"title":"Trail elevation","marks":[{"type":"barY","options":{"x":"section","y":"metres"}}]},"data":[{"section":"Creek","metres":8},{"section":"Ridge","metres":12}]}]}],"olderCursor":null}}
+  answer fetch "https://rakazo.test/api/v1/assets/chart-runtime.js" with 200 "document.getElementById('plot').textContent = 'Chart ready';"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "peer-peer-1#0"
+  clock data
+  clock settle
+  clock data
+  expect text "peer-line-peer-2:1" == "Here is the elevation."
+  expect tree has "chart-frame-peer:peer-2:1"
+  tap "expand-peer:peer-2:1"
+  clock settle
+  expect tree has "chart-full-peer:peer-2:1"
+  tap "close-peer:peer-2:1"
+  expect tree has "peer-chat-lines"
 
 test "routine, helper bot and onboarding rows read as the other clients word them"
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 5, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "routine_event", "change": "created", "name": "Morning brief"}]}, {"id": "m3", "threadId": "t1", "seq": 3, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "child_bot", "botId": "b9", "name": "Scout", "status": "archived"}]}, {"id": "m4", "threadId": "t1", "seq": 4, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "choice", "question": "What do you want me on first?", "options": [{"id": "day", "letter": "A", "label": "Day-to-day work"}, {"id": "inbox", "letter": "B", "label": "Inbox & email"}]}]}]}}

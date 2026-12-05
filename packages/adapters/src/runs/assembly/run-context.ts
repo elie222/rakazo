@@ -734,3 +734,19 @@ export function restoreTurnCheckpointEffects(
     return undefined;
   }
 }
+
+/** The group of the chat the run works for, which a helper's own thread does not carry. */
+export function conversationGroupId(ctx: Pick<RunContext, "fleetRun" | "thread">): string | null {
+  return ctx.fleetRun ? ctx.fleetRun.groupId : ctx.thread.groupId;
+}
+
+/** The pages and files a bot reaches in a chat: its own, and its group's when the chat has one. */
+export function chatResourceScope(owner: {
+  spaceId: string;
+  userId: string;
+  botId: string;
+  groupId: string | null;
+}) {
+  const { spaceId, userId, botId, groupId } = owner;
+  return { spaceId, userId, OR: groupId ? [{ botId }, { groupId }] : [{ botId }] };
+}

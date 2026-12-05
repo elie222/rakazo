@@ -1,29 +1,128 @@
 import {
+  avatarEyeRects,
   avatarIdentitySeed,
+  BOT_COLOR_LIST,
   botEyeTone,
+  botLookWithShape,
+  LOGO_AVATAR_BODY_Y,
+  LOGO_AVATAR_EYES,
+  LOGO_AVATAR_VIEWBOX,
+  LOGO_BODY_PATH,
+  logoAvatarEyeInk,
+  ORGANIC_AVATAR_EYES,
+  ORGANIC_AVATAR_VIEWBOX,
   organicAvatarEyeTilt,
   organicAvatarPath,
   parseBotAvatarValue,
   resolvePersonaColorDef,
+  SHIPPED_BOT_AVATAR_EYES,
+  SHIPPED_BOT_AVATAR_SHAPE_KEYS,
+  SHIPPED_BOT_AVATAR_SHAPE_NAMES,
+  SHIPPED_BOT_AVATAR_VIEWBOX,
+  seededLogoAvatarColor,
+  shippedBotAvatarShapePath,
 } from "@rakazo/core/avatar-art";
-import type { Result } from "../../app.contract.d.ts";
+import type { Result, Sources } from "../../app.contract.d.ts";
+import { reply, rpc } from "../api/client.ts";
 
 type BotAvatar = Result<"newBotLook">["avatar"];
 
-/** A bot's still avatar: its organic body, its colour, and which ink its eyes take. */
-export function botAvatar(id: string, value: string): BotAvatar {
+/** The same still avatar in a bot's profile, chats and groups. */
+export function botAvatar(id: string, value: string, avatarSet?: string): BotAvatar {
   const parsed = parseBotAvatarValue(value);
+  if (avatarSet === "rakazo" && parsed.kind !== "shape" && parsed.kind !== "image") {
+    const color = resolvePersonaColorDef(
+      id,
+      parsed.kind === "color" ? parsed.color : seededLogoAvatarColor(id),
+    ).hex;
+    return {
+      path: LOGO_BODY_PATH,
+      frame: LOGO_AVATAR_VIEWBOX,
+      eyes: avatarEyeRects(LOGO_AVATAR_EYES),
+      color,
+      eye: logoAvatarEyeInk(color),
+      tilt: 0,
+      offset: LOGO_AVATAR_BODY_Y,
+    };
+  }
   const color = resolvePersonaColorDef(
     id,
     parsed.kind === "color" || parsed.kind === "shape" ? parsed.color : undefined,
   ).hex;
+  const eye = botEyeTone(color);
+  if (parsed.kind === "shape") {
+    return {
+      path: shippedBotAvatarShapePath(parsed.shapeIndex),
+      frame: SHIPPED_BOT_AVATAR_VIEWBOX,
+      eyes: avatarEyeRects(SHIPPED_BOT_AVATAR_EYES),
+      color,
+      eye,
+      tilt: 0,
+      offset: 0,
+    };
+  }
   const seed = avatarIdentitySeed(id);
   return {
     path: organicAvatarPath(seed),
+    frame: ORGANIC_AVATAR_VIEWBOX,
+    eyes: avatarEyeRects(ORGANIC_AVATAR_EYES),
     color,
-    eye: botEyeTone(color),
+    eye,
     tilt: organicAvatarEyeTilt(seed),
+    offset: 0,
   };
 }
 
-export const NO_AVATAR: BotAvatar = { path: "", color: "", eye: "page", tilt: 0 };
+export const NO_AVATAR: BotAvatar = {
+  frame: "",
+  eyes: [],
+  path: "",
+  color: "",
+  eye: "page",
+  tilt: 0,
+  offset: 0,
+};
+
+function avatarValue(color: string, shape: number): string {
+  return shape < 0 ? color : botLookWithShape(color, shape);
+}
+
+export const avatarSources: Pick<
+  Sources,
+  "botAppearanceChoices" | "botAppearancePreview" | "saveBotAppearance"
+> = {
+  botAppearanceChoices: ([id, value, avatarSet]) => {
+    const selected = botAvatar(id, value, avatarSet);
+    const parsed = parseBotAvatarValue(value);
+    const colors = BOT_COLOR_LIST.map(({ id, name, hex }) => ({ id, title: name, value: hex }));
+    if (!colors.some(({ value }) => value === selected.color)) {
+      colors.unshift({ id: "custom", title: "Current color", value: selected.color });
+    }
+    return {
+      color: selected.color,
+      shape: parsed.kind === "shape" ? parsed.shapeIndex : -1,
+      hasPhoto: parsed.kind === "image",
+      colors,
+    };
+  },
+  botAppearancePreview: ([id, color, shape, avatarSet]) => ({
+    avatar: botAvatar(id, avatarValue(color, shape), avatarSet),
+    shapes: [
+      { index: -1, title: "Automatic shape", avatar: botAvatar(id, color, avatarSet) },
+      ...SHIPPED_BOT_AVATAR_SHAPE_KEYS.map((key, index) => ({
+        index,
+        title: SHIPPED_BOT_AVATAR_SHAPE_NAMES[key],
+        avatar: botAvatar(id, avatarValue(color, index)),
+      })),
+    ],
+  }),
+  saveBotAppearance: ([id, spaceId, expectedColor, color, shape], store) =>
+    reply(async () => {
+      await rpc(
+        store,
+        "bots/update",
+        { botId: id, expectedColor, color: avatarValue(color, shape) },
+        { space: spaceId || undefined },
+      );
+    }),
+};

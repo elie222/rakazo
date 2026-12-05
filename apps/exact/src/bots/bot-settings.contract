@@ -4,6 +4,7 @@ use Page, Viewport, Reply, BotModel, Time from "../shapes.contract"
 use BotDetails, BotEmail, ClaimedBotEmail, Exported, Voice from "./shapes.contract"
 use BotEmailClaim from "./bot-email-claim.contract"
 use BotTools from "./bot-tools.contract"
+use BotAppearance from "./appearance.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsInput, SettingsButton, SettingsError, SwitchRow, ActionRow from "../ui/settings.contract"
 use IconButton from "../ui/buttons.contract"
 use sheetSide from "../ui/sheet.contract"
@@ -94,6 +95,9 @@ component BotSettings
   derive switchBusy = pending(switched) or busy
   // History is offered while the instructions are as saved, so a restore never drops an edit.
   derive canRestore = bot.history.length > 0 and not instructionsEdited
+  action avatarChanged
+    refresh bot
+    changed()
   action editName(v: string)
     nameDraft = v
     nameEdited = true
@@ -203,6 +207,7 @@ component BotSettings
           row justify-content="center" padding="48px 0"
             progress aria-label="Loading"
         else
+          BotAppearance(botId=botId, spaceId=bot.spaceId, savedValue=bot.avatarValue, avatarSet=bot.avatarSet, savedAvatar=bot.avatar, refreshing=pending(bot), changed=avatarChanged)
           SettingsSection(title="")
             SettingsRow(label="Name", first=true)
               SettingsInput(value=name, label="Name", limit=80, edit=editName, submit=save, testId="bot-name")

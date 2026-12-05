@@ -9,6 +9,8 @@ use Segments from "./approvals.contract"
 
 fn schemes(): LabeledChoice[] = [LabeledChoice(key="system", label="System"), LabeledChoice(key="light", label="Light"), LabeledChoice(key="dark", label="Dark")]
 
+fn sidebarDensities(): LabeledChoice[] = [LabeledChoice(key="comfortable", label="Comfortable"), LabeledChoice(key="compact", label="Compact")]
+
 fn botStyles(): LabeledChoice[] = [LabeledChoice(key="organic", label="Original"), LabeledChoice(key="rakazo", label="Rakazo")]
 
 fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
@@ -25,6 +27,9 @@ component GeneralPane
     setSendWithEnter: action
     showToolActivity: bool
     setShowToolActivity: action
+    sidebarDensity: string
+    setSidebarDensity: action
+    showSidebarDensity: bool
   // The switch being saved and where to, shown until the account answers.
   state switching = ""
   state switchingTo = false
@@ -65,6 +70,10 @@ component GeneralPane
           ChoiceRow(label="Bot style", first=false)
             Segments(choices=botStyles(), value=prefs.botStyle, label="Bot style", enabled=(not busy), off=[],
               pick=pickStyle, testId="bot-style")
+        if showSidebarDensity
+          ChoiceRow(label="Sidebar density", first=false)
+            Segments(choices=sidebarDensities(), value=sidebarDensity, label="Sidebar density", enabled=true, off=[],
+              pick=setSidebarDensity, testId="sidebar-density")
         if prefs.loaded
           SettingsRow(label="Language", first=false)
             select value=prefs.locale change=pickLocale disabled=busy aria-label="Language" min-width=0

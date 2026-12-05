@@ -118,6 +118,7 @@ async function readSnapshot(
   id: string,
   thread: OpenThread,
 ): Promise<void> {
+  const request = ++thread.snapshotRequest;
   const cleared = thread.cleared;
   const space = store.get(KEPT.space);
   const [next] = await Promise.all([
@@ -126,11 +127,17 @@ async function readSnapshot(
   ]);
   if (thread.cleared !== cleared) return;
   // Pages the reader already loaded stay; a snapshot older than what the events built is dropped.
+  const previous = thread.snapshot;
+  const groupChange = thread.groupChange;
+  // A thread read already in flight cannot undo a group change the server has accepted.
+  const group = groupChange && request <= groupChange.request ? groupChange.fields : undefined;
+  if (!group) thread.groupChange = undefined;
   thread.snapshot = mergeThreadSnapshot(
-    thread.snapshot,
-    { ...next, spaceId: next.spaceId ?? space ?? thread.snapshot?.spaceId },
+    previous,
+    { ...next, ...group, spaceId: next.spaceId ?? space ?? previous?.spaceId },
     true,
   );
+  if (thread.snapshot !== previous) thread.snapshotResponse = request;
   thread.stale = false;
   thread.seq += 1;
 }
@@ -242,10 +249,25 @@ export const threadSources: Pick<
 > = {
   // After the first snapshot, only a lifecycle event or a gap needs another read. Other events
   // patch the cached snapshot in place.
-  thread: async ([kind, id, utcOffset, botName, showToolActivity, revealedToolMessage], store) => {
+  thread: async (
+    [kind, id, utcOffset, botName, showToolActivity, revealedToolMessage, rosterSpace, groupRoster],
+    store,
+  ) => {
     const thread = openThread(kind, id);
     await fresh(store, kind, id, thread);
-    return threadView(thread, utcOffset, viewer(), botName, showToolActivity, revealedToolMessage);
+    const memberLooks =
+      kind === "group" && rosterSpace === thread.snapshot?.spaceId
+        ? new Map(groupRoster.map((bot) => [bot.id, bot]))
+        : undefined;
+    return threadView(
+      thread,
+      utcOffset,
+      viewer(),
+      botName,
+      showToolActivity,
+      revealedToolMessage,
+      memberLooks,
+    );
   },
 
   replyTarget: ([kind, id, messageId, botName]) => ({
@@ -602,11 +624,11 @@ export const threadSources: Pick<
     }),
 
   // An app or server card's sign-in, opened in the browser when it needs one.
-  cardSignIn: async ([kind, id, rowId], store) => {
+  cardSignIn: async ([kind, id, rowId, native], store) => {
     let started = { url: "", connectionId: "" };
     const answer = await reply(async () => {
       const card = rowCard(store, kind, id, rowId);
-      started = await beginCardSignIn(card);
+      started = await beginCardSignIn(card, native);
       card.thread.seq += 1;
     });
     return { ...answer, ...started };
