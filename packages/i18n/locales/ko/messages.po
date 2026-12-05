@@ -9807,8 +9807,8 @@ msgid "Permissions"
 msgstr "권한"
 
 #: apps/mobile/app/sign-in.tsx
-msgid "Give your AI bots a job"
-msgstr "AI 봇에게 일을 맡기세요"
+msgid "Your own team of AI bots"
+msgstr "나만의 AI 봇 팀"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Persona"
