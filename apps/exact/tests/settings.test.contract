@@ -300,6 +300,22 @@ test "an account without a password is deleted with an emailed code" on web, mac
   clock settle
   expect tree has "sign-in"
 
+test "an account with SSO asks for fresh sign-in before deletion" on web, macos
+  prefer platform macos
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":false,"passwordChangeEnabled":false,"freshOidcAuth":false,"ssoLinked":true,"emailDeletion":false,"sso":{"name":"Sample SSO"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  tap "delete-account"
+  expect tree has "delete-account-sign-in"
+  expect tree missing "delete-account-confirm"
+  expect tree missing "delete-send-code"
+
 test "the account's passkeys are renamed and deleted" on web, macos
   answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null, "passkeyRpId": "rakazo.test"}
   answer fetch "https://rakazo.test/api/auth/passkey/list-user-passkeys" with 200 [{"id": "pk1", "name": "MacBook", "createdAt": "2026-01-05T09:00:00.000Z"}]

@@ -640,7 +640,7 @@ export const areas = [
         mobile: ["(settings)/account", "(settings)/profile", "(settings)/change-password"],
         exact: ["route:settings", "route:settingsPane", "pane:account"],
         status: "partial",
-        gap: "Name, password, passkeys the account already has (rename and delete), trusted sites, sign-out and deleting the account with a password or emailed code. Adding a passkey, linking a sign-in provider and confirming a deletion with single sign-on are not here. Exact imports a picked ZIP and prepares an account ZIP for the browser to download after password or email confirmation. Export with fresh SSO uses Rakazo web. Exact manages API keys and connected MCP clients. API key creation uses the browser when it needs fresh SSO.",
+        gap: "Name, password, passkeys the account already has (rename and delete), trusted sites, sign-out and deleting the account with a password, an emailed code or fresh single sign-on on Mac and iPhone. Adding a passkey and linking a sign-in provider remain. Exact imports a picked ZIP and prepares an account ZIP for the browser to download after password or email confirmation. Export with fresh SSO uses Rakazo web. Exact manages API keys and connected MCP clients. API key creation uses the browser when it needs fresh SSO.",
       },
       {
         id: "preferences",
