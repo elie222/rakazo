@@ -217,16 +217,14 @@ describe("live catalog merge and execution", () => {
       },
       new Map([["secret-or", orIds]]),
     );
-    expect(
-      merged.find(
-        (entry) =>
-          entry.provider === "openrouter" && entry.id === "@preset/deepseek-v4-1-flash-fp8",
-      ),
-    ).toMatchObject({
+    const preset = merged.find(
+      (entry) => entry.provider === "openrouter" && entry.id === "@preset/deepseek-v4-1-flash-fp8",
+    );
+    expect(preset).toMatchObject({
       live: true,
       contextWindow: DEFAULT_MODEL_CONTEXT_WINDOW,
-      maxTokens: REASONING_MODEL_MAX_TOKENS,
     });
+    expect(preset?.maxTokens).toBeUndefined();
   });
   it("does not retire or add through a disconnected per-model override", () => {
     const scoped = {

@@ -30,7 +30,7 @@ import {
   modelProviderAllowlist,
 } from "../../../models/model-provider-allowlist.js";
 import { modelProviderDefinition } from "../../../models/model-provider-registry.js";
-import { MODEL_CONNECT_TIMEOUT_MS, REASONING_MODEL_MAX_TOKENS } from "../pi-runtime-limits.js";
+import { MODEL_CONNECT_TIMEOUT_MS } from "../pi-runtime-limits.js";
 import { maximumModelCallCost } from "../usage/pi-usage.js";
 import { LOCAL_PROVIDER_ID, registerLocalProvider } from "./pi-local-provider.js";
 import { applyPiModelCompatibility } from "./pi-model-compat.js";
@@ -339,7 +339,6 @@ function buildPiCatalog(): PiCatalogEntry[] {
       reasoning: true,
       thinkingLevels: ["off", "minimal", "low", "medium", "high"],
       contextWindow: DEFAULT_MODEL_CONTEXT_WINDOW,
-      maxTokens: REASONING_MODEL_MAX_TOKENS,
       live: true,
       ...(modelProviderDefinition("openrouter")?.dataRetentionControl
         ? { dataRetentionControl: true as const }
