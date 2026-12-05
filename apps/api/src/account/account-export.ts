@@ -23,7 +23,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { ZipInputFile } from "fflate";
-import { Zip, ZipDeflate } from "fflate";
+import { Zip, ZipDeflate, ZipPassThrough } from "fflate";
 import type { Hono } from "hono";
 import { isAccountHomePath } from "./account-home-path.js";
 import {
@@ -37,7 +37,12 @@ export type AccountExportStores = {
   home: Pick<AgentHomeStore, "exportHome">;
 };
 
-type ArchiveFile = { path: string; data: AsyncIterable<Uint8Array> | Iterable<Uint8Array> };
+type ArchiveFile = {
+  path: string;
+  data: AsyncIterable<Uint8Array> | Iterable<Uint8Array>;
+  /** Written as it is, without deflate. */
+  store?: boolean;
+};
 
 const encoder = new TextEncoder();
 /** Fixed-Huffman empty deflate stream, byte-identical to `ZipDeflate` for a zero-byte file. */
@@ -56,9 +61,10 @@ export const ACCOUNT_EXPORT_MAX_ARCHIVE_BYTES = 2 ** 32 - 64 * 1024 * 1024;
  */
 export function zipStream(
   files: AsyncIterable<ArchiveFile>,
-  options: { maxBytes?: number; signal?: AbortSignal } = {},
+  options: { maxBytes?: number; signal?: AbortSignal; event?: string } = {},
 ): ReadableStream<Uint8Array> {
   const maxBytes = options.maxBytes ?? ACCOUNT_EXPORT_MAX_ARCHIVE_BYTES;
+  const event = options.event ?? "account.export";
   const zip = new Zip();
   const output: Uint8Array[] = [];
   let outputBytes = 0;
@@ -88,13 +94,15 @@ export function zipStream(
       if (entries > MAX_ARCHIVE_ENTRIES || directoryBytes > MAX_CENTRAL_DIRECTORY_BYTES)
         throw new Error("Account export has too many files or file names that are too long");
       let fileBytes = 0;
-      let entry: ZipDeflate | undefined;
+      let entry: ZipDeflate | ZipPassThrough | undefined;
       for await (const chunk of file.data) {
         if (!chunk.length) continue;
         fileBytes += chunk.length;
         if (fileBytes >= 0xffffffff) throw new Error("A file exceeds the export ZIP size limit");
         if (!entry) {
-          entry = new ZipDeflate(file.path, { level: 6 });
+          entry = file.store
+            ? new ZipPassThrough(file.path)
+            : new ZipDeflate(file.path, { level: 6 });
           zip.add(entry);
         }
         for (let offset = 0; offset < chunk.length; offset += FILE_SLICE_BYTES) {
@@ -138,10 +146,10 @@ export function zipStream(
           if (error === failure || (!cancelled && !options.signal?.aborted)) {
             // An outage was already logged as a warning where the store failed.
             if (!(error instanceof ObjectStorageUnavailableError))
-              getLogger().error("account.export.failed", error);
+              getLogger().error(`${event}.failed`, error);
             throw error;
           }
-          getLogger().warn("account.export.aborted", {
+          getLogger().warn(`${event}.aborted`, {
             error: error instanceof Error ? error.message : String(error),
           });
           if (cancelled) return;
