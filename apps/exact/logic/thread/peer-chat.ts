@@ -26,7 +26,7 @@ export async function peerChat(
   id: string,
   peerBotId: string,
 ): Promise<PeerChat> {
-  let chat: PeerChat = { error: "", name: "", lines: [] };
+  let chat: PeerChat = { error: "", name: "", lines: [], charts: [] };
   if (kind !== "bot" || !peerBotId) return chat;
   const answer = await reply(async () => {
     const messages = await loadPeerHistory({
@@ -41,18 +41,24 @@ export async function peerChat(
     const conversation = peerConversations(
       messages.map((message) => ({ ...message, createdAt: message.createdAt ?? "" })),
     ).find((entry) => entry.peerBotId === peerBotId);
+    const charts: PeerChat["charts"] = [];
     chat = {
       error: "",
       name: conversation?.peerBotName ?? "",
+      charts,
       lines: (conversation?.messages ?? []).map((message, index) => {
         const blocks = message.blocks ?? [];
         return {
           id: `${message.messageId}:${index}`,
           mine: message.direction === "sent",
-          text:
-            message.text.trim() ||
-            blocks.flatMap((block) => (block.kind === "chart" ? [block.name] : [])).join("\n"),
+          text: message.text.trim(),
           attachments: attachments(blocks),
+          charts: blocks.flatMap((block, blockIndex) => {
+            if (block.kind !== "chart") return [];
+            const chartId = `peer:${message.messageId}:${blockIndex}`;
+            charts.push({ id: chartId, payload: JSON.stringify(block) });
+            return [{ id: chartId, name: block.name }];
+          }),
         };
       }),
     };

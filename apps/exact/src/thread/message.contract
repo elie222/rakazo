@@ -141,7 +141,7 @@ component Message
             // A question card takes the width it would beside nothing, which its own 100% cannot say here.
             column flex-shrink=1 min-width=0 width=(row.kind == "ask" or row.kind == "form" ? "26.25rem" : row.kind == "chart" or row.kind == "app" ? "34.5rem" : "auto") max-width=(pointer and row.messageId != "" ? "calc(100% - 96px)" : "100%")
               if row.kind == "chart"
-                ChartCard(row=row, frames=chartFrames, visible=chartVisible, retry=retryCharts)
+                ChartCard(rowId=row.id, title=row.text, frames=chartFrames, visible=chartVisible, retry=retryCharts)
               else if row.kind == "app"
                 McpAppCard(row=row, frames=appFrames, presentations=appPresentations, visible=appVisible, hear=appMessage, closed=appClosed, retry=retryApp, retrying=retryingApp)
               else if row.kind == "ask" or row.kind == "form"
