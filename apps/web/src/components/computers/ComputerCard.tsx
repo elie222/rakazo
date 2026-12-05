@@ -47,12 +47,15 @@ export function ComputerCard({
   block,
   botId,
   runId,
+  canRelease = true,
   onOpen,
   onRelease,
 }: {
   block: ComputerBlock;
   botId: string | undefined;
   runId?: string;
+  /** False when the run asked another member: only they can answer Skip or I'm done. */
+  canRelease?: boolean;
   onOpen: (botId: string | undefined, takeControl?: boolean) => void;
   onRelease: (
     botId: string,
@@ -66,6 +69,7 @@ export function ComputerCard({
         block={block}
         botId={botId}
         runId={runId}
+        canRelease={canRelease}
         onOpen={onOpen}
         onRelease={onRelease}
       />
@@ -78,12 +82,14 @@ function PendingComputerCard({
   block,
   botId,
   runId,
+  canRelease,
   onOpen,
   onRelease,
 }: {
   block: ComputerBlock;
   botId: string | undefined;
   runId?: string;
+  canRelease: boolean;
   onOpen: (botId: string | undefined, takeControl?: boolean) => void;
   onRelease: (
     botId: string,
@@ -141,7 +147,7 @@ function PendingComputerCard({
         <div className="mt-3 aspect-[16/10] w-full animate-pulse rounded-lg bg-foreground/5" />
       ) : null}
       <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-        {runId ? (
+        {runId && canRelease ? (
           <>
             <Button
               type="button"

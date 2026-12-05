@@ -74,6 +74,7 @@ export const MessageView = memo(function MessageView({
   canAnswer,
   separateAnswers,
   canDismiss,
+  canReleaseComputer = true,
   message,
   meId,
   mentions,
@@ -111,6 +112,8 @@ export const MessageView = memo(function MessageView({
   canAnswer: boolean;
   separateAnswers?: ReadonlySet<MessageBlock>;
   canDismiss: boolean;
+  /** False when this message's computer request waits on another member. */
+  canReleaseComputer?: boolean;
   message: ThreadMessage;
   /** The signed-in person; anyone else's message is named and set apart. */
   meId?: string;
@@ -778,6 +781,7 @@ export const MessageView = memo(function MessageView({
                 block={block}
                 botId={message.botId}
                 runId={message.runId}
+                canRelease={canReleaseComputer}
                 onOpen={onOpenComputer}
                 onRelease={onReleaseComputer}
               />

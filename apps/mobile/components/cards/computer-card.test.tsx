@@ -117,6 +117,27 @@ it("shows the waiting screen and sends one answer for a double tap, staying busy
   expect(button("Skip")?.dataset.busy).toBe("true");
 });
 
+it("leaves another member the screen and Open computer, not Skip or I'm done", async () => {
+  mocks.rpc.mockImplementation(async (path: string) =>
+    path === "computer/preview" ? { image: "data:image/png;base64,AAAA" } : { ok: true },
+  );
+  await act(async () =>
+    root.render(
+      <ComputerCard
+        block={block}
+        botId="bot-1"
+        runId="run-1"
+        canRelease={false}
+        onOpen={() => undefined}
+      />,
+    ),
+  );
+  await vi.waitFor(() => expect(container.querySelector("img")).not.toBeNull());
+  expect(button("Skip")).toBeUndefined();
+  expect(button("I’m done")).toBeUndefined();
+  expect(button("Open computer")).toBeDefined();
+});
+
 it("says why an answer failed and offers it again", async () => {
   mocks.rpc.mockImplementation(async (path: string) => {
     if (path === "computer/preview") return { image: null };
