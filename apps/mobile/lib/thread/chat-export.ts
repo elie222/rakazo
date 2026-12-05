@@ -14,21 +14,18 @@ async function shareChatExport(fileName: string, markdown: string): Promise<void
     import("expo-file-system"),
     import("expo-sharing"),
   ]);
-  // A folder per export: chats can share a file name, and an earlier share may still be reading.
-  const directory = new Directory(Paths.cache, "chat-exports", String(Date.now()));
+  const exports = new Directory(Paths.cache, "chat-exports");
+  // Only the latest export is kept: an earlier share is done, while a receiver may still be reading this one.
+  if (exports.exists) exports.delete();
+  const directory = new Directory(exports, String(Date.now()));
   directory.create({ intermediates: true });
   const file = new File(directory, chatExportFileName(fileName));
-  try {
-    file.create();
-    file.writeSync(markdown);
-    await Sharing.shareAsync(file.uri, {
-      mimeType: "text/markdown",
-      UTI: "net.daringfireball.markdown",
-    });
-  } finally {
-    // The share sheet has closed, so its destination already has its copy.
-    directory.delete();
-  }
+  file.create();
+  file.writeSync(markdown);
+  await Sharing.shareAsync(file.uri, {
+    mimeType: "text/markdown",
+    UTI: "net.daringfireball.markdown",
+  });
 }
 
 /** Exports a bot or group chat as Markdown and opens the share sheet to save or send it. */

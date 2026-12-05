@@ -236,12 +236,14 @@ export default function GroupSettingsScreen() {
             style={{ marginTop: 16 }}
           />
         ) : null}
-        <NativeActionButton
-          label={exportChat.label}
-          busy={exportChat.pending}
-          onPress={exportChat.run}
-          style={{ marginTop: 16 }}
-        />
+        {group ? (
+          <NativeActionButton
+            label={exportChat.label}
+            busy={exportChat.pending}
+            onPress={exportChat.run}
+            style={{ marginTop: 16 }}
+          />
+        ) : null}
         <NativeActionButton
           label={t`Delete group`}
           onPress={remove}
