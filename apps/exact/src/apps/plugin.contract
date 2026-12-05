@@ -23,7 +23,7 @@ component PluginView
   resource page = exactPage() as shape Page
   state forOrganization = false
   state editingAvailability = false
-  state removingLastPart = false
+  state leavingDetail = false
   resource plugin = plugin(spaceId, source, installId, forOrganization) with revision as shape Plugin else empty()
   mutation changed as shape Reply then afterChange
   mutation gone as shape Reply then afterRemove
@@ -39,7 +39,7 @@ component PluginView
   action setParts(skills: bool, connector: bool)
     if not busy
       let parts = (skills ? ["skills"] : []).concat(connector ? ["connector"] : [])
-      removingLastPart = installed and parts.length == 0
+      leavingDetail = installed and (parts.length == 0 or (skillsOnly and not skills))
       send changed = setPluginParts(spaceId, source, plugin.installId, forOrganization, parts)
   action toggleSkills(on: bool)
     setParts(on, installed ? plugin.connectorOn : false)
@@ -51,7 +51,7 @@ component PluginView
     refresh plugin
   action afterChange
     if replyError(changed) == ""
-      if removingLastPart
+      if leavingDetail
         removed()
       else
         availabilityChanged(true)
@@ -119,7 +119,7 @@ component PluginView
             row justify-content="flex-end"
               SettingsButton(label="Remove", kind="destructive", enabled=(not busy), press=ask, testId="plugin-remove")
         if not installed or skillsOnly
-          if plugin.skills.length > 0
+          if plugin.skills.length > 0 and (not installed or plugin.skillsOn)
             SettingsSection(title="Skills")
               for s, i in plugin.skills key=s
                 SettingsRow(label=s, first=(i == 0))

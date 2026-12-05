@@ -631,6 +631,33 @@ test "an installed pack with older metadata can turn off its last skill part" on
   expect tree missing "skill-pack-installed-k2"
   expect tree has "skill-pack-p1"
 
+test "turning off a pack leaves its connector installed and closes the Skills detail" on web, macos
+  answer fetch "https://rakazo.test/rpc/agentSkills/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/organizations/list" with 200 {"json":{"activeOrganizationId":null,"organizations":[]}}
+  answer fetch "https://rakazo.test/rpc/mcp/servers/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/marketplace/catalog" with 200 {"json":{"entries":[],"unavailableRegistries":[],"skippedEntries":0}}
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json":[{"id":"k3","kind":"plugin","name":"Meeting Pack","source":"github:fixture/meeting-pack","version":null,"digest":null,"secretConfigured":false,"config":{"parts":["connector","skills"],"skills":[{"name":"prepare-notes","description":"Draft notes"}]},"createdAt":"2026-01-01T09:00:00.000Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/skills"
+  clock data
+  clock settle
+  tap "skill-pack-installed-k3"
+  clock data
+  clock settle
+  expect tree has "plugin-skills"
+  answer fetch "https://rakazo.test/rpc/capabilities/pluginParts" with 200 {"json":{"ok":true}}
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json":[{"id":"k3","kind":"plugin","name":"Meeting Pack","source":"github:fixture/meeting-pack","version":null,"digest":null,"secretConfigured":false,"config":{"parts":["connector"],"skills":[{"name":"prepare-notes","description":"Draft notes"}]},"createdAt":"2026-01-01T09:00:00.000Z"}]}
+  tap "plugin-skills"
+  clock data
+  clock settle
+  expect sent setPluginParts.4 == ["connector"]
+  expect tree has "skills-pane"
+  expect tree missing "skill-pack-installed-k3"
+
 test "the Account section confirms API key creation, shows the key once, and can revoke it"
   size 402x874
   answer fetch "https://rakazo.test/rpc/apiKeys/list" with 200 {"json": []}

@@ -363,11 +363,11 @@ export function installedPluginSkills(config: CapabilityInstall["config"]) {
   return PluginPreviewSchema.shape.skills.safeParse(config.skills).data;
 }
 
-/** Number of known skills, provided the plugin has skills enabled. */
-export function pluginSkillCount(install: CapabilityInstall): number {
-  return installedPluginParts(install.config).includes("skills")
-    ? (installedPluginSkills(install.config)?.length ?? 0)
-    : 0;
+/** A missing count still leaves an explicitly enabled pack available to manage. */
+export function pluginSkillCount(install: CapabilityInstall): number | null {
+  const parts = savedPluginParts(install.config);
+  if (install.kind !== "plugin" || (parts && !parts.includes("skills"))) return 0;
+  return installedPluginSkills(install.config)?.length ?? (parts ? null : 0);
 }
 
 /** GitHub homepages would give every plugin the same mark, so they never stand in for a site. */
@@ -387,10 +387,13 @@ export function pluginSite(
   }
 }
 
+function savedPluginParts(config: Record<string, unknown>): PluginPart[] | undefined {
+  return PluginPartSchema.array().safeParse(config.parts).data;
+}
+
 /** Installs from before parts could be chosen added everything they had. */
 export function installedPluginParts(config: Record<string, unknown>): PluginPart[] {
-  const parsed = PluginPartSchema.array().safeParse(config.parts);
-  return parsed.success ? parsed.data : ["connector", "skills"];
+  return savedPluginParts(config) ?? ["connector", "skills"];
 }
 
 export function selectPluginInstall(

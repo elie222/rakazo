@@ -53,7 +53,7 @@ export function SkillsDialog({
   const installs = useQuery(queries.capabilities.list.queryOptions());
   const packs = skillPacks(catalog.data?.entries ?? NO_ENTRIES, query);
   const pluginInstalls = (installs.data ?? []).filter((row) => row.kind === "plugin");
-  const skillSets = pluginInstalls.filter((row) => pluginSkillCount(row) > 0);
+  const skillSets = pluginInstalls.filter((row) => pluginSkillCount(row) !== 0);
   const catalogEntries = catalog.data?.entries ?? NO_ENTRIES;
   function installedSelection(install: CapabilityInstall): PluginSelection {
     return installedPluginSelection(install, catalogEntries);
@@ -169,6 +169,7 @@ export function SkillsDialog({
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {skillSets.map((install) => {
                 const set = installedSelection(install);
+                const count = pluginSkillCount(install);
                 return (
                   <button
                     key={install.id}
@@ -180,17 +181,15 @@ export function SkillsDialog({
                     <PluginLogo name={set.name} logo={set.logo} site={set.site} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-body-lg font-medium">{set.name}</span>
-                      <span className="block truncate text-body-sm text-muted-foreground">
-                        {install.organization ? (
-                          <Trans>Organization</Trans>
-                        ) : (
-                          <Plural
-                            value={pluginSkillCount(install)}
-                            one="# skill"
-                            other="# skills"
-                          />
-                        )}
-                      </span>
+                      {install.organization || count !== null ? (
+                        <span className="block truncate text-body-sm text-muted-foreground">
+                          {install.organization ? (
+                            <Trans>Organization</Trans>
+                          ) : (
+                            <Plural value={count ?? 0} one="# skill" other="# skills" />
+                          )}
+                        </span>
+                      ) : null}
                     </span>
                   </button>
                 );

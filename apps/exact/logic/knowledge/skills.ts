@@ -1,5 +1,4 @@
 import {
-  installedPluginParts,
   matchesWordPrefixes,
   pluginSearchText,
   pluginSkillCount,
@@ -60,10 +59,9 @@ export const skillSources: Pick<
     if (installs.status === "rejected") rethrowBake(installs.reason);
     const installedSources = new Set<string>();
     const installed = (installs.status === "fulfilled" ? installs.value : []).flatMap((install) => {
-      if (install.kind !== "plugin" || !installedPluginParts(install.config).includes("skills"))
-        return [];
-      installedSources.add(install.source);
       const count = pluginSkillCount(install);
+      if (count === 0) return [];
+      installedSources.add(install.source);
       return [
         {
           id: install.id,
@@ -71,8 +69,8 @@ export const skillSources: Pick<
           name: install.name,
           detail: install.organization
             ? "Organization"
-            : count === 0
-              ? "Skills"
+            : count === null
+              ? ""
               : `${count} ${count === 1 ? "skill" : "skills"}`,
           search: "",
         },
