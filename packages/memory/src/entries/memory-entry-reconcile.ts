@@ -5,6 +5,7 @@ import {
   extractLeadingHeading,
   normalizedEntryContent,
   normalizedEntryKey,
+  normalizeMemoryTopic,
   parseEntryLine,
   parseMemoryDocument,
   renderMemoryDocument,
@@ -331,42 +332,48 @@ export async function syncDocumentInClient(
   });
 
   const existing = existingRows.map(toEntryRecord);
-  const byNormalizedKey = new Map<string, MemoryEntryRecord[]>();
-  for (const row of existing) {
-    const key = normalizedEntryKey(row);
-    const queue = byNormalizedKey.get(key);
-    if (queue) queue.push(row);
-    else byNormalizedKey.set(key, [row]);
-  }
-
   const matched = new Map<number, MemoryEntryRecord>();
   const matchedIds = new Set<string>();
 
-  for (const [index, entry] of parsed.entries.entries()) {
-    const hit = byNormalizedKey.get(entry.normalizedKey)?.shift();
-    if (hit) {
-      matched.set(index, hit);
-      matchedIds.add(hit.id);
+  const runMatchPass = (
+    keyForExisting: (row: MemoryEntryRecord) => string,
+    keyForParsed: (entry: (typeof parsed.entries)[number]) => string,
+  ) => {
+    const byKey = new Map<string, MemoryEntryRecord[]>();
+    for (const row of existing) {
+      if (matchedIds.has(row.id)) continue;
+      const key = keyForExisting(row);
+      const queue = byKey.get(key);
+      if (queue) queue.push(row);
+      else byKey.set(key, [row]);
     }
-  }
-
-  const byContentKey = new Map<string, MemoryEntryRecord[]>();
-  for (const row of existing) {
-    if (matchedIds.has(row.id)) continue;
-    const key = normalizedEntryContent(row.content);
-    const queue = byContentKey.get(key);
-    if (queue) queue.push(row);
-    else byContentKey.set(key, [row]);
-  }
-
-  for (const [index, entry] of parsed.entries.entries()) {
-    if (matched.has(index)) continue;
-    const hit = byContentKey.get(entry.contentKey)?.shift();
-    if (hit) {
-      matched.set(index, hit);
-      matchedIds.add(hit.id);
+    for (const [index, entry] of parsed.entries.entries()) {
+      if (matched.has(index)) continue;
+      const hit = byKey.get(keyForParsed(entry))?.shift();
+      if (hit) {
+        matched.set(index, hit);
+        matchedIds.add(hit.id);
+      }
     }
-  }
+  };
+
+  // Prefer same-topic matches before cross-topic fallback so identical lines under different headings never swap IDs.
+  runMatchPass(
+    (row) => `${normalizedEntryKey(row)}\0${normalizeMemoryTopic(row.topic)}`,
+    (entry) => `${entry.normalizedKey}\0${entry.topic}`,
+  );
+  runMatchPass(
+    (row) => normalizedEntryKey(row),
+    (entry) => entry.normalizedKey,
+  );
+  runMatchPass(
+    (row) => `${normalizedEntryContent(row.content)}\0${normalizeMemoryTopic(row.topic)}`,
+    (entry) => `${entry.contentKey}\0${entry.topic}`,
+  );
+  runMatchPass(
+    (row) => normalizedEntryContent(row.content),
+    (entry) => entry.contentKey,
+  );
 
   const shortIds = await createShortIdAllocator(db, liveDoc.spaceId, scope, botId);
   const toCreate: Array<{
@@ -390,16 +397,18 @@ export async function syncDocumentInClient(
   for (const [index, entry] of parsed.entries.entries()) {
     const existingMatch = matched.get(index);
     if (existingMatch) {
-      const metadataChanged =
+      const contentOrMetadataChanged =
+        existingMatch.content !== entry.content ||
         existingMatch.topic !== entry.topic ||
         existingMatch.savedDate !== entry.savedDate ||
         existingMatch.expiresAt !== entry.expiresAt ||
         existingMatch.endsWhen !== entry.endsWhen;
-      if (metadataChanged) {
-        // Encrypted columns (`topic`, `endsWhen`) must always be updated by `{ where: { id } }`.
+      if (contentOrMetadataChanged) {
+        // Encrypted columns (`content`, `topic`, `endsWhen`) must always be updated by `{ where: { id } }`.
         await db.memoryEntry.update({
           where: { id: existingMatch.id },
           data: {
+            content: entry.content,
             topic: entry.topic,
             savedDate: entry.savedDate,
             expiresAt: entry.expiresAt,

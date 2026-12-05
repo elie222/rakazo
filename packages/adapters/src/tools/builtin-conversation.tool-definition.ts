@@ -12,6 +12,7 @@ import {
   SecretHttpRequest,
 } from "@rakazo/contracts";
 import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
+import { normalizeMemoryLine } from "@rakazo/memory";
 import { z } from "zod";
 import { messageUserMaxLength } from "../runs/lifecycle/user-progress.js";
 import { allowPrivateHttpSecretOrigins } from "../secrets/bot-secrets.js";
@@ -32,12 +33,7 @@ const memoryEntryTopic = z
   .trim()
   .min(1)
   .max(80)
-  .transform((value) =>
-    value
-      .replace(/[\r\n]+/g, " ")
-      .replace(/\s+/g, " ")
-      .trim(),
-  )
+  .transform((value) => normalizeMemoryLine(value))
   .optional()
   .describe("Short topic label (default General).");
 const memoryEntryKind = z

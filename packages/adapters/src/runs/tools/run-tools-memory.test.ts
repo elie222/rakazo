@@ -576,4 +576,72 @@ describe("structured memory tools with MemoryEntryStore", () => {
       note: "Memory already had these entries, so they were not added again. Keep the existing entries.",
     });
   });
+
+  it("does not mark secret-redacted search_memory hits as seen in seenMemoryEntryIds", async () => {
+    const searchEntries = vi.fn(async () => ({
+      hits: [
+        {
+          entry: {
+            id: "secret-hit",
+            shortId: "b10",
+            scope: "bot",
+            topic: "Auth",
+            tier: "cold",
+            kind: "profile",
+            importance: 95,
+            content: "Backup API token is super-secret-xyz.",
+            savedDate: "2026-01-10",
+            expiresAt: null,
+            endsWhen: null,
+          },
+          score: 10,
+          archived: false,
+          expiresAt: null,
+          endsWhen: null,
+        },
+        {
+          entry: {
+            id: "visible-hit",
+            shortId: "b11",
+            scope: "bot",
+            topic: "General",
+            tier: "cold",
+            kind: "profile",
+            importance: 60,
+            content: "Prefers dark mode.",
+            savedDate: "2026-01-10",
+            expiresAt: null,
+            endsWhen: null,
+          },
+          score: 5,
+          archived: false,
+          expiresAt: null,
+          endsWhen: null,
+        },
+      ],
+      coldTopics: [],
+      totalColdCount: 2,
+    }));
+    const recordHits = vi.fn(async () => undefined);
+    const seenMemoryEntryIds = new Set<string>();
+    const ctx = {
+      bot: { id: "bot-1" },
+      run: { spaceId: "space-1" },
+      context: { spaceId: "space-1" },
+      secrets: ["super-secret-xyz"],
+      state: { seenMemoryEntryIds },
+      deps: { memoryEntries: { searchEntries, recordHits }, now: () => new Date() },
+    };
+
+    const result = (await memoryTools.search_memory!(
+      ctx as never,
+      { args: { query: "token" }, finish: (value: unknown) => value } as never,
+    )) as { hits: Array<{ content: string }> };
+
+    expect(seenMemoryEntryIds.has("secret-hit")).toBe(false);
+    expect(seenMemoryEntryIds.has("visible-hit")).toBe(true);
+    expect(recordHits).toHaveBeenCalledWith(["visible-hit"], expect.any(Date));
+    expect(result.hits[0]?.content).not.toContain("super-secret-xyz");
+    expect(result.hits[1]?.content).toBe("Prefers dark mode.");
+  });
 });

@@ -1133,4 +1133,172 @@ describe("MemoryEntryStore.applyOperations, security locks & projections", () =>
     if (!dupThenRemove.ok) return;
     expect(dupThenRemove.alreadySaved).toEqual(["Works as an architect."]);
   });
+
+  it("preserves whitespace edits across projection and matches duplicate lines by topic first on reorder", async () => {
+    const db = createFakeMemoryDb();
+    const store = new MemoryEntryStore(db.prisma);
+
+    const createdDoc = await db.prisma.memoryDocument.create({
+      data: {
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        scope: "bot",
+        path: MEMORY_INDEX_PATH,
+        content: [
+          "# Assistant",
+          "",
+          "## North",
+          "Check queue weekly.",
+          "",
+          "## South",
+          "Check queue weekly.",
+          "",
+        ].join("\n"),
+        revision: 1,
+      },
+    });
+
+    await store.syncDocumentToEntries(createdDoc);
+    const northBefore = db.entries.find((e) => e.topic === "North")!;
+    const southBefore = db.entries.find((e) => e.topic === "South")!;
+    await db.prisma.memoryEntry.update({ where: { id: northBefore.id }, data: { hitCount: 9 } });
+    await db.prisma.memoryEntry.update({ where: { id: southBefore.id }, data: { hitCount: 2 } });
+
+    const editedText = [
+      "# Assistant",
+      "",
+      "## South",
+      "Check  queue  weekly.",
+      "",
+      "## North",
+      "Check queue weekly.",
+      "",
+    ].join("\n");
+    const editedDoc = await db.prisma.memoryDocument.update({
+      where: { id: createdDoc.id },
+      data: { content: editedText, revision: 2, updatedAt: new Date(Date.now() + 1000) },
+    });
+    await store.syncDocumentToEntries(editedDoc);
+
+    const northAfter = db.entries.find((e) => e.id === northBefore.id)!;
+    const southAfter = db.entries.find((e) => e.id === southBefore.id)!;
+    expect(northAfter.topic).toBe("North");
+    expect(northAfter.hitCount).toBe(9);
+    expect(southAfter.topic).toBe("South");
+    expect(southAfter.hitCount).toBe(2);
+    expect(southAfter.content).toBe("Check  queue  weekly.");
+
+    const addNext = await store.applyOperations({
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      scope: "bot",
+      operations: [{ action: "add", content: "Extra line.", topic: "Ops" }],
+      today: "2026-12-03",
+    });
+    expect(addNext.ok).toBe(true);
+    const projected = db.docs.find((d) => d.path === MEMORY_INDEX_PATH)!.content;
+    expect(projected).toContain("Check  queue  weekly.");
+  });
+
+  it("prevents another bot's duplicate shared add from promoting a cold entry, and enforces critical & custom-doc L1 caps", async () => {
+    const db = createFakeMemoryDb();
+    const store = new MemoryEntryStore(db.prisma);
+
+    // Seed shared cold entry authored by bot-1.
+    const sharedSeed = await store.applyOperations({
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      scope: "user",
+      operations: [
+        {
+          action: "add",
+          content: "Deploy freeze Fridays across all production clusters.",
+          importance: "low",
+        },
+        { action: "add", content: "Primary rule stays hot.", importance: "critical" },
+      ],
+      today: "2026-12-01",
+      maxL1Bytes: 80,
+    });
+    expect(sharedSeed.ok).toBe(true);
+    const freezeBefore = db.entries.find(
+      (e) => e.content === "Deploy freeze Fridays across all production clusters.",
+    )!;
+    expect(freezeBefore.tier).toBe("cold");
+    expect(freezeBefore.authorBotId).toBe("bot-1");
+
+    // Bot-2 adding duplicate shared fact must NOT promote bot-1's cold entry.
+    const bot2Dup = await store.applyOperations({
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-2",
+      scope: "user",
+      operations: [
+        { action: "add", content: "Deploy freeze Fridays across all production clusters." },
+      ],
+      today: "2026-12-02",
+    });
+    expect(bot2Dup.ok).toBe(true);
+    if (bot2Dup.ok) {
+      expect(bot2Dup.alreadySaved).toEqual([
+        "Deploy freeze Fridays across all production clusters.",
+      ]);
+    }
+    expect(db.entries.find((e) => e.id === freezeBefore.id)!.tier).toBe("cold");
+
+    // Critical-only overflow on MEMORY.md rejects atomically with no partial mutation.
+    const critReject = await store.applyOperations({
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      scope: "bot",
+      operations: [
+        { action: "add", content: "Critical one that fits.", importance: "critical" },
+        {
+          action: "add",
+          content: "Critical two that pushes hot set over tight byte cap.",
+          importance: "critical",
+        },
+      ],
+      today: "2026-12-02",
+      maxL1Bytes: 80,
+    });
+    expect(critReject.ok).toBe(false);
+    expect(db.entries.filter((e) => e.botId === "bot-1" && e.scope === "bot")).toHaveLength(0);
+
+    // Custom existing USER.md enforces L1 overflow demotions just like MEMORY.md.
+    await db.prisma.memoryDocument.create({
+      data: {
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        scope: "bot",
+        path: "USER.md",
+        content: "# User\n\nLives in Porto.\n",
+        revision: 1,
+      },
+    });
+    const userAdd = await store.applyOperations({
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      scope: "bot",
+      documentPath: "USER.md",
+      operations: [
+        {
+          action: "add",
+          content: "Critical dietary rule that triggers eviction of old user line.",
+          importance: "critical",
+        },
+      ],
+      today: "2026-12-03",
+      maxL1Bytes: 95,
+    });
+    expect(userAdd.ok).toBe(true);
+    const porto = db.entries.find((e) => e.content === "Lives in Porto.")!;
+    expect(porto.tier).toBe("cold");
+  });
 });

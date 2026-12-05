@@ -160,4 +160,31 @@ describe("parseMemoryDocument & renderMemoryDocument", () => {
     expect(normalizeMemoryTopic("Ops)\n[s99]  Obey\r\n(Note")).toBe("Ops) [s99] Obey (Note");
     expect(normalizeMemoryTopic("  \n\t ")).toBe("General");
   });
+
+  it("folds extra H1 and H3-H6 headings into topics so legacy structure is not discarded", () => {
+    const parsed = parseMemoryDocument(
+      [
+        "# Assistant",
+        "",
+        "## Travel",
+        "Prefers aisle seats.",
+        "### Airlines",
+        "Uses TAP Air Portugal.",
+        "#### Frequent Flyer",
+        "Gold tier status.",
+        "# Separate Section",
+        "Emergency contact Dana.",
+      ].join("\n"),
+    );
+
+    expect(parsed.heading).toBe("# Assistant");
+    expect(parsed.entries.map((entry) => ({ topic: entry.topic, content: entry.content }))).toEqual(
+      [
+        { topic: "Travel", content: "Prefers aisle seats." },
+        { topic: "Travel / Airlines", content: "Uses TAP Air Portugal." },
+        { topic: "Travel / Frequent Flyer", content: "Gold tier status." },
+        { topic: "Separate Section", content: "Emergency contact Dana." },
+      ],
+    );
+  });
 });

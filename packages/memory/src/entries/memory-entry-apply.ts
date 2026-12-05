@@ -72,19 +72,38 @@ export async function applyEntriesInTx(
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   const workingEntries = existingRows.map(toEntryRecord);
-  const l1Doc = existingDocs.find((doc) => doc.path === MEMORY_INDEX_PATH);
-  const l1Heading = l1Doc ? extractLeadingHeading(l1Doc.content) : null;
-  const prevL1Bytes = byteLength(
-    renderMemoryDocument(
-      workingEntries.filter(
-        (entry) =>
-          entry.tier === "hot" &&
-          entry.kind === "profile" &&
-          entry.documentPath === MEMORY_INDEX_PATH,
+  const headingByPath = new Map<string, string | null>();
+  const nonDerivedPaths = new Set<string>([MEMORY_INDEX_PATH]);
+  for (const doc of existingDocs) {
+    if (doc.path !== MEMORY_LOG_PATH && doc.path !== MEMORY_ARCHIVE_PATH) {
+      nonDerivedPaths.add(doc.path);
+      headingByPath.set(doc.path, extractLeadingHeading(doc.content));
+    }
+  }
+  for (const entry of workingEntries) {
+    if (
+      entry.kind === "profile" &&
+      entry.documentPath !== MEMORY_LOG_PATH &&
+      entry.documentPath !== MEMORY_ARCHIVE_PATH
+    ) {
+      nonDerivedPaths.add(entry.documentPath);
+    }
+  }
+  const prevBytesByPath = new Map<string, number>();
+  for (const path of nonDerivedPaths) {
+    prevBytesByPath.set(
+      path,
+      byteLength(
+        renderMemoryDocument(
+          workingEntries.filter(
+            (entry) =>
+              entry.tier === "hot" && entry.kind === "profile" && entry.documentPath === path,
+          ),
+          { path, heading: headingByPath.get(path) ?? null },
+        ),
       ),
-      { path: MEMORY_INDEX_PATH, heading: l1Heading },
-    ),
-  );
+    );
+  }
 
   const shortIds = await createShortIdAllocator(tx, options.spaceId, options.scope, targetBotId);
   const workingSeenIds = normalizeSeenSet(options.seenEntryIds);
@@ -138,7 +157,15 @@ export async function applyEntriesInTx(
           normalizedEntryKey(entry) === key,
       );
       if (duplicate) {
-        if (duplicate.tier === "cold" && (!expiresAt || expiresAt >= endedBefore)) {
+        const canPromoteDuplicate =
+          duplicate.tier === "cold" &&
+          (!expiresAt || expiresAt >= endedBefore) &&
+          !(
+            options.scope === "user" &&
+            duplicate.authorBotId !== null &&
+            duplicate.authorBotId !== options.botId
+          );
+        if (canPromoteDuplicate) {
           duplicate.tier = "hot";
           duplicate.savedDate = options.today;
           promotedExistingIds.add(duplicate.id);
@@ -336,6 +363,34 @@ export async function applyEntriesInTx(
     }
   }
 
+  const dirtyNonDerivedPaths = [...dirtyPaths].filter(
+    (path) => path !== MEMORY_LOG_PATH && path !== MEMORY_ARCHIVE_PATH,
+  );
+  if (dirtyNonDerivedPaths.length > 0) {
+    const simulatedActive = workingEntries.filter(
+      (entry) =>
+        entry.supersededById === null &&
+        entry.tier !== "archived" &&
+        !(entry.expiresAt && entry.expiresAt < endedBefore),
+    );
+    for (const docPath of dirtyNonDerivedPaths) {
+      const prevBytes = prevBytesByPath.get(docPath) ?? 0;
+      const effectiveCap = Math.max(maxL1Bytes, prevBytes);
+      const simulatedOverflow = selectL1OverflowDemotions(simulatedActive, {
+        documentPath: docPath,
+        maxBytes: maxL1Bytes,
+        prevBytes,
+        heading: headingByPath.get(docPath) ?? null,
+      });
+      if (simulatedOverflow.bytes > effectiveCap) {
+        return {
+          ok: false,
+          error: `${docPath} critical entries exceed the ${effectiveCap}-byte hot memory limit; remove, merge, or lower the importance of entries in the same remember call. Nothing was saved.`,
+        };
+      }
+    }
+  }
+
   if (stagedRemovals.length > 0) {
     await deleteEntriesWithAncestors(
       tx,
@@ -457,21 +512,24 @@ export async function applyEntriesInTx(
     }
   }
 
-  const l1Overflow = selectL1OverflowDemotions(activeEntries, {
-    maxBytes: maxL1Bytes,
-    prevBytes: prevL1Bytes,
-    heading: l1Heading,
-  });
-  if (l1Overflow.demoted.length > 0) {
-    await tx.memoryEntry.updateMany({
-      where: { id: { in: l1Overflow.demoted.map((entry) => entry.id) } },
-      data: { tier: "cold" },
+  for (const docPath of dirtyNonDerivedPaths) {
+    const l1Overflow = selectL1OverflowDemotions(activeEntries, {
+      documentPath: docPath,
+      maxBytes: maxL1Bytes,
+      prevBytes: prevBytesByPath.get(docPath) ?? 0,
+      heading: headingByPath.get(docPath) ?? null,
     });
-    for (const entry of l1Overflow.demoted) {
-      entry.tier = "cold";
-      demotedRecords.push(entry);
-      dirtyPaths.add(MEMORY_INDEX_PATH);
-      dirtyPaths.add(MEMORY_ARCHIVE_PATH);
+    if (l1Overflow.demoted.length > 0) {
+      await tx.memoryEntry.updateMany({
+        where: { id: { in: l1Overflow.demoted.map((entry) => entry.id) } },
+        data: { tier: "cold" },
+      });
+      for (const entry of l1Overflow.demoted) {
+        entry.tier = "cold";
+        demotedRecords.push(entry);
+        dirtyPaths.add(docPath);
+        dirtyPaths.add(MEMORY_ARCHIVE_PATH);
+      }
     }
   }
 

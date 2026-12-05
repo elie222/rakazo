@@ -5,6 +5,7 @@ import {
   HISTORY_SEARCH_KINDS,
   HISTORY_SEARCH_MAX_RESULTS,
 } from "@rakazo/contracts";
+import { normalizeMemoryLine } from "@rakazo/memory";
 import { z } from "zod";
 
 export const SearchMemoryInputSchema = z.object({
@@ -13,12 +14,7 @@ export const SearchMemoryInputSchema = z.object({
     .string()
     .trim()
     .max(120)
-    .transform((value) =>
-      value
-        .replace(/[\r\n]+/g, " ")
-        .replace(/\s+/g, " ")
-        .trim(),
-    )
+    .transform((value) => normalizeMemoryLine(value))
     .optional()
     .describe("Topic from Cold memory for full-topic recall."),
   scope: z

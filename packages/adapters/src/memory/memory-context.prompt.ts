@@ -3,7 +3,7 @@ import { MEMORY_INDEX_PATH, MEMORY_LOG_PATH } from "@rakazo/contracts";
 import { byteLength, escapePromptData, truncateUtf8 } from "@rakazo/core";
 import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import type { ColdTopicSummary, MemoryEntryRecord, PromptMemorySnapshot } from "@rakazo/memory";
-import { BOT_L2_MAX_BYTES, IMPORTANCE_VALUES } from "@rakazo/memory";
+import { BOT_L2_MAX_BYTES, IMPORTANCE_VALUES, normalizeMemoryLine } from "@rakazo/memory";
 
 /**
  * How much durable memory a prompt carries before the rest is left out: 32 KB, or four times what
@@ -159,22 +159,15 @@ function memoryTimestamp(updatedAt: string | undefined): number {
   return Number.isFinite(timestamp) ? timestamp : 0;
 }
 
-function sanitizePromptLine(text: string): string {
-  return text
-    .replace(/[\r\n]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 /** Formats one structured memory entry as `[shortId] (Topic) Content [critical] (saved ...)`. */
 export function formatPromptMemoryEntry(entry: MemoryEntryRecord): string {
-  const topic = escapePromptData(sanitizePromptLine(entry.topic) || "General");
-  const content = escapePromptData(sanitizePromptLine(entry.content));
+  const topic = escapePromptData(normalizeMemoryLine(entry.topic) || "General");
+  const content = escapePromptData(normalizeMemoryLine(entry.content));
   const importanceTag = entry.importance >= IMPORTANCE_VALUES.critical ? " [critical]" : "";
   const endPart = entry.expiresAt
     ? `ends ${entry.expiresAt}`
     : entry.endsWhen
-      ? `ends when ${escapePromptData(sanitizePromptLine(entry.endsWhen.replace(/^when\s+/i, "")))}`
+      ? `ends when ${escapePromptData(normalizeMemoryLine(entry.endsWhen.replace(/^when\s+/i, "")))}`
       : "";
   const stamp =
     entry.savedDate && endPart
@@ -194,7 +187,7 @@ function renderColdTopicDirectoryBlock(
   if (totalColdCount <= 0 || coldTopics.length === 0) return undefined;
   const noun = totalColdCount === 1 ? "entry" : "entries";
   const lines = coldTopics.map(
-    (item) => `- ${escapePromptData(sanitizePromptLine(item.topic) || "General")} (${item.count})`,
+    (item) => `- ${escapePromptData(normalizeMemoryLine(item.topic) || "General")} (${item.count})`,
   );
   return [
     `Cold memory (${totalColdCount} ${noun}, use search_memory only when hot memory is not enough):`,

@@ -336,19 +336,6 @@ export const memoryTools: ToolHandlers = {
       limit: parsed.data.limit,
     });
 
-    ctx.state.seenMemoryEntryIds ??= new Set();
-    const hitIds: string[] = [];
-    for (const hit of response.hits) {
-      ctx.state.seenMemoryEntryIds.add(hit.entry.id);
-      hitIds.push(hit.entry.id);
-    }
-    if (hitIds.length > 0) {
-      void bestEffort(
-        "record memory hits",
-        memoryEntries.recordHits(hitIds, deps.now?.() ?? new Date()),
-      );
-    }
-
     const payload = {
       hits: response.hits.map((hit) => ({
         id: hit.entry.shortId,
@@ -366,9 +353,26 @@ export const memoryTools: ToolHandlers = {
       coldTopics: response.coldTopics,
       totalColdCount: response.totalColdCount,
     };
-    return call.finish(
-      ctx.secrets?.length ? redactConnectorPayload(payload, ctx.secrets) : payload,
-    );
+    const finalPayload = (
+      ctx.secrets?.length ? redactConnectorPayload(payload, ctx.secrets) : payload
+    ) as typeof payload;
+
+    ctx.state.seenMemoryEntryIds ??= new Set();
+    const visibleHitIds: string[] = [];
+    for (const [index, hit] of response.hits.entries()) {
+      // Do not mark hits as seen when redaction hid or masked part of their content from the bot.
+      if (finalPayload.hits[index]?.content !== hit.entry.content) continue;
+      ctx.state.seenMemoryEntryIds.add(hit.entry.id);
+      visibleHitIds.push(hit.entry.id);
+    }
+    if (visibleHitIds.length > 0) {
+      void bestEffort(
+        "record memory hits",
+        memoryEntries.recordHits(visibleHitIds, deps.now?.() ?? new Date()),
+      );
+    }
+
+    return call.finish(finalPayload);
   },
   async delete_shared_memory(ctx, call) {
     const { deps, context } = ctx;

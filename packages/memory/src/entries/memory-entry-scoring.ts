@@ -135,14 +135,20 @@ export interface L1OverflowResult {
 }
 
 /**
- * Enforces L1 (`profile`, `MEMORY.md`) net-overflow demotion for a single scope (`bot` or `user`).
- * Protects `critical` (95) entries from ordinary eviction and allows shrinks on legacy docs
- * already above `maxBytes` when `prevBytes` is provided.
+ * Enforces L1 (`profile`, `MEMORY.md` or another non-derived doc) net-overflow demotion for a
+ * single scope (`bot` or `user`). Protects `critical` (95) entries from ordinary eviction and
+ * preserves shrinks on legacy docs already above `maxBytes` when `prevBytes` is provided.
  */
 export function selectL1OverflowDemotions(
   entries: readonly MemoryEntryRecord[],
-  options: { maxBytes?: number; prevBytes?: number; heading?: string | null } = {},
+  options: {
+    documentPath?: string;
+    maxBytes?: number;
+    prevBytes?: number;
+    heading?: string | null;
+  } = {},
 ): L1OverflowResult {
+  const documentPath = options.documentPath ?? MEMORY_INDEX_PATH;
   const maxBytes = options.maxBytes ?? botMemoryMaxBytes();
   const effectiveCap = Math.max(maxBytes, options.prevBytes ?? 0);
 
@@ -151,7 +157,7 @@ export function selectL1OverflowDemotions(
       (entry) =>
         entry.tier === "hot" &&
         entry.kind === "profile" &&
-        entry.documentPath === MEMORY_INDEX_PATH &&
+        entry.documentPath === documentPath &&
         entry.supersededById === null,
     )
     .sort(comparePromptOrder);
@@ -159,7 +165,7 @@ export function selectL1OverflowDemotions(
   const measure = (list: readonly MemoryEntryRecord[]) =>
     byteLength(
       renderMemoryDocument(list, {
-        path: MEMORY_INDEX_PATH,
+        path: documentPath,
         heading: options.heading,
       }),
     );

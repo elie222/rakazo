@@ -4,14 +4,24 @@ const SAVED_STAMP = /\s*\(saved (\d{4}-\d{2}-\d{2})(?:,\s*ends\s+(.+))?\)$/;
 const ENDS_ONLY_STAMP = /\s*\(ends\s+(.+)\)$/;
 const HEADING_H1 = /^#\s+(.+)$/;
 const HEADING_H2 = /^##\s+(.+)$/;
+const HEADING_SUB = /^#{3,6}\s+(.+)$/;
 const ANY_HEADING = /^#{1,6}\s+/;
 
 export const DEFAULT_MEMORY_TOPIC = "General";
 
+/** Collapses line breaks and repeated whitespace into a single trimmed line. */
+export function normalizeMemoryLine(value?: string | null): string {
+  return (value ?? "")
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /** Collapses line breaks and repeated whitespace in a topic label, defaulting blank to `"General"`. */
-export function normalizeMemoryTopic(topic?: string | null): string {
-  const cleaned = (topic ?? "").replace(/\s+/g, " ").trim();
-  return cleaned || DEFAULT_MEMORY_TOPIC;
+export function normalizeMemoryTopic(topic?: string | null, maxLength = 80): string {
+  const cleaned = normalizeMemoryLine(topic);
+  if (!cleaned) return DEFAULT_MEMORY_TOPIC;
+  return cleaned.length > maxLength ? cleaned.slice(0, maxLength).trimEnd() : cleaned;
 }
 
 export interface ParsedEntryLine {
@@ -129,22 +139,37 @@ export function parseMemoryDocument(
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
   const defaultTopic = options.defaultTopic?.trim() || DEFAULT_MEMORY_TOPIC;
   let heading: string | null = null;
+  let parentTopic: string | null = null;
   let currentTopic = defaultTopic;
   const entries: ParsedMemoryEntry[] = [];
 
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed) continue;
-    if (HEADING_H1.test(trimmed)) {
-      if (heading === null && entries.length === 0) heading = trimmed;
+    const h1 = HEADING_H1.exec(trimmed);
+    if (h1) {
+      if (heading === null && entries.length === 0) {
+        heading = trimmed;
+      } else {
+        parentTopic = normalizeMemoryTopic(h1[1]);
+        currentTopic = parentTopic;
+      }
       continue;
     }
     const h2 = HEADING_H2.exec(trimmed);
     if (h2) {
-      currentTopic = normalizeMemoryTopic(h2[1]);
+      parentTopic = normalizeMemoryTopic(h2[1]);
+      currentTopic = parentTopic;
       continue;
     }
-    if (ANY_HEADING.test(trimmed)) continue;
+    const hSub = HEADING_SUB.exec(trimmed);
+    if (hSub) {
+      const sub = normalizeMemoryLine(hSub[1]);
+      if (sub) {
+        currentTopic = normalizeMemoryTopic(parentTopic ? `${parentTopic} / ${sub}` : sub);
+      }
+      continue;
+    }
     const parsed = parseEntryLine(trimmed);
     if (!parsed) continue;
     entries.push({
