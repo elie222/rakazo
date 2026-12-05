@@ -1,4 +1,5 @@
-import type { Route } from "@playwright/test";
+import { createHash } from "node:crypto";
+import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { McpServer } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
@@ -8,8 +9,85 @@ import {
   chooseOption,
   completeOnboarding,
   openIntegrationsAdd,
+  openUserSettings,
   signup,
 } from "../helpers/helpers";
+
+async function mcpClientConsentUrl(
+  page: Page,
+  issuer: string,
+  redirectUri = "https://client.example.test/callback",
+) {
+  await page.route(`${redirectUri}**`, (route) => route.fulfill({ body: "Returned to client" }));
+  const registration = await page.request.post("/api/auth/oauth2/register", {
+    data: { redirect_uris: [redirectUri], token_endpoint_auth_method: "none" },
+  });
+  expect(registration.status()).toBe(201);
+  const { client_id: clientId } = (await registration.json()) as { client_id: string };
+  const request = new URL("/api/auth/oauth2/authorize", issuer);
+  request.search = new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    code_challenge: createHash("sha256").update("v".repeat(43)).digest("base64url"),
+    code_challenge_method: "S256",
+    scope: "mcp:use",
+    resource: `${issuer}/api/mcp`,
+    state: "test-state",
+  }).toString();
+  const authorization = await page.request.get(request.href, {
+    headers: { accept: "text/html" },
+    maxRedirects: 0,
+  });
+  expect(authorization.status()).toBe(302);
+  return authorization.headers().location!;
+}
+
+test("shows the account and permissions before an MCP client gets access", async ({
+  page,
+}, testInfo) => {
+  const email = `mcp-consent-${Date.now()}@example.test`;
+  const password = "password12";
+  const issuer = new URL(testInfo.project.use.baseURL!).origin;
+  const callbackOrigin = "http://127.0.0.1:45451";
+  const consent = await mcpClientConsentUrl(page, issuer, `${callbackOrigin}/callback`);
+
+  await signup(page, email, password, "MCP Tester");
+  await page.goto(consent);
+  await expect(page.getByRole("heading", { name: "Connect an MCP client" })).toBeVisible();
+  await expect(page.getByText("127.0.0.1:45451", { exact: false })).toBeVisible();
+  await expect(page.getByText(email, { exact: true })).toBeVisible();
+  await captureScreenshot(page, testInfo, "mcp-client-consent");
+  await page.getByRole("button", { name: "Deny" }).click();
+  await page.waitForURL(
+    (url) =>
+      url.origin === callbackOrigin &&
+      url.searchParams.get("error") === "access_denied" &&
+      url.searchParams.get("state") === "test-state",
+  );
+});
+
+test("disconnects a signed-in MCP client in account settings", async ({ page }, testInfo) => {
+  const issuer = new URL(testInfo.project.use.baseURL!).origin;
+  const consent = await mcpClientConsentUrl(page, issuer);
+  await signup(page, `mcp-disconnect-${Date.now()}@example.test`, "password12", "MCP Tester");
+  await completeOnboarding(page);
+  await page.goto(consent);
+  await page.getByRole("button", { name: "Allow access", exact: true }).click();
+  await page.waitForURL(
+    (url) => url.origin === "https://client.example.test" && url.searchParams.has("code"),
+  );
+  await page.goto(`${issuer}/app`);
+
+  const settings = await openUserSettings(page);
+  const disconnect = settings.getByRole("button", { name: "Disconnect client.example.test" });
+  await disconnect.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "mcp-client-access");
+  await disconnect.click();
+  const dialog = page.getByRole("alertdialog", { name: "Disconnect client.example.test?" });
+  await dialog.getByRole("button", { name: "Disconnect", exact: true }).click();
+  await expect(disconnect).toHaveCount(0);
+});
 
 test("connects an MCP server through the OAuth popup callback", async ({ page }, testInfo) => {
   const stamp = Date.now();
@@ -202,6 +280,56 @@ test("adds an MCP server with a pre-registered OAuth client", async ({ page }, t
   await page.getByText("Advanced", { exact: true }).click();
   await expect(page.getByLabel("OAuth client ID (optional)")).toHaveValue("");
   await expect(page.getByLabel("OAuth client secret (optional)")).toHaveValue("");
+});
+
+test("prefills the stored OAuth client ID when editing an MCP server", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `mcp-oauth-edit-${Date.now()}@rakazo.test`, "password12", "MCP OAuth");
+  await completeOnboarding(page);
+
+  const clientId = "client-1.apps.example.test";
+  const server: McpServer = {
+    id: "mcp-oauth-edit-server",
+    spaceId: "mcp-oauth-workspace",
+    slug: "notes",
+    name: "Notes MCP",
+    description: "",
+    transport: "streamable_http",
+    endpoint: "https://mcp.notes.test/mcp",
+    command: null,
+    hasArgs: false,
+    envKeys: [],
+    fileKeys: [],
+    headerKeys: [],
+    hasSecret: true,
+    oauthStatus: "none",
+    oauthClientId: clientId,
+    oauthAuthorizationServer: null,
+    enabled: true,
+    verbatimResults: false,
+    revision: 1,
+    health: { status: "unknown", message: null, toolCount: null, checkedAt: null },
+    createdAt: "2026-08-24T00:00:00.000Z",
+    updatedAt: "2026-08-24T00:00:00.000Z",
+  };
+  await page
+    .context()
+    .route("**/rpc/mcp/servers/list", (route) => route.fulfill({ json: { json: [server] } }));
+  await page
+    .context()
+    .route("**/rpc/mcp/assignments/all", (route) => route.fulfill({ json: { json: [] } }));
+
+  await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  await openIntegrationsAdd(page, "Manage MCP servers");
+  const dialog = page.getByRole("dialog", { name: "MCP servers", exact: true });
+  await dialog.getByRole("button", { name: "Actions for Notes MCP", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+  await dialog.getByText("Advanced", { exact: true }).click();
+  const clientIdInput = dialog.getByLabel("OAuth client ID (optional)", { exact: true });
+  await expect(clientIdInput).toHaveValue(clientId);
+  await clientIdInput.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "mcp-oauth-client-edit-prefilled");
 });
 
 test("adds a custom MCP server and signs it in with OAuth", async ({ page }, testInfo) => {

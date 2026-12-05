@@ -94,6 +94,7 @@ function mount(saved: DesktopSetup | null, locale = ENGLISH, platform = "linux")
 
   const bridge: RakazoSetup = {
     platform,
+    thisComputer: true,
     locale,
     state: () => {
       const call = deferred<DesktopSetupState>();

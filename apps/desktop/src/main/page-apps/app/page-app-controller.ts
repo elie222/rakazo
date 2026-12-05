@@ -49,7 +49,7 @@ export type PageAppHost = {
  * key in a closure, so a page can report no click or key the person did not make.
  */
 function gestureGuard(key: string): string {
-  return `<script>(() => { const up = parent, key = ${JSON.stringify(key).replace(/</g, "\\u003c")}; document.currentScript.remove(); const apply = Reflect.apply, repeat = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "repeat").get; const tell = () => up.postMessage({ type: "rakazo-page:gesture", key }, "*"); addEventListener("pointerup", (event) => { if (event.isTrusted) tell(); }, true); addEventListener("keydown", (event) => { if (event.isTrusted && !apply(repeat, event, [])) tell(); }, true); })();</script>`;
+  return `<script>(() => { const up = parent, key = ${JSON.stringify(key).replace(/</g, "\\u003c")}; document.currentScript.remove(); const apply = Reflect.apply, repeat = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "repeat").get; const tell = () => up.postMessage({ type: "rakazo-page:gesture", key }, "*"); addEventListener("pointerup", (event) => { if (event.isTrusted) tell(); }, true); addEventListener("keydown", (event) => { if (event.isTrusted && !apply(repeat, event, [])) tell(); }, true); addEventListener("click", (event) => { const link = event.isTrusted && !event.defaultPrevented && event.target instanceof Element ? event.target.closest("a[href]") : null; if (!link) return; const href = link.getAttribute("href"); if (href.startsWith("#")) { event.preventDefault(); try { document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView(); } catch {} } else if (/^https?:\\/\\//i.test(href) || /^mailto:/i.test(href)) { event.preventDefault(); up.postMessage({ type: "rakazo-page:open-link", url: link.href }, "*"); } }); })();</script>`;
 }
 
 /** JSON with object keys sorted, since the database keeps its own key order. */
@@ -286,7 +286,10 @@ export function createPageAppController(api: PageAppApi, host: PageAppHost) {
       }
       return pageAskAnswer(id, null);
     } catch (error) {
-      fail(error);
+      // Only the question failed, for instance because the bot was archived: the page stays and
+      // hears that there is no answer.
+      if (isRemoved(error)) fail(error);
+      else getLogger().warn("page app question failed", { error });
       return pageAskAnswer(id, null);
     } finally {
       asks -= 1;

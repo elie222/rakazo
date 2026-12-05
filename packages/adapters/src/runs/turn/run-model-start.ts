@@ -7,6 +7,7 @@ import { memberHasModelAccess } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { HostedModelCreditsRequiredError } from "../../models/credits/model-credit-observer.js";
 import type { SavedDeploymentModel } from "../../models/deployment-model.js";
+import { withoutDeclinedModels } from "../../models/model-ai-recipient.js";
 import type { DeploymentModelDefaults } from "../../models/model-roles.js";
 import {
   effectiveModelRole,
@@ -37,13 +38,12 @@ export function runModelBackups(
     (backupChoices ??=
       scripted || organizationPrimary
         ? Promise.resolve([])
-        : effectiveModelRole(deps.prisma, run, "main", defaults).then(
-            (role) => role.backups,
-            (error: unknown) => {
+        : effectiveModelRole(deps.prisma, run, "main", defaults)
+            .then((role) => withoutDeclinedModels(deps, run, role.backups))
+            .catch((error: unknown) => {
               getLogger().warn("Backup models could not be loaded", { runId: run.id, error });
               return [];
-            },
-          ));
+            }));
   // Backups that could not start here are not offered again once the model runs.
   const unavailable = new Set<ModelRoleChoice>();
   // A main model with no connection, or whose provider refused its sign-in, runs on the

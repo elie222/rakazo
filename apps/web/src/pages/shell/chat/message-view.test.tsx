@@ -23,6 +23,7 @@ vi.mock("@lingui/core/macro", () => ({
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
   useLingui: () => ({
+    i18n: { locale: "en" },
     t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
   }),
 }));
@@ -31,6 +32,14 @@ let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // The product card row measures itself to place its arrows.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   window.matchMedia ??= ((query: string) => ({
     matches: false,
     media: query,
@@ -234,12 +243,15 @@ it("keeps an edit made after a save when the saved status arrives late", async (
       />,
     );
   act(() => render(draft));
-  const card = container.querySelector('[data-testid="skill-draft-card"]')!;
-  const button = () => card.querySelector("button")!;
+  const card = () => container.querySelector('[data-testid="skill-draft-card"]')!;
+  const button = () =>
+    [...card().querySelectorAll("button")].find((b) => /^Save/.test(b.textContent ?? ""))!;
   await act(async () => button().click());
   expect(button().textContent).toBe("Saved");
 
-  const input = card.querySelector("input")!;
+  const edit = () => [...card().querySelectorAll("button")].find((b) => b.textContent === "Edit")!;
+  act(() => edit().click());
+  let input = card().querySelector("input")!;
   const type = (value: string) =>
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
@@ -249,11 +261,14 @@ it("keeps an edit made after a save when the saved status arrives late", async (
   act(() => render({ ...draft, status: "saved" }));
 
   expect(input.value).toBe("Edited");
-  expect(button().textContent).toBe("Save");
+  expect(button().textContent).toBe("Save skill");
 
-  // A different skill always loads its own fields.
+  // A different skill loads its own fields and opens as its summary, not in the editor.
   act(() => render({ ...draft, skillId: "other", name: "Other" }));
-  expect(card.querySelector("input")!.value).toBe("Other");
+  expect(card().querySelector("input")).toBeNull();
+  act(() => edit().click());
+  input = card().querySelector("input")!;
+  expect(input.value).toBe("Other");
 
   // A second save is not undone when the first save's status arrives after it.
   await act(async () => button().click());
@@ -342,9 +357,17 @@ async function openMore() {
   await act(async () => trigger?.click());
 }
 
-it("reads the message aloud from its menu", async () => {
+it.each<ThreadMessage["blocks"]>([
+  [{ kind: "text", text: "Hello" }],
+  [
+    {
+      kind: "products",
+      items: [{ title: "Kettle", price: "$32", images: ["https://images.example.test/photo.png"] }],
+    },
+  ],
+])("reads the message aloud from its menu (%j)", async (...blocks) => {
   const onSpeak = vi.fn();
-  renderView("bot", [{ kind: "text", text: "Hello" }], { onSpeak, voiceReady: true });
+  renderView("bot", blocks, { onSpeak, voiceReady: true });
   await openMore();
   await act(async () => readAloudItem()?.click());
   expect(onSpeak).toHaveBeenCalledTimes(1);

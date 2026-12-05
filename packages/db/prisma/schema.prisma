@@ -21,10 +21,29 @@ model AiDataConsent {
   @@map("ai_data_consents")
 }
 
+model AiDataDecline {
+  userId String
+  spaceId String
+  recipientKey String
+  version String
+  declinedAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  spaceMember SpaceMember @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade)
+
+  @@id([userId, spaceId, recipientKey])
+  @@map("ai_data_declines")
+}
+
 model User {
+  oauthClients OauthClient[]
+  oauthRefreshTokens OauthRefreshToken[]
+  oauthAccessTokens OauthAccessToken[]
+  oauthConsents OauthConsent[]
   meetingSessions MeetingSession[]
   nativeCalendarRequests NativeCalendarRequest[]
   aiDataConsents AiDataConsent[]
+  aiDataDeclines AiDataDecline[]
   pages          Page[]
   pageGrants PageGrant[]
   pageComments PageComment[]
@@ -65,11 +84,17 @@ model User {
   /// When an organization this person owns was given free own-key days; uses up only that
   /// trial, and survives the organization the days belonged to.
   byokTrialUsedAt             DateTime?
+  /// When an organization this person owns was given the one-time model credit; survives the
+  /// organization, so its owner never gets a second one.
+  modelCreditGrantedAt        DateTime?
   /// The organization whose open checkout session holds this owner's one own-key trial,
   /// and until when that hold lasts. Null once the session is paid, expired, or cancelled.
   byokTrialCheckoutOrganizationId String?
   byokTrialCheckoutExpiresAt      DateTime?
   deactivatedAt               DateTime?
+  /// The size this person's bots' computers start at, unless a Space sets its own. Null is
+  /// Standard.
+  computerSize                String?
   /// Operator-set recorded hosted model usage ceiling, including pending reservations.
   modelCreditCapMicros        BigInt?
   botEmailDailyLimit          Int                          @default(10)
@@ -141,6 +166,8 @@ model SignupSurvey {
 }
 
 model Session {
+  oauthRefreshTokens OauthRefreshToken[]
+  oauthAccessTokens OauthAccessToken[]
   id                   String   @id
   expiresAt            DateTime
   token                String
@@ -237,6 +264,7 @@ model UserDevice {
   user        User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   name        String
   platform    String
+  kind        String                 @default("computer")
   tokenHash   String                 @unique
   sessionId   String?
   createdAt   DateTime               @default(now())
@@ -244,6 +272,8 @@ model UserDevice {
   revokedAt   DateTime?
   revokedBy   String?
   connections UserDeviceConnection[]
+  grants      DeviceGrant[]
+  invocations DeviceInvocation[]
 
   @@index([userId, revokedAt])
   @@map("user_devices")
@@ -311,6 +341,189 @@ model Passkey {
   @@unique([credentialID])
   @@index([userId])
   @@map("passkey")
+}
+
+// OAuth authorization-server records, stored by the auth library.
+model OauthClient {
+  oauthClientResources OauthClientResource[]
+  oauthRefreshTokens OauthRefreshToken[]
+  oauthAccessTokens OauthAccessToken[]
+  oauthConsents OauthConsent[]
+  id String @id
+  clientId String @unique
+  clientSecret String?
+  clientDiscoveryId String?
+  disabled Boolean? @default(false)
+  skipConsent Boolean?
+  enableEndSession Boolean?
+  subjectType String?
+  scopes String[] @default([])
+  clientCredentialsScopes String[] @default([])
+  userId String?
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime?
+  updatedAt DateTime?
+  name String?
+  uri String?
+  icon String?
+  contacts String[] @default([])
+  tos String?
+  policy String?
+  softwareId String?
+  softwareVersion String?
+  softwareStatement String?
+  redirectUris String[] @default([])
+  postLogoutRedirectUris String[] @default([])
+  backchannelLogoutUri String?
+  backchannelLogoutSessionRequired Boolean?
+  tokenEndpointAuthMethod String?
+  applicationType String?
+  jwks String?
+  jwksUri String?
+  grantTypes String[] @default([])
+  responseTypes String[] @default([])
+  requirePKCE Boolean?
+  dpopBoundAccessTokens Boolean? @default(false)
+  referenceId String?
+  metadata Json?
+
+  @@index([userId])
+  @@index([createdAt])
+  @@map("oauthClient")
+}
+
+model OauthResource {
+  oauthClientResources OauthClientResource[]
+  id String @id
+  identifier String @unique
+  name String
+  accessTokenTtl Int?
+  refreshTokenTtl Int?
+  signingAlgorithm String?
+  signingKeyId String?
+  allowedScopes String[] @default([])
+  customClaims Json?
+  dpopBoundAccessTokensRequired Boolean? @default(false)
+  disabled Boolean? @default(false)
+  createdAt DateTime?
+  updatedAt DateTime?
+  policyVersion Int? @default(1)
+  metadata Json?
+
+  @@map("oauthResource")
+}
+
+model OauthClientResource {
+  id String @id
+  clientId String
+  client OauthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  resourceId String
+  resource OauthResource @relation(fields: [resourceId], references: [identifier], onDelete: Cascade)
+  metadata Json?
+  createdAt DateTime?
+
+  @@index([clientId])
+  @@index([resourceId])
+  @@unique([clientId, resourceId])
+  @@map("oauthClientResource")
+}
+
+model OauthRefreshToken {
+  oauthAccessTokens OauthAccessToken[]
+  id String @id
+  token String @unique
+  clientId String
+  client OauthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  sessionId String?
+  session Session? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  referenceId String?
+  authorizationCodeId String?
+  resources String[] @default([])
+  requestedUserInfoClaims String[] @default([])
+  expiresAt DateTime
+  createdAt DateTime
+  revoked DateTime?
+  rotatedAt DateTime?
+  rotationReplayResponse String?
+  rotationReplayExpiresAt DateTime?
+  authTime DateTime?
+  confirmation Json?
+  scopes String[] @default([])
+
+  @@index([clientId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([authorizationCodeId])
+  @@map("oauthRefreshToken")
+}
+
+model OauthAccessToken {
+  id String @id
+  token String @unique
+  clientId String
+  client OauthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  sessionId String?
+  session Session? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  userId String?
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  referenceId String?
+  authorizationCodeId String?
+  resources String[] @default([])
+  requestedUserInfoClaims String[] @default([])
+  refreshId String?
+  refresh OauthRefreshToken? @relation(fields: [refreshId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime
+  revoked DateTime?
+  confirmation Json?
+  scopes String[] @default([])
+
+  @@index([clientId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([authorizationCodeId])
+  @@index([refreshId])
+  @@map("oauthAccessToken")
+}
+
+model OauthConsent {
+  id String @id
+  clientId String
+  client OauthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  userId String?
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  referenceId String?
+  resources String[] @default([])
+  requestedUserInfoClaims String[] @default([])
+  scopes String[] @default([])
+  createdAt DateTime
+  updatedAt DateTime
+
+  @@index([clientId])
+  @@index([userId])
+  @@index([clientId, userId])
+  @@map("oauthConsent")
+}
+
+model OauthClientAssertion {
+  id String @id
+  expiresAt DateTime
+
+  @@map("oauthClientAssertion")
+}
+
+model Jwks {
+  id String @id
+  publicKey String
+  privateKey String
+  createdAt DateTime
+  expiresAt DateTime?
+  alg String?
+  crv String?
+
+  @@map("jwks")
 }
 
 /// Better Auth API keys, which let scripts and other agents use the account's bots. `key` holds
@@ -670,6 +883,9 @@ model PluginSubmission {
   website      String?
   logo         String?
   claim        String?
+  pageSubmissionId String?
+  integrationClaim PluginSubmission? @relation("PluginPageClaim", fields: [pageSubmissionId], references: [id], onDelete: SetNull)
+  relatedPlugins PluginSubmission[] @relation("PluginPageClaim")
   confirmToken     String?   @unique
   confirmExpiresAt DateTime?
   source       String?
@@ -687,6 +903,8 @@ model PluginSubmission {
   @@index([status, createdAt])
   @@index([source])
   @@index([claim, status])
+  @@index([email])
+  @@index([pageSubmissionId])
   @@map("plugin_submissions")
 }
 
@@ -741,6 +959,7 @@ model Space {
   meetingSessions MeetingSession[]
   meetingAllowanceUses MeetingAllowanceUse[]
   aiDataConsents              AiDataConsent[]
+  aiDataDeclines              AiDataDecline[]
   id                          String                       @id
   organizationId              String
   organization                Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -754,6 +973,10 @@ model Space {
   /// The attempt holding the claim: every account deletion attempt shares one `deletionClaimId`,
   /// so its rollback and handover touch only rows still carrying its own attempt id.
   deletionAttemptId           String?
+  /// Set while an operator has paused the Space: nothing in it runs and its members are refused.
+  pausedAt                    DateTime?
+  /// The size this Space's computers start at, over their owners' own size. Null follows them.
+  computerSize                String?
   memberships                 SpaceMember[]
   invites                     SpaceInvite[]
   bots                        Bot[]
@@ -844,6 +1067,7 @@ model SpaceMember {
   modelPreferences SpaceModelPreference[]
   voicePreferences SpaceVoicePreference[]
   aiDataConsents AiDataConsent[]
+  aiDataDeclines AiDataDecline[]
   modelRoleChoices SpaceModelRoleChoice[]
   settingOverrides SpaceSettingOverride[]
   threadReads      ThreadRead[]
@@ -894,6 +1118,7 @@ model DeploymentSettings {
   id                              String   @id @default("default")
   /// Deprecated: retained for rolling-release compatibility; never authorizes app users.
   ownerUserId                     String?
+  firstAccountCreatedAt           DateTime?
   defaultModelProvider            String?
   defaultModelId                  String?
   deploymentModelProvider         String?
@@ -983,6 +1208,7 @@ model UserModelCredential {
   roleChoices SpaceModelRoleChoice[]
   userPreferences UserModelPreference[]
   userRoleChoices UserModelRoleChoice[]
+  bots        Bot[]
 
   @@unique([id, userId])
   @@index([userId, provider, updatedAt])
@@ -1110,6 +1336,9 @@ model Bot {
   autoSpeak         Boolean           @default(false)
   modelProvider     String?
   modelId           String?
+  /// The connection the bot's model prefers, used when the member running it owns that connection.
+  modelCredentialId String?
+  modelCredential   UserModelCredential? @relation(fields: [modelCredentialId], references: [id], onDelete: SetNull)
   thinkingLevel     String?
   disabledBuiltinTools String[] @default([])
   webhookSecretId   String?
@@ -1148,6 +1377,7 @@ model Bot {
   @@index([sectionId])
   @@index([computerId])
   @@index([parentBotId])
+  @@index([modelCredentialId])
   @@map("bots")
   messagingInstallations MessagingInstallation[]
   messagingInstallSessions MessagingInstallSession[]
@@ -1287,6 +1517,8 @@ model Message {
   authorUserId     String?
   replyToMessageId String?
   replyQuote       String?
+  /// The passages a reply picked, each with its comment (ReplyQuotesSchema); the first is also in replyQuote.
+  replyQuotes      Json?
   replyTo          Message?  @relation("MessageReplies", fields: [replyToMessageId], references: [id], onDelete: SetNull)
   replies          Message[] @relation("MessageReplies")
   runId            String?
@@ -1300,6 +1532,7 @@ model Message {
   sourceRuns            Run[]             @relation("RunSourceMessage")
   externalTranscriptFor  ExternalMessage?
   steeringMessages SteeringMessage[]
+  pinnedAt         DateTime?
   createdAt        DateTime  @default(now())
 
   @@unique([threadId, seq])
@@ -1307,7 +1540,7 @@ model Message {
   @@index([replyToMessageId])
   @@index([runId, seq])
   @@index([searchTokens], type: Gin)
-  // Partial index messages_tool_work_idx (bot replies that used tools) is created in SQL.
+  // Partial indexes messages_tool_work_idx and messages_thread_pins_idx are created in SQL.
   @@map("messages")
 }
 
@@ -1446,6 +1679,7 @@ model Run {
   @@index([status, leaseExpiresAt])
   @@index([status, updatedAt, id])
   @@index([spaceId, botId])
+  @@index([botId, leaseFence])
   @@index([botId, createdAt])
   @@index([taskId])
   @@index([sourceMessageId])
@@ -1619,6 +1853,41 @@ model Purchase {
   @@map("purchases")
 }
 
+/// An action the user let one paired device take for their bots, until they turn it off.
+model DeviceGrant {
+  deviceId  String
+  device    UserDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  action    String
+  createdAt DateTime   @default(now())
+
+  @@id([deviceId, action])
+  @@map("device_grants")
+}
+
+/// One approved action a run sent to one paired device. The effect records the outcome the run
+/// sees; this records the delivery: whether the device claimed it, by when, and what it answered.
+model DeviceInvocation {
+  id            String         @id @default(cuid())
+  effectId      String         @unique
+  effect        ExternalEffect @relation(fields: [effectId], references: [id], onDelete: Cascade)
+  deviceId      String
+  device        UserDevice     @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  userId        String
+  spaceId       String
+  runId         String
+  action        String
+  actionVersion Int
+  input         Json
+  deadline      DateTime
+  phase         String
+  result        Json?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([deviceId, phase])
+  @@map("device_invocations")
+}
+
 model NativeCalendarRequest {
   id        String   @id
   runId     String
@@ -1641,6 +1910,7 @@ model NativeCalendarRequest {
 
 model ExternalEffect {
   id             String   @id @default(cuid())
+  deviceInvocation DeviceInvocation?
   spaceId        String
   space          Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   runId          String
@@ -1693,6 +1963,8 @@ model Routine {
   githubEnabled  Boolean   @default(false)
   messageProvider String?
   emailSenders   String?
+  /// Conditions by trigger (`RoutineEventFiltersSchema`); a trigger without one starts on every event.
+  eventFilters   Json      @default("{}")
   modelProvider  String?
   modelId        String?
   thinkingLevel  String?
@@ -1705,6 +1977,8 @@ model Routine {
   accountFailures Int      @default(0)
   /// When failing runs last paused it; only runs after this count toward the next pause.
   failurePausedAt DateTime?
+  /// Off because failing runs paused it. A database trigger clears it when the routine is turned on.
+  failurePaused  Boolean   @default(false)
   resumeOnRestore Boolean  @default(false)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
@@ -1855,6 +2129,7 @@ model AgentSkill {
   organizationId String?
   organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
+  @@index([userId])
   @@index([organizationId])
   @@index([spaceId, userId])
   @@index([installId])
@@ -2025,6 +2300,8 @@ model Computer {
   controlFence            Int                      @default(0)
   screenUrl               String?
   runningSince            DateTime?
+  /// Chosen for this computer alone before sizes were set per account and Space. Anything
+  /// but Standard still wins until a size choice that covers the computer resets it.
   size                    String                   @default("standard")
   runningSize             String?
   runningSizeSince        DateTime?
@@ -2032,6 +2309,8 @@ model Computer {
   diskFreeBytes           BigInt?
   /// How full the disk was when the user hid its warning; the warning returns once it is fuller.
   diskDismissedPercent    Int?
+  /// The running machine is on a provider account its owner connected, which pays for it.
+  ownConnection           Boolean                  @default(false)
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
   bots                    Bot[]
@@ -2042,6 +2321,7 @@ model Computer {
   homeVersions            ComputerHomeVersion[]
 
   @@index([spaceId, scope])
+  @@index([userId])
   @@map("computers")
 }
 
@@ -2096,6 +2376,8 @@ model ComputerRun {
   /// Null for older runs or providers that do not bill by size.
   size       String?
   providerRef String?
+  /// Ran on a provider account its owner connected: counted, but free against the allowance.
+  ownConnection Boolean @default(false)
   startedAt  DateTime
   /// Null while running. When the end was not seen as it happened, this is when it was detected.
   endedAt    DateTime?
@@ -2508,6 +2790,8 @@ model ModelOAuthSession {
   leaseExpiresAt DateTime?
   surface        String?
   connectNumber  Int?
+  /// The app left while the person could still approve the code elsewhere.
+  leftAt         DateTime?
   createdAt      DateTime  @default(now())
 
   @@index([userId, provider])
@@ -2530,7 +2814,7 @@ model BotMcpServer {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  @@unique([botId, serverId])
+  @@unique([botId, serverId, userId])
   @@index([spaceId, userId, botId])
   @@map("bot_mcp_servers")
 }
@@ -2869,7 +3153,8 @@ model Ticket {
   createdByUser   User?     @relation("TicketCreatorUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
-  completedAt       DateTime?
+  completedAt     DateTime?
+  archivedAt      DateTime?
   comments        TicketComment[]
 
   @@unique([boardId, number])
@@ -2904,9 +3189,14 @@ model ModelCreditAccount {
   balanceMicros         BigInt             @default(0)
   pendingCreditCheckout Boolean            @default(false)
   byokFreeUntil         DateTime?
+  /// When a model call first spent this organization's one-time credit grant.
+  grantSpentAt          DateTime?
   freeByokTiers          FreeByokTier[]
   purchaseReadsStarted  BigInt             @default(0)
   purchaseReadApplied   BigInt             @default(0)
+  /// The sum of the account's billing audit events created before auditedBefore.
+  auditedMicros         BigInt             @default(0)
+  auditedBefore         DateTime?
   entries               ModelCreditEntry[]
   lots                  ModelCreditLot[]
   createdAt             DateTime           @default(now())

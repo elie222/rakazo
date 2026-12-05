@@ -91,18 +91,27 @@ describe("sign-ins that end without connecting", () => {
 
   it("reports the reason the app gave for stopping, and cancelled when it gave none", async () => {
     const { logins, begin, ended } = deviceCode();
-    const left = await begin("openai-codex");
-    await logins.cancel(left.loginId, member, "left");
     const replaced = await begin("github-copilot");
     await logins.cancel(replaced.loginId, member, "replaced");
     const older = await begin("xai");
     await logins.cancel(older.loginId, member);
 
     expect(ended.map((end) => [end.provider, end.reason])).toEqual([
-      ["openai-codex", "left"],
       ["github-copilot", "replaced"],
       ["xai", "cancelled"],
     ]);
+  });
+
+  it("reports a device-code sign-in the app left as left once its code runs out", async () => {
+    vi.useFakeTimers();
+    const { logins, begin, ended } = deviceCode();
+    const started = await begin();
+    await logins.cancel(started.loginId, member, "left");
+    expect(ended).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(600_000);
+
+    expect(ended.map((end) => end.reason)).toEqual(["left"]);
   });
 
   it("reports what the provider refused as a class, never its words", async () => {
@@ -183,6 +192,7 @@ describe("pendingSignInOfRow", () => {
     ciphertext: "sealed",
     surface: "ios",
     connectNumber: 3,
+    leftAt: null,
     createdAt: new Date(0),
   };
 
