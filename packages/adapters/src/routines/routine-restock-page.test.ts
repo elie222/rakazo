@@ -185,6 +185,35 @@ describe("readRestockPage", () => {
     ).toMatchObject({ productName: "Watched boots", availability: "unavailable" });
   });
 
+  it("never takes another site's product at the same path for the watched one", () => {
+    const elsewhere = {
+      "@type": "Product",
+      name: "Other boots",
+      url: "https://other.example.net/boots",
+      offers: { availability: "InStock" },
+    };
+    const watched = {
+      "@type": "Product",
+      name: "Watched boots",
+      url: "https://www.shop.example.com/boots/",
+      offers: { availability: "OutOfStock" },
+    };
+    const page = ld(elsewhere, watched);
+    expect(
+      readRestockPage(page, "text/html", undefined, ["https://shop.example.com/boots"]),
+    ).toMatchObject({ productName: "Watched boots", availability: "unavailable" });
+  });
+
+  it("does not guess between products when nothing says which the page is about", () => {
+    const hat = { "@type": "Product", name: "Related hat", offers: { availability: "InStock" } };
+    const boots = {
+      "@type": "Product",
+      name: "Watched boots",
+      offers: { availability: "OutOfStock" },
+    };
+    expect(readRestockPage(ld(hat, boots), "text/html").availability).toBe("unknown");
+  });
+
   it("counts any variant in stock when none is asked for", () => {
     expect(readRestockPage(ld(shirt), "text/html").availability).toBe("available");
   });

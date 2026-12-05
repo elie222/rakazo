@@ -29,7 +29,8 @@ export async function checkRestockPage(
       maxRedirects: 5,
       truncate: true,
       headers: { accept: "text/html,application/xhtml+xml,application/json;q=0.9" },
-      allowRedirect: (next) => Boolean(site) && urlSite(next.href) === site,
+      allowRedirect: (next) =>
+        next.protocol === "https:" && Boolean(site) && urlSite(next.href) === site,
     });
   } catch (error) {
     if (error instanceof WebHttpError) {

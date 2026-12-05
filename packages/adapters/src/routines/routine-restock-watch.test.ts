@@ -171,6 +171,20 @@ describe("restock watches", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
+  it("refuses a redirect that drops to plain HTTP on the same site", async () => {
+    const { deps, routine, fetch } = setup();
+    fetch.mockImplementationOnce(
+      async () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: "http://shop.example.com:443/item" },
+        }),
+    );
+    const refused = await checkRoutineWatch(deps, routine, now).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(RoutineWatchError);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it.each([
     [503, RoutineWatchRetry],
     [429, RoutineWatchRetry],

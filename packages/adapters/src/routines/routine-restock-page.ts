@@ -1,5 +1,6 @@
 import type { RestockObservation } from "@rakazo/contracts";
 import { flatProductText } from "@rakazo/core";
+import { urlSite } from "@rakazo/core/egress";
 
 /**
  * Reads whether a product, or one of its variants, can be bought from a page's structured data:
@@ -73,7 +74,7 @@ export function readRestockPage(
     products,
     variant,
     [...pageUrls, tags.canonical, tags.meta.get("og:url")].flatMap((url) =>
-      url ? [pathOf(url, base)] : [],
+      url ? [pageKey(url, base)] : [],
     ),
     tags.meta.get("og:title"),
     base,
@@ -90,40 +91,46 @@ export function readRestockPage(
   return clean(structured);
 }
 
-/** A page address compared by its path alone, so a host's www form or a query does not matter. */
-function pathOf(url: string, base: string | undefined): string {
+/**
+ * A page address as its site and path, so a host's www form or a query does not matter but
+ * another site's page at the same path never matches.
+ */
+function pageKey(url: string, base: string | undefined): string {
   try {
-    const path = new URL(url, base).pathname.toLowerCase();
-    return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+    const parsed = new URL(url, base);
+    const site = urlSite(parsed.href);
+    if (!site) return "";
+    const path = parsed.pathname.toLowerCase();
+    return `${site}${path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path}`;
   } catch {
     return "";
   }
 }
 
 /**
- * The product a page is about, when its data lists several: the one at the page's own address,
- * then one with the variant asked for, then the one its title names, then the first with stock.
+ * The product a page is about. With several, it is the one at the page's own address, else the
+ * only one with the variant asked for, else the one the page's title names; when none of these
+ * tells, there is no guess, so the page's other tags decide or the stock stays unknown.
  */
 function primaryProduct(
   products: ProductFacts[],
   variant: string | undefined,
-  pagePaths: string[],
+  pageKeys: string[],
   title: string | undefined,
   base: string | undefined,
 ): ProductFacts | undefined {
-  const paths = new Set(pagePaths.filter(Boolean));
+  if (products.length <= 1) return products[0];
+  const keys = new Set(pageKeys.filter(Boolean));
+  const atPage = products.find((facts) => facts.urls.some((url) => keys.has(pageKey(url, base))));
+  if (atPage) return atPage;
+  if (variant) {
+    const named = products.filter((facts) => matchingOffers(facts.offers, variant).length);
+    if (named.length === 1) return named[0];
+  }
   const titled = title ? words(title).join(" ") : "";
-  return (
-    products.find((facts) => facts.urls.some((url) => paths.has(pathOf(url, base)))) ??
-    (variant
-      ? products.find((facts) => matchingOffers(facts.offers, variant).length)
-      : undefined) ??
-    (titled
-      ? products.find((facts) => facts.name && words(facts.name).join(" ") === titled)
-      : undefined) ??
-    products.find((facts) => facts.offers.some((offer) => offer.availability)) ??
-    products[0]
-  );
+  return titled
+    ? products.find((facts) => facts.name && words(facts.name).join(" ") === titled)
+    : undefined;
 }
 
 function isJson(text: string, contentType: string | null): boolean {
