@@ -128,6 +128,9 @@ export function toComputerStatus(
     homeRevision: computer?.homeRevision ?? null,
     busyBotName: work.busyBotName,
     canUpdate: capabilities.inPlaceUpdate,
+    ...(capabilities.inPlaceUpdate && computer?.state === "suspending"
+      ? { repairBlocked: true }
+      : {}),
     terminalAvailable: capabilities.terminal,
     ...(capabilities.runsOnUserMachine ? { runsOnUserMachine: true } : {}),
     ...(diskFull ? { diskFullPercent: diskPercent } : {}),
