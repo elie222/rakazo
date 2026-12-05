@@ -1,3 +1,4 @@
+import { BotAvatarSetSchema, resolveBotAvatarSet } from "@rakazo/contracts";
 import {
   avatarEyeRects,
   avatarIdentitySeed,
@@ -100,6 +101,7 @@ export const avatarSources: Pick<
     }
     return {
       color: selected.color,
+      avatarSet: resolveBotAvatarSet(avatarSet),
       shape: parsed.kind === "shape" ? parsed.shapeIndex : -1,
       hasPhoto: parsed.kind === "image",
       colors,
@@ -116,12 +118,22 @@ export const avatarSources: Pick<
       })),
     ],
   }),
-  saveBotAppearance: ([id, spaceId, expectedColor, color, shape], store) =>
+  saveBotAppearance: (
+    [id, spaceId, expectedColor, expectedSet, color, shape, changedSet, followDefault],
+    store,
+  ) =>
     reply(async () => {
       await rpc(
         store,
         "bots/update",
-        { botId: id, expectedColor, color: avatarValue(color, shape) },
+        {
+          botId: id,
+          expectedColor,
+          expectedAvatarSet: BotAvatarSetSchema.safeParse(expectedSet).data,
+          avatarSet: BotAvatarSetSchema.safeParse(changedSet).data,
+          followDefaultAvatarSet: followDefault || undefined,
+          color: avatarValue(color, shape),
+        },
         { space: spaceId || undefined },
       );
     }),

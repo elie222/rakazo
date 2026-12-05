@@ -1,5 +1,6 @@
 use BotAvatar, Reply from "../shapes.contract"
-use Avatar from "../ui/avatar.contract"
+use Avatar, avatarStyles from "../ui/avatar.contract"
+use Segments from "../ui/segments.contract"
 use NextIcon from "../ui/icons.contract"
 use SettingsButton, SettingsError, SettingsRow, SettingsSection from "../ui/settings.contract"
 
@@ -15,6 +16,7 @@ shape AppearanceShape
 
 shape AppearanceChoices
   color: string
+  avatarSet: string
   shape: number
   hasPhoto: bool
   colors: AppearanceColor[]
@@ -29,27 +31,42 @@ component BotAppearance
     spaceId: string
     savedValue: string
     avatarSet: string
+    keepsMatchingDefault: bool
     savedAvatar: BotAvatar
     refreshing: bool
     changed: action
   state editing = false
   state initialValue = ""
+  state initialSet = ""
+  state style = ""
+  state followAccount = false
   state color = ""
   state shapeIndex = -1
   resource options = botAppearanceChoices(botId, savedValue, avatarSet) as shape AppearanceChoices else empty()
-  resource preview = botAppearancePreview(botId, color, shapeIndex, avatarSet) as shape AppearancePreview else empty()
+  resource preview = botAppearancePreview(botId, color, shapeIndex, style) as shape AppearancePreview else empty()
   mutation saved as shape Reply then afterSave
   derive busy = pending(saved) or refreshing
-  derive open = editing and initialValue == savedValue
-  derive dirty = color != options.color or shapeIndex != options.shape
+  derive open = editing and initialValue == savedValue and initialSet == avatarSet
+  derive styleChanged = style != options.avatarSet
+  derive dirty = followAccount or styleChanged or color != options.color or shapeIndex != options.shape
   derive problem = match saved { case some(outcome) => outcome.error, case none => "" }
   action openEditor
     if current(options) and not options.hasPhoto and not busy
       color = options.color
       shapeIndex = options.shape
       initialValue = savedValue
+      initialSet = avatarSet
+      style = options.avatarSet
+      followAccount = false
       editing = true
       saved = none
+  action selectStyle(next: string)
+    if style != next
+      style = next
+      shapeIndex = -1
+      followAccount = false
+  action toggleDefault
+    followAccount = not followAccount
   action selectColor(value: string)
     color = value
   action selectShape(index: number)
@@ -59,7 +76,7 @@ component BotAppearance
     saved = none
   action save
     if open and dirty and current(options) and not busy
-      send saved = saveBotAppearance(botId, spaceId, initialValue, color, shapeIndex)
+      send saved = saveBotAppearance(botId, spaceId, initialValue, initialSet, color, shapeIndex, (styleChanged ? style : ""), followAccount)
   action afterSave
     if problem == ""
       editing = false
@@ -79,6 +96,15 @@ component BotAppearance
             NextIcon(size=14, ink="muted-foreground")
       if open
         column padding="0 16px 12px" gap=8
+          row justify-content="flex-start"
+            Segments(choices=avatarStyles(), value=style, label="Icon set", enabled=(not busy), off=[],
+              pick=selectStyle, testId="bot-appearance-style")
+          if keepsMatchingDefault and not styleChanged
+            row justify-content="flex-start"
+              button appearance="none" background-color=(followAccount ? "secondary" : "transparent")
+                color="foreground" min-height="control.sm" padding="0 10px" border-radius="radius.control"
+                aria-pressed=followAccount disabled=busy press=toggleDefault testId="bot-avatar-follow-default"
+                text "Use account default" font="-exact-footnote"
           text "Color" font="-exact-subheadline" font-weight=500
           row gap=4 flex-wrap="wrap" role="group" aria-label="Color"
             for option in options.colors key=option.id
@@ -88,15 +114,16 @@ component BotAppearance
                 display="flex" align-items="center" justify-content="center"
                 box width=24 height="control.xs" border-radius="radius.full" background-color=option.value
                   box-shadow=(color == option.value ? "0 0 0 2px background, 0 0 0 4px foreground" : "0 0 0 1px border")
-          text "Shape" font="-exact-subheadline" font-weight=500
-          row gap=4 flex-wrap="wrap" role="group" aria-label="Shape"
-            for option in preview.shapes key=option.index
-              button press=selectShape(option.index) disabled=busy aria-label=option.title title=option.title
-                aria-pressed=(shapeIndex == option.index) testId=`bot-appearance-shape-${option.index}`
-                appearance="none" width=42 height=42 border-radius="radius.control"
-                background-color=(shapeIndex == option.index ? "secondary" : "transparent")
-                display="flex" align-items="center" justify-content="center"
-                Avatar(avatar=option.avatar, initial="", size=27)
+          if style == "organic" or shapeIndex >= 0
+            text "Shape" font="-exact-subheadline" font-weight=500
+            row gap=4 flex-wrap="wrap" role="group" aria-label="Shape"
+              for option in preview.shapes key=option.index
+                button press=selectShape(option.index) disabled=busy aria-label=option.title title=option.title
+                  aria-pressed=(shapeIndex == option.index) testId=`bot-appearance-shape-${option.index}`
+                  appearance="none" width=42 height=42 border-radius="radius.control"
+                  background-color=(shapeIndex == option.index ? "secondary" : "transparent")
+                  display="flex" align-items="center" justify-content="center"
+                  Avatar(avatar=option.avatar, initial="", size=27)
           row gap=8 justify-content="flex-end"
             SettingsButton(label="Cancel", kind="secondary", enabled=(not busy), press=cancel, testId="bot-appearance-cancel")
             SettingsButton(label=(busy ? "Saving…" : "Save avatar"), kind="primary", enabled=(dirty and not busy),
