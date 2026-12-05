@@ -9,7 +9,12 @@ import type {
 import { clampThinkingLevel } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { canonicalPiProviderId, DEFAULT_THINKING_LEVEL, usableModelId } from "@rakazo/contracts";
+import {
+  canonicalPiProviderId,
+  DEFAULT_MODEL_CONTEXT_WINDOW,
+  DEFAULT_THINKING_LEVEL,
+  usableModelId,
+} from "@rakazo/contracts";
 import { DEFAULT_OPENROUTER_MODEL_ID } from "../../models/deployment-model.js";
 import { withDataRetention } from "../../models/endpoints/data-retention.js";
 import { withVertexRouting } from "../../models/endpoints/google-vertex-routing.js";
@@ -63,7 +68,7 @@ export function thinkingLevelFor(
 
 function configuredOpenRouterModel(
   id: string,
-  contextWindow = 16_384,
+  contextWindow = DEFAULT_MODEL_CONTEXT_WINDOW,
 ): Model<"openai-completions"> {
   // A configured model can be newer than Pi's static catalog. Enable reasoning:
   // unknown OpenRouter endpoints often mandate it and reject effort "none".

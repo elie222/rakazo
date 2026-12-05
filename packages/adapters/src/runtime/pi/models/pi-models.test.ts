@@ -1,4 +1,8 @@
-import { ConnectionSetupError, MODEL_KEY_FORMAT_ERROR } from "@rakazo/contracts";
+import {
+  ConnectionSetupError,
+  DEFAULT_MODEL_CONTEXT_WINDOW,
+  MODEL_KEY_FORMAT_ERROR,
+} from "@rakazo/contracts";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -6,7 +10,7 @@ import { COMPATIBLE_ENDPOINT_PRESETS } from "../../../models/endpoints/openai-co
 import type { SpaceCatalogAuth } from "../../../models/model-selection.js";
 import { defaultCatalogModelId, spaceCanRunCatalogModel } from "../../../models/model-selection.js";
 import { modelAcceptsImageInput } from "../../../models/model-vision.js";
-import { MODEL_CONNECT_TIMEOUT_MS } from "../pi-runtime-limits.js";
+import { MODEL_CONNECT_TIMEOUT_MS, REASONING_MODEL_MAX_TOKENS } from "../pi-runtime-limits.js";
 import {
   catalogModelLabel,
   catalogModelServesAgents,
@@ -480,11 +484,16 @@ describe("Pi model catalog", () => {
     vi.resetModules();
 
     const { listPiCatalog: listConfiguredCatalog } = await import("./pi-models.js");
-    expect(listConfiguredCatalog()[0]).toMatchObject({
+    const entry = listConfiguredCatalog()[0];
+    expect(entry).toMatchObject({
       provider: "openrouter",
       id: "rakazo-test/unknown-future-model",
       label: "rakazo-test/unknown-future-model",
+      contextWindow: DEFAULT_MODEL_CONTEXT_WINDOW,
+      maxTokens: REASONING_MODEL_MAX_TOKENS,
+      live: true,
     });
+    expect(entry?.catalogProbe).toBeUndefined();
   });
 
   it("normalizes a PI_DEFAULT_MODEL id that ends in -latest", async () => {
