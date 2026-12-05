@@ -31,9 +31,10 @@ component OrganizationActivityPane
   resource page = exactPage() as shape Page
   resource activity = organizationActivity(spaceId, activeCursor) with revision as shape OrganizationActivityPage else empty()
   mutation exported as shape ActivityExport then afterExport
-  mutation discarded as shape Reply
+  mutation discarded as shape Reply then afterDiscard
   derive exportResult = match exported { case some(result) => result, case none => ActivityExport(file="", error="", spaceId="") }
   derive exportError = exportResult.spaceId == spaceId ? exportResult.error : ""
+  derive discardFailed = match discarded { case some(result) => result.error != "", case none => false }
   task focused when page.hasFocus key=spaceId
     change(afterFocus)
   action afterFocus
@@ -49,20 +50,26 @@ component OrganizationActivityPane
       send exported = exportOrganizationActivity(spaceId)
   action afterExport
     if exportResult.file != ""
+      exportFile = exportResult.file
       if exportResult.spaceId == spaceId and current(activity) and not failed(activity)
-        exportFile = exportResult.file
         saveFile("organization-activity-save", exportResult.file, "rakazo-activity-log.jsonl")
       else
         send discarded = discardActivityExport(exportResult.file)
   action saved(name: string)
     afterSave()
   action afterSave
-    if exportFile != ""
+    if exportFile != "" and not pending(discarded)
       send discarded = discardActivityExport(exportFile)
+  action afterDiscard
+    if not discardFailed
       exportFile = ""
   view
     SettingsPage(inset=inset, testId="organization-activity-pane")
       input id="organization-activity-save" display="none" change=saved cancel=afterSave
+      if discardFailed
+        SettingsError(message="Could not remove the temporary export.", testId="organization-activity-cleanup-error")
+        SettingsButton(label="Remove temporary export", kind="secondary", enabled=(not pending(discarded)),
+          press=afterSave, testId="organization-activity-cleanup-retry")
       if spaceId == "" or pending(activity)
         text "Loading…" role="status" color="muted-foreground"
       else if failed(activity)
