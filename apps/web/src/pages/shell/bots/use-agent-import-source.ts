@@ -4,6 +4,7 @@ import type {
   AgentImportMemoryDestination,
   AgentImportPlan,
   Bot,
+  RakazoBotImport,
 } from "@rakazo/contracts";
 import {
   AGENT_IMPORT_MAX_BATCH,
@@ -30,7 +31,9 @@ import {
   newClientId,
   openAgentImportArchive,
   parseGrokBotExport,
+  readRakazoBotArchive,
   readRakazoBotExport,
+  spendRakazoReadBudget,
   textHash,
 } from "@rakazo/core";
 import { useEffect, useRef, useState } from "react";
@@ -95,7 +98,12 @@ async function grokExportBots(file: File): Promise<GrokBot[]> {
   return bots;
 }
 
-// Keep each synchronous JSON parse bounded, including the workspace and history it drops.
+/** An export as its import sends it; one too large to send is refused. */
+function exportedBot(id: string, file: string, exported: RakazoBotImport): ExportedBot {
+  const content = JSON.stringify(exported);
+  if (content.length > GROK_BOT_EXPORT_MAX_LENGTH) throw new GrokBotExportError("too_large");
+  return { id, name: exported.bot.name.trim() || file, content };
+}
 
 /**
  * Reads a folder, backup, or agent document on this device, previews what it would import, and
@@ -385,28 +393,49 @@ export function useAgentImportSource() {
     await previewOne(read, { path, content }, key);
   }
 
-  /** One chosen file as a bot, or, when it cannot come over, as a row saying why. */
-  async function readRakazoFile(file: File, alone: boolean): Promise<ExportedBot> {
+  /**
+   * One chosen file as a bot, or each export in a .zip of them; when one cannot come over, a row
+   * saying why. What each holds comes out of `budget`, shared by every file chosen with it.
+   */
+  async function readRakazoFile(
+    file: File,
+    alone: boolean,
+    budget: { bytes: number },
+  ): Promise<ExportedBot[]> {
     // A file never read is only told apart by what the browser says about it.
     let id = [file.name, file.size, file.lastModified].join("\n");
+    const refused = (err: unknown) =>
+      err instanceof GrokBotExportError ? rakazoExportErrorText(err.code) : readError(err);
     try {
+      if (file.name.toLowerCase().endsWith(".zip")) {
+        if (file.size > AGENT_IMPORT_ARCHIVE_LIMITS.archiveBytes) {
+          throw new AgentImportArchiveError("too_large");
+        }
+        const data = new Uint8Array(await file.arrayBuffer());
+        const entries = await readRakazoBotArchive(data, budget);
+        return entries.map((entry) => {
+          const entryId = `${file.name}\n${entry.path}`;
+          try {
+            if ("error" in entry) throw entry.error;
+            return exportedBot(`${entryId}\n${entry.hash}`, entry.path, entry.exported);
+          } catch (err) {
+            return { id: entryId, name: entry.path, content: "", refusal: refused(err) };
+          }
+        });
+      }
       if (file.size > RAKAZO_EXPORT_MAX_BYTES) throw new GrokBotExportError("too_large");
+      spendRakazoReadBudget(budget, file.size);
       const text = await file.text();
       // Known by its name and whole text, so choosing it again keeps its import key.
       id = `${file.name}\n${textHash(text)}`;
-      const exported = readRakazoBotExport(text);
-      const content = JSON.stringify(exported);
-      if (content.length > GROK_BOT_EXPORT_MAX_LENGTH) {
-        throw new GrokBotExportError("too_large");
-      }
-      return { id, name: exported.bot.name.trim() || file.name, content };
+      return [exportedBot(id, file.name, readRakazoBotExport(text))];
     } catch (err) {
       // One file that cannot come over is listed with why; the others still import.
-      const tooLarge = err instanceof GrokBotExportError && err.code === "too_large";
+      const tooLarge =
+        (err instanceof GrokBotExportError && err.code === "too_large") ||
+        (err instanceof AgentImportArchiveError && err.reason === "too_large");
       if (alone && !tooLarge) throw err;
-      const refusal =
-        err instanceof GrokBotExportError ? rakazoExportErrorText(err.code) : readError(err);
-      return { id, name: file.name, content: "", refusal };
+      return [{ id, name: file.name, content: "", refusal: refused(err) }];
     }
   }
 
@@ -428,8 +457,12 @@ export function useAgentImportSource() {
       setBusy(false);
       return;
     }
-    // A file too large on its own is listed as refused, so only the others count.
-    const readable = chosen.filter((file) => file.size <= RAKAZO_EXPORT_MAX_BYTES);
+    // A file too large on its own is listed as refused, so only the others share one budget.
+    const readable = chosen.filter(
+      (file) =>
+        file.size <=
+        (file.name.toLowerCase().endsWith(".zip") ? archiveBytes : RAKAZO_EXPORT_MAX_BYTES),
+    );
     if (readable.reduce((sum, file) => sum + file.size, 0) > archiveBytes) {
       setError(t`These files are too large to import.`);
       setBusy(false);
@@ -440,12 +473,15 @@ export function useAgentImportSource() {
       // One file at a time, so parsing a large export never blocks the page for all of them.
       const bots: ExportedBot[] = [];
       const occurrences = new Map<string, number>();
+      const budget = { bytes: archiveBytes };
       for (const file of chosen) {
-        const bot = await readRakazoFile(file, chosen.length === 1);
+        const found = await readRakazoFile(file, chosen.length === 1, budget);
         if (read !== latestRead.current) return;
-        const occurrence = occurrences.get(bot.id) ?? 0;
-        occurrences.set(bot.id, occurrence + 1);
-        bots.push({ ...bot, id: JSON.stringify([bot.id, occurrence]) });
+        for (const bot of found) {
+          const occurrence = occurrences.get(bot.id) ?? 0;
+          occurrences.set(bot.id, occurrence + 1);
+          bots.push({ ...bot, id: JSON.stringify([bot.id, occurrence]) });
+        }
       }
       const [only] = bots;
       if (only && bots.length === 1 && only.refusal === undefined)
