@@ -7,6 +7,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { lazyOverlay } from "../../../components/ErrorBoundary";
 import { downloadArtifactBytes } from "../../../lib/pages/artifact-open";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import { errorText } from "../../../lib/query/user-error";
 import type { ShellDialogsState } from "../shell-dialogs";
 import type { SnoozeChat } from "../sidebar/use-chat-snooze";
 import type { useChatRead } from "./use-chat-read";
@@ -203,7 +204,9 @@ export function ChatContextMenu({
               new TextEncoder().encode(markdown),
             );
           })
-          .catch(() => toast.error(t`Could not export chat`, { id: toastId }));
+          .catch((error: unknown) =>
+            toast.error(errorText(error, t`Could not export chat`), { id: toastId }),
+          );
       }}
       onClear={() => {
         dialogs.setClearTarget(target);
