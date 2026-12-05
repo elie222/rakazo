@@ -69,6 +69,7 @@ component BotAppearance
   derive savedPhoto = current(photo) and photo.src != "" ? photo.src : savedAvatar.photo
   derive previewPhoto = newPhoto != "" ? newPhoto : (photoRemoved ? "" : savedPhoto)
   derive photoProblem = match prepared { case some(outcome) => outcome.error, case none => "" }
+  derive canSave = open and dirty and current(options) and not busy and photoProblem == ""
   derive pickerId = `bot-avatar-picker-${botId}`
   derive problem = match saved { case some(outcome) => outcome.error, case none => "" }
   action openEditor
@@ -124,7 +125,7 @@ component BotAppearance
     newPhoto = ""
     saved = none
   action save
-    if open and dirty and current(options) and not busy
+    if canSave
       send saved = saveBotAppearance(botId, spaceId, initialValue, initialSet, color, shapeIndex, (vector and styleChanged ? style : ""), vector and followAccount, newPhoto)
   action afterSave
     if problem == ""
@@ -152,7 +153,7 @@ component BotAppearance
               input type="file" id=pickerId accept="image/*" display="none" change=pickedPhoto testId="bot-photo-picker"
               SettingsButton(label=(vector ? "Choose photo" : "Change photo"), kind="secondary", enabled=(not busy),
                 press=choosePhoto, testId="bot-photo-choose")
-            if not vector
+            if not vector or (options.hasPhoto and photoProblem != "")
               SettingsButton(label="Remove photo", kind="secondary", enabled=(not busy), press=removePhoto, testId="bot-photo-remove")
           if photoProblem != "" and not busy
             SettingsError(message=photoProblem, testId="bot-photo-error")
@@ -187,7 +188,7 @@ component BotAppearance
                     Avatar(avatar=option.avatar, initial="", size=27)
           row gap=8 justify-content="flex-end"
             SettingsButton(label="Cancel", kind="secondary", enabled=(not busy), press=cancel, testId="bot-appearance-cancel")
-            SettingsButton(label=(busy ? "Saving…" : "Save avatar"), kind="primary", enabled=(dirty and not busy),
+            SettingsButton(label=(busy ? "Saving…" : "Save avatar"), kind="primary", enabled=canSave,
               press=save, testId="bot-appearance-save")
       if problem != "" and not busy
         SettingsError(message=problem, testId="bot-appearance-error")
