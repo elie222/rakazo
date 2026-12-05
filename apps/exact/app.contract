@@ -122,6 +122,7 @@ fn alertLink(a: Alert): string = (a.externalConversationId != "" ? path("linkExt
 component App
   members "./src/apps/mcp-sign-in.contract"
   members "./src/auth/session-actions.contract"
+  members "./src/organizations/activity-export.contract"
   members "./src/inbox/chat-history.contract"
   members "./src/onboarding/window-onboarding.contract"
   members "./src/meetings/meetings.contract"
@@ -776,6 +777,7 @@ component App
   view
     main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow interactive-widget="resizes-content"
       viewport-fit="cover" width="100%" height="100%" testId="home"
+      input id="organization-activity-save" display="none" change=auditSaved cancel=discardAuditExport
       for e in stack(nav) key=e.id
         if e.name == "inbox"
           if pending(session) and not session.signedIn
@@ -903,7 +905,8 @@ component App
             subject=(["spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault", "spaceMemory"].includes(e.name) ? e.params.id : ""), scheme=scheme, chooseScheme=chooseScheme,
             done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload,
             revision=signals.seq + signals.organizations + ((["spaceModels", "spaceVault", "spaceApprovals", "spaceSettings"].includes(e.name) or (e.name == "settingsPane" and ["approvals", "messaging"].includes(e.params.pane))) ? signals.preferences : 0) + ((e.name == "spaceMemory" or (e.name == "settingsPane" and e.params.pane == "memory")) ? signals.memory : 0),
-            profileChanged=profileChanged, deleted=afterSignOut)
+            profileChanged=profileChanged, deleted=afterSignOut, activityExport=auditExportStatus,
+            startActivityExport=startAuditExport, saveActivityExport=savePreparedAuditExport, discardActivityExport=discardAuditExport)
         if e.name == "newSpace" and session.signedIn
           NewSpace(entry=e, sized=(not nativeBar), done=spaceMade, back=goBack)
         if e.name == "newOrganization" and session.signedIn
@@ -913,19 +916,22 @@ component App
             modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
             done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations,
-            profileChanged=profileChanged, deleted=afterSignOut)
+            profileChanged=profileChanged, deleted=afterSignOut, activityExport=auditExportStatus,
+            startActivityExport=startAuditExport, saveActivityExport=savePreparedAuditExport, discardActivityExport=discardAuditExport)
         if e.name == "modelConnect" and session.signedIn
           SettingsScreen(entry=e, preferencesRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), pane="models", sub="add", subId=e.params.key, subKey="", modelsRevision=modelsChanged,
             modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
             done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations,
-            profileChanged=profileChanged, deleted=afterSignOut)
+            profileChanged=profileChanged, deleted=afterSignOut, activityExport=auditExportStatus,
+            startActivityExport=startAuditExport, saveActivityExport=savePreparedAuditExport, discardActivityExport=discardAuditExport)
         if e.name == "modelOptions" and session.signedIn
           SettingsScreen(entry=e, preferencesRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), pane="models", sub="model", subId=e.params.id, subKey=e.params.model, modelsRevision=modelsChanged,
             modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
             done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations,
-            profileChanged=profileChanged, deleted=afterSignOut)
+            profileChanged=profileChanged, deleted=afterSignOut, activityExport=auditExportStatus,
+            startActivityExport=startAuditExport, saveActivityExport=savePreparedAuditExport, discardActivityExport=discardAuditExport)
         if e.name == "botSettings" and session.signedIn
           BotSettings(entry=e, botId=e.params.id, time=time, revision=botsChanged, preferencesRevision=(sessionEpoch + signals.preferences), done=goBack, changed=botDidChange,
             removed=chatRemoved, rosterRevision=signals.roster)

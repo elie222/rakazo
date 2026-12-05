@@ -1,4 +1,4 @@
-use Page, Reply from "../shapes.contract"
+use Page from "../shapes.contract"
 use SettingsPage, SettingsSection, SettingsButton, SettingsError, ActionRow from "../ui/settings.contract"
 
 shape OrganizationActivityRow
@@ -19,22 +19,28 @@ shape ActivityExport
   error: string
   spaceId: string
 
+shape ActivityExportStatus
+  exporting: bool
+  staged: bool
+  ready: bool
+  removing: bool
+  cleanupFailed: bool
+  error: string
+
 component OrganizationActivityPane
   props
     inset: number
     spaceId: string
     revision: number
+    exportStatus: ActivityExportStatus
+    startExport: action
+    saveExport: action
+    discard: action
   state cursor = ""
   state cursorSpace = ""
-  state exportFile = ""
   derive activeCursor = cursorSpace == spaceId ? cursor : ""
   resource page = exactPage() as shape Page
   resource activity = organizationActivity(spaceId, activeCursor) with revision as shape OrganizationActivityPage else empty()
-  mutation exported as shape ActivityExport then afterExport
-  mutation discarded as shape Reply then afterDiscard
-  derive exportResult = match exported { case some(result) => result, case none => ActivityExport(file="", error="", spaceId="") }
-  derive exportError = exportResult.spaceId == spaceId ? exportResult.error : ""
-  derive discardFailed = match discarded { case some(result) => result.error != "", case none => false }
   task focused when page.hasFocus key=spaceId
     change(afterFocus)
   action afterFocus
@@ -45,31 +51,12 @@ component OrganizationActivityPane
   action pageTo(value: string)
     cursor = value
     cursorSpace = spaceId
-  action exportLog
-    if current(activity) and not failed(activity) and not pending(exported) and exportFile == ""
-      send exported = exportOrganizationActivity(spaceId)
-  action afterExport
-    if exportResult.file != ""
-      exportFile = exportResult.file
-      if exportResult.spaceId == spaceId and current(activity) and not failed(activity)
-        saveFile("organization-activity-save", exportResult.file, "rakazo-activity-log.jsonl")
-      else
-        send discarded = discardActivityExport(exportResult.file)
-  action saved(name: string)
-    afterSave()
-  action afterSave
-    if exportFile != "" and not pending(discarded)
-      send discarded = discardActivityExport(exportFile)
-  action afterDiscard
-    if not discardFailed
-      exportFile = ""
   view
     SettingsPage(inset=inset, testId="organization-activity-pane")
-      input id="organization-activity-save" display="none" change=saved cancel=afterSave
-      if discardFailed
+      if exportStatus.cleanupFailed
         SettingsError(message="Could not remove the temporary export.", testId="organization-activity-cleanup-error")
-        SettingsButton(label="Remove temporary export", kind="secondary", enabled=(not pending(discarded)),
-          press=afterSave, testId="organization-activity-cleanup-retry")
+        SettingsButton(label="Remove temporary export", kind="secondary", enabled=(not exportStatus.removing),
+          press=discard, testId="organization-activity-cleanup-retry")
       if spaceId == "" or pending(activity)
         text "Loading…" role="status" color="muted-foreground"
       else if failed(activity)
@@ -77,10 +64,13 @@ component OrganizationActivityPane
         SettingsButton(label="Retry", kind="secondary", enabled=true, press=retry, testId="organization-activity-retry")
       else if current(activity)
         row justify-content="flex-end"
-          SettingsButton(label=(pending(exported) ? "Exporting…" : "Export"), kind="secondary",
-            enabled=(not pending(exported) and exportFile == ""), press=exportLog, testId="organization-activity-export")
-        if exportError != "" and not pending(exported)
-          SettingsError(message=exportError, testId="organization-activity-export-error")
+          if exportStatus.ready
+            SettingsButton(label="Save export", kind="primary", enabled=true, press=saveExport, testId="organization-activity-save-export")
+          else
+            SettingsButton(label=(exportStatus.exporting ? "Exporting…" : "Export"), kind="secondary",
+              enabled=(not exportStatus.exporting and not exportStatus.staged), press=startExport, testId="organization-activity-export")
+        if exportStatus.error != "" and not exportStatus.exporting
+          SettingsError(message=exportStatus.error, testId="organization-activity-export-error")
         if activity.rows.length == 0
           text "No activity yet" role="status" color="muted-foreground" testId="organization-activity-empty"
         else
