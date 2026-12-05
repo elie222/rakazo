@@ -28,7 +28,7 @@ component BillingPane
   derive checkoutUrl = match checkout { case some(r) => r.spaceId == spaceId ? r.url : "", case none => "" }
   derive refreshError = match refreshed { case some(r) => r.spaceId == spaceId ? r.error : "", case none => "" }
   derive adjustmentError = match adjusted { case some(r) => r.spaceId == spaceId and monthlyEditor == spaceId ? r.error : "", case none => "" }
-  derive planError = match planAdjusted { case some(r) => r.spaceId == spaceId ? r.error : "", case none => "" }
+  derive planError = match planAdjusted { case some(r) => r.spaceId == spaceId and planEditor == spaceId ? r.error : "", case none => "" }
   derive problem = planError != "" ? planError : (adjustmentError != "" ? adjustmentError : (checkoutError != "" ? checkoutError : refreshError))
   derive editingPlan = planEditor == spaceId
   derive editingMonthly = monthlyEditor == spaceId and billing.monthlyCredits > 0
@@ -38,6 +38,7 @@ component BillingPane
   derive currentMonthlyOffered = billing.creditAmounts.filter(c => c.key == activeMonthlyKey).length > 0
   action togglePlan
     planEditor = editingPlan ? "" : spaceId
+    monthlyEditor = ""
     buy = false
   action askPlanChange(offer: OwnKeyChange)
     planQuote = offer
@@ -50,6 +51,7 @@ component BillingPane
     if match planAdjusted { case some(r) => r.spaceId == spaceId and r.error == "", case none => false }
       planEditor = ""
   action toggleMonthly
+    planEditor = ""
     monthlyEditor = editingMonthly ? "" : spaceId
     monthlyPick = ""
     buy = false
@@ -75,6 +77,8 @@ component BillingPane
     recurring = value == "monthly"
   action start(actionId: string)
     if not busy and ready
+      planEditor = ""
+      monthlyEditor = ""
       send checkout = startBillingBrowser(spaceId, actionId, amount, false)
   action openCheckout
     if checkoutUrl != ""

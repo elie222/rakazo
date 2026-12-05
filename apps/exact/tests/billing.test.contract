@@ -168,3 +168,26 @@ test "A yearly switch during the trial quotes payment at the trial end"
   tap "billing-change-plan"
   tap "billing-plan-yearly"
   expect text "billing-plan-change-terms" == "Your plan becomes $120.00 / year when your trial ends."
+
+test "A plan change error does not cover a later billing portal error"
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"byok","state":"active","access":true,"canManage":true,"hasCustomer":true,"canChangeByokPlan":true,"byokTier":"standard","byokPriceCents":1200,"byokAnnualPriceCents":12000,"byokInterval":"month"}}
+  answer fetch "https://rakazo.test/rpc/billing/switchToYearly" with 409 {"json":{"code":"CONFLICT","message":"Your plan changed. Review it and try again."}}
+  answer fetch "https://rakazo.test/rpc/billing/portal" with 503 {"json":{"code":"SERVICE_UNAVAILABLE","message":"Could not open the billing portal."}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/billing"
+  clock data
+  clock settle
+  tap "billing-change-plan"
+  tap "billing-plan-yearly"
+  tap "billing-confirm-plan-change"
+  clock data
+  clock settle
+  expect text "billing-error" == "Your plan changed. Review it and try again."
+  tap "billing-manage"
+  clock data
+  clock settle
+  expect text "billing-error" == "Could not open the billing portal."
