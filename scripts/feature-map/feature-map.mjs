@@ -776,9 +776,9 @@ export const areas = [
           "(settings)/organization/models",
           "new-organization",
         ],
-        exact: ["pane:organization", "route:newOrganization"],
+        exact: ["pane:organization", "route:newOrganization", "src/organizations/models.contract"],
         status: "partial",
-        gap: "No organization models, shared logins or activity log, and no switching between organizations.",
+        gap: "Organization model connections can be added and removed. Selecting a shared model, shared logins, activity history and switching between organizations remain.",
       },
       {
         id: "admin",
