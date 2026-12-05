@@ -107,6 +107,7 @@ const CODE = {
   "display-name": "core/src/bots/display-name",
   "speech-locale": "core/src/calls/speech-locale",
   "speech-text": "core/src/calls/speech-text",
+  "voice-assignment": "core/src/calls/voice-assignment",
   "voice-response": "core/src/calls/voice-response",
   "routine-presets": "core/src/routines/routine-presets",
   "bot-model": "core/src/bots/bot-model",
