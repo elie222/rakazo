@@ -460,7 +460,7 @@ async function broadcastReply(ctx: RunContext, call: ToolCall) {
   for (const [index, body] of parts.entries()) {
     const idempotencyKey = keys[index]!;
     if (sent.has(idempotencyKey)) continue;
-    if (ctx.context.signal.aborted) return call.finish(broadcastStopped(sent.get(key), CANCELLED));
+    if (ctx.context.signal.aborted) return broadcastStopped(ctx, call, sent.get(key), CANCELLED);
     let result: Awaited<ReturnType<MessagingSurface["sendToThread"]>>;
     try {
       result = await surface.sendToThread(
@@ -471,17 +471,17 @@ async function broadcastReply(ctx: RunContext, call: ToolCall) {
       getLogger().warn("team chat broadcast not sent", { error });
       // Without a provider idempotency key, a send that failed in transit may still have posted.
       const refused = error instanceof MessagingSendError && error.permanent;
-      return call.finish(
-        broadcastStopped(
-          sent.get(key),
-          refused
-            ? { error: "The chat app rejected sharing that reply." }
-            : {
-                uncertain: true,
-                error:
-                  "Could not confirm whether the reply was shared to the channel. Check the channel before trying again.",
-              },
-        ),
+      return broadcastStopped(
+        ctx,
+        call,
+        sent.get(key),
+        refused
+          ? { error: "The chat app rejected sharing that reply." }
+          : {
+              uncertain: true,
+              error:
+                "Could not confirm whether the reply was shared to the channel. Check the channel before trying again.",
+            },
       );
     }
     const row = await ctx.deps.prisma.messagingOutbound.upsert({
@@ -520,19 +520,30 @@ async function broadcastReply(ctx: RunContext, call: ToolCall) {
 const CANCELLED = { error: "The run was cancelled." };
 
 /** A broadcast that stopped early: what failed, and the reply when its first part is out. */
-function broadcastStopped(
+async function broadcastStopped(
+  ctx: RunContext,
+  call: ToolCall,
   first: { id: string } | undefined,
   failure: { error: string; uncertain?: true },
-) {
-  return first
-    ? {
-        ok: true,
-        message_id: first.id,
-        partial: true,
-        ...failure,
-        error: `Could not post every part of the reply. ${failure.error}`,
-      }
-    : failure;
+): Promise<unknown> {
+  if (!first) return call.finish(failure);
+  const partial = {
+    ok: true,
+    message_id: first.id,
+    partial: true,
+    ...failure,
+    error: `Could not post every part of the reply. ${failure.error}`,
+  };
+  // Not settled: the claim goes back, so a replay of the call sends only the parts not yet out.
+  if (call.applied && call.claimedEffect) {
+    const released = await ctx.deps.prisma.externalEffect.updateMany({
+      where: { id: call.applied.effect.id, status: "executing" },
+      data: { status: call.applied.effect.status === "approved" ? "approved" : "intended" },
+    });
+    if (released.count !== 1) return call.finish(partial);
+    call.claimedEffect = false;
+  }
+  return partial;
 }
 
 /** Claims the call's effect unless the gate already did, as it does for an approved call. */
@@ -614,7 +625,7 @@ async function deleteMessage(ctx: RunContext, call: ToolCall) {
   const { conversation, waking } = scope;
   const { prisma } = ctx.deps;
   // The owner may delete any of the bot's posts; anyone else only one written for them.
-  const owner = !ctx.source.messagingChannelRun;
+  const owner = await deletesAnyPost(ctx);
   if (!owner && !addressedToBot(waking)) return call.finish({ error: NOT_YOURS });
   const mine = async (rows: SentMessage[]) => {
     if (owner) return rows;
@@ -678,6 +689,20 @@ async function deleteMessage(ctx: RunContext, call: ToolCall) {
           ? CANCELLED
           : { error: "The chat app could not delete that message." },
   );
+}
+
+/**
+ * The bot's creator or an owner of its Space, asking outside a chat with other people. The run
+ * kind alone is not enough: any Space member can start an app run on the linked thread.
+ */
+async function deletesAnyPost(ctx: RunContext): Promise<boolean> {
+  if (ctx.source.messagingChannelRun) return false;
+  if (ctx.bot.userId === ctx.run.userId) return true;
+  const member = await ctx.deps.prisma.spaceMember.findUnique({
+    where: { spaceId_userId: { spaceId: ctx.run.spaceId, userId: ctx.run.userId } },
+    select: { role: true },
+  });
+  return member?.role === "owner";
 }
 
 const NOT_YOURS = "Only the person this post was written for or the bot's owner can delete it.";

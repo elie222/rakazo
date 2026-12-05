@@ -146,6 +146,26 @@ const prisma = {
       return runs.filter((row) => matches(row, where));
     },
   },
+  spaceMember: {
+    findUnique: async ({ where }: { where: { spaceId_userId: { userId: string } } }) => {
+      const role = spaceRoles[where.spaceId_userId.userId];
+      return role ? { role } : null;
+    },
+  },
+  externalEffect: {
+    updateMany: async ({
+      where,
+      data,
+    }: {
+      where: { id: string; status: string };
+      data: { status: string };
+    }) => {
+      const effect = effects.get(where.id);
+      if (effect?.status !== where.status) return { count: 0 };
+      effect.status = data.status;
+      return { count: 1 };
+    },
+  },
   messagingOutbound: {
     findMany: async ({ where, take }: { where: Where; take?: number }) =>
       outbound
@@ -207,9 +227,22 @@ function call(
     prior?: unknown;
     claimedEffect?: boolean;
     state?: Record<string, unknown>;
+    /** Who started the run; the bot's creator by default. */
+    requester?: string;
   } = {},
 ) {
-  claimOrReturn.mockResolvedValue(options.prior);
+  // Each call is a new one unless it names the call it repeats.
+  calls += 1;
+  const effectKey = options.effectKey ?? `effect-call-${calls}`;
+  // As the gate does: a settled effect returns its result, else the call claims it.
+  claimOrReturn.mockImplementation(async () => {
+    if (options.prior !== undefined) return options.prior;
+    const effect = effects.get(effectKey);
+    if (effect?.status === "completed") return effect.result;
+    effects.set(effectKey, { status: "executing" });
+    toolCall.claimedEffect = true;
+    return undefined;
+  });
   const ctx = {
     secrets,
     context: { signal: runAbort.signal },
@@ -219,26 +252,36 @@ function call(
       id: "run-1",
       spaceId: "space-1",
       botId: "bot-1",
-      userId: "user-1",
+      userId: options.requester ?? "user-1",
       sourceMessageId: "msg-in-1",
       delegatedFromRunId: null,
     },
+    bot: { id: "bot-1", userId: "user-1" },
     thread: { id: "thread-1" },
     source: { conversationThreadId: "thread-1", messagingChannelRun: !(options.owner ?? true) },
   } as unknown as RunContext;
   const toolCall = {
     name,
     args,
-    effectKey: options.effectKey ?? "effect-1",
-    applied: { effect: { status: "intended" } },
+    effectKey,
+    applied: { effect: { id: effectKey, status: "intended" } },
     claimedEffect: options.claimedEffect ?? false,
     claimOrReturn,
-    finish: (result: unknown) => result,
+    finish: (result: unknown) => {
+      effects.set(effectKey, { status: "completed", result });
+      return result;
+    },
   } as unknown as ToolCall;
   return teamChatTools[name]!(ctx, toolCall);
 }
 
 const claimOrReturn = vi.fn<(from: string) => Promise<unknown>>();
+/** Each call's effect by its key, as the gate records it. */
+let effects: Map<string, { status: string; result?: unknown }>;
+/** Calls made in the test so far. */
+let calls: number;
+/** Space roles by user. */
+let spaceRoles: Record<string, string>;
 let secrets: string[];
 let runAbort: AbortController;
 
@@ -247,6 +290,9 @@ const NOT_YOURS = "Only the person this post was written for or the bot's owner 
 beforeEach(() => {
   clock = 0;
   claimOrReturn.mockReset();
+  effects = new Map();
+  calls = 0;
+  spaceRoles = { "user-1": "owner", "user-2": "member", "user-3": "owner" };
   secrets = [];
   runAbort = new AbortController();
   failure = new Error("chat app unavailable");
@@ -314,9 +360,31 @@ describe(BROADCAST_TEAM_CHAT_REPLY, () => {
     expect(sends).toHaveLength(6);
   });
 
+  it("finishes a partly sent reply when the same call is replayed", async () => {
+    const args = { message: "Shipped it all today" };
+    failAfter.send = 1;
+    expect(await call(BROADCAST_TEAM_CHAT_REPLY, args, { effectKey: "e1" })).toMatchObject({
+      ok: true,
+      partial: true,
+    });
+    failAfter = {};
+    const replay = await call(BROADCAST_TEAM_CHAT_REPLY, args, { effectKey: "e1" });
+    expect(replay).toMatchObject({ ok: true });
+    expect(replay).not.toHaveProperty("partial");
+    expect(sends.map((send) => send.body)).toEqual(["Shipped it", " all today"]);
+  });
+
   it("sends nothing again when the same call is replayed", async () => {
-    const first = await call(BROADCAST_TEAM_CHAT_REPLY, { message: "Shipped" });
-    const again = await call(BROADCAST_TEAM_CHAT_REPLY, { message: "Shipped" });
+    const first = await call(
+      BROADCAST_TEAM_CHAT_REPLY,
+      { message: "Shipped" },
+      { effectKey: "e1" },
+    );
+    const again = await call(
+      BROADCAST_TEAM_CHAT_REPLY,
+      { message: "Shipped" },
+      { effectKey: "e1" },
+    );
     expect(sends).toHaveLength(1);
     expect(again).toEqual(first);
   });
@@ -628,7 +696,11 @@ describe(DELETE_TEAM_CHAT_MESSAGE, () => {
 
   it("deletes only the newer of two identical shares", async () => {
     outbound = [];
-    await call(BROADCAST_TEAM_CHAT_REPLY, { message: "Shipped it all today" });
+    await call(
+      BROADCAST_TEAM_CHAT_REPLY,
+      { message: "Shipped it all today" },
+      { effectKey: "effect-1" },
+    );
     // The repeat gets only its first part out.
     failAfter.send = 1;
     await call(
@@ -679,4 +751,17 @@ describe(DELETE_TEAM_CHAT_MESSAGE, () => {
     // The waking message, the posts' origins, then one read of each level of the run chain.
     expect(originLookups + runLookups).toBeLessThanOrEqual(8);
   });
+
+  it.each([
+    ["a Space member", "user-2", { error: NOT_YOURS }],
+    ["the bot's creator", "user-1", { ok: true, deleted_count: 1 }],
+    ["another owner of the Space", "user-3", { ok: true, deleted_count: 1 }],
+  ])(
+    "from an app run on the linked thread, lets %s delete another person's post accordingly",
+    async (_label, requester, result) => {
+      expect(await call(DELETE_TEAM_CHAT_MESSAGE, { message_id: "out-u2" }, { requester })).toEqual(
+        result,
+      );
+    },
+  );
 });
