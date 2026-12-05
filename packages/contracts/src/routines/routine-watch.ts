@@ -164,6 +164,8 @@ export const RestockObservationSchema = z.object({
   availability: z.enum(RESTOCK_AVAILABILITY),
   /** The last definite answer, kept across checks that could not tell. */
   lastKnownAvailability: z.enum(["available", "unavailable"]).optional(),
+  /** Checks in a row that could not read the stock, while no check ever could. */
+  unknownChecks: z.number().int().nonnegative().max(100).optional(),
   productName: z.string().max(200).optional(),
   variant: z.string().max(200).optional(),
   price: z.string().max(80).optional(),

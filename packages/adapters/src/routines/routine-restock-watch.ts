@@ -54,10 +54,14 @@ export async function checkRestockPage(
   );
 }
 
+/** Checks in a row that may fail to read a page's stock, before any ever did, until it pauses. */
+const MAX_UNREADABLE_CHECKS = 3;
+
 /**
  * Pure: a restock watch runs its routine only when the item, last seen out of stock, is available
  * again. A check that cannot tell keeps the last definite answer, so unavailable, then unknown,
- * then available still counts, and available, then unknown, then available does not.
+ * then available still counts, and available, then unknown, then available does not. A page
+ * whose stock no check has ever read pauses the watch after a few tries, since it may never tell.
  */
 export function compareRestockObservation(
   previous: RoutineWatchState | null,
@@ -68,9 +72,17 @@ export function compareRestockObservation(
     observation.availability !== "unknown"
       ? observation.availability
       : previous?.restock?.lastKnownAvailability;
+  // A pause starts the count over, so a resumed watch gets its tries again.
+  const paused = previous?.outcome === "failed" && !previous.retrying;
+  const unknownChecks = lastKnownAvailability
+    ? undefined
+    : (paused ? 0 : (previous?.restock?.unknownChecks ?? 0)) + 1;
+  if (unknownChecks !== undefined && unknownChecks >= MAX_UNREADABLE_CHECKS)
+    throw new RoutineWatchError("Could not read product availability from this page.");
   const restock: RestockObservation = {
     ...observation,
     ...(lastKnownAvailability ? { lastKnownAvailability } : {}),
+    ...(unknownChecks !== undefined ? { unknownChecks } : {}),
   };
   const base = {
     checkedAt: now.toISOString(),

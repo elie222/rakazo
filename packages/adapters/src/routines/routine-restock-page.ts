@@ -1,4 +1,5 @@
 import type { RestockObservation } from "@rakazo/contracts";
+import { decodeHtmlEntities } from "@rakazo/contracts";
 import { flatProductText } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 
@@ -24,6 +25,11 @@ const MAX_LD_BLOCKS = 30;
 const MAX_DEPTH = 32;
 const MAX_NODES = 5_000;
 const MAX_OFFERS = 500;
+const MAX_JSON_PRODUCTS = 50;
+const MAX_ITEM_SCOPES = 1_000;
+/** Text read for one microdata field, and how many fields may read text at once. */
+const MAX_ITEM_TEXT = 256;
+const MAX_TEXT_FIELDS = 4;
 
 const AVAILABILITY: Record<string, Availability> = {
   instock: "available",
@@ -53,7 +59,32 @@ const PRODUCT_TAGS = new Set([
 ]);
 /** Products a page recommends, never the one it sells. */
 const RELATED_KEYS = new Set(["isRelatedTo", "isSimilarTo"]);
-const ITEM_PROPS = new Set(["availability", "price", "pricecurrency", "name", "sku"]);
+const ITEM_PROPS = new Set([
+  "availability",
+  "price",
+  "lowprice",
+  "pricecurrency",
+  "name",
+  "sku",
+  "url",
+]);
+const RELATED_PROPS = new Set(["isrelatedto", "issimilarto"]);
+const VOID_TAGS = new Set([
+  "area",
+  "base",
+  "br",
+  "col",
+  "embed",
+  "hr",
+  "img",
+  "input",
+  "link",
+  "meta",
+  "param",
+  "source",
+  "track",
+  "wbr",
+]);
 
 /**
  * What a product page says about the item, or the variant asked for, right now. `pageUrls` are the
@@ -65,27 +96,30 @@ export function readRestockPage(
   variant?: string,
   pageUrls: readonly string[] = [],
 ): RestockObservation {
-  let products: ProductFacts[];
+  // Each source in turn: JSON-LD or a JSON product, then microdata.
+  let sources: ProductFacts[][];
   let tags: PageTags = { meta: new Map(), props: new Map(), canonical: undefined };
   if (isJson(text, contentType)) {
     const data = parseBounded(text);
-    products = jsonLdProducts([data]);
-    if (!products.length) products = jsonProducts(data);
+    const linked = jsonLdProducts([data]);
+    sources = [linked.length ? linked : jsonProducts(data)];
   } else {
     const page = scanHtml(text);
     tags = page;
-    products = jsonLdProducts(page.ldBlocks.map(parseBounded));
+    sources = [jsonLdProducts(page.ldBlocks.map(parseBounded)), page.products];
   }
   const base = pageUrls[0];
-  const chosen = primaryProduct(
-    products,
-    variant,
-    [...pageUrls, tags.canonical, tags.meta.get("og:url")].flatMap((url) => (url ? [url] : [])),
-    tags.meta.get("og:title"),
-    base,
+  const urls = [...pageUrls, tags.canonical, tags.meta.get("og:url")].flatMap((url) =>
+    url ? [url] : [],
   );
-  const structured = chosen ? observe(chosen, variant) : undefined;
-  if (structured && structured.availability !== "unknown") return clean(structured);
+  let structured: RestockObservation | undefined;
+  for (const products of sources) {
+    const chosen = primaryProduct(products, variant, urls, tags.meta.get("og:title"), base);
+    if (!chosen) continue;
+    const seen = observe(chosen, variant);
+    if (seen.availability !== "unknown") return clean(seen);
+    structured ??= seen;
+  }
   const fallback = observe(tagFacts(tags), variant);
   if (!structured || fallback.availability !== "unknown")
     return clean({
@@ -354,45 +388,49 @@ const JSON_VARIANT_KEYS = [
   "option3",
 ] as const;
 
+const JSON_URL_KEYS = ["url", "permalink", "link", "href"] as const;
+
 /**
- * A plain JSON product: the first object with a variants list or an `available` flag. A numeric
- * price is left out, since a feed may count it in minor units.
+ * Plain JSON products: each object with a variants list or an `available` flag, up to a bound. A
+ * numeric price is left out, since a feed may count it in minor units.
  */
 function jsonProducts(data: unknown): ProductFacts[] {
+  const found: ProductFacts[] = [];
   const pending = [{ value: data, depth: 0 }];
   let nodes = 0;
-  for (let head = 0; head < pending.length && nodes < MAX_NODES; head += 1) {
+  for (
+    let head = 0;
+    head < pending.length && nodes < MAX_NODES && found.length < MAX_JSON_PRODUCTS;
+    head += 1
+  ) {
     const { value, depth } = pending[head]!;
     nodes += 1;
-    if (!isObject(value) || depth > MAX_DEPTH) continue;
-    const variants = Array.isArray(value.variants) ? value.variants.filter(isObject) : [];
-    if (variants.length || typeof value.available === "boolean") {
-      const seller = nameOf(value.vendor) ?? nameOf(value.brand);
-      const listed = variants.slice(0, MAX_OFFERS).map((variant) => ({
-        labels: labelsOf(variant, JSON_VARIANT_KEYS),
-        availability: availability(variant.available),
-        price: text(variant.price),
-      }));
-      return [
-        {
-          name: text(value.title) ?? text(value.name),
-          seller,
-          urls: [],
-          offers: listed.length
-            ? listed
-            : [
-                {
-                  labels: [],
-                  availability: availability(value.available),
-                  price: text(value.price),
-                },
-              ],
-        },
-      ];
+    if (depth > MAX_DEPTH) continue;
+    if (Array.isArray(value)) {
+      for (const item of value) pending.push({ value: item, depth: depth + 1 });
+      continue;
     }
-    for (const child of Object.values(value)) pending.push({ value: child, depth: depth + 1 });
+    if (!isObject(value)) continue;
+    const variants = Array.isArray(value.variants) ? value.variants.filter(isObject) : [];
+    if (!variants.length && typeof value.available !== "boolean") {
+      for (const child of Object.values(value)) pending.push({ value: child, depth: depth + 1 });
+      continue;
+    }
+    const listed = variants.slice(0, MAX_OFFERS).map((variant) => ({
+      labels: labelsOf(variant, JSON_VARIANT_KEYS),
+      availability: availability(variant.available),
+      price: text(variant.price),
+    }));
+    found.push({
+      name: text(value.title) ?? text(value.name),
+      seller: nameOf(value.vendor) ?? nameOf(value.brand),
+      urls: labelsOf(value, JSON_URL_KEYS),
+      offers: listed.length
+        ? listed
+        : [{ labels: [], availability: availability(value.available), price: text(value.price) }],
+    });
   }
-  return [];
+  return found;
 }
 
 type PageTags = {
@@ -422,65 +460,187 @@ function tagFacts({ meta, props }: PageTags): ProductFacts {
   };
 }
 
-/** The first answer each tag gives, and the JSON-LD blocks to read, in one pass over the page. */
-function scanHtml(html: string): PageTags & { ldBlocks: string[] } {
+/**
+ * A microdata item. A product's fields and offers are its own; another item's fields count only
+ * outside any product, and a related product's count nowhere.
+ */
+type ItemScope = {
+  kind: "product" | "offer" | "other";
+  aggregate: boolean;
+  related: boolean;
+  props: Map<string, string>;
+  product?: ItemScope;
+  offers: ItemScope[];
+};
+
+/** Where a field read inside `scope` belongs: its product or offer, the page, or nowhere. */
+function fieldsFor(scope: ItemScope | undefined, page: Map<string, string>) {
+  if (!scope) return page;
+  if (scope.related) return undefined;
+  if (!scope.product) return page;
+  return scope.kind === "other" ? undefined : scope.props;
+}
+
+function setFields(target: Map<string, string> | undefined, names: string[], value: string) {
+  if (!target || !value.trim()) return;
+  for (const name of names) if (ITEM_PROPS.has(name) && !target.has(name)) target.set(name, value);
+}
+
+/** A field that reads its element's text, gathered up to a bound until the element closes. */
+type TextField = { names: string[]; target: Map<string, string>; text: string };
+type OpenElement = { name: string; scope: ItemScope | undefined; field?: TextField };
+
+/**
+ * The first answer each tag gives, each microdata product, and the JSON-LD blocks to read, in one
+ * pass over the page. Open elements are kept on a stack that a closing tag pops back to its own,
+ * so each element is pushed and popped once.
+ */
+function scanHtml(html: string): PageTags & { ldBlocks: string[]; products: ProductFacts[] } {
   // ASCII-only lowering keeps every index the same as in the page.
   const lower = html.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
   const meta = new Map<string, string>();
   const props = new Map<string, string>();
   const ldBlocks: string[] = [];
+  const items: ItemScope[] = [];
+  const open: OpenElement[] = [];
+  const openCount = new Map<string, number>();
+  const fields: TextField[] = [];
+  let scopes = 0;
   let canonical: string | undefined;
+  const pop = () => {
+    const element = open.pop()!;
+    openCount.set(element.name, openCount.get(element.name)! - 1);
+    if (element.field) {
+      fields.splice(fields.indexOf(element.field), 1);
+      setFields(element.field.target, element.field.names, decodeHtmlEntities(element.field.text));
+    }
+    return element.name;
+  };
   let at = lower.indexOf("<");
   while (at !== -1) {
+    let next: number;
     if (lower.startsWith("<!--", at)) {
       const close = lower.indexOf("-->", at + 4);
       if (close === -1) break;
-      at = lower.indexOf("<", close + 3);
-      continue;
-    }
-    const end = tagEnd(html, at + 1);
-    if (end === -1) break;
-    const tag = html.slice(at + 1, end);
-    const name = tagName(lower, at + 1, end);
-    let next = end + 1;
-    if (name) {
-      const attributes = tagAttributes(tag);
-      if (name === "script" || name === "style") {
-        const close = lower.indexOf(`</${name}`, next);
-        if (close === -1) break;
-        if (
-          name === "script" &&
-          attributes.get("type")?.trim().toLowerCase() === "application/ld+json" &&
-          ldBlocks.length < MAX_LD_BLOCKS
-        )
-          ldBlocks.push(html.slice(next, close));
-        next = close;
-      } else {
-        const property = (attributes.get("property") ?? attributes.get("name"))?.toLowerCase();
-        const content = attributes.get("content");
-        if (name === "meta" && property && PRODUCT_TAGS.has(property) && content !== undefined)
-          if (!meta.has(property)) meta.set(property, content);
-        if (
-          name === "link" &&
-          canonical === undefined &&
-          attributes.get("rel")?.toLowerCase().split(/\s+/).includes("canonical")
-        )
-          canonical = attributes.get("href");
-        const itemprop = attributes.get("itemprop");
-        if (itemprop) {
-          const following = lower.indexOf("<", next);
-          const value =
-            content ??
-            attributes.get("href") ??
-            decodeEntities(html.slice(next, following === -1 ? html.length : following));
-          for (const prop of itemprop.toLowerCase().split(/\s+/))
-            if (ITEM_PROPS.has(prop) && !props.has(prop) && value.trim()) props.set(prop, value);
+      next = close + 3;
+    } else {
+      const end = tagEnd(html, at + 1);
+      if (end === -1) break;
+      next = end + 1;
+      const name = tagName(lower, at + 1, end);
+      if (!name && lower[at + 1] === "/") {
+        const closing = tagName(lower, at + 2, end);
+        if (openCount.get(closing)) while (pop() !== closing);
+      } else if (name) {
+        const attributes = tagAttributes(html.slice(at + 1, end));
+        if (name === "script" || name === "style") {
+          const close = lower.indexOf(`</${name}`, next);
+          if (close === -1) break;
+          if (
+            name === "script" &&
+            attributes.get("type")?.trim().toLowerCase() === "application/ld+json" &&
+            ldBlocks.length < MAX_LD_BLOCKS
+          )
+            ldBlocks.push(html.slice(next, close));
+          next = close;
+        } else {
+          const property = (attributes.get("property") ?? attributes.get("name"))?.toLowerCase();
+          const content = attributes.get("content");
+          if (name === "meta" && property && PRODUCT_TAGS.has(property) && content !== undefined)
+            if (!meta.has(property)) meta.set(property, content);
+          if (
+            name === "link" &&
+            canonical === undefined &&
+            attributes.get("rel")?.toLowerCase().split(/\s+/).includes("canonical")
+          )
+            canonical = attributes.get("href");
+          const names = attributes.get("itemprop")?.toLowerCase().split(/\s+/) ?? [];
+          const scope = open.at(-1)?.scope;
+          const element: OpenElement = { name, scope };
+          if (attributes.has("itemscope") && scopes < MAX_ITEM_SCOPES) {
+            scopes += 1;
+            element.scope = itemScope(attributes.get("itemtype"), names, scope, items);
+          } else if (names.length) {
+            const target = fieldsFor(scope, props);
+            const given = content ?? attributes.get("href");
+            if (given !== undefined) setFields(target, names, given);
+            else if (target && fields.length < MAX_TEXT_FIELDS) {
+              element.field = { names, target, text: "" };
+            }
+          }
+          if (!VOID_TAGS.has(name) && html[end - 1] !== "/") {
+            open.push(element);
+            openCount.set(name, (openCount.get(name) ?? 0) + 1);
+            if (element.field) fields.push(element.field);
+          }
         }
       }
     }
-    at = lower.indexOf("<", next);
+    const following = lower.indexOf("<", next);
+    for (const field of fields) {
+      if (field.text.length >= MAX_ITEM_TEXT) continue;
+      const stop = following === -1 ? html.length : following;
+      field.text += html.slice(next, Math.min(stop, next + MAX_ITEM_TEXT - field.text.length));
+    }
+    at = following;
   }
-  return { meta, props, canonical, ldBlocks };
+  while (open.length) pop();
+  return { meta, props, canonical, ldBlocks, products: items.map(microdataProduct) };
+}
+
+/** A new microdata item inside `parent`, added to `products` when it is a product of the page. */
+function itemScope(
+  itemtype: string | undefined,
+  names: string[],
+  parent: ItemScope | undefined,
+  products: ItemScope[],
+): ItemScope {
+  const kinds = new Set((itemtype ?? "").split(/\s+/).filter(Boolean).map(localName));
+  const kind = kinds.has("product")
+    ? "product"
+    : kinds.has("offer") || kinds.has("aggregateoffer")
+      ? "offer"
+      : "other";
+  const scope: ItemScope = {
+    kind,
+    aggregate: kinds.has("aggregateoffer"),
+    related: Boolean(parent?.related) || names.some((name) => RELATED_PROPS.has(name)),
+    props: new Map(),
+    product: parent?.product,
+    offers: [],
+  };
+  if (scope.related) return scope;
+  if (kind === "product") {
+    scope.product = scope;
+    products.push(scope);
+  } else if (kind === "offer" && scope.product && scope.product.offers.length < MAX_OFFERS)
+    scope.product.offers.push(scope);
+  return scope;
+}
+
+/** A microdata product, its sku labelling its offers as a JSON-LD product's does. */
+function microdataProduct({ props, offers }: ItemScope): ProductFacts {
+  const name = props.get("name");
+  const sku = labelsOf(Object.fromEntries(props), ["sku"]);
+  const offerOf = (fields: Map<string, string>, labels: string[], aggregate: boolean): Offer => ({
+    labels,
+    availability: availability(fields.get("availability")),
+    price: price(fields.get("price") ?? fields.get("lowprice"), fields.get("pricecurrency")),
+    ...(aggregate ? { aggregate } : {}),
+  });
+  const listed = offers.map((offer) => {
+    const own = labelsOf(Object.fromEntries(offer.props), OFFER_KEYS);
+    return offerOf(
+      offer.props,
+      [...sku, ...(own.length ? own : name ? [name] : [])],
+      offer.aggregate,
+    );
+  });
+  // The product's own stock counts after its offers', as an aggregate's does.
+  if (!listed.length || props.has("availability") || props.has("price"))
+    listed.push(offerOf(props, [...sku, ...(name ? [name] : [])], listed.length > 0));
+  const urls = [props.get("url"), ...offers.map((offer) => offer.props.get("url"))];
+  return { name, offers: listed, urls: urls.flatMap((url) => (url ? [url] : [])) };
 }
 
 const isSpace = (char: string | undefined) =>
@@ -542,31 +702,10 @@ function tagAttributes(tag: string): Map<string, string> {
         value = tag.slice(valueStart, index);
       }
     }
-    if (name && !attributes.has(name)) attributes.set(name, decodeEntities(value));
+    if (name && !attributes.has(name)) attributes.set(name, decodeHtmlEntities(value));
     if (index === nameStart) index += 1;
   }
   return attributes;
-}
-
-const NAMED_ENTITIES: Record<string, string> = {
-  amp: "&",
-  quot: '"',
-  apos: "'",
-  lt: "<",
-  gt: ">",
-  nbsp: " ",
-};
-
-function decodeEntities(value: string): string {
-  if (!value.includes("&")) return value;
-  return value.replace(
-    /&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|(amp|quot|apos|lt|gt|nbsp));/g,
-    (entity, decimal?: string, hex?: string, named?: string) => {
-      if (named) return NAMED_ENTITIES[named]!;
-      const code = decimal ? Number(decimal) : Number.parseInt(hex!, 16);
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
-    },
-  );
 }
 
 /** Words of a label, lowercase, so "Blue / M" and "blue-m" match. */

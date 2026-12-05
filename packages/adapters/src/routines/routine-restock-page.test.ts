@@ -311,6 +311,28 @@ describe("readRestockPage", () => {
     expect(readRestockPage(body, null, "Plum").availability).toBe("unknown");
   });
 
+  it("reads the watched one of several JSON products, and never guesses between them", () => {
+    const item = (title: string, available: boolean) => ({
+      title,
+      url: `/products/${title.toLowerCase()}`,
+      available,
+    });
+    const body = JSON.stringify({ products: [item("Hat", true), item("Boots", false)] });
+    const watched = ["https://shop.example.com/products/boots"];
+    expect(readRestockPage(body, "application/json", undefined, watched)).toMatchObject({
+      productName: "Boots",
+      availability: "unavailable",
+    });
+    const list = JSON.stringify([item("Hat", true), item("Boots", false)]);
+    expect(readRestockPage(list, "application/json", undefined, watched).availability).toBe(
+      "unavailable",
+    );
+    const elsewhere = ["https://shop.example.com/collections/all"];
+    expect(readRestockPage(body, "application/json", undefined, elsewhere).availability).toBe(
+      "unknown",
+    );
+  });
+
   it("falls back to Open Graph product tags", () => {
     const page = `<html><head>
       <meta property="og:title" content="Camp Stove &amp; Pot">
@@ -339,6 +361,35 @@ describe("readRestockPage", () => {
       availability: "available",
       productName: "Water Bottle",
       price: "GBP 12.00",
+    });
+  });
+
+  it("reads the watched one of several microdata products, and never guesses between them", () => {
+    const item = (name: string, availability: string, url = "") =>
+      `<div itemscope itemtype="https://schema.org/Product">
+        <span itemprop="name">${name}</span>${url ? `<link itemprop="url" href="${url}">` : ""}
+        <div itemprop="offers" itemscope itemtype="https://schema.org/Offer">
+          <link itemprop="availability" href="https://schema.org/${availability}">
+        </div>
+      </div>`;
+    const watched = ["https://shop.example.com/boots"];
+    const page = `${item("Related hat", "InStock")}${item("Watched boots", "OutOfStock", watched[0])}`;
+    expect(readRestockPage(page, "text/html", undefined, watched)).toMatchObject({
+      productName: "Watched boots",
+      availability: "unavailable",
+    });
+    const unnamed = `${item("Related hat", "InStock")}${item("Watched boots", "OutOfStock")}`;
+    expect(readRestockPage(unnamed, "text/html", undefined, watched).availability).toBe("unknown");
+  });
+
+  it("reads a microdata field's text through the elements inside it", () => {
+    const page = `<div itemscope itemtype="https://schema.org/Product">
+      <h1 itemprop="name"><b>Tea</b> &AMP; <i>Cups</i></h1>
+      <span itemprop="availability"><span>In Stock</span></span>
+    </div>`;
+    expect(readRestockPage(page, "text/html")).toEqual({
+      availability: "available",
+      productName: "Tea & Cups",
     });
   });
 
@@ -377,6 +428,8 @@ describe("readRestockPage", () => {
       `<script type="application/ld+json">${"[".repeat(size)}</script>`,
       `<x a=${'"'.repeat(size)}>`,
       `<p>${"&#1".repeat(size / 3)}</p><meta property="og:title" content="${"&amp".repeat(size / 4)}">`,
+      `${"<div itemscope itemtype=Product><span itemprop=name>".repeat(size / 50)}${"</div>".repeat(size / 50)}`,
+      `${"<b>".repeat(size / 8)}${"</i></b>".repeat(size / 16)}`,
     ];
     for (const page of pages) expectLinearTime(() => readRestockPage(page, "text/html", "a b c"));
     expectLinearTime(() => readRestockPage(`{"variants":${"[".repeat(size)}`, "application/json"));

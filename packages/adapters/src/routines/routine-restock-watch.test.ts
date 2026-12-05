@@ -101,6 +101,36 @@ describe("compareRestockObservation", () => {
     expect(results.map((result) => result.changed)).toEqual([false, true, false, true]);
   });
 
+  it("pauses a page whose stock it has never read on the third check in a row", () => {
+    expect(run(seen("unknown"), seen("unknown")).at(-1)?.state.restock?.unknownChecks).toBe(2);
+    expect(() => run(seen("unknown"), seen("unknown"), seen("unknown"))).toThrow(
+      new RoutineWatchError("Could not read product availability from this page."),
+    );
+    const paused: RoutineWatchState = {
+      checkedAt: now.toISOString(),
+      outcome: "failed",
+      fingerprint: null,
+      detail: "Could not read product availability from this page.",
+      restock: { availability: "unknown", unknownChecks: 2 },
+    };
+    // A resumed watch gets its tries again.
+    expect(
+      compareRestockObservation(paused, seen("unknown"), now).state.restock?.unknownChecks,
+    ).toBe(1);
+  });
+
+  it("never pauses on unreadable checks once it has read the stock", () => {
+    const results = run(
+      seen("unavailable"),
+      seen("unknown"),
+      seen("unknown"),
+      seen("unknown"),
+      seen("available"),
+    );
+    expect(results.map((result) => result.changed)).toEqual([false, false, false, false, true]);
+    expect(results.some((result) => result.state.restock?.unknownChecks !== undefined)).toBe(false);
+  });
+
   it("fingerprints the same observation the same way", () => {
     const [a] = run(seen("available", "USD 1"));
     const [b] = run({ price: "USD 1", productName: "Trail Shoe", availability: "available" });
@@ -231,7 +261,7 @@ describe("restock watch ticks", () => {
     restock: { availability: "unavailable", lastKnownAvailability: "unavailable" },
   };
 
-  function tick(status: number, body = "") {
+  function tick(status: number, body = "", watchState: RoutineWatchState = lastSeen) {
     const updateMany = vi.fn(async (_args: { data: Record<string, unknown> }) => ({ count: 1 }));
     const tx = {
       $queryRaw: vi.fn(async () => []),
@@ -259,9 +289,9 @@ describe("restock watch ticks", () => {
       botId: "bot-1",
       name: "Shoe restock",
       watch: { kind: "restock", url: URL_WITH_TOKEN, everyMinutes: 15 },
-      watchState: lastSeen,
+      watchState,
     };
-    return { run: () => tickRoutineWatch(deps, routine, target, scheduledAt), updateMany };
+    return { run: () => tickRoutineWatch(deps, routine, target, scheduledAt), updateMany, tx };
   }
 
   it.each([
@@ -274,6 +304,25 @@ describe("restock watch ticks", () => {
       outcome: "failed",
       restock: lastSeen.restock,
     });
+  });
+
+  it("pauses with a reason when the page's stock still cannot be read", async () => {
+    const unread: RoutineWatchState = {
+      ...lastSeen,
+      restock: { availability: "unknown", unknownChecks: 2 },
+    };
+    const { run, updateMany, tx } = tick(200, "<html><body>Trail Shoe</body></html>", unread);
+    expect(await run()).toEqual({ run: false });
+    expect(updateMany.mock.calls[0]?.[0].data).toMatchObject({
+      active: false,
+      watchState: {
+        outcome: "failed",
+        detail: "Could not read product availability from this page.",
+      },
+    });
+    expect(JSON.stringify(tx.message.create.mock.calls[0]?.[0])).toContain(
+      "I paused the **Shoe restock** routine because its change check failed: Could not read product availability from this page.",
+    );
   });
 
   it("runs with a note that marks the product fields as page data", async () => {
