@@ -6,7 +6,7 @@
   <string name="rakazo_channel_attention">Потрібна увага</string>
 
   <string name="rakazo_live_one">%1$s працює</string>
-  <string name="rakazo_live_many">%1$s і ще %2$d ботів працюють</string>
+  <string name="rakazo_live_many">%1$s і ще %2$d в роботі</string>
   <string name="rakazo_live_working">Працює</string>
 
   <string name="rakazo_scheduled_title">%1$s · заплановане завдання</string>
