@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { RunActivityRow } from "@rakazo/contracts";
@@ -22,9 +22,10 @@ describeRunsList("runs.list activity tracker", () => {
   let prisma: PrismaClient;
   let stop: () => Promise<void>;
   const stamp = Date.now();
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-runs-list-"));
+  let dataDir = "";
 
   beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-runs-list-"));
     const { createApp } = await import("@rakazo/api/app");
     const handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
@@ -38,7 +39,11 @@ describeRunsList("runs.list activity tracker", () => {
   });
 
   afterAll(async () => {
-    await stop?.();
+    try {
+      await stop?.();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it("lists active runs from two bots and keeps completed runs under recent", async () => {

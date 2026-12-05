@@ -1,14 +1,11 @@
-import type {
-  EffectiveApprovalTarget,
-  RpcInput,
-  RpcOutput,
-  ActionApprovalRule as StoredActionApprovalRule,
-} from "@rakazo/contracts";
-import { BUILTIN_TOOL_NAMES } from "@rakazo/contracts";
+import type { ActionApprovalRule as StoredActionApprovalRule } from "@rakazo/contracts";
+import { parseConnectionToolRuleValue } from "@rakazo/contracts";
 
 export { isSecretAskBlock } from "../asks/ask-kind.js";
 
-import { humanizeToolName } from "../messages/events.js";
+import { isRecord } from "../primitives/records.js";
+import { argumentGiven, writesRoutinePrompt } from "./given-arguments.js";
+import { HTTP_LINK, productLinks } from "./show-products-links.js";
 
 const APPROVAL_EXEMPT_TOOLS = new Set([
   "computer_observe",
@@ -67,7 +64,6 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "schedule_list",
   "scratchpad_list",
   "search_history",
-  "service_search",
   "skill_read",
   "task_catalog",
   "web_fetch",
@@ -205,8 +201,8 @@ export function outsideRunToolRequiresApproval(trigger: string, toolName: string
 
 /**
  * Whether this call repeats one of `denied`, the requests a person denied for this tool earlier in
- * the run. A Composio multi-execute repeats only when it shares an inner tool slug. Telling the
- * model not to retry did not stop it.
+ * the run. A file attachment and a screenshot are distinct actions. A Composio multi-execute
+ * repeats only when it shares an inner tool slug.
  */
 export function repeatsDeniedAction(input: {
   toolName: string;
@@ -214,6 +210,10 @@ export function repeatsDeniedAction(input: {
   denied: unknown[];
 }): boolean {
   return input.denied.some((request) => {
+    if (input.toolName === "attach_file") {
+      const screenshot = (args: unknown) => isRecord(args) && args.screenshot === true;
+      return screenshot(request) === screenshot(input.args);
+    }
     if (input.toolName !== "COMPOSIO_MULTI_EXECUTE_TOOL") return true;
     const before = innerToolSlugs(request);
     return innerToolSlugs(input.args).some((slug) => before.includes(slug));
@@ -232,6 +232,15 @@ function innerToolSlugs(args: unknown): string[] {
 /** Security-boundary changes cannot be auto-reviewed or permanently allowed. */
 export function toolRequiresExplicitApproval(toolName: string): boolean {
   return EXPLICIT_APPROVAL_BUILTIN_TOOLS.has(toolName);
+}
+
+const MCP_CONTINUATION_RULE_NAME =
+  /^(?:resume|installed\.resume(?:\.\d+)?|(?:installed\.)?installed__[^.]+__resume(?:\.\d+)?|(?:mcp\.)?mcp__[^.]+__resume(?:\.\d+)?)$/;
+
+/** Standing rules store only names, including legacy names from approval cards. */
+export function toolAllowsStandingApproval(toolName: string): boolean {
+  const name = toolName.trim().toLowerCase();
+  return !toolRequiresExplicitApproval(name) && !MCP_CONTINUATION_RULE_NAME.test(name);
 }
 
 /**
@@ -312,6 +321,7 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "reflect_memory",
   "remember",
   "render_plot",
+  "show_products",
   "request_secret",
   "save_memory",
   "save_page",
@@ -372,12 +382,6 @@ export async function savedContextWriteNeedsReview(
 
 export type LastingWrite = "memory" | "routine" | "instructions";
 
-/** Providers send omitted optional fields as null or blank; only anything else counts as given. */
-export function argumentGiven(value: unknown): boolean {
-  if (value === undefined || value === null) return false;
-  return typeof value !== "string" || value.trim().length > 0;
-}
-
 /**
  * The write that outlives the run an Auto Review is about, which gets its own narrow question:
  * a memory or skill save after outside content, a routine's words, or the bot's own instructions.
@@ -398,7 +402,7 @@ export function lastingWriteKind(input: {
     return "routine";
   if (
     input.toolName === "schedule_update" &&
-    (argumentGiven(input.args.prompt) || argumentGiven(input.args.on))
+    (writesRoutinePrompt(input.args) || argumentGiven(input.args.on))
   )
     return "routine";
   // A blank value leaves the instructions as they are, and a paged read (an offset) only returns
@@ -412,8 +416,6 @@ export function lastingWriteKind(input: {
   return undefined;
 }
 
-/** What open_path opens as a page rather than a workspace file, as its handler decides. */
-const HTTP_LINK = /^https?:\/\//i;
 /** Page actions that put text or files the bot chose into the page. */
 const PAGE_TYPING_KINDS = new Set(["fill", "type", "upload"]);
 
@@ -430,10 +432,9 @@ function actionsOf(args: Record<string, unknown>): Record<string, unknown>[] {
  * model in Auto once outside text entered the run (see isRunTainted): a shell command, which can
  * reach anything; a page opened, or typed or uploaded into, on a site the run was not given
  * (`pageSiteGiven`, see outboundSiteGate); desktop typing or key presses (which can paste), or an
- * app opened with a URI. Page clicks, pointer moves, scrolling and opening a file or app send
- * nothing the bot chose. Like every taint check it only informs the review; Ask and Never ask treat
- * the call as they treat any other. The predicates are only checked for calls that could send
- * something.
+ * app opened with a URI, or products shown with photo or store addresses. Page clicks, pointer
+ * moves, scrolling and opening a file or app send nothing the bot chose. Like every taint check it
+ * only informs the review. The predicates are only checked for calls that could send something.
  */
 export async function ownComputerActionNeedsReview(
   toolName: string,
@@ -472,6 +473,8 @@ function whatCouldSend(
         : undefined;
     case "launch_app":
       return String(args.uri ?? "").trim() ? "other" : undefined;
+    case "show_products":
+      return productLinks(args).length > 0 ? "other" : undefined;
     default:
       return undefined;
   }
@@ -574,6 +577,8 @@ function ruleSpecificity(rule: ActionApprovalRule): number {
   switch (rule.matchKind) {
     case "site":
       return 4;
+    case "connection_tool":
+      return 4;
     case "tool":
       return 3;
     case "connector":
@@ -585,7 +590,12 @@ function ruleSpecificity(rule: ActionApprovalRule): number {
   }
 }
 
-export type ActionApprovalSource = "require_approval" | "always_allow" | "deny" | "default";
+export type ActionApprovalSource =
+  | "require_approval"
+  | "always_allow"
+  | "stale_connection"
+  | "deny"
+  | "default";
 
 export type ActionApprovalResolved = {
   decision: "ask" | "allow" | "deny";
@@ -617,15 +627,28 @@ export function resolveActionApprovalDetail(input: {
   connectorKind?: string;
   readOnly?: boolean;
   site?: string;
+  connectionId?: string;
+  connectionRevision?: number;
   rules: ActionApprovalRule[];
 }): ActionApprovalResolved {
   const connectorKind = input.connectorKind ?? connectorKindFromToolName(input.toolName);
-  const matchingRules = input.rules.filter(
-    (rule) =>
+  const staleAllows: ActionApprovalRule[] = [];
+  const matchingRules = input.rules.filter((rule) => {
+    if (rule.matchKind === "connection_tool") {
+      const target = parseConnectionToolRuleValue(rule.matchValue);
+      if (!target || target.connectionId !== input.connectionId || target.path !== input.toolName)
+        return false;
+      if (rule.effect === "always_allow" && target.connectionRevision !== input.connectionRevision)
+        staleAllows.push(rule);
+      return true;
+    }
+    if (input.connectionId && rule.effect === "always_allow") return false;
+    return (
       ruleMatches(rule, input.toolName, connectorKind, input.readOnly, input.site) ||
       (rule.matchKind === "tool" &&
-        input.toolAliases?.some((alias) => alias.toLowerCase() === rule.matchValue.toLowerCase())),
-  );
+        input.toolAliases?.some((alias) => alias.toLowerCase() === rule.matchValue.toLowerCase()))
+    );
+  });
   if (matchingRules.length === 0) {
     return { decision: "allow", source: "default", matchingRules, decisiveRules: [] };
   }
@@ -640,6 +663,14 @@ export function resolveActionApprovalDetail(input: {
     };
   }
 
+  if (staleAllows.length > 0) {
+    return {
+      decision: "ask",
+      source: "stale_connection",
+      matchingRules,
+      decisiveRules: staleAllows,
+    };
+  }
   const highestSpecificity = Math.max(...matchingRules.map(ruleSpecificity));
   const winners = matchingRules.filter((rule) => ruleSpecificity(rule) === highestSpecificity);
   const askingRules = winners.filter((rule) => rule.effect === "require_approval");
@@ -669,12 +700,12 @@ export function resolveActionApproval(input: {
  * none: nothing can show what it does, so the call must ask.
  */
 export function batchActions(
-  shape: { items: string; action: string },
+  shape: { items: string; action: string; acceptsSingle?: boolean; approvalScope?: unknown },
   args: unknown,
 ): { actions: string[]; complete: boolean } {
-  const items =
+  const value =
     args && typeof args === "object" ? (args as Record<string, unknown>)[shape.items] : undefined;
-  if (!Array.isArray(items)) return { actions: [], complete: false };
+  const items = Array.isArray(value) ? value : shape.acceptsSingle ? [value] : [];
   const actions = new Set<string>();
   let complete = items.length > 0;
   for (const item of items) {
@@ -682,7 +713,8 @@ export function batchActions(
       item && typeof item === "object"
         ? (item as Record<string, unknown>)[shape.action]
         : undefined;
-    if (typeof action === "string" && action.trim()) actions.add(action.trim());
+    if (typeof action === "string" && action.trim())
+      actions.add(shape.approvalScope ? action : action.trim());
     else complete = false;
   }
   return { actions: [...actions], complete };
@@ -691,7 +723,7 @@ export function batchActions(
 /**
  * Rules for every action one call runs. The strictest action decides, so one allowed action never
  * carries the rest of a batch, and the batch is allowed by rule only when each action is. `wrapper`
- * can only block: a block on the batch tool itself or its connector still stops every batch.
+ * can block every batch, and may also preserve a rule that requires the user's approval.
  */
 export function resolveActionApprovalForTools(input: {
   tools: ReadonlyArray<{
@@ -699,8 +731,15 @@ export function resolveActionApprovalForTools(input: {
     aliases?: readonly string[];
     connectorKind?: string;
     readOnly?: boolean;
+    connectionId?: string;
+    connectionRevision?: number;
   }>;
-  wrapper?: { name: string; connectorKind?: string };
+  wrapper?: {
+    name: string;
+    aliases?: readonly string[];
+    connectorKind?: string;
+    forceAsk?: boolean;
+  };
   site?: string;
   rules: ActionApprovalRule[];
 }): ActionApprovalResolved {
@@ -709,21 +748,28 @@ export function resolveActionApprovalForTools(input: {
     aliases?: readonly string[];
     connectorKind?: string;
     readOnly?: boolean;
+    connectionId?: string;
+    connectionRevision?: number;
   }) =>
     resolveActionApprovalDetail({
       toolName: tool.name,
       toolAliases: tool.aliases,
       connectorKind: tool.connectorKind,
       readOnly: tool.readOnly,
+      connectionId: tool.connectionId,
+      connectionRevision: tool.connectionRevision,
       site: input.site,
       rules: input.rules,
     });
   const parts = input.tools.map(resolve);
   const wrapper = input.wrapper ? resolve(input.wrapper) : undefined;
-  if (wrapper?.decision === "deny") parts.push(wrapper);
+  if (wrapper?.decision === "deny" || (wrapper?.decision === "ask" && input.wrapper?.forceAsk))
+    parts.push(wrapper);
   const matchingRules = [...new Set(parts.flatMap((part) => part.matchingRules))];
   const strictest =
-    parts.find((part) => part.decision === "deny") ?? parts.find((part) => part.decision === "ask");
+    parts.find((part) => part.decision === "deny") ??
+    parts.find((part) => part.source === "stale_connection") ??
+    parts.find((part) => part.decision === "ask");
   if (strictest) return { ...strictest, matchingRules };
   const allAllowed = parts.length > 0 && parts.every((part) => part.source === "always_allow");
   return {
@@ -761,7 +807,8 @@ export type AutoReviewJudgeDecision = "pass" | "ask" | "error";
 /**
  * The gate after rule resolution: the approval mode alone decides whether a call asks. A block
  * refuses in every mode. Never ask runs everything else without waiting (the spending limit still
- * applies), except a call `steerable` says outside text could have asked for. A purchase or an
+ * applies), except a call `steerable` says outside text could have asked for or a call needing
+ * fresh approval after the connection changed. A purchase or an
  * approval a person must give asks in Ask and Auto, and no allow rule or review passes it.
  * Otherwise an ask rule asks, and anything that would ask goes to the approval model in Auto,
  * falling back to asking when no model is set up.
@@ -787,7 +834,8 @@ export function planActionGate(input: {
   purchase?: boolean;
 }): "ask" | "allow" | "judge" | "deny" {
   if (input.resolved.decision === "deny") return "deny";
-  if (input.mode === "never") return input.steerable ? "deny" : "allow";
+  if (input.mode === "never")
+    return input.steerable || input.resolved.source === "stale_connection" ? "deny" : "allow";
   if (input.purchase || input.mandatory) return "ask";
   if (input.resolved.decision === "ask") return "ask";
   const review = input.mode === "auto" && input.checkerConfigured ? "judge" : "ask";
@@ -847,145 +895,4 @@ export function receiptItems<Item extends { name: string }>(
       (label) => name.startsWith(label) && !/^[\p{L}\p{N}]/u.test(name.slice(label.length)),
     );
   });
-}
-
-/** The order rule lists group by: what goes through, what asks, what is refused. */
-export const APPROVAL_RULE_EFFECTS = ["always_allow", "require_approval", "deny"] as const;
-
-/** Whether a rule with this effect does anything in this mode: Never ask honours only blocks. */
-export function approvalRuleApplies(
-  mode: ApprovalMode | null | undefined,
-  effect: ActionApprovalRule["effect"],
-): boolean {
-  return mode !== "never" || effect === "deny";
-}
-
-/**
- * The effects a person can switch a rule to. An older category rule can only be removed, and a tool
- * a person approves every time cannot be allowed, though it can still be blocked.
- */
-export function approvalRuleEffectChoices(
-  rule: ActionApprovalRule,
-): ReadonlyArray<ActionApprovalRule["effect"]> {
-  if (rule.matchKind === "category") return [];
-  if (rule.matchKind === "tool" && toolRequiresExplicitApproval(rule.matchValue)) {
-    return APPROVAL_RULE_EFFECTS.filter((effect) => effect !== "always_allow");
-  }
-  return APPROVAL_RULE_EFFECTS;
-}
-
-export type AppPermissionTool = RpcOutput<"connections/tools">[number];
-export type AppToolPermission = ActionApprovalRule["effect"] | "default";
-export type AppToolPermissionChange = { key: string; permission: AppToolPermission };
-
-export function appToolPermissionChoices(mode: ApprovalMode | null | undefined) {
-  return [
-    { permission: "default", disabled: false },
-    ...APPROVAL_RULE_EFFECTS.map((permission) => ({
-      permission,
-      disabled: !approvalRuleApplies(mode, permission),
-    })),
-  ] satisfies { permission: AppToolPermission; disabled: boolean }[];
-}
-
-export function groupAppPermissionTools(tools: readonly AppPermissionTool[]) {
-  const reads: AppPermissionTool[] = [];
-  const other: AppPermissionTool[] = [];
-  for (const tool of tools) {
-    const group = connectorToolRequiresApproval(tool.name, tool.readOnly) ? other : reads;
-    group.push(tool);
-  }
-  return { reads, other };
-}
-
-export function appToolRules(rules: readonly StoredActionApprovalRule[]) {
-  return new Map(
-    rules
-      .filter((rule) => rule.matchKind === "tool")
-      .map((rule) => [rule.matchValue.toLowerCase(), rule]),
-  );
-}
-
-type AppToolPermissionRequest =
-  | { kind: "set"; input: RpcInput<"approvalRules/set"> }
-  | { kind: "remove"; input: RpcInput<"approvalRules/remove"> };
-
-export function appToolPermissionRequest(
-  { key, permission }: AppToolPermissionChange,
-  rules: ReturnType<typeof appToolRules>,
-  expectedTarget: EffectiveApprovalTarget,
-): AppToolPermissionRequest | undefined {
-  if (permission === "default") {
-    const rule = rules.get(key.toLowerCase());
-    return rule ? { kind: "remove", input: { id: rule.id, expectedTarget } } : undefined;
-  }
-  return {
-    kind: "set",
-    input: { effect: permission, matchKind: "tool", matchValue: key, expectedTarget },
-  };
-}
-
-const APP_TOOL_RULE_PREFIX = "app-tool/";
-
-export function appToolApprovalKey(route?: {
-  connectionId?: string;
-  connectorId: string;
-  resourceId?: string;
-  toolName: string;
-}): string | undefined {
-  if (!route?.connectionId || !route.resourceId) return undefined;
-  return (
-    APP_TOOL_RULE_PREFIX + JSON.stringify([route.connectorId, route.resourceId, route.toolName])
-  );
-}
-
-export function connectorToolApprovalIdentity(
-  name: string,
-  route?: Parameters<typeof appToolApprovalKey>[0],
-) {
-  const approvalName = route?.connectionId ? route.toolName : name;
-  const aliases = approvalName === name ? [] : [name];
-  const appKey = appToolApprovalKey(route);
-  if (appKey) aliases.push(appKey);
-  return { name: approvalName, aliases };
-}
-
-/** A site reads as itself; a tool, app or older category by its name. */
-export function approvalRuleLabel(rule: ActionApprovalRule): string {
-  if (rule.matchKind === "site") return rule.matchValue;
-  if (rule.matchKind === "tool" && rule.matchValue.startsWith(APP_TOOL_RULE_PREFIX)) {
-    try {
-      const parts: unknown = JSON.parse(rule.matchValue.slice(APP_TOOL_RULE_PREFIX.length));
-      if (Array.isArray(parts) && typeof parts[1] === "string" && typeof parts[2] === "string") {
-        return `${humanizeToolName(parts[1])} · ${humanizeToolName(parts[2])}`;
-      }
-    } catch (error) {
-      if (!(error instanceof SyntaxError)) throw error;
-    }
-  }
-  return humanizeToolName(rule.matchValue);
-}
-
-/** A built-in tool a person can add a rule for. */
-export type ApprovalRuleChoice = { matchKind: "tool"; matchValue: string; label: string };
-
-/**
- * What the rule picker lists: every built-in tool that has no rule yet, by name. Apps are left out:
- * an app rule matches a kind guessed from the action's name, which some providers' actions lack.
- */
-export function approvalRuleChoices(
-  rules: ReadonlyArray<ActionApprovalRule>,
-): ApprovalRuleChoice[] {
-  const taken = new Set(
-    rules.filter((rule) => rule.matchKind === "tool").map((rule) => rule.matchValue.toLowerCase()),
-  );
-  return BUILTIN_TOOL_NAMES.filter((name) => !taken.has(name))
-    .map(
-      (name): ApprovalRuleChoice => ({
-        matchKind: "tool",
-        matchValue: name,
-        label: humanizeToolName(name),
-      }),
-    )
-    .sort((a, b) => a.label.localeCompare(b.label));
 }

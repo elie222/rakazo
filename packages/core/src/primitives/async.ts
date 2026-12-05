@@ -77,7 +77,11 @@ export function withAbort<T>(
  * A signal that aborts with `message` after `timeoutMs`, or with `parent`'s reason when that
  * aborts first. Dispose once the request settles.
  */
-export function requestDeadline(timeoutMs: number, message: string, parent?: AbortSignal) {
+export function requestDeadline(
+  timeoutMs: number,
+  message: string,
+  parent?: AbortSignal,
+): { signal: AbortSignal; dispose: () => void } {
   const controller = new AbortController();
   const abortFromParent = () => controller.abort(parent?.reason);
   if (parent?.aborted) abortFromParent();

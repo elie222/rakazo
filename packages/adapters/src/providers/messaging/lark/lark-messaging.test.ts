@@ -414,6 +414,34 @@ describe("Lark messaging conformance", () => {
     );
   });
 
+  it("delivers replies to p2p messages even when Lark includes a thread_id", async () => {
+    const { surface, adapter, events } = createSurface();
+    const base = message();
+    const payload = {
+      ...base,
+      event: {
+        ...base.event,
+        message: { ...base.event.message, thread_id: "omt_123" },
+      },
+    };
+    await surface.handleWebhook("lark", webhook(payload));
+    expect(events).toHaveLength(1);
+    const inbound = events[0];
+    if (inbound?.type !== "message") throw new Error("expected message event");
+    const inboundThreadId = inbound.threadId;
+    expect(inboundThreadId).toBe(encodeThreadId({ chatId: "oc-test" }));
+
+    await expect(adapter.postMessage(inboundThreadId, "reply")).resolves.toMatchObject({
+      id: "om-reply",
+      threadId: inboundThreadId,
+    });
+    // Also allow replying to an already-persisted p2p thread ID carrying threadId.
+    const legacyP2pThreadId = encodeThreadId({ chatId: "oc-test", threadId: "omt_123" });
+    await expect(adapter.postMessage(legacyP2pThreadId, "reply")).resolves.toMatchObject({
+      id: "om-reply",
+    });
+  });
+
   it("rejects an empty postable before sending a message", async () => {
     const { adapter } = createSurface();
     await expect(

@@ -113,6 +113,7 @@ describe("userErrorMessage", () => {
     expect(userErrorMessage(new Error("Bot not found"), copy)).toBe("Bot not found");
     expect(userErrorMessage(new Error("rpc bots/list failed"), copy)).toBe(copy.fallback);
     expect(userErrorMessage(new Error("Input validation failed"), copy)).toBe(copy.fallback);
+    expect(userErrorMessage(new Error("Internal Server Error"), copy)).toBe(copy.fallback);
     expect(userErrorMessage(new Error("  "), copy)).toBe(copy.fallback);
     expect(userErrorMessage({ message: "Bot not found" }, copy)).toBe(copy.fallback);
     expect(userErrorMessage("Bot not found", copy)).toBe("Bot not found");

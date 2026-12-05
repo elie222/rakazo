@@ -1,6 +1,7 @@
 import { pageKitPalette } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
+import { hostConfirmsActions, hostMessage } from "./host-messages.js";
 import { openViaHost } from "./inline.js";
 import { useWords } from "./labels.js";
 
@@ -41,16 +42,16 @@ export function copyText(value: unknown): Promise<boolean> {
   const id = `copy-${copies}`;
   return new Promise((resolve) => {
     function answer(event: MessageEvent) {
-      const data = event.data as { type?: unknown; id?: unknown; ok?: unknown } | null;
+      const data = hostMessage(event);
       if (data?.type === COPIED_MESSAGE && data.id === id) finish(data.ok === true);
     }
     function finish(ok: boolean) {
       window.removeEventListener("message", answer);
-      clearTimeout(timer);
+      if (timer !== undefined) clearTimeout(timer);
       resolve(ok);
     }
-    // A host that cannot copy for pages never answers.
-    const timer = setTimeout(() => finish(false), 2000);
+    // Hosts without copy support never answer. Exact answers once the reader decides.
+    const timer = hostConfirmsActions() ? undefined : setTimeout(() => finish(false), 2000);
     window.addEventListener("message", answer);
     window.parent?.postMessage({ type: COPY_MESSAGE, id, text: content }, "*");
   });

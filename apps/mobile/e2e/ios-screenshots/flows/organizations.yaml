@@ -96,3 +96,10 @@ name: Organizations
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 09-organization-members
+- openLink: "rakazo:///organization/models"
+- extendedWaitUntil:
+    visible: "Add model"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 10-organization-models
