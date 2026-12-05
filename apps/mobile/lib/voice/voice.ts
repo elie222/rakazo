@@ -29,6 +29,7 @@ import { errorText, voiceAccountErrorText } from "../api/user-error";
 import { loadSpeechRate, speechRate, subscribeSpeechRate } from "../calls/speech-rate-preference";
 import { promptAiConsent } from "../settings/ai-consent";
 import { voiceForBot } from "./bot-voices";
+import { loadExpoSpeech, speakOneUtterance } from "./device-speech";
 import { loadDeviceVoiceEnabled, subscribeDeviceVoiceChoice } from "./device-voice";
 
 /** Who is speaking, for the dock: it is mounted outside any one thread's bot list. */
@@ -488,8 +489,6 @@ function openQueuedSpeech(opts: SpeechOptions): QueuedSpeech {
   let engine: Promise<{ Speech: typeof ExpoSpeech; voice?: string }> | undefined;
   const deviceEngine = () => {
     engine ??= loadExpoSpeech().then(async (Speech) => {
-      // Speech never waits on storage: an utterance reads the speed it knows, and a saved
-      // speed that loads late reaches the next one.
       void loadSpeechRate();
       return {
         Speech,
@@ -519,7 +518,8 @@ function openQueuedSpeech(opts: SpeechOptions): QueuedSpeech {
       signal.addEventListener("abort", stop, { once: true });
       try {
         if (typeof clip !== "string") await playSpeechClip(clip, session);
-        else if (device) await speakOneUtterance(device.Speech, clip, device.voice);
+        else if (device)
+          await speakOneUtterance(device.Speech, clip, device.voice, () => !signal.aborted);
       } finally {
         signal.removeEventListener("abort", stop);
       }
@@ -607,43 +607,22 @@ async function speakOnDevice(
   setPlayback({ status: "playing", botId, messageId, canPause }, control);
   let finished = false;
   try {
+    const current = () => isCurrentDeviceSpeechSession(session) && isCurrentSpeech(mine);
     for (const utterance of utterances) {
-      if (!isCurrentDeviceSpeechSession(session) || !isCurrentSpeech(mine)) return true;
-      await speakOneUtterance(Speech, utterance, voice);
+      if (!current()) return true;
+      await speakOneUtterance(
+        Speech,
+        utterance,
+        voice,
+        current,
+        () => playback.status === "paused",
+      );
     }
     finished = isCurrentDeviceSpeechSession(session) && isCurrentSpeech(mine);
     return true;
   } finally {
     releasePlayback(mine, isCurrentDeviceSpeechSession(session), finished);
   }
-}
-
-async function loadExpoSpeech(): Promise<typeof ExpoSpeech> {
-  let Speech: Partial<typeof ExpoSpeech>;
-  try {
-    Speech = await import("expo-speech");
-  } catch (error) {
-    throw error instanceof Error ? error : new Error(t`Could not play that clip.`);
-  }
-  if (typeof Speech.speak !== "function" || typeof Speech.stop !== "function") {
-    throw new Error(t`Could not play that clip.`);
-  }
-  return Speech as typeof ExpoSpeech;
-}
-
-function speakOneUtterance(Speech: typeof ExpoSpeech, text: string, voice?: string): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    // Only offline voices are assigned; without one, use the engine default.
-    Speech.speak(text, {
-      ...(voice ? { voice } : {}),
-      // Android keeps the last rate it was given, so every utterance names its own.
-      rate: speechRate(),
-      onDone: () => resolve(),
-      // Speech.stop() reports onStopped, not onDone.
-      onStopped: () => resolve(),
-      onError: (error) => reject(error instanceof Error ? error : new Error(String(error))),
-    });
-  });
 }
 
 export async function speakUtterance(

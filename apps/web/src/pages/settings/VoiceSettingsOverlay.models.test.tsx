@@ -139,8 +139,8 @@ it("offers the speech models a provider lists and follows the new model's voices
       );
     });
     const selects = () => [...container.querySelectorAll<HTMLElement>('[role="combobox"]')];
-    // Provider, voice, speech model once the model list has loaded, and this device's speed.
-    await vi.waitFor(() => expect(selects()).toHaveLength(4));
+    // Provider, voice and speech model, once the model list has loaded.
+    await vi.waitFor(() => expect(selects()).toHaveLength(3));
     expect(selects()[1]?.textContent).toContain("alloy");
     expect(speechModelInput(container)).toBeUndefined();
     const options = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')];

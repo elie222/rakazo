@@ -53,7 +53,6 @@ import { preferencesChanges } from "../../lib/query/space-changes";
 import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
-import { VoiceSpeedRow } from "./VoiceSpeedRow";
 import { VoiceModelConnectionActions } from "./voice-model-connection-actions";
 
 export function VoiceSettingsOverlay({
@@ -941,7 +940,6 @@ export function VoiceSettingsOverlay({
               }
             />
           ) : null}
-          {scope === "account" ? <VoiceSpeedRow /> : null}
           {scope === "account" ? (
             <SettingsSwitchRow
               label={t`Detect call language automatically`}

@@ -1,5 +1,5 @@
-/** The speeds spoken replies and calls can play at, slowest first. */
-export const SPEECH_RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+/** Speeds for calls, read-aloud and voice notes, in button order. */
+export const SPEECH_RATES = [1, 1.25, 1.5, 2] as const;
 export type SpeechRate = (typeof SPEECH_RATES)[number];
 
 export const DEFAULT_SPEECH_RATE: SpeechRate = 1;
@@ -19,5 +19,9 @@ export const speechRatePreference = {
 };
 
 export function formatSpeechRate(rate: SpeechRate): string {
-  return `${rate}x`;
+  return `${rate}×`;
+}
+
+export function nextSpeechRate(rate: SpeechRate): SpeechRate {
+  return SPEECH_RATES[SPEECH_RATES.indexOf(rate) + 1] ?? DEFAULT_SPEECH_RATE;
 }

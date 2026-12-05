@@ -189,6 +189,7 @@ describe("Speaker", () => {
 
       speechRate.set(2);
       expect(elements[0]).toMatchObject({ playbackRate: 2, defaultPlaybackRate: 2 });
+      expect(elements).toHaveLength(1);
       finish();
       await said;
     } finally {

@@ -1106,7 +1106,7 @@ describe("call audio", () => {
         "Could not play that clip.",
       );
       await vi.advanceTimersByTimeAsync(500);
-      await saveSpeechRate(0.5);
+      await saveSpeechRate(1.25);
       await vi.advanceTimersByTimeAsync(2_400);
       expect(player.release).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(100);
@@ -1188,17 +1188,17 @@ describe("call audio", () => {
   it("plays a clip at the chosen speed, changes it mid-clip, and waits longer for a slow one", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     vi.stubGlobal("Audio", undefined);
-    await saveSpeechRate(0.5);
+    await saveSpeechRate(1.25);
     try {
       const { player, report } = reportingPlayer((report) =>
         report({ playing: true, currentTime: 0, duration: 6 }),
       );
       const played = playSpeechClip(new Uint8Array([1, 2, 3]));
       await vi.advanceTimersByTimeAsync(500);
-      expect(player.setPlaybackRate).toHaveBeenLastCalledWith(0.5, "high");
+      expect(player.setPlaybackRate).toHaveBeenLastCalledWith(1.25, "high");
       report({ playing: true, currentTime: 0.5, duration: 6 });
-      // Six seconds of audio at half speed takes twelve to play.
-      await vi.advanceTimersByTimeAsync(15_000);
+      // Faster than normal, but the deadline must still be later than at double speed.
+      await vi.advanceTimersByTimeAsync(12_000);
       expect(player.release).not.toHaveBeenCalled();
 
       await saveSpeechRate(2);
@@ -1224,9 +1224,9 @@ describe("call audio", () => {
       await vi.advanceTimersByTimeAsync(500);
       report({ playing: true, currentTime: 0.5, duration: 6 });
       // At the fast speed the watchdog is armed for half the clip's length.
-      await saveSpeechRate(0.5);
-      expect(player.setPlaybackRate).toHaveBeenLastCalledWith(0.5, "high");
-      // Six seconds of audio at half speed takes twelve, and a stalled player reports nothing.
+      await saveSpeechRate(1);
+      expect(player.setPlaybackRate).toHaveBeenLastCalledWith(1, "high");
+      // The original double-speed deadline is 11 seconds; normal speed gets 14.
       await vi.advanceTimersByTimeAsync(11_500);
       expect(player.release).not.toHaveBeenCalled();
 
@@ -1414,6 +1414,40 @@ describe("on-device speech", () => {
       vi.mocked(Speech.speak).mockReset();
     }
   });
+
+  it.each([false, true])(
+    "retimes the remaining words unless playback was stopped (stop: %s)",
+    async (cancel) => {
+      vi.mocked(Speech.stop).mockResolvedValue(undefined);
+      const spoken = speakWithDeviceVoice("Hello again");
+      await flushDeviceSpeechImport();
+      const first = vi.mocked(Speech.speak).mock.lastCall?.[1];
+      try {
+        await saveSpeechRate(2);
+        const boundary = first?.onBoundary as (event: {
+          charIndex: number;
+          charLength: number;
+        }) => void;
+        boundary({ charIndex: 6, charLength: 5 });
+        expect(Speech.stop).toHaveBeenCalledTimes(2);
+        if (cancel) stopVoicePlayback();
+        first?.onStopped?.();
+        await flush();
+        if (cancel) {
+          expect(Speech.speak).toHaveBeenCalledOnce();
+        } else {
+          expect(Speech.speak).toHaveBeenLastCalledWith(
+            "again",
+            expect.objectContaining({ rate: 2 }),
+          );
+          vi.mocked(Speech.speak).mock.lastCall?.[1]?.onDone?.();
+        }
+        await expect(spoken).resolves.toBe(true);
+      } finally {
+        await saveSpeechRate(1);
+      }
+    },
+  );
 
   it("gives every utterance the chosen speed, the normal one included", async () => {
     vi.mocked(SecureStore.getItemAsync).mockResolvedValue("1");

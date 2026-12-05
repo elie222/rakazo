@@ -64,22 +64,6 @@ test("automatic call language is opt-in and persists on this device", async ({
   await expect(setting).toBeChecked();
 });
 
-test("spoken speed is picked from a list and persists on this device", async ({
-  page,
-}, testInfo) => {
-  await signup(page, `voice-speed-${Date.now()}@rakazo.test`, "password12", "Voice Preview");
-  await completeOnboarding(page);
-  await openUserSettings(page, "voice");
-  const speed = page.getByRole("combobox", { name: "Speed" });
-  await expect(speed).toHaveText("1x");
-  await chooseOption(speed, "1.5x");
-  await expect(speed).toHaveText("1.5x");
-  await speed.scrollIntoViewIfNeeded();
-  await captureScreenshot(page, testInfo, "voice-speed");
-  await page.reload();
-  await expect(speed).toHaveText("1.5x");
-});
-
 test("read-aloud asks before sharing voice data and cancel sends no speech", async ({
   page,
 }, testInfo) => {

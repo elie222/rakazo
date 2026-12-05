@@ -29,7 +29,6 @@ import { NativeActionButton } from "../../components/native/native-action-button
 import { NativeSwitch } from "../../components/native/native-switch";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { MenuPicker } from "../../components/ui/menu-picker";
-import { VoiceSpeedRow } from "../../components/voice/voice-speed-row";
 import { errorText } from "../../lib/api/user-error";
 import {
   loadCallAutoLanguage,
@@ -926,8 +925,7 @@ export default function VoiceSettings() {
         ) : null}
         {deviceSettings ? (
           <View style={styles.group}>
-            <VoiceSpeedRow />
-            <View style={[styles.groupRow, styles.groupDivider]}>
+            <View style={styles.groupRow}>
               <View style={styles.rowCopy}>
                 <Text style={styles.cardTitle}>{t`Call sounds`}</Text>
               </View>
