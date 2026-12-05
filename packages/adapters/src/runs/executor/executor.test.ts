@@ -1,5 +1,5 @@
 import { normalizeContext } from "@earendil-works/pi-ai";
-import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
+import { routineWakeupJob, WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isOwnerStartedRun, ONCE_ROUTINE_CRON } from "@rakazo/core";
@@ -4168,7 +4168,7 @@ description: Prepare standup notes
     expect(enqueue).not.toHaveBeenCalled();
   });
 
-  it("fails before dispatch when a bot's chosen key disappears despite a usable backup", async () => {
+  it("backs off a routine when its bot's chosen key disappears despite a usable backup", async () => {
     const modelId = "gemini-4-hydrogen";
     const provider = "google";
     const chosen = {
@@ -4183,6 +4183,8 @@ description: Prepare standup notes
     const read = vi.fn(async ({ where }: { where: { id: string } }) =>
       where.id === backup.secretId ? { id: backup.secretId, ciphertext: plaintext } : null,
     );
+    const updateRoutine = vi.fn(async () => undefined);
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
     vi.stubEnv("PI_DEFAULT_PROVIDER", provider);
     vi.stubEnv("PI_DEFAULT_MODEL", modelId);
     vi.stubEnv("MODEL_CREDIT_OFFERINGS", undefined);
@@ -4191,7 +4193,6 @@ description: Prepare standup notes
         plaintext,
         modelId,
         {
-          trigger: "user",
           executor: { billingEnabled: false, deploymentModelKey: "fixture-deployment-key" },
           prisma: (base) => ({
             run: {
@@ -4199,9 +4200,8 @@ description: Prepare standup notes
               findUnique: async () => ({
                 ...(await base.run.findUnique()),
                 modelPinned: false,
-                routineId: null,
-                routine: null,
               }),
+              findMany: async () => [],
             },
             bot: {
               findUniqueOrThrow: async (args: { select?: { computerId?: boolean } }) => ({
@@ -4227,6 +4227,19 @@ description: Prepare standup notes
               ],
             },
             aiDataDecline: { findMany: async () => [] },
+            routine: {
+              findUnique: async () => ({
+                active: true,
+                userId: "user-1",
+                spaceId: "ws-1",
+                crons: ["* * * * *"],
+                timezone: "UTC",
+                watch: null,
+                nextRunAt: new Date("2026-01-01T00:01:00Z"),
+                accountFailures: 0,
+              }),
+              update: updateRoutine,
+            },
             secret: { ...base.secret, findFirst: read },
           }),
         },
@@ -4236,8 +4249,14 @@ description: Prepare standup notes
       );
       expect(read.mock.calls.map(([input]) => input.where.id)).toEqual([chosen.secretId]);
       expect(runtimeRun).not.toHaveBeenCalled();
-      expect(enqueue).not.toHaveBeenCalled();
+      const nextRunAt = new Date("2026-01-01T00:06:00Z");
+      expect(updateRoutine).toHaveBeenCalledWith({
+        where: { id: "routine-1" },
+        data: { accountFailures: 1, nextRunAt },
+      });
+      expect(enqueue).toHaveBeenCalledExactlyOnceWith(routineWakeupJob("routine-1", nextRunAt));
     } finally {
+      vi.useRealTimers();
       vi.unstubAllEnvs();
     }
   });
