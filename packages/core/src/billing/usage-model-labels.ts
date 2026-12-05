@@ -27,9 +27,19 @@ export function usageModelCatalog(
   ];
 }
 
-export function usageBarHeight(tokens: number | null | undefined, maxTokens: number): number {
-  if (tokens == null) return 100;
-  return tokens === 0 ? 0 : Math.max(4, Math.round((tokens / maxTokens) * 100));
+export function usageHistoryBars<Point extends { totalTokens: number | null }>(
+  points: readonly Point[],
+) {
+  const maximum = points.reduce((max, point) => Math.max(max, point.totalTokens ?? 0), 1);
+  return points.map((point) => {
+    const tokens = point.totalTokens;
+    return {
+      ...point,
+      unknownTokens: tokens == null,
+      barHeight:
+        tokens == null ? 100 : tokens === 0 ? 0 : Math.max(4, Math.round((tokens / maximum) * 100)),
+    };
+  });
 }
 
 export function usageFormatters(locale: string, overTimeUnit: UsageBreakdown["overTimeUnit"]) {

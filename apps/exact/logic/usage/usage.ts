@@ -1,8 +1,8 @@
 import type { UsageBreakdownInput, UsageDateRange } from "@rakazo/contracts";
 import {
-  usageBarHeight,
   usageBotLabel,
   usageFormatters,
+  usageHistoryBars,
   usageModelCatalog,
   usageModelKey,
   usageModelLabels,
@@ -85,7 +85,6 @@ export const usageSources: Pick<Sources, "usageNames" | "usageReport" | "usageAl
     try {
       const report = await rpc(store, "usage/breakdown", input);
       const { count, cost, date } = usageFormatters("en-US", report.overTimeUnit);
-      const maxTokens = Math.max(1, ...report.overTime.map(({ totalTokens }) => totalTokens ?? 0));
       return {
         selection,
         loaded: true,
@@ -118,7 +117,7 @@ export const usageSources: Pick<Sources, "usageNames" | "usageReport" | "usageAl
               cost: cost(row.costUsd),
             }))
           : [],
-        history: report.overTime.map((point) => ({
+        history: usageHistoryBars(report.overTime).map((point) => ({
           line: {
             key: point.date,
             label: date(point.date),
@@ -126,8 +125,8 @@ export const usageSources: Pick<Sources, "usageNames" | "usageReport" | "usageAl
             count: `${count(point.totalTokens)} tokens`,
             cost: cost(point.costUsd),
           },
-          height: usageBarHeight(point.totalTokens, maxTokens),
-          unknown: point.totalTokens == null,
+          height: point.barHeight,
+          unknown: point.unknownTokens,
         })),
       };
     } catch (error) {
