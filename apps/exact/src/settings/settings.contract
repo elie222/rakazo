@@ -33,7 +33,7 @@ fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"
 fn dialogMaxWidth(): number = 936
 fn dialogMaxHeight(): number = 760
 
-fn visiblePanes(billing: bool, wallet: bool): Pane[] = panes().filter(p => (p.id != "billing" or billing) and (p.id != "wallet" or wallet))
+fn visiblePanes(billing: bool, wallet: bool, labs: bool): Pane[] = panes().filter(p => (p.id != "billing" or billing) and (p.id != "wallet" or wallet) and (p.id != "labs" or labs))
 
 fn paneTitle(id: string): string = id == "organization-models" ? "Organization models" : match first(panes().filter(p => p.id == id)) { case some(p) => p.title, case none => "Settings" }
 
@@ -86,7 +86,7 @@ component SettingsScreen
   resource time = exactTime() as shape Time
   resource prefs = preferences(time.timeZone) as shape Preferences else empty()
   // Labs is listed once the server offers a feature in it.
-  derive listed = visiblePanes(session.billingEnabled, session.walletProvider != "").filter(p => p.id != "labs" or prefs.labs.length > 0)
+  derive listed = visiblePanes(session.billingEnabled, session.walletProvider != "", prefs.labs.length > 0)
   // Settings links from before General replaced Appearance still open it.
   derive shown = pane == "" or (pane == "billing" and not session.billingEnabled) or (pane == "wallet" and session.walletProvider == "") ? "account" : pane == "appearance" ? "general" : pane
   derive spaceTitle = spaceNamed(spaces, subject)
