@@ -1,5 +1,16 @@
-import type { ThreadMessage } from "@rakazo/contracts";
-import { ClientError, isDeliveryMessage, isPeerReceiptBlocks } from "@rakazo/core";
+import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
+import { AGENT_IMPORT_ASK_ACTION_ID } from "@rakazo/contracts";
+import {
+  askOptionLetter,
+  ClientError,
+  formatCompactDuration,
+  isDeliveryMessage,
+  isPeerReceiptBlocks,
+  isQuestionAskBlock,
+  isSecretAskBlock,
+  productTextLines,
+  resolveAskChoice,
+} from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { historyMessageText } from "@rakazo/db";
 import { loadAllMessages } from "./thread-message-pages.js";
@@ -26,10 +37,140 @@ export function chatExportFileName(name: string): string {
   return slug ? `${slug}-chat.md` : "chat.md";
 }
 
+type Block<K extends MessageBlock["kind"]> = Extract<MessageBlock, { kind: K }>;
+
+/** An option as a Markdown task item, ticked when it is the one chosen. */
+const option = (letter: string, label: string, chosen: boolean) =>
+  `- [${chosen ? "x" : " "}] ${letter}. ${oneLine(label)}`;
+
+/** A question struck through once it closed without an answer, as the card dims it. */
+const closedText = (text: string, closed: boolean | undefined) =>
+  closed ? `~~${oneLine(text)}~~` : text;
+
+function askLines(block: Block<"ask">): string[] {
+  // A secret card shows only what it asks for; the value never reaches the file.
+  if (isSecretAskBlock(block)) return [`🔒 ${oneLine(block.text)}`];
+  const closed = block.dismissed || block.expired;
+  const answer = block.status === "answered" && !closed ? block.answer : undefined;
+  const actions = block.actions?.filter((action) => action.id !== AGENT_IMPORT_ASK_ACTION_ID);
+  const chosen = answer ? resolveAskChoice(answer, actions) : undefined;
+  const text = closedText(block.text, closed);
+  if (isQuestionAskBlock(block) && actions?.length) {
+    return [
+      text,
+      actions
+        .map((action, index) =>
+          option(askOptionLetter(index), action.label, action.id === chosen?.id),
+        )
+        .join("\n"),
+    ];
+  }
+  // A typed reply with its own message is already in the file.
+  if (isQuestionAskBlock(block) && answer && !block.answerMessageId) {
+    return [text, `> ${oneLine(answer)}`];
+  }
+  if (!chosen) return [text];
+  return [text, `${chosen.id === "deny" ? "✕" : "✓"} ${oneLine(chosen.label)}`];
+}
+
+const STATUS_MARK: Partial<Record<string, string>> = {
+  connected: "✓",
+  saved: "✓",
+  accepted: "✓",
+  declined: "✕",
+  dismissed: "✕",
+  missed: "✕",
+  archived: "✕",
+  deleted: "✕",
+};
+
+const titled = (glyph: string, title: string, status?: string) =>
+  [`${glyph} **${oneLine(title)}**`, status && STATUS_MARK[status]].filter(Boolean).join(" ");
+
+/** The routine row's change as a mark: the row's words are the app's own translated wording. */
+const ROUTINE_CHANGE_MARK: Record<Block<"routine_event">["change"], string> = {
+  created: "+",
+  updated: "✎",
+  enabled: "▶",
+  disabled: "⏸",
+  deleted: "✕",
+  ended: "■",
+};
+
+const conversation = (block: MessageBlock) => [historyMessageText([block])];
+const omitted = () => [];
+
 /**
- * The chat as Markdown, oldest first: each message's sender, time and text, then its files.
- * Only conversational text, as every history export writes it; tool activity, cards and
- * bot-to-bot receipts are left out.
+ * What each block adds to the export, as the chat shows it: only words the chat itself holds,
+ * with marks for state. Tool activity, progress, deliveries and live tool views stay out.
+ */
+const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string[] } = {
+  text: conversation,
+  channel_message: conversation,
+  bot_message_sent: conversation,
+  bot_message_received: conversation,
+  handoff: conversation,
+  subagent: conversation,
+  ask: askLines,
+  choice: (block) => [
+    block.question,
+    block.subtitle ?? "",
+    block.options
+      .map((choice) => option(choice.letter, choice.label, choice.id === block.answerId))
+      .join("\n"),
+  ],
+  tool_question: (block) => [
+    `**${oneLine(block.question.source)}** ${closedText(block.question.message, block.status === "expired")} ${STATUS_MARK[block.status] ?? ""}`,
+  ],
+  card: (block) => [
+    block.lines.map((line) => `✓ **${oneLine(line.k)}** → ${oneLine(line.v)}`).join("\n"),
+  ],
+  products: (block) => [
+    productTextLines(block)
+      .map((line) => `- ${line}`)
+      .join("\n"),
+  ],
+  page: (block) => [titled("📄", block.title)],
+  chart: (block) => [titled("📊", block.name)],
+  skill_draft: (block) => [titled("📋", block.name, block.status), block.goal],
+  routine_event: (block) => [`${titled("↻", block.name)} ${ROUTINE_CHANGE_MARK[block.change]}`],
+  call_request: (block) => [`📞 ${oneLine(block.reason)} ${STATUS_MARK[block.status] ?? ""}`],
+  voice_call: (block) => [
+    block.durationSeconds === undefined
+      ? ""
+      : `📞 ${formatCompactDuration(block.durationSeconds * 1000)}`,
+  ],
+  mcp_approval: (block) => [titled("🔌", block.name, block.status)],
+  app_connect: (block) => [titled("🔌", block.name, block.status)],
+  connect: (block) => [titled("🔌", block.name, block.status)],
+  child_bot: (block) => [`@${oneLine(block.name)} ${STATUS_MARK[block.status] ?? ""}`],
+  cloud_agent: (block) => [titled("💻", block.title), block.prUrl ?? block.url],
+  feedback_receipt: (block) => [`✓ ${block.description}`],
+  meta: (block) => [`_${oneLine(block.text)}_`],
+  // Listed after the message's text, as before.
+  file: omitted,
+  image: omitted,
+  // Work in progress and tool views: their outcome is in the reply.
+  progress: omitted,
+  steps: omitted,
+  computer: omitted,
+  app: omitted,
+  // The prompt that woke a bot, hidden in the chat too.
+  delivery: omitted,
+  // The first-run checklist of what an import brought over: setup, not conversation.
+  import_setup: omitted,
+};
+
+function blockMarkdown<K extends MessageBlock["kind"]>(block: Block<K>): string {
+  return (BLOCK_MARKDOWN[block.kind] as (block: Block<K>) => string[])(block)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/**
+ * The chat as Markdown, oldest first: each message's sender, time and what its blocks show, then
+ * its files. Tool activity and bot-to-bot receipts are left out.
  */
 export function chatMarkdown(
   title: string,
@@ -38,7 +179,7 @@ export function chatMarkdown(
 ): string {
   const sections = messages.flatMap((message) => {
     if (isDeliveryMessage(message.blocks) || isPeerReceiptBlocks(message.blocks)) return [];
-    const text = historyMessageText(message.blocks).trim();
+    const text = message.blocks.map(blockMarkdown).filter(Boolean).join("\n\n");
     const files = message.blocks.flatMap((block) =>
       block.kind === "file" || block.kind === "image" ? [`- ${block.name}`] : [],
     );
