@@ -1,6 +1,7 @@
 // One chat: its transcript, kept current by the server's event stream, over a composer.
 use PageReplyOffer from "../pages/shapes.contract"
 use Reply, Time, Chat, Page from "../shapes.contract"
+use PagePreviewFrames from "./page-card.contract"
 use AutomaticReply from "./auto-read-aloud.contract"
 use EmptyState from "exact:content"
 use ChartFrames, Row, Thread, Live, Kept, SetupMarks, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments, ComputerRequestPreview from "./shapes.contract"
@@ -16,10 +17,9 @@ use DictationButton, DictationView from "./dictation.contract"
 use ReadAloudState, SpokenMessagePlayer from "./read-aloud.contract"
 use QuoteSelectionButton, DraftQuotes from "./quote-selection.contract"
 use CallProgress, VoiceCallControls, VoiceCallView from "./voice-call.contract"
-
-// The chat itself, wherever it is placed: a route on a phone, the middle pane of a window.
 component ThreadPane
   members "./chart.contract"
+  members "./page-card.contract"
   members "./video-attachment.contract"
   members "./auto-read-aloud.contract"
   members "./quote-selection.contract"
@@ -64,6 +64,8 @@ component ThreadPane
     openBotComputer: action
     computerUpdates: number
     pageReplyScope: string
+    pagePreviewSpace: string
+    pagesRevision: number
     speechRosterRevision: number
     sendWithEnter: bool
     showToolActivity: bool
@@ -100,8 +102,6 @@ component ThreadPane
   derive mentioning = current(mention) and mention.options.length > 0 and not pending(sent) and dismissedRevision != draftRevision
   state mentionIndex = 0
   derive highlighted = mentionIndex < mention.options.length ? mentionIndex : 0
-  // Each chat keeps its own draft. `visit` counts the chats the pane has shown, so every opening
-  // reads its chat's draft afresh, and `openedRevision` tells whether it was typed over meanwhile.
   state visit = 0
   state openedRevision = 0
   state restoredVisit = 0
@@ -160,6 +160,7 @@ component ThreadPane
   derive shownRows = showingThread and current(requestPreviews) ? thread.rows.map(r => r.kind == "computer" ? Row(r, src=(match first(requestPreviews.filter(p => p.rowId == r.id)) { case some(p) => p.image, case none => "" })) : r) : showingThread or holdingPrevious ? thread.rows : []
   derive chartRows = showingThread and activeThreadKey == chatKey and page.visibilityState != "hidden" ? thread.rows.filter(r => r.kind == "chart" and chartInterest.chat == chatKey and chartInterest.rows.includes(r.id)).map(r => r.id) : []
   resource charts = chartFrames(kind, id, chartRows, chartTheme) with live.seq as shape ChartFrames else empty()
+  resource pagePreviews = pagePreviewFrames(kind, id, pagePreviewSpace, pagePreviewRows, chartTheme) with `${pagesRevision}:${page.hasFocus}` as shape PagePreviewFrames else empty()
   state attachedPaths = []
   state attachedNames = []
   state attachedTypes = []
@@ -689,7 +690,7 @@ component ThreadPane
         for r in shownRows key=r.id
           Message(row=r, time=time, bubble=shownChat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
             setupMarks=setup, settingsTarget=(page.platform == "macos" ? "settings" : "_self"),
-            answer=answer, toggle=toggleSteps, chartFrames=(charts.chat == chatKey ? charts.items : []), chartVisible=chartVisible, retryCharts=retryCharts, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
+            answer=answer, toggle=toggleSteps, chartFrames=(charts.chat == chatKey ? charts.items : []), chartVisible=chartVisible, pageFrames=(pagePreviews.chat == chatKey and pagePreviews.space == pagePreviewSpace ? pagePreviews.items : []), pageVisible=pagePreviewVisible, retryCharts=retryCharts, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
             pointer=(page.platform != "ios" and (floatingTitle or page.platform == "macos")),
             marked=(r.id == marked), hoverMessage=hoverMessage, focusMessage=focusMessage, aimMessage=aimMessage, replyTo=replyTo,
             selectQuote=selectQuote(chatKey, r.id, r.quoteSource), jumpToQuote=jumpToMessage, viewPicture=viewPicture,

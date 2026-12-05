@@ -37,6 +37,7 @@ import { modelsSources } from "./models/models.ts";
 import { onboardingSources } from "./onboarding/onboarding.ts";
 import { organizationSources } from "./organizations/organizations.ts";
 import { pageActionSources } from "./pages/page-actions.ts";
+import { pagePreviewSources } from "./pages/page-previews.ts";
 import { pageViewSources } from "./pages/page-view.ts";
 import { pagesSources } from "./pages/pages.ts";
 import { panelSources } from "./panel/panel.ts";
@@ -178,6 +179,7 @@ const sources: Sources = {
   ...modelOptionsSources,
   ...pagesSources,
   ...pageViewSources,
+  ...pagePreviewSources,
   ...pageActionSources,
   ...artifactSources,
   ...boardSources,

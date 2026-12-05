@@ -1,7 +1,8 @@
 // One row of a transcript: a day stamp, a bubble, a note, a card, or the bot at work.
 use Time from "../shapes.contract"
 use ChartFrame, Row, SetupMarks from "./shapes.contract"
-use AskCard, StepsLine, TableCard, PageCard from "./cards.contract"
+use AskCard, StepsLine, TableCard from "./cards.contract"
+use PageCard, PagePreviewFrame from "./page-card.contract"
 use PictureRow, FileRow from "./attachments.contract"
 use VideoAttachment, VideoPreview from "./video-attachment.contract"
 use DraftCard, HelperCard, CloudCard, UndoCard, ConnectCard, PeerChip, SetupCard from "./rich-cards.contract"
@@ -22,6 +23,8 @@ component Message
     busy: bool
     chartFrames: ChartFrame[]
     chartVisible: action
+    pageFrames: PagePreviewFrame[]
+    pageVisible: action
     retryCharts: action
     answer: action
     toggle: action
@@ -159,7 +162,7 @@ component Message
           row align-items="center" gap=6 hover=hoverMessage(row.messageId)
             focusin=focusMessage(row.messageId, true) focusout=focusMessage(row.messageId, false)
             contextmenu=aimMessage(row.messageId, row.copy, row.reactable) contextPopover=(row.messageId == "" ? "" : "message-menu")
-            PageCard(row=row, openPage=openPage)
+            PageCard(row=row, frames=pageFrames, visible=pageVisible, openPage=openPage)
             if pointer and row.messageId != ""
               MessageActions(row=row, shown=hovered, aimMessage=aimMessage, replyTo=replyTo)
         else if row.kind == "working"

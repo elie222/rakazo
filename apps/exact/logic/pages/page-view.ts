@@ -54,7 +54,7 @@ let drawn = 0;
  * A page as one document in a file, for a sandboxed frame: each drawing is a new file, so the
  * frame loads it afresh. "" when the session ended while it was made.
  */
-async function drawPage(
+export async function drawPage(
   store: Store,
   storage: Storage,
   page: { pageId: string; code: string; images: PageImages; version: number },
@@ -66,6 +66,7 @@ async function drawPage(
     chat?: boolean;
     ask?: boolean;
     confirmActions?: boolean;
+    preview?: boolean;
     space?: string | null;
   },
 ): Promise<string> {
@@ -82,7 +83,7 @@ async function drawPage(
         images,
         theme: theme === "dark" ? "dark" : "light",
         errorTitle: ERROR_TITLE,
-        touch: true,
+        touch: !options.preview,
         reply: options.chat,
         ask: options.ask,
         confirmActions: options.confirmActions,
