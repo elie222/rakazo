@@ -1039,12 +1039,24 @@ it("shows the Board shortcut only to accounts that turned it on in Labs", async 
   expect(titles(await renderAccount())).toContain("Board");
 });
 
-it("hides Labs when the server turns every feature on for everyone", async () => {
-  account.me = { ...account.me, labs: ["board"], labsAvailable: [] };
-  const view = await renderAccount();
-  const titles = Array.from(view.screen.querySelectorAll("[data-row]"), (row) => row.textContent);
-  expect(titles).not.toContain("Labs");
-  expect(titles).toContain("Board");
+it.each([{ available: [] }, { available: ["future_lab"] }])(
+  "hides Labs when no available feature is known ($available)",
+  async ({ available }) => {
+    account.me = { ...account.me, labs: ["board"], labsAvailable: available };
+    const view = await renderAccount();
+    const titles = Array.from(view.screen.querySelectorAll("[data-row]"), (row) => row.textContent);
+    expect(titles).not.toContain("Labs");
+    expect(titles).toContain("Board");
+  },
+);
+
+it("shows known Labs switches when the server advertises a newer feature", async () => {
+  account.me = { ...account.me, labsAvailable: ["board", "future_lab"] };
+  const view = await renderAccount(Labs);
+  const labels = Array.from(view.screen.querySelectorAll('[role="switch"]'), (control) =>
+    control.getAttribute("aria-label"),
+  );
+  expect(labels).toEqual(["Board"]);
 });
 
 it("holds a Labs switch while it saves, then reads the account again", async () => {

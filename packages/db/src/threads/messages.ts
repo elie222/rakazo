@@ -75,6 +75,12 @@ export function routineReadableSql(ownerId: string, botId: string): Prisma.Sql {
         AND owned.trigger IN (${Prisma.join(OWNER_TURN_TRIGGERS)}))))`;
 }
 
+function afterCompactionCursorSql(threadId: string): Prisma.Sql {
+  return Prisma.sql`m.seq > COALESCE((
+    SELECT t."historyCompactedUpToSeq" FROM threads t WHERE t.id = ${threadId}
+  ), -1)`;
+}
+
 /**
  * Group turns use channel inputs and their own outputs, never private thread history.
  * `steeringMessages` is non-empty for a message still waiting for its own run, which the caller
@@ -88,7 +94,8 @@ export async function loadRunHistoryMessages(
   /**
    * A routine run acts with its owner's accounts and nobody is there to vouch for anyone else's
    * words, so it reads only what its owner wrote and this bot replied in turns they started, plus
-   * the latest replies of the routine's earlier runs, however far back they are.
+   * the latest replies of the routine's earlier runs. Both reads start after the thread's
+   * compaction cursor.
    */
   routine?: { routineId: string; earlierResults: number; ownerMessages?: number },
   options?: {
@@ -100,18 +107,19 @@ export async function loadRunHistoryMessages(
   },
 ) {
   const includeToolHistory = options?.includeToolHistory ?? true;
+  const routineWindow = Prisma.sql`m."threadId" = ${run.threadId}
+    AND ${afterCompactionCursorSql(run.threadId)} AND ${routineReadableSql(run.userId, run.botId)}`;
   const readableIds = routine
     ? (
         await prisma.$queryRaw<Array<{ id: string }>>`
           (SELECT m.id FROM messages m
-           WHERE m."threadId" = ${run.threadId} AND ${routineReadableSql(run.userId, run.botId)}
+           WHERE ${routineWindow}
            ORDER BY m.seq DESC LIMIT ${limit})
           ${
             routine.ownerMessages && limit > 0
               ? Prisma.sql`UNION
             (SELECT m.id FROM messages m
-             WHERE m."threadId" = ${run.threadId} AND m.role = 'user'
-               AND ${routineReadableSql(run.userId, run.botId)}
+             WHERE ${routineWindow} AND m.role = 'user'
              ORDER BY m.seq DESC LIMIT ${routine.ownerMessages})`
               : Prisma.empty
           }`
@@ -163,11 +171,14 @@ export async function loadRunHistoryMessages(
   const messages = [...recent, ...earlier.filter((message) => !recentIds.has(message.id))]
     .sort((left, right) => right.seq - left.seq)
     // What a message replied to may be anyone's, so a routine reads no reply targets.
-    .map((message) =>
-      routine
-        ? { ...message, replyToMessageId: null, replyQuote: null, replyQuotes: null, replyTo: null }
-        : message,
-    );
+    .map((message) => ({
+      ...message,
+      ...(routine
+        ? { replyToMessageId: null, replyQuote: null, replyQuotes: null, replyTo: null }
+        : {}),
+      // A result already in the recent window uses that window's replay budget.
+      earlierRoutineResult: !recentIds.has(message.id),
+    }));
   return includeToolHistory ? withOwnToolHistory(prisma, run, messages) : messages;
 }
 
@@ -185,6 +196,7 @@ async function earlierRoutineResults(
     CROSS JOIN LATERAL (
       SELECT m.id FROM messages m
       WHERE m."runId" = r.id AND m."threadId" = ${run.threadId} AND m.role = 'bot'
+        AND ${afterCompactionCursorSql(run.threadId)}
       ORDER BY m.seq DESC
       LIMIT 1
     ) last_reply

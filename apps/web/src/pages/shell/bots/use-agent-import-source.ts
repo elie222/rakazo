@@ -11,6 +11,7 @@ import {
   GROK_BOT_EXPORT_MAX_LENGTH,
   GROK_BOT_EXPORT_PATH,
   RAKAZO_BOT_EXPORT_PATH,
+  RAKAZO_EXPORT_MAX_BYTES,
 } from "@rakazo/contracts";
 import type { AgentImportReader, GrokBot } from "@rakazo/core";
 import {
@@ -95,7 +96,6 @@ async function grokExportBots(file: File): Promise<GrokBot[]> {
 }
 
 // Keep each synchronous JSON parse bounded, including the workspace and history it drops.
-const RAKAZO_EXPORT_MAX_BYTES = 16 * 1024 * 1024;
 
 /**
  * Reads a folder, backup, or agent document on this device, previews what it would import, and

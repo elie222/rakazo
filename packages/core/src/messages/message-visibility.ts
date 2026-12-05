@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { canReactToThreadMessage } from "@rakazo/contracts";
 import { isPeerReplyBlock } from "../peers/peer-exchanges.js";
 import { messageReaction } from "./message-reactions.js";
 
@@ -170,6 +171,14 @@ export function foldPeerReplies<T extends PresentableMessage>(
     if (!message.runId || !peerRunIds.has(message.runId)) return true;
     // User-input cards stay inline; previews without receipts keep only asks.
     if (message.blocks.some(includePeerReceipts ? isPeerInputBlock : isAskBlock)) return true;
+    if (
+      message.blocks.some(
+        (block) =>
+          (block.kind === "text" || (includePeerReceipts && block.kind === "steps")) &&
+          block.peerInline === true,
+      )
+    )
+      return true;
     // A relay is the bot's own reply to the user, so previews show it too.
     if (
       (!includeText && !relayRunIds.has(message.runId)) ||
@@ -204,5 +213,24 @@ export function expandPeerReplies<T extends PresentableMessage>(
     expandedMarkerIds.has(message.id)
       ? [message, ...(transcript.folded.get(message.id) ?? [])]
       : [message],
+  );
+}
+
+/** Only recognizable, stored chat content can be pinned. */
+export function canPinMessage(
+  message: Parameters<typeof canReactToThreadMessage>[0] & Parameters<typeof messageReaction>[0],
+): boolean {
+  return (
+    canReactToThreadMessage(message) &&
+    message.role !== "system" &&
+    !messageReaction(message) &&
+    !isDeliveryMessage(message.blocks) &&
+    !isPeerReceiptBlocks(message.blocks) &&
+    message.blocks.some(
+      (block) =>
+        (block.kind === "text" && Boolean(block.text.trim())) ||
+        block.kind === "image" ||
+        block.kind === "file",
+    )
   );
 }

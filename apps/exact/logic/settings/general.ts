@@ -7,7 +7,7 @@ import type {
   Me,
   RpcInput,
 } from "@rakazo/contracts";
-import { withLab } from "@rakazo/contracts/labs";
+import { hasLab, withLab } from "@rakazo/contracts/labs";
 import { canonicalTimeZone, sameTimeZone } from "@rakazo/core/device-timezone";
 import { APP_LOCALE_LABELS } from "@rakazo/core/ui-locale";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
@@ -33,8 +33,13 @@ const NO_PREFERENCES: Preferences = {
   labs: [],
 };
 
-const LAB_COPY: Record<LabFeature, { title: string; detail: string }> = {
+/** The labs this app has something to show for; it lists no other. */
+const LAB_COPY: Partial<Record<LabFeature, { title: string; detail: string }>> = {
   board: { title: "Board", detail: "A kanban board of tickets your bots can work on" },
+  brief_updates: {
+    title: "Brief updates",
+    detail: "A bot setting that keeps its working out of chat apart from short updates",
+  },
 };
 
 const CHAT_KEYS = ["composerModelPicker", "streamReplies", "notificationSounds"] as const;
@@ -126,9 +131,10 @@ function preferencesOf(me: Me, deviceZone: string): Preferences {
     streamReplies: chat?.streamReplies === true,
     soundsOffered: chat?.notificationSounds !== undefined,
     sounds: chat?.notificationSounds === true,
-    labs: (me.labsAvailable ?? [])
-      .filter((key) => Object.hasOwn(LAB_COPY, key))
-      .map((key) => ({ key, ...LAB_COPY[key], on: (me.labs ?? []).includes(key) })),
+    labs: (me.labsAvailable ?? []).flatMap((key) => {
+      const copy = Object.hasOwn(LAB_COPY, key) ? LAB_COPY[key] : undefined;
+      return copy ? [{ key, ...copy, on: (me.labs ?? []).includes(key) }] : [];
+    }),
   };
 }
 
@@ -139,6 +145,7 @@ function recipientSummary(recipient: AiRecipient): string {
 export const generalSources: Pick<
   Sources,
   | "preferences"
+  | "briefUpdatesLab"
   | "setBotStyle"
   | "setLocale"
   | "setTimezone"
@@ -155,6 +162,11 @@ export const generalSources: Pick<
       rethrowBake(error);
       return NO_PREFERENCES;
     }
+  },
+
+  briefUpdatesLab: async (_args, store) => {
+    const me = await rpc(store, "me", {}, { space: null });
+    return { enabled: hasLab(me.labs, "brief_updates") };
   },
 
   setBotStyle: ([style], store) =>

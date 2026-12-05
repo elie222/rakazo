@@ -11,17 +11,21 @@ import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
   blocksWithoutQuoteComments,
   canMarkMessageUnread,
+  canPinMessage,
   copyableMessageText,
   isMidTurnCardMessage,
   isPeerReceiptBlocks,
   liveMessageComposing,
   selectableMessageText,
+  skippableMessageImages,
   speechFromBlocks,
 } from "@rakazo/core";
+import { imageSkipActionLabel, skippedImageLabel } from "@rakazo/i18n/image-skip";
+import { typeScale } from "@rakazo/ui-tokens";
 import * as Clipboard from "expo-clipboard";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GestureResponderEvent, LayoutChangeEvent } from "react-native";
-import { Platform, Pressable, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import Animated, { useReducedMotion, ZoomIn } from "react-native-reanimated";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mobile-types";
 import { blockText } from "../../lib/api/mobile-types";
@@ -66,6 +70,8 @@ export type MessageRowActions = {
   speak: (message: MobileMessage) => void;
   react: (message: MobileMessage, reaction: MessageReaction) => Promise<boolean>;
   markUnread: (message: MobileMessage) => void;
+  skipImage: (input: { messageId: string; artifactId: string }) => void;
+  setPin: (input: { messageId: string; pinned: boolean }) => void;
   answer: (
     message: MobileMessage,
     answer: string,
@@ -98,6 +104,7 @@ type MessageRowProps = {
   bots: MobileBot[];
   members?: MobileSnapshot["members"];
   readOnly: boolean;
+  canSkipImage?: boolean;
   onCall: boolean;
   canAnswer: boolean;
   separateAnswers?: ReadonlySet<MessageBlock>;
@@ -107,6 +114,7 @@ type MessageRowProps = {
   headerAdjacent: boolean;
   unreadDivider: boolean;
   markedUnread: boolean;
+  pinned?: boolean;
   /** Someone else in a shared space wrote this message. */
   authorName?: string;
   replyAuthor: string;
@@ -142,6 +150,7 @@ export const MessageRow = memo(function MessageRow({
   bots,
   members,
   readOnly,
+  canSkipImage,
   onCall,
   canAnswer,
   separateAnswers,
@@ -151,6 +160,7 @@ export const MessageRow = memo(function MessageRow({
   headerAdjacent,
   unreadDivider,
   markedUnread,
+  pinned,
   authorName,
   replyAuthor,
   replyFallbackText,
@@ -239,9 +249,26 @@ export const MessageRow = memo(function MessageRow({
     const copyCode = () => {
       if (codeBlocks[0]) void Clipboard.setStringAsync(codeBlocks[0]).catch(() => undefined);
     };
+    const pinAction =
+      pinned !== undefined && (pinned || canPinMessage(message))
+        ? {
+            name: pinned ? ("unpin" as const) : ("pin" as const),
+            text: pinned ? t`Unpin message` : t`Pin message`,
+            icon: pinned ? ("pin-outline" as const) : ("pin" as const),
+            onPress: () => actions.setPin({ messageId: message.id, pinned: !pinned }),
+          }
+        : undefined;
+    const imageActions = skippableMessageImages(message, !readOnly && canSkipImage === true).map(
+      (image) => ({
+        name: `skipImage:${image.artifactId}`,
+        text: imageSkipActionLabel(image.name),
+        onPress: () => actions.skipImage({ messageId: message.id, artifactId: image.artifactId }),
+      }),
+    );
     const menuActions = [
       ...(!readOnly ? [{ name: "reply", text: t`Reply`, onPress: reply }] : []),
       ...(includeUnread ? [{ name: "unread", text: t`Mark as unread`, onPress: markUnread }] : []),
+      ...(pinAction ? [pinAction] : []),
       ...(includeQuote ? [{ name: "quote", text: t`Quote`, onPress: quote }] : []),
       ...(includeReact
         ? [
@@ -270,6 +297,7 @@ export const MessageRow = memo(function MessageRow({
       ...(codeBlocks.length === 1
         ? [{ name: "copyCode", text: t`Copy code`, onPress: copyCode }]
         : []),
+      ...imageActions,
     ];
     const menu = buildMessageContextMenu({
       labels: {
@@ -282,6 +310,7 @@ export const MessageRow = memo(function MessageRow({
         selectMessages: t`Select messages`,
         unread: t`Mark as unread`,
       },
+      pin: pinAction,
       reactions: MESSAGE_REACTIONS,
       include: {
         reply: !readOnly,
@@ -293,6 +322,7 @@ export const MessageRow = memo(function MessageRow({
         unread: includeUnread,
       },
     });
+    menu.push(...imageActions.map(({ name, text }) => ({ id: name, title: text })));
     const openSheet = (event: GestureResponderEvent) =>
       presentMessageMenu({
         anchor: { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY },
@@ -321,6 +351,7 @@ export const MessageRow = memo(function MessageRow({
                   },
                 ]
               : []),
+            ...(pinAction ? [pinAction] : []),
             ...(includeQuote
               ? [
                   {
@@ -334,6 +365,7 @@ export const MessageRow = memo(function MessageRow({
           ],
           [
             { name: "copy", text: t`Copy`, icon: "copy-outline" as const, onPress: copy },
+            ...imageActions.map((action) => ({ ...action, icon: "image-outline" as const })),
             ...(includeSelectMessages
               ? [
                   {
@@ -384,6 +416,7 @@ export const MessageRow = memo(function MessageRow({
           }
         : undefined,
       onMenuAction: (id) => {
+        imageActions.find((action) => action.name === id)?.onPress();
         const reaction = messageMenuReaction(id);
         if (reaction && (MESSAGE_REACTIONS as readonly string[]).includes(reaction)) {
           react(reaction as MessageReaction);
@@ -396,6 +429,7 @@ export const MessageRow = memo(function MessageRow({
         if (id === "select") select();
         if (id === "selectMessages") selectMessages();
         if (id === "unread") markUnread();
+        if (id === pinAction?.name) pinAction.onPress();
       },
       actionProps: {
         onLongPress: Platform.OS === "ios" ? undefined : openSheet,
@@ -412,7 +446,9 @@ export const MessageRow = memo(function MessageRow({
     message,
     actions,
     markedUnread,
+    pinned,
     readOnly,
+    canSkipImage,
     onCall,
     colorScheme,
     t,
@@ -546,6 +582,16 @@ export const MessageRow = memo(function MessageRow({
               </ThreadReadOnlyContext.Provider>
             )}
           </MessageContextMenu>
+          {message.blocks.map((block) =>
+            block.kind === "image" && block.skipModel ? (
+              <Text
+                key={block.artifactId}
+                style={{ color: tokens.mutedForeground, ...typeScale.footnote, marginTop: 4 }}
+              >
+                {skippedImageLabel(block.name)}
+              </Text>
+            ) : null,
+          )}
           {displayedReactions.size > 0 ? (
             <View
               style={{

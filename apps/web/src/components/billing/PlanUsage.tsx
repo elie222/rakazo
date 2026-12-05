@@ -5,6 +5,7 @@ import { formatTimeUntil } from "@rakazo/core";
 import { Progress } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useSpaceQueries } from "../../lib/query/query";
+import { SettingsGroup } from "../settings/SettingsRows";
 import { useBilling } from "./SubscriptionGate";
 
 /** Shared by the account menu and Settings > Usage; the server caches provider reads. */
@@ -109,8 +110,8 @@ export function PlanUsage() {
   const { plans, creditsUsd, media } = usePlanUsage();
   if (!plans.length && creditsUsd === null && !media) return null;
   return (
-    <div className="mb-3 rounded-xl border border-border">
+    <SettingsGroup className="mb-3">
       <PlanUsageRows />
-    </div>
+    </SettingsGroup>
   );
 }
