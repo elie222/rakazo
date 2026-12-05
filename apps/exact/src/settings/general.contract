@@ -22,6 +22,8 @@ component GeneralPane
     // The account's model picker or alert sounds changed, which the session holds.
     profileChanged: action
   inject
+    hapticsEnabled: bool
+    setHapticsEnabled: action
     sendWithEnter: bool
     setSendWithEnter: action
     showToolActivity: bool
@@ -88,6 +90,10 @@ component GeneralPane
               button press=useDeviceZone disabled=busy appearance="none" padding="0" background-color="transparent"
                 color="foreground" testId="timezone-use-device"
                 text `Use ${time.timeZone.replaceAll("_", " ")}` font="-exact-footnote" font-weight=500
+      if page.platform == "ios"
+        SettingsSection(title="")
+          SwitchRow(label="Haptics", first=true, checked=hapticsEnabled, enabled=true, native=true,
+            toggle=setHapticsEnabled, testId="device-haptics")
       SettingsSection(title="Chat")
         SwitchRow(label="Send with Enter", first=true, checked=sendWithEnter, enabled=true,
           native=(page.platform == "ios"), toggle=setSendWithEnter, testId="send-with-enter")

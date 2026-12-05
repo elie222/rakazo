@@ -14,6 +14,7 @@ members App
       send created = createBot(name, id, color, spaceId)
   action afterCreate
     if currentCreate and createError == "" and createdId != "" and top(nav).name == "newBot"
+      playHaptic("success")
       send kept = keepChat(createSpace, createdId)
       if createSpace == inbox.spaceId
         rememberChatPick(createdId)

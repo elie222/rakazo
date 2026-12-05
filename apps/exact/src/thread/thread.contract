@@ -60,6 +60,7 @@ component ThreadPane
     openMeetings: action
   resource page = exactPage() as shape Page
   inject
+    playHaptic: action
     sharedDraftChanged: number
     activeThreadKey: string
     composerOffer: ComposerOffer
@@ -321,6 +322,7 @@ component ThreadPane
   derive canPost = not attaching and not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0 or draftQuotes.length > 0) and draftRestored and not pending(sent) and not dictationBusy
   action post
     if canPost
+      playHaptic("impact-light")
       let target = replyShown ? replyingId : ""
       sentReplyId = target
       sentChat = chatKey
@@ -331,6 +333,8 @@ component ThreadPane
   // A chat opened meanwhile keeps its own draft; the data module empties the one that was sent.
   action afterSend
     if sendError == "" and sentChat == chatKey
+      if activeThreadKey == chatKey
+        playHaptic("success")
       removeSentQuotes()
       let remove = attachedPaths.map(path => sentPaths.includes(path))
       attachedNames = attachedNames.filter((_, i) => remove.at(i) != some(true))

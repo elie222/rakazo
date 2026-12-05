@@ -179,6 +179,23 @@ test "the appearance chosen is kept across launches" on web, macos
   reload
   expect state scheme == "dark"
 
+test "the haptics choice stays off after restarting the app" on ios
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/general"
+  clock data
+  clock settle
+  expect tree has "device-haptics"
+  expect state hapticsEnabled == true
+  tap "device-haptics"
+  expect state hapticsEnabled == false
+  reload
+  clock data
+  expect state hapticsEnabled == false
+
 test "the Account section checks the new password and changes it" on web, macos
   answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword": true, "passwordChangeEnabled": true, "freshOidcAuth": false, "ssoLinked": false, "emailDeletion": false, "sso": null}
   type "server" "rakazo.test"
