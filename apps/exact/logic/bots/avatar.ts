@@ -132,7 +132,7 @@ export const avatarSources: Pick<
     ],
   }),
   saveBotAppearance: (
-    [id, spaceId, expectedColor, expectedSet, color, shape, changedSet, followDefault],
+    [id, spaceId, expectedColor, expectedSet, color, shape, changedSet, followDefault, photo],
     store,
   ) =>
     reply(async () => {
@@ -145,7 +145,7 @@ export const avatarSources: Pick<
           expectedAvatarSet: BotAvatarSetSchema.safeParse(expectedSet).data,
           avatarSet: BotAvatarSetSchema.safeParse(changedSet).data,
           followDefaultAvatarSet: followDefault || undefined,
-          color: avatarValue(color, shape),
+          color: photo || avatarValue(color, shape),
         },
         { space: spaceId || undefined },
       );
