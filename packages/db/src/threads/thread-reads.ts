@@ -254,9 +254,23 @@ export async function membersSnoozing(
   return new Set(rows.map((row) => row.userId));
 }
 
-/** Mutes the chat for one person, or unmutes it, whatever its bot's own setting says. */
+/**
+ * Mutes the chat for one person, or unmutes it. Choosing what is already in effect records no
+ * choice: a chat silent by default stays that silent, where a recorded mute would let its owner's
+ * urgent alerts through.
+ */
 export async function setThreadMuteFor(prisma: PrismaClient, reader: Reader, muted: boolean) {
-  await upsertOwnState(prisma, reader, { muted });
+  await upsertOwnState(prisma, reader, { muted }, async (tx) => {
+    const current = await tx.thread.findUnique({
+      where: { id: reader.threadId },
+      select: {
+        groupId: true,
+        bot: { select: { notifyOnFinish: true } },
+        reads: { where: { userId: reader.userId }, select: { muted: true } },
+      },
+    });
+    return !current || mutedFor(current, current.groupId ? null : current.bot) === muted;
+  });
 }
 
 async function upsertOwnState(
@@ -341,30 +355,20 @@ export async function botAsSeenBy<Bot extends { notifyOnFinish: boolean }>(
   return { ...bot, notifyOnFinish: !(await botChatMutedFor(prisma, input, bot)) };
 }
 
-/**
- * A bot's `notifyOnFinish` as API callers and agents still set it: the caller's own mute of the
- * bot's chat. Saving the value already in effect records no choice, so a bot whose own switch is
- * off stays exactly as silent as before for whoever never chose.
- */
+/** A bot's `notifyOnFinish` as API callers and agents still set it: the caller's own mute of the bot's chat. */
 export async function setBotNotifyFor(
   prisma: PrismaClient,
   input: { botId: string; spaceId: string; userId: string },
   notify: boolean,
 ) {
-  const select = {
-    id: true,
-    bot: { select: { notifyOnFinish: true } },
-    reads: { where: { userId: input.userId }, select: { muted: true } },
-  } as const;
-  const thread = await prisma.thread.findUnique({ where: { botId: input.botId }, select });
+  const thread = await prisma.thread.findUnique({
+    where: { botId: input.botId },
+    select: { id: true },
+  });
   if (!thread) return;
-  await upsertOwnState(
+  await setThreadMuteFor(
     prisma,
     { threadId: thread.id, spaceId: input.spaceId, userId: input.userId },
-    { muted: !notify },
-    async (tx) => {
-      const current = await tx.thread.findUnique({ where: { id: thread.id }, select });
-      return !current || mutedFor(current, current.bot) === !notify;
-    },
+    !notify,
   );
 }
