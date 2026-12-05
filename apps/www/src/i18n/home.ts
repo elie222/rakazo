@@ -160,7 +160,7 @@ const EN_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Review applications and shortlist candidates.",
   },
@@ -172,7 +172,7 @@ const EN_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Make code changes on your computer.",
   },
@@ -190,7 +190,7 @@ const EN_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Prepare briefings and coordinate your bots.",
   },
@@ -211,7 +211,7 @@ const DE_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Prüft Bewerbungen und wählt Kandidaten aus.",
   },
@@ -223,7 +223,7 @@ const DE_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Ändert Code auf deinem Computer.",
   },
@@ -241,7 +241,7 @@ const DE_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Erstellt Briefings und koordiniert deine Bots.",
   },
@@ -262,7 +262,7 @@ const KO_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "지원서를 검토하고 후보를 추립니다.",
   },
@@ -274,7 +274,7 @@ const KO_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "내 컴퓨터에서 코드를 수정합니다.",
   },
@@ -292,7 +292,7 @@ const KO_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "브리핑을 준비하고 봇을 조율합니다.",
   },
@@ -313,7 +313,7 @@ const ZH_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "审核简历，筛选候选人。",
   },
@@ -325,7 +325,7 @@ const ZH_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "在你的电脑上修改代码。",
   },
@@ -343,7 +343,7 @@ const ZH_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "准备简报，协调 Bot。",
   },
@@ -364,7 +364,7 @@ const JA_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "応募書類を確認して、候補者を絞り込みます。",
   },
@@ -376,7 +376,7 @@ const JA_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "あなたのコンピューターでコードを変更します。",
   },
@@ -394,7 +394,7 @@ const JA_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "ブリーフィングを準備して、ボットたちを取りまとめます。",
   },
@@ -415,7 +415,7 @@ const ES_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Revisa solicitudes y preselecciona candidatos.",
   },
@@ -427,7 +427,7 @@ const ES_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Hace cambios en el código en tu computadora.",
   },
@@ -445,7 +445,7 @@ const ES_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Prepara resúmenes y coordina a tus bots.",
   },
@@ -466,7 +466,7 @@ const FR_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Examine les candidatures et présélectionne les candidats.",
   },
@@ -478,7 +478,7 @@ const FR_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Modifie le code sur votre ordinateur.",
   },
@@ -496,7 +496,7 @@ const FR_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Prépare des briefings et coordonne vos bots.",
   },
@@ -517,7 +517,7 @@ const PT_BR_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Analisa candidaturas e pré-seleciona candidatos.",
   },
@@ -529,7 +529,7 @@ const PT_BR_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Faz alterações no código no seu computador.",
   },
@@ -547,7 +547,7 @@ const PT_BR_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Prepara resumos e coordena seus bots.",
   },
@@ -568,7 +568,7 @@ const NL_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Beoordeelt sollicitaties en maakt een shortlist.",
   },
@@ -580,7 +580,7 @@ const NL_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Past code aan op je computer.",
   },
@@ -598,7 +598,7 @@ const NL_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Maakt briefings en coördineert je bots.",
   },
@@ -619,7 +619,7 @@ const RU_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Разбирает отклики и отбирает кандидатов.",
   },
@@ -631,7 +631,7 @@ const RU_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Вносит изменения в код на вашем компьютере.",
   },
@@ -649,7 +649,7 @@ const RU_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Готовит сводки и координирует ваших ботов.",
   },
@@ -670,7 +670,7 @@ const TR_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Başvuruları inceler ve adayları kısa listeye alır.",
   },
@@ -682,7 +682,7 @@ const TR_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Bilgisayarınızda kod değişiklikleri yapar.",
   },
@@ -700,7 +700,7 @@ const TR_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Brifingler hazırlar ve botlarınızı koordine eder.",
   },
@@ -721,7 +721,7 @@ const HE_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "בודק מועמדויות ובוחר מועמדים לשלב הבא.",
   },
@@ -733,7 +733,7 @@ const HE_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "מבצע שינויים בקוד במחשב שלך.",
   },
@@ -751,7 +751,7 @@ const HE_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "מכין תדריכים ומתאם את הבוטים שלך.",
   },
@@ -772,7 +772,7 @@ const HI_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "आवेदनों की समीक्षा करता है और उम्मीदवारों को शॉर्टलिस्ट करता है।",
   },
@@ -784,7 +784,7 @@ const HI_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "आपके कंप्यूटर पर कोड में बदलाव करता है।",
   },
@@ -802,7 +802,7 @@ const HI_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "ब्रीफ़िंग तैयार करता है और आपके बॉट्स के बीच तालमेल बिठाता है।",
   },
@@ -823,7 +823,7 @@ const ZH_TW_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "審閱履歷，篩選候選人。",
   },
@@ -835,7 +835,7 @@ const ZH_TW_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "在你的電腦上修改程式碼。",
   },
@@ -853,7 +853,7 @@ const ZH_TW_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "準備簡報，協調你的機器人。",
   },
@@ -874,7 +874,7 @@ const PL_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Przegląda zgłoszenia i wybiera kandydatów.",
   },
@@ -886,7 +886,7 @@ const PL_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Wprowadza zmiany w kodzie na Twoim komputerze.",
   },
@@ -904,7 +904,7 @@ const PL_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Przygotowuje podsumowania i koordynuje pracę botów.",
   },
