@@ -62,6 +62,7 @@ import { deviceDictationSources } from "./thread/device-dictation.ts";
 import { dictationSources } from "./thread/dictation.ts";
 import { draftSources } from "./thread/drafts.ts";
 import { incomingShareSources } from "./thread/incoming-share.ts";
+import { mcpAppFrameSources } from "./thread/mcp-app-frames.ts";
 import { mentionSources } from "./thread/mentions.ts";
 import { messagePinSources } from "./thread/message-pins.ts";
 import { readAloudSources } from "./thread/read-aloud.ts";
@@ -130,6 +131,7 @@ const sources: Sources = {
   ...groupSources,
   ...threadSources,
   ...chartSources,
+  ...mcpAppFrameSources,
   ...conversationRequestSources,
   ...messagePinSources,
   ...mentionSources,

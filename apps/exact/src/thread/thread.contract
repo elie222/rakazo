@@ -4,10 +4,11 @@ use Reply, Time, Chat, Page from "../shapes.contract"
 use PagePreviewFrames from "./page-card.contract"
 use AutomaticReply from "./auto-read-aloud.contract"
 use EmptyState from "exact:content"
-use ChartFrames, Row, Thread, Live, Kept, SetupMarks, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments, ComputerRequestPreview from "./shapes.contract"
+use ChartFrames, McpAppFrames, Row, Thread, Live, Kept, SetupMarks, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments, ComputerRequestPreview from "./shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Avatar, ChatAvatar from "../ui/avatar.contract"
 use RoundAction, SmallButton, IconButton from "../ui/buttons.contract"
+use McpAppLinkPrompt from "./mcp-app-card.contract"
 use Message from "./message.contract"
 use MessagePins, PinnedMessages from "./message-pins.contract"
 use SettingsButton from "../ui/settings.contract"
@@ -20,6 +21,7 @@ use CallProgress, VoiceCallControls, VoiceCallView from "./voice-call.contract"
 component ThreadPane
   members "./chart.contract"
   members "./page-card.contract"
+  members "./mcp-app-card.contract"
   members "./video-attachment.contract"
   members "./auto-read-aloud.contract"
   members "./quote-selection.contract"
@@ -42,7 +44,6 @@ component ThreadPane
     pinsRevision: number
     // Marked unread by hand while open: it stays unread until the chat is opened again.
     holdRead: bool
-    // A message to open the chat at, once per `jumpKey`; `jumped` says it was found or is gone.
     jump: string
     jumpKey: number
     jumped: action
@@ -161,6 +162,7 @@ component ThreadPane
   derive chartRows = showingThread and activeThreadKey == chatKey and page.visibilityState != "hidden" ? thread.rows.filter(r => r.kind == "chart" and chartInterest.chat == chatKey and chartInterest.rows.includes(r.id)).map(r => r.id) : []
   resource charts = chartFrames(kind, id, chartRows, chartTheme) with live.seq as shape ChartFrames else empty()
   resource pagePreviews = pagePreviewFrames(kind, id, page.name, routeId, pagePreviewSpace, pagePreviewRows, chartTheme) with `${pagesRevision}:${page.hasFocus}` as shape PagePreviewFrames else empty()
+  resource mcpFrames = mcpAppFrames(kind, id, routeId, mcpRows, chartTheme, time.timeZone, page.platform, appViewport.pointer == "coarse" or page.platform == "ios") with live.seq as shape McpAppFrames else empty()
   state attachedPaths = []
   state attachedNames = []
   state attachedTypes = []
@@ -252,7 +254,6 @@ component ThreadPane
     after(1500, again)
   action again
     attempt = attempt + 1
-
   action edit(v: string)
     if draft != v
       if page.platform == "ios" and selectedExcerpts.length > 0
@@ -665,10 +666,8 @@ component ThreadPane
   action closePeer
     close("peer-chat")
     peerId = ""
-
   action toggleSteps(rowId: string)
     openSteps = openSteps.includes(rowId) ? openSteps.filter(o => o != rowId) : openSteps.concat([rowId])
-
   view
     column flex=1 min-width=0 min-height=0 position="relative" background-color="background" testId="thread-pane"
       if not floatingTitle and pinsVisible
@@ -690,7 +689,7 @@ component ThreadPane
         for r in shownRows key=r.id
           Message(row=r, time=time, bubble=shownChat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
             setupMarks=setup, settingsTarget=(page.platform == "macos" ? "settings" : "_self"),
-            answer=answer, toggle=toggleSteps, chartFrames=(charts.chat == chatKey ? charts.items : []), chartVisible=chartVisible, pageFrames=(pagePreviews.chat == chatKey and pagePreviews.space == pagePreviewSpace ? pagePreviews.items : []), pageVisible=pagePreviewVisible, retryCharts=retryCharts, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
+            answer=answer, toggle=toggleSteps, chartFrames=(charts.chat == chatKey ? charts.items : []), chartVisible=chartVisible, appFrames=(shownMcpApps.chat == chatKey ? shownMcpApps.items : []), appVisible=mcpAppVisible, appPresentations=appPresentations, appMessage=hearMcpApp, appClosed=closeMcpApp, retryApp=retryMcpApp, retryingApp=pending(retriedMcpApp), pageFrames=(pagePreviews.chat == chatKey and pagePreviews.space == pagePreviewSpace ? pagePreviews.items : []), pageVisible=pagePreviewVisible, retryCharts=retryCharts, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
             pointer=(page.platform != "ios" and (floatingTitle or page.platform == "macos")),
             marked=(r.id == marked), hoverMessage=hoverMessage, focusMessage=focusMessage, aimMessage=aimMessage, replyTo=replyTo,
             selectQuote=selectQuote(chatKey, r.id, r.quoteSource), jumpToQuote=jumpToMessage, viewPicture=viewPicture,
@@ -724,6 +723,7 @@ component ThreadPane
           button press=react(e) popovertarget="reaction-menu" popovertargetaction="hide" aria-label=e
             testId=`reaction-${i}`
             text e
+      McpAppLinkPrompt(request=pendingAppLink, confirm=confirmAppLink, cancel=clearAppLink)
       input id="file-save" display="none"
       dialog id="picture-viewer" aria-label=viewingName padding=0 border="1px solid border" border-radius="radius.sheet"
         background-color="popover" color="popover-foreground" max-width="90vw" max-height="90vh" box-sizing="border-box"

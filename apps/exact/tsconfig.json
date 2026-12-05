@@ -47,6 +47,7 @@
       "@rakazo/core/open-work-list": ["./shared/open-work-list"],
       "@rakazo/core/page-links": ["./shared/page-links"],
       "@rakazo/core/page-review": ["./shared/review"],
+      "@rakazo/core/mcp-app": ["./shared/mcp-app"],
       "@rakazo/core/page-viewer": ["./shared/artifact-sandbox"],
       "@rakazo/core/search": ["./shared/search"],
       "@rakazo/core/chat-snooze": ["./shared/chat-snooze"],

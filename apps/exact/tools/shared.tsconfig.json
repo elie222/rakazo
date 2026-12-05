@@ -27,6 +27,7 @@
     "../../../packages/core/src/runs/activity-filters.ts",
     "../../../packages/core/src/messaging/messaging-requests.ts",
     "../../../packages/core/src/bots/room-settings.ts",
+    "../../../packages/core/src/integrations/mcp-app.ts",
     "../../../packages/core/src/threads/thread-cards.ts",
     "../../../packages/core/src/messages/message-quote.ts",
     "../../../packages/core/src/calls/call-client.ts",
