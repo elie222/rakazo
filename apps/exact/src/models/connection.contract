@@ -76,6 +76,7 @@ component ConnectionBody
   resource endpoint = modelEndpointPolicy(baseUrl, form.baseUrl, form.hasKey, form.presetUrls) as shape ModelEndpointPolicy else empty()
   derive endpointReady = current(endpoint)
   derive usesPreset = endpoint.preset
+  derive offersAdvanced = endpointReady and (not usesPreset or form.credentialId != "" or protocolDraft != "")
   derive suggestedModel = match first(found) { case some(m) => m, case none => "" }
   derive modelId = modelEdited ? modelDraft : (form.modelId != "" or typingModel ? form.modelId : suggestedModel)
   derive retention = retentionEdited ? retentionDraft : form.retentionOn
@@ -107,7 +108,6 @@ component ConnectionBody
     // A typed key belongs to the server it was entered for.
     if baseUrl.trim() != "" and v.trim() != baseUrl.trim()
       apiKey = ""
-      protocolDraft = ""
     baseUrlDraft = v
     baseUrlEdited = true
     probeRevision = probeRevision + 1
@@ -249,7 +249,7 @@ component ConnectionBody
               else
                 FormInput(value=modelId, label="Model", kind="text", placeholder="", disabled=busy, edit=editModel,
                   submit=save, testId="connection-model")
-            if endpointReady and (not usesPreset or form.credentialId != "")
+            if offersAdvanced
               ActionRow(label="Advanced", destructive=false, busy=busy, first=false, press=toggleAdvanced,
                 testId="connection-advanced")
               if showAdvanced
