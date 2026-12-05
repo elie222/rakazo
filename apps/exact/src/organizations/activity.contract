@@ -1,0 +1,105 @@
+use Reply from "../shapes.contract"
+use SettingsPage, SettingsSection, SettingsButton, SettingsError, ActionRow from "../ui/settings.contract"
+
+shape OrganizationActivityRow
+  id: string
+  title: string
+  who: string
+  where: string
+  target: string
+  when: string
+  outcome: string
+
+shape OrganizationActivityPage
+  next: string
+  rows: OrganizationActivityRow[]
+
+shape ActivityExport
+  file: string
+  error: string
+  spaceId: string
+
+component OrganizationActivityPane
+  props
+    inset: number
+    spaceId: string
+    revision: number
+  state cursor = ""
+  state cursorSpace = ""
+  state exportFile = ""
+  derive activeCursor = cursorSpace == spaceId ? cursor : ""
+  resource activity = organizationActivity(spaceId, activeCursor) with revision as shape OrganizationActivityPage else empty()
+  mutation exported as shape ActivityExport then afterExport
+  mutation discarded as shape Reply
+  derive exportResult = match exported { case some(result) => result, case none => ActivityExport(file="", error="", spaceId="") }
+  derive exportError = exportResult.spaceId == spaceId ? exportResult.error : ""
+  action retry
+    refresh activity
+  action pageTo(value: string)
+    cursor = value
+    cursorSpace = spaceId
+  action exportLog
+    if current(activity) and not failed(activity) and not pending(exported) and exportFile == ""
+      send exported = exportOrganizationActivity(spaceId)
+  action afterExport
+    if exportResult.file != ""
+      if exportResult.spaceId == spaceId and current(activity) and not failed(activity)
+        exportFile = exportResult.file
+        saveFile("organization-activity-save", exportResult.file, "rakazo-activity-log.jsonl")
+      else
+        send discarded = discardActivityExport(exportResult.file)
+  action saved(name: string)
+    afterSave()
+  action afterSave
+    if exportFile != ""
+      send discarded = discardActivityExport(exportFile)
+      exportFile = ""
+  view
+    SettingsPage(inset=inset, testId="organization-activity-pane")
+      input id="organization-activity-save" display="none" change=saved cancel=afterSave
+      if spaceId == "" or pending(activity)
+        text "Loading…" role="status" color="muted-foreground"
+      else if failed(activity)
+        SettingsError(message="Could not load the activity log.", testId="organization-activity-error")
+        SettingsButton(label="Retry", kind="secondary", enabled=true, press=retry, testId="organization-activity-retry")
+      else if current(activity)
+        row justify-content="flex-end"
+          SettingsButton(label=(pending(exported) ? "Exporting…" : "Export"), kind="secondary",
+            enabled=(not pending(exported) and exportFile == ""), press=exportLog, testId="organization-activity-export")
+        if exportError != "" and not pending(exported)
+          SettingsError(message=exportError, testId="organization-activity-export-error")
+        if activity.rows.length == 0
+          text "No activity yet" role="status" color="muted-foreground" testId="organization-activity-empty"
+        else
+          SettingsSection(title="")
+            for event, index in activity.rows key=event.id
+              OrganizationActivityEvent(event=event, first=(index == 0), testId=`organization-activity-${index}`)
+        if activity.next != "" or activeCursor != ""
+          SettingsSection(title="")
+            if activity.next != ""
+              ActionRow(label="Older events", destructive=false, busy=false, first=true,
+                press=pageTo(activity.next), testId="organization-activity-older")
+            if activeCursor != ""
+              ActionRow(label="Newest events", destructive=false, busy=false, first=(activity.next == ""),
+                press=pageTo(""), testId="organization-activity-newest")
+
+component OrganizationActivityEvent
+  props
+    event: OrganizationActivityRow
+    first: bool
+    testId: string
+  view
+    if not first
+      box height=1 background-color="border"
+    column padding="10px 16px" gap=4
+      row align-items="baseline" justify-content="space-between" gap=12 flex-wrap="wrap"
+        text event.title font-weight=500 testId=`${testId}-title`
+        if event.outcome != ""
+          text event.outcome font="-exact-footnote" color="destructive" testId=`${testId}-outcome`
+      row align-items="baseline" gap=8 flex-wrap="wrap" color="muted-foreground" font="-exact-footnote"
+        text event.who
+        if event.where != ""
+          text event.where
+        if event.target != ""
+          text event.target
+        text event.when

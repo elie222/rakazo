@@ -195,7 +195,7 @@ export function accountRequest(
 export async function serverRequest(
   store: Store,
   path: string,
-  init: { method: "GET" | "POST" | "DELETE"; body?: unknown },
+  init: { method: "GET" | "POST" | "DELETE"; body?: unknown; exactBodyTo?: string },
   options: RequestOptions = {},
 ): Promise<Response> {
   try {
@@ -203,6 +203,7 @@ export async function serverRequest(
       method: init.method,
       headers: requestHeaders(store, options),
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      ...(init.exactBodyTo ? { exactBodyTo: init.exactBodyTo } : {}),
       exactTimeout: options.timeout ?? RPC_TIMEOUT_MS,
       ...(options.signal ? { signal: options.signal } : {}),
     });

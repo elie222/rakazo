@@ -37,6 +37,7 @@ import { connectionSources } from "./models/connection.ts";
 import { modelOptionsSources } from "./models/model-options.ts";
 import { modelsSources } from "./models/models.ts";
 import { onboardingSources } from "./onboarding/onboarding.ts";
+import { organizationActivitySources } from "./organizations/activity.ts";
 import { organizationModelSources } from "./organizations/model-connections.ts";
 import { organizationSources } from "./organizations/organizations.ts";
 import { pageActionSources } from "./pages/page-actions.ts";
@@ -97,6 +98,8 @@ export const grants = [
   "fs.read doc:/",
   "fs.read app:/data/composer-drafts.json",
   "fs.write app:/data/composer-drafts.json",
+  "fs.read app:/tmp/audit-exports",
+  "fs.write app:/tmp/audit-exports",
   "fs.read app:/data/voice-calls",
   "fs.write app:/data/voice-calls",
   "device.window-management",
@@ -169,6 +172,7 @@ const sources: Sources = {
   ...calendarSignInSources,
   ...spaceSources,
   ...organizationSources,
+  ...organizationActivitySources,
   ...organizationModelSources,
   ...onboardingSources,
   ...approvalSources,
