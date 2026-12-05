@@ -26,6 +26,7 @@ test("a running computer shows its CPU and memory use", async ({ page }, testInf
       json: { json: { cpuPercent: 23, memUsedBytes: 3.1 * GIB, memTotalBytes: 8 * GIB } },
     }),
   );
+  await page.evaluate(() => localStorage.setItem("rakazo.showComputerLoad", "on"));
   await page.reload();
   await openBotPanel(page);
   const load = page.getByTestId("computer-load");

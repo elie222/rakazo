@@ -21,6 +21,7 @@ vi.mock("../../../lib/query/query", () => ({
 }));
 vi.mock("../../../lib/query/space-rpc", () => ({ useSpaceRpc: () => ({}) }));
 
+import { computerLoadPreference } from "../../../lib/preferences/computer-load-preference";
 import { ComputerLoadCaption, ComputerLoadLine } from "./computer-load-line";
 
 let container: HTMLDivElement;
@@ -33,6 +34,7 @@ async function render() {
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
+  computerLoadPreference.set(true);
   state.data = undefined;
   state.mutate.mockClear();
   i18n.load("en", {});
@@ -43,6 +45,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  computerLoadPreference.set(false);
   await act(async () => root.unmount());
   container.remove();
   vi.useRealTimers();
@@ -79,4 +82,12 @@ it("tells the server someone is looking, now and on each heartbeat", async () =>
   expect(state.mutate).toHaveBeenCalledTimes(1);
   await act(async () => vi.advanceTimersByTime(COMPUTER_LOAD_HEARTBEAT_MS));
   expect(state.mutate).toHaveBeenCalledTimes(2);
+});
+
+it("stays hidden when the preference is off", async () => {
+  computerLoadPreference.set(false);
+  state.data = { cpuPercent: 23, memUsedBytes: 3.1 * GIB, memTotalBytes: 8 * GIB };
+  await render();
+  expect(container.querySelector('[data-testid="computer-load"]')).toBeNull();
+  expect(state.mutate).not.toHaveBeenCalled();
 });
