@@ -286,6 +286,13 @@ async function dispatchTool(
       refusal("memory_tool_unavailable", "This memory tool is unavailable in this run."),
     );
   }
+  // Calls belong to the owner's own chat; a run not offered them never places or reads one.
+  if (
+    Object.hasOwn(phoneCallTools, name) &&
+    !ctx.tools.offered.some((tool) => tool.name === name)
+  ) {
+    return refuse(refusal("phone_calls_unavailable", `${name} is not available in this run.`));
+  }
   if (COMPUTER_TOOL_NAMES.has(name) && ctx.computer?.available === false) {
     return refuse(refusal("computer_unavailable", computerUnavailableToolReason(name)));
   }

@@ -307,7 +307,7 @@ export class PhoneCallBridge {
         case "press_keys": {
           const digits = typeof args.digits === "string" ? args.digits.replace(/\s/g, "") : "";
           if (!/^[0-9*#]{1,32}$/.test(digits)) {
-            reply(CALL_AGENT_TOOL_REPLIES.badKeys, false);
+            reply(CALL_AGENT_TOOL_REPLIES.badKeys, true);
             return;
           }
           send(codec.keys(streamId, digits));

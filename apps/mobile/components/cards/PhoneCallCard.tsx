@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
   Alert,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -183,7 +184,11 @@ function PhoneCallTranscript({ block }: { block: PhoneCallBlock }) {
   }
   if (!transcript.data) return <ActivityIndicator style={styles.loading} />;
   return (
-    <View style={styles.transcript}>
+    <ScrollView
+      style={styles.transcriptScroll}
+      contentContainerStyle={styles.transcript}
+      nestedScrollEnabled
+    >
       {transcript.data.lines.map((line, index) =>
         line.speaker === "note" ? (
           <Text key={index} style={[styles.secondary, { color: tokens.mutedForeground }]}>
@@ -196,7 +201,7 @@ function PhoneCallTranscript({ block }: { block: PhoneCallBlock }) {
           </Text>
         ),
       )}
-    </View>
+    </ScrollView>
   );
 }
 
@@ -227,6 +232,7 @@ const styles = StyleSheet.create({
     writingDirection: "auto",
   },
   toggle: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start" },
+  transcriptScroll: { maxHeight: 320 },
   transcript: { gap: 6 },
   speaker: { fontWeight: "600" },
   loading: { alignSelf: "flex-start" },

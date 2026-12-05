@@ -650,12 +650,9 @@ export class PhoneCallService {
         select: { externalId: true },
       }),
     );
+    // A failed hang-up throws with the call still live, so the user can end it again.
     if (row?.externalId) {
-      await this.deps.telephony
-        .hangUp(row.externalId, AbortSignal.timeout(15_000))
-        .catch((error: unknown) =>
-          getLogger().warn("phone_call.hang_up_failed", { callId, error }),
-        );
+      await this.deps.telephony.hangUp(row.externalId, AbortSignal.timeout(15_000));
     }
     // The provider's completed status settles it too; this covers a call that never dialed.
     await this.finish(callId, { reason: "ended_by_user" });
