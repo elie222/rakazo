@@ -1,23 +1,33 @@
 import { randomBytes } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import type { Stats } from "node:fs";
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  open,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { SpaceKeyRecord, SpaceKeyStore } from "@rakazo/db";
 import { ContentDecryptionError, ContentKeyRing, LocalKeyProvider } from "@rakazo/db";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocalArtifactStore } from "./artifacts.js";
 
-const boundedContext = (signal = new AbortController().signal): AdapterContext => ({
+const context: AdapterContext = {
   spaceId: "space-1",
   userId: "person-1",
   traceId: "trace-1",
-  operationId: "bounded-read-test",
-  signal,
-});
+  operationId: "test",
+  signal: new AbortController().signal,
+};
 
 const dirs: string[] = [];
-const context = { spaceId: "space-1" } as never;
 
 afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
@@ -49,13 +59,50 @@ describe("LocalArtifactStore", () => {
         mimeType: "application/octet-stream",
         bytes,
       },
-      boundedContext(),
+      context,
     );
-    await expect(store.getBounded(id, boundedContext(), bytes.length)).resolves.toEqual(bytes);
-    await expect(store.getBounded(id, boundedContext(), bytes.length - 1)).rejects.toThrow("limit");
+    await expect(store.getBounded(id, context, bytes.length)).resolves.toEqual(bytes);
+    await expect(store.getBounded(id, context, bytes.length - 1)).rejects.toThrow("limit");
+  });
+
+  it("rejects an aborted bounded read before opening the file", async () => {
+    const store = new LocalArtifactStore("unused");
     await expect(
-      store.getBounded(id, boundedContext(AbortSignal.abort()), bytes.length),
+      store.getBounded(
+        "00000000-0000-0000-0000-000000000000",
+        { ...context, signal: AbortSignal.abort() },
+        0,
+      ),
     ).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it.each([
+    [1, "truncated"],
+    [3, "grew"],
+  ])("refuses a plaintext file resized to %i bytes during the read", async (size, reason) => {
+    const root = await mkdtemp(path.join(tmpdir(), "rakazo-artifacts-"));
+    dirs.push(root);
+    const store = new LocalArtifactStore(root);
+    const { id } = await store.put(
+      { name: "file.txt", mimeType: "text/plain", bytes: new Uint8Array([65, 66]) },
+      context,
+    );
+    const file = await open(path.join(root, "artifacts", context.spaceId, id), "r+");
+    const prototype = Object.getPrototypeOf(file) as { stat(): Promise<Stats> };
+    const originalStat = prototype.stat;
+    const resizeAfterStat = vi.spyOn(prototype, "stat").mockImplementationOnce(async function (
+      this: typeof file,
+    ) {
+      const info = await originalStat.call(this);
+      await file.truncate(size);
+      return info;
+    });
+    try {
+      await expect(store.getBounded(id, context, 4)).rejects.toThrow(reason);
+    } finally {
+      resizeAfterStat.mockRestore();
+      await file.close();
+    }
   });
 
   it("does not follow a replacement symlink when reading an artifact", async () => {
@@ -73,6 +120,7 @@ describe("LocalArtifactStore", () => {
     await symlink(target, file);
 
     await expect(store.get(stored.id, context)).rejects.toThrow();
+    await expect(store.getBounded(stored.id, context, 16)).rejects.toThrow();
   });
 });
 
@@ -159,19 +207,19 @@ describe("LocalArtifactStore with content keys", () => {
         mimeType: "application/octet-stream",
         bytes,
       },
-      boundedContext(),
+      context,
     );
-    await expect(store.getBounded(id, boundedContext(), bytes.length)).resolves.toEqual(bytes);
-    await expect(store.getBounded(id, boundedContext(), bytes.length - 1)).rejects.toThrow("limit");
+    await expect(store.getBounded(id, context, bytes.length)).resolves.toEqual(bytes);
+    await expect(store.getBounded(id, context, bytes.length - 1)).rejects.toThrow("limit");
     const file = path.join(root, "artifacts", "space-1", id);
     const onDisk = await readFile(file);
     await writeFile(file, onDisk.subarray(0, -1));
-    await expect(store.getBounded(id, boundedContext(), bytes.length)).rejects.toBeInstanceOf(
+    await expect(store.getBounded(id, context, bytes.length)).rejects.toBeInstanceOf(
       ContentDecryptionError,
     );
     onDisk[onDisk.length - 1] = onDisk[onDisk.length - 1]! ^ 1;
     await writeFile(file, onDisk);
-    await expect(store.getBounded(id, boundedContext(), bytes.length)).rejects.toBeInstanceOf(
+    await expect(store.getBounded(id, context, bytes.length)).rejects.toBeInstanceOf(
       ContentDecryptionError,
     );
   });

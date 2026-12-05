@@ -47,19 +47,20 @@ async function openExisting(file: string): Promise<FileHandle | undefined> {
   }
 }
 
-async function* readPlaintextBounded(handle: FileHandle, maxBytes: number, signal: AbortSignal) {
-  let offset = 0;
-  while (true) {
+async function readPlaintext(handle: FileHandle, size: number, signal: AbortSignal) {
+  const bytes = new Uint8Array(size);
+  for (let offset = 0; offset < size; ) {
+    const length = Math.min(size - offset, BOUNDED_READ_CHUNK);
+    const { bytesRead } = await handle.read(bytes, offset, length, offset);
     signal.throwIfAborted();
-    // One additional byte distinguishes exact fit from a file that grew after stat.
-    const bytes = Buffer.allocUnsafe(Math.min(BOUNDED_READ_CHUNK, maxBytes - offset + 1));
-    const { bytesRead } = await handle.read(bytes, 0, bytes.length, offset);
-    signal.throwIfAborted();
-    if (bytesRead === 0) return;
+    if (bytesRead === 0) throw new Error("Artifact was truncated during read");
     offset += bytesRead;
-    if (offset > maxBytes) throw new Error("Artifact exceeds bounded read limit");
-    yield bytes.subarray(0, bytesRead);
   }
+  // A successful read accounts for the entire file, including at an exact fit.
+  const { bytesRead } = await handle.read(new Uint8Array(1), 0, 1, size);
+  signal.throwIfAborted();
+  if (bytesRead !== 0) throw new Error("Artifact grew during read");
+  return bytes;
 }
 
 async function writeAll(handle: FileHandle, chunks: AsyncIterable<Uint8Array>) {
@@ -154,26 +155,20 @@ export class LocalArtifactStore implements ArtifactStore {
       if (!info.isFile()) throw new Error("Artifact is not a regular file");
       const sealed = isSealedArtifact(await readHead(handle));
       signal.throwIfAborted();
-      let plaintext: AsyncIterable<Buffer>;
-      if (sealed) {
-        if (!this.keys) throw new Error("Artifact is encrypted but no content keys are configured");
-        plaintext = openArtifact(
-          this.keyIn(context.spaceId),
-          id,
-          handle.createReadStream({
-            start: 0,
-            autoClose: false,
-            highWaterMark: BOUNDED_READ_CHUNK,
-            signal,
-          }),
-        );
-      } else {
+      if (!sealed) {
         if (info.size > maxBytes) throw new Error("Artifact exceeds bounded read limit");
-        plaintext = readPlaintextBounded(handle, maxBytes, signal);
+        return await readPlaintext(handle, info.size, signal);
       }
+      if (!this.keys) throw new Error("Artifact is encrypted but no content keys are configured");
+      const stream = handle.createReadStream({
+        start: 0,
+        autoClose: false,
+        highWaterMark: BOUNDED_READ_CHUNK,
+        signal,
+      });
       const parts: Buffer[] = [];
       let length = 0;
-      for await (const part of plaintext) {
+      for await (const part of openArtifact(this.keyIn(context.spaceId), id, stream)) {
         signal.throwIfAborted();
         if (part.length > maxBytes - length) throw new Error("Artifact exceeds bounded read limit");
         parts.push(part);
