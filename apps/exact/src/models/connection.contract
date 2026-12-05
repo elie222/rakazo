@@ -3,7 +3,7 @@
 // own settings can be set, and can be disconnected from Models.
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Reply, Choice from "../shapes.contract"
-use ConnectionForm, Probe, Connected, ModelHeaderInput, SignInStart from "./shapes.contract"
+use ConnectionForm, Probe, Connected, ModelHeaderInput, ModelHeaderValidation, SignInStart from "./shapes.contract"
 use ActionRow, SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsButton, SettingsError from "../ui/settings.contract"
 use Switch from "../ui/switch.contract"
 use IconButton from "../ui/buttons.contract"
@@ -93,7 +93,9 @@ component ConnectionBody
   derive editingHeaders = headersFor == headerScope
   derive savedHeaders = baseUrl.trim() == form.baseUrl.trim() ? form.headerNames : []
   derive headerRows = editingHeaders ? headerDrafts.map(h => ModelHeaderInput(name=h.name, value=h.value)) : []
-  derive headersReady = headerRows.filter(h => h.name.trim() == "" or h.value == "").length == 0
+  resource headerValidation = validateModelHeaders(headerRows, probeRevision) as shape ModelHeaderValidation else empty()
+  derive headersReady = current(headerValidation) and headerValidation.ready
+  derive showHeaderError = headerValidation.revision == probeRevision and headerValidation.error != ""
   derive probeKey = `${providerKey}:${credentialId}:${probeRevision}`
   derive found = probe.asked == probeKey ? probe.models : []
   derive start = match started { case some(r) => r, case none => SignInStart(error="", loginId="", mode="", url="", userCode="", expires=0) }
@@ -309,6 +311,10 @@ component ConnectionBody
                       edit=editHeaderValue(h.id), submit=save, testId=`connection-header-value-${h.id}`)
                     IconButton(symbol="symbol:delete", label=(h.name == "" ? "Remove header" : `Remove ${h.name}`),
                       fill="transparent", press=removeHeader(h.id), testId=`connection-header-remove-${h.id}`)
+                  if showHeaderError and headerValidation.row == i
+                    SettingsError(message=headerValidation.error, testId=`connection-header-error-${h.id}`)
+                if showHeaderError and headerValidation.row < 0
+                  SettingsError(message=headerValidation.error, testId="connection-headers-error")
                 if headerDrafts.length < 8
                   ActionRow(label="Add header", destructive=false, busy=busy, first=(headerDrafts.length == 0),
                     press=addHeader, testId="connection-header-add")

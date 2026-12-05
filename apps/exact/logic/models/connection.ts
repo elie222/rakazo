@@ -13,6 +13,7 @@ import {
   modelRoutingForm,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts/model-connections";
+import { ModelHeaderRowsSchema } from "@rakazo/contracts/model-headers";
 import {
   compatibleEndpointPresets,
   matchCompatibleEndpointPreset,
@@ -146,21 +147,30 @@ function routingFields(
   ];
 }
 
-/** A connect's refusal, without any secret the form sent. */
-function connectFailure(
-  error: unknown,
+function usesHeaders(
+  rows: ModelHeaderRow[] | null,
+  credential: ModelCredential | undefined,
+  baseUrl: string,
+) {
+  if (rows !== null) return rows.length > 0;
+  return Boolean(
+    credential?.headerNames?.length && savedCompatibleEndpointMatches(baseUrl, credential.baseUrl),
+  );
+}
+
+/** A provider can repeat a short header value indistinguishably from ordinary text. */
+function connectionError(
+  message: string,
   apiKey: string,
-  headerRows: ModelHeaderRow[] | null,
-): never {
-  rethrowBake(error);
-  if (error instanceof ApiError || error instanceof Refusal)
-    throw new Refusal(
-      sanitizeModelConnectionError(
-        error.message,
-        modelConnectionFormSecrets({ apiKey, headerRows }),
-      ),
-    );
-  throw error;
+  includesHeaders: boolean,
+  fallback: string,
+) {
+  return includesHeaders
+    ? fallback
+    : sanitizeModelConnectionError(
+        message,
+        modelConnectionFormSecrets({ apiKey, headerRows: null }),
+      );
 }
 
 function compatibleEndpoint(
@@ -199,6 +209,7 @@ async function cancelSignIn(store: Store, loginId: string, reason: "cancelled" |
 export const connectionSources: Pick<
   Sources,
   | "modelConnection"
+  | "validateModelHeaders"
   | "probeModels"
   | "connectModel"
   | "beginModelSignIn"
@@ -286,6 +297,25 @@ export const connectionSources: Pick<
     };
   },
 
+  validateModelHeaders: ([headerRows, revision]) => {
+    if (headerRows.some(({ name, value }) => !name.trim() || !value))
+      return { revision, ready: false, row: -1, error: "" };
+    const parsed = ModelHeaderRowsSchema.safeParse(headerRows);
+    if (parsed.success) return { revision, ready: true, row: -1, error: "" };
+    const [row, field] = parsed.error.issues[0]?.path ?? [];
+    if (typeof row !== "number")
+      return { revision, ready: false, row: -1, error: "Use up to eight different header names." };
+    return {
+      revision,
+      ready: false,
+      row,
+      error:
+        field === "name"
+          ? "Enter an HTTP header name that isn’t reserved."
+          : "Use up to 1,024 printable ASCII characters.",
+    };
+  },
+
   // The models an OpenAI-compatible server lists, once its address (and key, where it needs one)
   // says enough to ask.
   probeModels: async (
@@ -293,8 +323,10 @@ export const connectionSources: Pick<
     store,
   ) => {
     const headerRows = replaceHeaders ? rows : null;
+    let includesHeaders = usesHeaders(headerRows, undefined, baseUrl);
     try {
       const read = await setup(store, key, credentialId);
+      includesHeaders = usesHeaders(headerRows, read.credential, baseUrl);
       const { fields } = formState(read);
       const { preset, apiProtocol } = compatibleEndpoint(
         read,
@@ -330,9 +362,11 @@ export const connectionSources: Pick<
       return {
         asked,
         models: [],
-        error: sanitizeModelConnectionError(
+        error: connectionError(
           message,
-          modelConnectionFormSecrets({ apiKey, headerRows }),
+          apiKey,
+          includesHeaders,
+          "Could not discover models through this connection.",
         ),
       };
     }
@@ -414,7 +448,16 @@ export const connectionSources: Pick<
         saved = (await rpc(store, "models/connect", connect.input, { timeout: CONNECT_TIMEOUT_MS }))
           .id;
       } catch (error) {
-        connectFailure(error, apiKey, headerRows);
+        rethrowBake(error);
+        if (!(error instanceof ApiError || error instanceof Refusal)) throw error;
+        throw new Refusal(
+          connectionError(
+            error.message,
+            apiKey,
+            usesHeaders(headerRows, credential, baseUrl),
+            "Could not verify this model connection.",
+          ),
+        );
       }
     });
     return { ...result, credentialId: saved, ended: false, loginId: "" };

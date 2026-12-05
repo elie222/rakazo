@@ -112,6 +112,12 @@ shape ModelHeaderInput
   name: string
   value: string
 
+shape ModelHeaderValidation
+  revision: number
+  ready: bool
+  row: number
+  error: string
+
 // The models a compatible server lists, keyed by the form edit that asked.
 shape Probe
   asked: string
