@@ -891,8 +891,8 @@ component App
             openGroup=openGroupSettings(e.params.id), openPage=openPage, setupRevision=(signals.routines + signals.integrations + signals.preferences + modelsChanged), jump=(jumpChat == e.params.id ? jumpMessage : ""), jumpKey=jumps,
             jumped=jumpDone, invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=meetingsVisible, openMeetings=openMeetings(e.params.id))
         if e.name == "newBot" and session.signedIn
-          NewBot(entry=e, busy=pending(created), error=createError, sized=(not nativeBar),
-            opening=newBotOpenings, create=create, openTemplates=openTemplates, openImport=openAgentImport, back=goBack)
+          NewBot(entry=e, busy=(pending(created) or pending(spaceChosen)), error=createError, sized=(not nativeBar),
+            opening=newBotOpenings, spaceId=inbox.spaceId, spaces=inbox.spaces, create=create, openTemplates=openTemplates, openImport=openAgentImport, back=goBack)
         if e.name == "agentImport" and session.signedIn
           AgentImport(entry=e, spaceId=inbox.spaceId, changed=importedBotsChanged, openCreated=openImportedBot, back=goBack)
         if e.name == "linkExternal" and session.signedIn and (not pending(inbox) or current(inbox) or searchParam(e, "space") != "")
