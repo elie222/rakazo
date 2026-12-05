@@ -178,6 +178,8 @@ describePostgres("read_usage (PostgreSQL)", () => {
         routineId?: string;
         status?: string;
         createdAt?: Date;
+        startedAt?: Date;
+        completedAt?: Date;
         delegatedFromRunId?: string;
         trigger?: string;
       }) =>
@@ -233,9 +235,38 @@ describePostgres("read_usage (PostgreSQL)", () => {
         createdAt: new Date(windowStart - 60_000),
       });
 
+      const unpriced = await routine("Unpriced");
+      const unpricedRun = await run({ routineId: unpriced.id });
+      await system.usageRecord.create({
+        data: {
+          spaceId: me.spaceId,
+          userId: me.userId,
+          botId: me.botId,
+          runId: unpricedRun.id,
+          provider: "example",
+          model: "small",
+          inputTokens: 10,
+          outputTokens: 1,
+          totalTokens: 11,
+          costUsd: null,
+        },
+      });
+      // The stuck-work expiry cancels a run left waiting about a day.
+      const stalled = await routine("Stalled");
+      const startedAt = new Date(Date.now() - 2 * DAY);
+      const ended = (seconds: number) => new Date(startedAt.getTime() + seconds * 1_000);
+      await run({ routineId: stalled.id, startedAt, completedAt: ended(30) });
+      await run({
+        routineId: stalled.id,
+        status: "cancelled",
+        startedAt,
+        completedAt: ended(86_400),
+      });
+
       const first = await read(7);
       if ("error" in first) throw new Error(first.error);
       expect(first.routines).toEqual([
+        { name: "Stalled", runs: 2, failures: 1, slowest_run_seconds: 30, cost_usd: 0 },
         {
           name: null,
           deleted: true,
@@ -244,6 +275,7 @@ describePostgres("read_usage (PostgreSQL)", () => {
           slowest_run_seconds: null,
           cost_usd: null,
         },
+        { name: "Unpriced", runs: 1, failures: 0, slowest_run_seconds: null, cost_usd: null },
         { name: "Delegator", runs: 0, failures: 0, slowest_run_seconds: null, cost_usd: 0.3 },
       ]);
       expect(first.routines_complete).toBe(true);

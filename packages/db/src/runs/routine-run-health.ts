@@ -13,8 +13,8 @@ export type RoutineRunHealth = {
 };
 
 /**
- * How a member's routines ran in one Space since `since`: runs, failures and the slowest finished
- * run, most failures first, at most `limit` of them. Names only, never a run's input or output.
+ * How a member's routines ran in one Space since `since`: runs, failures (cancelled ones included)
+ * and the slowest run that ended on its own, most failures first, at most `limit` of them. Names only, never a run's input or output.
  */
 export async function readRoutineRunHealth(
   prisma: PrismaClient,
@@ -26,8 +26,11 @@ export async function readRoutineRunHealth(
   const rows = await runAsSystem("a member's routine runs", () =>
     prisma.$queryRaw<RoutineRunHealth[]>(Prisma.sql`
       SELECT ro.id AS "routineId", ro.name, COUNT(*)::int AS runs,
-        (COUNT(*) FILTER (WHERE r.status = 'failed'))::int AS failures,
-        MAX(EXTRACT(EPOCH FROM (r."completedAt" - r."startedAt")) * 1000)::double precision AS "slowestMs"
+        -- A cancelled run, the stuck-work expiry's included, is waste the owner should see.
+        (COUNT(*) FILTER (WHERE r.status IN ('failed', 'cancelled')))::int AS failures,
+        -- A cancelled run's time measures waiting, not work, so only runs that ended on their own count.
+        MAX(EXTRACT(EPOCH FROM (r."completedAt" - r."startedAt")) * 1000)
+          FILTER (WHERE r.status IN ('completed', 'failed'))::double precision AS "slowestMs"
       FROM runs r
       -- Deleting a routine clears its runs' routineId, so those keep only the trigger.
       LEFT JOIN routines ro ON ro.id = r."routineId" AND ro."spaceId" = ${scope.spaceId}

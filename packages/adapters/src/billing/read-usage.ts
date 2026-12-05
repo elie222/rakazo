@@ -87,7 +87,12 @@ function routineViews(
     slowest_run_seconds: routine.slowestMs === null ? null : Math.round(routine.slowestMs / 1_000),
     // Spend from deleted routines is not told apart from chats, and a routine whose runs
     // recorded no model calls spent nothing.
-    cost_usd: routine.routineId === null ? null : (spend.get(routine.routineId)?.costUsd ?? 0),
+    cost_usd:
+      routine.routineId === null
+        ? null
+        : spend.has(routine.routineId)
+          ? spend.get(routine.routineId)!.costUsd
+          : 0,
   }));
   const shown = new Set(health.routines.map((routine) => routine.routineId));
   for (const [id, routine] of spend) {
