@@ -3,15 +3,13 @@ use Created from "./shapes.contract"
 members App
   mutation created as shape Created refreshes inbox then afterCreate
   state createVisit = -1
-  state createEpoch = -1
   state createSpace = ""
-  derive currentCreate = top(nav).id == createVisit and sessionEpoch == createEpoch
+  derive currentCreate = session.signedIn and top(nav).id == createVisit
   derive createError = currentCreate ? match created { case some(r) => r.error, case none => "" } : ""
   derive createdId = match created { case some(r) => r.id, case none => "" }
   action create(name: string, id: string, color: string, spaceId: string)
     if name != "" and id != "" and inbox.spaces.map(space => space.id).includes(spaceId) and not pending(created) and not pending(spaceChosen)
       createVisit = top(nav).id
-      createEpoch = sessionEpoch
       createSpace = spaceId
       send created = createBot(name, id, color, spaceId)
   action afterCreate

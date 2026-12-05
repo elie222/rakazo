@@ -12,16 +12,21 @@ export const newBotSources: Pick<Sources, "newBotLook" | "createBot"> = {
 
   createBot: async ([name, reserved, color, spaceId], store) => {
     let id = "";
+    let current = true;
     const result = await reply(async () => {
       const account = accountScope(store);
-      const bot = await rpc(
-        store,
-        "bots/create",
-        { name: name.trim(), id: reserved, color },
-        { ...account, space: spaceId },
-      );
-      if (sameSession(store, account)) id = bot.id;
+      try {
+        const bot = await rpc(
+          store,
+          "bots/create",
+          { name: name.trim(), id: reserved, color },
+          { ...account, space: spaceId },
+        );
+        id = bot.id;
+      } finally {
+        current = sameSession(store, account);
+      }
     });
-    return { ...result, id };
+    return current ? { ...result, id } : { error: "", id: "" };
   },
 };

@@ -214,6 +214,31 @@ test "creating a bot in another Space opens its chat"
   expect state inbox.lastChat == "b9"
   expect tree missing "new-bot-name"
 
+test "refreshing the signed-in profile leaves a new bot creation in progress"
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Avery","email":"ada@rakazo.test","spaceId":"s1"}} after 2000
+  answer fetch "https://rakazo.test/rpc/bots/create" with 200 {"json":{"id":"b9"}} after 6000
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/new"
+  clock data
+  clock +350
+  type "new-bot-name" "Scout"
+  clock +50
+  tap "new-bot-create"
+  clock data
+  expect state session.name == ""
+  clock +2000
+  clock data
+  expect state session.name == "Avery"
+  expect text "new-bot-create" == "Creating…"
+  clock +4400
+  clock data
+  clock settle
+  expect tree missing "new-bot-name"
+
 test "a bot is renamed from its chat, and the chat list follows"
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
