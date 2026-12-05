@@ -1115,7 +1115,7 @@ it("gives the settings form the same reserved peer IDs the server refuses", () =
     expect(unreserved.test(id)).toBe(!isReservedHonchoPeerId(id));
 });
 
-it("keeps shared peer creation alive when one concurrent caller aborts and shares real failures", async () => {
+it("keeps shared peer creation alive when one concurrent caller aborts", async () => {
   const baseFetch = honchoFetch();
   const peerStarted = deferred<void>();
   const peerRelease = deferred<void>();
@@ -1147,15 +1147,13 @@ it("keeps shared peer creation alive when one concurrent caller aborts and share
   await expect(r1).resolves.toEqual({ ok: false, error: "Caller 1 cancelled" });
   peerRelease.resolve();
   await expect(r2).resolves.toMatchObject({ ok: true });
+});
 
-  // Also verify a shared failure preserves the actual error for the second waiter.
-  const memory2 = new HonchoMemoryProvider(
-    { baseUrl: "https://api.honcho.dev", apiKey: "hch-test", reasoningLevel: "low", fetch },
-    {},
-  );
+it("gives every concurrent caller the real shared peer setup failure", async () => {
+  const baseFetch = honchoFetch();
   const failStarted = deferred<void>();
   const failRelease = deferred<void>();
-  fetch.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+  const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url.endsWith("/workspaces") && init?.method === "POST") {
       failStarted.resolve();
@@ -1164,12 +1162,16 @@ it("keeps shared peer creation alive when one concurrent caller aborts and share
     }
     return baseFetch(input, init);
   });
-  const f1 = memory2.recall(
+  const memory = new HonchoMemoryProvider(
+    { baseUrl: "https://api.honcho.dev", apiKey: "hch-test", reasoningLevel: "low", fetch },
+    {},
+  );
+  const f1 = memory.recall(
     { query: "tone", scope: "isolated", botId: "bot-1", limit: 1 },
     context,
   );
   await failStarted.promise;
-  const f2 = memory2.recall(
+  const f2 = memory.recall(
     { query: "tone", scope: "isolated", botId: "bot-1", limit: 1 },
     context,
   );
