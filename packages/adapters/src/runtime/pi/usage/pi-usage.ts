@@ -313,11 +313,9 @@ export function usageReportingFetch(
           }
           controller.enqueue(chunk);
         },
+        // A stream can end without the blank line that closes its last frame.
         async flush() {
-          const tail = decoder.decode();
-          if (tail) buffer += tail.replace(/\r\n?/g, "\n");
-          const frame = buffer.replace(/\n+$/, "");
-          if (!dropping && frame.length > 0 && frame.length <= 262144) await observe(frame);
+          if (!dropping) await observe(buffer + decoder.decode());
         },
       }),
     );
