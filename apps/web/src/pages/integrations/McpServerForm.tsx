@@ -116,6 +116,8 @@ export function mcpServerDraftFor(
     command: server.command ?? "",
     verbatimResults: server.verbatimResults,
     headerName: server.headerKeys[0] ?? "Authorization",
+    oauthClientId: server.oauthClientId ?? "",
+    oauthAuthorizationServer: server.oauthAuthorizationServer ?? "",
     envRows: rows.length > 0 ? rows : draft.envRows,
     advancedOpen: showOAuthClient,
   };
@@ -145,12 +147,13 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
     name: draft.headerName,
     value: draft.headerValue,
   });
-  const oauthBase = mcpOAuthClientInput({
+  const oauthEdit = {
     clientId: draft.oauthClientId,
     clientSecret: draft.oauthClientSecret,
     scope: draft.oauthScope,
     params: draft.oauthParams,
-  });
+    stored: editing,
+  };
   const envEntries = (file: boolean) =>
     Object.fromEntries(
       draft.envRows
@@ -167,12 +170,10 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
         env: envEntries(false),
         files: envEntries(true),
         secret: draft.secret || undefined,
-        oauthClient: oauthBase
-          ? {
-              ...oauthBase,
-              authorizationServer: draft.oauthAuthorizationServer.trim(),
-            }
-          : undefined,
+        oauthClient: mcpOAuthClientInput({
+          ...oauthEdit,
+          authorizationServer: draft.oauthAuthorizationServer,
+        }),
         enabled: true,
         verbatimResults: draft.verbatimResults,
       }
@@ -183,7 +184,7 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
         endpoint: draft.endpoint.trim(),
         headers,
         secret: draft.secret || undefined,
-        oauthClient: oauthBase,
+        oauthClient: mcpOAuthClientInput(oauthEdit),
         enabled: true,
         verbatimResults: draft.verbatimResults,
       };

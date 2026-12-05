@@ -288,7 +288,7 @@ export const fleetTools: ToolHandlers = {
       )
         return call.finish({ error: "This settings change needs the owner's approval." });
       return call.finish(
-        await updateChildBot({ ...deps, runSecrets: ctx.secrets }, ctx.fleetRun, args),
+        await updateChildBot({ ...deps, runSecrets: ctx.secrets }, ctx.fleetRun, args, ctx.context),
       );
     }
     // A held change (see prepareOwnBotUpdate) runs only once the owner or Auto Review approves it.

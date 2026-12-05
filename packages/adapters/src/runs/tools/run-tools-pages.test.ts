@@ -1,6 +1,7 @@
 import type { PageVisibility } from "@rakazo/contracts";
 import { PAGE_LIST_MAX_LIMIT, PAGE_TITLE_MAX_LENGTH } from "@rakazo/contracts";
 import sharp from "sharp";
+import type { Mock } from "vitest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TOOL_RESULT_TEXT_LIMIT } from "../../runtime/pi/pi-runtime-limits.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -77,6 +78,17 @@ describe("save_page", () => {
     expect(result).toMatchObject({ pageId: "page-1", version: 1, title: "Plan" });
     expect(result.error).toMatch(/saved, but its card could not be posted/);
     expect(result.error).toContain("[Plan](page:page-1)");
+  });
+
+  it("files a helper's new page under the group of the chat it works for", async () => {
+    const tx = { page: { create: vi.fn(async () => ({ id: "page-1", title: "Plan" })) } };
+    const ctx = context(tx);
+    // A helper runs on its own thread, which has no group.
+    Object.assign(ctx, { fleetRun: { groupId: "group-1" } });
+    await pageTools.save_page!(ctx, call({ title: "Plan", source: source("Plan") }));
+    expect(tx.page.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ groupId: "group-1" }),
+    });
   });
 
   it("signals the owner's page list even when the page is new", async () => {
@@ -530,6 +542,30 @@ describe("saving a page's pictures", () => {
     });
     return ctx as never;
   }
+
+  it("lets a helper picture a page with a file from the group chat it works for", async () => {
+    const tx = {
+      page: { create: vi.fn(async () => ({ id: "page-1", title: "Trip", spaceId: "space-1" })) },
+      pageImage: {
+        findUnique: vi.fn(async () => null),
+        create: vi.fn(async () => ({ id: "image-1" })),
+      },
+      pageVersion: { updateMany: vi.fn() },
+    };
+    const ctx = withFiles(context(tx), { storageKey: "object:1" }, await png());
+    // A helper runs on its own thread, which has no group.
+    Object.assign(ctx, { fleetRun: { groupId: "group-1" } });
+    await pageTools.save_page!(
+      ctx,
+      call({ title: "Trip", source: pictured("hotel"), images: { hotel: "artifact-1" } }),
+    );
+    const { prisma } = (ctx as { deps: { prisma: { artifact: { findFirst: Mock } } } }).deps;
+    expect(prisma.artifact.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ OR: [{ botId: "bot-1" }, { groupId: "group-1" }] }),
+      }),
+    );
+  });
 
   it("keeps a chat file's picture with a new page under the name its source shows", async () => {
     const tx = {

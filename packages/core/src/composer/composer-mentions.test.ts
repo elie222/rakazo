@@ -45,6 +45,47 @@ describe("buildComposerMentionOptions", () => {
     expect(options.find((option) => option.kind === "routine")?.subtitle).toMatch(/Weekdays/i);
   });
 
+  it("shows group members in the first ten empty-query options, in workspace order", () => {
+    const bots = Array.from({ length: 12 }, (_, index) => ({
+      id: `b${index}`,
+      name: `Bot ${index}`,
+    }));
+    const options = buildComposerMentionOptions({
+      query: "",
+      currentGroupId: "g1",
+      includeEveryone: true,
+      groupMemberBotIds: ["b11", "b10"],
+      bots,
+      groups: [],
+      routines: [],
+      connectors: [],
+    });
+    expect(
+      filterComposerMentionTargets(options, "")
+        .slice(0, 10)
+        .map(({ id }) => id),
+    ).toEqual(["everyone", "b10", "b11", ...bots.slice(0, 7).map(({ id }) => id)]);
+  });
+
+  it("keeps workspace order for tied typed matches in a group", () => {
+    const options = buildComposerMentionOptions({
+      query: "",
+      currentGroupId: "g1",
+      groupMemberBotIds: ["b2"],
+      bots: [
+        { id: "b1", name: "Research Assistant" },
+        { id: "b2", name: "Research Bot" },
+      ],
+      groups: [],
+      routines: [],
+      connectors: [],
+    });
+    expect(filterComposerMentionTargets(options, "research").map(({ id }) => id)).toEqual([
+      "b1",
+      "b2",
+    ]);
+  });
+
   it("disambiguates same-name routines with bot name", () => {
     const options = buildComposerMentionOptions({
       query: "daily",

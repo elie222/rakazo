@@ -152,13 +152,11 @@ private struct WatchChats: View {
       clearChats()
       needsReload = true
     }
-    .onOpenURL { url in
-      guard let target = WatchShelf.voiceTarget(url), let kind = WatchChat.Kind(rawValue: target.kind)
-      else { return }
-      let name = WatchShelf.load().first { $0.id == target.id }?.name ?? ""
-      voiceTarget = WatchChat(kind: kind, id: target.id, name: name)
-      openVoiceTarget()
-      if voiceTarget != nil { Task { await load() } }
+    .onOpenURL(perform: openVoiceURL)
+    .onChange(of: WatchLaunch.shared.url, initial: true) {
+      guard let url = WatchLaunch.shared.url else { return }
+      WatchLaunch.shared.url = nil
+      openVoiceURL(url)
     }
     .onChange(of: needsReload && !loading && path.isEmpty && phase == .active) { _, ready in
       guard ready else { return }
@@ -168,6 +166,15 @@ private struct WatchChats: View {
     .onChange(of: phase) {
       if phase == .background { clearChats() }
     }
+  }
+
+  private func openVoiceURL(_ url: URL) {
+    guard let target = WatchShelf.voiceTarget(url), let kind = WatchChat.Kind(rawValue: target.kind)
+    else { return }
+    let name = WatchShelf.load().first { $0.id == target.id }?.name ?? ""
+    voiceTarget = WatchChat(kind: kind, id: target.id, name: name)
+    openVoiceTarget()
+    if voiceTarget != nil { Task { await load() } }
   }
 
   private func openVoiceTarget() {
@@ -188,6 +195,7 @@ private struct WatchChats: View {
     guard WatchShelf.save(saved) else { return }
     WidgetCenter.shared.invalidateConfigurationRecommendations()
     WidgetCenter.shared.reloadTimelines(ofKind: WatchShelf.complicationKind)
+    RakazoShortcuts.updateAppShortcutParameters()
   }
 
   private func clearChats() {
@@ -285,7 +293,7 @@ private struct WatchConversation: View {
   let row: WatchChatRow
   let scope: UUID
   let canTranscribe: Bool
-  /// Set when a complication opened the chat to speak a message.
+  /// Set when a complication or shortcut opened the chat to speak a message.
   @Binding var listen: Bool
   let reloadChats: () async -> Void
 
@@ -331,11 +339,20 @@ private struct WatchConversation: View {
           if let failure {
             Text(failure.label).font(.footnote).foregroundStyle(.secondary)
           }
-          TextField("Message", text: $draft)
-            .onSubmit { startSend() }
-            .disabled(working || failure == .signIn || failure == .unlockPhone)
-            .focused($typing)
-            .id(Self.composer)
+          HStack(spacing: 4) {
+            TextField("Message", text: $draft)
+              .onSubmit { startSend() }
+              .focused($typing)
+            if canTranscribe {
+              Button("Speak", systemImage: "mic.fill") { recording = true }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.circle)
+                .fixedSize()
+            }
+          }
+          .disabled(working || failure == .signIn || failure == .unlockPhone)
+          .id(Self.composer)
         }
         .padding(.horizontal, 4)
       }
@@ -668,6 +685,7 @@ extension WatchFailure {
     case .noVoice: "Voice messages aren’t set up."
     case .voiceFailed: "Couldn’t transcribe. Try again."
     case .voiceAccount: "Check Voice settings on your iPhone."
+    case .microphone: "Allow Microphone for Rakazo in Settings."
     }
   }
 }

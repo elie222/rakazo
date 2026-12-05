@@ -15,14 +15,15 @@ Each Docker computer runs Xvfb, a window manager and a full Chromium driven by a
 decides for itself what to open, so it is capped. These defaults provide a starting point for the
 Docker computer topology:
 
-| Variable                     | Default | Accepts                                                                                              |
-| ---------------------------- | ------- | ---------------------------------------------------------------------------------------------------- |
-| `RAKAZO_COMPUTER_MEMORY`     | `2g`    | `2g`, `1536m`, a byte count. Minimum `6m`, Docker's own floor. Also caps swap, so the ceiling holds. |
-| `RAKAZO_COMPUTER_CPUS`       | `2`     | Whole or fractional cores, e.g. `1.5`                                                                |
-| `RAKAZO_COMPUTER_PIDS_LIMIT` | `2048`  | A positive integer                                                                                   |
+| Variable                     | Default | Accepts                                                                                          |
+| ---------------------------- | ------- | ------------------------------------------------------------------------------------------------ |
+| `RAKAZO_COMPUTER_MEMORY`     | `2g`    | `2g`, `1536m`, a byte count. Minimum `6m`, Docker's own floor.                                   |
+| `RAKAZO_COMPUTER_SWAP`       | `0`     | Swap on top of memory: `0` or `none` (no swap, a hard ceiling), a size like `4g`, or `unlimited` |
+| `RAKAZO_COMPUTER_CPUS`       | `2`     | Whole or fractional cores, e.g. `1.5`                                                            |
+| `RAKAZO_COMPUTER_PIDS_LIMIT` | `2048`  | A positive integer                                                                               |
 
-Set any of them to `0`, `none` or `unlimited` to remove that ceiling. A malformed value fails the
-supervisor at startup naming the variable, rather than surfacing later as a failed bot.
+Set memory, CPUs or pids to `0`, `none` or `unlimited` to remove that ceiling. A malformed value
+fails the supervisor at startup naming the variable, rather than surfacing later as a failed bot.
 
 When a computer is close to its PID or memory ceiling and a command in it fails, the supervisor's
 log points to the ceiling as the likely cause: `computer.pids_near_limit` or
@@ -164,6 +165,15 @@ services:
 
 Then change `SANDBOX_COMPUTER_EGRESS` from `open` to `restricted` in `.env` and recreate the
 supervisor. Docker Desktop has not been tested this way.
+
+## Network address space
+
+Each computer gets its own Docker network so computers cannot reach each other. Docker's default
+address pools hold about 31 networks for the whole host, shared with every other project on it.
+Once they run out, the supervisor gives each new computer network a /26 from
+`SANDBOX_COMPUTER_SUBNETS` (default `10.213.0.0/16`, room for 1,024 computers). Docker does not
+check these subnets against your LAN or VPN routes, so if `10.213.0.0/16` is in use there, set a
+range that is free and recreate the supervisor.
 
 ## IPv6 for computers
 
