@@ -49,11 +49,12 @@ export class ObjectArtifactStore implements ArtifactStore {
     };
   }
 
-  /** Present only when the storage backend can sign uploads. */
+  /** Present only when the storage backend can sign uploads and stat staged objects. */
   get directUpload(): DirectArtifactUpload | undefined {
     const storage = this.storage;
-    if (!storage.signUpload) return undefined;
-    const signUpload = storage.signUpload.bind(storage);
+    const signUpload = storage.signUpload?.bind(storage);
+    const stat = storage.stat?.bind(storage);
+    if (!signUpload || !stat) return undefined;
     const stagingKey = (uploadId: string, context: AdapterContext) => {
       if (!UPLOAD_ID.test(uploadId)) throw new DirectUploadError("Unknown upload");
       for (const part of [context.spaceId, context.userId])
@@ -87,7 +88,7 @@ export class ObjectArtifactStore implements ArtifactStore {
       finish: async (uploadId, context, options) => {
         context.signal.throwIfAborted();
         const staged = stagingKey(uploadId, context);
-        const info = await storage.stat(staged);
+        const info = await stat(staged);
         if (!info) throw new DirectUploadError("The file did not arrive. Try uploading it again.");
         const limit = Math.min(options.maxBytes, DIRECT_UPLOAD_MAX_BYTES);
         if (info.size === 0 || info.size > limit) {

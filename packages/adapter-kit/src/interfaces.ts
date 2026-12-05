@@ -575,6 +575,8 @@ export interface ObjectStorage {
   list(prefix: string): AsyncIterable<{ key: string; lastModified: Date }>;
   /** Missing keys are not an error. */
   delete(keys: readonly string[]): Promise<void>;
+  /** The size and last write of one object, or undefined when it does not exist. */
+  stat?(key: string): Promise<{ size: number; lastModified: Date } | undefined>;
   /**
    * A short-lived address a browser can send one object of exactly `size` bytes to, without
    * the service's credentials. Absent when the backend cannot sign uploads.
