@@ -15,7 +15,7 @@ members App
       let retryId = match avatarDesigner { case some(result) => avatarDesignerScope == accountSpaceScope and result.error != "" ? result.id : "", case none => "" }
       avatarDesignerVisit = top(nav).id
       avatarDesignerScope = accountSpaceScope
-      send avatarDesigner = createAvatarDesigner(inbox.spaceId, retryId, settingsWindow)
+      send avatarDesigner = createAvatarDesigner(inbox.spaceId, retryId)
   action afterAvatarDesigner
     if avatarDesignerCurrent and not settingsWindow
       match avatarDesigner

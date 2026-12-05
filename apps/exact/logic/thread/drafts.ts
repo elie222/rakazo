@@ -25,6 +25,7 @@ type Saved = Omit<Draft, "visit">;
  * are kept here across launches. Other picked files still live only in scratch storage.
  */
 export const DRAFTS_FILE = "app:/data/composer-drafts.json";
+const DRAFTS_LOCK = "app:/data/composer-drafts.lock";
 
 const EMPTY: Saved = {
   sharedRevision: 0,
@@ -57,7 +58,8 @@ const emptyStore = (): DraftStore => ({
 });
 let drafts: Promise<DraftStore> | null = null;
 let writing: Promise<void> | null = null;
-let unwritten = false;
+type DraftWrite = { key?: string; shares?: boolean; clear?: boolean };
+let unwritten: DraftWrite[] = [];
 
 const chatKey = (kind: string, id: string) => `${kind}:${id}`;
 
@@ -237,46 +239,75 @@ function loaded(storage: Storage): Promise<DraftStore> {
   return drafts;
 }
 
-/** One write at a time, each holding every draft as it is then, so the last change always lands. */
-function writeDrafts(storage: Storage, local: DraftStore): Promise<void> {
-  unwritten = true;
+/** A native window applies just its edits to the shared file while holding the file's lock. */
+async function writeDraftBatch(
+  storage: Storage,
+  local: DraftStore,
+  edits: DraftWrite[],
+): Promise<void> {
+  const lock = exactHost() === "native" ? await storage.fs.flock(DRAFTS_LOCK) : null;
+  try {
+    const stored = lock ? await readDrafts(storage, false) : local;
+    if (lock) {
+      if (edits.some(({ clear }) => clear)) stored.drafts.clear();
+      for (const { key } of edits) {
+        if (key === undefined) continue;
+        const draft = local.drafts.get(key);
+        if (draft) stored.drafts.set(key, draft);
+        else stored.drafts.delete(key);
+      }
+      if (edits.some(({ shares }) => shares)) {
+        stored.incoming = local.incoming;
+        stored.lastNativeShare = local.lastNativeShare;
+      }
+    }
+    const kept = Object.fromEntries(
+      [...stored.drafts].flatMap(([key, draft]) => {
+        const { text, mentioned, mentionedNames, pageId, pageTitle, quotes, sharedRevision } =
+          draft;
+        const sharedFiles = persistentAttachments(draft);
+        if (!text && !quotes.length && !sharedRevision && !sharedFiles.length) return [];
+        return [
+          [
+            key,
+            {
+              text,
+              mentioned,
+              mentionedNames,
+              sharedRevision,
+              ...(pageId ? { pageId, pageTitle } : {}),
+              ...(quotes.length ? { quotes } : {}),
+              ...(sharedFiles.length ? { sharedFiles } : {}),
+            },
+          ],
+        ];
+      }),
+    );
+    await storage.fs.atomicWriteFile(
+      DRAFTS_FILE,
+      new TextEncoder().encode(
+        JSON.stringify({
+          version: 1,
+          drafts: kept,
+          incoming: stored.incoming,
+          lastNativeShare: stored.lastNativeShare,
+        }),
+      ),
+    );
+  } finally {
+    await lock?.unlock();
+  }
+}
+
+/** Drain edits in order within a window, including edits made while a write is in flight. */
+function writeDrafts(storage: Storage, local: DraftStore, edit: DraftWrite): Promise<void> {
+  unwritten.push(edit);
   if (writing) return writing;
   writing = (async () => {
-    while (unwritten) {
-      unwritten = false;
-      const kept = Object.fromEntries(
-        [...local.drafts].flatMap(([key, draft]) => {
-          const { text, mentioned, mentionedNames, pageId, pageTitle, quotes, sharedRevision } =
-            draft;
-          const sharedFiles = persistentAttachments(draft);
-          if (!text && !quotes.length && !sharedRevision && !sharedFiles.length) return [];
-          return [
-            [
-              key,
-              {
-                text,
-                mentioned,
-                mentionedNames,
-                sharedRevision,
-                ...(pageId ? { pageId, pageTitle } : {}),
-                ...(quotes.length ? { quotes } : {}),
-                ...(sharedFiles.length ? { sharedFiles } : {}),
-              },
-            ],
-          ];
-        }),
-      );
-      await storage.fs.atomicWriteFile(
-        DRAFTS_FILE,
-        new TextEncoder().encode(
-          JSON.stringify({
-            version: 1,
-            drafts: kept,
-            incoming: local.incoming,
-            lastNativeShare: local.lastNativeShare,
-          }),
-        ),
-      );
+    while (unwritten.length) {
+      const edits = unwritten;
+      unwritten = [];
+      await writeDraftBatch(storage, local, edits);
     }
   })().finally(() => {
     writing = null;
@@ -287,10 +318,11 @@ function writeDrafts(storage: Storage, local: DraftStore): Promise<void> {
 async function saveDraftChanges(
   storage: Storage,
   local: DraftStore,
+  key: string,
   removed: string[],
 ): Promise<void> {
   try {
-    await writeDrafts(storage, local);
+    await writeDrafts(storage, local, { key });
     if (removed.length) {
       const attached = new Set(draftAttachmentPaths(local));
       await releaseSharedAttachments(
@@ -310,16 +342,14 @@ export async function keepNewBotDraft(
   botId: string,
   text: string,
   isCurrent: () => boolean,
-  fromSettingsWindow: boolean,
 ): Promise<void> {
-  // The Settings window has no composer of its own. Start from what the main window last wrote.
-  const local = fromSettingsWindow ? await readDrafts(storage, false) : await loaded(storage);
+  const local = await loaded(storage);
   const key = chatKey("bot", botId);
   if (!isCurrent() || local.drafts.has(key)) return;
   const draft = { ...EMPTY, text };
   local.drafts.set(key, draft);
   try {
-    await writeDrafts(storage, local);
+    await writeDrafts(storage, local, { key });
   } catch (error) {
     if (local.drafts.get(key) === draft) local.drafts.delete(key);
     rethrowBake(error);
@@ -377,6 +407,7 @@ export async function sentDraft(
   await saveDraftChanges(
     storage,
     local,
+    key,
     draft.paths.filter((path) => isSharedAttachmentPath(path) && sent.paths.includes(path)),
   );
 }
@@ -392,7 +423,7 @@ export async function forgetDrafts(storage: Storage, keepIncoming = false): Prom
     local.captureGeneration += 1;
   }
   try {
-    await writeDrafts(storage, local);
+    await writeDrafts(storage, local, { clear: true, shares: !keepIncoming });
   } catch (error) {
     rethrowBake(error);
     console.warn("Could not clear saved drafts.");
@@ -430,7 +461,7 @@ export async function saveIncomingShare(
   // A sign-out retires an in-flight share as well as the already queued ones.
   if (nativeId) local.lastNativeShare = nativeId;
   try {
-    await writeDrafts(storage, local);
+    await writeDrafts(storage, local, { shares: true });
   } catch (error) {
     if (local.incoming === queue && accepted) {
       const at = queue.indexOf(accepted);
@@ -449,7 +480,7 @@ export async function discardIncomingShare(storage: Storage, id: string): Promis
   if (!incoming || incoming.id !== id) return;
   queue.shift();
   try {
-    await writeDrafts(storage, local);
+    await writeDrafts(storage, local, { shares: true });
   } catch (error) {
     if (local.incoming === queue) queue.unshift(incoming);
     throw error;
@@ -494,7 +525,7 @@ export async function addShareToDraft(
   local.drafts.set(key, appended);
   local.incoming.shift();
   try {
-    await writeDrafts(storage, local);
+    await writeDrafts(storage, local, { key, shares: true });
   } catch (error) {
     if (local.drafts.get(key) === appended) {
       if (previous) local.drafts.set(key, previous);
@@ -582,6 +613,7 @@ export const draftSources: Pick<Sources, "composerDraft" | "keepDraft"> = {
         await saveDraftChanges(
           storage,
           local,
+          key,
           savedPaths.filter((path) => !paths.includes(path)),
         );
     }),

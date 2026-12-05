@@ -442,7 +442,7 @@ test "Generating matching bot photos opens a saved draft without sending it"
   clock settle
   expect text "composer" == "Make a matching set of profile pictures for every other bot in this space. Ask me what style I'd like first. Then make one picture per bot, all at once, and show me the set. Once I'm happy, set each one as that bot's picture. Keep them here so I can swap one later."
 
-test "Mac Settings opens the photo designer in the main window" on macos
+test "The Mac designer draft survives a save in another chat" on macos
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","botAvatarSet":"organic"}}
   answer fetch "https://rakazo.test/rpc/botAvatars/generation" with 200 {"json":{"available":true}}
   answer fetch "https://rakazo.test/rpc/botAvatars/createDesigner" with 200 {"json":{"id":"designer","name":"Avatar designer","spaceId":"s1"}}
@@ -465,6 +465,10 @@ test "Mac Settings opens the photo designer in the main window" on macos
   clock data
   clock settle
   expect tree has "open-avatar-designer"
+  session main
+  type "composer" "Keep the research notes."
+  clock data
+  session settings
   tap "open-avatar-designer"
   session main
   clock data
@@ -473,6 +477,12 @@ test "Mac Settings opens the photo designer in the main window" on macos
   session settings
   expect text "settings-title" == "General"
   expect tree missing "composer"
+  session main
+  type "home" "/chat/bot/b1"
+  reload
+  clock data
+  clock settle
+  expect text "composer" == "Keep the research notes."
 
 test "A matching-photo save failure retries on the same designer" on web
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","botAvatarSet":"organic"}}

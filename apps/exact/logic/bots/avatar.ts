@@ -144,7 +144,7 @@ export const avatarSources: Pick<
     });
     return available ? avatarRequest : "";
   },
-  createAvatarDesigner: async ([space, retryId, fromSettingsWindow], store, storage) => {
+  createAvatarDesigner: async ([space, retryId], store, storage) => {
     let id = "";
     const { error } = await reply(async () => {
       const base = serverBase(store);
@@ -156,7 +156,7 @@ export const avatarSources: Pick<
       const isCurrent = () => store.get(KEPT.token) === token && serverBase(store) === base;
       if (!isCurrent()) return;
       id = createdId;
-      await keepNewBotDraft(storage, id, avatarSetRequest.message, isCurrent, fromSettingsWindow);
+      await keepNewBotDraft(storage, id, avatarSetRequest.message, isCurrent);
     });
     return { id, error };
   },
