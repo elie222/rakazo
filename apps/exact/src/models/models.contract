@@ -2,19 +2,21 @@
 // the connections that run them. An account with none yet is offered the providers to connect.
 use Reply, Choice from "../shapes.contract"
 use ModelsData, RoleList, MediaPick, ConnectionRow, DisconnectQuestion from "./shapes.contract"
-use SettingsPage, SettingsSection, SettingsInput, SettingsButton, SettingsError from "../ui/settings.contract"
+use SettingsPage, SettingsSection, SettingsInput, SettingsButton, SettingsError, ActionRow from "../ui/settings.contract"
 
 component ModelsPane
   props
     inset: number
     spaceId: string
+    selectedSpaceId: string
     // Moves when a connection screen changed something, so the lists read again.
     revision: number
     // Opens a settings address: a connection, a provider to connect, or a model's settings.
     go: action
   state renaming = ""
   state renameDraft = ""
-  resource data = models(true, spaceId) with revision as shape ModelsData else empty()
+  derive modelSpaceId = spaceId != "" ? spaceId : selectedSpaceId
+  resource data = models(true, spaceId, modelSpaceId) with revision as shape ModelsData else empty()
   mutation roleSaved as shape Reply refreshes data
   mutation mediaSaved as shape Reply refreshes data
   mutation renamed as shape Reply refreshes data then afterRename
@@ -25,12 +27,13 @@ component ModelsPane
   derive mediaError = match mediaSaved { case some(r) => r.error, case none => "" }
   derive connectionError = match renamed { case some(r) => r.error, case none => "" } + match asked { case some(r) => r.error, case none => "" } + match disconnected { case some(r) => r.error, case none => "" }
   derive question = match asked { case some(r) => r, case none => DisconnectQuestion(error="", id="", title="", message="") }
-  action changeRole(role: string, op: string, index: number, key: string)
-    if not busy
-      send roleSaved = setModelRole(spaceId, role, op, index, key, "")
+  action changeRole(role: string, op: string, key: string)
+    if not busy and current(data) and (role != "main" or not data.organizationUnknown)
+      let sharedPrimary = data.roles.filter(r => r.role == role and r.sharedPrimary).length > 0
+      send roleSaved = setModelRole(spaceId, modelSpaceId, role, op, key, "", sharedPrimary)
   action replaceFallback(role: string, fallbackKey: string, key: string)
-    if not busy
-      send roleSaved = setModelRole(spaceId, role, "replace", 0, key, fallbackKey)
+    if not busy and current(data) and (role != "main" or not data.organizationUnknown)
+      send roleSaved = setModelRole(spaceId, modelSpaceId, role, "replace", key, fallbackKey, false)
   action changeMedia(role: string, key: string)
     if not busy
       send mediaSaved = setMediaModel(spaceId, role, key)
@@ -76,7 +79,12 @@ component ModelsPane
               testId=`connect-${p.key}`)
       else
         for r in data.roles key=r.role
-          RoleSection(list=r, busy=busy, account=(spaceId == ""), change=changeRole, replace=replaceFallback, go=go)
+          if r.role == "main" and data.organizationUnknown
+            SettingsSection(title=r.title)
+              ActionRow(label="Retry loading main model", destructive=false, busy=pending(data), first=true,
+                press=reload, testId="main-model-retry")
+          else
+            RoleSection(list=r, busy=busy, account=(spaceId == ""), change=changeRole, replace=replaceFallback, go=go)
         if roleError != "" and not pending(roleSaved)
           SettingsError(message=roleError, testId="role-error")
         for m in data.media key=m.role
@@ -198,15 +206,15 @@ component RoleSection
                 text "Thinking" id=`thinking-${list.role}`
                 for level in list.levels key=level.key
                   button role="menuitemradio" aria-checked=(level.key == list.thinking)
-                    press=change(list.role, "thinking", 0, level.key) popovertarget=`row-${list.role}-${i}`
+                    press=change(list.role, "thinking", level.key) popovertarget=`row-${list.role}-${i}`
                     popovertargetaction="hide" testId=`role-${list.role}-thinking-${level.key}`
                     text level.title
-            if i > 0
-              button press=change(list.role, "up", i, "") popovertarget=`row-${list.role}-${i}` popovertargetaction="hide"
+            if i > (list.sharedPrimary ? 1 : 0)
+              button press=change(list.role, "up", row.key) popovertarget=`row-${list.role}-${i}` popovertargetaction="hide"
                 testId=`role-${list.role}-${i}-up`
                 text "Move up"
-            if i < list.rows.length - 1
-              button press=change(list.role, "down", i, "") popovertarget=`row-${list.role}-${i}`
+            if i < list.rows.length - 1 and (not list.sharedPrimary or i > 0)
+              button press=change(list.role, "down", row.key) popovertarget=`row-${list.role}-${i}`
                 popovertargetaction="hide" testId=`role-${list.role}-${i}-down`
                 text "Move down"
             if account and row.modelRef != ""
@@ -218,9 +226,9 @@ component RoleSection
                 popovertargetaction="hide" testId=`role-${list.role}-${i}-provider`
                 text "Manage provider"
             hr
-            button press=change(list.role, "remove", i, "") destructive=true popovertarget=`row-${list.role}-${i}`
+            button press=change(list.role, "remove", row.key) destructive=(not list.sharedPrimary or i > 0) popovertarget=`row-${list.role}-${i}`
               popovertargetaction="hide" testId=`role-${list.role}-${i}-remove`
-              text "Remove"
+              text (list.sharedPrimary and i == 0 ? "Use Space model" : "Remove")
       if list.canAdd and list.fallbacks.length > 0
         column
           box height=1 background-color="border"
@@ -231,7 +239,7 @@ component RoleSection
             text "Add fallback" flex=1 text-align="start"
     column id=`pick-${list.role}` popover="auto" role="menu" aria-label=list.title
       for choice, i in list.options key=choice.key
-        button role="menuitemradio" aria-checked=(choice.key == checkedKey) press=change(list.role, "primary", 0, choice.key)
+        button role="menuitemradio" aria-checked=(choice.key == checkedKey) press=change(list.role, "primary", choice.key)
           popovertarget=`pick-${list.role}` popovertargetaction="hide" testId=`pick-${list.role}-${i}`
           text choice.title
       if list.connectable.length > 0
@@ -242,7 +250,7 @@ component RoleSection
               testId=`pick-${list.role}-connect-${p.key}`
               text p.title
     ChoiceMenu(menuId=`add-${list.role}`, label="Add fallback", choices=list.fallbacks, selected="",
-      pick=change(list.role, "add", 0), testId=`add-${list.role}`)
+      pick=change(list.role, "add"), testId=`add-${list.role}`)
 
 // The image or video model, picked from the models the connections make.
 component MediaSection

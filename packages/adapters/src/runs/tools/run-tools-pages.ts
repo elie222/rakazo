@@ -37,7 +37,12 @@ import { argumentGiven } from "../../bots/update-bot-patch.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../../runtime/pi/pi-runtime-limits.js";
 import { editText } from "../../tools/text-edits.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { markReadOutsideContent, neverAsks } from "../assembly/run-context.js";
+import {
+  chatResourceScope,
+  conversationGroupId,
+  markReadOutsideContent,
+  neverAsks,
+} from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
@@ -56,12 +61,13 @@ import {
  * bot's page answers as if it did not exist, since its source may hold that chat's text.
  */
 function reachablePages(ctx: RunContext) {
-  const { run, bot, thread } = ctx;
-  return {
+  const { run, bot } = ctx;
+  return chatResourceScope({
     spaceId: run.spaceId,
     userId: run.userId,
-    OR: thread.groupId ? [{ botId: bot.id }, { groupId: thread.groupId }] : [{ botId: bot.id }],
-  };
+    botId: bot.id,
+    groupId: conversationGroupId(ctx),
+  });
 }
 
 function reachablePage(ctx: RunContext, pageId: string) {
@@ -268,7 +274,7 @@ function pageSharingHint(visibility: string | undefined) {
 }
 
 async function savePage(ctx: RunContext, call: ToolCall) {
-  const { deps, run, bot, thread } = ctx;
+  const { deps, run, bot } = ctx;
   const { args } = call;
   if (args.help === true) return { guide: PAGE_KIT_GUIDE };
   if (args.list === true) return listPages(ctx, args);
@@ -392,7 +398,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             spaceId: run.spaceId,
             userId: run.userId,
             botId: bot.id,
-            groupId: thread.groupId,
+            groupId: conversationGroupId(ctx),
             title: title!,
             ...appIcon,
             versions: {

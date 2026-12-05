@@ -25,6 +25,7 @@ function setup() {
   const controller = new AbortController();
   const ctx = {
     bot: { id: "bot-1" },
+    thread: { groupId: null },
     run: { spaceId: "space-1" },
     computer: { stored, kind: stored.kind, mode: "team", lazy: {}, get },
     context: { signal: controller.signal },

@@ -89,12 +89,14 @@ export function blankRow(id: string, kind: string, at: number): Row {
     quoteSource: "",
     reactions: [],
     artifactId: "",
+    artifactVersion: 0,
     skipModel: false,
     imageSkips: [],
     video: false,
     body: "",
     link: "",
     computerBotId: "",
+    webhookBotId: "",
   };
 }
 
@@ -256,16 +258,28 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
           mine: message.role === "user",
         });
         break;
-      case "page":
+      case "app":
+        rows.push({
+          ...blankRow(id, "app", at),
+          text: block.server,
+          state: block.prefersBorder === false ? "plain" : "card",
+        });
+        break;
+      case "chart":
+        rows.push({ ...blankRow(id, "chart", at), text: block.name });
+        break;
+      case "page": {
+        const superseded = pageCardSuperseded(reading.newestPages, message.id, block);
         rows.push({
           ...blankRow(id, "page", at),
           text: block.title,
-          note: pageCardSuperseded(reading.newestPages, message.id, block)
-            ? "Updated below"
-            : "Page",
+          note: superseded ? "Updated below" : "Page",
+          state: superseded ? "superseded" : "",
           artifactId: block.pageId,
+          artifactVersion: block.version,
         });
         break;
+      }
       case "steps":
         if (
           (reading.showToolActivity || reading.revealedToolMessage === message.id) &&
@@ -321,7 +335,15 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
         peerShown = true;
         break;
       }
-      case "routine_event":
+      case "routine_event": {
+        const line = eventLine(block, reading.memberName);
+        if (line) {
+          say(index, "note", line);
+          const row = rows.at(-1);
+          if (row && block.webhook && message.botId) row.webhookBotId = message.botId;
+        }
+        break;
+      }
       case "child_bot":
       case "handoff": {
         const line = eventLine(block, reading.memberName);
@@ -459,6 +481,7 @@ export function threadView(
   botName: string,
   showToolActivity: boolean,
   revealedToolMessage: string,
+  memberColors?: ReadonlyMap<string, string>,
   presented = presentThread(thread),
 ): Thread {
   const snapshot = thread.snapshot;
@@ -479,7 +502,7 @@ export function threadView(
     dismissable: viewerId ? dismissableAskMessageIds(snapshot, viewerId) : new Set(),
     answerShown: separateAskAnswers(messages as Parameters<typeof separateAskAnswers>[0]),
     newestPages: newestPageCards(
-      messages.map(({ id, blocks }) => ({ id, blocks: blocks as MessageBlock[] })),
+      snapshot.messages.map(({ id, blocks }) => ({ id, blocks: blocks as MessageBlock[] })),
     ),
     settled: thread.settled,
     showToolActivity,
@@ -558,7 +581,7 @@ export function threadView(
       rows.push({
         ...blankRow(`author:${message.id}`, "author", at),
         text: member.name,
-        avatar: botAvatar(member.botId, member.color),
+        avatar: botAvatar(member.botId, memberColors?.get(member.botId) ?? member.color),
       });
     speaker = member?.botId ?? "";
     rows.push(...next);
@@ -601,7 +624,7 @@ export function locateMessageRow(
   viewerId: string,
 ): { rowId: string; revealedToolMessage: string } {
   const presented = presentThread(thread);
-  const rows = threadView(thread, 0, viewerId, "", false, messageId, presented).rows;
+  const rows = threadView(thread, 0, viewerId, "", false, messageId, undefined, presented).rows;
   const rowFor = (id: string) =>
     rows.find((entry) => entry.messageId === id) ??
     rows.find((entry) => entry.id === id || entry.id.startsWith(`${id}#`));

@@ -2,11 +2,16 @@ use Reply from "../shapes.contract"
 use DictationView from "./dictation.contract"
 use SettingsButton from "../ui/settings.contract"
 
+sound "assets/calls/warm-start.wav"
+sound "assets/calls/warm-end.wav"
+
 shape CallStarted
   id: string
   error: string
   settings: string
   settled: bool
+  greeting: string
+  sounds: bool
 
 shape CallProgress
   canSpeak: bool
@@ -14,6 +19,8 @@ shape CallProgress
   replyId: string
   speech: string
   ended: bool
+  waiting: bool
+  turnRevision: number
 
 shape VoiceCallView
   id: string
@@ -22,6 +29,8 @@ shape VoiceCallView
   closing: bool
   ending: bool
   sending: bool
+  turnRevision: number
+  waitingSound: bool
   recording: bool
   clipWaiting: bool
   clipRetry: bool
@@ -56,15 +65,26 @@ members App
   state callAutoTranscribing = false
   state callReply = ""
   state callSpeechVersion = 0
+  state callSoundsEnabled = false
+  state callTurnCue = false
+  state callTurnRevision = 0
+  state callOpeningCue = false
+  state greetingAfterCue = ""
   derive callsAvailable = session.phoneCallsEnabled
   derive liveCall = session.signedIn and callChat != "" and callChat == activeThreadKey and callSpace == inbox.spaceId and page.visibilityState != "hidden"
   derive retryCallReply = callId != "" and not callClosing and readingError != "" and readingSettings == "" and readingVersion == callSpeechVersion
   derive voiceCall = VoiceCallView(id=callId, chat=callChat, starting=pending(calling), closing=callClosing, ending=pending(callEnded), sending=pending(callSent),
-    recording=(callRecording == callId and callId != ""), clipWaiting=(callClipPath != "" and not pending(dictationTranscript)), clipRetry=callClipFailed, clipConfirm=callClipConfirm, playing=(readWaiting or readingMessage != ""),
+    turnRevision=callTurnRevision, waitingSound=(liveCall and callRecording == "" and not callClosing and not callTurnCue and not pending(callSent) and not dictation.busy),
+    recording=(callRecording == callId and callId != ""), clipWaiting=(callClipPath != "" and not pending(dictationTranscript)), clipRetry=callClipFailed, clipConfirm=callClipConfirm, playing=(callOpeningCue or readWaiting or readingMessage != ""),
     handsFree=callHandsFree, listenReady=callListenReady, replyId=callReply, retryReply=(retryCallReply ? callReply : ""),
     error=callError, settings=callSettings)
   task leaveVoiceCall when callId != "" and not liveCall key=callId
     after(1, leaveCallIfNeeded)
+  // Wait for the 1,220 ms clip before greeting or opening the microphone.
+  task finishOpeningCue when callId != "" and liveCall and callOpeningCue and not callClosing key=callId
+    after(1220, finishCallOpeningCue)
+  task finishClosingCue when callTurnCue key=callId
+    after(1220, finishCallTurnCue)
   task callPresence when callId != "" and liveCall and not callClosing key=`${callId}:${presenceRevision}`
     after(30000, markVoiceCallPresent)
   task recoverOnFocus when session.signedIn and page.presented and page.hasFocus key=`${sessionEpoch}:${page.hasFocus}`
@@ -80,15 +100,16 @@ members App
   action leaveCallIfNeeded
     if not liveCall
       endVoiceCall()
-  action dialVoiceCall(botId: string)
+  action dialVoiceCall(botId: string, botName: string)
     if callsAvailable and not pending(calling) and not pending(acceptedCall) and not pending(callEnded) and callId == "" and not dictation.busy and activeThreadKey == `bot:${botId}`
+      stopReading()
       callChat = activeThreadKey
       callBot = botId
       callSpace = inbox.spaceId
       callError = ""
       callSettings = ""
       callReply = ""
-      send calling = startVoiceCall(inbox.spaceId, botId, "", "")
+      send calling = startVoiceCall(inbox.spaceId, botId, botName, "", "")
       recoverAbandonedCalls()
   action afterDial
     match calling
@@ -97,6 +118,8 @@ members App
           callId = result.id
           callError = result.error
           callSettings = result.settings
+          if result.id != ""
+            playCallOpening(result.id, callBot, result.sounds, result.greeting)
         else if result.id != ""
           callId = result.id
           callClosing = true
@@ -104,14 +127,47 @@ members App
       case none
         if liveCall
           callError = "Could not start the call."
+  action playCallOpening(id: string, botId: string, sounds: bool, greeting: string)
+    callSoundsEnabled = sounds
+    if sounds
+      stopReading()
+      greetingAfterCue = greeting
+      callOpeningCue = true
+      playSound("assets/calls/warm-start.wav", group="call-cues")
+    else if greeting != ""
+      readMessage(`greeting:${id}`, botId, greeting)
+    else
+      stopReading()
+  action finishCallOpeningCue
+    if liveCall and callOpeningCue and not callClosing
+      if greetingAfterCue != ""
+        readMessage(`greeting:${callId}`, callBot, greetingAfterCue)
+      greetingAfterCue = ""
+      callOpeningCue = false
+  action clearCallCues
+    stopSounds(group="call-cues")
+    stopCallWaiting()
+    callSoundsEnabled = false
+    callOpeningCue = false
+    greetingAfterCue = ""
+  action finishCallTurnCue
+    callTurnCue = false
+  action stopCallWaiting
+    stopSounds(group="call-waiting")
+    callTurnCue = false
   action recordVoiceTurn
     if liveCall and callId != "" and not callClosing and not pending(callSent) and not dictation.busy and not voiceCall.playing
+      stopSounds(group="call-cues")
+      stopCallWaiting()
       callRecording = callId
       callError = ""
       startDictation(false, callId, callHandsFree, false)
   action useVoiceTurn(recording: string, text: string)
     callRecording = ""
     if liveCall and recording == callId and text != ""
+      if callSoundsEnabled
+        callTurnCue = true
+        playSound("assets/calls/warm-end.wav", group="call-cues")
       send callSent = sendVoiceTurn(recording, text)
   action sendHeldVoiceTurn(automatic: bool)
     if liveCall and callId == callRecording and not callClosing and callClipPath != "" and not pending(dictationTranscript)
@@ -127,14 +183,18 @@ members App
     callAutoTranscribing = false
   action afterCallTurn
     if liveCall and callId != "" and not callClosing
-      callError = match callSent { case some(result) => result.error, case none => "Could not send the voice turn." }
+      let error = match callSent { case some(result) => result.error, case none => "Could not send the voice turn." }
+      callError = error
+      callTurnRevision = callTurnRevision + 1
   action speakVoiceReply(messageId: string, text: string, retry: bool)
     let shouldPlay = retry ? retryCallReply and messageId == callReply : messageId != callReply
     if liveCall and callId != "" and not callClosing and shouldPlay and not voiceCall.playing and not dictation.busy
+      stopCallWaiting()
       callReply = messageId
       if text == ""
         callListenReady = callHandsFree
       else
+        stopSounds(group="call-cues")
         callSpeechVersion = readingVersion + 1
         readMessage(messageId, callBot, text)
   action cancelCallRecording
@@ -153,10 +213,12 @@ members App
       callClosing = true
       callError = ""
       callSettings = ""
+      clearCallCues()
       cancelCallRecording()
       stopReading()
       send callEnded = hangUpVoiceCall(callId)
   action resetVoiceCall
+    clearCallCues()
     cancelCallRecording()
     stopReading()
     callId = ""

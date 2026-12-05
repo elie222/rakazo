@@ -432,7 +432,7 @@ export function botsRoutes(ctx: RouterContext) {
         return duplicate;
       }),
       reorder: authed.bots.reorder.handler(async ({ context, input }) => {
-        await repos.reorderBots(context.actor, input.botIds);
+        await repos.reorderBots(context.actor, input.botIds, input.expectedBotIds);
         return { ok: true as const };
       }),
       update: authed.bots.update.handler(async ({ context, input }) => {
@@ -504,6 +504,7 @@ export function botsRoutes(ctx: RouterContext) {
           Object.values(data).some((value) => value !== undefined) ||
           input.expectedInstructions !== undefined ||
           input.expectedSettings !== undefined ||
+          input.expectedColor !== undefined ||
           expectedTools
         )
           await commitBotUpdate({
@@ -518,12 +519,17 @@ export function botsRoutes(ctx: RouterContext) {
               input.dailyCheckIns !== undefined ||
               input.replyMode !== undefined,
             expectedInstructions: input.expectedInstructions,
-            expectedSettings: input.expectedSettings,
+            expectedSettings:
+              input.expectedColor === undefined
+                ? input.expectedSettings
+                : { ...input.expectedSettings, color: input.expectedColor },
             expectedDisabledBuiltinTools: expectedTools ? existing.disabledBuiltinTools : undefined,
             data,
           }).catch((error) => {
             if (expectedTools && isRecordNotFound(error))
               throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
+            if (input.expectedColor !== undefined && isRecordNotFound(error))
+              throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
             if (input.expectedSettings && isRecordNotFound(error))
               throw new ClientError(
                 "CONFLICT",
