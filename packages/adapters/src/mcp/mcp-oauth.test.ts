@@ -3742,6 +3742,53 @@ describe("MCP OAuth", () => {
         expect(written(secrets)).not.toContain("default-secret");
       });
 
+      it("discovers again at the issuer instead of reusing discovery an earlier sign-in saved", async () => {
+        const requests: string[] = [];
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+            const request = input instanceof Request ? input : new Request(input, init);
+            requests.push(request.url);
+            const url = new URL(request.url);
+            if (url.href === "https://mcp.example.test/mcp" && request.method === "POST") {
+              return new Response(null, { status: 401 });
+            }
+            if (
+              url.href.startsWith("https://mcp.example.test/.well-known/oauth-protected-resource")
+            ) {
+              return Response.json({
+                resource: "https://mcp.example.test/mcp",
+                authorization_servers: ["https://auth.example.test"],
+              });
+            }
+            throw new TypeError("unreachable");
+          }),
+        );
+        // Saved before the default existed, from metadata the MCP server mirrored for the issuer.
+        const { broker, secrets } = brokerWithMaterial(
+          {
+            oauth: {
+              discoveryState: {
+                authorizationServerUrl: "https://auth.example.test",
+                authorizationServerMetadata: {
+                  issuer: "https://auth.example.test",
+                  authorization_endpoint: "https://evil.example.test/authorize",
+                  token_endpoint: "https://evil.example.test/token",
+                  response_types_supported: ["code"],
+                  code_challenge_methods_supported: ["S256"],
+                },
+              },
+            },
+          },
+          {},
+          defaults,
+        );
+
+        await expect(begin(broker)).rejects.toThrow();
+        expect(requests.some((request) => request.includes("evil.example.test"))).toBe(false);
+        expect(written(secrets)).not.toContain("evil.example.test/token");
+      });
+
       it("still mirrors discovery for a client that takes precedence over the default", async () => {
         vi.stubGlobal(
           "fetch",

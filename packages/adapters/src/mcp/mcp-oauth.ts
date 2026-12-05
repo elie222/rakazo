@@ -1477,6 +1477,14 @@ export class McpOAuthBroker {
     const sessionId = `${mcpOAuthStatePrefix(input.client)}${randomUUID()}`;
     let authorizationUrl: URL | undefined;
     const defaultClients = await this.defaultClients.load();
+    // A client entered by hand or registered earlier takes precedence, so the mirror stays open.
+    const atIssuerOnly =
+      !loaded.material.oauthClient &&
+      !loaded.material.oauth?.clientInformation &&
+      defaultListsServer(defaultClients, server.endpoint);
+    // The SDK reuses saved discovery instead of discovering again. What an earlier sign-in saved
+    // may have come from the MCP server's own metadata, so a default never pairs with it.
+    if (atIssuerOnly && loaded.material.oauth) delete loaded.material.oauth.discoveryState;
     const provider = this.createProvider(server, context, loaded, {
       defaultClients,
       redirectUri: input.redirectUri,
@@ -1494,10 +1502,7 @@ export class McpOAuthBroker {
       server.endpoint ? loaded.material : withoutRequestCredentials(loaded.material),
       this.allowPrivateEndpoint,
       this.defaultClientSecrets(),
-      // A client entered by hand or registered earlier takes precedence, so the mirror stays open.
-      !loaded.material.oauthClient &&
-        !loaded.material.oauth?.clientInformation &&
-        defaultListsServer(defaultClients, server.endpoint),
+      atIssuerOnly,
     );
     let retryOnLoopback = false;
     try {
