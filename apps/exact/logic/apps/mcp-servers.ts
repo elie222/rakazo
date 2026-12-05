@@ -65,7 +65,11 @@ function envOf(text: string): Record<string, string> {
   return env;
 }
 
-function filesOf(draft: Draft, env: Record<string, string>): Record<string, string> {
+function filesOf(
+  draft: Draft,
+  env: Record<string, string>,
+  storedKeys: readonly string[],
+): Record<string, string> {
   const entries: [string, string][] = [];
   const names = new Set(Object.keys(env));
   for (const file of draft.files) {
@@ -73,6 +77,8 @@ function filesOf(draft: Draft, env: Record<string, string>): Record<string, stri
     if (!name && !file.contents) continue;
     if (!ENV_NAME.test(name)) throw new Refusal("Enter an environment variable for each file.");
     if (names.has(name)) throw new Refusal(`${name} is listed twice.`);
+    if (!file.contents && (file.storedName !== name || !storedKeys.includes(name)))
+      throw new Refusal(`Enter file contents for ${name}.`);
     names.add(name);
     entries.push([name, file.contents]);
   }
@@ -110,7 +116,7 @@ function configOf(draft: Draft, editing: McpServer | null): McpServerConfigInput
       command,
       args: draft.args.split(/\s+/).filter(Boolean),
       env,
-      files: draft.filesEdited ? filesOf(draft, env) : undefined,
+      files: draft.filesEdited ? filesOf(draft, env, editing?.fileKeys ?? []) : undefined,
       oauthClient: client ? { ...client, authorizationServer: draft.issuer.trim() } : undefined,
     };
   }

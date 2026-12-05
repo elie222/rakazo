@@ -237,6 +237,7 @@ shape McpDraft
 shape McpCredentialFile
   id: number
   name: string
+  storedName: string
   contents: string
 
 // A server added or a sign-in started. `url` is the sign-in page, "" when none is needed.

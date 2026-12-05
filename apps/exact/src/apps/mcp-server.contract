@@ -86,7 +86,7 @@ component McpServerView
     command = server.command
     args = ""
     env = server.envKeys.map(k => `${k}=`).join("\n")
-    files = server.fileKeys.map((k, i) => McpCredentialFile(id=i, name=k, contents=""))
+    files = server.fileKeys.map((k, i) => McpCredentialFile(id=i, name=k, storedName=k, contents=""))
     filesEdited = false
     nextFileId = server.fileKeys.length
     token = ""
@@ -113,13 +113,13 @@ component McpServerView
   action editEnv(v: string)
     env = v
   action addFile
-    files = files.concat([McpCredentialFile(id=nextFileId, name="", contents="")])
+    files = files.concat([McpCredentialFile(id=nextFileId, name="", storedName="", contents="")])
     nextFileId = nextFileId + 1
   action nameFile(id: number, value: string)
-    files = files.map(f => f.id == id ? McpCredentialFile(id=id, name=value, contents=f.contents) : f)
+    files = files.map(f => f.id == id ? McpCredentialFile(id=id, name=value, storedName=f.storedName, contents=f.contents) : f)
     filesEdited = true
   action writeFile(id: number, value: string)
-    files = files.map(f => f.id == id ? McpCredentialFile(id=id, name=f.name, contents=value) : f)
+    files = files.map(f => f.id == id ? McpCredentialFile(id=id, name=f.name, storedName=f.storedName, contents=value) : f)
     filesEdited = true
   action removeFile(id: number)
     files = files.filter(f => f.id != id)
@@ -275,7 +275,7 @@ component McpServerView
                   column gap=6 padding="10px 16px"
                     text "File contents" color="foreground"
                     textarea value=file.contents input=writeFile(file.id) rows=4 aria-label="File contents"
-                      placeholder=(server.fileKeys.includes(file.name) ? "Stored encrypted" : "") spellcheck=false autocorrect="off"
+                      placeholder=(file.storedName != "" and file.name.trim() == file.storedName ? "Stored encrypted" : "") spellcheck=false autocorrect="off"
                       padding="10px 14px" border="1px solid input" border-radius="radius.control" background-color="background"
                       color="foreground" font="-exact-body" testId=`mcp-file-contents-${file.id}`
                   ActionRow(label="Remove file", destructive=false, busy=busy, first=false, press=removeFile(file.id),
