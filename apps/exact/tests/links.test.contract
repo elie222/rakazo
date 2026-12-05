@@ -103,6 +103,18 @@ test "a link to a settings pane uses the settings list's pane IDs" on web, macos
   clock settle
   expect text "settings-title" == "Skills"
 
+test "a web Labs link falls back to Settings when the account has no lab" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/app?settings=labs"
+  clock data
+  clock settle
+  expect text "settings-title" == "Account"
+  expect tree missing "settings-labs"
+
 test "launching signed out from a chat link opens it after sign-in" on web, macos
   at "/app/b2"
   clock data

@@ -86,9 +86,9 @@ component SettingsScreen
   resource time = exactTime() as shape Time
   resource prefs = preferences(time.timeZone) as shape Preferences else empty()
   // Labs is listed once the server offers a feature in it.
-  derive listed = visiblePanes(session.billingEnabled, session.walletProvider != "", prefs.labs.length > 0)
+  derive listed = visiblePanes(session.billingEnabled, session.walletProvider != "", session.labsAvailable)
   // Settings links from before General replaced Appearance still open it.
-  derive shown = pane == "" or (pane == "billing" and not session.billingEnabled) or (pane == "wallet" and session.walletProvider == "") ? "account" : pane == "appearance" ? "general" : pane
+  derive shown = pane == "" or (pane == "billing" and not session.billingEnabled) or (pane == "wallet" and session.walletProvider == "") or (pane == "labs" and not session.labsAvailable) ? "account" : pane == "appearance" ? "general" : pane
   derive spaceTitle = spaceNamed(spaces, subject)
   derive spaceDetail = shown == "space" and sub != ""
   derive organizationModels = shown == "organization-models"

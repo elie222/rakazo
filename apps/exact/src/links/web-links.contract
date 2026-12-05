@@ -2,7 +2,7 @@ use visiblePanes from "../settings/settings.contract"
 
 // The settings pane a web `?settings=` section opens, or the chats for none.
 // The Wallet pane checks its provider after the account profile loads.
-fn settingsLink(section: string, space: string, billing: bool): string = section == "" ? "/" : section == "space" and space != "" ? path("spaceSettings", space) : section == "confirmations" ? path("settingsPane", "approvals") : visiblePanes(billing, true, true).map(p => p.id).includes(section) ? path("settingsPane", section) : "/settings"
+fn settingsLink(section: string, space: string, billing: bool, labs: bool): string = section == "" ? "/" : section == "space" and space != "" ? path("spaceSettings", space) : section == "confirmations" ? path("settingsPane", "approvals") : visiblePanes(billing, true, labs).map(p => p.id).includes(section) ? path("settingsPane", section) : "/settings"
 
 members App
   // A link in the web's shape (`/app/<bot>`, `/app/g/<group>`, `/app?settings=<section>`, each
@@ -26,7 +26,7 @@ members App
     else
       let kind = at.name == "linkGroup" ? "group" : "bot"
       if at.name == "linkHome"
-        nav = go(nav, settingsLink(searchParam(at, "settings"), target, session.billingEnabled))
+        nav = go(nav, settingsLink(searchParam(at, "settings"), target, session.billingEnabled, session.labsAvailable))
       else if target != inbox.spaceId
         let home = go(nav, "/")
         nav = home
