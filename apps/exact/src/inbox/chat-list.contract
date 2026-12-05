@@ -597,7 +597,7 @@ component ChatRows
 
 fn foldKey(space: string, key: string): string = `${space}:${key}`
 
-fn chatNamed(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", memberIds=[], canAddMember=false, pinned=false, sectionId="", wake=0, woke=false) }
+fn chatNamed(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(frame="", eyes=[], path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", memberIds=[], canAddMember=false, pinned=false, sectionId="", wake=0, woke=false) }
 
 // A heading that folds what follows it: its name, and how many chats it holds.
 component FoldHeading

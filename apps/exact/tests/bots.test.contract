@@ -22,6 +22,27 @@ answer fetch "https://rakazo.test/rpc/groups/listArchived" with 200 {"json": []}
 answer fetch "https://rakazo.test/rpc/health" with 200 {"json": {"ok": true, "version": "1.2.3"}}
 answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
 
+test "A bot can save an avatar color and shape"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  tap "bot-appearance-open"
+  tap "bot-appearance-color-violet"
+  tap "bot-appearance-shape-1"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json":{"id":"b1"}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","color":"#A97EFE::shape_1"}}
+  tap "bot-appearance-save"
+  clock data
+  clock settle
+  expect tree missing "bot-appearance-save"
+  tap "bot-appearance-open"
+  expect disabled "bot-appearance-save"
+
 test "a refused new bot says why, and creating it then closes the sheet"
   answer fetch "https://rakazo.test/rpc/bots/create" with 409 {"json": {"defined": false, "code": "CONFLICT", "status": 409, "message": "A bot with this name already exists"}}
   type "server" "rakazo.test"
