@@ -5,7 +5,9 @@ the Xvfb and x11vnc a case runs against."""
 
 import ctypes
 import ctypes.util
+import fcntl
 import os
+import re
 import signal
 import socket
 import struct
@@ -38,6 +40,8 @@ XK = {
     "aogonek": 0x1B1,
     "EuroSign": 0x20AC,
     "hebrew_bet": 0xCE1,
+    "hebrew_qoph": 0xCF7,
+    "hebrew_resh": 0xCF8,
     "hebrew_shin": 0xCF9,
     "Cyrillic_ef": 0x6C6,
     "Cyrillic_EF": 0x6E6,
@@ -132,6 +136,7 @@ X.XkbGetMap.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint]
 X.XkbFreeKeyboard.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int]
 X.XkbTranslateKeyCode.argtypes = [ctypes.c_void_p, ctypes.c_ubyte, ctypes.c_uint, ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_ulong)]
 X.XkbGetState.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.POINTER(XkbStateRec)]
+X.XkbLockGroup.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint]
 X.XQueryKeymap.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
 X.XKeysymToKeycode.restype = ctypes.c_ubyte
 X.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
@@ -376,6 +381,7 @@ class Env:
         self.xvfb = None
         self.x11vnc = None
         self.keeper = None
+        self.wrap = []  # a command x11vnc runs under (valgrind)
 
     def start(self, extra_env=None, args=(), before=()):
         """Xvfb, then each command of before (the display's own layout), the snapshot and x11vnc."""
@@ -404,7 +410,7 @@ class Env:
             subprocess.run(["xmodmap", "-display", DISPLAY, "-pke"], stdout=snap, check=True)
         self.start_x11vnc(extra_env)
 
-    def start_x11vnc(self, extra_env=None):
+    def start_x11vnc(self, extra_env=None, wait=10.0):
         env = dict(os.environ)
         env["X11VNC_PHYSICAL_KEYS"] = self.mode
         env["X11VNC_PHYSICAL_KEYS_SNAPSHOT"] = self.snapshot
@@ -416,14 +422,14 @@ class Env:
             os.unlink(self.sock)  # left by an x11vnc that was killed
         with open(self.log, "a") as log:
             self.x11vnc = subprocess.Popen(
-                ["x11vnc", "-display", DISPLAY, "-xkb", "-forever", "-shared", "-nopw", "-rfbport", "0",
+                [*self.wrap, "x11vnc", "-display", DISPLAY, "-xkb", "-forever", "-shared", "-nopw", "-rfbport", "0",
                  "-unixsock", self.sock, "-ncache", "0", "-wait", "5", "-defer", "5", *self.args],
                 env=env,
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=subprocess.STDOUT,
             )
-        for _ in range(200):
+        for _ in range(int(wait / 0.05)):
             if os.path.exists(self.sock):
                 break
             if self.x11vnc.poll() is not None:
@@ -444,6 +450,32 @@ class Env:
         """The lines of x11vnc's log that contain text."""
         with open(self.log, errors="replace") as log:
             return [line.rstrip() for line in log if text in line]
+
+    def record_lines(self):
+        """The lines of x11vnc's group-2 record, [] when it is empty or missing: (keycode, keysym),
+        and (keycode, keysym, replaced keysym) for a key being refilled."""
+        try:
+            with open(self.record) as f:
+                text = f.read()
+        except FileNotFoundError:
+            return []
+        lines = (line.split() for line in text.splitlines() if line.strip())
+        return [(int(f[0]), *(int(x, 16) for x in f[1:])) for f in lines]
+
+    def hold_lock(self):
+        """A child that holds the keymap lock, as the bot's typing does; killing it frees the lock
+        (-o: its sleep does not inherit the lock)."""
+        holder = subprocess.Popen(["flock", "-o", self.lock, "sleep", "30"])
+        wait_until(lambda: lock_held(self.lock), 3.0)
+        expect(lock_held(self.lock), "the child did not take the keymap lock")
+        return holder
+
+    def lock_group2(self, rec):
+        """Lock group 2 from another X client, as a crash inside x11vnc's grab would leave it."""
+        X.XkbLockGroup(self.keeper, XkbUseCoreKbd, 1)
+        X.XSync(self.keeper, 0)
+        wait_until(lambda: rec.group() == 1, 2.0)
+        expect(rec.group() == 1, f"group {rec.group() + 1} after locking group 2 ({self.key_line(38)})")
 
     def key_line(self, keycode):
         out = subprocess.run(["xmodmap", "-display", DISPLAY, "-pke"], capture_output=True, text=True).stdout
@@ -485,3 +517,58 @@ def fmt(presses):
 def typed(presses):
     """The presses that are not modifier keys."""
     return [p for p in presses if not is_modifier_keysym(p[3])]
+
+
+def wait_until(cond, timeout=5.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return cond()
+
+
+def lock_held(path):
+    with open(path, "a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(f, fcntl.LOCK_UN)
+        return False
+
+
+def valgrind_errors(path):
+    """The Invalid read, write and free reports in a valgrind log, each as one string."""
+    with open(path, errors="replace") as f:
+        lines = f.read().splitlines()
+    blocks, block = [], None
+    for line in lines:
+        body = line.split("== ", 1)[1] if line.startswith("==") and "== " in line else None
+        if body is None:
+            continue
+        if body.startswith("Invalid "):
+            block = [body]
+            blocks.append(block)
+        elif block is not None and body.strip():
+            block.append(body.strip())
+        else:
+            block = None
+    return [" | ".join(b[:8]) for b in blocks]
+
+
+def release_command(display, here):
+    """The command control-input-release.ts's releaseHeldInputCommand(display) gives."""
+    paths = [
+        os.path.join(here, "control-input-release.ts"),
+        os.path.join(here, "..", "..", "..", "packages", "core", "src", "node", "control-input-release.ts"),
+    ]
+    path = next((p for p in paths if os.path.exists(p)), None)
+    expect(path, f"no control-input-release.ts in {paths}")
+    with open(path) as f:
+        source = f.read()
+    held = re.search(r"const HELD_INPUT = \[(.*?)\]\.join\(\" \"\)", source, re.S)
+    template = re.search(r"export function releaseHeldInputCommand\(display: string\) \{\s*return `([^`]*)`;", source)
+    expect(held and template, "control-input-release.ts has no HELD_INPUT or releaseHeldInputCommand")
+    words = re.findall(r'^\s*"([^"]*)",?\s*$', held.group(1), re.M)
+    return template.group(1).replace("${display}", display).replace("${HELD_INPUT}", " ".join(words))

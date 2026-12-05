@@ -25,13 +25,15 @@ Description: Send physical keys with their characters
  and its release go the way it went down, recorded per client, even if a
  Control pressed or let go meanwhile would choose another. The chord test
  reads the X server's live modifier state. The XT code to keycode table is
- generated from keycodemapdb. Each fill is written to X11VNC_PHYSICAL_KEYS_RECORD.
+ generated from keycodemapdb. Each fill is written to X11VNC_PHYSICAL_KEYS_RECORD
+ before the keymap changes, a refill with the character it replaces.
  A client that goes has the keys it still holds released. When the last
  client has gone and on exit, also on SIGTERM, x11vnc releases what is still
- held, locks group 1, removes the second groups it filled that still hold
- what it put there, and clears the record; at startup it removes those a
- killed x11vnc recorded. With X11VNC_PHYSICAL_KEYS unset or off nothing
- changes, apart from that startup cleanup when a record is named.
+ held and, unless X11VNC_KEYMAP_LOCK is held by someone else, locks group 1,
+ removes the second groups it filled that still hold what it put there (a
+ named second group is a layout's own), and clears the record; at startup it
+ removes those a killed x11vnc recorded. With X11VNC_PHYSICAL_KEYS unset or
+ off nothing changes, apart from that startup cleanup when a record is named.
 Author: Rakazo
 Forwarded: no
 Last-Update: 2026-12-05
@@ -71,7 +73,7 @@ index 253ece6..3f8fcd3 100644
  		solid_bg(1);
  	}
 diff --git a/src/keyboard.c b/src/keyboard.c
-index 789ee11..1fdef08 100644
+index 789ee11..e2dbea6 100644
 --- a/src/keyboard.c
 +++ b/src/keyboard.c
 @@ -49,6 +49,7 @@ so, delete this exception statement from your version.
@@ -90,7 +92,7 @@ index 789ee11..1fdef08 100644
  
  
  static void delete_keycode(KeyCode kc, int bequiet);
-@@ -1178,6 +1180,15 @@ void switch_to_xkb_if_better(void) {}
+@@ -1178,6 +1180,17 @@ void switch_to_xkb_if_better(void) {}
  
  #else
  
@@ -101,12 +103,14 @@ index 789ee11..1fdef08 100644
 + */
 +static unsigned char physkeys_filled[256];
 +static KeySym physkeys_fill_sym[256];
++/* during a refill, the character it replaces, which a crash may leave */
++static KeySym physkeys_fill_old[256];
 +static void physkeys_xtest(int dev_id, KeyCode kc, Bool down);
 +
  void switch_to_xkb_if_better(void) {
  	KeySym keysym, *keymap;
  	int miss_noxkb[256], miss_xkb[256], missing_noxkb = 0, missing_xkb = 0;
-@@ -1885,6 +1896,14 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+@@ -1885,6 +1898,14 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
  			if (added_keycode_stale(kc, keysym)) {
  				continue;
  			}
@@ -121,7 +125,7 @@ index 789ee11..1fdef08 100644
  			/* got a keysym match */
  			state = xkbstate[kc][grp][lvl];
  
-@@ -2500,8 +2519,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+@@ -2500,8 +2521,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
  				    "inadvertent Multi_key from Shift "
  				    "(doing %03d up now)\n", shift_is_down);
  			}
@@ -131,7 +135,7 @@ index 789ee11..1fdef08 100644
  		} else {
  			involves_multi_key = 0;
  		}
-@@ -2512,7 +2530,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+@@ -2512,7 +2532,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
  			if (sentmods[i] == 0) continue;
  			dn = (Bool) needmods[i];
  			if (dn) continue;
@@ -140,7 +144,7 @@ index 789ee11..1fdef08 100644
  		}
  		for (j=0; j<8; j++) {
  			/* next, do the Mod downs */
-@@ -2520,7 +2538,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+@@ -2520,7 +2540,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
  			if (sentmods[i] == 0) continue;
  			dn = (Bool) needmods[i];
  			if (!dn) continue;
@@ -149,7 +153,7 @@ index 789ee11..1fdef08 100644
  		}
  
  		if (involves_multi_key) {
-@@ -2532,14 +2550,13 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+@@ -2532,14 +2552,13 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
  				    "inadvertent Multi_key from Shift "
  				    "(doing %03d down now)\n", shift_is_down);
  			}
@@ -166,7 +170,7 @@ index 789ee11..1fdef08 100644
  
  		/*
  		 * Now undo the modifier work:
-@@ -2550,8 +2567,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+@@ -2550,8 +2569,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
  			if (sentmods[i] == 0) continue;
  			dn = (Bool) needmods[i];
  			if (!dn) continue;
@@ -176,7 +180,7 @@ index 789ee11..1fdef08 100644
  		}
  		for (j=7; j>=0; j--) {
  			/* finally reverse the Mod ups we did */
-@@ -2559,13 +2575,12 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+@@ -2559,13 +2577,12 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
  			if (sentmods[i] == 0) continue;
  			dn = (Bool) needmods[i];
  			if (dn) continue;
@@ -192,7 +196,7 @@ index 789ee11..1fdef08 100644
  	}
  	X_UNLOCK;
  }
-@@ -3271,6 +3286,1323 @@ int skip_cr_when_scaling(char *mode) {
+@@ -3271,6 +3288,1402 @@ int skip_cr_when_scaling(char *mode) {
  	}
  }
  
@@ -787,6 +791,8 @@ index 789ee11..1fdef08 100644
 + * Write X11VNC_PHYSICAL_KEYS_RECORD: one "<keycode> <keysym>" line per key
 + * whose group 2 x11vnc filled, through a temporary file and a rename, so
 + * a later x11vnc removes them after a crash (physkeys_cleanup_from_record).
++ * A key being refilled has the keysym it replaces after it: a crash before
++ * the change reaches the server leaves that one.
 + */
 +static void physkeys_record_write(void) {
 +	char *path = getenv("X11VNC_PHYSICAL_KEYS_RECORD"), *tmp;
@@ -808,7 +814,14 @@ index 789ee11..1fdef08 100644
 +		return;
 +	}
 +	for (kc = 0; kc < 0x100; kc++) {
-+		if (physkeys_fill_sym[kc] != NoSymbol) {
++		if (physkeys_fill_sym[kc] == NoSymbol) {
++			continue;
++		}
++		if (physkeys_fill_old[kc] != NoSymbol) {
++			fprintf(out, "%d 0x%lx 0x%lx\n", kc,
++			    (unsigned long) physkeys_fill_sym[kc],
++			    (unsigned long) physkeys_fill_old[kc]);
++		} else {
 +			fprintf(out, "%d 0x%lx\n", kc,
 +			    (unsigned long) physkeys_fill_sym[kc]);
 +		}
@@ -833,6 +846,41 @@ index 789ee11..1fdef08 100644
 +		}
 +	}
 +	return -1;
++}
++
++/*
++ * Whether group 2 of kc in physkeys_xkb is still x11vnc's fill: it holds
++ * the recorded character (or, during a refill, the one it replaces) at
++ * level 1 or 2, and the keymap has no name for group 2.  x11vnc never
++ * names it; a layout with a second group of its own (setxkbmap us,il)
++ * does, even where its letter is the one x11vnc put there.  Call with the
++ * X lock held, after physkeys_map().
++ */
++static int physkeys_ours(KeyCode kc) {
++	XkbDescPtr xkb = physkeys_xkb;
++	KeySym *syms, fill = physkeys_fill_sym[kc], old = physkeys_fill_old[kc];
++	int width, lvl, held = 0;
++
++	if (fill == NoSymbol || ! xkb || ! XkbKeycodeInRange(xkb, kc)
++	    || XkbKeyNumGroups(xkb, kc) != 2) {
++		return 0;
++	}
++	width = XkbKeyGroupsWidth(xkb, kc);
++	syms = XkbKeySymsPtr(xkb, kc);
++	for (lvl = 0; lvl < width && lvl < 2; lvl++) {
++		if (syms[width + lvl] == fill
++		    || (old != NoSymbol && syms[width + lvl] == old)) {
++			held = 1;
++		}
++	}
++	if (! held) {
++		return 0;
++	}
++	if (XkbGetNames(dpy, XkbGroupNamesMask, xkb) != Success
++	    || ! xkb->names) {
++		return 0;
++	}
++	return xkb->names->groups[XkbGroup2Index] == None;
 +}
 +
 +/*
@@ -877,9 +925,7 @@ index 789ee11..1fdef08 100644
 +		 * own.  physkeys_filled[] stays set, so the keysym path still
 +		 * never presses the key for its group 2.
 +		 */
-+		ours = physkeys_filled[kc] && physkeys_fill_sym[kc] != NoSymbol
-+		    && (syms[width] == physkeys_fill_sym[kc] || (width > 1
-+		    && syms[width + 1] == physkeys_fill_sym[kc]));
++		ours = physkeys_filled[kc] && physkeys_ours(kc);
 +	}
 +	if (groups < 1 || groups > 2 || (groups == 2 && ! ours)) {
 +		if (debug_keyboard) {
@@ -938,12 +984,17 @@ index 789ee11..1fdef08 100644
 +		rfbLog("physkeys: XkbChangeMap keycode %d group 2 level %d "
 +		    "0x%lx\n", (int) kc, level + 1, ks);
 +	}
-+	/* recorded first: a crash just after the change still leaves it */
++	/*
++	 * recorded first: a crash just after the change still leaves it;
++	 * a refill keeps the character it replaces in the record as well
++	 */
 +	physkeys_filled[kc] = 1;
++	physkeys_fill_old[kc] = ours ? physkeys_fill_sym[kc] : NoSymbol;
 +	physkeys_fill_sym[kc] = ks;
 +	physkeys_record_write();
 +	XkbChangeMap(dpy, xkb, &changes);
 +	XSync(dpy, False);
++	physkeys_fill_old[kc] = NoSymbol;
 +	keymap_settle_pending = 1;
 +	keymap_settle();
 +	physkeys_unlock();
@@ -1160,7 +1211,7 @@ index 789ee11..1fdef08 100644
 + * keyboard(), as its release would have come.  Call without the X lock.
 + */
 +static void physkeys_release_held(struct physkeys_client *pc) {
-+	ClientData *cd = pc->cl ? (ClientData *) pc->cl->clientData : NULL;
++	ClientData *cd;
 +	int slot, path;
 +	rfbKeySym sym;
 +
@@ -1179,6 +1230,7 @@ index 789ee11..1fdef08 100644
 +			    path, (int) pc->kc[slot]);
 +		}
 +		if (path != PK_KEYSYM) {
++			cd = pc->cl ? (ClientData *) pc->cl->clientData : NULL;
 +			X_LOCK;
 +			physkeys_press(cd ? cd->kbd_id : -1, pc->kc[slot],
 +			    pc->group[slot], FALSE);
@@ -1193,32 +1245,34 @@ index 789ee11..1fdef08 100644
 +}
 +
 +/*
-+ * Remove group 2 from each key x11vnc filled whose group 2 still holds the
-+ * character put there, and write the record.  A key whose group 2 someone
-+ * else has changed since is left as it is, and is no longer ours.  While
-+ * the keymap lock is busy nothing is removed, and the record keeps the
-+ * keys for the next cleanup.  Call with the X lock held.
++ * Under the keymap lock: lock group 1 (removing a group does not unlock
++ * it), then remove group 2 from each key x11vnc filled that still holds
++ * the character put there (physkeys_ours()), and write the record.  A key
++ * someone else has changed since, or given actions, is left as it is and
++ * is no longer ours; one whose removal failed stays in the record.  While
++ * the lock is busy (the bot is typing, and xdotool locks the group of each
++ * key it sends) neither is done, and the record keeps the keys for the
++ * next cleanup.  Call with the X lock held.
 + */
-+static void physkeys_remove_fills(void) {
++static void physkeys_clean_keymap(Display *d) {
 +	XkbDescPtr xkb;
 +	XkbMapChangesRec changes;
-+	KeySym *syms, ks;
-+	int types[XkbNumKbdGroups], kc, width, any = 0, ours, removed;
++	KeySym ks;
++	int types[XkbNumKbdGroups], kc, ours, removed;
 +
++	if (! physkeys_trylock()) {
++		rfbLog("physical keys: keymap lock busy, group and second groups "
++		    "kept for the next cleanup\n");
++		return;
++	}
++	XkbLockGroup(d, XkbUseCoreKbd, 0);
++	XFlush_wr(d);
 +	for (kc = 0; kc < 0x100; kc++) {
 +		if (physkeys_fill_sym[kc] != NoSymbol) {
-+			any = 1;
++			break;
 +		}
 +	}
-+	if (! any) {
-+		return;
-+	}
-+	if (! physkeys_trylock()) {
-+		rfbLog("physical keys: keymap lock busy, second groups kept "
-+		    "for the next cleanup\n");
-+		return;
-+	}
-+	if (! physkeys_map()) {
++	if (kc == 0x100 || ! physkeys_map()) {
 +		physkeys_unlock();
 +		return;
 +	}
@@ -1227,21 +1281,20 @@ index 789ee11..1fdef08 100644
 +		if ((ks = physkeys_fill_sym[kc]) == NoSymbol) {
 +			continue;
 +		}
-+		ours = removed = 0;
-+		if (XkbKeycodeInRange(xkb, kc) && XkbKeyNumGroups(xkb, kc) == 2) {
-+			width = XkbKeyGroupsWidth(xkb, kc);
-+			syms = XkbKeySymsPtr(xkb, kc);
-+			ours = syms[width] == ks
-+			    || (width > 1 && syms[width + 1] == ks);
-+		}
++		removed = 0;
++		ours = physkeys_ours((KeyCode) kc);
 +		if (ours) {
 +			/* as in physkeys_fill(): no reply for a key without actions */
 +			XkbGetKeyActions(dpy, kc, 1, xkb);
 +			if (! xkb->server) {
 +				XkbAllocServerMap(xkb, XkbKeyActionsMask, 0);
 +			}
++			/* x11vnc fills only keys without actions */
++			if (xkb->server && XkbKeyHasActions(xkb, kc)) {
++				ours = 0;
++			}
 +		}
-+		if (ours && xkb->server && ! XkbKeyHasActions(xkb, kc)) {
++		if (ours && xkb->server) {
 +			memset(&changes, 0, sizeof(changes));
 +			types[XkbGroup1Index] = XkbKeyKeyTypeIndex(xkb, kc,
 +			    XkbGroup1Index);
@@ -1256,10 +1309,14 @@ index 789ee11..1fdef08 100644
 +		}
 +		if (debug_keyboard || ! removed) {
 +			rfbLog("physical keys: keycode %d group 2 0x%lx %s\n", kc,
-+			    (unsigned long) ks, removed ? "removed"
++			    (unsigned long) ks, removed ? "removed" : ours
++			    ? "not removed, kept for the next cleanup"
 +			    : "changed by someone else, left as it is");
 +		}
-+		physkeys_fill_sym[kc] = NoSymbol;
++		if (removed || ! ours) {
++			physkeys_fill_sym[kc] = NoSymbol;
++			physkeys_fill_old[kc] = NoSymbol;
++		}
 +		if (removed) {
 +			physkeys_filled[kc] = 0;
 +		}
@@ -1277,19 +1334,22 @@ index 789ee11..1fdef08 100644
 +static void physkeys_cleanup_from_record(Display *d) {
 +	char *path = getenv("X11VNC_PHYSICAL_KEYS_RECORD");
 +	char line[256];
-+	unsigned long ks;
++	unsigned long ks, old;
 +	FILE *in;
-+	int kc, n = 0;
++	int kc, got, n = 0;
 +
 +	if (! d || raw_fb || ! xkb_present || ! path || ! *path
 +	    || (in = fopen(path, "r")) == NULL) {
 +		return;
 +	}
 +	while (fgets(line, sizeof(line), in)) {
-+		if (sscanf(line, "%d %lx", &kc, &ks) == 2 && kc >= 8
-+		    && kc < 0x100 && ks != NoSymbol) {
++		/* "<keycode> <keysym>", and the replaced one during a refill */
++		old = NoSymbol;
++		got = sscanf(line, "%d %lx %lx", &kc, &ks, &old);
++		if (got >= 2 && kc >= 8 && kc < 0x100 && ks != NoSymbol) {
 +			physkeys_filled[kc] = 1;
 +			physkeys_fill_sym[kc] = (KeySym) ks;
++			physkeys_fill_old[kc] = got == 3 ? (KeySym) old : NoSymbol;
 +			n++;
 +		}
 +	}
@@ -1297,17 +1357,20 @@ index 789ee11..1fdef08 100644
 +	if (n) {
 +		rfbLog("physical keys: %d second groups recorded by an earlier "
 +		    "x11vnc\n", n);
-+		XkbLockGroup(d, XkbUseCoreKbd, 0);
-+		physkeys_remove_fills();
++		physkeys_clean_keymap(d);
 +		XFlush_wr(d);
 +	}
 +}
 +
-+/* noVNC turns the event on when it sees a rect of encoding -258 */
-+static void physkeys_confirm(rfbClientPtr cl) {
++/*
++ * noVNC turns the event on when it sees a rect of encoding -258.  0 when
++ * the write failed and the client was closed.
++ */
++static int physkeys_confirm(rfbClientPtr cl) {
 +	char buf[sz_rfbFramebufferUpdateMsg + sz_rfbFramebufferUpdateRectHeader];
 +	rfbFramebufferUpdateMsg fu;
 +	rfbFramebufferUpdateRectHeader rh;
++	int ok = 1;
 +
 +	memset(&fu, 0, sizeof(fu));
 +	memset(&rh, 0, sizeof(rh));
@@ -1321,8 +1384,10 @@ index 789ee11..1fdef08 100644
 +	if (rfbWriteExact(cl, buf, sizeof(buf)) < 0) {
 +		rfbLogPerror("physkeys: write");
 +		rfbCloseClient(cl);
++		ok = 0;
 +	}
 +	UNLOCK(cl->sendMutex);
++	return ok;
 +}
 +
 +/*
@@ -1330,12 +1395,14 @@ index 789ee11..1fdef08 100644
 + * once the extension is on for a client, so only -258 is taken.
 + */
 +static rfbBool physkeys_enable(rfbClientPtr cl, void **data, int encoding) {
++	struct physkeys_client *pc = NULL, **p;
++
 +	if (encoding != (int) rfbEncodingQemuExtendedKeyEvent
 +	    || ! physkeys_usable()) {
 +		return FALSE;
 +	}
 +	if (*data == NULL) {
-+		struct physkeys_client *pc = (struct physkeys_client *)
++		pc = (struct physkeys_client *)
 +		    calloc(1, sizeof(struct physkeys_client));
 +		if (pc == NULL) {
 +			return FALSE;
@@ -1345,7 +1412,21 @@ index 789ee11..1fdef08 100644
 +		physkeys_clients = pc;
 +		*data = pc;
 +	}
-+	physkeys_confirm(cl);
++	if (! physkeys_confirm(cl) && pc) {
++		/*
++		 * closed before libvncserver added the extension to cl, so
++		 * physkeys_close() never runs for this one: drop it here, or
++		 * it outlives cl.  An earlier one physkeys_close() has freed.
++		 */
++		for (p = &physkeys_clients; *p; p = &(*p)->next) {
++			if (*p == pc) {
++				*p = pc->next;
++				break;
++			}
++		}
++		free(pc);
++		*data = NULL;
++	}
 +	return TRUE;
 +}
 +
@@ -1426,11 +1507,12 @@ index 789ee11..1fdef08 100644
 +
 +/*
 + * When the last client has gone and when x11vnc exits: release the keys
-+ * clients still hold, lock group 1 (removing a group does not unlock it),
-+ * remove group 2 from the keys x11vnc filled whose group 2 still holds
-+ * what it put there, and clear the record.  A second group someone else
-+ * set is never in the record, so it is never touched.  Takes the X lock
-+ * itself; call without it.
++ * clients still hold, then under the keymap lock lock group 1 (removing a
++ * group does not unlock it), remove group 2 from the keys x11vnc filled
++ * whose group 2 still holds what it put there, and clear the record
++ * (physkeys_clean_keymap()).  A second group someone else set is never in
++ * the record, so it is never touched.  Takes the X lock itself; call
++ * without it.
 + */
 +void physkeys_cleanup(Display *d) {
 +#if PHYSKEYS
@@ -1448,12 +1530,13 @@ index 789ee11..1fdef08 100644
 +	if (! physkeys_mode && ! filled) {
 +		return;
 +	}
++	/* SIGTERM may come between physkeys_key() setting it and keyboard() */
++	physkeys_override.active = 0;
 +	for (pc = physkeys_clients; pc; pc = pc->next) {
 +		physkeys_release_held(pc);
 +	}
 +	X_LOCK;
-+	XkbLockGroup(d, XkbUseCoreKbd, 0);
-+	physkeys_remove_fills();
++	physkeys_clean_keymap(d);
 +	XFlush_wr(d);
 +	X_UNLOCK;
 +#else
@@ -1516,7 +1599,7 @@ index 789ee11..1fdef08 100644
  /*
   * key event handler.  See the above functions for contortions for
   * running under -modtweak.
-@@ -3611,6 +4943,20 @@ void keyboard(rfbBool down, rfbKeySym keysym, rfbClientPtr client) {
+@@ -3611,6 +5024,20 @@ void keyboard(rfbBool down, rfbKeySym keysym, rfbClientPtr client) {
  		return;
  	}
  

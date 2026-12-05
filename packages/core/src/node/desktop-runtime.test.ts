@@ -1332,6 +1332,51 @@ describe("shared Linux desktop lifecycle", () => {
     ).toBe(true);
   });
 
+  it.skipIf(process.platform !== "linux")(
+    "gives the control x11vnc a second to clean up after SIGTERM before killing it",
+    () => {
+      const root = mkdtempSync("/tmp/rk-stop-");
+      roots.push(root);
+      mkdirSync(path.join(root, "sockets"));
+      const ready = path.join(root, "ready");
+      const cleaned = path.join(root, "cleaned");
+      // x11vnc takes the letters it put on second groups off the keys on SIGTERM; this one takes
+      // 0.4 s to finish.
+      const program = path.join(root, "fake-x11vnc.py");
+      writeFileSync(
+        program,
+        [
+          "import os, signal, time",
+          "def stop(*_):",
+          "    time.sleep(0.4)",
+          `    open(${JSON.stringify(cleaned)}, "w").close()`,
+          "    os._exit(0)",
+          "signal.signal(signal.SIGTERM, stop)",
+          `open(${JSON.stringify(ready)}, "w").write("ready\\n")`,
+          "while True:",
+          "    time.sleep(1)",
+        ].join("\n"),
+      );
+      const fake = spawn(
+        "bash",
+        [
+          "-c",
+          `exec -a x11vnc python3 ${shellQuote(program)} -display :21 -unixsock ${root}/sockets/control-21-a`,
+        ],
+        { stdio: "ignore" },
+      );
+      try {
+        waitForReady(ready);
+        const script = stopExtraScreenCommand(1, "a", env).replaceAll("/tmp/rakazo", root);
+        const result = spawnSync("bash", ["-c", script], { encoding: "utf8", timeout: 10_000 });
+        expect(result.status, result.stderr).toBe(0);
+        expect(existsSync(cleaned)).toBe(true);
+      } finally {
+        fake.kill("SIGKILL");
+      }
+    },
+  );
+
   it("uses one published gateway and distinct private ports across 1000 desktops", () => {
     const ports = new Set<number>();
     for (let index = 0; index < 1000; index++) {

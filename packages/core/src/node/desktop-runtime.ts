@@ -775,7 +775,9 @@ function stopVncCommand(kind: "view" | "control", layout: DesktopLayout) {
   const pattern = quoteLayout(`^([^ ]*/)?x11vnc .* -unixsock ${socketPrefix}[^ ]+( |$)`);
   return [
     `pkill -f ${pattern} || true`,
-    "sleep 0.1",
+    // On SIGTERM the control x11vnc releases what its clients hold, locks group 1 and takes the
+    // letters it put on second groups off the keys; give it a second before killing it.
+    `for i in $(seq 1 10); do pgrep -f ${pattern} >/dev/null || break; sleep 0.1; done`,
     `pkill -KILL -f ${pattern} || true`,
     `for i in $(seq 1 10); do pgrep -f ${pattern} >/dev/null || break; sleep 0.1; done`,
     `if pgrep -f ${pattern} >/dev/null; then echo 'computer screen transport failed to stop' >&2; exit 1; fi`,

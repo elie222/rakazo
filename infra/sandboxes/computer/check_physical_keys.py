@@ -15,10 +15,8 @@ this file. Prints "ok <name>" or "not ok <name>: <detail>" and exits non-zero on
 
 import argparse
 import ctypes
-import fcntl
 import importlib.util
 import os
-import re
 import shutil
 import signal
 import socket
@@ -47,7 +45,10 @@ from physical_keys_rig import (
     expect,
     fmt,
     is_modifier_keysym,
+    release_command,
     typed,
+    valgrind_errors,
+    wait_until,
 )
 
 
@@ -456,24 +457,9 @@ def case_multiptr_not_confirmed(rfb, rec):
     expect(ENV.log_lines("physical keys need"), f"no 'physical keys need' line: {ENV.log_tail(6)}")
 
 
-def lock_held(path):
-    with open(path, "a") as f:
-        try:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return True
-        fcntl.flock(f, fcntl.LOCK_UN)
-        return False
-
-
 def case_fill_waits_for_bot_lock(rfb, rec):
-    holder = subprocess.Popen(["flock", ENV.lock, "sleep", "30"])
+    holder = ENV.hold_lock()
     try:
-        for _ in range(100):
-            if lock_held(ENV.lock):
-                break
-            time.sleep(0.03)
-        expect(lock_held(ENV.lock), "the child did not take the keymap lock")
         rfb.tap(XK["hebrew_shin"], 0x1E)
         got = rec.presses()
     finally:
@@ -633,25 +619,6 @@ def case_mapping_notify_arrives(rfb, rec):
 # ---------------------------------------------------------------- cleanup
 
 
-def wait_until(cond, timeout=5.0):
-    end = time.time() + timeout
-    while time.time() < end:
-        if cond():
-            return True
-        time.sleep(0.05)
-    return cond()
-
-
-def record_lines():
-    """The (keycode, keysym) lines of x11vnc's group-2 record, [] when it is empty or missing."""
-    try:
-        with open(ENV.record) as f:
-            text = f.read()
-    except FileNotFoundError:
-        return []
-    return [(int(kc), int(ks, 16)) for kc, ks in (line.split() for line in text.splitlines() if line.strip())]
-
-
 def filled_now(rec, keycode):
     rec.presses(0)
     return rec.filled(keycode)
@@ -662,14 +629,15 @@ def expect_cleaned(rec, keycodes, label):
     wait_until(lambda: not any(filled_now(rec, kc) for kc in keycodes) and not rec.keys_down())
     left = [ENV.key_line(kc) for kc in keycodes if filled_now(rec, kc)]
     expect(not left, f"{label}: still filled: {left}; log: {ENV.log_tail(6)}")
-    expect(not record_lines(), f"{label}: the record still has {record_lines()}")
+    expect(not ENV.record_lines(), f"{label}: the record still has {ENV.record_lines()}")
     expect(not rec.keys_down(), f"{label}: keys still down: {rec.keys_down()}")
     expect(rec.group() == 0, f"{label}: group {rec.group() + 1}")
 
 
 def case_last_client_leaves(rfb, rec):
     shin_on_key_a(rfb, rec)
-    expect(record_lines() == [(38, XK["hebrew_shin"])], f"record after the fill: {record_lines()}")
+    expect(ENV.record_lines() == [(38, XK["hebrew_shin"])], f"record after the fill: {ENV.record_lines()}")
+    ENV.lock_group2(rec)  # x11vnc must lock group 1 itself: removing group 2 does not
     rfb.close()
     expect_cleaned(rec, [38], "after the last client left")
 
@@ -699,14 +667,118 @@ def case_sigterm_cleans(rfb, rec):
     expect_cleaned(rec, [38], "after SIGTERM")
 
 
+def case_sigterm_locks_group1(rfb, rec):
+    # nothing held: releasing a held key would lock group 1 by itself
+    shin_on_key_a(rfb, rec)
+    ENV.lock_group2(rec)
+    ENV.x11vnc.send_signal(signal.SIGTERM)
+    ENV.x11vnc.wait(10)
+    expect_cleaned(rec, [38], "after SIGTERM")
+
+
 def case_sigkill_then_start_cleans(rfb, rec):
     shin_on_key_a(rfb, rec)
-    expect(record_lines() == [(38, XK["hebrew_shin"])], f"record after the fill: {record_lines()}")
+    expect(ENV.record_lines() == [(38, XK["hebrew_shin"])], f"record after the fill: {ENV.record_lines()}")
     ENV.x11vnc.send_signal(signal.SIGKILL)
     ENV.x11vnc.wait(10)
     expect(filled_now(rec, 38), f"KeyA not filled after SIGKILL: {ENV.key_line(38)}")
+    ENV.lock_group2(rec)  # as an x11vnc killed inside its grab leaves it
     ENV.start_x11vnc()
     expect_cleaned(rec, [38], "after a new x11vnc started")
+
+
+def case_crash_mid_refill_cleans(rfb, rec):
+    shin_on_key_a(rfb, rec)
+    rfb.tap(XK["hebrew_qoph"], 0x1E)
+    got = rec.presses()
+    expect(got == [(38, 1, 0, XK["hebrew_qoph"])], f"qof on KeyA gave {fmt(got)}")
+    # the refill keeps the keysym it replaces in the record
+    want = [(38, XK["hebrew_qoph"], XK["hebrew_shin"])]
+    expect(ENV.record_lines() == want, f"record after the refill: {ENV.record_lines()}, not {want}")
+    ENV.x11vnc.send_signal(signal.SIGKILL)
+    ENV.x11vnc.wait(10)
+    # as if killed during a refill of qof to resh, after the record and before the keymap changed
+    with open(ENV.record, "w") as f:
+        f.write(f"38 {XK['hebrew_resh']:#x} {XK['hebrew_qoph']:#x}\n")
+    rec.presses(0)
+    expect(rec.level1(38, 1) == XK["hebrew_qoph"], f"KeyA's group 2 is {rec.level1(38, 1):#x} after SIGKILL")
+    ENV.start_x11vnc()
+    expect_cleaned(rec, [38], "after a new x11vnc started")
+
+
+def case_cleanup_waits_for_bot_lock(rfb, rec):
+    shin_on_key_a(rfb, rec)
+    ENV.lock_group2(rec)
+    holder = ENV.hold_lock()
+    try:
+        rfb.close()
+        wait_until(lambda: ENV.log_lines("keymap lock busy"))
+        expect(ENV.log_lines("keymap lock busy"), f"no cleanup while the bot types; log: {ENV.log_tail(6)}")
+        time.sleep(0.3)
+        # the bot's xdotool locks the group of each key it sends: x11vnc leaves the group to it
+        expect(rec.group() == 1, f"group {rec.group() + 1} changed while the bot held the keymap lock")
+        expect(filled_now(rec, 38), f"KeyA's fill removed while the bot held the keymap lock: {ENV.key_line(38)}")
+        expect(ENV.record_lines() == [(38, XK["hebrew_shin"])], f"record while the bot typed: {ENV.record_lines()}")
+    finally:
+        holder.kill()
+        holder.wait()
+    # the next cleanup removes it
+    again = Rfb(ENV.sock)
+    again.confirmed(1.0)
+    again.close()
+    expect_cleaned(rec, [38], "after the next client left")
+
+
+def case_later_layout_second_group_kept(rfb, rec):
+    shin_on_key_a(rfb, rec)
+    # the computer switches to a layout with a second group of its own, ש on KeyA as well
+    subprocess.run(["setxkbmap", "-display", DISPLAY, "us,il"], check=True)
+    rec.presses()
+    expect(rec.level1(38, 1) == XK["hebrew_shin"], f"KeyA's group 2 is {rec.level1(38, 1):#x} after setxkbmap us,il")
+    before = subprocess.run(["xkbcomp", "-xkb", DISPLAY, "-"], capture_output=True, text=True, check=True).stdout
+    rfb.close()
+    wait_until(lambda: not ENV.record_lines())
+    time.sleep(0.5)
+    expect(not ENV.record_lines(), f"the record still has {ENV.record_lines()}")
+    after = subprocess.run(["xkbcomp", "-xkb", DISPLAY, "-"], capture_output=True, text=True, check=True).stdout
+    rec.presses(0)
+    expect(rec.level1(38, 1) == XK["hebrew_shin"],
+           f"KeyA's group 2 is {rec.level1(38, 1):#x} after the client left: {ENV.key_line(38)}")
+    expect(after == before, "the layout's keymap changed after the client left")
+
+
+def case_refused_confirm_dropped(rfb, rec):
+    # x11vnc under valgrind: a client whose confirmation cannot be written leaves no record behind
+    expect(shutil.which("valgrind"), "no valgrind")
+    vglog = os.path.join(ENV.dir, "valgrind.log")
+    rfb.close()
+    ENV.x11vnc.send_signal(signal.SIGTERM)
+    ENV.x11vnc.wait(10)
+    ENV.wrap = ["valgrind", "--error-limit=no", f"--log-file={vglog}"]
+    ENV.start_x11vnc(wait=120.0)
+    first = Rfb(ENV.sock)
+    expect(first.confirmed(30.0), f"the first client was not confirmed; log: {ENV.log_tail(6)}")
+    refused = Rfb(ENV.sock, encodings=(0,))
+    time.sleep(1.0)
+    # x11vnc stopped, so it reads the request only after the client has gone and its write fails
+    ENV.x11vnc.send_signal(signal.SIGSTOP)
+    try:
+        refused.sock.sendall(struct.pack(">BxHi", 2, 1, -258))
+        refused.close()
+    finally:
+        ENV.x11vnc.send_signal(signal.SIGCONT)
+    wait_until(lambda: ENV.log_lines("physkeys: write"), 30.0)
+    expect(ENV.log_lines("physkeys: write"), f"the confirmation did not fail; log: {ENV.log_tail(6)}")
+    first.close()  # the last client: the cleanup goes over the clients x11vnc knows
+    time.sleep(3.0)
+    ENV.x11vnc.send_signal(signal.SIGTERM)  # and once more on exit
+    try:
+        ENV.x11vnc.wait(60)
+    except subprocess.TimeoutExpired:
+        ENV.x11vnc.kill()
+        ENV.x11vnc.wait()
+    errors = valgrind_errors(vglog)
+    expect(not errors, f"{len(errors)} invalid accesses: {errors[:2]}")
 
 
 def case_foreign_two_groups_untouched(rfb, rec):
@@ -738,30 +810,12 @@ def case_record_respects_change(rfb, rec):
     expect(rec.level1(38, 1) == XK["x"], f"KeyA's group 2 is {rec.level1(38, 1):#x}, not the 'x' set: {ENV.key_line(38)}")
 
 
-def release_command(display):
-    """The command control-input-release.ts's releaseHeldInputCommand(display) gives."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    paths = [
-        os.path.join(here, "control-input-release.ts"),
-        os.path.join(here, "..", "..", "..", "packages", "core", "src", "node", "control-input-release.ts"),
-    ]
-    path = next((p for p in paths if os.path.exists(p)), None)
-    expect(path, f"no control-input-release.ts in {paths}")
-    with open(path) as f:
-        source = f.read()
-    held = re.search(r"const HELD_INPUT = \[(.*?)\]\.join\(\" \"\)", source, re.S)
-    template = re.search(r"export function releaseHeldInputCommand\(display: string\) \{\s*return `([^`]*)`;", source)
-    expect(held and template, "control-input-release.ts has no HELD_INPUT or releaseHeldInputCommand")
-    words = re.findall(r'^\s*"([^"]*)",?\s*$', held.group(1), re.M)
-    return template.group(1).replace("${display}", display).replace("${HELD_INPUT}", " ".join(words))
-
-
 def case_release_hook_releases_altgr(rfb, rec):
     ENV.xdotool("keydown", "ISO_Level3_Shift")
     rec.presses()
     lvl3 = rec.keycode_of(XK["ISO_Level3_Shift"])
     expect(lvl3 in rec.keys_down(), f"ISO_Level3_Shift ({lvl3}) is not down: {rec.keys_down()}")
-    command = release_command(DISPLAY)
+    command = release_command(DISPLAY, os.path.dirname(os.path.abspath(__file__)))
     subprocess.run(["sh", "-c", command], check=True)
     rec.presses()
     expect(lvl3 not in rec.keys_down(), f"ISO_Level3_Shift still down after '{command}'")
@@ -789,6 +843,7 @@ CASES = {
         "stale_ctrl_not_trusted",
         "multiptr_not_confirmed",
         "killed_client_mid_press",
+        "refused_confirm_dropped",
         "foreign_two_groups_untouched",
         "release_hook_releases_altgr",
     ],
@@ -816,8 +871,12 @@ CASES["always"] = [c for c in CASES["chords"] if c != "chords_leaves_typing"] + 
     "mapping_notify_arrives",
     "last_client_leaves",
     "sigterm_cleans",
+    "sigterm_locks_group1",
     "sigkill_then_start_cleans",
+    "crash_mid_refill_cleans",
     "record_respects_change",
+    "cleanup_waits_for_bot_lock",
+    "later_layout_second_group_kept",
 ]
 # commands run on the new display before its snapshot and x11vnc: the display's own layout
 CASE_BEFORE = {
