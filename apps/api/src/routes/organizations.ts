@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { organizationInvitationEmail } from "@rakazo/auth";
 import {
   acceptOrganizationInvitation,
+  addOrganizationAllowedDomain,
   cancelOrganizationInvitation,
   createOrganizationForUser,
   createOrganizationInvitation,
@@ -14,6 +15,7 @@ import {
   listOrganizationMembers,
   previewOrganizationInvitation,
   recordAuditEvent,
+  removeOrganizationAllowedDomain,
   renameOrganization,
   revokeOrganizationMember,
   runAsSystem,
@@ -33,6 +35,27 @@ function invitationUrl(deps: RouterDeps, invitationId: string): string {
 
 export function organizationsRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
+
+  /** Records and signals a change to an organization's allowed email domains. */
+  async function allowedDomainsChanged(
+    userId: string,
+    organizationId: string,
+    operation: "add" | "remove",
+    saving: Promise<{ allowedDomains: string[]; changed: boolean; domain: string }>,
+  ) {
+    const saved = await saving;
+    if (saved.changed) {
+      await recordAuditEvent({
+        action: "organization.allowed_domains.updated",
+        actor: { type: "user", id: userId },
+        organizationId,
+        target: { type: "organization", id: organizationId },
+        metadata: { operation, domain: saved.domain, domains: saved.allowedDomains.length },
+      });
+      void deps.events?.publishOrganizationChange?.(organizationId);
+    }
+    return { allowedDomains: saved.allowedDomains };
+  }
   return {
     organizations: {
       vault: organizationVaultRoutes(ctx),
@@ -119,6 +142,36 @@ export function organizationsRoutes(ctx: RouterContext) {
             void deps.events?.publishOrganizationChange?.(input.organizationId);
             return { ok: true as const };
           }),
+        ),
+        addAllowedDomain: authed.organizations.members.addAllowedDomain.handler(
+          ({ context, input }) =>
+            runAsSystem("allow an email domain in an organization", () =>
+              allowedDomainsChanged(
+                context.actor.userId,
+                input.organizationId,
+                "add",
+                addOrganizationAllowedDomain(deps.prisma, {
+                  organizationId: input.organizationId,
+                  userId: context.actor.userId,
+                  domain: input.domain,
+                }),
+              ),
+            ),
+        ),
+        removeAllowedDomain: authed.organizations.members.removeAllowedDomain.handler(
+          ({ context, input }) =>
+            runAsSystem("stop allowing an email domain in an organization", () =>
+              allowedDomainsChanged(
+                context.actor.userId,
+                input.organizationId,
+                "remove",
+                removeOrganizationAllowedDomain(deps.prisma, {
+                  organizationId: input.organizationId,
+                  userId: context.actor.userId,
+                  domain: input.domain,
+                }),
+              ),
+            ),
         ),
         remove: authed.organizations.members.remove.handler(({ context, input }) =>
           runAsSystem("remove someone from an organization", async () => {
