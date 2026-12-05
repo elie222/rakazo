@@ -370,8 +370,9 @@ export async function provisionComputer(
   // Only reclaim stamps that were already older than an execution-lease TTL when we first
   // saw them. A fresher stamp means another caller may still be provisioning (dedicated and
   // lease-less boots can outlast the short boot-wait poll); stealing would double-provision
-  // and roll back their sandbox. Live team boots with an execution lease are already blocked
-  // by heldByNobodyElse; this guards the lease-less path (and expired-lease gaps).
+  // and roll back their sandbox. On Team Computers, !bootClaimIsStale fences live boots while
+  // stale reclaim uses CAS on reclaimStamp so concurrent per-bot leases do not deadlock peers.
+  const sharedTeam = existing.scope === "team";
   const reclaimStamp = existing.state === "booting" ? existing.updatedAt : null;
   const bootClaimIsStale =
     reclaimStamp !== null && Date.now() - reclaimStamp.getTime() >= BOOT_CLAIM_STALE_MS;
@@ -380,18 +381,18 @@ export async function provisionComputer(
   // stamps that were already abandoned when we first saw them, matching booting reclaim.
   const suspendStamp = existing.state === "suspending" ? existing.updatedAt : null;
   const suspendClaimIsStale = suspendStamp !== null && isAbandonedLifecycleClaim(suspendStamp);
-  // A fresh booting claim (or one whose run lease is still live) cannot be reclaimed after
-  // the wait either, so do not block workers for the full boot-wait window.
+  // Fresh booting claims cannot be reclaimed after the wait either.
   if (existing.state === "booting" && reclaimStamp !== null && !bootClaimIsStale) {
     throw busy("boot_in_progress");
   }
   if (
+    !sharedTeam &&
     existing.state === "booting" &&
     (await hasLiveForeignRunLease(deps.prisma, computerId, context.runId))
   ) {
     throw busy("boot_by_live_run");
   }
-  if (existing.state === "booting" || existing.state === "suspending") {
+  if ((!sharedTeam && existing.state === "booting") || existing.state === "suspending") {
     existing = await waitForComputerReady(deps.prisma, computerId, context);
   }
   // Team recovery uses the execution lease fence in the conditional claim below.
@@ -417,9 +418,9 @@ export async function provisionComputer(
   if (reclaimStamp !== null && existing.state === "running") {
     throw busy("started_by_other");
   }
-  // Stamp age is only a lower bound. Dedicated / lease-less boots can provision longer than
-  // BOOT_CLAIM_STALE_MS; a heartbeating foreign run lease means the holder is still alive.
+  // Stamp age is only a lower bound on dedicated/lease-less boots; Team reclaims via CAS.
   if (
+    !sharedTeam &&
     existing.state === "booting" &&
     reclaimStamp !== null &&
     (await hasLiveForeignRunLease(deps.prisma, computerId, context.runId))
@@ -445,7 +446,7 @@ export async function provisionComputer(
           state: existing.state,
           updatedAt: existing.state === "booting" ? reclaimStamp! : suspendStamp!,
           ...(existing.state === "suspending" ? previousRef : {}),
-          ...heldByNobodyElse(bootLease),
+          ...(sharedTeam ? {} : heldByNobodyElse(bootLease)),
         }
       : {
           state: existing.state,

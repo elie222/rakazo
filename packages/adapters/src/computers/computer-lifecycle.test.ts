@@ -1038,6 +1038,184 @@ describe("computer provisioning", () => {
     }
   });
 
+  const createTeamReclaimPrisma = (
+    overrides: Partial<{ state: string; restorePending: boolean; updatedAt: Date }>,
+  ) => {
+    const row = {
+      id: "computer-1",
+      homeKey: "team-1",
+      providerRef: "stale-sandbox" as string | null,
+      kind: "fake",
+      scope: "team",
+      state: "booting",
+      restorePending: false,
+      screenGeneration: 1,
+      maintenanceId: null as string | null,
+      controlHolder: "none",
+      controlLeaseId: null as string | null,
+      controlLeaseExpiresAt: null as Date | null,
+      controlBotId: null as string | null,
+      controlUserId: null as string | null,
+      updatedAt: new Date(Date.now() - 6 * 60_000),
+      spaceId: "workspace-1",
+      userId: "user-1",
+      ...overrides,
+    };
+    const updateMany = vi.fn(
+      async ({
+        where,
+        data,
+      }: {
+        where: Record<string, unknown>;
+        data: Record<string, unknown>;
+      }) => {
+        const matches = [
+          "id",
+          "state",
+          "providerRef",
+          "kind",
+          "updatedAt",
+          "restorePending",
+          "maintenanceId",
+        ].every((key) => {
+          if (!(key in where)) return true;
+          const expected = where[key];
+          const actual = row[key as keyof typeof row];
+          if (expected instanceof Date && actual instanceof Date) {
+            return expected.getTime() === actual.getTime();
+          }
+          return expected === actual;
+        });
+        if (!matches) return { count: 0 };
+        Object.assign(row, data);
+        return { count: 1 };
+      },
+    );
+    const prisma = transactional({
+      computer: {
+        findUniqueOrThrow: vi.fn(async () => ({ ...row })),
+        updateMany,
+      },
+      computerRun: {
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        createMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      run: {
+        findFirst: vi.fn().mockResolvedValue({ id: "sibling-run" }),
+      },
+    });
+    return { row, updateMany, prisma };
+  };
+
+  it("reclaims an abandoned Team Computer booting row past live sibling runs and concurrent leases", async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-team-boot-reclaim-"));
+    const { row, updateMany, prisma } = createTeamReclaimPrisma({
+      state: "booting",
+      restorePending: true,
+    });
+    const sandbox = new FakeSandboxProvider();
+    const provision = vi.spyOn(sandbox, "provision");
+    const home = new LocalAgentHomeStore(dataDir);
+
+    try {
+      const results = await Promise.allSettled([
+        provisionComputer(
+          {
+            prisma,
+            sandbox,
+            home,
+            jobs: jobQueue(),
+            events: {} as ThreadEvents,
+            dataDir,
+          },
+          "computer-1",
+          {
+            ...context,
+            botId: "team-bot-1",
+            runId: "run-1",
+            screenLeaseId: "run-1:1",
+          },
+        ),
+        provisionComputer(
+          {
+            prisma,
+            sandbox,
+            home,
+            jobs: jobQueue(),
+            events: {} as ThreadEvents,
+            dataDir,
+          },
+          "computer-1",
+          {
+            ...context,
+            botId: "team-bot-2",
+            runId: "run-2",
+            screenLeaseId: "run-2:1",
+          },
+        ),
+      ]);
+
+      const fulfilled = results.filter((entry) => entry.status === "fulfilled");
+      const rejected = results.filter((entry) => entry.status === "rejected");
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(ComputerBusyError);
+      expect(provision).toHaveBeenCalledOnce();
+      expect(row.state).toBe("running");
+      expect(row.restorePending).toBe(false);
+      expect(updateMany).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          where: expect.not.objectContaining({
+            executionLeases: expect.anything(),
+          }),
+        }),
+      );
+    } finally {
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("reclaims a stale suspending Team Computer without requiring zero peer leases", async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-team-suspend-reclaim-"));
+    const { row, updateMany, prisma } = createTeamReclaimPrisma({ state: "suspending" });
+    const setTimeoutReal = globalThis.setTimeout;
+    vi.stubGlobal("setTimeout", ((fn: (...args: never[]) => void, _ms?: number, ...args: never[]) =>
+      setTimeoutReal(fn, 0, ...args)) as unknown as typeof setTimeout);
+
+    try {
+      await provisionComputer(
+        {
+          prisma,
+          sandbox: new FakeSandboxProvider(),
+          home: new LocalAgentHomeStore(dataDir),
+          jobs: jobQueue(),
+          events: {} as ThreadEvents,
+          dataDir,
+        },
+        "computer-1",
+        {
+          ...context,
+          botId: "team-bot-1",
+          runId: "run-1",
+          screenLeaseId: "run-1:1",
+        },
+      );
+      expect(row.state).toBe("running");
+      expect(updateMany).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          where: expect.not.objectContaining({
+            executionLeases: expect.anything(),
+          }),
+        }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
   it.each([
     "confirmed",
     "transient",
