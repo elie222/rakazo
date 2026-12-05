@@ -428,7 +428,6 @@ describe("reviewing submissions", () => {
       await vi.waitFor(() =>
         expect(email.sent[0]?.text).toContain(`Test prompt ${valid.name} ${url}`),
       );
-      vi.unstubAllEnvs();
     },
   );
 
