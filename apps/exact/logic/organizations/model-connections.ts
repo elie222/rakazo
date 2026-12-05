@@ -3,24 +3,11 @@ import {
   organizationModelProviders,
 } from "@rakazo/contracts/model-connections";
 import { sanitizeModelConnectionError } from "@rakazo/core/model-connection-error";
-import type { Result, Sources, Store } from "../../app.contract.d.ts";
-import { ApiError, KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
-import { keptProfile } from "../auth/session.ts";
+import type { Sources } from "../../app.contract.d.ts";
+import { ApiError, Refusal, reply, rpc } from "../api/client.ts";
 import { connectableProviders } from "../models/providers.ts";
 
-type Scope = Result<"organizationModels">["scope"];
-
-function requestFor(store: Store, scope: Scope) {
-  const token = store.get(KEPT.token);
-  if (
-    !token ||
-    !scope.spaceId ||
-    serverBase(store) !== scope.server ||
-    keptProfile(store).email !== scope.email
-  )
-    throw new Refusal("Your sign-in changed. Try again.");
-  return { space: scope.spaceId, base: scope.server, token };
-}
+import { organizationRequest } from "./scope.ts";
 
 export const organizationModelSources: Pick<
   Sources,
@@ -29,7 +16,7 @@ export const organizationModelSources: Pick<
   organizationModels: async ([scope], store) => {
     if (!scope.spaceId)
       return { scope, loaded: false, canManage: false, connections: [], providers: [] };
-    const request = requestFor(store, scope);
+    const request = organizationRequest(store, scope);
     const data = await rpc(store, "models/organizationConnections/available", undefined, request);
     const catalog = data.canManage ? await rpc(store, "models/list", undefined, request) : [];
     const providers = connectableProviders(catalog);
@@ -52,7 +39,7 @@ export const organizationModelSources: Pick<
   },
   addOrganizationModel: async ([scope, draft], store) => {
     const result = await reply(async () => {
-      const request = requestFor(store, scope);
+      const request = organizationRequest(store, scope);
       const form = OrganizationModelConnectInputSchema.safeParse({
         ...draft,
         baseUrl: draft.baseUrl.trim() || undefined,
@@ -73,7 +60,12 @@ export const organizationModelSources: Pick<
   },
   removeOrganizationModel: async ([scope, id], store) => {
     const result = await reply(async () => {
-      await rpc(store, "models/organizationConnections/remove", { id }, requestFor(store, scope));
+      await rpc(
+        store,
+        "models/organizationConnections/remove",
+        { id },
+        organizationRequest(store, scope),
+      );
     });
     return { ...result, scope, created: false };
   },

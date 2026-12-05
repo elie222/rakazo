@@ -31,3 +31,10 @@ shape Organization
 shape OrganizationMade
   error: string
   spaceId: string
+
+shape OrganizationScope
+  server: string
+  email: string
+  spaceId: string
+
+fn sameOrganizationScope(a: OrganizationScope, b: OrganizationScope): bool = a.server == b.server and a.email == b.email and a.spaceId == b.spaceId
