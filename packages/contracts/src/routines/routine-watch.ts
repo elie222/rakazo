@@ -88,6 +88,16 @@ export const McpRoutineEventTypeSchema = z.object({
   argumentFields: z.array(McpEventArgumentFieldSchema).optional(),
 });
 
+/** An address an HTTPS or restock watch may check: HTTPS, with no credentials, port or fragment. */
+export function isRoutineWatchHttpsUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password && !url.hash && !url.port;
+  } catch {
+    return false;
+  }
+}
+
 export const RoutineWatchSchema = z
   .object({
     kind: z.enum(ROUTINE_WATCH_KINDS),
@@ -139,15 +149,7 @@ export const RoutineWatchSchema = z
       });
     }
     if (value.kind === "http" || value.kind === "restock") {
-      let valid = false;
-      try {
-        const url = new URL(value.url ?? "");
-        valid =
-          url.protocol === "https:" && !url.username && !url.password && !url.hash && !url.port;
-      } catch {
-        // Invalid URLs are reported with the same field error as other unsupported destinations.
-      }
-      if (!valid) {
+      if (!isRoutineWatchHttpsUrl(value.url ?? "")) {
         ctx.addIssue({ code: "custom", message: "Enter an HTTPS URL", path: ["url"] });
       }
     }

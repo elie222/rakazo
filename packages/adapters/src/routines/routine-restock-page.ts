@@ -9,7 +9,14 @@ import { urlSite } from "@rakazo/core/egress";
  */
 
 type Availability = "available" | "unavailable";
-type Offer = { labels: string[]; availability?: Availability; price?: string; seller?: string };
+/** `aggregate` marks an offer that sums up the offers listed under it. */
+type Offer = {
+  labels: string[];
+  availability?: Availability;
+  price?: string;
+  seller?: string;
+  aggregate?: boolean;
+};
 /** `urls` are the addresses the data names for the product, to tell it from related ones. */
 type ProductFacts = { name?: string; seller?: string; offers: Offer[]; urls: string[] };
 
@@ -73,9 +80,7 @@ export function readRestockPage(
   const chosen = primaryProduct(
     products,
     variant,
-    [...pageUrls, tags.canonical, tags.meta.get("og:url")].flatMap((url) =>
-      url ? [pageKey(url, base)] : [],
-    ),
+    [...pageUrls, tags.canonical, tags.meta.get("og:url")].flatMap((url) => (url ? [url] : [])),
     tags.meta.get("og:title"),
     base,
   );
@@ -107,29 +112,58 @@ function pageKey(url: string, base: string | undefined): string {
   }
 }
 
+/** A page address with its query, sorted, for products that differ only by it; "" without one. */
+function queryKey(url: string, base: string | undefined): string {
+  try {
+    const parsed = new URL(url, base);
+    const entries = [...parsed.searchParams].sort(([a, x], [b, y]) =>
+      a === b ? x.localeCompare(y) : a.localeCompare(b),
+    );
+    const key = pageKey(url, base);
+    return entries.length && key ? `${key}?${new URLSearchParams(entries)}` : "";
+  } catch {
+    return "";
+  }
+}
+
+/** The one product that `matches`, or none when no product or several do. */
+function only(products: ProductFacts[], matches: (facts: ProductFacts) => boolean) {
+  const found = products.filter(matches);
+  return found.length === 1 ? found[0] : undefined;
+}
+
 /**
- * The product a page is about. With several, it is the one at the page's own address, else the
- * only one with the variant asked for, else the one the page's title names; when none of these
- * tells, there is no guess, so the page's other tags decide or the stock stays unknown.
+ * The product a page is about. With several, it is the one at the page's own address with its
+ * query, else at its address, else the only one with the variant asked for, else the one the
+ * page's title names, each narrowed to those at the page's address when there are any. When none
+ * of these tells, there is no guess, so the page's other tags decide or the stock stays unknown.
  */
 function primaryProduct(
   products: ProductFacts[],
   variant: string | undefined,
-  pageKeys: string[],
+  pageUrls: string[],
   title: string | undefined,
   base: string | undefined,
 ): ProductFacts | undefined {
   if (products.length <= 1) return products[0];
-  const keys = new Set(pageKeys.filter(Boolean));
-  const atPage = products.find((facts) => facts.urls.some((url) => keys.has(pageKey(url, base))));
-  if (atPage) return atPage;
-  if (variant) {
-    const named = products.filter((facts) => matchingOffers(facts.offers, variant).length);
-    if (named.length === 1) return named[0];
-  }
+  const queries = new Set(pageUrls.map((url) => queryKey(url, base)).filter(Boolean));
+  const atQuery = queries.size
+    ? only(products, (facts) => facts.urls.some((url) => queries.has(queryKey(url, base))))
+    : undefined;
+  if (atQuery) return atQuery;
+  const paths = new Set(pageUrls.map((url) => pageKey(url, base)).filter(Boolean));
+  const atPage = products.filter((facts) =>
+    facts.urls.some((url) => paths.has(pageKey(url, base))),
+  );
+  if (atPage.length === 1) return atPage[0];
+  const pool = atPage.length ? atPage : products;
+  const named = variant
+    ? only(pool, (facts) => matchingOffers(facts.offers, variant).length > 0)
+    : undefined;
+  if (named) return named;
   const titled = title ? words(title).join(" ") : "";
   return titled
-    ? products.find((facts) => facts.name && words(facts.name).join(" ") === titled)
+    ? only(pool, (facts) => Boolean(facts.name) && words(facts.name!).join(" ") === titled)
     : undefined;
 }
 
@@ -214,6 +248,7 @@ const labelsOf = (node: Json, keys: readonly string[]) =>
 
 const VARIANT_KEYS = ["name", "sku", "color", "size", "material", "pattern"] as const;
 const OFFER_KEYS = ["name", "sku"] as const;
+const PRODUCT_OPTION_KEYS = VARIANT_KEYS.filter((key) => key !== "name");
 
 /** Each schema.org Product, ProductGroup or loose Offer in the given JSON-LD documents. */
 function jsonLdProducts(documents: unknown[]): ProductFacts[] {
@@ -251,12 +286,16 @@ function urlsOf(node: Json): string[] {
   return [...own, ...offered].flatMap((url) => (url ? [url] : []));
 }
 
-/** A product page's own name, sku and options label its offers, so a page for one variant matches it. */
+/**
+ * A product page's sku and options label its offers, so a page for one variant matches it. Its
+ * name labels only an offer that names none of its own, so the title's words never stand in for
+ * an offer's variant.
+ */
 function product(node: Json): ProductFacts {
   return {
     name: text(node.name),
     seller: nameOf(node.brand),
-    offers: offers(node.offers, labelsOf(node, VARIANT_KEYS)),
+    offers: offers(node.offers, labelsOf(node, PRODUCT_OPTION_KEYS), labelsOf(node, ["name"])),
     urls: urlsOf(node),
   };
 }
@@ -279,24 +318,27 @@ function productGroup(node: Json): ProductFacts {
 }
 
 /** Offers, whether one, a list or an AggregateOffer holding more, each with the labels it carries. */
-function offers(value: unknown, labels: string[]): Offer[] {
+function offers(value: unknown, labels: string[], fallback: string[] = []): Offer[] {
   const found: Offer[] = [];
   const pending = asArray(value).map((item) => ({ item, depth: 0 }));
   for (let head = 0; head < pending.length && found.length < MAX_OFFERS; head += 1) {
     const { item, depth } = pending[head]!;
     if (!isObject(item) || depth > 4) continue;
+    const aggregate = item.offers !== undefined || types(item).has("aggregateoffer");
     if (item.offers !== undefined)
       for (const child of asArray(item.offers).slice(0, MAX_OFFERS))
         pending.push({ item: child, depth: depth + 1 });
     const spec = isObject(item.priceSpecification) ? item.priceSpecification : {};
+    const own = labelsOf(item, OFFER_KEYS);
     found.push({
-      labels: [...labels, ...labelsOf(item, OFFER_KEYS)],
+      labels: [...labels, ...(own.length ? own : fallback)],
       availability: availability(item.availability),
       price: price(
         item.price ?? item.lowPrice ?? spec.price,
         item.priceCurrency ?? spec.priceCurrency,
       ),
       seller: nameOf(item.seller),
+      ...(aggregate ? { aggregate } : {}),
     });
   }
   return found;
@@ -529,10 +571,14 @@ function decodeEntities(value: string): string {
 
 /** Words of a label, lowercase, so "Blue / M" and "blue-m" match. */
 function words(value: string): string[] {
-  return value
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean);
+  return (
+    value
+      .toLowerCase()
+      // "Men's" is one word, never "men" and a size "s".
+      .replace(/['’]/g, "")
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean)
+  );
 }
 
 /** One label that is the variant asked for, word for word, such as its sku or full name. */
@@ -561,7 +607,10 @@ function matchingOffers(offers: Offer[], variant: string): Offer[] {
  * name it, never from the product as a whole, so another variant's stock never counts.
  */
 function observe(facts: ProductFacts, variant: string | undefined): RestockObservation {
-  const pool = variant ? matchingOffers(facts.offers, variant) : facts.offers;
+  const matched = variant ? matchingOffers(facts.offers, variant) : facts.offers;
+  // An aggregate's own stock counts only when none of the offers under it says.
+  const concrete = matched.filter((offer) => !offer.aggregate);
+  const pool = concrete.some((offer) => offer.availability) ? concrete : matched;
   const state: RestockObservation["availability"] = pool.some(
     (offer) => offer.availability === "available",
   )

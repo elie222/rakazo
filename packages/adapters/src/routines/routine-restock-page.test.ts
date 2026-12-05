@@ -214,6 +214,53 @@ describe("readRestockPage", () => {
     expect(readRestockPage(ld(hat, boots), "text/html").availability).toBe("unknown");
   });
 
+  it("tells products apart by the query in the watched address", () => {
+    const shirt = (color: string, availability: string) => ({
+      "@type": "Product",
+      name: "Shirt",
+      url: `https://shop.example.com/shirt?variant=${color}`,
+      offers: { availability },
+    });
+    const page = ld(shirt("red", "InStock"), shirt("blue", "OutOfStock"));
+    const watched = ["https://shop.example.com/shirt?variant=blue"];
+    expect(readRestockPage(page, "text/html", undefined, watched).availability).toBe("unavailable");
+    // At the same address with no query to tell them apart, there is no guess.
+    const bare = ["https://shop.example.com/shirt"];
+    expect(readRestockPage(page, "text/html", undefined, bare).availability).toBe("unknown");
+  });
+
+  it("never reads a size from a word in the product's title", () => {
+    const tee = {
+      "@type": "Product",
+      name: "Men's Tee",
+      offers: { "@type": "Offer", name: "Men's Tee - L / Blue", availability: "InStock" },
+    };
+    expect(readRestockPage(ld(tee), "text/html", "S / Blue").availability).toBe("unknown");
+    const titled = {
+      "@type": "Product",
+      name: "Men's Tee",
+      offers: { "@type": "Offer", name: "L / Blue", availability: "InStock" },
+    };
+    expect(readRestockPage(ld(titled), "text/html", "S / Blue").availability).toBe("unknown");
+    expect(readRestockPage(ld(titled), "text/html", "L / Blue").availability).toBe("available");
+  });
+
+  it("reads the offers under an aggregate before the aggregate's own stock", () => {
+    const sold = (sku: string) => ({ "@type": "Offer", sku, availability: "OutOfStock" });
+    const jacket = {
+      "@type": "Product",
+      name: "Jacket",
+      offers: {
+        "@type": "AggregateOffer",
+        availability: "InStock",
+        lowPrice: "80",
+        offers: [sold("JACKET-M"), sold("JACKET-L")],
+      },
+    };
+    expect(readRestockPage(ld(jacket), "text/html").availability).toBe("unavailable");
+    expect(readRestockPage(ld(jacket), "text/html", "jacket-m").availability).toBe("unavailable");
+  });
+
   it("counts any variant in stock when none is asked for", () => {
     expect(readRestockPage(ld(shirt), "text/html").availability).toBe("available");
   });

@@ -1,5 +1,5 @@
 import type { ProductItem } from "@rakazo/contracts";
-import { ProductsBlock } from "@rakazo/contracts";
+import { isRoutineWatchHttpsUrl, ProductsBlock } from "@rakazo/contracts";
 import { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
 import { stripDirectionalControls } from "./text-safety.js";
 
@@ -43,29 +43,31 @@ export const productLinkHref = (href: string | undefined) => cloudAgentHttpsUrl(
 export const productPhotos = (item: Pick<ProductItem, "images">) =>
   item.images.filter((src) => cloudAgentHttpsUrl(src));
 
+/** The longest address a watch takes; see RoutineWatch.url. */
+const WATCH_URL_MAX = 2_000;
+
 /**
- * The address a restock watch may check for an item: HTTPS with no credentials or port, the
- * fragment dropped since a server never sees it. Matches the restock watch's URL rule.
+ * The address a restock watch may check for an item, by the watch's own rule, with the fragment
+ * dropped first since a server never sees it.
  */
 export function restockWatchUrl(href: string | undefined): string | undefined {
-  if (!href || href.length > 2_000) return undefined;
-  try {
-    const url = new URL(href);
-    if (url.protocol !== "https:" || url.username || url.password || url.port) return undefined;
-    url.hash = "";
-    return url.href;
-  } catch {
-    return undefined;
-  }
+  if (!href || href.length > WATCH_URL_MAX || !URL.canParse(href)) return undefined;
+  const url = new URL(href);
+  url.hash = "";
+  return isRoutineWatchHttpsUrl(url.href) && url.href.length <= WATCH_URL_MAX
+    ? url.href
+    : undefined;
 }
 
-/** What a member's composer offers to send to watch a sold-out item, or nothing without a link. */
-export function restockNotifyPrompt(
-  item: Pick<ProductItem, "title" | "href" | "variant">,
-): string | undefined {
-  const url = restockWatchUrl(item.href);
-  const title = flatProductText(item.title);
-  if (!url || !title) return undefined;
-  const variant = flatProductText(item.variant);
-  return `Notify me when "${title}"${variant ? ` (${variant})` : ""} is back in stock: ${url}`;
+/**
+ * How a card shows an item's stock: sold out, whether to add an out-of-stock badge (only when the
+ * bot gave none), and the address a restock watch would check.
+ */
+export function productRestockCard(item: Pick<ProductItem, "inStock" | "badge" | "href">) {
+  const soldOut = item.inStock === false;
+  return {
+    soldOut,
+    outOfStockBadge: soldOut && !item.badge,
+    watchUrl: soldOut ? restockWatchUrl(item.href) : undefined,
+  };
 }

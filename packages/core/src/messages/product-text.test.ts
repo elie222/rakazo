@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   productLinkHref,
   productPhotos,
+  productRestockCard,
   productStoreName,
-  restockNotifyPrompt,
   restockWatchUrl,
 } from "./product-text.js";
 
@@ -62,6 +62,28 @@ describe("productPhotos", () => {
   });
 });
 
+describe("productRestockCard", () => {
+  const href = "https://shop.example.test/a";
+  it("marks a sold-out item and the watch it can offer", () => {
+    expect(productRestockCard({ inStock: false, href })).toEqual({
+      soldOut: true,
+      outOfStockBadge: true,
+      watchUrl: href,
+    });
+  });
+
+  it("keeps the bot's own badge and offers no watch for an item in stock", () => {
+    expect(productRestockCard({ inStock: false, badge: "Popular", href }).outOfStockBadge).toBe(
+      false,
+    );
+    expect(productRestockCard({ href })).toEqual({
+      soldOut: false,
+      outOfStockBadge: false,
+      watchUrl: undefined,
+    });
+  });
+});
+
 describe("restockWatchUrl", () => {
   it("keeps an HTTPS page and drops its fragment", () => {
     expect(restockWatchUrl("https://shop.example.test/a?b=1#reviews")).toBe(
@@ -79,23 +101,5 @@ describe("restockWatchUrl", () => {
       "not a link",
     ])
       expect(restockWatchUrl(href)).toBeUndefined();
-  });
-});
-
-describe("restockNotifyPrompt", () => {
-  it("asks to watch the item, naming its variant when there is one", () => {
-    const item = { title: "Trail\nShoe", href: "https://shop.example.test/a#top" };
-    expect(restockNotifyPrompt(item)).toBe(
-      'Notify me when "Trail Shoe" is back in stock: https://shop.example.test/a',
-    );
-    expect(restockNotifyPrompt({ ...item, variant: "42" })).toBe(
-      'Notify me when "Trail Shoe" (42) is back in stock: https://shop.example.test/a',
-    );
-  });
-
-  it("offers nothing without an address it can watch", () => {
-    expect(
-      restockNotifyPrompt({ title: "Shoe", href: "http://shop.example.test/a" }),
-    ).toBeUndefined();
   });
 });

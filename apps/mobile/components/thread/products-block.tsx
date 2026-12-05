@@ -11,9 +11,9 @@ import type { ProductItem } from "@rakazo/contracts";
 import {
   productLinkHref,
   productPhotos,
+  productRestockCard,
   productStoreName,
   restockNotifyPrompt,
-  restockWatchUrl,
 } from "@rakazo/core";
 import type { ColorTokens } from "@rakazo/ui-tokens";
 import { darkTokens, fontWeight, typeScale } from "@rakazo/ui-tokens";
@@ -143,9 +143,9 @@ function ProductCard({
   // the first photo that loads.
   const { t } = useLingui();
   const photo = productPhotos(item).find(loads);
-  const soldOut = item.inStock === false;
-  const badge = item.badge ?? (soldOut ? t`Out of stock` : undefined);
-  const notify = soldOut && onNotifyRestock && restockWatchUrl(item.href) ? onNotifyRestock : null;
+  const stock = productRestockCard(item);
+  const badge = stock.outOfStockBadge ? t`Out of stock` : item.badge;
+  const notify = stock.watchUrl ? onNotifyRestock : undefined;
   return (
     <View
       style={[styles.card, { width, backgroundColor: tokens.card, borderColor: tokens.border }]}

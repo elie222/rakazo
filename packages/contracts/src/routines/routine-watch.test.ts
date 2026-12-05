@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ProductItemSchema } from "../threads/message-blocks.js";
 import {
+  isRoutineWatchHttpsUrl,
   McpRoutineEventSchema,
   RoutineWatchSchema,
   RoutineWatchStateSchema,
@@ -46,6 +47,21 @@ describe("HTTP watches", () => {
       url: "https://example.com/status?filter=ready",
       track: ["id", "updatedAt"],
     });
+  });
+});
+
+describe("isRoutineWatchHttpsUrl", () => {
+  it.each([
+    ["https://shop.example.com/item?b=1", true],
+    ["http://shop.example.com/item", false],
+    ["https://user:pass@shop.example.com/item", false],
+    ["https://shop.example.com:8443/item", false],
+    ["https://shop.example.com/item#top", false],
+    ["not a url", false],
+  ])("decides %s as both watch kinds do", (url, allowed) => {
+    expect(isRoutineWatchHttpsUrl(url)).toBe(allowed);
+    for (const kind of ["http", "restock"])
+      expect(RoutineWatchSchema.safeParse({ kind, url }).success).toBe(allowed);
   });
 });
 

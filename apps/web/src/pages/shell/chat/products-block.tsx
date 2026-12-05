@@ -8,7 +8,7 @@ import {
   useLinkPrompt,
 } from "@rakazo/chat-ui/web";
 import type { ProductItem } from "@rakazo/contracts";
-import { productLinkHref, productPhotos, productStoreName, restockWatchUrl } from "@rakazo/core";
+import { productLinkHref, productPhotos, productRestockCard, productStoreName } from "@rakazo/core";
 import { Badge, Button } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import { BellIcon, ChevronLeftIcon, ChevronRightIcon, ImageIcon } from "lucide-react";
@@ -170,9 +170,9 @@ function ProductCard({
   onNotifyRestock?: (item: ProductItem) => void;
 }) {
   const { t } = useLingui();
-  const soldOut = item.inStock === false;
-  const badge = item.badge ?? (soldOut ? t`Out of stock` : undefined);
-  const notify = soldOut && onNotifyRestock && restockWatchUrl(item.href) ? onNotifyRestock : null;
+  const stock = productRestockCard(item);
+  const badge = stock.outOfStockBadge ? t`Out of stock` : item.badge;
+  const notify = stock.watchUrl ? onNotifyRestock : undefined;
   const track = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const [active, setActive] = useState(0);
