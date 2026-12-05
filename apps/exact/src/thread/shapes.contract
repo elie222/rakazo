@@ -64,6 +64,7 @@ shape ProductCardItem
   store: string
   badge: string
   rating: string
+  reviews: string
   href: string
   photos: string[]
 

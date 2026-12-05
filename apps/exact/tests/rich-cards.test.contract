@@ -329,6 +329,17 @@ test "product cards in the transcript ask before opening a store" on web
   clock settle
   expect tree missing "product-link-destination-m3#0"
 
+test "product review counts are visible with no rating" on web
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":1,"olderCursor":null,"run":null,"messages":[{"id":"m4","threadId":"t1","seq":1,"role":"bot","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"products","items":[{"title":"Day pack","reviews":0,"images":["https://shop.example.test/pack.png"]}]}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "product-reviews-m4#0-0" == "0 reviews"
+
 test "a product-only reply is visible in a bot exchange" on web
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":2,"olderCursor":null,"run":null,"messages":[{"id":"peer-1","threadId":"t1","seq":1,"role":"bot","runId":"run-peer","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"bot_message_received","fromBotId":"b2","fromBotName":"Standup","text":"Which pack fits?","intent":"request"}]}]}}
   answer fetch "https://rakazo.test/rpc/threads/messages" with 200 {"json":{"messages":[{"id":"peer-1","threadId":"t1","seq":1,"role":"bot","runId":"run-peer","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"bot_message_received","fromBotId":"b2","fromBotName":"Standup","text":"Which pack fits?","intent":"request"}]},{"id":"peer-2","threadId":"t1","seq":2,"role":"bot","runId":"run-peer","createdAt":"2026-01-01T09:00:01.000Z","blocks":[{"kind":"products","items":[{"title":"Day pack","href":"https://shop.example.test/day-pack","price":"$35","images":["https://shop.example.test/pack.png"]}]}]}],"olderCursor":null}}

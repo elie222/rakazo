@@ -22,10 +22,11 @@ export function productCards(id: string, items: readonly ProductItem[]): Cards {
         price: flatProductText(item.price) ?? "",
         store: flatProductText(productStoreName({ store: item.store, href })) ?? "",
         badge: flatProductText(item.badge) ?? "",
-        rating:
-          item.rating === undefined
+        rating: item.rating === undefined ? "" : String(item.rating),
+        reviews:
+          item.reviews === undefined
             ? ""
-            : `${item.rating} / 5${item.reviews ? ` · ${item.reviews} ${item.reviews === 1 ? "review" : "reviews"}` : ""}`,
+            : `${item.reviews} ${item.reviews === 1 ? "review" : "reviews"}`,
         photos: [...new Set(productPhotos(item).map((url) => new URL(url).href))],
       },
     ];

@@ -29,9 +29,10 @@ component ProductCards
             if photosVisible
               if item.photos.length > 0
                 row align-items="stretch" overflow-x="auto" width="100%" scroll-snap-type="x mandatory" background-color="muted"
-                  for photo in item.photos key=photo
+                  tabindex=(item.photos.length > 1 ? 0 : -1) role="region" aria-label=`${item.title} photos`
+                  for photo, j in item.photos key=photo
                     image photo width="100%" height=148 flex-shrink=0 scroll-snap-align="start"
-                      object-fit="contain" aria-hidden="true"
+                      object-fit="contain" alt=`${item.title}, photo ${j + 1} of ${item.photos.length}`
               else
                 box height=148 display="flex" align-items="center" justify-content="center" background-color="muted"
                   image "symbol:photo" width=24 height=24 color="muted-foreground" aria-hidden="true"
@@ -46,8 +47,14 @@ component ProductCards
                 text item.price font="-exact-footnote" font-weight=600
               if item.store != ""
                 text item.store font="-exact-caption1" color="muted-foreground"
-              if item.rating != ""
-                text item.rating font="-exact-caption1" color="muted-foreground" aria-label=`Rating ${item.rating}`
+              if item.rating != "" or item.reviews != ""
+                row flex-wrap="wrap" column-gap=4
+                  if item.rating != ""
+                    text `${item.rating} / 5` font="-exact-caption1" color="muted-foreground" aria-label=`Rating ${item.rating} out of 5`
+                  if item.rating != "" and item.reviews != ""
+                    text "·" font="-exact-caption1" color="muted-foreground" aria-hidden="true"
+                  if item.reviews != ""
+                    text item.reviews font="-exact-caption1" color="muted-foreground" testId=`product-reviews-${products.id}-${i}`
               if item.badge != ""
                 text item.badge font="-exact-caption1" color="muted-foreground"
       if not photosVisible and products.photoSet != ""
