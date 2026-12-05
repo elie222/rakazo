@@ -8,7 +8,9 @@
   font-display: swap;
 }
 
-:root {
+/* Outranks the app theme that the demo's bot avatar puts on :root, whatever the stylesheet order. */
+html:root {
+  color-scheme: light;
   --page: #fdfdfd;
   --surface: #ffffff;
   --surface-soft: #f7f7f7;
