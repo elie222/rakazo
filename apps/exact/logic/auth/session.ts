@@ -9,6 +9,7 @@ import {
   signInProviderGroups,
   signInProviders,
 } from "@rakazo/contracts/auth";
+import { parseLabs } from "@rakazo/contracts/labs";
 import { signupRequiresEmailVerification } from "@rakazo/core/signup-policy";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import * as z from "zod";
@@ -42,6 +43,7 @@ type Profile = Pick<
   | "modelPicker"
   | "sounds"
   | "billingEnabled"
+  | "labsAvailable"
   | "walletProvider"
   | "walletProviderId"
   | "phoneCallsEnabled"
@@ -50,6 +52,7 @@ type Me = {
   name: string;
   email: string;
   billingEnabled?: boolean;
+  labsAvailable?: readonly string[];
   paymentWalletProvider?: { id: string; name: string } | null;
   phoneCallsEnabled?: boolean;
   maxUploadSizeBytes?: number;
@@ -62,6 +65,7 @@ const NO_PROFILE: Profile = {
   modelPicker: false,
   sounds: false,
   billingEnabled: false,
+  labsAvailable: false,
   walletProvider: "",
   walletProviderId: "",
   phoneCallsEnabled: false,
@@ -78,6 +82,7 @@ const keptProfileSchema = z
     modelPicker: z.boolean(),
     sounds: z.boolean(),
     billingEnabled: z.boolean(),
+    labsAvailable: z.boolean(),
     walletProvider: z.string(),
     walletProviderId: z.string(),
     phoneCallsEnabled: z.boolean(),
@@ -102,6 +107,7 @@ export function profileOf(me: Me): Profile & { maxUploadSizeBytes?: number } {
     modelPicker: me.chatPreferences?.composerModelPicker === true,
     sounds: me.chatPreferences?.notificationSounds === true,
     billingEnabled: me.billingEnabled === true,
+    labsAvailable: parseLabs(me.labsAvailable).length > 0,
     walletProvider: me.paymentWalletProvider?.name ?? "",
     walletProviderId: me.paymentWalletProvider?.id ?? "",
     phoneCallsEnabled: me.phoneCallsEnabled === true,
@@ -485,6 +491,7 @@ export const sessionSources: Pick<
           now.email !== kept.email ||
           now.modelPicker !== kept.modelPicker ||
           now.billingEnabled !== kept.billingEnabled ||
+          now.labsAvailable !== kept.labsAvailable ||
           now.walletProvider !== kept.walletProvider ||
           now.walletProviderId !== kept.walletProviderId ||
           now.phoneCallsEnabled !== kept.phoneCallsEnabled ||

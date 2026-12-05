@@ -113,6 +113,11 @@
       "development": "./src/bots/bot-secrets.ts",
       "default": "./src/bots/bot-secrets.ts"
     },
+    "./organization-vault-problems": {
+      "types": "./src/integrations/organization-vault-problems.ts",
+      "development": "./src/integrations/organization-vault-problems.ts",
+      "default": "./src/integrations/organization-vault-problems.ts"
+    },
     "./vault-items": {
       "types": "./src/integrations/vault-items.ts",
       "development": "./src/integrations/vault-items.ts",

@@ -76,6 +76,7 @@ const CODE = {
   "bot-memory": "contracts/src/bots/bot-memory",
   "bot-secrets": "contracts/src/bots/bot-secrets",
   "vault-items": "contracts/src/integrations/vault-items",
+  "organization-vault-problems": "contracts/src/integrations/organization-vault-problems",
   "vault-import": "contracts/src/integrations/vault-import",
   "agent-import": "contracts/src/integrations/agent-import",
   "agent-import-reader": "core/src/agent-import/index",

@@ -11,6 +11,7 @@
       "@rakazo/contracts/groups": ["./shared/groups"],
       "@rakazo/contracts/labs": ["./shared/labs"],
       "@rakazo/contracts/bot-secrets": ["./shared/bot-secrets"],
+      "@rakazo/contracts/organization-vault-problems": ["./shared/organization-vault-problems"],
       "@rakazo/contracts/vault-items": ["./shared/vault-items"],
       "@rakazo/contracts/vault-import": ["./shared/vault-import"],
       "@rakazo/contracts/agent-import": ["./shared/agent-import"],

@@ -19,6 +19,7 @@ import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
 import { commandSources } from "./commands/commands.ts";
 import { computersSources } from "./computers/computers.ts";
+import { computerProviderSources } from "./computers/provider.ts";
 import { artifactSources } from "./files/artifacts.ts";
 import { groupSources } from "./groups/groups.ts";
 import { activitySources } from "./inbox/activity.ts";
@@ -41,6 +42,7 @@ import { onboardingSources } from "./onboarding/onboarding.ts";
 import { organizationActivitySources } from "./organizations/activity.ts";
 import { organizationModelSources } from "./organizations/model-connections.ts";
 import { organizationSources } from "./organizations/organizations.ts";
+import { organizationVaultSources } from "./organizations/shared-logins.ts";
 import { pageActionSources } from "./pages/page-actions.ts";
 import { pagePreviewSources } from "./pages/page-previews.ts";
 import { pageViewSources } from "./pages/page-view.ts";
@@ -154,6 +156,7 @@ const sources: Sources = {
   ...voiceCallSources,
   ...panelSources,
   ...computersSources,
+  ...computerProviderSources,
   ...routineSources,
   ...routineMcpSources,
   ...routineInboundSources,
@@ -175,6 +178,7 @@ const sources: Sources = {
   ...spaceSources,
   ...organizationSources,
   ...organizationActivitySources,
+  ...organizationVaultSources,
   ...organizationModelSources,
   ...onboardingSources,
   ...approvalSources,

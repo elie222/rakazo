@@ -5,20 +5,15 @@ import { reply, rpc } from "../api/client.ts";
 
 type PeerChat = Result<"peerChat">;
 
-/** What a peer message shows here: its words, else what it carries. */
-function lineText(text: string, blocks: readonly MessageBlock[] | undefined): string {
-  if (text.trim()) return text.trim();
-  return (blocks ?? [])
-    .flatMap((block) =>
-      block.kind === "file" || block.kind === "image"
-        ? [block.name]
-        : block.kind === "page"
-          ? [block.title]
-          : block.kind === "chart"
-            ? [block.name]
-            : [],
-    )
-    .join("\n");
+type PeerAttachment = PeerChat["lines"][number]["attachments"][number];
+
+function attachments(blocks: readonly MessageBlock[]): PeerAttachment[] {
+  return blocks.flatMap((block): PeerAttachment[] => {
+    if (block.kind === "image" || block.kind === "file")
+      return [{ id: block.artifactId, kind: block.kind, name: block.name }];
+    if (block.kind === "page") return [{ id: block.pageId, kind: block.kind, name: block.title }];
+    return [];
+  });
 }
 
 /**
@@ -49,11 +44,17 @@ export async function peerChat(
     chat = {
       error: "",
       name: conversation?.peerBotName ?? "",
-      lines: (conversation?.messages ?? []).map((message, index) => ({
-        id: `${message.messageId}:${index}`,
-        mine: message.direction === "sent",
-        text: lineText(message.text, message.blocks),
-      })),
+      lines: (conversation?.messages ?? []).map((message, index) => {
+        const blocks = message.blocks ?? [];
+        return {
+          id: `${message.messageId}:${index}`,
+          mine: message.direction === "sent",
+          text:
+            message.text.trim() ||
+            blocks.flatMap((block) => (block.kind === "chart" ? [block.name] : [])).join("\n"),
+          attachments: attachments(blocks),
+        };
+      }),
     };
   });
   return { ...chat, error: answer.error };

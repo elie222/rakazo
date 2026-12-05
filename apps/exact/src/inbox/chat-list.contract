@@ -31,6 +31,7 @@ component ChatList
     appsRevision: number
     organizationRevision: number
     openApps: action
+    editProfile: action
     pin: action
     markUnread: action
     snooze: action
@@ -79,7 +80,7 @@ component ChatList
       if searching and page.platform != "ios"
         SearchField(query=query, search=search)
       ChatRows(inbox=inbox, selected="", loading=loading, failed=failed, query=query, time=time, routed=true, mini=false,
-        pick=pick, reload=reload, openNew=openNew, pin=pin, markUnread=markUnread, snooze=snooze, move=move, dropBot=dropBot,
+        pick=pick, reload=reload, openNew=openNew, editProfile=editProfile, pin=pin, markUnread=markUnread, snooze=snooze, move=move, dropBot=dropBot,
         archive=archive, archived=archived, collapsed=collapsed, toggleSection=toggleSection,
           createSection=createSection, renameSection=renameSection, deleteSection=deleteSection,
           duplicate=duplicate, clear=clear, remove=remove, restore=restore, openHit=openHit)
@@ -112,6 +113,7 @@ component Sidebar
     appsRevision: number
     organizationRevision: number
     openApps: action
+    editProfile: action
     pin: action
     markUnread: action
     snooze: action
@@ -167,7 +169,7 @@ component Sidebar
         SearchField(query=query, search=search)
       column flex=1 min-height=0 position="relative"
         ChatRows(inbox=inbox, selected=selected, loading=loading, failed=failed, query=(mini ? "" : query), time=time,
-          routed=false, mini=mini, pick=pick, reload=reload, openNew=openNew, pin=pin, markUnread=markUnread, snooze=snooze,
+          routed=false, mini=mini, pick=pick, reload=reload, openNew=openNew, editProfile=editProfile, pin=pin, markUnread=markUnread, snooze=snooze,
           move=move, dropBot=dropBot, archive=archive, archived=archived, collapsed=collapsed, toggleSection=toggleSection,
             createSection=createSection, renameSection=renameSection, deleteSection=deleteSection,
             duplicate=duplicate, clear=clear, remove=remove, restore=restore, openHit=openHit)
@@ -260,6 +262,7 @@ component ChatRows
     pick: action
     reload: action
     openNew: action
+    editProfile: action
     pin: action
     markUnread: action
     snooze: action
@@ -528,7 +531,7 @@ component ChatRows
                 text searchError color="destructive" font="-exact-footnote" text-align="center"
                 button press=retrySearch testId="search-retry"
                   text "Try again"
-      ChatMenu(inbox=inbox, chat=aimedChat, pin=pin, markUnread=markUnread, snooze=snooze,
+      ChatMenu(inbox=inbox, chat=aimedChat, editProfile=editProfile, pin=pin, markUnread=markUnread, snooze=snooze,
         duplicate=duplicate, askClear=askClear, archive=archive, askDelete=askDelete)
       MoveMenu(inbox=inbox, chat=aimedChat, move=move, askNew=askNewSection, askRename=askRenameSection)
       SnoozeMenu(chat=aimedChat, snooze=snooze)
@@ -633,6 +636,7 @@ component ChatMenu
   props
     inbox: Inbox
     chat: Chat
+    editProfile: action
     pin: action
     markUnread: action
     snooze: action
@@ -643,6 +647,9 @@ component ChatMenu
   derive asleep = chat.wake > 0 and not chat.woke
   view
     column id="chat-menu" popover="auto" role="menu" aria-label=chat.name
+      if chat.kind == "bot" and chat.id != ""
+        button press=editProfile(chat.id) popovertarget="chat-menu" popovertargetaction="hide" testId="organize-edit-profile"
+          text "Edit profile"
       button press=pin(chat.kind, chat.id, not chat.pinned) popovertarget="chat-menu" popovertargetaction="hide"
         testId="organize-pin"
         text (chat.pinned ? "Unpin" : "Pin")

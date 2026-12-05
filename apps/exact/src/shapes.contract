@@ -31,6 +31,7 @@ shape Session
   modelPicker: bool
   sounds: bool
   billingEnabled: bool
+  labsAvailable: bool
   walletProvider: string
   walletProviderId: string
   phoneCallsEnabled: bool

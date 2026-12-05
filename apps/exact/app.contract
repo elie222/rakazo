@@ -124,6 +124,7 @@ component App
   members "./src/auth/session-actions.contract"
   members "./src/organizations/activity-export.contract"
   members "./src/inbox/chat-history.contract"
+  members "./src/files/artifacts.contract"
   members "./src/onboarding/window-onboarding.contract"
   members "./src/meetings/meetings.contract"
   members "./src/meetings/calendar.contract"
@@ -566,7 +567,7 @@ component App
       heldLink = url
     else if url.startsWith("/apps/mcp/") or url.startsWith("/app/c/")
       nav = push(nav, url)
-    else if ["/invite-a-friend", "/settings/organization-models", "/settings/organization-activity"].includes(url) or (url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice") or url.endsWith("/models") or url.endsWith("/vault") or url.endsWith("/memory")))
+    else if ["/invite-a-friend", "/settings/organization-models", "/settings/organization-activity", "/settings/organization-shared-logins"].includes(url) or (url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice") or url.endsWith("/models") or url.endsWith("/vault") or url.endsWith("/memory")))
       nav = push(nav, url)
     else
       nav = url == "/new-space" or url == "/new-organization" or url == "/shared-pages" or url == "/artifacts" or url == "/board" or url == "/new-ticket" or url.startsWith("/ticket/") or url.startsWith("/pages/") or (url.startsWith("/bot/") and (url.endsWith("/artifacts") or url.endsWith("/computer"))) ? push(nav, url) : (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
@@ -694,13 +695,6 @@ component App
   action openPageReview(id: string)
     nav = push(nav, path("pageReview", id))
   derive botNames = inbox.bots.map(b => `${b.id} ${b.name}`).join("\n")
-  // Moves when a file is deleted here, so the list reads again before the server's signal.
-  state artifactsChanged = 0
-  derive artifactsRevision = signals.artifacts + artifactsChanged
-  action artifactDidChange
-    artifactsChanged = artifactsChanged + 1
-  action openArtifact(id: string)
-    nav = push(nav, path("artifact", id))
   // Moves when this device changes what is connected, for the chat list's stack of apps.
   state appsChanged = 0
   action openApps
@@ -805,7 +799,7 @@ component App
                 toggleSearch=toggleSearch, endSearch=endSearch, reload=reload, openNew=openNew, openNewGroup=openNewGroup,
                 openNewSpace=openNewSpace,
                 chooseSpace=chooseSpace, pick=pick, appsRevision=signals.integrations + appsChanged, organizationRevision=signals.organizations,
-                openApps=openApps, pin=pinChosen, markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen,
+                openApps=openApps, editProfile=openBotSettings, pin=pinChosen, markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen,
                 archive=archiveChosen, archived=archivedList.chats, collapsed=collapsedSections,
                 toggleSection=toggleSection, createSection=sectionCreated, renameSection=sectionRenamed,
                 deleteSection=sectionDeleted, duplicate=duplicateChosen, clear=clearChosen, remove=deleteChosen,
@@ -824,7 +818,7 @@ component App
                   account=(session.name == "" ? session.email : session.name), search=search, toggleSearch=toggleSearch,
                   reload=reload, openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace,
                   chooseSpace=chooseSpace, pick=pick,
-                  appsRevision=signals.integrations + appsChanged, organizationRevision=signals.organizations, openApps=openApps, pin=pinChosen,
+                  appsRevision=signals.integrations + appsChanged, organizationRevision=signals.organizations, openApps=openApps, editProfile=openBotSettings, pin=pinChosen,
                   markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen, archive=archiveChosen, archived=archivedList.chats, collapsed=collapsedSections,
                   toggleSection=toggleSection, createSection=sectionCreated, renameSection=sectionRenamed,
                   deleteSection=sectionDeleted, duplicate=duplicateChosen, clear=clearChosen, remove=deleteChosen,
@@ -859,7 +853,7 @@ component App
                           routineRevision=(routineRevision + signals.runs), openRoutine=openRoutinePanel(pickedChat.id),
                           openSaved=openSavedRoutinePanel(pickedChat.id), pagesRevision=signals.pages,
                           openPage=openPage, sharePage=openPageShare)
-                Commands(inbox=inbox, picked=picked, time=time, scheme=scheme, billing=session.billingEnabled, wallet=(session.walletProvider != ""), desktop=(page.platform != "web"), mac=(page.platform == "macos"),
+                Commands(inbox=inbox, picked=picked, time=time, scheme=scheme, billing=session.billingEnabled, wallet=(session.walletProvider != ""), labs=session.labsAvailable, desktop=(page.platform != "web"), mac=(page.platform == "macos"),
                   canGoBack=canStepBackInChats, canGoForward=canStepForwardInChats, goBack=backInChats, goForward=forwardInChats,
                   modelPicker=session.modelPicker, dictationShortcut=(not phone and canDictateWithKeyboard), typing=((searching and not sidebarCollapsed) or focusedId == "composer"), pagesRevision=signals.pages, pick=pick, openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace, openApps=openApps,
                   openTemplates=openTemplatesOver, openImport=openAgentImport, openSearch=openSearch, openPage=openPage, openSettings=follow,
@@ -988,10 +982,10 @@ component App
           SharedPagesScreen(entry=e, revision=signals.pages, signedIn=session.signedIn, open=openPageReview, back=goBack)
         if e.name == "artifacts" and session.signedIn
           ArtifactsScreen(entry=e, botId="", bots=inbox.bots, botNames=botNames, revision=artifactsRevision,
-            time=time, open=openArtifact, back=goBack)
+            time=time, cards=artifactCards, toggleView=toggleArtifactView, open=openArtifact, back=goBack)
         if e.name == "botArtifacts" and session.signedIn
           ArtifactsScreen(entry=e, botId=e.params.id, bots=inbox.bots, botNames=botNames,
-            revision=artifactsRevision, time=time, open=openArtifact, back=goBack)
+            revision=artifactsRevision, time=time, cards=artifactCards, toggleView=toggleArtifactView, open=openArtifact, back=goBack)
         if e.name == "artifact" and session.signedIn
           ArtifactScreen(entry=e, artifactId=e.params.id, revision=artifactsRevision, time=time, shares=phone,
             changed=artifactDidChange, back=goBack)

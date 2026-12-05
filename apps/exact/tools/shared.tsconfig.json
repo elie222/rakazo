@@ -75,6 +75,7 @@
     "../../../packages/core/src/account/password-policy.ts",
     "../../../packages/core/src/account/first-bot.ts",
     "../../../packages/contracts/src/labs.ts",
+    "../../../packages/contracts/src/integrations/organization-vault-problems.ts",
     "../../../packages/core/src/integrations/vault.ts",
     "../../../packages/contracts/src/index.ts"
   ]
