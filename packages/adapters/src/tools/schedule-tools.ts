@@ -31,6 +31,7 @@ import {
 } from "../routines/routine-end.js";
 import { failurePausedRunErrors } from "../routines/routine-failure-pause.js";
 import { postRoutineNotice, routineEditChange, routineEdited } from "../routines/routine-notice.js";
+import { modelSafeWatchState } from "../routines/routine-restock-watch.js";
 import type { RoutineEvents } from "../routines/routine-triggers.js";
 import {
   hasRoutineEvents,
@@ -1044,7 +1045,9 @@ export async function listSchedulesFromTool(
         : {}),
       ...describeRoutineTiming(row),
       ...routineTriggerListView(row),
-      ...(row.watch ? { lastCheck: parseRoutineWatchState(row.watchState) } : {}),
+      ...(row.watch
+        ? { lastCheck: modelSafeWatchState(parseRoutineWatchState(row.watchState)) }
+        : {}),
       ...(input.groupThreadId ? { inThisChat: row.threadId === input.groupThreadId } : {}),
     })),
   };

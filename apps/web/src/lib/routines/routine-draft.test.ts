@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@lingui/core/macro", () => ({
-  t: (strings: TemplateStringsArray) => strings.join(""),
+  t: (strings: TemplateStringsArray, ...values: unknown[]) =>
+    strings.reduce((text, part, index) => `${text}${String(values[index - 1])}${part}`),
 }));
 
 import type { Routine } from "@rakazo/contracts";
@@ -71,6 +72,33 @@ it("saves an HTTPS watch with its URL and tracked fields", () => {
   expect(
     watchFromDraft({ ...emptyWatchDraft(), kind: "http", url: "http://localhost" }),
   ).toHaveProperty("error");
+});
+
+it("saves a restock watch with its page and its variant when given", () => {
+  const draft = {
+    ...emptyWatchDraft(),
+    kind: "restock" as const,
+    url: " https://shop.example.com/item ",
+    variant: " Blue / M ",
+    track: "id",
+  };
+  const saved = watchFromDraft(draft);
+  expect(saved).toEqual({
+    watch: {
+      kind: "restock",
+      url: "https://shop.example.com/item",
+      variant: "Blue / M",
+      everyMinutes: 15,
+      loud: false,
+    },
+  });
+  expect(watchFromDraft({ ...draft, variant: " " })).toEqual({
+    watch: { kind: "restock", url: "https://shop.example.com/item", everyMinutes: 15, loud: false },
+  });
+  expect(watchFromDraft({ ...draft, url: "http://shop.example.com/item" })).toHaveProperty("error");
+  expect(watchFromDraft({ ...draft, variant: "x".repeat(201) })).toEqual({
+    error: "Variant must be at most 200 characters",
+  });
 });
 
 it("leaves non-URL watch validation to the server, as other watch kinds do", () => {
