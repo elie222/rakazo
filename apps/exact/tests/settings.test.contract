@@ -935,6 +935,18 @@ test "Desktop sidebar density hides chat previews and survives reload" on web
   expect text "preview-b1" == "The report is ready."
 
 
+test "the app icon link leads to General on the web" on web
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/app-icon"
+  clock data
+  clock settle
+  expect text "settings-title" == "General"
+  expect tree has "general-pane"
+
 test "a person can change the installed app icon and restore the original" on ios
   prefer extension app-icon.icons=["sunglasses","bowtie"]
   type "server" "rakazo.test"
