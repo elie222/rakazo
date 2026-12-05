@@ -79,13 +79,12 @@ index 253ece6..3f8fcd3 100644
  		solid_bg(1);
  	}
 diff --git a/src/help.c b/src/help.c
-index bbd1803..14988de 100644
 --- a/src/help.c
 +++ b/src/help.c
-@@ -3235,6 +3235,81 @@ void print_help(int mode) {
- "                       (at most 100) after each key is mapped; 20 is enough\n"
- "                       for Chromium.  x11vnc does nothing else while it\n"
- "                       waits, and by default it does not wait.  Default: %s\n"
+@@ -3225,6 +3225,81 @@ void print_help(int mode) {
+ "                       Keysym to the X server's keyboard mapping on an unused\n"
+ "                       key.  Added Keysyms will be removed periodically and\n"
+ "                       also when x11vnc exits.  Default: %s\n"
 +"-physical_keys mode    For VNC viewers that send the QEMU extended key event\n"
 +"                       (noVNC does): each key press with its keysym and the\n"
 +"                       PC key's XT scan code.  \"mode\" is off, chords or\n"
