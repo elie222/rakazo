@@ -276,9 +276,10 @@ export const areas = [
           "src/thread/rich-cards.contract",
           "src/thread/computer-request.contract",
           "src/thread/chart.contract",
+          "src/thread/mcp-app-card.contract",
         ],
         status: "partial",
-        gap: "Drafts, helpers, cloud agents, undo, app and MCP server connections, computer requests, routine and onboarding rows and interactive charts are drawn. Webhook routine rows can reveal their key. MCP app views and live page-card previews remain.",
+        gap: "Drafts, helpers, cloud agents, undo, app and MCP server connections, computer requests, routine and onboarding rows, interactive charts, and MCP app views are drawn. Webhook routine rows can reveal their key. Live page-card previews remain.",
       },
       {
         id: "message-actions",

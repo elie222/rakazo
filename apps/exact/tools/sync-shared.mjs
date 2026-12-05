@@ -136,6 +136,7 @@ const CODE = {
   "bot-templates": "core/src/bots/bot-templates",
   "open-work-list": "core/src/bots/open-work-list",
   "artifact-sandbox": "core/src/computers/artifact-sandbox",
+  "mcp-app": "core/src/integrations/mcp-app",
   review: "core/src/pages/review",
   "page-links": "core/src/messages/page-links",
   "ui-locale": "core/src/locale/ui-locale",

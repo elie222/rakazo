@@ -185,6 +185,11 @@
       "development": "./src/account/organizations.ts",
       "default": "./src/account/organizations.ts"
     },
+    "./mcp-app": {
+      "types": "./src/integrations/mcp-app.ts",
+      "development": "./src/integrations/mcp-app.ts",
+      "default": "./src/integrations/mcp-app.ts"
+    },
     "./page-viewer": {
       "types": "./src/computers/artifact-sandbox.ts",
       "development": "./src/computers/artifact-sandbox.ts",
