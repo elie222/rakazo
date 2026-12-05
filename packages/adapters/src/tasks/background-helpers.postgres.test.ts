@@ -182,6 +182,18 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
     expect(await finish(second)).toEqual([app(artifactId)]);
   });
 
+  it("shows a page's newest version even when an older card came after it", async () => {
+    const me = await provision("helper-widgets-versions");
+    const h = await helper(me, me.threadId);
+    const plan = await page(me);
+    const v1: MessageBlock = { kind: "page", pageId: plan.id, version: 1, title: "Plan" };
+    const v2: MessageBlock = { kind: "page", pageId: plan.id, version: 2, title: "Plan" };
+    await post(me, h, [v2]);
+    await post(me, h, [v1]);
+
+    expect(await finish(h)).toEqual([v2]);
+  });
+
   it("shows a group chat the widget a helper filed under that group", async () => {
     const me = await provision("helper-widgets-group");
     const thread = await runAsSystem("helper widgets fixture", async () => {

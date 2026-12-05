@@ -37,7 +37,12 @@ import { argumentGiven } from "../../bots/update-bot-patch.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../../runtime/pi/pi-runtime-limits.js";
 import { editText } from "../../tools/text-edits.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { conversationGroupId, markReadOutsideContent, neverAsks } from "../assembly/run-context.js";
+import {
+  chatResourceScope,
+  conversationGroupId,
+  markReadOutsideContent,
+  neverAsks,
+} from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
@@ -57,12 +62,12 @@ import {
  */
 function reachablePages(ctx: RunContext) {
   const { run, bot } = ctx;
-  const groupId = conversationGroupId(ctx);
-  return {
+  return chatResourceScope({
     spaceId: run.spaceId,
     userId: run.userId,
-    OR: groupId ? [{ botId: bot.id }, { groupId }] : [{ botId: bot.id }],
-  };
+    botId: bot.id,
+    groupId: conversationGroupId(ctx),
+  });
 }
 
 function reachablePage(ctx: RunContext, pageId: string) {

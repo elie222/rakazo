@@ -25,6 +25,7 @@ import {
   validateBotModelChange,
 } from "../models/model-selection.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
+import { chatResourceScope } from "../runs/assembly/run-context.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { fleetPrepareDeps } from "../runs/turn/run-model.js";
@@ -461,9 +462,13 @@ async function shownInParentChat(
   blocks: MessageBlock[],
 ): Promise<ShownBlock[]> {
   const kept = blocks.filter((block): block is ShownBlock => SHOWN_KINDS.has(block.kind));
-  // Each page keeps only its latest card, where that card came.
-  const latest = new Map<string, ShownBlock>();
-  for (const block of kept) if (block.kind === "page") latest.set(block.pageId, block);
+  // Each page keeps only its newest version's card, where that card came.
+  const latest = new Map<string, ShownBlock & { kind: "page" }>();
+  for (const block of kept) {
+    if (block.kind !== "page") continue;
+    const shown = latest.get(block.pageId);
+    if (!shown || block.version >= shown.version) latest.set(block.pageId, block);
+  }
   const candidates = kept.filter(
     (block) => block.kind !== "page" || latest.get(block.pageId) === block,
   );
@@ -486,9 +491,7 @@ async function shownInParentChat(
     ? await tx.page.findMany({
         where: {
           id: { in: pageIds },
-          spaceId: run.spaceId,
-          userId: run.userId,
-          OR: groupId ? [{ botId: run.botId }, { groupId }] : [{ botId: run.botId }],
+          ...chatResourceScope({ ...run, groupId }),
         },
         select: { id: true },
       })
