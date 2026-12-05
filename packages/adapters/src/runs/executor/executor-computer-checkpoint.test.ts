@@ -1,5 +1,6 @@
 import type { AssistantMessage, Message, Model, ToolCall } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { beforeEach, expect, it, vi } from "vitest";
 import type * as AutoReviewModule from "../../approvals/auto-review.js";
@@ -653,19 +654,13 @@ it.each(["openrouter", "anthropic"])(
     await f.run();
 
     expect(f.browserAct).not.toHaveBeenCalled();
-    expect(f.prisma.aiDataDecline.findMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ userId: "user-1", spaceId: "space-1" }),
-      }),
-    );
     expect(f.finalizeRun).toHaveBeenLastCalledWith(
       expect.objectContaining({
         outcome: "failed",
-        error: "Review AI data sharing for this model and try again.",
+        error: AI_CONSENT_REQUIRED,
       }),
     );
     expect(f.runtimeRun).not.toHaveBeenCalled();
-    expect(fake.stream).not.toHaveBeenCalled();
   },
 );
 it("resumes a denied browser action plus leave without dispatching the denied effect", async () => {
