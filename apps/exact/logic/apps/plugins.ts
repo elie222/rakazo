@@ -4,9 +4,8 @@ import {
   browsablePlugins,
   catalogItemKey,
   catalogMcpServers,
-  inPluginCategory,
   installedPluginParts,
-  matchesWordPrefixes,
+  matchesPluginBrowse,
   OTHER_PLUGINS,
   pluginBrands,
   pluginCategories,
@@ -136,7 +135,7 @@ export const pluginSources: Pick<
         }),
       );
       if (categorized.some(({ category }) => category === null)) {
-        categories.push({ key: OTHER_PLUGINS, title: "Other" });
+        categories.push({ key: OTHER_PLUGINS, title: pluginCategoryName(OTHER_PLUGINS) });
       }
 
       return {
@@ -169,23 +168,32 @@ export const pluginSources: Pick<
     }
   },
 
-  browsePlugins: ([plugins, query, category]) => ({
-    rows: plugins.rows.filter(
-      (row) =>
-        !row.installed &&
-        (!category || inPluginCategory(row.category || null, category)) &&
-        matchesWordPrefixes(row.searchText, query),
-    ),
-    brandKeys: category
-      ? plugins.brands
-          .filter(
-            (row) =>
-              inPluginCategory(row.category || null, category) &&
-              matchesWordPrefixes(row.searchText, query),
-          )
-          .map(({ key }) => key)
-      : [],
-  }),
+  browsePlugins: ([plugins, query, category]) => {
+    const needle = query.trim().toLowerCase();
+    const matching = plugins.rows.filter((row) =>
+      matchesPluginBrowse(
+        { category: row.category || null, searchText: row.searchText },
+        query,
+        category,
+        row.name.toLowerCase().includes(needle) || row.description.toLowerCase().includes(needle),
+      ),
+    );
+    return {
+      rows: matching.filter((row) => !row.installed),
+      ownedSources: category ? matching.map((row) => row.installedSource) : [],
+      brandKeys: category
+        ? plugins.brands
+            .filter((row) =>
+              matchesPluginBrowse(
+                { category: row.category || null, searchText: row.searchText },
+                query,
+                category,
+              ),
+            )
+            .map(({ key }) => key)
+        : [],
+    };
+  },
 
   // A plugin's page: an installed one from what it saved, any other from a fresh preview, since
   // its publisher can change it at any time.

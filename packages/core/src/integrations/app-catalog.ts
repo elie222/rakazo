@@ -36,9 +36,9 @@ export {
 export {
   browsablePlugins,
   filterPlugins,
-  inPluginCategory,
   installedPluginParts,
   installedPluginSelection,
+  matchesPluginBrowse,
   matchesWordPrefixes,
   OTHER_PLUGINS,
   pluginBrands,

@@ -13,7 +13,8 @@ const pluginCategoryMessages = {
   code: /* i18n */ { id: "Developer", message: "Developer" },
   data: /* i18n */ { id: "Data", message: "Data" },
   ops: /* i18n */ { id: "Security & Ops", message: "Security & Ops" },
-} satisfies Record<PluginCategory, { id: string; message: string }>;
+  other: /* i18n */ { id: "Other", message: "Other" },
+} satisfies Record<PluginCategory | "other", { id: string; message: string }>;
 
 /** A shared category label, with optional translation for clients with a UI locale. */
 export function pluginCategoryName(

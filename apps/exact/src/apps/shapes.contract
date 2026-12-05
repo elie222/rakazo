@@ -99,6 +99,7 @@ shape AppDetail
 shape OwnedRow
   kind: string
   id: string
+  source: string
   name: string
   initial: string
   detail: string
@@ -149,6 +150,7 @@ shape Plugins
   categories: Choice[]
 
 shape PluginBrowse
+  ownedSources: string[]
   rows: PluginRow[]
   brandKeys: string[]
 
