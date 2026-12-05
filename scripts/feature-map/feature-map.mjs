@@ -451,7 +451,7 @@ export const areas = [
         mobile: ["(settings)/computers"],
         exact: ["pane:computers", "src/computers/computers.contract"],
         status: "partial",
-        gap: "Account-level cloud size and paired computers are available. Exact has no computer provider setup or device pairing.",
+        gap: "Account-level cloud size, provider setup and paired computers are available. Providers that use sign-in return through the server’s web app. Pairing a device from Exact remains.",
       },
     ],
   },
