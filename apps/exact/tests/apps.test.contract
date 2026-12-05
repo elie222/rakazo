@@ -343,6 +343,40 @@ test "a plugin from the marketplace opens its preview and installs"
   expect tree has "plugin-remove"
   expect tree missing "plugin-change-error"
 
+test "a plugin already installed personally can also be installed for the organization" on web
+  answer fetch "https://rakazo.test/rpc/marketplace/catalog" with 200 {"json": {"entries": [{"id": "p1", "name": "tickets", "displayName": "Tickets", "description": "Track support tickets", "keywords": [], "category": null, "logo": null, "homepage": null, "domains": [], "registry": "main", "source": "github:rakazo/tickets", "installedSource": "github:rakazo/tickets", "hasConnector": true, "skillCount": 1}], "unavailableRegistries": [], "skippedEntries": 0}}
+  answer fetch "https://rakazo.test/rpc/capabilities/pluginPreview" with 200 {"json": {"format": "agent-plugins", "name": "Tickets", "version": null, "description": "Track support tickets", "author": null, "homepage": null, "repository": null, "license": null, "keywords": [], "resolvedSha": "0123456789abcdef0123456789abcdef01234567", "pinnedSource": "github:rakazo/tickets@0123456", "installedSource": "github:rakazo/tickets", "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "skills": [{"name": "triage", "description": "Sort tickets"}], "mcpServers": [{"name": "tickets", "transport": "streamable_http", "endpoint": "https://tickets.rakazo.test/mcp", "staticHeaderKeys": []}], "skipped": []}}
+  answer fetch "https://rakazo.test/rpc/organizations/list" with 200 {"json":{"activeOrganizationId":"o1","organizations":[{"id":"o1","name":"Acme","defaultSpaceId":"s1","spaceIds":["s1"],"canManage":true,"role":"owner","memberCount":2}]}}
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json":[{"id":"k3","kind":"plugin","name":"Tickets","source":"github:rakazo/tickets","version":null,"digest":null,"secretConfigured":false,"config":{"parts":["skills"]},"availability":{"allSpaces":false,"spaceIds":["s1"]},"createdAt":"2026-01-01T08:00:00.000Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  type "apps-search" "tick"
+  tap "plugin-github:rakazo/tickets"
+  clock settle
+  clock data
+  expect tree has "plugin-skills"
+  expect tree missing "plugin-install"
+  tap "plugin-organization"
+  clock data
+  expect tree has "plugin-install"
+  answer fetch "https://rakazo.test/rpc/capabilities/install" with 200 {"json":{"id":"k4","kind":"plugin","name":"Tickets","source":"github:rakazo/tickets","version":null,"digest":null,"secretConfigured":false,"config":{"parts":["connector","skills"]},"organization":true,"manageable":true,"createdAt":"2026-01-01T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json":[{"id":"k3","kind":"plugin","name":"Tickets","source":"github:rakazo/tickets","version":null,"digest":null,"secretConfigured":false,"config":{"parts":["skills"]},"availability":{"allSpaces":false,"spaceIds":["s1"]},"createdAt":"2026-01-01T08:00:00.000Z"},{"id":"k4","kind":"plugin","name":"Tickets","source":"github:rakazo/tickets","version":null,"digest":null,"secretConfigured":false,"config":{"parts":["connector","skills"]},"organization":true,"manageable":true,"createdAt":"2026-01-01T09:00:00.000Z"}]}
+  tap "plugin-install"
+  clock data
+  clock settle
+  expect tree has "plugin-skills"
+  tap "apps-back"
+  clock data
+  expect tree has "owned-plugin-k3"
+  expect tree has "owned-plugin-k4"
+  expect tree missing "plugin-github:rakazo/tickets"
+
 test "a search with no app found offers the public MCP directory, which connects a server by key"
   answer fetch "https://rakazo.test/rpc/capabilities/catalogSearch" with 200 {"json": {"enabled": true, "results": [{"domain": "linear.app", "name": "Linear", "description": "", "pageUrl": null, "surfaces": [{"kind": "mcp", "slug": "linear", "source": "https://mcp.linear.app/mcp", "auth": {"type": "bearer", "headerName": null, "note": null}}]}]}}
   type "server" "rakazo.test"

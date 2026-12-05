@@ -7,6 +7,7 @@ import {
   pluginInstallIsReadOnly,
   selectPluginInstall,
 } from "@rakazo/core/app-catalog";
+import { canShareWithOrganization, organizationOfSpace } from "@rakazo/core/organizations";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { reply, rethrowBake, rpc } from "../api/client.ts";
@@ -29,6 +30,8 @@ const NO_PLUGIN: Result<"plugin"> = {
   skillsOn: false,
   connectorOn: false,
   readOnly: false,
+  organization: false,
+  canShare: false,
   everywhere: false,
   availabilityLoadFailed: false,
   availability: { allSpaces: false, spaceIds: [], choices: [] },
@@ -37,11 +40,20 @@ const NO_PLUGIN: Result<"plugin"> = {
 
 const NOT_FOUND: Result<"catalogSearch"> = { query: "", loaded: false, results: [], error: "" };
 
+async function canSharePlugin(store: Store, spaceId: string): Promise<boolean> {
+  const list = await bestEffort(
+    "Read Exact plugin organization",
+    rpc(store, "organizations/list", undefined, { space: spaceId }),
+  );
+  return canShareWithOrganization(organizationOfSpace(list?.organizations ?? [], spaceId));
+}
+
 async function installedPage(
   store: Store,
   spaceId: string,
   install: CapabilityInstall,
   servers: McpServer[],
+  canShare: boolean,
 ): Promise<Result<"plugin">> {
   const readAvailability = Boolean(install.availability) && !install.organization;
   const navigation = readAvailability
@@ -63,7 +75,9 @@ async function installedPage(
     hasConnector: true,
     skillsOn: parts.includes("skills"),
     connectorOn: parts.includes("connector"),
-    readOnly: pluginInstallIsReadOnly(install, false, false),
+    readOnly: pluginInstallIsReadOnly(install, Boolean(install.organization), canShare),
+    organization: Boolean(install.organization),
+    canShare,
     everywhere: installReachesOtherSpaces(install),
     availabilityLoadFailed: readAvailability && !navigation,
     availability,
@@ -84,14 +98,19 @@ export const pluginSources: Pick<
     if (!signedIn || !spaceId) return NO_PLUGINS;
     const scope = { space: spaceId };
     try {
-      const [marketplace, { catalog }, installs] = await Promise.all([
+      const [marketplace, { catalog }, installs, canShare] = await Promise.all([
         rpc(store, "marketplace/catalog", { query: "" }, scope),
         readCatalog(store, spaceId),
         rpc(store, "capabilities/list", undefined, scope),
+        canSharePlugin(store, spaceId),
       ]);
-      const installed = new Set(
-        installs.filter((install) => install.kind === "plugin").map(({ source }) => source),
-      );
+      const personal = new Set<string>();
+      const organization = new Set<string>();
+      for (const install of installs) {
+        if (install.kind === "plugin") {
+          (install.organization ? organization : personal).add(install.source);
+        }
+      }
       const { plugins } = browsablePlugins(marketplace.entries, catalog);
       return {
         loaded: true,
@@ -103,7 +122,9 @@ export const pluginSources: Pick<
           description: entry.description,
           logo: entry.logo ?? "",
           initial: initial(entry.displayName),
-          installed: installed.has(entry.installedSource),
+          installed: canShare
+            ? personal.has(entry.installedSource) && organization.has(entry.installedSource)
+            : personal.has(entry.installedSource) || organization.has(entry.installedSource),
         })),
       };
     } catch (error) {
@@ -114,15 +135,16 @@ export const pluginSources: Pick<
 
   // A plugin's page: an installed one from what it saved, any other from a fresh preview, since
   // its publisher can change it at any time.
-  plugin: async ([spaceId, source, installId], store) => {
+  plugin: async ([spaceId, source, installId, organization], store) => {
     if (!spaceId || (!source && !installId)) return NO_PLUGIN;
     const scope = { space: spaceId };
-    const [installs, servers] = await Promise.all([
+    const [installs, servers, canShare] = await Promise.all([
       rpc(store, "capabilities/list", undefined, scope),
       rpc(store, "mcp/servers/list", undefined, scope),
+      canSharePlugin(store, spaceId),
     ]);
-    const saved = selectPluginInstall(installs, [source], installId || undefined, false);
-    if (saved) return installedPage(store, spaceId, saved, servers);
+    const saved = selectPluginInstall(installs, [source], installId || undefined, organization);
+    if (saved) return installedPage(store, spaceId, saved, servers, canShare);
     const previews: PluginPreview[] = [];
     const { error } = await reply(async () => {
       previews.push(await rpc(store, "capabilities/pluginPreview", { source }, scope));
@@ -130,13 +152,21 @@ export const pluginSources: Pick<
     const [preview] = previews;
     if (!preview) return { ...NO_PLUGIN, loaded: true, error };
     // A pasted address can differ from the source an install is saved under.
-    const installed = selectPluginInstall(installs, [preview.installedSource], undefined, false);
-    if (installed) return installedPage(store, spaceId, installed, servers);
+    const installed = selectPluginInstall(
+      installs,
+      [preview.installedSource],
+      undefined,
+      organization,
+    );
+    if (installed) return installedPage(store, spaceId, installed, servers, canShare);
     return {
       ...NO_PLUGIN,
       loaded: true,
       name: preview.name,
       description: preview.description,
+      organization,
+      canShare,
+      readOnly: pluginInstallIsReadOnly(undefined, organization, canShare),
       skills: preview.skills.map((skill) => skill.name),
       servers: preview.mcpServers.map((server) => server.name),
       hasSkills: preview.skills.length > 0,
@@ -146,7 +176,7 @@ export const pluginSources: Pick<
 
   // The first part installs the plugin at the previewed version; later changes keep that version,
   // and turning every part off removes it.
-  setPluginParts: ([spaceId, source, installId, parts], store) =>
+  setPluginParts: ([spaceId, source, installId, organization, parts], store) =>
     reply(async () => {
       const scope = { space: spaceId };
       if (installId) {
@@ -168,6 +198,7 @@ export const pluginSources: Pick<
           name: preview.name,
           source: preview.pinnedSource ?? source,
           pluginDigest: preview.digest,
+          ...(organization ? { organization } : {}),
           config: {},
           pluginParts: partsOf(parts),
         },
