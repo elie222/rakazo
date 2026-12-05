@@ -35,7 +35,7 @@ fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"
 fn dialogMaxWidth(): number = 936
 fn dialogMaxHeight(): number = 760
 
-fn visiblePanes(billing: bool, wallet: bool): Pane[] = panes().filter(p => (p.id != "billing" or billing) and (p.id != "wallet" or wallet))
+fn visiblePanes(billing: bool, wallet: bool, labs: bool): Pane[] = panes().filter(p => (p.id != "billing" or billing) and (p.id != "wallet" or wallet) and (p.id != "labs" or labs))
 
 fn paneTitle(id: string): string = id == "organization-models" ? "Organization models" : id == "organization-activity" ? "Activity log" : id == "organization-shared-logins" ? "Shared logins" : match first(panes().filter(p => p.id == id)) { case some(p) => p.title, case none => "Settings" }
 
@@ -91,10 +91,11 @@ component SettingsScreen
   resource viewport = exactViewport() as shape Viewport
   resource time = exactTime() as shape Time
   resource prefs = preferences(time.timeZone) as shape Preferences else empty()
-  // Labs is listed once the server offers a feature in it.
-  derive listed = visiblePanes(session.billingEnabled, session.walletProvider != "").filter(p => p.id != "labs" or prefs.labs.length > 0)
+  // Keep an incoming Labs route while the account loads, and show it only with an offered feature.
+  derive labsOffered = prefs.loaded ? prefs.labs.length > 0 : session.labsAvailable
+  derive listed = visiblePanes(session.billingEnabled, session.walletProvider != "", labsOffered)
   // Settings links from before General replaced Appearance still open it.
-  derive shown = pane == "" or (pane == "billing" and not session.billingEnabled) or (pane == "wallet" and session.walletProvider == "") ? "account" : pane == "appearance" ? "general" : pane
+  derive shown = pane == "" or (pane == "billing" and not session.billingEnabled) or (pane == "wallet" and session.walletProvider == "") or (pane == "labs" and not labsOffered) ? "account" : pane == "appearance" ? "general" : pane
   derive spaceTitle = spaceNamed(spaces, subject)
   derive spaceDetail = shown == "space" and sub != ""
   derive organizationDetail = ["organization-models", "organization-activity", "organization-shared-logins"].includes(shown)
