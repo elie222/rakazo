@@ -791,11 +791,8 @@ component App
           else if welcoming
             WelcomeScreen(entry=e, welcome=welcome, modelsRevision=modelsChanged, go=follow, answered=welcomeAnswered,
               spaceId=inbox.spaceId, billingEnabled=session.billingEnabled, modelsChanged=modelsDidChange, signOut=signOut,
-              needsPlan=choosingPlan, plan=setupBilling, waitingForPlan=waitingForPlan)
-          else if waitingForPlan
-            column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
-              justify-content="center"
-              progress aria-label="Loading plan"
+              needsPlan=choosingPlan, plan=setupBilling, waitingForPlan=waitingForPlan,
+              planReadFailed=planReadFailed, retryPlan=retryPlan)
           else
             if nativeBar
               ChatList(entry=e, inbox=inbox, searching=searching,

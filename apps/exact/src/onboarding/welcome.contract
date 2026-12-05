@@ -21,6 +21,8 @@ component WelcomeScreen
     needsPlan: bool
     plan: BillingSummary
     waitingForPlan: bool
+    planReadFailed: bool
+    retryPlan: action
     go: action
     // The survey was answered or skipped, so what is still asked is read again.
     answered: action
@@ -37,6 +39,13 @@ component WelcomeScreen
           margin="16px 16px 0" testId="welcome-title"
         if welcome.survey
           SignupSurvey(answered=answered, signOut=signOut)
+        else if planReadFailed
+          SettingsPage(inset=16, testId="welcome-plan-unavailable")
+            SettingsSection(title="")
+              ActionRow(label="Retry loading plan", destructive=false, busy=false, first=true,
+                press=retryPlan, testId="welcome-plan-retry")
+            row justify-content="center"
+              TextButton(label="Sign out", enabled=true, press=signOut, testId="welcome-sign-out")
         else if needsPlan
           column flex=1 min-height=0
             PlanStep(plan=plan, changed=modelsChanged, signOut=signOut)

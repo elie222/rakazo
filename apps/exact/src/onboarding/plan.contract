@@ -32,7 +32,8 @@ component PlanStep
   action chooseInterval(value: string)
     period = value
   action chooseCredits
-    credits = true
+    if not busy
+      credits = true
   action backToPlans
     credits = false
   action start

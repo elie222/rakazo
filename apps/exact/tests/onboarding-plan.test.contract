@@ -53,3 +53,20 @@ test "An organization member can see what is needed to activate billing"
   expect tree has "welcome-plan-owner"
   expect tree missing "welcome-plan-continue"
   expect tree missing "welcome-plan-credits"
+
+test "First-bot setup waits for a billing decision when the account already connected a model"
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","billingEnabled":true,"needsModel":false}}
+  answer fetch "https://rakazo.test/rpc/billing/status" with 503 {"json":{"message":"Unavailable"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  clock settle
+  expect tree has "welcome-plan-retry"
+  expect tree missing "window"
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"access":false,"state":"none","hasCustomer":false,"canManage":true,"creditPurchasesEnabled":true,"byokPriceCents":1000}}
+  tap "welcome-plan-retry"
+  clock data
+  clock settle
+  expect tree has "welcome-plans"
