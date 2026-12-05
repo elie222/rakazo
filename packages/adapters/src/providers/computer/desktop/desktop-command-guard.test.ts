@@ -44,6 +44,8 @@ describe("desktop-protection guard", () => {
     "ssh -o 'ProxyCommand=systemctl restart display' gpu-box true",
     "ssh gpu-box -o ProxyCommand='systemctl restart display' true",
     "ssh gpu-box <<'EOF'\nsystemctl restart display\nEOF",
+    "ssh localhost systemctl restart display",
+    "ssh rakazo@127.0.0.1 'systemctl restart display'",
   ])("refuses %s", (command) => {
     expect(protectedComputerLifecycleRefusal(command)).toBeDefined();
   });

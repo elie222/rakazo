@@ -50,6 +50,7 @@ function commandWords(command: string) {
 // ssh options that take a value, attached (-p22) or as the next word (-p 22).
 const SSH_VALUE_FLAGS = "BbcDEeFIiJLlmOoPpQRSWw";
 const SEPARATOR = " \t\n;&|()<>";
+const LOOPBACK_HOST = /^(?:[^@]*@)?(?:localhost|127(?:\.\d+){0,3}|::1|\[::1\]|0\.0\.0\.0)$/i;
 
 /**
  * The command with the remote command of each `ssh [options] host ...` blanked out. Only words
@@ -73,6 +74,8 @@ function withoutSshRemoteCommands(command: string): string {
     const host = words[next];
     // ssh reads options again after the host, and such an option may run a local command.
     if (!host?.literal || host.commandStart || words[next + 1]?.value.startsWith("-")) continue;
+    // ssh to this machine still reaches the shared desktop.
+    if (LOOPBACK_HOST.test(host.value)) continue;
     for (const word of words.slice(next + 1)) {
       if (word.commandStart || !word.literal) break;
       result = `${result.slice(0, word.start)}${" ".repeat(word.end - word.start)}${result.slice(word.end)}`;
