@@ -677,6 +677,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["usage/summary"],
       ["usage/limits"],
       ["usage/storage"],
+      ["usage/storageBreakdown"],
       ["usage/breakdown", {}],
       ["export/bot", { botId: "missing-bot" }],
       ["export/accountPage"],

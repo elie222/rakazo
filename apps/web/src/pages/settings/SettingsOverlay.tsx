@@ -13,6 +13,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, XIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PlanUsage } from "../../components/billing/PlanUsage";
+import { StorageUsage } from "../../components/billing/StorageUsage";
 import {
   CloudComputerSizes,
   useCloudComputers,
@@ -22,7 +23,6 @@ import {
   userDevicesQuery,
   useThisComputer,
 } from "../../components/computers/ComputerDeviceSettings";
-import { StorageUsage } from "../../components/billing/StorageUsage";
 import { computersAreUnavailable } from "../../components/computers/ComputersUnavailableHint";
 import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
 import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";

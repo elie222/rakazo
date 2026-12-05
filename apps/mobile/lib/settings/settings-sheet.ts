@@ -36,6 +36,7 @@ const settingsScreens = new Set([
   "skills",
   "space",
   "spaces",
+  "storage",
   "spending-limit",
   "team-conversation",
   "this-phone",

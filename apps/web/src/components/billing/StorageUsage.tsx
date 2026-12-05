@@ -1,11 +1,13 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { formatFileSize } from "@rakazo/core";
-import { Button, Progress } from "@rakazo/ui-web";
+import { Button, Progress, SectionHeading } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { Notice } from "../Notice";
+import { SettingsCard } from "../settings/SettingsRows";
 
 /** Settings > Usage: what the person's files take of the server's per-person limit. */
 export function StorageUsage() {
@@ -20,7 +22,7 @@ export function StorageUsage() {
   const percent = Math.min(100, Math.round((data.usedBytes / data.limitBytes) * 100));
   const label = t`Storage`;
   return (
-    <div data-testid="storage-usage" className="mb-3 rounded-xl border border-border px-4 py-3">
+    <SettingsCard data-testid="storage-usage" className="mb-3">
       <div className="flex items-baseline justify-between gap-3">
         <span className="text-body font-medium text-foreground">{label}</span>
         <span className="min-w-0 truncate text-body-sm tabular-nums text-muted-foreground">
@@ -46,7 +48,7 @@ export function StorageUsage() {
         {managing ? <Trans>Hide details</Trans> : <Trans>Manage storage</Trans>}
       </Button>
       {managing ? <StorageManager /> : null}
-    </div>
+    </SettingsCard>
   );
 }
 
@@ -71,9 +73,9 @@ function StorageManager() {
   });
   if (error && !data) {
     return (
-      <p className="mt-3 text-body-sm text-destructive">
+      <Notice tone="error" className="mt-3">
         {errorText(error, t`Could not load storage details.`)}
-      </p>
+      </Notice>
     );
   }
   if (!data) return null;
@@ -82,9 +84,9 @@ function StorageManager() {
   return (
     <div data-testid="storage-manager" className="mt-4 space-y-4">
       <section>
-        <h3 className="text-body-sm font-medium text-foreground">
+        <SectionHeading as="h3" variant="label">
           <Trans>By bot</Trans>
-        </h3>
+        </SectionHeading>
         <p className="text-body-sm text-muted-foreground">
           <Trans>Totals only. Delete files under Largest files.</Trans>
         </p>
@@ -114,9 +116,9 @@ function StorageManager() {
         </ul>
       </section>
       <section>
-        <h3 className="text-body-sm font-medium text-foreground">
+        <SectionHeading as="h3" variant="label">
           <Trans>Largest files</Trans>
-        </h3>
+        </SectionHeading>
         {data.files.length === 0 ? (
           <p className="mt-1 text-body-sm text-muted-foreground">
             <Trans>No files yet.</Trans>

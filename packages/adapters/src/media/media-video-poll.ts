@@ -33,7 +33,6 @@ export interface MediaVideoDeps extends MediaSourceDeps {
   artifacts?: ArtifactStore;
   maxUploadSizeBytes?: number;
   userStorageLimitBytes?: number;
-  mediaGeneration?: MediaGenerationProvider;
 }
 
 type MediaRun = { id: string; threadId: string; botId: string; userId: string; spaceId: string };

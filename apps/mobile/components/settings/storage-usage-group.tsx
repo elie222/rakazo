@@ -27,7 +27,7 @@ export function StorageUsageGroup() {
         chevron="right"
         title={t`Storage`}
         value={t`${ph({ used })} of ${ph({ limit })} used`}
-        onPress={() => openFromSettingsSheet(router, "/artifacts")}
+        onPress={() => openFromSettingsSheet(router, "/storage")}
       />
       <View
         key="storage-bar"
