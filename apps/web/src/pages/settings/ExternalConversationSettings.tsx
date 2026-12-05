@@ -34,7 +34,6 @@ import { RotateCcw } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 import { useSave } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
-import { errorText } from "../../lib/query/user-error";
 
 export function ExternalConversationSettings({
   conversation,
@@ -64,6 +63,7 @@ export function ExternalConversationSettings({
     onSaved: (_, { json }) => {
       if (latestDraftJson.current === json) toast.success(t`Saved`);
     },
+    failed: t`Could not save`,
   });
   // The draft this render would save; an edit made while a save is in flight
   // changes it, and that newer draft is still unsaved when the save lands.
@@ -170,9 +170,9 @@ export function ExternalConversationSettings({
 
       {senders.length > 0 ? (
         <div className="mt-6 border-t border-border pt-5">
-          <h3 className="text-body text-muted-foreground">
+          <SectionHeading variant="label">
             <Trans>Automated senders</Trans>
-          </h3>
+          </SectionHeading>
           <div className="mt-2 divide-y divide-border">
             {senders.map((sender) => {
               const policy = senderPolicy(policies, sender);
@@ -229,11 +229,6 @@ export function ExternalConversationSettings({
             })}
           </div>
         </div>
-      ) : null}
-      {save.error ? (
-        <p className="mt-3 text-body-sm text-destructive">
-          {errorText(save.error, t`Could not save`)}
-        </p>
       ) : null}
       <div className="mt-6 flex min-h-10 items-center gap-3">
         <Button

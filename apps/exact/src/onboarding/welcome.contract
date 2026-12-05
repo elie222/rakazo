@@ -5,7 +5,10 @@ use ModelsData from "../models/shapes.contract"
 use Welcome, SurveyChoices from "./shapes.contract"
 use LinkRow from "../models/models.contract"
 use ConnectionBody from "../models/connection.contract"
-use SettingsPage, SettingsSection, SettingsRow, SettingsError from "../ui/settings.contract"
+use BillingSummary from "../billing/shapes.contract"
+use CreditChoice, CreditStep from "./credits.contract"
+use PlanStep from "./plan.contract"
+use SettingsPage, SettingsSection, SettingsError, ActionRow from "../ui/settings.contract"
 use PrimaryButton, TextButton from "../ui/buttons.contract"
 
 component WelcomeScreen
@@ -13,6 +16,13 @@ component WelcomeScreen
     entry: Entry
     welcome: Welcome
     modelsRevision: number
+    spaceId: string
+    billingEnabled: bool
+    needsPlan: bool
+    plan: BillingSummary
+    waitingForPlan: bool
+    planReadFailed: bool
+    retryPlan: action
     go: action
     // The survey was answered or skipped, so what is still asked is read again.
     answered: action
@@ -29,8 +39,22 @@ component WelcomeScreen
           margin="16px 16px 0" testId="welcome-title"
         if welcome.survey
           SignupSurvey(answered=answered, signOut=signOut)
+        else if planReadFailed
+          SettingsPage(inset=16, testId="welcome-plan-unavailable")
+            SettingsSection(title="")
+              ActionRow(label="Retry loading plan", destructive=false, busy=false, first=true,
+                press=retryPlan, testId="welcome-plan-retry")
+            row justify-content="center"
+              TextButton(label="Sign out", enabled=true, press=signOut, testId="welcome-sign-out")
+        else if needsPlan
+          column flex=1 min-height=0
+            PlanStep(plan=plan, changed=modelsChanged, signOut=signOut)
+        else if waitingForPlan
+          row justify-content="center" padding="12px 0"
+            progress aria-label="Loading plan"
         else
-          ModelStep(revision=modelsRevision, native=(page.platform == "ios"), go=go, changed=modelsChanged,
+          ModelStep(revision=modelsRevision, spaceId=spaceId, billingEnabled=billingEnabled,
+            native=(page.platform == "ios"), go=go, changed=modelsChanged,
             signOut=signOut)
 
 component SignupSurvey
@@ -60,18 +84,22 @@ component SignupSurvey
       answered()
   view
     SettingsPage(inset=16, testId="signup-survey")
-      SettingsSection(title="")
-        SettingsRow(label="How will you use Rakazo?", first=true)
-          select value=use change=pickUse aria-label="How will you use Rakazo?" min-width=0 testId="survey-use"
-            option "" value=""
-            for c in choices.uses key=c.key
+      // Each question is labelled above its own control, and a dropdown says to choose until it has an answer.
+      SettingsSection(title="How will you use Rakazo?")
+        select value=use change=pickUse aria-label="How will you use Rakazo?" min-height="row.default"
+          padding="0 16px" border="none" outline="none" background-color="transparent" color="foreground"
+          testId="survey-use"
+          option "Choose" value=""
+          for c in choices.uses key=c.key
+            option c.title value=c.key
+      if choices.teamFor.includes(use)
+        SettingsSection(title="How big is your team?")
+          select value=teamSize change=pickTeam aria-label="How big is your team?" min-height="row.default"
+            padding="0 16px" border="none" outline="none" background-color="transparent" color="foreground"
+            testId="survey-team"
+            option "Choose" value=""
+            for c in choices.teamSizes key=c.key
               option c.title value=c.key
-        if choices.teamFor.includes(use)
-          SettingsRow(label="How big is your team?", first=false)
-            select value=teamSize change=pickTeam aria-label="How big is your team?" min-width=0 testId="survey-team"
-              option "" value=""
-              for c in choices.teamSizes key=c.key
-                option c.title value=c.key
       SettingsSection(title="How did you hear about us?")
         input value=source input=editSource aria-label="How did you hear about us?" maxlength=500
           min-height="row.default" padding="0 16px" border="none" outline="none" background-color="transparent"
@@ -91,16 +119,23 @@ component SignupSurvey
 component ModelStep
   props
     revision: number
+    spaceId: string
+    billingEnabled: bool
     native: bool
     go: action
     changed: action
     signOut: action
-  resource data = models(true) with revision as shape ModelsData else empty()
+  resource data = models(true, "", "") with revision as shape ModelsData else empty()
   state provider = ""
+  state creditPlan: option<BillingSummary> = none
+  derive activePlan = match creditPlan { case some(p) => p.spaceId == spaceId and billingEnabled ? some(p) : none, case none => none }
   action choose(key: string)
     provider = key
   action backToList
     provider = ""
+    creditPlan = none
+  action chooseCredits(plan: BillingSummary)
+    creditPlan = some(plan)
   action retry
     refresh data
   view
@@ -109,16 +144,23 @@ component ModelStep
         ConnectionBody(routed=false, inset=16, providerKey=provider, credentialId="", native=native, go=go,
           changed=changed, done=backToList)
     else
-      SettingsPage(inset=16, testId="welcome-model")
-        if failed(data) and not data.loaded
-          text "Can’t load models." color="muted-foreground" text-align="center" testId="welcome-model-error"
-          PrimaryButton(label="Retry", enabled=(not pending(data)), press=retry, testId="welcome-model-retry")
-        else if not data.loaded
-          row justify-content="center" padding="48px 0"
-            progress aria-label="Loading"
-        else
-          SettingsSection(title="Connect a model")
-            for p, i in data.providers key=p.key
-              LinkRow(title=p.title, detail="", first=(i == 0), press=choose(p.key), testId=`welcome-connect-${p.key}`)
-        row justify-content="center"
-          TextButton(label="Sign out", enabled=true, press=signOut, testId="welcome-sign-out")
+      match activePlan
+        case some(plan)
+          CreditStep(plan=plan, changed=changed, back=backToList, signOut=signOut)
+        case none
+          SettingsPage(inset=16, testId="welcome-model")
+            SettingsSection(title="Connect a model")
+              if failed(data) and not data.loaded
+                ActionRow(label="Retry loading models", destructive=false, busy=pending(data), first=true,
+                  press=retry, testId="welcome-model-retry")
+              else if not data.loaded
+                row justify-content="center" padding="12px 0"
+                  progress aria-label="Loading models"
+              else
+                for p, i in data.providers key=p.key
+                  LinkRow(title=p.title, detail="", first=(i == 0), press=choose(p.key), testId=`welcome-connect-${p.key}`)
+              if billingEnabled and spaceId != ""
+                CreditChoice(spaceId=spaceId, revision=revision, first=(data.loaded and data.providers.length == 0),
+                  choose=chooseCredits)
+            row justify-content="center"
+              TextButton(label="Sign out", enabled=true, press=signOut, testId="welcome-sign-out")

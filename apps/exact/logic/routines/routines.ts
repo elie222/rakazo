@@ -8,6 +8,7 @@ import {
   cronFromPreset,
   cronIntervalAmounts,
   defaultCronPreset,
+  isOneShotRoutineCrons,
   ROUTINE_DEFAULT_NAME,
   ROUTINE_DEFAULT_PROMPT,
   ROUTINE_NAME_MAX_LENGTH,
@@ -19,12 +20,17 @@ import {
   routineDraftEndsAt,
   routineEndUpdate,
   routineEventTriggered,
+  routineNeedsOneShotArm,
   routineScheduleUsesTime,
+  routineWatchNarrowable,
   wallClock,
+  zonedDateTime,
 } from "@rakazo/core/routine-presets";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { Refusal, reply, rpc } from "../api/client.ts";
 import { openedRoutines, routineEdit, routineRow } from "./routine-edit.ts";
+import { routineEventFiltersFromDraft } from "./routine-event-filters.ts";
+import { mcpWatchInput } from "./routine-mcp-events.ts";
 
 type Draft = Result<"routineEdit">["draft"];
 type ScheduleDraft = Draft["schedules"][number];
@@ -110,6 +116,7 @@ const WATCH_KINDS = [
   { value: "http", label: "An HTTPS endpoint" },
   { value: "command", label: "A command's output" },
   { value: "tool", label: "An integration tool" },
+  { value: "mcp", label: "An MCP event" },
 ] as const;
 
 function lines(text: string, separator: string): string[] {
@@ -143,13 +150,12 @@ function toolArgs(text: string): Record<string, unknown> {
 
 /** The change trigger as the api takes it, or a refusal naming what is missing. */
 function watchInput(watch: Draft["watch"], saved: RoutineWatch | null): RoutineWatch {
-  // An MCP event is set up on the web; it is kept as saved.
-  if (watch.kind === "mcp" && saved) return saved;
   const every = Math.round(Number(watch.every) || ROUTINE_WATCH_DEFAULT_MINUTES);
   const base = {
     everyMinutes: Math.min(1440, Math.max(ROUTINE_WATCH_MIN_MINUTES, every)),
     loud: watch.loud,
   };
+  if (watch.kind === "mcp") return mcpWatchInput(watch, base.everyMinutes, saved);
   const fields = lines(watch.track, ",");
   const track = fields.length ? { track: fields } : {};
   if (watch.kind === "files") {
@@ -183,10 +189,17 @@ function updateInput(
   draft: Draft,
   crons: string[],
   watch: RoutineWatch | null,
+  scheduling: boolean,
 ): RpcInput<"routines/update"> {
   const name = draft.name.trim() || ROUTINE_DEFAULT_NAME;
   const prompt = draft.prompt.trim() || ROUTINE_DEFAULT_PROMPT;
   const repeats = routineCanEnd(crons, watch !== null, eventTriggered(draft));
+  const needsRunTime = routineNeedsOneShotArm(routine, crons);
+  if (scheduling && needsRunTime && !draft.runAtLocal) throw new Refusal("Choose a run time.");
+  const armOneShot = draft.runAtLocal !== "" && needsRunTime;
+  const runAt = armOneShot ? zonedDateTime(draft.runAtLocal, routine.timezone) : null;
+  if (armOneShot && (!runAt || runAt.getTime() <= Date.now()))
+    throw new Refusal("Run time must be in the future.");
   const model = routineModel(draft);
   const email = draft.email === "owner" || draft.email === "domain" ? draft.email : null;
   return {
@@ -195,7 +208,11 @@ function updateInput(
     prompt,
     crons,
     // On or off only when this save changes it, so a stale draft cannot undo a change made elsewhere.
-    ...(draft.active !== routine.active ? { active: draft.active } : {}),
+    ...(runAt
+      ? { runAt: runAt.toISOString(), active: true }
+      : draft.active !== routine.active
+        ? { active: draft.active }
+        : {}),
     webhookEnabled: draft.webhook,
     githubEnabled: draft.github,
     messageProvider: draft.message || null,
@@ -223,17 +240,23 @@ export const routineSources: Pick<
   | "routines"
   | "routineTimezone"
   | "routineScheduleOptions"
-  | "routineCanEnd"
+  | "routineTiming"
   | "routineEdit"
   | "saveRoutine"
   | "setRoutineActive"
   | "removeRoutine"
   | "runRoutine"
+  | "stopRoutineRun"
 > = {
   routines: async ([botId], store) => {
-    const routines = await rpc(store, "routines/list", { botId });
+    const routines = await rpc(store, "routines/list", { botId, includeActiveRuns: true });
     return routines.map(routineRow);
   },
+
+  stopRoutineRun: ([botId, routineId, runId], store) =>
+    reply(async () => {
+      await rpc(store, "routines/stopRun", { botId, routineId, runId });
+    }),
 
   routineEdit,
 
@@ -270,10 +293,21 @@ export const routineSources: Pick<
   },
 
   // Whether the draft repeats, so an end date applies: not a sole @once, nor an outside event.
-  routineCanEnd: ([draft]) =>
-    routineCanEnd(draftCrons(draft.schedules), draft.watch.on, eventTriggered(draft)),
+  routineTiming: ([draft, needsRunTime]) => {
+    const crons = draftCrons(draft.schedules);
+    return {
+      canNarrowWatch:
+        draft.watch.on &&
+        routineWatchNarrowable({
+          kind: draft.watch.kind,
+          track: lines(draft.watch.track, ","),
+        }),
+      canEnd: routineCanEnd(crons, draft.watch.on, eventTriggered(draft)),
+      needsRunTime: needsRunTime && isOneShotRoutineCrons(crons),
+    };
+  },
 
-  saveRoutine: ([botId, routineId, draft, timezone], store) =>
+  saveRoutine: ([botId, routineId, draft, timezone, scheduling], store) =>
     reply(async () => {
       if (
         draft.schedules.some((schedule) => schedule.freq === "Advanced" && !schedule.cron.trim())
@@ -287,11 +321,16 @@ export const routineSources: Pick<
       if (!crons.length && !watch && !eventTriggered(draft)) {
         throw new Refusal("Add a trigger to run this routine.");
       }
+      const conditions = routineEventFiltersFromDraft(draft, watch);
+      const update = opened ? updateInput(opened, draft, crons, watch, scheduling) : null;
       if ((draft.webhook || draft.github) && !(opened?.webhookEnabled || opened?.githubEnabled)) {
         await rpc(store, "bots/ensureWebhookSecret", { botId });
       }
-      if (opened) {
-        await rpc(store, "routines/update", updateInput(opened, draft, crons, watch));
+      if (update) {
+        await rpc(store, "routines/update", {
+          ...update,
+          ...(conditions.edited ? { eventFilters: conditions.filters } : {}),
+        });
         return;
       }
       const zone = draft.timezone || timezone;
@@ -308,6 +347,7 @@ export const routineSources: Pick<
         messageProvider: draft.message || null,
         emailSenders: draft.email === "owner" || draft.email === "domain" ? draft.email : null,
         watch,
+        ...(Object.keys(conditions.filters).length ? { eventFilters: conditions.filters } : {}),
         inChat: draft.inChat,
         endsAt: routineDraftEndsAt(
           draft.endsOn,

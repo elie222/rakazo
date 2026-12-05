@@ -2,7 +2,8 @@ import { DEFAULT_MODEL_CONTEXT_WINDOW } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resolveRuntimeModel } from "../pi-runtime-models.js";
+import { REASONING_MODEL_MAX_TOKENS } from "../pi-runtime-limits.js";
+import { cardOutputCeiling, resolveRuntimeModel } from "../pi-runtime-models.js";
 import { CodexCatalogCache } from "./pi-codex-catalog.js";
 import { liveModelCatalogEnabled } from "./pi-live-cache.js";
 import {
@@ -139,15 +140,34 @@ describe("live catalog merge and execution", () => {
     expect(scripted).toMatchObject({
       id: "vendor/future-chat",
       reasoning: true,
-      contextWindow: 16_384,
+      contextWindow: DEFAULT_MODEL_CONTEXT_WINDOW,
+      maxTokens: REASONING_MODEL_MAX_TOKENS,
     });
   });
-  it("gives a live-only model the default window instead of an unrelated sibling's", () => {
+  it("gives a live-only model the default window and bounded output cap instead of an unrelated sibling's", () => {
     const unrelated = resolveRuntimeModel({ provider: "openrouter", id: "vendor/new-chat:free" });
+    expect(unrelated.hasCardCeiling).toBe(false);
     expect(unrelated.model?.contextWindow).toBe(DEFAULT_MODEL_CONTEXT_WINDOW);
-    const sibling = resolveRuntimeModel({ provider: "openai", id: "gpt-4o" }).model!;
-    const dated = resolveRuntimeModel({ provider: "openai", id: "gpt-4o-2099-01-01" }).model;
-    expect(dated?.contextWindow).toBe(sibling.contextWindow);
+    expect(unrelated.model?.maxTokens).toBeLessThanOrEqual(REASONING_MODEL_MAX_TOKENS);
+    expect(unrelated.model?.maxTokens).toBeLessThan(unrelated.model!.contextWindow);
+    expect(cardOutputCeiling(unrelated.model!, unrelated.hasCardCeiling)).toBeUndefined();
+    const preset = resolveRuntimeModel({
+      provider: "openrouter",
+      id: "@preset/deepseek-v4-1-flash-fp8",
+    });
+    expect(preset.hasCardCeiling).toBe(false);
+    expect(preset.model?.contextWindow).toBe(DEFAULT_MODEL_CONTEXT_WINDOW);
+    expect(preset.model?.maxTokens).toBeLessThanOrEqual(REASONING_MODEL_MAX_TOKENS);
+    expect(cardOutputCeiling(preset.model!, preset.hasCardCeiling)).toBeUndefined();
+    const listedSibling = resolveRuntimeModel({ provider: "openai", id: "gpt-4o" });
+    const sibling = listedSibling.model!;
+    expect(listedSibling.hasCardCeiling).toBe(true);
+    expect(cardOutputCeiling(sibling, listedSibling.hasCardCeiling)).toBe(sibling.maxTokens);
+    const dated = resolveRuntimeModel({ provider: "openai", id: "gpt-4o-2099-01-01" });
+    expect(dated.hasCardCeiling).toBe(true);
+    expect(dated.model?.contextWindow).toBe(sibling.contextWindow);
+    expect(dated.model?.maxTokens).toBe(sibling.maxTokens);
+    expect(cardOutputCeiling(dated.model!, dated.hasCardCeiling)).toBe(sibling.maxTokens);
   });
   it("keeps bundled metadata, hides retired models, preserves saved models and appends runnable additions", () => {
     const retired = ids[0]!;
@@ -186,6 +206,34 @@ describe("live catalog merge and execution", () => {
     expect(merged.filter((entry) => entry.provider !== provider)).toEqual(
       base.filter((entry) => entry.provider !== provider),
     );
+  });
+  it("retains a configured OpenRouter PI_DEFAULT_MODEL preset absent from the live list", async () => {
+    vi.stubEnv("PI_DEFAULT_PROVIDER", "openrouter");
+    vi.stubEnv("PI_DEFAULT_MODEL", "@preset/deepseek-v4-1-flash-fp8");
+    vi.resetModules();
+    const [{ listPiCatalog: freshCatalog }, { applyProviderLiveCatalog: freshApply }] =
+      await Promise.all([import("./pi-models.js"), import("./pi-live-catalog.js")]);
+    const configured = freshCatalog();
+    const orIds = configured
+      .filter((entry) => entry.provider === "openrouter" && entry.catalogProbe)
+      .map((entry) => entry.id);
+    const merged = freshApply(
+      configured,
+      {
+        byProvider: { openrouter: "api_key" },
+        byModel: {},
+        secretIdByProvider: { openrouter: "secret-or" },
+      },
+      new Map([["secret-or", orIds]]),
+    );
+    const preset = merged.find(
+      (entry) => entry.provider === "openrouter" && entry.id === "@preset/deepseek-v4-1-flash-fp8",
+    );
+    expect(preset).toMatchObject({
+      live: true,
+      contextWindow: DEFAULT_MODEL_CONTEXT_WINDOW,
+    });
+    expect(preset?.maxTokens).toBeUndefined();
   });
   it("does not retire or add through a disconnected per-model override", () => {
     const scoped = {

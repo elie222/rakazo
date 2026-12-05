@@ -33,6 +33,7 @@ beforeEach(() => {
 afterEach(() => {
   host.remove();
   document.documentElement.removeAttribute("data-reply");
+  document.documentElement.removeAttribute("data-confirm-actions");
   vi.restoreAllMocks();
 });
 
@@ -89,6 +90,24 @@ describe("controls", () => {
     ]);
     expect(replyText("x".repeat(300))).toHaveLength(300);
     expect(replyText("   ")).toBeUndefined();
+  });
+
+  it("waits for an Exact confirmation and reads the frame bridge's string reply", async () => {
+    vi.useFakeTimers();
+    document.documentElement.setAttribute("data-confirm-actions", "");
+    try {
+      const result = copyText("A useful note");
+      const [request] = posted as { id: string }[];
+      vi.advanceTimersByTime(3000);
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: JSON.stringify({ type: "rakazo-page:copied", id: request!.id, ok: true }),
+        }),
+      );
+      await expect(result).resolves.toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("copies through the host, never the page's own clipboard, and shows the text when it cannot", async () => {

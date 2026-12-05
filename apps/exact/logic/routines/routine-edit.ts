@@ -1,4 +1,4 @@
-import type { Routine } from "@rakazo/contracts";
+import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
 import { modelOptionKey } from "@rakazo/core/model-providers";
 import type { CronUnit } from "@rakazo/core/routine-presets";
 import {
@@ -12,10 +12,12 @@ import {
   ROUTINE_SCHEDULE_TIMES,
   ROUTINE_WATCH_DEFAULT_MINUTES,
   routineCopy,
+  routineNeedsOneShotArm,
   routineScheduleUsesTime,
 } from "@rakazo/core/routine-presets";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { rpc } from "../api/client.ts";
+import { eventFilterLabel, routineConditionDraft } from "./routine-event-filters.ts";
 
 type Edit = Result<"routineEdit">;
 type Draft = Edit["draft"];
@@ -27,15 +29,19 @@ export const openedRoutines = new Map<string, Routine>();
 function summary(routine: Routine): string {
   if (!routine.active) return "Paused";
   const parts = routine.crons.map((cron) => formatCron(cron));
-  if (routine.watch) parts.push("When something changes");
+  const event = (label: string, trigger: RoutineEventTrigger) => {
+    const condition = eventFilterLabel(trigger, routine.eventFilters?.[trigger]);
+    return condition ? `${label} (${condition})` : label;
+  };
+  if (routine.watch) parts.push(event("When something changes", "watch"));
   if (routine.endsAt)
     parts.push(`until ${formatRoutineEnd(routine.endsAt, routine.timezone, "en")}`);
-  if (routine.messageProvider === "slack") parts.push("Slack message");
-  else if (routine.messageProvider === "teams") parts.push("Teams message");
-  else if (routine.messageProvider) parts.push("Message event");
-  if (routine.emailSenders) parts.push("Email");
-  if (routine.webhookEnabled) parts.push("When a webhook fires");
-  if (routine.githubEnabled) parts.push("Git event");
+  if (routine.messageProvider === "slack") parts.push(event("Slack message", "chat"));
+  else if (routine.messageProvider === "teams") parts.push(event("Teams message", "chat"));
+  else if (routine.messageProvider) parts.push(event("Message event", "chat"));
+  if (routine.emailSenders) parts.push(event("Email", "email"));
+  if (routine.webhookEnabled) parts.push(event("When a webhook fires", "webhook"));
+  if (routine.githubEnabled) parts.push(event("Git event", "git"));
   return parts.length ? parts.join(", ") : "No trigger";
 }
 
@@ -54,6 +60,7 @@ function ownerName(routine: Routine): string {
 }
 
 export function routineRow(routine: Routine): Result<"routines">[number] {
+  const needsRunTime = routineNeedsOneShotArm(routine, routine.crons);
   return {
     id: routine.id,
     name: routine.name,
@@ -61,7 +68,9 @@ export function routineRow(routine: Routine): Result<"routines">[number] {
     summary: summary(routine),
     owner: ownerName(routine),
     model: routine.modelProvider && routine.modelId ? routine.modelId : "",
-    canToggle: !finishedOneShot(routine),
+    canToggle: !finishedOneShot(routine) && (!needsRunTime || routine.editable !== false),
+    needsRunTime,
+    activeRunId: routine.activeRunId ?? "",
   };
 }
 
@@ -80,11 +89,13 @@ function watchDraft(routine: Pick<Routine, "watch"> | null): Draft["watch"] {
     command: watch?.command ?? "",
     url: watch?.url ?? "",
     tool: watch?.tool ?? "",
-    args: JSON.stringify(watch?.args ?? {}),
+    args: JSON.stringify(watch?.mcpEvent?.arguments ?? watch?.args ?? {}),
     track: (watch?.track ?? []).join(", "),
     every: String(watch?.everyMinutes ?? ROUTINE_WATCH_DEFAULT_MINUTES),
     loud: watch?.loud ?? false,
-    label: watch?.mcpEvent?.name ?? "",
+    serverId: watch?.mcpEvent?.serverId ?? "",
+    eventName: watch?.mcpEvent?.name ?? "",
+    filterEdits: [],
   };
 }
 
@@ -95,6 +106,7 @@ export function blankDraft(): Draft {
     active: true,
     schedules: [],
     endsOn: "",
+    runAtLocal: "",
     webhook: false,
     github: false,
     message: "",
@@ -104,6 +116,7 @@ export function blankDraft(): Draft {
     inChat: false,
     useComputer: false,
     watch: watchDraft(null),
+    conditions: [],
     timezone: "",
   };
 }
@@ -130,6 +143,7 @@ function draftOf(routine: Routine): Draft {
       };
     }),
     endsOn: base.endsOn,
+    runAtLocal: "",
     webhook: routine.webhookEnabled,
     github: routine.githubEnabled,
     message: routine.messageProvider ?? "",
@@ -142,6 +156,7 @@ function draftOf(routine: Routine): Draft {
     inChat: routine.inChat,
     useComputer: routine.useComputer ?? false,
     watch: watchDraft(routine),
+    conditions: routineConditionDraft(routine.eventFilters ?? {}),
     timezone: routine.timezone,
   };
 }
@@ -165,6 +180,7 @@ const blank = (missing: boolean): Edit => ({
   owner: "",
   copyable: false,
   computer: false,
+  needsRunTime: false,
   delayed: false,
   status: "",
   statusFailed: false,
@@ -192,6 +208,7 @@ export const routineEdit: Sources["routineEdit"] = async ([botId, routineId, cop
     // A one-time routine is set up from chat, so it has no copy.
     copyable: routine.editable === false && !isOneShotRoutineCrons(routine.crons),
     computer: routine.useComputer !== undefined,
+    needsRunTime: routineNeedsOneShotArm(routine, routine.crons),
     delayed: routine.active && routine.scheduleDelayed === true,
     ...watchStatus(routine),
     missing: false,

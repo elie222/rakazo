@@ -737,7 +737,13 @@ describe("recent thread files", () => {
           id: "transcript-image",
           blocks: [
             { kind: "text", text: "here it is" },
-            { kind: "image", artifactId: "image-1", name: "screenshot.png", mimeType: "image/png" },
+            {
+              kind: "image",
+              artifactId: "image-1",
+              name: "screenshot.png",
+              mimeType: "image/png",
+              skipModel: true,
+            },
             { kind: "image", artifactId: "deleted-1", name: "old.png", mimeType: "image/png" },
           ],
         },
