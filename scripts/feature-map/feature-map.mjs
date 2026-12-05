@@ -669,7 +669,7 @@ export const areas = [
           "src/spaces/spaces.contract",
         ],
         status: "partial",
-        gap: "A Space can customize its models, voice, Vault, memory provider and cloud computer size. Exporting its bots together is not here.",
+        gap: "A Space can customize its models, voice, Vault, memory provider and cloud computer size. Export its chosen bots together as one ZIP.",
       },
       {
         id: "models",
