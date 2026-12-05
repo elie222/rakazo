@@ -38,9 +38,11 @@ test "a group shows its members in the list and names each bot that answers"
   expect text "author-author:m4" == "Standup"
   expect text "message-m4" == "Agreed."
 
-test "a group shows a saved photo from its authenticated avatar URL"
-  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal"},"spaces":[{"id":"s1","name":"Personal","bots":[],"groups":[{"id":"g1","spaceId":"s1","name":"Launch team","pinned":false,"sectionId":null,"preview":"","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z","members":[{"botId":"b1","name":"Research","color":"/api/v1/bot-avatars/s1/b1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}]}]}}
+test "a group shows a saved photo while another is still pending"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal"},"spaces":[{"id":"s1","name":"Personal","bots":[],"groups":[{"id":"g1","spaceId":"s1","name":"Launch team","pinned":false,"sectionId":null,"preview":"","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z","members":[{"botId":"b1","name":"Research","color":"/api/v1/bot-avatars/s1/b1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},{"botId":"b2","name":"Standup","color":"/api/v1/bot-avatars/s1/b2/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}]}]}}
   answer fetch "https://rakazo.test/api/v1/bot-avatars/s1/b1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" with 200 header "content-type" "image/png" "avatar fixture"
+  hold fetch "https://rakazo.test/api/v1/bot-avatars/s1/b2/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" method GET
+  answer fetch "https://rakazo.test/api/v1/bot-avatars/s1/b2/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" with 404
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -48,6 +50,8 @@ test "a group shows a saved photo from its authenticated avatar URL"
   clock data
   expect tree has "faces-g1"
   expect tree has "bot-avatar-photo"
+  release fetch "https://rakazo.test/api/v1/bot-avatars/s1/b2/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" method GET
+  clock data
 
 test "changing Spaces shows the new roster while its photo is pending" on web
   hold fetch "https://rakazo.test/api/v1/bot-avatars/s2/w1/cccccccccccccccccccccccccccccccc" method GET

@@ -42,6 +42,7 @@ shape IncomingCall
 // still to be made.
 shape Inbox
   photoRevision: string
+  avatarUrls: string[]
   requestedSpace: string
   spaceId: string
   spaceName: string
@@ -56,6 +57,11 @@ shape Inbox
   lastChat: string
   firstBotDue: bool
   otherUnread: number
+
+shape RosterAvatarPhoto
+  url: string
+  sessionEpoch: number
+  src: string
 
 shape PhotoInbox
   sessionEpoch: number

@@ -26,7 +26,7 @@ import {
   rpc,
   serverBase,
 } from "../api/client.ts";
-import { forgetAvatarPhotos } from "../bots/avatar-photo.ts";
+import { forgetAvatarPhotos, renewAvatarPhotoSession } from "../bots/avatar-photo.ts";
 import { forgetArtifacts } from "../files/artifacts.ts";
 import { forgetInbox } from "../inbox/inbox.ts";
 import { forgetAuditExports } from "../organizations/activity.ts";
@@ -649,6 +649,7 @@ export const sessionSources: Pick<
         }
         pending?.signal.throwIfAborted();
         // This is the same account. Its Space, drafts and local files still belong to it.
+        renewAvatarPhotoSession(started.server, token, fresh);
         store.set(KEPT.token, fresh);
         store.set(KEPT.profile, JSON.stringify(profileOf(me)));
         continued = { ...continued, proof };
