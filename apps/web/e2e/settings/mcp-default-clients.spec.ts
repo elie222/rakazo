@@ -26,6 +26,12 @@ test("an admin adds an OAuth client every user's MCP servers can sign in with", 
   await page.route("**/rpc/bootstrap", asAdmin);
   let saved: McpDefaultOAuthClients = { clients: [], fromEnvironment: true };
   const saves: unknown[] = [];
+  // The page's other block reads as an admin too; with nothing to set it shows nothing.
+  await page.route(/\/rpc\/models\/deployment\/get(\?|$)/, (route) =>
+    route.fulfill({
+      json: { json: { provider: null, modelId: null, keySaved: false, providers: [] } },
+    }),
+  );
   await page.route(/\/rpc\/mcp\/defaultClients\/get(\?|$)/, (route) =>
     route.fulfill({ json: { json: saved } }),
   );
