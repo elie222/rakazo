@@ -198,7 +198,13 @@ export function accountRequest(
 export async function serverRequest(
   store: Store,
   path: string,
-  init: { method: "GET" | "POST" | "DELETE"; body?: unknown; exactBodyTo?: string },
+  init: {
+    method: "GET" | "POST" | "DELETE";
+    body?: unknown;
+    exactBodyFrom?: string;
+    exactBodyTo?: string;
+    redirect?: RequestRedirect;
+  },
   options: RequestOptions = {},
 ): Promise<Response> {
   try {
@@ -206,7 +212,9 @@ export async function serverRequest(
       method: init.method,
       headers: requestHeaders(store, options),
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      ...(init.exactBodyFrom ? { exactBodyFrom: init.exactBodyFrom } : {}),
       ...(init.exactBodyTo ? { exactBodyTo: init.exactBodyTo } : {}),
+      ...(init.redirect ? { redirect: init.redirect } : {}),
       ...(options.maxResponseBytes === undefined
         ? {}
         : { exactIndependentHttp: { maxResponseBytes: options.maxResponseBytes } }),

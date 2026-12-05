@@ -12,8 +12,10 @@ import {
   rethrowBake,
   rpc,
   serverBase,
+  serverRequest,
 } from "../api/client.ts";
 import { capabilities, forgetSession } from "../auth/session.ts";
+import { withUploadFile } from "../thread/attachments.ts";
 import { callRecordIdsForOwner, removeCallRecord } from "../thread/call-records.ts";
 import { withCallLifecycle } from "../thread/voice-call.ts";
 
@@ -75,6 +77,7 @@ export const accountSources: Pick<
   Sources,
   | "accountSecurity"
   | "accountDataPage"
+  | "importAccountBackup"
   | "changePassword"
   | "passkeys"
   | "renamePasskey"
@@ -110,6 +113,44 @@ export const accountSources: Pick<
     });
     return { url, error };
   },
+
+  importAccountBackup: ([file], store, storage) =>
+    reply(async () => {
+      const base = serverBase(store);
+      const token = store.get(KEPT.token);
+      const current = () => token === store.get(KEPT.token) && base === serverBase(store);
+      if (!token) throw new Refusal("Sign in to import a backup.");
+      await withUploadFile(
+        storage,
+        "zip",
+        (staged) => storage.fs.copyFile(file, staged),
+        async (staged) => {
+          if (!current()) throw new Refusal("The account changed. Choose the backup again.");
+          const response = await serverRequest(
+            store,
+            "/api/account/import",
+            { method: "POST", exactBodyFrom: staged, redirect: "error" },
+            {
+              base,
+              token,
+              space: null,
+              timeout: 300_000,
+              headers: { "content-type": "application/zip" },
+            },
+          );
+          if (!response.ok) {
+            const json = response.headers.get("content-type")?.startsWith("application/json")
+              ? ((await response.json()) as { error?: unknown })
+              : null;
+            throw new Refusal(
+              typeof json?.error === "string" && json.error
+                ? json.error
+                : "Could not import the backup.",
+            );
+          }
+        },
+      );
+    }),
 
   changePassword: ([currentPassword, newPassword, confirmation], store) =>
     reply(async () => {

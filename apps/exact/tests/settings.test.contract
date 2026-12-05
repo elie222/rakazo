@@ -47,6 +47,21 @@ test "settings rename the account, and say why when the server refuses" on web, 
   expect text "account-name" == "Ada Lovelace"
   expect disabled "account-save"
 
+test "Account imports a picked Rakazo backup as a ZIP"
+  answer fetch "https://rakazo.test/api/account/import" method POST with 200 {"spaces":[{"id":"restored","name":"Saved Space"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  tap "account-import"
+  pick "account-import-file" "../fixtures/account-backup.zip"
+  clock data
+  expect text "account-import-done" == "Imported"
+
 test "the settings dialog grows with the window up to the web's size" on web
   size 1600x1000
   type "server" "rakazo.test"
