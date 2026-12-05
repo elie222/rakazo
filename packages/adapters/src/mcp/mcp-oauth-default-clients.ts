@@ -1,6 +1,7 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
 import { parseMcpOAuthAuthorizationParams } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 
 const ENV_NAME = "MCP_OAUTH_DEFAULT_CLIENTS";
@@ -219,10 +220,19 @@ export class McpOAuthDefaultClientSettings implements McpOAuthDefaultClientSourc
       select: { ciphertext: true },
     });
     if (!row) return undefined;
-    const clients = parseMcpOAuthDefaultClients(
-      await this.store.load(row.ciphertext, MCP_OAUTH_DEFAULT_CLIENTS_RECORD),
-      "Saved default clients",
-    );
+    let clients: McpOAuthDefaultClients = {};
+    try {
+      clients = parseMcpOAuthDefaultClients(
+        await this.store.load(row.ciphertext, MCP_OAUTH_DEFAULT_CLIENTS_RECORD),
+        "Saved default clients",
+      );
+    } catch (error) {
+      // Every user's servers read this, so a copy that cannot be read means no defaults rather
+      // than failing them all, and an admin can still save over it. Only the class is logged.
+      getLogger().warn("mcp_default_clients.unreadable", {
+        "error.name": error instanceof Error ? error.name : typeof error,
+      });
+    }
     this.last = clients;
     return { ciphertext: row.ciphertext, clients };
   }

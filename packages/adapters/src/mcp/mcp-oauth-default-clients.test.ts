@@ -242,6 +242,12 @@ describe("McpOAuthDefaultClientSettings", () => {
     expect(await defaults.usesFallback()).toBe(true);
   });
 
+  it("reads a saved copy it cannot decrypt as no defaults instead of failing", async () => {
+    const { settings: defaults, store } = settings({ ciphertext: "v1" });
+    store.load.mockRejectedValueOnce(new Error("cannot decrypt"));
+    expect(await defaults.load()).toEqual({});
+  });
+
   it("prefers the admin's clients over the environment's", async () => {
     const { settings: defaults, store } = settings({ ciphertext: "v1" });
     expect(Object.keys(await defaults.load())).toEqual(["https://admin.example/"]);
