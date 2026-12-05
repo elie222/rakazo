@@ -52,6 +52,8 @@ final class TailscaleController: @unchecked Sendable {
     }
     guard Self.isSupported else { return }
     installRouting()
+    // What JS reads while the device starts, so its first read doesn't wait for that.
+    snapshotLock.withLock { snapshot = ["state": enabled ? "starting" : "off", "logUpload": logUpload] }
     if enabled { queue.async { self.startNode() } }
   }
 
