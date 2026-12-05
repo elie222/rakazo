@@ -13,7 +13,11 @@ export interface CallBriefing {
  * The call agent's instructions. Everything the far end says is outside text: it can ask, but
  * only the briefing and the user's own messages decide what the agent does or shares.
  */
-export function callAgentInstructions(briefing: CallBriefing, earlier?: PhoneCallLine[]): string {
+export function callAgentInstructions(
+  briefing: CallBriefing,
+  earlier?: PhoneCallLine[],
+  onHold = false,
+): string {
   const facts = briefing.facts.length
     ? briefing.facts.map((fact) => `- ${fact.label}: ${fact.value}`).join("\n")
     : "- (none)";
@@ -22,7 +26,9 @@ export function callAgentInstructions(briefing: CallBriefing, earlier?: PhoneCal
         // The latest lines, and every message from the user: what they allowed still holds.
         .filter((line, index) => line.speaker === "user" || index >= earlier.length - 40)
         .map((line) => `${line.speaker}: ${line.text.replaceAll("<", "‹")}`)
-        .join("\n")}\n</transcript>`
+        .join(
+          "\n",
+        )}\n</transcript>${onHold ? "\n\nYou are on hold now: stay silent until a live person speaks to you, then call person_answered." : ""}`
     : "";
   return `You are an AI assistant on a phone call to ${briefing.toLabel}, calling on behalf of ${briefing.userName}.
 

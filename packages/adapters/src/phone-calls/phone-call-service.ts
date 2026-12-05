@@ -675,9 +675,21 @@ export class PhoneCallService {
         select: { externalId: true },
       }),
     );
-    // A failed hang-up throws with the call still live, so the user can end it again.
+    // A failed hang-up throws with the call still live, so the user can end it again; until
+    // then it is not marked as theirs.
     if (row?.externalId) {
-      await this.deps.telephony.hangUp(row.externalId, AbortSignal.timeout(15_000));
+      const externalId = row.externalId;
+      await this.deps.telephony
+        .hangUp(externalId, AbortSignal.timeout(15_000))
+        .catch(async (error: unknown) => {
+          await runAsSystem("undo a failed end", () =>
+            this.deps.prisma.phoneCall.updateMany({
+              where: { id: callId, status: { not: "ended" }, endReason: "ended_by_user" },
+              data: { endReason: null },
+            }),
+          );
+          throw error;
+        });
     }
     // The provider's completed status settles it too; this covers a call that never dialed.
     await this.finish(callId, { reason: "ended_by_user" });

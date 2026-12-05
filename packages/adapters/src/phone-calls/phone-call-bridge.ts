@@ -274,10 +274,12 @@ export class PhoneCallBridge {
       this.deps.prisma.user.findUnique({ where: { id: call.userId }, select: { name: true } }),
     );
     const userName = owner?.name?.trim() || "the person I work for";
-    const earlier = readPhoneCallLines(call);
+    const transcript = readPhoneCallLines(call);
+    // Only a call someone has spoken on is resuming; messages sent while it rang are delivered.
+    const earlier = transcript.some((line) => line.speaker !== "user") ? transcript : [];
     const startedAt = (call.connectedAt ?? call.createdAt).getTime();
     const atMs = () => Math.max(0, Date.now() - startedAt);
-    let onHold = false;
+    let onHold = call.status === "on_hold";
     let ended = false;
     let deliveredUserLines = earlier.filter((line) => line.speaker === "user").length;
     let handingOver = false;
@@ -397,6 +399,7 @@ export class PhoneCallBridge {
               language: call.language ?? undefined,
             },
             earlier,
+            onHold,
           ),
           tools: CALL_AGENT_TOOLS,
           language: call.language ?? undefined,
@@ -454,6 +457,8 @@ export class PhoneCallBridge {
       void deliverUserLines();
     });
     await deliverUserLines();
+    // A missed signal must not lose the user's reply for the rest of the call.
+    const sweep = setInterval(() => void deliverUserLines(), PHONE_CALL_LEASE_MS / 2);
 
     const warnAt = call.maxSeconds * 1000 - 60_000 - atMs();
     const warning =
@@ -479,6 +484,7 @@ export class PhoneCallBridge {
     } finally {
       listen(undefined);
       if (warning) clearTimeout(warning);
+      clearInterval(sweep);
       this.live.delete(call.id);
       await bestEffort("stop listening for call messages", unsubscribe?.());
       await Promise.allSettled(toolCalls);
