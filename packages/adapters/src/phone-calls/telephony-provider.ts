@@ -5,19 +5,19 @@ import { PhoneCallService } from "./phone-call-service.js";
 
 /**
  * The deployment's phone call service, or undefined when telephony is not configured. The
- * provider reaches it at the public ingress origin when one is set, otherwise at API_URL.
+ * provider reaches it at `publicOrigin` when given, else the public ingress origin or API_URL.
  */
 export async function configuredPhoneCalls(
   deps: Omit<
     PhoneCallServiceDeps,
     "telephony" | "providerId" | "limits" | "spaceIds" | "publicOrigin"
-  >,
+  > & { publicOrigin?: string },
   source = process.env,
 ): Promise<PhoneCallService | undefined> {
   const telephony = await configuredTelephony(source);
   if (!telephony) return undefined;
   const { id, capabilities } = telephony.describe();
-  const publicOrigin = inboundOrigin(source) ?? source.API_URL?.trim();
+  const publicOrigin = deps.publicOrigin ?? inboundOrigin(source) ?? source.API_URL?.trim();
   if (!publicOrigin || (!capabilities.offline && new URL(publicOrigin).protocol !== "https:")) {
     throw new Error("Phone calls need API_URL or the public ingress at an HTTPS address");
   }

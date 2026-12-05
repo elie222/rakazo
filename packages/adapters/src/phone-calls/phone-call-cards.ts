@@ -73,9 +73,13 @@ export async function updatePhoneCallCard(
   return result.next;
 }
 
+/** Room only the user's messages may use, so a long call can still hear from them. */
+const USER_RESERVED_LINES = 50;
+
 /**
  * Appends lines to the call's transcript, keeping at most PHONE_CALL_MAX_LINES. Returns its
- * length and how many of the lines fit. The transcript is sealed content, so it is read and written whole under the row lock.
+ * length and how many of the lines fit. The transcript is sealed content, so it is read and
+ * written whole under the row lock.
  */
 export async function appendPhoneCallLines(
   tx: Prisma.TransactionClient,
@@ -89,7 +93,11 @@ export async function appendPhoneCallLines(
   });
   if (!call) return { length: 0, added: 0 };
   const current = readPhoneCallLines(call);
-  const next = [...current, ...lines].slice(0, Math.max(PHONE_CALL_MAX_LINES, current.length));
+  const next = [...current];
+  for (const line of lines) {
+    const room = PHONE_CALL_MAX_LINES - (line.speaker === "user" ? 0 : USER_RESERVED_LINES);
+    if (next.length < room) next.push(line);
+  }
   const added = next.length - current.length;
   if (added) await tx.phoneCall.update({ where: { id: callId }, data: { transcript: next } });
   return { length: next.length, added };

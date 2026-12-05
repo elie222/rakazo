@@ -90,7 +90,7 @@ export function openOpenAIRealtimeSession(
     instruct: (text) => {
       send({
         type: "conversation.item.create",
-        item: { type: "message", role: "user", content: [{ type: "input_text", text }] },
+        item: { type: "message", role: "system", content: [{ type: "input_text", text }] },
       });
       send({ type: "response.create" });
     },

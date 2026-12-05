@@ -18,6 +18,7 @@ import { twilioMediaCodec } from "./twilio-wire-format.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
 const STREAM = "MZ-test";
+const GREETING = "aGVsbG8=";
 
 /** The provider's end of a media socket. */
 class FakeSocket extends EventEmitter {
@@ -101,14 +102,14 @@ postgres("phone call bridge (PostgreSQL)", () => {
         event: "start",
         start: { streamSid: STREAM, callSid: externalId, customParameters: { callId, token } },
       });
-    /** Starts the stream and waits until the call agent is on the line. */
+    /**
+     * Starts the stream and waits until the call agent hears the far end's greeting, which
+     * arrives while it is still connecting.
+     */
     async function started() {
       start();
-      await vi.waitFor(() => {
-        expect(sessions).toHaveLength(1);
-        // The bridge listens for media once it is carrying the call.
-        expect(socket.listenerCount("message")).toBe(1);
-      });
+      socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
+      await vi.waitFor(() => expect(sessions[0]?.audio).toEqual([GREETING]));
       return sessions[0]!;
     }
     return {
@@ -135,13 +136,15 @@ postgres("phone call bridge (PostgreSQL)", () => {
   });
 
   it("carries audio both ways until the stream stops", async () => {
-    const { bridge, socket, started } = await connect();
+    const { bridge, socket, started, callId } = await connect();
     const session = await started();
     expect(session.request.instructions).toContain("Corner Bistro");
 
     socket.receive({ event: "media", media: { payload: "cGFydHk=", track: "inbound" } });
     session.emit({ type: "audio", payload: "YWdlbnQ=" });
-    expect(session.audio).toEqual(["cGFydHk="]);
+    expect(session.audio).toEqual([GREETING, "cGFydHk="]);
+    // The stream starts once the far end answers, whichever status arrived first.
+    expect((await db.row(callId)).status).toBe("connected");
     expect(socket.sent).toContain(twilioMediaCodec.audio(STREAM, "YWdlbnQ="));
 
     socket.receive({ event: "stop" });
@@ -220,7 +223,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
     const { run, bridge, calls, callId, socket, started } = await connect();
     const session = await started();
 
-    await calls.say(run.userId, callId, "Ask for a window seat");
+    await calls.say(run, callId, "Ask for a window seat");
     await vi.waitFor(() =>
       expect(session.instructions).toEqual([`From ${CALLER_NAME}: Ask for a window seat`]),
     );

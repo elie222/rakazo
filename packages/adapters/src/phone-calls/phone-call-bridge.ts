@@ -18,6 +18,7 @@ import type { WebSocket } from "ws";
 import { WebSocketServer } from "ws";
 import {
   CALL_AGENT_TIME_WARNING,
+  CALL_AGENT_TOOL_REPLIES,
   callAgentInstructions,
   callAgentUserMessage,
 } from "./call-agent.prompt.js";
@@ -49,9 +50,15 @@ export interface PhoneCallBridgeDeps {
 }
 
 const START_TIMEOUT_MS = 10_000;
+/** Media that arrives while the call agent starts, about ten seconds of it, is kept for it. */
+const EARLY_EVENTS = 500;
 const TAKE_LEASE_ATTEMPTS = 10;
 /** Lets the call agent's goodbye play out before the line drops. */
 const GOODBYE_MS = 2_500;
+
+type MediaListener = (event: PhoneMediaEvent) => void;
+/** Starts or stops handing the socket's media events to `listener`; held ones go first. */
+type ListenMedia = (listener: MediaListener | undefined) => void;
 
 type LoadedCall = {
   id: string;
@@ -104,31 +111,59 @@ export class PhoneCallBridge {
     const parse = this.deps.service.telephony.media.parse.bind(this.deps.service.telephony.media);
     let started = false;
     const timer = setTimeout(() => socket.close(1008, "no start"), START_TIMEOUT_MS);
+    // The far end's first words arrive while the call agent connects, so they wait for it.
+    const early: PhoneMediaEvent[] = [];
+    let listener: MediaListener | undefined;
+    const listen: ListenMedia = (next) => {
+      listener = next;
+      if (next) for (const event of early.splice(0)) next(event);
+    };
     const onMessage = (data: unknown) => {
       const event = parse(String(data));
       if (!event) return;
-      if (started || event.type !== "start") return;
+      if (started) {
+        if (listener) listener(event);
+        else if (early.length < EARLY_EVENTS) early.push(event);
+        return;
+      }
+      if (event.type !== "start") return;
       started = true;
       clearTimeout(timer);
-      socket.off("message", onMessage);
-      const finished = this.run(socket, event).catch((error: unknown) => {
+      const finished = this.run(socket, event, listen).catch((error: unknown) => {
         getLogger().error("phone_call.bridge_failed", { error });
         socket.close(1011, "error");
       });
       this.running.add(finished);
-      void finished.finally(() => this.running.delete(finished));
+      void finished.finally(() => {
+        this.running.delete(finished);
+        socket.off("message", onMessage);
+      });
     };
     socket.on("message", onMessage);
     socket.once("close", () => clearTimeout(timer));
   }
 
-  private async run(socket: WebSocket, start: Extract<PhoneMediaEvent, { type: "start" }>) {
+  private async run(
+    socket: WebSocket,
+    start: Extract<PhoneMediaEvent, { type: "start" }>,
+    listen: ListenMedia,
+  ) {
     const callId = start.parameters.callId ?? "";
     const token = start.parameters.token ?? "";
     const call = await this.load(callId);
     if (!call || call.status === "ended" || !phoneCallTokenMatches(token, call.streamTokenHash)) {
       socket.close(1008, "unknown call");
       return;
+    }
+    // Media flows once the far end answers, which may be before the placing process has saved
+    // the provider's id or heard the answered status.
+    if (!call.externalId) {
+      call.externalId = start.callExternalId;
+      await this.deps.service.started(call.id, call.externalId);
+    }
+    if (call.status === "dialing") {
+      call.connectedAt = new Date();
+      await this.deps.service.setStatus(call, "connected", { connectedAt: call.connectedAt });
     }
     const socketClosed = new AbortController();
     socket.once("close", () => socketClosed.abort());
@@ -147,7 +182,7 @@ export class PhoneCallBridge {
                 return true;
               },
             },
-            (lease) => this.carry(socket, start.streamId, call, lease.signal),
+            (lease) => this.carry(socket, start.streamId, call, listen, lease.signal),
           ),
         {
           attempts: TAKE_LEASE_ATTEMPTS,
@@ -199,6 +234,7 @@ export class PhoneCallBridge {
     socket: WebSocket,
     streamId: string,
     call: LoadedCall,
+    listen: ListenMedia,
     signal: AbortSignal,
   ): Promise<boolean> {
     const { service } = this.deps;
@@ -258,24 +294,24 @@ export class PhoneCallBridge {
         case "press_keys": {
           const digits = typeof args.digits === "string" ? args.digits.replace(/\s/g, "") : "";
           if (!/^[0-9*#]{1,32}$/.test(digits)) {
-            reply("Only 0-9, * and # can be pressed.", false);
+            reply(CALL_AGENT_TOOL_REPLIES.badKeys, false);
             return;
           }
           send(codec.keys(streamId, digits));
           await record([{ speaker: "note", text: `Pressed ${digits}`, atMs: atMs() }]);
-          reply("Pressed.", false);
+          reply(CALL_AGENT_TOOL_REPLIES.pressed, false);
           return;
         }
         case "wait_on_hold":
           onHold = true;
           send(codec.clear(streamId));
           await bestEffort("mark a call on hold", service.setStatus(call, "on_hold"));
-          reply("You are on hold and cannot be heard until you call person_answered.", false);
+          reply(CALL_AGENT_TOOL_REPLIES.onHold, false);
           return;
         case "person_answered":
           onHold = false;
           await bestEffort("mark a call connected", service.setStatus(call, "connected"));
-          reply("You can be heard again. Greet them now.", true);
+          reply(CALL_AGENT_TOOL_REPLIES.personAnswered, true);
           return;
         case "ask_user": {
           const question = typeof args.question === "string" ? args.question : "";
@@ -283,10 +319,7 @@ export class PhoneCallBridge {
             "ask the user during a call",
             service.setQuestion(call, question || undefined),
           );
-          reply(
-            "Asked. Their answer will arrive as a message from them. Meanwhile tell the other side you are checking.",
-            true,
-          );
+          reply(CALL_AGENT_TOOL_REPLIES.asked, true);
           return;
         }
         case "end_call": {
@@ -296,7 +329,7 @@ export class PhoneCallBridge {
           // settles the call keeps it.
           if (outcome)
             await bestEffort("save a call's outcome", service.saveOutcome(call.id, outcome));
-          reply("Hanging up.", false);
+          reply(CALL_AGENT_TOOL_REPLIES.hangingUp, false);
           await new Promise<void>((resolve) => {
             setTimeout(resolve, GOODBYE_MS);
             done.signal.addEventListener("abort", () => resolve(), { once: true });
@@ -312,7 +345,7 @@ export class PhoneCallBridge {
           return;
         }
         default:
-          reply(`Unknown tool ${name}.`, false);
+          reply(CALL_AGENT_TOOL_REPLIES.unknown(name), false);
       }
     };
 
@@ -396,12 +429,10 @@ export class PhoneCallBridge {
     this.live.set(call.id, handOver);
     // A drain that began while this call was being set up did not see it.
     if (this.draining) handOver();
-    const onMedia = (data: unknown) => {
-      const event = codec.parse(String(data));
-      if (event?.type === "audio") session?.appendAudio(event.payload);
-      else if (event?.type === "stop") stop();
-    };
-    socket.on("message", onMedia);
+    listen((event) => {
+      if (event.type === "audio") session?.appendAudio(event.payload);
+      else if (event.type === "stop") stop();
+    });
     try {
       if (!done.signal.aborted) {
         await new Promise<void>((resolve) =>
@@ -409,7 +440,7 @@ export class PhoneCallBridge {
         );
       }
     } finally {
-      socket.off("message", onMedia);
+      listen(undefined);
       if (warning) clearTimeout(warning);
       this.live.delete(call.id);
       await bestEffort("stop listening for call messages", unsubscribe?.());

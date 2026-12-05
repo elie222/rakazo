@@ -98,6 +98,9 @@ export const PlaceCallInput = z.object({
 });
 export type PlaceCallInput = z.infer<typeof PlaceCallInput>;
 
+/** Who acts on a call from its card: its owner, in the Space it belongs to. */
+export type PhoneCallActor = { userId: string; spaceId: string };
+
 export type PlaceCallRun = {
   id: string;
   spaceId: string;
@@ -243,8 +246,18 @@ export class PhoneCallService {
     };
     const created = await runAsSystem("record a placed call", () =>
       this.deps.prisma.$transaction(
-        async (tx): Promise<{ error: string } | { seq: number; firstResponse: boolean }> => {
+        async (
+          tx,
+        ): Promise<
+          { error: string } | { status: string } | { seq: number; firstResponse: boolean }
+        > => {
           await advisoryLock(tx, "phone-call-daily", run.userId);
+          // A retry of the same step may have placed it while this one waited for the lock.
+          const placed = await tx.phoneCall.findUnique({
+            where: { id: callId },
+            select: { status: true },
+          });
+          if (placed) return placed;
           const since = new Date(Date.now() - 24 * 60 * 60_000);
           const today = await tx.phoneCall.count({
             where: { userId: run.userId, createdAt: { gt: since } },
@@ -304,6 +317,7 @@ export class PhoneCallService {
       ),
     );
     if ("error" in created) return created;
+    if ("status" in created) return { ok: true, callId, status: created.status as PhoneCallStatus };
     await bestEffort(
       "notify a placed call",
       this.deps.events.notify(
@@ -312,8 +326,9 @@ export class PhoneCallService {
         created.firstResponse ? run.id : undefined,
       ),
     );
+    let placed: { externalId: string };
     try {
-      const placed = await this.deps.telephony.placeCall(
+      placed = await this.deps.telephony.placeCall(
         {
           from: line.number,
           to: input.to,
@@ -324,17 +339,20 @@ export class PhoneCallService {
         },
         AbortSignal.timeout(30_000),
       );
-      await runAsSystem("record the provider's call id", () =>
-        this.deps.prisma.phoneCall.update({
-          where: { id: callId },
-          data: { externalId: placed.externalId },
-        }),
-      );
     } catch (error) {
       getLogger().warn("phone_call.place_failed", { callId, error });
-      await this.finish(callId, { reason: "failed" });
+      // The tool result tells the bot; a wake would tell it twice.
+      await this.finish(callId, { reason: "failed", wake: false });
       return { error: "The call could not be placed. Try again later." };
     }
+    await this.started(callId, placed.externalId).catch(async (error: unknown) => {
+      // Without its id on the row nothing could settle the call, so it must not go on.
+      await bestEffort(
+        "hang up an unrecorded call",
+        this.deps.telephony.hangUp(placed.externalId, AbortSignal.timeout(15_000)),
+      );
+      throw error;
+    });
     return { ok: true, callId, status: "dialing" };
   }
 
@@ -353,10 +371,13 @@ export class PhoneCallService {
     if (lines >= this.deps.limits.maxNumbers) {
       return { error: "This deployment has no phone numbers left to give out." };
     }
-    const bought = await this.deps.telephony.buyNumber(
-      { voiceUrl: this.inboundUrl() },
-      AbortSignal.timeout(30_000),
-    );
+    const bought = await this.deps.telephony
+      .buyNumber({ voiceUrl: this.inboundUrl() }, AbortSignal.timeout(30_000))
+      .catch((error: unknown) => {
+        getLogger().warn("phone_call.buy_number_failed", { error });
+        return undefined;
+      });
+    if (!bought) return { error: "A phone number could not be set up. Try again later." };
     try {
       return await runAsSystem("record a user's phone line", () =>
         this.deps.prisma.phoneLine.create({
@@ -383,6 +404,19 @@ export class PhoneCallService {
       if (raced) return raced;
       throw error;
     }
+  }
+
+  /**
+   * Records the provider's id for the call. The media stream can start before the placing
+   * process saves it, so whichever comes first does.
+   */
+  async started(callId: string, externalId: string): Promise<void> {
+    await runAsSystem("record the provider's call id", () =>
+      this.deps.prisma.phoneCall.updateMany({
+        where: { id: callId, externalId: null },
+        data: { externalId },
+      }),
+    );
   }
 
   /** Applies a provider status callback. */
@@ -481,7 +515,13 @@ export class PhoneCallService {
    */
   async finish(
     callId: string,
-    input: { reason: PhoneCallEndReason; outcome?: string; durationSeconds?: number },
+    input: {
+      reason: PhoneCallEndReason;
+      outcome?: string;
+      durationSeconds?: number;
+      /** False when the bot already learns the result some other way. */
+      wake?: boolean;
+    },
   ): Promise<void> {
     const result = await runAsSystem("finish a phone call", () =>
       this.deps.prisma.$transaction(async (tx) => {
@@ -524,6 +564,7 @@ export class PhoneCallService {
           },
         });
         await this.deps.jobs.cancelIn(tx, phoneCallRecoverJobKey(callId));
+        if (input.wake === false) return { call, reason, outcome, durationSeconds };
         const clientNonce = `phone-call-wake:${callId}`;
         const task = await tx.task.create({
           data: {
@@ -565,7 +606,7 @@ export class PhoneCallService {
       };
     });
     await this.signal(callId);
-    await wakeRun(this.deps.jobs, result.wakeId);
+    if (result.wakeId) await wakeRun(this.deps.jobs, result.wakeId);
   }
 
   /** Tells the process holding the call to re-read it. */
@@ -579,10 +620,15 @@ export class PhoneCallService {
   }
 
   /** The user hangs up a call from its card. */
-  async end(userId: string, callId: string): Promise<void> {
+  async end(actor: PhoneCallActor, callId: string): Promise<void> {
     const call = await runAsSystem("find the user's call", () =>
       this.deps.prisma.phoneCall.updateMany({
-        where: { id: callId, userId, status: { not: "ended" } },
+        where: {
+          id: callId,
+          userId: actor.userId,
+          spaceId: actor.spaceId,
+          status: { not: "ended" },
+        },
         data: { endReason: "ended_by_user" },
       }),
     );
@@ -604,10 +650,10 @@ export class PhoneCallService {
     await this.finish(callId, { reason: "ended_by_user" });
   }
 
-  async transcript(userId: string, callId: string): Promise<PhoneCallTranscript> {
+  async transcript(actor: PhoneCallActor, callId: string): Promise<PhoneCallTranscript> {
     const call = await runAsSystem("read the user's call", () =>
       this.deps.prisma.phoneCall.findFirst({
-        where: { id: callId, userId },
+        where: { id: callId, userId: actor.userId, spaceId: actor.spaceId },
         select: { id: true, status: true, transcript: true },
       }),
     );
@@ -667,10 +713,10 @@ export class PhoneCallService {
   }
 
   /** Passes the user's message to the AI on their live call. */
-  async say(userId: string, callId: string, text: string): Promise<void> {
+  async say(actor: PhoneCallActor, callId: string, text: string): Promise<void> {
     const call = await runAsSystem("find the user's live call", () =>
       this.deps.prisma.phoneCall.findFirst({
-        where: { id: callId, userId },
+        where: { id: callId, userId: actor.userId, spaceId: actor.spaceId },
         select: { id: true, threadId: true, status: true, connectedAt: true, createdAt: true },
       }),
     );

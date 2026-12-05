@@ -464,6 +464,10 @@ export async function contentEncryptionStatus(
     SELECT 'page_reader_states', count(*), count(*) FILTER (WHERE jsonb_array_length("values") > 0
       AND NOT jsonb_exists("values"->0, '$sealed'))
       FROM page_reader_states
+    UNION ALL
+    SELECT 'phone_calls', count(*), count(*) FILTER (WHERE goal NOT LIKE 'rkz1:%'
+      OR NOT jsonb_exists(facts, '$sealed') OR NOT jsonb_exists(transcript, '$sealed'))
+      FROM phone_calls
   `;
     },
     { timeout: 60 * 60_000 },

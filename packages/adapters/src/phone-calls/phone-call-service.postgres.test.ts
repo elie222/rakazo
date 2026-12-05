@@ -102,8 +102,8 @@ postgres("phone calls (PostgreSQL)", () => {
     const { externalId } = await row(callId);
     await calls.observe({ externalId: externalId!, status: "answered" });
 
-    await calls.say(run.userId, callId, "Ask for a window seat");
-    expect((await calls.transcript(run.userId, callId)).lines).toMatchObject([
+    await calls.say(run, callId, "Ask for a window seat");
+    expect((await calls.transcript(run, callId)).lines).toMatchObject([
       { speaker: "user", text: "Ask for a window seat" },
     ]);
     expect((await card(run, callId))?.lines).toBe(1);
@@ -112,18 +112,22 @@ postgres("phone calls (PostgreSQL)", () => {
       transcript: ["user: Ask for a window seat"],
     });
 
-    await expect(calls.transcript(other.userId, callId)).rejects.toBeInstanceOf(ClientError);
-    await expect(calls.say(other.userId, callId, "Hello")).rejects.toBeInstanceOf(ClientError);
+    await expect(calls.transcript(other, callId)).rejects.toBeInstanceOf(ClientError);
+    await expect(calls.say(other, callId, "Hello")).rejects.toBeInstanceOf(ClientError);
+    // A former member's session in another Space cannot reach it either.
+    await expect(
+      calls.transcript({ userId: run.userId, spaceId: other.spaceId }, callId),
+    ).rejects.toBeInstanceOf(ClientError);
     expect(await calls.readForBot({ userId: other.userId, botId: run.botId }, callId)).toEqual({
       error: "No call with that id.",
     });
     expect(await calls.readForBot({ userId: run.userId, botId: other.botId }, callId)).toEqual({
       error: "No call with that id.",
     });
-    await calls.end(other.userId, callId);
+    await calls.end(other, callId);
     expect((await row(callId)).status).toBe("connected");
 
-    await calls.end(run.userId, callId);
+    await calls.end(run, callId);
     expect(await row(callId)).toMatchObject({ status: "ended", endReason: "ended_by_user" });
     expect(telephony.calls.get(externalId!)?.status).toBe("completed");
     // The provider's completed callback that follows keeps the user's reason.
@@ -131,7 +135,7 @@ postgres("phone calls (PostgreSQL)", () => {
     expect((await row(callId)).endReason).toBe("ended_by_user");
     expect(await wakes(run)).toHaveLength(1);
 
-    const ended = calls.say(run.userId, callId, "One more thing");
+    const ended = calls.say(run, callId, "One more thing");
     await expect(ended).rejects.toBeInstanceOf(ClientError);
     await expect(ended).rejects.toMatchObject({ kind: "CONFLICT" });
   });
@@ -143,7 +147,8 @@ postgres("phone calls (PostgreSQL)", () => {
     expect(await place(calls, run)).toEqual({
       error: "The call could not be placed. Try again later.",
     });
-    expect(await wakes(run)).toHaveLength(1);
+    // The tool result tells the bot, so no wake repeats it.
+    expect(await wakes(run)).toHaveLength(0);
 
     // A process that stopped between recording the call and placing it leaves no provider id.
     const stranded = await place(calls, run);
@@ -157,6 +162,6 @@ postgres("phone calls (PostgreSQL)", () => {
       status: "ended",
       endReason: "failed",
     });
-    expect(await wakes(run)).toHaveLength(2);
+    expect(await wakes(run)).toHaveLength(1);
   });
 });

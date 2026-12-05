@@ -10,16 +10,20 @@ export function phoneCallRoutes({ authed, deps }: RouterContext) {
     if (!deps.phoneCalls) throw new ClientError("NOT_FOUND", "Phone calls are unavailable.");
     return deps.phoneCalls;
   }
+  const actorOf = ({ actor }: { actor: { userId: string; spaceId: string } }) => ({
+    userId: actor.userId,
+    spaceId: actor.spaceId,
+  });
   return {
     phoneCalls: {
       transcript: authed.phoneCalls.transcript.handler(({ input, context }) =>
-        requirePhoneCalls().transcript(context.actor.userId, input.callId),
+        requirePhoneCalls().transcript(actorOf(context), input.callId),
       ),
       end: authed.phoneCalls.end.handler(({ input, context }) =>
-        requirePhoneCalls().end(context.actor.userId, input.callId),
+        requirePhoneCalls().end(actorOf(context), input.callId),
       ),
       say: authed.phoneCalls.say.handler(({ input, context }) =>
-        requirePhoneCalls().say(context.actor.userId, input.callId, input.text),
+        requirePhoneCalls().say(actorOf(context), input.callId, input.text),
       ),
     },
   };

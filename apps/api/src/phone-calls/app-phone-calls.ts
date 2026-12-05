@@ -6,6 +6,7 @@ import { configuredPhoneCalls, PhoneCallBridge } from "@rakazo/adapters";
 import type { ThreadEvents } from "@rakazo/db";
 import type { Hono } from "hono";
 import type { VoiceDeps } from "../calls/voice.js";
+import type { AppEnv } from "../env.js";
 import { mountPhoneCallWebhooks } from "./phone-call-routes.js";
 import { openPhoneCallRealtime } from "./phone-call-voice.js";
 
@@ -21,9 +22,13 @@ export async function apiPhoneCalls(
     jobs: JobPublisher;
     realtime: RealtimeFanout;
     notifications?: NotificationProvider;
+    env: Pick<AppEnv, "apiUrl" | "publishedInboundOrigin">;
   },
 ) {
-  const service = await configuredPhoneCalls(deps);
+  const service = await configuredPhoneCalls({
+    ...deps,
+    publicOrigin: deps.env.publishedInboundOrigin ?? deps.env.apiUrl,
+  });
   const bridge =
     service &&
     new PhoneCallBridge({
