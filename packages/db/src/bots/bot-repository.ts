@@ -684,16 +684,16 @@ export function createRepos(
               orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
               select: { id: true },
             });
-            const existing = new Set(bots.map((bot) => bot.id));
-            if (existing.size !== botIds.length || botIds.some((id) => !existing.has(id))) {
-              throw new IsolationError();
-            }
             if (
               expectedBotIds &&
               (expectedBotIds.length !== bots.length ||
                 bots.some(({ id }, index) => id !== expectedBotIds[index]))
             ) {
               throw new ClientError("CONFLICT", "The bot order changed. Refresh and try again.");
+            }
+            const existing = new Set(bots.map((bot) => bot.id));
+            if (existing.size !== botIds.length || botIds.some((id) => !existing.has(id))) {
+              throw new IsolationError();
             }
             // Rosters are small. Write every position together so a partial list cannot be saved.
             await Promise.all(
