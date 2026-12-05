@@ -438,7 +438,7 @@ export const areas = [
           "src/panel/computer.contract",
         ],
         status: "partial",
-        gap: "A bot’s details open a still or live view with Wake, Stop, and interactive control. Terminal access and computer recovery are still missing.",
+        gap: "A bot’s details open a still or live view with Wake, Stop, interactive control, and computer recovery. Terminal access remains.",
       },
       {
         id: "computer-settings",

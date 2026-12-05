@@ -132,7 +132,7 @@ function heldByNobodyElse(lease: { ownerId: string; fence: number } | null) {
  * replaceComputer already holds the lease for its own bot, so "any live lease" would always
  * be true there; a shared Team Computer mid-boot for a different bot must still be refused.
  */
-async function hasForeignExecutionLease(
+export async function hasForeignExecutionLease(
   prisma: PrismaClient,
   computerId: string,
   botId: string,
@@ -142,6 +142,10 @@ async function hasForeignExecutionLease(
     select: { id: true },
   });
   return live !== null;
+}
+
+export function computerReplacementRuns(): Prisma.RunWhereInput {
+  return { status: { in: [...ACTIVE_RUN_STATUSES] }, ...computerUsingRuns() };
 }
 
 /**
@@ -159,9 +163,8 @@ async function hasLiveForeignRunLease(
 ): Promise<boolean> {
   const live = await prisma.run.findFirst({
     where: {
-      status: { in: [...ACTIVE_RUN_STATUSES] },
+      ...computerReplacementRuns(),
       bot: { computerId },
-      ...computerUsingRuns(),
       leaseExpiresAt: { gt: new Date() },
       ...(exceptRunId ? { id: { not: exceptRunId } } : {}),
     },
@@ -1357,7 +1360,7 @@ export async function replaceComputer(
   context: AdapterContext,
   controlHolder: "bot" | "none" = "none",
   onProgress?: ComputerUpdateProgress,
-  options?: { handBackIdleTakeover?: boolean },
+  options?: { handBackIdleTakeover?: boolean; requireAssignedBot?: boolean },
 ): Promise<ComputerRef> {
   let existing = await deps.prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
   if (existing.maintenanceId && existing.maintenanceId !== context.operationId)
@@ -1415,9 +1418,8 @@ export async function replaceComputer(
     }
     const activeBootRun = await deps.prisma.run.findFirst({
       where: {
-        status: { in: [...ACTIVE_RUN_STATUSES] },
+        ...computerReplacementRuns(),
         bot: { computerId },
-        ...computerUsingRuns(),
       },
       select: { id: true },
     });
@@ -1440,11 +1442,17 @@ export async function replaceComputer(
   // comes before the computer row, so a claim committing meanwhile is seen.
   const claimed = await deps.prisma.$transaction(async (tx) => {
     if (!(await spaceTakesWork(tx, existing.spaceId))) throw new ComputerSpaceDeletingError();
+    // A mode switch holds the same row until its assignment reservation is visible.
+    if (options?.requireAssignedBot)
+      await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computerId} FOR UPDATE`;
     return tx.computer.updateMany({
       where: {
         id: computerId,
         state: previousState,
         maintenanceId: existing.maintenanceId ?? null,
+        ...(options?.requireAssignedBot
+          ? { bots: { some: { id: botId, archivedAt: null, computerSwitching: false } } }
+          : {}),
         // CAS the booting/suspending stamp so a concurrent live claim cannot be overwritten.
         ...(previousState === "booting" || previousState === "suspending"
           ? { updatedAt: existing.updatedAt }
@@ -1497,9 +1505,8 @@ export async function replaceComputer(
         })
       : await deps.prisma.run.findFirst({
           where: {
-            status: { in: [...ACTIVE_RUN_STATUSES] },
+            ...computerReplacementRuns(),
             bot: { computerId },
-            ...computerUsingRuns(),
           },
           select: { id: true },
         });
