@@ -5,13 +5,12 @@ use Preferences, AiSharing, AiRecipient from "./shapes.contract"
 use LabeledChoice from "../shapes.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsError, SwitchRow, ActionRow from "../ui/settings.contract"
 use Switch from "../ui/switch.contract"
-use Segments from "./approvals.contract"
+use Segments from "../ui/segments.contract"
+use avatarStyles from "../ui/avatar.contract"
 
 fn schemes(): LabeledChoice[] = [LabeledChoice(key="system", label="System"), LabeledChoice(key="light", label="Light"), LabeledChoice(key="dark", label="Dark")]
 
 fn sidebarDensities(): LabeledChoice[] = [LabeledChoice(key="comfortable", label="Comfortable"), LabeledChoice(key="compact", label="Compact")]
-
-fn botStyles(): LabeledChoice[] = [LabeledChoice(key="organic", label="Original"), LabeledChoice(key="rakazo", label="Rakazo")]
 
 fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
 
@@ -68,7 +67,7 @@ component GeneralPane
             testId="scheme")
         if prefs.botStyle != ""
           ChoiceRow(label="Bot style", first=false)
-            Segments(choices=botStyles(), value=prefs.botStyle, label="Bot style", enabled=(not busy), off=[],
+            Segments(choices=avatarStyles(), value=prefs.botStyle, label="Bot style", enabled=(not busy), off=[],
               pick=pickStyle, testId="bot-style")
         if showSidebarDensity
           ChoiceRow(label="Sidebar density", first=false)

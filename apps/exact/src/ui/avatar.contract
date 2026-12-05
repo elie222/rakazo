@@ -1,5 +1,7 @@
 // A chat's avatar, drawn from shared bot art. A chat with no avatar shows its initial.
-use BotAvatar, Chat from "../shapes.contract"
+use BotAvatar, Chat, LabeledChoice from "../shapes.contract"
+
+fn avatarStyles(): LabeledChoice[] = [LabeledChoice(key="organic", label="Original"), LabeledChoice(key="rakazo", label="Rakazo")]
 
 fn eyeInk(tone: string): string = tone == "dark" ? "eye-dark" : tone == "light" ? "eye-light" : "eye-page"
 
