@@ -54,6 +54,7 @@ function shown(spaceId: string, { catalog, connections }: Catalog, organization:
     logo: item.logo ?? "",
     initial: initial(item.name),
     connected: isCatalogItemConnected(connections, item),
+    chatApp: item.chatApp === true,
     shared: catalogItemAccounts(connections, item).some((row) => row.organization),
     connectionIds: removable(connections, item).map(({ id }) => id),
   }));
@@ -101,7 +102,12 @@ const NOT_STARTED = { error: "", connectionId: "", url: "" };
 
 export const appsSources: Pick<
   Sources,
-  "apps" | "connectApp" | "checkApp" | "disconnectApp" | "renameConnection"
+  | "apps"
+  | "appMessagingAvailable"
+  | "connectApp"
+  | "checkApp"
+  | "disconnectApp"
+  | "renameConnection"
 > = {
   apps: async ([signedIn, spaceId], store) => {
     if (!signedIn || !spaceId)
@@ -113,6 +119,9 @@ export const appsSources: Pick<
     ]);
     return shown(spaceId, catalog, organization);
   },
+
+  appMessagingAvailable: async ([spaceId], store) =>
+    !!spaceId && (await rpc(store, "messaging/status", {}, { space: spaceId })).enabled,
 
   // Starts a connection. An app that needs a sign-in answers with the page to open; any other is
   // finished here, so it shows as connected when this returns.

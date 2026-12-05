@@ -582,8 +582,7 @@ export const areas = [
         web: ["overlay:integrations", "/integrations/setup"],
         mobile: ["(settings)/integrations", "(settings)/integration-setup"],
         exact: ["route:apps"],
-        status: "partial",
-        gap: "Personal MCP servers and connected apps work. Plugin categories are available. Links to chat from an app remain.",
+        status: "done",
       },
       {
         id: "tool-servers",

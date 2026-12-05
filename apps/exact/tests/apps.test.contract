@@ -58,6 +58,26 @@ test "a connected app alias keeps the provider out of Featured"
   expect tree has "app-open-c1:gmail"
   expect tree missing "featured-apps"
 
+test "a chat app opens Messaging apps without connecting its tools"
+  answer fetch "https://rakazo.test/rpc/connections/catalog" with 200 {"json":[{"connectorId":"c1","slug":"slack","name":"Slack","logo":null,"connected":false,"noAuth":false,"chatApp":true},{"connectorId":"c1","slug":"notes","name":"Notes","logo":null,"connected":false,"noAuth":false}]}
+  answer fetch "https://rakazo.test/rpc/messaging/status" with 200 {"json":{"enabled":true,"providers":["slack"],"openSignup":false,"identities":[]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/apps"
+  clock data
+  clock settle
+  expect text "app-messaging-c1:slack" == "Chat from Slack"
+  expect tree missing "app-messaging-c1:notes"
+  tap "app-open-c1:slack"
+  clock data
+  tap "app-detail-messaging"
+  clock data
+  clock settle
+  expect tree has "messaging-pane"
+
 test "plugin categories include managed apps that stand in for a marketplace entry"
   answer fetch "https://rakazo.test/rpc/marketplace/catalog" with 200 {"json":{"entries":[{"id":"p1","name":"notes","displayName":"Notes","description":"Team knowledge","keywords":["notebook"],"category":"productivity","logo":null,"homepage":null,"domains":[],"registry":"main","source":"github:fixture/notes","installedSource":"github:fixture/notes","hasConnector":true,"skillCount":1},{"id":"p2","name":"alerts","displayName":"Alerts","description":"Service monitoring","keywords":["incident"],"category":"ops","logo":null,"homepage":null,"domains":[],"registry":"main","source":"github:fixture/alerts","installedSource":"github:fixture/alerts","hasConnector":true,"skillCount":1}],"unavailableRegistries":[],"skippedEntries":0}}
   type "server" "rakazo.test"
