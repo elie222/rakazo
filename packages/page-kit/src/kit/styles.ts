@@ -177,9 +177,9 @@ body{font-size:1rem}
 .rk-pie{display:flex;flex-wrap:wrap;align-items:center;gap:1rem 1.5rem}
 .rk-pie-ring{position:relative;flex:none;width:120px;height:120px}
 .rk-pie svg{display:block;width:120px;height:120px}
-.rk-pie-total{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
-.rk-pie-total-figure{font-size:.875rem;line-height:1.25rem;font-weight:500;font-variant-numeric:tabular-nums}
-.rk-pie-total-label{font-size:.75rem;line-height:1rem;color:var(--rk-axis)}
+.rk-pie-total{position:absolute;inset:28px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;pointer-events:none}
+.rk-pie-total-figure{white-space:nowrap;font-size:.875rem;line-height:1.25rem;font-weight:500;font-variant-numeric:tabular-nums}
+.rk-pie-total-label{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;max-width:100%;overflow:hidden;overflow-wrap:break-word;hyphens:auto;font-size:.75rem;line-height:.875rem;color:var(--rk-axis)}
 .rk-pie-legend{display:flex;flex-direction:column;gap:.375rem;margin:0;padding:0;list-style:none;font-size:.8125rem;line-height:1.125rem;letter-spacing:.015em}
 .rk-pie-legend li{display:flex;align-items:baseline;gap:.5rem;font-variant-numeric:tabular-nums;color:var(--rk-secondary)}
 .rk-pie-legend li::before{content:"";flex:none;align-self:center;width:8px;height:8px;border-radius:50%;background:var(--rk-swatch)}
