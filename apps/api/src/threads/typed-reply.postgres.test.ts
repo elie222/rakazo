@@ -186,6 +186,26 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     });
     return { run, task, message, attempt };
   }
+  /** A click card a newer message moved past is closed, never allowed. */
+  async function expectSuperseded(
+    fixture: Awaited<ReturnType<typeof waitingCard>>,
+    kind: "approval" | "secret",
+  ) {
+    expect(await system.run.findUniqueOrThrow({ where: { id: fixture.run.id } })).toMatchObject({
+      status: "cancelled",
+    });
+    expect(
+      await system.message.findUniqueOrThrow({ where: { id: fixture.message.id } }),
+    ).toMatchObject({
+      blocks: [
+        expect.objectContaining({
+          status: "answered",
+          superseded: true,
+          ...(kind === "approval" ? { answer: "deny" } : { dismissed: true }),
+        }),
+      ],
+    });
+  }
   async function expectPending(fixture: Awaited<ReturnType<typeof waitingCard>>) {
     expect(await system.run.findUniqueOrThrow({ where: { id: fixture.run.id } })).toMatchObject({
       status: "waiting_input",
@@ -524,10 +544,18 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
           { botId: peerBotId, status: "queued", groupReplyOptional: true },
         ].sort(byBotId),
       );
-      await expectPending(card);
+      // The message moved past the sender's card, so it closes and its run ends
+      // (this card has no effect to resume with): the member keeps one live run.
+      await expectSuperseded(card, kind);
       expect(
-        await system.run.count({ where: { threadId: groupTarget.threadId, botId: peerBotId } }),
-      ).toBe(2);
+        await system.run.count({
+          where: {
+            threadId: groupTarget.threadId,
+            botId: peerBotId,
+            status: { in: ["queued", "waiting_input"] },
+          },
+        }),
+      ).toBe(1);
     },
   );
 
@@ -972,7 +1000,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
   );
 
   it.each(["secret", "login", "approval"] as const)(
-    "leaves a %s card and its run pending",
+    "closes a %s card the message moved past and keeps one run",
     async (kind) => {
       const card: MessageBlock = {
         kind: "ask",
@@ -999,9 +1027,14 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       };
       const fixture = await waitingCard(card);
       const result = await send(privateTarget());
+      // No effect row to resume with, so the old run ends and the message starts the one run.
       expect(result.runId).not.toBe(fixture.run.id);
-      await expectPending(fixture);
-      expect(await system.event.count({ where: { runId: fixture.run.id } })).toBe(0);
+      await expectSuperseded(fixture, kind === "approval" ? "approval" : "secret");
+      expect(
+        await system.run.count({
+          where: { threadId, botId, status: { in: ["queued", "waiting_input"] } },
+        }),
+      ).toBe(1);
     },
   );
 

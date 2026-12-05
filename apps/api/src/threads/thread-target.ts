@@ -51,6 +51,7 @@ import {
   runHoldsChat,
   SpaceDeletionInProgressError,
   spaceTakesWork,
+  supersedeWaitingCardsInTransaction,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
   withTransactionRetry,
@@ -655,6 +656,27 @@ export async function sendThreadMessage(
         ...(replyToMessageId ? { replyToMessageId } : {}),
         answerMessageId: message.id,
       });
+      // The sender's own waiting runs whose click card this message moved past. Where the message
+      // would otherwise start a new run, the newest closes its card and takes the message; the rest
+      // end, so the chat keeps one run.
+      const supersedeCards = async <T extends { id: string; status: string }>(
+        botId: string,
+        runIds: string[],
+        answered: T[],
+        runs: readonly T[],
+        resume: boolean,
+      ) => {
+        const resumedId = await supersedeWaitingCardsInTransaction(tx, {
+          threadId: target.threadId,
+          botId,
+          actorUserId: actor.userId,
+          runIds,
+          resume,
+        });
+        const run = runs.find((candidate) => candidate.id === resumedId);
+        if (run) answered.push({ ...run, status: "queued" });
+        return run?.id;
+      };
       const targetedQuestionRun = (
         runs: readonly { id: string; status: string; userId: string }[],
       ) =>
@@ -734,6 +756,7 @@ export async function sendThreadMessage(
           throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
         }
         const answered: typeof activeRuns = [];
+        const pastCards: string[] = [];
         const targetedRunId = targetedQuestionRun(activeRuns);
         // Someone else's question stays on its card; this message starts the sender's own run.
         for (const run of activeRuns.filter(
@@ -747,19 +770,37 @@ export async function sendThreadMessage(
             })
           )
             answered.push({ ...run, status: "queued" });
-          else
-            await retireWaitingQuestionInTransaction(tx, {
+          else if (
+            !(await retireWaitingQuestionInTransaction(tx, {
               ...composerAnswerInput(message),
               botId: target.botId,
               runId: run.id,
-            });
+            }))
+          )
+            pastCards.push(run.id);
         }
+        const holdingRuns = stopping
+          ? activeRuns
+          : activeRuns.filter(
+              (run) =>
+                QUEUE_HOLDING_RUN_STATUSES.some((status) => status === run.status) &&
+                !messageBypassesTakeoverWait(run) &&
+                runHoldsChat(run),
+            );
+        const resumedId = await supersedeCards(
+          target.botId,
+          pastCards,
+          answered,
+          activeRuns,
+          !answered.length && !holdingRuns.length,
+        );
         if (answered.length) {
           const primary = answered[0];
           if (!primary) throw new IsolationError();
           await tx.message.update({ where: { id: message.id }, data: { runId: primary.id } });
-          const steered = answered.filter((run) =>
-            answerSteersRun(run, attachmentBlocks, input.imageHandling),
+          const steered = answered.filter(
+            (run) =>
+              run.id === resumedId || answerSteersRun(run, attachmentBlocks, input.imageHandling),
           );
           for (const run of steered) {
             await tx.steeringMessage.create({
@@ -793,14 +834,6 @@ export async function sendThreadMessage(
           });
           return { message, runs: answered, routineRuns, eventSeq: event.seq };
         }
-        const holdingRuns = stopping
-          ? activeRuns
-          : activeRuns.filter(
-              (run) =>
-                QUEUE_HOLDING_RUN_STATUSES.some((status) => status === run.status) &&
-                !messageBypassesTakeoverWait(run) &&
-                runHoldsChat(run),
-            );
         const active =
           holdingRuns.find((run) => steersMessageFrom(run, actor)) ??
           holdingRuns.find(steersUserMessage) ??
@@ -1037,6 +1070,7 @@ export async function sendThreadMessage(
       const rank = (candidate: (typeof activeRuns)[number]) =>
         steersMessageFrom(candidate, actor) ? 2 : steersUserMessage(candidate) ? 1 : 0;
       const answeredByBotId = new Map<string, Array<(typeof activeRuns)[number]>>();
+      const pastCardsByBotId = new Map<string, string[]>();
       const targetedRunId = targetedQuestionRun(activeRuns);
       for (const run of activeRuns) {
         if (run.status === "waiting_input") {
@@ -1050,12 +1084,14 @@ export async function sendThreadMessage(
             const queuedForBot = answeredByBotId.get(run.botId) ?? [];
             queuedForBot.push({ ...run, status: "queued" });
             answeredByBotId.set(run.botId, queuedForBot);
-          } else {
-            await retireWaitingQuestionInTransaction(tx, {
+          } else if (
+            !(await retireWaitingQuestionInTransaction(tx, {
               ...composerAnswerInput(message),
               botId: run.botId,
               runId: run.id,
-            });
+            }))
+          ) {
+            pastCardsByBotId.set(run.botId, [...(pastCardsByBotId.get(run.botId) ?? []), run.id]);
           }
           continue;
         }
@@ -1077,10 +1113,19 @@ export async function sendThreadMessage(
         trigger?: string | null;
       }> = [];
       for (const botId of targetBotIds) {
-        const answered = answeredByBotId.get(botId);
+        const answeredForBot = answeredByBotId.get(botId) ?? [];
+        const resumedId = await supersedeCards(
+          botId,
+          pastCardsByBotId.get(botId) ?? [],
+          answeredForBot,
+          activeRuns,
+          !answeredForBot.length && !activeByBotId.has(botId),
+        );
+        const answered = answeredForBot.length ? answeredForBot : undefined;
         if (answered) {
-          const steered = answered.filter((run) =>
-            answerSteersRun(run, attachmentBlocks, input.imageHandling),
+          const steered = answered.filter(
+            (run) =>
+              run.id === resumedId || answerSteersRun(run, attachmentBlocks, input.imageHandling),
           );
           for (const run of steered) {
             await tx.steeringMessage.create({
