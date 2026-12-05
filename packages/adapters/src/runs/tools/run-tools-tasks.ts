@@ -1,6 +1,7 @@
 import { redactSecrets, textEditsGiven } from "@rakazo/core";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../../approvals/approval-ask.js";
+import { McpEventRequestError } from "../../mcp/events/event-client.js";
 import {
   desktopGuardApplies,
   desktopGuardRefusalMessage,
@@ -44,6 +45,7 @@ import {
   skillUpdateFromTool,
 } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { markReadOutsideContent } from "../assembly/run-context.js";
 import type { ToolHandlers } from "./run-tool-gate.js";
 
 /** A command watch may not run what the desktop guard keeps the bot from running itself. */
@@ -212,6 +214,27 @@ export const taskTools: ToolHandlers = {
       }),
     );
   },
+  async schedule_events(ctx, call) {
+    const { deps, run, bot } = ctx;
+    if (!deps.mcpEvents) return { sources: [] };
+    const scope = { spaceId: run.spaceId, userId: run.userId, botId: bot.id };
+    const serverId = typeof call.args.serverId === "string" ? call.args.serverId.trim() : "";
+    if (!serverId) return { sources: await deps.mcpEvents.servers(scope) };
+    const event = typeof call.args.event === "string" ? call.args.event : "";
+    try {
+      if (event) {
+        const inputSchema = await deps.mcpEvents.schema(scope, serverId, event);
+        await markReadOutsideContent(ctx, inputSchema);
+        return { inputSchema };
+      }
+      const events = await deps.mcpEvents.types(scope, serverId);
+      if (events.length) await markReadOutsideContent(ctx, events);
+      return { events };
+    } catch (error) {
+      if (!(error instanceof McpEventRequestError)) throw error;
+      return { error: error.message };
+    }
+  },
   async schedule_create(ctx, call) {
     const { deps, run, bot, thread } = ctx;
     const { args } = call;
@@ -360,6 +383,7 @@ function scheduleUpdateInput(args: Record<string, unknown>) {
     timezone: isScheduleValueProvided(args.timezone) ? String(args.timezone) : undefined,
     schedule: compactScheduleInput(scheduleTimingArgs(args)),
     everyMinutes: isScheduleValueProvided(args.everyMinutes) ? args.everyMinutes : undefined,
+    watch: isScheduleValueProvided(args.watch) ? args.watch : undefined,
     on: isScheduleValueProvided(args.on) ? args.on : undefined,
     endAt: isScheduleValueProvided(args.endAt) ? String(args.endAt) : undefined,
     // The pinned before-values an approval was shown against, for the fields it writes.
@@ -400,7 +424,7 @@ async function onScheduleUpdateCall<T>(
 }
 
 /** Arguments the comparison cannot represent faithfully keep the generic approval card. */
-const PLAIN_CARD_FIELDS = ["delayMinutes", "delaySeconds", "on", "everyMinutes", "endAt"];
+const PLAIN_CARD_FIELDS = ["delayMinutes", "delaySeconds", "on", "everyMinutes", "endAt", "watch"];
 
 /** The stored name and prompt an approval of a routine edit pins, each for a field the call writes. */
 type RoutineBaseline = { name?: string; prompt?: string };

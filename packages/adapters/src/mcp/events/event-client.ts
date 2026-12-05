@@ -6,11 +6,12 @@ import {
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import type { McpRoutineEvent } from "@rakazo/contracts";
+import type { McpRoutineEvent, RoutineWatch } from "@rakazo/contracts";
 import {
   ConnectionSetupError,
   isLocalhostOrLoopbackIp,
   McpEventArgumentFieldSchema,
+  McpRoutineEventTypeSchema,
 } from "@rakazo/contracts";
 import { cancelResponseBody, deadlineSignal, isConnectionFailure, withAbort } from "@rakazo/core";
 import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
@@ -123,6 +124,17 @@ function argumentFields(properties: EventType["inputSchema"]["properties"]) {
     });
 }
 
+export async function validateMcpRoutineEvent(
+  deps: { mcpEvents?: Pick<McpEventClient, "validate"> },
+  scope: Scope,
+  watch: RoutineWatch,
+): Promise<void> {
+  if (!watch.mcpEvent || !deps.mcpEvents) {
+    throw new McpEventRequestError("MCP events are unavailable.");
+  }
+  return deps.mcpEvents.validate(scope, watch.mcpEvent);
+}
+
 export class McpEventClient {
   constructor(
     private readonly prisma: PrismaClient,
@@ -143,9 +155,9 @@ export class McpEventClient {
 
   async types(scope: Scope, serverId: string) {
     const server = await this.requireServer(scope, serverId);
-    return this.withProtocol(server, scope, async (client) => {
+    return this.withProtocol(server, scope, async (client, secrets) => {
       const types = await pollTypes(client);
-      return types.map(({ name, title, inputSchema }) => {
+      const catalog = types.map(({ name, title, inputSchema }) => {
         const argumentNames = Object.keys(inputSchema.properties ?? {});
         return {
           name,
@@ -157,6 +169,21 @@ export class McpEventClient {
             Boolean(inputSchema.required?.length) || acceptsArguments(inputSchema, argumentNames),
         };
       });
+      const redacted = McpRoutineEventTypeSchema.array().safeParse(
+        redactConnectorPayload(catalog, secrets()),
+      );
+      if (!redacted.success)
+        throw new McpEventRequestError("The MCP event catalog could not be read.");
+      return redacted.data;
+    });
+  }
+
+  async schema(scope: Scope, serverId: string, name: string) {
+    const server = await this.requireServer(scope, serverId);
+    return this.withProtocol(server, scope, async (client, secrets) => {
+      const type = (await pollTypes(client)).find((event) => event.name === name);
+      if (!type) throw new McpEventRequestError("This MCP event does not support polling.");
+      return redactConnectorPayload(type.inputSchema, secrets());
     });
   }
 
