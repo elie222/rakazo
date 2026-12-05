@@ -14,11 +14,14 @@ export function TeachComputerOverlayControl({
   botId,
   computer,
   busy: busyProp,
+  row,
   onRefresh,
 }: {
   botId: string;
   computer: ComputerStatus | null;
   busy?: boolean;
+  /** Shown as a row of a menu, at this size. */
+  row?: "sm" | "xl";
   onRefresh: () => Promise<void>;
 }) {
   const { t } = useLingui();
@@ -41,6 +44,7 @@ export function TeachComputerOverlayControl({
   const busy = Boolean(busyProp) || localBusy;
   const startLocked = needsRefresh || syncingRecording;
   const recoveryVisible = !goalOpen && needsRefresh && recoveryOpen;
+  const actionSize = row === "xl" ? "xl" : "default";
 
   // Local needsRefresh is lost on remount and can leak across bots, so re-seed it from the
   // server, locked while the probe runs so a remount cannot start twice.
@@ -192,7 +196,13 @@ export function TeachComputerOverlayControl({
         data-testid="teach-start-button"
         aria-label={t`Teach a task`}
         disabled={busy || syncingRecording}
-        render={<Button variant="outline" size="sm" />}
+        render={
+          <Button
+            variant={row ? "ghost" : "outline"}
+            size={row ?? "sm"}
+            className={row ? "w-full justify-start" : undefined}
+          />
+        }
       >
         <span
           aria-hidden
@@ -229,6 +239,7 @@ export function TeachComputerOverlayControl({
             ) : null}
             <div className="flex gap-2">
               <Button
+                size={actionSize}
                 disabled={busy || startLocked || !goal.trim()}
                 onClick={() => void startTeaching()}
               >
@@ -238,7 +249,7 @@ export function TeachComputerOverlayControl({
                   <Trans>Start recording</Trans>
                 )}
               </Button>
-              <Button variant="outline" onClick={closeGoal}>
+              <Button variant="outline" size={actionSize} onClick={closeGoal}>
                 <Trans>Cancel</Trans>
               </Button>
             </div>
@@ -255,10 +266,10 @@ export function TeachComputerOverlayControl({
               </p>
             )}
             <div className="flex gap-2">
-              <Button disabled={busy} onClick={() => void refreshView()}>
+              <Button size={actionSize} disabled={busy} onClick={() => void refreshView()}>
                 {busy ? <Trans>Refreshing…</Trans> : <Trans>Refresh view</Trans>}
               </Button>
-              <Button variant="outline" onClick={() => setRecoveryOpen(false)}>
+              <Button variant="outline" size={actionSize} onClick={() => setRecoveryOpen(false)}>
                 <Trans>Dismiss</Trans>
               </Button>
             </div>

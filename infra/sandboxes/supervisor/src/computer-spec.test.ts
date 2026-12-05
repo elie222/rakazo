@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
@@ -20,9 +21,9 @@ import {
 } from "@rakazo/core/node/desktop-runtime";
 import type Docker from "dockerode";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { COMPUTER_IMAGE_CONTEXT_FILES } from "./computer-image-files.js";
 import {
   COMPUTER_IMAGE,
-  COMPUTER_IMAGE_CONTEXT_FILES,
   computerBridgeNameFor,
   computerBrowserProxyPacMatches,
   computerComputeGpusMatch,
@@ -634,6 +635,56 @@ describe("graphical computer spec", () => {
     expect(sources.filter((source) => !listed.has(source))).toEqual([]);
   });
 
+  it("replaces Debian's x11vnc with the rebuilt one after the packages are installed", () => {
+    const computer = path.resolve(import.meta.dirname, "../../computer");
+    const dockerfile = readFileSync(path.join(computer, "Dockerfile"), "utf8");
+    const install = dockerfile.indexOf("COPY --from=x11vnc-builder /debs/ /tmp/x11vnc-debs/");
+    expect(install).toBeGreaterThan(dockerfile.indexOf("    x11vnc \\\n"));
+    const step = dockerfile.slice(install, dockerfile.indexOf("\n\n", install));
+    // Built from the Debian version just installed, so a cached build never replaces a newer one.
+    expect(step).toMatch(/^RUN stock="\$\(dpkg-query -W -f '\$\{Version\}' x11vnc\)" \\$/m);
+    expect(step).toMatch(
+      /&& \[ "\$\(dpkg-query -W -f '\$\{Version\}' x11vnc\)" = "\$\{stock\}\+rakazo3" \] \\$/m,
+    );
+    expect(step.indexOf("dpkg -i /tmp/x11vnc-debs/x11vnc_*.deb")).toBeLessThan(
+      step.indexOf("apt-mark hold x11vnc"),
+    );
+    // Both patches, the keycode reuse first.
+    expect(dockerfile).toContain(
+      "RUN bash /tmp/build-x11vnc.sh /tmp/x11vnc-reuse-keycodes.patch /tmp/x11vnc-physical-keys.patch\n",
+    );
+    const build = readFileSync(path.join(computer, "build-x11vnc.sh"), "utf8");
+    expect(build).toContain(
+      "printf '%s\\n' x11vnc-reuse-keycodes.patch x11vnc-physical-keys.patch >>debian/patches/series",
+    );
+    expect(build).toContain('version="$(dpkg-parsechangelog -S Version)+rakazo3"');
+    const patch = readFileSync(path.join(computer, "x11vnc-reuse-keycodes.patch"), "utf8");
+    expect(patch).not.toContain("\r");
+    expect(patch).toMatch(
+      /^Description: [^\n]+\n[\s\S]*\n--- a\/src\/keyboard\.c\n\+\+\+ b\/src\/keyboard\.c\n/,
+    );
+    expect(patch).toContain("X11VNC_KEYMAP_SETTLE_MS");
+    // The first patch stays byte-identical to the upstream pull request.
+    const reuse = readFileSync(path.join(computer, "x11vnc-reuse-keycodes.patch"));
+    expect(createHash("sha256").update(reuse).digest("hex")).toBe(
+      "52551899bf74e4dd0accdf2675a345b604ecd1662ccc5344dd86a3822bd3466c",
+    );
+    const physical = readFileSync(path.join(computer, "x11vnc-physical-keys.patch"), "utf8");
+    expect(physical).not.toContain("\r");
+    // The same change as the upstream pull request, which also adds command-line options.
+    expect(physical).toMatch(
+      /^Description: [^\n]+\n[\s\S]*\nForwarded: https:\/\/github\.com\/LibVNC\/x11vnc\/pull\/300\n/,
+    );
+    expect(physical).toContain("\n--- a/src/options.c\n+++ b/src/options.c\n");
+    expect(physical).toContain("\n--- a/src/keyboard.c\n+++ b/src/keyboard.c\n");
+    expect(physical).toContain("X11VNC_PHYSICAL_KEYS");
+    expect(physical).toContain("-258");
+    // The second groups it fills go when the last client leaves, on exit and after a crash.
+    expect(physical).toContain("\n--- a/src/connections.c\n+++ b/src/connections.c\n");
+    expect(physical).toContain("\n--- a/src/cleanup.c\n+++ b/src/cleanup.c\n");
+    expect(physical).toContain("X11VNC_PHYSICAL_KEYS_RECORD");
+  });
+
   it("pulls a missing computer image only from a registry the name spells out", () => {
     expect(isRegistryQualifiedImage("ghcr.io/elie222/rakazo/computer:edge")).toBe(true);
     expect(isRegistryQualifiedImage("registry.test/rakazo/computer@sha256:0123")).toBe(true);
@@ -973,6 +1024,57 @@ describe("graphical computer spec", () => {
           "XTerm*selectToClipboard: true",
         ]);
         expect(argvFor("Browser")).toEqual([]);
+      } finally {
+        rmSync(temp, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "makes Alt+Tab go through the windows in a fixed order, on every display",
+    () => {
+      const root = path.resolve(import.meta.dirname, "../../computer");
+      const dockerfile = readFileSync(path.join(root, "Dockerfile"), "utf8");
+      const init = readFileSync(path.join(root, "fluxbox.init"), "utf8").split("\n");
+      expect(init).toContain("session.keyFile: /etc/rakazo/fluxbox/keys");
+      const run = dockerfile
+        .split(/\n(?=[A-Z#])/)
+        .find((part) => part.startsWith("RUN ") && part.includes("/etc/rakazo/fluxbox/keys"));
+      expect(run).toBeDefined();
+      const temp = mkdtempSync(path.join(tmpdir(), "fluxbox-keys-"));
+      try {
+        const defaults = path.join(temp, "defaults");
+        const keys = path.join(temp, "keys");
+        const command = (run ?? "")
+          .slice("RUN ".length)
+          .replace(/\\\n/g, " ")
+          .replaceAll("/etc/X11/fluxbox/keys", defaults)
+          .replaceAll("/etc/rakazo/fluxbox/keys", keys);
+        writeFileSync(
+          defaults,
+          [
+            "OnTitlebar Control Mouse1 :StartTabbing",
+            "Mod1 Tab :NextWindow {groups} (workspace=[current])",
+            "Mod1 Shift Tab :PrevWindow {groups} (workspace=[current])",
+            "Mod4 Tab :NextTab",
+            "",
+          ].join("\n"),
+        );
+        const result = spawnSync("sh", ["-eu", "-c", command], { encoding: "utf8" });
+        expect(result.status, result.stderr).toBe(0);
+        expect(readFileSync(keys, "utf8")).toBe(
+          [
+            "OnTitlebar Control Mouse1 :StartTabbing",
+            "Mod1 Tab :NextWindow {static groups} (workspace=[current])",
+            "Mod1 Shift Tab :PrevWindow {static groups} (workspace=[current])",
+            "Mod4 Tab :NextTab",
+            "",
+          ].join("\n"),
+        );
+
+        // A Debian update that changes these lines fails the build instead of losing the order.
+        writeFileSync(defaults, "Mod1 Tab :NextWindow (workspace=[current])\n");
+        expect(spawnSync("sh", ["-eu", "-c", command]).status).not.toBe(0);
       } finally {
         rmSync(temp, { recursive: true, force: true });
       }

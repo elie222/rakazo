@@ -4,8 +4,9 @@ import type { ComputerStatus } from "@rakazo/contracts";
 import { COMPUTER_ALLOWANCE_USED_ERROR } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
-import type { ReactNode } from "react";
-import { act, createElement, Fragment, useEffect } from "react";
+import { computerLabel } from "@rakazo/i18n/computer-usage";
+import type { ReactNode, Ref } from "react";
+import { act, createElement, Fragment, useEffect, useImperativeHandle } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +14,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Computer from "../../app/computer";
 
 const rpc = vi.hoisted(() => vi.fn());
+const nativeAlerts = vi.hoisted(() => ({
+  shown: [] as Array<{
+    title: string;
+    buttons: Array<{ text: string; style?: string; onPress?: () => void }>;
+    options?: { cancelable?: boolean };
+  }>,
+}));
+const fullWindow = vi.hoisted(() => ({
+  requestClose: undefined as (() => void) | undefined,
+}));
+const phoneKeyboard = vi.hoisted(() => ({ closeKeyboard: vi.fn(() => false) }));
+const awake = vi.hoisted(() => ({ tags: new Set<string>() }));
+const webView = vi.hoisted(() => ({ props: {} as Record<string, unknown> }));
 const textScale = vi.hoisted(() => ({ fontScale: 1 }));
 const appState = vi.hoisted(() => ({ listeners: new Set<(state: string) => void>() }));
 const foreground = vi.hoisted(() => ({ value: true }));
@@ -21,6 +35,8 @@ const folds = vi.hoisted(() => ({
 }));
 const screens = vi.hoisted(() => ({
   mounts: 0,
+  // Every page a WebView started loading, in order.
+  loads: [] as string[],
   error: undefined as undefined | (() => void),
   onMessage: undefined as
     | ((event: { nativeEvent: { data: string; url?: string } }) => void)
@@ -86,13 +102,28 @@ vi.mock("react-native", () => {
     );
   }
 
-  function MockModal(props: { children?: ReactNode; visible?: boolean }) {
+  function MockModal(props: {
+    children?: ReactNode;
+    visible?: boolean;
+    onRequestClose?: () => void;
+  }) {
+    fullWindow.requestClose = props.onRequestClose;
     return props.visible ? createElement("section", null, props.children) : null;
   }
 
   return {
     ActivityIndicator: (props: { size?: string }) =>
       createElement("progress", { "data-size": props.size }),
+    Alert: {
+      alert: (
+        title: string,
+        _message: string | undefined,
+        buttons: Array<{ text: string; style?: string; onPress?: () => void }>,
+        options?: { cancelable?: boolean },
+      ) => {
+        nativeAlerts.shown.push({ title, buttons, options });
+      },
+    },
     AppState: {
       addEventListener: (_type: string, listener: (state: string) => void) => {
         appState.listeners.add(listener);
@@ -117,8 +148,20 @@ vi.mock("react-native-keyboard-controller", () => ({
     createElement("div", { "data-avoids-keyboard": String(enabled ?? true) }, children),
 }));
 vi.mock("../../components/computers/computer-keyboard-bar", () => ({
-  ComputerKeyboardBar: (props: { active: boolean }) =>
-    createElement("div", { "data-keyboard-bar": true, "data-active": String(props.active) }),
+  ComputerKeyboardBar: (props: { active: boolean; ref?: Ref<{ closeKeyboard(): boolean }> }) => {
+    useImperativeHandle(props.ref, () => ({ closeKeyboard: phoneKeyboard.closeKeyboard }));
+    return createElement("div", { "data-keyboard-bar": true, "data-active": String(props.active) });
+  },
+}));
+vi.mock("expo-keep-awake", () => ({
+  useKeepAwake: (tag: string) => {
+    useEffect(() => {
+      awake.tags.add(tag);
+      return () => {
+        awake.tags.delete(tag);
+      };
+    }, [tag]);
+  },
 }));
 
 vi.mock("react-native-webview", () => {
@@ -131,6 +174,7 @@ vi.mock("react-native-webview", () => {
       source?: { uri: string };
       onLoadStart?: (event?: { nativeEvent: { url: string } }) => void;
     }) => {
+      webView.props = props;
       screens.onMessage = props.onMessage;
       screens.error = props.onError;
       screens.source = props.source?.uri ?? "";
@@ -138,6 +182,10 @@ vi.mock("react-native-webview", () => {
       useEffect(() => {
         screens.mounts += 1;
       }, []);
+      const uri = props.source?.uri ?? "";
+      useEffect(() => {
+        screens.loads.push(uri);
+      }, [uri]);
       return createElement("iframe", {
         title: "screen",
         "data-elements-hidden": String(Boolean(props.accessibilityElementsHidden)),
@@ -280,6 +328,13 @@ describe("computer screen", () => {
     foreground.value = true;
     folds.regions = [];
     screens.mounts = 0;
+    screens.loads = [];
+    nativeAlerts.shown = [];
+    fullWindow.requestClose = undefined;
+    phoneKeyboard.closeKeyboard.mockReset();
+    phoneKeyboard.closeKeyboard.mockReturnValue(false);
+    awake.tags.clear();
+    webView.props = {};
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   });
 
@@ -812,7 +867,7 @@ describe("computer screen", () => {
     const bar = () => fullWindow?.querySelector<HTMLElement>("[data-keyboard-bar]");
     expect(bar()?.dataset.active).toBe("true");
     const release = Array.from(fullWindow?.querySelectorAll("button") ?? []).find(
-      (button) => button.textContent === "Hand back control",
+      (button) => button.textContent === "Exit control",
     );
     await act(async () => release?.click());
     expect(calls("computer/release")).toHaveLength(1);
@@ -886,17 +941,396 @@ describe("computer screen", () => {
     ]);
   });
 
-  it("hands back whatever control it holds when Hand back is pressed", async () => {
+  it("hands back whatever control it holds when Exit control is pressed", async () => {
     respond({ ...botWorking, controlHolder: "user", controlBotId: "bot-1", busyBotName: null });
     const view = await render();
     await act(async () => preview(view).click());
     await settle();
-    const handBack = Array.from(
-      view.querySelector("section")?.querySelectorAll("button") ?? [],
-    ).find((button) => button.textContent === "Hand back control");
-    await act(async () => handBack?.click());
+    const exit = Array.from(view.querySelector("section")?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent === "Exit control",
+    );
+    await act(async () => exit?.click());
     await settle();
     expect(calls("computer/release")[0]).toEqual(["computer/release", { botId: "bot-1" }]);
+  });
+
+  describe("while in control in the full window", () => {
+    const held: ComputerStatus = {
+      ...botWorking,
+      controlHolder: "user",
+      controlBotId: "bot-1",
+      controlLeaseId: "lease-1",
+      busyBotName: null,
+    };
+    const viewOnly: ComputerStatus = { ...botWorking, busyBotName: null };
+
+    /** The server ends control on release, and the next status read says so. */
+    function respondUntilReleased(status: ComputerStatus) {
+      let current = status;
+      rpc.mockImplementation(async (method: string) => {
+        if (method === "computer/release") {
+          current = viewOnly;
+          return { ok: true };
+        }
+        if (method === "computer/status") return current;
+        if (method === "computer/screenUrl") return { url: "https://screen.example.test/embed" };
+        return {};
+      });
+    }
+
+    async function openInControl(status: ComputerStatus = held) {
+      respondUntilReleased(status);
+      const view = await render();
+      await act(async () => preview(view).click());
+      await settle();
+      return view;
+    }
+
+    function windowButton(view: HTMLElement, text: string) {
+      return Array.from(view.querySelector("section")?.querySelectorAll("button") ?? []).find(
+        (button) => button.textContent === text,
+      );
+    }
+
+    async function pressBack() {
+      await act(async () => fullWindow.requestClose?.());
+      await settle();
+    }
+
+    async function chooseInAlert(text: string) {
+      const button = nativeAlerts.shown.at(-1)?.buttons.find((option) => option.text === text);
+      expect(button).toBeDefined();
+      await act(async () => button?.onPress?.());
+      await settle();
+    }
+
+    it("hides the header and shows Exit control while in control", async () => {
+      const view = await openInControl();
+      const window = view.querySelector("section");
+      expect(window?.textContent).not.toContain(computerLabel("team", "Basil"));
+      expect(windowButton(view, "Take control")).toBeUndefined();
+      expect(windowButton(view, "Hand back control")).toBeUndefined();
+      expect(windowButton(view, "Exit control")).toBeDefined();
+      expect(window?.querySelector('[aria-label="Close computer"]')).not.toBeNull();
+    });
+
+    it("shows Skip and I'm done in place of Exit control when the bot asked for help", async () => {
+      const view = await openInControl({ ...held, takeoverRequested: true });
+      expect(windowButton(view, "Exit control")).toBeUndefined();
+      await act(async () => windowButton(view, "I’m done")?.click());
+      await settle();
+      expect(calls("computer/release")[0]?.[1]).toMatchObject({ botId: "bot-1", reason: "done" });
+    });
+
+    it("keeps the shared sign-in notice visible in a shared space", async () => {
+      const view = await openInControl({ ...held, shared: true });
+      expect(view.querySelector("section")?.textContent).toContain(
+        "Sites you sign in to stay signed in for everyone in this space",
+      );
+    });
+
+    it("can tuck the controls away and bring them back", async () => {
+      const view = await openInControl();
+      const named = (name: string) =>
+        view.querySelector<HTMLButtonElement>(`section [aria-label="${name}"]`);
+      await act(async () => named("Hide controls")?.click());
+      expect(windowButton(view, "Exit control")).toBeUndefined();
+      await act(async () => named("Show controls")?.click());
+      expect(windowButton(view, "Exit control")).toBeDefined();
+    });
+
+    it("stays open in view-only mode after Exit control", async () => {
+      const view = await openInControl();
+      await act(async () => windowButton(view, "Exit control")?.click());
+      await settle();
+      expect(view.querySelector("section iframe")).not.toBeNull();
+      expect(view.querySelector("section [data-keyboard-bar]")).toBeNull();
+      expect(windowButton(view, "Exit control")).toBeUndefined();
+      expect(windowButton(view, "Take control")).toBeDefined();
+      expect(view.querySelector("section")?.textContent).toContain(computerLabel("team", "Basil"));
+    });
+
+    it("leaves the control view when the read after Exit control fails", async () => {
+      const view = await openInControl();
+      const answered = rpc.getMockImplementation()!;
+      rpc.mockImplementation(async (method: string, ...rest: unknown[]) => {
+        if (method === "computer/status" && calls("computer/release").length > 0) {
+          throw new Error("offline");
+        }
+        return answered(method, ...rest);
+      });
+      await act(async () => windowButton(view, "Exit control")?.click());
+      await settle();
+      expect(view.querySelector("section iframe")).not.toBeNull();
+      expect(windowButton(view, "Exit control")).toBeUndefined();
+      expect(view.querySelector("section [data-keyboard-bar]")).toBeNull();
+    });
+
+    describe("when the screen was on a control link", () => {
+      const controlScreen =
+        "https://api.example.test/novnc/session/control/9999999999999.held/embed.html?view_only=false";
+      const viewScreen =
+        "https://api.example.test/novnc/session/view/9999999999999.after/embed.html?view_only=true";
+
+      /** Holds control on a control link; `afterRelease` runs before each later read answers. */
+      function respondOnControlLink(afterRelease?: (method: string) => Promise<void> | void) {
+        let released = false;
+        rpc.mockImplementation(async (method: string) => {
+          if (method === "computer/release") {
+            released = true;
+            return { ok: true };
+          }
+          if (released) await afterRelease?.(method);
+          if (method === "computer/status") return released ? viewOnly : held;
+          if (method === "computer/screenUrl") {
+            return { url: released ? viewScreen : controlScreen };
+          }
+          return {};
+        });
+      }
+
+      async function openOnControlLink() {
+        const view = await render();
+        await act(async () => preview(view).click());
+        await settle();
+        expect(screens.source).toBe(controlScreen);
+        return view;
+      }
+
+      it("shows the placeholder, not the old link, until the view link arrives", async () => {
+        const read = deferred<void>();
+        respondOnControlLink((method) =>
+          method === "computer/screenUrl" ? read.promise : undefined,
+        );
+        const view = await openOnControlLink();
+        const loaded = screens.loads.length;
+
+        await act(async () => windowButton(view, "Exit control")?.click());
+        await settle();
+        expect(view.querySelector("section iframe")).toBeNull();
+        expect(view.querySelector("section")?.textContent).toContain(
+          computerLabel("team", "Basil"),
+        );
+        expect(view.querySelector("section")?.textContent).not.toContain("Could not load");
+
+        await act(async () => read.resolve());
+        await settle();
+        expect(screens.source).toBe(viewScreen);
+        expect(screens.loads.slice(loaded)).toEqual([viewScreen]);
+      });
+
+      it("loads the view link when control passes straight to a teammate", async () => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+          let status: ComputerStatus = held;
+          rpc.mockImplementation(async (method: string) => {
+            if (method === "computer/status") return status;
+            if (method === "computer/screenUrl") {
+              return { url: status.controlledByOther ? viewScreen : controlScreen };
+            }
+            return {};
+          });
+          const view = await openOnControlLink();
+          const reads = calls("computer/screenUrl").length;
+          const loaded = screens.loads.length;
+
+          status = { ...held, controlledByOther: true, controlLeaseId: undefined };
+          await act(async () => vi.advanceTimersByTime(2000));
+          await settle();
+
+          expect(calls("computer/screenUrl").length).toBe(reads + 1);
+          expect(screens.source).toBe(viewScreen);
+          expect(screens.loads.slice(loaded)).toEqual([viewScreen]);
+          expect(view.querySelector("section")?.textContent).not.toContain(
+            "Connecting to the screen…",
+          );
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it.each(["computer/screenUrl", "computer/status"])(
+        "keeps it unloaded when %s fails after Exit control",
+        async (failing) => {
+          vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+          try {
+            let offline = true;
+            respondOnControlLink((method) => {
+              if (offline && method === failing) throw new Error("offline");
+            });
+            const view = await openOnControlLink();
+            const loaded = screens.loads.length;
+
+            await act(async () => windowButton(view, "Exit control")?.click());
+            await settle();
+            expect(windowButton(view, "Exit control")).toBeUndefined();
+            expect(view.querySelector("section iframe")).toBeNull();
+            expect(screens.loads.slice(loaded)).toEqual([]);
+
+            // The next poll reads a link for what this person may do now.
+            offline = false;
+            await act(async () => vi.advanceTimersByTime(2000));
+            await settle();
+            expect(screens.source).toBe(viewScreen);
+            expect(screens.loads.slice(loaded)).toEqual([viewScreen]);
+          } finally {
+            vi.useRealTimers();
+          }
+        },
+      );
+    });
+
+    it("keeps newer control when an old alert's answer is followed by a failed read", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const newer = { ...held, takeoverRequested: true, controlLeaseId: "lease-2" };
+        let status: ComputerStatus = { ...held, takeoverRequested: true };
+        rpc.mockImplementation(async (method: string) => {
+          if (method === "computer/status") {
+            if (calls("computer/release").some(([, input]) => input.reason)) {
+              throw new Error("offline");
+            }
+            return status;
+          }
+          if (method === "computer/screenUrl") return { url: "https://screen.example.test/embed" };
+          return { ok: true };
+        });
+        const view = await render();
+        await act(async () => preview(view).click());
+        await settle();
+        await pressBack();
+
+        // The same person took control again on another device while the alert stayed open.
+        status = newer;
+        await act(async () => vi.advanceTimersByTime(2000));
+        await settle();
+
+        await chooseInAlert("I’m done");
+        expect(calls("computer/release").at(-1)?.[1]).toEqual({
+          botId: "bot-1",
+          reason: "done",
+          leaseId: "lease-1",
+        });
+        expect(calls("computer/release").some(([, input]) => input.leaseId === "lease-2")).toBe(
+          false,
+        );
+        expect(windowButton(view, "I’m done")).toBeDefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("leaves the window when Close is pressed", async () => {
+      const view = await openInControl();
+      await act(async () =>
+        view.querySelector<HTMLButtonElement>('section [aria-label="Close computer"]')?.click(),
+      );
+      await settle();
+      expect(view.querySelector("section")).toBeNull();
+    });
+
+    it("asks before Android Back leaves control", async () => {
+      const view = await openInControl();
+      await pressBack();
+      expect(nativeAlerts.shown).toHaveLength(1);
+      expect(nativeAlerts.shown[0]?.title).toBe("Exit control?");
+      expect(nativeAlerts.shown[0]?.options).toEqual({ cancelable: true });
+      expect(nativeAlerts.shown[0]?.buttons.map((button) => button.text)).toEqual([
+        "Cancel",
+        "Exit control",
+      ]);
+      expect(calls("computer/release")).toEqual([]);
+
+      await chooseInAlert("Cancel");
+      expect(calls("computer/release")).toEqual([]);
+      expect(windowButton(view, "Exit control")).toBeDefined();
+
+      await pressBack();
+      await chooseInAlert("Exit control");
+      expect(calls("computer/release")[0]).toEqual([
+        "computer/release",
+        { botId: "bot-1", leaseId: "lease-1" },
+      ]);
+      expect(view.querySelector("section iframe")).not.toBeNull();
+      expect(windowButton(view, "Take control")).toBeDefined();
+    });
+
+    it("offers Skip, I'm done and Cancel on Back when the bot asked for help", async () => {
+      const view = await openInControl({ ...held, takeoverRequested: true });
+      await pressBack();
+      expect(nativeAlerts.shown[0]?.buttons.map((button) => button.text)).toEqual([
+        "Cancel",
+        "Skip",
+        "I’m done",
+      ]);
+      await chooseInAlert("Skip");
+      expect(calls("computer/release")[0]).toEqual([
+        "computer/release",
+        { botId: "bot-1", reason: "skipped", leaseId: "lease-1" },
+      ]);
+      expect(view.querySelector("section iframe")).not.toBeNull();
+    });
+
+    it("closes the phone keyboard on the first Back and asks on the second", async () => {
+      await openInControl();
+      phoneKeyboard.closeKeyboard.mockReturnValueOnce(true);
+      await pressBack();
+      expect(phoneKeyboard.closeKeyboard).toHaveBeenCalledTimes(1);
+      expect(nativeAlerts.shown).toEqual([]);
+
+      await pressBack();
+      expect(nativeAlerts.shown).toHaveLength(1);
+    });
+
+    it("does not ask again on Back while control is already ending", async () => {
+      const view = await openInControl();
+      const answer = deferred<{ ok: true }>();
+      const answered = rpc.getMockImplementation()!;
+      rpc.mockImplementation((method: string, ...rest: unknown[]) =>
+        method === "computer/release" ? answer.promise : answered(method, ...rest),
+      );
+      await act(async () => windowButton(view, "Exit control")?.click());
+      await pressBack();
+      expect(nativeAlerts.shown).toEqual([]);
+      await act(async () => answer.resolve({ ok: true }));
+      await settle();
+    });
+
+    it("closes a view-only window on Back without asking", async () => {
+      respond(viewOnly);
+      const view = await render();
+      await act(async () => preview(view).click());
+      await settle();
+      await pressBack();
+      expect(nativeAlerts.shown).toEqual([]);
+      expect(view.querySelector("section")).toBeNull();
+    });
+
+    it("keeps the screen awake only while in control", async () => {
+      respondUntilReleased(held);
+      const view = await render();
+      // Holding control with the window closed, or watching in it, is not a reason to stay awake.
+      expect(awake.tags.size).toBe(0);
+      await act(async () => preview(view).click());
+      await settle();
+      expect([...awake.tags]).toEqual(["rakazo-computer-control"]);
+
+      await act(async () => windowButton(view, "Exit control")?.click());
+      await settle();
+      expect(view.querySelector("section")).not.toBeNull();
+      expect(awake.tags.size).toBe(0);
+    });
+
+    it("turns off WebView scrolling, bounce and page zoom in control", async () => {
+      await openInControl();
+      expect(webView.props).toMatchObject({
+        scrollEnabled: false,
+        bounces: false,
+        overScrollMode: "never",
+        setBuiltInZoomControls: false,
+        setDisplayZoomControls: false,
+      });
+    });
   });
 
   it("loads the screen again when the app returns from the background", async () => {

@@ -3,7 +3,8 @@ import { access } from "node:fs/promises";
 import path from "node:path";
 import { getLogger } from "@rakazo/logging";
 import type Docker from "dockerode";
-import { COMPUTER_IMAGE_CONTEXT_FILES, isRegistryQualifiedImage } from "./computer-spec.js";
+import { COMPUTER_IMAGE_CONTEXT_FILES } from "./computer-image-files.js";
+import { isRegistryQualifiedImage } from "./computer-spec.js";
 
 /** A pull or build that sends nothing for this long has stalled; a slow one keeps reporting. */
 export const IMAGE_PROGRESS_IDLE_MS = 10 * 60_000;

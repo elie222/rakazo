@@ -40,21 +40,20 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
     })
     .toBe("waiting_takeover");
   // The chat card has its own Skip and I'm done; these steps answer from the computer.
-  const chrome = page.getByTestId("computer-chrome");
+  const bar = page.getByTestId("computer-control-bar");
   const computerCard = page.getByTestId("computer-card");
   await expect(computerCard).toBeVisible();
   await expect(computerCard.getByText("Needs you", { exact: true })).toBeVisible();
   await expect(computerCard.getByTestId("computer-card-open")).toBeVisible();
   await captureScreenshot(page, testInfo, "08-protected-input-request");
   await computerCard.getByTestId("computer-card-open").click();
-  await expect(page.getByRole("button", { name: "Close computer" })).toBeVisible();
-  await expect(chrome.getByRole("button", { name: "Skip", exact: true })).toBeVisible();
-  await expect(chrome.getByRole("button", { name: "I’m done", exact: true })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Skip", exact: true })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "I’m done", exact: true })).toBeVisible();
   if (process.env.SANDBOX_PROVIDER === "boat") await waitForBoatFramebuffer(page);
   await captureScreenshot(page, testInfo, "09-computer-takeover-outcomes");
-  await chrome.getByRole("button", { name: "I’m done", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Close computer" })).toBeVisible();
-  await page.getByRole("button", { name: "Close computer" }).click();
+  // I'm done gives control back and closes the screen, so the person is back with the agent.
+  await bar.getByRole("button", { name: "I’m done", exact: true }).click();
+  await expect(page.getByTestId("computer-chrome")).toBeHidden();
   await expect(page.getByText(/signed in|session stays/i).first()).toBeVisible({
     timeout: realSandboxTimeout(90_000, 30_000),
   });
@@ -92,10 +91,8 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
     .getByTestId("computer-chrome")
     .getByRole("button", { name: "Take control", exact: true })
     .click();
-  await expect(page.getByRole("button", { name: "Close computer" })).toBeVisible();
-  await chrome.getByRole("button", { name: "Skip", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Close computer" })).toBeVisible();
-  await page.getByRole("button", { name: "Close computer" }).click();
+  await bar.getByRole("button", { name: "Skip", exact: true }).click();
+  await expect(page.getByTestId("computer-chrome")).toBeHidden();
   await expect(page.getByText(/login was skipped/i).last()).toBeVisible({
     timeout: realSandboxTimeout(90_000, 30_000),
   });

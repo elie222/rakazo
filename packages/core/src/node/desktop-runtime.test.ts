@@ -32,6 +32,8 @@ import {
   interactiveScreenCommand,
   MAX_DESKTOP_DISPLAY,
   managedDesktopCommand,
+  PHYSICAL_KEYS_SETTING,
+  physicalKeysModeCommand,
   quiesceBrowserProfilesCommand,
   releaseDesktopCommand,
   resetDesktopRuntimeCommand,
@@ -40,6 +42,7 @@ import {
   shellQuote,
   stopBrowserProfileCommand,
   stopExtraScreenCommand,
+  stopScreenTransportsCommand,
   TERMINAL_MENU_COMMAND,
   terminalCommand,
 } from "./desktop-runtime.js";
@@ -232,6 +235,425 @@ describe("shared Linux desktop lifecycle", () => {
       /x11vnc -display [^\n]* -wait 5 -defer 5 /,
     );
     expect(ensureScreenCommand(0, "bot", "view")).not.toMatch(/-wait 5|-defer 5/);
+  });
+
+  it("C03: gives every paste a fresh clipboard owner while a person has control", () => {
+    const control = interactiveScreenCommand(true, "control");
+    const start = control.indexOf("nohup python3 /tmp/rakazo/rakazo-clipboard.py :1 ");
+    expect(start).toBeGreaterThan(control.indexOf("nohup x11vnc"));
+    // An image without the tools skips the watcher and keeps the plain VNC clipboard.
+    const guard = control.lastIndexOf("if command -v xclip >/dev/null 2>&1", start);
+    expect(guard).toBeGreaterThan(-1);
+    expect(control.slice(guard, start)).toContain("command -v python3 >/dev/null 2>&1");
+    expect(ensureScreenCommand(0, "bot", "view")).not.toContain("rakazo-clipboard");
+  });
+
+  it("C03: starts the watcher only on an image whose embed marks its text", () => {
+    const control = interactiveScreenCommand(true, "control");
+    const start = control.indexOf("nohup python3 /tmp/rakazo/rakazo-clipboard.py :1 ");
+    const guard = control.lastIndexOf("if command -v xclip >/dev/null 2>&1", start);
+    const check = control.slice(guard, start);
+    expect(check).toContain("grep -qs REMOTE_PASTE_MARK /usr/share/novnc/clipboard-bridge.js");
+    // It presses the paste key for a phone keyboard's text itself.
+    expect(check).toContain("command -v xdotool >/dev/null 2>&1");
+    expect(control).not.toMatch(/PASTE_CHORD|REMOTE_CLIPBOARD_UTF8/);
+  });
+
+  it("keeps x11vnc off the selections wherever the watcher runs, and stock without it", () => {
+    const control = interactiveScreenCommand(true, "control");
+    const line = control.split("\n").find((entry) => entry.startsWith("clipboard_flags="));
+    expect(line).toBeDefined();
+    // The same image check decides both, so x11vnc never stops setting the clipboard while no
+    // watcher is there to set it instead.
+    const check =
+      "command -v xclip >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && command -v xdotool >/dev/null 2>&1 && grep -qs REMOTE_PASTE_MARK /usr/share/novnc/clipboard-bridge.js";
+    expect(line).toContain(`clipboard_flags=; if ${check}; then clipboard_flags='-nosetclipboard`);
+    expect(control).toContain(`if ${check} && ! pgrep -f`);
+    expect(control.indexOf("clipboard_flags=")).toBeLessThan(control.indexOf("nohup x11vnc"));
+    expect(control).toMatch(/nohup x11vnc [^\n]* -defer 5 \$clipboard_flags -gone /);
+    expect(ensureScreenCommand(0, "bot", "view")).not.toMatch(/-nosetclipboard|-nosetprimary/);
+    expect(ensureScreenCommand(0, "bot", "view")).not.toMatch(/-noclipboard|-desktop/);
+  });
+
+  it("passes the clipboard flags to the control x11vnc as separate words", () => {
+    const control = interactiveScreenCommand(true, "control");
+    const flags = control.split("\n").find((entry) => entry.startsWith("clipboard_flags="));
+    const script = `${flags}\nprintf '%s\\n' $clipboard_flags`;
+    const words = (env: string) =>
+      spawnSync("sh", ["-c", `${env}\n${script}`], { encoding: "utf8" })
+        .stdout.trim()
+        .split("\n");
+    const fake = (runs: boolean) =>
+      [
+        "command() { return 0; }",
+        `grep() { case "$2" in REMOTE_PASTE_MARK) ${runs ? "return 0" : "return 1"};; esac; return 1; }`,
+      ].join("\n");
+    // x11vnc neither sets nor watches the selections, and its name tells the embed to mark text.
+    expect(words(fake(true))).toEqual([
+      "-nosetclipboard",
+      "-nosetprimary",
+      "-noprimary",
+      "-noclipboard",
+      "-desktop",
+      "rakazo-marked-clipboard",
+    ]);
+    expect(words(fake(false))).toEqual([""]);
+  });
+
+  it("starts the watcher with the display and x11vnc's log only", () => {
+    const control = interactiveScreenCommand(true, "control");
+    expect(control).toMatch(
+      /rakazo-clipboard\.py :1 \/tmp\/rakazo\/x11vnc-control-1\.log 8>&- 9>&- <\/dev\/null /,
+    );
+  });
+
+  it("frees the media keys and earlier additions before a person types", () => {
+    const control = interactiveScreenCommand(true, "control");
+    const reclaim = control.indexOf("xmodmap -display :1 /tmp/rakazo/keymap-spare-1");
+    expect(reclaim).toBeGreaterThan(-1);
+    expect(reclaim).toBeLessThan(control.indexOf("nohup x11vnc"));
+    expect(control).toContain(
+      "[ -s /tmp/rakazo/keymap-original-1 ] || xmodmap -display :1 -pke >/tmp/rakazo/keymap-original-1",
+    );
+    // What the keys hold now decides which ones are emptied.
+    expect(control).toContain("xmodmap -display :1 -pk >/tmp/rakazo/keymap-now-1 ");
+    // The control service's typing holds the same lock while its letters are on keys.
+    expect(control).toMatch(/\{ flock -w 12 7 [^\n]*; \} 7>>\/tmp\/rakazo\/keymap-lock-1 /);
+    expect(ensureScreenCommand(0, "bot", "view")).not.toContain("keymap-spare");
+  });
+
+  it("keeps a new display's keymap before anything can put a letter on it", () => {
+    const command = ensureScreenCommand(1, "bot", "view");
+    const display = command.match(/nohup Xvfb (:\d+) /)?.[1];
+    expect(display).toBeDefined();
+    const number = display?.slice(1);
+    const snapshot = command.indexOf(
+      `xmodmap -display ${display} -pke >/tmp/rakazo/keymap-original-${number}.next 2>/dev/null && mv -f /tmp/rakazo/keymap-original-${number}.next /tmp/rakazo/keymap-original-${number}; then :; else rm -f`,
+    );
+    expect(snapshot).toBeGreaterThan(command.indexOf("computer display did not start"));
+    expect(snapshot).toBeLessThan(command.indexOf("nohup fluxbox"));
+  });
+
+  // `placed` is the control service's record of its keys, `log` the last control x11vnc's log.
+  function spareKeys(
+    original: string[],
+    now: string[],
+    { placed, log }: { placed?: string[]; log?: string[] } = {},
+  ) {
+    const control = interactiveScreenCommand(true, "control");
+    const program = control.match(
+      /awk '([^']+)' \/tmp\/rakazo\/keymap-now-1 \/tmp\/rakazo\/keymap-placed-1 \/tmp\/rakazo\/x11vnc-control-1\.log \/tmp\/rakazo\/keymap-original-1 /,
+    )?.[1];
+    expect(program).toBeDefined();
+    const dir = mkdtempSync(path.join(tmpdir(), "rakazo-keymap-"));
+    try {
+      const nowFile = path.join(dir, "now");
+      const originalFile = path.join(dir, "original");
+      // A missing record or log is read as empty.
+      const placedFile = path.join(dir, "placed");
+      const logFile = path.join(dir, "x11vnc.log");
+      if (placed) writeFileSync(placedFile, [...placed, ""].join("\n"));
+      if (log) writeFileSync(logFile, [...log, ""].join("\n"));
+      writeFileSync(
+        nowFile,
+        [
+          "There are 7 KeySyms per KeyCode; KeyCodes range from 8 to 255.",
+          "",
+          "    KeyCode\tKeysym (Keysym)\t...",
+          "    Value  \tValue   (Name) \t...",
+          "",
+          ...now,
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(originalFile, [...original, ""].join("\n"));
+      const result = spawnSync("awk", [program ?? "", nowFile, placedFile, logFile, originalFile], {
+        encoding: "utf8",
+      });
+      expect(result.status).toBe(0);
+      return result.stdout.split("\n").filter(Boolean);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it.skipIf(process.platform !== "linux")(
+    "gives Chromium's browser-command keys their own symbols back instead of freeing them",
+    () => {
+      const original = [
+        "keycode  38 = a A a A",
+        "keycode  93 =",
+        "keycode 121 = XF86AudioMute NoSymbol XF86AudioMute",
+        "keycode 166 = XF86Back NoSymbol XF86Back",
+        "keycode 174 = XF86AudioStop XF86Eject XF86AudioStop XF86Eject",
+        "keycode 180 = XF86HomePage NoSymbol XF86HomePage",
+        "keycode 225 = XF86Search NoSymbol XF86Search",
+        "keycode 226 = XF86Go NoSymbol XF86Go",
+      ];
+      const now = [
+        "     38    \t0x0061 (a)\t0x0041 (A)\t0x0061 (a)\t0x0041 (A)\t",
+        "     93    \t0x10005e9 (U05E9)\t0x0000 (NoSymbol)\t0x10005e9 (U05E9)\t",
+        "    121    \t0x1008ff12 (XF86AudioMute)\t0x0000 (NoSymbol)\t0x1008ff12 (XF86AudioMute)\t",
+        "    166    \t0x10005d0 (U05D0)\t",
+        "    174    \t",
+        "    180    \t0x1008ff18 (XF86HomePage)\t0x0000 (NoSymbol)\t0x1008ff18 (XF86HomePage)\t",
+        "    225    \t0x1008ff1b (XF86Search)\t0x0000 (NoSymbol)\t0x1008ff1b (XF86Search)\t",
+        "    226    \t0x101f600 (U1F600)\t",
+      ];
+      // The control service placed these letters.
+      const placed = ["93 0x10005e9", "166 0x10005d0", "226 0x101f600"];
+      expect(spareKeys(original, now, { placed })).toEqual([
+        "keycode 93 =",
+        "keycode 121 =",
+        "keycode 166 = XF86Back NoSymbol XF86Back",
+        "keycode 174 = XF86AudioStop XF86Eject XF86AudioStop XF86Eject",
+        "keycode 180 = XF86HomePage NoSymbol XF86HomePage",
+        "keycode 225 = XF86Search NoSymbol XF86Search",
+        "keycode 226 =",
+      ]);
+    },
+  );
+
+  it.skipIf(process.platform !== "linux")(
+    "empties only letters x11vnc or the control service added and the key's own media keysym",
+    () => {
+      const original = [
+        "keycode  93 =",
+        "keycode  97 =",
+        "keycode 103 =",
+        "keycode 104 =",
+        "keycode 105 =",
+        "keycode 106 =",
+        "keycode 107 =",
+        "keycode 108 =",
+        "keycode 109 =",
+        "keycode 110 =",
+        "keycode 111 =",
+        "keycode 121 = XF86AudioMute NoSymbol XF86AudioMute",
+        "keycode 122 = XF86AudioLowerVolume NoSymbol XF86AudioLowerVolume",
+        "keycode 191 = XF86Tools NoSymbol XF86Tools",
+        "keycode 230 = U05E9 NoSymbol U05E9",
+      ];
+      // x11vnc puts a person's letter on a key as the keysym noVNC sends: the old X keysym of
+      // hebrew_aleph or Cyrillic_a, the Latin-1 value of é, or a Unicode keysym.
+      const now = [
+        "     93    \t0x06c1 (Cyrillic_a)\t0x06c1 (Cyrillic_a)\t0x06c1 (Cyrillic_a)\t0x06c1 (Cyrillic_a)\t",
+        "     97    \t0xffca (F13)\t",
+        "    103    \t",
+        "    104    \t0x0ce0 (hebrew_aleph)\t0x0ce0 (hebrew_aleph)\t0x0ce0 (hebrew_aleph)\t0x0ce0 (hebrew_aleph)\t",
+        "    105    \t0x00e9 (eacute)\t0x00e9 (eacute)\t0x00e9 (eacute)\t0x00e9 (eacute)\t",
+        "    106    \t0x06c1 (Cyrillic_a)\t0x06c1 (Cyrillic_a)\t0x06c1 (Cyrillic_a)\t0x06c1 (Cyrillic_a)\t",
+        "    107    \t0xfe03 (ISO_Level3_Shift)\t",
+        "    108    \t0x0ce1 (hebrew_bet)\t0x0ce1 (hebrew_bet)\t0x0ce1 (hebrew_bet)\t0x0ce1 (hebrew_bet)\t",
+        "    109    \t0x00e8 (egrave)\t0x00e8 (egrave)\t0x00e8 (egrave)\t0x00e8 (egrave)\t",
+        "    110    \t0x101f600 (U1F600)\t0x101f600 (U1F600)\t0x101f600 (U1F600)\t0x101f600 (U1F600)\t",
+        "    111    \t0x1002014 (U2014)\t0x1002014 (U2014)\t0x1002014 (U2014)\t0x1002014 (U2014)\t",
+        "    121   \t0x1008ff12 (XF86AudioMute)\t0x0000 (NoSymbol)\t0x1008ff12 (XF86AudioMute)\t",
+        "    122    \t0x1008ff12 (XF86AudioMute)\t",
+        "    191    \t0xffca (F13)\t0xffca (F13)\t0xffca (F13)\t",
+        "    230    \t0x10005e9 (U05E9)\t0x0000 (NoSymbol)\t0x10005e9 (U05E9)\t",
+      ];
+      // x11vnc logs a letter the first time it adds it, and once that it reuses an added key.
+      const log = [
+        '04/12/2026 09:00:01 added missing keysym to X display: 104 0xce0 "hebrew_aleph"',
+        '04/12/2026 09:00:02 added missing keysym to X display: 093 0x6c1 "Cyrillic_a"',
+        "04/12/2026 09:00:03 no empty keycodes left, reusing added keycode 106",
+        '04/12/2026 09:00:04 added missing keysym to X display: 110 0x101f600 "U1F600"',
+      ];
+      // The control service records each key it placed a letter on.
+      const placed = ["105 0xe9", "109 0xe9", "230 0x10005e9"];
+      // A letter added before a late snapshot is spare too, so that snapshot heals. Without a
+      // record or a log line any character may be the computer's own, a Unicode keysym too, and
+      // stays.
+      expect(spareKeys(original, now, { placed, log })).toEqual([
+        "keycode 93 =",
+        "keycode 104 =",
+        "keycode 105 =",
+        "keycode 106 =",
+        "keycode 110 =",
+        "keycode 121 =",
+        "keycode 230 =",
+      ]);
+      expect(spareKeys(original, now)).toEqual(["keycode 121 ="]);
+    },
+  );
+
+  it.skipIf(process.platform !== "linux")(
+    "keeps a layout or keymap the computer set later on keys the display started without",
+    () => {
+      const original = ["keycode  97 =", "keycode 103 =", "keycode 132 ="];
+      // setxkbmap jp; then a keymap the computer loads with xmodmap.
+      const jp = [
+        "     97    \t0x005c (backslash)\t0x005f (underscore)\t0x005c (backslash)\t0x005f (underscore)\t",
+        "    103    \t0x0ce0 (hebrew_aleph)\t0x0000 (NoSymbol)\t0x0ce0 (hebrew_aleph)\t",
+        "    132    \t0x005c (backslash)\t0x007c (bar)\t0x005c (backslash)\t0x007c (bar)\t",
+      ];
+      // setxkbmap br(abnt2).
+      const br = [
+        "     97    \t0x002f (slash)\t0x003f (question)\t0x00b0 (degree)\t0x00bf (questiondown)\t",
+        "    103    \t0x00e9 (eacute)\t0x00c9 (Eacute)\t0x00e9 (eacute)\t0x00c9 (Eacute)\t",
+      ];
+      // A letter the control service placed before the layout changed is no evidence for what
+      // the key holds now.
+      const placed = ["97 0x10005d0", "132 0xe9"];
+      const log = [
+        '04/12/2026 09:00:01 added missing keysym to X display: 097 0x5d0 "hebrew_aleph"',
+      ];
+      expect(spareKeys(original, jp, { placed, log })).toEqual([]);
+      expect(spareKeys(original, br, { placed, log })).toEqual([]);
+    },
+  );
+
+  it.skipIf(process.platform !== "linux")(
+    "keeps a Unicode keysym the computer put on a key the display started without",
+    () => {
+      const original = ["keycode  97 =", "keycode 132 =", "keycode 149 ="];
+      // An ~/.Xmodmap with `keycode 97 = U2014 U2014`, and a keymap with more Unicode keysyms.
+      const now = [
+        "     97    \t0x1002014 (U2014)\t0x1002014 (U2014)\t0x1002014 (U2014)\t0x1002014 (U2014)\t",
+        "    132    \t0x10020aa (U20AA)\t0x10020ac (U20AC)\t0x10020aa (U20AA)\t0x10020ac (U20AC)\t",
+        "    149    \t0x10005e9 (U05E9)\t0x10005e9 (U05E9)\t0x10005e9 (U05E9)\t0x10005e9 (U05E9)\t",
+      ];
+      expect(spareKeys(original, now)).toEqual([]);
+      // A record or a log line for another letter on the key, or for the letter on another key,
+      // is no evidence for these.
+      const placed = ["97 0x10005d0", "150 0x10005e9"];
+      const log = ['04/12/2026 09:00:01 added missing keysym to X display: 132 0x101f600 "U1F600"'];
+      expect(spareKeys(original, now, { placed, log })).toEqual([]);
+    },
+  );
+
+  // The reclaim as the control command runs it, with its files in `dir` and a fake xmodmap that
+  // reads and writes them there.
+  function runReclaim(dir: string, { held }: { held: boolean }) {
+    const control = interactiveScreenCommand(true, "control");
+    const start = control.indexOf("if command -v xmodmap");
+    const reclaim = control.slice(start, control.indexOf("\nfi", start) + 3);
+    expect(reclaim).toContain("flock -w 12 7 ");
+    const bin = path.join(dir, "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      path.join(bin, "xmodmap"),
+      [
+        "#!/bin/sh",
+        'case "$3" in',
+        '  -pk) cat "$FAKE/now" ;;',
+        '  -pke) cat "$FAKE/keymap-original-1" ;;',
+        '  *) cp "$3" "$FAKE/applied" ;;',
+        "esac",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    // Typing holds the lock on its own open file; the reclaim's flock cannot take it then.
+    const script = [
+      ...(held ? [`exec 6>>${dir}/keymap-lock-1`, "flock 6"] : []),
+      reclaim.replaceAll("/tmp/rakazo/", `${dir}/`).replace("flock -w 12 7 ", "flock -w 0 7 "),
+    ].join("\n");
+    const result = spawnSync("sh", ["-eu", "-c", script], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE: dir },
+    });
+    expect(result.status).toBe(0);
+    return existsSync(path.join(dir, "applied"))
+      ? readFileSync(path.join(dir, "applied"), "utf8").split("\n").filter(Boolean)
+      : undefined;
+  }
+
+  it.skipIf(process.platform !== "linux")(
+    "never empties the bot's keys while its typing holds the keymap lock, and frees them after",
+    () => {
+      const dir = mkdtempSync(path.join(tmpdir(), "rakazo-reclaim-"));
+      try {
+        writeFileSync(
+          path.join(dir, "keymap-original-1"),
+          ["keycode 104 =", "keycode 248 =", "keycode 249 =", ""].join("\n"),
+        );
+        writeFileSync(
+          path.join(dir, "now"),
+          [
+            "There are 7 KeySyms per KeyCode; KeyCodes range from 8 to 255.",
+            "",
+            "    104    \t0x101f600 (U1F600)\t0x101f600 (U1F600)\t",
+            "    248    \t0x10005e9 (U05E9)\t0x10005e9 (U05E9)\t0x10005e9 (U05E9)\t0x10005e9 (U05E9)\t",
+            "    249    \t0x00e9 (eacute)\t0x00e9 (eacute)\t0x00e9 (eacute)\t0x00e9 (eacute)\t",
+            "",
+          ].join("\n"),
+        );
+        writeFileSync(path.join(dir, "keymap-placed-1"), "248 0x10005e9\n249 0xe9\n");
+        writeFileSync(
+          path.join(dir, "x11vnc-control-1.log"),
+          '04/12/2026 09:00:01 added missing keysym to X display: 104 0x101f600 "U1F600"\n',
+        );
+        expect(runReclaim(dir, { held: true })).toBeUndefined();
+        expect(runReclaim(dir, { held: false })).toEqual([
+          "keycode 104 =",
+          "keycode 248 =",
+          "keycode 249 =",
+        ]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("lets keymap changes settle before x11vnc presses a key it just mapped", () => {
+    expect(interactiveScreenCommand(true, "control")).toMatch(
+      / X11VNC_KEYMAP_SETTLE_MS=20 nohup x11vnc -display :1 /,
+    );
+    expect(ensureScreenCommand(0, "bot", "view")).not.toContain("X11VNC_KEYMAP_SETTLE_MS");
+  });
+
+  it("starts the control x11vnc with the computer's physical-keys setting", () => {
+    const control = interactiveScreenCommand(true, "control");
+    expect(control).toContain(
+      `keys_mode=$(cat ${PHYSICAL_KEYS_SETTING} 2>/dev/null || true)\ncase "$keys_mode" in off|chords|always) ;; *) keys_mode=always;; esac\nX11VNC_PHYSICAL_KEYS="$keys_mode" X11VNC_PHYSICAL_KEYS_SNAPSHOT=/tmp/rakazo/keymap-original-1 X11VNC_PHYSICAL_KEYS_RECORD=/tmp/rakazo/keymap-group2-1 X11VNC_KEYMAP_LOCK=/tmp/rakazo/keymap-lock-1 X11VNC_KEYMAP_SETTLE_MS=20 nohup x11vnc -display :1 `,
+    );
+    expect(control.indexOf("X11VNC_PHYSICAL_KEYS=")).toBeGreaterThan(
+      control.indexOf("keymap-spare-1"),
+    );
+    expect(ensureScreenCommand(0, "bot", "view")).not.toContain("X11VNC_PHYSICAL_KEYS");
+  });
+
+  it("reads the physical-keys setting as off, chords or always, and always when unset", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "rk-keys-"));
+    try {
+      const file = path.join(dir, "physical-keys");
+      const mode = () =>
+        spawnSync("sh", ["-c", `${physicalKeysModeCommand(file)}\nprintf %s "$keys_mode"`], {
+          encoding: "utf8",
+        }).stdout;
+      expect(mode()).toBe("always");
+      for (const [written, read] of [
+        ["off\n", "off"],
+        ["chords", "chords"],
+        ["always\n", "always"],
+        ["nonsense\n", "always"],
+        ["", "always"],
+      ] as const) {
+        writeFileSync(file, written);
+        expect(mode(), JSON.stringify(written)).toBe(read);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("marks a real copy for the embed and never leaves the mark in the cut buffer", () => {
+    const control = interactiveScreenCommand(true, "control");
+    expect(control).toContain('COPY_MARK = bytes([2]) + b"rakazo-copy" + bytes([3])');
+    const publish = control.slice(control.indexOf("def publish_copy"), control.indexOf("def take"));
+    expect(publish.indexOf("XStoreBytes")).toBeLessThan(publish.indexOf("XDeleteProperty"));
+    // A watcher stopped mid-copy, or one that starts after that, clears a mark left behind.
+    expect(control).toContain("signal.signal(signal.SIGTERM, stop_publishing)");
+    expect(control).toMatch(/clear_mark\(\)\nevent = C\.create_string_buffer/);
+    expect(control).toContain("result.stdout[:MAX_PUBLISHED_BYTES - len(COPY_MARK)]");
+  });
+
+  it("C03: ends the clipboard watcher with the control lease", () => {
+    expect(interactiveScreenCommand(false)).toMatch(/pkill -f .*rakazo-clipboard\\?\.py/);
+    expect(interactiveScreenCommand(false, "control")).toMatch(/pkill -f .*rakazo-clipboard/);
+    expect(stopScreenTransportsCommand(0)).toMatch(/pkill -f .*rakazo-clipboard/);
   });
 
   it("leaves key autorepeat to the process a person types into", () => {
@@ -909,6 +1331,51 @@ describe("shared Linux desktop lifecycle", () => {
       ),
     ).toBe(true);
   });
+
+  it.skipIf(process.platform !== "linux")(
+    "gives the control x11vnc a second to clean up after SIGTERM before killing it",
+    () => {
+      const root = mkdtempSync("/tmp/rk-stop-");
+      roots.push(root);
+      mkdirSync(path.join(root, "sockets"));
+      const ready = path.join(root, "ready");
+      const cleaned = path.join(root, "cleaned");
+      // x11vnc takes the letters it put on second groups off the keys on SIGTERM; this one takes
+      // 0.4 s to finish.
+      const program = path.join(root, "fake-x11vnc.py");
+      writeFileSync(
+        program,
+        [
+          "import os, signal, time",
+          "def stop(*_):",
+          "    time.sleep(0.4)",
+          `    open(${JSON.stringify(cleaned)}, "w").close()`,
+          "    os._exit(0)",
+          "signal.signal(signal.SIGTERM, stop)",
+          `open(${JSON.stringify(ready)}, "w").write("ready\\n")`,
+          "while True:",
+          "    time.sleep(1)",
+        ].join("\n"),
+      );
+      const fake = spawn(
+        "bash",
+        [
+          "-c",
+          `exec -a x11vnc python3 ${shellQuote(program)} -display :21 -unixsock ${root}/sockets/control-21-a`,
+        ],
+        { stdio: "ignore" },
+      );
+      try {
+        waitForReady(ready);
+        const script = stopExtraScreenCommand(1, "a", env).replaceAll("/tmp/rakazo", root);
+        const result = spawnSync("bash", ["-c", script], { encoding: "utf8", timeout: 10_000 });
+        expect(result.status, result.stderr).toBe(0);
+        expect(existsSync(cleaned)).toBe(true);
+      } finally {
+        fake.kill("SIGKILL");
+      }
+    },
+  );
 
   it("uses one published gateway and distinct private ports across 1000 desktops", () => {
     const ports = new Set<number>();

@@ -30,13 +30,13 @@ test("teach a task records interaction and saves a draft", async ({ page }, test
   await expect(page.getByRole("button", { name: "Close computer" })).toBeVisible();
   const chrome = page.getByTestId("computer-chrome");
   await chrome.getByRole("button", { name: "Take control", exact: true }).click();
-  await expect(
-    chrome.getByRole("button", { name: "Hand back control", exact: true }),
-  ).toBeVisible();
-  await expect(chrome.getByTestId("teach-start-button")).toBeVisible();
+  const bar = page.getByTestId("computer-control-bar");
+  await expect(bar.getByRole("button", { name: "Exit control", exact: true })).toBeVisible();
+  await bar.getByRole("button", { name: "More", exact: true }).click();
+  const teachStart = page.getByTestId("teach-start-button");
+  await expect(teachStart).toBeVisible();
   await captureScreenshot(page, testInfo, "teach-computer-chrome");
 
-  const teachStart = chrome.getByTestId("teach-start-button");
   await expect(teachStart).toBeEnabled();
   await teachStart.click();
   await page.getByTestId("teach-goal-input").fill("Export weekly CRM list");
