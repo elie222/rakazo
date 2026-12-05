@@ -20,6 +20,7 @@ export type MessageMenuItem = {
   name: string;
   text: string;
   icon: ComponentProps<typeof Ionicons>["name"];
+  destructive?: boolean;
   onPress: () => void;
 };
 
@@ -153,8 +154,19 @@ export function MessageMenuHost() {
                       borderTopColor: tokens.border,
                     })}
                   >
-                    <Ionicons name={item.icon} size={20} color={tokens.foreground} />
-                    <Text style={{ color: tokens.foreground, fontSize: 16 }}>{item.text}</Text>
+                    <Ionicons
+                      name={item.icon}
+                      size={20}
+                      color={item.destructive ? tokens.destructive : tokens.foreground}
+                    />
+                    <Text
+                      style={{
+                        color: item.destructive ? tokens.destructive : tokens.foreground,
+                        fontSize: 16,
+                      }}
+                    >
+                      {item.text}
+                    </Text>
                   </Pressable>
                 ))}
               </View>

@@ -548,7 +548,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   });
 
   const openBot = useCallback((id: string) => navigate(`/app/${id}`), [navigate]);
-  const { replyToMessage, quoteMessage, markMessageUnread } = useMessageActions({
+  const { replyToMessage, quoteMessage, markMessageUnread, clearChatFrom } = useMessageActions({
     activeId: active?.id,
     groupId,
     replyToMessage: composer.replyToMessage,
@@ -819,6 +819,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             onAnswer={composer.answerMessage}
             onReply={replyToMessage}
             onMarkUnread={markMessageUnread}
+            onClearChatFrom={clearChatFrom}
             onQuote={quoteMessage}
             onQuoteShortcutChange={registerQuoteShortcut}
             onReact={composer.reactToMessage}

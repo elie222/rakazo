@@ -71,6 +71,7 @@ export function activeThreadRuns<R extends LiveThreadRun>(
 export function isThreadSnapshotEvent(event: { type: string }): boolean {
   return (
     event.type === "thread.cleared" ||
+    event.type === "thread.rewound" ||
     event.type === "thread.progress" ||
     event.type === "thread.subagent" ||
     event.type === "thread.cloud_agent" ||
@@ -121,6 +122,13 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
   if (event.type === "thread.cleared") {
     const { skippedImageIds: _skips, ...rest } = prev;
     return { ...rest, cursor, messages: [], olderCursor: null, run: null, activeRuns: [] };
+  }
+  if (event.type === "thread.rewound") {
+    const fromSeq = payload.fromSeq;
+    if (typeof fromSeq !== "number") return advanced();
+    // Rows built from live events have no seq; the snapshot re-read settles them.
+    const messages = prev.messages.filter((message) => (message.seq ?? -1) < fromSeq);
+    return { ...prev, cursor, messages, run: null, activeRuns: [] };
   }
   if (event.type === "run.started") {
     // Background runs (ticket work) stay invisible in the transcript; the server
