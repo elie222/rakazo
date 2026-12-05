@@ -9,7 +9,6 @@ import {
   addedMcpEndpoints,
   customMcpServerInput,
   installedPluginParts,
-  reachesOtherSpaces,
 } from "@rakazo/core/app-catalog";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
@@ -79,6 +78,14 @@ const NO_SOURCE: Result<"toolSource"> = {
   manageable: false,
   availability: { allSpaces: false, spaceIds: [], choices: [] },
 };
+
+export function installReachesOtherSpaces(install: CapabilityInstall): boolean {
+  return (
+    Boolean(install.organization) ||
+    Boolean(install.availability?.allSpaces) ||
+    (install.availability?.spaceIds.length ?? 0) > 1
+  );
+}
 
 export function installAvailability(
   install: CapabilityInstall,
@@ -178,9 +185,7 @@ export const ownedSources: Pick<
       name: source.name,
       kind: sourceKindLabel(source.kind),
       source: source.source,
-      everywhere:
-        Boolean(source.organization) ||
-        reachesOtherSpaces(source.availability, spaces.spaces.length),
+      everywhere: installReachesOtherSpaces(source),
       manageable: source.manageable !== false,
       availability: installAvailability(source, spaces.spaces),
     };

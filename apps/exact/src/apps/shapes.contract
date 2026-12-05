@@ -156,6 +156,7 @@ shape Plugin
   organization: bool
   canShare: bool
   everywhere: bool
+  availabilityLoadFailed: bool
   availability: InstallAvailability
   connectors: OwnedRow[]
 
