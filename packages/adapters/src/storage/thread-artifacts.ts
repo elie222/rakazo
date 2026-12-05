@@ -424,7 +424,7 @@ type HiddenArtifactOwner = {
  * versioned, because its type is one of HIDDEN_ARTIFACT_MIME_TYPES. One copy per content.
  */
 async function storeHiddenArtifact(
-  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore; userStorageLimitBytes?: number },
   input: HiddenArtifactOwner,
   file: { name: string; mimeType: string; bytes: Uint8Array },
 ): Promise<string> {
@@ -440,6 +440,12 @@ async function storeHiddenArtifact(
     select: { id: true },
   });
   if (existing) return existing.id;
+  await assertUserStorageAvailable(
+    deps.prisma,
+    input.userId,
+    deps.userStorageLimitBytes,
+    file.bytes.byteLength,
+  );
   const name = file.name.slice(0, ARTIFACT_NAME_MAX_LENGTH);
   const context = {
     operationId: input.operationId,
@@ -478,7 +484,7 @@ async function storeHiddenArtifact(
 
 /** Keeps an MCP app's HTML as a hidden artifact, so its chat card can load it later. */
 export function storeMcpAppHtml(
-  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore; userStorageLimitBytes?: number },
   input: HiddenArtifactOwner & { server: string; html: string },
 ): Promise<string> {
   return storeHiddenArtifact(deps, input, {
@@ -493,7 +499,7 @@ export function storeMcpAppHtml(
  * deleted with the run's messages when the chat is cleared.
  */
 export function storeStepScreenshot(
-  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore; userStorageLimitBytes?: number },
   input: HiddenArtifactOwner & {
     image: { mimeType: AttachmentImageMimeType; data: Uint8Array };
   },

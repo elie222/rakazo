@@ -13,6 +13,7 @@ import { exportBotManifest } from "../bots/bot-export.js";
 import {
   createOwnedArtifact,
   deleteArtifactFamily,
+  deleteWhollyOwnedArtifactFamily,
   getOwnedArtifact,
   getSpaceArtifact,
   getSpaceArtifactById,
@@ -22,7 +23,7 @@ import {
 import { querySpaceSearch } from "../content/search.js";
 import { listSpaceRuns } from "../threads/runs.js";
 import type { RouterContext } from "./context.js";
-import { buildStorageBreakdown } from "./storage-breakdown.js";
+import { loadUserStorageBreakdown } from "./storage-breakdown.js";
 
 export function contentRoutes(ctx: RouterContext) {
   const { deps, repos, favicons, groupRepos, authed, refreshExpiredCredential } = ctx;
@@ -149,20 +150,12 @@ export function contentRoutes(ctx: RouterContext) {
         usedBytes: await userStorageUsedBytes(deps.prisma, context.actor.userId),
         limitBytes: deps.env.userStorageLimitBytes ?? null,
       })),
-      storageBreakdown: authed.usage.storageBreakdown.handler(async ({ context }) => {
-        const { spaceId, userId } = context.actor;
-        const [rows, home, bots] = await Promise.all([
-          deps.prisma.artifact.findMany({
-            where: { spaceId, userId },
-            select: { id: true, rootArtifactId: true, name: true, size: true, botId: true },
-          }),
-          deps.prisma.computer.aggregate({
-            where: { spaceId, userId },
-            _sum: { homeStorageBytes: true },
-          }),
-          deps.prisma.bot.findMany({ where: { spaceId }, select: { id: true, name: true } }),
-        ]);
-        return buildStorageBreakdown(rows, bots, Number(home._sum.homeStorageBytes ?? 0n));
+      storageBreakdown: authed.usage.storageBreakdown.handler(async ({ context }) =>
+        loadUserStorageBreakdown(deps.prisma, context.actor.userId),
+      ),
+      removeStoredFile: authed.usage.removeStoredFile.handler(async ({ context, input }) => {
+        await deleteWhollyOwnedArtifactFamily(deps, context.actor, input.artifactId);
+        return { ok: true as const };
       }),
       limits: authed.usage.limits.handler(({ context }) =>
         readMemberPlanLimits(

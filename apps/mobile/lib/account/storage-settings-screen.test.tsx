@@ -31,7 +31,7 @@ vi.mock("../api/api", () => ({
   rpc: (method: string, input: unknown) => {
     if (method === "usage/storageBreakdown") return mocks.breakdown();
     if (method === "usage/storage") return mocks.usage();
-    if (method === "artifacts/remove") return mocks.remove(input);
+    if (method === "usage/removeStoredFile") return mocks.remove(input);
     throw new Error(`Unexpected ${method}`);
   },
 }));

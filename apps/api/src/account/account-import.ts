@@ -30,8 +30,9 @@ import {
   attachmentSizeLabel,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
-import { organicAvatarFamily, STOPPED_HELPER_RESULT } from "@rakazo/core";
+import { organicAvatarFamily, STOPPED_HELPER_RESULT, StorageFullError } from "@rakazo/core";
 import {
+  assertUserStorageAvailable,
   createRepos,
   createSpaceForMember,
   InvalidSpaceNameError,
@@ -90,7 +91,10 @@ const outOfOrder = () => new AccountImportError("The export's files are out of o
 const missingRecord = () => new AccountImportError("The export refers to a missing record.");
 const tooLarge = () => new AccountImportError("The export is too large.", 413);
 
-export type AccountImportDeps = SpaceDeletionDeps & { maxArtifactBytes: number };
+export type AccountImportDeps = SpaceDeletionDeps & {
+  maxArtifactBytes: number;
+  userStorageLimitBytes?: number;
+};
 
 export type ArchiveEntry =
   | { kind: "manifest" }
@@ -1025,6 +1029,12 @@ class AccountImporter implements ArchiveSink {
     const artifact = space.artifacts.get(sourceId)!;
     const { record } = artifact;
     const botId = space.optional(record.botId) ?? undefined;
+    await assertUserStorageAvailable(
+      this.deps.prisma,
+      this.actor.userId,
+      this.deps.userStorageLimitBytes,
+      bytes.byteLength,
+    );
     const stored = await this.deps.artifacts.put(
       { name: record.name, mimeType: record.mimeType, bytes },
       space.context(botId),
@@ -1222,6 +1232,10 @@ export function mountAccountImportRoute(
       if (error instanceof ObjectStorageUnavailableError) {
         markExpectedFailure();
         return c.json({ error: error.message }, 503);
+      }
+      if (error instanceof StorageFullError) {
+        markExpectedFailure();
+        return c.json({ error: error.message }, 403);
       }
       getLogger().error("account import failed", error);
       return c.json({ error: "The import failed." }, 500);

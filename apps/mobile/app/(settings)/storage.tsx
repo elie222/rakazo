@@ -19,7 +19,7 @@ export default function StorageSettings() {
   const usage = useScreenQuery(usageRead).data;
   const remove = useSave({
     save: async (file: { id: string }, send) => {
-      await send("artifacts/remove", { artifactId: file.id });
+      await send("usage/removeStoredFile", { artifactId: file.id });
     },
     stale: [breakdownRead.queryKey, usageRead.queryKey],
     onFailed: (cause) =>
@@ -87,10 +87,31 @@ export default function StorageSettings() {
                 value={formatFileSize(data.homeBytes)}
               />
             ) : null}
+            {data.keptBytes > 0 ? (
+              <SettingsRow
+                key="kept"
+                detail={t`Can't be deleted here`}
+                title={t`Kept with chats`}
+                value={formatFileSize(data.keptBytes)}
+              />
+            ) : null}
+            {data.sharedBytes > 0 ? (
+              <SettingsRow
+                key="shared"
+                detail={t`Can't be deleted here`}
+                title={t`Shared files`}
+                value={formatFileSize(data.sharedBytes)}
+              />
+            ) : null}
           </SettingsGroup>
           <SettingsGroup label={t`Largest files`}>
             {data.files.length === 0 ? (
-              <SettingsRow key="none" title={t`No files yet.`} />
+              <SettingsRow
+                key="none"
+                title={
+                  data.keptBytes + data.sharedBytes > 0 ? t`No files to delete.` : t`No files yet.`
+                }
+              />
             ) : (
               data.files.map((file) => (
                 <SettingsRow

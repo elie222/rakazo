@@ -33,6 +33,8 @@ import {
   IsolationError,
   isRecordNotFound,
   Prisma,
+  runAsSystem,
+  runAsTenant,
   withResolvedArtifactVersion,
 } from "@rakazo/db";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
@@ -554,6 +556,47 @@ export async function listSpaceArtifacts(
 }
 
 const NOT_STEP_SCREENSHOT = { mimeType: { notIn: STEP_SCREENSHOT_MIME_TYPES } };
+const HIDDEN_MIME_TYPES = new Set<string>(HIDDEN_ARTIFACT_MIME_TYPES);
+
+/**
+ * Deletes a file family only when every version belongs to the caller and none is a file the
+ * chat keeps for itself. The storage manager calls this from whatever Space Settings opened, so
+ * the family's own Space is checked and used for the delete.
+ */
+export async function deleteWhollyOwnedArtifactFamily(
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  actor: Actor,
+  artifactId: string,
+) {
+  const userId = actor.userId;
+  const anchor = await runAsSystem("find a stored file its owner asked to delete", () =>
+    deps.prisma.artifact.findFirst({
+      where: { id: artifactId, userId },
+      select: { id: true, rootArtifactId: true, spaceId: true, mimeType: true },
+    }),
+  );
+  if (!anchor || HIDDEN_MIME_TYPES.has(anchor.mimeType)) throw new IsolationError();
+  const rootId = anchor.rootArtifactId ?? anchor.id;
+  const allowed = await runAsSystem("check a stored file belongs only to its owner", async () => {
+    const member = await deps.prisma.spaceMember.findFirst({
+      where: { spaceId: anchor.spaceId, userId },
+      select: { userId: true },
+    });
+    if (!member) return false;
+    const members = await deps.prisma.artifact.findMany({
+      where: { spaceId: anchor.spaceId, OR: [{ id: rootId }, { rootArtifactId: rootId }] },
+      select: { userId: true, mimeType: true },
+    });
+    return (
+      members.length > 0 &&
+      members.every((row) => row.userId === userId && !HIDDEN_MIME_TYPES.has(row.mimeType))
+    );
+  });
+  if (!allowed) throw new IsolationError();
+  await runAsTenant({ spaceId: anchor.spaceId, userId }, () =>
+    deleteArtifactFamily(deps, { ...actor, spaceId: anchor.spaceId }, { familyId: rootId }),
+  );
+}
 
 export async function listArtifactVersions(
   deps: { prisma: Pick<PrismaClient, "artifact"> },

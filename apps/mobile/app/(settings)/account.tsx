@@ -313,7 +313,7 @@ export default function Account() {
           {focus !== "usage" ? creditsRow : null}
         </SettingsGroup>
         {focus !== "usage" ? planGroups : null}
-        <StorageUsageGroup />
+        {focus !== "usage" ? <StorageUsageGroup /> : null}
 
         <SettingsGroup>{shortcuts.map(settingsLink)}</SettingsGroup>
 

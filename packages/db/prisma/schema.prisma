@@ -2335,6 +2335,8 @@ model ComputerHomeVersion {
   storageId  String
   revision   String
   savedAt    DateTime
+  /// Sealed size of this revision, when the save that stored it recorded one.
+  bytes      BigInt?
 
   @@unique([storageId, revision])
   @@index([computerId, savedAt])

@@ -146,9 +146,16 @@ export const StorageUsageSchema = z.object({
 });
 export type StorageUsage = z.infer<typeof StorageUsageSchema>;
 
-/** What takes the space in the current Space: files by bot, the biggest file families, and the computer's home. */
+/**
+ * What takes a person's storage across their Spaces: files by bot, the biggest families they
+ * alone own, the computer homes, and bytes this manager will not delete.
+ */
 export const StorageBreakdownSchema = z.object({
   homeBytes: z.number().int().nonnegative(),
+  /** Screenshots, chat cards, and files in a Space the person has left. */
+  keptBytes: z.number().int().nonnegative(),
+  /** The person's bytes in a file other people also have versions of. */
+  sharedBytes: z.number().int().nonnegative(),
   bots: z.array(
     z.object({
       botId: z.string().nullable(),
@@ -157,7 +164,7 @@ export const StorageBreakdownSchema = z.object({
       files: z.number().int().nonnegative(),
     }),
   ),
-  /** Largest first, capped. `id` is the family id that `artifacts.remove` takes. */
+  /** Largest first, capped. `id` is the family id `usage.removeStoredFile` takes. */
   files: z.array(
     z.object({
       id: z.string(),

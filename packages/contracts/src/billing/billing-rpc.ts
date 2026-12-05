@@ -139,8 +139,15 @@ export const billingRpc = {
     limits: oc.output(z.array(PlanLimitsSchema)),
     /** The signed-in person's stored files against the per-person limit, when one is set. */
     storage: oc.output(StorageUsageSchema),
-    /** What uses the space in the current Space, largest first. */
+    /** What uses the person's storage across their Spaces, largest files first. */
     storageBreakdown: oc.output(StorageBreakdownSchema),
+    /**
+     * Deletes one file family the caller owns entirely. A family other people have versions of,
+     * or a file kept with a chat, is refused.
+     */
+    removeStoredFile: oc
+      .input(z.object({ artifactId: Id }))
+      .output(z.object({ ok: z.literal(true) })),
   },
   /** The account's spending limit for payments its bots make. */
   spendingLimit: {

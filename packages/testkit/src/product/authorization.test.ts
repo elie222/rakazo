@@ -678,6 +678,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["usage/limits"],
       ["usage/storage"],
       ["usage/storageBreakdown"],
+      ["usage/removeStoredFile", { artifactId: "missing-artifact" }],
       ["usage/breakdown", {}],
       ["export/bot", { botId: "missing-bot" }],
       ["export/accountPage"],

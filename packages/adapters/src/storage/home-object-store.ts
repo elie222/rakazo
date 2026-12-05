@@ -633,6 +633,7 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
           homeStorageId: true,
           homeStorageKey: true,
           homeStorageRevision: true,
+          homeStorageBytes: true,
           homeRevisionAt: true,
           updatedAt: true,
         },
@@ -654,7 +655,12 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     data: Record<string, unknown>,
     alsoWrite?: (
       tx: Pick<PrismaClient, "computerHomeVersion">,
-      row: { id: string; homeRevisionAt: Date | null; updatedAt: Date },
+      row: {
+        id: string;
+        homeRevisionAt: Date | null;
+        updatedAt: Date;
+        homeStorageBytes: bigint | null;
+      },
     ) => Promise<unknown>,
   ) {
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -706,7 +712,12 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
         "create an agent home's storage key",
         homeKey,
         { homeStorageId: null },
-        { homeStorageId: storageId, homeStorageKey: wrapped, homeStorageRevision: null },
+        {
+          homeStorageId: storageId,
+          homeStorageKey: wrapped,
+          homeStorageRevision: null,
+          homeStorageBytes: null,
+        },
       );
     }
     return this.load(homeKey);
@@ -724,7 +735,11 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
       homeKey,
       { homeStorageId: storageId, homeStorageRevision: from },
       { homeStorageRevision: to, ...(bytes === undefined ? {} : { homeStorageBytes: bytes }) },
-      (tx, before) => recordHomeVersion(tx, before, storageId, from, to),
+      (tx, before) =>
+        recordHomeVersion(tx, before, storageId, from, to, {
+          previous: before.homeStorageBytes,
+          next: bytes === undefined ? null : BigInt(bytes),
+        }),
     );
     return row !== undefined;
   }

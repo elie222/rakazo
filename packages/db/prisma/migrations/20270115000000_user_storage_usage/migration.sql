@@ -1,5 +1,3 @@
--- Adding a column is safe for the previous release; the indexes serve the per-person storage sum.
+-- Adding columns is safe for the previous release. Sizes stay null until the next save.
 ALTER TABLE "computers" ADD COLUMN "homeStorageBytes" BIGINT;
-
-CREATE INDEX CONCURRENTLY "artifacts_userId_idx" ON "artifacts"("userId");
-CREATE INDEX CONCURRENTLY "computers_userId_idx" ON "computers"("userId");
+ALTER TABLE "computer_home_versions" ADD COLUMN "bytes" BIGINT;

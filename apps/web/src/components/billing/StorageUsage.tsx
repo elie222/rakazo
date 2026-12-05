@@ -62,7 +62,7 @@ function StorageManager() {
   );
   const remove = useSave({
     save: async (file: { id: string }, rpc) => {
-      await rpc.artifacts.remove({ artifactId: file.id });
+      await rpc.usage.removeStoredFile({ artifactId: file.id });
     },
     stale: [
       queries.usage.storageBreakdown.key(),
@@ -113,6 +113,32 @@ function StorageManager() {
               </span>
             </li>
           ) : null}
+          {data.keptBytes > 0 ? (
+            <li className="flex justify-between gap-3">
+              <span className="min-w-0">
+                <Trans>Kept with chats</Trans>
+                <span className="block text-muted-foreground">
+                  <Trans>Can't be deleted here</Trans>
+                </span>
+              </span>
+              <span className="shrink-0 tabular-nums text-muted-foreground">
+                {formatFileSize(data.keptBytes)}
+              </span>
+            </li>
+          ) : null}
+          {data.sharedBytes > 0 ? (
+            <li className="flex justify-between gap-3">
+              <span className="min-w-0">
+                <Trans>Shared files</Trans>
+                <span className="block text-muted-foreground">
+                  <Trans>Can't be deleted here</Trans>
+                </span>
+              </span>
+              <span className="shrink-0 tabular-nums text-muted-foreground">
+                {formatFileSize(data.sharedBytes)}
+              </span>
+            </li>
+          ) : null}
         </ul>
       </section>
       <section>
@@ -121,7 +147,11 @@ function StorageManager() {
         </SectionHeading>
         {data.files.length === 0 ? (
           <p className="mt-1 text-body-sm text-muted-foreground">
-            <Trans>No files yet.</Trans>
+            {data.keptBytes + data.sharedBytes > 0 ? (
+              <Trans>No files to delete.</Trans>
+            ) : (
+              <Trans>No files yet.</Trans>
+            )}
           </p>
         ) : (
           <ul className="mt-1 space-y-1">

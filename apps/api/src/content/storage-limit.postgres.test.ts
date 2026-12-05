@@ -94,8 +94,9 @@ describePostgres("per-person storage limit (PostgreSQL)", () => {
     await row(userId, spaceId, 500, "a.txt");
     await row(userId, secondSpaceId, 250, "b.txt");
     await row(otherUserId, spaceId, 9_999_999, "theirs.txt");
-    // A saved home counts toward its owner once its size is known; an unsized one counts nothing.
-    const home = (id: string, bytes: bigint | null) =>
+    // A saved home counts once its stored revision has a size. A size left after the home was
+    // removed does not.
+    const home = (id: string, bytes: bigint | null, live: boolean) =>
       system.computer.create({
         data: {
           spaceId,
@@ -103,11 +104,13 @@ describePostgres("per-person storage limit (PostgreSQL)", () => {
           scopeKey: `${id}-${suffix}`,
           homeKey: `${id}-${suffix}`,
           kind: "fake",
+          ...(live ? { homeStorageId: `${id}-store-${suffix}`, homeStorageRevision: "rev-1" } : {}),
           homeStorageBytes: bytes,
         },
       });
-    await home("sized", 4000n);
-    await home("unsized", null);
+    await home("sized", 4000n, true);
+    await home("unsized", null, false);
+    await home("cleared", 9000n, false);
   });
 
   afterAll(async () => {

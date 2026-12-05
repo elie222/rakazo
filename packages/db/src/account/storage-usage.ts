@@ -5,7 +5,8 @@ import { runAsSystem } from "../database/row-security.js";
 /**
  * Bytes a person's files take: every artifact version they own across all their Spaces, plus the
  * stored revision of each bot computer home they own where its size is known (object storage;
- * a home saved before sizes were recorded counts once it is next saved).
+ * a home saved before sizes were recorded counts once it is next saved). A home whose stored
+ * copy was removed no longer counts, even if a size was left on the row.
  */
 export async function userStorageUsedBytes(
   prisma: Pick<PrismaClient, "artifact" | "computer">,
@@ -14,7 +15,10 @@ export async function userStorageUsedBytes(
   const [artifacts, homes] = await runAsSystem("sum one person's stored files across Spaces", () =>
     Promise.all([
       prisma.artifact.aggregate({ where: { userId }, _sum: { size: true } }),
-      prisma.computer.aggregate({ where: { userId }, _sum: { homeStorageBytes: true } }),
+      prisma.computer.aggregate({
+        where: { userId, homeStorageId: { not: null }, homeStorageRevision: { not: null } },
+        _sum: { homeStorageBytes: true },
+      }),
     ]),
   );
   return (artifacts._sum.size ?? 0) + Number(homes._sum.homeStorageBytes ?? 0n);
