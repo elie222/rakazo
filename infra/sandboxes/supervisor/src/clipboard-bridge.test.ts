@@ -1032,3 +1032,269 @@ describe("desktop clipboard from the app", () => {
     for (const listeners of frameWindow.listeners.values()) expect(listeners.size).toBe(0);
   });
 });
+
+describe("clipboard writes that finish out of order", () => {
+  type Listener = (event?: object) => void;
+  const events = () => {
+    const listeners = new Map<string, Set<Listener>>();
+    return {
+      listeners,
+      emit: (type: string, event?: object) => {
+        for (const listener of listeners.get(type) ?? []) listener(event);
+      },
+      addEventListener: (type: string, listener: Listener) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)?.add(listener);
+      },
+      removeEventListener: (type: string, listener: Listener) => {
+        listeners.get(type)?.delete(listener);
+      },
+    };
+  };
+
+  /**
+   * Every write to the host clipboard waits until the test ends it, in any order. The clipboard
+   * holds the text of the newest write that went through, as a browser writes them in turn.
+   */
+  function raceFixture(initial = "") {
+    const rfbEvents = events();
+    const rfb = {
+      ...rfbEvents,
+      viewOnly: false,
+      _rfbConnectionState: "connected",
+      clipboardPasteFrom: vi.fn(),
+    };
+    const parent = { postMessage: vi.fn() };
+    const frameWindow = { ...events(), parent, focus: vi.fn() };
+    const page = { ...events(), visibilityState: "visible", hasFocus: () => true };
+    const host = { text: initial, newest: -1 };
+    const writes: { text: string; done: ReturnType<typeof deferred<void>> }[] = [];
+    const writeText = vi.fn((text: string) => {
+      const done = deferred<void>();
+      writes.push({ text, done });
+      return done.promise;
+    });
+    const readText = vi.fn(async () => host.text);
+    const clipboard = { readText, writeText };
+    const finish = async (index: number) => {
+      const write = writes[index];
+      if (!write) throw new Error(`no write ${index}`);
+      if (index > host.newest) {
+        host.newest = index;
+        host.text = write.text;
+      }
+      write.done.resolve();
+      await flush();
+    };
+    const refuse = async (index: number) => {
+      writes[index]?.done.reject(new Error("Document is not focused"));
+      await flush();
+    };
+    const copyOnComputer = (text: string) =>
+      rfbEvents.emit("clipboard", { detail: { text: `${REMOTE_COPY_MARK}${utf8Wire(text)}` } });
+    const fromApp = async (data: unknown) => {
+      frameWindow.emit("message", { data, source: parent });
+      await flush();
+    };
+    const leaveAndReturn = async () => {
+      page.visibilityState = "hidden";
+      page.emit("visibilitychange");
+      page.visibilityState = "visible";
+      page.emit("visibilitychange");
+      await flush();
+    };
+    const tap = async () => {
+      page.emit("pointerup");
+      await flush();
+    };
+    attachRemoteClipboardCopy(rfb as never, { clipboard, windowTarget: frameWindow });
+    return {
+      copyOnComputer,
+      finish,
+      fromApp,
+      host,
+      leaveAndReturn,
+      messages: () => parent.postMessage.mock.calls.map(([message]) => message),
+      onDesktop: () => attachParentClipboard(rfb, { clipboard, windowTarget: frameWindow }),
+      onPhone: () =>
+        attachHostClipboardSync(rfb, {
+          clipboard,
+          documentTarget: page,
+          windowTarget: frameWindow,
+        }),
+      refuse,
+      rfb,
+      tap,
+      writeText,
+    };
+  }
+
+  it("does not hand the PC an older copy it refused after it took a newer one", async () => {
+    const { copyOnComputer, finish, fromApp, host, messages, onDesktop, refuse, rfb, writeText } =
+      raceFixture();
+    onDesktop();
+    copyOnComputer("first");
+    copyOnComputer("second");
+    await finish(1);
+    await refuse(0);
+    expect(messages()).toEqual([{ rakazoClipboardCopied: true }]);
+    // The app reads the PC clipboard again and offers what it found.
+    await fromApp({ rakazoClipboard: "second" });
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(host.text).toBe("second");
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+  });
+
+  it("tells the app once when an older copy goes through after a newer one", async () => {
+    const { copyOnComputer, finish, fromApp, host, messages, onDesktop, rfb, writeText } =
+      raceFixture();
+    onDesktop();
+    copyOnComputer("first");
+    copyOnComputer("second");
+    await finish(1);
+    await finish(0);
+    // Every message makes the app read and offer again, so one more would only echo.
+    expect(messages()).toEqual([{ rakazoClipboardCopied: true }]);
+    await fromApp({ rakazoClipboard: host.text });
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+  });
+
+  it("keeps a newer refused copy waiting when an older one goes through after it", async () => {
+    const { copyOnComputer, finish, fromApp, host, messages, onDesktop, refuse, rfb, writeText } =
+      raceFixture();
+    onDesktop();
+    copyOnComputer("first");
+    copyOnComputer("second");
+    await refuse(1);
+    await finish(0);
+    expect(messages()).toEqual([{ rakazoClipboardChanged: true }, { rakazoClipboardCopied: true }]);
+    // The PC holds the older copy, so nothing newer was copied there and the newer copy goes over.
+    await fromApp({ rakazoClipboard: "first" });
+    expect(writeText).toHaveBeenLastCalledWith("second");
+    await finish(2);
+    expect(host.text).toBe("second");
+    // The older copy is never sent back to the computer that holds the newer one.
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+  });
+
+  it("does not put an older copy on the phone after it took a newer one", async () => {
+    const { copyOnComputer, finish, host, leaveAndReturn, onPhone, refuse, rfb, writeText } =
+      raceFixture("on the phone");
+    onPhone();
+    copyOnComputer("first");
+    copyOnComputer("second");
+    await finish(1);
+    await refuse(0);
+    await leaveAndReturn();
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(host.text).toBe("second");
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing back to the computer when a waiting copy's write ends after a newer copy's", async () => {
+    const { copyOnComputer, finish, host, leaveAndReturn, onPhone, refuse, rfb, tap, writeText } =
+      raceFixture("on the phone");
+    onPhone();
+    await tap();
+    copyOnComputer("made while away");
+    await refuse(0);
+    // Back on the page, the waiting copy is written to the phone.
+    await leaveAndReturn();
+    expect(writeText).toHaveBeenLastCalledWith("made while away");
+    copyOnComputer("made since");
+    await finish(2);
+    await finish(1);
+    expect(host.text).toBe("made since");
+    await leaveAndReturn();
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+    expect(writeText).toHaveBeenCalledTimes(3);
+  });
+
+  it("hands the PC the newer copy when both were refused, the newer one first", async () => {
+    const { copyOnComputer, fromApp, messages, onDesktop, refuse, writeText } =
+      raceFixture("on the pc");
+    onDesktop();
+    await fromApp({ rakazoClipboard: "on the pc" });
+    copyOnComputer("first");
+    copyOnComputer("second");
+    await refuse(1);
+    await refuse(0);
+    expect(messages()).toEqual([{ rakazoClipboardChanged: true }]);
+    // The PC copied nothing since, so the refused copy goes there.
+    await fromApp({ rakazoClipboard: "on the pc" });
+    expect(writeText).toHaveBeenLastCalledWith("second");
+    expect(writeText).toHaveBeenCalledTimes(3);
+  });
+
+  it("puts the newer copy on the phone when both were refused, the newer one first", async () => {
+    const { copyOnComputer, host, finish, leaveAndReturn, onPhone, refuse, tap, writeText } =
+      raceFixture("on the phone");
+    onPhone();
+    await tap();
+    copyOnComputer("first");
+    copyOnComputer("second");
+    await refuse(1);
+    await refuse(0);
+    await leaveAndReturn();
+    expect(writeText).toHaveBeenLastCalledWith("second");
+    await finish(2);
+    expect(host.text).toBe("second");
+  });
+
+  it("does not hand the PC an older copy refused before a newer one went through", async () => {
+    const { copyOnComputer, finish, fromApp, host, messages, onDesktop, refuse, rfb, writeText } =
+      raceFixture("on the pc");
+    onDesktop();
+    await fromApp({ rakazoClipboard: "on the pc" });
+    copyOnComputer("first");
+    copyOnComputer("second");
+    await refuse(0);
+    await finish(1);
+    expect(messages()).toEqual([{ rakazoClipboardCopied: true }]);
+    await fromApp({ rakazoClipboard: "second" });
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(host.text).toBe("second");
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledTimes(1);
+  });
+
+  it("records nothing from a hand-over that ends after a newer copy went through", async () => {
+    const { copyOnComputer, finish, fromApp, host, messages, onDesktop, refuse, rfb, writeText } =
+      raceFixture("on the pc");
+    onDesktop();
+    await fromApp({ rakazoClipboard: "on the pc" });
+    copyOnComputer("first");
+    await refuse(0);
+    // The PC copied nothing since, so the refused copy is handed over, and its write is slow.
+    await fromApp({ rakazoClipboard: "on the pc" });
+    expect(writeText).toHaveBeenLastCalledWith("first");
+    copyOnComputer("second");
+    await finish(2);
+    await finish(1);
+    expect(host.text).toBe("second");
+    expect(messages()).toEqual([{ rakazoClipboardChanged: true }, { rakazoClipboardCopied: true }]);
+    await fromApp({ rakazoClipboard: "second" });
+    expect(writeText).toHaveBeenCalledTimes(3);
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands over a newer copy refused while an older hand-over went through", async () => {
+    const { copyOnComputer, finish, fromApp, host, onDesktop, refuse, rfb, writeText } =
+      raceFixture("on the pc");
+    onDesktop();
+    await fromApp({ rakazoClipboard: "on the pc" });
+    copyOnComputer("first");
+    await refuse(0);
+    await fromApp({ rakazoClipboard: "on the pc" });
+    copyOnComputer("second");
+    await refuse(2);
+    await finish(1);
+    expect(host.text).toBe("first");
+    // The app reads the older copy back from the PC, so the newer one goes over it.
+    await fromApp({ rakazoClipboard: "first" });
+    expect(writeText).toHaveBeenLastCalledWith("second");
+    await finish(3);
+    expect(host.text).toBe("second");
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledTimes(1);
+  });
+});

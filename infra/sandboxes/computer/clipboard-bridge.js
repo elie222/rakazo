@@ -89,6 +89,9 @@ const hostText = new WeakMap();
 // back on the next read, so the computer's paste keys paste the phone's clipboard again.
 const replacedPhoneText = new WeakMap();
 const syncedConnections = new WeakSet();
+// The order of this page's writes to the host clipboard: how many were begun, and the newest that
+// went through.
+const hostWrites = new WeakMap();
 // Whether the current connection's computer reads marked text. Every connection names its
 // desktop before it connects, so this always describes the current one.
 const readsMarks = new WeakMap();
@@ -180,6 +183,30 @@ function tellParent(windowTarget, message) {
 }
 
 /**
+ * Writes the text to the host clipboard. Writes can finish out of order, and the clipboard then
+ * holds the newer text, so this resolves true only for a write newer than every one that already
+ * went through. Only such a write may change what this page believes the host clipboard holds.
+ * @param {object} rfb
+ * @param {{ writeText: (text: string) => Promise<void> }} clipboard
+ * @param {string} text
+ * @returns {Promise<boolean>}
+ */
+function writeHostClipboard(rfb, clipboard, text) {
+  let order = hostWrites.get(rfb);
+  if (!order) {
+    order = { begun: 0, through: 0 };
+    hostWrites.set(rfb, order);
+  }
+  order.begun += 1;
+  const mine = order.begun;
+  return Promise.resolve(clipboard.writeText(text)).then(() => {
+    if (mine < order.through) return false;
+    order.through = mine;
+    return true;
+  });
+}
+
+/**
  * Text a phone's keyboard produced (typed lines, a clipboard strip's paste, a suggestion,
  * dictation) and the native app's paste command. The text goes to the computer marked to be
  * pasted, and the computer presses the paste key itself once the text is its clipboard: nothing
@@ -236,19 +263,26 @@ export function attachRemoteClipboardCopy(rfb, options = {}) {
   if (typeof rfb?.addEventListener !== "function") return () => {};
   if (!clipboard || typeof clipboard.writeText !== "function") return () => {};
   listenForDesktopName(rfb);
+  // The newest copy made on the computer. An older copy whose write ends later changes nothing.
+  let latestCopy = 0;
   const onClipboard = async (event) => {
     const wire = event?.detail?.text;
     // Only while this viewer may write the clipboard, as when it controls the computer.
     if (typeof wire !== "string" || options.accepts?.() === false) return;
     const copy = computerCopy(rfb, wire);
     if (copy === null) return;
+    latestCopy += 1;
+    const mine = latestCopy;
     computerText.set(rfb, copy);
     pendingCopies.delete(rfb);
     refusedCopies.delete(rfb);
     replacedPhoneText.delete(rfb);
+    let newest;
     try {
-      await clipboard.writeText(copy);
+      newest = await writeHostClipboard(rfb, clipboard, copy);
     } catch {
+      // A newer copy is on its way, and its own write decides what waits and what the app hears.
+      if (mine !== latestCopy) return;
       // Refused while the person is in another app. The sync delivers it when they return.
       if (syncedConnections.has(rfb)) {
         pendingCopies.set(rfb, copy);
@@ -258,6 +292,10 @@ export function attachRemoteClipboardCopy(rfb, options = {}) {
       }
       return;
     }
+    // A newer write already went through, so the clipboard holds that text, and the app heard of it.
+    // An older copy that went through after a newer one was refused is recorded, since the clipboard
+    // does hold it, and the refused copy still waits.
+    if (!newest) return;
     phoneText.set(rfb, copy);
     hostText.set(rfb, copy);
     tellParent(windowTarget, { rakazoClipboardCopied: true });
@@ -317,8 +355,10 @@ export function attachHostClipboardSync(rfb, options = {}) {
       return;
     }
     pendingCopies.delete(rfb);
-    Promise.resolve(clipboard.writeText?.(waiting))
-      .then(() => {
+    if (typeof clipboard.writeText !== "function") return;
+    writeHostClipboard(rfb, clipboard, waiting)
+      .then((newest) => {
+        if (!newest) return;
         phoneText.set(rfb, waiting);
         tellParent(windowTarget, { rakazoClipboardCopied: true });
       })
@@ -429,9 +469,10 @@ export function attachParentClipboard(rfb, options = {}) {
   // Writes a refused computer copy to the PC clipboard, which takes it once this window has focus.
   const handOver = (copy) => {
     if (typeof clipboard?.writeText !== "function") return;
-    Promise.resolve(clipboard.writeText(copy))
-      .then(() => {
+    writeHostClipboard(rfb, clipboard, copy)
+      .then((newest) => {
         if (refusedCopies.get(rfb) === copy) refusedCopies.delete(rfb);
+        if (!newest) return;
         hostText.set(rfb, copy);
         tellParent(windowTarget, { rakazoClipboardCopied: true });
       })
