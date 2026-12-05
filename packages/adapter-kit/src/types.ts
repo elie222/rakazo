@@ -32,10 +32,20 @@ export interface AdapterContext {
   /** Asks the person who owns the run a tool server's question and waits for the answer. Absent
    * when the run has nobody to ask; the question is then declined. */
   askPerson?: ToolAsk;
+  /** Reads a file from the bot's computer for a tool's file input. Absent outside a run. */
+  readComputerFile?: (path: string) => Promise<ComputerFile>;
+  /** Organization identity for a managed connector authorization. */
+  organizationId?: string;
   /** Connected external accounts available to this run, including their owning connector. */
   connectedConnections?: ConnectedConnector[];
   /** @deprecated Prefer connectedConnections so providers with the same app slug cannot collide. */
   connectedProviders?: string[];
+}
+
+export interface ComputerFile {
+  name: string;
+  mimeType: string;
+  content: Uint8Array;
 }
 
 export type ToolAsk = (question: ToolQuestion, signal: AbortSignal) => Promise<ToolQuestionAnswer>;
@@ -57,6 +67,7 @@ export interface ConnectedConnector {
   externalId: string;
   displayName: string;
   providerRef?: string;
+  organizationId?: string;
 }
 
 export interface AdapterDescriptor<TCapabilities> {
@@ -137,6 +148,8 @@ export interface ComputerRef {
    * keeps the size it has, and without one a woken machine keeps it too.
    */
   startSize?: ComputerSize;
+  /** Runs on a provider account its owner connected, which pays for it instead of the deployment. */
+  ownConnection?: boolean;
 }
 
 export type WorkspaceDirectoryRequest =
@@ -178,6 +191,11 @@ export interface TerminalRequest {
 export interface ScreenSession {
   /** Provider credentials for the server proxy only; never return these to clients. */
   headers?: Record<string, string>;
+  /**
+   * A `wss:` URL carrying one raw TCP connection to the screen's port, for a provider that
+   * publishes no address for it. The proxy speaks to `url` through it; `headers` authenticate it.
+   */
+  tunnel?: string;
   url: string | null;
   /**
    * Set when the URL signs in with a code that works once and ends the session an earlier code
@@ -292,6 +310,8 @@ export interface SnapshotRef {
  * configuration, so shared code can read them from a stored kind without a provider instance.
  */
 export interface SandboxKindCapabilities {
+  /** The Linux browser helper can read guest VM memory from /proc/meminfo. */
+  browserVmMemory?: boolean;
   /** A person can open a shell on the computer. */
   terminal: boolean;
   /** The computer can be replaced by one on the current image, keeping its files. */
@@ -315,6 +335,10 @@ export interface SandboxKindCapabilities {
   sizedUsage?: boolean;
   /** On the desktop app's own server, the person may give bots the host machine instead. */
   offersHostComputer?: boolean;
+  /** Deleting a computer's home is shown to leave nothing behind, so a strict login bot may use it. */
+  homeDeletionLeavesNothing?: boolean;
+  /** No sandbox host backs this kind, so every computer operation fails closed. */
+  unavailable?: boolean;
 }
 
 export interface SandboxCapabilities {
@@ -335,6 +359,8 @@ export interface ConnectorTool {
   outgoingDraft?: OutgoingDraftDescriptor;
   /** Declared effect. `false` forces approval; `true` never relaxes the name-based gate. */
   readOnly?: boolean;
+  /** Set when each call confirms a distinct underlying action and cannot be auto-reviewed or always allowed. */
+  explicitApproval?: boolean;
   /** Set when the tool runs other actions named in its arguments; see ToolBatch. */
   batch?: ToolBatch;
   /** What the person sees for a call, when the name the model uses would read badly. */
@@ -362,6 +388,15 @@ export interface ToolBatch {
   items: string;
   action: string;
   arguments: string;
+  /** The same wrapper may accept one action object in place of an array. */
+  acceptsSingle?: boolean;
+  /** Resolve exact actions before approval and scope saved rules to this connection. */
+  approvalScope?: {
+    connectionId: string;
+    connectionName: string;
+    connectionRevision?: number;
+    resolve: (paths: readonly string[], signal: AbortSignal) => Promise<object | undefined>;
+  };
   outgoingDrafts?: Readonly<Record<string, OutgoingDraftDescriptor>>;
 }
 
@@ -384,8 +419,12 @@ export interface ConnectorCall {
   connectionId?: string;
   executionId: string;
   route?: ConnectorRoute;
+  /** Opaque adapter binding for the connection that resolved the approved actions. */
+  approvalBinding?: object;
   /** Read the tool's app after a successful call. Only a caller that shows it asks. */
   withApp?: boolean;
+  /** Include selected schemas in an internal catalog search. */
+  withCatalogSchemas?: boolean;
 }
 
 /**
@@ -531,7 +570,12 @@ export interface SemanticMemoryForgetRequest {
 
 export type SemanticMemoryResponse<T = void> =
   | { ok: true; value: T }
-  | { ok: false; error: string };
+  | {
+      ok: false;
+      error: string;
+      /** The provider refused the operator's account (key, billing or quota): no retry helps until someone fixes it. */
+      accountRefused?: true;
+    };
 
 export interface SemanticMemoryRecallRequest {
   query: string;
@@ -586,10 +630,11 @@ export interface SemanticMemoryConversationRequest {
   turns: SemanticMemoryConversationTurn[];
 }
 
-/** Reflects over the bot's own memory only. */
+/** Reflects over the durable memory the bot can write to in this scope. */
 export interface SemanticMemoryReflectRequest {
   query: string;
   botId: string;
+  scope: DurableMemoryScope;
 }
 
 export type SemanticMemoryForgetResponse = SemanticMemoryResponse<{
@@ -628,6 +673,7 @@ export type ModelBilling =
   | "subscription"
   | "api_key"
   | "custom_endpoint"
+  | "organization"
   | "credits"
   | "deployment";
 
@@ -697,6 +743,8 @@ export interface AgentRunRequest {
   /** Awaited producer-side accounting, independent of event-consumer cancellation. */
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;
   contextStrategy?: AgentContextStrategy;
+  /** Assembly already selected recent owner turns and routine results for this history. */
+  recentRoutineHistory?: boolean;
   /**
    * MCP servers that must return tool results whole. Direct tools match `slugs`
    * (`mcp__<slug>__<tool>`); catalog calls match `ids` (`<server id>:<tool>`).
@@ -797,6 +845,11 @@ export interface AgentRunRequest {
     route?: ConnectorRoute,
     observer?: AgentToolExecutionObserver,
   ) => Promise<unknown>;
+  /**
+   * Finds tools, apps and services this run does not list, for find_tool: by words, or by the
+   * exact names. Results include unavailable sources. Only shown hits mark outside content as read.
+   */
+  searchTools?: (request: ToolSearchRequest) => Promise<ToolSearchResult>;
   /** Called after a tool returns; implementations must not persist raw result contents. */
   onToolCompleted?: (completion: AgentToolCompletion) => Promise<void> | void;
   /**
@@ -812,6 +865,37 @@ export interface AgentRunRequest {
    * any copy of it is stored, recorded or replayed.
    */
   secrets?: readonly string[];
+}
+
+export type ToolSearchRequest =
+  /** `alongside`: hits the caller found itself, ranked together with these into one list. */
+  ({ query: string; limit: number; alongside?: ToolSearchHit[] } | { ids: string[] }) & {
+    source?: "paid_services";
+  };
+
+export interface ToolSearchResult {
+  hits: ToolSearchHit[];
+  unavailableSources?: string[];
+}
+
+/**
+ * One thing find_tool found. `next` is the tool the model calls for it: use_tool runs it with
+ * `id` as the name, connect_app shows the card that connects app `id`, and service_call runs
+ * paid service `id`.
+ */
+export interface ToolSearchHit {
+  id: string;
+  name: string;
+  description: string;
+  next: "use_tool" | "connect_app" | "service_call";
+  /** The requested name, when a catalog resolved it to a different canonical ID. */
+  matchedName?: string;
+  /** Its arguments, for a hit use_tool runs. */
+  inputSchema?: Record<string, unknown>;
+  /** Whatever else the next step needs, such as a paid service's price and params. */
+  details?: Record<string, unknown>;
+  /** The connector that runs it, for a hit use_tool runs. Never shown to the model. */
+  connectorId?: string;
 }
 
 export interface ScriptedTurn {
@@ -1026,18 +1110,24 @@ export interface VoiceTranscribeRequest {
 export interface BackgroundJobPayloads {
   "run.continue": { runId: string };
   "page.revise": { requestId: string };
+  /** Removes an installed page app whose token was never used: its install never finished. */
+  "page.app-unused": { appId: string };
   "routine.wakeup": { routineId: string; scheduledFor: string };
   /** Run a failed routine run once more; the payload names the failed run. */
   "routine.retry": { runId: string };
   "computer.sleep": { computerId: string };
+  /** Tell an API caller's callback address that its task settled; rechecks until it does. */
+  "task.callback": { taskId: string };
   "computer.update": { updateId: string };
   "computer.control-expire": { computerId: string; leaseId: string };
   "skill.teaching-expire": { skillId: string };
   /** Drop the run-only logins and codes of a run still waiting on someone after the expiry. */
   "run.forget-secrets": { runId: string };
   "approval.expire": { runId: string; effectId: string };
-  /** The bot's call rang out: mark it missed if nobody answered. */
-  "call.expire": { threadId: string; callId: string };
+  /** A paired device did not answer an invocation by its deadline. */
+  "device.invocation-expire": { invocationId: string };
+  /** Expire a call which rang out or a pickup which was never confirmed. */
+  "call.expire": { threadId: string; callId: string; releaseAnswerKey?: string };
   "history.compact": { threadId: string; userId?: string };
   /** Retry a failed post-clear purge without relying on deleted thread/run rows. */
   "memory.purge-history": {
@@ -1124,6 +1214,25 @@ export interface BackgroundJobPayloads {
    * no local row references.
    */
   "connection.cleanup": {
+    spaceId: string;
+    userId: string;
+    connectorId: string;
+    provider: string;
+    ref?: string;
+  };
+  "connection.hosted-sign-in-cleanup": {
+    organizationId: string;
+    spaceId: string;
+    userId: string;
+    connectorId: string;
+    provider: string;
+    connectionId: string;
+    removeUnreferenced?: true;
+    legacyIssuedAt?: string;
+  };
+  /** Separate task so previous workers cannot treat an organization's account as personal. */
+  "connection.organization-cleanup": {
+    organizationId: string;
     spaceId: string;
     userId: string;
     connectorId: string;
@@ -1717,6 +1826,8 @@ export type PageBrowserCommand =
 
 export type PageBrowserResult = Partial<BrowserSnapshotResult & BrowserActResult> & {
   ok: boolean;
+  /** Internal browser helper diagnostics, validated before logging. */
+  browserHealth?: unknown;
   /** A purchase check: the page's host, and what the purchase is as the page shows it. */
   site?: string;
   purchase?: unknown;

@@ -166,6 +166,8 @@ export interface SandboxProvider {
    * choice can depend on whose it is.
    */
   provisionKind?(homeKey?: string): Promise<ComputerRef["kind"]>;
+  /** Whether provision() would start this home on a provider account its owner connected. */
+  ownConnection?(homeKey: string): Promise<boolean>;
   /**
    * Read-only probe that never starts or resumes anything. Resolves true only when the provider
    * reports this exact reference running, and false only when it reports it not running or gone;
@@ -208,7 +210,7 @@ export interface SandboxProvider {
     computer: ComputerRef,
     request: TerminalRequest,
     context: AdapterContext,
-  ): Promise<{ url: string; headers?: Record<string, string> }>;
+  ): Promise<Pick<ScreenSession, "headers" | "tunnel"> & { url: string }>;
   setScreenControl?(
     computer: ComputerRef,
     interactive: boolean,
@@ -312,7 +314,12 @@ export interface ConnectionAuthProvider {
   begin(
     request: { provider: string; redirectUrl: string },
     context: AdapterContext,
-  ): Promise<{ authorizationUrl: string | null; state: string }>;
+  ): Promise<{
+    authorizationUrl: string | null;
+    state: string;
+    requiresCompletion?: boolean;
+    expiresAt?: string;
+  }>;
   complete(
     request: { state: string; code?: string },
     context: AdapterContext,
@@ -352,6 +359,22 @@ export interface ManagedConnectorProvider
     currentRef: string | null | undefined,
     excludeIds?: string[],
     spaceId?: string,
+    organizationId?: string,
+  ): Promise<string | undefined>;
+  /** Maximum lifetime of hosted links issued before expiration was stored locally. */
+  readonly legacySignInLifetimeMs?: number;
+  /** Snapshot before giving out a sign-in link that cannot identify its own remote account. */
+  listAccountsBeforeSignIn?(slug: string, context: AdapterContext): Promise<string[]>;
+  /** Prepare one owner-scoped identity lookup for a batch of account references. */
+  prepareAccountIdentityLookup?(
+    slug: string,
+    context: AdapterContext,
+  ): Promise<(ref: string) => Promise<string | undefined>>;
+  /** An upstream account identity verified using this exact authorization, when available. */
+  connectedAccountIdentity?(
+    slug: string,
+    connectionRef: string,
+    context: AdapterContext,
   ): Promise<string | undefined>;
   /** Invalidate an unfinished browser authorization by its request id. */
   cancelAuthorizationRequest?(requestId: string, context: AdapterContext): Promise<void>;
@@ -476,9 +499,17 @@ export interface JobQueueOrder {
    */
   pendingUntil(queueName: string, exceptKey?: string): Promise<QueuedAhead>;
   /**
+   * In the caller's transaction, serializes queue-order mutations for `queueName` until commit.
+   * Acquire before writing or cancelling jobs that precede `releaseFollowersIn`, so concurrent
+   * settlement and follower hand-off cannot miss each other's uncommitted rows or deadlock on them.
+   */
+  lockQueueIn(tx: JobTransaction, queueName: string): Promise<void>;
+  /**
    * In the caller's transaction, makes the followers at the head of a named queue due now, a
    * millisecond apart in their order, up to the first job that is not one or is running. The job
-   * keyed `exceptKey`, the one settling, is left out.
+   * keyed `exceptKey`, the one settling, is left out. Takes the same reentrant queue-order lock as
+   * `lockQueueIn`, so a transaction that only releases followers still serializes with locked
+   * mutations on `queueName`.
    */
   releaseFollowersIn(tx: JobTransaction, queueName: string, exceptKey?: string): Promise<void>;
 }
@@ -486,6 +517,19 @@ export interface JobQueueOrder {
 export interface JobWorkerHost {
   start(handlers: BackgroundJobHandlers): Promise<void>;
   stop(): Promise<void>;
+  /**
+   * When one of the host's job runners stopped taking jobs, while it has not come back. Unset
+   * while every runner takes jobs; a host with no runner that can stop leaves it out.
+   */
+  jobsDownSince?(): number | undefined;
+}
+
+export interface HomeExportOptions {
+  directory?: string;
+  skipHidden?: boolean;
+  /** Omit files larger than this many bytes, including files that grow while being read. */
+  maxFileBytes?: number;
+  onOversizedFile?: (sizeAtLeast: number) => void;
 }
 
 export interface AgentHomeStore {
@@ -502,7 +546,7 @@ export interface AgentHomeStore {
   exportHome(
     botId: string,
     context: AdapterContext,
-    options?: { directory?: string; skipHidden?: boolean },
+    options?: HomeExportOptions,
   ): AsyncIterable<PortableFile>;
   /** Throws `SandboxFileTooLargeError` for a file over `maxBytes`. */
   readFile(
@@ -645,12 +689,13 @@ export interface BillingProvider {
    * billing the prorated difference now: a change of interval restarts the period today, crediting
    * its unused part. A failed payment leaves the plan unchanged. Returns false without charging
    * when that subscription is no longer an active or trialing `from` plan, is set to cancel, or
-   * monthly credits have started.
+   * monthly credits have started. With `resume` it instead takes only a trial that is set to
+   * cancel, and keeps it: the trial runs on and `to` is billed when it ends.
    */
   changeByokPlan?(
     customerId: string,
     subscriptionId: string,
-    change: { from: BillingByokPlan; to: BillingByokPlan },
+    change: { from: BillingByokPlan; to: BillingByokPlan; resume?: boolean },
   ): Promise<boolean>;
   /** Ends every live own-key plan at its period end. */
   endByokPlans?(customerId: string): Promise<void>;
@@ -670,6 +715,8 @@ export interface BillingProvider {
   createPortal(input: { customerId: string; returnUrl: string }): Promise<{ url: string }>;
   /** Current subscription for the customer, preferring one that grants access. */
   getCustomerSubscription(customerId: string): Promise<BillingSubscriptionSnapshot | null>;
+  /** The earliest positive paid invoice, for providers whose snapshot may show a later charge. */
+  firstPaymentAt?(subscriptionId: string): Promise<Date | null>;
   /** Sets seats on the customer's subscription; a no-op when none can still take updates. */
   updateSeats(customerId: string, seats: number): Promise<void>;
   cancelCustomerSubscriptions(customerId: string): Promise<void>;

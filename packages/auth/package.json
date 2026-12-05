@@ -9,6 +9,16 @@
       "development": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./mcp-oauth": {
+      "types": "./src/mcp-oauth.ts",
+      "development": "./src/mcp-oauth.ts",
+      "default": "./src/mcp-oauth.ts"
+    },
+    "./mcp-oauth-config": {
+      "types": "./src/mcp-oauth-config.ts",
+      "development": "./src/mcp-oauth-config.ts",
+      "default": "./src/mcp-oauth-config.ts"
+    },
     "./email-copy": {
       "types": "./src/email-copy/deployment-copy.ts",
       "development": "./src/email-copy/deployment-copy.ts",
@@ -25,16 +35,21 @@
     "test": "vitest run --root ../.. packages/auth/src"
   },
   "dependencies": {
-    "@better-auth/expo": "1.7.18",
-    "@better-auth/passkey": "1.7.18",
-    "@better-auth/scim": "1.7.18",
+    "@better-auth/api-key": "1.7.28",
+    "@better-auth/cimd": "1.7.28",
+    "@better-auth/core": "1.7.28",
+    "@better-auth/expo": "1.7.28",
+    "@better-auth/mcp": "1.7.28",
+    "@better-auth/oauth-provider": "1.7.28",
+    "@better-auth/passkey": "1.7.28",
+    "@better-auth/scim": "1.7.28",
     "@rakazo/adapter-kit": "workspace:*",
     "@rakazo/contracts": "workspace:*",
     "@rakazo/core": "workspace:*",
     "@rakazo/db": "workspace:*",
     "@rakazo/logging": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",
-    "better-auth": "1.7.18",
+    "better-auth": "1.7.28",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-email": "6.11.8"

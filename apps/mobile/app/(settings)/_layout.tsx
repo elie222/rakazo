@@ -84,6 +84,7 @@ export default function SettingsLayout() {
       <Stack.Screen name="change-password" options={{ title: t`Change password` }} />
       <Stack.Screen name="signup-survey" options={glassHeaderOptions(t`Welcome to Rakazo`)} />
       <Stack.Screen name="language" options={glassHeaderOptions(t`Language`)} />
+      <Stack.Screen name="app-icon" options={glassHeaderOptions(t`App icon`)} />
       <Stack.Screen name="model-picker" options={glassHeaderOptions(t`Model`)} />
       <Stack.Screen name="model-connection" options={glassHeaderOptions(t`Model`)} />
       <Stack.Screen name="model-settings" options={glassHeaderOptions(t`Model`)} />
@@ -95,6 +96,7 @@ export default function SettingsLayout() {
           contentStyle: { backgroundColor: native.groupedPage },
         }}
       />
+      <Stack.Screen name="this-phone" options={glassHeaderOptions(t`This phone`)} />
       <Stack.Screen name="models" options={glassHeaderOptions(t`Models`)} />
       <Stack.Screen name="voice" options={glassHeaderOptions(t`Voice`)} />
       <Stack.Screen name="wallet" options={glassHeaderOptions(t`Wallet`)} />
@@ -136,16 +138,23 @@ export default function SettingsLayout() {
         }}
       />
       <Stack.Screen
-        name="organization"
+        name="organization/index"
         options={{
           ...glassHeaderOptions(t`Organization`),
           contentStyle: { backgroundColor: native.groupedPage },
         }}
       />
       <Stack.Screen
-        name="organization-members"
+        name="organization/members"
         options={{
           ...glassHeaderOptions(t`Members`),
+          contentStyle: { backgroundColor: native.groupedPage },
+        }}
+      />
+      <Stack.Screen
+        name="organization/models"
+        options={{
+          ...glassHeaderOptions(t`Models`),
           contentStyle: { backgroundColor: native.groupedPage },
         }}
       />
@@ -190,6 +199,14 @@ export default function SettingsLayout() {
       {/* Titled by the screen once the server loads. */}
       <Stack.Screen
         name="mcp-server"
+        options={{
+          ...glassHeaderOptions(""),
+          contentStyle: { backgroundColor: native.groupedPage },
+        }}
+      />
+      {/* Titled by the screen once the source loads. */}
+      <Stack.Screen
+        name="tool-source"
         options={{
           ...glassHeaderOptions(""),
           contentStyle: { backgroundColor: native.groupedPage },

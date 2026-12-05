@@ -1,8 +1,9 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { modelRoleConnectionId } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER, redactSecrets } from "@rakazo/core";
+import { isModelImageBlock, modelRoleConnectionId } from "@rakazo/contracts";
+import { BACKGROUND_HELPER_TRIGGER, isAppConnectionFollowUp, redactSecrets } from "@rakazo/core";
 import { isDatabaseUnavailable, recordUsage } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { noteToolLookup } from "../../credential-providers/external-login-use.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
 import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
@@ -22,7 +23,12 @@ import {
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { completeRun } from "../lifecycle/run-complete.js";
 import { failRun, handoffEndedTurn, requeueRunAfterDatabaseOutage } from "../lifecycle/run-fail.js";
-import { followUpsOffered, offeredFleetTools } from "../tools/run-tool-selection.js";
+import { searchRunTools } from "../tools/run-tool-search.js";
+import {
+  COMPUTER_TOOL_NAMES,
+  followUpsOffered,
+  offeredFleetTools,
+} from "../tools/run-tool-selection.js";
 import { applyTool } from "../tools/run-tools.js";
 import { consumeRunEvents } from "./run-turn.js";
 import { claimRunSteering } from "./run-turn-images.js";
@@ -178,7 +184,8 @@ function modelTurnRequest(
     runId,
     usageOperationKind: run.trigger === BACKGROUND_HELPER_TRIGGER ? "subagent" : "answer",
     routineId: run.routineId,
-    sourceMessageId: run.sourceMessageId,
+    // Runtimes replay the original request because the new prompt only announces the connection.
+    sourceMessageId: isAppConnectionFollowUp(run) ? null : run.sourceMessageId,
     onUsage: async (event) => {
       await recordUsage(deps.prisma, event, {
         spaceId: run.spaceId,
@@ -197,6 +204,7 @@ function modelTurnRequest(
     // Keep an explicit executor override, but let the runtime select
     // cache-aware context for connections declaring a cache window.
     contextStrategy: deps.contextStrategy,
+    recentRoutineHistory: turn.records.historyReach === "recent",
     instructions: userTurnInstructions({
       botInstructions: [
         runIdentityInstruction(bot, run.trigger),
@@ -242,7 +250,9 @@ function modelTurnRequest(
                 .map((tool) => tool.name)
                 .filter((name) => !strategicBuiltins.some((tool) => tool.name === name)),
             )
-          : disabledBuiltinTools,
+          : turn.computer.computerAvailable
+            ? disabledBuiltinTools
+            : new Set([...disabledBuiltinTools, ...COMPUTER_TOOL_NAMES]),
       offeredFleetTools: offeredFleetTools(strategicBuiltins),
       followUpsOffered: followUpsOffered(strategicBuiltins, ownerStartedRun, run.trigger),
       backgroundHelpersAllowed: backgroundHelpersAllowed({
@@ -258,7 +268,7 @@ function modelTurnRequest(
     currentTurnImageFileFallback: Boolean(
       currentTurnImages?.length &&
         currentTurnFiles.length &&
-        !turnBlocks?.some((block) => block.kind === "image" && block.imageHandling === "confirm"),
+        !turnBlocks?.some((block) => isModelImageBlock(block) && block.imageHandling === "confirm"),
     ),
     tools,
     unavailableToolReasons,
@@ -339,6 +349,7 @@ function modelTurnRequest(
       ? undefined
       : (name, args, executionId, route, observer) =>
           applyTool(ctx, name, args, executionId, route, observer),
+    searchTools: scripted ? undefined : (request) => searchRunTools(ctx, request),
     resolveModel: scripted
       ? undefined
       : (provider, modelId) =>
@@ -353,6 +364,7 @@ function modelTurnRequest(
       const outcome = toolCompletionOutcome(completion);
       if (outcome) state.reply.toolOutcomes.set(completion.executionId, outcome);
       keepToolStepResult(state.reply, completion, runSecrets);
+      noteToolLookup(ctx, completion);
       const audited = appendToolCompletionAudit(
         deps,
         {
@@ -386,6 +398,7 @@ function modelTurnRequest(
         {
           messageId: currentTurnMessage?.id,
           hasImages: Boolean(currentTurnImages?.length),
+          computerAvailable: turn.computer.computerAvailable,
           resumeAnswerReplyContexts,
         },
       ),

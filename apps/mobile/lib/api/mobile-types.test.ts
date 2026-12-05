@@ -226,6 +226,24 @@ describe("mobile thread event reduction", () => {
     );
   });
 
+  it("leaves product cards, which draw their own text, out of the message text", () => {
+    expect(
+      blockText(
+        mobileMessage("products-1", [
+          { kind: "text", text: "Picks" },
+          {
+            kind: "products",
+            items: [
+              { title: "```", images: ["https://images.example.test/photo.png"] },
+              { title: "Kettle", images: ["https://images.example.test/photo.png"] },
+              { title: "```", images: ["https://images.example.test/photo.png"] },
+            ],
+          },
+        ]),
+      ),
+    ).toBe("Picks");
+  });
+
   it("formats channel messages with their platform attribution", () => {
     expect(
       blockText(

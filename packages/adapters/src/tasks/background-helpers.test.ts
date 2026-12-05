@@ -3,12 +3,13 @@ import { settleRunSubagents } from "@rakazo/core";
 import type * as Db from "@rakazo/db";
 import { appendEventInTransaction, createThreadMessageInTransaction } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { aiRecipient } from "../models/ai-consent.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import type { ToolCall } from "../runs/tools/run-tool-gate.js";
 import { messagingTools } from "../runs/tools/run-tools-messaging.js";
 import { fleetTools } from "../tools/builtin-fleet.tool-definition.js";
 import { returnHelperOutcome, startBackgroundHelper } from "./background-helpers.js";
-import { startedNote } from "./background-helpers.prompt.js";
+import { HELPER_MODEL_DECLINED, startedNote } from "./background-helpers.prompt.js";
 
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof Db>()),
@@ -58,6 +59,9 @@ function harness(
   }));
   const tx = {
     $queryRaw: vi.fn(async () => []),
+    steeringMessage: {
+      findMany: vi.fn(async (_args: unknown): Promise<{ messageId: string }[]> => []),
+    },
     message: {
       findMany: vi.fn(async (_args: unknown): Promise<{ id: string; blocks: unknown[] }[]> => []),
     },
@@ -86,6 +90,9 @@ function harness(
     userModelPreference: {
       findMany: vi.fn(async () => []),
       findFirst: vi.fn(async () => null),
+    },
+    aiDataDecline: {
+      findMany: vi.fn(async (): Promise<{ recipientKey: string }[]> => []),
     },
     secret: {
       findMany: vi.fn(async () => secrets),
@@ -146,19 +153,23 @@ describe("starting a background helper", () => {
       mimeType: "text/plain",
       size: 12,
     };
+    h.tx.steeringMessage.findMany.mockResolvedValue([{ messageId: "steering-message" }]);
     h.tx.message.findMany.mockResolvedValue([
       { id: "user-message", blocks: [{ kind: "text", text: "Summarize this" }, file] },
     ]);
     await startBackgroundHelper(h.ctx, START);
+    expect(h.tx.steeringMessage.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { runId: "run-1", claimedAt: { not: null } },
+        select: { messageId: true },
+      }),
+    );
     expect(h.tx.message.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           threadId: "chat",
           role: "user",
-          OR: [
-            { id: "user-message" },
-            { steeringMessages: { some: { runId: "run-1", claimedAt: { not: null } } } },
-          ],
+          id: { in: ["user-message", "steering-message"] },
         }),
       }),
     );
@@ -226,6 +237,20 @@ describe("starting a background helper", () => {
         }),
       }),
     );
+  });
+
+  it("refuses a model whose provider the user declined in this Space", async () => {
+    const h = harness({ providers: ["opencode-go"] });
+    const declined = aiRecipient({ provider: "opencode-go", use: "model" })!;
+    h.prisma.aiDataDecline.findMany.mockResolvedValue([{ recipientKey: declined.key }]);
+    await expect(
+      startBackgroundHelper(h.ctx, {
+        ...START,
+        modelProvider: "opencode-go",
+        modelId: "claude-haiku-5-5",
+      }),
+    ).resolves.toEqual({ error: HELPER_MODEL_DECLINED });
+    expect(h.createRun).not.toHaveBeenCalled();
   });
 
   it("pins the model it was asked for, and needs both halves of it", async () => {

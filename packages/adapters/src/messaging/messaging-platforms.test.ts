@@ -412,7 +412,7 @@ describe("messagingPlatformsFromEnv", () => {
         .sort();
     expect(property("markdown")).toEqual(["lark", "photon", "slack", "telegram", "whatsapp"]);
     // Only the platforms that own a limit have a splitter, so nothing is split by accident.
-    expect(property("split")).toEqual(["slack", "telegram", "whatsapp"]);
+    expect(property("split")).toEqual(["lark", "slack", "telegram", "whatsapp"]);
     expect(mounted.telegram?.outbound?.attachmentLimitBytes).toBe(50_000_000);
     expect(mounted.telegram?.outbound?.photo?.maxBytes).toBe(10_000_000);
     // Sendblue sends plain text as one message: it declares no facts at all.

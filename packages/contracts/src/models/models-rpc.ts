@@ -25,6 +25,7 @@ import {
   ModelSettingsSaveSchema,
   modelChoiceListSchema,
   OPENAI_COMPATIBLE_PROVIDER_ID,
+  OrganizationModelConnectInputSchema,
 } from "./model-connections.js";
 import { ModelHeadersSchema } from "./model-headers.js";
 import {
@@ -32,6 +33,7 @@ import {
   ModelRoleSchema,
   ModelRoleUpdateSchema,
   ModelRoleViewSchema,
+  ReplaceModelFallbackSchema,
 } from "./model-roles.js";
 import {
   MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
@@ -42,8 +44,34 @@ import {
   VoiceStatusSchema,
 } from "./voice.js";
 
+const OrganizationModelConnectionSchema = z.object({
+  id: Id,
+  provider: z.string(),
+  modelId: z.string(),
+  label: z.string(),
+});
+
 export const modelsRpc = {
   models: {
+    organizationConnections: {
+      available: oc.output(
+        z.object({
+          connections: z.array(
+            OrganizationModelConnectionSchema.extend({ supportsImages: z.boolean().optional() }),
+          ),
+          selectedId: Id.nullable(),
+          canManage: z.boolean(),
+        }),
+      ),
+      select: oc
+        .input(z.object({ id: Id.nullable(), expectedId: Id.optional() }))
+        .output(z.object({ ok: z.literal(true) })),
+      list: oc.input(z.object({})).output(z.array(OrganizationModelConnectionSchema)),
+      create: oc
+        .input(OrganizationModelConnectInputSchema)
+        .output(OrganizationModelConnectionSchema),
+      remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+    },
     forRole: oc
       .input(z.object({ role: ModelRoleSchema, expectedUserId: Id.optional() }))
       .output(z.array(ModelCatalogEntrySchema)),
@@ -62,9 +90,20 @@ export const modelsRpc = {
           role: ModelRoleSchema,
           expectedUserId: Id.optional(),
           scope: SettingsScopeSchema.optional(),
+          requireActiveOverride: z.literal(true).optional(),
         }),
       )
       .output(ModelRoleViewSchema),
+    replaceFallback: oc
+      .input(
+        ReplaceModelFallbackSchema.extend({
+          role: ModelRoleSchema,
+          expectedUserId: Id.optional(),
+          scope: SettingsScopeSchema.optional(),
+          requireActiveOverride: z.literal(true).optional(),
+        }),
+      )
+      .output(z.object({ ok: z.literal(true) })),
     media: oc
       .input(z.object({ expectedUserId: Id.optional(), scope: SettingsScopeSchema.optional() }))
       .output(MediaModelsViewSchema),
@@ -74,6 +113,7 @@ export const modelsRpc = {
           role: MediaModelRoleSchema,
           expectedUserId: Id.optional(),
           scope: SettingsScopeSchema.optional(),
+          requireActiveOverride: z.literal(true).optional(),
         }),
       )
       .output(MediaModelsViewSchema),

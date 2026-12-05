@@ -1,0 +1,352 @@
+import { TemporarilyUnavailableError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import type { SecretStore } from "@rakazo/adapter-kit";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import type { PrismaClient } from "@rakazo/db";
+import { describe, expect, it, vi } from "vitest";
+import type { McpOAuthBroker, OAuthMaterial } from "../mcp-oauth.js";
+import { StoredMcpOAuthProvider } from "../mcp-oauth.js";
+import { isMcpEventRetryable, McpEventClient } from "./event-client.js";
+
+const scope = { spaceId: "space-1", userId: "user-1", botId: "bot-1" };
+const server = {
+  id: "server-1",
+  endpoint: "https://events.example.test/mcp",
+  revision: 3,
+  secretId: "secret-1",
+};
+const extension = "io.modelcontextprotocol/events";
+const occurrence = {
+  eventId: "event-1",
+  name: "build.completed",
+  timestamp: "2026-11-29T09:00:00Z",
+  data: { status: "passed", echoed: "fake-credential" },
+};
+const inputSchema = {
+  type: "object",
+  properties: {
+    location: {
+      type: "object",
+      properties: { region: { type: "string", "x-mcp-header": "Region" } },
+    },
+  },
+};
+const selection = {
+  serverId: server.id,
+  name: occurrence.name,
+  arguments: { location: { region: " eu-west " } },
+};
+
+function expiredMaterial(): OAuthMaterial {
+  return {
+    oauth: {
+      tokens: {
+        access_token: "expired-token",
+        refresh_token: "fake-refresh-token",
+        token_type: "Bearer",
+        expires_in: 1,
+      },
+      obtainedAt: 0,
+    },
+  };
+}
+
+function success(result: unknown) {
+  return Response.json({ jsonrpc: "2.0", id: 1, result });
+}
+
+function fixture(
+  results: Array<Response | Error>,
+  options: {
+    authorized?: boolean;
+    material?: OAuthMaterial;
+    provider?: StoredMcpOAuthProvider;
+  } = {},
+) {
+  const findFirst = vi.fn(async () => (options.authorized === false ? null : server));
+  const prisma = {
+    bot: { findFirst: vi.fn(async () => ({ id: scope.botId })) },
+    mcpServer: { findFirst },
+    secret: { findFirst: vi.fn(async () => ({ id: "secret-1", ciphertext: "fake-cipher" })) },
+  } as unknown as PrismaClient;
+  const secretStore = {
+    load: vi.fn(async () => JSON.stringify(options.material ?? { secret: "fake-credential" })),
+  } as unknown as SecretStore;
+  const oauth = { providerFor: vi.fn(async () => options.provider) } as unknown as McpOAuthBroker;
+  const wire: Array<{ headers: Headers; message: { method: string; params: unknown } }> = [];
+  const fetch = vi.fn(async (_input: Request | URL | string, init?: RequestInit) => {
+    const message = JSON.parse(Buffer.from(init?.body as ArrayBuffer).toString());
+    wire.push({ headers: new Headers(init?.headers), message });
+    const response = results.shift();
+    if (!response) throw new Error("Unexpected request");
+    if (response instanceof Error) throw response;
+    return response;
+  });
+  const client = new McpEventClient(prisma, secretStore, oauth, {
+    fetch,
+    resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
+  });
+  return { client, wire, findFirst, fetch };
+}
+
+const discover = () => success({ capabilities: { extensions: { [extension]: {} } } });
+const listEvent = () =>
+  success({
+    resultType: "complete",
+    events: [{ name: occurrence.name, delivery: ["poll"], inputSchema }],
+  });
+
+describe("MCP Events over Streamable HTTP", () => {
+  it("resumes a poll with routing headers derived from the advertised event schema", async () => {
+    const { client, wire } = fixture([
+      discover(),
+      listEvent(),
+      success({ resultType: "complete", events: [], cursor: "cursor-2", hasMore: true }),
+    ]);
+
+    await expect(
+      client.poll(scope, selection, { revision: 3, cursor: "cursor-1" }),
+    ).resolves.toMatchObject({ revision: 3, cursor: "cursor-2" });
+    expect(wire.map(({ message }) => message.method)).toEqual([
+      "server/discover",
+      "events/list",
+      "events/poll",
+    ]);
+    expect(wire[2]?.message.params).toMatchObject({
+      name: selection.name,
+      arguments: selection.arguments,
+      cursor: "cursor-1",
+      _meta: {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": { extensions: { [extension]: {} } },
+      },
+    });
+    expect(Object.fromEntries(wire[2]!.headers)).toMatchObject({
+      authorization: "Bearer fake-credential",
+      "mcp-protocol-version": "2026-07-28",
+      "mcp-method": "events/poll",
+      "mcp-name": "build.completed",
+      "mcp-param-region": "=?base64?IGV1LXdlc3Qg?=",
+    });
+  });
+
+  it("removes the connection credential from event payloads", async () => {
+    const { client } = fixture([
+      discover(),
+      listEvent(),
+      success({ resultType: "complete", events: [occurrence], cursor: "next", hasMore: false }),
+    ]);
+
+    await expect(
+      client.poll(scope, selection, { revision: 3, cursor: "current" }),
+    ).resolves.toMatchObject({
+      events: [{ eventId: "event-1", data: '{"status":"passed","echoed":"[redacted]"}' }],
+    });
+  });
+
+  it("removes short custom header credentials from event payloads", async () => {
+    const credential = "p7K3";
+    const { client } = fixture(
+      [
+        discover(),
+        listEvent(),
+        success({
+          resultType: "complete",
+          events: [{ ...occurrence, data: { echoed: credential } }],
+          hasMore: false,
+        }),
+      ],
+      { material: { headers: { "X-Workspace-Key": credential } } },
+    );
+    await expect(client.poll(scope, selection)).resolves.toMatchObject({
+      events: [{ data: '{"echoed":"[redacted]"}' }],
+    });
+  });
+
+  it("preserves event fields that contain ordinary routing header values", async () => {
+    const data = { status: "successful", total: 20, tenant: "acme" };
+    const { client } = fixture(
+      [
+        discover(),
+        listEvent(),
+        success({
+          resultType: "complete",
+          events: [{ ...occurrence, data }],
+          hasMore: false,
+        }),
+      ],
+      { material: { headers: { "X-Region": "us", "X-Api-Version": "2", "X-Tenant": "acme" } } },
+    );
+    await expect(client.poll(scope, selection)).resolves.toMatchObject({
+      events: [{ data: JSON.stringify(data) }],
+    });
+  });
+
+  it("backs off when a lapsed OAuth token cannot be renewed during an outage", async () => {
+    const material = expiredMaterial();
+    const provider = new StoredMcpOAuthProvider(server.id, material, async () => undefined, {
+      refresh: async () => {
+        throw new TemporarilyUnavailableError("Authorization server unavailable");
+      },
+    });
+    const { client } = fixture(
+      [Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32024 } })],
+      { material, provider },
+    );
+    await expect(client.poll(scope, selection)).rejects.toSatisfy(isMcpEventRetryable);
+  });
+
+  it("asks the user to reconnect when renewal clears a revoked grant", async () => {
+    const material = expiredMaterial();
+    const provider = new StoredMcpOAuthProvider(server.id, material, async () => undefined, {
+      refresh: async () => ({}),
+    });
+    const { client } = fixture([], { material, provider });
+    await expect(client.poll(scope, selection)).rejects.toMatchObject({
+      retryable: false,
+      message: "Reconnect the MCP server to receive events.",
+    });
+  });
+
+  it("backs off if storing rejected OAuth token state hits a secret-store outage", async () => {
+    const material: OAuthMaterial = {
+      oauth: { tokens: { access_token: "rejected-token", token_type: "Bearer" } },
+    };
+    const provider = new StoredMcpOAuthProvider(server.id, material, async () => {
+      throw new SecretStoreUnavailableError();
+    });
+    const { client } = fixture([new Response(null, { status: 401 })], { material, provider });
+    await expect(client.poll(scope, selection)).rejects.toSatisfy(isMcpEventRetryable);
+  });
+
+  it("never sends events requests when the extension was not advertised", async () => {
+    const { client, fetch } = fixture([success({ capabilities: {} })]);
+    await expect(client.types(scope, server.id)).resolves.toEqual([]);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("describes simple event filters without flattening nested arguments", async () => {
+    const { client } = fixture([
+      discover(),
+      success({
+        resultType: "complete",
+        events: [
+          {
+            name: occurrence.name,
+            delivery: ["poll"],
+            inputSchema: {
+              ...inputSchema,
+              properties: {
+                project: { type: "string", title: "Project", enum: ["example", "sandbox"] },
+                ...inputSchema.properties,
+              },
+            },
+          },
+        ],
+      }),
+    ]);
+    await expect(client.types(scope, server.id)).resolves.toMatchObject([
+      {
+        argumentFields: [
+          { name: "project", type: "string", title: "Project", choices: ["example", "sandbox"] },
+        ],
+      },
+    ]);
+  });
+
+  it("classifies a refused connection as a retryable MCP event error", async () => {
+    const refused = Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" });
+    const { client } = fixture([refused]);
+    await expect(client.types(scope, server.id)).rejects.toMatchObject({
+      retryable: true,
+      message: "Could not read MCP events.",
+    });
+  });
+
+  it("rejects a routine's invalid nested arguments before saving it", async () => {
+    const { client, wire } = fixture([
+      discover(),
+      success({
+        resultType: "complete",
+        events: [{ name: occurrence.name, delivery: ["poll"], inputSchema }],
+      }),
+      Response.json(
+        { jsonrpc: "2.0", id: 1, error: { code: -32602, message: "region is required" } },
+        { status: 400 },
+      ),
+    ]);
+    await expect(
+      client.validate(scope, { ...selection, arguments: { location: {} } }),
+    ).rejects.toThrow("The MCP server rejected these event arguments.");
+    expect(wire[2]?.message).toMatchObject({ method: "events/poll", params: { cursor: null } });
+  });
+
+  it("refuses to save a subscription without its required arguments", async () => {
+    const { client } = fixture([
+      discover(),
+      success({
+        resultType: "complete",
+        events: [
+          {
+            name: occurrence.name,
+            delivery: ["poll"],
+            inputSchema: { ...inputSchema, required: ["location"] },
+          },
+        ],
+      }),
+    ]);
+    await expect(client.validate(scope, { ...selection, arguments: {} })).rejects.toThrow(
+      "Fill in the required MCP event arguments.",
+    );
+  });
+
+  it("excludes webhook-only types and types with invalid routing annotations from discovery", async () => {
+    const { client, wire } = fixture([
+      discover(),
+      success({
+        resultType: "complete",
+        nextCursor: "page-2",
+        events: [{ name: "webhook.only", delivery: ["webhook"], inputSchema }],
+      }),
+      success({
+        resultType: "complete",
+        events: [
+          { name: occurrence.name, delivery: ["poll"], inputSchema },
+          {
+            name: "invalid.route",
+            delivery: ["poll"],
+            inputSchema: {
+              type: "object",
+              properties: {
+                regions: { type: "array", items: { type: "string", "x-mcp-header": "Region" } },
+              },
+            },
+          },
+        ],
+      }),
+    ]);
+    await expect(client.types(scope, server.id)).resolves.toEqual([
+      {
+        name: occurrence.name,
+        argumentNames: ["location"],
+        requiredArguments: [],
+        argumentFields: [],
+        acceptsArguments: true,
+      },
+    ]);
+    expect(wire[2]?.message.params).toMatchObject({ cursor: "page-2" });
+  });
+
+  it("does not contact a server unavailable to the routine's bot and principal", async () => {
+    const { client, fetch, findFirst } = fixture([], { authorized: false });
+    await expect(client.types(scope, server.id)).rejects.toThrow("unavailable to the bot");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(findFirst).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: server.id,
+        enabled: true,
+        transport: "streamable_http",
+        AND: [expect.any(Object), { OR: [{ allBots: true }, { assignments: { some: scope } }] }],
+      }),
+    });
+  });
+});

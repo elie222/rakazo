@@ -1,26 +1,26 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { isIdentityConfirmationRequired } from "@rakazo/contracts";
-import { Button, Spinner } from "@rakazo/ui-web";
-import { useRef, useState } from "react";
+import { Button, Spinner, toast } from "@rakazo/ui-web";
+import { useRef } from "react";
 import { reportClientError } from "../../lib/platform/monitoring";
 import { useSave } from "../../lib/query/query";
 import { recheckSessionOnUnauthorized } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import { useIdentityConfirmation } from "../account/ConfirmIdentityDialog";
-import { SuccessPop } from "../ai/primitives";
 import { SettingsRow } from "./SettingsRows";
 
 export function AccountDataSettings({
   onImported,
   onImportAgent,
+  standalone,
 }: {
   onImported?: () => Promise<void>;
   onImportAgent?: () => void;
+  standalone?: "export" | "import";
 }) {
   const { t } = useLingui();
   const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
   const fileInput = useRef<HTMLInputElement>(null);
-  const [imported, setImported] = useState(false);
   const transfer = useSave({
     save: async (action: "export" | File, rpc) => {
       if (action === "export") {
@@ -56,74 +56,82 @@ export function AccountDataSettings({
       );
       return true;
     },
-    onSaved: setImported,
+    onSaved: (imported) => {
+      if (imported) toast.success(t`Imported`);
+    },
+    onFailed: (error) => {
+      if (!isIdentityConfirmationRequired(error))
+        toast.error(errorText(error, t`Could not continue`));
+    },
   });
   const pending = transfer.pending ? (transfer.input === "export" ? "export" : "import") : null;
-  const error =
-    !transfer.error || isIdentityConfirmationRequired(transfer.error)
-      ? null
-      : transfer.input === "export"
-        ? errorText(transfer.error, t`Could not continue`)
-        : transfer.error.message;
 
   function start(action: "export" | File) {
     if (pending) return;
-    setImported(false);
     transfer.run(action);
   }
 
+  const exportButton = (
+    <Button
+      variant={standalone ? "default" : "secondary"}
+      size={standalone ? "default" : "sm"}
+      aria-label={t`Export data`}
+      data-testid="account-export"
+      disabled={pending !== null}
+      aria-busy={pending === "export"}
+      onClick={() => start("export")}
+    >
+      {pending === "export" ? <Spinner aria-hidden /> : null}
+      <Trans>Export</Trans>
+    </Button>
+  );
+  if (standalone === "export")
+    return (
+      <>
+        {exportButton}
+        {identityDialog}
+      </>
+    );
+  const importControl = (
+    <>
+      <Button
+        variant={standalone ? "default" : "secondary"}
+        size={standalone ? "default" : "sm"}
+        aria-label={t`Import data`}
+        data-testid="account-import"
+        disabled={pending !== null}
+        aria-busy={pending === "import"}
+        onClick={() => fileInput.current?.click()}
+      >
+        {pending === "import" ? <Spinner aria-hidden /> : null}
+        <Trans>Import</Trans>
+      </Button>
+      <input
+        ref={fileInput}
+        type="file"
+        accept=".zip,application/zip"
+        hidden
+        data-testid="account-import-file"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) start(file);
+        }}
+      />
+    </>
+  );
+  if (standalone === "import") return importControl;
   return (
     <>
       <SettingsRow
         label={<Trans>Your data</Trans>}
         control={
           <>
-            {imported ? <SuccessPop label={t`Done`} /> : null}
-            <Button
-              variant="secondary"
-              size="sm"
-              aria-label={t`Export data`}
-              data-testid="account-export"
-              disabled={pending !== null}
-              aria-busy={pending === "export"}
-              onClick={() => start("export")}
-            >
-              {pending === "export" ? <Spinner aria-hidden /> : null}
-              <Trans>Export</Trans>
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              aria-label={t`Import data`}
-              data-testid="account-import"
-              disabled={pending !== null}
-              aria-busy={pending === "import"}
-              onClick={() => fileInput.current?.click()}
-            >
-              {pending === "import" ? <Spinner aria-hidden /> : null}
-              <Trans>Import</Trans>
-            </Button>
-            <input
-              ref={fileInput}
-              type="file"
-              accept=".zip,application/zip"
-              hidden
-              data-testid="account-import-file"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (file) start(file);
-              }}
-            />
+            {exportButton}
+            {importControl}
           </>
         }
-      >
-        {error ? (
-          <p role="alert" className="mt-2 text-body-sm text-destructive">
-            {error}
-          </p>
-        ) : null}
-      </SettingsRow>
+      />
       {onImportAgent ? (
         <SettingsRow
           label={<Trans>Agent from another app</Trans>}

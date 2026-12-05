@@ -10,8 +10,14 @@ import {
   stopsRunHelpers,
   subagentBlockFromPayload,
 } from "../messages/events.js";
-import { mergeThreadHistory, upsertMessageById } from "../messages/message-pages.js";
+import type { ThreadHistory } from "../messages/message-pages.js";
+import {
+  mergeThreadHistory,
+  recordThreadImageSkips,
+  upsertMessageById,
+} from "../messages/message-pages.js";
 import { payloadAuthor, replyMetadata } from "../messages/message-replies.js";
+import { isMidTurnCardMessage } from "../messages/message-text.js";
 import {
   BACKGROUND_HELPER_TRIGGER,
   isActive,
@@ -44,12 +50,10 @@ export type LiveThreadMessage = Omit<ThreadMessage, "threadId" | "seq" | "create
   Partial<Pick<ThreadMessage, "threadId" | "seq" | "createdAt">>;
 
 /** The parts of a thread snapshot that live events patch; each app's snapshot extends it. */
-export type LiveThreadSnapshot = {
-  threadId: string;
+export type LiveThreadSnapshot = ThreadHistory<LiveThreadMessage> & {
   groupId?: string;
   botId?: string;
   cursor?: number;
-  olderCursor: number | null;
   messages: LiveThreadMessage[];
   run: LiveThreadRun | null;
   activeRuns?: LiveThreadRun[];
@@ -115,7 +119,8 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
   }
 
   if (event.type === "thread.cleared") {
-    return { ...prev, cursor, messages: [], olderCursor: null, run: null, activeRuns: [] };
+    const { skippedImageIds: _skips, ...rest } = prev;
+    return { ...rest, cursor, messages: [], olderCursor: null, run: null, activeRuns: [] };
   }
   if (event.type === "run.started") {
     // Background runs (ticket work) stay invisible in the transcript; the server
@@ -340,6 +345,22 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const blocks = (payload.blocks as ThreadMessage["blocks"] | undefined) ?? [];
     const id = String(payload.messageId ?? event.id ?? `msg:${cursor ?? 0}`);
     const known = prev.messages.find((message) => message.id === id);
+    // An attachment edit changes a saved user message in place. An unloaded older message
+    // comes back with the edit when the reader pages to it.
+    if (event.type === "thread.message.updated" && payload.role === "user") {
+      const skipped = blocks.flatMap((block) =>
+        block.kind === "image" && block.skipModel ? [block.artifactId] : [],
+      );
+      return recordThreadImageSkips(
+        {
+          ...prev,
+          cursor,
+          messages: known ? upsertMessageById(prev.messages, { ...known, blocks }) : prev.messages,
+        },
+        id,
+        skipped,
+      );
+    }
     // The message's own seq, which a pending send matches to recognize its echo.
     const seq = typeof payload.seq === "number" ? payload.seq : known?.seq;
     const next: LiveThreadMessage = {
@@ -361,7 +382,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const replacedSubagentIds = new Set(
       blocks.filter((block) => block.kind === "subagent").map((block) => block.agentId),
     );
-    const { remaining } = takeLiveMessage(prev.messages, progressMessageId(event));
+    const { previous: live, remaining } = takeLiveMessage(prev.messages, progressMessageId(event));
     // A live subagent placeholder gives way to the saved card; the saved card itself stays put.
     const without = remaining.filter(
       (message) => message.id === id || !replacedSubagent(message, replacedSubagentIds),
@@ -378,10 +399,13 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const activeRuns = answeredHelper
       ? activeThreadRuns(prev).filter((run) => run.id !== requestRunId)
       : prev.activeRuns;
+    const messages = upsertMessageById(without, next);
+    // Tool cards can be posted mid-turn. The streamed reply keeps growing below it.
+    if (live && isMidTurnCardMessage(blocks)) messages.push(live);
     return {
       ...prev,
       cursor,
-      messages: upsertMessageById(without, next),
+      messages,
       activeRuns,
       run: answeredHelper && prev.run?.id === requestRunId ? (activeRuns?.[0] ?? null) : prev.run,
     };

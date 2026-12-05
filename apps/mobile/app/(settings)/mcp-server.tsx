@@ -1,17 +1,26 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { mcpServerConnection } from "@rakazo/contracts";
-import type { McpServerAccess } from "@rakazo/core";
-import { mcpHeaderEditValid, sameMcpServerAccess } from "@rakazo/core";
+import type { McpServerAccess, RemoteMcpServerEdit } from "@rakazo/core";
+import {
+  mcpAdvancedInUse,
+  mcpHeaderEditValid,
+  remoteMcpServerChanged,
+  remoteMcpServerEdit,
+  remoteMcpServerUpdate,
+  sameMcpServerAccess,
+} from "@rakazo/core";
 import { mcpServerStatusLabel } from "@rakazo/i18n/plugin-catalog";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BotAvatar } from "../../components/bots/bot-avatar";
+import { ToolPermissions } from "../../components/integrations/tool-permissions";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import {
+  SettingsFooter,
   SettingsGroup,
   SettingsInputRow,
   SettingsRow,
@@ -19,13 +28,7 @@ import {
 } from "../../components/settings/settings-group";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
-import type { RemoteMcpServerEdit } from "../../lib/integrations/mcp-server-edit";
-import {
-  mcpAdvancedInUse,
-  remoteMcpServerChanged,
-  remoteMcpServerEdit,
-  remoteMcpServerUpdate,
-} from "../../lib/integrations/mcp-server-edit";
+
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { announceToScreenReader } from "../../lib/native/announce";
 import { native, useThemedStyles } from "../../lib/native/native";
@@ -55,6 +58,8 @@ function McpServerScreen({ id }: { id: string }) {
   const botsQuery = useScreenQuery(botsRead, { onForeground: false });
   const assignments = useScreenQuery(assignmentsRead, { onForeground: false });
   const server = servers.data?.find((item) => item.id === id) ?? null;
+  // An older API leaves `manageable` out, and every server it lists is the member's own.
+  const manageable = server?.manageable !== false;
   const bots = (botsQuery.data ?? []).filter((bot) => !bot.archivedAt);
   const savedAccess: McpServerAccess = {
     allBots: server?.allBots ?? false,
@@ -66,6 +71,14 @@ function McpServerScreen({ id }: { id: string }) {
   };
   const [edits, setEdits] = useState<Partial<Draft>>({});
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolCount = manageable && server?.health.status === "ok" ? server.health.toolCount : null;
+  // Listing can start a server. Use the server's probe deadline and fetch only on demand.
+  const toolsRead = rpcQuery("mcp/servers/tools", { id }, undefined, { timeoutMs: null });
+  const tools = useScreenQuery(
+    { ...toolsRead, queryKey: [...toolsRead.queryKey, server?.revision] },
+    { enabled: toolsOpen && Boolean(toolCount), onFocus: false, onForeground: false },
+  );
   const saved = server ? remoteMcpServerEdit(server) : null;
   const draft: Draft = {
     name: "",
@@ -139,12 +152,14 @@ function McpServerScreen({ id }: { id: string }) {
 
   useScreenHeader({
     title: server?.name ?? "",
-    action: {
-      label: t`Save`,
-      disabled: !ready || !valid || !(configChanged || accessChanged),
-      busy,
-      onPress: () => save.run(draft),
-    },
+    action: manageable
+      ? {
+          label: t`Save`,
+          disabled: !ready || !valid || !(configChanged || accessChanged),
+          busy,
+          onPress: () => save.run(draft),
+        }
+      : null,
   });
 
   function edit(patch: Partial<Draft>) {
@@ -195,16 +210,51 @@ function McpServerScreen({ id }: { id: string }) {
               value={test.pending ? t`Checking…` : mcpServerStatusLabel(state)}
               detail={state === "not_working" ? (server.health.message ?? undefined) : undefined}
             />
-            <SettingsRow
-              key="test"
-              title={t`Test connection`}
-              tinted
-              // A test checks the saved settings, so it waits until edits to them are saved.
-              disabled={busy || configChanged || server.health.status === "installing"}
-              onPress={() => test.run()}
-            />
+            {toolCount ? (
+              <SettingsRow
+                key="tools"
+                title={t`Tool permissions`}
+                chevron={toolsOpen ? "down" : "right"}
+                accessibilityState={{ expanded: toolsOpen }}
+                onPress={() => setToolsOpen((open) => !open)}
+              />
+            ) : null}
+            {manageable ? (
+              <SettingsRow
+                key="test"
+                title={t`Test connection`}
+                tinted
+                // A test checks the saved settings, so it waits until edits to them are saved.
+                disabled={busy || configChanged || server.health.status === "installing"}
+                onPress={() => test.run()}
+              />
+            ) : null}
           </SettingsGroup>
-          {remote ? (
+          {toolCount && toolsOpen ? (
+            tools.error ? (
+              <Text accessibilityRole="alert" style={styles.error}>
+                {errorText(tools.error, t`Could not load permissions`)}
+              </Text>
+            ) : tools.data ? (
+              tools.data.length > 0 ? (
+                <ToolPermissions tools={tools.data} slug={server.slug} compact />
+              ) : (
+                <SettingsFooter>{t`No configurable tools.`}</SettingsFooter>
+              )
+            ) : (
+              <ActivityIndicator
+                accessible
+                accessibilityRole="progressbar"
+                accessibilityLabel={t`Loading tool permissions…`}
+                color={native.secondaryLabel}
+              />
+            )
+          ) : null}
+          {!manageable ? (
+            <SettingsGroup label={t`Server`}>
+              <SettingsRow key="address" title={server.endpoint ?? server.command ?? server.slug} />
+            </SettingsGroup>
+          ) : remote ? (
             <SettingsGroup label={t`Server`}>
               <SettingsInputRow
                 key="name"
@@ -243,7 +293,7 @@ function McpServerScreen({ id }: { id: string }) {
               <SettingsRow key="command" title={server.command ?? server.slug} />
             </SettingsGroup>
           )}
-          {remote ? (
+          {manageable && remote ? (
             <SettingsGroup>
               <SettingsRow
                 key="advanced"
@@ -255,7 +305,7 @@ function McpServerScreen({ id }: { id: string }) {
               />
             </SettingsGroup>
           ) : null}
-          {remote && advancedOpen ? (
+          {manageable && remote && advancedOpen ? (
             <>
               <SettingsGroup label={t`Transport`}>
                 <View key="transport" style={styles.segment}>
@@ -354,7 +404,8 @@ function McpServerScreen({ id }: { id: string }) {
               </SettingsGroup>
             </>
           ) : null}
-          {ready ? (
+          {/* An organization's server reaches every agent, so who can use it is not a choice. */}
+          {ready && manageable && !server.organization ? (
             <SettingsGroup label={t`Bots`}>
               <View key="scope" style={styles.segment}>
                 <NativeSegmentedControl
@@ -417,7 +468,7 @@ function McpServerScreen({ id }: { id: string }) {
           prominence="secondary"
         />
       ) : null}
-      {server ? (
+      {server && manageable ? (
         <NativeActionButton
           disabled={busy}
           fill={false}

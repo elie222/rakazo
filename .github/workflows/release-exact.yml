@@ -1,0 +1,157 @@
+name: release-exact
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Alpha version, for example 0.1.0-alpha.1"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-exact-alpha
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    # Exact's Swift host needs Swift 6.4 and the iOS 27.1 SDK, which come with Xcode 27.1; GitHub's
+    # macos-26 image tops out at Xcode 26, and the xcode-27 image is its hosted image with Xcode 27.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    environment: desktop-release
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Check the alpha version and runner
+        env:
+          EXACT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$EXACT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[1-9][0-9]*$ ]]
+          test "$(uname -m)" = arm64
+      - name: Use the newest Xcode
+        run: |
+          set -euo pipefail
+          xcode="$(find /Applications -maxdepth 1 -name "Xcode_*.app" | sort -V | tail -1)"
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+          xcrun swift --version
+      - uses: ./.github/actions/setup-workspace
+        with:
+          filter: "@rakazo/exact..."
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - name: Set up the pinned Exact toolchain
+        working-directory: apps/exact
+        run: |
+          set -euo pipefail
+          # README.md pins the same revision for source builds.
+          revision="$(sed -nE 's/^git checkout ([a-f0-9]{40})$/\1/p' README.md)"
+          [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
+          git init "$RUNNER_TEMP/exact"
+          git -C "$RUNNER_TEMP/exact" fetch --depth=1 https://github.com/expo/exact.git "$revision"
+          git -C "$RUNNER_TEMP/exact" checkout --detach FETCH_HEAD
+          export EXACT="$RUNNER_TEMP/exact"
+          bun "$EXACT/scripts/exact.mjs" setup
+          bun exact.mjs --help > /dev/null
+          bun run shared
+      - name: Build, notarize, and verify the Mac installer
+        working-directory: apps/exact
+        env:
+          EXACT: ${{ runner.temp }}/exact
+          EXACT_NOTARY_PROFILE: rakazo-exact-release
+          ALPHA_VERSION: ${{ inputs.version }}
+          EXACT_BUILD_NUMBER: ${{ github.run_number }}
+          RAKAZO_API_URL: https://app.rakazo.com
+          CERTIFICATE: ${{ secrets.DESKTOP_MAC_CSC_LINK }}
+          CERTIFICATE_PASSWORD: ${{ secrets.DESKTOP_MAC_CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          signing="$(mktemp -d)"
+          keychain="$signing/release.keychain-db"
+          cleanup() {
+            security delete-keychain "$keychain" 2>/dev/null || true
+            rm -rf "$signing"
+          }
+          trap cleanup EXIT
+          printf '%s' "$CERTIFICATE" | base64 -D > "$signing/certificate.p12"
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$signing/notary.p8"
+          keychain_password="$(openssl rand -hex 32)"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -d user -s "$keychain"
+          security import "$signing/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application:/ {print $2}')"
+          [[ "$identity" =~ ^[A-F0-9]{40}$ ]]
+          xcrun notarytool store-credentials "$EXACT_NOTARY_PROFILE" \
+            --keychain "$keychain" --key "$signing/notary.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" > /dev/null
+          unset CERTIFICATE CERTIFICATE_PASSWORD APPLE_API_KEY_P8 APPLE_API_KEY_ID APPLE_API_ISSUER
+          # macOS expects a numeric version. The GitHub release retains the alpha suffix.
+          export EXACT_VERSION="${ALPHA_VERSION%%-alpha.*}" EXACT_DEVELOPER_ID="$identity"
+          bun "$EXACT/scripts/exact.mjs" release "$PWD"
+          mkdir "$RUNNER_TEMP/exact-installer"
+          shopt -s nullglob
+          installers=(target/dist/*/*.dmg)
+          test "${#installers[@]}" -eq 1
+          xcrun stapler validate "${installers[0]}"
+          mount="$(mktemp -d)"
+          hdiutil attach "${installers[0]}" -nobrowse -readonly -mountpoint "$mount" > /dev/null
+          trap 'hdiutil detach "$mount" -quiet || true; cleanup' EXIT
+          apps=("$mount"/*.app)
+          test "${#apps[@]}" -eq 1
+          codesign --verify --deep --strict --verbose=2 "${apps[0]}"
+          xcrun stapler validate "${apps[0]}"
+          spctl --assess --type execute --verbose=2 "${apps[0]}"
+          hdiutil detach "$mount" -quiet
+          trap cleanup EXIT
+          cp "${installers[0]}" "$RUNNER_TEMP/exact-installer/Rakazo-Exact-$ALPHA_VERSION-mac-arm64.dmg"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: exact-mac-installer
+          path: ${{ runner.temp }}/exact-installer/*.dmg
+          if-no-files-found: error
+
+  draft:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: exact-mac-installer
+      - name: Draft the alpha prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALPHA_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          tag="exact-v$ALPHA_VERSION"
+          asset="Rakazo-Exact-$ALPHA_VERSION-mac-arm64.dmg"
+          # A tag that already exists must name the commit this run built.
+          if tagged="$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha 2>/dev/null)"; then
+            test "$tagged" = "$GITHUB_SHA" || { echo "$tag points to $tagged, not $GITHUB_SHA" >&2; exit 1; }
+          fi
+          # A rerun after a partial failure finishes the same draft; a published release is left alone.
+          if draft="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            test "$draft" = true || { echo "$tag is already published" >&2; exit 1; }
+            gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY" --clobber
+            exit 0
+          fi
+          gh release create "$tag" "$asset" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --latest=false \
+            --title "Rakazo Exact $ALPHA_VERSION" \
+            --notes "Rakazo Exact alpha for Apple silicon Macs running macOS 14 or later. Install the app from the disk image, then sign in using your Rakazo server."

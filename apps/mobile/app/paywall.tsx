@@ -8,6 +8,7 @@ import {
   MODEL_CREDIT_AMOUNTS,
   ModelCreditAmountSchema,
   paymentOverdue,
+  SELF_HOST_URL,
 } from "@rakazo/contracts";
 import { canDeleteOrganization } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
@@ -365,7 +366,6 @@ export default function Paywall() {
   const yearly = interval === "year" && annualCents;
   const usd = (cents: number) => formatBillingAmount(cents, "usd", dateLocale);
   const monthlyPrice = status.byokPriceCents ? usd(status.byokPriceCents) : null;
-  const annualMonthlyPrice = annualCents ? usd(Math.round(annualCents / 12)) : null;
   // What the chosen plan bills each period, as the terms and trial timeline state it.
   const ownKeyPrice = yearly ? usd(yearly) : monthlyPrice;
   const creditPrice = usd(amount);
@@ -435,6 +435,18 @@ export default function Paywall() {
           <Text accessibilityRole="header" style={[styles.title, { color: tokens.foreground }]}>
             {t`Put your bots to work`}
           </Text>
+          {status.freePeriodEnded ? (
+            <>
+              <Text style={[styles.lead, { color: tokens.mutedForeground }]}>
+                {t`Thanks for being an early user. Running Rakazo in the cloud has real costs, so it's now paid. It's still free if you self-host.`}
+              </Text>
+              <LegalLink label={t`Self-hosting guide`} url={SELF_HOST_URL} />
+            </>
+          ) : !dismissible && monthlyPrice ? (
+            <Text style={[styles.lead, { color: tokens.mutedForeground }]}>
+              {t`A subscription is required to use Rakazo.`}
+            </Text>
+          ) : null}
         </View>
         <View style={styles.features}>
           {features.map((feature) => (
@@ -464,9 +476,11 @@ export default function Paywall() {
             onPress={() => setPlan("byok")}
             title={t`Your subscription or API key`}
             price={
-              monthlyPrice
-                ? t`${ph({ price: yearly && annualMonthlyPrice ? annualMonthlyPrice : monthlyPrice })} / month`
-                : t`Free`
+              yearly
+                ? t`${ph({ price: usd(yearly) })} / year`
+                : monthlyPrice
+                  ? t`${ph({ price: monthlyPrice })} / month`
+                  : t`Free`
             }
             accessory={
               monthlyPrice && annualCents && status.byokPriceCents ? (

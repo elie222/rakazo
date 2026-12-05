@@ -1,7 +1,10 @@
 // Operator-only: admin.js <command> [--json]. Runs with shell access to the server; it opens no listener.
+
+import type { JobPublisher } from "@rakazo/adapter-kit";
 import {
   contentKeyProviderFromEnv,
   createSecretStore,
+  PostgresRealtimeFanout,
   unwrapEnvFromKeyManager,
   withSecretPersistence,
 } from "@rakazo/adapters";
@@ -30,9 +33,14 @@ const db = createDb(env.databaseUrl, {
 });
 const secrets = createSecretStore(env.encryptionKey);
 await secrets.start();
-const prisma = withSecretPersistence(db.prisma, secrets);
+let secretCleanupJobs: JobPublisher | undefined;
+const prisma = withSecretPersistence(db.prisma, secrets, () => secretCleanupJobs);
 installSecurityEventStore(prisma);
 installAuditEventStore(prisma);
+const realtime = new PostgresRealtimeFanout({
+  connectionString: env.realtimeDatabaseUrl,
+  publisher: db.pool,
+});
 try {
   const result = await runAsSystem("run an operator admin command", () =>
     invocation.run({
@@ -40,6 +48,10 @@ try {
       secrets,
       env,
       pool: db.pool,
+      realtime,
+      useJobs: (jobs) => {
+        secretCleanupJobs = jobs;
+      },
       apiUrl: env.apiUrl,
       inboundOrigin: env.publishedInboundOrigin,
       signal: new AbortController().signal,
@@ -51,6 +63,7 @@ try {
   process.stderr.write(`${error.message}\n`);
   process.exitCode = 1;
 } finally {
+  await realtime.close();
   await secrets.close();
   await db.prisma.$disconnect();
   await db.pool.end();

@@ -91,7 +91,7 @@ sudo systemctl start rakazo-backup.service
 
 请在部署目录中运行。部署目录会以单独一行追加到 `/etc/rakazo/backup.env`，不会替换已有设置。
 最后一条命令立即执行首次备份，配置错误会马上出现在 `journalctl -u rakazo-backup.service` 中。
-下面的恢复步骤同样适用，只需换成你自己的 Compose 文件和卷名。在按[加密与异地备份](#加密与异地备份)
+[恢复](#演练与恢复生产快照)一节说明了此安装需要改动的地方。在按[加密与异地备份](#加密与异地备份)
 设置接收者之前，首次备份是明文的；演练只读取加密快照。演练脚本不包含在此安装中。在保存身份文件的机器上
 获取脚本，并对复制过去的加密快照运行：
 
@@ -121,14 +121,13 @@ AssertPathIsMountPoint=/var/backups
 在自己掌控的另一台机器上生成 age 密钥，不要在服务器上生成或保存私钥：
 
 ```bash
-age-keygen -o rakazo-backup.key
+age-keygen -pq -o rakazo-backup.key   # 输出 "Public key: age1pq1..."
 ```
 
-离线保存身份文件（私钥），并考虑为另一位运维人员添加第二个接收者。
-服务器需安装 `age`；`harden-host.sh` 会安装它。将公钥填入 `/etc/rakazo/backup.env`：
+`-pq` 会生成混合后量子密钥，即使将来量子计算机破解 X25519，今天复制的备份仍可保持机密。`age` 拒绝混用后量子和经典接收者，因此请为每位运维人员分配 `-pq` 密钥。生成密钥、备份和恢复所在的所有机器都需要 `age` 1.3 或更新版本；许多发行版软件源中的版本较旧，因此 `harden-host.sh` 会在服务器上安装新版本。替换经典密钥时，请保留旧私钥直到用它加密的所有快照都已过期。将公钥填入 `/etc/rakazo/backup.env`（以空格分隔，或指向每行一个公钥的文件）：
 
 ```env
-RAKAZO_BACKUP_AGE_RECIPIENTS=age1exampleprimaryrecipient age1examplerecoveryrecipient
+RAKAZO_BACKUP_AGE_RECIPIENTS=age1pq1exampleprimaryrecipient age1pq1examplerecoveryrecipient
 # 也可指定每行一个公钥的文件：
 # RAKAZO_BACKUP_AGE_RECIPIENTS_FILE=/etc/rakazo/backup-recipients.txt
 ```
@@ -175,6 +174,10 @@ bash infra/compose/backup-drill.sh ./<stamp> rakazo-backup.key
 
 以下命令应在存放身份文件的机器上、同一个 Bash 会话中执行。先替换快照目录和卷名。
 `VOLUME` 必须是 API 当前挂载到 `/data` 的数据卷；使用自定义 Compose 项目名时，卷名通常也会不同。
+
+对于[已发布镜像安装](#已发布镜像安装)，在其部署目录中执行相同步骤（代替 `/srv/rakazo`），并使用
+`COMPOSE="sudo docker compose --env-file .env -f docker-compose.images.yml"`（每叠加一个 overlay 就再加一个 `-f`）和 `VOLUME=rakazo_appdata`。
+该栈的 `supervisor` 也会写入数据卷，因此凡是步骤中写 `api worker web` 的地方，都改为停止和启动 `api worker web supervisor`。
 
 ```bash
 set -euo pipefail
@@ -266,7 +269,7 @@ PITR_ENDPOINT=https://s3.example.com
 PITR_REGION=example-region
 PITR_ACCESS_KEY_ID=replace-me
 PITR_SECRET_ACCESS_KEY=replace-me
-PITR_AGE_RECIPIENTS=age1exampleprimaryrecipient age1examplerecoveryrecipient
+PITR_AGE_RECIPIENTS=age1pq1exampleprimaryrecipient age1pq1examplerecoveryrecipient
 # 可选：PITR_PREFIX（对象键前缀）、PITR_PATH_STYLE=true（路径式存储桶寻址）、
 # PITR_RETAIN_DAYS、PITR_MAX_WAL_GB。
 ```
@@ -329,3 +332,5 @@ ZIP 中的内容已解密，应保密保存。导入会创建自己拥有的新�
 模型密钥和其他连接凭据（包括应用、MCP 服务器和消息集成）不会迁移，需重新连接。
 工作区中超过 8 MiB 的文件不会导出；
 导出上限为 4 GiB，上传须在服务器请求超时前完成（Node 默认五分钟）。
+
+要在你运维的两个实例之间完整迁移 Space 及其成员、ID 和凭据，见[在实例间迁移 Space（英文）](../self-host-space-transfer.md)。

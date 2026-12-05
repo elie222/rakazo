@@ -1,32 +1,54 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import {
-  BOT_MEMORY_MAX_BYTES,
   BotSecretName,
   botSecretDestinationSchema,
   GenerateSecretInput,
   LOGIN_FIELD_LIMIT,
   MEMORY_INDEX_PATH,
+  PAGE_ICON_COLORS,
+  PAGE_LIST_MAX_LIMIT,
+  ProductsInputSchema,
   SecretAskPurpose,
   SecretHttpRequest,
 } from "@rakazo/contracts";
+import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import { z } from "zod";
 import { messageUserMaxLength } from "../runs/lifecycle/user-progress.js";
 import { allowPrivateHttpSecretOrigins } from "../secrets/bot-secrets.js";
 
+const memoryEntryUntil = z
+  .string()
+  .optional()
+  .describe(
+    "For an instruction or state the user set for a period: the last date it holds (YYYY-MM-DD) or the event that ends it. Omit for lasting facts.",
+  );
+const memoryEntryOldText = (action: string) =>
+  z
+    .string({ error: `${action} needs old_text, the entry to change.` })
+    .min(1, `${action} needs old_text, the entry to change.`);
+const replaceContentError =
+  "replace needs content, the entry's new text. Use remove to drop an entry.";
+
 export const RememberInputSchema = z.object({
   operations: z
     .array(
-      z.object({
-        action: z.enum(["add", "replace", "remove"]),
-        content: z.string().optional(),
-        old_text: z.string().optional(),
-        until: z
-          .string()
-          .optional()
-          .describe(
-            "For an instruction or state the user set for a period: the last date it holds (YYYY-MM-DD) or the event that ends it. Omit for lasting facts.",
-          ),
-      }),
+      z.discriminatedUnion("action", [
+        z.object({
+          action: z.literal("add"),
+          content: z.string({ error: "add needs content." }).min(1, "add needs content."),
+          until: memoryEntryUntil,
+        }),
+        z.object({
+          action: z.literal("replace"),
+          old_text: memoryEntryOldText("replace"),
+          content: z
+            .string({ error: replaceContentError })
+            .min(1, replaceContentError)
+            .describe("The entry's new text."),
+          until: memoryEntryUntil,
+        }),
+        z.object({ action: z.literal("remove"), old_text: memoryEntryOldText("remove") }),
+      ]),
     )
     .min(1),
   path: z
@@ -122,7 +144,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "ask_user",
     description:
-      "Ask the user one short multiple-choice question with tappable options, then wait for their selection. Use this instead of asking them to type when two to four concise choices are enough. Put the content the user is deciding about, such as a draft email, in `detail`.",
+      "Ask the user one short multiple-choice question with tappable options, then wait for their selection. Use this instead of listing two to four choices in text; they can still type their own. Put the content the user is deciding about, such as a draft email, in `detail`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -237,6 +259,12 @@ export const conversationTools: ConnectorTool[] = [
     },
   },
   {
+    name: "show_products",
+    description:
+      "Show product cards when the answer is a set of products to compare or buy. Use real product photos (images, best first) and links (href) from what you found. Each product needs at least one photo. Never invent prices. The cards show only these details, so say why you picked each one in your reply.",
+    inputSchema: z.toJSONSchema(ProductsInputSchema, { io: "input" }),
+  },
+  {
     name: "save_page",
     description:
       'Save a page the user opens from the chat: a dashboard, report, tracker or comparison. Pass the page as JSX source written against the Rakazo page kit; call with {"help": true} first for the kit guide. Problems come back with line numbers and nothing is saved. To change a page, pass its pageId with edits (applied together, or not at all) or full source; pass only pageId to read its current source. A result with sharedByLink is a page the user shared: anyone with its link sees each save at once. A read also returns readerState: what the user set on the page controls that save.',
@@ -244,6 +272,20 @@ export const conversationTools: ConnectorTool[] = [
       type: "object",
       properties: {
         help: { type: "boolean", description: "Return the page kit guide instead of saving." },
+        list: {
+          type: "boolean",
+          description: `List up to ${PAGE_LIST_MAX_LIMIT} matching pages with their pageIds, newest first.`,
+        },
+        query: {
+          type: "string",
+          description: "When listing pages, search by part of the title.",
+        },
+        cursor: {
+          type: "object",
+          description: "Pass nextCursor from the previous page list with the same query.",
+          properties: { pageId: { type: "string" }, updatedAt: { type: "string" } },
+          required: ["pageId", "updatedAt"],
+        },
         pageId: { type: "string", description: "The page to read or update." },
         title: { type: "string", description: "Page title; required for a new page." },
         source: { type: "string", description: "The whole page as JSX." },
@@ -256,6 +298,11 @@ export const conversationTools: ConnectorTool[] = [
             required: ["find", "replace"],
           },
         },
+        icon: {
+          type: "string",
+          description: "The page's app icon: one of the kit's icon names. Set it on a new page.",
+        },
+        iconColor: { type: "string", enum: [...PAGE_ICON_COLORS] },
         images: {
           type: "object",
           description:
@@ -313,7 +360,10 @@ export const conversationTools: ConnectorTool[] = [
   },
   {
     name: "remember",
-    description: `Edit your memory. Each entry is one lasting fact in a short plain sentence, not an instruction to yourself. Record a decision as it now stands, not a dated log of who approved what when; when memory holds such a log, replace all of it with the current state; keep long approved text in a file and its path here. Open loops such as waiting for a reply, task progress, one-off details and promises do not belong; the lasting result of finished work, such as where it was saved, does. Operations apply all or none, and the ${BOT_MEMORY_MAX_BYTES / 1024} KB limit counts only the result, so one call can make room and add: remove what ended or is outdated, merge duplicates, rewrite dated histories as how things now stand, or move detail to a file, rather than abbreviating.`,
+    // Read lazily: the limit comes from process.env, which may be filled after import.
+    get description() {
+      return `Edit your memory; replace needs old_text and the new content. Each entry is one lasting fact in a short plain sentence, not an instruction to yourself. Record a decision as it now stands, not a dated log of who approved what when; when memory holds such a log, replace all of it with the current state; keep long approved text in a file and its path here. Open loops such as waiting for a reply, task progress, one-off details and promises do not belong; the lasting result of finished work, such as where it was saved, does. Operations apply all or none, and the ${botMemoryMaxBytes() / 1024} KB limit counts only the result, so one call can make room and add: remove what ended or is outdated, merge duplicates, rewrite dated histories as how things now stand, or move detail to a file, rather than abbreviating.`;
+    },
     inputSchema: z.toJSONSchema(RememberInputSchema, { io: "input" }),
   },
   {

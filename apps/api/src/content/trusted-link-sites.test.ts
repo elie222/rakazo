@@ -41,7 +41,10 @@ function fakeTable() {
 function setup() {
   const table = fakeTable();
   const deps = {
-    prisma: { trustedLinkSite: table.trustedLinkSite } as unknown as PrismaClient,
+    prisma: {
+      trustedLinkSite: table.trustedLinkSite,
+      space: { findUnique: async () => null },
+    } as unknown as PrismaClient,
     env: {
       defaultProvider: "fake",
       defaultModel: "fake-model",

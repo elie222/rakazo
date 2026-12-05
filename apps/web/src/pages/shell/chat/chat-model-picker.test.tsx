@@ -28,16 +28,18 @@ vi.mock("@lingui/react/macro", () => {
   return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
 
+/** Models of different families (`model-1a`, `model-2b`, ...), so none waits behind Show more. */
 function choices(count: number): ChatModelChoice[] {
+  const id = (index: number) => `vendor/model-${index + 1}${String.fromCharCode(97 + index)}`;
   return [
     { key: "", label: "Space default" },
     ...Array.from({ length: count }, (_, index) => ({
-      key: `openrouter::vendor/model-${index + 1}`,
+      key: `openrouter::${id(index)}`,
       label: `Model ${index + 1} (OpenRouter)`,
       provider: "openrouter",
       providerLabel: "OpenRouter",
       modelLabel: `Model ${index + 1}`,
-      modelId: `vendor/model-${index + 1}`,
+      modelId: id(index),
     })),
   ];
 }
@@ -92,11 +94,24 @@ describe("ChatModelPicker", () => {
     expect(document.querySelector('input[aria-label="Search models"]')).toBeNull();
   });
 
+  it("keeps the settings label on one line and truncates a long model name", () => {
+    const label = "Example model (Extended reasoning and code generation subscription)";
+    render([{ key: "example", label }], "example");
+
+    const trigger = container.querySelector<HTMLButtonElement>("button#model")!;
+    const [rowLabel, value] = trigger.children;
+    expect(rowLabel?.textContent).toBe("Model");
+    expect(rowLabel?.classList.contains("shrink-0")).toBe(true);
+    expect(rowLabel?.classList.contains("whitespace-nowrap")).toBe(true);
+    expect(value?.classList.contains("min-w-0")).toBe(true);
+    expect(value?.querySelector(".min-w-0.truncate")?.textContent).toBe(label);
+  });
+
   it("marks text-only rows and the selected model in a long list", () => {
     const list = choices(11).map((choice) =>
-      choice.modelId === "vendor/model-3" ? { ...choice, images: false } : choice,
+      choice.modelId === "vendor/model-3c" ? { ...choice, images: false } : choice,
     );
-    render(list, "openrouter::vendor/model-3");
+    render(list, "openrouter::vendor/model-3c");
     const trigger = container.querySelector<HTMLButtonElement>("button#model")!;
     expect(trigger.querySelector('[title="Can\'t read images"]')).not.toBeNull();
     act(() => trigger.click());
@@ -110,7 +125,7 @@ describe("ChatModelPicker", () => {
   });
 
   it("searches a long list by name or id and picks from it", () => {
-    render(choices(11), "openrouter::vendor/model-2");
+    render(choices(11), "openrouter::vendor/model-2b");
     expect(container.querySelector("select")).toBeNull();
     const trigger = container.querySelector<HTMLButtonElement>("button#model")!;
     expect(trigger.textContent).toBe("ModelModel 2 (OpenRouter)");
@@ -133,7 +148,7 @@ describe("ChatModelPicker", () => {
     expect(options().map((option) => option.textContent)).toEqual(["Model 7"]);
 
     act(() => (options()[0] as HTMLElement).click());
-    expect(onChange).toHaveBeenCalledExactlyOnceWith("openrouter::vendor/model-7");
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("openrouter::vendor/model-7g");
     expect(options()).toHaveLength(0);
   });
 
@@ -184,6 +199,26 @@ describe("ChatModelPicker", () => {
     act(() => trigger.click());
     expect(options().length).toBeGreaterThan(0);
     await vi.waitFor(() => expect(tooltip()).toBeNull());
+  });
+
+  it("shows each model's newest version until Show more lists the older ones", () => {
+    const versions = ["4.5", "5.5", "5"].map((version) => ({
+      key: `openrouter::vendor/model-${version}`,
+      label: `Model ${version} (OpenRouter)`,
+      provider: "openrouter",
+      providerLabel: "OpenRouter",
+      modelLabel: `Model ${version}`,
+      modelId: `vendor/model-${version}`,
+    }));
+    render(versions, "");
+    act(() => container.querySelector<HTMLButtonElement>("button#model")!.click());
+    expect(options().map((option) => option.textContent)).toEqual(["Model 5.5", "Show more"]);
+    act(() => (options()[1] as HTMLElement).click());
+    expect(options().map((option) => option.textContent)).toEqual([
+      "Model 5.5",
+      "Model 5",
+      "Model 4.5",
+    ]);
   });
 
   it("says when nothing matches", () => {

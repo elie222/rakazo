@@ -1,5 +1,4 @@
 import {
-  SandboxDamagedError,
   SandboxDiskTooLargeError,
   SandboxRateLimitError,
   SandboxUnavailableError,
@@ -12,12 +11,19 @@ import {
   displayName,
   isTerminal,
   nextFence,
+  PERSON_RUN_TRIGGERS,
   redactSecrets,
   truncatePlainText,
   userRunError,
 } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { databaseOutage, retryWhileDatabaseUnavailable, spaceTakesWork } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
+import {
+  databaseOutage,
+  retryWhileDatabaseUnavailable,
+  spaceTakesWork,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
+  withTransactionRetry,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
 import { sleepDeferReason } from "../../computers/computer-idle.js";
@@ -40,7 +46,11 @@ import type { ExecutorDeps } from "../executor/executor-deps.js";
 import type { TakeoverResumeCheckpoint } from "../turn/takeover-resume.js";
 import { continueRunClaimFence, TAKEOVER_RESUME_CHECKPOINTS } from "../turn/takeover-resume.js";
 import { wakeRun } from "../wakeups/wake-run.js";
-import { claimWaitsForChat, startRunsWaitingOnChat } from "./chat-wait.js";
+import {
+  claimWaitsForChat,
+  isWaitingForFirstChatTurn,
+  startRunsWaitingOnChat,
+} from "./chat-wait.js";
 import { notifyRun } from "./run-notifications.js";
 import { RunOriginUnauthorizedError } from "./run-origin.js";
 
@@ -182,7 +192,7 @@ export const RUN_SETUP_FAILURE_LIMIT = 8;
 /** The most of a setup failure's reason an attempt keeps; the log line has the whole error. */
 export const RUN_SETUP_FAILURE_REASON_MAX = 2_000;
 
-/** A paused turn's pending tool is not offered right now, such as while the user's own computer is offline. */
+/** A paused turn's pending tool is not offered right now, such as after the user unpaired their computer. */
 export class PausedTurnToolsUnavailableError extends Error {
   constructor() {
     super(
@@ -240,23 +250,27 @@ export function providerOutageRetryDelay(priorFailures: number): number {
 /**
  * A bot uses its computer for one run at a time, and runs that found it held wait without
  * a retry timer. The run releasing it starts the next one due. Runs backing off after a
- * failure keep their delay.
+ * failure keep their delay. A person waiting for an answer goes before background work.
  */
 export async function startNextWaitingRun(
   deps: ExecutorDeps,
   botId: string,
   releasedBy: string,
 ): Promise<void> {
-  const next = await deps.prisma.run.findFirst({
-    where: {
-      botId,
-      status: "queued",
-      id: { not: releasedBy },
-      OR: [{ wakeAt: null }, { wakeAt: { lte: new Date() } }],
-    },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true },
-  });
+  const due = {
+    botId,
+    status: "queued" as const,
+    id: { not: releasedBy },
+    OR: [{ wakeAt: null }, { wakeAt: { lte: new Date() } }],
+  };
+  const oldest = (where: Prisma.RunWhereInput) =>
+    deps.prisma.run.findFirst({
+      where,
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true },
+    });
+  const next =
+    (await oldest({ ...due, trigger: { in: [...PERSON_RUN_TRIGGERS] } })) ?? (await oldest(due));
   if (next) await wakeRun(deps.jobs, next.id);
 }
 
@@ -406,7 +420,9 @@ export async function claimRun(
     id: string;
     spaceId: string;
     botId: string;
+    threadId: string;
     trigger: string;
+    clientNonce: string | null;
     status: string;
     checkpoint: string | null;
     leaseFence: number;
@@ -416,19 +432,26 @@ export async function claimRun(
   workerId: string,
 ) {
   const fence = nextFence(run.leaseFence);
-  const now = new Date();
   // A Space being deleted starts nothing; its runs wait for the deletion to end or be called
-  // off. Its lock comes before the run row, so a claim committing meanwhile is seen.
-  const leased = await deps.prisma.$transaction(async (tx) =>
-    !(await spaceTakesWork(tx, run.spaceId))
-      ? { count: 0 }
-      : tx.run.updateMany({
+  // off. Lock in Space, thread, run order.
+  const waitsForChat = isWaitingForFirstChatTurn(run);
+  const leaseRun = () =>
+    deps.prisma.$transaction(
+      async (tx) => {
+        if (!(await spaceTakesWork(tx, run.spaceId))) return { count: 0 };
+        // A human follow-up is created under the thread lock. Take it before checking the queue
+        // so the run sees the committed follow-up, or its own claim is seen by follow-up creation.
+        if (waitsForChat) {
+          await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
+        }
+        const now = new Date();
+        return tx.run.updateMany({
           where: {
             id: run.id,
             ...continueRunClaimFence(run),
             AND: [
               { OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },
-              claimWaitsForChat(run, now),
+              ...(waitsForChat ? [claimWaitsForChat(run, now)] : []),
             ],
             OR: [
               { status: { in: ["queued", "waiting_input", "waiting_takeover"] } },
@@ -447,8 +470,11 @@ export async function claimRun(
             checkpoint: null,
             wakeAt: null,
           },
-        }),
-  );
+        });
+      },
+      waitsForChat ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
+    );
+  const leased = await withTransactionRetry(leaseRun);
   if (leased.count !== 1) return undefined;
 
   const current = await deps.prisma.run.findUniqueOrThrow({

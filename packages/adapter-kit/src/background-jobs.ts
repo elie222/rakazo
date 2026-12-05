@@ -16,8 +16,26 @@ import type {
  */
 export const MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS = 20;
 
+const lifecycleEmailPayload = z.object({
+  kind: LifecycleEmailKind,
+  organizationId: z.string().min(1),
+  userId: z.string().min(1),
+  message: z.object({
+    subject: z.string().min(1),
+    text: z.string().min(1),
+    html: z.string().optional(),
+    headers: z.record(z.string(), z.string()).optional(),
+  }),
+});
+
+// compat-shim(after v0.20.0): delayed reminders can outlive the release that retired them.
+const retiredModelConnectionReminder = lifecycleEmailPayload.extend({
+  kind: z.literal("model-connection"),
+});
+
 const payloadSchemas = {
   "page.revise": z.object({ requestId: z.string().min(1) }),
+  "page.app-unused": z.object({ appId: z.string().min(1) }),
   "run.continue": z.object({ runId: z.string().min(1) }),
   "routine.wakeup": z.object({
     routineId: z.string().min(1),
@@ -26,6 +44,7 @@ const payloadSchemas = {
   "routine.retry": z.object({ runId: z.string().min(1) }),
   "computer.update": z.object({ updateId: z.string().min(1) }),
   "computer.sleep": z.object({ computerId: z.string().min(1) }),
+  "task.callback": z.object({ taskId: z.string().min(1) }),
   "computer.control-expire": z.object({
     computerId: z.string().min(1),
     leaseId: z.string().min(1),
@@ -33,7 +52,12 @@ const payloadSchemas = {
   "skill.teaching-expire": z.object({ skillId: z.string().min(1) }),
   "run.forget-secrets": z.object({ runId: z.string().min(1) }),
   "approval.expire": z.object({ runId: z.string().min(1), effectId: z.string().min(1) }),
-  "call.expire": z.object({ threadId: z.string().min(1), callId: z.string().min(1) }),
+  "device.invocation-expire": z.object({ invocationId: z.string().min(1) }),
+  "call.expire": z.object({
+    threadId: z.string().min(1),
+    callId: z.string().min(1),
+    releaseAnswerKey: z.uuid().optional(),
+  }),
   // The member whose turn asked for it, who pays; older jobs name only the thread.
   "history.compact": z.object({
     threadId: z.string().min(1),
@@ -116,6 +140,24 @@ const payloadSchemas = {
     provider: z.string().min(1),
     ref: z.string().min(1).optional(),
   }),
+  "connection.hosted-sign-in-cleanup": z.object({
+    organizationId: z.string().min(1),
+    spaceId: z.string().min(1),
+    userId: z.string().min(1),
+    connectorId: z.string().min(1),
+    provider: z.string().min(1),
+    connectionId: z.string().min(1),
+    removeUnreferenced: z.literal(true).optional(),
+    legacyIssuedAt: z.iso.datetime().optional(),
+  }),
+  "connection.organization-cleanup": z.object({
+    organizationId: z.string().min(1),
+    spaceId: z.string().min(1),
+    userId: z.string().min(1),
+    connectorId: z.string().min(1),
+    provider: z.string().min(1),
+    ref: z.string().min(1).optional(),
+  }),
   "computer.machine-cleanup": z.object({
     provider: z.string().min(1),
     machineId: z.string().min(1),
@@ -151,17 +193,7 @@ const payloadSchemas = {
     ticketId: z.string().min(1),
     tokenDigest: z.string().min(1),
   }),
-  "email.lifecycle": z.object({
-    kind: LifecycleEmailKind,
-    organizationId: z.string().min(1),
-    userId: z.string().min(1),
-    message: z.object({
-      subject: z.string().min(1),
-      text: z.string().min(1),
-      html: z.string().optional(),
-      headers: z.record(z.string(), z.string()).optional(),
-    }),
-  }),
+  "email.lifecycle": lifecycleEmailPayload,
 } satisfies { [Name in BackgroundJobName]: z.ZodType<BackgroundJobPayloads[Name]> };
 
 export function parseBackgroundJob(name: string, payload: unknown): BackgroundJob {
@@ -178,6 +210,9 @@ export async function dispatchBackgroundJob(
   execution?: BackgroundJobExecution,
   attempt?: BackgroundJobAttempt,
 ): Promise<void> {
+  if (name === "email.lifecycle" && retiredModelConnectionReminder.safeParse(payload).success) {
+    return;
+  }
   const job = parseBackgroundJob(name, payload);
   const handler = handlers[job.name] as (
     payload: typeof job.payload,
@@ -189,15 +224,48 @@ export async function dispatchBackgroundJob(
   else await handler(job.payload);
 }
 
-/** Thrown by a job to be tried again no sooner than `delayMs`, such as a provider's retry-after. */
+/**
+ * Thrown by a job to be tried again no sooner than `delayMs`, such as a provider's retry-after.
+ * A `held` job did not run at all, so the wait uses up none of its attempts.
+ */
 export class RetryJobLaterError extends Error {
   override readonly name = "RetryJobLaterError";
+  readonly held: boolean;
   constructor(
     readonly delayMs: number,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; held?: boolean },
   ) {
     super(`Retry no sooner than ${delayMs}ms`, options);
+    this.held = options?.held === true;
   }
+}
+
+export function jobDeferral(error: unknown): "held" | "deferred" | undefined {
+  if (!(error instanceof RetryJobLaterError)) return undefined;
+  return error.held ? "held" : "deferred";
+}
+
+/** Failed deliveries back off between these attempts; the task is rechecked by a new job. */
+export const TASK_CALLBACK_MAX_ATTEMPTS = 8;
+
+/**
+ * A task's callback check. A prompt replaces the pending prompt; the slow recheck has its own key,
+ * so scheduling it never pushes back a prompt that is due now.
+ */
+export function taskCallbackJob(
+  taskId: string,
+  availableAt: Date,
+  kind: "prompt" | "recheck" = "prompt",
+): BackgroundJob {
+  return {
+    name: "task.callback",
+    payload: { taskId },
+    availableAt,
+    replaceKey: `task.callback:${taskId}${kind === "recheck" ? ":recheck" : ""}`,
+    // One task's checks run one at a time, so a slower one never posts an older state last.
+    queueName: `task.callback:${taskId}`,
+    maxAttempts: TASK_CALLBACK_MAX_ATTEMPTS,
+  };
 }
 
 export function runJobKey(runId: string): string {
@@ -304,12 +372,36 @@ export function approvalExpireJob(
   };
 }
 
-export function callExpireJob(threadId: string, callId: string, availableAt: Date): BackgroundJob {
+/** The backup that settles a device invocation nobody settled by its deadline. */
+export const deviceInvocationExpiryJobKey = (invocationId: string) =>
+  `device.invocation-expire:${invocationId}`;
+
+export function deviceInvocationExpiryJob(invocationId: string, availableAt: Date): BackgroundJob {
+  return {
+    name: "device.invocation-expire",
+    payload: { invocationId },
+    availableAt,
+    replaceKey: deviceInvocationExpiryJobKey(invocationId),
+  };
+}
+
+export function callPickupBackupKey(callId: string, answerKey: string): string {
+  return `call.expire:${callId}:${answerKey}`;
+}
+
+export function callExpireJob(
+  threadId: string,
+  callId: string,
+  availableAt: Date,
+  releaseAnswerKey?: string,
+): BackgroundJob {
   return {
     name: "call.expire",
-    payload: { threadId, callId },
+    payload: { threadId, callId, ...(releaseAnswerKey ? { releaseAnswerKey } : {}) },
     availableAt,
-    replaceKey: `call.expire:${callId}`,
+    replaceKey: releaseAnswerKey
+      ? callPickupBackupKey(callId, releaseAnswerKey)
+      : `call.expire:${callId}`,
   };
 }
 
@@ -440,9 +532,13 @@ export function memoryPurgeHistoryJob(
   };
 }
 
-export function connectionCleanupJobKey(
-  payload: BackgroundJobPayloads["connection.cleanup"],
-): string {
+type ConnectionCleanupPayload = BackgroundJobPayloads["connection.cleanup"] & {
+  organizationId?: string;
+};
+
+export function connectionCleanupJobKey(payload: ConnectionCleanupPayload): string {
+  if (payload.organizationId)
+    return `connection.organization-cleanup:${JSON.stringify([payload.organizationId, payload.connectorId, payload.provider, payload.ref ?? null])}`;
   return `connection.cleanup:${JSON.stringify([payload.spaceId, payload.userId, payload.connectorId, payload.provider, payload.ref ?? null])}`;
 }
 
@@ -455,16 +551,21 @@ export const CONNECTION_CLEANUP_MAX_ATTEMPTS = 125;
 
 /** Without `availableAt` it runs now, which is how a failed direct attempt hands over. */
 export function connectionCleanupJob(
-  payload: BackgroundJobPayloads["connection.cleanup"],
+  payload: ConnectionCleanupPayload,
   availableAt?: Date,
 ): BackgroundJob {
-  return {
-    name: "connection.cleanup",
-    payload,
+  const options = {
     ...(availableAt ? { availableAt } : {}),
     replaceKey: connectionCleanupJobKey(payload),
     maxAttempts: CONNECTION_CLEANUP_MAX_ATTEMPTS,
   };
+  return payload.organizationId
+    ? {
+        ...options,
+        name: "connection.organization-cleanup",
+        payload: { ...payload, organizationId: payload.organizationId },
+      }
+    : { ...options, name: "connection.cleanup", payload };
 }
 
 export function machineCleanupJobKey(provider: string, machineId: string): string {

@@ -11,10 +11,11 @@ const { organizations, wrote, toast, copy } = vi.hoisted(() => ({
   organizations: {
     list: vi.fn(),
     rename: vi.fn(),
+    vault: { settings: vi.fn(), revokeSession: vi.fn() },
     members: { list: vi.fn(), setRole: vi.fn(), remove: vi.fn() },
     invitations: { create: vi.fn(), cancel: vi.fn() },
   },
-  toast: vi.fn(),
+  toast: Object.assign(vi.fn(), { error: vi.fn() }),
   copy: vi.fn(async () => true),
   /** The space each rename named. */
   wrote: [] as (string | null)[],
@@ -23,6 +24,10 @@ vi.mock("../../lib/query/rpc", async (original) => {
   const clientFor = (spaceId: string | null) => ({
     organizations: {
       list: organizations.list,
+      vault: {
+        settings: () => organizations.vault.settings(spaceId),
+        revokeSession: (input: unknown) => organizations.vault.revokeSession(spaceId, input),
+      },
       members: organizations.members,
       invitations: organizations.invitations,
       rename: (input: unknown) => {
@@ -52,6 +57,11 @@ vi.mock("@rakazo/ui-web", () => {
   return {
     Button: (props: ComponentProps<"button">) => <button type="button" {...props} />,
     Input: (props: ComponentProps<"input">) => <input {...props} />,
+    Label: ({ children, htmlFor }: ComponentProps<"label">) => (
+      <label htmlFor={htmlFor}>{children}</label>
+    ),
+    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
+    Spinner: () => null,
     Dialog: ({ open, children }: { open: boolean; children?: ReactNode }) =>
       open ? <div>{children}</div> : null,
     DialogContent: Box,
@@ -59,6 +69,8 @@ vi.mock("@rakazo/ui-web", () => {
     DialogHeader: Box,
     DialogTitle: Box,
     Field: Box,
+    SectionHeading: (props: ComponentProps<"h3">) => <h3 {...props} />,
+    FieldGroup: Box,
     FieldError: Box,
     FieldLabel: ({ children, htmlFor }: ComponentProps<"label">) => (
       <label htmlFor={htmlFor}>{children}</label>
@@ -84,7 +96,7 @@ vi.mock("@rakazo/ui-web", () => {
 });
 vi.mock("../../lib/auth/auth", () => ({ authClient: { $store: { notify: vi.fn() } } }));
 
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { QueryUserProvider, queryClient } from "../../lib/query/query";
 import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { useOrganizations } from "../../lib/spaces/organizations";
@@ -201,7 +213,6 @@ describe("renaming the organization", () => {
   }
   const nameInput = () => container.querySelector("input")!;
   const names = () => [...container.querySelectorAll("li")].map((item) => item.textContent);
-  const alert = () => container.querySelector('[role="alert"]')?.textContent ?? null;
   const commit = () => nameInput().dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
 
   beforeEach(() => {
@@ -209,6 +220,7 @@ describe("renaming the organization", () => {
     queryClient.setDefaultOptions({ queries: { retry: false } });
     wrote.length = 0;
     onBusyChange.mockReset();
+    toast.error.mockReset();
     organizations.rename.mockReset().mockResolvedValue({ id: "org-work", name: "Team" });
     organizations.list.mockReset().mockResolvedValue(listed("Work"));
   });
@@ -237,7 +249,7 @@ describe("renaming the organization", () => {
     expect(nameInput().disabled).toBe(false);
     expect(nameInput().value).toBe("Team");
     expect(onBusyChange).toHaveBeenLastCalledWith(false);
-    expect(alert()).toBeNull();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("keeps a rename when reading the list again fails", async () => {
@@ -247,35 +259,28 @@ describe("renaming the organization", () => {
     await act(async () => commit());
     await settle();
     expect(organizations.list).toHaveBeenCalledTimes(2);
-    expect(alert()).toBeNull();
+    expect(toast.error).not.toHaveBeenCalled();
     expect(nameInput().disabled).toBe(false);
     expect(nameInput().value).toBe("Team");
     expect(onBusyChange).toHaveBeenLastCalledWith(false);
   });
 
-  it("shows why a rename failed, keeps the draft, and forgets the failure once the name changes", async () => {
+  it("says why a rename failed and keeps the draft", async () => {
     organizations.rename.mockRejectedValue(new TypeError("Failed to fetch"));
     await render();
     await type(nameInput(), "Team");
     await act(async () => commit());
     await settle();
-    expect(alert()).toBe("Could not reach the server");
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith("Could not reach the server");
     expect(nameInput().disabled).toBe(false);
     expect(nameInput().value).toBe("Team");
     expect(organizations.list).toHaveBeenCalledTimes(1);
 
-    await type(nameInput(), "Team 2");
-    expect(alert()).toBeNull();
-
-    await act(async () => commit());
-    await settle();
-    expect(alert()).toBe("Could not reach the server");
     // An emptied name goes back to the current one without a request.
     await type(nameInput(), " ");
     await act(async () => commit());
-    expect(alert()).toBeNull();
     expect(nameInput().value).toBe("Work");
-    expect(organizations.rename).toHaveBeenCalledTimes(2);
+    expect(organizations.rename).toHaveBeenCalledTimes(1);
   });
 
   it("still shows the new name elsewhere when the panel has gone before the rename ends", async () => {
@@ -432,4 +437,57 @@ describe("organization members", () => {
     expect(rows()).toEqual(["AAda LovelaceOwnerada@example.test", "BBob Stonebob@example.test"]);
     expect(container.querySelector('input[type="email"]')).toBeNull();
   });
+});
+
+it("reads and revokes shared logins through the displayed organization's Space", async () => {
+  organizations.list.mockResolvedValue({
+    activeOrganizationId: "org-home",
+    organizations: [
+      {
+        id: "org-home",
+        name: "Home",
+        role: "owner",
+        memberCount: 1,
+        defaultSpaceId: "space-home",
+        spaceIds: ["space-home"],
+      },
+    ],
+  });
+  organizations.vault.settings.mockResolvedValue({
+    signInAvailable: true,
+    agents: [],
+    logins: [
+      {
+        id: "login-1",
+        name: "Example",
+        origin: "https://example.test",
+        hasSession: true,
+        botIds: [],
+      },
+    ],
+  });
+  const client = new QueryClient();
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <QueryUserProvider value="vault-owner">
+          <SpaceRpcProvider spaceId="space-guest">
+            <OrganizationSettingsPanel page="vault" onPageChange={() => {}} />
+          </SpaceRpcProvider>
+        </QueryUserProvider>
+      </QueryClientProvider>,
+    ),
+  );
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find((entry) => entry.textContent?.trim() === label)!;
+  const login = () => container.querySelector<HTMLButtonElement>('button[aria-expanded="false"]');
+  await vi.waitFor(() => expect(login()?.textContent).toContain("Example"));
+  await act(async () => login()!.click());
+  await act(async () => button("Revoke session").click());
+  await act(async () => button("Revoke session").click());
+  expect(organizations.vault.settings).toHaveBeenCalledWith("space-home");
+  expect(organizations.vault.revokeSession).toHaveBeenCalledWith("space-home", {
+    loginId: "login-1",
+  });
+  client.clear();
 });

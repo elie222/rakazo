@@ -105,6 +105,31 @@ describe("createExternalConversationRepos", () => {
     });
   });
 
+  it("rejects a changed policy using the previous policy in the atomic update", async () => {
+    const owner = { id: "ext-1", spaceId: actor.spaceId, userId: actor.userId };
+    const previousPolicy = {
+      teamChatAmbientEnabled: null,
+      teamChatRules: "Reply after lunch.",
+      automatedSenderPolicies: {},
+    };
+    const policy = { ...previousPolicy, teamChatRules: "Reply before lunch." };
+    const updateMany = vi.fn(async () => ({ count: 0 }));
+    const findFirst = vi.fn(async () => ({ id: owner.id }));
+    const repos = createExternalConversationRepos({
+      externalConversation: { updateMany, findFirst },
+    } as never);
+    await expect(repos.updatePolicy(actor, owner.id, policy, previousPolicy)).rejects.toMatchObject(
+      {
+        kind: "CONFLICT",
+      },
+    );
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { ...owner, ...previousPolicy, automatedSenderPolicies: { equals: {} } },
+      data: policy,
+    });
+    expect(findFirst).toHaveBeenCalledWith({ where: owner, select: { id: true } });
+  });
+
   it("throws IsolationError when the policy row is missing", async () => {
     const repos = createExternalConversationRepos({
       externalConversation: { updateMany: vi.fn(async () => ({ count: 0 })) },
@@ -116,5 +141,16 @@ describe("createExternalConversationRepos", () => {
         automatedSenderPolicies: {},
       }),
     ).rejects.toBeInstanceOf(IsolationError);
+  });
+
+  it("gives a conversation's thread only to the member who linked it", async () => {
+    const findFirst = vi.fn(async () => null);
+    const repos = createExternalConversationRepos({
+      externalConversation: { findFirst },
+    } as never);
+    await expect(repos.ownThread(actor, "ext-1")).rejects.toBeInstanceOf(IsolationError);
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "ext-1", spaceId: "space-1", userId: "user-1" } }),
+    );
   });
 });

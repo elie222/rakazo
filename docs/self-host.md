@@ -41,7 +41,7 @@ from that release instead of `main`.
 `SANDBOX_PROVIDER` defaults to `docker`. The images Compose file runs a sandbox supervisor
 (from the app image, on the internal network only) and pulls `ghcr.io/elie222/rakazo/computer`.
 Signup and local Docker computers work without an E2B account. Optional remote providers: set
-`SANDBOX_PROVIDER` to `e2b`, `novita`, `daytona`, `createos`, or `boat` and add the matching API key. The published-images
+`SANDBOX_PROVIDER` to `e2b`, `novita`, `daytona`, `createos`, `boat`, or `digitalocean` and add the matching API key. The published-images
 Compose stack requires `SANDBOX_SUPERVISOR_TOKEN` for every provider; leave it empty and `compose up` fails closed.
 
 Optional: set `OPENROUTER_API_KEY` or connect a model in the UI after signup. Claude Pro or Max
@@ -115,6 +115,13 @@ secrets: `docker compose exec api sh /run/rakazo-secrets/start node dist/cli/adm
 
 If the installer, Compose downloads, or image pulls are blocked, use the
 [restricted-network guide](./self-host-restricted-network.md) for mirror settings and local files.
+
+## Hosting platforms
+
+To run Rakazo without managing a server, [deploy on Railway](https://railway.com/new/template/rakazo-template)
+([setup guide](../infra/railway/README.md)) or
+[deploy to Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo)
+([setup guide](../infra/render/README.md)).
 
 ## Any VPS: paste user data
 
@@ -236,7 +243,44 @@ one line, `{"botId","url","key","created"}`, for piping into another program so 
 out of chat and logs. Each new key is recorded as a `credential.changed`
 [security event](./self-host-observability.md#security-events) with `by: operator`.
 
+### Pausing a Space
+
+```sh
+node dist/cli/admin.js space pause <space-id>
+node dist/cli/admin.js space status <space-id>
+node dist/cli/admin.js space resume <space-id>
+```
+
+`space pause` freezes a Space, for example while its database is copied elsewhere. Its runs in
+progress are cancelled. No new run starts from any trigger, its routines and queued jobs wait,
+and its members and API keys get a "This space is paused" error. Chat messages and webhooks
+sent to it are accepted and dropped, so nothing replays when it resumes. Email to its bots is
+refused as a temporary failure instead, so the sender's mail server keeps it and delivers it once
+the Space resumes, or reaches its new server after a move. Its computers
+are left as they are. `space status` reports whether runs are still active; run `space pause`
+again if any are. A stopped run's worker can finish its current step for a few minutes, so when
+`status` names a time, wait until then before copying. `space resume` restores it as it was:
+waiting jobs run, and routines that came due while it was paused run once. Both are recorded in
+the audit log.
+
+### Deleting a computer
+
+```sh
+node dist/cli/admin.js computer delete <computer-id> --confirm
+```
+
+`computer delete` permanently removes a cloud computer no bot uses: its sandbox at the provider,
+its saved files and its row. Its usage history stays. It refuses while a bot is still on the
+computer. Omit `--confirm` to preview it.
+
 ### Account deletion and billing
+
+Grant complimentary own-key access with `node dist/cli/admin.js access grant <email> <free-months> [standard|pro|max|ultra]`.
+For example, `node dist/cli/admin.js access grant person@example.test 6 max` gives Max benefits for
+six 30-day months without creating a subscription. Grants of the same named tier extend its expiry.
+The highest unexpired named tier applies while the organization uses its own API key and has no
+active subscription or subscription awaiting billing recovery. Omitting the tier uses the original
+Standard access grant.
 
 Run these from the API container. Omit `--confirm` to preview the target and action.
 
@@ -264,9 +308,16 @@ Attach a diagnostics report to a [self-host issue](https://github.com/elie222/ra
 docker compose -f docker-compose.images.yml exec api node dist/cli/diagnostics.js
 ```
 
-From a checkout, use `-f infra/compose/docker-compose.yml` (or the production file) instead. The
-report lists the revision, which features are on, migration status, each bot's MCP servers with
-their health, and the latest runs. It prints no secrets, settings values, names, addresses,
+From a checkout, run this from the repository root instead, with
+`infra/compose/docker-compose.prod.yml` for a production deployment:
+
+```bash
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node dist/cli/diagnostics.js
+```
+
+The report lists the revision, which features are on, migration status, job queue health, each
+bot's MCP servers with their health, failed runs from the last day grouped by kind, and the latest
+runs. It prints no secrets, settings values, names, addresses,
 paths or message content; servers, bots and runs appear only as short hashes.
 
 When a user asks their bot to report a bug or send feedback, the report is saved on your server

@@ -10,6 +10,7 @@ import {
   isSandboxProviderOutage,
   runJobKey,
   SandboxDiskTooLargeError,
+  SandboxProviderAccountError,
   SandboxRateLimitError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
@@ -19,20 +20,14 @@ import {
 import { COMPUTER_ALLOWANCE_USED_ERROR } from "@rakazo/contracts";
 import { withAbort } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import {
-  appendEventInTransaction,
-  createGroupRepos,
-  createThreadMessageInTransaction,
-  isUniqueViolation,
-  recordComputerRunEnd,
-  recordComputerRunSeen,
-  THREAD_LOCK_TRANSACTION_OPTIONS,
-} from "@rakazo/db";
+import { createGroupRepos, recordComputerRunEnd, recordComputerRunSeen } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { activeCodingAgent } from "../cloud-agents/coding-agent-activity.js";
 import { HomeSaveConflictError } from "../storage/home-object-store.js";
 import { diskUpdate, measureComputerDisk } from "./computer-disk.js";
-import { screenLeaseIdForRun, toComputerRef } from "./computer-lifecycle.js";
+import { EXECUTION_LEASE_MS, screenLeaseIdForRun, toComputerRef } from "./computer-lifecycle.js";
+import { postComputerNote, reportStuckComputer } from "./computer-notes.js";
+import { announceComputerStatus } from "./computer-status-events.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
 import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
 import { isSandboxDamagedError, isSandboxGoneError } from "./sandbox/sandbox-errors.js";
@@ -555,6 +550,18 @@ export async function sleepComputerIfIdle(
     providerRef: computer.providerRef,
     updatedAt: checkpointedAt,
   };
+  // Writes that do not take the computer, such as a control lease renewal, still move updatedAt
+  // forward. Nothing takes a suspend claim over before its stamp is EXECUTION_LEASE_MS old, so
+  // until then a later stamp is still this claim, and giving the computer back or recording its
+  // stop must match it rather than leave the computer suspending. Half of it leaves room for
+  // clocks that differ between processes.
+  const ownClaim = () => ({
+    ...suspensionClaim,
+    updatedAt:
+      Date.now() - checkpointedAt.getTime() < EXECUTION_LEASE_MS / 2
+        ? { gte: checkpointedAt }
+        : checkpointedAt,
+  });
 
   // Read beside the save so the warning and the next run's note show what the last run left,
   // including when the save fails because build output outgrew it.
@@ -585,7 +592,7 @@ export async function sleepComputerIfIdle(
     if (saved.count !== 1) {
       logHold("suspension_claim_changed", "after_checkpoint");
       await deps.prisma.computer.updateMany({
-        where: suspensionClaim,
+        where: ownClaim(),
         data: { ...(await disk), state: "running" },
       });
       scheduleComputerSleep(deps.jobs, computerId);
@@ -596,7 +603,7 @@ export async function sleepComputerIfIdle(
       // Nothing is left to checkpoint or stop. Retrying would fail the same way every idle
       // window, so clear the dead ref and let the next use boot from the last saved revision.
       const cleared = await deps.prisma.computer.updateMany({
-        where: suspensionClaim,
+        where: ownClaim(),
         data: {
           state: "stopped",
           providerRef: null,
@@ -626,13 +633,16 @@ export async function sleepComputerIfIdle(
         error,
       });
     } else if (
-      (error instanceof WorkspaceTooLargeError || error instanceof WorkspaceSaveFailedError) &&
+      (error instanceof WorkspaceTooLargeError ||
+        error instanceof WorkspaceSaveFailedError ||
+        isUnreachableComputer(error)) &&
       (await providerKeepsHome(deps.sandbox, ref).catch(() => false))
     ) {
       // The provider's disk is the source of truth and survives the stop; this save is only a
       // backup, and the next start prefers the newer disk over the older backup. Retrying a save
-      // the disk itself failed would fail the same way every idle window. A disk that fails reads
-      // can fail the provider's own save on stop too, so it stops like a damaged computer.
+      // the disk itself failed, or waiting for a machine that does not answer, keeps it up and
+      // counting hours to no end. A disk that fails reads can fail the provider's own save on
+      // stop too, so it stops like a damaged computer.
       damaged = error instanceof WorkspaceSaveFailedError && error.reason === "disk_error";
       getLogger().warn("computer.checkpoint_skipped", {
         "computer.id": computerId,
@@ -640,11 +650,13 @@ export async function sleepComputerIfIdle(
         reason: sleepDeferReason(error),
       });
     } else {
-      await deps.prisma.computer.updateMany({
-        where: suspensionClaim,
+      const kept = await deps.prisma.computer.updateMany({
+        where: ownClaim(),
         data: { ...(await disk), state: "running" },
       });
       scheduleComputerSleep(deps.jobs, computerId, undefined, rateLimitEnds(error));
+      if (kept.count === 1 && limitReached && cannotStop(error))
+        await reportStuckComputer(deps, computer, error);
       if (deferSleep(error, computer)) {
         if (error instanceof WorkspaceTooLargeError)
           await announceUnsavedHome(deps, computer, error);
@@ -669,7 +681,7 @@ export async function sleepComputerIfIdle(
   if (holdAfterCheckpoint) {
     logHold(holdAfterCheckpoint, "after_checkpoint");
     await deps.prisma.computer.updateMany({
-      where: suspensionClaim,
+      where: ownClaim(),
       data: { ...(await disk), state: "running" },
     });
     scheduleComputerSleep(
@@ -687,23 +699,33 @@ export async function sleepComputerIfIdle(
   ) {
     logHold("suspension_claim_changed", "after_checkpoint");
     await deps.prisma.computer.updateMany({
-      where: suspensionClaim,
+      where: ownClaim(),
       data: { ...(await disk), state: "running" },
     });
     scheduleComputerSleep(deps.jobs, computerId);
     return;
   }
 
+  const stop = (discardUnsaved: boolean) =>
+    deps.sandbox.stop(ref, ctx, discardUnsaved ? { discardUnsaved } : undefined);
   try {
     // Nothing on a damaged computer can be read, so a provider that cannot save it either stops
-    // it anyway, keeping its last good copy, rather than leave it running.
-    await deps.sandbox.stop(ref, ctx, damaged ? { discardUnsaved: true } : undefined);
+    // it anyway, keeping its last good copy, rather than leave it running. Past its limit a
+    // computer whose stop was refused is stopped the same way.
+    try {
+      await stop(damaged);
+    } catch (error) {
+      if (damaged || !limitReached || !cannotStop(error)) throw error;
+      await stop(true);
+    }
   } catch (error) {
-    await deps.prisma.computer.updateMany({
-      where: suspensionClaim,
+    const kept = await deps.prisma.computer.updateMany({
+      where: ownClaim(),
       data: { ...(await disk), state: "running" },
     });
     scheduleComputerSleep(deps.jobs, computerId, undefined, rateLimitEnds(error));
+    if (kept.count === 1 && limitReached && cannotStop(error))
+      await reportStuckComputer(deps, computer, error);
     if (deferSleep(error, computer)) {
       if (error instanceof WorkspaceTooLargeError) await announceUnsavedHome(deps, computer, error);
       return;
@@ -711,7 +733,7 @@ export async function sleepComputerIfIdle(
     throw error;
   }
   const suspended = await deps.prisma.computer.updateMany({
-    where: suspensionClaim,
+    where: ownClaim(),
     data: {
       ...(await disk),
       state: "suspended",
@@ -738,7 +760,7 @@ export async function sleepComputerIfIdle(
     reason,
     activeMs: computer.runningSince ? Date.now() - computer.runningSince.getTime() : undefined,
   });
-  await announceSuspended(deps, computer);
+  await announceComputerStatus(deps, computer, "suspended");
   if (allowanceUsed)
     await postComputerNote(
       deps,
@@ -796,7 +818,7 @@ async function suspendStoppedComputer(
     provider: computer.kind,
     reason: "provider_stopped",
   });
-  await announceSuspended(deps, computer);
+  await announceComputerStatus(deps, computer, "suspended");
   return true;
 }
 
@@ -833,26 +855,6 @@ async function changedSinceSave(
   return Boolean(run || takeover);
 }
 
-async function announceSuspended(
-  deps: { prisma: PrismaClient; events: ThreadEvents },
-  computer: { id: string; spaceId: string },
-): Promise<void> {
-  const bots = await deps.prisma.bot.findMany({
-    where: { computerId: computer.id },
-    select: { id: true, thread: { select: { id: true } } },
-  });
-  for (const bot of bots) {
-    if (!bot.thread) continue;
-    await deps.events.append({
-      spaceId: computer.spaceId,
-      threadId: bot.thread.id,
-      botId: bot.id,
-      type: "computer.status",
-      payload: { status: "suspended" },
-    });
-  }
-}
-
 /** System notes reach users and the bot through the existing thread history. */
 export async function announceUnsavedHome(
   deps: { prisma: PrismaClient; events: ThreadEvents },
@@ -869,52 +871,24 @@ export async function announceUnsavedHome(
   );
 }
 
-/** Posts a system note once per `clientNonce` to the thread of every bot on the computer. */
-async function postComputerNote(
-  deps: { prisma: PrismaClient; events: ThreadEvents },
-  computer: { id: string; spaceId: string },
-  clientNonce: string,
-  text: string,
-): Promise<void> {
-  const blocks = [{ kind: "meta" as const, text }];
-  const bots = await deps.prisma.bot.findMany({
-    where: { computerId: computer.id },
-    select: { id: true, thread: { select: { id: true } } },
-  });
-  for (const bot of bots) {
-    if (!bot.thread) continue;
-    const threadId = bot.thread.id;
-    try {
-      const seq = await deps.prisma.$transaction(async (tx) => {
-        const existing = await tx.message.findUnique({
-          where: { threadId_clientNonce: { threadId, clientNonce } },
-          select: { id: true },
-        });
-        if (existing) return undefined;
-        const message = await createThreadMessageInTransaction(tx, {
-          threadId,
-          botId: bot.id,
-          role: "system",
-          blocks,
-          clientNonce,
-        });
-        const event = await appendEventInTransaction(tx, {
-          spaceId: computer.spaceId,
-          threadId,
-          botId: bot.id,
-          type: "thread.message.created",
-          payload: { messageId: message.id, role: "system", blocks },
-        });
-        return event.seq;
-      }, THREAD_LOCK_TRANSACTION_OPTIONS);
-      if (seq !== undefined) await deps.events.notify(threadId, seq);
-    } catch (cause) {
-      // A competing worker already wrote the same nonce. Other failures are retried next tick.
-      if (!isUniqueViolation(cause)) {
-        getLogger().error("computer.notice_failed", cause);
-      }
-    }
-  }
+/**
+ * The machine itself does not answer or cannot start, as opposed to a provider rate limit or a
+ * provider account only the operator can fix.
+ */
+function isUnreachableComputer(error: unknown): boolean {
+  return (
+    (error instanceof SandboxUnresponsiveError &&
+      !(error instanceof SandboxProviderAccountError)) ||
+    error instanceof SandboxUnavailableError
+  );
+}
+
+/**
+ * A failure that waiting is not expected to fix, unlike a rate limit or a save still running,
+ * and that the owner can act on, unlike a provider account only the operator can fix.
+ */
+function cannotStop(error: unknown): boolean {
+  return isUnreachableComputer(error) || !sleepDeferReason(error);
 }
 
 /** Whether the provider running `computer` keeps its disk when it stops. */
@@ -1034,6 +1008,7 @@ function loadComputer(prisma: PrismaClient, computerId: string) {
       homeKey: true,
       providerRef: true,
       kind: true,
+      ownConnection: true,
       scope: true,
       state: true,
       spaceId: true,
