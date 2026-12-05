@@ -9,16 +9,18 @@ Description: Send physical keys with their characters
  So Ctrl+C is Ctrl+C whatever language the client's keyboard is set to.
  Modifiers, typing and keys that are not safe (empty in the starting keymap,
  changed since or taken by add_keysym; X11VNC_PHYSICAL_KEYS_SNAPSHOT names an
- xmodmap -pke snapshot of it) go by keysym as before. A release goes the way
- its press went, recorded per client. The chord test reads the X server's
- live modifier state. The XT code to keycode table is generated from
- keycodemapdb. With X11VNC_PHYSICAL_KEYS unset or off nothing changes.
+ xmodmap -pke snapshot of it) go by keysym as before. A held key's repeats
+ and its release go the way it went down, recorded per client, even if a
+ Control pressed or let go meanwhile would choose another. The chord test
+ reads the X server's live modifier state. The XT code to keycode table is
+ generated from keycodemapdb. With X11VNC_PHYSICAL_KEYS unset or off nothing
+ changes.
 Author: Rakazo
 Forwarded: no
 Last-Update: 2026-12-05
 ---
 diff --git a/src/keyboard.c b/src/keyboard.c
-index 789ee11..207b1b4 100644
+index 789ee11..0583f7e 100644
 --- a/src/keyboard.c
 +++ b/src/keyboard.c
 @@ -74,6 +74,7 @@ void get_allowed_input(rfbClientPtr client, allowed_input_t *input);
@@ -29,7 +31,7 @@ index 789ee11..207b1b4 100644
  
  
  static void delete_keycode(KeyCode kc, int bequiet);
-@@ -3271,6 +3272,701 @@ int skip_cr_when_scaling(char *mode) {
+@@ -3271,6 +3272,717 @@ int skip_cr_when_scaling(char *mode) {
  	}
  }
  
@@ -57,12 +59,19 @@ index 789ee11..207b1b4 100644
 +#define PK_US_LETTER	2	/* the US key of the ASCII letter sent */
 +#define PK_GROUP2	3	/* the physical key, its character in group 2 */
 +
-+/* per client, by XT code: the keys this client holds physically */
++/*
++ * per client, by XT code: the keys this client holds and the way each
++ * went down, so its repeats and its release go the same way
++ */
 +struct physkeys_client {
++	unsigned char held[256];
 +	unsigned char path[256];
 +	KeyCode kc[256];
 +	unsigned char group[256];
 +};
++
++#if !NO_X11 && HAVE_XKEYBOARD && !SKIP_XKB
++#define PHYSKEYS 1
 +
 +/*
 + * Set while physkeys_key() calls keyboard(), so a physical press passes
@@ -74,9 +83,6 @@ index 789ee11..207b1b4 100644
 +	KeyCode kc;
 +	int group;
 +} physkeys_override;
-+
-+#if !NO_X11 && HAVE_XKEYBOARD && !SKIP_XKB
-+#define PHYSKEYS 1
 +
 +/*
 + * XT ("qnum") code -> evdev X keycode, 0 for none.  Generated from
@@ -533,16 +539,20 @@ index 789ee11..207b1b4 100644
 +/* one QEMU extended key event from a client */
 +static void physkeys_key(rfbClientPtr cl, struct physkeys_client *pc,
 +    rfbBool down, rfbKeySym keysym, unsigned int qnum) {
-+	int path = PK_KEYSYM, group = 0, slot = qnum < 0x100 ? (int) qnum : -1;
++	int path = PK_KEYSYM, group = 0;
++	int slot = pc && qnum < 0x100 ? (int) qnum : -1;
 +	KeyCode kc = 0;
 +	rfbKeySym gate = keysym;
 +
-+	if (pc && slot >= 0 && pc->kc[slot]) {
-+		/* a repeat or the release of a key that went down physically */
++	if (slot >= 0 && pc->held[slot]) {
++		/*
++		 * a repeat or the release: the way the key went down, even if
++		 * a Control pressed or let go since would choose another
++		 */
 +		path = pc->path[slot];
 +		kc = pc->kc[slot];
 +		group = pc->group[slot];
-+	} else if (pc && slot >= 0 && down && physkeys_usable()) {
++	} else if (slot >= 0 && down && physkeys_usable()) {
 +		X_LOCK;
 +		path = physkeys_path(keysym, (unsigned int) slot, &kc);
 +		X_UNLOCK;
@@ -555,26 +565,34 @@ index 789ee11..207b1b4 100644
 +	if (path == PK_KEYSYM) {
 +		/* the stock way; keyboard() drops a keysym of 0 */
 +		keyboard(down, keysym, cl);
++	} else {
++		if (gate == NoSymbol) {
++			/* the gates want a keysym: the key's own */
++			gate = physkeys_snap[kc][0] != NoSymbol
++			    ? physkeys_snap[kc][0] : physkeys_snap[kc][1];
++		}
++		physkeys_override.kc = kc;
++		physkeys_override.group = group;
++		physkeys_override.active = 1;
++		keyboard(down, gate, cl);
++		if (physkeys_override.active) {
++			/* a gate dropped it: a new press is not held */
++			physkeys_override.active = 0;
++			if (down && ! pc->held[slot]) {
++				return;
++			}
++		}
++	}
++	if (slot < 0) {
 +		return;
 +	}
-+	if (gate == NoSymbol) {
-+		/* the gates want a keysym: the key's own */
-+		gate = physkeys_snap[kc][0] != NoSymbol ? physkeys_snap[kc][0]
-+		    : physkeys_snap[kc][1];
-+	}
-+	physkeys_override.kc = kc;
-+	physkeys_override.group = group;
-+	physkeys_override.active = 1;
-+	keyboard(down, gate, cl);
-+	if (physkeys_override.active) {
-+		/* a gate dropped it */
-+		physkeys_override.active = 0;
-+	} else if (down) {
-+		pc->path[slot] = path;
++	if (down) {
++		pc->held[slot] = 1;
++		pc->path[slot] = (unsigned char) path;
 +		pc->kc[slot] = kc;
-+		pc->group[slot] = group;
-+	}
-+	if (! down) {
++		pc->group[slot] = (unsigned char) group;
++	} else {
++		pc->held[slot] = 0;
 +		pc->path[slot] = PK_KEYSYM;
 +		pc->kc[slot] = 0;
 +		pc->group[slot] = 0;
@@ -731,7 +749,7 @@ index 789ee11..207b1b4 100644
  /*
   * key event handler.  See the above functions for contortions for
   * running under -modtweak.
-@@ -3611,6 +4307,20 @@ void keyboard(rfbBool down, rfbKeySym keysym, rfbClientPtr client) {
+@@ -3611,6 +4323,20 @@ void keyboard(rfbBool down, rfbKeySym keysym, rfbClientPtr client) {
  		return;
  	}
  

@@ -116,6 +116,7 @@ class XkbStateRec(ctypes.Structure):
 
 KeyPress, KeyRelease, MappingNotify = 2, 3, 34
 XkbUseCoreKbd = 0x0100
+XkbAllClientInfoMask = 0x07  # key types, key syms, modifier map
 
 X = ctypes.CDLL(ctypes.util.find_library("X11") or "libX11.so.6")
 X.XOpenDisplay.restype = ctypes.c_void_p
@@ -131,11 +132,14 @@ X.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
 X.XPending.argtypes = [ctypes.c_void_p]
 X.XNextEvent.argtypes = [ctypes.c_void_p, ctypes.POINTER(XEvent)]
 X.XRefreshKeyboardMapping.argtypes = [ctypes.c_void_p]
-X.XkbLookupKeySym.argtypes = [ctypes.c_void_p, ctypes.c_ubyte, ctypes.c_uint, ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_ulong)]
-X.XkbKeycodeToKeysym.restype = ctypes.c_ulong
-X.XkbKeycodeToKeysym.argtypes = [ctypes.c_void_p, ctypes.c_ubyte, ctypes.c_int, ctypes.c_int]
+X.XkbGetMap.restype = ctypes.c_void_p
+X.XkbGetMap.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint]
+X.XkbFreeKeyboard.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int]
+X.XkbTranslateKeyCode.argtypes = [ctypes.c_void_p, ctypes.c_ubyte, ctypes.c_uint, ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_ulong)]
 X.XkbGetState.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.POINTER(XkbStateRec)]
 X.XQueryKeymap.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+X.XKeysymToKeycode.restype = ctypes.c_ubyte
+X.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
 X.XCloseDisplay.argtypes = [ctypes.c_void_p]
 
 
@@ -154,6 +158,8 @@ class Recorder:
         time.sleep(0.2)
         X.XSetInputFocus(self.dpy, self.win, 2, 0)  # RevertToParent, CurrentTime
         X.XSync(self.dpy, 0)
+        self.xkb = None
+        self._fetch_map()
         self.mapping_notify = 0
         self._presses = []
         self._releases = []
@@ -161,8 +167,30 @@ class Recorder:
         self._presses.clear()
         self._releases.clear()
 
+    def _fetch_map(self):
+        """Fetch the server's key map afresh.
+
+        libX11's own copy (XkbLookupKeySym, XkbKeycodeToKeysym) missed the keysym x11vnc put
+        on a spare key while Control was down, and no MappingNotify reached the recorder, so
+        it keeps its own copy, fetched at the start and on every drain.
+        """
+        xkb = X.XkbGetMap(self.dpy, XkbAllClientInfoMask, XkbUseCoreKbd)
+        if not xkb:
+            raise RuntimeError("XkbGetMap failed")
+        if self.xkb:
+            X.XkbFreeKeyboard(self.xkb, 0, 1)
+        self.xkb = xkb
+
+    def lookup(self, keycode, state):
+        """The keysym of keycode with state (modifiers and group bits) in the recorder's map."""
+        mods_rtrn = ctypes.c_uint()
+        ks = ctypes.c_ulong()
+        X.XkbTranslateKeyCode(self.xkb, keycode, state, ctypes.byref(mods_rtrn), ctypes.byref(ks))
+        return ks.value
+
     def _drain(self):
         X.XSync(self.dpy, 0)
+        self._fetch_map()
         ev = XEvent()
         while X.XPending(self.dpy):
             X.XNextEvent(self.dpy, ctypes.byref(ev))
@@ -172,10 +200,7 @@ class Recorder:
             elif ev.type in (KeyPress, KeyRelease):
                 k = ev.xkey
                 group = (k.state >> 13) & 3
-                mods_rtrn = ctypes.c_uint()
-                ks = ctypes.c_ulong()
-                X.XkbLookupKeySym(self.dpy, k.keycode, k.state, ctypes.byref(mods_rtrn), ctypes.byref(ks))
-                rec = (k.keycode, group, k.state & 0xFF, ks.value)
+                rec = (k.keycode, group, k.state & 0xFF, self.lookup(k.keycode, k.state))
                 (self._presses if ev.type == KeyPress else self._releases).append(rec)
 
     def presses(self, wait=SETTLE):
@@ -200,7 +225,11 @@ class Recorder:
         return self.state().group
 
     def level1(self, keycode, group=0):
-        return X.XkbKeycodeToKeysym(self.dpy, keycode, group, 0)
+        """The keysym of keycode in group with no modifiers (level 1 in every key type here)."""
+        return self.lookup(keycode, (group & 3) << 13)
+
+    def keycode_of(self, keysym):
+        return X.XKeysymToKeycode(self.dpy, keysym)
 
     def keys_down(self):
         buf = ctypes.create_string_buffer(32)
@@ -208,6 +237,9 @@ class Recorder:
         return [i * 8 + b for i, c in enumerate(buf.raw) for b in range(8) if c >> b & 1]
 
     def close(self):
+        if self.xkb:
+            X.XkbFreeKeyboard(self.xkb, 0, 1)
+            self.xkb = None
         X.XCloseDisplay(self.dpy)
 
 
@@ -368,6 +400,13 @@ class Env:
         except OSError:
             return ""
 
+    def key_line(self, keycode):
+        out = subprocess.run(["xmodmap", "-display", DISPLAY, "-pke"], capture_output=True, text=True).stdout
+        return next((line.strip() for line in out.splitlines() if line.split()[1:2] == [str(keycode)]), "")
+
+    def xmodmap(self, *args):
+        subprocess.run(["xmodmap", "-display", DISPLAY, *args], check=True)
+
     def xdotool(self, *args):
         subprocess.run(["xdotool", *args], check=True, env=dict(os.environ, DISPLAY=DISPLAY))
 
@@ -401,6 +440,14 @@ def fmt(presses):
 def typed(presses):
     """The presses that are not modifier keys."""
     return [p for p in presses if not is_modifier_keysym(p[3])]
+
+
+def keysym_path(presses, keysym, not_keycode):
+    """One press of keysym with Control, on a key other than not_keycode."""
+    if len(presses) != 1:
+        return False
+    kc, _g, mods, ks = presses[0]
+    return kc != not_keycode and bool(mods & ControlMask) and ks == keysym
 
 
 def ctrl_qemu(rfb, keysym, qnum):
@@ -506,18 +553,56 @@ def case_altgr_merged_is_typing(rfb, rec):
     expect(not any(p[0] in (38, 24, 26) for p in got), f"physical key in {fmt(got)}")
 
 
+def case_altgr_with_ctrl_is_typing(rfb, rec):
+    # Ctrl held, then AltGr: AltGr+Q is '@' (German, Polish), typing and not Ctrl+Q
+    rfb.key(XK["Control_L"], True)
+    rfb.qemu(XK["ISO_Level3_Shift"], 0xB8, True)
+    rfb.tap(XK["at"], 0x10)
+    all_presses = rec.presses()
+    rfb.qemu(XK["ISO_Level3_Shift"], 0xB8, False)
+    rfb.key(XK["Control_L"], False)
+    rec.presses()
+    got = typed(all_presses)
+    expect([p[3] for p in got] == [XK["at"]], f"gave {fmt(all_presses)}")
+    expect(not any(p[0] in (24, 108) for p in all_presses), f"keycode 24 or 108 in {fmt(all_presses)}")
+
+
 def case_modifiers_by_keysym(rfb, rec):
-    rfb.tap(XK["Control_L"], 0x1D)
-    # ControlRight's code with Control_L: the keysym path presses Control_L's key, 37, not 105
-    rfb.tap(XK["Control_L"], 0x9D)
-    got = rec.presses()
-    expect([p[0] for p in got] == [37, 37], f"gave {fmt(got)}")
+    # with Control held a modifier's own key would count as a shortcut key; modifiers go by keysym
+    rfb.key(XK["Control_L"], True)
+    rec.presses()
+    # Shift_L with ShiftRight's code: the keysym path presses Shift_L's key, 50, not 62
+    rfb.tap(XK["Shift_L"], 0x36)
+    shift = rec.presses()
+    # ISO_Level3_Shift with AltRight's code: its own key, never 108 (Alt_R in the US map)
+    rfb.tap(XK["ISO_Level3_Shift"], 0xB8)
+    altgr = rec.presses()
+    rfb.key(XK["Control_L"], False)
+    rec.presses()
+    expect([p[0] for p in shift] == [50], f"Ctrl + (Shift_L, ShiftRight) gave {fmt(shift)}")
+    lvl3 = rec.keycode_of(XK["ISO_Level3_Shift"])
+    expect(lvl3 not in (0, 108), f"ISO_Level3_Shift is on keycode {lvl3}")
+    expect([p[0] for p in altgr] == [lvl3], f"Ctrl + (ISO_Level3_Shift, AltRight) gave {fmt(altgr)}, want {lvl3}")
 
 
 def case_unsafe_key_keysym_path(rfb, rec):
-    rfb.tap(XK["x"], 0x73)
-    got = rec.presses()
-    expect(got == [(53, 0, 0, XK["x"])], f"('x', IntlRo) gave {fmt(got)}")
+    # IntlRo (0x73) is keycode 97, empty in the starting keymap: even a chord goes by keysym
+    expect(rec.level1(97) == 0, f"keycode 97 is {rec.level1(97):#x}, not empty")
+    ctrl_qemu(rfb, XK["hebrew_bet"], 0x73)
+    got = typed(rec.presses())
+    expect(keysym_path(got, XK["hebrew_bet"], 97),
+           f"Ctrl + (bet, IntlRo) gave {fmt(got)}, map {[ENV.key_line(p[0]) for p in got]}; log: {ENV.log_tail(8)}")
+
+
+def case_unsafe_changed_key_keysym_path(rfb, rec):
+    # KeyA (keycode 38) changed behind x11vnc after the snapshot: not safe, so the chord goes by keysym
+    ENV.xmodmap("-e", "keycode 38 = x X")
+    rec.presses()
+    expect(rec.level1(38) == XK["x"], f"keycode 38 is {rec.level1(38):#x} after xmodmap")
+    ctrl_qemu(rfb, XK["hebrew_shin"], 0x1E)
+    got = typed(rec.presses())
+    expect(keysym_path(got, XK["hebrew_shin"], 38),
+           f"Ctrl + (shin, KeyA) gave {fmt(got)}, map {[ENV.key_line(p[0]) for p in got]}; log: {ENV.log_tail(8)}")
 
 
 def case_chords_leaves_typing(rfb, rec):
@@ -536,6 +621,19 @@ def case_release_same_path(rfb, rec):
     expect([p[0] for p in got] == [54], f"press {fmt(got)}")
     expect([r[0] for r in releases] == [54], f"release {fmt(releases)}")
     expect(not rec.keys_down(), f"keys still down: {rec.keys_down()}")
+
+
+def case_repeat_into_chord_keeps_path(rfb, rec):
+    # bet held, then Ctrl: the repeat and the release go the way the first press went
+    rfb.qemu(XK["hebrew_bet"], 0x2E, True)
+    rfb.key(XK["Control_L"], True)
+    rfb.qemu(XK["hebrew_bet"], 0x2E, True)
+    rfb.key(XK["Control_L"], False)
+    rfb.qemu(XK["hebrew_bet"], 0x2E, False)
+    got = typed(rec.presses())
+    # x11vnc may drop the repeated down; every press is on the one key
+    expect(got and len({p[0] for p in got}) == 1, f"presses {fmt(got)}")
+    expect(not rec.keys_down(), f"keys still down: {rec.keys_down()} after {fmt(got)}")
 
 
 def case_stale_ctrl_not_trusted(rfb, rec):
@@ -562,10 +660,13 @@ CASES = {
         "capslock_ctrl_c",
         "hebrew_ctrl_shift_z",
         "altgr_merged_is_typing",
+        "altgr_with_ctrl_is_typing",
         "modifiers_by_keysym",
         "unsafe_key_keysym_path",
+        "unsafe_changed_key_keysym_path",
         "chords_leaves_typing",
         "release_same_path",
+        "repeat_into_chord_keeps_path",
         "stale_ctrl_not_trusted",
     ],
 }
