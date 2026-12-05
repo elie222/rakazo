@@ -230,6 +230,7 @@ const startedSignInSchema = z.object({
   verifier: z.string(),
   vault: vaultVerification.optional(),
   identity: accountVerification.optional(),
+  linking: z.boolean().optional(),
   webhook: webhookDestination.optional(),
 });
 type StartedSignIn = z.infer<typeof startedSignInSchema>;
@@ -237,6 +238,7 @@ type AccountVerification = z.infer<typeof accountVerification>;
 type VaultDestination = Pick<z.infer<typeof vaultVerification>, "spaceId" | "item" | "edit">;
 type WebhookDestination = z.infer<typeof webhookDestination>;
 type VerificationDestination = {
+  linking?: boolean;
   vault?: VaultDestination;
   webhook?: WebhookDestination;
   signal?: AbortSignal;
@@ -312,7 +314,7 @@ function signupSurface(platform: string): NonNullable<SignupAttribution["surface
   return "web";
 }
 
-/** The server opens the provider with its state cookie, then returns a bound one-time code. */
+// The provider browser needs the server’s state cookie. Sign-in also returns a bound code.
 async function beginProviderSignIn(
   store: Store,
   base: string,
@@ -322,14 +324,18 @@ async function beginProviderSignIn(
 ): Promise<string> {
   if (verification?.signal?.aborted) return "";
   const attempt = crypto.randomUUID();
-  const { verifier, challenge } = await signInProof();
+  const linking = verification?.linking === true;
+  const { verifier, challenge } = linking ? { verifier: "", challenge: "" } : await signInProof();
   const callback = new URL(EXACT_SIGN_IN_CALLBACK_URL);
   if (verification) callback.hostname = "vault-confirm";
-  callback.search = new URLSearchParams({ attempt, challenge }).toString();
+  callback.search = new URLSearchParams({
+    attempt,
+    ...(challenge ? { challenge } : {}),
+  }).toString();
   const callbackURL = callback.href;
   const { body, headers } = await auth<{ url?: string }>(
     store,
-    "sign-in/social",
+    linking ? "link-social" : "sign-in/social",
     {
       method: "POST",
       body: {
@@ -337,7 +343,7 @@ async function beginProviderSignIn(
         callbackURL,
         errorCallbackURL: callbackURL,
         disableRedirect: true,
-        ...(verification ? { additionalData: { reauthenticate: true } } : {}),
+        ...(verification && !linking ? { additionalData: { reauthenticate: true } } : {}),
       },
     },
     {
@@ -367,6 +373,7 @@ async function beginProviderSignIn(
       server: base,
       verifier,
       identity: verification?.account,
+      linking: linking || undefined,
       vault: verification?.vault && { ...verification.account, ...verification.vault },
       webhook: verification?.webhook,
     }),
@@ -459,6 +466,7 @@ export const sessionSources: Pick<
   | "finishProviderSignIn"
   | "startVaultSignIn"
   | "startAccountIdentitySignIn"
+  | "startAccountSsoLink"
   | "startRoutineWebhookSignIn"
   | "cancelRoutineWebhookSignIn"
   | "finishVaultSignIn"
@@ -584,6 +592,11 @@ export const sessionSources: Pick<
       ? startIdentitySignIn(store, platform, {})
       : { url: "", error: IDENTITY_SIGN_IN_UNAVAILABLE },
 
+  startAccountSsoLink: ([platform], store) =>
+    supportsIdentitySignIn(platform)
+      ? startIdentitySignIn(store, platform, { linking: true })
+      : { url: "", error: IDENTITY_SIGN_IN_UNAVAILABLE },
+
   startRoutineWebhookSignIn: async ([platform, target], store) => {
     if (!supportsIdentitySignIn(platform)) return { url: "", error: IDENTITY_SIGN_IN_UNAVAILABLE };
     const webhook = webhookDestination.safeParse(target);
@@ -610,7 +623,14 @@ export const sessionSources: Pick<
   },
 
   finishVaultSignIn: async ([location], store) => {
-    const none = { spaceId: "", item: "", edit: false, proof: "", webhook: NO_WEBHOOK_DESTINATION };
+    const none = {
+      spaceId: "",
+      item: "",
+      edit: false,
+      proof: "",
+      accountLinked: false,
+      webhook: NO_WEBHOOK_DESTINATION,
+    };
     let continued = none;
     let previous: { base: string; token: string } | undefined;
     let pending: ReturnType<typeof trackWebhookSignIn> | undefined;
@@ -637,6 +657,20 @@ export const sessionSources: Pick<
       }
       if (started.webhook) continued = { ...continued, webhook: started.webhook };
       store.forget(KEPT.providerSignIn);
+      if (started.linking) {
+        const failure = params.get("error");
+        if (failure) throw new Refusal(SIGN_IN_ERRORS[failure] ?? "Could not link this sign-in.");
+        const { body } = await auth<AccountSecurity>(
+          store,
+          "account-security",
+          { method: "GET" },
+          { base: started.server, token },
+        );
+        if (!sameSession(store, started.server, token)) return;
+        if (!body.ssoLinked) throw new Refusal("Could not link this sign-in. Try again.");
+        continued = { ...continued, accountLinked: true };
+        return;
+      }
       const fresh = await exchangeProviderCode(store, params, started);
       const request = { base: started.server, token: fresh, space: null };
       try {

@@ -78,6 +78,7 @@ shape Security
   password: bool
   deleteWith: string
   deleteSignIn: bool
+  ssoLinkName: string
 
 shape Passkey
   id: string
