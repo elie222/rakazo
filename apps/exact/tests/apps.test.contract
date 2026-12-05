@@ -26,6 +26,67 @@ answer fetch "https://rakazo.test/rpc/groups/listArchived" with 200 {"json": []}
 answer fetch "https://rakazo.test/rpc/health" with 200 {"json": {"ok": true, "version": "1.2.3"}}
 answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
 
+test "plugin categories include managed apps that stand in for a marketplace entry"
+  answer fetch "https://rakazo.test/rpc/marketplace/catalog" with 200 {"json":{"entries":[{"id":"p1","name":"notes","displayName":"Notes","description":"Team knowledge","keywords":["notebook"],"category":"productivity","logo":null,"homepage":null,"domains":[],"registry":"main","source":"github:fixture/notes","installedSource":"github:fixture/notes","hasConnector":true,"skillCount":1},{"id":"p2","name":"alerts","displayName":"Alerts","description":"Service monitoring","keywords":["incident"],"category":"ops","logo":null,"homepage":null,"domains":[],"registry":"main","source":"github:fixture/alerts","installedSource":"github:fixture/alerts","hasConnector":true,"skillCount":1}],"unavailableRegistries":[],"skippedEntries":0}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/apps"
+  clock data
+  clock settle
+  type "apps-plugin-category" "productivity"
+  clock data
+  clock settle
+  expect tree has "app-open-c1:notes"
+  expect tree missing "plugin-github:fixture/alerts"
+  type "apps-search" "notebook"
+  clock data
+  expect tree has "app-open-c1:notes"
+  type "apps-search" "otes"
+  clock data
+  expect tree has "app-open-c1:notes"
+
+
+test "Other lists plugins with no category"
+  answer fetch "https://rakazo.test/rpc/marketplace/catalog" with 200 {"json":{"entries":[{"id":"p1","name":"alerts","displayName":"Alerts","description":"","keywords":[],"category":"ops","logo":null,"homepage":null,"domains":[],"registry":"main","source":"github:fixture/alerts","installedSource":"github:fixture/alerts","hasConnector":true,"skillCount":1},{"id":"p2","name":"facts","displayName":"Facts","description":"","keywords":[],"category":null,"logo":null,"homepage":null,"domains":[],"registry":"main","source":"github:fixture/facts","installedSource":"github:fixture/facts","hasConnector":true,"skillCount":1}],"unavailableRegistries":[],"skippedEntries":0}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/apps"
+  clock data
+  clock settle
+  type "apps-plugin-category" "other"
+  clock data
+  expect tree has "plugin-github:fixture/facts"
+  expect tree missing "plugin-github:fixture/alerts"
+
+
+test "a category keeps the installed tile for a standalone plugin"
+  answer fetch "https://rakazo.test/rpc/marketplace/catalog" with 200 {"json":{"entries":[{"id":"p1","name":"alerts","displayName":"Alerts","description":"","keywords":["incident"],"category":"ops","logo":null,"homepage":null,"domains":[],"registry":"main","source":"github:fixture/alerts","installedSource":"github:fixture/alerts","hasConnector":true,"skillCount":1}],"unavailableRegistries":[],"skippedEntries":0}}
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json":[{"id":"k1","kind":"plugin","name":"Logistics","source":"github:fixture/alerts","version":null,"digest":null,"secretConfigured":false,"config":{"parts":["skills"]},"createdAt":"2026-01-01T09:00:00Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/apps"
+  clock data
+  clock settle
+  type "apps-plugin-category" "ops"
+  clock data
+  expect tree has "owned-plugin-k1"
+  expect tree missing "plugin-github:fixture/alerts"
+  type "apps-search" "incident"
+  clock data
+  expect tree has "owned-plugin-k1"
+  type "apps-search" "logist"
+  clock data
+  expect tree has "owned-plugin-k1"
+
 test "a connected app opens its accounts, renames one and sets what a tool may do"
   answer fetch "https://rakazo.test/rpc/connections/tools" with 200 {"json": [{"name": "MAIL_SEND", "description": "Send an email", "readOnly": false, "approvalKey": "app-tool/send"}, {"name": "MAIL_LIST", "description": "MAIL_LIST", "readOnly": true, "approvalKey": "app-tool/list"}]}
   answer fetch "https://rakazo.test/rpc/approvalRules/effective" with 200 {"json": {"target": {"scope": "account", "spaceId": "s1"}, "rules": [], "mode": "ask"}}
@@ -407,7 +468,7 @@ test "a plugin from the marketplace opens its preview and installs"
   tap "connect-apps"
   clock settle
   clock data
-  type "apps-search" "tick"
+  type "apps-search" "icket"
   tap "plugin-github:rakazo/tickets"
   clock settle
   clock data
