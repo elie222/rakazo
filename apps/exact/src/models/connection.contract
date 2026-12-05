@@ -4,7 +4,7 @@
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Reply, Choice from "../shapes.contract"
 use ConnectionForm, Probe, Connected, SignInStart from "./shapes.contract"
-use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsButton, SettingsError from "../ui/settings.contract"
+use ActionRow, SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsButton, SettingsError from "../ui/settings.contract"
 use Switch from "../ui/switch.contract"
 use LinkRow, ChoiceMenu from "./models.contract"
 
@@ -45,6 +45,9 @@ component ConnectionBody
   derive title = form.title == "" ? "Provider" : form.title
   // What the person typed; a field shows the form's own value until it is edited.
   state apiKey = ""
+  state showAdvanced = false
+  state protocolDraft = ""
+  state probeRevision = 0
   state baseUrlDraft = ""
   state baseUrlEdited = false
   state modelDraft = ""
@@ -64,16 +67,18 @@ component ConnectionBody
   state code = ""
   state probeAsked = ""
   mutation connected as shape Connected refreshes form then afterConnect
-  mutation probed as shape Probe then afterProbe
+  mutation probed as shape Probe
   mutation started as shape SignInStart then afterStart
   mutation browser as shape BrowserResult
   mutation finished as shape Connected refreshes form then afterFinish
   mutation cancelled as shape Reply
   derive baseUrl = baseUrlEdited ? baseUrlDraft : form.baseUrl
-  derive modelId = modelEdited ? modelDraft : form.modelId
+  derive suggestedModel = match first(found) { case some(m) => m, case none => "" }
+  derive modelId = modelEdited ? modelDraft : (form.modelId != "" or typingModel ? form.modelId : suggestedModel)
   derive retention = retentionEdited ? retentionDraft : form.retentionOn
   derive probe = match probed { case some(p) => p, case none => Probe(asked="", models=[], error="") }
-  derive probeKey = `${baseUrl}\n${apiKey}`
+  derive protocol = protocolDraft != "" ? protocolDraft : (baseUrlEdited ? "auto" : form.apiProtocol)
+  derive probeKey = `${providerKey}:${credentialId}:${probeRevision}`
   derive found = probe.asked == probeKey ? probe.models : []
   derive start = match started { case some(r) => r, case none => SignInStart(error="", loginId="", mode="", url="", userCode="", expires=0) }
   derive signingIn = loginId != "" and start.loginId == loginId
@@ -92,13 +97,22 @@ component ConnectionBody
 
   action editKey(v: string)
     apiKey = v
+    probeRevision = probeRevision + 1
     notice = ""
   action editBaseUrl(v: string)
     // A typed key belongs to the server it was entered for.
     if baseUrl.trim() != "" and v.trim() != baseUrl.trim()
       apiKey = ""
+      protocolDraft = ""
     baseUrlDraft = v
     baseUrlEdited = true
+    probeRevision = probeRevision + 1
+    notice = ""
+  action toggleAdvanced
+    showAdvanced = not showAdvanced
+  action editProtocol(value: string)
+    protocolDraft = value
+    probeRevision = probeRevision + 1
     notice = ""
   action editModel(v: string)
     modelDraft = v
@@ -128,7 +142,7 @@ component ConnectionBody
     if canSave
       notice = ""
       send connected = connectModel(form.providerKey, form.credentialId, apiKey, modelId, baseUrl,
-        accountShown, gatewayShown, projectShown, regionShown, retention)
+        accountShown, gatewayShown, projectShown, regionShown, retention, protocol)
   action afterConnect
     if connectError == ""
       apiKey = ""
@@ -143,12 +157,7 @@ component ConnectionBody
     after(450, askModels)
   action askModels
     probeAsked = probeKey
-    send probed = probeModels(form.providerKey, form.credentialId, baseUrl, apiKey)
-  action afterProbe
-    if not modelEdited and form.modelId == "" and probe.asked == probeKey
-      let next = match first(probe.models) { case some(m) => m, case none => "" }
-      modelDraft = next
-      modelEdited = next != ""
+    send probed = probeModels(form.providerKey, form.credentialId, baseUrl, apiKey, protocol, probeKey)
 
   action openSetup
     send browser = openBrowser(url=form.setupUrl)
@@ -236,6 +245,16 @@ component ConnectionBody
               else
                 FormInput(value=modelId, label="Model", kind="text", placeholder="", disabled=busy, edit=editModel,
                   submit=save, testId="connection-model")
+            if not form.preset or form.credentialId != ""
+              ActionRow(label="Advanced", destructive=false, busy=busy, first=false, press=toggleAdvanced,
+                testId="connection-advanced")
+              if showAdvanced
+                SettingsRow(label="Protocol", first=false)
+                  select value=protocol change=editProtocol disabled=busy aria-label="Protocol" testId="connection-protocol"
+                    option "Automatic" value="auto"
+                    option "Chat Completions" value="chat-completions"
+                    option "Responses" value="responses"
+                    option "Anthropic Messages" value="anthropic-messages"
           ChoiceMenu(menuId="compatible-models", label="Model",
             choices=found.map(m => Choice(key=m, title=m)).concat([Choice(key="\n", title="Other model…")]),
             selected=modelId, pick=pickModel, testId="compatible-model")

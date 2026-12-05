@@ -312,7 +312,7 @@ test "with no model connected, the chat's model picker offers to connect one"
   tap "chat-b1"
   clock data
   tap "composer-model"
-  tap "composer-model-menu-connect"
+  tap "composer-model-b1-connect"
   clock data
   clock settle
   expect tree has "models-pane"
@@ -527,3 +527,27 @@ test "An inherited Space Models link still explains which settings apply"
   clock settle
   expect text "space-models-inherited" == "Uses account model settings."
   expect tree missing "role-main-empty"
+
+test "Changing the compatible protocol refreshes model discovery" on web, macos
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["first-model"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/add/openai-compatible"
+  clock data
+  clock settle
+  type "connection-url" "https://models.example.test/v1"
+  clock +500
+  clock data
+  expect text "connection-model" == "first-model"
+  tap "connection-advanced"
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["another-model"]}}
+  type "connection-protocol" "responses"
+  clock +500
+  clock data
+  expect text "connection-protocol" == "responses"
+  expect text "connection-model" == "another-model"

@@ -83,6 +83,7 @@ shape ConnectionForm
   compatible: bool
   preset: bool
   baseUrl: string
+  apiProtocol: string
   acceptsKey: bool
   hasKey: bool
   signIn: bool
@@ -105,7 +106,7 @@ shape ConnectionForm
   models: Choice[]
   ownModels: Choice[]
 
-// The models a compatible server lists, for the address and key they were asked with.
+// The models a compatible server lists, keyed by the form edit that asked.
 shape Probe
   asked: string
   models: string[]

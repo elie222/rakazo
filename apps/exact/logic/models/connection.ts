@@ -7,6 +7,7 @@ import type {
 } from "@rakazo/contracts";
 import { providerDisplayName } from "@rakazo/contracts/model-backups";
 import {
+  ModelApiProtocolSchema,
   modelRoutingForm,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts/model-connections";
@@ -49,6 +50,7 @@ const NO_FORM: Form = {
   compatible: false,
   preset: false,
   baseUrl: "",
+  apiProtocol: "auto",
   acceptsKey: false,
   hasKey: false,
   signIn: false,
@@ -152,14 +154,19 @@ function connectFailure(error: unknown, apiKey: string): never {
   throw error;
 }
 
-/**
- * The hosted service a compatible address points at, and the protocol to use there: with no
- * protocol choice here, an address other than the saved one takes its hosted service's protocol.
- */
-function compatibleEndpoint(read: Setup, saved: ModelApiProtocol, baseUrl: string) {
+function compatibleEndpoint(
+  read: Setup,
+  saved: ModelApiProtocol,
+  baseUrl: string,
+  protocol: string,
+) {
   const preset = matchCompatibleEndpointPreset(compatibleEndpointPresets(read.catalog), baseUrl);
   const moved = !savedCompatibleEndpointMatches(baseUrl, read.credential?.baseUrl ?? "");
-  return { preset, apiProtocol: (moved && preset?.apiProtocol) || saved };
+  const automatic = (moved && preset?.apiProtocol) || saved;
+  return {
+    preset,
+    apiProtocol: protocol === "auto" ? automatic : ModelApiProtocolSchema.parse(protocol),
+  };
 }
 
 /** The sign-ins still waiting on their provider, so a cancel stops the wait before it saves. */
@@ -224,6 +231,7 @@ export const connectionSources: Pick<
       compatible,
       preset: Boolean(preset),
       baseUrl: fields.baseUrl,
+      apiProtocol: fields.apiProtocol,
       acceptsKey,
       hasKey: credential?.hasKey === true,
       signIn: !compatible && offersSignIn && (!signedIn || credential?.reconnectRequired === true),
@@ -269,12 +277,16 @@ export const connectionSources: Pick<
 
   // The models an OpenAI-compatible server lists, once its address (and key, where it needs one)
   // says enough to ask.
-  probeModels: async ([key, credentialId, baseUrl, apiKey], store) => {
-    const asked = `${baseUrl}\n${apiKey}`;
+  probeModels: async ([key, credentialId, baseUrl, apiKey, protocol, asked], store) => {
     try {
       const read = await setup(store, key, credentialId);
       const { fields } = formState(read);
-      const { preset, apiProtocol } = compatibleEndpoint(read, fields.apiProtocol, baseUrl);
+      const { preset, apiProtocol } = compatibleEndpoint(
+        read,
+        fields.apiProtocol,
+        baseUrl,
+        protocol,
+      );
       const input = compatibleModelDiscovery({
         baseUrl,
         apiKey,
@@ -323,6 +335,7 @@ export const connectionSources: Pick<
       projectId,
       region,
       retention,
+      protocol,
     ],
     store,
   ) => {
@@ -333,7 +346,12 @@ export const connectionSources: Pick<
       const compatible = provider === OPENAI_COMPATIBLE_PROVIDER_ID;
       const { fields, selected } = formState(read, compatible ? "" : modelId);
       if (!selected) throw new Refusal("This provider is no longer offered.");
-      const { preset, apiProtocol } = compatibleEndpoint(read, fields.apiProtocol, baseUrl);
+      const { preset, apiProtocol } = compatibleEndpoint(
+        read,
+        fields.apiProtocol,
+        baseUrl,
+        protocol,
+      );
       const connect = modelConnectRequest({
         form: {
           ...fields,
