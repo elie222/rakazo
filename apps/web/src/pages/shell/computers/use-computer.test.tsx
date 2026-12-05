@@ -9,7 +9,11 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SCREEN_FRAME_LOAD_TIMEOUT_MS, screenFrames } from "../../../lib/computers/computer-screen";
-import { recallOpenComputer } from "../../../lib/computers/computer-session";
+import {
+  recallOpenComputer,
+  recallScreenView,
+  rememberScreenView,
+} from "../../../lib/computers/computer-session";
 import { resetPointerKindForTests } from "../../../lib/computers/pointer-kind";
 import {
   SCREEN_GESTURES_STORAGE_KEY,
@@ -1024,6 +1028,18 @@ it("hands its lease back when the computer closes, and keeps it while open", asy
     { botId: "bot-1", leaseId: "lease-1" },
     { context: { keepalive: true } },
   );
+});
+
+it("keeps a computer's zoom after it closes, so it opens again as it was left", async () => {
+  const { takeControl } = await renderTakingControl();
+  await act(async () => {
+    await takeControl();
+  });
+  const view = { scale: 2, centerX: 0.25, centerY: 0.75, free: true };
+  rememberScreenView("bot-1", view);
+  await act(async () => state.setComputerOpen(false));
+  expect(recallOpenComputer()).toBeNull();
+  expect(recallScreenView("bot-1")).toEqual(view);
 });
 
 it("hands its lease back when the app leaves an open computer", async () => {

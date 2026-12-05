@@ -19,7 +19,6 @@ import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
 import { bootComputerOnce, embeddableScreenUrl } from "../../../lib/computers/computer-screen";
 import {
   forgetOpenComputer,
-  forgetScreenView,
   recallOpenComputer,
   rememberOpenComputer,
 } from "../../../lib/computers/computer-session";
@@ -435,13 +434,12 @@ export function useComputerControls({
     void openComputerRef.current(botId, false);
   }, [botsLoaded]);
   const shownComputerId = useRef<string | undefined>(undefined);
+  // Each computer keeps its own zoom and position in this tab, through a close or a switch to
+  // another computer, so it opens again as the person left it.
   useEffect(() => {
     const id = computerOpen ? computerBot?.id : undefined;
     if (id) rememberOpenComputer(id);
-    else if (shownComputerId.current) {
-      forgetOpenComputer();
-      forgetScreenView(shownComputerId.current);
-    }
+    else if (shownComputerId.current) forgetOpenComputer();
     shownComputerId.current = id;
   }, [computerOpen, computerBot?.id]);
   const onOpenComputer = useCallback((botId?: string, takeControl?: boolean) => {

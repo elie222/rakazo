@@ -1,6 +1,7 @@
 /**
  * What this browser tab remembers about an open computer. Android can throw away a page in the
  * background and load it again on return, so an open computer and its zoom have to outlive it.
+ * The zoom is kept for each computer, so one opened again later starts as the person left it.
  */
 
 const OPEN_KEY = "rakazo.computerOpen";
