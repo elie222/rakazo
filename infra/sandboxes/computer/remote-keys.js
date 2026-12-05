@@ -44,9 +44,10 @@ export const REMOTE_MODIFIERS = Object.freeze(["Control", "Alt", "Shift", "Super
 /**
  * Shortcuts the PC's browser or system keeps for itself, so a key pressed on the PC never reaches
  * the computer: Chrome takes Ctrl+W, T, N, Shift+T and Tab in a normal tab, and Windows takes
- * Alt+Tab, Alt+F4 and the Windows key. One tap sends the whole shortcut, with the person's held
- * modifiers added. Alt+Tab is one whole press: the computer's window manager goes through the
- * windows in a fixed order, so each tap still reaches the next window.
+ * Alt+Tab, Alt+F4, Alt+Space and the Windows key. One tap sends the whole shortcut, with the
+ * person's held modifiers added. Alt+Tab is one whole press: the computer's window manager goes
+ * through the windows in a fixed order, so each tap still reaches the next window. Alt+Space opens
+ * the window menu, on fluxbox as on Windows.
  *
  * `systems` names the computers a shortcut works on; without it, it works on all. Win is the right
  * Super key alone, so it never lifts a left Super that a held modifier or the person keeps down. It
@@ -61,6 +62,7 @@ export const REMOTE_SHORTCUTS = Object.freeze({
   NextTab: { modifiers: ["Control"], ...REMOTE_KEYS.Tab },
   SwitchWindow: { modifiers: ["Alt"], ...REMOTE_KEYS.Tab },
   CloseWindow: { modifiers: ["Alt"], ...REMOTE_KEYS.F4 },
+  WindowMenu: { modifiers: ["Alt"], keysym: 0x20, code: "Space" },
   Win: {
     modifiers: [],
     keysym: 0xffec,

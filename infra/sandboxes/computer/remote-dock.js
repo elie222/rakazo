@@ -7,7 +7,8 @@ const ZOOM_STEP = 1.5;
 const ZOOM_CONTROLS = ["zoom-out", "fit", "zoom-in"];
 const COMPACT_ATTRIBUTE = "data-keys-compact";
 const HELD_ATTRIBUTE = "data-modifiers-held";
-const MODIFIER_LABELS = { Control: "Ctrl", Alt: "Alt", Shift: "Shift", Super: "Super" };
+// Super is the key a PC keyboard prints Win on.
+const MODIFIER_LABELS = { Control: "Ctrl", Alt: "Alt", Shift: "Shift", Super: "Win" };
 // Controls that move the dock under a finger, so a fast second tap could reach the desktop.
 const LAYOUT_ACTIONS = new Set(["keys", "help", "scroll", "close", "hide", "show"]);
 // Controls the app's More can hold when its bar has no room for them. Keys and zoom move only

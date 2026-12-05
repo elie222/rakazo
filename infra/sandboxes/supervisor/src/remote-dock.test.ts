@@ -565,6 +565,14 @@ describe("attachRemoteDock", () => {
     expect(control("keys").getAttribute("aria-label")).toBe("Keys, Ctrl+Alt held");
   });
 
+  it("M02: names a held Super Win, as a PC keyboard prints it", () => {
+    const { control, keys } = dockFixture();
+    keys.toggleModifier("Control");
+    keys.toggleModifier("Super");
+    expect(control("keys").getAttribute("data-modifiers-held")).toBe("Ctrl+Win");
+    expect(control("keys").getAttribute("aria-label")).toBe("Keys, Ctrl+Win held");
+  });
+
   it("M02: keeps a held modifier visible on the collapsed dock handle", () => {
     const { control, keys, show } = dockFixture();
     keys.toggleModifier("Control");

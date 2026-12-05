@@ -313,7 +313,7 @@ describe("createRemoteKeys", () => {
     const altDown: SentKey = [ALT, "AltLeft", true];
     const altUp: SentKey = [ALT, "AltLeft", false];
 
-    it("lists seven shortcuts for every computer, and Win for Windows ones only", () => {
+    it("lists eight shortcuts for every computer, and Win for Windows ones only", () => {
       const everywhere = [
         "CloseTab",
         "NewTab",
@@ -322,6 +322,7 @@ describe("createRemoteKeys", () => {
         "NextTab",
         "SwitchWindow",
         "CloseWindow",
+        "WindowMenu",
       ];
       expect(Object.keys(REMOTE_SHORTCUTS)).toEqual([...everywhere, "Win"]);
       expect(shortcutsFor("linux")).toEqual(everywhere);
@@ -339,6 +340,7 @@ describe("createRemoteKeys", () => {
         ["NextTab", [ctrlDown, ...key(TAB, "Tab"), ctrlUp]],
         ["SwitchWindow", [altDown, ...key(TAB, "Tab"), altUp]],
         ["CloseWindow", [altDown, ...key(F4, "F4"), altUp]],
+        ["WindowMenu", [altDown, ...key(0x20, "Space"), altUp]],
         ["Win", [[SUPER_R, "MetaRight", undefined]]],
       ];
       for (const [name, expected] of cases) {
@@ -1685,6 +1687,10 @@ describe("remote keys packaging", () => {
     const row = ["Control", "Alt", "Shift", "Super", ...shortcutsFor("linux")];
     expect(names.slice(0, row.length)).toEqual(row);
     expect(names).not.toContain("Win");
+    // The Super modifier is the key printed Win on a PC keyboard.
+    expect(bar).toContain(
+      '<button type="button" data-key="Super" aria-pressed="false">Win</button>',
+    );
     for (const name of shortcutsFor("linux")) {
       expect(bar).toMatch(
         new RegExp(`<button type="button" data-key="${name}" aria-label="[^"]+">`),
