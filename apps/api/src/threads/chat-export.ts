@@ -50,8 +50,11 @@ const closedText = (text: string, closed: boolean | undefined) =>
 
 function askLines(block: Block<"ask">): string[] {
   // A secret card shows only what it asks for; the value never reaches the file.
-  if (isSecretAskBlock(block)) return [`🔒 ${oneLine(block.text)}`];
   const closed = block.dismissed || block.expired;
+  if (isSecretAskBlock(block)) {
+    const mark = closed ? " ✕" : block.status === "answered" ? " ✓" : "";
+    return [`🔒 ${oneLine(block.text)}${mark}`];
+  }
   const answer = block.status === "answered" && !closed ? block.answer : undefined;
   const actions = block.actions?.filter((action) => action.id !== AGENT_IMPORT_ASK_ACTION_ID);
   const chosen = answer ? resolveAskChoice(answer, actions) : undefined;
@@ -77,10 +80,14 @@ function askLines(block: Block<"ask">): string[] {
 const STATUS_MARK: Partial<Record<string, string>> = {
   connected: "✓",
   saved: "✓",
+  finished: "✓",
   accepted: "✓",
   declined: "✕",
   dismissed: "✕",
   missed: "✕",
+  failed: "✕",
+  cancelled: "✕",
+  expired: "✕",
   archived: "✕",
   deleted: "✕",
 };
@@ -125,7 +132,7 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
             .join("\n"),
         ],
   tool_question: (block) => [
-    `**${oneLine(block.question.source)}** ${closedText(block.question.message, block.status === "expired")} ${STATUS_MARK[block.status] ?? ""}`,
+    `**${oneLine(block.question.source)}** ${oneLine(block.question.message)} ${STATUS_MARK[block.status] ?? ""}`,
   ],
   card: (block) => [
     block.lines.map((line) => `✓ **${oneLine(line.k)}** → ${oneLine(line.v)}`).join("\n"),
@@ -139,7 +146,11 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
   chart: (block) => [titled("📊", block.name)],
   skill_draft: (block) => [titled("📋", block.name, block.status), block.goal],
   routine_event: (block) => [`${titled("↻", block.name)} ${ROUTINE_CHANGE_MARK[block.change]}`],
-  call_request: (block) => [`📞 ${oneLine(block.reason)} ${STATUS_MARK[block.status] ?? ""}`],
+  // An answered call opens with the bot's spoken first sentence, as the call card shows it.
+  call_request: (block) => [
+    `📞 ${oneLine(block.reason)} ${STATUS_MARK[block.status] ?? ""}`,
+    block.status === "answered" ? block.opening : "",
+  ],
   voice_call: (block) => [
     block.durationSeconds === undefined
       ? ""
@@ -149,7 +160,7 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
   app_connect: (block) => [titled("🔌", block.name, block.status)],
   connect: (block) => [titled("🔌", block.name, block.status)],
   child_bot: (block) => [`@${oneLine(block.name)} ${STATUS_MARK[block.status] ?? ""}`],
-  cloud_agent: (block) => [titled("💻", block.title), block.prUrl ?? block.url],
+  cloud_agent: (block) => [titled("💻", block.title, block.status), block.prUrl ?? block.url],
   feedback_receipt: (block) => [`✓ ${block.description}`],
   meta: (block) => [`_${oneLine(block.text)}_`],
   // Listed after the message's text, as before.
@@ -167,10 +178,13 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
 };
 
 function blockMarkdown<K extends MessageBlock["kind"]>(block: Block<K>): string {
-  return (BLOCK_MARKDOWN[block.kind] as (block: Block<K>) => string[])(block)
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .join("\n\n");
+  return (
+    (BLOCK_MARKDOWN[block.kind] as (block: Block<K>) => string[])(block)
+      // Keeps a block's leading indentation, which can be Markdown (an indented code block).
+      .map((part) => part.replace(/^(\s*\n)+/, "").trimEnd())
+      .filter(Boolean)
+      .join("\n\n")
+  );
 }
 
 /**

@@ -122,7 +122,7 @@ describe("chat export", () => {
         answer: "sk-123",
       },
     ]);
-    expect(markdown).toBe("🔒 Paste your API key");
+    expect(markdown).toBe("🔒 Paste your API key ✓");
   });
 
   it("names the file after the chat in any script", () => {
