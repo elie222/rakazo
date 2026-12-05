@@ -34,8 +34,9 @@ export async function createBotInSpace(
     notifyOnFinish: true,
   });
   shell.closeDialog();
-  if (shell.navigationRevision.current !== revision) return;
   if (spaceId) {
+    // Moving on while the request ran keeps the user where they went, out of the other space.
+    if (shell.navigationRevision.current !== revision) return;
     pendingFocusBotId = bot.id;
     shell.openSpaceChat(spaceId, `/app/${bot.id}`);
     return;
