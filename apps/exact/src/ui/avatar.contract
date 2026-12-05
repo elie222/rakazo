@@ -16,6 +16,7 @@ component Avatar
           text initial font-weight=600 font-size=(size * 0.4) color="foreground"
       else
         box width=size height=size overflow="hidden" border-radius=(avatar.offset > 0 ? size * 0.23 : 0)
+          background-color=(avatar.offset > 0 ? "sidebar" : "transparent")
           svg width=size height=size viewBox=avatar.frame
             g transform=`translate(0 ${avatar.offset})`
               path d=avatar.path fill=avatar.color stroke=(avatar.offset > 0 ? "none" : "glass-stroke") stroke-width=2
