@@ -315,6 +315,17 @@ export function attachHostBar(
   if (!root || !windowTarget || !parentTarget || parentTarget === windowTarget) {
     return { setZoomable() {}, setPressed() {}, detach() {} };
   }
+  // The page's buttons wait out of sight until the app says where they go, so its own box on
+  // the right never shows for a moment before the app's bar or column. An app that never says,
+  // from before the bar, gets the box after a short wait. Only their look waits: the screen
+  // takes every key and pointer from the start.
+  root.setAttribute("data-host-bar-pending", "");
+  let waitTimer = setTimeout(settle, HOST_BAR_WAIT_MS);
+  function settle() {
+    clearTimeout(waitTimer);
+    waitTimer = null;
+    root.removeAttribute("data-host-bar-pending");
+  }
   const px = (value) => `${value}px`;
   const size = (value) => (Number.isFinite(value) ? Math.max(0, value) : 0);
   const finite = (value) => (Number.isFinite(value) ? value : 0);
@@ -459,6 +470,7 @@ export function attachHostBar(
     mark("data-host-bar-desktop", bar?.desktop);
     mark("data-host-bar-hidden", bar?.hidden);
     fitBar();
+    settle();
   };
   windowTarget.addEventListener("message", onMessage);
   windowTarget.addEventListener("resize", fitBar);
@@ -497,6 +509,7 @@ export function attachHostBar(
       reportMoved();
     },
     detach() {
+      settle();
       windowTarget.removeEventListener("message", onMessage);
       windowTarget.removeEventListener("resize", fitBar);
       windowTarget.visualViewport?.removeEventListener?.("resize", fitBar);
@@ -518,6 +531,8 @@ const HOST_BAR_MOVABLE = ["scroll", "help", "fit", "touch"];
  * foot up: Zoom in, Fit, Zoom out and Keys come first in it, then a touchscreen's own buttons.
  */
 const COLUMN_MOVABLE = ["help", "touch", "scroll", "keys", "zoom-out", "fit", "zoom-in"];
+/** How long the page's buttons wait for the app to say where they go, from an app before the bar. */
+const HOST_BAR_WAIT_MS = 1500;
 /** One button of the screen's row in the app's bar, with its gap, in CSS px. */
 const HOST_BAR_BUTTON_PX = 30;
 

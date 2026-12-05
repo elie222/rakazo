@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { Bot, ComputerReleaseReason, ComputerStatus, TaughtSkill } from "@rakazo/contracts";
 import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
 import { computerLabel } from "@rakazo/i18n/computer-usage";
@@ -62,6 +63,8 @@ function useLandscape() {
 }
 
 const NOTHING_MOVED: MovedScreenButtons = { buttons: [], pressed: [], columns: 1 };
+// How long control waits for a screen page to say whether it lays itself out for the bar.
+const BAR_DECIDE_WAIT_MS = 1500;
 
 /** The screen page's buttons named in `value`, known ones only, in the order they move. */
 const screenButtons = (value: unknown): ScreenButton[] =>
@@ -212,6 +215,16 @@ export function ComputerOverlay({
   // itself out for it too; until then a mouse keeps the floating bar.
   const [columnSupported, setColumnSupported] = useState(false);
   const supportHeard = useRef<{ column: boolean } | null>(null);
+  // Until a page says it supports the bar or finishes loading, neither the bar nor the floating
+  // one shows, so the floating one never flashes before the bar. Without a page to wait for, or
+  // after a short wait for one that does not load, the floating one shows, so Exit control is
+  // always there. Each screen address waits anew, as taking control loads a new page.
+  const screenUrlRef = useRef(embeddedScreenUrl);
+  screenUrlRef.current = embeddedScreenUrl;
+  const [decidedUrl, setDecidedUrl] = useState<string | null | undefined>(undefined);
+  const barDecided = decidedUrl === (embeddedScreenUrl ?? null);
+  const setBarDecided = useCallback(() => setDecidedUrl(screenUrlRef.current ?? null), []);
+  useTimeout(setBarDecided, barDecided ? null : BAR_DECIDE_WAIT_MS, embeddedScreenUrl);
   // Zoom in and out sit in the bar's More. The page says when it cannot zoom, as in direct touch.
   const [zoomable, setZoomable] = useState(true);
   // So do the page's own buttons its bar has no room for, as the page says. A page says which
@@ -235,6 +248,10 @@ export function ComputerOverlay({
       setBarSupported(true);
       setColumnSupported(column);
       setMoved(NOTHING_MOVED);
+      setBarDecided();
+      // A new page keeps its buttons out of sight until it hears where they go. With the bar or
+      // column already up, as on a reconnect, it hears now rather than after the page loads.
+      if (inControl && (touch || column) && stripSpace.current) tellScreenAboutStrip();
     }
     if (typeof data?.rakazoHostBarZoomable === "boolean") setZoomable(data.rakazoHostBarZoomable);
     if (data?.rakazoHostBarMoved && typeof data.rakazoHostBarMoved === "object") {
@@ -256,10 +273,17 @@ export function ComputerOverlay({
     setBarSupported(supportHeard.current !== null);
     setColumnSupported(supportHeard.current?.column ?? false);
     supportHeard.current = null;
+    setBarDecided();
   }, []);
   // With a mouse the same controls are a dark column on the right, beside the screen, which a
   // desktop window has room for without making the screen any smaller.
   const strip = inControl && barSupported && (touch || columnSupported);
+  // Once the floating bar shows in control, it stays through new screen addresses (a reconnect,
+  // or the control page after the view-only one), so an older page's Exit and Hide never blink.
+  const floatingHeld = useRef(false);
+  const floating =
+    inControl && !strip && (barDecided || !embeddedScreenUrl || floatingHeld.current);
+  floatingHeld.current = floating;
   const landscape = useLandscape();
   const stripSide = !touch || landscape ? "right" : "top";
   const stripSpace = useRef<ControlStripSpace | null>(null);
@@ -455,6 +479,13 @@ export function ComputerOverlay({
                       : () => {
                           onScreenLoaded();
                           if (strip) tellScreenAboutStrip();
+                          // Teaching keeps the window with no bar: the page's buttons need not wait.
+                          else if (hasControl && !inControl) {
+                            frameRef.current?.contentWindow?.postMessage(
+                              { rakazoHostBar: { left: 0, right: 0, height: 0 } },
+                              "*",
+                            );
+                          }
                           if (takesKeyboard(frame.url)) focusScreen();
                           hostClipboard.current?.pageLoaded();
                         }
@@ -520,7 +551,7 @@ export function ComputerOverlay({
               moreRows={moreRows}
               onSpace={onStripSpace}
             />
-          ) : inControl ? (
+          ) : floating ? (
             <ComputerControlBar
               touch={touch}
               takeoverRequested={Boolean(computer?.takeoverRequested)}

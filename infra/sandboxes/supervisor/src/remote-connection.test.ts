@@ -546,6 +546,66 @@ describe("attachHostBar", () => {
     );
   });
 
+  describe("the page's buttons before the app says where they go", () => {
+    const pending = (attributes: Map<string, string>) => attributes.has("data-host-bar-pending");
+
+    it("keeps them out of sight until the column arrives, then shows them in it at once", () => {
+      const { attributes, send } = barFixture();
+      expect(pending(attributes)).toBe(true);
+      send({ rakazoHostBar: { side: "right", width: 48, top: 88, bottom: 48, desktop: true } });
+      expect(attributes.get("data-host-bar")).toBe("right");
+      expect(attributes.has("data-host-bar-desktop")).toBe(true);
+      expect(pending(attributes)).toBe(false);
+    });
+
+    it("shows them as the page's own box when the app says there is no bar", () => {
+      const { attributes, send } = barFixture();
+      send({ rakazoHostBar: { left: 0, right: 0, height: 0 } });
+      expect(attributes.has("data-host-bar")).toBe(false);
+      expect(pending(attributes)).toBe(false);
+    });
+
+    it("shows them after a short wait in an app that never says", () => {
+      vi.useFakeTimers();
+      try {
+        const { attributes } = barFixture();
+        vi.advanceTimersByTime(1499);
+        expect(pending(attributes)).toBe(true);
+        vi.advanceTimersByTime(1);
+        expect(pending(attributes)).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("waits for nothing in a page that is not in a frame", () => {
+      const attributes = new Map<string, string>();
+      const own = { addEventListener: vi.fn(), removeEventListener: vi.fn() } as never;
+      attachHostBar(
+        { setAttribute: (name: string, value: string) => attributes.set(name, value) },
+        { windowTarget: own, parentTarget: own },
+      );
+      expect(pending(attributes)).toBe(false);
+    });
+
+    it("hides them in the embed only by look, so they still measure and the screen takes input", () => {
+      const embed = readFileSync(
+        path.resolve(import.meta.dirname, "../../computer/embed.html"),
+        "utf8",
+      );
+      expect(embed).toMatch(
+        /html\[data-host-bar-pending\] #remote-dock \{\s*visibility: hidden;\s*\}/,
+      );
+      expect(embed).not.toMatch(/data-host-bar-pending\][^{]*#(stage|screen)\b/);
+    });
+
+    it("lets them show when it is taken down", () => {
+      const { attributes, stop } = barFixture();
+      stop();
+      expect(pending(attributes)).toBe(false);
+    });
+  });
+
   describe("a mouse on a touchscreen laptop", () => {
     const told = (parent: { postMessage: { mock: { calls: unknown[][] } } }) =>
       parent.postMessage.mock.calls.filter(

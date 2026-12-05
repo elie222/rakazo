@@ -342,6 +342,7 @@ describe("the thin top bar on a phone", () => {
   it("keeps the floating bar for a screen page that never says it supports the bar", async () => {
     await render("running", vi.fn(), { hasControl: true, screen: true });
     expect(strip()).toBeNull();
+    await act(async () => frame()?.dispatchEvent(new Event("load")));
     expect(button("Hide controls")).toBeDefined();
     // Only the screen's own frame can say so.
     await screenSupportsBar(window);
@@ -623,12 +624,13 @@ describe("the thin top bar on a phone", () => {
         .filter((open) => open !== undefined);
     await act(async () => button("More")?.click());
     expect(posted()).toEqual([true]);
-    // A page that loads while it is open holds them too.
+    // A page that loads while it is open holds them too, from the moment it says it can.
     await screenSupportsBar();
-    await act(async () => frame()?.dispatchEvent(new Event("load")));
     expect(posted()).toEqual([true, true]);
+    await act(async () => frame()?.dispatchEvent(new Event("load")));
+    expect(posted()).toEqual([true, true, true]);
     await act(async () => button("More")?.click());
-    expect(posted()).toEqual([true, true, false]);
+    expect(posted()).toEqual([true, true, true, false]);
   });
 
   it("gives the room back when teaching replaces the bar on the same screen", async () => {
@@ -769,9 +771,68 @@ describe("the column on the right with a mouse", () => {
   it("keeps the floating bar for a screen page that never says it supports the bar", async () => {
     await render("running", vi.fn(), { hasControl: true, screen: true });
     expect(strip()).toBeNull();
+    await act(async () => frame()?.dispatchEvent(new Event("load")));
     expect(container.querySelector('[data-testid="computer-control-bar"]')).not.toBeNull();
     await act(async () => button("Hide controls")?.click());
     expect(button("Show controls")).toBeDefined();
+  });
+
+  it("keeps an older page's floating bar, hidden as it was, through a new screen address", async () => {
+    await render("running", vi.fn(), { hasControl: true, screen: true });
+    await act(async () => frame()?.dispatchEvent(new Event("load")));
+    await act(async () => button("Hide controls")?.click());
+    // A reconnect, or the control page after the view-only one, loads a new address.
+    await render("running", vi.fn(), {
+      hasControl: true,
+      screen: true,
+      screenUrl: "https://screen.example.test/embed.html?reconnect=1",
+    });
+    expect(container.querySelector("iframe")?.getAttribute("src")).toContain("reconnect=1");
+    // Hidden as before: a remounted bar would show itself in full again.
+    expect(button("Show controls")).toBeDefined();
+  });
+
+  it("tells a page that loads during teaching that there is no bar, and a watched page nothing", async () => {
+    await render("running", vi.fn(), { hasControl: true, screen: true, recording: true });
+    const post = vi.spyOn(frame()?.contentWindow as Window, "postMessage");
+    await act(async () => frame()?.dispatchEvent(new Event("load")));
+    expect(barMessages(post)).toEqual([{ left: 0, right: 0, height: 0 }]);
+    await render("running", vi.fn(), { screen: true });
+    // The same frame stays, and so does its spy.
+    post.mockClear();
+    await act(async () => frame()?.dispatchEvent(new Event("load")));
+    expect(barMessages(post)).toEqual([]);
+  });
+
+  it("shows no floating bar while a new page has not yet said, and the column once it does", async () => {
+    await render("running", vi.fn(), { hasControl: true, screen: true });
+    expect(container.querySelector('[data-testid="computer-control-bar"]')).toBeNull();
+    expect(strip()).toBeNull();
+    await say(SUPPORTS_COLUMN);
+    expect(strip()).not.toBeNull();
+    expect(container.querySelector('[data-testid="computer-control-bar"]')).toBeNull();
+  });
+
+  it("shows the floating bar after a short wait for a page that neither says nor loads", async () => {
+    vi.useFakeTimers();
+    try {
+      await render("running", vi.fn(), { hasControl: true, screen: true });
+      await act(async () => vi.advanceTimersByTime(1499));
+      expect(container.querySelector('[data-testid="computer-control-bar"]')).toBeNull();
+      await act(async () => vi.advanceTimersByTime(1));
+      expect(container.querySelector('[data-testid="computer-control-bar"]')).not.toBeNull();
+      expect(button("Exit control")).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tells a page that loads under the column where its buttons go before it finishes loading", async () => {
+    await inControl();
+    const post = vi.spyOn(frame()?.contentWindow as Window, "postMessage");
+    // A reconnect loads a new page under the column that is already up.
+    await say(SUPPORTS_COLUMN);
+    expect(barMessages(post).at(-1)).toMatchObject({ side: "right", desktop: true });
   });
 
   it("keeps the floating bar for an older page, which supports only a phone's bar", async () => {
@@ -1105,15 +1166,14 @@ describe("a touchscreen laptop the browser takes for a phone", () => {
     inColumn();
   });
 
-  it("keeps nothing on the device, so the next load starts from the browser's guess", async () => {
+  it("keeps the mouse for this tab only, so a new tab starts from the browser's guess", async () => {
     await inControl();
-    const setItem = vi.spyOn(Storage.prototype, "setItem");
-    const kept = [localStorage.length, sessionStorage.length];
+    const kept = localStorage.length;
     await point("mouse");
     await say({ rakazoPointerMouse: true });
     inColumn();
-    expect(setItem).not.toHaveBeenCalled();
-    expect([localStorage.length, sessionStorage.length]).toEqual(kept);
+    expect(localStorage.length).toBe(kept);
+    expect(sessionStorage.getItem("rakazo.pointerMouse")).toBe("1");
   });
 
   it("gives the screen the keyboard when a mouse moves while in control", async () => {
@@ -1179,6 +1239,7 @@ it("keeps the shared sign-in notice while the bar is open", async () => {
 it("returns focus to the screen after a bar action", async () => {
   await render("running", vi.fn(), { hasControl: true, screen: true });
   const frame = container.querySelector("iframe");
+  await act(async () => frame?.dispatchEvent(new Event("load")));
   const post = vi.spyOn(frame?.contentWindow as Window, "postMessage");
   await act(async () => button("Hide controls")?.click());
   expect(document.activeElement).toBe(frame);
@@ -1233,6 +1294,8 @@ describe("a screen in control taking the keyboard as it loads", () => {
 
   it("leaves the keyboard on this view's own controls", async () => {
     await render("running", vi.fn(), { hasControl: true, screen: true });
+    // An older page that loaded without saying shows the floating bar.
+    await act(async () => container.querySelector("iframe")?.dispatchEvent(new Event("load")));
     button("Hide controls")?.focus();
     const { focused } = await loadScreen();
     expect(document.activeElement).toBe(button("Hide controls"));

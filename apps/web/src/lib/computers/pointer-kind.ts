@@ -4,9 +4,10 @@ import { useSyncExternalStore } from "react";
  * Whether the computer's screen is used by touch. The browser guesses from its device: a
  * touchscreen laptop can say it has only a coarse pointer though a touchpad or mouse is in use.
  * The first mouse or touchpad move with no button held on this page, or the end of its first
- * press, here or over the screen as its page says, settles it as a mouse until the page loads
- * again; a finger or a pen after it changes nothing. A press is never watched, so the layout never
- * moves under a press that is still held. Nothing is kept, so the next load starts from the
+ * press, here or over the screen as its page says, settles it as a mouse for the rest of this
+ * browser tab's session, through reloads, so a reload does not show the phone's layout first; a
+ * finger or a pen after it changes nothing. A press is never watched, so the layout never moves
+ * under a press that is still held. Only the tab keeps it: a new tab or window starts from the
  * browser's guess, as when a mouse was unplugged or the touchscreen turned off.
  */
 
@@ -14,7 +15,26 @@ const COARSE_QUERY = "(pointer: coarse)";
 const POINTER_TYPES = ["pointermove", "pointerup"] as const;
 const WATCH = { capture: true, passive: true } as const;
 
-let mouseSeen = false;
+const MOUSE_SEEN_KEY = "rakazo.pointerMouse";
+
+function tabSession(): Storage | null {
+  try {
+    return typeof window === "undefined" ? null : window.sessionStorage;
+  } catch {
+    // Storage the browser refuses, as in some private windows, only means the guess comes first.
+    return null;
+  }
+}
+
+function readMouseSeen(): boolean {
+  try {
+    return tabSession()?.getItem(MOUSE_SEEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+let mouseSeen = readMouseSeen();
 let watched: Window | null = null;
 let pressEnded: ReturnType<typeof setTimeout> | null = null;
 const changes = new Set<() => void>();
@@ -48,6 +68,11 @@ function unwatch() {
 export function noteMousePointer(): void {
   if (mouseSeen) return;
   mouseSeen = true;
+  try {
+    tabSession()?.setItem(MOUSE_SEEN_KEY, "1");
+  } catch {
+    // Kept for this page's life only.
+  }
   unwatch();
   for (const change of [...changes]) change();
 }
@@ -103,10 +128,11 @@ export function usePhoneDevice(): boolean {
   return useSyncExternalStore(subscribe, readPhoneDevice, () => false);
 }
 
-/** As on a new page load: no mouse seen yet. */
-export function resetPointerKindForTests(): void {
+/** As on a new page load in a new tab, or with `keepTab` in the same tab: no mouse seen yet. */
+export function resetPointerKindForTests({ keepTab = false }: { keepTab?: boolean } = {}): void {
   unwatch();
-  mouseSeen = false;
+  if (!keepTab) tabSession()?.removeItem(MOUSE_SEEN_KEY);
+  mouseSeen = readMouseSeen();
   watch();
   for (const change of [...changes]) change();
 }

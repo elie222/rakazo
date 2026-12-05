@@ -82,6 +82,11 @@
       #remote-dock [hidden] {
         display: none !important;
       }
+      /* Until the app says where they go, the buttons wait out of sight, laid out so they measure
+         as they will be. The screen under them takes input from the start. */
+      html[data-host-bar-pending] #remote-dock {
+        visibility: hidden;
+      }
       /* Portrait: a bar at the bottom, in the letterbox below the desktop when it fits. */
       #dock-layout {
         box-sizing: border-box;

@@ -164,17 +164,40 @@ it("only watches, so the mouse's own events go on as they were", async () => {
   expect(shown()).toBe("false");
 });
 
-it("keeps nothing, so the next page load starts from the browser's guess again", async () => {
-  const setItem = vi.spyOn(Storage.prototype, "setItem");
+it("keeps the mouse through a reload in the same tab, so the phone's layout never shows first", async () => {
   await point("mouse");
-  expect(setItem).not.toHaveBeenCalled();
   expect(localStorage.length).toBe(0);
-  expect(sessionStorage.length).toBe(0);
-  // A new page load is a fresh module: the same as a reset.
-  resetPointerKindForTests();
-  await act(async () => {
-    for (const listener of [...mediaListeners]) listener();
+  // A reload in the same tab is a fresh module with the tab's session.
+  await act(async () => resetPointerKindForTests({ keepTab: true }));
+  expect(shown()).toBe("false");
+  expect(readTouchLayout()).toBe(false);
+});
+
+it("reads the tab's mouse as the page loads again, and none in a new tab", async () => {
+  sessionStorage.setItem("rakazo.pointerMouse", "1");
+  vi.resetModules();
+  const reloaded = await import("./pointer-kind");
+  expect(reloaded.readTouchLayout()).toBe(false);
+  sessionStorage.clear();
+  vi.resetModules();
+  const newTab = await import("./pointer-kind");
+  expect(newTab.readTouchLayout()).toBe(true);
+});
+
+it("starts a new tab from the browser's guess again", async () => {
+  await point("mouse");
+  // A new tab is a fresh module with an empty session.
+  await act(async () => resetPointerKindForTests());
+  expect(shown()).toBe("true");
+});
+
+it("still works when the browser refuses the tab's storage", async () => {
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("refused");
   });
+  await point("mouse");
+  expect(shown()).toBe("false");
+  await act(async () => resetPointerKindForTests({ keepTab: true }));
   expect(shown()).toBe("true");
 });
 
