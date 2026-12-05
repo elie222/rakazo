@@ -61,6 +61,11 @@ html {
   scroll-behavior: smooth;
 }
 
+::selection {
+  background: var(--blue);
+  color: #fff;
+}
+
 body {
   margin: 0;
   min-width: 320px;
