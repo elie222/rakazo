@@ -7,9 +7,17 @@ Description: Send physical keys with their characters
  on its US key with the Shift the person holds, any other character of a
  letter or digit key on that key in group 1, ASCII punctuation by keysym.
  So Ctrl+C is Ctrl+C whatever language the client's keyboard is set to.
- Modifiers, typing and keys that are not safe (empty in the starting keymap,
- changed since or taken by add_keysym; X11VNC_PHYSICAL_KEYS_SNAPSHOT names an
- xmodmap -pke snapshot of it) go by keysym as before. A held key's repeats
+ With always, typing goes by the physical key as well: in group 1 when that
+ gives the character under the live Shift and Lock state, else with the
+ character put into group 2 of that key alone (one-level, or ALPHABETIC with
+ both cases) and the group locked to 2 for that one press, inside a server
+ grab. A character that group 1 of a key of the starting keymap has goes by
+ keysym. No fill while X11VNC_KEYMAP_LOCK is held by someone else. Every key
+ event x11vnc sends for a client locks group 1 (or 2) first, and the keysym
+ lookup skips the second groups x11vnc filled. Modifiers, other typing and
+ keys that are not safe (empty in the starting keymap, changed since or taken
+ by add_keysym; X11VNC_PHYSICAL_KEYS_SNAPSHOT names an xmodmap -pke snapshot
+ of it) go by keysym as before. A held key's repeats
  and its release go the way it went down, recorded per client, even if a
  Control pressed or let go meanwhile would choose another. The chord test
  reads the X server's live modifier state. The XT code to keycode table is
@@ -20,10 +28,18 @@ Forwarded: no
 Last-Update: 2026-12-05
 ---
 diff --git a/src/keyboard.c b/src/keyboard.c
-index 789ee11..0583f7e 100644
+index 789ee11..79cc234 100644
 --- a/src/keyboard.c
 +++ b/src/keyboard.c
-@@ -74,6 +74,7 @@ void get_allowed_input(rfbClientPtr client, allowed_input_t *input);
+@@ -49,6 +49,7 @@ so, delete this exception statement from your version.
+ #include "macosx.h"
+ #include "screen.h"
+ #include "xi2_devices.h"
++#include <sys/file.h>
+ 
+ 
+ void get_keystate(int *keystate);
+@@ -74,6 +75,7 @@ void get_allowed_input(rfbClientPtr client, allowed_input_t *input);
  double typing_rate(double time_window, int *repeating);
  int skip_cr_when_scaling(char *mode);
  void keyboard(rfbBool down, rfbKeySym keysym, rfbClientPtr client);
@@ -31,7 +47,109 @@ index 789ee11..0583f7e 100644
  
  
  static void delete_keycode(KeyCode kc, int bequiet);
-@@ -3271,6 +3272,717 @@ int skip_cr_when_scaling(char *mode) {
+@@ -1178,6 +1180,15 @@ void switch_to_xkb_if_better(void) {}
+ 
+ #else
+ 
++/*
++ * Keys whose second group x11vnc filled with one character for a physical
++ * key press (X11VNC_PHYSICAL_KEYS=always), and that character.  See
++ * physkeys_fill().
++ */
++static unsigned char physkeys_filled[256];
++static KeySym physkeys_fill_sym[256];
++static void physkeys_xtest(int dev_id, KeyCode kc, Bool down);
++
+ void switch_to_xkb_if_better(void) {
+ 	KeySym keysym, *keymap;
+ 	int miss_noxkb[256], miss_xkb[256], missing_noxkb = 0, missing_xkb = 0;
+@@ -1885,6 +1896,14 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+ 			if (added_keycode_stale(kc, keysym)) {
+ 				continue;
+ 			}
++			/*
++			 * A second group we filled is for one physical
++			 * press; pressing the key without its group would
++			 * give the first group's character.
++			 */
++			if (grp > 0 && physkeys_filled[kc]) {
++				continue;
++			}
+ 			/* got a keysym match */
+ 			state = xkbstate[kc][grp][lvl];
+ 
+@@ -2500,8 +2519,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+ 				    "inadvertent Multi_key from Shift "
+ 				    "(doing %03d up now)\n", shift_is_down);
+ 			}
+-			XTestFakeKeyEvent_wr(dpy, cd->kbd_id, shift_is_down, False,
+-			    CurrentTime);
++			physkeys_xtest(cd->kbd_id, shift_is_down, False);
+ 		} else {
+ 			involves_multi_key = 0;
+ 		}
+@@ -2512,7 +2530,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+ 			if (sentmods[i] == 0) continue;
+ 			dn = (Bool) needmods[i];
+ 			if (dn) continue;
+-			XTestFakeKeyEvent_wr(dpy, cd->kbd_id, sentmods[i], dn, CurrentTime);
++			physkeys_xtest(cd->kbd_id, sentmods[i], dn);
+ 		}
+ 		for (j=0; j<8; j++) {
+ 			/* next, do the Mod downs */
+@@ -2520,7 +2538,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+ 			if (sentmods[i] == 0) continue;
+ 			dn = (Bool) needmods[i];
+ 			if (!dn) continue;
+-			XTestFakeKeyEvent_wr(dpy, cd->kbd_id, sentmods[i], dn, CurrentTime);
++			physkeys_xtest(cd->kbd_id, sentmods[i], dn);
+ 		}
+ 
+ 		if (involves_multi_key) {
+@@ -2532,14 +2550,13 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+ 				    "inadvertent Multi_key from Shift "
+ 				    "(doing %03d down now)\n", shift_is_down);
+ 			}
+-			XTestFakeKeyEvent_wr(dpy, cd->kbd_id, shift_is_down, True,
+-			    CurrentTime);
++			physkeys_xtest(cd->kbd_id, shift_is_down, True);
+ 		}
+ 
+ 		/*
+ 		 * With the above modifier work done, send the actual keycode:
+ 		 */
+-		XTestFakeKeyEvent_wr(dpy, cd->kbd_id, Kc_f, (Bool) down, CurrentTime);
++		physkeys_xtest(cd->kbd_id, Kc_f, (Bool) down);
+ 
+ 		/*
+ 		 * Now undo the modifier work:
+@@ -2550,8 +2567,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+ 			if (sentmods[i] == 0) continue;
+ 			dn = (Bool) needmods[i];
+ 			if (!dn) continue;
+-			XTestFakeKeyEvent_wr(dpy, cd->kbd_id, sentmods[i], !dn,
+-			    CurrentTime);
++			physkeys_xtest(cd->kbd_id, sentmods[i], !dn);
+ 		}
+ 		for (j=7; j>=0; j--) {
+ 			/* finally reverse the Mod ups we did */
+@@ -2559,13 +2575,12 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+ 			if (sentmods[i] == 0) continue;
+ 			dn = (Bool) needmods[i];
+ 			if (dn) continue;
+-			XTestFakeKeyEvent_wr(dpy, cd->kbd_id, sentmods[i], !dn,
+-			    CurrentTime);
++			physkeys_xtest(cd->kbd_id, sentmods[i], !dn);
+ 		}
+ 
+ 	} else { /* for up case, hopefully just need to pop it up: */
+ 
+-               XTestFakeKeyEvent_wr(dpy, cd->kbd_id, Kc_f, (Bool) down, CurrentTime);
++               physkeys_xtest(cd->kbd_id, Kc_f, (Bool) down);
+ 	}
+ 	X_UNLOCK;
+ }
+@@ -3271,6 +3286,1021 @@ int skip_cr_when_scaling(char *mode) {
  	}
  }
  
@@ -44,12 +162,21 @@ index 789ee11..0583f7e 100644
 + * the client's keyboard is set to.  Unset or off is stock: the event is
 + * never confirmed.
 + *
++ * With always, typing goes by the physical key too: in group 1 when that
++ * gives the character under the live Shift and Lock state, else with the
++ * character put into group 2 of that key alone (physkeys_fill()) and the
++ * group locked to 2 for that one press.  A character found in group 1 of
++ * some key of the starting keymap goes by keysym instead, so that it is
++ * never in two places.
++ *
 + * Only keys that are safe are pressed physically: group 1 is non-empty in
 + * the starting keymap (X11VNC_PHYSICAL_KEYS_SNAPSHOT, an "xmodmap -pke"
 + * snapshot, or the live keymap at startup), it is unchanged since, and
 + * add_keysym() has not taken the key.  Modifiers always go by keysym.
 + * Everything else, and every key event without a physical key, goes the
-+ * stock way.
++ * stock way, in group 1: while physical keys are on, every key event x11vnc
++ * sends for a client locks the group it needs, inside a server grab, and
++ * leaves group 1 locked (physkeys_lock_press()).
 + */
 +int physkeys_mode = 0;	/* 0 off, 1 chords, 2 always */
 +
@@ -336,6 +463,12 @@ index 789ee11..0583f7e 100644
 +static KeySym physkeys_snap[0x100][2];
 +/* the key of each lower case ASCII letter in the starting keymap */
 +static KeyCode physkeys_us_letter[26];
++/* the server's key types and syms, fetched for each typing press */
++static XkbDescPtr physkeys_xkb = NULL;
++/* X11VNC_KEYMAP_LOCK, the flock shared with whoever else maps keys */
++static int physkeys_lock_fd = -1;
++/* the client's keyboard device, for physkeys_lock_press() */
++static int physkeys_dev_id = -1;
 +
 +static int physkeys_usable(void) {
 +	/* the paths without -xkb use the core map; one client thread at a time */
@@ -470,16 +603,18 @@ index 789ee11..0583f7e 100644
 + * A shortcut: the X server's live state has Control, Alt or Super, and
 + * AltGr (ISO_Level3_Shift or Mode_switch) is not held.  The live state,
 + * not track_mod_state(): a Ctrl released behind our back (xdotool keyup)
-+ * would otherwise turn later typing into shortcuts.  Call with the X lock
-+ * held.
++ * would otherwise turn later typing into shortcuts.  The live modifiers go
++ * to *mods.  Call with the X lock held.
 + */
-+static int physkeys_chord(void) {
++static int physkeys_chord(unsigned int *mods) {
 +	XkbStateRec st;
 +	unsigned int altgr, chord;
 +
++	*mods = 0;
 +	if (XkbGetState(dpy, XkbUseCoreKbd, &st) != Success) {
 +		return 0;
 +	}
++	*mods = st.mods;
 +	altgr = XkbKeysymToModifiers(dpy, XK_ISO_Level3_Shift)
 +	    | XkbKeysymToModifiers(dpy, XK_Mode_switch);
 +	chord = (ControlMask | XkbKeysymToModifiers(dpy, XK_Alt_L)
@@ -491,16 +626,274 @@ index 789ee11..0583f7e 100644
 +}
 +
 +/*
++ * XConvertCase() of Xlib, every script; the macro above it in this file
++ * knows Latin 1 only.
++ */
++static void physkeys_case(KeySym ks, KeySym *lower, KeySym *upper) {
++	(XConvertCase)(ks, lower, upper);
++}
++
++/* fetch the server's key types and syms afresh, call with the X lock held */
++static int physkeys_map(void) {
++	if (physkeys_xkb) {
++		XkbFreeKeyboard(physkeys_xkb, 0, True);
++	}
++	physkeys_xkb = XkbGetMap(dpy, XkbKeyTypesMask | XkbKeySymsMask,
++	    XkbUseCoreKbd);
++	return physkeys_xkb != NULL;
++}
++
++/*
++ * The keysym an application reads from kc in group (0 or 1) with the
++ * modifiers mods, in physkeys_xkb: the level the key's type picks, upper
++ * case when Lock is on and the type leaves it (as Xlib, GTK and Chrome do).
++ */
++static KeySym physkeys_sym(KeyCode kc, int group, unsigned int mods) {
++	unsigned int used = 0;
++	KeySym ks = NoSymbol, lower, upper;
++
++	if (! physkeys_xkb || ! XkbKeycodeInRange(physkeys_xkb, kc)
++	    || XkbKeyNumGroups(physkeys_xkb, kc) == 0) {
++		return NoSymbol;
++	}
++	XkbTranslateKeyCode(physkeys_xkb, kc,
++	    (mods & 0xff) | ((group & 3) << 13), &used, &ks);
++	if (ks != NoSymbol && (mods & ~used & LockMask)) {
++		physkeys_case(ks, &lower, &upper);
++		ks = upper;
++	}
++	return ks;
++}
++
++/* whether group 1 of some key of the starting keymap has keysym */
++static int physkeys_in_layout(KeySym keysym) {
++	XkbDescPtr xkb = physkeys_xkb;
++	KeySym *syms;
++	int kc, lvl, width;
++
++	for (kc = xkb->min_key_code; kc <= xkb->max_key_code && kc < 0x100;
++	    kc++) {
++		if (physkeys_snap[kc][0] == NoSymbol
++		    && physkeys_snap[kc][1] == NoSymbol) {
++			continue;	/* a spare key */
++		}
++		if (XkbKeyNumGroups(xkb, kc) == 0) {
++			continue;
++		}
++		syms = XkbKeySymsPtr(xkb, kc);
++		width = XkbKeyGroupWidth(xkb, kc, XkbGroup1Index);
++		for (lvl = 0; lvl < width; lvl++) {
++			if (syms[lvl] == keysym) {
++				return 1;
++			}
++		}
++	}
++	return 0;
++}
++
++/*
++ * Take X11VNC_KEYMAP_LOCK without waiting: whoever else changes the keymap
++ * (a program typing with xdotool) holds it meanwhile.  1 when taken or
++ * there is no lock.
++ */
++static int physkeys_trylock(void) {
++	char *path = getenv("X11VNC_KEYMAP_LOCK");
++
++	if (! path || ! *path) {
++		return 1;
++	}
++	if (physkeys_lock_fd < 0) {
++		physkeys_lock_fd = open(path, O_RDWR | O_CREAT, 0666);
++		if (physkeys_lock_fd < 0) {
++			rfbLogPerror("physkeys: keymap lock");
++			return 0;
++		}
++		fcntl(physkeys_lock_fd, F_SETFD, FD_CLOEXEC);
++	}
++	return flock(physkeys_lock_fd, LOCK_EX | LOCK_NB) == 0;
++}
++
++static void physkeys_unlock(void) {
++	if (physkeys_lock_fd >= 0) {
++		flock(physkeys_lock_fd, LOCK_UN);
++	}
++}
++
++/* the key type called name, with levels levels, or -1 */
++static int physkeys_type(const char *name, int levels) {
++	XkbClientMapPtr map = physkeys_xkb->map;
++	Atom atom = XInternAtom(dpy, name, True);
++	int i;
++
++	for (i = 0; atom != None && map && i < map->num_types; i++) {
++		if (map->types[i].name == atom) {
++			return map->types[i].num_levels == levels ? i : -1;
++		}
++	}
++	return -1;
++}
++
++/*
++ * Make group 2 of kc hold ks at level (0 or 1, the level the live Shift
++ * and Lock pick for a cased character, else 0), for one physical press.
++ * The key gets a second group with a one-level type for a caseless
++ * character (Hebrew), or ALPHABETIC with both cases for a cased one, so
++ * Lock and Shift give the exact character.  1 when group 2 holds ks at
++ * level, 0 when the fill was skipped: the character is in group 1 of some
++ * key, the key has a second group that is not ours, it has actions, or
++ * the keymap lock is busy.  Call with the X lock held, after
++ * physkeys_map().
++ */
++static int physkeys_fill(KeyCode kc, KeySym ks, int level) {
++	XkbDescPtr xkb = physkeys_xkb;
++	XkbMapChangesRec changes;
++	KeySym lower, upper, partner, *syms;
++	int types[XkbNumKbdGroups], groups, width, cased, i;
++
++	if (physkeys_in_layout(ks)) {
++		if (debug_keyboard) {
++			rfbLog("physkeys: 0x%lx is in group 1 of a key, by "
++			    "keysym\n", ks);
++		}
++		return 0;
++	}
++	physkeys_case(ks, &lower, &upper);
++	cased = lower != upper;
++	partner = ks == lower ? upper : lower;
++	groups = XkbKeyNumGroups(xkb, kc);
++	if (groups == 2) {
++		/* a fill to use again, checked against the server */
++		width = XkbKeyGroupsWidth(xkb, kc);
++		syms = XkbKeySymsPtr(xkb, kc);
++		if (level < width && syms[width + level] == ks && (! cased
++		    || (width > 1 && syms[width + (1 - level)] == partner))) {
++			return 1;
++		}
++	}
++	if (groups < 1 || groups > 2 || (groups == 2 && ! physkeys_filled[kc])) {
++		if (debug_keyboard) {
++			rfbLog("physkeys: keycode %d has %d groups, not filled\n",
++			    (int) kc, groups);
++		}
++		return 0;
++	}
++	if (! physkeys_trylock()) {
++		if (debug_keyboard) {
++			rfbLog("physkeys: keymap lock busy, keycode %d not "
++			    "filled\n", (int) kc);
++		}
++		return 0;
++	}
++	/* the reply holds nothing for a key without actions */
++	XkbGetKeyActions(dpy, kc, 1, xkb);
++	if (! xkb->server) {
++		XkbAllocServerMap(xkb, XkbKeyActionsMask, 0);
++	}
++	XkbGetNames(dpy, XkbKeyTypeNamesMask, xkb);
++	types[XkbGroup1Index] = XkbKeyKeyTypeIndex(xkb, kc, XkbGroup1Index);
++	types[XkbGroup2Index] = cased ? physkeys_type("ALPHABETIC", 2)
++	    : physkeys_type("ONE_LEVEL", 1);
++	if (types[XkbGroup2Index] < 0 || (cased ? level > 1 : level != 0)
++	    || ! xkb->server || XkbKeyHasActions(xkb, kc)) {
++		if (debug_keyboard) {
++			rfbLog("physkeys: keycode %d not filled: cased %d "
++			    "0x%lx/0x%lx type %d of %d, actions %d\n", (int) kc,
++			    cased, lower, upper, types[XkbGroup2Index],
++			    xkb->map->num_types, xkb->server
++			    ? (int) XkbKeyHasActions(xkb, kc) : -1);
++		}
++		physkeys_unlock();
++		return 0;
++	}
++	memset(&changes, 0, sizeof(changes));
++	if (XkbChangeTypesOfKey(xkb, kc, 2, XkbGroup2Mask, types, &changes)
++	    != Success) {
++		physkeys_unlock();
++		return 0;
++	}
++	width = XkbKeyGroupsWidth(xkb, kc);
++	syms = XkbKeySymsPtr(xkb, kc);
++	for (i = 0; i < width; i++) {
++		syms[width + i] = NoSymbol;
++	}
++	syms[width + level] = ks;
++	if (cased) {
++		syms[width + 1 - level] = partner;
++	}
++	changes.changed |= XkbKeySymsMask;
++	changes.first_key_sym = kc;
++	changes.num_key_syms = 1;
++	if (debug_keyboard) {
++		rfbLog("physkeys: XkbChangeMap keycode %d group 2 level %d "
++		    "0x%lx\n", (int) kc, level + 1, ks);
++	}
++	XkbChangeMap(dpy, xkb, &changes);
++	XSync(dpy, False);
++	physkeys_filled[kc] = 1;
++	physkeys_fill_sym[kc] = ks;
++	keymap_settle_pending = 1;
++	keymap_settle();
++	physkeys_unlock();
++	return 1;
++}
++
++/*
++ * Plain typing in always mode: group 1 of the key when it gives the
++ * character, by keysym when some other key's group 1 has it, else group 2
++ * of the key filled with it.  Call with the X lock held.
++ */
++static int physkeys_typing(rfbKeySym keysym, KeyCode phys,
++    unsigned int mods, KeyCode *kc) {
++	KeySym lower, upper;
++	int level = 0;
++
++	/* chords mode; a dead key or IME press, which keyboard() drops */
++	if (physkeys_mode != 2 || keysym == NoSymbol || ! physkeys_map()) {
++		if (debug_keyboard) {
++			rfbLog("physkeys: typing 0x%x by keysym (mode %d, map "
++			    "%p)\n", (unsigned int) keysym, physkeys_mode,
++			    (void *) physkeys_xkb);
++		}
++		return PK_KEYSYM;
++	}
++	if (physkeys_sym(phys, 0, mods) == (KeySym) keysym) {
++		*kc = phys;
++		return PK_GROUP1;
++	}
++	physkeys_case((KeySym) keysym, &lower, &upper);
++	if (lower != upper) {
++		/* ALPHABETIC: Shift or Lock, not both, is level 2 */
++		level = ! (mods & ShiftMask) != ! (mods & LockMask);
++	}
++	if (! physkeys_fill(phys, (KeySym) keysym, level)) {
++		return PK_KEYSYM;
++	}
++	if (physkeys_sym(phys, 1, mods) != (KeySym) keysym) {
++		if (debug_keyboard) {
++			rfbLog("physkeys: keycode %d group 2 gives 0x%lx, not "
++			    "0x%lx\n", (int) phys, physkeys_sym(phys, 1, mods),
++			    (unsigned long) keysym);
++		}
++		return PK_KEYSYM;
++	}
++	*kc = phys;
++	return PK_GROUP2;
++}
++
++/*
 + * Which way a key press goes, and the key for a physical one.  Call with
 + * the X lock held.
 + */
 +static int physkeys_path(rfbKeySym keysym, unsigned int qnum, KeyCode *kc) {
 +	KeyCode phys = qnum < 0x100 ? (KeyCode) physkeys_qnum_to_evdev[qnum] : 0;
++	unsigned int mods;
 +
-+	/* no physical key or a spare one, a modifier, or typing */
-+	if (! phys || ! physkeys_safe(phys) || physkeys_modifier(keysym)
-+	    || ! physkeys_chord()) {
++	/* no physical key or a spare one, or a modifier */
++	if (! phys || ! physkeys_safe(phys) || physkeys_modifier(keysym)) {
 +		return PK_KEYSYM;
++	}
++	if (! physkeys_chord(&mods)) {
++		return physkeys_typing(keysym, phys, mods, kc);
 +	}
 +	/* an ASCII letter (AZERTY Ctrl+A): its US key, Shift as held */
 +	if ((keysym >= XK_a && keysym <= XK_z) ||
@@ -527,13 +920,41 @@ index 789ee11..0583f7e 100644
 +	return PK_GROUP1;
 +}
 +
++/*
++ * Send one key event in group (0 or 1).  The group is locked, the key
++ * pressed or released and group 1 locked again inside a server grab, so a
++ * program that reads the group and later locks it back (xdotool) never
++ * sees group 2.  Call with the X lock held.
++ */
++static void physkeys_lock_press(KeyCode kc, int group, Bool down) {
++	if (! physkeys_mode) {
++		XTestFakeKeyEvent_wr(dpy, physkeys_dev_id, kc, down, CurrentTime);
++		return;
++	}
++	XGrabServer(dpy);
++	XkbLockGroup(dpy, XkbUseCoreKbd, (unsigned int) group);
++	XTestFakeKeyEvent_wr(dpy, physkeys_dev_id, kc, down, CurrentTime);
++	if (group != 0) {
++		XkbLockGroup(dpy, XkbUseCoreKbd, 0);
++	}
++	XUngrabServer(dpy);
++	XFlush_wr(dpy);
++}
++
++/* a key event of the keysym way, in group 1; call with the X lock held */
++static void physkeys_xtest(int dev_id, KeyCode kc, Bool down) {
++	physkeys_dev_id = dev_id;
++	physkeys_lock_press(kc, 0, down);
++}
++
 +/* press or release a physical key, call with the X lock held */
 +static void physkeys_press(int dev_id, KeyCode kc, int group, rfbBool down) {
 +	if (debug_keyboard) {
 +		rfbLog("physkeys: keycode %d group %d %s\n", (int) kc, group + 1,
 +		    down ? "down" : "up");
 +	}
-+	XTestFakeKeyEvent_wr(dpy, dev_id, kc, (Bool) down, CurrentTime);
++	physkeys_dev_id = dev_id;
++	physkeys_lock_press(kc, group, (Bool) down);
 +}
 +
 +/* one QEMU extended key event from a client */
@@ -556,6 +977,7 @@ index 789ee11..0583f7e 100644
 +		X_LOCK;
 +		path = physkeys_path(keysym, (unsigned int) slot, &kc);
 +		X_UNLOCK;
++		group = path == PK_GROUP2 ? 1 : 0;
 +	}
 +	if (debug_keyboard) {
 +		rfbLog("physkeys: %s qnum 0x%x keysym 0x%x path %d keycode %d\n",
@@ -749,7 +1171,7 @@ index 789ee11..0583f7e 100644
  /*
   * key event handler.  See the above functions for contortions for
   * running under -modtweak.
-@@ -3611,6 +4323,20 @@ void keyboard(rfbBool down, rfbKeySym keysym, rfbClientPtr client) {
+@@ -3611,6 +4641,20 @@ void keyboard(rfbBool down, rfbKeySym keysym, rfbClientPtr client) {
  		return;
  	}
  

@@ -6,8 +6,8 @@ Run inside a container that has the patched x11vnc, Xvfb, xmodmap, xdotool and p
     python3 check_physical_keys.py --mode off|chords|always [--case NAME ...]
 
 Each case gets a fresh Xvfb and x11vnc, started the way the control x11vnc is
-(-xkb -forever -shared -nopw -rfbport 0 -unixsock, X11VNC_KEYMAP_SETTLE_MS=20
-and an xmodmap -pke snapshot). A small RFB 3.8 client sends plain and QEMU key
+(-xkb -forever -shared -nopw -rfbport 0 -unixsock, X11VNC_KEYMAP_SETTLE_MS=20,
+an xmodmap -pke snapshot and a keymap lock). A small RFB 3.8 client sends plain and QEMU key
 events over the unix socket, and a small X client records each KeyPress:
 (keycode, group, modifiers, keysym in that group). Prints "ok <name>" or
 "not ok <name>: <detail>" and exits non-zero on any failure.
@@ -16,6 +16,7 @@ events over the unix socket, and a small X client records each KeyPress:
 import argparse
 import ctypes
 import ctypes.util
+import fcntl
 import os
 import shutil
 import signal
@@ -54,6 +55,15 @@ XK = {
     "EuroSign": 0x20AC,
     "hebrew_bet": 0xCE1,
     "hebrew_shin": 0xCF9,
+    "Cyrillic_ef": 0x6C6,
+    "Cyrillic_EF": 0x6E6,
+    "space": 0x20,
+    "comma": 0x2C,
+    "F5": 0xFFC2,
+    "Left": 0xFF51,
+    "KP_1": 0xFFB1,
+    "KP_End": 0xFF9C,
+    "Num_Lock": 0xFF7F,
     "Shift_L": 0xFFE1,
     "Shift_R": 0xFFE2,
     "Control_L": 0xFFE3,
@@ -61,7 +71,7 @@ XK = {
     "ISO_Level3_Shift": 0xFE03,
 }
 ShiftMask, LockMask, ControlMask = 1, 2, 4
-Mod1Mask, Mod4Mask, Mod5Mask = 8, 64, 128
+Mod1Mask, Mod2Mask, Mod4Mask, Mod5Mask = 8, 16, 64, 128
 
 
 def is_modifier_keysym(ks):
@@ -140,6 +150,7 @@ X.XkbGetState.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.POINTER(XkbStat
 X.XQueryKeymap.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
 X.XKeysymToKeycode.restype = ctypes.c_ubyte
 X.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+X.XConvertCase.argtypes = [ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_ulong)]
 X.XCloseDisplay.argtypes = [ctypes.c_void_p]
 
 
@@ -157,6 +168,10 @@ class Recorder:
         X.XSync(self.dpy, 0)
         time.sleep(0.2)
         X.XSetInputFocus(self.dpy, self.win, 2, 0)  # RevertToParent, CurrentTime
+        X.XSync(self.dpy, 0)
+        # libX11 asks for key map changes when it first loads its XKB map; until then the server
+        # sends this client no MappingNotify at all, so load it now, as any application has
+        X.XKeysymToKeycode(self.dpy, XK["a"])
         X.XSync(self.dpy, 0)
         self.xkb = None
         self._fetch_map()
@@ -181,12 +196,29 @@ class Recorder:
             X.XkbFreeKeyboard(self.xkb, 0, 1)
         self.xkb = xkb
 
-    def lookup(self, keycode, state):
-        """The keysym of keycode with state (modifiers and group bits) in the recorder's map."""
+    def translate(self, keycode, state):
+        """(keysym, consumed modifiers) of keycode with state (modifiers and group bits)."""
         mods_rtrn = ctypes.c_uint()
         ks = ctypes.c_ulong()
         X.XkbTranslateKeyCode(self.xkb, keycode, state, ctypes.byref(mods_rtrn), ctypes.byref(ks))
-        return ks.value
+        return ks.value, mods_rtrn.value
+
+    def lookup(self, keycode, state):
+        """The keysym of keycode with state (modifiers and group bits) in the recorder's map."""
+        return self.translate(keycode, state)[0]
+
+    def text_sym(self, keycode, group, mods):
+        """The keysym an application types (XLookupString): upper case when Lock is on and unused."""
+        ks, used = self.translate(keycode, mods | (group & 3) << 13)
+        if mods & ~used & LockMask:
+            lower, upper = ctypes.c_ulong(), ctypes.c_ulong()
+            X.XConvertCase(ks, ctypes.byref(lower), ctypes.byref(upper))
+            ks = upper.value
+        return ks
+
+    def filled(self, keycode):
+        """Whether keycode has a second group of its own (a one-group key wraps to group 1)."""
+        return self.level1(keycode, 1) != self.level1(keycode, 0)
 
     def _drain(self):
         X.XSync(self.dpy, 0)
@@ -347,10 +379,13 @@ class Env:
         self.sock = os.path.join(workdir, f"vnc-{DISPLAY_NUMBER}.sock")
         self.log = os.path.join(workdir, "x11vnc.log")
         self.snapshot = os.path.join(workdir, f"keymap-original-{DISPLAY_NUMBER}")
+        self.lock = os.path.join(workdir, f"keymap-lock-{DISPLAY_NUMBER}")
+        self.args = []
         self.xvfb = None
         self.x11vnc = None
 
-    def start(self, extra_env=None):
+    def start(self, extra_env=None, args=()):
+        self.args = list(args)
         for path in (f"/tmp/.X11-unix/X{DISPLAY_NUMBER}", f"/tmp/.X{DISPLAY_NUMBER}-lock", self.sock):
             if os.path.exists(path):
                 os.unlink(path)
@@ -373,11 +408,12 @@ class Env:
         env["X11VNC_PHYSICAL_KEYS"] = self.mode
         env["X11VNC_PHYSICAL_KEYS_SNAPSHOT"] = self.snapshot
         env["X11VNC_KEYMAP_SETTLE_MS"] = "20"
+        env["X11VNC_KEYMAP_LOCK"] = self.lock
         env.update(extra_env or {})
         with open(self.log, "a") as log:
             self.x11vnc = subprocess.Popen(
                 ["x11vnc", "-display", DISPLAY, "-xkb", "-forever", "-shared", "-nopw", "-rfbport", "0",
-                 "-unixsock", self.sock, "-ncache", "0", "-wait", "5", "-defer", "5"],
+                 "-unixsock", self.sock, "-ncache", "0", "-wait", "5", "-defer", "5", *self.args],
                 env=env,
                 stdin=subprocess.DEVNULL,
                 stdout=log,
@@ -399,6 +435,11 @@ class Env:
                 return " | ".join(line.rstrip() for line in log.readlines()[-n:])
         except OSError:
             return ""
+
+    def log_lines(self, text):
+        """The lines of x11vnc's log that contain text."""
+        with open(self.log, errors="replace") as log:
+            return [line.rstrip() for line in log if text in line]
 
     def key_line(self, keycode):
         out = subprocess.run(["xmodmap", "-display", DISPLAY, "-pke"], capture_output=True, text=True).stdout
@@ -550,7 +591,12 @@ def case_altgr_merged_is_typing(rfb, rec):
     expect([p[3] for p in got] == [XK["aogonek"], XK["at"], XK["EuroSign"]], f"gave {fmt(all_presses)}")
     expect(not any(p[2] & ControlMask for p in all_presses), f"Control in {fmt(all_presses)}")
     expect(not any(p[0] == 108 for p in all_presses), f"keycode 108 in {fmt(all_presses)}")
-    expect(not any(p[0] in (38, 24, 26) for p in got), f"physical key in {fmt(got)}")
+    if ENV.mode == "always":
+        # typing: ą and € are on no key, so on their own keys' group 2; '@' is on the US layout, by keysym
+        expect([p[:2] for p in (got[0], got[2])] == [(38, 1), (26, 1)], f"ą and € gave {fmt(got)}")
+        expect(got[1][0] != 24 and got[1][1] == 0, f"@ gave {fmt(got)}")
+    else:
+        expect(not any(p[0] in (38, 24, 26) for p in got), f"physical key in {fmt(got)}")
 
 
 def case_altgr_with_ctrl_is_typing(rfb, rec):
@@ -644,8 +690,297 @@ def case_stale_ctrl_not_trusted(rfb, rec):
     rfb.tap(XK["hebrew_bet"], 0x2E)
     got = typed(rec.presses())
     rfb.key(XK["Control_L"], False)
-    expect(len(got) == 1 and got[0][0] != 54 and got[0][2] & ControlMask == 0 and got[0][3] == XK["hebrew_bet"],
-           f"bet after a stale Ctrl gave {fmt(got)}")
+    if ENV.mode == "always":
+        # typing, not a chord: bet on its own key's group 2
+        expect(got == [(54, 1, 0, XK["hebrew_bet"])], f"bet after a stale Ctrl gave {fmt(got)}")
+    else:
+        expect(len(got) == 1 and got[0][0] != 54 and got[0][2] & ControlMask == 0 and got[0][3] == XK["hebrew_bet"],
+               f"bet after a stale Ctrl gave {fmt(got)}")
+
+
+# ---------------------------------------------------------------- always: plain typing
+
+
+def shin_on_key_a(rfb, rec):
+    """Type ש on KeyA, which must go to keycode 38 in group 2."""
+    rfb.tap(XK["hebrew_shin"], 0x1E)
+    got = rec.presses()
+    expect(got == [(38, 1, 0, XK["hebrew_shin"])], f"shin on KeyA gave {fmt(got)}; log: {ENV.log_tail(6)}")
+
+
+def case_hebrew_shin_group2(rfb, rec):
+    rfb.tap(XK["hebrew_shin"], 0x1E)
+    got = rec.presses()
+    releases = rec.releases()
+    expect(got == [(38, 1, 0, XK["hebrew_shin"])], f"shin on KeyA gave {fmt(got)}; log: {ENV.log_tail(6)}")
+    expect([r[:2] for r in releases] == [(38, 1)], f"release {fmt(releases)}")
+    expect(rec.group() == 0, f"group {rec.group() + 1} after the release")
+    expect(not rec.keys_down(), f"keys still down: {rec.keys_down()}")
+
+
+def case_us_typing_group1(rfb, rec):
+    rfb.tap(XK["a"], 0x1E)
+    small = rec.presses()
+    rfb.key(XK["Shift_L"], True)
+    rec.presses()
+    rfb.tap(XK["A"], 0x1E)
+    big = rec.presses()
+    rfb.key(XK["Shift_L"], False)
+    rec.presses()
+    expect(small == [(38, 0, 0, XK["a"])], f"'a' gave {fmt(small)}")
+    expect(big == [(38, 0, ShiftMask, XK["A"])], f"Shift + 'A' gave {fmt(big)}")
+    expect(not rec.filled(38), f"KeyA filled: {ENV.key_line(38)}")
+
+
+def case_russian_case_exact(rfb, rec):
+    ef, EF = XK["Cyrillic_ef"], XK["Cyrillic_EF"]
+    lock = rec.state().locked_mods & LockMask
+    steps = [
+        # (how the Lock state got there, Lock on the computer, keysym sent, Shift held)
+        ("lock off", False, ef, False),
+        ("lock off", False, EF, True),
+        ("lock on, in step", True, EF, False),
+        ("lock on, in step", True, ef, True),
+        ("lock off, out of step", False, EF, False),
+        ("lock off, out of step", False, ef, True),
+        ("lock on, out of step", True, ef, False),
+        ("lock on, out of step", True, EF, True),
+    ]
+    bad = []
+    for label, want_lock, keysym, shift in steps:
+        if bool(lock) != want_lock:
+            if "out of step" in label:
+                ENV.xdotool("key", "Caps_Lock")  # behind x11vnc's back
+            else:
+                rfb.tap(XK["Caps_Lock"])
+            rec.presses()
+            lock = rec.state().locked_mods & LockMask
+            expect(bool(lock) == want_lock, f"{label}: Lock is {bool(lock)}")
+        if shift:
+            rfb.key(XK["Shift_L"], True)
+            rec.presses()
+        rfb.tap(keysym, 0x1E)
+        got = typed(rec.presses())
+        if shift:
+            rfb.key(XK["Shift_L"], False)
+            rec.presses()
+        text = [rec.text_sym(kc, g, m) for kc, g, m, _ks in got]
+        if [p[:2] for p in got] != [(38, 1)] or [p[3] for p in got] != [keysym] or text != [keysym]:
+            bad.append(f"{label}, {'Shift + ' if shift else ''}{keysym:#x}: {fmt(got)} typed {[hex(t) for t in text]}")
+    expect(not bad, "; ".join(bad) + f"; KeyA: {ENV.key_line(38)}")
+    expect(rec.group() == 0, f"group {rec.group() + 1} at the end")
+
+
+def case_dead_key_dropped(rfb, rec):
+    rfb.tap(0, 0x28)
+    got = rec.presses()
+    expect(got == [], f"a keysym-0 press gave {fmt(got)}")
+    expect(not rec.filled(48), f"Quote filled: {ENV.key_line(48)}")
+
+
+def case_space_digits_fkeys_arrows(rfb, rec):
+    keys = [(XK["space"], 0x39, 65), (XK["1"], 0x02, 10), (XK["F5"], 0x3F, 71), (XK["Left"], 0xCB, 113)]
+    for keysym, qnum, _kc in keys:
+        rfb.tap(keysym, qnum)
+    got = rec.presses()
+    expect(got == [(kc, 0, 0, keysym) for keysym, _q, kc in keys], f"gave {fmt(got)}")
+    expect(not any(rec.filled(kc) for _ks, _q, kc in keys), "a key was filled")
+
+
+def case_phone_letter_after_fill(rfb, rec):
+    shin_on_key_a(rfb, rec)
+    # x11vnc rebuilds its key tables from MappingNotify about once a second: wait for KeyA's group 2 there
+    time.sleep(2.5)
+    rfb.tap(XK["hebrew_shin"])
+    got = rec.presses()
+    expect(len(got) == 1 and got[0][0] != 38 and got[0][1:] == (0, 0, XK["hebrew_shin"]),
+           f"a keysym-only shin gave {fmt(got)}")
+
+
+def case_shared_punct_not_filled(rfb, rec):
+    rfb.tap(XK["slash"], 0x10)
+    got = rec.presses()
+    expect(got == [(61, 0, 0, XK["slash"])], f"('/', KeyQ) gave {fmt(got)}")
+    expect(not rec.filled(24), f"KeyQ filled: {ENV.key_line(24)}")
+
+
+def case_bot_after_hebrew(rfb, rec):
+    shin_on_key_a(rfb, rec)
+    ENV.xdotool("type", "/,")
+    got = rec.presses()
+    expect(got == [(61, 0, 0, XK["slash"]), (59, 0, 0, XK["comma"])], f"xdotool type '/,' gave {fmt(got)}")
+    expect(rec.group() == 0, f"group {rec.group() + 1} at the end")
+
+
+def lock_held(path):
+    with open(path, "a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(f, fcntl.LOCK_UN)
+        return False
+
+
+def case_fill_waits_for_bot_lock(rfb, rec):
+    holder = subprocess.Popen(["flock", ENV.lock, "sleep", "30"])
+    try:
+        for _ in range(100):
+            if lock_held(ENV.lock):
+                break
+            time.sleep(0.03)
+        expect(lock_held(ENV.lock), "the child did not take the keymap lock")
+        rfb.tap(XK["hebrew_shin"], 0x1E)
+        got = rec.presses()
+    finally:
+        holder.kill()
+        holder.wait()
+    expect(len(got) == 1 and got[0][0] != 38 and got[0][1:] == (0, 0, XK["hebrew_shin"]),
+           f"shin while the bot types gave {fmt(got)}")
+    expect(not rec.filled(38), f"KeyA filled: {ENV.key_line(38)}")
+
+
+def case_interleaved_bot_no_group2(rfb, rec):
+    errors = []
+
+    def bot():
+        for _ in range(50):
+            try:
+                ENV.xdotool("key", "slash")
+            except Exception as e:  # noqa: BLE001
+                errors.append(repr(e))
+
+    # a program reading the group as fast as it can (xdotool reads it before each key): the
+    # group-2 lock, press and lock back are one step for every other client, so it never sees 2
+    seen = {"reads": 0, "group2": 0}
+    done = threading.Event()
+
+    def watcher():
+        dpy = X.XOpenDisplay(DISPLAY.encode())
+        st = XkbStateRec()
+        while not done.is_set():
+            X.XkbGetState(dpy, XkbUseCoreKbd, ctypes.byref(st))
+            seen["reads"] += 1
+            if st.group or st.locked_group:
+                seen["group2"] += 1
+        X.XCloseDisplay(dpy)
+
+    threads = [threading.Thread(target=bot), threading.Thread(target=watcher)]
+    for thread in threads:
+        thread.start()
+    for _ in range(50):
+        rfb.tap(XK["hebrew_shin"], 0x1E)
+        time.sleep(0.01)
+    threads[0].join()
+    done.set()
+    threads[1].join()
+    got = rec.presses(1.0)
+    expect(not errors, f"xdotool: {errors[:3]}")
+    expect(seen["reads"] > 100 and not seen["group2"], f"another client saw group 2 in {seen['group2']} of {seen['reads']} reads")
+    slashes = [p for p in got if p[0] == 61 or p[3] == XK["slash"]]
+    shins = [p for p in got if p not in slashes]
+    expect(len(slashes) == 50 and all(p == (61, 0, 0, XK["slash"]) for p in slashes),
+           f"{len(slashes)} slashes, wrong: {fmt([p for p in slashes if p != (61, 0, 0, XK['slash'])][:5])}")
+    expect(len(shins) == 50 and all(p == (38, 1, 0, XK["hebrew_shin"]) for p in shins),
+           f"{len(shins)} shins, wrong: {fmt([p for p in shins if p != (38, 1, 0, XK['hebrew_shin'])][:5])}")
+    expect(rec.group() == 0, f"group {rec.group() + 1} at the end")
+
+
+def case_release_after_refill(rfb, rec):
+    rfb.qemu(XK["hebrew_shin"], 0x1E, True)
+    held = rec.presses()
+    other = Rfb(ENV.sock)
+    try:
+        other.confirmed(1.0)
+        other.tap(XK["Cyrillic_ef"], 0x1E)
+        refill = rec.presses()
+    finally:
+        other.close()
+    rfb.qemu(XK["hebrew_shin"], 0x1E, False)
+    rec.presses()
+    releases = [r for r in rec.releases() if r[0] == 38]
+    expect(held == [(38, 1, 0, XK["hebrew_shin"])], f"shin gave {fmt(held)}")
+    fills = ENV.log_lines("physkeys: XkbChangeMap keycode 38")
+    expect(len(fills) == 2 and "0x6c6" in fills[-1], f"fills {fills}, other client's presses {fmt(refill)}")
+    ups = ENV.log_lines("physkeys: keycode 38 group")
+    expect(ups and ups[-1].endswith("physkeys: keycode 38 group 2 up"),
+           f"the held key's release was not keycode 38 in group 2: {ups[-3:]}")
+    expect(all(r[1] == 1 for r in releases), f"releases {fmt(releases)}")
+    expect(not rec.keys_down(), f"keys still down: {rec.keys_down()}")
+    expect(rec.group() == 0, f"group {rec.group() + 1} at the end")
+
+
+def case_two_clients_keep_their_own_presses(rfb, rec):
+    rfb.qemu(XK["hebrew_shin"], 0x1E, True)
+    held = rec.presses()
+    other = Rfb(ENV.sock)
+    try:
+        other.confirmed(1.0)
+        other.tap(XK["Cyrillic_ef"], 0x1F)
+        theirs = rec.presses()
+    finally:
+        other.close()
+    time.sleep(0.5)
+    rec.presses()
+    down = rec.keys_down()
+    group = rec.group()
+    rfb.qemu(XK["hebrew_shin"], 0x1E, False)
+    rec.presses()
+    releases = [r for r in rec.releases() if r[0] == 38]
+    expect(held == [(38, 1, 0, XK["hebrew_shin"])], f"A's shin gave {fmt(held)}")
+    expect(theirs == [(39, 1, 0, XK["Cyrillic_ef"])], f"B's ef on KeyS gave {fmt(theirs)}")
+    expect(38 in down, f"after B left, keys down {down}")
+    expect(group == 0, f"group {group + 1} after B left")
+    expect(releases and releases[-1][:2] == (38, 1), f"A's release {fmt(releases)}")
+    expect(not rec.keys_down(), f"keys still down: {rec.keys_down()}")
+    expect(rec.group() == 0, f"group {rec.group() + 1} at the end")
+
+
+def case_auto_repeat_fills_once(rfb, rec):
+    for _ in range(5):
+        rfb.qemu(XK["hebrew_shin"], 0x1E, True)
+        time.sleep(0.05)
+    got = rec.presses()
+    rfb.qemu(XK["hebrew_shin"], 0x1E, False)
+    rec.presses()
+    fills = ENV.log_lines("physkeys: XkbChangeMap")
+    expect(len(fills) == 1, f"{len(fills)} fills: {fills}")
+    expect(got and all(p == (38, 1, 0, XK["hebrew_shin"]) for p in got), f"presses {fmt(got)}")
+    expect(not rec.keys_down(), f"keys still down: {rec.keys_down()}")
+    expect(rec.group() == 0, f"group {rec.group() + 1} after the release")
+
+
+def case_layout_switch_mid_typing(rfb, rec):
+    rfb.tap(XK["a"], 0x1E)
+    rfb.tap(XK["hebrew_shin"], 0x1E)
+    rfb.tap(XK["a"], 0x1E)
+    got = rec.presses()
+    want = [(38, 0, 0, XK["a"]), (38, 1, 0, XK["hebrew_shin"]), (38, 0, 0, XK["a"])]
+    expect(got == want, f"a, shin, a gave {fmt(got)}")
+
+
+def case_numpad_follows_numlock(rfb, rec):
+    rfb.tap(XK["Num_Lock"])
+    rec.presses()
+    expect(rec.state().locked_mods & Mod2Mask, "NumLock did not lock")
+    rfb.tap(XK["KP_1"], 0x4F)
+    on = typed(rec.presses())
+    rfb.tap(XK["Num_Lock"])
+    rec.presses()
+    expect(not rec.state().locked_mods & Mod2Mask, "NumLock did not unlock")
+    rfb.tap(XK["KP_End"], 0x4F)
+    off = typed(rec.presses())
+    expect(on == [(87, 0, Mod2Mask, XK["KP_1"])], f"KP_1 with NumLock gave {fmt(on)}")
+    expect(off == [(87, 0, 0, XK["KP_End"])], f"KP_End without NumLock gave {fmt(off)}")
+    expect(not rec.filled(87), f"KP_1 filled: {ENV.key_line(87)}")
+
+
+def case_mapping_notify_arrives(rfb, rec):
+    rec.presses()
+    rec.mapping_notify = 0
+    shin_on_key_a(rfb, rec)
+    rec.presses(1.0)
+    expect(rec.mapping_notify > 0, "no MappingNotify after the fill")
 
 
 CASES = {
@@ -670,7 +1005,29 @@ CASES = {
         "stale_ctrl_not_trusted",
     ],
 }
-CASES["always"] = [c for c in CASES["chords"] if c != "chords_leaves_typing"]
+CASES["always"] = [c for c in CASES["chords"] if c != "chords_leaves_typing"] + [
+    "hebrew_shin_group2",
+    "us_typing_group1",
+    "russian_case_exact",
+    "dead_key_dropped",
+    "space_digits_fkeys_arrows",
+    "phone_letter_after_fill",
+    "shared_punct_not_filled",
+    "bot_after_hebrew",
+    "fill_waits_for_bot_lock",
+    "interleaved_bot_no_group2",
+    "release_after_refill",
+    "two_clients_keep_their_own_presses",
+    "auto_repeat_fills_once",
+    "layout_switch_mid_typing",
+    "numpad_follows_numlock",
+    "mapping_notify_arrives",
+]
+# cases that read x11vnc's -debug_keyboard log
+CASE_ARGS = {
+    "release_after_refill": ["-debug_keyboard"],
+    "auto_repeat_fills_once": ["-debug_keyboard"],
+}
 
 
 def run_case(name, mode, workdir):
@@ -678,7 +1035,7 @@ def run_case(name, mode, workdir):
     ENV = Env(mode, workdir)
     rfb = rec = None
     try:
-        ENV.start()
+        ENV.start(args=CASE_ARGS.get(name, ()))
         rec = Recorder()
         rfb = Rfb(ENV.sock)
         if name not in ("off_never_confirms", "chords_confirms"):
