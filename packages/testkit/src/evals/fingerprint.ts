@@ -87,6 +87,25 @@ export function modelSettings(connection: ModelConnectInput) {
   return settings;
 }
 
+export function dreamPromptDigest(): string | null {
+  try {
+    const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    const hash = createHash("sha256");
+    for (const rel of [
+      "packages/memory/src/dreaming/memory-dream-constants.ts",
+      "packages/memory/src/dreaming/memory-dream.prompt.ts",
+    ]) {
+      hash.update(rel).update(readFileSync(path.join(root, rel)));
+    }
+    return hash.digest("hex");
+  } catch {
+    return null;
+  }
+}
+
 /**
  * One case and strategy's fingerprint: its first model request as sent, the model and its settings,
  * the case's fixture version and data, and the trial controls the product reads. The judge is kept
@@ -100,6 +119,8 @@ export function caseFingerprint(input: {
   strategy: string;
   replyMode: string;
   maxToolCalls: number;
+  autoDreamOnAdvanceDays?: boolean;
+  dreamPromptHash?: string | null;
 }): string {
   return sha256(
     canonical(
@@ -117,6 +138,8 @@ export function caseFingerprint(input: {
         strategy: input.strategy,
         replyMode: input.replyMode,
         maxToolCalls: input.maxToolCalls,
+        ...(input.autoDreamOnAdvanceDays ? { autoDreamOnAdvanceDays: true } : {}),
+        ...(input.dreamPromptHash ? { dreamPromptHash: input.dreamPromptHash } : {}),
       },
       IDS,
     ),
@@ -138,6 +161,23 @@ export function runFingerprint(cases: Record<string, string | null>): string | n
 export const caseKey = (caseId: string, strategy: string | undefined) =>
   `${caseId}/${strategy ?? "current"}`;
 
+function firstRequestMarkers(scenario?: EvalCase): string[] | null {
+  // A new bot's intro run can race the first model-calling step; skip zero-LLM steps only.
+  const first = scenario?.steps.find(
+    (s) => !("clear" in s || "newWorkspace" in s || "advanceDays" in s),
+  );
+  if (!first) return null;
+  if ("ask" in first) return [JSON.stringify(first.ask).slice(1, -1)];
+  if ("slack" in first) return [JSON.stringify(first.slack).slice(1, -1)];
+  if ("dream" in first) {
+    const scope = first.dream === true ? "both" : (first.dream.scope ?? "both");
+    if (scope === "bot") return ["<existing_bot_memories>"];
+    if (scope === "user") return ["<existing_shared_memories>"];
+    return ["<existing_bot_memories>", "<existing_shared_memories>"];
+  }
+  return null;
+}
+
 /**
  * Hands the first request for the eval model to `onFirst` before it is sent. When that returns
  * false, the request and every later one fail without reaching the provider.
@@ -148,21 +188,19 @@ export function firstRequestFetch(
   onFirst: (body: string) => boolean,
   scenario?: EvalCase,
 ): typeof fetch {
-  // A new bot's intro run can race the case's first turn; only a request carrying that turn counts.
-  const first = scenario?.steps[0];
-  const turn = first && ("ask" in first ? first.ask : "slack" in first ? first.slack : null);
-  const marker = turn ? JSON.stringify(turn).slice(1, -1) : null;
+  const markers = firstRequestMarkers(scenario);
   let seen = false;
   let open = true;
   return (input, init) => {
+    const body = init?.body;
     if (
       !seen &&
-      typeof init?.body === "string" &&
-      isFor(input, init.body, modelId) &&
-      (!marker || init.body.includes(marker))
+      typeof body === "string" &&
+      isFor(input, body, modelId) &&
+      (!markers || markers.some((marker) => body.includes(marker)))
     ) {
       seen = true;
-      open = onFirst(init.body);
+      open = onFirst(body);
     }
     if (!open) return Promise.reject(new Error("Stored trials replace this run"));
     return upstream(input, init);

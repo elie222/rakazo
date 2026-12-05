@@ -131,6 +131,7 @@ export * from "./meetings/meeting-service.js";
 export { MEETING_TRANSCRIPT_STORAGE_PREFIX } from "./meetings/meeting-transcript.js";
 export * from "./memory/account-memory-provider.js";
 export { purgeClearedConversationMemory } from "./memory/conversation-memory-cleanup.js";
+export * from "./memory/dreaming/index.js";
 export {
   loadAgentMemoryContextWithState,
   readAgentMemory,

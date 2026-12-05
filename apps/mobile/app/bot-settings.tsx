@@ -139,6 +139,9 @@ function BotSettings() {
   const dailyCheckIns = useBotSetting(botId, "dailyCheckIns", bot?.dailyCheckIns ?? true, {
     onFailed: saveFailed,
   });
+  const memoryReview = useBotSetting(botId, "memoryReview", bot?.memoryReview ?? true, {
+    onFailed: saveFailed,
+  });
   const crossSpace = useBotSetting(
     botId,
     "crossSpaceCommunication",
@@ -156,6 +159,7 @@ function BotSettings() {
     nameSetting.pending ||
     notify.pending ||
     dailyCheckIns.pending ||
+    memoryReview.pending ||
     crossSpace.pending ||
     fleet.pending ||
     replyMode.pending;
@@ -601,6 +605,18 @@ function BotSettings() {
               />
               {computerMaintenanceRows}
               {computerHomeVersionRows}
+            </SettingsGroup>
+            <SettingsGroup>
+              <SettingsSwitch
+                label={t`Nightly memory review`}
+                value={memoryReview.value}
+                disabled={saving.pending}
+                onChange={(value) => {
+                  if (!botId) return;
+                  setError(null);
+                  memoryReview.set(value);
+                }}
+              />
             </SettingsGroup>
             {changed?.readAloud || deviceVoiceEnabled ? (
               <SettingsGroup label={t`Voice`}>

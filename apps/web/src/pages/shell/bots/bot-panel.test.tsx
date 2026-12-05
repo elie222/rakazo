@@ -186,6 +186,7 @@ function bot(description = "Billing", overrides: Partial<Bot> = {}): Bot {
     thinkingLevel: null,
     teamChatAmbientEnabled: false,
     teamChatRules: "",
+    memoryReview: true,
     fleetManagement: true,
     replyMode: "chat",
     disabledBuiltinTools: [],
@@ -319,7 +320,7 @@ it("shows the profile and folds the settings away", async () => {
     [...card.querySelectorAll('label, button[id$="-model"]')].map(
       (node) => node.firstChild?.textContent,
     ),
-  ).toEqual(["Model", "Notifications", "Own computer"]);
+  ).toEqual(["Model", "Notifications", "Own computer", "Nightly memory review"]);
 });
 
 describe("BotSettings model choices", () => {

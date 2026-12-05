@@ -103,6 +103,7 @@ function mapBot(
     teamChatRules?: string;
     crossSpaceCommunication?: boolean;
     dailyCheckIns?: boolean;
+    memoryReview?: boolean;
     fleetManagement?: boolean;
     replyMode?: string;
     disabledBuiltinTools?: string[];
@@ -152,6 +153,7 @@ function mapBot(
     teamChatRules: bot.teamChatRules ?? "",
     crossSpaceCommunication: bot.crossSpaceCommunication ?? true,
     dailyCheckIns: bot.dailyCheckIns ?? true,
+    memoryReview: bot.memoryReview ?? true,
     fleetManagement: bot.fleetManagement ?? true,
     replyMode: bot.replyMode === "messages" ? "messages" : "chat",
     // Stored lists may name a tool that no longer exists; settings resend what they read.
@@ -459,6 +461,7 @@ export function createRepos(
         instructions: string;
         notifyOnFinish: boolean;
         dailyCheckIns?: boolean;
+        memoryReview?: boolean;
         fleetManagement?: boolean;
         replyMode?: string;
         color?: string;
@@ -575,6 +578,7 @@ export function createRepos(
               instructions: input.instructions,
               notifyOnFinish: input.notifyOnFinish,
               dailyCheckIns: input.dailyCheckIns,
+              memoryReview: input.memoryReview,
               fleetManagement: input.fleetManagement,
               replyMode: input.replyMode,
               color: avatar.color,

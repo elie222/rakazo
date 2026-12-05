@@ -114,6 +114,7 @@ const bot = {
   preview: "",
   status: "idle",
   computerMode: "dedicated",
+  memoryReview: true,
   fleetManagement: true,
   updatedAt: "2026-09-01T00:00:00.000Z",
   createdAt: "2026-09-01T00:00:00.000Z",
@@ -546,4 +547,20 @@ it("puts the picture request in the chat's composer and closes the panel", async
   unsubscribe();
   expect(offered).toHaveBeenCalledWith(expect.stringContaining("profile picture"));
   expect(onClose).toHaveBeenCalled();
+});
+
+describe("BotSettings nightly memory review", () => {
+  it("shows the toggle enabled by default inside Settings and persists toggles", async () => {
+    const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
+    await renderSettings(onSave);
+    const toggle = container.querySelector<HTMLButtonElement>('[id$="-memory-review"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(container.querySelector('label[for$="-memory-review"]')?.textContent?.trim()).toBe(
+      "Nightly memory review",
+    );
+    await act(async () => toggle.click());
+    await flush();
+    expect(onSave).toHaveBeenLastCalledWith({ memoryReview: false });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
 });

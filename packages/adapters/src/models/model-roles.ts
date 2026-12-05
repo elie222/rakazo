@@ -53,6 +53,13 @@ export function deploymentModelRole(
   }
   // No computer model means the main model works the screen itself.
   if (role === "computer") return { primary: null, backups: [] };
+  if (role === "memory") {
+    const cheapest = cheapestModelCreditOffering(defaults.env);
+    return {
+      primary: cheapest ? { provider: cheapest.provider, modelId: cheapest.modelId } : null,
+      backups: [],
+    };
+  }
   // So the grant pays for many replies rather than a few expensive ones. Without offerings the
   // deployment's one model is the only one there is.
   const cheapest = defaults.unspentCreditGrant

@@ -660,6 +660,114 @@ describePostgres("content encryption (PostgreSQL)", () => {
       await prisma.memoryEntry.deleteMany({ where: { id: { in: [entry.id, legacy] } } });
     }));
 
+  it("encrypts memory dream run snapshots and shared signals for bot and user scopes, and migrates plaintext both ways", () =>
+    runAsSystem("test fixture", async () => {
+      const stored = async (id: string) =>
+        (
+          await raw.query<{ snapshot: string | null; sharedSignals: string | null }>(
+            `SELECT snapshot, "sharedSignals" FROM memory_dream_runs WHERE id = $1`,
+            [id],
+          )
+        ).rows[0]!;
+
+      const botRun = await prisma.memoryDreamRun.create({
+        data: {
+          spaceId,
+          userId,
+          botId,
+          scope: "bot",
+          status: "applied",
+          triggerReason: "nightly",
+          promptVersion: "dream-v0",
+          stats: { added: 1, signalsEmitted: 1 },
+          hasSharedSignals: true,
+          sharedSignals: JSON.stringify([{ targetShortId: "s1", evidence: "Moved to Lisbon" }]),
+          snapshot: JSON.stringify({ operations: [{ kind: "add", topic: "Travel" }] }),
+        },
+      });
+      expect(botRun.sharedSignals).toContain("Lisbon");
+      expect(botRun.snapshot).toContain("Travel");
+      const sealedBot = await stored(botRun.id);
+      expect(sealedBot.snapshot).toMatch(/^rkz1:/);
+      expect(sealedBot.sharedSignals).toMatch(/^rkz1:/);
+      expect(JSON.stringify(sealedBot)).not.toMatch(/Lisbon|Travel/);
+
+      const userRun = await prisma.memoryDreamRun.create({
+        data: {
+          spaceId,
+          userId,
+          botId: null,
+          scope: "user",
+          status: "applied",
+          triggerReason: "nightly",
+          promptVersion: "dream-v0",
+          stats: { signalsConsumed: 1 },
+          snapshot: JSON.stringify({ operations: [{ kind: "supersede", topic: "Relocation" }] }),
+        },
+      });
+      expect(userRun.snapshot).toContain("Relocation");
+      expect(userRun.sharedSignals).toBeNull();
+      const sealedUser = await stored(userRun.id);
+      expect(sealedUser.snapshot).toMatch(/^rkz1:/);
+      expect(sealedUser.sharedSignals).toBeNull();
+      expect(sealedUser.snapshot).not.toContain("Relocation");
+
+      const updated = await prisma.memoryDreamRun.update({
+        where: { id: botRun.id },
+        data: { snapshot: JSON.stringify({ operations: [{ kind: "add", topic: "Porto" }] }) },
+      });
+      expect(updated.snapshot).toContain("Porto");
+      expect((await stored(botRun.id)).snapshot).toMatch(/^rkz1:/);
+      expect((await stored(botRun.id)).snapshot).not.toContain("Porto");
+
+      const legacy = `enc-dream-plain-${suffix}`;
+      await raw.query(
+        `INSERT INTO memory_dream_runs (id, "spaceId", "userId", "botId", scope, status, "triggerReason", "promptVersion", stats, "hasSharedSignals", "sharedSignals", snapshot)
+         VALUES ($1, $2, $3, $4, 'bot', 'applied', 'nightly', 'dream-v0', '{}'::jsonb, true, $5, $6)`,
+        [
+          legacy,
+          spaceId,
+          userId,
+          botId,
+          '[{"targetShortId":"s2","evidence":"Plain signal"}]',
+          '{"operations":[{"kind":"add","topic":"Plain snapshot"}]}',
+        ],
+      );
+      const plaintext = async () =>
+        (await contentEncryptionStatus(prisma)).tables.find((t) => t.table === "memory_dream_runs")!
+          .plaintext;
+      expect(await plaintext()).toBeGreaterThan(0);
+      expect(await prisma.memoryDreamRun.findUnique({ where: { id: legacy } })).toMatchObject({
+        sharedSignals: '[{"targetShortId":"s2","evidence":"Plain signal"}]',
+        snapshot: '{"operations":[{"kind":"add","topic":"Plain snapshot"}]}',
+      });
+
+      await migrateContent(prisma, { mode: "encrypt" });
+      const migrated = await stored(legacy);
+      expect(migrated.snapshot).toMatch(/^rkz1:/);
+      expect(migrated.sharedSignals).toMatch(/^rkz1:/);
+      expect(await plaintext()).toBe(0);
+      expect(await prisma.memoryDreamRun.findUnique({ where: { id: legacy } })).toMatchObject({
+        sharedSignals: '[{"targetShortId":"s2","evidence":"Plain signal"}]',
+        snapshot: '{"operations":[{"kind":"add","topic":"Plain snapshot"}]}',
+      });
+
+      await migrateContent(prisma, { mode: "decrypt" });
+      expect(await stored(legacy)).toEqual({
+        snapshot: '{"operations":[{"kind":"add","topic":"Plain snapshot"}]}',
+        sharedSignals: '[{"targetShortId":"s2","evidence":"Plain signal"}]',
+      });
+      expect(await stored(userRun.id)).toEqual({
+        snapshot: JSON.stringify({ operations: [{ kind: "supersede", topic: "Relocation" }] }),
+        sharedSignals: null,
+      });
+
+      await migrateContent(prisma, { mode: "encrypt" });
+      await prisma.memoryDreamRun.deleteMany({
+        where: { id: { in: [botRun.id, userRun.id, legacy] } },
+      });
+    }));
+
   it("creates a thread and its first message in one transaction", () =>
     runAsSystem("test fixture", async () => {
       const otherBot = `enc-bot-2-${suffix}`;

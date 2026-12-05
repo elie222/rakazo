@@ -1129,6 +1129,12 @@ export interface BackgroundJobPayloads {
   /** Expire a call which rang out or a pickup which was never confirmed. */
   "call.expire": { threadId: string; callId: string; releaseAnswerKey?: string };
   "history.compact": { threadId: string; userId?: string };
+  "memory.dream": {
+    spaceId: string;
+    scope: "bot" | "user";
+    botId?: string;
+    triggerReason: "nightly" | "emergency_capacity" | "manual" | "eval";
+  };
   /** Retry a failed post-clear purge without relying on deleted thread/run rows. */
   "memory.purge-history": {
     spaceId: string;

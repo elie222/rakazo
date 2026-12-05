@@ -247,7 +247,7 @@ async function confirmDisconnect(container: HTMLElement) {
   await click(answer());
 }
 
-function section(role: "main" | "approval" | "computer") {
+function section(role: "main" | "approval" | "computer" | "memory") {
   const found = document.querySelector(`[data-testid="model-role-${role}"]`);
   if (!found) throw new Error(`Missing ${role} model list`);
   return found;
@@ -649,6 +649,7 @@ it("shows just the connection action when no model is available", async () => {
     );
     expect(view.container.querySelector('[data-testid="model-role-approval"]')).toBeNull();
     expect(view.container.querySelector('[data-testid="model-role-computer"]')).toBeNull();
+    expect(view.container.querySelector('[data-testid="model-role-memory"]')).toBeNull();
     expect(view.container.querySelector('[data-testid="model-providers"]')).toBeNull();
   } finally {
     await view.unmount();
@@ -712,6 +713,29 @@ it("keeps the computer-use model out of sight while the main model can see", asy
     expect(
       section("computer").querySelector('[data-testid="model-role-default"]')?.textContent,
     ).toBe("Same as main model");
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("keeps the memory model behind the main menu until opened or configured", async () => {
+  models.credentials.mockResolvedValue([deepseekCredential]);
+  const view = await renderSettings();
+  try {
+    expect(view.container.querySelector('[data-testid="model-role-memory"]')).toBeNull();
+    await click(
+      section("main").querySelector(
+        '[data-testid="model-role-row-1"] button[aria-label$=" options"]',
+      ),
+    );
+    await click(
+      [...document.querySelectorAll('[role="menuitem"]')].find(
+        (entry) => entry.textContent === "Memory model…",
+      ),
+    );
+    expect(section("memory").querySelector('[data-testid="model-role-default"]')?.textContent).toBe(
+      "Same as main model",
+    );
   } finally {
     await view.unmount();
   }

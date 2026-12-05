@@ -152,6 +152,35 @@ describe("run fingerprint", () => {
     expect(upstream).toHaveBeenCalledTimes(4);
   });
 
+  it("gates Step 0 dream requests by XML payload while ignoring racing intro requests", async () => {
+    const upstream = vi.fn(async () => new Response("ok"));
+    const onFirst = vi.fn(() => false);
+    const dreamScenario: EvalCase = {
+      ...scenario,
+      steps: [{ dream: { scope: "bot", force: true } }, { clear: true }, { ask: "Follow-up?" }],
+    };
+    const gated = firstRequestFetch(upstream, "fixture-model", onFirst, dreamScenario);
+    await gated("http://model.test/v1", {
+      method: "POST",
+      body: JSON.stringify({
+        model: "fixture-model",
+        messages: [{ content: "Introduce yourself" }],
+      }),
+    });
+    expect(onFirst).not.toHaveBeenCalled();
+    await expect(
+      gated("http://model.test/v1", {
+        method: "POST",
+        body: JSON.stringify({
+          model: "fixture-model",
+          messages: [{ content: "<existing_bot_memories>\n</existing_bot_memories>" }],
+        }),
+      }),
+    ).rejects.toThrow("Stored trials replace this run");
+    expect(onFirst).toHaveBeenCalledTimes(1);
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
   it("charges the spend cap nothing for requests a stand-in run refuses", async () => {
     const server = await startModelEmulator({ steps: [] });
     // One reservation (4,096 output tokens at this rate) is most of the cap.

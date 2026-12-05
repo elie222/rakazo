@@ -563,6 +563,21 @@ describePostgres("row-level security (PostgreSQL)", () => {
         }),
       );
       keep(
+        "memoryDreamRun",
+        await o.memoryDreamRun.create({
+          data: {
+            spaceId: t.spaceId,
+            userId: t.userId,
+            botId: t.botId,
+            scope: "bot",
+            status: "applied",
+            triggerReason: "nightly",
+            promptVersion: "dream-v0",
+            stats: { added: 1 },
+          },
+        }),
+      );
+      keep(
         "actionApprovalRule",
         await o.actionApprovalRule.create({
           data: {
@@ -622,6 +637,22 @@ describePostgres("row-level security (PostgreSQL)", () => {
         }),
       ),
     ).rejects.toThrow(/row-level security/);
+    await expect(
+      runAsTenant(b, () =>
+        db.memoryDreamRun.create({
+          data: {
+            spaceId: a.spaceId,
+            userId: a.userId,
+            botId: a.botId,
+            scope: "bot",
+            status: "applied",
+            triggerReason: "nightly",
+            promptVersion: "dream-v0",
+            stats: {},
+          },
+        }),
+      ),
+    ).rejects.toThrow(/row-level security/);
     expect(
       await runAsTenant(b, () =>
         db.bot.updateMany({ where: { id: a.botId }, data: { name: "x" } }),
@@ -629,6 +660,76 @@ describePostgres("row-level security (PostgreSQL)", () => {
     ).toEqual({ count: 0 });
     // The unscoped reads above are deliberate.
     drainUnscopedDatabaseAccess();
+  });
+
+  it("isolates memory dream runs across spaces for both bot and user scopes", async () => {
+    const seeded = new Map<string, string[]>();
+    await runAsSystem("row-level security test", async () => {
+      for (const t of tenants) {
+        const botRun = await db.memoryDreamRun.create({
+          data: {
+            spaceId: t.spaceId,
+            userId: t.userId,
+            botId: t.botId,
+            scope: "bot",
+            status: "applied",
+            triggerReason: "nightly",
+            promptVersion: "dream-v0",
+            stats: { added: 1 },
+          },
+        });
+        const userRun = await db.memoryDreamRun.create({
+          data: {
+            spaceId: t.spaceId,
+            userId: t.userId,
+            botId: null,
+            scope: "user",
+            status: "noop",
+            triggerReason: "nightly",
+            promptVersion: "dream-v0",
+            stats: {},
+          },
+        });
+        seeded.set(t.name, [botRun.id, userRun.id].sort());
+      }
+    });
+    const allIds = [...seeded.get("a")!, ...seeded.get("b")!];
+    try {
+      const visibleIds = async () =>
+        (
+          await db.memoryDreamRun.findMany({
+            where: { id: { in: allIds } },
+            select: { id: true },
+          })
+        )
+          .map((row) => row.id)
+          .sort();
+      expect(await runAsTenant(a, visibleIds)).toEqual(seeded.get("a"));
+      expect(await runAsTenant(b, visibleIds)).toEqual(seeded.get("b"));
+      expect(await visibleIds()).toEqual([]);
+      expect(await runAsSystem("row-level security test", visibleIds)).toEqual(allIds.sort());
+      await expect(
+        runAsTenant(b, () =>
+          db.memoryDreamRun.create({
+            data: {
+              spaceId: a.spaceId,
+              userId: a.userId,
+              botId: null,
+              scope: "user",
+              status: "applied",
+              triggerReason: "nightly",
+              promptVersion: "dream-v0",
+              stats: {},
+            },
+          }),
+        ),
+      ).rejects.toThrow(/row-level security/);
+    } finally {
+      await runAsSystem("row-level security test", () =>
+        db.memoryDreamRun.deleteMany({ where: { id: { in: allIds } } }),
+      );
+      drainUnscopedDatabaseAccess();
+    }
   });
 
   it("reports a bypass key that no longer matches until db:migrate runs again", async () => {

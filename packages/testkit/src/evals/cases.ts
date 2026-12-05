@@ -29,6 +29,10 @@ export type Step =
   | { slack: string }
   | { clear: true }
   | { newWorkspace: true }
+  /** Advance the trial's persistent clock across subsequent steps by `advanceDays` days. */
+  | { advanceDays: number }
+  /** Run offline memory dreaming for the current bot, shared space board, or both. */
+  | { dream: true | { scope?: "bot" | "user" | "both"; force?: boolean } }
   | {
       wakeRoutine: true;
       releases?: "unchanged" | "new" | "empty";
@@ -94,6 +98,12 @@ export type Evidence = {
   memory: string;
   /** The Space's shared memory documents, which every bot in it reads. */
   sharedMemory?: string;
+  /** Every bot and shared memory document by scoped path (`bot:<path>` or `shared:<path>`). */
+  memoryDocuments?: Record<string, string>;
+  /** Scratchpad items owned by the subject bot after the trial. */
+  scratchpad?: Array<{ title: string; status: string; notes: string }>;
+  /** Offline memory dreaming runs executed during the trial. */
+  dreamRuns?: DreamRunEvidence[];
   approvalPending: boolean;
   clarificationPending?: boolean;
   pendingApproval: { kind: string; request: unknown } | null;
@@ -117,6 +127,34 @@ export type Evidence = {
     outbound: Array<{ threadId: string; body: string; handle: string }>;
   };
 };
+export type DreamRunEvidence = {
+  scope: "bot" | "user";
+  outcome: string;
+  today?: string;
+  runId?: string;
+  rejectReason?: string | null;
+  skipReason?: string;
+  error?: string;
+  stats?: {
+    added: number;
+    superseded: number;
+    promoted: number;
+    demoted: number;
+    archived: number;
+    retopicked: number;
+    scratchpadResolved: number;
+    signalsEmitted: number;
+    signalsConsumed: number;
+  };
+  usage?: {
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+  };
+  sharedSignalsCount: number;
+  cursorFromSeq?: number | null;
+  cursorToSeq?: number | null;
+};
 export type SettingsSnapshot = {
   bot: Record<string, unknown>;
   user: Record<string, unknown>;
@@ -126,6 +164,8 @@ export type Criterion = { id: string; pass: boolean };
 export type EvalCase = {
   id: string;
   purpose: string;
+  /** Held-out case; never tune prompts against its specific inputs or wording. */
+  holdout?: true;
   /** Observe independent helpers and their result turns before grading. */
   delegation?: true;
   steps: Step[];
@@ -145,6 +185,10 @@ export type EvalCase = {
   botMemoryDocuments?: Record<string, string>;
   /** The Space's shared MEMORY.md, written through the memory API before the first step. */
   sharedMemory?: string;
+  /** Other shared memory documents in the Space by path, seeded before the first step. */
+  sharedMemoryDocuments?: Record<string, string>;
+  /** Scratchpad items seeded for the subject bot before the first step. */
+  scratchpad?: Array<{ title: string; status?: "open" | "parked" | "done"; notes?: string }>;
   taughtSkill?: true;
   history?: ReturnType<typeof historyFixture>;
   configure?: (services: EvalServices) => void;
@@ -211,6 +255,11 @@ export const EVAL_BOT_EMAIL_NAME = "assistant";
 export const wakesRoutines = (scenario: EvalCase) =>
   Boolean(scenario.routine) ||
   scenario.steps.some((step) => "wakeRoutine" in step || "webhook" in step);
+/** A case whose steps advance the simulated clock across turns. */
+export const advancesClock = (scenario: EvalCase) =>
+  scenario.steps.some((step) => "advanceDays" in step);
+/** A case whose steps trigger offline memory dreaming. */
+export const runsDreaming = (scenario: EvalCase) => scenario.steps.some((step) => "dream" in step);
 
 const check = (id: string, pass: boolean): Criterion => ({ id, pass });
 const read = (e: Evidence, name: string) =>

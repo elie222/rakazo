@@ -98,6 +98,7 @@ function inboxBot(): Bot {
     webhookConfigured: false,
     spawnKey: null,
     runErrorId: null,
+    memoryReview: true,
     fleetManagement: true,
     disabledBuiltinTools: [],
   };

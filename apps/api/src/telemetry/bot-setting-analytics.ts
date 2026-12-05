@@ -20,6 +20,7 @@ const SETTINGS: Partial<Record<Field, AnalyticsBotSetting>> = {
   teamChatRules: "team_chat",
   crossSpaceCommunication: "cross_space",
   dailyCheckIns: "daily_check_ins",
+  memoryReview: "memory_review",
   fleetManagement: "fleet_management",
   replyMode: "reply_mode",
   disabledBuiltinTools: "tools",

@@ -363,3 +363,64 @@ describe("legacy backup funding compatibility", () => {
     },
   );
 });
+
+describe("memory model role default", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("uses the cheapest credit offering only when model credits are enabled", async () => {
+    const cheap = {
+      id: "cheap",
+      connectionId: "operator-example",
+      provider: availableModel.provider,
+      modelId: "cheap-model",
+      price: { input: 0.25, output: 1, cacheRead: 0, cacheWrite: 0 },
+    };
+    const pricey = {
+      id: "pricey",
+      connectionId: "operator-example",
+      provider: availableModel.provider,
+      modelId: availableModel.id,
+      price: { input: 3, output: 15, cacheRead: 0, cacheWrite: 0 },
+    };
+    vi.stubEnv(
+      "MODEL_CREDIT_OFFERINGS",
+      JSON.stringify({ defaultOfferingId: pricey.id, offerings: [pricey, cheap] }),
+    );
+    const nonCredits = setup();
+    const withoutCredits = await nonCredits.call("models/role", {
+      role: "memory",
+      scope: "account",
+    });
+    expect(withoutCredits.response.status).toBe(200);
+    expect((await withoutCredits.response.json()).json.deploymentPrimary).toBeNull();
+
+    const credits = setup({ credits: true });
+    credits.deps.billing = { modelCreditsEnabled: true } as never;
+    const withCredits = await credits.call("models/role", { role: "memory", scope: "account" });
+    expect(withCredits.response.status).toBe(200);
+    expect((await withCredits.response.json()).json.deploymentPrimary).toEqual({
+      provider: cheap.provider,
+      modelId: cheap.modelId,
+    });
+
+    credits.deps.billing = {
+      modelCreditsEnabled: true,
+      status: vi.fn().mockResolvedValue({
+        creditPurchasesEnabled: true,
+        funding: "byok",
+        balanceUsd: 0,
+      }),
+    } as never;
+    const byok = await credits.call("models/role", { role: "memory", scope: "account" });
+    expect(byok.response.status).toBe(200);
+    expect((await byok.response.json()).json.deploymentPrimary).toBeNull();
+
+    credits.deps.billing = {
+      modelCreditsEnabled: true,
+      status: vi.fn().mockRejectedValue(new Error("billing outage")),
+    } as never;
+    const failedClosed = await credits.call("models/role", { role: "memory", scope: "account" });
+    expect(failedClosed.response.status).toBe(200);
+    expect((await failedClosed.response.json()).json.deploymentPrimary).toBeNull();
+  });
+});

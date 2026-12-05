@@ -997,6 +997,7 @@ model Space {
   capabilities                CapabilityInstall[]
   memoryDocuments             MemoryDocument[]
   memoryEntries               MemoryEntry[]
+  memoryDreamRuns             MemoryDreamRun[]
   agentHomes                  AgentHome[]
   browserProfiles             BrowserProfile[]
   artifacts                   Artifact[]
@@ -1349,6 +1350,7 @@ model Bot {
   teamChatRules          String  @default("")
   crossSpaceCommunication Boolean @default(true)
   dailyCheckIns Boolean @default(true)
+  memoryReview           Boolean @default(true)
   fleetManagement        Boolean @default(true)
   replyMode              String  @default("chat")
   routines          Routine[]
@@ -1356,6 +1358,7 @@ model Bot {
   taughtSkills      TaughtSkill[]
   memoryDocuments   MemoryDocument[]
   memoryEntries     MemoryEntry[]
+  memoryDreamRuns   MemoryDreamRun[]
   agentHome         AgentHome?
   browserProfile    BrowserProfile?
   artifacts         Artifact[]
@@ -2262,6 +2265,43 @@ model MemoryEntry {
   // memory_entries_shared_short_id_key are created in SQL because
   // NULL botId values are not equal under standard PostgreSQL unique constraints.
   @@map("memory_entries")
+}
+
+model MemoryDreamRun {
+  id                      String    @id @default(cuid())
+  spaceId                 String
+  space                   Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId                  String
+  scope                   String
+  botId                   String?
+  bot                     Bot?      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  threadId                String?
+  status                  String
+  triggerReason           String
+  rejectReason            String?
+  promptVersion           String
+  modelProvider           String?
+  modelId                 String?
+  cursorFromSeq           Int?
+  cursorToSeq             Int?
+  inputTokens             Int       @default(0)
+  outputTokens            Int       @default(0)
+  cacheReadTokens         Int       @default(0)
+  stats                   Json
+  beforeRevisions         Json?
+  afterRevisions          Json?
+  hasSharedSignals        Boolean   @default(false)
+  sharedSignalsConsumedAt DateTime?
+  sharedSignals           String?   @db.Text
+  snapshot                String?   @db.Text
+  revertedAt              DateTime?
+  createdAt               DateTime  @default(now())
+
+  @@index([spaceId, scope, botId, createdAt])
+  @@index([spaceId, hasSharedSignals, sharedSignalsConsumedAt])
+  @@index([spaceId, userId])
+  @@index([botId])
+  @@map("memory_dream_runs")
 }
 
 model AgentHome {

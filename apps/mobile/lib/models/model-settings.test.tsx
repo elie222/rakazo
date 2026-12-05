@@ -1410,3 +1410,11 @@ it("leaves organization models out of the account's list while the Space keeps i
   });
   expect(container.textContent).not.toContain("Shared");
 });
+
+it("shows the memory model section after computer-use model", async () => {
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  expect(container.textContent).toContain("Memory model");
+  expect(container.textContent).toContain("Same as main model");
+});

@@ -33,6 +33,7 @@ function bot(id = "bot-1"): Bot {
     voiceId: null,
     teamChatAmbientEnabled: false,
     teamChatRules: "",
+    memoryReview: true,
     fleetManagement: false,
     replyMode: "chat",
     disabledBuiltinTools: [],

@@ -15,7 +15,7 @@ export const BOT_L2_MAX_BYTES = 3072;
 export const BOT_L2_HALF_LIFE_DAYS = 14;
 const MS_PER_DAY = 86_400_000;
 const STALE_LOW_CANDIDATE_DAYS = 30;
-const PROMOTE_MIN_HITS = 2;
+export const PROMOTE_MIN_HITS = 2;
 
 export function importanceToNumber(level?: MemoryImportanceLevel): number {
   return level ? IMPORTANCE_VALUES[level] : IMPORTANCE_VALUES.normal;

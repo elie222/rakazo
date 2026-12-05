@@ -40,6 +40,7 @@ import { McpEventClient } from "../../mcp/events/event-client.js";
 import { McpConnector, mcpStdioOptionsFromEnv } from "../../mcp/mcp-connector.js";
 import { McpOAuthBroker } from "../../mcp/mcp-oauth.js";
 import { reconcileMediaVideos } from "../../media/media-video-poll.js";
+import { createMemoryDreamReconciler } from "../../memory/dreaming/index.js";
 import { createMessagingContextLoader } from "../../messaging/messaging-context.js";
 import { MessagingDelivery } from "../../messaging/messaging-delivery.js";
 import { TeamChat } from "../../messaging/team-chat/team-chat.js";
@@ -402,6 +403,9 @@ export function createRunRuntime(
     memoryProviders: deps.memoryProviders,
     deploymentModelKey: env.deploymentModelKey,
     deploymentModelConfigured: env.deploymentModelConfigured,
+    billingEnabled: executorDeps.billingEnabled,
+    codexCatalog: executorDeps.codexCatalog,
+    mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
     messagingDelivery,
     teamChat,
     connectors: connectors.stack.connector,
@@ -464,6 +468,11 @@ export function createRunReconciler(
       lookupForOffering: (offering) => modelCreditUsageLookup(prisma, deps.secretStore, offering),
     }),
     reconcileStrategicInitiatives: createStrategicInitiativeReconciler({
+      prisma,
+      jobs,
+      billingEnabled: deps.billingEnabled,
+    }),
+    reconcileMemoryDreams: createMemoryDreamReconciler({
       prisma,
       jobs,
       billingEnabled: deps.billingEnabled,

@@ -346,6 +346,16 @@ export function createRouterContext(deps: RouterDeps) {
       };
     }
     const creditsEnabled = deps.billing?.modelCreditsEnabled === true;
+    if (role === "memory") {
+      if (!creditsEnabled) return { deploymentPrimary: null };
+      const access = deps.billing?.status
+        ? await bestEffort(
+            "read memory model default funding",
+            deploymentModelAccess(deps, actor, null),
+          )
+        : undefined;
+      if (deps.billing?.status && !access?.creditsAvailable) return { deploymentPrimary: null };
+    }
     let deploymentPrimary = deploymentModelRole(role, {
       includedApproval: creditsEnabled,
     }).primary;

@@ -7,6 +7,7 @@ export const BOT_SETTINGS_SECTIONS = {
     "thinking",
     "computer",
     "memoryScope",
+    "memoryReview",
     "readAloud",
     "voice",
     "dailyCheckIns",

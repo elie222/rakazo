@@ -157,9 +157,11 @@ export function ModelSettingsOverlay({
   // Screen work runs on the main model unless it cannot read images, so the computer-use
   // list shows only then, once one is chosen, or when asked for from the main model's menu.
   const [computerOpened, setComputerOpened] = useState(false);
+  const [memoryOpened, setMemoryOpened] = useState(false);
   const mainRole = useModelRole(me, scope, "main");
   const firstConnection = isFirstModelConnection(scope, me?.needsModel, credentials.length);
   const computerRole = useModelRole(me, scope, "computer");
+  const memoryRole = useModelRole(me, scope, "memory");
   const mainChoice = mainRole?.primary ?? mainRole?.deploymentPrimary ?? null;
   // The server answers as runs do. A model it could not check may not see, so the list shows.
   const mainSeesImages = !mainChoice || mainRole?.seesImages === true;
@@ -167,6 +169,7 @@ export function ModelSettingsOverlay({
     computerOpened ||
     !mainSeesImages ||
     Boolean(computerRole?.primary || computerRole?.backups.length);
+  const showMemory = memoryOpened || Boolean(memoryRole?.primary || memoryRole?.backups.length);
 
   // A hosted preset shares the compatible provider id with a saved local server.
   const connected = Boolean(
@@ -398,10 +401,19 @@ export function ModelSettingsOverlay({
               ) : null
             }
             primaryMenuItems={
-              showComputer ? null : (
-                <DropdownMenuItem onClick={() => setComputerOpened(true)}>
-                  <Trans>Computer-use model…</Trans>
-                </DropdownMenuItem>
+              showComputer && showMemory ? null : (
+                <>
+                  {showComputer ? null : (
+                    <DropdownMenuItem onClick={() => setComputerOpened(true)}>
+                      <Trans>Computer-use model…</Trans>
+                    </DropdownMenuItem>
+                  )}
+                  {showMemory ? null : (
+                    <DropdownMenuItem onClick={() => setMemoryOpened(true)}>
+                      <Trans>Memory model…</Trans>
+                    </DropdownMenuItem>
+                  )}
+                </>
               )
             }
           />
@@ -439,6 +451,23 @@ export function ModelSettingsOverlay({
               onManage={(_id, credentialId) => openProvider(credentialId)}
               onManageModel={(choice) => openModel(choice.credentialId, choice.modelId, null)}
               panel={connectionAt === "computer" ? panelFor(true) : null}
+            />
+          ) : null}
+          {!firstConnection && showMemory ? (
+            <ModelRoleSettings
+              userId={me.userId}
+              spaceId={me.spaceId}
+              scope={scope}
+              credentials={credentials}
+              modelRole="memory"
+              title={t`Memory model`}
+              defaultLabel={t`Same as main model`}
+              providers={providers}
+              providerLabel={providerLabel}
+              onConnect={(next, intent) => openConnection(next, intent, null, "memory")}
+              onManage={(_id, credentialId) => openProvider(credentialId)}
+              onManageModel={(choice) => openModel(choice.credentialId, choice.modelId, null)}
+              panel={connectionAt === "memory" ? panelFor(true) : null}
             />
           ) : null}
           {firstConnection ? null : (

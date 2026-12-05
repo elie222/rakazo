@@ -63,6 +63,17 @@ const payloadSchemas = {
     threadId: z.string().min(1),
     userId: z.string().min(1).optional(),
   }),
+  "memory.dream": z
+    .object({
+      spaceId: z.string().min(1),
+      scope: z.enum(["bot", "user"]),
+      botId: z.string().min(1).optional(),
+      triggerReason: z.enum(["nightly", "emergency_capacity", "manual", "eval"]),
+    })
+    .refine((data) => data.scope !== "bot" || Boolean(data.botId), {
+      message: "botId is required when scope is bot",
+      path: ["botId"],
+    }),
   "memory.purge-history": z.object({
     spaceId: z.string().min(1),
     userId: z.string().min(1),
@@ -518,6 +529,30 @@ export function historyCompactJob(threadId: string, userId?: string): Background
     payload: userId ? { threadId, userId } : { threadId },
     replaceKey: historyCompactJobKey(threadId),
     maxAttempts: HISTORY_COMPACT_MAX_ATTEMPTS,
+  };
+}
+
+export const MEMORY_DREAM_MAX_ATTEMPTS = 3;
+
+export function memoryDreamJobKey(spaceId: string, scope: "bot" | "user", botId?: string): string {
+  return scope === "bot" ? `memory.dream:bot:${botId}` : `memory.dream:shared:${spaceId}`;
+}
+
+export function memoryDreamJob(
+  payload: BackgroundJobPayloads["memory.dream"],
+  availableAt?: Date,
+): BackgroundJob {
+  if (payload.scope === "bot" && !payload.botId) {
+    throw new Error("botId is required for bot-scope memory.dream job");
+  }
+  const key = memoryDreamJobKey(payload.spaceId, payload.scope, payload.botId);
+  return {
+    name: "memory.dream",
+    payload,
+    ...(availableAt ? { availableAt } : {}),
+    replaceKey: key,
+    queueName: key,
+    maxAttempts: MEMORY_DREAM_MAX_ATTEMPTS,
   };
 }
 

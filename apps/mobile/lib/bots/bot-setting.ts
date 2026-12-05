@@ -10,6 +10,7 @@ type BotSettingKey =
   | "name"
   | "notifyOnFinish"
   | "dailyCheckIns"
+  | "memoryReview"
   | "crossSpaceCommunication"
   | "fleetManagement"
   | "replyMode";

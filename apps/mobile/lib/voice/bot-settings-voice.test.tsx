@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   crossSpaceCommunication: false,
   autoSpeak: false,
   dailyCheckIns: undefined as boolean | undefined,
+  memoryReview: undefined as boolean | undefined,
   fleetManagement: false,
   avatarSet: undefined as "organic" | "rakazo" | undefined,
   focus: undefined as string | undefined,
@@ -111,6 +112,7 @@ vi.mock("../api/api", () => ({
         autoSpeak: mocks.autoSpeak,
         computerMode: "team",
         dailyCheckIns: mocks.dailyCheckIns,
+        memoryReview: mocks.memoryReview,
         fleetManagement: mocks.fleetManagement,
         crossSpaceCommunication: mocks.crossSpaceCommunication,
         ...mocks.saved,
@@ -368,6 +370,7 @@ describe("bot settings device voice menu", () => {
     mocks.crossSpaceCommunication = false;
     mocks.autoSpeak = false;
     mocks.dailyCheckIns = undefined;
+    mocks.memoryReview = undefined;
     mocks.fleetManagement = false;
     mocks.avatarSet = undefined;
     vi.clearAllMocks();
@@ -821,6 +824,7 @@ describe("bot settings device voice menu", () => {
       "Model",
       "Thinking",
       "Own computer",
+      "Nightly memory review",
       "Read replies aloud",
       "Device voice",
       "Manage other bots",
@@ -847,6 +851,7 @@ describe("bot settings device voice menu", () => {
     const labels = {
       instructions: "Instructions",
       computer: "Own computer",
+      memoryReview: "Nightly memory review",
       model: "Model",
       readAloud: "Read replies aloud",
       voice: "Device voice",
@@ -871,6 +876,7 @@ describe("bot settings device voice menu", () => {
     expect(actual).toEqual([
       "model",
       "computer",
+      "memoryReview",
       "readAloud",
       "voice",
       "dailyCheckIns",
@@ -1114,6 +1120,23 @@ describe("bot settings device voice menu", () => {
     });
     for (const [, input] of mocks.rpc.mock.calls)
       expect(input).not.toHaveProperty("fleetManagement");
+  });
+
+  it("persists nightly memory review toggles immediately", async () => {
+    mocks.rpc.mockResolvedValue(undefined);
+    await render();
+    const toggle = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Nightly memory review"]',
+    );
+    if (!toggle) throw new Error("Missing nightly memory review switch");
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await act(async () => {
+      toggle.click();
+    });
+    expect(mocks.rpc).toHaveBeenCalledWith("bots/update", {
+      botId: "bot-fixture",
+      memoryReview: false,
+    });
   });
 
   it("keeps the switch and Save enabled while saving and coalesces rapid toggles", async () => {

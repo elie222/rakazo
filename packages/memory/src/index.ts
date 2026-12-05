@@ -16,6 +16,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { Prisma, withTransactionRetry } from "@rakazo/db";
 import { MemoryEntryStore } from "./entries/memory-entry-store.js";
 
+export * from "./dreaming/index.js";
 export * from "./entries/index.js";
 
 /** Memory is the Space's: every member's runs read and write the same documents. */

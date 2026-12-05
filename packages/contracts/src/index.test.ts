@@ -11,8 +11,10 @@ import {
   MODEL_ROUTING_ID_MESSAGE,
   ModelConnectInputSchema,
   ModelOAuthBeginSchema,
+  ModelRoleSchema,
   modelRoutingForm,
   modelRoutingReady,
+  modelSupportsRole,
   parseModelContextWindow,
   parseModelMaxImagesPerPrompt,
   parseModelMaxTokens,
@@ -349,6 +351,21 @@ describe("contracts", () => {
     expect(UpdateBotInput.safeParse({ botId: "bot-1", fleetManagement: "yes" }).success).toBe(
       false,
     );
+  });
+
+  it("accepts memoryReview on bot creates/updates and rejects non-boolean values", () => {
+    expect(CreateBotInput.parse({ name: "New bot" }).memoryReview).toBeUndefined();
+    expect(CreateBotInput.parse({ name: "New bot", memoryReview: false }).memoryReview).toBe(false);
+    expect(UpdateBotInput.parse({ botId: "bot-1", memoryReview: false }).memoryReview).toBe(false);
+    expect(UpdateBotInput.safeParse({ botId: "bot-1", memoryReview: "yes" }).success).toBe(false);
+  });
+
+  it("includes memory in ModelRoleSchema and matches non-decisions chat models", () => {
+    expect(ModelRoleSchema.parse("memory")).toBe("memory");
+    const chat = { provider: "openai", id: "gpt", label: "GPT", billing: "" };
+    expect(modelSupportsRole(chat, "memory")).toBe(true);
+    expect(modelSupportsRole({ ...chat, images: false }, "memory")).toBe(true);
+    expect(modelSupportsRole({ ...chat, protocol: "decisions" }, "memory")).toBe(false);
   });
 
   it("accepts a known reply mode on bot updates", () => {

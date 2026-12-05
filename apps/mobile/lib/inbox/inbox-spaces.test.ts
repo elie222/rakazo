@@ -62,6 +62,7 @@ const bot: MobileBot = {
   modelId: null,
   thinkingLevel: null,
   autoSpeak: false,
+  memoryReview: true,
   fleetManagement: false,
 };
 

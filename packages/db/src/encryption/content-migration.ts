@@ -18,6 +18,7 @@ interface TableSpec {
     | "event"
     | "memoryDocument"
     | "memoryEntry"
+    | "memoryDreamRun"
     | "memoryRevision"
     | "thread"
     | "botEmailMessage"
@@ -146,6 +147,21 @@ const TABLES: TableSpec[] = [
     writePlaintext: (id, row) =>
       Prisma.sql`UPDATE memory_entries SET content = ${row.content as string},
         topic = ${row.topic as string}, "endsWhen" = ${row.endsWhen as string | null} WHERE id = ${id}`,
+  },
+  {
+    model: "MemoryDreamRun",
+    delegate: "memoryDreamRun",
+    columns: ["snapshot", "sharedSignals"],
+    json: false,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, to_jsonb(array_remove(ARRAY[snapshot, "sharedSignals"], NULL)) AS values,
+        "spaceId", "userId" AS owner
+      FROM memory_dream_runs
+      WHERE id > ${cursor} AND (snapshot IS NOT NULL OR "sharedSignals" IS NOT NULL)
+      ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) =>
+      Prisma.sql`UPDATE memory_dream_runs SET snapshot = ${row.snapshot as string | null},
+        "sharedSignals" = ${row.sharedSignals as string | null} WHERE id = ${id}`,
   },
   {
     model: "MemoryRevision",
@@ -434,6 +450,12 @@ export async function contentEncryptionStatus(
       count(*) FILTER (WHERE NOT (content LIKE 'rkz1:%' AND topic LIKE 'rkz1:%')
         OR ("endsWhen" IS NOT NULL AND "endsWhen" NOT LIKE 'rkz1:%'))
       FROM memory_entries
+    UNION ALL
+    SELECT 'memory_dream_runs',
+      count(*) FILTER (WHERE snapshot IS NOT NULL OR "sharedSignals" IS NOT NULL),
+      count(*) FILTER (WHERE (snapshot IS NOT NULL AND snapshot NOT LIKE 'rkz1:%')
+        OR ("sharedSignals" IS NOT NULL AND "sharedSignals" NOT LIKE 'rkz1:%'))
+      FROM memory_dream_runs
     UNION ALL
     SELECT 'memory_revisions', count(*), count(*) FILTER (WHERE content NOT LIKE 'rkz1:%') FROM memory_revisions
     UNION ALL

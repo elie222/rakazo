@@ -223,6 +223,28 @@ describe("model roles", () => {
         env: { RAKAZO_AUTO_REVIEW_PROVIDER: "local-provider", RAKAZO_AUTO_REVIEW_MODEL: "judge" },
       }),
     ).toEqual({ primary: { provider: "local-provider", modelId: "judge" }, backups: [] });
+    expect(deploymentModelRole("memory", { ...deploymentDefaults, env: {} })).toEqual({
+      primary: null,
+      backups: [],
+    });
+    const offering = (id: string, input: number, output: number) => ({
+      id,
+      connectionId: "operator-connection",
+      provider: "approved-provider",
+      modelId: `${id}-model`,
+      price: { input, output, cacheRead: 0, cacheWrite: 0 },
+    });
+    expect(
+      deploymentModelRole("memory", {
+        ...deploymentDefaults,
+        env: {
+          MODEL_CREDIT_OFFERINGS: JSON.stringify({
+            defaultOfferingId: "frontier",
+            offerings: [offering("frontier", 5, 25), offering("small", 0.5, 2)],
+          }),
+        },
+      }),
+    ).toEqual({ primary: { provider: "approved-provider", modelId: "small-model" }, backups: [] });
   });
 
   it("uses the deployment's defaults for a member who chose nothing", async () => {

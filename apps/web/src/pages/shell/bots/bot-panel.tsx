@@ -104,6 +104,7 @@ export function BotSettings({
     fleetManagement?: boolean;
     crossSpaceCommunication?: boolean;
     dailyCheckIns?: boolean;
+    memoryReview?: boolean;
     replyMode?: ReplyMode;
     voiceId?: string | null;
     modelProvider?: string | null;
@@ -154,6 +155,8 @@ export function BotSettings({
   );
   const [dailyCheckIns, setDailyCheckIns] = useState(bot.dailyCheckIns ?? true);
   useEffect(() => setDailyCheckIns(bot.dailyCheckIns ?? true), [bot.dailyCheckIns]);
+  const [memoryReview, setMemoryReview] = useState(bot.memoryReview ?? true);
+  useEffect(() => setMemoryReview(bot.memoryReview ?? true), [bot.memoryReview]);
   const [fleetManagement, setFleetManagement] = useState(bot.fleetManagement);
   useEffect(() => setFleetManagement(bot.fleetManagement), [bot.fleetManagement]);
   const briefUpdatesLab = useLab("brief_updates");
@@ -247,6 +250,7 @@ export function BotSettings({
         fleetManagement?: boolean;
         crossSpaceCommunication?: boolean;
         dailyCheckIns?: boolean;
+        memoryReview?: boolean;
         replyMode?: ReplyMode;
         disabledBuiltinTools?: string[];
         baseDisabledBuiltinTools?: string[];
@@ -311,6 +315,7 @@ export function BotSettings({
       fleetManagement?: boolean;
       crossSpaceCommunication?: boolean;
       dailyCheckIns?: boolean;
+      memoryReview?: boolean;
       replyMode?: ReplyMode;
       disabledBuiltinTools?: string[];
       baseDisabledBuiltinTools?: string[];
@@ -326,6 +331,10 @@ export function BotSettings({
       }
       if (patchOverrides?.dailyCheckIns !== undefined) {
         await onSave({ dailyCheckIns: patchOverrides.dailyCheckIns });
+        return;
+      }
+      if (patchOverrides?.memoryReview !== undefined) {
+        await onSave({ memoryReview: patchOverrides.memoryReview });
         return;
       }
       if (patchOverrides?.fleetManagement !== undefined) {
@@ -439,6 +448,7 @@ export function BotSettings({
         setCrossSpaceCommunication(!patchOverrides.crossSpaceCommunication);
       if (patchOverrides?.dailyCheckIns !== undefined)
         setDailyCheckIns(!patchOverrides.dailyCheckIns);
+      if (patchOverrides?.memoryReview !== undefined) setMemoryReview(!patchOverrides.memoryReview);
       if (patchOverrides?.fleetManagement !== undefined)
         setFleetManagement(!patchOverrides.fleetManagement);
       if (patchOverrides?.replyMode !== undefined)
@@ -483,6 +493,7 @@ export function BotSettings({
     fleetManagement?: boolean;
     crossSpaceCommunication?: boolean;
     dailyCheckIns?: boolean;
+    memoryReview?: boolean;
     replyMode?: ReplyMode;
     disabledBuiltinTools?: string[];
   }) {
@@ -718,6 +729,16 @@ export function BotSettings({
               />
               {/* Read only once the settings are open: listing versions reads object storage. */}
               {settingsOpen ? <ComputerHomeVersions botId={bot.id} /> : null}
+              <SwitchRow
+                id={`${ids}-memory-review`}
+                label={<Trans>Nightly memory review</Trans>}
+                checked={memoryReview}
+                disabled={saving}
+                onChange={(checked) => {
+                  setMemoryReview(checked);
+                  void enqueueSave({ memoryReview: checked });
+                }}
+              />
               {changed.readAloud ? (
                 <SwitchRow
                   id={`${ids}-auto-speak`}

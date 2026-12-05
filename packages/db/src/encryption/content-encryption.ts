@@ -109,6 +109,12 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { column: "spaceId" },
     ownerRelation: "user",
   },
+  MemoryDreamRun: {
+    table: "memory_dream_runs",
+    fields: { snapshot: {}, sharedSignals: {} },
+    space: { column: "spaceId" },
+    ownerRelation: "user",
+  },
   MemoryRevision: {
     table: "memory_revisions",
     fields: { content: {} },
