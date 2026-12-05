@@ -104,6 +104,11 @@ shape Row
   link: string
   computerBotId: string
 
+shape ChartFrame
+  rowId: string
+  file: string
+  failed: bool
+
 shape ComputerRequestPreview
   rowId: string
   image: string

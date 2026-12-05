@@ -1,4 +1,4 @@
-import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
+import type { MessageBlock, PageSectionAnchor, PageState } from "@rakazo/contracts";
 import {
   PAGE_ASK_MAX_LENGTH,
   PAGE_STATE_MAX_BYTES,
@@ -33,6 +33,36 @@ const HEX_COLOR = /^#[0-9a-f]{3,8}$/i;
 
 /** Served by the API; the viewer inlines it, since the sandbox policy loads nothing. */
 export const PAGE_RUNTIME_PATH = "/api/v1/assets/page-runtime.js";
+export const CHART_RUNTIME_PATH = "/api/v1/assets/chart-runtime.js";
+
+export function chartViewerDocument(
+  runtime: string,
+  { spec, data }: Extract<MessageBlock, { kind: "chart" }>,
+  theme: "light" | "dark",
+): string {
+  const boot = JSON.stringify({ spec, data }).replace(/</g, "\\u003c");
+  return withSandboxedArtifactCsp(
+    [
+      `<!DOCTYPE html><html lang="en" style="color-scheme:${theme}"><meta charset="utf-8">`,
+      '<meta name="viewport" content="width=device-width, initial-scale=1">',
+      `<style>
+        body{box-sizing:border-box;height:100dvh;margin:0;padding:12px 16px;color:CanvasText;background:transparent;font:14px system-ui}
+        main{height:100%;display:flex;flex-direction:column}
+        #plot{flex:1;min-height:180px}
+        [hidden]{display:none}
+        h1{font-size:16px;margin:0 0 6px;font-weight:600;overflow-wrap:anywhere}
+        ul{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0 0 6px;padding:0;list-style:none;font-size:12px}
+        li{display:inline-flex;align-items:center;gap:6px;overflow-wrap:anywhere}
+        li span{flex:none;width:0.75em;height:0.75em;border-radius:25%}
+        svg{display:block;max-width:100%;height:auto}
+        [role=alert]{font-size:14px}
+      </style>`,
+      '<main><h1 hidden></h1><ul hidden></ul><div id="plot"></div></main>',
+      `<script id="chart-data" type="application/json">${boot}</script>`,
+      `<script>${runtime.replace(/<\/script/gi, "<\\/script")}</script>`,
+    ].join(""),
+  );
+}
 
 /**
  * A page as one self-contained document for the same sandboxed viewers: the runtime

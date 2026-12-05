@@ -3,7 +3,7 @@ use PageReplyOffer from "../pages/shapes.contract"
 use Reply, Time, Chat, Page from "../shapes.contract"
 use AutomaticReply from "./auto-read-aloud.contract"
 use EmptyState from "exact:content"
-use Row, Thread, Live, Kept, SetupMarks, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments, ComputerRequestPreview from "./shapes.contract"
+use ChartFrame, Row, Thread, Live, Kept, SetupMarks, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments, ComputerRequestPreview from "./shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Avatar, ChatAvatar from "../ui/avatar.contract"
 use RoundAction, SmallButton, IconButton from "../ui/buttons.contract"
@@ -66,6 +66,7 @@ component ThreadPane
     speechRosterRevision: number
     sendWithEnter: bool
     showToolActivity: bool
+    chartTheme: string
     dictation: DictationView
     dictate: action
     canDictateWithKeyboard: bool
@@ -156,6 +157,10 @@ component ThreadPane
   derive requestRows = showingThread and activeThreadKey == chatKey and page.visibilityState != "hidden" ? thread.rows.filter(r => r.kind == "computer" and r.state == "pending" and r.computerBotId != "").map(r => r.id) : []
   resource requestPreviews = computerRequestPreviews(kind, id, requestRows) with `${computerUpdates}:${page.hasFocus}` as shape ComputerRequestPreview[] else empty()
   derive shownRows = showingThread and current(requestPreviews) ? thread.rows.map(r => r.kind == "computer" ? Row(r, src=(match first(requestPreviews.filter(p => p.rowId == r.id)) { case some(p) => p.image, case none => "" })) : r) : showingThread or holdingPrevious ? thread.rows : []
+  derive chartRows = showingThread and activeThreadKey == chatKey and page.visibilityState != "hidden" ? thread.rows.filter(r => r.kind == "chart").map(r => r.id) : []
+  resource charts = chartFrames(kind, id, chartRows, chartTheme) with live.seq as shape ChartFrame[] else empty()
+  action retryCharts
+    refresh charts
   state attachedPaths = []
   state attachedNames = []
   state attachedTypes = []
@@ -570,7 +575,6 @@ component ThreadPane
     after(2500, clearMark)
   action clearMark
     marked = ""
-
   state finding = false
   state findQuery = ""
   state findIndex = 0
@@ -686,7 +690,7 @@ component ThreadPane
         for r in shownRows key=r.id
           Message(row=r, time=time, bubble=shownChat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
             setupMarks=setup, settingsTarget=(page.platform == "macos" ? "settings" : "_self"),
-            answer=answer, toggle=toggleSteps, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
+            answer=answer, toggle=toggleSteps, chartFrames=(current(charts) ? charts : []), retryCharts=retryCharts, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
             pointer=(page.platform != "ios" and (floatingTitle or page.platform == "macos")),
             marked=(r.id == marked), hoverMessage=hoverMessage, focusMessage=focusMessage, aimMessage=aimMessage, replyTo=replyTo,
             selectQuote=selectQuote(chatKey, r.id, r.quoteSource), jumpToQuote=jumpToMessage, viewPicture=viewPicture,

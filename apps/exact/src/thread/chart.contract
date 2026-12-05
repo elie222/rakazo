@@ -1,0 +1,45 @@
+use IconButton, SmallButton from "../ui/buttons.contract"
+use ChartFrame, Row from "./shapes.contract"
+
+component ChartCard
+  props
+    row: Row
+    frames: ChartFrame[]
+    retry: action
+  derive frame = match first(frames.filter(f => f.rowId == row.id)) { case some(f) => f, case none => ChartFrame(rowId="", file="", failed=false) }
+  state expanded = false
+  derive viewer = `chart-viewer-${row.id}`
+  action expandChart
+    expanded = true
+    showModal(viewer)
+  action closeChart
+    close(viewer)
+  action chartClosed
+    expanded = false
+  view
+    column width="34.5rem" max-width="100%" min-width=0 border-radius="radius.card" background-color="muted"
+      testId=`chart-${row.id}`
+      if frame.file != ""
+        row justify-content="flex-end" padding="8px 8px 0"
+          SmallButton(label="Expand", height=26, inset=9, font="-exact-caption1", fill="transparent", busy=false,
+            press=expandChart, testId=`expand-${row.id}`)
+        iframe src=frame.file sandbox="allow-scripts" title=row.text width="100%" height="18rem" border="none"
+          testId=`chart-frame-${row.id}`
+      else
+        row padding=12 align-items="center" gap=8
+          text row.text flex=1 min-width=0 line-clamp=1
+          if frame.failed
+            text "Could not load chart" color="muted-foreground" font="-exact-caption1" role="alert"
+            SmallButton(label="Try again", height=26, inset=9, font="-exact-caption1", fill="transparent", busy=false,
+              press=retry, testId=`retry-${row.id}`)
+          else
+            progress aria-label="Loading chart"
+      dialog id=viewer aria-label=row.text close=chartClosed padding=0 border="1px solid border" border-radius="radius.sheet"
+        width="min(76rem, 94vw)" max-width="94vw" background-color="dialog" color="foreground" testId=`chart-viewer-${row.id}`
+        if expanded and frame.file != ""
+          column
+            row justify-content="flex-end" padding="10px 10px 0"
+              IconButton(symbol="symbol:close", label="Close chart", fill="transparent", press=closeChart,
+                testId=`close-${row.id}`)
+            iframe src=frame.file sandbox="allow-scripts" title=row.text width="100%" height="72vh" border="none"
+              testId=`chart-full-${row.id}`

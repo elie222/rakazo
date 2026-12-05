@@ -30,7 +30,7 @@ an item of its menu bar. A transcript draws what
 chats hold besides text: questions and approvals with their choices, requests for a code, a key,
 a login, a card or an address typed into the card, a tool's questions, the tools a bot used, a failed
 run with its retry, pictures and files (and attaching them from the composer), each bot's name in a
-group, and Markdown tables. Settings (account, models, general, approvals, vault, skills, memory, messaging, Spaces, organization, AI data sharing, Labs, server) open in the
+group, Markdown tables, and interactive charts. Settings (account, models, general, approvals, vault, skills, memory, messaging, Spaces, organization, AI data sharing, Labs, server) open in the
 Mac's Settings window, a sheet on a phone and a dialog on the web. On servers that offer billing,
 Billing shows the organization's plan, balance and allowances and opens its billing portal or hosted
 checkout. Account changes the name and
@@ -197,4 +197,4 @@ The Exact alpha builds with its own toolchain and is outside Rakazo's production
 ## Not here yet
 
 Voice and calls, meetings, push notifications while the app is closed, signing in or adding a passkey (an iPhone app may use one only for a domain that names it), sign-in providers on the web build (its page cannot receive the app's return link), choosing a plan during onboarding,
-translations, Android and Windows. In a transcript: charts, MCP app views, computer cards and the import checklist are not drawn, and a page card shows no preview. A page's own reply, ask, copy and link buttons do nothing here. Files follow the server's attachment size setting up to just under 12 MiB, the Exact file reader's limit.
+translations, Android and Windows. In a transcript: MCP app views, computer cards and the import checklist are not drawn, and a page card shows no preview. A page's own reply, ask, copy and link buttons do nothing here. Files follow the server's attachment size setting up to just under 12 MiB, the Exact file reader's limit.
