@@ -26,6 +26,12 @@ describe("readEvents", () => {
       { event: "message", data: "[DONE]" },
     ]);
   });
+
+  it("yields the last event when the stream ends without a blank line", async () => {
+    const events = [];
+    for await (const event of readEvents(streamOf("data: [DONE]"))) events.push(event);
+    expect(events).toEqual([{ event: "message", data: "[DONE]" }]);
+  });
 });
 
 describe("createClient", () => {
