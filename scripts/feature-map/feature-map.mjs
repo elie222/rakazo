@@ -682,7 +682,7 @@ export const areas = [
         ],
         exact: ["pane:models", "route:modelConnection", "route:modelConnect", "route:modelOptions"],
         status: "partial",
-        gap: "An OpenAI-compatible server runs one model, with no protocol choice or custom headers. There is no switch for the bots' model or organization models.",
+        gap: "An OpenAI-compatible server runs one model, with a protocol choice. Custom headers remain. There is no switch for the bots' model or organization models.",
       },
       {
         id: "memory",
@@ -754,9 +754,8 @@ export const areas = [
         name: "Plans and billing",
         web: ["settings:billing", "pages/auth/Paywall.tsx"],
         mobile: ["(settings)/billing", "paywall"],
-        exact: ["pane:billing"],
-        status: "partial",
-        gap: "Exact supports first-plan onboarding, monthly credit changes, own-key tier and yearly changes, and ending or renewing a trial. Referral rewards and computer usage by computer are still missing from Billing.",
+        exact: ["pane:billing", "route:referral"],
+        status: "done",
       },
       {
         id: "wallet",
@@ -778,7 +777,7 @@ export const areas = [
         ],
         exact: ["pane:organization", "route:newOrganization", "src/organizations/models.contract"],
         status: "partial",
-        gap: "Organization model connections can be added and removed. Members can switch organizations from the Space menu. Selecting a shared model, shared logins and activity history remain.",
+        gap: "Organization model connections can be managed and selected. Members can switch organizations from the Space menu. Shared logins and activity history remain.",
       },
       {
         id: "admin",

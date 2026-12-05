@@ -3,10 +3,10 @@
 // own settings can be set, and can be disconnected from Models.
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Reply, Choice from "../shapes.contract"
-use ConnectionForm, Probe, Connected, SignInStart from "./shapes.contract"
-use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsButton, SettingsError from "../ui/settings.contract"
+use ConnectionForm, ModelEndpointPolicy, Probe, Connected, SignInStart from "./shapes.contract"
+use ActionRow, SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsButton, SettingsError from "../ui/settings.contract"
 use Switch from "../ui/switch.contract"
-use LinkRow, ChoiceMenu from "./models.contract"
+use LinkRow, ChoiceMenu, SettingsChoice from "./models.contract"
 
 // The form as a route of its own, on a phone or a narrow window.
 component ConnectionRoute
@@ -45,6 +45,9 @@ component ConnectionBody
   derive title = form.title == "" ? "Provider" : form.title
   // What the person typed; a field shows the form's own value until it is edited.
   state apiKey = ""
+  state showAdvanced = false
+  state protocolDraft = ""
+  state probeRevision = 0
   state baseUrlDraft = ""
   state baseUrlEdited = false
   state modelDraft = ""
@@ -63,17 +66,25 @@ component ConnectionBody
   state loginId = ""
   state code = ""
   state probeAsked = ""
+  state previousSuggestion = ""
   mutation connected as shape Connected refreshes form then afterConnect
-  mutation probed as shape Probe then afterProbe
+  mutation probed as shape Probe
   mutation started as shape SignInStart then afterStart
   mutation browser as shape BrowserResult
   mutation finished as shape Connected refreshes form then afterFinish
   mutation cancelled as shape Reply
   derive baseUrl = baseUrlEdited ? baseUrlDraft : form.baseUrl
-  derive modelId = modelEdited ? modelDraft : form.modelId
+  resource endpoint = modelEndpointPolicy(baseUrl, form.baseUrl, form.hasKey, form.presetUrls) as shape ModelEndpointPolicy else empty()
+  derive endpointReady = current(endpoint)
+  derive usesPreset = endpoint.preset
+  derive offersAdvanced = endpointReady and (not usesPreset or form.credentialId != "" or protocolDraft != "")
+  derive suggestedModel = match first(found) { case some(m) => m, case none => previousSuggestion }
+  derive modelId = modelEdited ? modelDraft : (form.modelId != "" or typingModel ? form.modelId : suggestedModel)
   derive retention = retentionEdited ? retentionDraft : form.retentionOn
   derive probe = match probed { case some(p) => p, case none => Probe(asked="", models=[], error="") }
-  derive probeKey = `${baseUrl}\n${apiKey}`
+  derive protocol = protocolDraft != "" ? protocolDraft : (baseUrlEdited ? "auto" : form.apiProtocol)
+  derive protocolTitle = match first(form.protocols.filter(p => p.key == protocol)) { case some(p) => p.title, case none => "" }
+  derive probeKey = `${providerKey}:${credentialId}:${probeRevision}`
   derive found = probe.asked == probeKey ? probe.models : []
   derive start = match started { case some(r) => r, case none => SignInStart(error="", loginId="", mode="", url="", userCode="", expires=0) }
   derive signingIn = loginId != "" and start.loginId == loginId
@@ -83,7 +94,7 @@ component ConnectionBody
   derive keepsRoute = form.legacyRoute and projectShown.trim() == "" and (regionShown.trim() == "" or regionShown.trim() == "global")
   derive routingReady = form.routing.filter(f => (not keepsRoute or (f.key != "projectId" and f.key != "region")) and routingValue(f.key, accountShown, gatewayShown, projectShown, regionShown).trim() == "").length == 0
   derive gatewayOnly = form.credentialId != "" and (form.routing.length > 0 or form.retention) and apiKey.trim() == ""
-  derive canSave = not busy and (form.compatible ? (baseUrl.trim() != "" and modelId.trim() != "" and (not form.preset or apiKey.trim() != "" or (form.hasKey and baseUrl.trim() == form.baseUrl))) : (routingReady and (gatewayOnly or apiKey.trim().length >= 8)))
+  derive canSave = not busy and (form.compatible ? (endpointReady and baseUrl.trim() != "" and modelId.trim() != "" and (not usesPreset or apiKey.trim() != "" or endpoint.savedKey)) : (routingReady and (gatewayOnly or apiKey.trim().length >= 8)))
   derive saveLabel = pending(connected) ? "Saving…" : form.compatible or gatewayOnly ? "Save" : form.credentialId != "" ? "Replace API key" : "Connect API key"
   derive accountShown = routingEdited.includes("|accountId|") ? accountId : form.accountId
   derive gatewayShown = routingEdited.includes("|gatewayId|") ? gatewayId : form.gatewayId
@@ -91,14 +102,25 @@ component ConnectionBody
   derive regionShown = routingEdited.includes("|region|") ? region : form.region
 
   action editKey(v: string)
+    previousSuggestion = suggestedModel
     apiKey = v
+    probeRevision = probeRevision + 1
     notice = ""
   action editBaseUrl(v: string)
     // A typed key belongs to the server it was entered for.
     if baseUrl.trim() != "" and v.trim() != baseUrl.trim()
       apiKey = ""
+    previousSuggestion = ""
     baseUrlDraft = v
     baseUrlEdited = true
+    probeRevision = probeRevision + 1
+    notice = ""
+  action toggleAdvanced
+    showAdvanced = not showAdvanced
+  action editProtocol(value: string)
+    previousSuggestion = ""
+    protocolDraft = value
+    probeRevision = probeRevision + 1
     notice = ""
   action editModel(v: string)
     modelDraft = v
@@ -128,7 +150,7 @@ component ConnectionBody
     if canSave
       notice = ""
       send connected = connectModel(form.providerKey, form.credentialId, apiKey, modelId, baseUrl,
-        accountShown, gatewayShown, projectShown, regionShown, retention)
+        accountShown, gatewayShown, projectShown, regionShown, retention, protocol)
   action afterConnect
     if connectError == ""
       apiKey = ""
@@ -143,12 +165,7 @@ component ConnectionBody
     after(450, askModels)
   action askModels
     probeAsked = probeKey
-    send probed = probeModels(form.providerKey, form.credentialId, baseUrl, apiKey)
-  action afterProbe
-    if not modelEdited and form.modelId == "" and probe.asked == probeKey
-      let next = match first(probe.models) { case some(m) => m, case none => "" }
-      modelDraft = next
-      modelEdited = next != ""
+    send probed = probeModels(form.providerKey, form.credentialId, baseUrl, apiKey, protocol, probeKey)
 
   action openSetup
     send browser = openBrowser(url=form.setupUrl)
@@ -224,7 +241,7 @@ component ConnectionBody
                 edit=editBaseUrl, submit=save, testId="connection-url")
             SettingsRow(label="API key", first=false)
               FormInput(value=apiKey, label="API key", kind="password",
-                placeholder=(form.hasKey ? "Paste a replacement key" : form.preset ? "" : "Optional"), disabled=busy,
+                placeholder=(form.hasKey ? "Paste a replacement key" : usesPreset ? "" : "Optional"), disabled=busy,
                 edit=editKey, submit=save, testId="connection-key")
             SettingsRow(label="Model", first=false)
               if found.length > 0 and not typingModel
@@ -236,6 +253,13 @@ component ConnectionBody
               else
                 FormInput(value=modelId, label="Model", kind="text", placeholder="", disabled=busy, edit=editModel,
                   submit=save, testId="connection-model")
+            if offersAdvanced
+              ActionRow(label="Advanced", destructive=false, busy=busy, first=false, press=toggleAdvanced,
+                testId="connection-advanced")
+              if showAdvanced
+                SettingsRow(label="Protocol", first=false)
+                  SettingsChoice(id="connection-protocol", optionTestId="connection-protocol-option", label="Protocol",
+                    choices=form.protocols, selected=protocol, selectedTitle=protocolTitle, disabled=busy, pick=editProtocol)
           ChoiceMenu(menuId="compatible-models", label="Model",
             choices=found.map(m => Choice(key=m, title=m)).concat([Choice(key="\n", title="Other model…")]),
             selected=modelId, pick=pickModel, testId="compatible-model")

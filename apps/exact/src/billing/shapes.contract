@@ -47,7 +47,12 @@ shape BillingSummary
   date: string
   balance: string
   computerHours: string
+  computerResetDate: string
+  canSeeComputerUsage: bool
+  standardComputerHours: bool
   media: string
+  hasReferral: bool
+  referralEarned: string
   canManage: bool
   canCheckout: bool
   canBuyCredits: bool
@@ -78,3 +83,12 @@ shape BillingRefresh
 shape BillingChange
   spaceId: string
   error: string
+
+shape ComputerHoursRow
+  key: string
+  name: string
+  hours: string
+
+shape ComputerHours
+  rows: ComputerHoursRow[]
+  other: string

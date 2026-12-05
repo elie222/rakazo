@@ -60,11 +60,12 @@ component ChatList
           text (inbox.spaceName == "" ? "Rakazo" : inbox.spaceName) role="heading" aria-level=2 flex=1
             contextPopover="space-menu" testId="space-name"
         else
-          button popovertarget="space-menu" aria-label="Spaces" display="flex" align-items="center"
-            gap=4 flex=1 min-width=0 padding=0 border="none" background-color="transparent" color="foreground"
-            overflow="hidden" testId="spaces"
-            text (inbox.spaceName == "" ? "Rakazo" : inbox.spaceName) testId="space-name"
-            image "symbol:chooser" aria-hidden="true"
+          row role="heading" aria-level=2 flex=1 min-width=0
+            button popovertarget="space-menu" aria-label=`${inbox.spaceName == "" ? "Rakazo" : inbox.spaceName}, switch Space`
+              display="flex" align-items="center" gap=4 min-width=0 padding=0 border="none" background-color="transparent"
+              color="foreground" overflow="hidden" testId="spaces"
+              text (inbox.spaceName == "" ? "Rakazo" : inbox.spaceName) testId="space-name"
+              image "symbol:chooser" aria-hidden="true"
         button press=toggleSearch aria-label="Search" testId="toggle-search"
           image "symbol:search"
         link href="/activity" aria-label="Activity" testId="open-activity"

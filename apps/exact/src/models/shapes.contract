@@ -23,6 +23,7 @@ shape RoleList
   empty: string
   emptyDetail: string
   primaryKey: string
+  sharedPrimary: bool
   rows: RoleRow[]
   options: Choice[]
   fallbacks: Choice[]
@@ -53,6 +54,7 @@ shape ConnectionRow
 shape ModelsData
   loaded: bool
   customized: bool
+  organizationUnknown: bool
   first: bool
   roles: RoleList[]
   media: MediaPick[]
@@ -73,7 +75,7 @@ shape RoutingField
   label: string
 
 // A connection's own form. `providerKey` names the provider (and a hosted preset) it connects.
-// `compatible` is an OpenAI-compatible server, `preset` one of its hosted services.
+// `compatible` is an OpenAI-compatible server. `presetUrls` lists its hosted services.
 shape ConnectionForm
   loaded: bool
   error: string
@@ -81,8 +83,10 @@ shape ConnectionForm
   providerKey: string
   credentialId: string
   compatible: bool
-  preset: bool
+  presetUrls: string[]
   baseUrl: string
+  apiProtocol: string
+  protocols: Choice[]
   acceptsKey: bool
   hasKey: bool
   signIn: bool
@@ -105,7 +109,11 @@ shape ConnectionForm
   models: Choice[]
   ownModels: Choice[]
 
-// The models a compatible server lists, for the address and key they were asked with.
+shape ModelEndpointPolicy
+  preset: bool
+  savedKey: bool
+
+// The models a compatible server lists, keyed by the form edit that asked.
 shape Probe
   asked: string
   models: string[]
