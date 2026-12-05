@@ -628,7 +628,7 @@ export const sessionSources: Pick<
       item: "",
       edit: false,
       proof: "",
-      accountLinked: false,
+      accountLink: false,
       webhook: NO_WEBHOOK_DESTINATION,
     };
     let continued = none;
@@ -658,6 +658,7 @@ export const sessionSources: Pick<
       if (started.webhook) continued = { ...continued, webhook: started.webhook };
       store.forget(KEPT.providerSignIn);
       if (started.linking) {
+        continued = { ...none, accountLink: true };
         const failure = params.get("error");
         if (failure) throw new Refusal(SIGN_IN_ERRORS[failure] ?? "Could not link this sign-in.");
         const { body } = await auth<AccountSecurity>(
@@ -666,9 +667,11 @@ export const sessionSources: Pick<
           { method: "GET" },
           { base: started.server, token },
         );
-        if (!sameSession(store, started.server, token)) return;
+        if (!sameSession(store, started.server, token)) {
+          continued = none;
+          return;
+        }
         if (!body.ssoLinked) throw new Refusal("Could not link this sign-in. Try again.");
-        continued = { ...continued, accountLinked: true };
         return;
       }
       const fresh = await exchangeProviderCode(store, params, started);

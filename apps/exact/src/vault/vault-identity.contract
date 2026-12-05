@@ -6,11 +6,11 @@ shape VaultIdentityReturn
   item: string
   edit: bool
   proof: string
-  accountLinked: bool
+  accountLink: bool
   error: string
   webhook: WebhookIdentityDestination
 
-fn noVaultIdentity(): VaultIdentityReturn = VaultIdentityReturn(spaceId="", item="", edit=false, proof="", accountLinked=false, error="", webhook=emptyWebhookIdentityDestination())
+fn noVaultIdentity(): VaultIdentityReturn = VaultIdentityReturn(spaceId="", item="", edit=false, proof="", accountLink=false, error="", webhook=emptyWebhookIdentityDestination())
 
 members App
   mutation verifiedVault as shape VaultIdentityReturn then afterVaultSignIn
@@ -32,7 +32,7 @@ members App
       send verifiedVault = finishVaultSignIn(url)
   action afterVaultSignIn
     let result = match verifiedVault { case some(r) => r, case none => noVaultIdentity() }
-    if result.accountLinked
+    if result.accountLink and result.error == ""
       accountLinkRevision = accountLinkRevision + 1
     if result.proof != ""
       sessionEpoch = sessionEpoch + 1
@@ -49,15 +49,12 @@ members App
         if result.error != ""
           notice = result.error
           noticed = noticed + 1
-      else if result.accountLinked
-        if entry.name == "vaultSignInReturn"
-          nav = go(nav, path("settingsPane", "account"))
-      else if result.item == ""
+      else if result.accountLink or result.item == ""
         if result.error != ""
           notice = result.error
           noticed = noticed + 1
         if entry.name == "vaultSignInReturn"
-          nav = go(nav, "/")
+          nav = go(nav, result.accountLink ? path("settingsPane", "account") : "/")
       else if entry.name == "vaultSignInReturn"
         let returned = go(nav, result.spaceId == "" ? path("settingsPane", "vault") : path("spaceVault", result.spaceId))
         nav = returned
