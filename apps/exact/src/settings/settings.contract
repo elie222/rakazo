@@ -5,6 +5,7 @@ use Server, Pane, Preferences from "./shapes.contract"
 use SpaceRow from "../inbox/shapes.contract"
 use SpacesPane, SpacePane from "../spaces/spaces.contract"
 use OrganizationPane from "../organizations/organization.contract"
+use ActivityExportStatus, OrganizationActivityPane from "../organizations/activity.contract"
 use SharedLoginsPane from "../organizations/shared-logins.contract"
 use OrganizationModelsPane from "../organizations/models.contract"
 use getScreenDetails, ScreenDetails from "@exact/window-management"
@@ -36,12 +37,12 @@ fn dialogMaxHeight(): number = 760
 
 fn visiblePanes(billing: bool, wallet: bool): Pane[] = panes().filter(p => (p.id != "billing" or billing) and (p.id != "wallet" or wallet))
 
-fn paneTitle(id: string): string = id == "organization-models" ? "Organization models" : id == "organization-shared-logins" ? "Shared logins" : match first(panes().filter(p => p.id == id)) { case some(p) => p.title, case none => "Settings" }
+fn paneTitle(id: string): string = id == "organization-models" ? "Organization models" : id == "organization-activity" ? "Activity log" : id == "organization-shared-logins" ? "Shared logins" : match first(panes().filter(p => p.id == id)) { case some(p) => p.title, case none => "Settings" }
 
 fn spaceNamed(spaces: SpaceRow[], id: string): string = match first(spaces.filter(s => s.id == id)) { case some(s) => s.name, case none => "Space" }
 
 // One Space's settings sit under Spaces in the list of sections.
-fn sectionOf(pane: string): string = pane == "space" ? "spaces" : ["organization-models", "organization-shared-logins"].includes(pane) ? "organization" : pane
+fn sectionOf(pane: string): string = pane == "space" ? "spaces" : ["organization-models", "organization-activity", "organization-shared-logins"].includes(pane) ? "organization" : pane
 
 // One settings route. `pane` is "" for the list of sections; on a window that shows the first.
 // `sub` opens a screen under Models: "connection" (`subId` names it), "add" (`subId` names the
@@ -59,6 +60,10 @@ component SettingsScreen
     usageRevision: number
     modelsChanged: action
     go: action
+    activityExport: ActivityExportStatus
+    startActivityExport: action
+    saveActivityExport: action
+    discardActivityExport: action
     // Sections beside the pane, where there is room for both.
     wide: bool
     // The Mac's Settings window: no Done, the window closes itself.
@@ -92,7 +97,7 @@ component SettingsScreen
   derive shown = pane == "" or (pane == "billing" and not session.billingEnabled) or (pane == "wallet" and session.walletProvider == "") ? "account" : pane == "appearance" ? "general" : pane
   derive spaceTitle = spaceNamed(spaces, subject)
   derive spaceDetail = shown == "space" and sub != ""
-  derive organizationDetail = ["organization-models", "organization-shared-logins"].includes(shown)
+  derive organizationDetail = ["organization-models", "organization-activity", "organization-shared-logins"].includes(shown)
   derive title = shown == "space" ? (sub == "approvals" ? `${spaceTitle} approvals` : sub == "voice" ? `${spaceTitle} voice` : sub == "models" ? `${spaceTitle} models` : sub == "vault" ? `${spaceTitle} Vault` : sub == "memory" ? `${spaceTitle} memory` : spaceTitle) : paneTitle(shown)
   derive dialogWidth = `min(${dialogMaxWidth()}px, 100vw - 32px)`
   derive dialogHeight = `min(${dialogMaxHeight()}px, 100vh - 80px)`
@@ -115,7 +120,8 @@ component SettingsScreen
             scheme=scheme, chooseScheme=chooseScheme, done=done, signOut=signOut, moved=moved, renamed=renamed,
             revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision, preferencesRevision=preferencesRevision, usageRevision=usageRevision,
             modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"),
-            profileChanged=profileChanged, deleted=deleted)
+            profileChanged=profileChanged, deleted=deleted, activityExport=activityExport,
+            startActivityExport=startActivityExport, saveActivityExport=saveActivityExport, discardActivityExport=discardActivityExport)
     else if wide and page.platform == "web"
       // The web host draws every modal sheet at one fixed size, so this frame is drawn here at the web app's.
       column navigationKey=`${entry.id}` navigationPresentation="fullscreen" position="absolute" inset=0
@@ -135,7 +141,8 @@ component SettingsScreen
               PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
                 scheme=scheme, chooseScheme=chooseScheme, done=done, signOut=signOut, moved=moved, renamed=renamed,
                 revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision, preferencesRevision=preferencesRevision, usageRevision=usageRevision,
-                modelsChanged=modelsChanged, go=go, native=false, profileChanged=profileChanged, deleted=deleted)
+                modelsChanged=modelsChanged, go=go, native=false, profileChanged=profileChanged, deleted=deleted, activityExport=activityExport,
+            startActivityExport=startActivityExport, saveActivityExport=saveActivityExport, discardActivityExport=discardActivityExport)
     else if wide
       // An iPad's standard form sheet is too small for the panes, so it opens as a page sheet and the content fills it.
       column navigationKey=`${entry.id}` navigationPresentation="modal" navigationSizing="page" position="absolute" inset=0
@@ -154,7 +161,8 @@ component SettingsScreen
               scheme=scheme, chooseScheme=chooseScheme, done=done, signOut=signOut, moved=moved, renamed=renamed,
               revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision, preferencesRevision=preferencesRevision, usageRevision=usageRevision,
               modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"),
-              profileChanged=profileChanged, deleted=deleted)
+              profileChanged=profileChanged, deleted=deleted, activityExport=activityExport,
+            startActivityExport=startActivityExport, saveActivityExport=saveActivityExport, discardActivityExport=discardActivityExport)
     else if pane == ""
       column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="settings-list"
         position="absolute" inset=0 width=sheetWidth height=sheetHeight
@@ -208,7 +216,8 @@ component SettingsScreen
           scheme=scheme, chooseScheme=chooseScheme, done=done, signOut=signOut, moved=moved, renamed=renamed,
           revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision, preferencesRevision=preferencesRevision, usageRevision=usageRevision,
           modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"),
-          profileChanged=profileChanged, deleted=deleted)
+          profileChanged=profileChanged, deleted=deleted, activityExport=activityExport,
+            startActivityExport=startActivityExport, saveActivityExport=saveActivityExport, discardActivityExport=discardActivityExport)
 
 // The Settings window would open at the app window's size, so it is given its own, centred on the
 // display it opened on. The host drops a placement made while it is still placing the window.
@@ -277,6 +286,10 @@ component PaneBody
     usageRevision: number
     modelsChanged: action
     go: action
+    activityExport: ActivityExportStatus
+    startActivityExport: action
+    saveActivityExport: action
+    discardActivityExport: action
     native: bool
     profileChanged: action
     deleted: action
@@ -319,9 +332,12 @@ component PaneBody
       SpacePane(inset=inset, spaceId=(subject == "" ? spaceId : subject), shownSpaceId=spaceId, lone=(spaces.length == 1), nameChanged=renamed,
         moved=moved, revision=revision, billing=session.billingEnabled, go=go)
     else if pane == "organization"
-      OrganizationPane(inset=inset, spaceId=spaceId, moved=moved, revision=revision, openModels=go(path("settingsPane", "organization-models")), openSharedLogins=go(path("settingsPane", "organization-shared-logins")))
+      OrganizationPane(inset=inset, spaceId=spaceId, moved=moved, revision=revision, openModels=go(path("settingsPane", "organization-models")), openActivity=go(path("settingsPane", "organization-activity")), openSharedLogins=go(path("settingsPane", "organization-shared-logins")))
     else if pane == "organization-models"
       OrganizationModelsPane(inset=inset, account=session, spaceId=spaceId, revision=revision, updated=modelsChanged)
+    else if pane == "organization-activity"
+      OrganizationActivityPane(inset=inset, spaceId=spaceId, revision=revision, exportStatus=activityExport,
+        startExport=startActivityExport, saveExport=saveActivityExport, discard=discardActivityExport)
     else if pane == "organization-shared-logins"
       SharedLoginsPane(inset=inset, account=session, spaceId=spaceId, revision=revision, native=native)
     else if pane == "ai-data-sharing"

@@ -27,6 +27,7 @@ import {
 } from "../api/client.ts";
 import { forgetArtifacts } from "../files/artifacts.ts";
 import { forgetInbox } from "../inbox/inbox.ts";
+import { forgetAuditExports } from "../organizations/activity.ts";
 import { forgetPagePreviews } from "../pages/page-previews.ts";
 import { forgetPictures } from "../thread/attachments.ts";
 import { forgetDrafts } from "../thread/drafts.ts";
@@ -136,7 +137,11 @@ export async function forgetSession(
   forgetThreads();
   forgetPagePreviews();
   forgetArtifacts();
-  await Promise.all([forgetDrafts(storage, keepIncoming), forgetPictures(storage)]);
+  await Promise.all([
+    forgetDrafts(storage, keepIncoming),
+    forgetPictures(storage),
+    bestEffort("clear temporary organization activity exports", forgetAuditExports(storage)),
+  ]);
 }
 
 function reportAuthFailure(message: string, error: unknown): void {
