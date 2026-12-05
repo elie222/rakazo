@@ -285,6 +285,10 @@ counts against your Google plan, and Rakazo shows no cost for these runs. Your u
 
 In **Settings → Models**, choose **Ollama Cloud**, paste an API key from ollama.com, then choose a model from the list that loads. This uses an OpenAI-compatible connection with no environment configuration, and stays available when `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC=0`. `RAKAZO_MODEL_PROVIDER_ALLOWLIST` without `ollama-cloud` removes the preset, and with `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC=0` its host exemption too; see [Limiting model providers](#limiting-model-providers).
 
+## AI/ML API
+
+In **Settings → Models**, choose **AI/ML API**, paste an API key from aimlapi.com, then **Find models**. The key is checked before it is saved, and only the chat-completions models from AI/ML API's model list are offered. Like Ollama Cloud, this uses an OpenAI-compatible connection with no environment configuration and stays available when `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC=0`. `RAKAZO_MODEL_PROVIDER_ALLOWLIST` without `aimlapi` removes the preset, and with `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC=0` its host exemption too.
+
 ## OpenAI-compatible connections
 
 Each user can also connect their own OpenAI-compatible endpoint from **Connect a model** /
@@ -329,7 +333,7 @@ switched to it, and its runs fail with a clear error. An unset or empty list mea
 exactly the behavior without it.
 
 Hosted OpenAI-compatible presets include Ollama Cloud (`ollama-cloud`), Concentrate AI
-(`concentrate`) and DeepInfra (`deepinfra`). Choose one in **Settings → Models**, enter its API key, and select
+(`concentrate`), DeepInfra (`deepinfra`) and AI/ML API (`aimlapi`). Choose one in **Settings → Models**, enter its API key, and select
 a model. Rakazo loads the list automatically. Their HTTPS hosts remain available with `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC=0`.
 If you set a provider allowlist, include `openai-compatible` and the ids of the presets you
 want to keep. Leaving out a preset id hides it and removes its host exemption.
