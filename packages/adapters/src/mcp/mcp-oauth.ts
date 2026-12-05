@@ -45,11 +45,15 @@ import type { SecretCleanup, SecretCleanupDeps } from "../secrets/secret-cleanup
 import { attemptSecretCleanup, cleanUpUnsavedSecret } from "../secrets/secret-cleanup.js";
 import { persistPreparedSecret } from "../secrets/secret-persistence.js";
 import { holdSecretNotifications } from "../secrets/secret-store-factory.js";
-import type { McpOAuthDefaultClient, McpOAuthDefaultClients } from "./mcp-oauth-default-clients.js";
+import type {
+  McpOAuthDefaultClient,
+  McpOAuthDefaultClientSource,
+  McpOAuthDefaultClients,
+} from "./mcp-oauth-default-clients.js";
 import {
   defaultClientApplies,
-  defaultClientSecrets,
   deploymentClient,
+  fixedMcpOAuthDefaultClients,
 } from "./mcp-oauth-default-clients.js";
 import type { FailedOAuthRequest } from "./mcp-server-health.js";
 import {
@@ -419,7 +423,7 @@ function boundClient(
 /** The client a request to the authorization server is made as. */
 function resolveClientInformation(
   material: OAuthMaterial,
-  defaults: McpOAuthDefaultClients | undefined,
+  defaults: McpOAuthDefaultClients,
   mcpEndpoint: string | null | undefined,
 ): OAuthClientInformationMixed | undefined {
   if (material.oauthClient)
@@ -715,7 +719,11 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
   }
 
   private deploymentClient(): McpOAuthDefaultClient | undefined {
-    return deploymentClient(this.material, this.options.defaultClients, this.options.mcpEndpoint);
+    return deploymentClient(
+      this.material,
+      this.options.defaultClients ?? {},
+      this.options.mcpEndpoint,
+    );
   }
 
   /** Whether the client in use is the operator's default, registered with the web redirect. */
@@ -731,7 +739,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     if (!client)
       return resolveClientInformation(
         this.material,
-        this.options.defaultClients,
+        this.options.defaultClients ?? {},
         this.options.mcpEndpoint,
       );
     // The SDK saves discovery before asking for the client, so this is the server
@@ -1380,12 +1388,12 @@ export class McpOAuthBroker {
     /** The queue that retries removing a store entry a failed refresh left behind. */
     private readonly cleanupJobs?: SecretCleanupDeps["jobs"],
     /** Clients the operator registered for every user, keyed by authorization server. */
-    private readonly defaultClients: McpOAuthDefaultClients = {},
+    private readonly defaultClients: McpOAuthDefaultClientSource = fixedMcpOAuthDefaultClients(),
   ) {}
 
   /** Secrets that sit outside any user's credential and must still never be shown. */
   defaultClientSecrets(): string[] {
-    return defaultClientSecrets(this.defaultClients);
+    return this.defaultClients.secrets();
   }
 
   async statusFor(server: ServerRef, context: ActorRef): Promise<McpOAuthSummary["status"]> {
@@ -1394,7 +1402,7 @@ export class McpOAuthBroker {
 
   async summaryFor(server: ServerRef, context: ActorRef): Promise<McpOAuthSummary> {
     const { material } = await this.loadMaterial(server, context);
-    return summarize(material, this.defaultClients, server.endpoint);
+    return summarize(material, await this.defaultClients.load(), server.endpoint);
   }
 
   async summaryForCiphertext(
@@ -1402,11 +1410,11 @@ export class McpOAuthBroker {
     recordId: string | undefined,
     endpoint: string | null,
   ): Promise<McpOAuthSummary> {
-    return summarize(
-      ciphertext && recordId ? await this.read(ciphertext, recordId) : {},
-      this.defaultClients,
-      endpoint,
-    );
+    const [material, defaults] = await Promise.all([
+      ciphertext && recordId ? this.read(ciphertext, recordId) : {},
+      this.defaultClients.load(),
+    ]);
+    return summarize(material, defaults, endpoint);
   }
 
   async providerFor(
@@ -1417,7 +1425,8 @@ export class McpOAuthBroker {
   ): Promise<StoredMcpOAuthProvider | undefined> {
     const material = loaded ?? (await this.loadMaterial(server, context));
     if (!material.material.oauth) return undefined;
-    return this.createProvider(server, context, material, { onPersisted });
+    const defaultClients = await this.defaultClients.load();
+    return this.createProvider(server, context, material, { onPersisted, defaultClients });
   }
 
   async begin(input: {
@@ -1466,7 +1475,9 @@ export class McpOAuthBroker {
     }
     const sessionId = `${mcpOAuthStatePrefix(input.client)}${randomUUID()}`;
     let authorizationUrl: URL | undefined;
+    const defaultClients = await this.defaultClients.load();
     const provider = this.createProvider(server, context, loaded, {
+      defaultClients,
       redirectUri: input.redirectUri,
       state: sessionId,
       onAuthorization: (url) => {
@@ -1486,7 +1497,7 @@ export class McpOAuthBroker {
       // A client entered by hand or registered earlier takes precedence, so the mirror stays open.
       !loaded.material.oauthClient &&
         !loaded.material.oauth?.clientInformation &&
-        defaultClientApplies(this.defaultClients, loaded.material, server.endpoint),
+        defaultClientApplies(defaultClients, loaded.material, server.endpoint),
     );
     let retryOnLoopback = false;
     try {
@@ -1652,7 +1663,11 @@ export class McpOAuthBroker {
           server.endpoint === null ? server : { ...server, endpoint: session.endpoint },
           context,
           loaded,
-          { redirectUri: session.redirectUri, state: session.id },
+          {
+            redirectUri: session.redirectUri,
+            state: session.id,
+            defaultClients: await this.defaultClients.load(),
+          },
         ),
         botId: session.botId,
         card: approvalCard,
@@ -1851,7 +1866,6 @@ export class McpOAuthBroker {
             }
           : {}),
         allowPrivateEndpoint: this.allowPrivateEndpoint,
-        defaultClients: this.defaultClients,
         mcpEndpoint: endpoint,
         ...options,
       },
@@ -1873,7 +1887,8 @@ export class McpOAuthBroker {
     held: string,
     onPersisted?: ProviderOptions["onPersisted"],
   ): Promise<TokenGrant> {
-    // Resolve the network before taking a connection for the lock.
+    // Resolve the network and the defaults before taking a connection for the lock.
+    const defaultClients = await this.defaultClients.load();
     const network = oauthFetch(
       target,
       this.network,
@@ -1909,7 +1924,7 @@ export class McpOAuthBroker {
                     current,
                     network.fetch,
                     this.allowPrivateEndpoint,
-                    this.defaultClients,
+                    defaultClients,
                     endpoint,
                   ),
                 };

@@ -18,7 +18,10 @@ import {
   StoredMcpOAuthProvider,
 } from "./mcp-oauth.js";
 import type { McpOAuthDefaultClients } from "./mcp-oauth-default-clients.js";
-import { parseMcpOAuthDefaultClients } from "./mcp-oauth-default-clients.js";
+import {
+  fixedMcpOAuthDefaultClients,
+  parseMcpOAuthDefaultClients,
+} from "./mcp-oauth-default-clients.js";
 import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
 import { MAX_AUTHORIZATION_URL_LENGTH, McpSession } from "./mcp-transport.js";
 
@@ -405,7 +408,7 @@ describe("MCP OAuth", () => {
         { fetch: network, resolveHostname: TEST_NETWORK.resolveHostname },
         allowPrivateEndpoint,
         undefined,
-        defaultClients,
+        fixedMcpOAuthDefaultClients(defaultClients),
       );
       const provider = await broker.providerFor(server, context);
       if (!(provider instanceof StoredMcpOAuthProvider)) throw new Error("expected a provider");
@@ -2680,7 +2683,7 @@ describe("MCP OAuth", () => {
           TEST_NETWORK,
           false,
           undefined,
-          defaultClients,
+          fixedMcpOAuthDefaultClients(defaultClients),
         ),
         prisma,
         secrets,

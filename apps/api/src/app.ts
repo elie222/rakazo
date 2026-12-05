@@ -716,6 +716,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     oauthLogins,
     integrationSettings,
     mcpOAuth,
+    mcpOAuthDefaults: connectors.mcpOAuthDefaults,
     mcp,
     mcpEvents: connectors.mcpEvents,
     connectors: stack.connector,

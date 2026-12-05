@@ -81,24 +81,29 @@ credentials and survives **Disconnect**; switching to a different client drops t
 On first use the client is bound to the authorization server the MCP server pointed to, and Rakazo
 refuses to send it anywhere else afterwards. Replacing the client clears the binding.
 
-To avoid entering the same client for every user, set `MCP_OAUTH_DEFAULT_CLIENTS` on the API and
-worker. It is a JSON object keyed by the authorization server's HTTPS issuer URL:
+To avoid entering the same client for every user, an admin adds it once under **Admin → Server
+defaults → MCP OAuth clients**: the authorization server's HTTPS issuer URL, the MCP servers that
+may use the client, its client ID and, optionally, its secret, scopes and extra authorization
+parameters. The secret is stored encrypted like the other deployment credentials and is never
+shown again. Register `<your web origin>/mcp/oauth/callback` as a redirect URI on the client.
+
+Only the listed MCP servers (matched by origin, with no wildcards) use the client, and only when
+the authorization server they point to is exactly the one it is saved for. Anyone can add an MCP
+server, so without this list a server that points at the same authorization server could sign in
+with the operator's client. A client entered on the server wins, and so does a client the
+authorization server already registered. Everyone on the deployment can sign in through it, so
+create it with only the access you accept for all of them. The client is read on every sign-in and
+refresh, so a change applies to everyone without a restart. Stdio servers still need their own
+client.
+
+Before an admin saves one, the API and worker can read the same clients from
+`MCP_OAUTH_DEFAULT_CLIENTS`, a JSON object keyed by the issuer URL. Once any client is saved in
+Settings, the environment's clients no longer apply; removing the last one goes back to them. A
+malformed value stops the API and worker from starting.
 
 ```bash
 MCP_OAUTH_DEFAULT_CLIENTS='{"https://issuer.example.com":{"client_id":"your-client-id","client_secret":"your-client-secret","servers":["https://mcp.example.com"],"scope":"read write","authorization_params":"access_type=offline"}}'
 ```
-
-`client_id` and `servers` are required. `servers` lists the HTTPS origins of the MCP servers that
-may use the client, such as `https://mcp.example.com`, with no path and no wildcards. Anyone can
-add an MCP server, so without this list a server that points at the same authorization server
-could sign in with the operator's client. A remote MCP server whose origin is listed and whose
-authorization server matches the key exactly then signs in with that client, with no client
-entered on the server. A client entered on the server wins, and so does a client the
-authorization server already registered. Register `<your web origin>/mcp/oauth/callback` as a
-redirect URI on the client. Everyone on the deployment can sign in through it, so create it with
-only the access you accept for all of them. The secret stays in the environment and is never
-stored with a user's credentials, so rotating it there applies to everyone. A malformed value
-stops the API and worker from starting. Stdio servers still need their own client.
 
 A server that may use a default client discovers its authorization server directly: Rakazo does
 not fall back to metadata served by the MCP server itself, so the issuer's metadata must be

@@ -33,13 +33,15 @@ Supermemory、Honcho 和 Hindsight 可以运行在你自己的网络中。在 **
 
 使用 OAuth 的远程 MCP 服务器通常会在第一次 **Connect OAuth** 时把 Rakazo 注册到提供商。有些提供商只接受在其控制台创建的 client。对这类服务器，在添加时打开 **Advanced**，输入 client ID（以及机密 client 的 secret），并把那里显示的 **Redirect URI**（`<your web origin>/mcp/oauth/callback`）加入 client 的允许回调。client 与服务器的其他凭据一起加密保存，并在 **Disconnect** 后保留；切换到不同 client 会丢弃当前授权。首次使用时，client 会绑定到 MCP 服务器指向的授权服务器，之后 Rakazo 拒绝发送到其他位置。替换 client 会清除绑定。
 
-为避免替每个用户重复输入同一个 client，在 API 和 worker 上设置 `MCP_OAUTH_DEFAULT_CLIENTS`。它是一个以授权服务器的 HTTPS issuer URL 为键的 JSON 对象：
+为避免替每个用户重复输入同一个 client，管理员可在 **Admin → Server defaults → MCP OAuth clients** 中添加一次：填写授权服务器的 HTTPS issuer URL、可以使用该 client 的 MCP 服务器、client ID，以及可选的 secret、scopes 和额外授权参数。secret 与其他部署凭据一样加密保存，之后不再显示。请在该 client 上注册 `<your web origin>/mcp/oauth/callback` 作为回调地址。
+
+只有列出的 MCP 服务器（按源匹配，不支持通配符），且其指向的授权服务器与保存的 issuer 完全一致时，才会使用该 client。任何人都能添加 MCP 服务器，因此没有这份列表时，指向同一授权服务器的服务器也可能用部署者的 client 登录。在服务器上手动填写的 client 优先，授权服务器已经注册的 client 同样优先。部署中的所有用户都能通过它登录，因此请使用专用 client。
+
+在管理员保存之前，API 和 worker 可以从 `MCP_OAUTH_DEFAULT_CLIENTS` 读取同样的 client，它是一个以 issuer URL 为键的 JSON 对象。一旦在 Settings 中保存了任何 client，环境变量中的 client 就不再生效；删除最后一个后恢复使用环境变量。
 
 ```bash
 MCP_OAUTH_DEFAULT_CLIENTS='{"https://issuer.example.com":{"client_id":"your-client-id","client_secret":"your-client-secret","servers":["https://mcp.example.com"],"scope":"read write","authorization_params":"access_type=offline"}}'
 ```
-
-`client_id` 和 `servers` 是必填项。`servers` 列出可以使用该 client 的 MCP 服务器 HTTPS 源（例如 `https://mcp.example.com`），不带路径，也不支持通配符。任何人都能添加 MCP 服务器，因此没有这份列表时，指向同一授权服务器的服务器也可能用部署者的 client 登录。源在列表中、且授权服务器与键完全一致的远程 MCP 服务器会用该 client 登录，无需在服务器上填写 client。在服务器上手动填写的 client 优先，授权服务器已经注册的 client 同样优先。请在该 client 上注册 `<your web origin>/mcp/oauth/callback` 作为回调地址。部署中的所有用户都能通过它登录，因此请使用专用 client。
 
 可能使用默认 client 的服务器会直接发现其授权服务器：Rakazo 不会回退到 MCP 服务器自己提供的元数据，因此 API 和 worker 必须能访问 issuer 的元数据。这样 client secret 只会发给条目键所指的 issuer。
 

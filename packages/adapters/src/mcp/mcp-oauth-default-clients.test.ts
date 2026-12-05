@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
-  defaultClientFor,
   defaultClientSecrets,
   deploymentClient,
+  McpOAuthDefaultClientSettings,
   parseMcpOAuthDefaultClients,
 } from "./mcp-oauth-default-clients.js";
 
@@ -94,7 +94,10 @@ describe("parseMcpOAuthDefaultClients", () => {
   });
 });
 
-describe("defaultClientFor", () => {
+describe("deploymentClient matching", () => {
+  const at = (issuer: string | undefined) => ({
+    oauth: { discoveryState: { authorizationServerUrl: issuer } },
+  });
   const clients = parseMcpOAuthDefaultClients(
     '{"https://issuer.example":{"client_id":"c","servers":["https://mcp.example.test"]}}',
   );
@@ -102,19 +105,18 @@ describe("defaultClientFor", () => {
   const server = "https://mcp.example.test/mcp";
 
   it("matches the exact issuer only", () => {
-    expect(defaultClientFor(clients, "https://issuer.example", server)).toEqual(expected);
-    expect(defaultClientFor(clients, "https://issuer.example/", server)).toEqual(expected);
-    expect(defaultClientFor(clients, "https://issuer.example/tenant", server)).toBeUndefined();
-    expect(defaultClientFor(clients, "https://sub.issuer.example", server)).toBeUndefined();
-    expect(defaultClientFor(clients, "http://issuer.example", server)).toBeUndefined();
-    expect(defaultClientFor(clients, undefined, server)).toBeUndefined();
-    expect(defaultClientFor(undefined, "https://issuer.example", server)).toBeUndefined();
+    expect(deploymentClient(at("https://issuer.example"), clients, server)).toEqual(expected);
+    expect(deploymentClient(at("https://issuer.example/"), clients, server)).toEqual(expected);
+    expect(deploymentClient(at("https://issuer.example/tenant"), clients, server)).toBeUndefined();
+    expect(deploymentClient(at("https://sub.issuer.example"), clients, server)).toBeUndefined();
+    expect(deploymentClient(at("http://issuer.example"), clients, server)).toBeUndefined();
+    expect(deploymentClient(at(undefined), clients, server)).toBeUndefined();
   });
 
   it("matches only a listed MCP server origin", () => {
-    expect(defaultClientFor(clients, "https://issuer.example", "https://mcp.example.test")).toEqual(
-      expected,
-    );
+    expect(
+      deploymentClient(at("https://issuer.example"), clients, "https://mcp.example.test"),
+    ).toEqual(expected);
     for (const unlisted of [
       "https://other.example.test/mcp",
       "https://sub.mcp.example.test/mcp",
@@ -123,11 +125,13 @@ describe("defaultClientFor", () => {
       null,
       undefined,
     ])
-      expect(defaultClientFor(clients, "https://issuer.example", unlisted)).toBeUndefined();
+      expect(deploymentClient(at("https://issuer.example"), clients, unlisted)).toBeUndefined();
   });
 
   it("does not match inherited object keys", () => {
-    expect(defaultClientFor(clients, "https://issuer.example/__proto__", server)).toBeUndefined();
+    expect(
+      deploymentClient(at("https://issuer.example/__proto__"), clients, server),
+    ).toBeUndefined();
   });
 });
 
@@ -207,5 +211,45 @@ describe("deploymentClient", () => {
         server,
       ),
     ).toBeUndefined();
+  });
+});
+
+describe("McpOAuthDefaultClientSettings", () => {
+  const environment = parseMcpOAuthDefaultClients(
+    '{"https://env.example":{"client_id":"env","client_secret":"env-secret","servers":["https://m.example"]}}',
+  );
+  const saved = JSON.stringify({
+    "https://admin.example/": {
+      client_id: "admin",
+      client_secret: "admin-secret",
+      servers: ["https://m.example"],
+    },
+  });
+
+  function settings(row: { ciphertext: string } | null) {
+    const prisma = { integrationProviderConfig: { findUnique: vi.fn(async () => row) } };
+    const store = { load: vi.fn(async () => saved) };
+    return {
+      settings: new McpOAuthDefaultClientSettings(prisma as never, store, environment),
+      prisma,
+      store,
+    };
+  }
+
+  it("uses the environment's clients while an admin saved none", async () => {
+    const { settings: defaults } = settings(null);
+    expect(Object.keys(await defaults.load())).toEqual(["https://env.example/"]);
+    expect(await defaults.usesFallback()).toBe(true);
+  });
+
+  it("prefers the admin's clients over the environment's", async () => {
+    const { settings: defaults, store } = settings({ ciphertext: "v1" });
+    expect(Object.keys(await defaults.load())).toEqual(["https://admin.example/"]);
+    expect(await defaults.usesFallback()).toBe(false);
+    // Both stay redacted: the environment's could still sit in an older error.
+    expect(defaults.secrets().sort()).toEqual(["admin-secret", "env-secret"]);
+    store.load.mockClear();
+    await Promise.all([defaults.load(), defaults.load()]);
+    expect(store.load).toHaveBeenCalledTimes(1);
   });
 });

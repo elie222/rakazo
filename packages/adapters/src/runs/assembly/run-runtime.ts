@@ -40,7 +40,10 @@ import { McpEventClient } from "../../mcp/events/event-client.js";
 import { McpConnector, mcpStdioOptionsFromEnv } from "../../mcp/mcp-connector.js";
 import { McpOAuthBroker } from "../../mcp/mcp-oauth.js";
 import type { McpOAuthDefaultClients } from "../../mcp/mcp-oauth-default-clients.js";
-import { parseMcpOAuthDefaultClients } from "../../mcp/mcp-oauth-default-clients.js";
+import {
+  McpOAuthDefaultClientSettings,
+  parseMcpOAuthDefaultClients,
+} from "../../mcp/mcp-oauth-default-clients.js";
 import { reconcileMediaVideos } from "../../media/media-video-poll.js";
 import { createMessagingContextLoader } from "../../messaging/messaging-context.js";
 import { MessagingDelivery } from "../../messaging/messaging-delivery.js";
@@ -184,13 +187,18 @@ export function createConnectorRuntime(
 ) {
   const { prisma, secrets } = deps;
   const { network, composio } = overrides;
+  const mcpOAuthDefaults = new McpOAuthDefaultClientSettings(
+    prisma,
+    secrets,
+    env.mcpOAuthDefaultClients,
+  );
   const mcpOAuth = new McpOAuthBroker(
     prisma,
     secrets,
     network,
     env.mcpAllowPrivateEndpoint,
     deps.jobs,
-    env.mcpOAuthDefaultClients,
+    mcpOAuthDefaults,
   );
   const mcp = new McpConnector(
     prisma,
@@ -250,6 +258,7 @@ export function createConnectorRuntime(
   });
   return {
     mcpOAuth,
+    mcpOAuthDefaults,
     mcp,
     mcpEvents,
     pipedream,

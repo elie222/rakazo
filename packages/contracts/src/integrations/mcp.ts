@@ -218,6 +218,34 @@ const McpOAuthClientFields = {
     }, "Extra authorization parameters cannot set the OAuth flow's own parameters")
     .optional(),
 };
+/**
+ * A deployment-wide OAuth client as an admin sees it. Its secret never comes back, only whether
+ * one is saved.
+ */
+export const McpDefaultOAuthClientSchema = z.object({
+  /** The authorization server's issuer URL the client is registered with. */
+  issuer: z.string(),
+  clientId: z.string(),
+  secretSaved: z.boolean(),
+  /** Origins of the MCP servers allowed to sign in with it. */
+  servers: z.array(z.string()),
+  scope: z.string().nullable(),
+  authorizationParams: z.string().nullable(),
+});
+export type McpDefaultOAuthClient = z.infer<typeof McpDefaultOAuthClientSchema>;
+export const McpDefaultOAuthClientsSchema = z.object({
+  clients: z.array(McpDefaultOAuthClientSchema),
+  /** Nothing is saved here, so clients set in the server's environment apply. */
+  fromEnvironment: z.boolean(),
+});
+export type McpDefaultOAuthClients = z.infer<typeof McpDefaultOAuthClientsSchema>;
+/** Adds a client, or replaces the one saved for the same issuer. */
+export const McpDefaultOAuthClientInput = z.object({
+  issuer: McpRemoteEndpointSchema,
+  ...McpOAuthClientFields,
+  servers: z.array(McpRemoteEndpointSchema).min(1).max(100),
+});
+export type McpDefaultOAuthClientInput = z.infer<typeof McpDefaultOAuthClientInput>;
 /** A client registered with the server's OAuth provider out of band, for
  * providers without dynamic client registration. On update, omit it to keep
  * the stored client and send null to remove it. A remote server discovers its

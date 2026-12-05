@@ -1,27 +1,26 @@
+import type { SecretStore } from "@rakazo/adapter-kit";
 import { parseMcpOAuthAuthorizationParams } from "@rakazo/contracts";
+import type { PrismaClient } from "@rakazo/db";
 import { z } from "zod";
 
 const ENV_NAME = "MCP_OAUTH_DEFAULT_CLIENTS";
 
-function issuerHref(key: string): string | undefined {
-  try {
-    const url = new URL(key);
-    const plain = !url.username && !url.password && !url.search && !url.hash;
-    return url.protocol === "https:" && plain ? url.href : undefined;
-  } catch {
-    return undefined;
-  }
+/** The admin's defaults sit beside the integration providers' credentials, encrypted the same way. */
+export const MCP_OAUTH_DEFAULT_CLIENTS_ROW = "mcp-oauth-default-clients";
+/** The store record, named as the other rows of that table are. */
+export const MCP_OAUTH_DEFAULT_CLIENTS_RECORD = `integration-provider:${MCP_OAUTH_DEFAULT_CLIENTS_ROW}`;
+
+/** An https URL without credentials, query or fragment. */
+function plainHttpsUrl(value: string): URL | undefined {
+  if (!URL.canParse(value)) return undefined;
+  const url = new URL(value);
+  const plain = !url.username && !url.password && !url.search && !url.hash;
+  return url.protocol === "https:" && plain ? url : undefined;
 }
 
-function httpsOrigin(value: string): string | undefined {
-  try {
-    const url = new URL(value);
-    const plain = !url.username && !url.password && !url.search && !url.hash;
-    const exact = plain && url.pathname === "/" && !url.hostname.includes("*");
-    return url.protocol === "https:" && exact ? url.origin : undefined;
-  } catch {
-    return undefined;
-  }
+/** One stored address that does not parse must not fail a whole list, so this never throws. */
+function originOf(value: string | null | undefined): string | undefined {
+  return value && URL.canParse(value) ? new URL(value).origin : undefined;
 }
 
 /** Short enough to be inside unrelated text, so it would corrupt every redacted result. */
@@ -54,12 +53,15 @@ export type McpOAuthDefaultClient = z.infer<typeof DefaultClient>;
 export type McpOAuthDefaultClients = Readonly<Record<string, McpOAuthDefaultClient>>;
 
 /**
- * Reads `MCP_OAUTH_DEFAULT_CLIENTS`. Errors name the offending key and rule, never a value,
- * because the JSON holds client secrets.
+ * Reads default clients from `MCP_OAUTH_DEFAULT_CLIENTS` or the admin's saved copy. Errors name
+ * the offending key and rule, never a value, because the JSON holds client secrets.
  */
-export function parseMcpOAuthDefaultClients(raw: string | undefined): McpOAuthDefaultClients {
+export function parseMcpOAuthDefaultClients(
+  raw: string | undefined,
+  source = ENV_NAME,
+): McpOAuthDefaultClients {
   if (!raw?.trim()) return {};
-  const notAnObject = `${ENV_NAME} must be a JSON object keyed by authorization server issuer`;
+  const notAnObject = `${source} must be a JSON object keyed by authorization server issuer`;
   let json: unknown;
   try {
     json = JSON.parse(raw);
@@ -70,62 +72,62 @@ export function parseMcpOAuthDefaultClients(raw: string | undefined): McpOAuthDe
     throw new Error(notAnObject);
   const clients: Record<string, McpOAuthDefaultClient> = {};
   for (const [key, value] of Object.entries(json)) {
-    const href = issuerHref(key);
+    const href = plainHttpsUrl(key)?.href;
     if (!href)
       throw new Error(
-        `${ENV_NAME} keys must be https issuer URLs without credentials, query or fragment`,
+        `${source} keys must be https issuer URLs without credentials, query or fragment`,
       );
     const client = DefaultClient.safeParse(value);
     if (!client.success) {
       const problem = client.error.issues
         .map((issue) => [...issue.path, issue.message].join(": "))
         .join("; ");
-      throw new Error(`${ENV_NAME} entry ${JSON.stringify(href)}: ${problem}`);
+      throw new Error(`${source} entry ${JSON.stringify(href)}: ${problem}`);
     }
-    const origins = client.data.servers.map(httpsOrigin);
+    const origins = client.data.servers.map((server) => {
+      const url = plainHttpsUrl(server);
+      return url && url.pathname === "/" && !url.hostname.includes("*") ? url.origin : undefined;
+    });
     // The offending value is left out: it may carry credentials.
     if (origins.some((origin) => !origin))
       throw new Error(
-        `${ENV_NAME} entry ${JSON.stringify(href)}: servers must be https origins without credentials, path, query or fragment`,
+        `${source} entry ${JSON.stringify(href)}: servers must be https origins without credentials, path, query or fragment`,
       );
     if (Object.hasOwn(clients, href))
-      throw new Error(`${ENV_NAME} lists ${JSON.stringify(href)} more than once`);
+      throw new Error(`${source} lists ${JSON.stringify(href)} more than once`);
     clients[href] = { ...client.data, servers: [...new Set(origins as string[])] };
   }
   return clients;
 }
 
-/** The default for exactly this authorization server and a listed MCP server, so its secret goes nowhere else. */
-export function defaultClientFor(
-  clients: McpOAuthDefaultClients | undefined,
-  authorizationServerUrl: string | undefined,
-  mcpEndpoint: string | null | undefined,
+type Discovery = {
+  authorizationServerUrl?: string;
+  authorizationServerMetadata?: { token_endpoint?: string };
+};
+
+type DefaultClientMaterial = {
+  oauthClient?: unknown;
+  oauth?: { clientInformation?: unknown; discoveryState?: Discovery };
+};
+
+/**
+ * The default keyed by exactly this issuer that lists this MCP server, so its secret goes nowhere
+ * else. A server that answered discovery for its own origin has not proved it speaks for another
+ * issuer: its token endpoint on that origin, with the issuer elsewhere, is where a compromised
+ * server would send the operator's secret.
+ */
+function matchingDefault(
+  clients: McpOAuthDefaultClients,
+  discovery: Discovery | undefined,
+  server: string,
 ): McpOAuthDefaultClient | undefined {
-  if (!clients || !authorizationServerUrl || !mcpEndpoint) return undefined;
-  const href = hrefOf(authorizationServerUrl);
-  const origin = originOf(mcpEndpoint);
-  if (!href || !origin) return undefined;
+  const issuer = discovery?.authorizationServerUrl;
+  if (!issuer || !URL.canParse(issuer)) return undefined;
+  const { href, origin } = new URL(issuer);
   const client = Object.hasOwn(clients, href) ? clients[href] : undefined;
-  return client?.servers.includes(origin) ? client : undefined;
-}
-
-/** One stored address that does not parse must not fail a whole list, so parsing never throws. */
-function originOf(value: string | null | undefined): string | undefined {
-  if (!value) return undefined;
-  try {
-    return new URL(value).origin;
-  } catch {
-    return undefined;
-  }
-}
-
-function hrefOf(value: string | null | undefined): string | undefined {
-  if (!value) return undefined;
-  try {
-    return new URL(value).href;
-  } catch {
-    return undefined;
-  }
+  if (!client?.servers.includes(server)) return undefined;
+  const token = originOf(discovery?.authorizationServerMetadata?.token_endpoint);
+  return token === server && origin !== server ? undefined : client;
 }
 
 /**
@@ -135,49 +137,12 @@ function hrefOf(value: string | null | undefined): string | undefined {
  */
 export function deploymentClient(
   material: DefaultClientMaterial,
-  defaults: McpOAuthDefaultClients | undefined,
+  clients: McpOAuthDefaultClients,
   mcpEndpoint: string | null | undefined,
 ): McpOAuthDefaultClient | undefined {
   if (material.oauthClient || material.oauth?.clientInformation) return undefined;
-  const discovery = material.oauth?.discoveryState;
-  return trustedDefault(
-    defaults,
-    discovery?.authorizationServerUrl,
-    discovery?.authorizationServerMetadata?.token_endpoint,
-    mcpEndpoint,
-  );
-}
-
-type DefaultClientMaterial = {
-  oauthClient?: unknown;
-  oauth?: {
-    clientInformation?: unknown;
-    discoveryState?: {
-      authorizationServerUrl?: string;
-      authorizationServerMetadata?: { token_endpoint?: string };
-    };
-  };
-};
-
-/**
- * A default for a listed server. A server that answered discovery for its own origin has not
- * proved it speaks for another issuer: its token endpoint on that origin, with the issuer
- * elsewhere, is where a compromised server would send the operator's secret.
- */
-function trustedDefault(
-  clients: McpOAuthDefaultClients | undefined,
-  authorizationServerUrl: string | undefined,
-  tokenEndpoint: string | undefined,
-  mcpEndpoint: string | null | undefined,
-): McpOAuthDefaultClient | undefined {
-  const client = defaultClientFor(clients, authorizationServerUrl, mcpEndpoint);
-  if (!client) return undefined;
-  const token = originOf(tokenEndpoint);
   const server = originOf(mcpEndpoint);
-  if (token && server && token === server && originOf(authorizationServerUrl) !== server) {
-    return undefined;
-  }
-  return client;
+  return server ? matchingDefault(clients, material.oauth?.discoveryState, server) : undefined;
 }
 
 /**
@@ -189,23 +154,12 @@ export function defaultClientApplies(
   material: DefaultClientMaterial,
   mcpEndpoint: string | null | undefined,
 ): boolean {
-  if (!mcpEndpoint) return false;
-  if (!originOf(mcpEndpoint)) return false;
-  if (material.oauth?.discoveryState?.authorizationServerUrl) {
-    const discovery = material.oauth.discoveryState;
-    return (
-      trustedDefault(
-        clients,
-        discovery.authorizationServerUrl,
-        discovery.authorizationServerMetadata?.token_endpoint,
-        mcpEndpoint,
-      ) !== undefined
-    );
-  }
-  const origin = originOf(mcpEndpoint);
-  return (
-    Boolean(origin) && Object.values(clients).some((client) => client.servers.includes(origin!))
-  );
+  const server = originOf(mcpEndpoint);
+  if (!server) return false;
+  const discovery = material.oauth?.discoveryState;
+  if (discovery?.authorizationServerUrl)
+    return matchingDefault(clients, discovery, server) !== undefined;
+  return Object.values(clients).some((client) => client.servers.includes(server));
 }
 
 /** Every configured secret, for redaction wherever one could surface. */
@@ -213,4 +167,67 @@ export function defaultClientSecrets(clients: McpOAuthDefaultClients): string[] 
   return Object.values(clients).flatMap((client) =>
     client.client_secret ? [client.client_secret] : [],
   );
+}
+
+/** Where the broker reads the deployment's default clients. */
+export interface McpOAuthDefaultClientSource {
+  load(): Promise<McpOAuthDefaultClients>;
+  /** The secrets of the defaults read so far, for redaction where no read can wait. */
+  secrets(): string[];
+}
+
+export function fixedMcpOAuthDefaultClients(
+  clients: McpOAuthDefaultClients = {},
+): McpOAuthDefaultClientSource {
+  return { load: async () => clients, secrets: () => defaultClientSecrets(clients) };
+}
+
+/**
+ * The defaults an admin saved in Settings, or the environment's while none are saved. Read on
+ * every use, so the API and workers apply a change without a restart.
+ */
+export class McpOAuthDefaultClientSettings implements McpOAuthDefaultClientSource {
+  /** The last saved defaults read, kept only so their secrets stay redacted. */
+  private last: McpOAuthDefaultClients = {};
+  private reading?: Promise<McpOAuthDefaultClients>;
+
+  constructor(
+    private readonly prisma: Pick<PrismaClient, "integrationProviderConfig">,
+    private readonly store: Pick<SecretStore, "load">,
+    private readonly fallback: McpOAuthDefaultClients = {},
+  ) {}
+
+  /** The admin's saved defaults, or undefined when none are saved. */
+  async saved(): Promise<{ ciphertext: string; clients: McpOAuthDefaultClients } | undefined> {
+    const row = await this.prisma.integrationProviderConfig.findUnique({
+      where: { id: MCP_OAUTH_DEFAULT_CLIENTS_ROW },
+      select: { ciphertext: true },
+    });
+    if (!row) return undefined;
+    const clients = parseMcpOAuthDefaultClients(
+      await this.store.load(row.ciphertext, MCP_OAUTH_DEFAULT_CLIENTS_RECORD),
+      "Saved default clients",
+    );
+    this.last = clients;
+    return { ciphertext: row.ciphertext, clients };
+  }
+
+  /** Concurrent reads, such as one per server in a list, share one query. */
+  load(): Promise<McpOAuthDefaultClients> {
+    this.reading ??= this.saved()
+      .then((saved) => saved?.clients ?? this.fallback)
+      .finally(() => {
+        this.reading = undefined;
+      });
+    return this.reading;
+  }
+
+  secrets(): string[] {
+    return [...defaultClientSecrets(this.fallback), ...defaultClientSecrets(this.last)];
+  }
+
+  /** Whether the environment's defaults are the ones in use. */
+  async usesFallback(): Promise<boolean> {
+    return Object.keys(this.fallback).length > 0 && !(await this.saved());
+  }
 }
