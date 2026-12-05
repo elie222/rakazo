@@ -95,6 +95,9 @@ it("saves a restock watch with its page and its variant when given", () => {
     watch: { kind: "restock", url: "https://shop.example.com/item", everyMinutes: 15, loud: false },
   });
   expect(watchFromDraft({ ...draft, url: "http://shop.example.com/item" })).toHaveProperty("error");
+  expect(watchFromDraft({ ...draft, variant: "x".repeat(201) })).toEqual({
+    error: "Variant must be at most 200 characters",
+  });
 });
 
 it("leaves non-URL watch validation to the server, as other watch kinds do", () => {

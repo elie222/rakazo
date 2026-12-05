@@ -130,6 +130,9 @@ export type RoutineWatchDraft = {
   loud: boolean;
 };
 
+/** The longest variant a restock watch takes; see RoutineWatch.variant. */
+export const RESTOCK_VARIANT_MAX = 200;
+
 export function emptyWatchDraft(): RoutineWatchDraft {
   return {
     kind: "files",
@@ -194,6 +197,8 @@ export function watchFromDraft(
   }
   if (draft.kind === "restock") {
     const variant = draft.variant.trim();
+    if (variant.length > RESTOCK_VARIANT_MAX)
+      return { error: t`Variant must be at most 200 characters` };
     const parsed = RoutineWatchSchema.safeParse({
       kind: "restock",
       url: draft.url.trim(),

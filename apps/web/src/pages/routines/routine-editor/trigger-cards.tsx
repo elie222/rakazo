@@ -44,6 +44,7 @@ import { InfoTooltip } from "../../../components/InfoTooltip";
 import { authClient } from "../../../lib/auth/auth";
 import { useCopyText } from "../../../lib/copy-text";
 import type { RoutineWatchDraft } from "../../../lib/routines/routine-draft";
+import { RESTOCK_VARIANT_MAX } from "../../../lib/routines/routine-draft";
 import { McpEventFields, mcpFilterSummary, useMcpEventCatalog } from "./mcp-event-fields";
 
 export function WatchTriggerCard({
@@ -205,6 +206,7 @@ export function WatchTriggerCard({
               <Input
                 id={`${id}-variant`}
                 placeholder="Blue / M"
+                maxLength={RESTOCK_VARIANT_MAX}
                 value={watch.variant}
                 onChange={(e) => onChange({ ...watch, variant: e.target.value })}
               />

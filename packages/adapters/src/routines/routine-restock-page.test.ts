@@ -96,11 +96,12 @@ describe("readRestockPage", () => {
     expect(readRestockPage(ld(shirt), "text/html", variant).availability).toBe(availability);
   });
 
-  it("names the matched variant and its price", () => {
+  it("names the variant as asked, or as the label that names it exactly, with its price", () => {
+    expect(readRestockPage(ld(shirt), "text/html", "shirt-blue-m").variant).toBe("SHIRT-BLUE-M");
     expect(readRestockPage(ld(shirt), "text/html", "Blue / M")).toEqual({
       availability: "unavailable",
       productName: "Field Shirt",
-      variant: "Field Shirt - Blue / M",
+      variant: "Blue / M",
       price: "USD 49.00",
       seller: "Example Outfitters",
     });
@@ -112,6 +113,76 @@ describe("readRestockPage", () => {
       availability: "unknown",
       variant: "Green / S",
     });
+  });
+
+  it("matches a variant whose color and size are given apart", () => {
+    const group = {
+      "@type": "ProductGroup",
+      name: "Rain Jacket",
+      hasVariant: [
+        { "@type": "Product", color: "Blue", size: "M", offers: { availability: "OutOfStock" } },
+        { "@type": "Product", color: "Blue", size: "L", offers: { availability: "InStock" } },
+        { "@type": "Product", color: "Red", size: "M", offers: { availability: "InStock" } },
+      ],
+    };
+    expect(readRestockPage(ld(group), "text/html", "Blue / M")).toMatchObject({
+      availability: "unavailable",
+      variant: "Blue / M",
+    });
+    const body = JSON.stringify({
+      title: "Rain Jacket",
+      variants: [
+        { option1: "Blue", option2: "M", available: true },
+        { option1: "Blue", option2: "L", available: false },
+      ],
+    });
+    expect(readRestockPage(body, "application/json", "blue m").availability).toBe("available");
+  });
+
+  it("reads no variant from a product that does not name it", () => {
+    const shoe = { "@type": "Product", name: "Shoe", offers: { availability: "InStock" } };
+    expect(readRestockPage(ld(shoe), "text/html", "Blue M").availability).toBe("unknown");
+    const tagged = `<meta property="og:title" content="Shoe">
+      <meta property="product:availability" content="instock">`;
+    expect(readRestockPage(tagged, "text/html", "Blue M").availability).toBe("unknown");
+  });
+
+  it("matches a page that is all about one variant", () => {
+    const page = {
+      "@type": "Product",
+      name: "Shoe",
+      color: "Blue",
+      size: "M",
+      offers: { availability: "InStock" },
+    };
+    expect(readRestockPage(ld(page), "text/html", "Blue M").availability).toBe("available");
+  });
+
+  it("reads the product the page is about, not one it recommends first", () => {
+    const related = {
+      "@type": "Product",
+      name: "Related hat",
+      url: "https://shop.example.com/hat",
+      offers: { availability: "InStock" },
+    };
+    const watched = {
+      "@type": "Product",
+      name: "Watched boots",
+      url: "https://shop.example.com/boots",
+      offers: { availability: "OutOfStock" },
+    };
+    const pageUrl = ["https://shop.example.com/boots?ref=mail"];
+    expect(readRestockPage(ld(related, watched), "text/html", undefined, pageUrl)).toMatchObject({
+      productName: "Watched boots",
+      availability: "unavailable",
+    });
+    const titled = `${ld({ ...related, url: undefined }, { ...watched, url: undefined })}
+      <meta property="og:title" content="Watched Boots">`;
+    expect(readRestockPage(titled, "text/html").productName).toBe("Watched boots");
+    const recommended = { ...watched, url: undefined, isRelatedTo: related };
+    expect(
+      readRestockPage(ld({ "@type": "WebPage", mainEntity: recommended }), "text/html"),
+    ).toMatchObject({ productName: "Watched boots", availability: "unavailable" });
   });
 
   it("counts any variant in stock when none is asked for", () => {

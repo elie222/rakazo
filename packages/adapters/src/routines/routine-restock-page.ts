@@ -9,7 +9,8 @@ import { flatProductText } from "@rakazo/core";
 
 type Availability = "available" | "unavailable";
 type Offer = { labels: string[]; availability?: Availability; price?: string; seller?: string };
-type ProductFacts = { name?: string; seller?: string; offers: Offer[] };
+/** `urls` are the addresses the data names for the product, to tell it from related ones. */
+type ProductFacts = { name?: string; seller?: string; offers: Offer[]; urls: string[] };
 
 const MAX_LD_BLOCKS = 30;
 const MAX_DEPTH = 32;
@@ -40,19 +41,25 @@ const PRODUCT_TAGS = new Set([
   "og:price:currency",
   "og:title",
   "og:site_name",
+  "og:url",
 ]);
+/** Products a page recommends, never the one it sells. */
+const RELATED_KEYS = new Set(["isRelatedTo", "isSimilarTo"]);
 const ITEM_PROPS = new Set(["availability", "price", "pricecurrency", "name", "sku"]);
 
-/** What a product page says about the item, or the variant asked for, right now. */
+/**
+ * What a product page says about the item, or the variant asked for, right now. `pageUrls` are the
+ * watched address and the one the page was served from, to pick the product the page is about.
+ */
 export function readRestockPage(
   text: string,
   contentType: string | null,
   variant?: string,
+  pageUrls: readonly string[] = [],
 ): RestockObservation {
-  const json = isJson(text, contentType);
   let products: ProductFacts[];
-  let tags: PageTags = { meta: new Map(), props: new Map() };
-  if (json) {
+  let tags: PageTags = { meta: new Map(), props: new Map(), canonical: undefined };
+  if (isJson(text, contentType)) {
     const data = parseBounded(text);
     products = jsonLdProducts([data]);
     if (!products.length) products = jsonProducts(data);
@@ -61,18 +68,62 @@ export function readRestockPage(
     tags = page;
     products = jsonLdProducts(page.ldBlocks.map(parseBounded));
   }
-  const product = products.find((facts) => facts.offers.some((offer) => offer.availability));
-  const chosen = product ?? products[0];
+  const base = pageUrls[0];
+  const chosen = primaryProduct(
+    products,
+    variant,
+    [...pageUrls, tags.canonical, tags.meta.get("og:url")].flatMap((url) =>
+      url ? [pathOf(url, base)] : [],
+    ),
+    tags.meta.get("og:title"),
+    base,
+  );
   const structured = chosen ? observe(chosen, variant) : undefined;
-  // A variant the page lists but cannot be matched is unknown, never another variant's stock.
-  if (structured && (structured.availability !== "unknown" || structured.variantListed))
-    return clean(structured.observation);
-  const fallback = observe(tagFacts(tags), variant).observation;
-  return clean({
-    ...fallback,
-    productName: structured?.observation.productName ?? fallback.productName,
-    seller: structured?.observation.seller ?? fallback.seller,
-  });
+  if (structured && structured.availability !== "unknown") return clean(structured);
+  const fallback = observe(tagFacts(tags), variant);
+  if (!structured || fallback.availability !== "unknown")
+    return clean({
+      ...fallback,
+      productName: structured?.productName ?? fallback.productName,
+      seller: structured?.seller ?? fallback.seller,
+    });
+  return clean(structured);
+}
+
+/** A page address compared by its path alone, so a host's www form or a query does not matter. */
+function pathOf(url: string, base: string | undefined): string {
+  try {
+    const path = new URL(url, base).pathname.toLowerCase();
+    return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * The product a page is about, when its data lists several: the one at the page's own address,
+ * then one with the variant asked for, then the one its title names, then the first with stock.
+ */
+function primaryProduct(
+  products: ProductFacts[],
+  variant: string | undefined,
+  pagePaths: string[],
+  title: string | undefined,
+  base: string | undefined,
+): ProductFacts | undefined {
+  const paths = new Set(pagePaths.filter(Boolean));
+  const titled = title ? words(title).join(" ") : "";
+  return (
+    products.find((facts) => facts.urls.some((url) => paths.has(pathOf(url, base)))) ??
+    (variant
+      ? products.find((facts) => matchingOffers(facts.offers, variant).length)
+      : undefined) ??
+    (titled
+      ? products.find((facts) => facts.name && words(facts.name).join(" ") === titled)
+      : undefined) ??
+    products.find((facts) => facts.offers.some((offer) => offer.availability)) ??
+    products[0]
+  );
 }
 
 function isJson(text: string, contentType: string | null): boolean {
@@ -174,30 +225,48 @@ function jsonLdProducts(documents: unknown[]): ProductFacts[] {
     if (!isObject(value)) continue;
     const kind = types(value);
     if (kind.has("productgroup")) products.push(productGroup(value));
-    else if (kind.has("product")) products.push(product(value, []));
+    else if (kind.has("product")) products.push(product(value));
     else if (kind.has("offer") || kind.has("aggregateoffer")) loose.push(...offers(value, []));
-    else for (const child of Object.values(value)) pending.push({ value: child, depth: depth + 1 });
+    else
+      for (const [key, child] of Object.entries(value))
+        if (!RELATED_KEYS.has(key)) pending.push({ value: child, depth: depth + 1 });
   }
-  if (!products.length && loose.length) products.push({ offers: loose });
+  if (!products.length && loose.length) products.push({ offers: loose, urls: [] });
   return products;
 }
 
-function product(node: Json, labels: string[]): ProductFacts {
+/** The addresses a product node gives for itself and its offers. */
+function urlsOf(node: Json): string[] {
+  const own = [text(node.url), text(node["@id"])];
+  const offered = asArray(node.offers).map((offer) =>
+    isObject(offer) ? text(offer.url) : undefined,
+  );
+  return [...own, ...offered].flatMap((url) => (url ? [url] : []));
+}
+
+/** A product page's own name, sku and options label its offers, so a page for one variant matches it. */
+function product(node: Json): ProductFacts {
   return {
     name: text(node.name),
     seller: nameOf(node.brand),
-    offers: offers(node.offers, labels),
+    offers: offers(node.offers, labelsOf(node, VARIANT_KEYS)),
+    urls: urlsOf(node),
   };
 }
 
 function productGroup(node: Json): ProductFacts {
-  const facts: ProductFacts = { ...product(node, []), offers: [] };
-  facts.offers.push(...offers(node.offers, []));
+  const facts: ProductFacts = {
+    name: text(node.name),
+    seller: nameOf(node.brand),
+    offers: offers(node.offers, []),
+    urls: urlsOf(node),
+  };
   for (const variant of asArray(node.hasVariant).slice(0, MAX_OFFERS)) {
     if (!isObject(variant)) continue;
     const labels = labelsOf(variant, VARIANT_KEYS);
     const found = offers(variant.offers, labels);
     facts.offers.push(...(found.length ? found : [{ labels }]));
+    facts.urls.push(...urlsOf(variant));
   }
   return facts;
 }
@@ -259,6 +328,7 @@ function jsonProducts(data: unknown): ProductFacts[] {
         {
           name: text(value.title) ?? text(value.name),
           seller,
+          urls: [],
           offers: listed.length
             ? listed
             : [
@@ -276,9 +346,14 @@ function jsonProducts(data: unknown): ProductFacts[] {
   return [];
 }
 
-type PageTags = { meta: Map<string, string>; props: Map<string, string> };
+type PageTags = {
+  meta: Map<string, string>;
+  props: Map<string, string>;
+  /** The page's canonical address, from its link tag. */
+  canonical: string | undefined;
+};
 
-/** Open Graph and microdata tags read as one product with one offer. */
+/** Open Graph and microdata tags read as one product with one offer, labelled by its name and sku. */
 function tagFacts({ meta, props }: PageTags): ProductFacts {
   const status =
     meta.get("product:availability") ?? meta.get("og:availability") ?? props.get("availability");
@@ -288,10 +363,13 @@ function tagFacts({ meta, props }: PageTags): ProductFacts {
     meta.get("product:price:currency") ??
     meta.get("og:price:currency") ??
     props.get("pricecurrency");
+  const name = meta.get("og:title") ?? props.get("name");
+  const labels = [name, props.get("sku")].flatMap((label) => (label?.trim() ? [label] : []));
   return {
-    name: meta.get("og:title") ?? props.get("name"),
+    name,
     seller: meta.get("og:site_name"),
-    offers: [{ labels: [], availability: availability(status), price: price(amount, currency) }],
+    offers: [{ labels, availability: availability(status), price: price(amount, currency) }],
+    urls: [],
   };
 }
 
@@ -302,6 +380,7 @@ function scanHtml(html: string): PageTags & { ldBlocks: string[] } {
   const meta = new Map<string, string>();
   const props = new Map<string, string>();
   const ldBlocks: string[] = [];
+  let canonical: string | undefined;
   let at = lower.indexOf("<");
   while (at !== -1) {
     if (lower.startsWith("<!--", at)) {
@@ -332,6 +411,12 @@ function scanHtml(html: string): PageTags & { ldBlocks: string[] } {
         const content = attributes.get("content");
         if (name === "meta" && property && PRODUCT_TAGS.has(property) && content !== undefined)
           if (!meta.has(property)) meta.set(property, content);
+        if (
+          name === "link" &&
+          canonical === undefined &&
+          attributes.get("rel")?.toLowerCase().split(/\s+/).includes("canonical")
+        )
+          canonical = attributes.get("href");
         const itemprop = attributes.get("itemprop");
         if (itemprop) {
           const following = lower.indexOf("<", next);
@@ -346,7 +431,7 @@ function scanHtml(html: string): PageTags & { ldBlocks: string[] } {
     }
     at = lower.indexOf("<", next);
   }
-  return { meta, props, ldBlocks };
+  return { meta, props, canonical, ldBlocks };
 }
 
 const isSpace = (char: string | undefined) =>
@@ -443,31 +528,33 @@ function words(value: string): string[] {
     .filter(Boolean);
 }
 
-/** The offers that are the variant asked for: exact labels first, then labels holding every word. */
-function matchingOffers(offers: Offer[], variant: string): Offer[] {
-  const wanted = words(variant);
-  const exact = wanted.join(" ");
-  const same = offers.filter((offer) =>
-    offer.labels.some((label) => words(label).join(" ") === exact),
-  );
-  if (same.length) return same;
-  if (!wanted.length) return [];
-  return offers.filter((offer) =>
-    offer.labels.some((label) => {
-      const have = new Set(words(label));
-      return wanted.every((word) => have.has(word));
-    }),
-  );
+/** One label that is the variant asked for, word for word, such as its sku or full name. */
+function exactLabel(offer: Offer, variant: string): string | undefined {
+  const wanted = words(variant).join(" ");
+  return offer.labels.find((label) => words(label).join(" ") === wanted);
 }
 
-function observe(
-  facts: ProductFacts,
-  variant: string | undefined,
-): { observation: RestockObservation; availability: string; variantListed: boolean } {
-  const labelled = facts.offers.filter((offer) => offer.labels.length);
-  const matched = variant ? matchingOffers(labelled, variant) : [];
-  const variantListed = Boolean(variant) && labelled.length > 0;
-  const pool = variantListed ? matched : facts.offers;
+/**
+ * The offers that are the variant asked for: one label naming it exactly, else every word of it
+ * among all of the offer's labels together, so a color and a size given apart still match.
+ */
+function matchingOffers(offers: Offer[], variant: string): Offer[] {
+  const same = offers.filter((offer) => exactLabel(offer, variant));
+  if (same.length) return same;
+  const wanted = words(variant);
+  if (!wanted.length) return [];
+  return offers.filter((offer) => {
+    const have = new Set(offer.labels.flatMap(words));
+    return wanted.every((word) => have.has(word));
+  });
+}
+
+/**
+ * The stock of the product, or of the variant asked for. A variant is read only from offers that
+ * name it, never from the product as a whole, so another variant's stock never counts.
+ */
+function observe(facts: ProductFacts, variant: string | undefined): RestockObservation {
+  const pool = variant ? matchingOffers(facts.offers, variant) : facts.offers;
   const state: RestockObservation["availability"] = pool.some(
     (offer) => offer.availability === "available",
   )
@@ -476,14 +563,14 @@ function observe(
       ? "unavailable"
       : "unknown";
   const offer = pool.find((item) => item.availability === state) ?? pool[0];
-  const observation: RestockObservation = {
+  const exact = variant ? pool.map((item) => exactLabel(item, variant)).find(Boolean) : undefined;
+  return {
     availability: state,
     productName: facts.name,
-    variant: variant ? (matched[0]?.labels[0] ?? variant) : undefined,
+    variant: variant ? (exact ?? variant) : undefined,
     price: offer?.price,
     seller: offer?.seller ?? facts.seller,
   };
-  return { observation, availability: state, variantListed };
 }
 
 const LIMITS = { productName: 200, variant: 200, price: 80, seller: 120 } as const;

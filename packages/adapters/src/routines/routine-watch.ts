@@ -770,7 +770,7 @@ export async function tickRoutineWatch(
       note: outcome.batch
         ? routineMcpEventNote(outcome.batch)
         : watch.kind === "restock"
-          ? routineRestockNote(describeRoutineWatch(watch), outcome.state.detail)
+          ? routineRestockNote(watch.variant, outcome.state.detail)
           : routineWatchNote(describeRoutineWatch(watch), outcome.state.detail),
     };
   }

@@ -1,4 +1,5 @@
 import type { RestockObservation, RoutineWatchState } from "@rakazo/contracts";
+import { urlSite } from "@rakazo/core/egress";
 import { getLogger } from "@rakazo/logging";
 import { isEgressRefused } from "../network/network-address.js";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
@@ -9,13 +10,15 @@ import { sha256, stableStringify } from "./routine-watch-reading.js";
 
 /**
  * Reads a public product page, without a computer, cookies or credentials. Like an HTTPS watch,
- * the address never reaches an error or a log: it can carry a token.
+ * the address never reaches an error or a log: it can carry a token. A redirect may move within
+ * the site the watch was approved for, never to another one.
  */
 export async function checkRestockPage(
   http: Pick<SafeWebFetchOptions, "fetch" | "resolveHostname"> | undefined,
   watch: { url?: string; variant?: string },
   routineId: string,
 ): Promise<RestockObservation> {
+  const site = urlSite(watch.url!);
   let response: Awaited<ReturnType<typeof fetchSafeWebBytes>>;
   try {
     response = await fetchSafeWebBytes(watch.url!, {
@@ -26,6 +29,7 @@ export async function checkRestockPage(
       maxRedirects: 5,
       truncate: true,
       headers: { accept: "text/html,application/xhtml+xml,application/json;q=0.9" },
+      allowRedirect: (next) => Boolean(site) && urlSite(next.href) === site,
     });
   } catch (error) {
     if (error instanceof WebHttpError) {
@@ -45,6 +49,7 @@ export async function checkRestockPage(
     decodeWebText(response.body, response.contentType),
     response.contentType,
     watch.variant,
+    [watch.url!, response.url],
   );
 }
 
@@ -88,4 +93,21 @@ function restockDetail(restock: RestockObservation): string {
   if (restock.price) lines.push(`Price: ${restock.price}`);
   if (restock.seller) lines.push(`Seller: ${restock.seller}`);
   return lines.join("\n");
+}
+
+/**
+ * A watch's last check as a model may read it: a restock check keeps only its fixed fields, since
+ * the product's name, variant, price and seller, and a change note naming them, are page text.
+ */
+export function modelSafeWatchState(state: RoutineWatchState | null): RoutineWatchState | null {
+  if (!state?.restock) return state;
+  const { availability, lastKnownAvailability } = state.restock;
+  return {
+    checkedAt: state.checkedAt,
+    outcome: state.outcome,
+    ...(state.retrying ? { retrying: state.retrying } : {}),
+    fingerprint: state.fingerprint,
+    restock: { availability, ...(lastKnownAvailability ? { lastKnownAvailability } : {}) },
+    detail: state.outcome === "failed" ? state.detail : null,
+  };
 }

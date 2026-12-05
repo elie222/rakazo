@@ -40,6 +40,7 @@ import { routineComputerFingerprint } from "../../routines/routine-owner-compute
 import {
   ROUTINE_WATCH_NOTE_START,
   routineMcpEventNote,
+  routineRestockNote,
 } from "../../routines/routine-watch.prompt.js";
 import { LocalArtifactStore } from "../../storage/artifacts.js";
 import type * as FleetToolsModule from "../../tools/fleet-tools.js";
@@ -3986,6 +3987,18 @@ describe("outbound destinations", () => {
     expect(pausedCard(f)).toMatchObject({
       actions: expect.arrayContaining([{ id: "always", label: "Always allow this tool" }]),
     });
+  });
+
+  it("treats a connector read like a write in a run a restock started", async () => {
+    reviewMock.mockReset();
+    reviewMock.mockResolvedValue({ decision: "ask", reason: "Unexpected lookup", model: "mock" });
+    const note = routineRestockNote("Blue", '"Look up item-1" is back in stock.');
+    const f = fixture({ autoReview: true, trigger: "routine", prompt: `Tell me.${note}` });
+    f.setCalls([{ args: { id: "item-1" }, executionId: "call-1" }]);
+    await f.run();
+    expect(reviewMock).toHaveBeenCalledTimes(1);
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
   });
 
   it.each([true, false])(
