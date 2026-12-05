@@ -43,6 +43,7 @@ const EDITABLE_FIELDS = [
   "githubEnabled",
   "messageProvider",
   "emailSenders",
+  "eventFilters",
   "modelProvider",
   "modelId",
   "thinkingLevel",

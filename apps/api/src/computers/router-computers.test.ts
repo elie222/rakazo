@@ -47,18 +47,29 @@ describe("computer screen url", () => {
   const callScreenUrl = async (
     connectScreen: () => Promise<unknown>,
     updateMany = vi.fn().mockResolvedValue({ count: 1 }),
-    input: { preview?: boolean; viewOnly?: boolean } = {},
+    input: {
+      preview?: boolean;
+      viewOnly?: boolean;
+      controlLeaseId?: string;
+      existingLease?: "reject" | "replace";
+    } = {},
     holdingControl = false,
+    route: "screenUrl" | "takeover" = "screenUrl",
   ) => {
     const enqueue = vi.fn().mockResolvedValue(undefined);
     const endRun = vi.fn().mockResolvedValue(1);
+    let active = holdingControl;
+    const releaseUserControl = vi.fn(async () => {
+      active = false;
+      return true;
+    });
     const prisma = {
       bot: {
-        findFirst: vi.fn().mockResolvedValue({
+        findFirst: vi.fn().mockImplementation(async () => ({
           id: "bot-1",
           screenGeneration: 2,
           thread: { id: "thread-1" },
-          computer: holdingControl
+          computer: active
             ? {
                 ...computerRow,
                 controlHolder: "user",
@@ -68,7 +79,7 @@ describe("computer screen url", () => {
                 controlLeaseExpiresAt: new Date(Date.now() + 60_000),
               }
             : computerRow,
-        }),
+        })),
       },
       computer: { updateMany, findUnique: vi.fn().mockResolvedValue(null) },
       $executeRaw: endRun,
@@ -77,7 +88,8 @@ describe("computer screen url", () => {
     const deps = {
       prisma,
       sandbox: { connectScreen },
-      jobs: { enqueue },
+      events: { releaseUserControl, append: vi.fn().mockResolvedValue(undefined) },
+      jobs: { enqueue, cancel: vi.fn().mockResolvedValue(undefined) },
       env: {
         defaultProvider: "fake",
         defaultModel: "fake-model",
@@ -90,14 +102,14 @@ describe("computer screen url", () => {
     const handler = appHandler(deps);
     const response = await handle(
       handler,
-      new Request("http://127.0.0.1/rpc/computer/screenUrl", {
+      new Request(`http://127.0.0.1/rpc/computer/${route}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ json: { botId: "bot-1", ...input } }),
       }),
       { prefix: "/rpc", context: { actor } },
     );
-    return { response, updateMany, endRun, enqueue };
+    return { response, updateMany, endRun, enqueue, releaseUserControl };
   };
 
   it("pushes back the computer's sleep for a full-window read but not for a preview", async () => {
@@ -122,6 +134,78 @@ describe("computer screen url", () => {
     const { json } = await response.json();
     const url = new URL(json.url);
     expect(openScreenCapability(url.pathname, "fake-test-secret")?.target.interactive).toBe(false);
+  });
+
+  it("rejects a screen request from an earlier control lease", async () => {
+    const connectScreen = vi.fn(async () => ({ url: "https://screen.example/vnc.html" }));
+    const { response } = await callScreenUrl(
+      connectScreen,
+      undefined,
+      { controlLeaseId: "old-lease" },
+      true,
+    );
+    expect(response.status).toBe(409);
+    expect(connectScreen).not.toHaveBeenCalled();
+  });
+
+  it("lets a person explicitly move their control to a new page", async () => {
+    const { response, releaseUserControl } = await callScreenUrl(
+      async () => ({ url: "https://screen.example/vnc.html" }),
+      undefined,
+      { existingLease: "replace" },
+      true,
+      "takeover",
+    );
+    expect(response.status).toBe(200);
+    expect(releaseUserControl).toHaveBeenCalledWith(
+      expect.objectContaining({ leaseId: "lease-1" }),
+    );
+    const { json } = await response.json();
+    expect(json.leaseId).not.toBe("lease-1");
+  });
+
+  it("keeps another page's lease on the first request to take control", async () => {
+    const { response, releaseUserControl } = await callScreenUrl(
+      async () => ({ url: "https://screen.example/vnc.html" }),
+      undefined,
+      { existingLease: "reject" },
+      true,
+      "takeover",
+    );
+    expect(response.status).toBe(409);
+    expect(releaseUserControl).not.toHaveBeenCalled();
+  });
+
+  it("accepts the matching lease on a read-only request without sending input rights", async () => {
+    const connectScreen = vi.fn(async () => ({ url: "https://screen.example/vnc.html" }));
+    const { response } = await callScreenUrl(
+      connectScreen,
+      undefined,
+      { controlLeaseId: "lease-1", viewOnly: true },
+      true,
+    );
+    expect(response.status).toBe(200);
+    expect(connectScreen).toHaveBeenCalledWith(
+      expect.anything(),
+      { view: "stream", interactive: false, controlToken: undefined },
+      expect.anything(),
+    );
+  });
+
+  it("opens an interactive screen for the matching control lease", async () => {
+    const connectScreen = vi.fn(async () => ({ url: "https://screen.example/vnc.html" }));
+    const { response } = await callScreenUrl(
+      connectScreen,
+      undefined,
+      { controlLeaseId: "lease-1" },
+      true,
+    );
+    expect(response.status).toBe(200);
+    expect(connectScreen).toHaveBeenCalledWith(
+      expect.anything(),
+      { view: "stream", interactive: true, controlToken: "lease-1" },
+      expect.anything(),
+    );
   });
 
   it("issues lifecycle-bound capabilities for managed-provider screens too", async () => {
@@ -309,10 +393,14 @@ describe("computer terminal and file transfer", () => {
       },
       computer: {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findFirst: vi.fn().mockResolvedValue(null),
         findUniqueOrThrow: vi.fn(),
         findUnique: vi.fn().mockResolvedValue(null),
       },
-      computerExecutionLease: { findUnique: vi.fn().mockResolvedValue(null) },
+      computerExecutionLease: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
       run: { findFirst: vi.fn().mockResolvedValue(null) },
       taughtSkill: { findFirst: vi.fn().mockResolvedValue(null) },
     } as unknown as PrismaClient;
@@ -526,6 +614,31 @@ describe("computer terminal and file transfer", () => {
         data: { controlLeaseExpiresAt: expect.any(Date) },
       }),
     );
+  });
+
+  it("includes a dedicated computer’s repair conflict in status", async () => {
+    const { prisma, call } = setup({ scope: "dedicated", state: "error" });
+    vi.mocked(prisma.computer.findFirst).mockResolvedValue({ id: "computer-1" } as never);
+    await expect(call("status", {})).resolves.toMatchObject({
+      status: 200,
+      body: { json: { canUpdate: true, repairBlocked: true } },
+    });
+  });
+
+  it("reports a stranded screen lease as a repair conflict", async () => {
+    const { call } = setup({ state: "error", controlLeaseId: "revoking-lease" });
+    await expect(call("status", {})).resolves.toMatchObject({
+      status: 200,
+      body: { json: { controlHolder: "none", repairBlocked: true } },
+    });
+  });
+
+  it.each(["recover", "reset"])("refuses %s after the bot changes computers", async (action) => {
+    const { prisma, call } = setup({ state: "error" });
+    await expect(call(action, { expectedComputerId: "old-computer" })).resolves.toMatchObject({
+      status: 409,
+    });
+    expect(prisma.computer.updateMany).not.toHaveBeenCalled();
   });
 
   it("prepares the bot's folders when boot reuses an already running Team Computer", async () => {
@@ -860,7 +973,11 @@ describe("quarantined computer stop", () => {
             };
           }),
         },
-        computer: { updateMany, findUnique: vi.fn(async () => null) },
+        computer: {
+          updateMany,
+          findUnique: vi.fn(async () => null),
+          findFirst: vi.fn(async () => null),
+        },
         computerRun: { updateMany: endRun },
         computerExecutionLease: {
           updateMany: vi.fn(async () => ({ count: 0 })),

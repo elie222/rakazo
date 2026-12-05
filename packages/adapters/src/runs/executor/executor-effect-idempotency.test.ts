@@ -5,7 +5,11 @@ import type {
   MemoryReadRequest,
   MemorySnapshot,
 } from "@rakazo/adapter-kit";
-import { MemoryRevisionConflictError, TransientModelError } from "@rakazo/adapter-kit";
+import {
+  MemoryRevisionConflictError,
+  ModelOutputError,
+  TransientModelError,
+} from "@rakazo/adapter-kit";
 import {
   legacyScopedToolEffectIdempotencyKey,
   toolEffectIdempotencyKey,
@@ -259,11 +263,13 @@ function fixture(runId = "run-1") {
   const enqueue = vi.fn(async (_job: BackgroundJob) => undefined);
   let calls: ToolCall[] = [];
   let modelError: Error | undefined;
+  let partialText: string | undefined;
   const runtimeRun = vi.fn(async function* (request: AgentRunRequest) {
     for (const call of calls) {
       const result = await request.executeTool!(call.name, call.args, call.executionId);
       results.push(result);
     }
+    if (partialText) yield { type: "text" as const, text: partialText };
     if (modelError) throw modelError;
     yield { type: "done" as const, text: "Done" };
   });
@@ -318,8 +324,9 @@ function fixture(runId = "run-1") {
     setCalls(next: ToolCall[]) {
       calls = next;
     },
-    async failFromModel() {
-      modelError = new TransientModelError("Model overloaded");
+    async failFromModel(error: Error = new TransientModelError("Model overloaded"), text?: string) {
+      modelError = error;
+      partialText = text;
       await executor.continueRun(run.id, "worker-1");
       return finalizeRun;
     },
@@ -341,15 +348,51 @@ describe("retrying a failed typed reply", () => {
     );
   });
 
+  it("offers a fresh reply when the first answer was unusable", async () => {
+    const finalize = await fixture().failFromModel(
+      new ModelOutputError("Provider returned an empty response"),
+    );
+    expect(finalize).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "failed", retryable: true }),
+    );
+  });
+
+  it.each([
+    "The model refused to complete the request",
+    '400: {"code":"data_inspection_failed","param":null,"message":"Input text data may contain inappropriate content.","type":"data_inspection_failed"}',
+    "The model hit its output limit before writing a response.",
+  ])("does not offer a fresh reply that would fail the same way: %s", async (message) => {
+    const finalize = await fixture().failFromModel(new ModelOutputError(message));
+    expect(finalize).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "failed", retryable: false }),
+    );
+  });
+
   it("does not offer a fresh reply after a tool has already written data", async () => {
     const f = fixture();
     f.setCalls([
       { name: "scratchpad_add", args: { title: "follow up with design" }, executionId: "call-1" },
     ]);
-    const finalize = await f.failFromModel();
+    const finalize = await f.failFromModel(
+      new ModelOutputError("Provider returned an empty response"),
+    );
     expect(f.scratchpadRows).toHaveLength(1);
     expect(finalize).toHaveBeenCalledWith(
       expect.objectContaining({ outcome: "failed", retryable: false }),
+    );
+  });
+
+  it("does not offer a fresh reply when part of the answer was saved", async () => {
+    const finalize = await fixture().failFromModel(
+      new ModelOutputError("Unhandled stop reason: MALFORMED_RESPONSE"),
+      "The answer began here.",
+    );
+    expect(finalize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: "failed",
+        retryable: false,
+        partialReply: [{ kind: "text", text: "The answer began here." }],
+      }),
     );
   });
 });

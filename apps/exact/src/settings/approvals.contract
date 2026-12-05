@@ -17,8 +17,10 @@ fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, cas
 component ApprovalsPane
   props
     inset: number
+    spaceId: string
+    revision: number
   state query = ""
-  resource approvals = approvalSettings() as shape Approvals else empty()
+  resource approvals = approvalSettings(spaceId) with revision as shape Approvals else empty()
   mutation modeSaved as shape Reply refreshes approvals
   // Setting, adding and removing a rule share one slot, so what it shows is the latest outcome.
   mutation ruleSaved as shape Reply refreshes approvals
@@ -31,13 +33,13 @@ component ApprovalsPane
   derive offMode = approvals.autoAvailable or approvals.mode == "auto" ? [] : ["auto"]
   action pickMode(mode: string)
     if not busy and mode != approvals.mode
-      send modeSaved = setApprovalMode(mode)
+      send modeSaved = setApprovalMode(spaceId, mode)
   action pickEffect(current: string, kind: string, value: string, effect: string)
     if not busy and effect != current
-      send ruleSaved = setApprovalRule(effect, kind, value)
+      send ruleSaved = setApprovalRule(spaceId, effect, kind, value)
   action remove(id: string)
     if not busy
-      send ruleSaved = removeApprovalRule(id)
+      send ruleSaved = removeApprovalRule(spaceId, id)
   action openAdd
     query = ""
     showModal("approval-rule-add")
@@ -49,7 +51,7 @@ component ApprovalsPane
     close("approval-rule-add")
     query = ""
     if not busy
-      send ruleSaved = addApprovalRule(value)
+      send ruleSaved = addApprovalRule(spaceId, value)
   view
     SettingsPage(inset=inset, testId="approvals-pane")
       if failed(approvals)
@@ -58,6 +60,9 @@ component ApprovalsPane
       else if not approvals.loaded
         row justify-content="center" padding="48px 0"
           progress aria-label="Loading"
+      else if approvals.spaceInherited
+        row justify-content="center" padding="48px 0"
+          text "Same as your account" color="muted-foreground" testId="space-approvals-inherited"
       else
         SettingsSection(title="")
           SettingsRow(label="Mode", first=true)
@@ -67,7 +72,8 @@ component ApprovalsPane
             testId="approval-mode-detail"
         if modeError != "" and not pending(modeSaved)
           SettingsError(message=modeError, testId="approval-mode-error")
-        SpendingLimit()
+        if spaceId == ""
+          SpendingLimit()
         column gap=8
           row align-items="center" gap=8 margin="0 16px" min-height="control.sm"
             text "Rules" font-size="1rem" font-weight=500 flex=1
@@ -118,7 +124,11 @@ component RuleGroup
               box height=1 background-color="border"
             row min-height="row.default" padding="8px 8px 8px 16px" gap=8 align-items="center" box-sizing="border-box"
               testId=`approval-rule-${r.id}`
-              text r.label flex=1 min-width=0 line-clamp=1
+              column flex=1 min-width=0
+                text r.label line-clamp=1
+                if r.path != ""
+                  text r.path color="muted-foreground" font="-exact-footnote" overflow-wrap="break-word"
+                    testId=`approval-rule-path-${r.id}`
               if r.effects.length > 0
                 select value=r.effect change=pickEffect(r.effect, r.matchKind, r.matchValue) disabled=(not enabled)
                   aria-label=r.label flex-shrink=0 testId=`approval-rule-effect-${r.id}`

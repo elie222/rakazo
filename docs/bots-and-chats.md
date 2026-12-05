@@ -83,7 +83,8 @@ Under **Advanced**:
 - **How other bots see it**: a short description other bots read when deciding whom to ask.
 - **Tools**: **Disable a tool** the bot should never use.
 - **Export** downloads the bot's setup as a file, which [Import an agent](./import-an-agent.md#from-rakazo)
-  can read. **Clear conversation** empties the chat.
+  can read; a space's settings export several bots as one `.zip`. **Clear conversation** empties
+  the chat.
 
 ## Organize the sidebar
 

@@ -1,4 +1,5 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import type { ResolveHostname } from "../../../network/network-address.js";
 import { MemoryProviderPrivateEndpointRequiredError } from "../serenity/serenity-memory-provider.js";
@@ -1112,4 +1113,64 @@ it("gives the settings form the same reserved peer IDs the server refuses", () =
   const unreserved = new RegExp(UNRESERVED_HONCHO_PEER_PATTERN);
   for (const id of ["rakazo-shared", "bot-", "bot-1", "rakazo-shared-2", "abot-1", "user-1"])
     expect(unreserved.test(id)).toBe(!isReservedHonchoPeerId(id));
+});
+
+it("keeps shared peer creation alive when one concurrent caller aborts", async () => {
+  const baseFetch = honchoFetch();
+  const peerStarted = deferred<void>();
+  const peerRelease = deferred<void>();
+  const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.endsWith("/workspaces") && init?.method === "POST") {
+      peerStarted.resolve();
+      await peerRelease.promise;
+    }
+    return baseFetch(input, init);
+  });
+  const memory = new HonchoMemoryProvider(
+    { baseUrl: "https://api.honcho.dev", apiKey: "hch-test", reasoningLevel: "low", fetch },
+    {},
+  );
+
+  const first = new AbortController();
+  const second = new AbortController();
+  const r1 = memory.recall(
+    { query: "tone", scope: "isolated", botId: "bot-1", limit: 1 },
+    { ...context, signal: first.signal },
+  );
+  await peerStarted.promise;
+  const r2 = memory.recall(
+    { query: "tone", scope: "isolated", botId: "bot-1", limit: 1 },
+    { ...context, signal: second.signal },
+  );
+  first.abort(new Error("Caller 1 cancelled"));
+  await expect(r1).resolves.toEqual({ ok: false, error: "Caller 1 cancelled" });
+  peerRelease.resolve();
+  await expect(r2).resolves.toMatchObject({ ok: true });
+});
+
+it("gives every concurrent caller the real shared peer setup failure", async () => {
+  const baseFetch = honchoFetch();
+  const failStarted = deferred<void>();
+  const failRelease = deferred<void>();
+  const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.endsWith("/workspaces") && init?.method === "POST") {
+      failStarted.resolve();
+      await failRelease.promise;
+      return new Response("upstream down", { status: 503 });
+    }
+    return baseFetch(input, init);
+  });
+  const memory = new HonchoMemoryProvider(
+    { baseUrl: "https://api.honcho.dev", apiKey: "hch-test", reasoningLevel: "low", fetch },
+    {},
+  );
+  const f1 = memory.recall({ query: "tone", scope: "isolated", botId: "bot-1", limit: 1 }, context);
+  await failStarted.promise;
+  const f2 = memory.recall({ query: "tone", scope: "isolated", botId: "bot-1", limit: 1 }, context);
+  failRelease.resolve();
+  const [res1, res2] = await Promise.all([f1, f2]);
+  expect(res1.ok).toBe(false);
+  expect(res2).toEqual(res1);
 });

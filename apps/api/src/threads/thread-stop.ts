@@ -14,6 +14,7 @@ import {
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  cancelRunsInTransaction,
   clearEndedRunState,
   conversationRunsWhere,
   createThreadMessageInTransaction,
@@ -35,6 +36,22 @@ export function stoppedRoutineNote(routineName: string) {
   return `Stopped the routine "${routineName}".`;
 }
 
+/** A helper card's message, or the specific run selected in the routines list. */
+type StopScope = string | { routineId: string; runId: string };
+
+const stopRunSelect = {
+  id: true,
+  taskId: true,
+  botId: true,
+  userId: true,
+  spaceId: true,
+  threadId: true,
+  trigger: true,
+  sourceMessageId: true,
+  routineId: true,
+  routine: { select: { name: true } },
+} as const;
+
 export async function stopThreadRuns(
   deps: {
     prisma: PrismaClient;
@@ -43,11 +60,10 @@ export async function stopThreadRuns(
   },
   actor: Actor,
   target: ThreadTarget,
-  /** Stop only the background helper behind this card in the chat. */
-  helperMessageId?: string,
+  scope?: StopScope,
 ) {
   const stop = await deps.prisma.$transaction(
-    cancelThreadRuns(actor, target, undefined, helperMessageId),
+    cancelThreadRuns(actor, target, undefined, scope),
     THREAD_LOCK_TRANSACTION_OPTIONS,
   );
   await finishThreadStop(deps, actor, target, stop);
@@ -56,8 +72,8 @@ export async function stopThreadRuns(
 /**
  * Stop's database half, run in the caller's transaction: cancels the thread's active runs, and
  * the background helpers it started, and clears its pending steering under the thread lock.
- * `note` says so in the chat when anything was cancelled. `helperMessageId` stops only the
- * helper behind that card. Call finishThreadStop after commit.
+ * `note` says so in the chat when anything was cancelled. A scope limits Stop to the named
+ * helper or routine run. Call finishThreadStop after commit.
  */
 export function cancelThreadRuns(
   actor: Pick<Actor, "spaceId">,
@@ -65,38 +81,43 @@ export function cancelThreadRuns(
     | { kind: "bot"; botId: string; threadId: string }
     | { kind: "group"; memberBotIds: string[]; threadId: string },
   note?: { botId: string },
-  helperMessageId?: string,
+  scope?: StopScope,
 ) {
   // Background helpers this chat started work in threads of their own.
   const helpers = {
     trigger: BACKGROUND_HELPER_TRIGGER,
     sourceMessage: { threadId: target.threadId },
   };
+  const helperMessageId = typeof scope === "string" ? scope : undefined;
+  const routineRun = typeof scope === "object" ? scope : undefined;
+  const work = helperMessageId
+    ? { ...helpers, sourceMessageId: helperMessageId }
+    : routineRun
+      ? {
+          spaceId: actor.spaceId,
+          threadId: target.threadId,
+          id: routineRun.runId,
+          routineId: routineRun.routineId,
+        }
+      : conversationRunsWhere(target.threadId);
   return async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
-    const cancelled = await tx.run.updateManyAndReturn({
-      where: {
-        ...(helperMessageId
-          ? { ...helpers, sourceMessageId: helperMessageId }
-          : conversationRunsWhere(target.threadId)),
-        status: { in: [...ACTIVE_RUN_STATUSES] },
-      },
-      data: { status: "cancelled", completedAt: new Date() },
-      select: {
-        id: true,
-        botId: true,
-        userId: true,
-        spaceId: true,
-        threadId: true,
-        trigger: true,
-        sourceMessageId: true,
-        routineId: true,
-        routine: { select: { name: true } },
-      },
-    });
+    const where = { ...work, status: { in: [...ACTIVE_RUN_STATUSES] } };
+    const stoppedAt = new Date();
+    const cancelled = routineRun
+      ? await cancelRunsInTransaction(
+          tx,
+          await tx.run.findMany({ where, select: stopRunSelect }),
+          stoppedAt,
+        )
+      : await tx.run.updateManyAndReturn({
+          where,
+          data: { status: "cancelled", completedAt: stoppedAt },
+          select: stopRunSelect,
+        });
     const ids = cancelled.map((run) => run.id);
-    await clearEndedRunState(tx, ids);
-    if (!helperMessageId) {
+    if (!routineRun) await clearEndedRunState(tx, ids);
+    if (!scope) {
       await tx.steeringMessage.deleteMany({
         where: {
           botId: { in: target.kind === "bot" ? [target.botId] : target.memberBotIds },

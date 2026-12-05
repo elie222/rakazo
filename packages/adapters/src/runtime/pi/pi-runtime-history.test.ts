@@ -54,6 +54,7 @@ vi.mock("./models/pi-openai-compatible-provider.js", () => ({
 }));
 
 import { keptToolResult } from "../../runs/turn/tool-step-calls.js";
+import { toolResultRecoveryNotice } from "../context/tool-result-recovery.prompt.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
 import { isHistoryReply, toHistory } from "./pi-runtime-history.js";
 
@@ -426,6 +427,24 @@ describe("replaying an earlier reply's tool steps", () => {
       expect(message).toMatchObject({ rakazoHistory: true, rakazoMessageId: "m2" });
       expect(isHistoryReply(message)).toBe(true);
     }
+  });
+
+  it("saves the connector preview for replay with its recovery reference expired", () => {
+    const saved = keptToolResult(
+      {
+        name: "get_comments",
+        executionId: "call-1",
+        durationMs: 1,
+        result: {
+          content: [
+            { type: "text", text: `${toolResultRecoveryNotice("fixture-id")}\nComment preview` },
+          ],
+        },
+      },
+      [],
+    );
+    expect(saved).toContain("now unavailable.]\nComment preview");
+    expect(saved).not.toContain("fixture-id");
   });
 
   it("replays a long kept result as it was saved, with how much was left out", () => {

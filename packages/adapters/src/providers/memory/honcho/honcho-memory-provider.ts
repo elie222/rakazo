@@ -8,7 +8,7 @@ import type {
   SemanticMemoryResult,
   SemanticMemorySaveRequest,
 } from "@rakazo/adapter-kit";
-import { byteLength } from "@rakazo/core";
+import { byteLength, withAbort } from "@rakazo/core";
 import {
   assertLocalServiceBaseUrlSync,
   LocalServiceHost,
@@ -210,7 +210,7 @@ function recallQuery(query: string, subject = "this Space"): string {
 }
 
 export class HonchoMemoryProvider implements SemanticMemoryProvider {
-  private readonly ensured = new Map<string, Promise<boolean>>();
+  private readonly ensured = new Map<string, Promise<SemanticMemoryResponse>>();
   private readonly localHost?: LocalServiceHost;
 
   constructor(
@@ -248,7 +248,11 @@ export class HonchoMemoryProvider implements SemanticMemoryProvider {
     };
   }
 
-  /** Peers are get-or-create; remember success per provider so each run pays for it once. */
+  /**
+   * Peers are get-or-create; remember success per provider so each run pays for it once. The
+   * shared setup runs on each request's own timeout, not one caller's signal, so a caller that
+   * cancels stops waiting without failing the others.
+   */
   private async ensurePeers(
     connection: HonchoConnectionConfig,
     workspaceId: string,
@@ -257,17 +261,24 @@ export class HonchoMemoryProvider implements SemanticMemoryProvider {
   ): Promise<SemanticMemoryResponse> {
     const key = [workspaceId, ...peerIds].join("\n");
     let pending = this.ensured.get(key);
-    let error = "";
     if (!pending) {
-      pending = ensureHonchoPeers(connection, workspaceId, peerIds, signal).then((result) => {
-        if (!result.ok) error = result.error;
-        return result.ok;
+      const setup: Promise<SemanticMemoryResponse> = ensureHonchoPeers(
+        connection,
+        workspaceId,
+        peerIds,
+      ).then((result) => {
+        if (!result.ok && this.ensured.get(key) === setup) this.ensured.delete(key);
+        return result;
       });
-      this.ensured.set(key, pending);
+      pending = setup;
+      this.ensured.set(key, setup);
     }
-    if (await pending) return { ok: true, value: undefined };
-    this.ensured.delete(key);
-    return { ok: false, error: error || "Honcho peers could not be created." };
+    try {
+      return await withAbort(pending, signal, "Honcho request aborted.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Honcho request aborted.";
+      return { ok: false, error: message };
+    }
   }
 
   async recall(

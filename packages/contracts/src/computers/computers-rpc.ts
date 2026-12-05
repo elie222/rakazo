@@ -17,6 +17,8 @@ import {
 } from "./computer.js";
 import { ComputerCommandSchema } from "./computer-command.js";
 
+const repairTarget = botId.extend({ expectedComputerId: Id.optional() });
+
 export const computersRpc = {
   /** Admin choice of where new computers run, with that provider's connection settings. */
   computerProvider: {
@@ -56,8 +58,8 @@ export const computersRpc = {
     status: oc.input(botId).output(ComputerStatusSchema),
     boot: oc.input(botId).output(ComputerStatusSchema),
     stop: oc.input(botId).output(ComputerStatusSchema),
-    recover: oc.input(botId).output(ComputerUpdateSchema),
-    reset: oc.input(botId).output(ComputerStatusSchema),
+    recover: oc.input(repairTarget).output(ComputerUpdateSchema),
+    reset: oc.input(repairTarget).output(ComputerStatusSchema),
     update: oc.input(botId).output(ComputerUpdateSchema),
     updates: oc.output(z.array(ComputerUpdateSchema)),
     releaseInterrupted: oc
@@ -71,7 +73,9 @@ export const computersRpc = {
     restoreHomeVersion: oc
       .input(z.object({ botId: Id, versionId: Id }))
       .output(z.object({ ok: z.literal(true) })),
-    takeover: oc.input(botId).output(z.object({ leaseId: Id, expiresAt: z.string() })),
+    takeover: oc
+      .input(botId.extend({ existingLease: z.enum(["reject", "replace"]).optional() }))
+      .output(z.object({ leaseId: Id, expiresAt: z.string() })),
     release: oc
       .input(
         z.object({
@@ -124,6 +128,8 @@ export const computersRpc = {
           preview: z.boolean().optional(),
           /** Request a non-interactive screen even when the viewer holds control. */
           viewOnly: z.boolean().optional(),
+          /** Fail if this page's control lease no longer owns the screen. */
+          controlLeaseId: Id.optional(),
         }),
       )
       .output(ComputerScreenSchema),
@@ -137,6 +143,8 @@ export const computersRpc = {
         }),
       )
       .output(z.object({ image: z.string().nullable() })),
-    heartbeat: oc.input(botId).output(z.object({ ok: z.literal(true) })),
+    heartbeat: oc
+      .input(botId.extend({ controlLeaseId: Id.optional() }))
+      .output(z.object({ ok: z.literal(true) })),
   },
 };

@@ -9,6 +9,34 @@ shape Referral
   earned: string
   faces: BotAvatar[]
 
+shape OwnKeyOffer
+  key: string
+  name: string
+  monthly: string
+  yearly: string
+  computerHours: string
+
+shape OwnKeyQuote
+  tier: string
+  interval: string
+  state: string
+  amountCents: number
+  nextAmountCents: number
+
+shape OwnKeyChange
+  key: string
+  label: string
+  callout: string
+  terms: string
+  quote: OwnKeyQuote
+
+shape TrialRenewal
+  tier: string
+  interval: string
+  label: string
+  terms: string
+  quote: OwnKeyQuote
+
 shape BillingSummary
   spaceId: string
   loaded: bool
@@ -19,13 +47,28 @@ shape BillingSummary
   date: string
   balance: string
   computerHours: string
+  computerResetDate: string
+  canSeeComputerUsage: bool
+  standardComputerHours: bool
   media: string
+  hasReferral: bool
+  referralEarned: string
   canManage: bool
   canCheckout: bool
   canBuyCredits: bool
   canSelectCredits: bool
   canStartMonthlyCredits: bool
   creditAmounts: LabeledChoice[]
+  monthlyCredits: number
+  monthlyCreditLabel: string
+  requiresPlan: bool
+  canChoosePlan: bool
+  planAction: string
+  ownKeyOffers: OwnKeyOffer[]
+  ownKeyChanges: OwnKeyChange[]
+  canStartPlanNow: bool
+  canRenewTrialInPortal: bool
+  trialRenewals: TrialRenewal[]
 
 shape BillingBrowser
   spaceId: string
@@ -35,3 +78,17 @@ shape BillingBrowser
 shape BillingRefresh
   spaceId: string
   error: string
+  requiresPlan: bool
+
+shape BillingChange
+  spaceId: string
+  error: string
+
+shape ComputerHoursRow
+  key: string
+  name: string
+  hours: string
+
+shape ComputerHours
+  rows: ComputerHoursRow[]
+  other: string
