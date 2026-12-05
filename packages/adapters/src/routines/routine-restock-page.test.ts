@@ -96,6 +96,43 @@ describe("readRestockPage", () => {
     expect(readRestockPage(ld(shirt), "text/html", variant).availability).toBe(availability);
   });
 
+  it("reads an offer a product points to by @id in a @graph", () => {
+    const page = ld({
+      "@context": "https://schema.org",
+      "@graph": [
+        { "@type": "Product", name: "Trail Boots", offers: { "@id": "#offer-1" } },
+        {
+          "@type": "Offer",
+          "@id": "#offer-1",
+          availability: "https://schema.org/InStock",
+          price: "120.00",
+          priceCurrency: "USD",
+        },
+      ],
+    });
+    expect(readRestockPage(page, "text/html")).toEqual({
+      availability: "available",
+      productName: "Trail Boots",
+      price: "USD 120.00",
+    });
+  });
+
+  it("reads offers that point to each other by @id without looping", () => {
+    const page = ld({
+      "@graph": [
+        { "@type": "Product", name: "Loop", offers: { "@id": "#a" } },
+        { "@type": "AggregateOffer", "@id": "#a", offers: { "@id": "#b" } },
+        {
+          "@type": "Offer",
+          "@id": "#b",
+          availability: "https://schema.org/OutOfStock",
+          offers: { "@id": "#a" },
+        },
+      ],
+    });
+    expect(readRestockPage(page, "text/html").availability).toBe("unavailable");
+  });
+
   it("names the variant as asked, or as the label that names it exactly, with its price", () => {
     expect(readRestockPage(ld(shirt), "text/html", "shirt-blue-m").variant).toBe("SHIRT-BLUE-M");
     expect(readRestockPage(ld(shirt), "text/html", "Blue / M")).toEqual({
@@ -311,6 +348,15 @@ describe("readRestockPage", () => {
     expect(readRestockPage(body, null, "Plum").availability).toBe("unknown");
   });
 
+  it("reads a product feed that is a top-level JSON list without a JSON content type", () => {
+    const body = JSON.stringify([{ title: "Boots", available: false, price: "80.00" }]);
+    expect(readRestockPage(body, "text/plain")).toEqual({
+      availability: "unavailable",
+      productName: "Boots",
+      price: "80.00",
+    });
+  });
+
   it("reads the watched one of several JSON products, and never guesses between them", () => {
     const item = (title: string, available: boolean) => ({
       title,
@@ -394,6 +440,37 @@ describe("readRestockPage", () => {
       availability: "available",
       productName: "Water Bottle",
       price: "GBP 12.00",
+    });
+  });
+
+  it("reads only a microdata product's own offers, not another offer inside it", () => {
+    const page = `<div itemscope itemtype="https://schema.org/Product">
+      <h1 itemprop="name">Rain Jacket</h1>
+      <div itemscope itemtype="https://schema.org/Offer">
+        <link itemprop="availability" href="https://schema.org/InStock">
+      </div>
+      <div itemprop="offers" itemscope itemtype="https://schema.org/Offer">
+        <link itemprop="availability" href="https://schema.org/OutOfStock">
+      </div>
+    </div>`;
+    expect(readRestockPage(page, "text/html")).toEqual({
+      availability: "unavailable",
+      productName: "Rain Jacket",
+    });
+  });
+
+  it("reads a microdata data element's value", () => {
+    const page = `<div itemscope itemtype="https://schema.org/Product">
+      <h1 itemprop="name">Desk Lamp</h1>
+      <div itemprop="offers" itemscope itemtype="https://schema.org/Offer">
+        <data itemprop="availability" value="https://schema.org/InStock">Ships today</data>
+        <data itemprop="price" value="49.99"></data>
+      </div>
+    </div>`;
+    expect(readRestockPage(page, "text/html")).toEqual({
+      availability: "available",
+      productName: "Desk Lamp",
+      price: "49.99",
     });
   });
 

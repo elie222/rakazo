@@ -208,7 +208,7 @@ function isJson(text: string, contentType: string | null): boolean {
   const type = contentType?.toLowerCase() ?? "";
   if (type.includes("json")) return true;
   const start = text.trimStart();
-  return start.startsWith("{");
+  return start.startsWith("{") || start.startsWith("[");
 }
 
 /** Parsed JSON within the depth limit, or null for anything malformed or too deep. */
@@ -291,8 +291,41 @@ const VARIANT_KEYS = ["name", "sku", "color", "size", "material", "pattern"] as 
 const OFFER_KEYS = ["name", "sku"] as const;
 const PRODUCT_OPTION_KEYS = VARIANT_KEYS.filter((key) => key !== "name");
 
+/** A node another one points to by `@id` alone, as an offer listed apart in a `@graph`. */
+type Resolve = (node: Json) => Json;
+
+/** Each offer node the documents name with an `@id`, the first one for each, up to a bound. */
+function offersById(documents: unknown[]): Resolve {
+  const byId = new Map<string, Json>();
+  let nodes = 0;
+  const pending = documents.map((value) => ({ value, depth: 0 }));
+  for (let head = 0; head < pending.length && nodes < MAX_NODES; head += 1) {
+    const { value, depth } = pending[head]!;
+    nodes += 1;
+    if (depth > MAX_DEPTH) continue;
+    if (Array.isArray(value)) {
+      for (const item of value) pending.push({ value: item, depth: depth + 1 });
+      continue;
+    }
+    if (!isObject(value)) continue;
+    const id = text(value["@id"]);
+    const kind = types(value);
+    if (id && !byId.has(id) && (kind.has("offer") || kind.has("aggregateoffer")))
+      byId.set(id, value);
+    for (const [key, child] of Object.entries(value))
+      if (!RELATED_KEYS.has(key)) pending.push({ value: child, depth: depth + 1 });
+  }
+  // What the reference itself says wins over the node it points to.
+  return (node) => {
+    const id = text(node["@id"]);
+    const target = id ? byId.get(id) : undefined;
+    return target && target !== node ? { ...target, ...node } : node;
+  };
+}
+
 /** Each schema.org Product, ProductGroup or loose Offer in the given JSON-LD documents. */
 function jsonLdProducts(documents: unknown[]): ProductFacts[] {
+  const resolve = offersById(documents);
   const products: ProductFacts[] = [];
   const loose: Offer[] = [];
   let nodes = 0;
@@ -307,9 +340,10 @@ function jsonLdProducts(documents: unknown[]): ProductFacts[] {
     }
     if (!isObject(value)) continue;
     const kind = types(value);
-    if (kind.has("productgroup")) products.push(productGroup(value));
-    else if (kind.has("product")) products.push(product(value));
-    else if (kind.has("offer") || kind.has("aggregateoffer")) loose.push(...offers(value, []));
+    if (kind.has("productgroup")) products.push(productGroup(value, resolve));
+    else if (kind.has("product")) products.push(product(value, resolve));
+    else if (kind.has("offer") || kind.has("aggregateoffer"))
+      loose.push(...offers(value, [], resolve));
     else
       for (const [key, child] of Object.entries(value))
         if (!RELATED_KEYS.has(key)) pending.push({ value: child, depth: depth + 1 });
@@ -319,10 +353,10 @@ function jsonLdProducts(documents: unknown[]): ProductFacts[] {
 }
 
 /** The addresses a product node gives for itself and its offers. */
-function urlsOf(node: Json): string[] {
+function urlsOf(node: Json, resolve: Resolve): string[] {
   const own = [text(node.url), text(node["@id"])];
   const offered = asArray(node.offers).map((offer) =>
-    isObject(offer) ? text(offer.url) : undefined,
+    isObject(offer) ? text(resolve(offer).url) : undefined,
   );
   return [...own, ...offered].flatMap((url) => (url ? [url] : []));
 }
@@ -332,30 +366,35 @@ function urlsOf(node: Json): string[] {
  * name labels only an offer that names none of its own, so the title's words never stand in for
  * an offer's variant.
  */
-function product(node: Json): ProductFacts {
+function product(node: Json, resolve: Resolve): ProductFacts {
   return {
     name: text(node.name),
     seller: nameOf(node.brand),
-    offers: offers(node.offers, labelsOf(node, PRODUCT_OPTION_KEYS), labelsOf(node, ["name"])),
-    urls: urlsOf(node),
+    offers: offers(
+      node.offers,
+      labelsOf(node, PRODUCT_OPTION_KEYS),
+      resolve,
+      labelsOf(node, ["name"]),
+    ),
+    urls: urlsOf(node, resolve),
   };
 }
 
-function productGroup(node: Json): ProductFacts {
+function productGroup(node: Json, resolve: Resolve): ProductFacts {
   const facts: ProductFacts = {
     name: text(node.name),
     seller: nameOf(node.brand),
-    offers: offers(node.offers, []),
-    urls: urlsOf(node),
+    offers: offers(node.offers, [], resolve),
+    urls: urlsOf(node, resolve),
   };
   // The offers of every variant together stay within one bound.
   for (const variant of asArray(node.hasVariant).slice(0, MAX_OFFERS)) {
     if (facts.offers.length >= MAX_OFFERS) break;
     if (!isObject(variant)) continue;
     const labels = labelsOf(variant, VARIANT_KEYS);
-    const found = offers(variant.offers, labels, [], MAX_OFFERS - facts.offers.length);
+    const found = offers(variant.offers, labels, resolve, [], MAX_OFFERS - facts.offers.length);
     facts.offers.push(...(found.length ? found : [{ labels }]));
-    facts.urls.push(...urlsOf(variant));
+    facts.urls.push(...urlsOf(variant, resolve));
   }
   return facts;
 }
@@ -364,14 +403,16 @@ function productGroup(node: Json): ProductFacts {
 function offers(
   value: unknown,
   labels: string[],
+  resolve: Resolve,
   fallback: string[] = [],
   limit = MAX_OFFERS,
 ): Offer[] {
   const found: Offer[] = [];
   const pending = asArray(value).map((item) => ({ item, depth: 0 }));
   for (let head = 0; head < pending.length && found.length < limit; head += 1) {
-    const { item, depth } = pending[head]!;
-    if (!isObject(item) || depth > 4) continue;
+    const { item: given, depth } = pending[head]!;
+    if (!isObject(given) || depth > 4) continue;
+    const item = resolve(given);
     const aggregate = item.offers !== undefined || types(item).has("aggregateoffer");
     if (item.offers !== undefined)
       for (const child of asArray(item.offers).slice(0, MAX_OFFERS))
@@ -584,7 +625,11 @@ function scanHtml(html: string): PageTags & { ldBlocks: string[]; products: Prod
             element.scope = itemScope(attributes.get("itemtype"), names, scope, items);
           } else if (names.length) {
             const target = fieldsFor(scope, props);
-            const given = content ?? attributes.get("href");
+            // As microdata reads them: a data or meter element's value before its text.
+            const given =
+              content ??
+              (name === "data" || name === "meter" ? attributes.get("value") : undefined) ??
+              attributes.get("href");
             if (given !== undefined) setFields(target, names, given);
             else if (target && fields.length < MAX_TEXT_FIELDS) {
               element.field = { names, target, text: "" };
@@ -635,7 +680,12 @@ function itemScope(
   if (kind === "product") {
     scope.product = scope;
     products.push(scope);
-  } else if (kind === "offer" && scope.product && scope.product.offers.length < MAX_OFFERS)
+  } else if (
+    kind === "offer" &&
+    names.includes("offers") &&
+    scope.product &&
+    scope.product.offers.length < MAX_OFFERS
+  )
     scope.product.offers.push(scope);
   return scope;
 }

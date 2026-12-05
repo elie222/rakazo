@@ -1,5 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import type { Actor } from "@rakazo/contracts";
+import { Prisma } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { appHandler, createRouter, handle } from "../router-test-support.js";
@@ -498,6 +499,33 @@ describe("routines.update", () => {
     const { call, update } = fixture(false);
     expect((await call({ name: "Renamed" })).status).toBe(200);
     expect(update.mock.calls[0]![0].data).not.toHaveProperty("watchState");
+  });
+
+  it("keeps a restock watch's last stock until it watches another page or variant", async () => {
+    const restock = {
+      kind: "restock",
+      url: "https://shop.example.com/boots",
+      variant: "Blue / M",
+      everyMinutes: 30,
+      loud: false,
+    };
+    const watching = {
+      crons: [],
+      active: true,
+      nextRunAt: new Date(Date.now() + 60_000),
+      watch: restock,
+      watchState: { restock: { lastKnownAvailability: "unavailable" } },
+    };
+    const edit = { active: undefined, runAt: undefined };
+    const saved = async (watch: Record<string, unknown>) => {
+      const { call, update } = fixture(false, false, watching);
+      expect((await call({ ...edit, watch: { ...restock, ...watch } })).status).toBe(200);
+      return update.mock.calls[0]![0].data;
+    };
+    expect(await saved({ everyMinutes: 60 })).not.toHaveProperty("watchState");
+    expect(await saved({ loud: true })).not.toHaveProperty("watchState");
+    expect((await saved({ url: "https://shop.example.com/hats" })).watchState).toBe(Prisma.DbNull);
+    expect((await saved({ variant: "Red / L" })).watchState).toBe(Prisma.DbNull);
   });
 
   it("re-arms a watch when its condition changes without clearing the last reading", async () => {
