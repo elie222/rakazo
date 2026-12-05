@@ -6,17 +6,6 @@ import { describe, expect, it, vi } from "vitest";
 import { handleHttpError } from "../rpc-errors.js";
 import { mountBotsExportRoute } from "./bot-export.js";
 
-vi.mock("@rakazo/db", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@rakazo/db")>()),
-  accountDeactivated: vi.fn(async () => false),
-  requireMembership: vi.fn(async (_prisma: unknown, user: { id: string }, spaceId: string) => ({
-    userId: user.id,
-    spaceId,
-    email: "grower@rakazo.test",
-    isDeploymentOwner: false,
-  })),
-}));
-
 const actor: Actor = {
   userId: "user-1",
   spaceId: "space-1",
@@ -42,6 +31,7 @@ function botDb(overrides: { memory?: () => Promise<{ path: string; content: stri
     memoryDocument: { findMany: vi.fn(overrides.memory ?? (async () => [])) },
     routine: { findMany: vi.fn(async () => []) },
     message: { findMany: vi.fn(async () => []) },
+    spaceMember: { findFirst: vi.fn(async () => ({ spaceId: actor.spaceId })) },
     user: {
       findMany: vi.fn(async () => []),
       findUnique: vi.fn(async () => ({ id: actor.userId, email: actor.email })),
