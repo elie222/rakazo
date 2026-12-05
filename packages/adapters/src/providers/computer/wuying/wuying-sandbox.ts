@@ -26,7 +26,7 @@ import {
   SandboxUnresponsiveError,
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
-import { abortableDelay, isRetryableError } from "@rakazo/core";
+import { abortableDelay, isRetryableError, withAbort } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
 import {
@@ -133,53 +133,9 @@ export function describeWuyingSandbox() {
   };
 }
 
-type SharedOperation<T> = {
-  promise: Promise<T>;
-  controller: AbortController;
-  waiters: Set<symbol>;
-};
-
-function startSharedOperation<T>(
-  work: (signal: AbortSignal) => Promise<T>,
-  onError: (entry: SharedOperation<T>) => void,
-): SharedOperation<T> {
-  const controller = new AbortController();
-  const waiters = new Set<symbol>();
-  let entry!: SharedOperation<T>;
-  entry = {
-    controller,
-    waiters,
-    promise: work(controller.signal),
-  };
-  entry.promise.catch(() => {
-    onError(entry);
-  });
-  return entry;
-}
-
-async function awaitSharedOperation<T>(entry: SharedOperation<T>, signal: AbortSignal): Promise<T> {
-  const token = Symbol();
-  entry.waiters.add(token);
-  let onAbort!: () => void;
-  const aborted = new Promise<never>((_resolve, reject) => {
-    onAbort = () => {
-      entry.waiters.delete(token);
-      if (entry.waiters.size === 0) entry.controller.abort(signal.reason);
-      reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-  try {
-    return await Promise.race([entry.promise, aborted]);
-  } finally {
-    entry.waiters.delete(token);
-    signal.removeEventListener("abort", onAbort);
-  }
-}
-
 /** One MCP session to the desktop's gateway, opened on first use and reopened after a failure. */
 export class WuyingMcpTools implements WuyingDesktopTools {
-  private session?: SharedOperation<McpSession>;
+  private session?: Promise<McpSession>;
 
   constructor(private readonly options: { url: string; token: string }) {}
 
@@ -210,17 +166,17 @@ export class WuyingMcpTools implements WuyingDesktopTools {
   private async request(tool: string, args: Record<string, unknown>, signal: AbortSignal) {
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted();
-      const entry = this.connectEntry();
+      const pending = this.connect();
       let session: McpSession | undefined;
       try {
-        session = await awaitSharedOperation(entry, signal);
+        session = await withAbort(pending, signal);
         return await session.callTool(`${SYSTEM_TOOLS}${tool}`, args, { signal });
       } catch (error) {
         const broken = gatewayCanReconnect(error);
         // Every bot's calls share the connection, so one cancelled or refused call keeps it.
         if (session && broken) {
           // Another failed call may have already replaced this connection.
-          if (this.session === entry) this.session = undefined;
+          if (this.session === pending) this.session = undefined;
           void session.close();
         }
         signal.throwIfAborted();
@@ -237,22 +193,21 @@ export class WuyingMcpTools implements WuyingDesktopTools {
     }
   }
 
-  private connectEntry(): SharedOperation<McpSession> {
-    this.session ??= startSharedOperation(
-      async (connectSignal) => {
-        const session = new McpSession({ name: "rakazo-wuying" });
-        await session.connectRemote({
-          url: this.options.url,
-          headerPolicy: { headers: { Authorization: `Bearer ${this.options.token}` } },
-          signal: connectSignal,
-        });
-        return session;
-      },
-      (entry) => {
-        if (this.session === entry) this.session = undefined;
-      },
-    );
-    return this.session;
+  /** Shared by every caller, so it runs on the connect timeout rather than one caller's signal. */
+  private connect() {
+    this.session ??= (async () => {
+      const session = new McpSession({ name: "rakazo-wuying" });
+      await session.connectRemote({
+        url: this.options.url,
+        headerPolicy: { headers: { Authorization: `Bearer ${this.options.token}` } },
+      });
+      return session;
+    })();
+    const pending = this.session;
+    pending.catch(() => {
+      if (this.session === pending) this.session = undefined;
+    });
+    return pending;
   }
 }
 
@@ -434,7 +389,7 @@ interface PointerDown {
  * The desktop's disk persists, so each computer's home is a folder under the user profile.
  */
 export class WuyingSandboxProvider implements SandboxProvider {
-  private profile?: SharedOperation<string>;
+  private profile?: Promise<string>;
   private readonly scales = new Map<string, ScreenScale>();
   private readonly pointers = new Map<string, PointerDown>();
   /** Background commands still running, by the run that started them. */
@@ -1127,20 +1082,20 @@ export class WuyingSandboxProvider implements SandboxProvider {
   }
 
   private userProfile(signal: AbortSignal) {
-    signal.throwIfAborted();
-    this.profile ??= startSharedOperation(
-      (profileSignal) =>
-        this.tools.call("env_get", { name: "USERPROFILE" }, profileSignal).then(({ data }) => {
-          const value = (data as { value?: string } | undefined)?.value;
-          if (!value || !/^[A-Za-z]:\\/.test(value))
-            throw new Error("The computer has no user profile folder");
-          return value.replace(/\\+$/, "");
-        }),
-      (entry) => {
-        if (this.profile === entry) this.profile = undefined;
-      },
-    );
-    return awaitSharedOperation(this.profile, signal);
+    // Shared by every caller, so it runs on its own deadline rather than one caller's signal.
+    this.profile ??= this.tools
+      .call("env_get", { name: "USERPROFILE" }, AbortSignal.timeout(30_000))
+      .then(({ data }) => {
+        const value = (data as { value?: string } | undefined)?.value;
+        if (!value || !/^[A-Za-z]:\\/.test(value))
+          throw new Error("The computer has no user profile folder");
+        return value.replace(/\\+$/, "");
+      });
+    const pending = this.profile;
+    pending.catch(() => {
+      if (this.profile === pending) this.profile = undefined;
+    });
+    return withAbort(pending, signal);
   }
 
   /** A workspace-relative path as an absolute Windows path inside this computer's home. */
