@@ -31,6 +31,7 @@ function botDb(overrides: { memory?: () => Promise<{ path: string; content: stri
     memoryDocument: { findMany: vi.fn(overrides.memory ?? (async () => [])) },
     routine: { findMany: vi.fn(async () => []) },
     message: { findMany: vi.fn(async () => []) },
+    space: { findUnique: vi.fn(async () => ({ pausedAt: null })) },
     spaceMember: { findFirst: vi.fn(async () => ({ spaceId: actor.spaceId })) },
     user: {
       findMany: vi.fn(async () => []),
