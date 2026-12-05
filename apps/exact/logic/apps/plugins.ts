@@ -12,7 +12,7 @@ import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { reply, rethrowBake, rpc } from "../api/client.ts";
 import { initial } from "../common/initial.ts";
 import { readCatalog } from "./apps.ts";
-import { installAvailability, serverRow } from "./owned.ts";
+import { installAvailability, installReachesOtherSpaces, serverRow } from "./owned.ts";
 
 const NO_PLUGINS: Result<"plugins"> = { loaded: false, failed: false, rows: [] };
 
@@ -30,6 +30,7 @@ const NO_PLUGIN: Result<"plugin"> = {
   connectorOn: false,
   readOnly: false,
   everywhere: false,
+  availabilityLoadFailed: false,
   availability: { allSpaces: false, spaceIds: [], choices: [] },
   connectors: [],
 };
@@ -42,13 +43,13 @@ async function installedPage(
   install: CapabilityInstall,
   servers: McpServer[],
 ): Promise<Result<"plugin">> {
-  const navigation =
-    install.availability && !install.organization
-      ? await bestEffort(
-          "Read Exact plugin Spaces",
-          rpc(store, "spaces/list", {}, { space: spaceId }),
-        )
-      : undefined;
+  const readAvailability = Boolean(install.availability) && !install.organization;
+  const navigation = readAvailability
+    ? await bestEffort(
+        "Read Exact plugin Spaces",
+        rpc(store, "spaces/list", {}, { space: spaceId }),
+      )
+    : undefined;
   const parts = installedPluginParts(install.config);
   const connectors = servers.filter((server) => server.installId === install.id);
   const availability = installAvailability(install, navigation?.spaces ?? []);
@@ -63,8 +64,8 @@ async function installedPage(
     skillsOn: parts.includes("skills"),
     connectorOn: parts.includes("connector"),
     readOnly: pluginInstallIsReadOnly(install, false, false),
-    everywhere:
-      Boolean(install.organization) || availability.allSpaces || availability.spaceIds.length > 1,
+    everywhere: installReachesOtherSpaces(install),
+    availabilityLoadFailed: readAvailability && !navigation,
     availability,
     connectors: connectors.map(serverRow),
   };

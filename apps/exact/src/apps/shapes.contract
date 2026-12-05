@@ -154,6 +154,7 @@ shape Plugin
   connectorOn: bool
   readOnly: bool
   everywhere: bool
+  availabilityLoadFailed: bool
   availability: InstallAvailability
   connectors: OwnedRow[]
 

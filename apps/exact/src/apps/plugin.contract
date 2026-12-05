@@ -37,8 +37,10 @@ component PluginView
     setParts(installed ? plugin.skillsOn : false, on)
   action install
     setParts(plugin.hasSkills, plugin.hasConnector)
-  action afterChange
+  action retryAvailability
     saves = saves + 1
+  action afterChange
+    retryAvailability()
   action ask
     showModal("remove-plugin")
   action remove
@@ -72,6 +74,11 @@ component PluginView
               native=(page.platform == "ios"), toggle=toggleSkills, testId="plugin-skills")
             SwitchRow(label="Connector", first=false, checked=plugin.connectorOn, enabled=(not busy),
               native=(page.platform == "ios"), toggle=toggleConnector, testId="plugin-connector")
+          if plugin.availabilityLoadFailed
+            row gap=8 align-items="center" justify-content="space-between"
+              SettingsError(message="Could not load Spaces.", testId="plugin-availability-error")
+              SettingsButton(label="Retry", kind="secondary", enabled=(current(plugin) and not savingPlugin),
+                press=retryAvailability, testId="plugin-availability-retry")
           if plugin.connectors.length > 0
             SettingsSection(title="Connectors")
               for c, i in plugin.connectors key=c.id
