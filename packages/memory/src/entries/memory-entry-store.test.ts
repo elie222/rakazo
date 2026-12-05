@@ -1664,4 +1664,165 @@ describe("MemoryEntryStore.applyOperations, security locks & projections", () =>
 
     expect(db.entries.map((entry) => entry.content)).toEqual(["New rapid edit."]);
   });
+
+  it("reconciles concurrent MEMORY.md edits inside loadPromptState maintenance before projecting", async () => {
+    const db = createFakeMemoryDb();
+    const store = new MemoryEntryStore(db.prisma);
+    const t1 = new Date("2026-11-01T10:00:00Z");
+    const t2 = new Date("2026-12-01T10:00:00Z");
+
+    const doc = await db.prisma.memoryDocument.create({
+      data: {
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        scope: "bot",
+        path: MEMORY_INDEX_PATH,
+        content:
+          "# Assistant\n\nUnexpired core rule.\nFreeze emails. (saved 2026-11-01, ends 2026-11-15)\n",
+        revision: 1,
+        updatedAt: t1,
+      },
+    });
+    await store.ensureSynced("bot", "bot-1", { spaceId: "space-1" });
+
+    const origTx = db.prisma.$transaction.bind(db.prisma);
+    vi.spyOn(db.prisma, "$transaction").mockImplementationOnce(async (fn) => {
+      await db.prisma.memoryDocument.update({
+        where: { id: doc.id },
+        data: {
+          content:
+            "# Assistant\n\nUnexpired core rule.\nConcurrent human edit line.\nFreeze emails. (saved 2026-11-01, ends 2026-11-15)\n",
+          revision: 2,
+          entriesSyncedAt: null,
+          updatedAt: t2,
+        },
+      });
+      return origTx(fn);
+    });
+
+    const snapshot = await store.loadPromptState({
+      spaceId: "space-1",
+      botId: "bot-1",
+      today: "2026-12-01",
+      now: t2,
+    });
+
+    expect(snapshot.botL1.map((entry) => entry.content)).toEqual([
+      "Unexpired core rule.",
+      "Concurrent human edit line.",
+    ]);
+    expect(db.docs.find((d) => d.path === MEMORY_INDEX_PATH)?.content).toContain(
+      "Concurrent human edit line.",
+    );
+    expect(db.docs.find((d) => d.path === MEMORY_ARCHIVE_PATH)?.content).toContain(
+      "Freeze emails.",
+    );
+  });
+
+  it("deleting LOG.md removes only hot log entries and keeps spilled archived logs intact", async () => {
+    const db = createFakeMemoryDb();
+    const store = new MemoryEntryStore(db.prisma);
+
+    await db.prisma.memoryDocument.create({
+      data: {
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        scope: "bot",
+        path: MEMORY_LOG_PATH,
+        content: "Hot recent update.\n",
+        revision: 1,
+        entriesSyncedAt: new Date("2026-12-01T10:00:00Z"),
+        updatedAt: new Date("2026-12-01T10:00:00Z"),
+      },
+    });
+    await db.prisma.memoryEntry.createMany({
+      data: [
+        {
+          id: "log-hot",
+          spaceId: "space-1",
+          userId: "user-1",
+          botId: "bot-1",
+          scope: "bot",
+          documentPath: MEMORY_LOG_PATH,
+          kind: "log",
+          tier: "hot",
+          shortId: "b1",
+          content: "Hot recent update.",
+        },
+        {
+          id: "log-spilled",
+          spaceId: "space-1",
+          userId: "user-1",
+          botId: "bot-1",
+          scope: "bot",
+          documentPath: MEMORY_LOG_PATH,
+          kind: "log",
+          tier: "cold",
+          shortId: "b2",
+          content: "Old spilled update.",
+        },
+      ],
+    });
+    await db.prisma.memoryDocument.create({
+      data: {
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        scope: "bot",
+        path: MEMORY_ARCHIVE_PATH,
+        content: "Old spilled update.\n",
+        revision: 1,
+        entriesSyncedAt: new Date("2026-12-01T10:00:00Z"),
+        updatedAt: new Date("2026-12-01T10:00:00Z"),
+      },
+    });
+
+    await store.removeDocumentWithEntries({
+      spaceId: "space-1",
+      scope: "bot",
+      botId: "bot-1",
+      documentPath: MEMORY_LOG_PATH,
+    });
+
+    expect(db.docs.find((d) => d.path === MEMORY_LOG_PATH)).toBeUndefined();
+    expect(db.entries.map((entry) => entry.id)).toEqual(["log-spilled"]);
+    expect(db.docs.find((d) => d.path === MEMORY_ARCHIVE_PATH)?.content).toContain(
+      "Old spilled update.",
+    );
+  });
+
+  it("deduplicates repeated adds of an already-expired fact in ARCHIVE.md", async () => {
+    const db = createFakeMemoryDb();
+    const store = new MemoryEntryStore(db.prisma);
+
+    const first = await store.applyOperations({
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      scope: "bot",
+      operations: [{ action: "add", content: "Expired notice.", until: "2026-01-01" }],
+      today: "2026-12-01",
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    expect(first.created).toHaveLength(1);
+
+    const second = await store.applyOperations({
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      scope: "bot",
+      operations: [{ action: "add", content: "Expired notice.", until: "2026-01-01" }],
+      today: "2026-12-01",
+    });
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect(second.created).toHaveLength(0);
+    expect(second.alreadySaved).toEqual(["Expired notice."]);
+    expect(db.entries.filter((entry) => entry.content === "Expired notice.")).toHaveLength(1);
+    const archive = db.docs.find((d) => d.path === MEMORY_ARCHIVE_PATH)?.content ?? "";
+    expect(archive.match(/Expired notice\./g)).toHaveLength(1);
+  });
 });

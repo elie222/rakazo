@@ -228,40 +228,63 @@ export class MemoryEntryStore {
       return rows.map(toEntryRecord);
     };
 
+    const planMaintenance = (source: readonly MemoryEntryRecord[]) => {
+      const expired = findExpiredEntries(source, endedBefore);
+      const expiredIds = new Set(expired.map((entry) => entry.id));
+      const afterExpiry = source.map((entry) =>
+        expiredIds.has(entry.id) ? { ...entry, tier: "archived" as const } : entry,
+      );
+      const logPartition = partitionBotLogEntries(afterExpiry, {
+        now,
+        maxBytes: options.maxL2Bytes ?? BOT_L2_MAX_BYTES,
+        maxCount: options.maxL2Count ?? BOT_L2_MAX_COUNT,
+      });
+      const demotedLogIds = new Set(logPartition.demoted.map((entry) => entry.id));
+      const promotedLogIds = new Set(logPartition.promoted.map((entry) => entry.id));
+      const hasChanges = expiredIds.size > 0 || demotedLogIds.size > 0 || promotedLogIds.size > 0;
+      return {
+        expired,
+        expiredIds,
+        logPartition,
+        demotedLogIds,
+        promotedLogIds,
+        hasChanges,
+      };
+    };
+
     let entries = await loadAllEntries(this.prisma);
-    const expired = findExpiredEntries(entries, endedBefore);
-    const expiredIds = new Set(expired.map((entry) => entry.id));
+    const initialPlan = planMaintenance(entries);
 
-    const afterExpiry = entries.map((entry) =>
-      expiredIds.has(entry.id) ? { ...entry, tier: "archived" as const } : entry,
-    );
-    const logPartition = partitionBotLogEntries(afterExpiry, {
-      now,
-      maxBytes: options.maxL2Bytes ?? BOT_L2_MAX_BYTES,
-      maxCount: options.maxL2Count ?? BOT_L2_MAX_COUNT,
-    });
-
-    const demotedLogIds = new Set(logPartition.demoted.map((entry) => entry.id));
-    const promotedLogIds = new Set(logPartition.promoted.map((entry) => entry.id));
-
-    if (expiredIds.size > 0 || demotedLogIds.size > 0 || promotedLogIds.size > 0) {
+    if (initialPlan.hasChanges) {
       await loadSpaceContentKeys(this.prisma, options.spaceId);
       await this.runWithSerializableRetry(async (tx) => {
-        if (expiredIds.size > 0) {
+        // Reconcile any human edit committed between the initial sync and this transaction
+        // so maintenance projection never overwrites fresher Markdown content.
+        await this.ensureSynced("bot", options.botId, { spaceId: options.spaceId }, tx);
+        await this.ensureSynced("user", null, { spaceId: options.spaceId }, tx);
+
+        const syncedEntries = await loadAllEntries(tx);
+        const txPlan = planMaintenance(syncedEntries);
+        if (!txPlan.hasChanges) {
+          entries = syncedEntries;
+          return;
+        }
+
+        if (txPlan.expiredIds.size > 0) {
           await tx.memoryEntry.updateMany({
-            where: { id: { in: [...expiredIds] } },
+            where: { id: { in: [...txPlan.expiredIds] } },
             data: { tier: "archived" },
           });
         }
-        if (demotedLogIds.size > 0) {
+        if (txPlan.demotedLogIds.size > 0) {
           await tx.memoryEntry.updateMany({
-            where: { id: { in: [...demotedLogIds] } },
+            where: { id: { in: [...txPlan.demotedLogIds] } },
             data: { tier: "cold" },
           });
         }
-        if (promotedLogIds.size > 0) {
+        if (txPlan.promotedLogIds.size > 0) {
           await tx.memoryEntry.updateMany({
-            where: { id: { in: [...promotedLogIds] } },
+            where: { id: { in: [...txPlan.promotedLogIds] } },
             data: { tier: "hot" },
           });
         }
@@ -271,19 +294,23 @@ export class MemoryEntryStore {
         const sharedEntries = freshEntries.filter((entry) => entry.scope === "user");
 
         const botDirtyPaths = new Set<string>();
-        for (const entry of [...expired, ...logPartition.demoted, ...logPartition.promoted]) {
+        for (const entry of [
+          ...txPlan.expired,
+          ...txPlan.logPartition.demoted,
+          ...txPlan.logPartition.promoted,
+        ]) {
           if (entry.scope === "bot") {
             botDirtyPaths.add(entry.documentPath);
             botDirtyPaths.add(MEMORY_ARCHIVE_PATH);
           }
         }
-        if (demotedLogIds.size > 0 || promotedLogIds.size > 0) {
+        if (txPlan.demotedLogIds.size > 0 || txPlan.promotedLogIds.size > 0) {
           botDirtyPaths.add(MEMORY_LOG_PATH);
           botDirtyPaths.add(MEMORY_ARCHIVE_PATH);
         }
 
         const sharedDirtyPaths = new Set<string>();
-        for (const entry of expired) {
+        for (const entry of txPlan.expired) {
           if (entry.scope === "user") {
             sharedDirtyPaths.add(entry.documentPath);
             sharedDirtyPaths.add(MEMORY_ARCHIVE_PATH);
@@ -522,6 +549,7 @@ export class MemoryEntryStore {
               spaceId: options.spaceId,
               scope: "bot" as const,
               botId,
+              tier: "hot",
               OR: [{ documentPath: MEMORY_LOG_PATH }, { kind: "log" }],
             }
           : {

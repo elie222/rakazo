@@ -39,12 +39,18 @@ export function memoryRoutes(ctx: RouterContext) {
         const memoryEntries = resolveMemoryEntryStore(deps);
         if (memoryEntries) {
           if (input.scope !== "user" && input.botId) {
-            await memoryEntries.ensureSynced("bot", input.botId, {
-              spaceId: context.actor.spaceId,
-            });
+            await bestEffort(
+              "sync bot memory entries on list",
+              memoryEntries.ensureSynced("bot", input.botId, {
+                spaceId: context.actor.spaceId,
+              }),
+            );
           }
           if (input.scope !== "bot") {
-            await memoryEntries.ensureSynced("user", null, { spaceId: context.actor.spaceId });
+            await bestEffort(
+              "sync shared memory entries on list",
+              memoryEntries.ensureSynced("user", null, { spaceId: context.actor.spaceId }),
+            );
           }
         }
         const docs = await deps.prisma.memoryDocument.findMany({

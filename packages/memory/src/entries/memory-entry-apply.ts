@@ -178,10 +178,11 @@ export async function applyEntriesInTx(
       const importance = importanceToNumber(operation.importance);
       const key = normalizedEntryKey({ content, expiresAt, endsWhen });
 
+      const tier: MemoryEntryTier = expiresAt && expiresAt < endedBefore ? "archived" : "hot";
       const duplicate = workingEntries.find(
         (entry) =>
           entry.supersededById === null &&
-          entry.tier !== "archived" &&
+          (tier === "archived" ? entry.tier === "archived" : entry.tier !== "archived") &&
           entry.kind === kind &&
           entry.documentPath === docPath &&
           normalizedEntryKey(entry) === key,
@@ -207,7 +208,6 @@ export async function applyEntriesInTx(
         continue;
       }
 
-      const tier: MemoryEntryTier = expiresAt && expiresAt < endedBefore ? "archived" : "hot";
       const newEntry: MemoryEntryRecord = {
         id: nextTempId(),
         spaceId: options.spaceId,
@@ -584,9 +584,7 @@ export async function applyEntriesInTx(
   ];
 
   const stillActiveIds = new Set(
-    activeEntries
-      .filter((entry) => entry.supersededById === null && entry.tier !== "archived")
-      .map((entry) => entry.id),
+    activeEntries.filter((entry) => entry.supersededById === null).map((entry) => entry.id),
   );
   const alreadySaved = [
     ...new Set(

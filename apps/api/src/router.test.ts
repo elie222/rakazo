@@ -1613,6 +1613,46 @@ describe("memory documents", () => {
       revision: 2,
     });
   });
+
+  it("still returns memory/list documents when best-effort lazy sync fails", async () => {
+    const actor = {
+      spaceId: "space-1",
+      userId: "user-1",
+      email: "user@rakazo.test",
+      isDeploymentOwner: true,
+    } satisfies Actor;
+    const deps = {
+      prisma: {
+        memoryDocument: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: "doc-1",
+              scope: "bot",
+              botId: "bot-1",
+              path: "MEMORY.md",
+              content: "# Assistant\n\nStored rule.\n",
+              revision: 3,
+              updatedAt: new Date("2026-06-01T12:00:00Z"),
+            },
+          ]),
+        },
+      },
+      memoryEntries: {
+        ensureSynced: vi.fn().mockRejectedValue(new Error("transient sync failure")),
+      },
+      env: { webOrigin: "https://example.test" },
+    } as unknown as RouterDeps;
+    const client = createRouterClient(createRouter(deps), { context: { actor } as never });
+
+    const list = await client.memory.list({ botId: "bot-1" });
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({
+      id: "doc-1",
+      path: "MEMORY.md",
+      content: "# Assistant\n\nStored rule.\n",
+      revision: 3,
+    });
+  });
 });
 
 describe("a paused Space", () => {
