@@ -260,6 +260,25 @@ test "deleting another Space names its bots, returns to the Spaces list and keep
   expect tree missing "open-space-s2"
   expect state picked == "b1"
 
+test "a Space retries loading bots for export"
+  answer fetch "https://rakazo.test/rpc/bots/list" with 503 {"error":"Unavailable"}
+  answer fetch "https://rakazo.test/rpc/groups/list" with 200 {"json":[]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2"
+  clock data
+  clock settle
+  scroll "space-export-retry"
+  expect text "space-export-load-error" == "Could not load bots for export."
+  answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json":[{"id":"b3","name":"Project notes"}]}
+  tap "space-export-retry"
+  clock data
+  expect tree missing "space-export-load-error"
+  expect tree has "space-export-bots"
+
 test "a Space export keeps its chosen bots after an archive size refusal"
   answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json":[{"id":"b3","name":"Project notes"},{"id":"b4","name":"Project updates"}]}
   answer fetch "https://rakazo.test/rpc/groups/list" with 200 {"json":[{"id":"g1","name":"Project team","members":[{"botId":"b3"},{"botId":"b4"}]}]}

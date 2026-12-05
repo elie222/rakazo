@@ -43,6 +43,9 @@ component SpaceBotExport
       openedScope = scope
       chosen = choices.bots.map(bot => bot.id)
       prepared = none
+  action retryChoices
+    if not pending(choices)
+      refresh choices
   action closeExport
     if not busy
       openedScope = ""
@@ -58,6 +61,11 @@ component SpaceBotExport
       openedScope = ""
       openURL(result.url)
   view
+    if failed(choices)
+      SettingsSection(title="")
+        row min-height="row.default" padding="8px 16px" gap=8 align-items="center"
+          text "Could not load bots for export." flex=1 min-width=0 role="alert" testId="space-export-load-error"
+          SettingsButton(label="Retry", kind="secondary", enabled=(not pending(choices)), press=retryChoices, testId="space-export-retry")
     if (ready and choices.bots.length > 0) or opened
       SettingsSection(title="")
         if not opened
