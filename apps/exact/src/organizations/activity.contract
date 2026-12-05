@@ -1,4 +1,4 @@
-use Reply from "../shapes.contract"
+use Page, Reply from "../shapes.contract"
 use SettingsPage, SettingsSection, SettingsButton, SettingsError, ActionRow from "../ui/settings.contract"
 
 shape OrganizationActivityRow
@@ -28,11 +28,17 @@ component OrganizationActivityPane
   state cursorSpace = ""
   state exportFile = ""
   derive activeCursor = cursorSpace == spaceId ? cursor : ""
+  resource page = exactPage() as shape Page
   resource activity = organizationActivity(spaceId, activeCursor) with revision as shape OrganizationActivityPage else empty()
   mutation exported as shape ActivityExport then afterExport
   mutation discarded as shape Reply
   derive exportResult = match exported { case some(result) => result, case none => ActivityExport(file="", error="", spaceId="") }
   derive exportError = exportResult.spaceId == spaceId ? exportResult.error : ""
+  task focused when page.hasFocus key=spaceId
+    change(afterFocus)
+  action afterFocus
+    if spaceId != "" and not pending(activity)
+      refresh activity
   action retry
     refresh activity
   action pageTo(value: string)

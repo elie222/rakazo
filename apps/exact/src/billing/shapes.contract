@@ -51,6 +51,8 @@ shape BillingSummary
   canSeeComputerUsage: bool
   standardComputerHours: bool
   media: string
+  hasReferral: bool
+  referralEarned: string
   canManage: bool
   canCheckout: bool
   canBuyCredits: bool

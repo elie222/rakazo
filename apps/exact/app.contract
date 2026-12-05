@@ -562,7 +562,7 @@ component App
       heldLink = url
     else if url.startsWith("/apps/mcp/") or url.startsWith("/app/c/")
       nav = push(nav, url)
-    else if ["/settings/organization-models", "/settings/organization-activity"].includes(url) or (url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice") or url.endsWith("/models") or url.endsWith("/vault") or url.endsWith("/memory")))
+    else if ["/invite-a-friend", "/settings/organization-models", "/settings/organization-activity"].includes(url) or (url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice") or url.endsWith("/models") or url.endsWith("/vault") or url.endsWith("/memory")))
       nav = push(nav, url)
     else
       nav = url == "/new-space" or url == "/new-organization" or url == "/shared-pages" or url == "/artifacts" or url == "/board" or url == "/new-ticket" or url.startsWith("/ticket/") or url.startsWith("/pages/") or (url.startsWith("/bot/") and (url.endsWith("/artifacts") or url.endsWith("/computer"))) ? push(nav, url) : (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
