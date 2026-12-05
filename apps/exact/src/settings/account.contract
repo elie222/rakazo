@@ -25,7 +25,8 @@ component AccountPane
   state editing = false
   state securityReads = 0
   state pickerSession = -1
-  state importSession = -1
+  state importServer = ""
+  state importEmail = ""
   resource page = exactPage() as shape Page
   resource account = account() as shape Account else empty()
   resource security = accountSecurity() with securityReads as shape Security else empty()
@@ -43,7 +44,7 @@ component AccountPane
   derive dataError = match dataPage { case some(result) => result.error, case none => "" }
   derive dataUrl = match dataPage { case some(result) => result.url, case none => "" }
   derive dataBusy = pending(dataPage) or pending(importedBackup)
-  derive importResult = importSession == accountSessionRevision and not pending(importedBackup) ? importedBackup : none
+  derive importResult = session.signedIn and session.server == importServer and session.email == importEmail and not pending(importedBackup) ? importedBackup : none
   derive importError = replyError(importResult)
   derive importDone = match importResult { case some(result) => result.error == "", case none => false }
   action rereadSecurity
@@ -74,7 +75,8 @@ component AccountPane
     if pickerSession == accountSessionRevision and not dataBusy
       match first(files)
         case some(file)
-          importSession = accountSessionRevision
+          importServer = session.server
+          importEmail = session.email
           send importedBackup = importAccountBackup(file.path)
         case none
   action afterDataPage
