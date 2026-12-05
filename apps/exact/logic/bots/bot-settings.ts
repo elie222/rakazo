@@ -7,6 +7,7 @@ import type { Result, Sources } from "../../app.contract.d.ts";
 import { Refusal, reply, rpc } from "../api/client.ts";
 import { keepMadeFile } from "../thread/attachments.ts";
 import { forgetThread } from "../thread/thread-store.ts";
+import { botAvatar } from "./avatar.ts";
 
 /** Starting or stopping a bot's own computer waits on the machine. */
 const COMPUTER_TIMEOUT_MS = 120_000;
@@ -85,6 +86,14 @@ export const botSettingsSources: Pick<
     const disabled = disabledBuiltinToolSet(bot.disabledBuiltinTools);
     const details: Result<"botSettings"> = {
       id: bot.id,
+      spaceId: bot.spaceId ?? "",
+      avatarValue: bot.color ?? "",
+      avatarSet: bot.avatarSet ?? "",
+      keepsMatchingDefault:
+        bot.avatarSetPinned === true &&
+        bot.avatarSet !== undefined &&
+        bot.avatarSet === bot.defaultAvatarSet,
+      avatar: botAvatar(bot.id, bot.color ?? "", bot.avatarSet),
       name: bot.name,
       instructions: bot.instructions,
       description: bot.description ?? "",

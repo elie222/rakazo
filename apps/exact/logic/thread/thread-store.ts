@@ -1,4 +1,4 @@
-import type { ThreadSnapshot } from "@rakazo/contracts";
+import type { Group, ThreadSnapshot } from "@rakazo/contracts";
 import type { LiveThreadSnapshot } from "@rakazo/core/live-thread";
 
 /** One open chat: its snapshot as live events have patched it, and the state of its stream. */
@@ -7,6 +7,9 @@ export type OpenThread = {
   kind: string;
   id: string;
   snapshot: (ThreadSnapshot & LiveThreadSnapshot) | null;
+  snapshotRequest: number;
+  snapshotResponse: number;
+  groupChange?: { request: number; fields: Pick<ThreadSnapshot, "groupName" | "members"> };
   /** Counts applied changes, so the view re-reads when it moves. */
   seq: number;
   connected: boolean;
@@ -40,6 +43,8 @@ export function openThread(kind: string, id: string): OpenThread {
       kind,
       id,
       snapshot: null,
+      snapshotRequest: 0,
+      snapshotResponse: 0,
       seq: 0,
       connected: false,
       opened: false,
@@ -54,6 +59,14 @@ export function openThread(kind: string, id: string): OpenThread {
     threads.set(key, thread);
   }
   return thread;
+}
+
+export function updateOpenGroup(group: Group): void {
+  const thread = threads.get(`group:${group.id}`);
+  if (!thread) return;
+  const fields = { groupName: group.name, members: group.members };
+  thread.groupChange = { request: thread.snapshotRequest, fields };
+  if (thread.snapshot) thread.snapshot = { ...thread.snapshot, ...fields };
 }
 
 /** Who is signed in, which decides whose questions and retries these are. "" until it is read. */

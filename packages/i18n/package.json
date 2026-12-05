@@ -23,6 +23,7 @@
     "./model-provider": "./src/model-provider.ts",
     "./page-review": "./src/page-review.ts",
     "./plugin-catalog": "./src/plugin-catalog.ts",
+    "./plugin-category-messages": "./src/plugin-category-messages.ts",
     "./routine-approval": "./src/routine-approval.ts",
     "./routine-event": "./src/routine-event.ts",
     "./routine-event-messages": "./src/routine-event-messages.ts",

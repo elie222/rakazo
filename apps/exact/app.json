@@ -30,6 +30,7 @@
   },
   "$schema": ".exact/checkout/scripts/app.schema.json",
   "name": "Rakazo Exact",
+  "data": ["op-ignore", "lpignore", "bwignore", "form-type"],
   "short_name": "Rakazo Exact",
   "id": "com.rakazo.exact",
   "start_url": "/",

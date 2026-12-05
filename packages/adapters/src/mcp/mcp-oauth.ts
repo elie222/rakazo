@@ -24,8 +24,8 @@ import type { McpOAuthClientKind } from "@rakazo/contracts";
 import {
   isLocalhostOrLoopbackIp,
   MCP_OAUTH_CLIENT_REQUIRED,
-  MOBILE_MCP_OAUTH_STATE_PREFIX,
   mcpOAuthEnvReferences,
+  mcpOAuthStatePrefix,
   parseMcpOAuthAuthorizationParams,
 } from "@rakazo/contracts";
 import { ClientError, readBoundedResponseBytes } from "@rakazo/core";
@@ -73,6 +73,9 @@ type OAuthState = {
   redirectUri?: string;
   codeVerifier?: string;
 };
+
+type McpOAuthCard = { botId: string; threadId: string; messageId: string };
+type OAuthSessionMaterial = OAuthMaterial & { approvalCard?: McpOAuthCard };
 
 export type OAuthMaterial = {
   secret?: string;
@@ -977,6 +980,7 @@ type Pending = {
   provider: StoredMcpOAuthProvider;
   /** The bot that gets the server once this sign-in finishes. */
   botId: string | null;
+  card?: McpOAuthCard;
   createdAt: number;
   expiry?: ReturnType<typeof setTimeout>;
 };
@@ -1328,6 +1332,7 @@ function conflictsWithBinding(stored: PreRegisteredClient | undefined, flow: OAu
 export type McpOAuthSummary = {
   status: "none" | "connected" | "reconnect";
   clientId: string | null;
+  authorizationServer: string | null;
   /** Whether the stored material holds a credential; a lone generation marker holds none. */
   credential: boolean;
   hasBearerToken: boolean;
@@ -1357,6 +1362,7 @@ function summarize(
   return {
     status,
     clientId: material.oauthClient?.client_id ?? null,
+    authorizationServer: material.oauthClient?.authorization_server ?? null,
     credential: hasCredential(material),
     hasBearerToken: Boolean(material.secret),
     defaultClient: defaultClientApplies(defaults, material, endpoint),
@@ -1421,6 +1427,7 @@ export class McpOAuthBroker {
     redirectUri: string;
     client?: McpOAuthClientKind;
     botId?: string;
+    card?: McpOAuthCard;
     /** The client can take the code from a loopback redirect, so a server that registers
      * only loopback redirects (RFC 8252) is tried again on one when it refuses ours. */
     capturesLoopback?: boolean;
@@ -1457,7 +1464,7 @@ export class McpOAuthBroker {
     if (activeCount >= MAX_PENDING_SESSIONS) {
       throw new McpOAuthRefusedError(TOO_MANY_PENDING);
     }
-    const sessionId = `${input.client === "mobile" ? MOBILE_MCP_OAUTH_STATE_PREFIX : ""}${randomUUID()}`;
+    const sessionId = `${mcpOAuthStatePrefix(input.client)}${randomUUID()}`;
     let authorizationUrl: URL | undefined;
     const provider = this.createProvider(server, context, loaded, {
       redirectUri: input.redirectUri,
@@ -1529,8 +1536,9 @@ export class McpOAuthBroker {
       }
       return { status: "authorization_not_requested" };
     }
+    const session: OAuthSessionMaterial = { ...loaded.material, approvalCard: input.card };
     const sessionMaterial = await this.secrets.put(
-      JSON.stringify(loaded.material),
+      JSON.stringify(session),
       {
         operationId: "mcp.oauth.session",
         traceId: "mcp.oauth.session",
@@ -1569,6 +1577,7 @@ export class McpOAuthBroker {
       generation: loaded.material.oauthGeneration ?? 0,
       provider,
       botId: input.botId ?? null,
+      card: input.card,
       createdAt: Date.now(),
       expiry,
     });
@@ -1585,7 +1594,7 @@ export class McpOAuthBroker {
     state: string;
     spaceId: string;
     userId: string;
-  }): Promise<{ serverId: string; revision: number; botId: string | null }> {
+  }): Promise<{ serverId: string; revision: number; botId: string | null; card?: McpOAuthCard }> {
     await this.sweepExpiredPending();
     if (input.state !== input.sessionId) {
       throw new McpOAuthRefusedError(SESSION_INVALID);
@@ -1613,8 +1622,9 @@ export class McpOAuthBroker {
       });
       if (!server) throw new McpOAuthRefusedError(SESSION_INVALID);
       const context = { spaceId: input.spaceId, userId: input.userId };
+      const { approvalCard, ...material } = await this.read(session.oauthCiphertext, session.id);
       const loaded = {
-        material: await this.read(session.oauthCiphertext, session.id),
+        material,
         ...(server.secretId ? { secretId: server.secretId } : {}),
       };
       // A stdio sign-in began at its authorization server; one that began anywhere else began
@@ -1645,6 +1655,7 @@ export class McpOAuthBroker {
           { redirectUri: session.redirectUri, state: session.id },
         ),
         botId: session.botId,
+        card: approvalCard,
         createdAt: session.createdAt.getTime(),
         expiry: undefined,
       };
@@ -1724,7 +1735,7 @@ export class McpOAuthBroker {
         });
       },
     );
-    return { serverId: pending.serverId, revision, botId: pending.botId };
+    return { serverId: pending.serverId, revision, botId: pending.botId, card: pending.card };
   }
 
   private async sweepExpiredPending(): Promise<void> {
@@ -2172,10 +2183,10 @@ export class McpOAuthBroker {
     return { revision };
   }
 
-  private async read(ciphertext: string, recordId: string): Promise<OAuthMaterial> {
+  private async read(ciphertext: string, recordId: string): Promise<OAuthSessionMaterial> {
     try {
       const value = JSON.parse(await this.secrets.load(ciphertext, recordId));
-      return value && typeof value === "object" ? (value as OAuthMaterial) : {};
+      return value && typeof value === "object" ? (value as OAuthSessionMaterial) : {};
     } catch (error) {
       if (error instanceof SecretStoreUnavailableError) throw error;
       return {};

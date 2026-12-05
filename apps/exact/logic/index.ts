@@ -3,19 +3,23 @@ import type { Answer, Overlay, Sources } from "../app.contract.d.ts";
 import { appDetailSources } from "./apps/app-detail.ts";
 import { appsSources } from "./apps/apps.ts";
 import { mcpServerSources } from "./apps/mcp-servers.ts";
+import { mcpSignInSources } from "./apps/mcp-sign-in.ts";
 import { ownedSources } from "./apps/owned.ts";
 import { pluginSources } from "./apps/plugins.ts";
 import { toolPermissionSources } from "./apps/tool-permissions.ts";
 import { sessionSources } from "./auth/session.ts";
 import { billingSources } from "./billing/billing.ts";
 import { referralSources } from "./billing/referral.ts";
+import { walletSources } from "./billing/wallet.ts";
 import { boardSources } from "./board/board.ts";
 import { agentImportSources } from "./bots/agent-import.ts";
+import { avatarSources } from "./bots/avatar.ts";
 import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
 import { commandSources } from "./commands/commands.ts";
 import { computersSources } from "./computers/computers.ts";
+import { computerProviderSources } from "./computers/provider.ts";
 import { artifactSources } from "./files/artifacts.ts";
 import { groupSources } from "./groups/groups.ts";
 import { activitySources } from "./inbox/activity.ts";
@@ -35,8 +39,12 @@ import { connectionSources } from "./models/connection.ts";
 import { modelOptionsSources } from "./models/model-options.ts";
 import { modelsSources } from "./models/models.ts";
 import { onboardingSources } from "./onboarding/onboarding.ts";
+import { organizationActivitySources } from "./organizations/activity.ts";
+import { organizationModelSources } from "./organizations/model-connections.ts";
 import { organizationSources } from "./organizations/organizations.ts";
+import { organizationVaultSources } from "./organizations/shared-logins.ts";
 import { pageActionSources } from "./pages/page-actions.ts";
+import { pagePreviewSources } from "./pages/page-previews.ts";
 import { pageViewSources } from "./pages/page-view.ts";
 import { pagesSources } from "./pages/pages.ts";
 import { panelSources } from "./panel/panel.ts";
@@ -55,11 +63,13 @@ import { voiceSources } from "./settings/voice.ts";
 import { spaceSources } from "./spaces/spaces.ts";
 import { templateSources } from "./templates/templates.ts";
 import { attachmentSources } from "./thread/attachments.ts";
+import { chartSources } from "./thread/chart-frames.ts";
 import { conversationRequestSources } from "./thread/conversation-requests.ts";
 import { deviceDictationSources } from "./thread/device-dictation.ts";
 import { dictationSources } from "./thread/dictation.ts";
 import { draftSources } from "./thread/drafts.ts";
 import { incomingShareSources } from "./thread/incoming-share.ts";
+import { mcpAppFrameSources } from "./thread/mcp-app-frames.ts";
 import { mentionSources } from "./thread/mentions.ts";
 import { messagePinSources } from "./thread/message-pins.ts";
 import { readAloudSources } from "./thread/read-aloud.ts";
@@ -91,6 +101,8 @@ export const grants = [
   "fs.read doc:/",
   "fs.read app:/data/composer-drafts.json",
   "fs.write app:/data/composer-drafts.json",
+  "fs.read app:/tmp/audit-exports",
+  "fs.write app:/tmp/audit-exports",
   "fs.read app:/data/voice-calls",
   "fs.write app:/data/voice-calls",
   "device.window-management",
@@ -98,12 +110,18 @@ export const grants = [
   "net.fetch loopback",
   "secret.keep session.token",
   "secret.keep voice-call.lifecycle",
+  "secret.keep voice-call.sounds",
+  "secret.keep voice-call.waiting-sound",
+  "secret.keep voice-call.greeting",
+  "secret.keep voice-call.auto-language",
   "secret.keep session.server",
   "secret.keep session.profile",
   "secret.keep session.space",
   "secret.keep session.chats",
+  "secret.keep session.organization-spaces",
   "secret.keep session.provider-sign-in",
   "secret.keep session.calendar-sign-in",
+  "secret.keep session.mcp-sign-ins",
 ].join("\n");
 
 installConsoleLogger("exact");
@@ -111,6 +129,7 @@ installConsoleLogger("exact");
 const sources: Sources = {
   ...sessionSources,
   ...billingSources,
+  ...walletSources,
   ...referralSources,
   ...inboxSources,
   ...inviteSources,
@@ -123,6 +142,8 @@ const sources: Sources = {
   ...agentImportSources,
   ...groupSources,
   ...threadSources,
+  ...chartSources,
+  ...mcpAppFrameSources,
   ...conversationRequestSources,
   ...messagePinSources,
   ...mentionSources,
@@ -135,6 +156,7 @@ const sources: Sources = {
   ...voiceCallSources,
   ...panelSources,
   ...computersSources,
+  ...computerProviderSources,
   ...routineSources,
   ...routineMcpSources,
   ...routineInboundSources,
@@ -143,6 +165,7 @@ const sources: Sources = {
   ...appDetailSources,
   ...ownedSources,
   ...mcpServerSources,
+  ...mcpSignInSources,
   ...pluginSources,
   ...toolPermissionSources,
   ...settingsSources,
@@ -154,6 +177,9 @@ const sources: Sources = {
   ...calendarSignInSources,
   ...spaceSources,
   ...organizationSources,
+  ...organizationActivitySources,
+  ...organizationVaultSources,
+  ...organizationModelSources,
   ...onboardingSources,
   ...approvalSources,
   ...accountSources,
@@ -161,6 +187,7 @@ const sources: Sources = {
   ...usageSources,
   ...generalSources,
   ...botSettingsSources,
+  ...avatarSources,
   ...botModelSources,
   ...skillSources,
   ...memorySources,
@@ -172,6 +199,7 @@ const sources: Sources = {
   ...modelOptionsSources,
   ...pagesSources,
   ...pageViewSources,
+  ...pagePreviewSources,
   ...pageActionSources,
   ...artifactSources,
   ...boardSources,

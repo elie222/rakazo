@@ -97,12 +97,23 @@ shape Row
   quotes: Quote[]
   reactions: string[]
   artifactId: string
+  artifactVersion: number
   skipModel: bool
   imageSkips: ImageSkip[]
   video: bool
   body: string
   link: string
   computerBotId: string
+  webhookBotId: string
+
+shape ChartFrames
+  chat: string
+  items: ChartFrame[]
+
+shape ChartFrame
+  rowId: string
+  file: string
+  failed: bool
 
 shape ComputerRequestPreview
   rowId: string
@@ -166,15 +177,27 @@ shape KeptFile
   path: string
 
 // A bot-to-bot exchange, read only: who said each message and what.
+shape PeerAttachment
+  id: string
+  kind: string
+  name: string
+
+shape PeerChartAttachment
+  id: string
+  name: string
+
 shape PeerLine
   id: string
   mine: bool
   text: string
+  attachments: PeerAttachment[]
+  charts: PeerChartAttachment[]
 
 shape PeerChat
   error: string
   name: string
   lines: PeerLine[]
+  chartHistoryId: string
 
 // A sign-in a card opened in the browser: where, and what to ask about once it is back.
 shape CardSignIn
@@ -196,3 +219,41 @@ shape SetupMarks
   rowId: string
   complete: bool
   done: number[]
+
+shape McpAppFrame
+  rowId: string
+  id: string
+  file: string
+  wire: string
+  failed: bool
+
+shape McpAppFrames
+  chat: string
+  items: McpAppFrame[]
+
+shape McpAppAnswer
+  frame: string
+  rowId: string
+  height: number
+  started: bool
+  failed: bool
+  wire: string
+  link: string
+  text: string
+
+shape McpAppPresentation
+  frame: string
+  height: number
+  started: bool
+  failed: bool
+
+shape McpAppLink
+  rowId: string
+  frame: string
+  url: string
+
+shape McpComposerOffer
+  chat: string
+  rowId: string
+  frame: string
+  text: string

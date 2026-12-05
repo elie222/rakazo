@@ -307,6 +307,7 @@ describe("MCP server health", () => {
         oauth: {
           status: "none",
           clientId: null,
+          authorizationServer: null,
           credential: false,
           hasBearerToken: false,
           defaultClient,
@@ -376,6 +377,7 @@ describe("MCP server health", () => {
         oauth: {
           status: "none",
           clientId: "client-1.apps.example.test",
+          authorizationServer: null,
           credential: true,
           hasBearerToken: false,
           defaultClient: false,
@@ -394,6 +396,7 @@ describe("MCP server health", () => {
         oauth: {
           status: "none",
           clientId: null,
+          authorizationServer: null,
           credential: false,
           hasBearerToken: false,
           defaultClient: true,
@@ -420,6 +423,7 @@ describe("MCP server health", () => {
           oauth: {
             status: "none",
             clientId: "fake-client",
+            authorizationServer: null,
             credential: true,
             hasBearerToken: "secret" in material,
             defaultClient: false,
@@ -490,6 +494,7 @@ describe("MCP server health", () => {
         oauth: {
           status: "none",
           clientId: "fixture-client",
+          authorizationServer: null,
           credential: false,
           defaultClient: false,
           hasBearerToken: false,
@@ -573,6 +578,7 @@ describe("MCP server health", () => {
         oauth: {
           status: "none",
           clientId: "client-1.apps.example.test",
+          authorizationServer: null,
           credential: true,
           hasBearerToken: false,
           defaultClient: false,
