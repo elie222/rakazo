@@ -24,6 +24,7 @@ shape Apps
   spaceId: string
   loaded: bool
   rows: AppRow[]
+  featured: AppRow[]
   marks: AppMark[]
   organization: string
 
