@@ -21,8 +21,8 @@ function webRoutes() {
   const single = [...app.matchAll(/<Route\s+(?:key=\{\w+\}\s+)?path=(?:"([^"]+)"|\{([A-Z_]+)\})/g)]
     .map((match) => match[1] ?? match[2])
     .filter((path) => path !== undefined);
-  const mapped = [...app.matchAll(/\{\[((?:\s*"[^"]+",?)+)\]\.map\(\(path\)/g)].flatMap((match) =>
-    [...match[1].matchAll(/"([^"]+)"/g)].map((entry) => entry[1]),
+  const mapped = [...app.matchAll(/\{\[((?:\s*"[^"]+",?)+)\s*\]\.map\(\(path\)/g)].flatMap(
+    (match) => [...match[1].matchAll(/"([^"]+)"/g)].map((entry) => entry[1]),
   );
   return [...single, ...mapped];
 }
