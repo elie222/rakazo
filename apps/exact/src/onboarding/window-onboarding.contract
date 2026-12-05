@@ -1,27 +1,31 @@
-use Welcome, ModelFunding from "./shapes.contract"
+use Welcome from "./shapes.contract"
 use Created from "../bots/shapes.contract"
-use Referral from "../billing/shapes.contract"
+use BillingRefresh, BillingSummary, Referral from "../billing/shapes.contract"
 
 members App
   // A new account answers the signup survey, and connects a model when it has none and its first bot
   // is still to be made, before the chat list shows. Then the server makes that first bot.
   state welcomeEpoch = 0
   resource welcome = welcome(session.signedIn) with welcomeEpoch + modelsChanged as shape Welcome else empty()
-  derive welcoming = welcome.loaded and (welcome.survey or (welcome.model and inbox.firstBotDue))
+  derive billingSpace = session.signedIn and session.billingEnabled ? inbox.spaceId : ""
+  resource setupBilling = billingOverview(billingSpace) with modelsChanged + signals.organizations as shape BillingSummary else empty()
+  derive choosingPlan = billingSpace != "" and setupBilling.spaceId == billingSpace and setupBilling.requiresPlan
+  derive waitingForPlan = billingSpace != "" and pending(setupBilling) and setupBilling.spaceId != billingSpace
+  derive welcoming = welcome.loaded and (welcome.survey or choosingPlan or (welcome.model and inbox.firstBotDue))
   action welcomeAnswered
     welcomeEpoch = welcomeEpoch + 1
-  mutation checkoutFunding as shape ModelFunding then afterCheckoutReturn
+  mutation checkoutBilling as shape BillingRefresh then afterCheckoutReturn
   task finishCheckout when top(nav).name == "billingReturn" and not pending(session) and (not session.signedIn or (not pending(welcome) and not pending(inbox))) key=top(nav).id
     after(1, takeCheckoutReturn)
   action takeCheckoutReturn
     nav = go(nav, "/")
-    if session.signedIn and welcoming and welcome.model and session.billingEnabled and inbox.spaceId != "" and not pending(checkoutFunding)
-      send checkoutFunding = fundFirstModel(inbox.spaceId, true)
+    if billingSpace != "" and not pending(checkoutBilling)
+      send checkoutBilling = refreshBilling(billingSpace)
   action afterCheckoutReturn
-    if match checkoutFunding { case some(r) => r.spaceId == inbox.spaceId and r.funded, case none => false }
+    if match checkoutBilling { case some(r) => r.spaceId == billingSpace and r.error == "", case none => false }
       modelsDidChange()
   mutation firstMade as shape Created refreshes inbox then afterFirstBot
-  task firstBot when session.signedIn and welcome.loaded and not welcoming and inbox.firstBotDue key=inbox.spaceId
+  task firstBot when session.signedIn and welcome.loaded and not welcoming and not waitingForPlan and inbox.firstBotDue key=inbox.spaceId
     after(1, askFirstBot)
   state firstBotSpace = ""
   action askFirstBot
