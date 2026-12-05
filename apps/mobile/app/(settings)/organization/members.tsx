@@ -93,6 +93,29 @@ export default function OrganizationMembersScreen() {
       ),
   });
 
+  const [domain, setDomain] = useState("");
+  const domains = useSave({
+    target: ACCOUNT_SETTINGS,
+    save: (allowedDomains: string[], send) =>
+      send("organizations/members/setAllowedDomains", { organizationId, allowedDomains }),
+    stale: [read.queryKey],
+    onSaved: (_saved, allowedDomains) => {
+      if (allowedDomains.length > (members?.allowedDomains.length ?? 0)) setDomain("");
+    },
+    onFailed: (err) =>
+      Alert.alert(t`Could not update allowed domains`, errorText(err, t`Try again.`)),
+  });
+
+  function addDomain() {
+    const added = domain.trim();
+    if (added && members && !domains.pending) domains.run([...members.allowedDomains, added]);
+  }
+
+  function removeDomain(removed: string) {
+    if (members && !domains.pending)
+      domains.run(members.allowedDomains.filter((allowed) => allowed !== removed));
+  }
+
   async function shareLink(url: string) {
     // iOS shares a URL as a link; Android only takes text.
     await Share.share(Platform.OS === "ios" ? { url } : { message: url }).catch((err: unknown) =>
@@ -253,6 +276,70 @@ export default function OrganizationMembersScreen() {
               />
             </MenuView>
           ))}
+        </SettingsGroup>
+      ) : null}
+      {members && (canManage || members.allowedDomains.length > 0) ? (
+        <SettingsGroup
+          label={t`Allowed domains`}
+          footer={
+            members.allowedDomains.length
+              ? t`Only email addresses on these domains can join.`
+              : undefined
+          }
+        >
+          {members.allowedDomains.map((allowed) =>
+            canManage ? (
+              <MenuView
+                key={allowed}
+                shouldOpenOnLongPress
+                colorScheme={appearance}
+                actions={[
+                  {
+                    id: "remove",
+                    title: t`Remove`,
+                    image: "minus.circle",
+                    attributes: { destructive: true },
+                  },
+                ]}
+                onPressAction={() => removeDomain(allowed)}
+              >
+                <SettingsRow
+                  title={allowed}
+                  accessibilityActions={[{ name: "remove", label: t`Remove` }]}
+                  onAccessibilityAction={() => removeDomain(allowed)}
+                />
+              </MenuView>
+            ) : (
+              <SettingsRow key={allowed} title={allowed} />
+            ),
+          )}
+          {canManage ? (
+            <SettingsInputRow
+              key="domain"
+              accessibilityLabel={t`Allowed domain`}
+              placeholder="example.com"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              returnKeyType="done"
+              editable={!domains.pending}
+              value={domain}
+              onChangeText={setDomain}
+              onSubmitEditing={addDomain}
+            />
+          ) : null}
+          {canManage ? (
+            <SettingsRow
+              key="add-domain"
+              title={t`Add domain`}
+              tinted
+              leading={<NativeSymbol ios="plus" android="add" color={tokens.link} />}
+              disabled={domains.pending || !domain.trim()}
+              dimmed={!domain.trim()}
+              accessibilityRole="button"
+              onPress={addDomain}
+            />
+          ) : null}
         </SettingsGroup>
       ) : null}
     </ScrollView>

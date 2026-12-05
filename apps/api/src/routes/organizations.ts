@@ -17,6 +17,7 @@ import {
   renameOrganization,
   revokeOrganizationMember,
   runAsSystem,
+  setOrganizationAllowedDomains,
   setOrganizationMemberRole,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -119,6 +120,25 @@ export function organizationsRoutes(ctx: RouterContext) {
             void deps.events?.publishOrganizationChange?.(input.organizationId);
             return { ok: true as const };
           }),
+        ),
+        setAllowedDomains: authed.organizations.members.setAllowedDomains.handler(
+          ({ context, input }) =>
+            runAsSystem("change an organization's allowed email domains", async () => {
+              const saved = await setOrganizationAllowedDomains(deps.prisma, {
+                organizationId: input.organizationId,
+                userId: context.actor.userId,
+                allowedDomains: input.allowedDomains,
+              });
+              await recordAuditEvent({
+                action: "organization.allowed_domains.updated",
+                actor: { type: "user", id: context.actor.userId },
+                organizationId: input.organizationId,
+                target: { type: "organization", id: input.organizationId },
+                metadata: { domains: saved.allowedDomains.length },
+              });
+              void deps.events?.publishOrganizationChange?.(input.organizationId);
+              return saved;
+            }),
         ),
         remove: authed.organizations.members.remove.handler(({ context, input }) =>
           runAsSystem("remove someone from an organization", async () => {
