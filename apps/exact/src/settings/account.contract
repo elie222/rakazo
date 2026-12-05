@@ -1,6 +1,6 @@
 // Account: the name, how the account signs in (password, passkeys), the sites chat links open
 // without asking, signing out and deleting the account.
-use Session, Reply from "../shapes.contract"
+use Page, Session, Reply from "../shapes.contract"
 use Account, AccountDataPage, Security, Passkeys, Passkey, TrustedSites from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsInput, SettingsButton, SettingsError, ActionRow from "../ui/settings.contract"
 use TextField from "../ui/fields.contract"
@@ -19,9 +19,14 @@ component AccountPane
     signOut: action
     // The account is gone and this device signed out.
     deleted: action
+  inject
+    accountSessionRevision: number
   state draft = ""
   state editing = false
   state securityReads = 0
+  state pickerSession = -1
+  state importSession = -1
+  resource page = exactPage() as shape Page
   resource account = account() as shape Account else empty()
   resource security = accountSecurity() with securityReads as shape Security else empty()
   resource passkeys = passkeys() as shape Passkeys else empty()
@@ -29,6 +34,7 @@ component AccountPane
   resource board = boardOn() as shape BoardOn else empty()
   mutation renamed as shape Reply refreshes account then afterRename
   mutation dataPage as shape AccountDataPage then afterDataPage
+  mutation importedBackup as shape Reply
   // What sign-in read stands in until the account answers.
   derive known = account.email == "" ? Account(name=session.name, email=session.email) : account
   derive name = editing ? draft : known.name
@@ -36,6 +42,10 @@ component AccountPane
   derive renameError = replyError(renamed)
   derive dataError = match dataPage { case some(result) => result.error, case none => "" }
   derive dataUrl = match dataPage { case some(result) => result.url, case none => "" }
+  derive dataBusy = pending(dataPage) or pending(importedBackup)
+  derive importResult = importSession == accountSessionRevision and not pending(importedBackup) ? importedBackup : none
+  derive importError = replyError(importResult)
+  derive importDone = match importResult { case some(result) => result.error == "", case none => false }
   action rereadSecurity
     securityReads = securityReads + 1
   action edit(v: string)
@@ -48,11 +58,25 @@ component AccountPane
     if renameError == ""
       editing = false
   action openExport
-    if not pending(dataPage)
+    if not dataBusy
+      importedBackup = none
       send dataPage = accountDataPage(false)
   action openImport
-    if not pending(dataPage)
-      send dataPage = accountDataPage(true)
+    if not dataBusy
+      dataPage = none
+      importedBackup = none
+      if page.canOpenFiles
+        pickerSession = accountSessionRevision
+        showPicker("account-import-file")
+      else
+        send dataPage = accountDataPage(true)
+  action pickedBackup(files: Picked[])
+    if pickerSession == accountSessionRevision and not dataBusy
+      match first(files)
+        case some(file)
+          importSession = accountSessionRevision
+          send importedBackup = importAccountBackup(file.path)
+        case none
   action afterDataPage
     if dataUrl != ""
       openURL(dataUrl)
@@ -98,10 +122,16 @@ component AccountPane
           text "Pages shared with you" flex=1
           image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
       SettingsSection(title="")
-        ActionRow(label="Export account data", destructive=false, busy=pending(dataPage), first=true,
+        ActionRow(label="Export account data", destructive=false, busy=dataBusy, first=true,
           press=openExport, testId="account-export")
-        ActionRow(label="Import account data", destructive=false, busy=pending(dataPage), first=false,
+        ActionRow(label=(pending(importedBackup) ? "Importing…" : "Import account data"), destructive=false, busy=dataBusy, first=false,
           press=openImport, testId="account-import")
+        if page.canOpenFiles
+          input type="file" id="account-import-file" display="none" change=pickedBackup testId="account-import-file"
+      if importError != ""
+        SettingsError(message=importError, testId="account-import-error")
+      if importDone
+        text "Imported" role="status" color="muted-foreground" font="-exact-footnote" margin="-12px 16px 0" testId="account-import-done"
       if dataError != "" and not pending(dataPage)
         SettingsError(message=dataError, testId="account-data-error")
       row

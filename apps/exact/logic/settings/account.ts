@@ -12,6 +12,7 @@ import {
   rethrowBake,
   rpc,
   serverBase,
+  serverRequest,
 } from "../api/client.ts";
 import { capabilities, forgetSession } from "../auth/session.ts";
 import { callRecordIdsForOwner, removeCallRecord } from "../thread/call-records.ts";
@@ -75,6 +76,7 @@ export const accountSources: Pick<
   Sources,
   | "accountSecurity"
   | "accountDataPage"
+  | "importAccountBackup"
   | "changePassword"
   | "passkeys"
   | "renamePasskey"
@@ -110,6 +112,46 @@ export const accountSources: Pick<
     });
     return { url, error };
   },
+
+  importAccountBackup: ([file], store, storage) =>
+    reply(async () => {
+      const base = serverBase(store);
+      const token = store.get(KEPT.token);
+      const current = () => token === store.get(KEPT.token) && base === serverBase(store);
+      if (!token) throw new Refusal("Sign in to import a backup.");
+      const folder = "app:/cache/files/account-import";
+      const staged = `${folder}/${crypto.randomUUID()}.zip`;
+      await storage.fs.mkdir(folder);
+      try {
+        await storage.fs.copyFile(file, staged);
+        if (!current()) throw new Refusal("The account changed. Choose the backup again.");
+        const response = await serverRequest(
+          store,
+          "/api/account/import",
+          { method: "POST", exactBodyFrom: staged, redirect: "error" },
+          {
+            base,
+            token,
+            space: null,
+            timeout: 300_000,
+            headers: { "content-type": "application/zip" },
+          },
+        );
+        if (!current()) throw new Refusal("The account changed during import.");
+        if (!response.ok) {
+          const json = response.headers.get("content-type")?.startsWith("application/json")
+            ? ((await response.json()) as { error?: unknown })
+            : null;
+          throw new Refusal(
+            typeof json?.error === "string" && json.error
+              ? json.error
+              : "Could not import the backup.",
+          );
+        }
+      } finally {
+        await bestEffort("remove the staged account backup", storage.fs.rm(staged));
+      }
+    }),
 
   changePassword: ([currentPassword, newPassword, confirmation], store) =>
     reply(async () => {
