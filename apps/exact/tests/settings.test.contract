@@ -62,6 +62,22 @@ test "Account imports a picked Rakazo backup as a ZIP"
   clock data
   expect text "account-import-done" == "Imported"
 
+test "Account uses the import page when the host cannot pick files"
+  prefer can-open-files false
+  answer fetch "https://rakazo.test/rpc/export/accountPage" with 200 {"json":{"url":"https://rakazo.test/account/export"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  expect tree missing "account-import-file"
+  tap "account-import"
+  clock data
+  expect text "account-data-error" == "Account import is unavailable on this server."
+
 test "the settings dialog grows with the window up to the web's size" on web
   size 1600x1000
   type "server" "rakazo.test"
