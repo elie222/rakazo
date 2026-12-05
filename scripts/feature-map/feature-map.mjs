@@ -645,7 +645,7 @@ export const areas = [
         mobile: ["(settings)/account", "(settings)/profile", "(settings)/change-password"],
         exact: ["route:settings", "route:settingsPane", "pane:account"],
         status: "partial",
-        gap: "Name, password, passkeys the account already has (rename and delete), trusted sites, sign-out and deleting the account with a password or emailed code. Adding a passkey, linking a sign-in provider and confirming a deletion with single sign-on are not here. Exact imports a picked ZIP and prepares an account ZIP for the browser to download after password or email confirmation. Export with fresh SSO uses Rakazo web. Exact manages API keys and connected MCP clients. API key creation uses the browser when it needs fresh SSO.",
+        gap: "Name, password, passkeys the account already has (rename and delete), trusted sites, sign-out and deleting the account with a password, an emailed code or fresh single sign-on on Mac and iPhone. Configured sign-ins can be linked on Mac and iPhone. Adding a passkey remains. Exact imports a picked ZIP and prepares an account ZIP for the browser to download after password, email or fresh native SSO confirmation. Exact manages API keys and connected MCP clients. API key creation can confirm fresh SSO on Mac and iPhone.",
       },
       {
         id: "preferences",
@@ -669,7 +669,7 @@ export const areas = [
           "src/spaces/spaces.contract",
         ],
         status: "partial",
-        gap: "A Space can customize its models, voice, Vault, memory provider and cloud computer size.",
+        gap: "A Space can customize its models, voice, Vault, memory provider and cloud computer size. Export its chosen bots together as one ZIP.",
       },
       {
         id: "models",

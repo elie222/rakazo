@@ -63,6 +63,7 @@ import { messagingSources } from "./settings/messaging.ts";
 import { messagingRoomSources } from "./settings/messaging-rooms.ts";
 import { settingsSources } from "./settings/settings.ts";
 import { voiceSources } from "./settings/voice.ts";
+import { spaceBotExportSources } from "./spaces/bot-export.ts";
 import { spaceSources } from "./spaces/spaces.ts";
 import { templateSources } from "./templates/templates.ts";
 import { attachmentSources } from "./thread/attachments.ts";
@@ -179,6 +180,7 @@ const sources: Sources = {
   ...calendarSources,
   ...messagingRoomSources,
   ...calendarSignInSources,
+  ...spaceBotExportSources,
   ...spaceSources,
   ...organizationSources,
   ...organizationActivitySources,
