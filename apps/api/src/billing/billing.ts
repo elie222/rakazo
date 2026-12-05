@@ -14,7 +14,6 @@ import type {
 import {
   BillingCheckoutCompletedError,
   BillingCustomerNotFoundError,
-  BillingNoMonthlyCreditsError,
   BillingPaymentNotCompletedError,
 } from "@rakazo/adapter-kit";
 import {
@@ -87,6 +86,7 @@ import { withCheckoutLease } from "./checkout-lease.js";
 import type { ComputerSizes } from "./computer-usage.js";
 import { createComputerSizes, readComputerUsage } from "./computer-usage.js";
 import type { CreditCode } from "./credit-codes.js";
+import { changeMonthlyCreditAmount } from "./monthly-credits.js";
 import { createPartnerSales } from "./partner-sales.js";
 import { schedulePlanStartEmails } from "./plan-start-emails.js";
 import { createReferrals } from "./referrals.js";
@@ -118,7 +118,11 @@ export interface BillingService extends ComputerSizes {
     actor: Actor,
     input: { amountCents: number; monthly: boolean; client?: BillingClient },
   ): Promise<{ url: string }>;
-  setMonthlyCredits(actor: Actor, amountCents: number): Promise<{ ok: true }>;
+  setMonthlyCredits(
+    actor: Actor,
+    amountCents: number,
+    expectedAmountCents?: number,
+  ): Promise<{ ok: true }>;
   checkout(
     actor: Actor,
     client?: BillingClient,
@@ -709,22 +713,18 @@ export function createBillingService(deps: {
       }
     },
 
-    async setMonthlyCredits(actor, amountCents) {
-      if (!modelCredits || !provider.setMonthlyCredits) throw new ORPCError("NOT_FOUND");
-      const { organizationId } = await managedOrganization(actor);
-      const account = await billingAccountForOrganization(prisma, organizationId);
-      if (!account) throw new ORPCError("NOT_FOUND");
+    async setMonthlyCredits(actor, amountCents, expectedAmountCents) {
+      if (!modelCredits) throw new ORPCError("NOT_FOUND");
       try {
-        await provider.setMonthlyCredits(account.customerId, amountCents);
+        await changeMonthlyCreditAmount({ prisma, provider, managedOrganization, sync }, actor, {
+          amountCents,
+          expectedAmountCents,
+        });
       } catch (error) {
         if (error instanceof BillingPaymentNotCompletedError)
           throw new ORPCError("PAYMENT_REQUIRED", { status: 402, message: error.message });
-        if (!(error instanceof BillingNoMonthlyCreditsError)) throw error;
-        // The plan ended after the page loaded; syncing lets the next status offer Subscribe.
-        await sync(account.customerId);
-        throw new ORPCError("CONFLICT", { message: error.message, cause: error });
+        throw error;
       }
-      await sync(account.customerId);
       return { ok: true };
     },
 
@@ -794,6 +794,7 @@ export function createBillingService(deps: {
                 : null,
           balanceUsd: Number(credits.balanceMicros) / MICROS_PER_DOLLAR,
           monthlyAmountCents: account?.creditAmountCents ?? null,
+          ...(isOwner && provider.setMonthlyCredits && { canChangeMonthlyCredits: true as const }),
           creditPurchasesEnabled: deps.managedModelsAvailable ?? true,
           byokPriceCents:
             BYOK_TIERS.standard.monthlyPriceCents &&

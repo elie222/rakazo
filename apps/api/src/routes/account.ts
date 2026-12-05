@@ -183,7 +183,11 @@ export function accountRoutes(ctx: RouterContext) {
         requireBilling(deps).purchaseCredits(context.actor, input),
       ),
       setMonthlyCredits: authed.billing.setMonthlyCredits.handler(async ({ context, input }) =>
-        requireBilling(deps).setMonthlyCredits(context.actor, input.amountCents),
+        requireBilling(deps).setMonthlyCredits(
+          context.actor,
+          input.amountCents,
+          input.expectedAmountCents,
+        ),
       ),
       status: authed.billing.status.handler(async ({ context, input }) => {
         const billing = requireBilling(deps);
