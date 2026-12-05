@@ -276,23 +276,11 @@ function ChartCanvas({
     // Plot loads lazily so threads without charts never pay for the library.
     void (async () => {
       try {
-        const { buildPlotParts } = await importChunk(() => import("@rakazo/core/plot"));
+        const { buildPlotParts, interactivePlotSpec } = await importChunk(
+          () => import("@rakazo/core/plot"),
+        );
         if (cancelled || !ref.current) return;
-        // Hover inspection by default: give the first mark a tooltip unless
-        // the spec already asks for one somewhere.
-        const marks = Array.isArray((spec as { marks?: unknown[] }).marks)
-          ? ((spec as { marks: { options?: Record<string, unknown> }[] }).marks ?? [])
-          : [];
-        const hasTip = marks.some((mark) => mark.options && "tip" in mark.options);
-        const liveSpec = hasTip
-          ? spec
-          : {
-              ...spec,
-              marks: marks.map((mark, index) =>
-                index === 0 ? { ...mark, options: { ...(mark.options ?? {}), tip: true } } : mark,
-              ),
-            };
-        const parts = buildPlotParts(liveSpec as never, data, document, { width, height });
+        const parts = buildPlotParts(interactivePlotSpec(spec), data, document, { width, height });
         setMeta({ title: parts.title, swatches: parts.swatches });
         setError(null);
         ref.current.replaceChildren(parts.plotted);
@@ -347,10 +335,12 @@ type McpApprovalState = "pending" | "connecting" | "connected" | "dismissed";
 export function McpApprovalCard({
   botId,
   threadId,
+  messageId,
   block,
 }: {
   botId: string | undefined;
   threadId: string | undefined;
+  messageId?: string;
   block: Extract<MessageBlock, { kind: "mcp_approval" }>;
 }) {
   const { t } = useLingui();
@@ -382,13 +372,17 @@ export function McpApprovalCard({
     setError(null);
     try {
       if (needsOAuth) {
-        const result = await connectMcpOauth(serverId, spaceId);
+        const result = await connectMcpOauth(
+          serverId,
+          spaceId,
+          threadId && messageId ? { botId, threadId, messageId } : undefined,
+        );
         if (result === "cancelled") {
           setLocalStatus("pending");
           return;
         }
       }
-      await client.mcp.assignments.approve({ botId, serverId, threadId });
+      await client.mcp.assignments.approve({ botId, serverId, threadId, messageId });
       setLocalStatus("connected");
     } catch (err) {
       setError(errorDetails(err, t`Could not approve this server`));
@@ -404,7 +398,7 @@ export function McpApprovalCard({
     setError(null);
     try {
       if (botId) {
-        await client.mcp.assignments.dismiss({ botId, serverId, threadId });
+        await client.mcp.assignments.dismiss({ botId, serverId, threadId, messageId });
       }
       setLocalStatus("dismissed");
     } catch (err) {

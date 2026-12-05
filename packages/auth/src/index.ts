@@ -5,7 +5,12 @@ import type {
   ProductAnalytics,
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
-import { LAST_SIGN_IN_COOKIE, PartnerClickId, SignupAttribution } from "@rakazo/contracts";
+import {
+  EXACT_SIGN_IN_CALLBACK_URL,
+  LAST_SIGN_IN_COOKIE,
+  PartnerClickId,
+  SignupAttribution,
+} from "@rakazo/contracts";
 import {
   displayName,
   emailAllowed,
@@ -40,6 +45,7 @@ import { parseSetCookieHeader } from "better-auth/cookies";
 import { emailOTP, lastLoginMethod, organization } from "better-auth/plugins";
 import {
   ACCOUNT_EXPORT_TOKEN_PREFIX,
+  BOTS_EXPORT_TOKEN_PREFIX,
   consumeAccountExportToken,
   issueAccountExportToken,
   readAccountExportToken,
@@ -57,6 +63,7 @@ import { breachedPasswordCheck } from "./breached-password.js";
 import { DEACTIVATED_AT_FIELD } from "./directory.js";
 import type { EmailLocaleOf } from "./email.js";
 import { emailLocale, passwordResetEmail, signInCodeEmail, verificationEmail } from "./email.js";
+import { EXACT_SIGN_IN_CODE_PREFIX, exactSignIn } from "./exact-sign-in.js";
 import { hasRecentIdentityConfirmation, identityConfirmation } from "./identity-confirmation.js";
 import type { mcpOAuthPlugins } from "./mcp-oauth.js";
 import type { OidcConfig } from "./oidc.js";
@@ -77,6 +84,7 @@ import { encryptStoredOAuthTokens, openIdToken, sealIdToken } from "./token-stor
 export { agentImportEmail } from "./agent-import-email.js";
 export type { VerifiedApiKey } from "./api-keys.js";
 export { API_KEY_PREFIX } from "./api-keys.js";
+export { checkBreachedPassword } from "./breached-password.js";
 export type { DirectoryAccountChange } from "./directory.js";
 export { createDirectory } from "./directory.js";
 export {
@@ -88,7 +96,7 @@ export {
 export { emailCopyAvailable } from "./email-copy/deployment-copy.js";
 export type { HomeDeletionReason } from "./home-deletion-email.js";
 export { homeDeletionEmail } from "./home-deletion-email.js";
-export { modelConnectionEmail } from "./model-connection-email.js";
+export { modelCreditEmail } from "./model-connection-email.js";
 export type { OidcConfig } from "./oidc.js";
 export { oidcAuthorizationParams } from "./oidc.js";
 export {
@@ -306,6 +314,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
         extraOrigins: env.extraOrigins,
       }),
       APP_SCHEME_ORIGIN,
+      EXACT_SCHEME_ORIGIN,
       ...socialTrustedOrigins(env.social, request),
     ],
     account: {
@@ -321,6 +330,8 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           "reset-password:": "hashed",
           "delete-account-": "hashed",
           [ACCOUNT_EXPORT_TOKEN_PREFIX]: "hashed",
+          [BOTS_EXPORT_TOKEN_PREFIX]: "hashed",
+          [EXACT_SIGN_IN_CODE_PREFIX]: "hashed",
         },
       },
     },
@@ -516,6 +527,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       socialCallbackProtection(),
       signedBearer,
       expo(),
+      exactSignIn(),
       accountSecurity(
         env.email,
         emailLocaleOf,
@@ -696,12 +708,15 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
         const { findSession, updateUser } = ctx.context.internalAdapter;
         // An SSO sign-in may find an account the directory made; validateUserInfo decides.
         const directoryClaim = Boolean(env.directoryProvisioning) && isOidcCallback(ctx);
+        // Google and Apple mark an email verified only for mailboxes they host, which proves
+        // current control, so their sign-in may join a verified account with that address.
+        const providerHostedClaim = isProviderHostedCallback(ctx);
         // Return a request-local override; mutating the shared auth options
         // would leak a concurrent request's policy into another signup.
         return {
           context: {
             context: {
-              ...(policy || directoryClaim
+              ...(policy || directoryClaim || providerHostedClaim
                 ? {
                     options: {
                       ...(policy ? { emailAndPassword: { requireEmailVerification } } : {}),
@@ -714,6 +729,9 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
                               },
                             },
                           }
+                        : {}),
+                      ...(providerHostedClaim
+                        ? { account: { accountLinking: { disableImplicitLinking: false } } }
                         : {}),
                     },
                   }
@@ -1027,8 +1045,19 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       readAccountExportToken((await auth.$context).internalAdapter, token),
     spendAccountExportToken: async (token: string) =>
       spendAccountExportToken((await auth.$context).internalAdapter, token),
-    consumeAccountExportToken: async (token: string) =>
-      consumeAccountExportToken((await auth.$context).internalAdapter, token),
+    /** For a download of chosen bots, holding whose and which as text. */
+    issueBotsExportToken: async (grant: string) =>
+      issueAccountExportToken(
+        (await auth.$context).internalAdapter,
+        grant,
+        BOTS_EXPORT_TOKEN_PREFIX,
+      ),
+    consumeBotsExportToken: async (token: string) =>
+      consumeAccountExportToken(
+        (await auth.$context).internalAdapter,
+        token,
+        BOTS_EXPORT_TOKEN_PREFIX,
+      ),
     ...apiKeyMethods(auth.api),
     disposeOidcDiscovery: () => {
       discovery?.dispose();
@@ -1149,6 +1178,7 @@ export function buildTrustedOrigins({
 }
 
 const APP_SCHEME_ORIGIN = "rakazo://";
+const EXACT_SCHEME_ORIGIN = `${new URL(EXACT_SIGN_IN_CALLBACK_URL).protocol}//`;
 
 function requestOriginVariants(origin: string): string[] {
   const variants = loopbackTwinOrigins(origin);
@@ -1205,6 +1235,14 @@ export function isBlockedAuthPath(path: string): boolean {
 /** Set while the directory has turned the account off. */
 function deactivated(user: object): boolean {
   return "deactivatedAt" in user && Boolean(user.deactivatedAt);
+}
+
+function isProviderHostedCallback(
+  ctx: { path?: string; params?: Record<string, unknown> } | null | undefined,
+): boolean {
+  return (
+    ctx?.path === "/callback/:id" && (ctx.params?.id === "google" || ctx.params?.id === "apple")
+  );
 }
 
 function isOidcCallback(

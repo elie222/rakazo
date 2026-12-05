@@ -56,7 +56,10 @@ import {
   workspacePath,
   workspaceRelativePath,
 } from "../../../computers/screens/computer-support.js";
-import { observationSnapshot } from "../../../computers/screens/linux-desktop.js";
+import {
+  linkPythonCommand,
+  observationSnapshot,
+} from "../../../computers/screens/linux-desktop.js";
 import { shouldSkipPortableWorkspaceFile } from "../../../storage/workspace-save-policy.js";
 
 const CREATEOS_WORKSPACE = "/home/desktop/rakazo-home";
@@ -492,6 +495,7 @@ export class CreateOSSandboxProvider implements SandboxProvider {
           `ln -sfn ${shellQuote(profile)} /home/desktop/.config/chromium`,
           `ln -sfn ${shellQuote(CREATEOS_FIREFOX_PROFILE)} /home/desktop/.mozilla`,
           `chown -R desktop:desktop ${shellQuote(CREATEOS_WORKSPACE)} /home/desktop/.config /home/desktop/.mozilla /tmp/runtime-desktop`,
+          `{ ${linkPythonCommand()}; }`,
         ].join(" && "),
       ],
       context,

@@ -116,6 +116,13 @@ dbTests("model credit billing service", () => {
       monthlyAmountCents: 5000,
     });
   });
+  it("refuses a change quoted before the monthly amount was upgraded", async () => {
+    await expect(service.setMonthlyCredits(actor, 10000, 2000)).rejects.toMatchObject({
+      kind: "CONFLICT",
+      message: "Your monthly credits changed. Check the current amount and try again.",
+    });
+    await expect(service.status(actor)).resolves.toMatchObject({ monthlyAmountCents: 5000 });
+  });
   it("applies a lower monthly allocation at renewal without removing existing credits", async () => {
     await service.setMonthlyCredits(actor, 2000);
     await expect(service.status(actor)).resolves.toMatchObject({

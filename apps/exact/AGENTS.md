@@ -32,7 +32,7 @@ whether notes are sent and whether to keep a diary; under `never`, skip all of t
 
 ## This app
 
-This is the Rust-based Exact alpha for macOS, iOS and web. Keep alpha setup in this folder and use
+This is Rakazo Exact, the alpha client built with Exact, for macOS, iOS and web. Keep alpha setup in this folder and use
 the shared Rakazo API. Use the Exact revision documented in `README.md` for verification. When
 updating that revision, verify the three supported hosts before changing the documented pin.
 Only distribute a build or submit feedback to Exact when the user asks.
@@ -55,8 +55,9 @@ Setup:
 The loop:
 
 - `bun exact.mjs contract build app.contract` compiles the screens and type-checks `logic/`. Fix every error it names; it reports many at once.
-- `bun exact.mjs test web|macos|ios` runs `app.test.contract`. `bun exact.mjs agent <host> --storage <name> "<op>" …` drives the app by hand: `clock data` waits for requests, `clock settle` for transitions, `tree` lists test ids, `logs` shows requests and refusals, `screenshot <png>` captures. On macOS add `--chrome platform` and `screenshot <png> window` for the real window.
+- `bun exact.mjs test web|macos|ios` runs every `tests/*.test.contract`, one file per feature; name files to run only those (`bun exact.mjs test web tests/chat.test.contract`). Exact stops with ENOBUFS on a file that compiles past 1 MiB (about 130 tests), so add a feature’s tests to a new file rather than one big one. `bun exact.mjs agent <host> --storage <name> "<op>" …` drives the app by hand: `clock data` waits for requests, `clock settle` for transitions, `tree` lists test ids, `logs` shows requests and refusals, `screenshot <png>` captures. On macOS add `--chrome platform` and `screenshot <png> window` for the real window.
 - `bun exact.mjs contract vocab <name>` answers a tag, attribute or recipe. `.exact/checkout/docs/` has the guides.
+- A simulator keeps the asset catalog it first read for an app id until its `splashboardd` restarts, through uninstalls. So a launch image added to `app.json` launches as a flat colour on a simulator that ran an older build, even though the bundle is right. Before judging the launch screen, run `kill -9 $(pgrep -f usr/libexec/splashboardd)` (it restarts by itself) and reinstall. A snapshot of about 2 KB in the app container's `Library/SplashBoard` is a flat colour.
 
 Contract rules that cost time:
 
@@ -71,6 +72,7 @@ Contract rules that cost time:
 - A `:hover` or `:active` row takes a literal value, not a computed one.
 - Padding on a box that shrinks to its text mis-measures on iOS at non-default text sizes. Put the inset on the text as `margin`.
 - A native launch draws each resource's kept answer in its first frame, then asks every source again once the data module loads, so `pending` turns true for a moment. Gate a loading view on the placeholder (`pending(session) and not session.signedIn`), never on `pending` alone, or the saved screen is torn down and rebuilt. Keep the network out of the sources the first screen waits on: `session` answers from the kept token, and `checkSession` asks the server afterwards.
+- The window shows only once everything its first tree mounts is built, and `change` tasks whose gate the kept answers open run before it too. So a launch from kept answers starts with a light picture: the window's panes wait for `page.presented`, and so does reopening the last chat.
 - A task whose action refreshes what its own gate or key reads is refused (`analyze-change-cycle`). To fetch what a resource lists and then show it, chain resources one way: the list, the fetch that takes the list, and the view that takes the fetch's count.
 - A row of a virtualized list must not search another list (`lower-row-lookup`): join in the data module and give the row the field.
 - A `table` has no `border-collapse`: use `border-spacing=0` and a border on each cell.
@@ -79,7 +81,7 @@ Data module rules:
 
 - `grants` is a literal array joined with `"\n"`. Every kept name needs a `secret.keep` line.
 - No `setInterval`, `WebSocket` or `EventSource`. A live stream is `fetch(url, { exactStream })` returned as a resource's answer. An `overlay` may not read the clock.
-- A source answers a shape exactly: every field, no extras.
+- A source answers a shape exactly: every field, no extras. The build types each source from its shape (`Sources`, `Result<"name">`) and fails on any difference, so shapes are written by hand and need no generator. Keep that check: never answer through a cast (`as never`) without first typing the value as its `Result`.
 - An `image` takes a public address as it is (an app's logo). A picture the server gives only to a signed-in request (a chat's artifact) is shown from a file: write its bytes under `app:/cache` (`fs.write`) and give `image` the path. A picked file is read from `app:/tmp/picked` (`fs.read`). A native request holds 4 MiB.
 - Tests answer requests with `answer fetch "<url prefix>" with <status> <json>`. Streams have no fixture, so code must work when a stream fails to open.
 - The app holds one `notifications/subscribe` stream (`inboxSignals`). Its answer counts each signal kind a screen reads on (`seq` for the roster, `integrations`); to re-read on another kind, add a count to `Signals` and pass it to the screen as its resource's `with`. Never open a second stream.

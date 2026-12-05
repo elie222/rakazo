@@ -3,21 +3,17 @@ import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { LinkFavicons } from "@rakazo/chat-ui/web";
 import { LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/web";
 import {
+  ACCOUNT_EXPORT_PAGE_PATH,
+  ACCOUNT_IMPORT_PAGE_PATH,
+  API_KEYS_PAGE_PATH,
   BOT_MCP_CONSENT_PATH,
   COMPUTER_SIGN_IN_CALLBACK_PATH,
-  mobileMcpOAuthReturnUrl,
+  mcpOAuthAppReturnUrl,
   PAGE_WEB_APP_SPACE_PARAM,
 } from "@rakazo/contracts";
 import { analyticsScreen } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
-import {
-  Suspense,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 import { LoadingState } from "./components/ai/primitives";
 import { SubscriptionGate } from "./components/billing/SubscriptionGate";
@@ -36,6 +32,7 @@ import {
   showSessionUnavailable,
 } from "./lib/auth/session-gate";
 import {
+  CONVERSATION_ASKS_PREFIX,
   MCP_OAUTH_CALLBACK_PATH,
   newAccountDestination,
   PAGE_APP_SPACE_ID,
@@ -45,7 +42,6 @@ import {
 import { syncLogOutFailure } from "./lib/auth/sign-out";
 import { releaseSsoAutoStart } from "./lib/auth/sso-auto-start";
 import { completeSsoCallback, SSO_CALLBACK_PATH } from "./lib/auth/sso-flow";
-import { getLabs, subscribeLabs } from "./lib/bootstrap";
 import { syncWebLogoAvatarIdentity } from "./lib/bots/logo-avatar-activity";
 import { syncCallIdentity } from "./lib/calls/call-session";
 import { analyticsSurface } from "./lib/platform/desktop";
@@ -55,6 +51,7 @@ import { lazyComponent } from "./lib/platform/preload-recovery";
 import { remoteImagesPreference } from "./lib/preferences/remote-images-preference";
 import { QueryUserProvider, setQueryUser } from "./lib/query/query";
 import { rpc } from "./lib/query/rpc";
+import { useLab } from "./lib/use-lab";
 import { IntegrationCallbackPage } from "./pages/integrations/IntegrationCallback";
 import { IntegrationSetupPage } from "./pages/integrations/IntegrationSetup";
 import { McpOAuthCallbackPage } from "./pages/integrations/McpOAuthCallback";
@@ -64,8 +61,17 @@ import { ShellPage } from "./pages/Shell";
 import { ComputerSignInCallbackPage } from "./pages/settings/ComputerSignInCallback";
 import { AppRailLayout } from "./pages/shell/app-rail";
 
+const AccountApiKeysPage = lazyComponent(() =>
+  import("./pages/settings/AccountApiKeysPage").then((module) => module.default),
+);
+const AccountDataPage = lazyComponent(() =>
+  import("./pages/settings/AccountDataPage").then((module) => module.default),
+);
 const PageAppPage = lazyComponent(() =>
   import("./pages/PageAppPage").then((module) => module.default),
+);
+const ConversationAsksPage = lazyComponent(() =>
+  import("./pages/ConversationAsksPage").then((module) => module.default),
 );
 const PageReviewHost = lazyComponent(() =>
   import("./components/pages/PageReviewHost").then((module) => module.default),
@@ -88,6 +94,12 @@ const ArtifactsPage = lazyComponent(() =>
 );
 const BoardPage = lazyComponent(() =>
   import("./pages/space/Board").then((module) => module.BoardPage),
+);
+const AdminDefaultsPage = lazyComponent(() =>
+  import("./pages/auth/AdminDefaultsPage").then((module) => module.AdminDefaultsPage),
+);
+const AdminPage = lazyComponent(() =>
+  import("./pages/auth/AdminPage").then((module) => module.AdminPage),
 );
 const AdminPluginsPage = lazyComponent(() =>
   import("./pages/plugins/AdminPluginsPage").then((module) => module.AdminPluginsPage),
@@ -162,11 +174,7 @@ export function App() {
 function SessionApp() {
   const [searchParams] = useSearchParams();
   const next = signInNext(searchParams.get("next"));
-  const boardEnabled = useSyncExternalStore(
-    subscribeLabs,
-    () => getLabs().includes("board"),
-    () => false,
-  );
+  const boardEnabled = useLab("board");
   const session = authClient.useSession();
   const { pathname, search } = useLocation();
   const screen = analyticsScreen(pathname);
@@ -275,8 +283,44 @@ function SessionApp() {
                 }
               />
               <Route path="/reset-password" element={<PasswordResetPage />} />
+              {(
+                [
+                  ["export", ACCOUNT_EXPORT_PAGE_PATH],
+                  ["import", ACCOUNT_IMPORT_PAGE_PATH],
+                ] as const
+              ).map(([mode, path]) => (
+                <Route
+                  key={path}
+                  path={path}
+                  element={
+                    user ? (
+                      <AccountDataPage email={user.email} mode={mode} />
+                    ) : (
+                      <Navigate to={`/sign-in?next=${encodeURIComponent(path)}`} replace />
+                    )
+                  }
+                />
+              ))}
+              <Route
+                path={API_KEYS_PAGE_PATH}
+                element={
+                  user ? (
+                    <AccountApiKeysPage email={user.email} />
+                  ) : (
+                    <Navigate
+                      to={`/sign-in?next=${encodeURIComponent(API_KEYS_PAGE_PATH)}`}
+                      replace
+                    />
+                  )
+                }
+              />
               <Route path="/p/:slugToken" element={<SharedPagePage />} />
-              {["/page/:pageId", "/page/:pageId/email"].map((path) => (
+              {[
+                "/page/:pageId",
+                "/page/:pageId/email",
+                "/page/:pageId/print",
+                "/page/:pageId/print/email",
+              ].map((path) => (
                 <Route
                   key={path}
                   path={path}
@@ -285,7 +329,7 @@ function SessionApp() {
                       pathname.endsWith("/email") ? (
                         <Navigate to={`${pageAppPath(pathname)}${search}`} replace />
                       ) : (
-                        <PageAppPage />
+                        <PageAppPage printOnly={pathname.endsWith("/print")} />
                       )
                     ) : !signInNext(pageAppNext(pathname, search)) ? (
                       // An address sign-in cannot return to is signed in to the ordinary way.
@@ -326,8 +370,8 @@ function SessionApp() {
               <Route
                 path={MCP_OAUTH_CALLBACK_PATH}
                 element={
-                  // A sign-in the mobile app started goes back to the app, signed in here or not.
-                  user || mobileMcpOAuthReturnUrl(new URLSearchParams(search)) ? (
+                  // A native sign-in returns to the app without needing a web session.
+                  user || mcpOAuthAppReturnUrl(new URLSearchParams(search)) ? (
                     <McpOAuthCallbackPage />
                   ) : (
                     <Navigate
@@ -374,6 +418,10 @@ function SessionApp() {
                 }
               />
               <Route
+                path="/admin"
+                element={user ? <AdminPage /> : <Navigate to="/sign-in?next=/admin" replace />}
+              />
+              <Route
                 path="/admin/plugins"
                 element={
                   user ? (
@@ -417,6 +465,16 @@ function SessionApp() {
                 }
               />
               <Route
+                path="/admin/defaults"
+                element={
+                  user ? (
+                    <AdminDefaultsPage />
+                  ) : (
+                    <Navigate to="/sign-in?next=/admin/defaults" replace />
+                  )
+                }
+              />
+              <Route
                 path="/admin/access"
                 element={
                   user ? <AdminAccessPage /> : <Navigate to="/sign-in?next=/admin/access" replace />
@@ -433,14 +491,19 @@ function SessionApp() {
                       to={
                         pathname === "/app" && searchParams.has("plans")
                           ? `${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname + search)}`
-                          : `/sign-in?next=${encodeURIComponent(pathname)}`
+                          : `/sign-in?next=${encodeURIComponent(
+                              // A team-chat conversation's page keeps the Space it is in.
+                              pathname.startsWith(CONVERSATION_ASKS_PREFIX)
+                                ? pathname + search
+                                : pathname,
+                            )}`
                       }
                       replace
                     />
                   )
                 }
               >
-                <Route element={<AppRailLayout enabled={boardEnabled} />}>
+                <Route element={<AppRailLayout boardEnabled={boardEnabled} />}>
                   <Route path="/app" element={<ShellPage />} />
                   <Route path="/app/g/:groupId" element={<ShellPage />} />
                   <Route path="/app/:botId" element={<ShellPage />} />
@@ -455,6 +518,7 @@ function SessionApp() {
                   <Route path="/app/artifacts" element={<ArtifactsPage />} />
                   <Route path="/app/artifacts/:artifactId" element={<ArtifactsPage />} />
                   <Route path="/app/x/:linkId" element={<NavLinkPage />} />
+                  <Route path="/app/c/:conversationId" element={<ConversationAsksPage />} />
                 </Route>
               </Route>
               <Route path="*" element={<NotFoundPage />} />

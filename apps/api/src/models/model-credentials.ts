@@ -445,10 +445,13 @@ export function modelConnectionErrorMessage(
   ...attempted: ConnectionCredentials[]
 ): string {
   if (!(error instanceof Error)) return fallback;
-  return sanitizeModelConnectionError(
-    error.message,
-    attempted.flatMap(({ apiKey, headers }) => [apiKey, ...Object.values(headers ?? {})]),
-  );
+  const headerValues = attempted.flatMap(({ headers }) => Object.values(headers ?? {}));
+  // The sanitizer only masks short values as whole words, but a provider can echo one anywhere.
+  if (headerValues.some((value) => value.trim().length < 8)) return fallback;
+  return sanitizeModelConnectionError(error.message, [
+    ...attempted.map(({ apiKey }) => apiKey),
+    ...headerValues,
+  ]);
 }
 
 /** The key and headers a saved connection holds, which a request that leaves them out reuses. */
@@ -522,7 +525,10 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
               preset ? deps.modelConnectionFetch : undefined,
               signal,
               { allowPrivate: options.allowPrivateEndpoint, catalogProbe: preset !== undefined },
-            ),
+            ).catch((error) => {
+              if (error instanceof Error && error.name === "AbortError") throw error;
+              throw new Error(modelConnectionErrorMessage(error, "Could not list models", saved));
+            }),
           );
           if (listedModels)
             plaintext = buildModelConnectPlaintext(input, previousPlaintext, {

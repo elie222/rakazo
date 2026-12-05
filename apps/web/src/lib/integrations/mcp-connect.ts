@@ -45,10 +45,12 @@ export async function connectMcpOauth(
   serverId: string,
   /** The Space the sign-in is for; unset follows the selected one. */
   spaceId?: string | null,
+  card?: { botId: string; threadId: string; messageId: string },
 ): Promise<McpOauthResult> {
   const client = spaceId === undefined ? rpc : createSpaceRpc(spaceId);
   const started = await client.mcp.oauth.begin({
     serverId,
+    card,
     redirectUri: mcpOAuthRedirectUri(),
     capturesLoopback: capturesLoopback(),
   });

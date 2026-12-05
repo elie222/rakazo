@@ -389,7 +389,7 @@ it("filters disabled bots in the database", async () => {
       where: expect.objectContaining({
         dailyCheckIns: true,
         archivedAt: null,
-        space: { deletingAt: null },
+        space: { deletingAt: null, pausedAt: null },
       }),
     }),
   );
@@ -511,7 +511,7 @@ it("parks open work untouched for two weeks, except what a follow-up covers", as
       where: {
         archivedAt: null,
         dailyCheckIns: true,
-        space: { deletingAt: null },
+        space: { deletingAt: null, pausedAt: null },
         scratchpadItems: { some: forgotten },
       },
     }),
@@ -521,7 +521,11 @@ it("parks open work untouched for two weeks, except what a follow-up covers", as
     expect.objectContaining({ where: expect.objectContaining({ id: { gt: "bot-1" } }) }),
   );
   // The write rechecks the bot, so one switched off or archived since the read is left alone.
-  const bot = { archivedAt: null, dailyCheckIns: true, space: { deletingAt: null } };
+  const bot = {
+    archivedAt: null,
+    dailyCheckIns: true,
+    space: { deletingAt: null, pausedAt: null },
+  };
   const writes = vi.mocked(prisma.scratchpadItem.updateMany).mock.calls.map(([args]) => args);
   expect(writes).toEqual([
     { where: { botId: "bot-1", bot, ...forgotten }, data: { status: "parked" } },
