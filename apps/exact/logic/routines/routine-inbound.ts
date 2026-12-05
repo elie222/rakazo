@@ -22,9 +22,7 @@ type ChatKey = Result<"revealRoutineChatWebhook">;
 const NO_CHAT_KEY: ChatKey = {
   secret: "",
   error: "",
-  password: false,
-  emailCode: false,
-  signIn: false,
+  confirmation: { password: false, emailCode: false, signIn: false },
 };
 
 const THINKING_LABELS: Record<ThinkingLevel, string> = {
@@ -136,7 +134,7 @@ export const routineInboundSources: Pick<
       const emailCode = !password && security.emailDeletion;
       const signIn = !password && identityConfirmationProviders(security).length > 0;
       if (!password && !emailCode && !signIn) throw new Refusal("Could not confirm your identity.");
-      choices = { ...NO_CHAT_KEY, password, emailCode, signIn };
+      choices = { ...NO_CHAT_KEY, confirmation: { password, emailCode, signIn } };
     });
     return sameSession() ? { ...choices, error } : NO_CHAT_KEY;
   },

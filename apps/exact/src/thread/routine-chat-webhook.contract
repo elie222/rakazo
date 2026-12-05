@@ -6,17 +6,15 @@ use SettingsError from "../ui/settings.contract"
 use IconButton, SmallButton from "../ui/buttons.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 
-shape RoutineChatWebhookAnswer
-  secret: string
-  error: string
-  password: bool
-  emailCode: bool
-  signIn: bool
-
 shape WebhookConfirmation
   password: bool
   emailCode: bool
   signIn: bool
+
+shape RoutineChatWebhookAnswer
+  secret: string
+  error: string
+  confirmation: WebhookConfirmation
 
 fn noWebhookConfirmation(): WebhookConfirmation = WebhookConfirmation(password=false, emailCode=false, signIn=false)
 
@@ -82,7 +80,6 @@ component RoutineChatWebhook
   mutation codeAnswer as shape Reply then acceptCodeAnswer
   mutation signInAnswer as shape ProviderStart then openSignIn
   mutation browser as shape BrowserResult
-  derive result = match keyAnswer { case some(r) => r, case none => RoutineChatWebhookAnswer(secret="", error="", password=false, emailCode=false, signIn=false) }
   derive busy = pending(keyAnswer) or pending(codeAnswer) or pending(signInAnswer) or pending(browser)
   derive confirming = confirmation.password or confirmation.emailCode or confirmation.signIn
   derive proofLabel = confirmation.password ? "Password" : "Code"
@@ -98,15 +95,18 @@ component RoutineChatWebhook
       error = ""
       send keyAnswer = revealRoutineChatWebhook(botId, space, "", "")
   action acceptKeyAnswer
-    error = result.error
-    if result.password or result.emailCode or result.signIn
-      confirmation = WebhookConfirmation(password=result.password, emailCode=result.emailCode, signIn=result.signIn)
-    if result.secret != ""
-      secret = visible ? result.secret : ""
-      revealCount = revealCount + 1
-      sentCode = false
-      confirmation = noWebhookConfirmation()
-      keyAnswer = none
+    match keyAnswer
+      case some(result)
+        error = result.error
+        if result.confirmation.password or result.confirmation.emailCode or result.confirmation.signIn
+          confirmation = result.confirmation
+        if result.secret != ""
+          secret = visible ? result.secret : ""
+          revealCount = revealCount + 1
+          sentCode = false
+          confirmation = noWebhookConfirmation()
+          keyAnswer = none
+      case none
   action hideKey
     secret = ""
     proof = ""
