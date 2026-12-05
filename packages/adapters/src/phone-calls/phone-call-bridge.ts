@@ -141,6 +141,11 @@ export class PhoneCallBridge {
     };
     socket.on("message", onMessage);
     socket.once("close", () => clearTimeout(timer));
+    // An unhandled socket error would throw from the emitter; it ends this call's socket only.
+    socket.on("error", (error) => {
+      getLogger().warn("phone_call.media_socket_error", { error });
+      socket.close(1011, "error");
+    });
   }
 
   private async run(
@@ -261,6 +266,8 @@ export class PhoneCallBridge {
     listen: ListenMedia,
     signal: AbortSignal,
   ): Promise<boolean> {
+    // A stream that arrives while this process stops moves on before it costs a voice session.
+    if (this.draining) return true;
     const { service } = this.deps;
     const codec = service.telephony.media;
     const owner = await runAsSystem("name the call's owner", () =>

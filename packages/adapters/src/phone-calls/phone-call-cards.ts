@@ -24,14 +24,14 @@ export function phoneCallBlock(blocks: readonly MessageBlock[]): PhoneCallBlock 
 
 /**
  * Changes the call's card and tells the thread. `change` sees the current block and returns the
- * next one, or null to leave it; the card is skipped once it shows the call ended, so a late
- * update never reopens it.
+ * next one, or null to leave it; the card is skipped once it shows the call ended, unless
+ * `afterEnd` says the change cannot reopen it.
  */
 export async function updatePhoneCallCard(
   deps: { prisma: PrismaClient; events: Pick<ThreadEvents, "notify"> },
   call: { id: string; threadId: string },
   change: (block: PhoneCallBlock) => PhoneCallBlock | null,
-  inTransaction?: (tx: Prisma.TransactionClient, next: PhoneCallBlock) => Promise<void>,
+  afterEnd = false,
 ): Promise<PhoneCallBlock | null> {
   const result = await runAsSystem("update a phone call's card", () =>
     deps.prisma.$transaction(async (tx) => {
@@ -48,13 +48,12 @@ export async function updatePhoneCallCard(
       });
       if (!message?.botId) return null;
       const block = phoneCallBlock(storedMessageBlocks(message));
-      if (!block || block.status === "ended") return null;
+      if (!block || (block.status === "ended" && !afterEnd)) return null;
       const next = change(block);
       if (!next) return null;
       const changed = changeMessageBlocks(message, (entry) => (entry === block ? next : entry));
       if (!changed) return null;
       await tx.message.update({ where: { id: message.id }, data: { blocks: changed.stored } });
-      await inTransaction?.(tx, next);
       const event = await appendEventInTransaction(tx, {
         spaceId: message.thread.spaceId,
         threadId: call.threadId,

@@ -498,8 +498,12 @@ export class PhoneCallService {
     const { length, added } = await runAsSystem("record call transcript lines", () =>
       this.deps.prisma.$transaction((tx) => appendPhoneCallLines(tx, call.id, lines, liveOnly)),
     );
-    await updatePhoneCallCard(this.deps, call, (block) =>
-      block.lines === length ? null : { ...block, lines: length },
+    // Lines the call recorded as it ended still count, so the card can show them.
+    await updatePhoneCallCard(
+      this.deps,
+      call,
+      (block) => (block.lines === length ? null : { ...block, lines: length }),
+      true,
     );
     return added;
   }
