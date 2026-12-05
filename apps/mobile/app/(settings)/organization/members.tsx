@@ -96,11 +96,13 @@ export default function OrganizationMembersScreen() {
   const [domain, setDomain] = useState("");
   const domains = useSave({
     target: ACCOUNT_SETTINGS,
-    save: (allowedDomains: string[], send) =>
-      send("organizations/members/setAllowedDomains", { organizationId, allowedDomains }),
+    save: (ask: { add: string } | { remove: string }, send) =>
+      "add" in ask
+        ? send("organizations/members/addAllowedDomain", { organizationId, domain: ask.add })
+        : send("organizations/members/removeAllowedDomain", { organizationId, domain: ask.remove }),
     stale: [read.queryKey],
-    onSaved: (_saved, allowedDomains) => {
-      if (allowedDomains.length > (members?.allowedDomains.length ?? 0)) setDomain("");
+    onSaved: (_saved, ask) => {
+      if ("add" in ask) setDomain("");
     },
     onFailed: (err) =>
       Alert.alert(t`Could not update allowed domains`, errorText(err, t`Try again.`)),
@@ -108,12 +110,11 @@ export default function OrganizationMembersScreen() {
 
   function addDomain() {
     const added = domain.trim();
-    if (added && members && !domains.pending) domains.run([...members.allowedDomains, added]);
+    if (added && !domains.pending) domains.run({ add: added });
   }
 
   function removeDomain(removed: string) {
-    if (members && !domains.pending)
-      domains.run(members.allowedDomains.filter((allowed) => allowed !== removed));
+    if (!domains.pending) domains.run({ remove: removed });
   }
 
   async function shareLink(url: string) {

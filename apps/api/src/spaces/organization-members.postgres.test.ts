@@ -1288,22 +1288,23 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
       role: "admin",
     });
     const memberActor = await join(owner, member);
-    const set = (actor: Actor, allowedDomains: string[]) =>
-      call(actor, "organizations/members/setAllowedDomains", { organizationId, allowedDomains });
+    const add = (actor: Actor, domain: string) =>
+      call(actor, "organizations/members/addAllowedDomain", { organizationId, domain });
+    const remove = (actor: Actor, domain: string) =>
+      call(actor, "organizations/members/removeAllowedDomain", { organizationId, domain });
 
-    expect((await set(memberActor, ["acme.test"])).status).toBe(403);
-    expect((await set(outsider.actor, ["acme.test"])).status).toBe(404);
-    for (const invalid of [["*.acme.test"], ["https://acme.test"], ["acme"], [" "]])
-      expect(await set(owner.actor, invalid)).toMatchObject({
+    expect((await add(memberActor, "acme.test")).status).toBe(403);
+    expect((await remove(memberActor, "acme.test")).status).toBe(403);
+    expect((await add(outsider.actor, "acme.test")).status).toBe(404);
+    for (const invalid of ["*.acme.test", "https://acme.test", "acme", " "])
+      expect(await add(owner.actor, invalid)).toMatchObject({
         status: 400,
         json: { message: "Enter a domain such as example.com" },
       });
-    const many = Array.from({ length: 21 }, (_, index) => `d${index}.test`);
-    expect((await set(owner.actor, many)).status).toBe(400);
 
     const kept = await invite(owner, organizationId, "kept@acme.test");
     const dropped = await invite(owner, organizationId, "dropped@other.test");
-    expect(await set(admin.actor, [" @ACME.test ", "acme.test"])).toMatchObject({
+    expect(await add(admin.actor, " @ACME.test ")).toMatchObject({
       status: 200,
       json: { allowedDomains: ["acme.test"] },
     });
@@ -1326,7 +1327,10 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
       }),
     ).toBe(1);
 
-    expect(await set(owner.actor, [])).toMatchObject({ status: 200, json: { allowedDomains: [] } });
+    expect(await remove(owner.actor, "ACME.test")).toMatchObject({
+      status: 200,
+      json: { allowedDomains: [] },
+    });
     expect(
       (
         await call(owner.actor, "organizations/invitations/create", {
@@ -1335,6 +1339,56 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
         })
       ).status,
     ).toBe(200);
+  });
+
+  it("applies two managers' domain edits each to the list as it is, never to a stale copy", async () => {
+    const owner = await person("domain-edits-owner");
+    const admin = await person("domain-edits-admin");
+    const organizationId = owner.organizationId;
+    const adminActor = await join(owner, admin);
+    await system.member.update({
+      where: { organizationId_userId: { organizationId, userId: admin.id } },
+      data: { role: "admin" },
+    });
+    const edit = (actor: Actor, path: string, domain: string) =>
+      call(actor, `organizations/members/${path}`, { organizationId, domain });
+    await edit(owner.actor, "addAllowedDomain", "a.test");
+
+    // Both saw ["a.test"]: one adds a domain while the other removes the one they saw.
+    await Promise.all([
+      edit(owner.actor, "addAllowedDomain", "b.test"),
+      edit(adminActor, "removeAllowedDomain", "a.test"),
+    ]);
+    await expect(
+      system.organization.findUniqueOrThrow({
+        where: { id: organizationId },
+        select: { allowedDomains: true },
+      }),
+    ).resolves.toEqual({ allowedDomains: ["b.test"] });
+    expect(
+      (
+        await call(owner.actor, "organizations/invitations/create", {
+          organizationId,
+          email: "someone@other.test",
+        })
+      ).status,
+    ).toBe(403);
+  });
+
+  it("counts a domain once toward the limit, however it is written", async () => {
+    const owner = await person("domain-limit-owner");
+    const organizationId = owner.organizationId;
+    const add = (domain: string) =>
+      call(owner.actor, "organizations/members/addAllowedDomain", { organizationId, domain });
+    for (let index = 1; index < 20; index += 1) await add(`d${index}.test`);
+    expect(await add("acme.test")).toMatchObject({ status: 200 });
+    expect(await add("@ACME.test")).toMatchObject({ status: 200 });
+    const listed = await call(owner.actor, "organizations/members/list", { organizationId });
+    expect(listed.json.allowedDomains).toHaveLength(20);
+    expect(await add("d21.test")).toMatchObject({
+      status: 400,
+      json: { message: "Add at most 20 allowed domains" },
+    });
   });
 
   it("invites and admits only addresses on an organization's allowed domains", async () => {
@@ -1398,9 +1452,9 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     const insider = await person("link-insider", { domain: "acme.test" });
     const organizationId = owner.organizationId;
     await join(owner, colleague);
-    await call(owner.actor, "organizations/members/setAllowedDomains", {
+    await call(owner.actor, "organizations/members/addAllowedDomain", {
       organizationId,
-      allowedDomains: ["acme.test"],
+      domain: "acme.test",
     });
     const clients = await sharedSpace(owner, "Clients");
     const ownerIn = { ...owner.actor, spaceId: clients };

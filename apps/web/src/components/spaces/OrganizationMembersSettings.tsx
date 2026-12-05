@@ -88,12 +88,14 @@ export function OrganizationMembersSettings({
   const [domain, setDomain] = useState("");
   const domainsHeading = useId();
   const domains = useSave({
-    save: (allowedDomains: string[], rpc) =>
-      rpc.organizations.members.setAllowedDomains({ organizationId, allowedDomains }),
+    save: (ask: { add: string } | { remove: string }, rpc) =>
+      "add" in ask
+        ? rpc.organizations.members.addAllowedDomain({ organizationId, domain: ask.add })
+        : rpc.organizations.members.removeAllowedDomain({ organizationId, domain: ask.remove }),
     stale,
     failed: t`Could not update allowed domains`,
-    onSaved: (_saved, allowedDomains) => {
-      if (allowedDomains.length > (query.data?.allowedDomains.length ?? 0)) setDomain("");
+    onSaved: (_saved, ask) => {
+      if ("add" in ask) setDomain("");
     },
   });
 
@@ -236,7 +238,7 @@ export function OrganizationMembersSettings({
               onSubmit={(event) => {
                 event.preventDefault();
                 const added = domain.trim();
-                if (added) domains.run([...allowedDomains, added]);
+                if (added) domains.run({ add: added });
               }}
             >
               <Input
@@ -270,9 +272,7 @@ export function OrganizationMembersSettings({
                         className="text-muted-foreground"
                         aria-label={t`Remove ${allowed}`}
                         disabled={domains.pending}
-                        onClick={() =>
-                          domains.run(allowedDomains.filter((value) => value !== allowed))
-                        }
+                        onClick={() => domains.run({ remove: allowed })}
                       >
                         <X />
                       </Button>

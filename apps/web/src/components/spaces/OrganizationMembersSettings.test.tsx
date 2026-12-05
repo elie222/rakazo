@@ -12,7 +12,13 @@ import { OrganizationMembersSettings } from "./OrganizationMembersSettings";
 const { rpc, toast } = vi.hoisted(() => ({
   rpc: {
     organizations: {
-      members: { list: vi.fn(), setAllowedDomains: vi.fn(), setRole: vi.fn(), remove: vi.fn() },
+      members: {
+        list: vi.fn(),
+        addAllowedDomain: vi.fn(),
+        removeAllowedDomain: vi.fn(),
+        setRole: vi.fn(),
+        remove: vi.fn(),
+      },
       invitations: { create: vi.fn(), cancel: vi.fn() },
     },
   },
@@ -130,29 +136,29 @@ it("lets a manager add and remove allowed domains", async () => {
   expect(host.textContent).toContain("Allowed domains");
   expect(host.textContent).not.toContain("Only email addresses on these domains can join.");
 
-  rpc.organizations.members.setAllowedDomains.mockResolvedValue({ allowedDomains: ["acme.test"] });
+  rpc.organizations.members.addAllowedDomain.mockResolvedValue({ allowedDomains: ["acme.test"] });
   rpc.organizations.members.list.mockResolvedValue(listed(["acme.test"]));
   await type("Acme.test");
   await act(async () => field()?.form?.requestSubmit());
-  expect(rpc.organizations.members.setAllowedDomains).toHaveBeenCalledWith({
+  expect(rpc.organizations.members.addAllowedDomain).toHaveBeenCalledWith({
     organizationId: "org-1",
-    allowedDomains: ["Acme.test"],
+    domain: "Acme.test",
   });
   await vi.waitFor(() => expect(button("Remove acme.test")).toBeTruthy());
   expect(field()?.value).toBe("");
   expect(host.textContent).toContain("Only email addresses on these domains can join.");
 
-  rpc.organizations.members.setAllowedDomains.mockResolvedValue({ allowedDomains: [] });
+  rpc.organizations.members.removeAllowedDomain.mockResolvedValue({ allowedDomains: [] });
   await act(async () => button("Remove acme.test")?.click());
-  expect(rpc.organizations.members.setAllowedDomains).toHaveBeenLastCalledWith({
+  expect(rpc.organizations.members.removeAllowedDomain).toHaveBeenCalledWith({
     organizationId: "org-1",
-    allowedDomains: [],
+    domain: "acme.test",
   });
 });
 
 it("shows a refused domain as a toast and keeps what was typed", async () => {
   await render(listed([]));
-  rpc.organizations.members.setAllowedDomains.mockRejectedValue(
+  rpc.organizations.members.addAllowedDomain.mockRejectedValue(
     new Error("Enter a domain such as example.com"),
   );
   await type("*.acme.test");

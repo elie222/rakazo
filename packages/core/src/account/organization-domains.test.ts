@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  emailMatchesAllowedDomains,
-  normalizeAllowedDomain,
-  parseAllowedDomains,
-} from "./organization-domains.js";
+import { emailMatchesAllowedDomains, normalizeAllowedDomain } from "./organization-domains.js";
 
 describe("normalizeAllowedDomain", () => {
   it("lowercases, trims and drops one leading @", () => {
@@ -31,15 +27,6 @@ describe("normalizeAllowedDomain", () => {
     `${"a".repeat(64)}.com`,
   ])("refuses %j", (raw) => {
     expect(normalizeAllowedDomain(raw)).toBeNull();
-  });
-});
-
-describe("parseAllowedDomains", () => {
-  it("keeps the first of each domain in order and lists what is not a domain", () => {
-    expect(parseAllowedDomains(["b.com", "@A.com", "a.com", " ", "*.c.com", "B.COM"])).toEqual({
-      domains: ["b.com", "a.com"],
-      invalid: [" ", "*.c.com"],
-    });
   });
 });
 

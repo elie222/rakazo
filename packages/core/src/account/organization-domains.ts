@@ -17,21 +17,6 @@ export function normalizeAllowedDomain(raw: string): string | null {
   return DOMAIN.test(domain) ? domain : null;
 }
 
-/** Each domain normalized once, in the order given, and the entries that are not domains. */
-export function parseAllowedDomains(rawDomains: readonly string[]): {
-  domains: string[];
-  invalid: string[];
-} {
-  const domains: string[] = [];
-  const invalid: string[] = [];
-  for (const raw of rawDomains) {
-    const domain = normalizeAllowedDomain(raw);
-    if (!domain) invalid.push(raw);
-    else if (!domains.includes(domain)) domains.push(domain);
-  }
-  return { domains, invalid };
-}
-
 /**
  * Whether an address may join under an allowlist: any address when the list is empty, else only
  * one whose whole domain is listed, so a subdomain or a look-alike suffix never matches.
