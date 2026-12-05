@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { canonicalPiProviderId } from "@rakazo/contracts";
+import { canonicalPiProviderId, MCP_APP_MIME_TYPE } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
@@ -8,6 +8,7 @@ import {
   isConversationalRun,
   STOPPED_HELPER_RESULT,
 } from "@rakazo/core";
+import type { Prisma } from "@rakazo/db";
 import {
   appendEventInTransaction,
   assertRunCanWriteHistory,
@@ -24,6 +25,7 @@ import {
   validateBotModelChange,
 } from "../models/model-selection.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
+import { chatResourceScope } from "../runs/assembly/run-context.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { fleetPrepareDeps } from "../runs/turn/run-model.js";
@@ -291,6 +293,7 @@ export async function returnHelperOutcome(
         blocks: true,
         thread: {
           select: {
+            groupId: true,
             group: {
               select: {
                 archivedAt: true,
@@ -395,13 +398,17 @@ export async function returnHelperOutcome(
       },
       select: { id: true },
     });
+    // Only the helper's own thread: whatever it already posted to this chat (an ask) is there.
     const replies = await tx.message.findMany({
-      where: { runId: run.id, role: "bot" },
+      where: { runId: run.id, role: "bot", threadId: { not: card.threadId } },
       orderBy: { seq: "asc" },
       select: { id: true, blocks: true },
     });
-    const attachments = replies.flatMap((reply) =>
-      storedMessageBlocks(reply).filter((block) => block.kind === "file" || block.kind === "image"),
+    const attachments = await shownInParentChat(
+      tx,
+      run,
+      card.thread?.groupId ?? null,
+      replies.flatMap((reply) => storedMessageBlocks(reply)),
     );
     let eventSeq = event.seq;
     if (attachments.length) {
@@ -428,4 +435,72 @@ export async function returnHelperOutcome(
   if (!committed) return;
   await deps.events.notify(committed.threadId, committed.eventSeq);
   if (committed.wakeRunId && deps.jobs) await wakeRun(deps.jobs, committed.wakeRunId);
+}
+
+type ShownBlock = Extract<
+  MessageBlock,
+  { kind: "file" | "image" | "app" | "products" | "chart" | "page" }
+>;
+const SHOWN_KINDS = new Set<MessageBlock["kind"]>([
+  "file",
+  "image",
+  "app",
+  "products",
+  "chart",
+  "page",
+]);
+
+/**
+ * What a helper showed that its parent chat shows too: files, images, widgets, product cards,
+ * charts and the latest card of each page, never its private text or steps. A widget or page is
+ * forwarded only when this bot made it for this chat's group (or no group), in this Space.
+ */
+async function shownInParentChat(
+  tx: Prisma.TransactionClient,
+  run: { spaceId: string; botId: string; userId: string },
+  groupId: string | null,
+  blocks: MessageBlock[],
+): Promise<ShownBlock[]> {
+  const kept = blocks.filter((block): block is ShownBlock => SHOWN_KINDS.has(block.kind));
+  // Each page keeps only its newest version's card, where that card came.
+  const latest = new Map<string, ShownBlock & { kind: "page" }>();
+  for (const block of kept) {
+    if (block.kind !== "page") continue;
+    const shown = latest.get(block.pageId);
+    if (!shown || block.version >= shown.version) latest.set(block.pageId, block);
+  }
+  const candidates = kept.filter(
+    (block) => block.kind !== "page" || latest.get(block.pageId) === block,
+  );
+  const appIds = candidates.flatMap((block) => (block.kind === "app" ? [block.artifactId] : []));
+  const pageIds = candidates.flatMap((block) => (block.kind === "page" ? [block.pageId] : []));
+  // Not by run: identical widget HTML is stored once and reused by later runs.
+  const apps = appIds.length
+    ? await tx.artifact.findMany({
+        where: {
+          id: { in: appIds },
+          spaceId: run.spaceId,
+          botId: run.botId,
+          groupId,
+          mimeType: MCP_APP_MIME_TYPE,
+        },
+        select: { id: true },
+      })
+    : [];
+  const ownPages = pageIds.length
+    ? await tx.page.findMany({
+        where: {
+          id: { in: pageIds },
+          ...chatResourceScope({ ...run, groupId }),
+        },
+        select: { id: true },
+      })
+    : [];
+  const appOk = new Set(apps.map(({ id }) => id));
+  const pageOk = new Set(ownPages.map(({ id }) => id));
+  return candidates.filter(
+    (block) =>
+      (block.kind !== "app" || appOk.has(block.artifactId)) &&
+      (block.kind !== "page" || pageOk.has(block.pageId)),
+  );
 }
