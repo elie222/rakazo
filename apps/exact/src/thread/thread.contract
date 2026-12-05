@@ -689,7 +689,7 @@ component ThreadPane
         for r in shownRows key=r.id
           Message(row=r, time=time, bubble=shownChat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
             setupMarks=setup, settingsTarget=(page.platform == "macos" ? "settings" : "_self"),
-            answer=answer, toggle=toggleSteps, chartFrames=(charts.chat == chatKey ? charts.items : []), chartVisible=viewerVisible, appFrames=(mcpFrames.chat == chatKey ? mcpFrames.items : []), appPresentations=appPresentations, appMessage=hearMcpApp, appClosed=closeMcpApp, retryCharts=retryCharts, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
+            answer=answer, toggle=toggleSteps, chartFrames=(charts.chat == chatKey ? charts.items : []), chartVisible=viewerVisible, appFrames=(mcpFrames.chat == chatKey ? mcpFrames.items : []), appVisible=mcpAppVisible, appPresentations=appPresentations, appMessage=hearMcpApp, appClosed=closeMcpApp, retryCharts=retryCharts, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
             pointer=(page.platform != "ios" and (floatingTitle or page.platform == "macos")),
             marked=(r.id == marked), hoverMessage=hoverMessage, focusMessage=focusMessage, aimMessage=aimMessage, replyTo=replyTo,
             selectQuote=selectQuote(chatKey, r.id, r.quoteSource), jumpToQuote=jumpToMessage, viewPicture=viewPicture,

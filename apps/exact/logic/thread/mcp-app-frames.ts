@@ -68,6 +68,7 @@ function appDocumentHost(frame: AppFrame, documentId: string) {
   let latestGesture: string | null = null;
   let focused = false;
   let usedGesture: string | null = null;
+  let started = false;
   const host = createMcpAppHost({
     input: frame.app.toolArguments,
     result: frame.app.toolResult,
@@ -94,6 +95,9 @@ function appDocumentHost(frame: AppFrame, documentId: string) {
   });
   return {
     id: documentId,
+    get started() {
+      return started;
+    },
     receive(message: unknown, gesture: unknown, hasFocus: boolean): AppAnswer {
       messages = [];
       answer = { ...EMPTY_ANSWER, frame: frame.id, rowId: frame.rowId, wire: "" };
@@ -105,6 +109,7 @@ function appDocumentHost(frame: AppFrame, documentId: string) {
           "method" in message &&
           message.method === "ui/initialize",
       );
+      started ||= answer.started;
       host.receive(message);
       return { ...answer, wire: replyWire(messages) };
     },
@@ -185,9 +190,6 @@ export const mcpAppFrameSources: Pick<Sources, "mcpAppFrames" | "readMcpAppMessa
   ): Promise<AppFrames> => {
     const thread = openThread(kind, id);
     const list = frameList(thread, view);
-    const wanted = new Set(rows);
-    for (const frame of list.values())
-      if (!wanted.has(frame.rowId)) removeFrame(storage, list, frame);
     const chat = `${kind}:${id}`;
     if (!rows.length) return { chat, items: [] };
     const context = contextFor(theme, zone, platform, touch);
@@ -243,16 +245,15 @@ export const mcpAppFrameSources: Pick<Sources, "mcpAppFrames" | "readMcpAppMessa
     } catch {
       return EMPTY_ANSWER;
     }
-    if (envelope?.type === "rakazo-app:timeout")
-      return { ...EMPTY_ANSWER, frame: frame.id, rowId, failed: true };
-    if (
-      envelope?.type !== "rakazo-app:view" ||
-      typeof envelope.documentId !== "string" ||
-      !envelope.documentId
-    )
-      return EMPTY_ANSWER;
-    if (frame.document?.id !== envelope.documentId)
+    if (typeof envelope?.documentId !== "string" || !envelope.documentId) return EMPTY_ANSWER;
+    if (envelope.type === "rakazo-app:document") {
       frame.document = appDocumentHost(frame, envelope.documentId);
+      return EMPTY_ANSWER;
+    }
+    if (frame.document?.id !== envelope.documentId) return EMPTY_ANSWER;
+    if (envelope.type === "rakazo-app:timeout" && !frame.document.started)
+      return { ...EMPTY_ANSWER, frame: frame.id, rowId, failed: true };
+    if (envelope.type !== "rakazo-app:view") return EMPTY_ANSWER;
     return frame.document.receive(envelope.message, envelope.gesture, focused);
   },
 };

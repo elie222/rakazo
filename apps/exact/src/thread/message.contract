@@ -24,6 +24,7 @@ component Message
     chartFrames: ChartFrame[]
     chartVisible: action
     appFrames: McpAppFrame[]
+    appVisible: action
     appPresentations: McpAppPresentation[]
     appMessage: action
     appClosed: action
@@ -130,7 +131,7 @@ component Message
               if row.kind == "chart"
                 ChartCard(row=row, frames=chartFrames, visible=chartVisible, retry=retryCharts)
               else if row.kind == "app"
-                McpAppCard(row=row, frames=appFrames, presentations=appPresentations, visible=chartVisible, hear=appMessage, closed=appClosed)
+                McpAppCard(row=row, frames=appFrames, presentations=appPresentations, visible=appVisible, hear=appMessage, closed=appClosed)
               else if row.kind == "ask" or row.kind == "form"
                 AskCard(row=row, busy=busy, nativeSwitch=nativeSwitch, answer=answer)
               else if row.kind == "steps"
