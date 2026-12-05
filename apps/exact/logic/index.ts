@@ -37,6 +37,7 @@ import { connectionSources } from "./models/connection.ts";
 import { modelOptionsSources } from "./models/model-options.ts";
 import { modelsSources } from "./models/models.ts";
 import { onboardingSources } from "./onboarding/onboarding.ts";
+import { organizationModelSources } from "./organizations/model-connections.ts";
 import { organizationSources } from "./organizations/organizations.ts";
 import { pageActionSources } from "./pages/page-actions.ts";
 import { pagePreviewSources } from "./pages/page-previews.ts";
@@ -168,6 +169,7 @@ const sources: Sources = {
   ...calendarSignInSources,
   ...spaceSources,
   ...organizationSources,
+  ...organizationModelSources,
   ...onboardingSources,
   ...approvalSources,
   ...accountSources,
