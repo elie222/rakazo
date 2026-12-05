@@ -1,6 +1,6 @@
 // One chat: its transcript, kept current by the server's event stream, over a composer.
 use SpaceBot from "../inbox/shapes.contract"
-use PageReplyOffer from "../pages/shapes.contract"
+use ComposerOffer from "./shapes.contract"
 use Reply, Time, Chat, Page from "../shapes.contract"
 use PagePreviewFrames from "./page-card.contract"
 use AutomaticReply from "./auto-read-aloud.contract"
@@ -62,11 +62,11 @@ component ThreadPane
   inject
     sharedDraftChanged: number
     activeThreadKey: string
-    pageReplyOffer: PageReplyOffer
-    takePageReply: action
+    composerOffer: ComposerOffer
+    takeComposerOffer: action
     openBotComputer: action
     computerUpdates: number
-    pageReplyScope: string
+    accountSpaceScope: string
     routineWebhookSpace: string
     webhookIdentity: WebhookIdentityDestination
     webhookIdentityCanOpen: bool
@@ -271,17 +271,18 @@ component ThreadPane
   action changeDraft
     draftRevision = draftRevision + 1
     mentionIndex = 0
-  task pageReplyReady when pageReplyOffer.chat == chatKey and pageReplyOffer.chat == activeThreadKey and pageReplyOffer.scope == pageReplyScope and draftRestored and not pending(sent) key=pageReplyOffer.revision
-    after(1, acceptPageReply)
-  action acceptPageReply
-    if pageReplyOffer.chat == chatKey and pageReplyOffer.chat == activeThreadKey and pageReplyOffer.scope == pageReplyScope and draftRestored and not pending(sent)
-      replyId = ""
-      draftQuotes = []
-      replyPageId = pageReplyOffer.pageId
-      replyPageTitle = pageReplyOffer.title
-      draft = draft.trim() == "" ? pageReplyOffer.text : `${draft}\n\n${pageReplyOffer.text}`
+  task composerOfferReady when composerOffer.chat == chatKey and composerOffer.chat == activeThreadKey and composerOffer.scope == accountSpaceScope and draftRestored and not pending(sent) key=composerOffer.revision
+    after(1, acceptComposerOffer)
+  action acceptComposerOffer
+    if composerOffer.chat == chatKey and composerOffer.chat == activeThreadKey and composerOffer.scope == accountSpaceScope and draftRestored and not pending(sent)
+      if composerOffer.pageId != ""
+        replyId = ""
+        draftQuotes = []
+        replyPageId = composerOffer.pageId
+        replyPageTitle = composerOffer.title
+      draft = draft.trim() == "" ? composerOffer.text : `${draft}\n\n${composerOffer.text}`
       changeDraft()
-      takePageReply(pageReplyOffer.revision)
+      takeComposerOffer(composerOffer.revision)
       focus("composer")
   action composerKey(k: string, e: KeyboardEvent)
     if k == "Enter" and not e.isComposing and not e.shiftKey and not e.altKey and (e.ctrlKey or e.metaKey or (sendWithEnter and not mentioning))

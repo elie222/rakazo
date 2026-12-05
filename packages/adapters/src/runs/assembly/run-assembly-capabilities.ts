@@ -212,7 +212,7 @@ export async function startTurnModel(
       adminSettings: settings,
       thinkingLevel: selected.thinkingLevel,
     },
-    pinnedComputerModels?.main,
+    pinnedComputerModels,
     backups,
     registerRunSecrets,
   );

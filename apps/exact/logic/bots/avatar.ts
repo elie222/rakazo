@@ -25,6 +25,7 @@ import {
 } from "@rakazo/core/avatar-art";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { reply, rpc } from "../api/client.ts";
+import { avatarRequest } from "./avatar-request.prompt.ts";
 
 type BotAvatar = Result<"newBotLook">["avatar"];
 
@@ -103,7 +104,7 @@ function avatarValue(color: string, shape: number): string {
 
 export const avatarSources: Pick<
   Sources,
-  "botAppearanceChoices" | "botAppearancePreview" | "saveBotAppearance"
+  "botAppearanceChoices" | "botAppearancePreview" | "botAvatarRequest" | "saveBotAppearance"
 > = {
   botAppearanceChoices: ([id, value, avatarSet]) => {
     const selected = botAvatar(id, value, avatarSet);
@@ -131,6 +132,12 @@ export const avatarSources: Pick<
       })),
     ],
   }),
+  botAvatarRequest: async ([spaceId], store) => {
+    const { available } = await rpc(store, "botAvatars/generation", undefined, {
+      space: spaceId || undefined,
+    });
+    return available ? avatarRequest : "";
+  },
   saveBotAppearance: (
     [id, spaceId, expectedColor, expectedSet, color, shape, changedSet, followDefault, photo],
     store,
