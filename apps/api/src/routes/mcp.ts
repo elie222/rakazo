@@ -197,17 +197,26 @@ export function mcpRoutes(ctx: RouterContext) {
   /** Saves a server's settings and, when given, which bots can use it, in one transaction. */
   async function updateMcpServer(
     actor: Actor,
-    input: { id: string; config: McpServerConfigInput } | { id: string; secret: string },
+    input:
+      | { id: string; config: McpServerConfigInput; expectedRevision?: number }
+      | { id: string; secret: string },
     access?: { allBots: boolean; botIds: string[] },
   ) {
     const viewer = await mcpViewer(deps.prisma, actor);
     const managed = personalOrManagedOrganizationItemIn(actor, viewer.managedOrganizationId);
+    const expectedRevision = "config" in input ? input.expectedRevision : undefined;
     for (let attempt = 0; attempt < 5; attempt++) {
       const { existing, existingSecret } = await deps.prisma.$transaction(async (tx) => {
         const existing = await tx.mcpServer.findFirst({
           where: { id: input.id, ...managed },
         });
         if (!existing) throw new IsolationError();
+        if (expectedRevision !== undefined && existing.revision !== expectedRevision) {
+          throw new ClientError(
+            "CONFLICT",
+            "This server changed. Reopen it to edit credential files.",
+          );
+        }
         const existingSecret = existing.secretId
           ? await tx.secret.findFirst({
               where: {
