@@ -225,19 +225,11 @@ export function selectConfiguredModel(input: {
     (Boolean(main.credentialId || main.creditOfferingId || main.organizationConnectionId) ||
       runnable(main.provider, main.credential, main.modelId));
   const fallback = deploymentModelRole("main", input.defaults).primary;
-  const selected: {
-    provider: string | undefined;
-    id: string | null;
-    credential: ModelCredential;
-    connectionId?: string;
-  } = useOverride
+  const selected = useOverride
     ? {
         provider: bot!.modelProvider!,
         id: usableModelId(bot!.modelId),
         credential: overrideCredential,
-        ...(overrideCredential && bot!.modelCredentialId === overrideCredential.id
-          ? { connectionId: overrideCredential.id }
-          : {}),
       }
     : useMain
       ? {
@@ -259,6 +251,9 @@ export function selectConfiguredModel(input: {
       : null;
   return {
     ...selected,
+    ...(useOverride && overrideCredential && overrideCredential.id === bot?.modelCredentialId
+      ? { fixedPersonalConnection: true }
+      : {}),
     // Preserve bot thinking for the main model; drop it for an unavailable override.
     thinkingLevel:
       hasOverride && !useOverride

@@ -140,6 +140,7 @@ export async function startTurnModel(
         thinkingLevel: pinnedComputerModels.main.thinkingLevel,
         credential: null,
         connectionId: pinnedComputerModels.main.connectionId,
+        fixedPersonalConnection: false,
       }
     : selectConfiguredModel({
         override: modelChoice,
@@ -196,14 +197,8 @@ export async function startTurnModel(
     defaults,
     scripted,
     registerRunSecrets,
-    Boolean(
-      (!pinnedComputerModels &&
-        modelChoice.modelCredentialId &&
-        selected.connectionId === modelChoice.modelCredentialId) ||
-        (pinnedComputerModels?.main.connectionId ?? selected.connectionId)?.startsWith(
-          ORGANIZATION_MODEL_CONNECTION_PREFIX,
-        ),
-    ),
+    selected.fixedPersonalConnection ||
+      selected.connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX),
   );
   const started = await startRunModel(
     deps,
@@ -213,6 +208,7 @@ export async function startTurnModel(
       id: selectedModelId,
       credential: selected.credential,
       connectionId: selected.connectionId,
+      fixedPersonalConnection: selected.fixedPersonalConnection,
       adminSettings: settings,
       thinkingLevel: selected.thinkingLevel,
     },

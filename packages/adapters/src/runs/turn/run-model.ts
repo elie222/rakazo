@@ -376,13 +376,14 @@ async function resolveModelKeyMaterial(
   registerSecrets?: (values: string[]) => void,
   {
     requireStoredSecret = false,
-    connectionId,
+    fixedPersonalConnection = false,
     operatorFunded = false,
     adminSettings,
   }: {
     requireStoredSecret?: boolean;
     creditOfferingId?: string;
     connectionId?: string;
+    fixedPersonalConnection?: boolean;
     operatorFunded?: boolean;
     /** The same settings snapshot used to choose the deployment fallback. */
     adminSettings?: SavedDeploymentModel | null;
@@ -429,7 +430,7 @@ async function resolveModelKeyMaterial(
         where: { id: credential.secretId, userId, spaceId: null },
       });
       if (!row) {
-        if (requireStoredSecret && connectionId === credential.id)
+        if (fixedPersonalConnection)
           throw new UnavailableModelForAuthError("Connect that model provider again.");
         if (modelCreditOfferings() || (await modelCreditBillingEnabled(deps)))
           throw new ModelConnectionGoneError("Connect that model provider again.");
@@ -795,6 +796,7 @@ export async function resolveRunModel(
     {
       adminSettings: settings,
       connectionId: selected.connectionId,
+      fixedPersonalConnection: selected.fixedPersonalConnection,
       creditOfferingId: creditOfferingFromConnectionId(selected.connectionId),
       requireStoredSecret: Boolean(
         selected.connectionId && !creditOfferingFromConnectionId(selected.connectionId),

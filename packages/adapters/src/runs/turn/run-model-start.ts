@@ -97,6 +97,7 @@ export async function startRunModel(
     credential: Awaited<ReturnType<typeof resolveConnectedModelKey>>["credential"];
     thinkingLevel: AgentRunRequest["model"]["thinkingLevel"];
     connectionId?: string;
+    fixedPersonalConnection?: boolean;
     adminSettings?: SavedDeploymentModel | null;
   },
   pinned: Awaited<ReturnType<typeof restoreComputerModels>>["main"] | undefined,
@@ -145,6 +146,7 @@ export async function startRunModel(
               {
                 adminSettings: selected.adminSettings,
                 connectionId: selected.connectionId,
+                fixedPersonalConnection: selected.fixedPersonalConnection,
                 creditOfferingId: creditOfferingFromConnectionId(selected.connectionId),
                 requireStoredSecret: Boolean(
                   selected.connectionId && !creditOfferingFromConnectionId(selected.connectionId),

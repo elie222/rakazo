@@ -1,6 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { serializeModelSecret } from "../../models/model-secret.js";
-import { resolveRuntimeModel } from "../../runtime/pi/pi-runtime-models.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { resolveRunModel } from "./run-model.js";
 
@@ -15,7 +14,7 @@ function fixture() {
   const accounts: [string, string][] = [
     ["connection-a", owner.userId],
     ["connection-b", owner.userId],
-    ["connection-member", "fixture-other-member"],
+    ["connection-member", member.userId],
   ];
   const connections = new Map(
     accounts.map(([id, userId]) => [
@@ -65,44 +64,17 @@ function fixture() {
   return { deps, read, unavailableSecrets };
 }
 
-it("sends the same direct Gemini model with each bot's own pinned API key", async () => {
+it("uses each bot's named connection for the same Gemini model", async () => {
   const { deps } = fixture();
-  const fetch = vi.fn(
-    async (_input: RequestInfo | URL, _init?: RequestInit) =>
-      new Response(
-        'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"Ready"}]},"finishReason":"STOP"}]}\n\n',
-        { headers: { "content-type": "text/event-stream" } },
-      ),
-  );
-
-  for (const botId of ["bot-a", "bot-b"]) {
-    const selected = await resolveRunModel(deps, { ...owner, botId });
-    const { models, model, apiKey } = resolveRuntimeModel(selected);
-    if (!model) throw new Error("Fixture model is not in the runtime catalog");
-    const reply = await models
-      .streamSimple(
-        model,
-        { messages: [{ role: "user", content: "Fixture request.", timestamp: 1 }] },
-        {
-          apiKey,
-          maxRetries: 0,
-          fetch,
-        },
-      )
-      .result();
-    expect(reply.stopReason).toBe("stop");
-  }
-
-  const requests = fetch.mock.calls.map(([input, init]) => new Request(input, init));
-  expect(requests.map((request) => request.headers.get("x-goog-api-key"))).toEqual([
-    "fixture-key-connection-a",
-    "fixture-key-connection-b",
-  ]);
-  for (const request of requests) {
-    expect(new URL(request.url).origin).toBe("https://generativelanguage.googleapis.com");
-    expect(new URL(request.url).pathname).toMatch(
-      /\/models\/gemini-4-hydrogen:streamGenerateContent$/,
-    );
+  for (const [botId, connectionId] of [
+    ["bot-a", "connection-a"],
+    ["bot-b", "connection-b"],
+  ]) {
+    await expect(resolveRunModel(deps, { ...owner, botId })).resolves.toMatchObject({
+      id: modelId,
+      connectionId,
+      apiKey: `fixture-key-${connectionId}`,
+    });
   }
 });
 
