@@ -1,3 +1,4 @@
+import { safeOrganizationSignInProblem } from "@rakazo/contracts/organization-vault-problems";
 import type { Sources } from "../../app.contract.d.ts";
 import { ApiError, Refusal, reply, rpc } from "../api/client.ts";
 import { organizationRequest } from "./scope.ts";
@@ -37,12 +38,12 @@ export const organizationVaultSources: Pick<
     });
     return { ...result, scope, loginId };
   },
-  saveSharedLoginAccess: async ([scope, loginId, botIds], store) => {
+  saveSharedLoginAccess: async ([scope, loginId, botIds, expectedBotIds], store) => {
     const result = await reply(async () => {
       await rpc(
         store,
         "organizations/vault/setAgents",
-        { loginId, botIds },
+        { loginId, botIds, expectedBotIds },
         organizationRequest(store, scope),
       );
     });
@@ -59,7 +60,12 @@ export const organizationVaultSources: Pick<
           { ...request, timeout: SIGN_IN_TIMEOUT_MS },
         );
       } catch (error) {
-        if (error instanceof ApiError) throw new Refusal("Could not save the protected session.");
+        if (error instanceof ApiError && error.code !== "UNREACHABLE") {
+          if (error.status === 401) throw new Refusal("Sign in again before saving the session.");
+          if (error.status === 403)
+            throw new Refusal("You no longer have access to this shared login.");
+          throw new Refusal(safeOrganizationSignInProblem(error.message));
+        }
         throw error;
       }
     });

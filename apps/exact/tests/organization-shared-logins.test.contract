@@ -50,7 +50,7 @@ test "Protected sign-in clears credentials after a refused save"
   tap "shared-login-save"
   clock data
   clock settle
-  expect text "shared-login-save-error" == "Could not save the protected session."
+  expect text "shared-login-save-error" == "The protected sign-in could not finish"
   expect text "shared-login-user" == ""
   expect text "shared-login-password" == ""
 

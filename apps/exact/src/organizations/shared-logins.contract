@@ -1,4 +1,4 @@
-use Session from "../shapes.contract"
+use Page, Session from "../shapes.contract"
 use OrganizationScope, sameOrganizationScope from "./shapes.contract"
 use FormInput from "../models/connection.contract"
 use LinkRow from "../models/models.contract"
@@ -52,6 +52,7 @@ component SharedLoginsPane
   state name = ""
   state origin = ""
   state allowed: string[] = []
+  state expectedAgents: string[] = []
   derive current = settings.loaded and current(settings) and sameOrganizationScope(settings.scope, scope)
   derive active = sameOrganizationScope(editingScope, scope) ? targetId : ""
   derive canEdit = sameOrganizationScope(editingScope, scope) and (settings.signInAvailable or (mode != "add" and mode != "sign-in"))
@@ -75,6 +76,7 @@ component SharedLoginsPane
       name = ""
       origin = ""
       allowed = selected.botIds
+      expectedAgents = selected.botIds
       changed = none
   action editName(value: string)
     name = value
@@ -91,7 +93,7 @@ component SharedLoginsPane
       send changed = createSharedLogin(scope, name, origin)
   action saveAccess
     if current and not busy and editing == "access" and selected.id != ""
-      send changed = saveSharedLoginAccess(scope, selected.id, allowed)
+      send changed = saveSharedLoginAccess(scope, selected.id, allowed, expectedAgents)
   action signIn(draft: ProtectedLoginDraft)
     if current and not busy and editing == "sign-in" and settings.signInAvailable and selected.id != ""
       send changed = signInSharedLogin(scope, selected.id, draft)
@@ -215,24 +217,42 @@ component ProtectedLoginForm
     column gap=12
       SettingsSection(title="Sign in")
         SettingsRow(label="Sign-in page", first=true)
-          FormInput(value=pageAddress, label="Sign-in page", kind="url", placeholder="", disabled=busy,
+          ProtectedLoginInput(value=pageAddress, label="Sign-in page", kind="url", placeholder="", disabled=busy,
             edit=editUrl, submit=submit, testId="shared-login-page")
         SettingsRow(label="Username field label", first=false)
-          FormInput(value=usernameLabel, label="Username field label", kind="text", placeholder="", disabled=busy,
+          ProtectedLoginInput(value=usernameLabel, label="Username field label", kind="text", placeholder="", disabled=busy,
             edit=editUserLabel, submit=submit, testId="shared-login-user-label")
         SettingsRow(label="Username", first=false)
-          FormInput(value=username, label="Username", kind="text", placeholder="", disabled=busy,
+          ProtectedLoginInput(value=username, label="Username", kind="text", placeholder="", disabled=busy,
             edit=editUser, submit=submit, testId="shared-login-user")
         SettingsRow(label="Password field label", first=false)
-          FormInput(value=passwordLabel, label="Password field label", kind="text", placeholder="", disabled=busy,
+          ProtectedLoginInput(value=passwordLabel, label="Password field label", kind="text", placeholder="", disabled=busy,
             edit=editPasswordLabel, submit=submit, testId="shared-login-password-label")
         SettingsRow(label="Password", first=false)
-          FormInput(value=password, label="Password", kind="password", placeholder="", disabled=busy,
+          ProtectedLoginInput(value=password, label="Password", kind="password", placeholder="", disabled=busy,
             edit=editPassword, submit=submit, testId="shared-login-password")
         SettingsRow(label="Sign-in button label", first=false)
-          FormInput(value=submitLabel, label="Sign-in button label", kind="text", placeholder="", disabled=busy,
+          ProtectedLoginInput(value=submitLabel, label="Sign-in button label", kind="text", placeholder="", disabled=busy,
             edit=editSubmitLabel, submit=submit, testId="shared-login-submit-label")
         SettingsRow(label="Heading after sign-in", first=false)
-          FormInput(value=successHeading, label="Heading after sign-in", kind="text", placeholder="", disabled=busy,
+          ProtectedLoginInput(value=successHeading, label="Heading after sign-in", kind="text", placeholder="", disabled=busy,
             edit=editSuccessHeading, submit=submit, testId="shared-login-success-heading")
       LoginFormActions(label="Save session", destructive=false, busy=busy, ready=ready, save=submit, cancel=cancel)
+
+component ProtectedLoginInput
+  props
+    value: string
+    label: string
+    kind: string
+    placeholder: string
+    disabled: bool
+    edit: action
+    submit: action
+    testId: string
+  resource page = exactPage() as shape Page
+  view
+    input type=kind value=value input=edit submit=submit aria-label=label placeholder=placeholder disabled=disabled
+      autocapitalize="none" autocorrect="off" spellcheck=false autocomplete=(page.platform == "web" ? "new-password" : "off")
+      data-op-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other" flex=1 min-width=0 max-width="20rem"
+      height="control.default" padding="0 10px" box-sizing="border-box" border="1px solid input"
+      border-radius="radius.control" background-color="background" color="foreground" testId=testId
