@@ -71,12 +71,13 @@ export default function MessagingSettings() {
   const installations = (loaded && installationsRead.data) || {
     available: false,
     installations: [],
+    installBots: [],
   };
+  // A new workspace answers as one of the member's own bots in this Space.
+  const installBots = installations.installBots;
   const channels = (loaded && channelsRead.data) || [];
   const connections = (loaded && connectionsRead.data) || [];
   const rooms = (loaded && spacesRead.data?.current.externalConversations) || [];
-  /** The bots a workspace in this Space can move to. */
-  const workspaceBots = (botId: string) => (bots.some((bot) => bot.id === botId) ? bots : []);
   const readFailure = reads.find((read) => read.error)?.error;
   const loadError = readFailure ? errorText(readFailure) : null;
   const reload = () => {
@@ -323,7 +324,7 @@ export default function MessagingSettings() {
   const installPicker = (child: ReactElement<ViewProps>) => (
     <MenuPickerMenu
       label={t`Bot`}
-      choices={bots.map((bot) => ({ key: bot.id, label: bot.name }))}
+      choices={installBots.map((bot) => ({ key: bot.id, label: bot.name }))}
       value=""
       disabled={busy || issuingLink}
       onChange={(botId) => installSlack(botId)}
@@ -471,12 +472,12 @@ export default function MessagingSettings() {
                 ...(status?.providers.includes(installation.provider)
                   ? [{ id: "link-dms", title: t`Link DMs` }]
                   : []),
-                ...(workspaceBots(installation.botId).length > 1
+                ...(installation.bots.some((bot) => bot.id !== installation.botId)
                   ? [
                       {
                         id: "change",
                         title: t`Change bot`,
-                        subactions: workspaceBots(installation.botId).map((bot) => ({
+                        subactions: installation.bots.map((bot) => ({
                           id: `bot:${bot.id}`,
                           title: bot.name,
                           state: bot.id === installation.botId ? ("on" as const) : undefined,
@@ -514,7 +515,7 @@ export default function MessagingSettings() {
             key="slack"
             title={messagingProviderName("slack")}
             trailing={
-              bots.length > 1 ? (
+              installBots.length > 1 ? (
                 installPicker(
                   <View
                     accessible
@@ -536,7 +537,7 @@ export default function MessagingSettings() {
                   fill={false}
                   variant="text"
                   disabled={busy || issuingLink}
-                  onPress={() => installSlack(bots[0]?.id)}
+                  onPress={() => installSlack(installBots[0]?.id)}
                 />
               )
             }
@@ -551,7 +552,7 @@ export default function MessagingSettings() {
         ) : null}
         {memberLink ? linkCode("member") : null}
         {slackInstall && slackInstallations.length ? (
-          bots.length > 1 ? (
+          installBots.length > 1 ? (
             installPicker(
               <SettingsRow
                 key="add-workspace"
@@ -565,7 +566,7 @@ export default function MessagingSettings() {
               key="add-workspace"
               accessibilityRole="button"
               disabled={busy || issuingLink}
-              onPress={() => installSlack(bots[0]?.id)}
+              onPress={() => installSlack(installBots[0]?.id)}
               title={t`Add workspace`}
             />
           )

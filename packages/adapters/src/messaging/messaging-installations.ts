@@ -6,7 +6,11 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { MessagingInstallRefusedError } from "@rakazo/adapter-kit";
-import type { Actor, MessagingInstallationSummary } from "@rakazo/contracts";
+import type {
+  Actor,
+  MessagingInstallationBot,
+  MessagingInstallationSummary,
+} from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError, isUniqueViolation, runAsSystem } from "@rakazo/db";
 import { credentialDigest } from "../secrets/credential-digest.js";
@@ -192,9 +196,13 @@ export class MessagingInstallations implements MessagingInstallationStore {
   }
 
   /** A user's workspaces from every space they belong to: the connection is theirs, not the space's. */
-  async list(actor: Actor): Promise<MessagingInstallationSummary[]> {
-    const rows = await runAsSystem("list a user's messaging workspaces", () =>
-      this.prisma.messagingInstallation.findMany({
+  /** The user's workspaces, each with the bots it can move to, and their bots here for a new one. */
+  async list(actor: Actor): Promise<{
+    installations: MessagingInstallationSummary[];
+    installBots: MessagingInstallationBot[];
+  }> {
+    return runAsSystem("list a user's messaging workspaces", async () => {
+      const rows = await this.prisma.messagingInstallation.findMany({
         where: {
           provider: this.provider.provider,
           userId: actor.userId,
@@ -204,13 +212,29 @@ export class MessagingInstallations implements MessagingInstallationStore {
           id: true,
           provider: true,
           workspaceName: true,
+          spaceId: true,
           botId: true,
           bot: { select: { name: true } },
         },
         orderBy: { createdAt: "asc" },
-      }),
-    );
-    return rows.map(({ bot, ...row }) => ({ ...row, botName: bot.name }));
+      });
+      const spaceIds = [...new Set([actor.spaceId, ...rows.map((row) => row.spaceId)])];
+      const owned = await this.prisma.bot.findMany({
+        where: { spaceId: { in: spaceIds }, userId: actor.userId, archivedAt: null },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, name: true, spaceId: true },
+      });
+      const botsIn = (spaceId: string) =>
+        owned.filter((bot) => bot.spaceId === spaceId).map(({ id, name }) => ({ id, name }));
+      return {
+        installations: rows.map(({ bot, spaceId, ...row }) => ({
+          ...row,
+          botName: bot.name,
+          bots: botsIn(spaceId),
+        })),
+        installBots: botsIn(actor.spaceId),
+      };
+    });
   }
 
   /** A teammate's workspace in this space accepts the user's DM link; their own rows link directly. */
@@ -334,6 +358,14 @@ export class MessagingInstallations implements MessagingInstallationStore {
   async isActive(id: string): Promise<boolean> {
     return runAsSystem("check messaging workspace membership", async () =>
       Boolean(await this.activeRow({ id })),
+    );
+  }
+
+  /** The bot a connected workspace answers as now, or null once it is removed or unusable. */
+  async activeBotId(id: string): Promise<string | null> {
+    return runAsSystem(
+      "resolve the bot a messaging workspace answers as",
+      async () => (await this.activeRow({ id }))?.botId ?? null,
     );
   }
 

@@ -11,12 +11,17 @@ export const MessagingLinkedIdentitySchema = z.object({
   workspaceSpaceId: Id.optional(),
 });
 
+export const MessagingInstallationBotSchema = z.object({ id: Id, name: z.string() });
+export type MessagingInstallationBot = z.infer<typeof MessagingInstallationBotSchema>;
+
 export const MessagingInstallationSummarySchema = z.object({
   id: Id,
   provider: z.string(),
   workspaceName: z.string(),
   botId: Id,
   botName: z.string().optional(),
+  /** The owner's active bots in the workspace's Space, which it can answer as instead. */
+  bots: z.array(MessagingInstallationBotSchema).default([]),
 });
 export type MessagingInstallationSummary = z.infer<typeof MessagingInstallationSummarySchema>;
 export const MessagingInstallationsStatusSchema = z.object({
@@ -24,6 +29,8 @@ export const MessagingInstallationsStatusSchema = z.object({
   /** A teammate's workspace in this space accepts the user's personal DM link. */
   personalLinkAvailable: z.boolean().optional(),
   installations: z.array(MessagingInstallationSummarySchema),
+  /** The caller's active bots in this Space, which a newly connected workspace can answer as. */
+  installBots: z.array(MessagingInstallationBotSchema).default([]),
 });
 export type MessagingInstallationsStatus = z.infer<typeof MessagingInstallationsStatusSchema>;
 

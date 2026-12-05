@@ -44,7 +44,11 @@ import { useEventListener } from "../../lib/use-event-listener";
 import { ExternalConversationSettings } from "./ExternalConversationSettings";
 
 const LINK_POLL_MS = 3_000;
-const NO_INSTALLATIONS: MessagingInstallationsStatus = { available: false, installations: [] };
+const NO_INSTALLATIONS: MessagingInstallationsStatus = {
+  available: false,
+  installations: [],
+  installBots: [],
+};
 
 function Row({ children, actions }: { children: ReactNode; actions: ReactNode }) {
   return (
@@ -174,8 +178,6 @@ export function MessagingSettingsPanel() {
   const connectionsQuery = useQuery(connectionsOptions);
   const spacesQuery = useQuery(spacesOptions);
   const installationsQuery = useQuery(installationsOptions);
-  // A workspace answers as one of the member's bots in this Space.
-  const spaceBots = useQuery(queries.bots.list.queryOptions()).data ?? [];
   const status = statusQuery.data ?? null;
   const channels = channelsQuery.data ?? [];
   const connections = connectionsQuery.data ?? [];
@@ -189,10 +191,12 @@ export function MessagingSettingsPanel() {
     })),
   );
   const externalConversations = spaces.flatMap((space) => space.externalConversations);
-  /** The bots a workspace can move to: the others in the Space of the bot it answers as. */
-  const workspaceBots = (botId: string) =>
-    spaces.find((space) => space.bots.some((bot) => bot.id === botId))?.bots ?? [];
   const installationStatus = installationsQuery.data ?? NO_INSTALLATIONS;
+  /** Another of the owner's bots can take the workspace, also when the current one is archived. */
+  const canChangeBot = (installation: { botId: string; bots: Array<{ id: string }> }) =>
+    installation.bots.some((bot) => bot.id !== installation.botId);
+  // A new workspace answers as one of the member's own bots in this Space.
+  const spaceBots = installationStatus.installBots;
   // A failed refresh is shown even over cached settings.
   const loadFailed = [
     statusQuery,
@@ -615,8 +619,7 @@ export function MessagingSettingsPanel() {
               }
               control={rowMenu(
                 installation.provider,
-                status?.providers.includes(installation.provider) ||
-                  workspaceBots(installation.botId).length > 1 ? (
+                status?.providers.includes(installation.provider) || canChangeBot(installation) ? (
                   <>
                     {status?.providers.includes(installation.provider) ? (
                       <DropdownMenuItem
@@ -632,13 +635,13 @@ export function MessagingSettingsPanel() {
                         <Trans>Link DMs</Trans>
                       </DropdownMenuItem>
                     ) : null}
-                    {workspaceBots(installation.botId).length > 1 ? (
+                    {canChangeBot(installation) ? (
                       <DropdownMenuSub>
                         <DropdownMenuSubTrigger>
                           <Trans>Change bot</Trans>
                         </DropdownMenuSubTrigger>
                         <DropdownMenuSubContent>
-                          {workspaceBots(installation.botId).map((bot) => (
+                          {installation.bots.map((bot) => (
                             <DropdownMenuItem
                               key={bot.id}
                               onClick={() =>

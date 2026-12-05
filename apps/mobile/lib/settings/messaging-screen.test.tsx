@@ -190,7 +190,7 @@ beforeEach(() => {
         },
       ],
     },
-    "messaging/installations/list": { available: false, installations: [] },
+    "messaging/installations/list": { available: false, installations: [], installBots: [] },
     "messaging/channels/list": [
       {
         id: "cm-invited",
@@ -365,7 +365,11 @@ it("opens a team conversation's room settings", async () => {
 
 it("connects Slack to the only bot with workspace authorization", async () => {
   responses["messaging/status"] = { enabled: true, providers: ["slack"], identities: [] };
-  responses["messaging/installations/list"] = { available: true, installations: [] };
+  responses["messaging/installations/list"] = {
+    available: true,
+    installBots: [{ id: "bot-1", name: "Chief" }],
+    installations: [],
+  };
   responses["messaging/installations/start"] = { url: "https://slack.example.test/authorize" };
   await act(async () => root.render(<MessagingSettings />));
   expect(container.textContent).not.toContain("Chat with your bot");
@@ -398,14 +402,68 @@ it("links DMs to the bot that answers in the workspace", async () => {
   };
   responses["messaging/installations/list"] = {
     available: true,
+    installBots: [{ id: "bot-1", name: "Chief" }],
     installations: [
-      { id: "install-1", provider: "slack", workspaceName: "Example workspace", botId: "bot-2" },
+      {
+        id: "install-1",
+        provider: "slack",
+        workspaceName: "Example workspace",
+        botId: "bot-2",
+        bots: [],
+      },
     ],
   };
   await act(async () => root.render(<MessagingSettings />));
   await press("Slack", "Link DMs");
   expect(rpc).toHaveBeenCalledWith("messaging/link/start", { botId: "bot-2" }, expect.anything());
   expect(container.textContent).toContain("ABCD-2345");
+});
+
+it("connects Slack to the member's own bot when teammates have bots in the Space", async () => {
+  responses["bots/list"] = [
+    { id: "bot-1", name: "Chief" },
+    { id: "bot-2", name: "Team" },
+  ];
+  responses["messaging/status"] = { enabled: true, providers: ["slack"], identities: [] };
+  responses["messaging/installations/list"] = {
+    available: true,
+    installations: [],
+    installBots: [{ id: "bot-2", name: "Team" }],
+  };
+  responses["messaging/installations/start"] = { url: "https://slack.example.test/authorize" };
+  await act(async () => root.render(<MessagingSettings />));
+  await press("Slack", "Connect");
+  expect(rpc).toHaveBeenCalledWith(
+    "messaging/installations/start",
+    { botId: "bot-2" },
+    expect.anything(),
+  );
+});
+
+it("moves a workspace off a bot that is no longer listed in the Space", async () => {
+  responses["messaging/status"] = { enabled: true, providers: ["slack"], identities: [] };
+  responses["messaging/installations/list"] = {
+    available: true,
+    installations: [
+      {
+        id: "install-1",
+        provider: "slack",
+        workspaceName: "Workspace",
+        botId: "bot-archived",
+        botName: "Retired",
+        bots: [{ id: "bot-2", name: "Team" }],
+      },
+    ],
+    installBots: [],
+  };
+  responses["messaging/installations/setBot"] = { ok: true };
+  await act(async () => root.render(<MessagingSettings />));
+  await press("Slack", "Team");
+  expect(rpc).toHaveBeenCalledWith(
+    "messaging/installations/setBot",
+    { id: "install-1", botId: "bot-2" },
+    expect.anything(),
+  );
 });
 
 it("says which app holds a bot that can't be picked", async () => {
@@ -422,6 +480,7 @@ it("says which app holds a bot that can't be picked", async () => {
   };
   responses["messaging/installations/list"] = {
     available: true,
+    installBots: [{ id: "bot-1", name: "Chief" }],
     installations: [],
     personalLinkAvailable: true,
   };
@@ -435,6 +494,7 @@ it("lets a workspace member link DMs without installing the app again", async ()
   responses["messaging/status"] = { enabled: true, providers: ["slack"], identities: [] };
   responses["messaging/installations/list"] = {
     available: true,
+    installBots: [{ id: "bot-1", name: "Chief" }],
     installations: [],
     personalLinkAvailable: true,
   };
@@ -472,6 +532,7 @@ it("keeps a new DM code visible when Slack is already linked in another workspac
   };
   responses["messaging/installations/list"] = {
     available: true,
+    installBots: [{ id: "bot-1", name: "Chief" }],
     installations: [],
     personalLinkAvailable: true,
   };
@@ -489,6 +550,7 @@ it("lets a member choose which bot their DMs link to in a teammate's workspace",
   responses["messaging/status"] = { enabled: true, providers: ["slack"], identities: [] };
   responses["messaging/installations/list"] = {
     available: true,
+    installBots: [{ id: "bot-1", name: "Chief" }],
     installations: [],
     personalLinkAvailable: true,
   };
@@ -610,8 +672,15 @@ it("shows a workspace's DM code and clears it on blur", async () => {
   };
   responses["messaging/installations/list"] = {
     available: true,
+    installBots: [{ id: "bot-1", name: "Chief" }],
     installations: [
-      { id: "install-1", provider: "slack", workspaceName: "Workspace", botId: "workspace-bot" },
+      {
+        id: "install-1",
+        provider: "slack",
+        workspaceName: "Workspace",
+        botId: "workspace-bot",
+        bots: [],
+      },
     ],
   };
   await act(async () => root.render(<MessagingSettings />));

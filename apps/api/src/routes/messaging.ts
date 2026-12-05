@@ -27,12 +27,17 @@ export function messagingRoutes(ctx: RouterContext) {
       installations: {
         list: authed.messaging.installations.list.handler(async ({ context }) => {
           if (!deps.messagingInstallations)
-            return { available: false, installations: [], personalLinkAvailable: false };
-          const [installations, personalLinkAvailable] = await Promise.all([
+            return {
+              available: false,
+              installations: [],
+              installBots: [],
+              personalLinkAvailable: false,
+            };
+          const [{ installations, installBots }, personalLinkAvailable] = await Promise.all([
             deps.messagingInstallations.list(context.actor),
             deps.messagingInstallations.canLinkPersonalMessages(context.actor),
           ]);
-          return { available: true, installations, personalLinkAvailable };
+          return { available: true, installations, installBots, personalLinkAvailable };
         }),
         start: authed.messaging.installations.start.handler(async ({ context, input }) => {
           if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
