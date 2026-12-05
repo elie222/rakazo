@@ -15,6 +15,7 @@ import { byteLength, truncateUtf8 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { warnMemoryAccountRefused } from "../../../memory/memory-failures.js";
 import { memoryConnectionIdentity } from "../../../memory/memory-provider-descriptor.js";
+import { parseRecallBanks } from "../../../memory/recall-banks.js";
 import {
   assertLocalServiceBaseUrlSync,
   LocalServiceHost,
@@ -42,6 +43,8 @@ import {
   retainHindsight,
 } from "./hindsight-client.js";
 
+export { parseRecallBanks };
+
 export const HINDSIGHT_PROVIDER_ID = "hindsight";
 
 const MAX_CONTENT_BYTES = 32_768;
@@ -49,10 +52,6 @@ const MAX_CONTENT_BYTES = 32_768;
 const MAX_QUERY_CHARS = 800;
 /** Most tokens of recalled memory asked for. */
 const RECALL_MAX_TOKENS = 4_096;
-const MAX_RECALL_BANKS = 10;
-const RECALL_BANK = /^[^\s/?#%\\,]{1,256}$/;
-// Space IDs include legacy identifiers, so the whole generated namespace is reserved.
-const RESERVED_BANK = /^rakazo-/i;
 /** A failing extra bank is skipped this long; used only for recall. */
 const EXTRA_BANK_COOLDOWN_MS = 5 * 60_000;
 /** An extra bank still silent after this much of the recall timeout counts as failing. */
@@ -142,29 +141,6 @@ interface HindsightOptions {
   recallFacts: boolean;
   /** Asks the server to drop results the reranker scores under MIN_RERANKER_SCORE. */
   skipUnrelated: boolean;
-}
-
-export function parseRecallBanks(value: string | undefined): string[] {
-  const banks = [
-    ...new Set(
-      (value ?? "")
-        .split(",")
-        .map((bank) => bank.trim())
-        .filter(Boolean),
-    ),
-  ];
-  if (banks.some((bank) => !RECALL_BANK.test(bank))) {
-    throw new Error("recallBanks may not contain spaces, /, ?, #, % or \\");
-  }
-  if (banks.some((bank) => bank === "." || bank === "..")) {
-    throw new Error("recallBanks may not include . or ..");
-  }
-  // Rakazo's own banks are recalled automatically; another Space's must never be named.
-  if (banks.some((bank) => RESERVED_BANK.test(bank))) {
-    throw new Error("Bank names starting with rakazo- are reserved.");
-  }
-  if (banks.length > MAX_RECALL_BANKS) throw new Error("recallBanks may list at most 10 banks");
-  return banks;
 }
 
 function parseHindsightConnection(
