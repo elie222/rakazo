@@ -120,3 +120,51 @@ test "Switching to yearly shows the rate and waits for confirmation"
   clock data
   clock settle
   expect text "billing-price" == "$120.00 / year"
+
+test "An own-key upgrade shows the immediate charge and switches tiers after confirmation"
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"byok","state":"active","access":true,"canManage":true,"hasCustomer":true,"canChangeByokPlan":true,"byokTier":"standard","byokPriceCents":1200,"byokInterval":"month","byokTiers":[{"tier":"standard","name":"Standard","monthlyPriceCents":1200,"annualPriceCents":null,"computerSize":"standard","computerHours":5},{"tier":"pro","name":"Pro","monthlyPriceCents":3000,"annualPriceCents":null,"computerSize":"standard","computerHours":10}]}}
+  answer fetch "https://rakazo.test/rpc/billing/changeTier" with 200 {"json":{"access":true,"state":"active"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/billing"
+  clock data
+  clock settle
+  tap "billing-change-plan"
+  tap "billing-plan-pro"
+  expect text "billing-plan-change-terms" == "Your plan becomes $30.00 / month. Your card is charged the prorated difference today."
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"byok","state":"active","access":true,"canManage":true,"hasCustomer":true,"byokTier":"pro","byokPriceCents":3000,"byokInterval":"month"}}
+  tap "billing-confirm-plan-change"
+  clock data
+  clock settle
+  expect text "billing-price" == "$30.00 / month"
+
+test "An own-key downgrade describes the credit on the next invoice"
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"byok","state":"active","access":true,"canManage":true,"hasCustomer":true,"canChangeByokPlan":true,"byokTier":"pro","byokPriceCents":3000,"byokInterval":"month","byokTiers":[{"tier":"standard","name":"Standard","monthlyPriceCents":1200,"annualPriceCents":null,"computerSize":"standard","computerHours":5},{"tier":"pro","name":"Pro","monthlyPriceCents":3000,"annualPriceCents":null,"computerSize":"standard","computerHours":10}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/billing"
+  clock data
+  clock settle
+  tap "billing-change-plan"
+  tap "billing-plan-standard"
+  expect text "billing-plan-change-terms" == "Your plan becomes $12.00 / month. The unused difference is credited to your next invoice."
+
+test "A yearly switch during the trial quotes payment at the trial end"
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"byok","state":"trialing","access":true,"canManage":true,"hasCustomer":true,"canChangeByokPlan":true,"byokTier":"standard","byokPriceCents":1200,"byokAnnualPriceCents":12000,"byokInterval":"month"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/billing"
+  clock data
+  clock settle
+  tap "billing-change-plan"
+  tap "billing-plan-yearly"
+  expect text "billing-plan-change-terms" == "Your plan becomes $120.00 / year when your trial ends."
