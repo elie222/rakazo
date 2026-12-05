@@ -8,6 +8,7 @@ import type {
 } from "@rakazo/contracts";
 import { providerDisplayName } from "@rakazo/contracts/model-backups";
 import {
+  MAX_ENABLED_MODEL_IDS,
   MODEL_API_PROTOCOLS,
   ModelApiProtocolSchema,
   modelRoutingForm,
@@ -31,7 +32,11 @@ import {
 } from "@rakazo/core/model-connection-form";
 import { waitForModelOAuthCompletion } from "@rakazo/core/model-oauth";
 import { compatibleModelDiscovery } from "@rakazo/core/model-probe";
-import { clampCatalogThinkingLevel, savedCompatibleModelIds } from "@rakazo/core/model-providers";
+import {
+  clampCatalogThinkingLevel,
+  compatibleModelRows,
+  savedCompatibleModelIds,
+} from "@rakazo/core/model-providers";
 import { isFirstModelConnection } from "@rakazo/core/model-role-settings";
 import { connectionModels } from "@rakazo/core/model-settings-form";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
@@ -59,6 +64,8 @@ const NO_FORM: Form = {
   acceptsKey: false,
   hasKey: false,
   headerNames: [],
+  enabledModelIds: [],
+  enabledModelLimit: MAX_ENABLED_MODEL_IDS,
   signIn: false,
   signInLabel: "",
   setupLabel: "",
@@ -209,6 +216,7 @@ export const connectionSources: Pick<
   Sources,
   | "modelConnection"
   | "modelEndpointPolicy"
+  | "compatibleModels"
   | "validateModelHeaders"
   | "probeModels"
   | "connectModel"
@@ -258,6 +266,8 @@ export const connectionSources: Pick<
       acceptsKey,
       hasKey: credential?.hasKey === true,
       headerNames: credential?.headerNames ?? [],
+      enabledModelIds: fields.enabledModelIds,
+      enabledModelLimit: MAX_ENABLED_MODEL_IDS,
       signIn: !compatible && offersSignIn && (!signedIn || credential?.reconnectRequired === true),
       signInLabel: signedIn
         ? "Sign in again"
@@ -299,10 +309,17 @@ export const connectionSources: Pick<
     };
   },
 
-  modelEndpointPolicy: ([baseUrl, savedBaseUrl, hasKey, presets]) => ({
-    preset: presets.some((url) => savedCompatibleEndpointMatches(baseUrl, url)),
-    savedKey: hasKey && savedCompatibleEndpointMatches(baseUrl, savedBaseUrl),
-  }),
+  modelEndpointPolicy: ([baseUrl, savedBaseUrl, hasKey, presets]) => {
+    const savedAddress = savedCompatibleEndpointMatches(baseUrl, savedBaseUrl);
+    return {
+      preset: presets.some((url) => savedCompatibleEndpointMatches(baseUrl, url)),
+      savedKey: hasKey && savedAddress,
+      savedAddress,
+    };
+  },
+
+  compatibleModels: ([saved, enabled, discovered, defaultId]) =>
+    compatibleModelRows(saved, enabled, discovered).filter((modelId) => modelId !== defaultId),
 
   validateModelHeaders: ([headerRows, revision]) => {
     if (headerRows.some(({ name, value }) => !name.trim() || !value))
@@ -394,6 +411,8 @@ export const connectionSources: Pick<
       protocol,
       replaceHeaders,
       rows,
+      editedEnabledModels,
+      enabledModelIds,
     ],
     store,
   ) => {
@@ -436,7 +455,11 @@ export const connectionSources: Pick<
           gatewayId,
           ...(fields.projectId !== undefined ? { projectId, region } : {}),
           ...(fields.zeroDataRetention !== undefined ? { zeroDataRetention: retention } : {}),
-          enabledModelIds: compatible ? savedCompatibleModelIds(credential, baseUrl) : [],
+          enabledModelIds: compatible
+            ? editedEnabledModels
+              ? enabledModelIds
+              : savedCompatibleModelIds(credential, baseUrl)
+            : [],
           headerRows,
         },
         selected,
