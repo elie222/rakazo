@@ -26,6 +26,7 @@ component BotAppearance
     spaceId: string
     savedValue: string
     savedAvatar: BotAvatar
+    refreshing: bool
     changed: action
   state editing = false
   state initialValue = ""
@@ -34,7 +35,7 @@ component BotAppearance
   resource options = botAppearanceChoices(botId, savedValue) as shape AppearanceChoices else empty()
   resource preview = botAppearancePreview(botId, color, shapeIndex) as shape BotAvatar else empty()
   mutation saved as shape Reply then afterSave
-  derive busy = pending(saved)
+  derive busy = pending(saved) or refreshing
   derive open = editing and initialValue == savedValue
   derive dirty = color != options.color or shapeIndex != options.shape
   derive problem = match saved { case some(outcome) => outcome.error, case none => "" }

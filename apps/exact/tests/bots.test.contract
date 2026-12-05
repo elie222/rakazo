@@ -35,11 +35,14 @@ test "A bot can save an avatar color and shape"
   tap "bot-appearance-color-violet"
   tap "bot-appearance-shape-1"
   answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json":{"id":"b1"}}
-  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","color":"#A97EFE::shape_1"}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","color":"#A97EFE::shape_1"}} after 2000
   tap "bot-appearance-save"
   clock data
-  clock settle
   expect tree missing "bot-appearance-save"
+  expect disabled "bot-appearance-open"
+  clock +2000
+  clock data
+  clock settle
   tap "bot-appearance-open"
   expect disabled "bot-appearance-save"
 
