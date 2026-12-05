@@ -41,6 +41,8 @@ x-app-environment: &app-environment # Runtime
   OBJECT_STORAGE_CLIENT_ID:
   OBJECT_STORAGE_CERTIFICATE:
   OBJECT_STORAGE_FEDERATED_TOKEN_FILE:
+  # local keeps computer homes on this server even with object storage set.
+  HOME_STORAGE:
   WAKEUP_DRIVER: graphile
   AGENT_RUNTIME: pi
   API_URL: ${API_URL:-http://127.0.0.1:5173}

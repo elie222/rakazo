@@ -593,6 +593,28 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     });
   }
 
+  /**
+   * Makes the local copy of every stored home current, for moving homes back to local disk.
+   * A running computer's live copy is newer than any save, so it is kept.
+   */
+  async localize(
+    homeKey: string,
+    { dryRun = false } = {},
+  ): Promise<"downloaded" | "would-download" | "current"> {
+    const stored = await this.records.load(homeKey);
+    if (!stored?.revision) return "current";
+    const local = await this.localRevision(homeKey);
+    if (
+      local &&
+      (await this.hasCache(homeKey)) &&
+      (local === stored.revision || local.startsWith("{"))
+    )
+      return "current";
+    if (dryRun) return "would-download";
+    await this.hydrate(homeKey, { keepLiveCache: true });
+    return "downloaded";
+  }
+
   private async verify(stored: StoredHome, revision: string, expected: string) {
     const digest = createHash("sha256");
     await checkHomeArchive(tap(this.download(stored, revision), digest), this.limits);
@@ -788,8 +810,19 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
 }
 
 /**
- * The home store for this deployment: object storage when `OBJECT_STORAGE_BUCKET` is set,
- * otherwise homes stay on local disk under `DATA_DIR`, exactly as before.
+ * Where homes live: `HOME_STORAGE=local` keeps them under `DATA_DIR` even when object storage is
+ * configured for files; `object` (the default) stores them in object storage when it is set.
+ */
+export function homeStorageMode(env: NodeJS.ProcessEnv = process.env): "local" | "object" {
+  const mode = env.HOME_STORAGE?.trim().toLowerCase() || "object";
+  if (mode !== "local" && mode !== "object")
+    throw new Error('HOME_STORAGE must be "local" or "object"');
+  return mode;
+}
+
+/**
+ * The home store for this deployment: object storage when `OBJECT_STORAGE_BUCKET` is set and
+ * `HOME_STORAGE` is not `local`, otherwise homes stay on local disk under `DATA_DIR`.
  */
 export function createAgentHomeStore(
   dataDir: string,
@@ -798,7 +831,7 @@ export function createAgentHomeStore(
   /** Read once at startup; defaults to the environment's `WORKSPACE_SAVE_MAX_GB`. */
   saveLimits: WorkspaceExportLimits = workspaceSaveLimits(env),
 ): LocalAgentHomeStore {
-  const storage = createObjectStorage(env);
+  const storage = homeStorageMode(env) === "local" ? undefined : createObjectStorage(env);
   if (!storage) return new LocalAgentHomeStore(dataDir, saveLimits);
   const ring = contentEncryptionOf(prisma)?.ring;
   if (!ring) throw new Error("Storing homes in object storage needs content encryption keys");

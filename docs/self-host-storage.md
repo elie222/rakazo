@@ -220,6 +220,25 @@ Once a run reports no failures and nothing left to upload, remove the local copi
 computers, stop the API and worker, move `DATA_DIR/homes` and `DATA_DIR/home-revisions` aside,
 start them again and check a few bots' files, then delete the moved directories.
 
+### Keeping homes on local disk
+
+`HOME_STORAGE=local` keeps homes under `DATA_DIR/homes` even when object storage is configured,
+so the bucket holds only files and other uploads. Saving a home is then a local write, which
+matters on a small server where many bots share a large home. The default, `object`, stores
+homes in the bucket whenever it is set. Local homes have no copy off the server, so back up
+`DATA_DIR` yourself.
+
+To move homes that are already in the bucket back to local disk, download them first, then set
+`HOME_STORAGE=local` in `.env` and restart the API and worker:
+
+```sh
+docker compose -f docker-compose.images.yml exec api pnpm --filter @rakazo/api home-storage localize --dry-run
+docker compose -f docker-compose.images.yml exec api pnpm --filter @rakazo/api home-storage localize
+```
+
+It keeps a running computer's live copy, skips homes already current, and can be run again.
+Stored home objects stay in the bucket; delete the `homes/` prefix once the bots' files check out.
+
 ## Shared storage migration
 
 Push notification registrations now live in Postgres, encrypted with `ENCRYPTION_KEY`.

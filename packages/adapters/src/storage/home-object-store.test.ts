@@ -337,6 +337,21 @@ describe("ObjectAgentHomeStore", () => {
     expect(await other.readFile("bot-1", "dir/b.txt", context)).toBe("two");
   });
 
+  it("brings stored homes to local disk for a move back", async () => {
+    const { store, storage, records } = await setup();
+    await store.commit("bot-1", await staged({ "a.txt": "stored" }), context);
+    const localRoot = await mkdtemp(path.join(tmpdir(), "rakazo-localized-homes-"));
+    dirs.push(localRoot);
+    const host = new ObjectAgentHomeStore(localRoot, storage, records);
+
+    expect(await host.localize("bot-1", { dryRun: true })).toBe("would-download");
+    expect(await host.localize("bot-1")).toBe("downloaded");
+    expect(await host.localize("bot-1")).toBe("current");
+    expect(await exported(new LocalAgentHomeStore(localRoot), "bot-1")).toEqual({
+      "a.txt": "stored",
+    });
+  });
+
   it("downloads again after the cache is evicted, and replaces a stale cache", async () => {
     const { root, store, otherHost } = await setup();
     await store.commit("bot-1", await staged({ "a.txt": "first" }), context);
@@ -1152,6 +1167,19 @@ describe("createAgentHomeStore", () => {
     expect(() =>
       createAgentHomeStore("/tmp/unused", {} as PrismaClient, { WORKSPACE_SAVE_MAX_GB: "0" }),
     ).toThrow("WORKSPACE_SAVE_MAX_GB");
+  });
+
+  it("keeps homes on local disk when HOME_STORAGE is local, even with object storage set", () => {
+    const store = createAgentHomeStore("/tmp/unused", {} as PrismaClient, {
+      HOME_STORAGE: "local",
+      OBJECT_STORAGE_BUCKET: "b",
+      OBJECT_STORAGE_ACCESS_KEY_ID: "id",
+      OBJECT_STORAGE_SECRET_ACCESS_KEY: "secret",
+    });
+    expect(store).not.toBeInstanceOf(ObjectAgentHomeStore);
+    expect(() =>
+      createAgentHomeStore("/tmp/unused", {} as PrismaClient, { HOME_STORAGE: "bucket" }),
+    ).toThrow("HOME_STORAGE");
   });
 
   it("refuses object storage without content keys", () => {
