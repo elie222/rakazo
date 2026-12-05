@@ -23,7 +23,7 @@ import {
 } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { runAsSystem, runAsTenant, SpacePausedError, spacePaused } from "@rakazo/db";
-import { getLogger, warnExpectedFailure } from "@rakazo/logging";
+import { enrichLogContext, getLogger } from "@rakazo/logging";
 import { expireApprovalCard } from "../../approvals/approval-expiry.js";
 import { expireTaughtSkillTeaching } from "../../bots/teaching-session.js";
 import { settleCallRequest } from "../../calls/call-request.js";
@@ -181,9 +181,8 @@ export function createBackgroundJobHandlers(deps: {
     });
   const holdWhilePaused = async (spaceId: string | null | undefined) => {
     if (!spaceId || !(await spacePaused(deps.prisma, spaceId))) return;
-    const held = new RetryJobLaterError(PAUSED_SPACE_RECHECK_MS, { held: true });
-    warnExpectedFailure("job.held_space_paused", held, { "space.id": spaceId });
-    throw held;
+    enrichLogContext({ "space.id": spaceId });
+    throw new RetryJobLaterError(PAUSED_SPACE_RECHECK_MS, { held: true });
   };
   const holdForSpaceOf = (find: () => Promise<{ spaceId: string | null } | null>) =>
     runAsSystem("find the Space a background job acts for", async () =>
@@ -413,9 +412,17 @@ export function createBackgroundJobHandlers(deps: {
         await expireDeviceInvocation(deps, invocationId, { cancelBackup: false });
       },
     ),
-    "call.expire": spaceWork(thread, async (payload) => {
-      await settleCallRequest(deps, { ...payload, from: ["ringing"], status: "missed" });
-    }),
+    "call.expire": asOwner(
+      thread,
+      async (payload: BackgroundJobPayloads["call.expire"], _execution, tenant) => {
+        if (!payload.releaseAnswerKey) await holdWhilePaused(tenant.spaceId);
+        await settleCallRequest(deps, {
+          ...payload,
+          from: [payload.releaseAnswerKey ? "answered" : "ringing"],
+          status: "missed",
+        });
+      },
+    ),
     "cloud_agent.poll": spaceWork(cloudAgent, async (payload) => {
       await pollCloudAgent(
         {

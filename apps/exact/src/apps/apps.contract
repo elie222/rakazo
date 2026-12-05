@@ -17,6 +17,7 @@ component AppsScreen
     entry: Entry
     signedIn: bool
     spaceId: string
+    initialServer: string
     // Moves when the server says the connected apps changed.
     revision: number
     // A window gives the sheet a size of its own. A phone's sheet fills the screen.
@@ -32,11 +33,11 @@ component AppsScreen
   state query = ""
   // What the sheet shows over the catalog: "" for the catalog, or "app", "server", "source",
   // "plugin", "add" (a source by address), "github" or "domain"; `subject` names which one.
-  state view = ""
+  state view = initialServer == "" ? "" : "server"
   // What was opened belongs to the Space it was opened in, so switching Space shows the catalog.
-  state openedSpace = ""
-  state subject = ""
-  state title = ""
+  state openedSpace = spaceId
+  state subject = initialServer
+  state title = initialServer == "" ? "" : "MCP server"
   // A source being added: its kind, preset and what a catalog search filled in.
   state addKind = ""
   state addPreset = ""

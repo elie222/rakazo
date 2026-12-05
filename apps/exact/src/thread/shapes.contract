@@ -1,5 +1,5 @@
 // A chat's transcript as the data module answers it.
-use BotAvatar from "../shapes.contract"
+use BotAvatar, RowLine from "../shapes.contract"
 
 // A chat's live stream: `seq` moves on every change it reports, and `status` is what ended it
 // (-1 once the chat is read and the stream can open).
@@ -10,6 +10,24 @@ shape Live
 
 shape ComposerIdentity
   id: string
+  maxQuotes: number
+  maxQuoteComment: number
+
+shape Quote
+  messageId: string
+  text: string
+  comment: string
+
+shape QuoteSelectionResult
+  messageId: string
+  text: string
+  error: string
+
+shape DraftQuote
+  id: string
+  messageId: string
+  text: string
+  comment: string
 
 // One choice of a question or approval. `letter` is "" for an approval's plain buttons.
 shape RowOption
@@ -35,9 +53,9 @@ shape RowStep
   label: string
   state: string
 
-// One line of a table: the first is its header.
-shape RowLine
-  cells: string[]
+shape ImageSkip
+  artifactId: string
+  name: string
 
 // One block of a message. `kind` is "mine", "bot", "note", "working", "day", "ask", "form" (a tool's question),
 // "steps", "image", "file", "table", "page" (a page card: its title, `note` and the page in `artifactId`) or "author", which names the bot the rows under it are from, in a group.
@@ -70,12 +88,25 @@ shape Row
   table: RowLine[]
   messageId: string
   reactable: bool
+  pinnable: bool
+  spoken: string
+  voiceBotId: string
   copy: string
   reply: string
+  quoteSource: string
+  quotes: Quote[]
   reactions: string[]
   artifactId: string
+  skipModel: bool
+  imageSkips: ImageSkip[]
+  video: bool
   body: string
   link: string
+  computerBotId: string
+
+shape ComputerRequestPreview
+  rowId: string
+  image: string
 
 // How many pictures this launch has brought onto the device.
 shape Kept
@@ -89,7 +120,9 @@ shape Thread
   error: string
   retryRunId: string
   hasOlder: bool
+  viewingHistory: bool
   lastId: string
+  latestMessageSeq: number
 
 // A bot the composer can name: the `@` word being typed spans `start` to `end` of the draft.
 shape MentionOption
@@ -107,12 +140,21 @@ shape MentionPicker
 // attached (paths beside names and types). `visit` is the opening it was read for.
 shape Draft
   visit: number
+  sharedRevision: number
   text: string
+  pageId: string
+  pageTitle: string
   mentioned: string[]
   mentionedNames: string[]
   paths: string[]
   names: string[]
   types: string[]
+  quotes: DraftQuote[]
+
+shape StagedAttachments
+  visit: number
+  files: Picked[]
+  error: string
 
 // Who and what a reply in the composer answers: "" when it names no message here.
 shape ReplyTarget
@@ -148,3 +190,9 @@ shape CardCheck
 shape Found
   error: string
   rowId: string
+  revealedToolMessage: string
+
+shape SetupMarks
+  rowId: string
+  complete: bool
+  done: number[]

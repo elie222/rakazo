@@ -1,0 +1,51 @@
+shape VaultIdentityReturn
+  spaceId: string
+  item: string
+  edit: bool
+  proof: string
+  error: string
+
+fn noVaultIdentity(): VaultIdentityReturn = VaultIdentityReturn(spaceId="", item="", edit=false, proof="", error="")
+
+members App
+  mutation verifiedVault as shape VaultIdentityReturn then afterVaultSignIn
+  state vaultIdentity: VaultIdentityReturn = noVaultIdentity()
+  state vaultIdentityVisit = -1
+  state vaultIdentityCanOpen = false
+  state vaultReturnVisit = -1
+  derive identityForVaultVisit = top(nav).id == vaultIdentityVisit ? vaultIdentity : noVaultIdentity()
+  task discardVaultIdentity when vaultIdentity.item != "" and top(nav).id != vaultIdentityVisit key=vaultIdentityVisit
+    after(1, consumeVaultIdentity)
+  task vaultSignInReturned when top(nav).name == "vaultSignInReturn" key=top(nav).id
+    after(1, finishVaultReturn)
+  action finishVaultReturn
+    takeVaultReturn(top(nav).url)
+  action takeVaultReturn(url: string)
+    if not pending(verifiedVault)
+      vaultReturnVisit = top(nav).id
+      send verifiedVault = finishVaultSignIn(url)
+  action afterVaultSignIn
+    let result = match verifiedVault { case some(r) => r, case none => noVaultIdentity() }
+    if result.proof != ""
+      sessionEpoch = sessionEpoch + 1
+      attempt = attempt + 1
+    let entry = top(nav)
+    if entry.id == vaultReturnVisit
+      if result.item == ""
+        if result.error != ""
+          notice = result.error
+          noticed = noticed + 1
+        if entry.name == "vaultSignInReturn"
+          nav = go(nav, "/")
+      else if entry.name == "vaultSignInReturn"
+        let returned = go(nav, result.spaceId == "" ? path("settingsPane", "vault") : path("spaceVault", result.spaceId))
+        nav = returned
+        vaultIdentity = result
+        vaultIdentityVisit = top(returned).id
+        vaultIdentityCanOpen = true
+      else if (result.spaceId == "" and entry.name == "settingsPane" and entry.params.pane == "vault") or (result.spaceId != "" and entry.name == "spaceVault" and entry.params.id == result.spaceId)
+        vaultIdentity = result
+        vaultIdentityVisit = entry.id
+        vaultIdentityCanOpen = false
+  action consumeVaultIdentity
+    vaultIdentity = noVaultIdentity()

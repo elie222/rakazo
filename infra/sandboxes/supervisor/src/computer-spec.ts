@@ -110,6 +110,7 @@ export function resolveSpaceComputerLimit(
 const DEFAULT_COMPUTER_MEMORY = "2g";
 const DEFAULT_COMPUTER_CPUS = "2";
 const DEFAULT_COMPUTER_PIDS_LIMIT = "2048";
+const DEFAULT_COMPUTER_SWAP = "0";
 /** The daemon refuses HostConfig.Memory below this at container creation. */
 const MIN_DOCKER_MEMORY_BYTES = 6 * 1024 ** 2;
 
@@ -158,6 +159,17 @@ export function parseNanoCpus(name: string, raw: string): number {
   return nanoCpus;
 }
 
+/**
+ * Swap a computer may use on top of RAKAZO_COMPUTER_MEMORY. "0" or "none" (the default) gives it
+ * no swap, so the memory ceiling is hard; "unlimited" lets it swap as far as the host allows.
+ */
+function parseSwapBytes(name: string, raw: string): number | "unlimited" {
+  const value = raw.trim().toLowerCase();
+  if (value === "0" || value === "none") return 0;
+  if (value === "unlimited") return "unlimited";
+  return parseMemoryBytes(name, raw);
+}
+
 function parsePidsLimit(name: string, raw: string): number {
   if (isUnlimited(raw)) return 0;
   const value = Number(raw.trim());
@@ -178,6 +190,10 @@ export function computerResourceLimits() {
     "RAKAZO_COMPUTER_MEMORY",
     envOrDefault("RAKAZO_COMPUTER_MEMORY", DEFAULT_COMPUTER_MEMORY),
   );
+  const swap = parseSwapBytes(
+    "RAKAZO_COMPUTER_SWAP",
+    envOrDefault("RAKAZO_COMPUTER_SWAP", DEFAULT_COMPUTER_SWAP),
+  );
   const nanoCpus = parseNanoCpus(
     "RAKAZO_COMPUTER_CPUS",
     envOrDefault("RAKAZO_COMPUTER_CPUS", DEFAULT_COMPUTER_CPUS),
@@ -188,9 +204,10 @@ export function computerResourceLimits() {
   );
   return {
     // Memory and MemorySwap are set together: leaving MemorySwap unset lets the
-    // container swap to twice Memory, so the ceiling would not hold.
+    // container swap to twice Memory. MemorySwap is memory plus swap, so with no
+    // RAKAZO_COMPUTER_SWAP the ceiling is hard; -1 is Docker's "no swap cap".
     Memory: memoryBytes,
-    MemorySwap: memoryBytes,
+    MemorySwap: memoryBytes === 0 ? 0 : swap === "unlimited" ? -1 : memoryBytes + swap,
     NanoCpus: nanoCpus,
     PidsLimit: pidsLimit,
   };

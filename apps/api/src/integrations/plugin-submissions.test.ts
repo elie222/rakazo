@@ -408,6 +408,19 @@ describe("reviewing submissions", () => {
     expect(rows[0]!.status).toBe("approved");
   });
 
+  it("approves the parts that install and leaves out the rest", async () => {
+    const { deps, rows } = await submitted();
+    preview.mockResolvedValue({
+      source: { gitUrl: "https://github.com/acme/plugins" },
+      resolvedSha: SHA,
+      mcpServers: [],
+      skills: [{ name: "a" }],
+      skipped: [{ kind: "mcp_stdio", name: "local", reason: "Local MCP execution is disabled" }],
+    });
+    await reviewPluginSubmission(deps, { id: "sub-1", decision: "approve" });
+    expect(rows[0]!.status).toBe("approved");
+  });
+
   it("tells the admin when the repository holds no plugin it can preview", async () => {
     const { deps, rows } = await submitted();
     preview.mockRejectedValue(new Error("No plugin manifest found"));
@@ -496,21 +509,6 @@ describe("reviewing submissions", () => {
     await expect(
       reviewPluginSubmission(deps, { id: "sub-1", decision: "approve" }),
     ).rejects.toMatchObject({ code: "CONFLICT" });
-    expect(rows[0]!.status).toBe("pending");
-  });
-
-  it("keeps a plugin that would install only in part pending", async () => {
-    const { deps, rows } = await submitted();
-    preview.mockResolvedValue({
-      source: { gitUrl: "https://github.com/acme/plugins" },
-      resolvedSha: SHA,
-      mcpServers: [],
-      skills: [],
-      skipped: [{ kind: "stdio_server" }],
-    });
-    await expect(
-      reviewPluginSubmission(deps, { id: "sub-1", decision: "approve" }),
-    ).rejects.toThrow("This plugin would only install in part");
     expect(rows[0]!.status).toBe("pending");
   });
 });

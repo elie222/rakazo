@@ -581,6 +581,22 @@ describe("createRepos.reorderBots", () => {
     });
   });
 
+  it("rejects a roster reorder after a different order has already been saved", async () => {
+    const { repos, update } = reorderRepos(["bot-2", "bot-1"]);
+    await expect(
+      repos.reorderBots(actor, ["bot-1", "bot-2"], ["bot-1", "bot-2"]),
+    ).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("reports a stale order if a bot was added since the client read the roster", async () => {
+    const { repos, update } = reorderRepos(["bot-1", "bot-2", "new-bot"]);
+    await expect(
+      repos.reorderBots(actor, ["bot-2", "bot-1"], ["bot-1", "bot-2"]),
+    ).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it("rejects partial or foreign bot lists before writing", async () => {
     const { repos, update } = reorderRepos(["bot-1", "bot-2"]);
     await expect(repos.reorderBots(actor, ["bot-1"])).rejects.toBeInstanceOf(IsolationError);

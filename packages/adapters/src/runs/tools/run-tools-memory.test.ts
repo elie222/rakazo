@@ -180,6 +180,19 @@ describe("remembering in another private memory document", () => {
     );
   });
 
+  it("says an added fact was already saved instead of reporting a plain success", async () => {
+    const { memory, result } = remember(
+      { operations: [{ action: "add", content: "Invoices go to Dana." }] },
+      [{ path: "MEMORY.md", content: "Invoices go to Dana. (saved 2026-02-01)\n", revision: 4 }],
+    );
+    await expect(result).resolves.toEqual({
+      ok: true,
+      alreadySaved: ["Invoices go to Dana."],
+      note: expect.stringContaining("already had"),
+    });
+    expect(memory.commit).not.toHaveBeenCalled();
+  });
+
   it("stamps a temporary entry with its end", async () => {
     const { memory, result } = remember(
       {
@@ -520,6 +533,47 @@ describe("structured memory tools with MemoryEntryStore", () => {
       scope: "user",
       botId: null,
       documentPath: "team.md",
+    });
+  });
+
+  it("includes alreadySaved and note when remember via MemoryEntryStore finds an existing fact", async () => {
+    const applyOperations = vi.fn(async () => ({
+      ok: true as const,
+      created: [],
+      replaced: [],
+      removed: [],
+      demoted: [],
+      archived: [],
+      addedSeenEntryIds: ["entry-1"],
+      alreadySaved: ["Lives in Lisbon."],
+    }));
+    const ctx = {
+      runId: "run-1",
+      run: { userId: "user-1" },
+      bot: { id: "bot-1" },
+      thread: { id: "thread-1" },
+      context: { spaceId: "space-1", userId: "user-1" },
+      state: { seenMemoryEntryIds: new Set<string>() },
+      deps: {
+        memory: { read: vi.fn(), commit: vi.fn(), search: vi.fn(), remove: vi.fn() },
+        memoryEntries: { applyOperations },
+        now: () => new Date("2026-12-05T12:00:00Z"),
+        prisma: { user: { findUnique: async () => ({ timezone: "UTC" }) } },
+      },
+    };
+
+    const result = await memoryTools.remember!(
+      ctx as never,
+      {
+        args: { operations: [{ action: "add", content: "Lives in Lisbon." }] },
+        finish: (value: unknown) => value,
+      } as never,
+    );
+
+    expect(result).toEqual({
+      ok: true,
+      alreadySaved: ["Lives in Lisbon."],
+      note: "Memory already had these entries, so they were not added again. Keep the existing entries.",
     });
   });
 });

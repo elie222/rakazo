@@ -93,6 +93,7 @@ export async function applyEntriesInTx(
   const stagedReplaces: Array<{ previous: MemoryEntryRecord; current: MemoryEntryRecord }> = [];
   const stagedRemovals: MemoryEntryRecord[] = [];
   const promotedExistingIds = new Set<string>();
+  const alreadySavedEntries: Array<{ id: string; content: string }> = [];
   const dirtyPaths = new Set<string>();
   let tempIdCounter = 0;
 
@@ -144,6 +145,7 @@ export async function applyEntriesInTx(
           dirtyPaths.add(docPath);
           dirtyPaths.add(MEMORY_ARCHIVE_PATH);
         }
+        alreadySavedEntries.push({ id: duplicate.id, content: duplicate.content });
         workingSeenIds.add(duplicate.id);
         continue;
       }
@@ -238,6 +240,7 @@ export async function applyEntriesInTx(
       while (queue.length > 0) {
         const current = queue.shift()!;
         workingSeenIds.delete(current.id);
+        promotedExistingIds.delete(current.id);
         const workIdx = workingEntries.findIndex((entry) => entry.id === current.id);
         if (workIdx >= 0) workingEntries.splice(workIdx, 1);
 
@@ -492,6 +495,19 @@ export async function applyEntriesInTx(
     ...promotedExistingIds,
   ];
 
+  const stillActiveIds = new Set(
+    activeEntries
+      .filter((entry) => entry.supersededById === null && entry.tier !== "archived")
+      .map((entry) => entry.id),
+  );
+  const alreadySaved = [
+    ...new Set(
+      alreadySavedEntries
+        .filter((entry) => stillActiveIds.has(tempToRealId.get(entry.id) ?? entry.id))
+        .map((entry) => entry.content),
+    ),
+  ];
+
   return {
     ok: true,
     created: createdRecords,
@@ -500,5 +516,6 @@ export async function applyEntriesInTx(
     demoted: demotedRecords,
     archived: expired,
     addedSeenEntryIds,
+    ...(alreadySaved.length > 0 ? { alreadySaved } : {}),
   };
 }

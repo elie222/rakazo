@@ -394,6 +394,14 @@ describe("tool-choice grading", () => {
     const member = toolChoiceEvalCase({ ...base, from: { member: "Ops" }, expect: {} });
     expect(member.group).toEqual({ members: ["Ops"] });
     expect(member.steps.at(-1)).toEqual({ fromMember: "Ops", text: "Do it." });
+    expect(
+      ToolChoiceCaseSchema.safeParse({
+        ...base,
+        from: { member: "Ops" },
+        priorTurns: [{ fromPeer: "Hello" }],
+        expect: {},
+      }).success,
+    ).toBe(false);
     const peer = { name: "Sales", description: "d", instructions: "i" };
     const fromPeer = toolChoiceEvalCase({ ...base, from: { peer }, expect: {} });
     expect(fromPeer.peer).toEqual(peer);
@@ -410,13 +418,14 @@ describe("tool-choice grading", () => {
     const routine = toolChoiceEvalCase({
       ...base,
       from: { routine: "Daily digest" },
+      priorTurns: [{ fromPeer: "Hello" }],
       teammates: [{ name: "Finance", description: "Books" }],
       wallet: true,
       shellUnneeded: true,
       expect: {},
     });
     expect(routine.routine).toEqual({ prompt: "Do it.", name: "Daily digest" });
-    expect(routine.steps.at(-1)).toEqual({ wakeRoutine: true });
+    expect(routine.steps).toEqual([{ fromPeer: "Hello", setup: true }, { wakeRoutine: true }]);
     expect(routine.teammates).toEqual([{ name: "Finance", description: "Books" }]);
     expect(routine.wallet).toBe(true);
     expect(routine.shellUnneeded).toBe(true);

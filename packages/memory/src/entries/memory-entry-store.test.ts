@@ -1084,4 +1084,53 @@ describe("MemoryEntryStore.applyOperations, security locks & projections", () =>
     expect(db.entries).toHaveLength(0);
     expect(db.docs.find((d) => d.path === MEMORY_ARCHIVE_PATH)).toBeUndefined();
   });
+
+  it("reports alreadySaved for surviving duplicates and omits entries replaced or removed in the same batch", async () => {
+    const db = createFakeMemoryDb();
+    const store = new MemoryEntryStore(db.prisma);
+
+    const seed = await store.applyOperations({
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      scope: "bot",
+      operations: [
+        { action: "add", content: "Lives in Lisbon." },
+        { action: "add", content: "Works as an architect." },
+      ],
+      today: "2026-12-01",
+    });
+    expect(seed.ok).toBe(true);
+    if (!seed.ok) return;
+
+    const dupOnly = await store.applyOperations({
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      scope: "bot",
+      operations: [{ action: "add", content: "Lives in Lisbon." }],
+      today: "2026-12-02",
+      seenEntryIds: seed.addedSeenEntryIds,
+    });
+    expect(dupOnly.ok).toBe(true);
+    if (!dupOnly.ok) return;
+    expect(dupOnly.alreadySaved).toEqual(["Lives in Lisbon."]);
+
+    const dupThenRemove = await store.applyOperations({
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      scope: "bot",
+      operations: [
+        { action: "add", content: "Lives in Lisbon." },
+        { action: "remove", id: "b1" },
+        { action: "add", content: "Works as an architect." },
+      ],
+      today: "2026-12-02",
+      seenEntryIds: seed.addedSeenEntryIds,
+    });
+    expect(dupThenRemove.ok).toBe(true);
+    if (!dupThenRemove.ok) return;
+    expect(dupThenRemove.alreadySaved).toEqual(["Works as an architect."]);
+  });
 });

@@ -19,9 +19,16 @@ restart both.
 | `octen`        | [Octen Search](https://docs.octen.ai/introduction/getting-started/quickstart). Set `WEB_SEARCH_API_KEY` to an Octen key.                                                             | Local Readability |
 | `searxng`      | [SearXNG](https://docs.searxng.org/dev/search_api.html). Set `WEB_SEARCH_URL` to the instance's exact `/search` URL and enable the JSON response format in SearXNG.                  | Local Readability |
 
-The selected service receives search queries. When Parallel or Keenable also reads pages,
-it receives the requested URLs. Provider errors are returned to the bot, and bots keep
-their own disabled-tool settings. Remove `WEB_PROVIDER` to restore the default.
+Use a comma-separated list to try backups in order. For example, set
+`WEB_PROVIDER=parallel,brave,keyless-http` and configure a Brave key in `WEB_SEARCH_API_KEY`.
+Search moves to the next provider after rate limits, temporary HTTP errors, or provider timeouts.
+Page reading follows the configured readers in the same order, with local Readability available
+as a final fallback. Brave uses local Readability for page reading. Each list can include only
+one of Brave, Exa, or Octen because those providers use the same key setting.
+
+Each attempted search service receives the query. Each attempted remote page reader receives
+the URL. A successful empty result ends the search, as do cancellation and permanent errors.
+Bots keep their disabled-tool settings. Remove `WEB_PROVIDER` to restore the default.
 
 To try cited research and other tools exposed by [Parallel MCP](https://docs.parallel.ai/integrations/mcp/quickstart),
 add it in [Integrations](./integrations.md#add-your-own-tools) and choose which bots can

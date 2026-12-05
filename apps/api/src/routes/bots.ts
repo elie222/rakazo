@@ -44,6 +44,7 @@ import {
   BotSecretAuth,
   botInboundPath,
   botInboundUrl,
+  disabledBuiltinToolSet,
   noneSkipped,
   resolveBotAvatarSet,
   VaultPolicy,
@@ -53,6 +54,7 @@ import {
 import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
+  botModelCredentialAfter,
   botProfileLabelsChanged,
   commitBotUpdate,
   IsolationError,
@@ -427,11 +429,21 @@ export function botsRoutes(ctx: RouterContext) {
         return duplicate;
       }),
       reorder: authed.bots.reorder.handler(async ({ context, input }) => {
-        await repos.reorderBots(context.actor, input.botIds);
+        await repos.reorderBots(context.actor, input.botIds, input.expectedBotIds);
         return { ok: true as const };
       }),
       update: authed.bots.update.handler(async ({ context, input }) => {
         const existing = await repos.getBot(context.actor, input.botId);
+        const expectedTools = input.expectedDisabledBuiltinTools;
+        if (expectedTools) {
+          const current = disabledBuiltinToolSet(existing.disabledBuiltinTools);
+          if (
+            expectedTools.length !== current.size ||
+            expectedTools.some((tool) => !current.has(tool))
+          ) {
+            throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
+          }
+        }
         if (input.sectionId) {
           const section = await deps.prisma.botSection.findFirst({
             where: {
@@ -442,14 +454,25 @@ export function botsRoutes(ctx: RouterContext) {
           });
           if (!section) throw new IsolationError();
         }
+        const provider =
+          input.modelProvider !== undefined ? input.modelProvider : existing.modelProvider;
+        const model = input.modelId !== undefined ? input.modelId : existing.modelId;
+        const modelCredentialId = botModelCredentialAfter(
+          { ...existing, modelCredentialId: existing.modelCredentialId ?? null },
+          { modelProvider: provider, modelId: model, modelCredentialId: input.modelCredentialId },
+        );
         const modelChange = await validateBotModelChange(botModelValidation(context.actor), {
           userId: context.actor.userId,
           spaceId: context.actor.spaceId,
-          provider:
-            input.modelProvider !== undefined ? input.modelProvider : existing.modelProvider,
-          model: input.modelId !== undefined ? input.modelId : existing.modelId,
+          provider,
+          model,
           thinkingLevel: input.thinkingLevel,
-          current: { provider: existing.modelProvider, model: existing.modelId },
+          credentialId: modelCredentialId,
+          current: {
+            provider: existing.modelProvider,
+            model: existing.modelId,
+            credentialId: existing.modelCredentialId,
+          },
         });
         if (!modelChange.ok) throw new ORPCError("BAD_REQUEST", { message: modelChange.error });
         const thinkingLevel = input.thinkingLevel;
@@ -477,6 +500,7 @@ export function botsRoutes(ctx: RouterContext) {
             input.replyMode !== undefined,
           expectedInstructions: input.expectedInstructions,
           expectedSettings: input.expectedSettings,
+          expectedDisabledBuiltinTools: expectedTools ? existing.disabledBuiltinTools : undefined,
           data: {
             name: input.name,
             description: input.description,
@@ -490,8 +514,14 @@ export function botsRoutes(ctx: RouterContext) {
             sectionId: input.sectionId,
             voiceId: input.voiceId,
             autoSpeak: input.autoSpeak,
-            ...(input.modelProvider !== undefined
-              ? { modelProvider: input.modelProvider, modelId: input.modelId ?? null }
+            ...(input.modelProvider !== undefined || input.modelCredentialId !== undefined
+              ? {
+                  modelProvider: provider,
+                  modelId: model,
+                  ...(input.modelCredentialId !== undefined
+                    ? { modelCredentialId: input.modelCredentialId }
+                    : {}),
+                }
               : {}),
             ...(input.thinkingLevel !== undefined ? { thinkingLevel } : {}),
             ...(input.teamChatAmbientEnabled !== undefined
@@ -511,6 +541,8 @@ export function botsRoutes(ctx: RouterContext) {
               : {}),
           },
         }).catch((error) => {
+          if (expectedTools && isRecordNotFound(error))
+            throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
           if (input.expectedSettings && isRecordNotFound(error))
             throw new ClientError(
               "CONFLICT",

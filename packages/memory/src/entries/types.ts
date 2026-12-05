@@ -137,6 +137,8 @@ export type ApplyEntriesResult =
       demoted: MemoryEntryRecord[];
       archived: MemoryEntryRecord[];
       addedSeenEntryIds: string[];
+      /** Contents from duplicate add operations that remained active unchanged. */
+      alreadySaved?: string[];
     }
   | {
       ok: false;

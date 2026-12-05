@@ -42,6 +42,7 @@ export type ComputerHomeVersion = z.infer<typeof ComputerHomeVersionSchema>;
 
 export const ComputerStatusSchema = z.object({
   botId: Id,
+  computerId: Id.optional(),
   mode: ComputerModeSchema,
   kind: SandboxKind,
   state: z.enum(["stopped", "booting", "running", "suspended", "error"]),
@@ -63,14 +64,32 @@ export const ComputerStatusSchema = z.object({
   shared: z.boolean().optional(),
   /** True when another person in the Space has control, so this viewer only watches. */
   controlledByOther: z.boolean().optional(),
+  /** This computer has work or a screen lease which would prevent repair. */
+  repairBlocked: z.boolean().optional(),
   /** The viewer's own control lease, set only for the person holding it; closing hands it back. */
   controlLeaseId: Id.optional(),
 });
 export type ComputerStatus = z.infer<typeof ComputerStatusSchema>;
+export function computerRepairAction(
+  status: Pick<ComputerStatus, "canUpdate">,
+): "recover" | "reset" {
+  return status.canUpdate ? "recover" : "reset";
+}
+
+/** Older servers send only the viewer and bot activity fields. */
+export function computerRepairBlocked(
+  status: Pick<ComputerStatus, "repairBlocked" | "busyBotName" | "controlledByOther">,
+): boolean {
+  return Boolean(status.repairBlocked || status.busyBotName || status.controlledByOther);
+}
+
+export const COMPUTER_CONTROL_ALREADY_HELD = "COMPUTER_CONTROL_ALREADY_HELD";
 
 /** A computer screen to load, and how its URL signs the viewer in. */
 export const ComputerScreenSchema = z.object({
   url: z.string().nullable(),
+  /** A top-level web viewer for a read-only screen that requires its own origin. */
+  externalUrl: z.string().optional(),
   /**
    * Set when the URL signs in with a code that works once and ends the session an earlier code
    * opened, so loading it a second time, or loading a newer one beside it, loses the screen.

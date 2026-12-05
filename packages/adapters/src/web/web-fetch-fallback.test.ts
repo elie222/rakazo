@@ -6,8 +6,14 @@ import type {
   WebProvider,
 } from "@rakazo/adapter-kit";
 import { WebProviderBusyError } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
-import { rethrowWebProviderBusy, webWithFetchFallback } from "./web-fetch-fallback.js";
+import {
+  rethrowWebProviderBusy,
+  webWithFetchFallback,
+  webWithProviderFallbacks,
+} from "./web-fetch-fallback.js";
+import { WebHttpError } from "./web-ssrf.js";
 
 const context: AdapterContext = {
   operationId: "operation",
@@ -118,5 +124,106 @@ describe("web fetch fallback", () => {
       );
     const refused = new StreamableHTTPError(401, "no");
     expect(() => rethrowWebProviderBusy(refused)).toThrow(refused);
+  });
+
+  it("does not try a second search provider after the caller cancels", async () => {
+    const controller = new AbortController();
+    const first = providers(async () => page("first")).primary;
+    const second = providers(async () => page("second")).primary;
+    const cancelled = new Error("Request cancelled");
+    first.search = async () => {
+      controller.abort(cancelled);
+      throw new WebProviderBusyError("busy");
+    };
+    const web = webWithProviderFallbacks([first, second], [first, second], second);
+    await expect(web.search({ query: "q", signal: controller.signal }, context)).rejects.toBe(
+      cancelled,
+    );
+    expect(second.search).not.toHaveBeenCalled();
+  });
+
+  it("discards a fallback page that finishes after the run is cancelled", async () => {
+    const controller = new AbortController();
+    const started = deferred();
+    const reading = deferred<WebFetchResult>();
+    const { primary } = providers(async () => {
+      throw new WebProviderBusyError("Busy");
+    });
+    const direct = providers(() => {
+      started.resolve();
+      return reading.promise;
+    }).primary;
+    const web = webWithProviderFallbacks([primary], [primary, direct], direct);
+    const pending = web.fetch(
+      { url: "https://example.test/page" },
+      { ...context, signal: controller.signal },
+    );
+    await started.promise;
+    const cancelled = new Error("Run cancelled");
+    controller.abort(cancelled);
+    reading.resolve(page("late content"));
+    await expect(pending).rejects.toBe(cancelled);
+  });
+
+  it("skips a timed-out remote page reader until its cooldown expires", async () => {
+    let now = 1_000;
+    const { primary, direct } = providers(async () => {
+      throw new DOMException("Timed out", "TimeoutError");
+    });
+    const web = webWithProviderFallbacks([primary], [primary, direct], direct, () => now);
+    const request = { url: "https://example.test/page" };
+    expect(await web.fetch(request, context)).toEqual(page("direct"));
+    now += 29_999;
+    expect(await web.fetch(request, context)).toEqual(page("direct"));
+    expect(primary.fetch).toHaveBeenCalledTimes(1);
+    now += 1;
+    await web.fetch(request, context);
+    expect(primary.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("honors the last provider's retry delay when all search providers are busy", async () => {
+    const first = providers(async () => page("first")).primary;
+    const last = providers(async () => page("last")).primary;
+    first.search = vi.fn().mockRejectedValue(new WebProviderBusyError("First is busy"));
+    const rateLimit = new WebProviderBusyError("Last is busy", { retryAfterMs: 12_000 });
+    last.search = vi.fn().mockRejectedValue(rateLimit);
+    let now = 1_000;
+    const web = webWithProviderFallbacks([first, last], [first, last], last, () => now);
+    await expect(web.search({ query: "q" }, context)).rejects.toBe(rateLimit);
+    now += 7_000;
+    await expect(web.search({ query: "q" }, context)).rejects.toMatchObject({
+      retryAfterMs: 5_000,
+    });
+    expect(first.search).toHaveBeenCalledTimes(1);
+    expect(last.search).toHaveBeenCalledTimes(1);
+    now += 5_000;
+    await expect(web.search({ query: "q" }, context)).rejects.toBe(rateLimit);
+    expect(last.search).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns the retry guidance when a page origin is the last attempt", async () => {
+    const { primary } = providers(async () => {
+      throw new WebProviderBusyError("Busy");
+    });
+    const error = new WebHttpError(429, 8_000);
+    const direct = providers(async () => {
+      throw error;
+    }).primary;
+    const web = webWithProviderFallbacks([primary], [primary, direct], direct);
+    await expect(web.fetch({ url: "https://example.test/page" }, context)).rejects.toMatchObject({
+      code: "WEB_PROVIDER_BUSY",
+      cause: error,
+      retryAfterMs: 8_000,
+    });
+  });
+
+  it("skips the remote reader when the same provider's search is rate limited", async () => {
+    const { primary, direct } = providers(async () => page("remote"));
+    primary.search = vi.fn().mockRejectedValue(new WebProviderBusyError("Rate limited"));
+    const backup = providers(async () => page("backup")).primary;
+    const web = webWithProviderFallbacks([primary, backup], [primary, direct], direct);
+    await web.search({ query: "q" }, context);
+    expect(await web.fetch({ url: "https://example.test/page" }, context)).toEqual(page("direct"));
+    expect(primary.fetch).not.toHaveBeenCalled();
   });
 });

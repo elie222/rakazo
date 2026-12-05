@@ -22,6 +22,9 @@ import { markReadOutsideContent } from "../assembly/run-context.js";
 import { argsError } from "../turn/tool-args.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 
+const ALREADY_SAVED_NOTE =
+  "Memory already had these entries, so they were not added again. Keep the existing entries.";
+
 /** Cross-chat history requires a surviving direct human request in this app thread. */
 export function historyMyChatsAllowed(
   run: { trigger: string; threadId: string },
@@ -240,12 +243,20 @@ export const memoryTools: ToolHandlers = {
       }));
       const removed = result.removed.map((entry) => entry.shortId);
       const demotedToCold = result.demoted.map((entry) => entry.shortId);
+      const alreadySavedNote =
+        result.alreadySaved && result.alreadySaved.length > 0
+          ? {
+              alreadySaved: result.alreadySaved,
+              note: ALREADY_SAVED_NOTE,
+            }
+          : undefined;
       return call.finish({
         ok: true,
         ...(created.length ? { created } : {}),
         ...(replaced.length ? { replaced } : {}),
         ...(removed.length ? { removed } : {}),
         ...(demotedToCold.length ? { demotedToCold } : {}),
+        ...alreadySavedNote,
       });
     }
 
@@ -271,8 +282,16 @@ export const memoryTools: ToolHandlers = {
       const path = existing?.path ?? MEMORY_INDEX_PATH;
       const edit = editMemory(existing?.content ?? "", operations);
       if ("error" in edit) return call.finish(edit);
-      const { content } = edit;
-      if (content === (existing?.content ?? "")) return call.finish({ ok: true });
+      const { content, alreadySaved } = edit;
+      // Without this, a model reads the unchanged add as a new copy and deletes the original.
+      const result = alreadySaved
+        ? {
+            ok: true,
+            alreadySaved,
+            note: ALREADY_SAVED_NOTE,
+          }
+        : { ok: true };
+      if (content === (existing?.content ?? "")) return call.finish(result);
       try {
         await deps.memory.commit(
           {
@@ -285,7 +304,7 @@ export const memoryTools: ToolHandlers = {
           },
           context,
         );
-        return call.finish({ ok: true });
+        return call.finish(result);
       } catch (error) {
         if (!(error instanceof MemoryRevisionConflictError) || attempt >= 3) throw error;
       }

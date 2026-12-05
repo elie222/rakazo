@@ -679,6 +679,28 @@ describe("runtime context policy", () => {
     expect(prepared.messages.length).toBeLessThan(context.messages.length);
     expect(prepared.messages.at(-1)).toEqual(context.messages.at(-1));
   });
+  it("keeps the bounded routine history when it fits the model window", () => {
+    const { request, context } = fixture(20);
+    const policy = createRuntimeContextPolicy({
+      ...request,
+      routineId: "routine",
+      recentRoutineHistory: true,
+      contextStrategy: "snapshots",
+    });
+    expect(policy.prepareContext(context, { ...model, contextWindow: 24000 }).messages).toEqual(
+      context.messages,
+    );
+  });
+  it("keeps navigation to older messages when an in-chat routine exceeds the window", () => {
+    const { request, context } = fixture();
+    const policy = createRuntimeContextPolicy({
+      ...request,
+      routineId: "routine",
+      contextStrategy: "snapshots",
+    });
+    const prepared = policy.prepareContext(context, { ...model, contextWindow: 12000 });
+    expect(prepared.messages[0]?.content).toContain("message message-21 at 2026-01-01T00:00:00Z");
+  });
   it("creates navigation snapshots from originals with IDs and dates without inference", () => {
     const { request, context } = fixture();
     const policy = createRuntimeContextPolicy({ ...request, contextStrategy: "snapshots" });

@@ -27,6 +27,7 @@ import { HomeSaveConflictError } from "../storage/home-object-store.js";
 import { diskUpdate, measureComputerDisk } from "./computer-disk.js";
 import { EXECUTION_LEASE_MS, screenLeaseIdForRun, toComputerRef } from "./computer-lifecycle.js";
 import { postComputerNote, reportStuckComputer } from "./computer-notes.js";
+import { announceComputerStatus } from "./computer-status-events.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
 import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
 import { isSandboxDamagedError, isSandboxGoneError } from "./sandbox/sandbox-errors.js";
@@ -759,7 +760,7 @@ export async function sleepComputerIfIdle(
     reason,
     activeMs: computer.runningSince ? Date.now() - computer.runningSince.getTime() : undefined,
   });
-  await announceSuspended(deps, computer);
+  await announceComputerStatus(deps, computer, "suspended");
   if (allowanceUsed)
     await postComputerNote(
       deps,
@@ -817,7 +818,7 @@ async function suspendStoppedComputer(
     provider: computer.kind,
     reason: "provider_stopped",
   });
-  await announceSuspended(deps, computer);
+  await announceComputerStatus(deps, computer, "suspended");
   return true;
 }
 
@@ -852,26 +853,6 @@ async function changedSinceSave(
     }),
   ]);
   return Boolean(run || takeover);
-}
-
-async function announceSuspended(
-  deps: { prisma: PrismaClient; events: ThreadEvents },
-  computer: { id: string; spaceId: string },
-): Promise<void> {
-  const bots = await deps.prisma.bot.findMany({
-    where: { computerId: computer.id },
-    select: { id: true, thread: { select: { id: true } } },
-  });
-  for (const bot of bots) {
-    if (!bot.thread) continue;
-    await deps.events.append({
-      spaceId: computer.spaceId,
-      threadId: bot.thread.id,
-      botId: bot.id,
-      type: "computer.status",
-      payload: { status: "suspended" },
-    });
-  }
 }
 
 /** System notes reach users and the bot through the existing thread history. */

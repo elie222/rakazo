@@ -1,10 +1,13 @@
 // Account: the name, how the account signs in (password, passkeys), the sites chat links open
 // without asking, signing out and deleting the account.
 use Session, Reply from "../shapes.contract"
-use Account, Security, Passkeys, Passkey, TrustedSites from "./shapes.contract"
+use Account, AccountDataPage, Security, Passkeys, Passkey, TrustedSites from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsInput, SettingsButton, SettingsError, ActionRow from "../ui/settings.contract"
 use TextField from "../ui/fields.contract"
+use BoardOn from "../board/shapes.contract"
 use IconButton from "../ui/buttons.contract"
+use McpClientList from "./mcp-clients.contract"
+use ApiKeyList from "./api-keys.contract"
 
 fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
 
@@ -12,6 +15,7 @@ component AccountPane
   props
     inset: number
     session: Session
+    preferencesRevision: number
     signOut: action
     // The account is gone and this device signed out.
     deleted: action
@@ -22,12 +26,16 @@ component AccountPane
   resource security = accountSecurity() with securityReads as shape Security else empty()
   resource passkeys = passkeys() as shape Passkeys else empty()
   resource trusted = trustedSites() as shape TrustedSites else empty()
+  resource board = boardOn() as shape BoardOn else empty()
   mutation renamed as shape Reply refreshes account then afterRename
+  mutation dataPage as shape AccountDataPage then afterDataPage
   // What sign-in read stands in until the account answers.
   derive known = account.email == "" ? Account(name=session.name, email=session.email) : account
   derive name = editing ? draft : known.name
   derive changed = editing and draft.trim() != "" and draft.trim() != known.name
   derive renameError = replyError(renamed)
+  derive dataError = match dataPage { case some(result) => result.error, case none => "" }
+  derive dataUrl = match dataPage { case some(result) => result.url, case none => "" }
   action rereadSecurity
     securityReads = securityReads + 1
   action edit(v: string)
@@ -39,6 +47,15 @@ component AccountPane
   action afterRename
     if renameError == ""
       editing = false
+  action openExport
+    if not pending(dataPage)
+      send dataPage = accountDataPage(false)
+  action openImport
+    if not pending(dataPage)
+      send dataPage = accountDataPage(true)
+  action afterDataPage
+    if dataUrl != ""
+      openURL(dataUrl)
   action askSignOut
     showModal("sign-out")
   action passkeysChanged
@@ -62,11 +79,31 @@ component AccountPane
         PasskeyList(items=passkeys.items, changed=passkeysChanged)
       if trusted.sites.length > 0
         TrustedSiteList(sites=trusted.sites, changed=sitesChanged)
+      ApiKeyList(revision=preferencesRevision)
+      McpClientList(revision=preferencesRevision)
       SettingsSection(title="")
+        link href="/artifacts" display="flex" align-items="center" gap=12 min-height="row.default"
+          padding="8px 16px" color="foreground" text-decoration="none" testId="account-artifacts"
+          text "Artifacts" flex=1
+          image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
+        if board.on
+          box height=1 background-color="border"
+          link href="/board" display="flex" align-items="center" gap=12 min-height="row.default"
+            padding="8px 16px" color="foreground" text-decoration="none" testId="account-board"
+            text "Board" flex=1
+            image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
+        box height=1 background-color="border"
         link href="/shared-pages" display="flex" align-items="center" gap=12 min-height="row.default"
           padding="8px 16px" color="foreground" text-decoration="none" testId="account-shared-pages"
           text "Pages shared with you" flex=1
           image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
+      SettingsSection(title="")
+        ActionRow(label="Export account data", destructive=false, busy=pending(dataPage), first=true,
+          press=openExport, testId="account-export")
+        ActionRow(label="Import account data", destructive=false, busy=pending(dataPage), first=false,
+          press=openImport, testId="account-import")
+      if dataError != "" and not pending(dataPage)
+        SettingsError(message=dataError, testId="account-data-error")
       row
         SettingsButton(label="Sign out", kind="secondary", enabled=true, press=askSignOut, testId="sign-out")
       if security.deleteWith != ""

@@ -28,6 +28,7 @@ import {
   serverSecretOwner,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { markExpectedFailure } from "@rakazo/logging/hono";
 import {
   checkMcpSignInCard,
   queueMcpConnectedRun,
@@ -93,21 +94,11 @@ export function mcpRoutes(ctx: RouterContext) {
         ]);
         if (!bot || !server) throw new IsolationError();
         const owner = { botId: bot.id, serverId: server.id, userId: actor.userId };
-        const assignment = await tx.botMcpServer
-          .upsert({
-            where: { botId_serverId_userId: owner },
-            create: { ...owner, spaceId: actor.spaceId },
-            update: {},
-          })
-          .catch((error: unknown) => {
-            // compat-shim(after v0.18.0): an install upgraded straight from v0.16.0 keeps the
-            // bot-wide unique index until its deferred drop applies on the next deploy.
-            if (!isUniqueViolation(error)) throw error;
-            throw new ClientError(
-              "CONFLICT",
-              "This assignment could not be saved. Try again later.",
-            );
-          });
+        const assignment = await tx.botMcpServer.upsert({
+          where: { botId_serverId_userId: owner },
+          create: { ...owner, spaceId: actor.spaceId },
+          update: {},
+        });
         const runId =
           input.threadId && decision.resolved
             ? await queueMcpConnectedRun(tx, actor, {
@@ -665,6 +656,38 @@ export function mcpRoutes(ctx: RouterContext) {
             });
             return finish();
           }
+        }),
+        tools: authed.mcp.servers.tools.handler(async ({ context, input }) => {
+          const { actor } = context;
+          const server = await deps.prisma.mcpServer.findFirst({
+            where: {
+              id: input.id,
+              ...personalOrManagedOrganizationItemIn(
+                actor,
+                await managedOrganizationId(deps.prisma, actor),
+              ),
+            },
+          });
+          if (!server) throw new ClientError("NOT_FOUND", "Resource not found");
+          if (await mcpAwaitsOAuth(server, actor, await mcpOAuth.summaryFor(server, actor))) {
+            throw new ClientError("CONFLICT", MCP_OAUTH_PENDING_MESSAGE);
+          }
+          const probe = await probeMcpServer(server, actor, { recordHealth: false });
+          if (
+            server.organizationId &&
+            (await managedOrganizationId(deps.prisma, actor)) !== server.organizationId
+          ) {
+            throw new ClientError("NOT_FOUND", "Resource not found");
+          }
+          if (!probe.tools) {
+            // The server failing to start or list is its own state, already in the message.
+            markExpectedFailure();
+            throw new ClientError(
+              "SERVICE_UNAVAILABLE",
+              probe.message ?? "Could not check this MCP server",
+            );
+          }
+          return probe.tools;
         }),
         agents: authed.mcp.servers.agents.handler(async ({ context, input }) => {
           const owner = { spaceId: context.actor.spaceId, userId: context.actor.userId };

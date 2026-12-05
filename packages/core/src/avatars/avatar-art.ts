@@ -5,6 +5,11 @@
 export { parseBotAvatarValue } from "@rakazo/contracts";
 export { newBotLook } from "../bots/bot-look.js";
 export { avatarIdentitySeed, organicAvatarEyeTilt, organicAvatarPath } from "./avatar-shape.js";
-export { botEyeTone, chatUserBubbleColors, resolvePersonaColorDef } from "./bot-avatar-colors.js";
+export {
+  botEyeTone,
+  chatUserBubbleColors,
+  INVITE_AVATAR_COLORS,
+  resolvePersonaColorDef,
+} from "./bot-avatar-colors.js";
 export type { GroupAvatarSlot } from "./group-avatar-layout.js";
 export { groupAvatarLayout } from "./group-avatar-layout.js";

@@ -1,0 +1,62 @@
+size 1100x760
+answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth":true,"passwordReset":false,"resetUrl":null,"demoAccount":null}
+answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token":"fixture-token.signature"}
+answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","billingEnabled":true}}
+answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal"},"spaces":[{"id":"s1","name":"Personal","bots":[],"groups":[]}]}}
+answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"credits","state":"active","access":true,"canManage":true,"hasCustomer":true,"balanceUsd":12.35,"creditPurchasesEnabled":true,"computerHoursLeft":6,"media":{"leftCents":50,"limitCents":100},"price":{"amount":3000,"currency":"usd","interval":"month","intervalCount":1},"currentPeriodEndsAt":"2027-01-01T00:00:00.000Z"}}
+
+test "Billing shows the current plan and credit balance"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock settle
+  tap "settings-billing"
+  clock data
+  clock settle
+  expect text "billing-plan" == "Rakazo credits"
+  expect text "billing-balance" == "$12.35"
+  expect text "billing-price" == "$30.00 / month"
+
+test "Billing is absent on a server that does not offer it"
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","billingEnabled":false}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock settle
+  expect tree missing "settings-billing"
+
+test "Credit purchases open checkout"
+  answer fetch "https://rakazo.test/rpc/billing/purchaseCredits" with 200 {"json":{"url":"https://checkout.example/credits"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/app?settings=billing"
+  clock data
+  clock settle
+  tap "billing-buy"
+  type "billing-amount" "3000"
+  tap "billing-checkout"
+  clock data
+  tap "@browser" opened
+  clock settle
+  expect tree has "billing-refresh"
+
+test "Billing shows the price of a paid own-key plan"
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"byok","state":"active","access":true,"canManage":true,"hasCustomer":true,"byokPriceCents":24000,"byokInterval":"year","price":null}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/billing"
+  clock data
+  clock settle
+  expect text "billing-price" == "$240.00 / year"

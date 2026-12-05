@@ -45,7 +45,10 @@ export function appendMemoryFact(existing: string, fact: string): string {
 }
 
 type MemoryOperation = z.infer<typeof RememberInputSchema>["operations"][number];
-export type MemoryEdit = { content: string } | { error: string; entries: string[] };
+/** `alreadySaved` lists added facts memory already held, which were left as they were. */
+export type MemoryEdit =
+  | { content: string; alreadySaved?: string[] }
+  | { error: string; entries: string[] };
 type EntryRange = { start: number; end: number };
 
 /**
@@ -58,12 +61,14 @@ export function editMemory(
   maxBytes = botMemoryMaxBytes(),
 ): MemoryEdit {
   let content = existing;
+  const alreadySaved: string[] = [];
   for (const [index, operation] of operations.entries()) {
     const result = applyOperation(content, operation);
     if ("error" in result) {
       const which = operations.length > 1 ? `Operation ${index + 1}: ` : "";
       return { ...result, error: `${which}${result.error} Nothing was saved.` };
     }
+    alreadySaved.push(...(result.alreadySaved ?? []));
     content = result.content;
   }
   const bytes = byteLength(content);
@@ -74,7 +79,15 @@ export function editMemory(
       entries: entriesOf(existing),
     };
   }
-  return { content };
+  // A later operation may have removed or replaced the entry an add found.
+  const stillSaved = [
+    ...new Set(
+      alreadySaved
+        .filter((fact) => appendMemoryFact(content, fact) === content)
+        .map(withoutSavedDate),
+    ),
+  ];
+  return stillSaved.length ? { content, alreadySaved: stillSaved } : { content };
 }
 
 function applyOperation(current: string, operation: MemoryOperation): MemoryEdit {
@@ -83,9 +96,9 @@ function applyOperation(current: string, operation: MemoryOperation): MemoryEdit
     .trim()
     .replace(/\r\n/g, "\n");
   if (operation.action === "add") {
-    return fact
-      ? { content: appendMemoryFact(current, fact) }
-      : { error: "add needs content.", entries: [] };
+    if (!fact) return { error: "add needs content.", entries: [] };
+    const content = appendMemoryFact(current, fact);
+    return content === current ? { content, alreadySaved: [fact] } : { content };
   }
   if (operation.action === "replace" && !fact)
     return { error: "replace needs content. Use remove to drop an entry.", entries: [] };

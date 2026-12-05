@@ -49,6 +49,24 @@ const ChartBlock = z
     });
   });
 
+export const ProductItemSchema = z.strictObject({
+  title: z.string().trim().min(1).max(200),
+  href: z.string().max(2_048).optional(),
+  images: z.array(z.string().max(2_048)).min(1).max(5),
+  price: z.string().max(80).optional(),
+  badge: z.string().max(80).optional(),
+  store: z.string().max(120).optional(),
+  rating: z.number().min(0).max(5).optional(),
+  reviews: z.number().int().nonnegative().optional(),
+});
+
+const MAX_PRODUCTS = 10;
+export const ProductsInputSchema = z.strictObject({
+  items: z.array(ProductItemSchema).min(1).max(MAX_PRODUCTS),
+});
+export const ProductsBlock = ProductsInputSchema.extend({ kind: z.literal("products") });
+export type ProductItem = z.infer<typeof ProductItemSchema>;
+
 /** What a routine row in the chat says happened. */
 export const RoutineEventChange = z.enum([
   "created",
@@ -121,7 +139,12 @@ const RoutineUpdateApproval = z.object({
 export type RoutineUpdateApproval = z.infer<typeof RoutineUpdateApproval>;
 
 export const MessageBlock = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("text"), text: z.string() }),
+  z.object({
+    kind: z.literal("text"),
+    text: z.string(),
+    /** A peer turn's reply the person needs to see in their own chat. */
+    peerInline: z.literal(true).optional(),
+  }),
   z.object({
     kind: z.literal("card"),
     lines: z.array(z.object({ k: z.string(), v: z.string() })),
@@ -240,6 +263,9 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     opening: z.string(),
     status: z.enum(["ringing", "answered", "declined", "missed"]),
     expiresAt: z.string(),
+    /** Lets the answering client recover if the acceptance response is lost. */
+    answerKey: z.uuid().optional(),
+    answerConfirmed: z.literal(true).optional(),
     /** Connected time the user's client measured after answering. */
     durationSeconds: z.number().int().nonnegative().optional(),
   }),
@@ -294,6 +320,10 @@ export const MessageBlock = z.discriminatedUnion("kind", [
       }),
     ),
     durationMs: z.number().int().nonnegative().optional(),
+    /** A quiet peer turn's collapsed work, kept in the transcript. */
+    peerInline: z.literal(true).optional(),
+    /** The final peer reply for conversation retention, separate from working notes. */
+    peerReply: z.string().optional(),
   }),
   z.object({
     kind: z.literal("subagent"),
@@ -338,6 +368,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     status: z.enum(["draft", "saved"]),
   }),
   ChartBlock,
+  ProductsBlock,
   z.object({
     /** Approval card for an agent-created MCP server. The user completes the
         OAuth popup (or confirms no authorization is needed) in the UI. The
@@ -360,6 +391,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     kind: z.literal("image"),
     /** Explicit visual input requested by a confirmation-aware client. */
     imageHandling: z.literal("confirm").optional(),
+    /** The sender kept the image in chat and excluded it from model turns. */
+    skipModel: z.literal(true).optional(),
     artifactId: Id,
     mimeType: z.string(),
     name: z.string(),
@@ -483,6 +516,12 @@ export type HistoryToolStep = Extract<MessageBlock, { kind: "steps" }>["steps"][
   tool?: string;
   calls?: ToolStepCall[];
 };
+
+export function isModelImageBlock(
+  block: MessageBlock,
+): block is Extract<MessageBlock, { kind: "image" }> & { skipModel?: never } {
+  return block.kind === "image" && block.skipModel !== true;
+}
 
 /**
  * The run of consecutive pictures that starts at `index`, or null when `index` is not a picture or
