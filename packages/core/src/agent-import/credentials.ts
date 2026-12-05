@@ -24,7 +24,10 @@ const SHAPES: { pattern: RegExp; random?: boolean }[] = [
   { pattern: /\b[rs]k_live_[A-Za-z0-9]{20,}/g },
   { pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g },
   // An underscore is a word character, so \b alone misses prefixes such as X_.
-  { pattern: /(?:\b|_)api[-_]key["']?[ \t]*:[ \t]*["']?([A-Za-z0-9_-]{24,})/gi, random: true },
+  {
+    pattern: /(?:\b|_)api[-_]?key["']?[ \t]*:[ \t]*["']?([A-Za-z0-9_+/-]{24,})/gi,
+    random: true,
+  },
   { pattern: /\bbearer\s+([A-Za-z0-9._~+/-]{24,}=*)/gi, random: true },
 ];
 

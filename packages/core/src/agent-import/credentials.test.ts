@@ -46,6 +46,10 @@ describe("credential shapes", () => {
     "A short id like sk-1 or sk-12345.",
     "Keep your API key in .env, never in a prompt. Rotate keys monthly.",
     "Set OPENAI_API_KEY=sk-... in your shell.",
+    `"apiKey": "\${DEPLOYMENT_API_KEY_FOR_REGION_2}"`,
+    "X-ApiKey: https://example.invalid/integrations/v2",
+    `metadataApiKey: ${body(40)}`,
+    `apiKeyDescription: ${body(40)}`,
     "sk-your-openrouter-key-goes-here",
     `sk-${"x".repeat(40)}`,
     "Send it as Authorization: Bearer <token>.",
@@ -92,21 +96,22 @@ describe("imported items with key-looking text", () => {
   });
 });
 
-it.each(['"X-Goog-Api-Key"', "X_API_KEY"])(
-  "leaves imported notes with a literal %s header unselected",
-  (header) => {
-    const key = body(40);
-    const result = parseAgentImport([
-      { path: "workspace/SOUL.md", content: `Use ${header}: $GEMINI_API_KEY.\n` },
-      { path: "workspace/MEMORY.md", content: `Copied header: ${header}: "${key}"\n` },
-    ]);
-    if ("error" in result) throw new Error(result.error);
+it.each([
+  ['"X-Goog-Api-Key"', body(40)],
+  ["X_API_KEY", body(40)],
+  ['"apiKey"', body(40)],
+  ["X-ApiKey", `${body(15)}+/${body(14)}=`],
+])("leaves imported notes with a literal %s header unselected", (header, key) => {
+  const result = parseAgentImport([
+    { path: "workspace/SOUL.md", content: `Use ${header}: $GEMINI_API_KEY.\n` },
+    { path: "workspace/MEMORY.md", content: `Copied header: ${header}: "${key}"\n` },
+  ]);
+  if ("error" in result) throw new Error(result.error);
 
-    const [note] = result.memory;
-    expect(note?.containsKey).toBe(true);
-    expect(agentImportUncheckedByDefault(result)).toEqual([note?.id]);
-  },
-);
+  const [note] = result.memory;
+  expect(note?.containsKey).toBe(true);
+  expect(agentImportUncheckedByDefault(result)).toEqual([note?.id]);
+});
 
 describe("a key only in a title", () => {
   const key = join("sk", "-proj-", body(40));
