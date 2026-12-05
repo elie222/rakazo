@@ -1,4 +1,9 @@
-import type { CapabilityInstall, McpServer, McpServerConnection } from "@rakazo/contracts";
+import type {
+  CapabilityInstall,
+  McpServer,
+  McpServerConnection,
+  SpaceNavigation,
+} from "@rakazo/contracts";
 import { mcpServerConnection } from "@rakazo/contracts";
 import {
   addedMcpEndpoints,
@@ -72,14 +77,26 @@ const NO_SOURCE: Result<"toolSource"> = {
   source: "",
   everywhere: false,
   manageable: false,
-  allSpaces: false,
-  spaceIds: [],
-  choices: [],
+  availability: { allSpaces: false, spaceIds: [], choices: [] },
 };
+
+export function installAvailability(
+  install: CapabilityInstall,
+  spaces: SpaceNavigation["spaces"],
+): Result<"toolSource">["availability"] {
+  return {
+    allSpaces: install.availability?.allSpaces ?? false,
+    spaceIds: install.availability?.spaceIds ?? [],
+    choices:
+      install.availability && !install.organization && install.manageable !== false
+        ? spaces.map(({ id: key, name: title }) => ({ key, title }))
+        : [],
+  };
+}
 
 export const ownedSources: Pick<
   Sources,
-  "owned" | "toolSource" | "setToolSourceAvailability" | "removeInstall" | "addToolSource"
+  "owned" | "toolSource" | "setInstallAvailability" | "removeInstall" | "addToolSource"
 > = {
   // What the person added beyond the catalog: plugins, saved MCP servers and tool sources, and
   // what the add menu offers on this server.
@@ -165,16 +182,11 @@ export const ownedSources: Pick<
         Boolean(source.organization) ||
         reachesOtherSpaces(source.availability, spaces.spaces.length),
       manageable: source.manageable !== false,
-      allSpaces: source.availability?.allSpaces ?? false,
-      spaceIds: source.availability?.spaceIds ?? [],
-      choices:
-        source.availability && !source.organization && source.manageable !== false
-          ? spaces.spaces.map(({ id: key, name: title }) => ({ key, title }))
-          : [],
+      availability: installAvailability(source, spaces.spaces),
     };
   },
 
-  setToolSourceAvailability: async ([spaceId, id, allSpaces, spaceIds], store) => {
+  setInstallAvailability: async ([spaceId, id, allSpaces, spaceIds], store) => {
     let availableHere = true;
     const result = await reply(async () => {
       const saved = await rpc(

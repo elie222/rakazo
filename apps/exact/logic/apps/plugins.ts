@@ -5,13 +5,15 @@ import {
   catalogMcpServers,
   installedPluginParts,
   pluginInstallIsReadOnly,
+  reachesOtherSpaces,
   selectPluginInstall,
 } from "@rakazo/core/app-catalog";
-import type { Result, Sources } from "../../app.contract.d.ts";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { reply, rethrowBake, rpc } from "../api/client.ts";
 import { initial } from "../common/initial.ts";
 import { readCatalog } from "./apps.ts";
-import { serverRow } from "./owned.ts";
+import { installAvailability, serverRow } from "./owned.ts";
 
 const NO_PLUGINS: Result<"plugins"> = { loaded: false, failed: false, rows: [] };
 
@@ -28,12 +30,26 @@ const NO_PLUGIN: Result<"plugin"> = {
   skillsOn: false,
   connectorOn: false,
   readOnly: false,
+  everywhere: false,
+  availability: { allSpaces: false, spaceIds: [], choices: [] },
   connectors: [],
 };
 
 const NOT_FOUND: Result<"catalogSearch"> = { query: "", loaded: false, results: [], error: "" };
 
-function installedPage(install: CapabilityInstall, servers: McpServer[]): Result<"plugin"> {
+async function installedPage(
+  store: Store,
+  spaceId: string,
+  install: CapabilityInstall,
+  servers: McpServer[],
+): Promise<Result<"plugin">> {
+  const navigation =
+    install.availability && !install.organization
+      ? await bestEffort(
+          "Read Exact plugin Spaces",
+          rpc(store, "spaces/list", {}, { space: spaceId }),
+        )
+      : undefined;
   const parts = installedPluginParts(install.config);
   const connectors = servers.filter((server) => server.installId === install.id);
   return {
@@ -47,6 +63,10 @@ function installedPage(install: CapabilityInstall, servers: McpServer[]): Result
     skillsOn: parts.includes("skills"),
     connectorOn: parts.includes("connector"),
     readOnly: pluginInstallIsReadOnly(install, false, false),
+    everywhere:
+      Boolean(install.organization) ||
+      reachesOtherSpaces(install.availability, navigation?.spaces.length ?? 0),
+    availability: installAvailability(install, navigation?.spaces ?? []),
     connectors: connectors.map(serverRow),
   };
 }
@@ -102,7 +122,7 @@ export const pluginSources: Pick<
       rpc(store, "mcp/servers/list", undefined, scope),
     ]);
     const saved = selectPluginInstall(installs, [source], installId || undefined, false);
-    if (saved) return installedPage(saved, servers);
+    if (saved) return installedPage(store, spaceId, saved, servers);
     const previews: PluginPreview[] = [];
     const { error } = await reply(async () => {
       previews.push(await rpc(store, "capabilities/pluginPreview", { source }, scope));
@@ -111,7 +131,7 @@ export const pluginSources: Pick<
     if (!preview) return { ...NO_PLUGIN, loaded: true, error };
     // A pasted address can differ from the source an install is saved under.
     const installed = selectPluginInstall(installs, [preview.installedSource], undefined, false);
-    if (installed) return installedPage(installed, servers);
+    if (installed) return installedPage(store, spaceId, installed, servers);
     return {
       ...NO_PLUGIN,
       loaded: true,

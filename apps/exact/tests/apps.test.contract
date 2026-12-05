@@ -363,3 +363,28 @@ test "moving a tool source out of this Space returns to the catalog" on web
   clock settle
   expect tree missing "tool-source"
   expect tree missing "owned-source-k1"
+
+test "moving a personal plugin out of this Space closes its detail" on web
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json":[{"id":"k3","kind":"plugin","name":"Tickets","source":"github:example/tickets","version":null,"digest":null,"secretConfigured":false,"config":{"parts":["connector","skills"]},"createdAt":"2026-01-01T09:00:00.000Z","availability":{"allSpaces":true,"spaceIds":["s1"]}}]}
+  answer fetch "https://rakazo.test/rpc/availability/set" with 200 {"json":{"allSpaces":false,"spaceIds":["s2"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  tap "owned-plugin-k3"
+  clock data
+  clock settle
+  expect text "plugin-spaces" == "All spaces"
+  tap "plugin-spaces"
+  tap "plugin-all-spaces"
+  tap "plugin-space-s1"
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json":[]}
+  tap "plugin-space-save"
+  clock data
+  clock settle
+  expect tree missing "plugin"
+  expect tree missing "owned-plugin-k3"

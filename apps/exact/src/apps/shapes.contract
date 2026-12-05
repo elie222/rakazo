@@ -153,6 +153,8 @@ shape Plugin
   skillsOn: bool
   connectorOn: bool
   readOnly: bool
+  everywhere: bool
+  availability: InstallAvailability
   connectors: OwnedRow[]
 
 // One server from a catalog search. `oauth` says it signs the person in itself; `auth` is the
@@ -241,10 +243,13 @@ shape ToolSource
   source: string
   everywhere: bool
   manageable: bool
+  availability: InstallAvailability
+
+shape InstallAvailability
   allSpaces: bool
   spaceIds: string[]
   choices: Choice[]
 
-shape ToolSourcePlacement
+shape InstallPlacement
   error: string
   availableHere: bool
