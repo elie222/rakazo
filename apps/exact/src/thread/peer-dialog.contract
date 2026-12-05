@@ -1,6 +1,7 @@
 use ChartFrames, PeerAttachment, PeerChat, KeptFile from "./shapes.contract"
 use IconButton from "../ui/buttons.contract"
 use ChartCard from "./chart.contract"
+use ProductCards from "./product-cards.contract"
 
 component PeerDialog
   props
@@ -70,7 +71,7 @@ component PeerDialog
           Refusal(message=problem, testId="peer-attachment-error")
         column gap=6 overflow-y="auto" min-height=0 flex=1 testId="peer-chat-lines"
           if current(peer)
-            for line in peer.lines.filter(l => l.text != "" or l.attachments.length > 0 or l.charts.length > 0) key=line.id
+            for line in peer.lines.filter(l => l.text != "" or l.attachments.length > 0 or l.charts.length > 0 or l.products.length > 0) key=line.id
               column align-self=(line.mine ? "flex-end" : "flex-start") max-width="85%" border-radius="radius.bubble"
                 background-color=(line.mine ? "secondary" : "card")
                 if line.text != ""
@@ -88,6 +89,8 @@ component PeerDialog
                     text item.name line-clamp=1 min-width=0 text-align="start"
                     if activeFetch and pending(fetched) and attachment.id == item.id
                       progress aria-label="Loading…"
+                for products in line.products key=products.id
+                  ProductCards(products=products)
                 for chart in line.charts key=chart.id
                   ChartCard(rowId=chart.id, title=chart.name, frames=(frames.chat == peer.chartHistoryId ? frames.items : []),
                     visible=chartVisible, retry=retryCharts)
