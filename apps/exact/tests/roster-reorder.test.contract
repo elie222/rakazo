@@ -20,7 +20,7 @@ answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{
 answer fetch "https://rakazo.test/rpc/bots/reorder" with 200 {"json":{"ok":true}}
 answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json":{"id":"b3","sectionId":"later"}}
 
-test "Dragging a pinned bot changes its order in the tile grid"
+test "Dragging a pinned bot changes its order in the tile grid" on web, macos
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -28,7 +28,6 @@ test "Dragging a pinned bot changes its order in the tile grid"
   clock data
   clock settle
   expect layout "roster-row-b1" x <= layout "roster-row-b2" x
-  expect drag "chat-b1" has "text/plain" == "rakazo-roster"
   tap "chat-b1" drag to "roster-row-b2" mouse over 350
   clock data
   clock settle
@@ -36,7 +35,7 @@ test "Dragging a pinned bot changes its order in the tile grid"
   expect sent dropRosterBot.4 == "after"
   expect layout "roster-row-b1" x >= layout "roster-row-b2" x
 
-test "Dropping a bot on a section heading moves it into that section"
+test "Dropping a bot on a section heading moves it into that section" on web, macos
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -50,7 +49,7 @@ test "Dropping a bot on a section heading moves it into that section"
   expect sent dropRosterBot.3 == "later"
   expect layout "roster-row-b3" y >= layout "fold-section:later" y
 
-test "Alt and an arrow reorder the focused bot within its group"
+test "Alt and an arrow reorder the focused bot within its group" on web, macos
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
