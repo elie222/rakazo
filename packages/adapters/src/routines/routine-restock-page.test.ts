@@ -444,6 +444,25 @@ describe("readRestockPage", () => {
     expect(readRestockPage(page, "text/html", undefined, short).availability).toBe("unavailable");
   });
 
+  it("never reads the page's own stock tags for a variant its offers leave out", () => {
+    const size = (name: string, availability: string) => ({
+      "@type": "Offer",
+      name,
+      availability: `https://schema.org/${availability}`,
+    });
+    const page = `<meta property="og:title" content="Boots M">
+      <meta property="og:availability" content="instock">${ld({
+        "@type": "Product",
+        name: "Boots",
+        offers: [size("Boots - S", "OutOfStock"), size("Boots - L", "InStock")],
+      })}`;
+    expect(readRestockPage(page, "text/html", "M").availability).toBe("unknown");
+    // Without stock in the structured data, the page's tags still answer.
+    const bare = `<meta property="og:title" content="Boots M">
+      <meta property="og:availability" content="instock">${ld({ "@type": "Product", name: "Boots" })}`;
+    expect(readRestockPage(bare, "text/html", "M").availability).toBe("available");
+  });
+
   it("reads a JSON-LD block whose text has a tag name starting with script", () => {
     const page = ld({
       "@type": "Product",
@@ -605,6 +624,16 @@ describe("readRestockPage", () => {
       })),
     };
     expectLinearTime(() => readRestockPage(ld(group), "text/html", "zz"));
+    const loop = {
+      "@type": "AggregateOffer",
+      "@id": "#loop",
+      offers: Array.from({ length: 400 }, () => ({ "@id": "#loop" })),
+    };
+    const sharing = Array.from({ length: 2_000 }, () => ({
+      "@type": "Product",
+      offers: { "@id": "#loop" },
+    }));
+    expectLinearTime(() => readRestockPage(ld({ "@graph": [loop, ...sharing] }), "text/html"));
     const params = Array.from({ length: 2_000 }, (_, index) => `p${2_000 - index}=v`).join("&");
     const shirts = Array.from({ length: 200 }, (_, index) => ({
       "@type": "Product",

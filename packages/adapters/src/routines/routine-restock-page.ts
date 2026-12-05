@@ -27,6 +27,8 @@ const MAX_LD_BLOCKS = 30;
 const MAX_DEPTH = 32;
 const MAX_NODES = 5_000;
 const MAX_OFFERS = 500;
+/** Offer nodes one page's JSON-LD may queue in all, however its references fan out. */
+const MAX_OFFER_STEPS = MAX_NODES * 10;
 const MAX_JSON_PRODUCTS = 50;
 const MAX_ITEM_SCOPES = 1_000;
 /** Text read for one microdata field, and how many fields may read text at once. */
@@ -116,13 +118,18 @@ export function readRestockPage(
     url ? [url] : [],
   );
   let structured: RestockObservation | undefined;
+  // Offers that give stock for other variants but not the one asked for: the page's own tags
+  // describe its default variant, so they never stand in for this one.
+  let variantUnlisted = false;
   for (const products of sources) {
     const chosen = primaryProduct(products, variant, urls, tags.meta.get("og:title"), base);
     if (!chosen) continue;
     const seen = observe(chosen, variant, queries, base);
     if (seen.availability !== "unknown") return clean(seen);
     structured ??= seen;
+    if (variant && chosen.offers.some((offer) => offer.availability)) variantUnlisted = true;
   }
+  if (structured && variantUnlisted) return clean(structured);
   const fallback = observe(tagFacts(tags), variant);
   if (!structured || fallback.availability !== "unknown")
     return clean({
@@ -368,6 +375,7 @@ function nodesById(documents: unknown[]): { resolve: Resolve; variantIds: Set<st
 /** Each schema.org Product, ProductGroup or loose Offer in the given JSON-LD documents. */
 function jsonLdProducts(documents: unknown[]): ProductFacts[] {
   const { resolve, variantIds } = nodesById(documents);
+  const budget: Budget = { steps: MAX_OFFER_STEPS };
   const products: ProductFacts[] = [];
   const loose: Offer[] = [];
   let nodes = 0;
@@ -382,13 +390,13 @@ function jsonLdProducts(documents: unknown[]): ProductFacts[] {
     }
     if (!isObject(value)) continue;
     const kind = types(value);
-    if (kind.has("productgroup")) products.push(productGroup(value, resolve));
+    if (kind.has("productgroup")) products.push(productGroup(value, resolve, budget));
     else if (kind.has("product")) {
       // A group's variant listed apart is read with its group, not as another product.
       const id = text(value["@id"]);
-      if (!id || !variantIds.has(id)) products.push(product(value, resolve));
+      if (!id || !variantIds.has(id)) products.push(product(value, resolve, budget));
     } else if (kind.has("offer") || kind.has("aggregateoffer"))
-      loose.push(...offers(value, [], resolve));
+      loose.push(...offers(value, [], resolve, budget));
     else
       for (const [key, child] of Object.entries(value))
         if (!RELATED_KEYS.has(key)) pending.push({ value: child, depth: depth + 1 });
@@ -411,7 +419,7 @@ function urlsOf(node: Json, resolve: Resolve): string[] {
  * name labels only an offer that names none of its own, so the title's words never stand in for
  * an offer's variant.
  */
-function product(node: Json, resolve: Resolve): ProductFacts {
+function product(node: Json, resolve: Resolve, budget: Budget): ProductFacts {
   return {
     name: text(node.name),
     seller: nameOf(node.brand),
@@ -419,17 +427,18 @@ function product(node: Json, resolve: Resolve): ProductFacts {
       node.offers,
       labelsOf(node, PRODUCT_OPTION_KEYS),
       resolve,
+      budget,
       labelsOf(node, ["name"]),
     ),
     urls: urlsOf(node, resolve),
   };
 }
 
-function productGroup(node: Json, resolve: Resolve): ProductFacts {
+function productGroup(node: Json, resolve: Resolve, budget: Budget): ProductFacts {
   const facts: ProductFacts = {
     name: text(node.name),
     seller: nameOf(node.brand),
-    offers: offers(node.offers, [], resolve),
+    offers: offers(node.offers, [], resolve, budget),
     urls: urlsOf(node, resolve),
   };
   // The offers of every variant together stay within one bound.
@@ -438,31 +447,57 @@ function productGroup(node: Json, resolve: Resolve): ProductFacts {
     if (!isObject(listed)) continue;
     const variant = resolve(listed, "product");
     const labels = labelsOf(variant, VARIANT_KEYS);
-    const found = offers(variant.offers, labels, resolve, [], MAX_OFFERS - facts.offers.length);
+    const found = offers(
+      variant.offers,
+      labels,
+      resolve,
+      budget,
+      [],
+      MAX_OFFERS - facts.offers.length,
+    );
     facts.offers.push(...(found.length ? found : [{ labels }]));
     facts.urls.push(...urlsOf(variant, resolve));
   }
   return facts;
 }
 
-/** Offers, whether one, a list or an AggregateOffer holding more, each with the labels it carries. */
+/** How many more offer nodes the page's JSON-LD may queue, shared by every product on it. */
+type Budget = { steps: number };
+
+/**
+ * Offers, whether one, a list or an AggregateOffer holding more, each with the labels it carries.
+ * A node reached again by its `@id` is read once, and every node queued counts against `budget`.
+ */
 function offers(
   value: unknown,
   labels: string[],
   resolve: Resolve,
+  budget: Budget,
   fallback: string[] = [],
   limit = MAX_OFFERS,
 ): Offer[] {
   const found: Offer[] = [];
-  const pending = asArray(value).map((item) => ({ item, depth: 0 }));
+  const pending: { item: unknown; depth: number }[] = [];
+  const queue = (items: unknown, depth: number) => {
+    if (budget.steps <= 0) return;
+    for (const item of asArray(items).slice(0, Math.min(MAX_OFFERS, budget.steps))) {
+      budget.steps -= 1;
+      pending.push({ item, depth });
+    }
+  };
+  queue(value, 0);
+  const seen = new Set<string>();
   for (let head = 0; head < pending.length && found.length < limit; head += 1) {
     const { item: given, depth } = pending[head]!;
     if (!isObject(given) || depth > 4) continue;
     const item = resolve(given);
+    const id = text(item["@id"]);
+    if (id) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+    }
     const aggregate = item.offers !== undefined || types(item).has("aggregateoffer");
-    if (item.offers !== undefined)
-      for (const child of asArray(item.offers).slice(0, MAX_OFFERS))
-        pending.push({ item: child, depth: depth + 1 });
+    if (item.offers !== undefined) queue(item.offers, depth + 1);
     const spec = isObject(item.priceSpecification) ? item.priceSpecification : {};
     const own = labelsOf(item, OFFER_KEYS);
     found.push({
