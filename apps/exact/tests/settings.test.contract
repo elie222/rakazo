@@ -933,3 +933,29 @@ test "Desktop sidebar density hides chat previews and survives reload" on web
   tap "sidebar-density-comfortable"
   tap "settings-done"
   expect text "preview-b1" == "The report is ready."
+
+
+test "a person can change the installed app icon and restore the original" on ios
+  prefer extension app-icon.icons=["sunglasses","bowtie"]
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/general"
+  clock data
+  clock settle
+  tap "open-app-icon"
+  clock data
+  clock settle
+  expect text "settings-title" == "App icon"
+  expect text "app-icon-bowtie" == "Bow tie"
+  expect tree has "app-icon-selected-original"
+  tap "app-icon-sunglasses"
+  tap "@app-icon" ok
+  clock data
+  expect tree has "app-icon-selected-sunglasses"
+  tap "app-icon-original"
+  tap "@app-icon" ok
+  clock data
+  expect tree has "app-icon-selected-original"

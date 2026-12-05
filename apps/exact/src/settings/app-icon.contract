@@ -1,0 +1,46 @@
+use appIcon, setAppIcon, AppIconStatus from "@exact/app-icon"
+use NavRow, SettingsError, SettingsPage, SettingsSection from "../ui/settings.contract"
+
+fn iconLabel(name: string): string = name == "" ? "Original" : name == "bowtie" ? "Bow tie" : name.slice(0, 1).toUpperCase() + name.slice(1)
+
+fn iconSource(name: string): string = name == "" ? "assets/icon.png" : name == "bowtie" ? "assets/app-icons/bow-tie.png" : `assets/app-icons/${name}.png`
+
+component AppIconLink
+  props
+    go: action
+  resource status = appIcon() as shape AppIconStatus else empty()
+  derive selected = match status.icon { case some(name) => name, case none => "" }
+  view
+    if status.available
+      NavRow(title="App icon", detail=iconLabel(selected), first=false, press=go(path("settingsPane", "app-icon")), testId="open-app-icon")
+
+component AppIconPane
+  props
+    inset: number
+  resource status = appIcon() as shape AppIconStatus else empty()
+  mutation changed as shape AppIconStatus refreshes status
+  derive selected = match status.icon { case some(name) => name, case none => "" }
+  derive busy = pending(changed) or pending(status)
+  action choose(name: string)
+    if status.available and not busy and selected != name
+      if name == ""
+        send changed = setAppIcon()
+      else if status.icons.includes(name)
+        send changed = setAppIcon(icon=name)
+  view
+    SettingsPage(inset=inset, testId="app-icon-pane")
+      if status.available
+        SettingsSection(title="")
+          for name in [""].concat(status.icons) key=(name == "" ? "original" : name)
+            column
+              if name != ""
+                box height=1 background-color="border"
+              button press=choose(name) disabled=busy role="radio" aria-checked=(selected == name) appearance="none"
+                display="flex" align-items="center" gap=12 min-height="row.default" padding="8px 16px"
+                background-color="transparent" color="foreground" testId=`app-icon-${name == "" ? "original" : name}`
+                image iconSource(name) width=40 height=40 border-radius="radius.control" aria-hidden="true"
+                text iconLabel(name) flex=1 text-align="start"
+                if selected == name
+                  image "symbol:checkmark" color="foreground" aria-hidden="true" testId=`app-icon-selected-${name == "" ? "original" : name}`
+      if failed(changed)
+        SettingsError(message="Could not change the app icon.", testId="app-icon-error")
