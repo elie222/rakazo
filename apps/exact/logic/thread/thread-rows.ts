@@ -256,6 +256,13 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
           mine: message.role === "user",
         });
         break;
+      case "app":
+        rows.push({
+          ...blankRow(id, "app", at),
+          text: block.server,
+          state: block.prefersBorder === false ? "plain" : "card",
+        });
+        break;
       case "chart":
         rows.push({ ...blankRow(id, "chart", at), text: block.name });
         break;
