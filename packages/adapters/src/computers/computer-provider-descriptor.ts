@@ -39,6 +39,13 @@ export interface SandboxProviderOptions {
   boxdOrg?: string;
   instaboxApiKey?: string;
   digitaloceanToken?: string;
+  flooApiKey?: string;
+  flooOrgId?: string;
+  flooComputerImage?: string;
+  flooComputerCpu?: number;
+  flooComputerMemoryMib?: number;
+  flooComputerKeepWarm?: number;
+  flooComputerApp?: string;
   kubernetesNamespace?: string;
   kubernetesRuntimeClassName?: string;
   kubernetesComputerImage?: string;
