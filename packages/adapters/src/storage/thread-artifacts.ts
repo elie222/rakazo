@@ -440,6 +440,7 @@ async function storeHiddenArtifact(
     userId: input.userId,
     botId: input.botId,
     groupId: input.groupId ?? null,
+    memberUserId: await runPrivateMember(deps.prisma, input.runId),
   };
   const existing = await deps.prisma.artifact.findFirst({
     where: { ...owner, hash, mimeType: file.mimeType },

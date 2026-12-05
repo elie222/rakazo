@@ -291,6 +291,25 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
     expect(await finish(h)).toEqual([card]);
   });
 
+  it("forwards a member's widget only into its private parent chat", async () => {
+    const me = await provision("helper-private-widget");
+    const chat = await system.thread.create({
+      data: {
+        spaceId: me.spaceId,
+        userId: me.userId,
+        memberBotId: me.botId,
+        memberUserId: me.userId,
+      },
+    });
+    const privateHelper = await helper(me, chat.id);
+    const block = app(await widget(me, privateHelper.run.id, "<html>Personal</html>"));
+    await post(me, privateHelper, [block]);
+    expect(await finish(privateHelper)).toEqual([block]);
+    const shared = await helper(me, me.threadId);
+    await post(me, shared, [block]);
+    expect(await finish(shared)).toEqual([]);
+  });
+
   it("shows nothing for a helper that was stopped", async () => {
     const me = await provision("helper-widgets-stopped");
     const h = await helper(me, me.threadId);

@@ -203,7 +203,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     mentionBots,
     mentionBotsRef,
     mentionGroups,
-    rosterLoaded,
+    rosterSource,
     refreshMentionBots,
     refreshMentionRoster,
   } = useThreadBots({
@@ -222,12 +222,20 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   );
   // Until the chat's own roster arrives, the bot as the inbox last loaded it.
   const inboxBot = useInboxBot(botId);
+  const currentBot =
+    botId && rosterSource ? mentionBots.find((bot) => bot.id === botId) : undefined;
+  const chatThreadId = groupId
+    ? undefined
+    : ((rosterSource === "live" ? currentBot?.threadId : undefined) ??
+      requestedThreadId ??
+      (inboxBot && "threadId" in inboxBot ? inboxBot.threadId : undefined) ??
+      currentBot?.threadId);
   // The bot's thread on screen; switching between its shared and private chats changes it.
   const shownBotThreadId = groupId
     ? undefined
     : snap && snap.botId === botId
       ? snap.threadId
-      : (requestedThreadId ?? (inboxBot && "threadId" in inboxBot ? inboxBot.threadId : undefined));
+      : chatThreadId;
   const shownBotThreadIdRef = useRef(shownBotThreadId);
   shownBotThreadIdRef.current = shownBotThreadId;
   const draftScope = useMemo(
@@ -294,8 +302,6 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       mentionRoutines,
     ],
   );
-  const currentBot =
-    botId && rosterLoaded ? mentionBots.find((bot) => bot.id === botId) : undefined;
   const composerModel = useComposerModel(inGroup ? undefined : botId, uploadConfig);
   const titleBot = currentBot ?? inboxBot;
   // Without a name yet (a notification can leave it out), the title shows a placeholder.
@@ -372,7 +378,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     history,
     scroll,
     botId,
-    chatThreadId: shownBotThreadId ?? currentBot?.threadId,
+    chatThreadId,
     groupId,
     messageId,
     readOnly,

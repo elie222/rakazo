@@ -163,11 +163,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     await endRoutinePastItsEnd(deps, routine, scheduledAt);
     return;
   }
-  if (await accountDeactivated(deps.prisma, routine.userId)) {
-    // A deactivated owner's routine skips this occurrence without running. A recurring or
-    // watching one keeps its schedule, so it runs again once the owner is back; a one-time
-    // one is spent. A watch that no longer parses keeps the default interval, so the normal
-    // path reports it once the owner is back.
+  const skipOccurrence = async () => {
     const nextRunAt =
       routine.watch == null
         ? nextScheduledRunAt(routine, scheduledAt)
@@ -181,8 +177,8 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     });
     if (skipped.count && nextRunAt)
       await deps.jobs.enqueue(routineWakeupJob(routine.id, nextRunAt));
-    return;
-  }
+  };
+  if (await accountDeactivated(deps.prisma, routine.userId)) return skipOccurrence();
   const bot = await deps.prisma.bot.findUnique({
     where: { id: routine.botId },
     include: { thread: true },
@@ -197,7 +193,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   }
   if (!bot?.thread) return;
   const homeThreadId = await routineHomeThreadId(deps.prisma, routine, bot);
-  if (!homeThreadId) return;
+  if (!homeThreadId) return skipOccurrence();
   const thread = { id: homeThreadId };
   const mcpEvent = parseRoutineWatch(routine.watch)?.mcpEvent;
   // A change trigger checks first, without a model; only news becomes a run.

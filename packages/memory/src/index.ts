@@ -58,22 +58,27 @@ export class MarkdownMemoryStore implements MemoryStore {
     request: MemorySearchRequest,
     context: AdapterContext,
   ): Promise<MemorySearchResult[]> {
-    const shared = await this.prisma.memoryDocument.findMany({
-      where: {
-        spaceId: context.spaceId,
-        ...(request.scope === "all" ? {} : { scope: request.scope }),
-        ...(request.botId ? { botId: request.botId } : {}),
-      },
-    });
-    // Only the searching member's own private memory, never another member's.
-    const own =
-      request.scope === "all"
-        ? await this.prisma.memberMemoryDocument.findMany({
+    const shared =
+      request.scope === "member"
+        ? []
+        : await this.prisma.memoryDocument.findMany({
             where: {
               spaceId: context.spaceId,
-              memberUserId: context.userId,
+              ...(request.scope === "all" ? {} : { scope: request.scope }),
               ...(request.botId ? { botId: request.botId } : {}),
             },
+          });
+    const own =
+      request.scope === "all" || request.scope === "member"
+        ? await this.prisma.memberMemoryDocument.findMany({
+            where:
+              request.scope === "member"
+                ? memberKey(request, context)
+                : {
+                    spaceId: context.spaceId,
+                    memberUserId: request.memberUserId ?? context.userId,
+                    ...(request.botId ? { botId: request.botId } : {}),
+                  },
           })
         : [];
     const documents = [...own, ...shared];

@@ -30,7 +30,12 @@ import {
   runBeforeEnd,
 } from "../routines/routine-end.js";
 import { failurePausedRunErrors } from "../routines/routine-failure-pause.js";
-import { postRoutineNotice, routineEditChange, routineEdited } from "../routines/routine-notice.js";
+import {
+  postRoutineNotice,
+  routineEditChange,
+  routineEdited,
+  routineNoticeTarget,
+} from "../routines/routine-notice.js";
 import type { RoutineEvents } from "../routines/routine-triggers.js";
 import {
   hasRoutineEvents,
@@ -774,9 +779,7 @@ export async function createScheduleFromTool(
   }
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
   await postRoutineNotice(deps, {
-    spaceId: input.spaceId,
-    threadId: routineThreadId,
-    botId: routineBotId,
+    ...routineNoticeTarget(row),
     change: "created",
     name: row.name,
     routine: { webhookEnabled: row.webhookEnabled, active: row.active },
@@ -1002,9 +1005,7 @@ async function createWatchFromTool(
   }
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
   await postRoutineNotice(deps, {
-    spaceId: input.spaceId,
-    threadId: input.threadId,
-    botId: input.botId,
+    ...routineNoticeTarget(row),
     change: "created",
     name: row.name,
     routine: { webhookEnabled: row.webhookEnabled, active: row.active },
@@ -1469,9 +1470,7 @@ export async function updateScheduleFromTool(
   };
   if (routineEdited(existing, saved)) {
     await postRoutineNotice(deps, {
-      spaceId: input.spaceId,
-      threadId: existing.threadId,
-      botId: input.botId,
+      ...routineNoticeTarget(existing),
       change: routineEditChange(existing, saved),
       name: saved.name,
       routine: { webhookEnabled: saved.webhookEnabled, active: saved.active },
@@ -1528,9 +1527,7 @@ export async function cancelScheduleFromTool(
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
   await deps.jobs.cancel(routineJobKey(existing.id));
   await postRoutineNotice(deps, {
-    spaceId: input.spaceId,
-    threadId: existing.threadId,
-    botId: input.botId,
+    ...routineNoticeTarget(existing),
     change: "deleted",
     name: existing.name,
   });

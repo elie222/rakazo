@@ -19,6 +19,7 @@ import {
   routineEndError,
   routineEnded,
   routineEndInZone,
+  routineNoticeTarget,
   runBeforeEnd,
   stableStringify,
   validateRoutineWatch,
@@ -291,9 +292,7 @@ export function routinesRoutes(ctx: RouterContext) {
         const row = await deps.prisma.routine.create({ data });
         await announceRoutine(context.actor, bot, row);
         await postRoutineNotice(deps, {
-          spaceId: context.actor.spaceId,
-          threadId: row.threadId ?? bot.thread?.id,
-          botId: bot.id,
+          ...routineNoticeTarget(row),
           change: "created",
           name: row.name,
           routine: { webhookEnabled: row.webhookEnabled, active: row.active },
@@ -616,7 +615,7 @@ export function routinesRoutes(ctx: RouterContext) {
           }
           throw error;
         });
-        if (bot.thread) {
+        if (bot.thread && (!existing.memberUserId || isPrivateBot(bot))) {
           await deps.events.append({
             spaceId: context.actor.spaceId,
             threadId: bot.thread.id,
@@ -640,9 +639,7 @@ export function routinesRoutes(ctx: RouterContext) {
         }
         if (routineEdited(existing, row)) {
           await postRoutineNotice(deps, {
-            spaceId: context.actor.spaceId,
-            threadId: existing.threadId ?? bot.thread?.id,
-            botId: bot.id,
+            ...routineNoticeTarget(existing),
             change: routineEditChange(existing, row),
             name: row.name,
             routine: { webhookEnabled: row.webhookEnabled, active: row.active },
@@ -663,9 +660,7 @@ export function routinesRoutes(ctx: RouterContext) {
         await deps.prisma.routine.delete({ where: { id: existing.id } });
         await deps.jobs.cancel(routineJobKey(existing.id));
         await postRoutineNotice(deps, {
-          spaceId: context.actor.spaceId,
-          threadId: existing.threadId,
-          botId: existing.botId,
+          ...routineNoticeTarget(existing),
           change: "deleted",
           name: existing.name,
         });

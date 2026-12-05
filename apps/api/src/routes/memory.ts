@@ -14,6 +14,7 @@ import { isDeletableMemoryDocument, MEMORY_INDEX_PATH } from "@rakazo/contracts"
 import { ClientError } from "@rakazo/core";
 import {
   accountPreferencesChangesScope,
+  assertCanChangeBot,
   canManageBotConversationMode,
   IsolationError,
   isPrivateBot,
@@ -42,6 +43,20 @@ export function memoryRoutes(ctx: RouterContext) {
     ...(botId ? { botId } : {}),
     signal: new AbortController().signal,
   });
+
+  async function editableScratchpadItem(actor: Actor, itemId: string) {
+    const existing = await deps.prisma.scratchpadItem.findFirst({
+      where: {
+        id: itemId,
+        spaceId: actor.spaceId,
+        OR: [{ memberUserId: null }, { memberUserId: actor.userId }],
+      },
+      include: { bot: { select: { userId: true, conversationMode: true } } },
+    });
+    if (!existing) throw new IsolationError();
+    if (existing.memberUserId === null) await assertCanChangeBot(deps.prisma, actor, existing.bot);
+    return existing;
+  }
 
   /** The actor's own private memory with a private bot, with its index ready to write in. */
   async function listMemberMemory(actor: Actor, botId: string) {
@@ -279,14 +294,7 @@ export function memoryRoutes(ctx: RouterContext) {
         return mapScratchpadItem(row);
       }),
       update: authed.scratchpad.update.handler(async ({ context, input }) => {
-        const existing = await deps.prisma.scratchpadItem.findFirst({
-          where: {
-            id: input.itemId,
-            spaceId: context.actor.spaceId,
-            OR: [{ memberUserId: null }, { memberUserId: context.actor.userId }],
-          },
-        });
-        if (!existing) throw new IsolationError();
+        const existing = await editableScratchpadItem(context.actor, input.itemId);
         if (input.status !== undefined && !isScratchpadStatus(input.status)) {
           throw new ORPCError("BAD_REQUEST", { message: "Invalid scratchpad status." });
         }
@@ -301,14 +309,7 @@ export function memoryRoutes(ctx: RouterContext) {
         return mapScratchpadItem(row);
       }),
       remove: authed.scratchpad.remove.handler(async ({ context, input }) => {
-        const existing = await deps.prisma.scratchpadItem.findFirst({
-          where: {
-            id: input.itemId,
-            spaceId: context.actor.spaceId,
-            OR: [{ memberUserId: null }, { memberUserId: context.actor.userId }],
-          },
-        });
-        if (!existing) throw new IsolationError();
+        const existing = await editableScratchpadItem(context.actor, input.itemId);
         await deps.prisma.scratchpadItem.delete({ where: { id: existing.id } });
         return { ok: true as const };
       }),

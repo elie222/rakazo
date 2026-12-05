@@ -2671,6 +2671,54 @@ describe("createRunExecutor", () => {
     expect(enqueue).not.toHaveBeenCalled();
   });
 
+  it("skips and reschedules a member's routine when its bot is shared", async () => {
+    const due = new Date("2030-01-01T09:00:00Z");
+    const next = new Date("2030-01-02T09:00:00Z");
+    vi.useFakeTimers({ now: due });
+    try {
+      const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+      const enqueue = vi.fn();
+      const executor = createRunExecutor({
+        prisma: {
+          routine: {
+            findUnique: vi.fn().mockResolvedValue({
+              id: "r",
+              userId: "u",
+              botId: "b",
+              memberUserId: "u",
+              active: true,
+              nextRunAt: due,
+              timezone: "UTC",
+              crons: ["0 9 * * *"],
+            }),
+            updateMany,
+          },
+          user: { findUnique: vi.fn().mockResolvedValue({ deactivatedAt: null }) },
+          bot: {
+            findUnique: vi
+              .fn()
+              .mockResolvedValue({ id: "b", conversationMode: "shared", thread: { id: "shared" } }),
+          },
+        },
+        jobs: { enqueue },
+      } as unknown as Parameters<typeof createRunExecutor>[0]);
+      await executor.wakeRoutine("r", due.toISOString());
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { id: "r", active: true, nextRunAt: due },
+        data: { nextRunAt: next },
+      });
+      expect(enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "routine.wakeup",
+          availableAt: next,
+          payload: { routineId: "r", scheduledFor: next.toISOString() },
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("wakes a tool-created group routine into the group thread, not the bot DM", async () => {
     const scheduledAt = new Date(Date.now() - 1_000);
     const taskCreate = vi.fn(async () => ({ id: "task-1" }));

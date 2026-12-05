@@ -13,6 +13,7 @@ import type { SavedChatsScope } from "../inbox/saved-chats";
 import {
   currentSavedChatsScope,
   liveSavedChatsScope,
+  matchesSavedChat,
   readSavedThread,
   savedChatsScope,
   savedChatTarget,
@@ -105,14 +106,14 @@ export function useThreadSync({
   function showSavedThread(signal: AbortSignal) {
     const target = savedChatTarget({ botId, groupId });
     // Another chat's messages must never stay on screen under this chat's name.
-    if (snapRef.current && savedChatTarget(snapRef.current) !== target) {
+    if (snapRef.current && !matchesSavedChat(snapRef.current, target, chatThreadId)) {
       commitSnap(null);
       setShowingSaved(false);
     }
     const show = (scope: SavedChatsScope) => {
       const onScreen = snapRef.current;
       if (messageId || (onScreen && savedChatTarget(onScreen) === target)) return;
-      const saved = readSavedThread(scope, target);
+      const saved = readSavedThread(scope, target, chatThreadId);
       if (!saved) return;
       snapshotOrigin.current = scope;
       commitSnap(saved);

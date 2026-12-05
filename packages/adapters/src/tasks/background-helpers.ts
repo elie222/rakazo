@@ -494,6 +494,7 @@ async function shownInParentChat(
           spaceId: run.spaceId,
           botId: run.botId,
           groupId,
+          memberUserId,
           mimeType: MCP_APP_MIME_TYPE,
         },
         select: { id: true },

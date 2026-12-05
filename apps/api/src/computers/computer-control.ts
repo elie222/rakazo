@@ -296,6 +296,7 @@ export async function runComputerReplace(
 ): Promise<ComputerStatus> {
   const repos = createRepos(deps.prisma);
   const bot = await repos.getBot(context.actor, botId);
+  if (isPrivateBot(bot)) throw new PrivateChatComputerOffError();
   if (!bot.computer) throw new IsolationError();
   assertComputerRepairTarget(bot.computer.id, expectedComputerId);
   // Stopping, resetting or updating would end someone else's control of the screen.

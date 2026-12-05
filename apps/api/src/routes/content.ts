@@ -9,6 +9,7 @@ import {
 import { AttachmentValidationError, ClientError } from "@rakazo/core";
 import {
   IsolationError,
+  isPrivateBot,
   LISTED_ARTIFACT,
   memberVisibleWhere,
   parseComputerMode,
@@ -270,6 +271,7 @@ export function contentRoutes(ctx: RouterContext) {
             },
           }),
           (async () => {
+            if (isPrivateBot(bot)) return [];
             const exported: ExportManifest["files"] = [];
             const directory = resolveBotWorkspacePath(computerMode, bot.id, "");
             // Root dotfiles contain computer state rather than portable bot files.

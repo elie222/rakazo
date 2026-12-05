@@ -476,7 +476,8 @@ export interface MemorySnapshot {
 
 export interface MemorySearchRequest {
   query: string;
-  scope: "bot" | "user" | "all";
+  scope: MemoryDocumentScope | "all";
+  memberUserId?: string;
   botId?: string;
 }
 
