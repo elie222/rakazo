@@ -63,3 +63,17 @@ test "A cancelled trial without a direct renewal offer opens the billing portal"
   tap "@browser" opened
   clock settle
   expect tree has "billing-refresh"
+
+test "Keeping the same plan quotes the rate from when the trial started"
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"byok","state":"trialing","access":true,"canManage":true,"hasCustomer":true,"canRenewByokTrial":true,"cancelAtPeriodEnd":true,"byokPriceCents":1200,"byokInterval":"month","byokTiers":[{"tier":"standard","name":"Standard","monthlyPriceCents":1500,"annualPriceCents":14400,"computerSize":"standard","computerHours":25}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/billing"
+  clock data
+  clock settle
+  tap "billing-renew-plan"
+  tap "billing-renew-standard-month"
+  expect text "billing-renew-terms" == "Your plan will continue for $12.00 / month when your trial ends."

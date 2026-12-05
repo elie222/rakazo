@@ -116,10 +116,19 @@ function ownKeyChanges(status: BillingStatus): Result<"billingOverview">["ownKey
 function trialRenewals(status: BillingStatus): Result<"billingOverview">["trialRenewals"] {
   const current = ownKeySubscriptionCents(status);
   if (!status.canRenewByokTrial || !current || !byokTrialRenewalOffered(status)) return [];
+  const from = {
+    tier: status.byokTier ?? "standard",
+    interval: status.byokInterval ?? "month",
+    state: "trialing",
+    amountCents: current,
+  };
   const options: Result<"billingOverview">["trialRenewals"] = [];
   for (const offer of status.byokTiers ?? []) {
     for (const interval of ["month", "year"] as const) {
-      const amount = tierPriceCents(offer, interval);
+      const amount =
+        offer.tier === from.tier && interval === from.interval
+          ? current
+          : tierPriceCents(offer, interval);
       if (!amount) continue;
       const price = `${currency(amount / 100)} / ${interval}`;
       options.push({
@@ -127,13 +136,7 @@ function trialRenewals(status: BillingStatus): Result<"billingOverview">["trialR
         interval,
         label: `${offer.name} · ${price}`,
         terms: `Your plan will continue for ${price} when your trial ends.`,
-        quote: {
-          tier: status.byokTier ?? "standard",
-          interval: status.byokInterval ?? "month",
-          state: "trialing",
-          amountCents: current,
-          nextAmountCents: amount,
-        },
+        quote: { ...from, nextAmountCents: amount },
       });
     }
   }
