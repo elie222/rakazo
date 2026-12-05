@@ -64,9 +64,9 @@ component AccountPane
       send dataPage = accountDataPage(false)
   action openImport
     if not dataBusy
-      dataPage = none
       importedBackup = none
       if page.canOpenFiles
+        dataPage = none
         pickerSession = accountSessionRevision
         showPicker("account-import-file")
       else
