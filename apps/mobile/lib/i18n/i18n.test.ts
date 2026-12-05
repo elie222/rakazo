@@ -49,6 +49,16 @@ describe("mobile i18n", () => {
     expect(t("Not a real {thing}", { thing: "string" })).toBe("Not a real string");
   });
 
+  it("fills a missing string's placeholders in a release build", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const { resetI18nForTests } = await import("./i18n");
+    const t = await translator();
+    resetI18nForTests("en");
+    expect(t("{used} of {limit} used, not in any catalog", { used: "1 GB", limit: "5 GB" })).toBe(
+      "1 GB of 5 GB used, not in any catalog",
+    );
+  });
+
   it.each([
     ["zh-CN", "账户", "要删除 Scout 吗？"],
     ["zh-TW", "帳號", "要刪除 Scout 嗎？"],
