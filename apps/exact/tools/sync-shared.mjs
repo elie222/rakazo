@@ -119,6 +119,7 @@ const CODE = {
   "model-backups": "contracts/src/models/model-backups",
   "openai-compatible-ui": "contracts/src/models/openai-compatible-ui",
   "model-connections": "contracts/src/models/model-connections",
+  "model-headers": "contracts/src/models/model-headers",
   "model-provider": "contracts/src/models/model-provider",
   "signup-policy": "core/src/account/signup-policy",
   "chat-snooze": "core/src/threads/chat-snooze",

@@ -3,15 +3,18 @@ import type {
   ModelApiProtocol,
   ModelCatalogEntry,
   ModelCredential,
+  ModelHeaderRow,
   ThinkingLevel,
 } from "@rakazo/contracts";
 import { providerDisplayName } from "@rakazo/contracts/model-backups";
 import {
+  MAX_ENABLED_MODEL_IDS,
   MODEL_API_PROTOCOLS,
   ModelApiProtocolSchema,
   modelRoutingForm,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts/model-connections";
+import { ModelHeaderRowsSchema } from "@rakazo/contracts/model-headers";
 import {
   compatibleEndpointPresets,
   matchCompatibleEndpointPreset,
@@ -29,7 +32,11 @@ import {
 } from "@rakazo/core/model-connection-form";
 import { waitForModelOAuthCompletion } from "@rakazo/core/model-oauth";
 import { compatibleModelDiscovery } from "@rakazo/core/model-probe";
-import { clampCatalogThinkingLevel, savedCompatibleModelIds } from "@rakazo/core/model-providers";
+import {
+  clampCatalogThinkingLevel,
+  compatibleModelRows,
+  savedCompatibleModelIds,
+} from "@rakazo/core/model-providers";
 import { isFirstModelConnection } from "@rakazo/core/model-role-settings";
 import { connectionModels } from "@rakazo/core/model-settings-form";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
@@ -56,6 +63,9 @@ const NO_FORM: Form = {
   protocols: PROTOCOL_CHOICES,
   acceptsKey: false,
   hasKey: false,
+  headerNames: [],
+  enabledModelIds: [],
+  enabledModelLimit: MAX_ENABLED_MODEL_IDS,
   signIn: false,
   signInLabel: "",
   setupLabel: "",
@@ -144,17 +154,30 @@ function routingFields(
   ];
 }
 
-/** A connect's refusal, without any secret the form sent. */
-function connectFailure(error: unknown, apiKey: string): never {
-  rethrowBake(error);
-  if (error instanceof ApiError || error instanceof Refusal)
-    throw new Refusal(
-      sanitizeModelConnectionError(
-        error.message,
+function usesHeaders(
+  rows: ModelHeaderRow[] | null,
+  credential: ModelCredential | undefined,
+  baseUrl: string,
+) {
+  if (rows !== null) return rows.length > 0;
+  return Boolean(
+    credential?.headerNames?.length && savedCompatibleEndpointMatches(baseUrl, credential.baseUrl),
+  );
+}
+
+/** A provider can repeat a short header value indistinguishably from ordinary text. */
+function connectionError(
+  message: string,
+  apiKey: string,
+  includesHeaders: boolean,
+  fallback: string,
+) {
+  return includesHeaders
+    ? fallback
+    : sanitizeModelConnectionError(
+        message,
         modelConnectionFormSecrets({ apiKey, headerRows: null }),
-      ),
-    );
-  throw error;
+      );
 }
 
 function compatibleEndpoint(
@@ -193,6 +216,8 @@ export const connectionSources: Pick<
   Sources,
   | "modelConnection"
   | "modelEndpointPolicy"
+  | "compatibleModels"
+  | "validateModelHeaders"
   | "probeModels"
   | "connectModel"
   | "beginModelSignIn"
@@ -240,6 +265,9 @@ export const connectionSources: Pick<
       protocols: PROTOCOL_CHOICES,
       acceptsKey,
       hasKey: credential?.hasKey === true,
+      headerNames: credential?.headerNames ?? [],
+      enabledModelIds: fields.enabledModelIds,
+      enabledModelLimit: MAX_ENABLED_MODEL_IDS,
       signIn: !compatible && offersSignIn && (!signedIn || credential?.reconnectRequired === true),
       signInLabel: signedIn
         ? "Sign in again"
@@ -281,16 +309,48 @@ export const connectionSources: Pick<
     };
   },
 
-  modelEndpointPolicy: ([baseUrl, savedBaseUrl, hasKey, presets]) => ({
-    preset: presets.some((url) => savedCompatibleEndpointMatches(baseUrl, url)),
-    savedKey: hasKey && savedCompatibleEndpointMatches(baseUrl, savedBaseUrl),
-  }),
+  modelEndpointPolicy: ([baseUrl, savedBaseUrl, hasKey, presets]) => {
+    const savedAddress = savedCompatibleEndpointMatches(baseUrl, savedBaseUrl);
+    return {
+      preset: presets.some((url) => savedCompatibleEndpointMatches(baseUrl, url)),
+      savedKey: hasKey && savedAddress,
+      savedAddress,
+    };
+  },
+
+  compatibleModels: ([saved, enabled, discovered, defaultId]) =>
+    compatibleModelRows(saved, enabled, discovered).filter((modelId) => modelId !== defaultId),
+
+  validateModelHeaders: ([headerRows, revision]) => {
+    if (headerRows.some(({ name, value }) => !name.trim() || !value))
+      return { revision, ready: false, row: -1, error: "" };
+    const parsed = ModelHeaderRowsSchema.safeParse(headerRows);
+    if (parsed.success) return { revision, ready: true, row: -1, error: "" };
+    const [row, field] = parsed.error.issues[0]?.path ?? [];
+    if (typeof row !== "number")
+      return { revision, ready: false, row: -1, error: "Use up to eight different header names." };
+    return {
+      revision,
+      ready: false,
+      row,
+      error:
+        field === "name"
+          ? "Enter an HTTP header name that isn’t reserved."
+          : "Use up to 1,024 printable ASCII characters.",
+    };
+  },
 
   // The models an OpenAI-compatible server lists, once its address (and key, where it needs one)
   // says enough to ask.
-  probeModels: async ([key, credentialId, baseUrl, apiKey, protocol, asked], store) => {
+  probeModels: async (
+    [key, credentialId, baseUrl, apiKey, protocol, asked, replaceHeaders, rows],
+    store,
+  ) => {
+    const headerRows = replaceHeaders ? rows : null;
+    let includesHeaders = usesHeaders(headerRows, undefined, baseUrl);
     try {
       const read = await setup(store, key, credentialId);
+      includesHeaders = usesHeaders(headerRows, read.credential, baseUrl);
       const { fields } = formState(read);
       const { preset, apiProtocol } = compatibleEndpoint(
         read,
@@ -302,7 +362,7 @@ export const connectionSources: Pick<
         baseUrl,
         apiKey,
         apiProtocol,
-        headerRows: null,
+        headerRows,
         preset,
         credential: read.credential
           ? {
@@ -326,9 +386,11 @@ export const connectionSources: Pick<
       return {
         asked,
         models: [],
-        error: sanitizeModelConnectionError(
+        error: connectionError(
           message,
-          modelConnectionFormSecrets({ apiKey, headerRows: null }),
+          apiKey,
+          includesHeaders,
+          "Could not discover models through this connection.",
         ),
       };
     }
@@ -347,10 +409,15 @@ export const connectionSources: Pick<
       region,
       retention,
       protocol,
+      replaceHeaders,
+      rows,
+      editedEnabledModels,
+      enabledModelIds,
     ],
     store,
   ) => {
     let saved = credentialId;
+    const headerRows = replaceHeaders ? rows : null;
     const result = await reply(async () => {
       const read = await setup(store, key, credentialId);
       const { me, credentials, credential, provider } = read;
@@ -363,6 +430,20 @@ export const connectionSources: Pick<
         baseUrl,
         protocol,
       );
+      if (
+        compatible &&
+        !compatibleConnectionReady({
+          apiKey,
+          baseUrl,
+          modelId,
+          headerRows,
+          credential,
+          keyRequired: Boolean(preset),
+        })
+      )
+        throw new Refusal(
+          headerRows === null ? "Paste an API key." : "Check the custom headers and API key.",
+        );
       const connect = modelConnectRequest({
         form: {
           ...fields,
@@ -374,8 +455,12 @@ export const connectionSources: Pick<
           gatewayId,
           ...(fields.projectId !== undefined ? { projectId, region } : {}),
           ...(fields.zeroDataRetention !== undefined ? { zeroDataRetention: retention } : {}),
-          enabledModelIds: compatible ? savedCompatibleModelIds(credential, baseUrl) : [],
-          headerRows: null,
+          enabledModelIds: compatible
+            ? editedEnabledModels
+              ? enabledModelIds
+              : savedCompatibleModelIds(credential, baseUrl)
+            : [],
+          headerRows,
         },
         selected,
         credential,
@@ -389,23 +474,20 @@ export const connectionSources: Pick<
         throw new Refusal(
           compatible ? "Enter the server address and a model." : "Paste an API key.",
         );
-      if (
-        compatible &&
-        !compatibleConnectionReady({
-          apiKey,
-          baseUrl,
-          modelId,
-          headerRows: null,
-          credential,
-          keyRequired: Boolean(preset),
-        })
-      )
-        throw new Refusal("Paste an API key.");
       try {
         saved = (await rpc(store, "models/connect", connect.input, { timeout: CONNECT_TIMEOUT_MS }))
           .id;
       } catch (error) {
-        connectFailure(error, apiKey);
+        rethrowBake(error);
+        if (!(error instanceof ApiError || error instanceof Refusal)) throw error;
+        throw new Refusal(
+          connectionError(
+            error.message,
+            apiKey,
+            usesHeaders(headerRows, credential, baseUrl),
+            "Could not verify this model connection.",
+          ),
+        );
       }
     });
     return { ...result, credentialId: saved, ended: false, loginId: "" };

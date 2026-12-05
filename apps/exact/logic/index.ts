@@ -113,6 +113,7 @@ export const grants = [
   "secret.keep session.profile",
   "secret.keep session.space",
   "secret.keep session.chats",
+  "secret.keep session.organization-spaces",
   "secret.keep session.provider-sign-in",
   "secret.keep session.calendar-sign-in",
   "secret.keep session.mcp-sign-ins",

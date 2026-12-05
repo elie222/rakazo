@@ -681,8 +681,7 @@ export const areas = [
           "(settings)/model-settings",
         ],
         exact: ["pane:models", "route:modelConnection", "route:modelConnect", "route:modelOptions"],
-        status: "partial",
-        gap: "An OpenAI-compatible server runs one model, with a protocol choice. Custom headers remain. There is no switch for the bots' model or organization models.",
+        status: "done",
       },
       {
         id: "memory",
@@ -777,7 +776,7 @@ export const areas = [
         ],
         exact: ["pane:organization", "route:newOrganization", "src/organizations/models.contract"],
         status: "partial",
-        gap: "Organization model connections can be managed and selected in Exact. Shared logins, activity history and switching between organizations remain.",
+        gap: "Organization model connections can be managed and selected. Members can switch organizations from the Space menu. Shared logins and activity history remain.",
       },
       {
         id: "admin",
