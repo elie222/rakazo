@@ -68,7 +68,6 @@ export type HomeCopy = {
     mobile: string;
   };
   roster: {
-    eyebrow: string;
     heading: string;
     copy: string;
     bots: RosterBot[];
@@ -1008,7 +1007,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Telefon",
     },
     roster: {
-      eyebrow: "Twój zespół botów",
       heading: "Przydziel każdemu botowi zadanie",
       copy: "Zacznij od szablonu i dostosuj go do siebie.",
       bots: PL_ROSTER,
@@ -1194,7 +1192,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Mobile",
     },
     roster: {
-      eyebrow: "Your bot team",
       heading: "Give each bot a job",
       copy: "Start with a template. Make it yours.",
       bots: EN_ROSTER,
@@ -1384,7 +1381,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Mobil",
     },
     roster: {
-      eyebrow: "Dein Bot-Team",
       heading: "Gib jedem Bot eine Aufgabe",
       copy: "Wähle eine Vorlage und passe sie an.",
       bots: DE_ROSTER,
@@ -1566,7 +1562,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "모바일",
     },
     roster: {
-      eyebrow: "나만의 봇 팀",
       heading: "봇마다 역할을 주세요",
       copy: "템플릿을 골라 내 일에 맞추세요.",
       bots: KO_ROSTER,
@@ -1742,7 +1737,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "移动端",
     },
     roster: {
-      eyebrow: "你的 Bot 团队",
       heading: "给每个 Bot 分配工作",
       copy: "选个模板，按你的需求调整。",
       bots: ZH_ROSTER,
@@ -1913,7 +1907,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "モバイル",
     },
     roster: {
-      eyebrow: "あなたのボットチーム",
       heading: "ボットごとに仕事を任せましょう",
       copy: "テンプレートから始めて、自分好みに。",
       bots: JA_ROSTER,
@@ -2095,7 +2088,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Móvil",
     },
     roster: {
-      eyebrow: "Tu equipo de bots",
       heading: "Dale un trabajo a cada bot",
       copy: "Empieza con una plantilla. Hazla tuya.",
       bots: ES_ROSTER,
@@ -2289,7 +2281,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Mobile",
     },
     roster: {
-      eyebrow: "Votre équipe de bots",
       heading: "Confiez une mission à chaque bot",
       copy: "Partez d’un modèle. Adaptez-le à vos besoins.",
       bots: FR_ROSTER,
@@ -2480,7 +2471,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Celular",
     },
     roster: {
-      eyebrow: "Sua equipe de bots",
       heading: "Dê um trabalho a cada bot",
       copy: "Comece com um template. Deixe do seu jeito.",
       bots: PT_BR_ROSTER,
@@ -2671,7 +2661,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Mobiel",
     },
     roster: {
-      eyebrow: "Je botteam",
       heading: "Geef elke bot een taak",
       copy: "Begin met een sjabloon. Maak het je eigen.",
       bots: NL_ROSTER,
@@ -2856,7 +2845,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Телефон",
     },
     roster: {
-      eyebrow: "Ваша команда ботов",
       heading: "Дайте каждому боту работу",
       copy: "Начните с шаблона. Настройте под себя.",
       bots: RU_ROSTER,
@@ -3048,7 +3036,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Mobil",
     },
     roster: {
-      eyebrow: "Bot ekibiniz",
       heading: "Her bota bir iş verin",
       copy: "Bir şablonla başlayın. Size göre uyarlayın.",
       bots: TR_ROSTER,
@@ -3232,7 +3219,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "מובייל",
     },
     roster: {
-      eyebrow: "צוות הבוטים שלך",
       heading: "לכל בוט תפקיד משלו",
       copy: "מתחילים מתבנית ומתאימים אותה.",
       bots: HE_ROSTER,
@@ -3413,7 +3399,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "मोबाइल",
     },
     roster: {
-      eyebrow: "आपकी बॉट टीम",
       heading: "हर बॉट को एक काम दें",
       copy: "किसी टेम्पलेट से शुरू करें। उसे अपने हिसाब से बनाएं।",
       bots: HI_ROSTER,
@@ -3595,7 +3580,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "行動版",
     },
     roster: {
-      eyebrow: "你的機器人團隊",
       heading: "為每個機器人分配工作",
       copy: "從範本開始，調整成你要的樣子。",
       bots: ZH_TW_ROSTER,
