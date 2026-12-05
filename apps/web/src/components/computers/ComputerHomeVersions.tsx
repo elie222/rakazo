@@ -46,7 +46,7 @@ export function ComputerHomeVersions({ botId }: { botId: string }) {
         <Trans>Computer files</Trans>
       </span>
       <Button
-        variant="outline"
+        variant="secondary"
         size="sm"
         aria-describedby={labelId}
         onClick={() => {

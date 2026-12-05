@@ -25,6 +25,7 @@ import {
   validateRoutineWatch,
   watchFolder,
 } from "./routine-watch.js";
+import { MAX_TRACKED_ENTRIES } from "./routine-watch-reading.js";
 
 vi.mock("../computers/computer-lifecycle.js", async (original) => ({
   ...(await original()),
@@ -106,6 +107,97 @@ describe("compareReading", () => {
   it("compares against the last good fingerprint after a failed check", () => {
     const failed = { checkedAt: "x", outcome: "failed" as const, fingerprint: "b", detail: "boom" };
     expect(compareReading(failed, reading, NOW).changed).toBe(false);
+  });
+});
+
+describe("compareReading with a condition", () => {
+  const read = (items: unknown[]) => readItems(items, ["id", "status"]);
+  const previous = compareReading(
+    null,
+    read([
+      { id: 1, status: "open", title: "Refund" },
+      { id: 2, status: "open", title: "Bug" },
+      { id: 3, status: "urgent", title: "Outage" },
+    ]),
+    NOW,
+  ).state;
+  const filter = { where: { status: ["urgent"] } };
+
+  it("does not run across the tracking limit and resumes matching after a new baseline", () => {
+    const large = read(Array.from({ length: MAX_TRACKED_ENTRIES + 1 }, (_, id) => ({ id })));
+    const overflow = compareReading(previous, large, NOW, filter);
+    expect(overflow).toMatchObject({
+      changed: false,
+      state: { outcome: "unchanged", detail: "Too many watched items to check the condition." },
+    });
+    const recovered = compareReading(
+      overflow.state,
+      read([{ id: 1, status: "open" }]),
+      NOW,
+      filter,
+    );
+    expect(recovered).toMatchObject({
+      changed: false,
+      state: { outcome: "baseline", detail: null },
+    });
+    expect(
+      compareReading(recovered.state, read([{ id: 1, status: "urgent" }]), NOW, filter).changed,
+    ).toBe(true);
+    expect(compareReading(previous, large, NOW).changed).toBe(true);
+  });
+
+  it("runs on a new or updated item that matches, naming only those", () => {
+    const after = read([
+      { id: 1, status: "urgent", title: "Refund" },
+      { id: 2, status: "closed", title: "Bug" },
+      { id: 3, status: "urgent", title: "Outage" },
+    ]);
+    expect(compareReading(previous, after, NOW, filter)).toMatchObject({
+      changed: true,
+      state: { outcome: "changed", detail: "Updated: Refund" },
+    });
+  });
+
+  it("judges a new item whose id is also the name of an object's member", () => {
+    const after = read([
+      { id: 1, status: "open", title: "Refund" },
+      { id: 2, status: "open", title: "Bug" },
+      { id: 3, status: "urgent", title: "Outage" },
+      { id: "constructor", status: "urgent", title: "Odd" },
+    ]);
+    expect(compareReading(previous, after, NOW, filter).changed).toBe(true);
+  });
+
+  it("judges only the changed copy of an item whose id repeats, not an unchanged one", () => {
+    const twice = read([
+      { id: 4, status: "open", title: "Order" },
+      { id: 4, status: "urgent", title: "Order" },
+    ]);
+    const before = compareReading(previous, twice, NOW).state;
+    const after = read([
+      { id: 4, status: "closed", title: "Order" },
+      { id: 4, status: "urgent", title: "Order" },
+    ]);
+    expect(compareReading(before, after, NOW, filter)).toMatchObject({
+      changed: false,
+      state: { outcome: "unchanged", detail: "No new or updated item matched the condition." },
+    });
+  });
+
+  it("records a change no new or updated item matches, never counting a removed one", () => {
+    const after = read([
+      { id: 1, status: "open", title: "Refund" },
+      { id: 2, status: "closed", title: "Bug" },
+    ]);
+    expect(after.fingerprint).not.toBe(previous.fingerprint);
+    expect(compareReading(previous, after, NOW, filter)).toMatchObject({
+      changed: false,
+      state: {
+        outcome: "unchanged",
+        fingerprint: after.fingerprint,
+        detail: "No new or updated item matched the condition.",
+      },
+    });
   });
 });
 

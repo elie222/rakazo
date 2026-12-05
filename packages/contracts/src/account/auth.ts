@@ -59,6 +59,7 @@ export const authCapabilitiesSchema = z.object({
   emailCode: z.boolean().optional(),
   /** Whether this request may create an account on the app-managed local stack. Omitted by other servers. */
   registrationOpen: z.boolean().optional(),
+  firstAccountSetup: z.boolean().optional(),
   billing: z.boolean().optional(),
   /** WebAuthn relying party ID; null or omitted when this server does not offer passkeys. */
   passkeyRpId: z.string().min(1).nullable().optional(),

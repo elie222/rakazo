@@ -19,7 +19,13 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["connections", "list"],
     ["connections", "tools"],
   ],
+  memory: [
+    ["memory", "providerConfig"],
+    ["memory", "list"],
+    ["memory", "budget"],
+  ],
   preferences: [
+    ["apiKeys", "list"],
     ["mcpClients", "list"],
     ["approvalRules", "list"],
     ["approvalRules", "effective"],
@@ -27,6 +33,11 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["spaceSettings", "overrides"],
     ["models", "credentials"],
     ["models", "list"],
+    ["voice", "catalog"],
+    ["voice", "credentials"],
+    ["voice", "status"],
+    ["voice", "voices"],
+    ["voice", "models"],
   ],
   runs: [
     ["runs", "list"],
@@ -42,6 +53,11 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["meetings", "transcript"],
   ],
   artifacts: [["artifacts", "listSpace"]],
+  messagePins: [["threads", "pins"]],
+  board: [
+    ["tickets", "list"],
+    ["tickets", "comments"],
+  ],
   vault: [["vault", "list"]],
   pages: [
     ["pages", "get"],
@@ -57,8 +73,10 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
 export const isReadChangeKind = (kind: string): kind is ReadChangeKind =>
   Object.hasOwn(READS, kind);
 
+export const preferencesChanges = new EventTarget();
+
 /** Reads again what the server says may have changed; only screens showing it refetch. */
-export function spaceChanged(kind: ReadChangeKind, client = queryClient): Promise<void> {
+export async function spaceChanged(kind: ReadChangeKind, client = queryClient): Promise<void> {
   const procedures = READS[kind].map((procedure) => procedure.join("."));
   const filters: QueryFilters = {
     predicate: ({ queryKey: [path, , segment] }) => {
@@ -80,5 +98,6 @@ export function spaceChanged(kind: ReadChangeKind, client = queryClient): Promis
       return procedures.includes(path.slice(-2).join("."));
     },
   };
-  return refreshQueriesAfterSignal(client, filters);
+  await refreshQueriesAfterSignal(client, filters);
+  if (kind === "preferences") preferencesChanges.dispatchEvent(new Event("change"));
 }

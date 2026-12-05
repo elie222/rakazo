@@ -21,11 +21,12 @@ import {
   ownerStopKey,
   sealSettleText,
   stoppedSince,
+  storedRoutinesStartedBy,
   wakeRun,
 } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_COUNT, isAttachmentAudioMimeType } from "@rakazo/contracts";
-import type { MessagingCommand } from "@rakazo/core";
+import type { EventFieldValue, MessagingCommand, RoutineEvent } from "@rakazo/core";
 import {
   abortableDelay,
   displayName,
@@ -44,6 +45,7 @@ import type {
 } from "@rakazo/db";
 import {
   accountDeactivated,
+  accountPreferencesChangesScope,
   createThreadMessage,
   crossSpaceCommunicationAllowed,
   normalizeMessagingLinkCode,
@@ -83,7 +85,7 @@ import type { MessagingReceipts } from "./messaging-receipts.js";
 
 export interface MessagingInboundDeps {
   prisma: PrismaClient;
-  events: Pick<ThreadEvents, "sendUserMessage" | "notify">;
+  events: Pick<ThreadEvents, "sendUserMessage" | "notify" | "publishSpaceChange">;
   /**
    * The job queue, also asked whether a sender's backup jobs are still settling earlier messages,
    * and told when one settles so the jobs waiting for it are due.
@@ -937,6 +939,22 @@ async function withVoiceTranscript(
   return normalized ? { ...artifact, transcript: normalized } : artifact;
 }
 
+/**
+ * A chat message as a routine's condition reads it, with the fields `ROUTINE_EVENT_FIELDS.chat`
+ * names: the sender by their id, never their display name, which anyone can take, and the channel
+ * when it has a name.
+ */
+function messageRoutineEvent(event: MessagingInboundMessage, said: string[]): RoutineEvent {
+  const fields: Record<string, EventFieldValue | EventFieldValue[]> = {
+    from: event.from,
+    ...(event.channelName ? { channel: event.channelName } : {}),
+  };
+  return {
+    text: [event.content, ...said].join("\n"),
+    field: (name) => (Object.hasOwn(fields, name) ? fields[name] : undefined),
+  };
+}
+
 /** Wake provider-neutral message routines through the same approval boundary as webhooks. */
 export async function wakeMessageRoutines(
   deps: Pick<MessagingInboundDeps, "prisma" | "events"> & {
@@ -957,7 +975,7 @@ export async function wakeMessageRoutines(
     externalMessageId?: string;
   },
 ): Promise<boolean> {
-  const routines = await deps.prisma.routine.findMany({
+  const candidates = await deps.prisma.routine.findMany({
     where: {
       botId: target.botId,
       spaceId: target.spaceId,
@@ -973,9 +991,14 @@ export async function wakeMessageRoutines(
       modelProvider: true,
       modelId: true,
       thinkingLevel: true,
+      eventFilters: true,
     },
     orderBy: { updatedAt: "desc" },
   });
+  // A message no routine asks for gets the bot's normal reply, as when it has no routine. What
+  // was said in a voice message counts as its text.
+  const said = options?.artifacts?.map((artifact) => artifact.transcript ?? "") ?? [];
+  const routines = storedRoutinesStartedBy(candidates, "chat", messageRoutineEvent(event, said));
   if (routines.length === 0) return false;
 
   const prompt = formatMessagingEventPrompt(event.provider, {
@@ -1124,7 +1147,13 @@ async function tryRedeemLinkCode(
     },
   );
   if (!redeemed) return false;
-  await deps.delivery.send([{ identityId: redeemed.identityId }]);
+  await Promise.all([
+    deps.delivery.send([{ identityId: redeemed.identityId }]),
+    deps.events.publishSpaceChange?.(
+      accountPreferencesChangesScope(redeemed.userId),
+      "preferences",
+    ),
+  ]);
   return true;
 }
 

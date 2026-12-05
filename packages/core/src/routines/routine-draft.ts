@@ -26,6 +26,13 @@ export type RoutineDraft = {
 export const ROUTINE_DEFAULT_NAME = "Routine";
 export const ROUTINE_DEFAULT_PROMPT = "Check in.";
 
+export function routineNeedsOneShotArm(
+  routine: Pick<Routine, "nextRunAt" | "lastRunAt">,
+  crons: string[],
+): boolean {
+  return isOneShotRoutineCrons(crons) && !routine.nextRunAt && !routine.lastRunAt;
+}
+
 export function emptyRoutineDraft(): RoutineDraft {
   return {
     name: "",
@@ -160,6 +167,15 @@ export function routineEventTriggered(
       triggers.messageProvider ||
       triggers.emailSenders,
   );
+}
+
+/** A routine's event words as a quoted list ("invoice" or "receipt"), to say when it starts. */
+export function quotedEventPhrases(phrases: readonly string[], locale: string): string {
+  const quoted = phrases.map((phrase) => `"${phrase}"`);
+  // Not every mobile engine has ListFormat; a plain list still reads.
+  return typeof Intl.ListFormat === "function"
+    ? new Intl.ListFormat(locale, { type: "disjunction" }).format(quoted)
+    : quoted.join(", ");
 }
 
 /**

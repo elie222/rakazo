@@ -67,6 +67,41 @@ server [receives email](./self-host-inbound-email.md).
 
 Runs when the bot receives a message in Slack. Needs [Slack connected](./messaging-apps.md).
 
+### Only some events
+
+A webhook, Git event, email or chat message trigger starts the routine on every event it receives.
+To start it only on some, fill in **Only when it contains** on that trigger's card with words or
+phrases separated by commas, or tell the bot, for example "only when the email mentions an
+invoice". Each trigger keeps its own words: a routine that starts on email and on a webhook can
+narrow one and not the other. An event that contains none of its trigger's words starts nothing and
+uses no model: a webhook or Git delivery is answered as received and ignored, mail is still kept in
+the bot's inbox, and a chat message gets the bot's usual reply. Capitals don't matter. Git filters
+read the signed payload. Removing a trigger removes its words.
+
+A trigger can also ask for fields: tell the bot, for example "only Git events for pull request 7
+whose CI failed" or "only webhooks whose `data.object.status` is `past_due`". Every field named
+must match one of its values, whatever its capitals. A field that says who or where (a sender, a
+channel, a repository, a branch, a Git action or result) must be the whole value, so `bob`
+never matches `bobby`; an email sender is a whole address or a whole domain. Other text matches
+when it contains a value, and a number or yes/no when it equals one. The card lists these
+conditions, and each can be removed there.
+
+| Trigger                | Fields                                                                                                                                  |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Email                  | `from` (address or domain), `subject`, `reply`, `authenticated`, `attachments` (yes or no)                                              |
+| Chat message           | `from` (sender ID), `channel`                                                                                                           |
+| Git event              | `action`, `repository` (`owner/name`), `pull_request` (number), `from` (login), `branch`, `result` (CI conclusion, or a status's state) |
+| Webhook                | Any body key by dotted path, such as `data.object.status` or `labels.0.name`; a form's keys                                             |
+| When something changes | Any field of a changed item or connected-app event by dotted path                                                                       |
+
+A change trigger can be narrowed when it compares items one by one (a tool or command with
+tracked fields) or when it waits for a connected-app event. It then runs only when a new or updated
+item, or a new event, matches; a removed item never does. When nothing matches, no model is used:
+the check is recorded with what it saw and moves past that change, so it is not judged again. The
+first check only records what is there. A connected-app event's own arguments, offered when the
+app declares them, still narrow what the app sends; words and fields narrow what arrives. If there are too many items to compare or an app reports missed events, a filtered watch
+runs only on items or events it can confirm match.
+
 > [!NOTE]
 > A routine run started by a webhook, an email or a Slack message follows your
 > [approval](./approvals.md) mode and Always allow list. Since outside text could steer it, tools

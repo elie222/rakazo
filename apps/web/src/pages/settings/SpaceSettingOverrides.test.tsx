@@ -36,6 +36,7 @@ vi.mock("@lingui/react/macro", () => ({
       parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`),
   }),
 }));
+const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => {
   const Button = ({
     variant: _variant,
@@ -49,6 +50,9 @@ vi.mock("@rakazo/ui-web", () => {
   let close = () => {};
   return {
     Button,
+    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
+    SectionHeading: Box,
+    toast: { error: toastError },
     AlertDialog: ({
       children,
       onOpenChange,
@@ -285,7 +289,7 @@ it("keeps the row as it was when customizing fails", async () => {
   await render();
   await vi.waitFor(() => expect(button("Customize Models")).not.toBeNull());
   await click("Customize Models");
-  await vi.waitFor(() => expect(container.textContent).toContain("Space is unavailable"));
+  await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Space is unavailable"));
   expect(button("Customize Models")).not.toBeNull();
   expect(panels).toEqual([]);
 });

@@ -9,11 +9,56 @@ export const APPROVAL_RULES_CHANGED = "APPROVAL_RULES_CHANGED";
 export const ActionApprovalRuleSchema = z.object({
   id: Id,
   effect: z.enum(["always_allow", "require_approval", "deny"]),
-  matchKind: z.enum(["tool", "connector", "category", "site"]),
+  matchKind: z.enum(["tool", "connector", "category", "site", "connection_tool"]),
   matchValue: z.string(),
   createdAt: z.string(),
 });
 export type ActionApprovalRule = z.infer<typeof ActionApprovalRuleSchema>;
+
+export const ALWAYS_ALLOW_BATCH_LABEL = "Always allow these tools";
+
+export const ConnectionToolPath = z
+  .string()
+  .min(1)
+  .max(512)
+  .refine((path) => !/[\p{Cc}\p{Cf}]/u.test(path));
+const ConnectionToolId = Id.max(128);
+const ConnectionToolName = z.string().min(1).max(160);
+/** A stored effect distinguishes verified connection actions from free-form batch names. */
+export const ScopedBatchAction = z.object({
+  connectionId: ConnectionToolId,
+  connectionRevision: z.number().int().nonnegative().optional(),
+  path: ConnectionToolPath,
+  connectionName: ConnectionToolName,
+});
+export type ScopedBatchAction = z.infer<typeof ScopedBatchAction>;
+
+const CONNECTION_TOOL_PREFIX = "connection-tool:";
+
+export function connectionToolRuleValue({
+  connectionId,
+  path,
+  connectionName,
+  connectionRevision,
+}: ScopedBatchAction): string {
+  return (
+    CONNECTION_TOOL_PREFIX +
+    JSON.stringify({ connectionId, path, connectionName, connectionRevision })
+  );
+}
+
+export function parseConnectionToolRuleValue(value: string) {
+  if (!value.startsWith(CONNECTION_TOOL_PREFIX)) return undefined;
+  try {
+    const result = ScopedBatchAction.safeParse(
+      JSON.parse(value.slice(CONNECTION_TOOL_PREFIX.length)),
+    );
+    return result.success ? result.data : undefined;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    return undefined;
+  }
+}
 
 /** How much a space asks before acting; see VISION.md. */
 export const ApprovalModeSchema = z.enum(["never", "auto", "ask"]);
