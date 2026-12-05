@@ -76,18 +76,15 @@ export async function savePageState(
     where: { pageId_userId: { pageId: page.id, userId } },
     select: { id: true, values: true },
   });
-  // A stored row that no longer matches cannot be merged with new values, so it is replaced by them
-  // and reported for repair. Reading it as an empty default and merging would write that default
-  // back, which the JSON column rule forbids.
+  // An unreadable row cannot be merged, so the new values replace it; merging the read fallback
+  // would write back a value the row never held.
   let saved: PageStateEntries = [];
   if (row) {
     try {
       saved = storedEntries(row, "reject");
     } catch (error) {
       if (!(error instanceof JsonColumnMismatchError)) throw error;
-      reportJsonColumnOnce("page reader state no longer matches its schema", column(row.id), {
-        entries: Array.isArray(row.values) ? row.values.length : 0,
-      });
+      reportJsonColumnOnce("Replacing unreadable page reader state", error.row);
     }
   }
   const merged = fitPageState(saved, values);
