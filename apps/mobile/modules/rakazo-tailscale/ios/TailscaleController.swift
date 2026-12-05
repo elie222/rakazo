@@ -20,6 +20,8 @@ final class TailscaleController: @unchecked Sendable {
   private var front: SocksFront?
   private var watch: DispatchSourceTimer?
   private var hostname = "rakazo-device"
+  private let snapshotLock = NSLock()
+  private var snapshot: [String: Any]?
 
   static var isSupported: Bool {
     if #available(iOS 17.0, *) { return true }
@@ -53,8 +55,10 @@ final class TailscaleController: @unchecked Sendable {
     if enabled { queue.async { self.startNode() } }
   }
 
+  /// JS reads this synchronously, so it returns the last status `queue` described instead of
+  /// waiting behind a device that is starting or stopping (closing takes about a second).
   func status() -> [String: Any] {
-    queue.sync { describe() }
+    snapshotLock.withLock { snapshot } ?? queue.sync { describe() }
   }
 
   func start() async throws -> [String: Any] {
@@ -166,6 +170,7 @@ final class TailscaleController: @unchecked Sendable {
     var result: [String: Any] = ["logUpload": logUpload]
     guard node != nil else {
       result["state"] = "off"
+      snapshotLock.withLock { snapshot = result }
       return result
     }
     switch lastStatus?.backendState {
@@ -178,6 +183,7 @@ final class TailscaleController: @unchecked Sendable {
     if let name = lastStatus?.deviceName { result["deviceName"] = name }
     if let tailnet = lastStatus?.tailnet { result["tailnet"] = tailnet }
     if let address = lastStatus?.address { result["address"] = address }
+    snapshotLock.withLock { snapshot = result }
     return result
   }
 
