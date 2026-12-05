@@ -8,7 +8,8 @@ import {
   wakeRun,
 } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
-import { inboundRoutineBlock } from "@rakazo/core";
+import type { RoutineEvent } from "@rakazo/core";
+import { inboundRoutineBlock, jsonEventField } from "@rakazo/core";
 import type { PrismaClient, SendUserMessageInput } from "@rakazo/db";
 import { accountDeactivated, SpaceDeletionInProgressError } from "@rakazo/db";
 import type { Context } from "hono";
@@ -78,6 +79,52 @@ export function parseWebhookPayload(
     }
   }
   return { text: trimmed };
+}
+
+/**
+ * What a routine's words are looked for in: the delivery as sent and as read, so a phrase matches
+ * however the sender escaped, spaced or form-encoded it.
+ */
+export function webhookMatchText(
+  raw: string,
+  payload: Record<string, unknown>,
+  form?: URLSearchParams,
+): string {
+  const read = form
+    ? [...form].map(([key, value]) => `${key}=${value}`).join("\n")
+    : JSON.stringify(payload);
+  return `${raw}\n${read}`;
+}
+
+/** A form-encoded body's fields; none for one `parseWebhookPayload` reads as JSON whatever its label. */
+function formBody(raw: string, contentType: string | undefined): URLSearchParams | undefined {
+  const trimmed = raw.trim();
+  return contentType?.split(";")[0]?.trim().toLowerCase() === "application/x-www-form-urlencoded" &&
+    !trimmed.startsWith("{") &&
+    !trimmed.startsWith("[")
+    ? new URLSearchParams(raw)
+    : undefined;
+}
+
+/**
+ * A webhook delivery as a routine's condition reads it: its text as `webhookMatchText` gives it,
+ * and its fields as dotted paths into the body or as form keys.
+ */
+export function webhookRoutineEvent(
+  raw: string,
+  contentType: string | undefined,
+  payload: Record<string, unknown>,
+): RoutineEvent {
+  const form = formBody(raw, contentType);
+  return {
+    get text() {
+      return webhookMatchText(raw, payload, form);
+    },
+    field: (name) => {
+      if (form) return form.has(name) ? form.getAll(name) : undefined;
+      return jsonEventField(payload, name);
+    },
+  };
 }
 
 const WEBHOOK_SECRET_CACHE_MAX = 1_000;

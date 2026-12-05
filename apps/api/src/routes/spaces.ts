@@ -6,6 +6,7 @@ import {
   acceptSpaceInvite,
   accountPreferencesChangesScope,
   addSpaceMember,
+  assertSpaceNotPaused,
   cancelSpaceInvites,
   createExternalConversationRepos,
   createSpaceForMember,
@@ -29,6 +30,7 @@ import {
   spaceSettingOverrides,
 } from "@rakazo/db";
 import { hasChatHistory } from "../account/first-bot.js";
+import { rosterAvatarFile } from "../bots/bot-avatar-file.js";
 import { otherSpaceOfBot, otherSpaceOfGroup } from "../bots/bot-space.js";
 import { invitationRecipientKey, sendInvitationEmail } from "../email/invitation-email.js";
 import type { RouterDeps } from "../router.js";
@@ -55,6 +57,7 @@ async function asMemberOf<T>(
     select: { id: true },
   });
   if (!member) throw new SpaceNotFoundError();
+  await assertSpaceNotPaused(prisma, spaceId);
   return runAsTenant({ spaceId, userId: actor.userId }, fn);
 }
 
@@ -72,18 +75,16 @@ export function spacesRoutes(ctx: RouterContext) {
           input.setting,
           input.enabled,
         );
-        if (input.setting === "confirmations") {
-          await deps.events.publishSpaceChange?.(
-            accountPreferencesChangesScope(context.actor.userId),
-            "preferences",
-          );
-        }
+        await deps.events.publishSpaceChange?.(
+          accountPreferencesChangesScope(context.actor.userId),
+          "preferences",
+        );
         return updated;
       }),
     },
     spaces: {
-      list: authed.spaces.list.handler(async ({ context }) =>
-        spaceNavigationDto(deps, context.actor, repos, groupRepos),
+      list: authed.spaces.list.handler(async ({ context, input }) =>
+        spaceNavigationDto(deps, context.actor, repos, groupRepos, input?.avatarFiles),
       ),
       // Seeds a Space whose id does not exist yet; the member limit is checked inside.
       create: authed.spaces.create.handler(({ context, input }) =>
@@ -360,10 +361,43 @@ function spaceNavigationDto(
   actor: Actor,
   repos: ReturnType<typeof createRepos>,
   groupRepos: ReturnType<typeof createGroupRepos>,
+  avatarFiles = false,
 ): Promise<SpaceNavigation> {
   return runAsSystem("space navigation across the member's Spaces", () =>
-    memberSpaceNavigation(deps, actor, repos, groupRepos),
+    memberSpaceNavigation(deps, actor, repos, groupRepos, avatarFiles),
   );
+}
+
+function withAvatarFiles(navigation: SpaceNavigation, pausedSpaces: Set<string>): SpaceNavigation {
+  function roster<
+    T extends {
+      id: string;
+      bots: { id: string; color: string }[];
+      groups: SpaceNavigation["spaces"][number]["groups"];
+    },
+  >(space: T): T {
+    // The roster remains readable in a paused Space, but its avatar file route is closed.
+    if (pausedSpaces.has(space.id)) return space;
+    return {
+      ...space,
+      bots: space.bots.map((bot) => ({
+        ...bot,
+        color: rosterAvatarFile(space.id, bot.id, bot.color),
+      })),
+      groups: space.groups.map((group) => ({
+        ...group,
+        members: group.members.map((member) => ({
+          ...member,
+          color: rosterAvatarFile(space.id, member.botId, member.color),
+        })),
+      })),
+    };
+  }
+  return {
+    ...navigation,
+    current: roster(navigation.current),
+    spaces: navigation.spaces.map(roster),
+  };
 }
 
 async function memberSpaceNavigation(
@@ -371,6 +405,7 @@ async function memberSpaceNavigation(
   actor: Actor,
   repos: ReturnType<typeof createRepos>,
   groupRepos: ReturnType<typeof createGroupRepos>,
+  avatarFiles: boolean,
 ): Promise<SpaceNavigation> {
   // The member's own organization, plus every Space shared with them from someone else's.
   const organizationId = await homeOrganizationId(deps.prisma, actor);
@@ -387,7 +422,7 @@ async function memberSpaceNavigation(
           name: true,
           isDefault: true,
           deletingAt: true,
-          _count: { select: { memberships: true } },
+          pausedAt: true,
         },
       },
     },
@@ -406,6 +441,7 @@ async function memberSpaceNavigation(
     contentGroups,
     deletedBots,
     guestSpaces,
+    memberCounts,
   ] = await Promise.all([
     repos.listBots(actor),
     groupRepos.listGroups(actor),
@@ -438,8 +474,14 @@ async function memberSpaceNavigation(
       select: { spaceId: true },
       distinct: ["spaceId"],
     }),
+    deps.prisma.spaceMember.groupBy({
+      by: ["spaceId"],
+      where: { spaceId: { in: spaceIds } },
+      _count: { _all: true },
+    }),
   ]);
   const withGuests = new Set(guestSpaces.map((row) => row.spaceId));
+  const spaceMemberCounts = new Map(memberCounts.map((row) => [row.spaceId, row._count._all]));
   const botCounts = new Map(contentBots.map((row) => [row.spaceId, row._count._all]));
   const spacesWithContent = new Set([
     ...contentBots.map((row) => row.spaceId),
@@ -459,7 +501,7 @@ async function memberSpaceNavigation(
   // Only an account with nothing in sight is worth the wider look at its own Spaces.
   const firstBotDue = spacesWithContent.size === 0 && !(await hasChatHistory(deps.prisma, actor));
 
-  return {
+  const navigation: SpaceNavigation = {
     firstBotDue,
     current: {
       id: actor.spaceId,
@@ -481,7 +523,7 @@ async function memberSpaceNavigation(
         // Another person's default Space is not this member's default.
         isDefault: membership.space.isDefault && owner,
         hasContent: spacesWithContent.has(membership.spaceId),
-        shared: membership.space._count.memberships > 1,
+        shared: (spaceMemberCounts.get(membership.spaceId) ?? 0) > 1,
         hasGuests: withGuests.has(membership.spaceId),
         botCount: botCounts.get(membership.spaceId) ?? 0,
         canRename: owner && membership.space.deletingAt === null,
@@ -528,6 +570,11 @@ async function memberSpaceNavigation(
       };
     }),
   };
+  if (!avatarFiles) return navigation;
+  const pausedSpaces = new Set(
+    memberships.filter(({ space }) => space.pausedAt).map(({ spaceId }) => spaceId),
+  );
+  return withAvatarFiles(navigation, pausedSpaces);
 }
 
 function partitionBySpace<T extends { spaceId: string }>(rows: T[]): Map<string, T[]> {

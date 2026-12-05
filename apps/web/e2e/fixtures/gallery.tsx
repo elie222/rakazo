@@ -12,6 +12,7 @@ import type { ResolvedAppearance } from "../../src/lib/preferences/ui-appearance
 import { applyResolvedAppearance } from "../../src/lib/preferences/ui-appearance";
 import { queryClient } from "../../src/lib/query/query";
 import "../../src/styles.css";
+import { productCards } from "./product-fixtures";
 import { BOT, FixtureTranscript } from "./thread-fixture";
 
 // Every chat surface over fake data, so consistency can be checked without a backend.
@@ -200,6 +201,23 @@ const approvalActions = [
   { id: "always", label: "Always allow this tool" },
   { id: "deny", label: "Deny" },
 ];
+const batchedAppAction: Scenario = {
+  id: "batched-app-action",
+  label: "Batched app action",
+  messages: [
+    bot([
+      {
+        kind: "ask",
+        approvalEffectId: "batch-effect",
+        text: "Allow Googledrive create file, Gmail send email?",
+        detail:
+          "Googledrive create file\nFile name: Workshop notes.txt\n\nGmail send email\nTo email: sam@example.test\n\nGoogledrive create file\nText content: The workshop starts at ten on Friday. We will review the sample designs and choose two to prototype. Please bring a sketch and one question for the group. After the session, we will collect feedback and share the next steps.",
+        status: "pending",
+        actions: approvalActions,
+      },
+    ]),
+  ],
+};
 const approvals: Scenario = {
   id: "approvals",
   label: "Approvals",
@@ -290,6 +308,21 @@ const approvals: Scenario = {
         site: "example.test",
         status: "pending",
         actions: approvalActions,
+      },
+    ]),
+    bot([
+      {
+        kind: "ask",
+        approvalEffectId: "scoped-batch",
+        text: "Allow Notes rename note, Notes archive note?",
+        detail:
+          "Notes Personal\ntools.notes.renameNote\ntools.notes.archiveNote\nNotes rename note\nTitle: Trip notes",
+        status: "pending",
+        actions: [
+          { id: "allow", label: "Allow once" },
+          { id: "always", label: "Always allow these tools" },
+          { id: "deny", label: "Deny" },
+        ],
       },
     ]),
     bot([
@@ -671,6 +704,7 @@ const rich: Scenario = {
         ],
       },
     ]),
+    bot([productCards]),
     bot([
       {
         kind: "app_connect",
@@ -797,6 +831,8 @@ const textStyles: Scenario = {
         "### Heading 3",
         "A plain paragraph that runs long enough to wrap, so line height and measure show the way a real answer reads.",
         "**Bold**, *italic*, ***bold italic***, ~~strikethrough~~, `inline code` and a [link](https://example.test).",
+        String.raw`The area of a circle with radius $r$ is $A = \pi r^2$. Its circumference is:`,
+        String.raw`\[C = 2\pi r\]`,
         "> A blockquote that also runs long enough to wrap onto a second line.",
         "- A bullet\n- Another bullet\n  - A nested bullet",
         "1. **A bold lead-in:** then the rest of the item, long enough to wrap.\n2. A second item",
@@ -814,6 +850,7 @@ const SCENARIOS: Scenario[] = [
   textStyles,
   questions,
   approvals,
+  batchedAppAction,
   secrets,
   working,
   team,

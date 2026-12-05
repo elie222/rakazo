@@ -1,6 +1,11 @@
 import { planLimitsReader, readMemberPlanLimits, resolveBotWorkspacePath } from "@rakazo/adapters";
 import type { ExportManifest, UsageRecord } from "@rakazo/contracts";
-import { attachmentMaxBytes, resolveBotAvatarSet } from "@rakazo/contracts";
+import {
+  ACCOUNT_EXPORT_PAGE_PATH,
+  ACCOUNT_IMPORT_PAGE_PATH,
+  attachmentMaxBytes,
+  resolveBotAvatarSet,
+} from "@rakazo/contracts";
 import { AttachmentValidationError, ClientError } from "@rakazo/core";
 import { IsolationError, LISTED_ARTIFACT, parseComputerMode } from "@rakazo/db";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
@@ -172,15 +177,22 @@ export function contentRoutes(ctx: RouterContext) {
           deps.prisma.usageRecord.groupBy({
             by: ["provider", "model"],
             where: { ...where, operationKind: { in: MEDIA_OPERATION_KINDS } },
-            _count: { _all: true },
+            _count: { _all: true, costUsd: true },
           }),
         ]);
+        // Media counts no tokens, and one without a known cost leaves the cost total to the others.
         const mediaCalls = (group?: { provider: string; model: string }) =>
           mediaGroups
             .filter(
               (row) => !group || (row.provider === group.provider && row.model === group.model),
             )
-            .reduce((total, row) => total + row._count._all, 0);
+            .reduce(
+              (total, row) => ({
+                all: total.all + row._count._all,
+                unpriced: total.unpriced + row._count._all - row._count.costUsd,
+              }),
+              { all: 0, unpriced: 0 },
+            );
         const runs = new Set(runGroups.map((row) => row.parentRunId ?? row.runId).filter(Boolean))
           .size;
         // A total that skips rows without a count would understate spend, so it reads as unknown.
@@ -189,11 +201,13 @@ export function contentRoutes(ctx: RouterContext) {
             _sum: Record<keyof typeof sums, number | null>;
             _count: Record<keyof typeof counts, number>;
           },
-          media: number,
+          media: { all: number; unpriced: number },
         ) => {
+          // A measured field with nothing in it is a group of media only, which has no such figure.
           const complete = (field: keyof typeof sums) =>
-            group._count[field] + (field === "costUsd" ? 0 : media) === group._count._all
-              ? (group._sum[field] ?? 0)
+            group._count[field] + (field === "costUsd" ? media.unpriced : media.all) ===
+            group._count._all
+              ? (group._sum[field] ?? (group._count._all ? null : 0))
               : null;
           return {
             inputTokens: complete("inputTokens"),
@@ -276,6 +290,10 @@ export function contentRoutes(ctx: RouterContext) {
           history,
         };
       }),
+      accountPage: authed.export.accountPage.handler(() => ({
+        url: new URL(ACCOUNT_EXPORT_PAGE_PATH, deps.env.webOrigin).href,
+        importUrl: new URL(ACCOUNT_IMPORT_PAGE_PATH, deps.env.webOrigin).href,
+      })),
       accountToken: authed.export.accountToken.handler(async ({ context }) => {
         await requireIdentityConfirmation(deps.auth, context);
         return { token: await deps.auth.issueAccountExportToken(context.actor.userId) };
@@ -291,7 +309,13 @@ export function contentRoutes(ctx: RouterContext) {
     },
     runs: {
       list: authed.runs.list.handler(async ({ context, input }) => ({
-        runs: await listSpaceRuns(deps.prisma, context.actor, input.filter, input.status),
+        runs: await listSpaceRuns(
+          deps.prisma,
+          context.actor,
+          input.filter,
+          input.status,
+          input.chats,
+        ),
       })),
     },
   };

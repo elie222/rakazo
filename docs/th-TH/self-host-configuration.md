@@ -38,7 +38,7 @@ RAKAZO_EXTRA_AUTH_ORIGINS=   # extra origins allowed to sign in and call the API
 SIGNUPS_ENABLED=true
 SIGNUP_ALLOWLIST=you@example.com,@company.com
 SCIM_BEARER_TOKEN=        # lets your identity provider add and remove accounts; see self-host-accounts.md
-SANDBOX_PROVIDER=docker   # or none, e2b, novita, daytona, createos, boat. Keep fake only for pnpm test.
+SANDBOX_PROVIDER=docker   # none, docker, e2b, novita, daytona, createos, boat, boxd, instabox, digitalocean, wuying, incus, local-vm, kubernetes, railway; desktop runs commands on this host; keep fake only for pnpm test. Each provider's own keys are in .env.example.
 AGENT_RUNTIME=pi          # Keep scripted only for pnpm test.
 WAKEUP_DRIVER=graphile
 SANDBOX_IDLE_MS=600000    # pause or stop after 10 minutes idle; 0 disables idle sleep
@@ -157,3 +157,11 @@ RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS=api.example.com,*.downloads.example.com
 ```
 
 สำหรับ mirror ของตัวติดตั้งและ image ดู[เครือข่ายที่จำกัด](../self-host-restricted-network.md)
+
+## การลงชื่อเข้าใช้แบบป้องกันสำหรับ login ที่ใช้ร่วมกัน
+
+เจ้าของและ admin ขององค์กรบันทึกและเพิกถอน session ของ login ที่ใช้ร่วมกันได้ในการตั้งค่าองค์กรบนเว็บและเดสก์ท็อป ฟอร์มลงชื่อเข้าใช้รองรับเว็บไซต์ที่มีช่องชื่อผู้ใช้ ช่องรหัสผ่าน และปุ่มส่งอยู่ในหน้าเดียวกัน และจะรอให้หัวข้อที่คุณระบุบนหน้าหลังลงชื่อเข้าใช้ปรากฏก่อนบันทึก
+
+หากต้องการเปิดการลงชื่อเข้าใช้แบบป้องกัน ให้รัน API บน host Linux ที่เชื่อถือได้ ซึ่งเข้าถึง container engine ในเครื่องและไดเรกทอรีชั่วคราวที่ host มองเห็นได้ build image จาก `infra/sandboxes/protected-browser/Dockerfile` แล้วตั้ง `PROTECTED_BROWSER_IMAGE` เป็นชื่อ image ในเครื่อง และ `PROTECTED_BROWSER_SECCOMP_PROFILE` เป็น path แบบเต็มบน host ของ sandbox profile ของ Chromium ที่ workflow ของ protected browser ใช้ API จะเริ่มการลงชื่อเข้าใช้แต่ละครั้งใน container ใหม่ และเข้ารหัส session ที่บันทึกไว้ด้วย encryption key ของ deployment การลบ session ที่บันทึกไว้ใน Rakazo จะลบสำเนาในเครื่องด้วย
+
+แต่ละองค์กรลงชื่อเข้าใช้ได้ครั้งละหนึ่งรายการ container engine ในเครื่องรัน protected browser ได้พร้อมกันสองตัว โดยใช้ร่วมกันระหว่าง API replica ทุกตัวที่ใช้ socket ของมัน คำขอที่ชนขีดจำกัดใดขีดจำกัดหนึ่งจะตอบกลับทันทีและลองใหม่ได้ การลงชื่อเข้าใช้ครั้งถัดไปนำ container ของ protected browser ที่สร้างไว้อย่างน้อยสองนาทีแต่ไม่เคยเริ่มทำงานกลับมาใช้ได้ รวมถึงหลังจากการสร้าง container ที่ช้าหรือ API ถูกขัดจังหวะ ถ้า deployment รุ่นเก่าทิ้ง container ไว้ ให้ลบหลังจากยืนยันว่าการลงชื่อเข้าใช้นั้นจบแล้ว

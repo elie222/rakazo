@@ -49,6 +49,8 @@ export async function ensureAiDataConsent(options: {
   status(): Promise<AiConsentStatus>;
   prompt(recipient: AiRecipient, privacyUrl?: string): Promise<boolean>;
   allow(input: { scope: string; version: string; keys: string[] }): Promise<unknown>;
+  /** Records "Not now" for a recipient the request runs without; omitted, it blocks the request. */
+  decline?(input: { scope: string; version: string; keys: string[] }): Promise<unknown>;
   /** Separates independent API servers before the account-space scope is applied. */
   coalesceKey?: string;
 }) {
@@ -57,19 +59,18 @@ export async function ensureAiDataConsent(options: {
     const status = await options.status();
     for (const recipient of status.recipients) {
       if (recipient.allowed || !options.uses.includes(recipient.use)) continue;
+      const optional = Boolean(recipient.optional && options.decline);
+      if (optional && recipient.declined) continue;
       const key = [options.coalesceKey ?? "", status.scope, status.version, recipient.key].join(
         "\u0000",
       );
       let pending = pendingAiConsent.get(key);
       if (!pending) {
         pending = (async () => {
-          if (!(await options.prompt(recipient, status.privacyUrl)))
-            throw new Error(AI_CONSENT_REQUIRED);
-          await options.allow({
-            scope: status.scope,
-            version: status.version,
-            keys: [recipient.key],
-          });
+          const input = { scope: status.scope, version: status.version, keys: [recipient.key] };
+          if (await options.prompt(recipient, status.privacyUrl)) await options.allow(input);
+          else if (optional) await options.decline?.(input);
+          else throw new Error(AI_CONSENT_REQUIRED);
         })().finally(() => {
           if (pendingAiConsent.get(key) === pending) pendingAiConsent.delete(key);
         });
