@@ -17,6 +17,7 @@ import {
 import { Check, Code2, Copy, Download, FileText, Play, X } from "lucide-react";
 import type { RefObject } from "react";
 import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import { speechRate } from "../../lib/calls/speech-rate-preference";
 import { useCopyText } from "../../lib/copy-text";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
 import {
@@ -30,6 +31,7 @@ import { selectFilePreviewContents } from "../../lib/pages/file-preview-selectio
 import { errorText } from "../../lib/query/user-error";
 import { useNearViewport } from "../../lib/use-near-viewport";
 import { BuiCard } from "../ai/primitives";
+import { SpeechRateButton } from "../call/SpeechRateButton";
 import { IconTooltip } from "../IconTooltip";
 import { Notice } from "../Notice";
 import { PdfViewer } from "./PdfViewer";
@@ -369,16 +371,24 @@ function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
   const { name } = props;
   const { state, loadMedia } = useArtifactPlayback(props);
   const audio = useRef<HTMLAudioElement>(null);
+  function applyRate() {
+    if (audio.current) audio.current.playbackRate = speechRate.get();
+  }
   useEffect(() => {
     if (state.status !== "ready") return;
     const player = audio.current;
+    applyRate();
+    const unsubscribe = speechRate.subscribe(applyRate);
     void bestEffort("Start attachment audio", player?.play());
-    return () => player?.pause();
+    return () => {
+      unsubscribe();
+      player?.pause();
+    };
   }, [state]);
 
   return (
     <>
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-1.5">
         {state.status !== "ready" ? (
           <Button
             variant="ghost"
@@ -392,6 +402,7 @@ function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
           </Button>
         ) : null}
         <span className="min-w-0 flex-1 truncate text-body font-medium">{name}</span>
+        <SpeechRateButton />
         <Button
           variant="ghost"
           size="icon-lg"
@@ -412,8 +423,11 @@ function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
         // biome-ignore lint/a11y/useMediaCaption: Attachment playback has no caption track supplied by the author.
         <audio
           ref={audio}
+          onLoadedMetadata={applyRate}
+          onPlay={applyRate}
           src={state.src}
           controls
+          controlsList="noplaybackrate"
           preload="metadata"
           aria-label={name}
           className="mt-3 w-full"
