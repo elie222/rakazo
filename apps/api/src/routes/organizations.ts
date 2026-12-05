@@ -40,18 +40,21 @@ export function organizationsRoutes(ctx: RouterContext) {
   async function allowedDomainsChanged(
     userId: string,
     organizationId: string,
-    saving: Promise<{ allowedDomains: string[] }>,
+    operation: "add" | "remove",
+    saving: Promise<{ allowedDomains: string[]; changed: boolean; domain: string }>,
   ) {
     const saved = await saving;
-    await recordAuditEvent({
-      action: "organization.allowed_domains.updated",
-      actor: { type: "user", id: userId },
-      organizationId,
-      target: { type: "organization", id: organizationId },
-      metadata: { domains: saved.allowedDomains.length },
-    });
-    void deps.events?.publishOrganizationChange?.(organizationId);
-    return saved;
+    if (saved.changed) {
+      await recordAuditEvent({
+        action: "organization.allowed_domains.updated",
+        actor: { type: "user", id: userId },
+        organizationId,
+        target: { type: "organization", id: organizationId },
+        metadata: { operation, domain: saved.domain, domains: saved.allowedDomains.length },
+      });
+      void deps.events?.publishOrganizationChange?.(organizationId);
+    }
+    return { allowedDomains: saved.allowedDomains };
   }
   return {
     organizations: {
@@ -146,6 +149,7 @@ export function organizationsRoutes(ctx: RouterContext) {
               allowedDomainsChanged(
                 context.actor.userId,
                 input.organizationId,
+                "add",
                 addOrganizationAllowedDomain(deps.prisma, {
                   organizationId: input.organizationId,
                   userId: context.actor.userId,
@@ -160,6 +164,7 @@ export function organizationsRoutes(ctx: RouterContext) {
               allowedDomainsChanged(
                 context.actor.userId,
                 input.organizationId,
+                "remove",
                 removeOrganizationAllowedDomain(deps.prisma, {
                   organizationId: input.organizationId,
                   userId: context.actor.userId,

@@ -261,9 +261,9 @@ export async function listOrganizationMembers(
  */
 async function changeAllowedDomains(
   prisma: PrismaClient,
-  input: { organizationId: string; userId: string },
+  input: { organizationId: string; userId: string; domain: string },
   change: (current: string[]) => string[],
-): Promise<{ allowedDomains: string[] }> {
+): Promise<{ allowedDomains: string[]; changed: boolean; domain: string }> {
   return prisma.$transaction(async (tx) => {
     await lockOrganizationMembers(tx, input.organizationId);
     await requireManager(tx, input.organizationId, input.userId);
@@ -272,7 +272,8 @@ async function changeAllowedDomains(
       select: { allowedDomains: true },
     });
     const domains = change(current);
-    if (domains === current) return { allowedDomains: current };
+    if (domains === current)
+      return { allowedDomains: current, changed: false, domain: input.domain };
     await tx.organization.update({
       where: { id: input.organizationId },
       data: { allowedDomains: domains },
@@ -291,7 +292,7 @@ async function changeAllowedDomains(
           data: { status: "canceled" },
         });
     }
-    return { allowedDomains: domains };
+    return { allowedDomains: domains, changed: true, domain: input.domain };
   });
 }
 
@@ -299,10 +300,10 @@ async function changeAllowedDomains(
 export async function addOrganizationAllowedDomain(
   prisma: PrismaClient,
   input: { organizationId: string; userId: string; domain: string },
-): Promise<{ allowedDomains: string[] }> {
+): Promise<{ allowedDomains: string[]; changed: boolean; domain: string }> {
   const domain = normalizeAllowedDomain(input.domain);
   if (!domain) throw new InvalidOrganizationDomainError();
-  return changeAllowedDomains(prisma, input, (current) => {
+  return changeAllowedDomains(prisma, { ...input, domain }, (current) => {
     if (current.includes(domain)) return current;
     if (current.length >= MAX_ORGANIZATION_ALLOWED_DOMAINS)
       throw new InvalidOrganizationDomainError(true);
@@ -314,10 +315,10 @@ export async function addOrganizationAllowedDomain(
 export async function removeOrganizationAllowedDomain(
   prisma: PrismaClient,
   input: { organizationId: string; userId: string; domain: string },
-): Promise<{ allowedDomains: string[] }> {
+): Promise<{ allowedDomains: string[]; changed: boolean; domain: string }> {
   // A stored value that would not pass today's rules can still be removed.
   const domain = normalizeAllowedDomain(input.domain) ?? input.domain.trim().toLowerCase();
-  return changeAllowedDomains(prisma, input, (current) =>
+  return changeAllowedDomains(prisma, { ...input, domain }, (current) =>
     current.includes(domain) ? current.filter((allowed) => allowed !== domain) : current,
   );
 }

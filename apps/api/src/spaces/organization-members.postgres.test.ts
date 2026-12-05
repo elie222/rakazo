@@ -1321,16 +1321,37 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     await expect(
       call(memberActor, "organizations/members/list", { organizationId }),
     ).resolves.toMatchObject({ status: 200, json: { allowedDomains: ["acme.test"] } });
-    expect(
-      await system.auditEvent.count({
-        where: { organizationId, action: "organization.allowed_domains.updated" },
-      }),
-    ).toBe(1);
+    // A duplicate add is a no-op and records no second audit row.
+    expect(await add(admin.actor, "acme.test")).toMatchObject({
+      status: 200,
+      json: { allowedDomains: ["acme.test"] },
+    });
+    const addAudits = await system.auditEvent.findMany({
+      where: { organizationId, action: "organization.allowed_domains.updated" },
+      select: { metadata: true },
+    });
+    expect(addAudits).toEqual([
+      { metadata: { operation: "add", domain: "acme.test", domains: 1 } },
+    ]);
 
     expect(await remove(owner.actor, "ACME.test")).toMatchObject({
       status: 200,
       json: { allowedDomains: [] },
     });
+    // Removing a domain that is already absent records no audit row either.
+    expect(await remove(owner.actor, "acme.test")).toMatchObject({
+      status: 200,
+      json: { allowedDomains: [] },
+    });
+    const allAudits = await system.auditEvent.findMany({
+      where: { organizationId, action: "organization.allowed_domains.updated" },
+      orderBy: { createdAt: "asc" },
+      select: { metadata: true },
+    });
+    expect(allAudits).toEqual([
+      { metadata: { operation: "add", domain: "acme.test", domains: 1 } },
+      { metadata: { operation: "remove", domain: "acme.test", domains: 0 } },
+    ]);
     expect(
       (
         await call(owner.actor, "organizations/invitations/create", {
