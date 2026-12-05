@@ -169,7 +169,15 @@ export const organizeSources: Pick<
           side === "after" ? "after" : "before",
         );
         if (order !== roster.bots)
-          await rpc(store, "bots/reorder", { botIds: order.map((bot) => bot.id) }, scope);
+          await rpc(
+            store,
+            "bots/reorder",
+            {
+              botIds: order.map((bot) => bot.id),
+              expectedBotIds: roster.bots.map((bot) => bot.id),
+            },
+            scope,
+          );
       } else if (action.action === "move") {
         await rpc(store, "bots/update", { botId, sectionId: action.sectionId }, scope);
       } else if (action.action === "join") {

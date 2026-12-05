@@ -283,7 +283,7 @@ component ChatRows
   state dropOn = ""
   state dragX = 0
   state dragY = 0
-  derive canArrange = not routed and not loading and not failed and needle == "" and inbox.spaceId != ""
+  derive canArrange = not routed and not failed and needle == "" and inbox.spaceId != ""
   derive nativeRosterDrag = page.platform == "macos"
   derive rosterTargets = inbox.groups.filter(g => g.key != "snoozed").map(g => g.chats).flat()
   derive draggedChat = chatNamed(inbox.chats, draggingBot)
@@ -923,7 +923,7 @@ component ChatRow
 
 members App
   action dropRosterBotChosen(space: string, source: string, kind: string, target: string, side: string)
-    if space == inbox.spaceId and session.signedIn and not pending(inbox)
+    if space == inbox.spaceId and session.signedIn and not pending(spaceChosen)
       send organized = dropRosterBot(space, source, kind, target, side)
   state sidebarCollapsed = false persist
   action toggleSidebar

@@ -6,6 +6,7 @@ import type {
   ComputerStatus,
   Group,
   Me,
+  ReorderBotsInput,
   Space,
   ThreadSnapshot,
 } from "@rakazo/contracts";
@@ -89,7 +90,7 @@ export function useSpaceRoster({
   const botsRef = useRef(bots);
   botsRef.current = bots;
   const botOrderEpochRef = useRef(0);
-  const pendingBotOrderRef = useRef<string[] | null>(null);
+  const pendingBotOrderRef = useRef<ReorderBotsInput | null>(null);
   const savingBotOrderRef = useRef(false);
   const [botSections, setBotSections] = useState<BotSection[]>(seed?.botSections ?? []);
   const [spaces, setSpaces] = useState<Space[]>(seed?.spaces ?? []);
@@ -243,10 +244,10 @@ export function useSpaceRoster({
     savingBotOrderRef.current = true;
     try {
       while (pendingBotOrderRef.current) {
-        const botIds = pendingBotOrderRef.current;
+        const order = pendingBotOrderRef.current;
         pendingBotOrderRef.current = null;
         try {
-          await rpc.bots.reorder({ botIds });
+          await rpc.bots.reorder(order);
         } catch {
           // Keep a newer order queued during this failed save; only roll back
           // when nothing else is pending.
@@ -273,7 +274,14 @@ export function useSpaceRoster({
       botOrderEpochRef.current += 1;
       botsRef.current = next;
       setBots(next);
-      pendingBotOrderRef.current = next.map((bot) => bot.id);
+      pendingBotOrderRef.current = {
+        botIds: next.map((bot) => bot.id),
+        expectedBotIds:
+          pendingBotOrderRef.current?.expectedBotIds ??
+          [...current.filter((bot) => bot.pinned), ...current.filter((bot) => !bot.pinned)].map(
+            (bot) => bot.id,
+          ),
+      };
       void flushBotOrder();
     },
     [flushBotOrder],

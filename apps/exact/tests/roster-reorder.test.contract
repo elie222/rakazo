@@ -102,3 +102,24 @@ test "A drop onto a removed section reports the refusal and keeps the bot in its
   clock data
   expect text "notice" == "Could not save"
   expect layout "roster-row-b3" y <= layout "fold-unassigned" y
+
+test "Keyboard reordering accepts another move while the roster refreshes" on web
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  clock settle
+  hold fetch "https://rakazo.test/rpc/bots/reorder"
+  type "chat-b2" key "Alt+ArrowUp"
+  clock data
+  expect sent dropRosterBot.4 == "before"
+  hold fetch "https://rakazo.test/rpc/spaces/list"
+  release fetch "https://rakazo.test/rpc/bots/reorder"
+  clock data
+  type "chat-b2" key "Alt+ArrowDown"
+  clock data
+  expect sent dropRosterBot times == 2
+  expect sent dropRosterBot.4 == "after"
+  release fetch "https://rakazo.test/rpc/spaces/list"
+  clock data
