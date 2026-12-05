@@ -70,7 +70,9 @@ const mocks = vi.hoisted(() => ({
   setParams: vi.fn(),
   setOptions: vi.fn(),
   announce: vi.fn(),
-  backups: [] as { provider: string; modelId: string }[] | Promise<unknown>,
+  backups: [] as
+    | { provider: string; modelId: string; thinkingLevel?: string | null }[]
+    | Promise<unknown>,
   primary: null as { provider: string; modelId: string; thinkingLevel?: string | null } | null,
   menus: new Map<
     string,
@@ -1339,8 +1341,15 @@ describe("model role lists", () => {
     await renderModels();
     const ids = (title: string) => mocks.menus.get(title)!.actions.map((action) => action.id);
     expect(ids("Model 1")).toEqual(["thinking", "moveDown", "manage", "remove"]);
-    expect(ids("Model 2")).toEqual(["moveUp", "moveDown", "manageModel", "manage", "remove"]);
-    expect(ids("Model 3")).toEqual(["moveUp", "manage", "remove"]);
+    expect(ids("Model 2")).toEqual([
+      "thinking",
+      "moveUp",
+      "moveDown",
+      "manageModel",
+      "manage",
+      "remove",
+    ]);
+    expect(ids("Model 3")).toEqual(["thinking", "moveUp", "manage", "remove"]);
     expect(rowButton("Main model", "Model 1").getAttribute("data-accessibility-actions")).toBe(
       "Thinking: Default,Thinking: Low,Thinking: Medium,Thinking: High,Move down,Manage provider,Remove",
     );
@@ -1385,6 +1394,15 @@ describe("model role lists", () => {
     expect(mocks.rpc.mock.calls.some(([procedure]) => procedure === "models/setDefault")).toBe(
       false,
     );
+  });
+
+  it("changes a fallback's thinking in its place in the list", async () => {
+    mocks.primary = model(1);
+    mocks.backups = [model(2), { ...model(3), thinkingLevel: "high" }];
+    await renderModels();
+    expect(rowButton("Main model", "Model 3").textContent).toContain("Thinking: High");
+    await menuAction("Model 3", "thinking:low");
+    expect(roleSaves()).toEqual([{ backups: [model(2), { ...model(3), thinkingLevel: "low" }] }]);
   });
 
   it("opens the manage screen for a row's provider", async () => {
@@ -1593,7 +1611,10 @@ describe("model role lists", () => {
     mocks.connected = false;
     await renderModels();
     expect(rowTitles()).toEqual(["Model 2"]);
-    expect(mocks.menus.get("Model 2")!.actions.map((action) => action.id)).toEqual(["remove"]);
+    expect(mocks.menus.get("Model 2")!.actions.map((action) => action.id)).toEqual([
+      "thinking",
+      "remove",
+    ]);
   });
 });
 
