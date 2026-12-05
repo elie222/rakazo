@@ -128,6 +128,35 @@ it("records a separate usage call for a recovered invocation of the same run", a
   });
 }, 30_000);
 
+it("preserves a transient database failure from the host usage callback", async () => {
+  await withTextRuntimeFixture(async (runtime) => {
+    const outage = Object.assign(new Error("synthetic accounting outage"), { code: "P1001" });
+    const onUsage = vi.fn().mockRejectedValue(outage);
+    const events: AgentRuntimeEvent[] = [];
+    await expect(
+      (async () => {
+        for await (const event of runtime.run({
+          ...request("usage-offline", "fixture-key"),
+          onUsage,
+        }))
+          events.push(event);
+      })(),
+    ).rejects.toBe(outage);
+    expect(onUsage).toHaveBeenCalledOnce();
+    expect(events.map(({ type }) => type)).toEqual(["text"]);
+  });
+}, 30_000);
+
+it("does not expose an SDK launcher error disguised as an accounting outage", async () => {
+  const start = vi.fn(() => {
+    throw Object.assign(new Error("synthetic private SDK detail"), { code: "P1001" });
+  });
+  await expect(
+    collect(createTextRuntime(start).run(request("sdk-error", "fixture-key"))),
+  ).rejects.toThrow("The primary runtime failed or timed out. No other runtime was used.");
+  expect(start).toHaveBeenCalledOnce();
+});
+
 it("sends the selected thinking effort or explicitly disables thinking", async () => {
   await withTextRuntimeFixture(async (runtime, seen) => {
     const low = request("low", "fixture-low");

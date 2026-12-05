@@ -80,6 +80,7 @@ export function createTextRuntime(start: Spawn): AgentRuntime {
       signal.addEventListener("abort", onAbort, { once: true });
       running.set(request.runId, controller);
       let scratch: string | undefined;
+      let accountingFailure: { error: unknown } | undefined;
       try {
         signal.throwIfAborted();
         const { query } = await import("@anthropic-ai/claude-agent-sdk");
@@ -173,7 +174,12 @@ export function createTextRuntime(start: Spawn): AgentRuntime {
               totalTokens: null,
               costUsd: null,
             } as const;
-            await request.onUsage?.(usage);
+            try {
+              await request.onUsage?.(usage);
+            } catch (error) {
+              accountingFailure = { error };
+              throw error;
+            }
             signal.throwIfAborted();
             yield { ...usage, accounted: Boolean(request.onUsage) };
             yield streamedText ? { type: "done" } : { type: "done", text: message.result };
@@ -183,8 +189,10 @@ export function createTextRuntime(start: Spawn): AgentRuntime {
         } finally {
           session.close();
         }
-      } catch {
+      } catch (error) {
         if (ctx?.signal?.aborted || controller.signal.aborted) return;
+        // The worker owns persistence failures and needs the host callback's original error.
+        if (accountingFailure && Object.is(error, accountingFailure.error)) throw error;
         // Never expose SDK stderr, errors or provider payloads; they can carry credentials.
         throw new Error("The primary runtime failed or timed out. No other runtime was used.");
       } finally {
