@@ -9,7 +9,8 @@
 
 ## สิ่งที่ต้องมี
 
-- Docker Engine 26 ขึ้นไป พร้อม Compose plugin, curl และ OpenSSL สำหรับ published images ไม่ต้องใช้อย่างอื่น
+- เซิร์ฟเวอร์ 2 vCPU และ RAM 4 GB ตัว Rakazo เองใช้ประมาณ 1 GB และ computer ของ bot ที่กำลังรันแต่ละตัวใช้ได้ถึง 2 GB (`RAKAZO_COMPUTER_MEMORY`) ถ้ามีหลาย bot ที่ทำงานหนักให้เพิ่มหน่วยความจำ หรือใช้ computer provider ระยะไกล
+- Docker Engine 26 ขึ้นไป พร้อม Compose plugin, curl และ OpenSSL บน Linux ถ้ารันตัวติดตั้งด้วย root จะติดตั้ง Docker ให้ สำหรับ published images ไม่ต้องใช้อย่างอื่น
 - โมเดล: คีย์ OpenRouter, connection ที่เพิ่มในแอปหลังสมัคร หรือเซิร์ฟเวอร์โมเดลที่คุณรันเอง ([โมเดล](./self-host-models.md))
 - สำหรับโฮสต์สาธารณะ: โดเมนและ TLS ([deploy บน production](./self-host-production.md))
 
@@ -29,7 +30,7 @@ bash install-images.sh
 
 `SANDBOX_PROVIDER` มีค่าเริ่มต้นเป็น `docker` ไฟล์ Compose ของ images จะรัน sandbox supervisor (จาก app image บนเครือข่ายภายในเท่านั้น) และดึง `ghcr.io/elie222/rakazo/computer` การสมัครและ Docker computer บนเครื่องใช้งานได้โดยไม่ต้องมีบัญชี E2B ถ้าจะใช้ provider ระยะไกล ให้ตั้ง `SANDBOX_PROVIDER` เป็น `e2b`, `novita`, `daytona`, `createos` หรือ `boat` แล้วใส่ API key ที่ตรงกัน Compose stack ของ published images ต้องมี `SANDBOX_SUPERVISOR_TOKEN` สำหรับทุก provider ถ้าปล่อยว่าง `compose up` จะล้มเหลวแบบปิดไว้ก่อน
 
-ไม่บังคับ: ตั้ง `OPENROUTER_API_KEY` หรือเชื่อมต่อโมเดลใน UI หลังสมัคร provider อื่น โมเดล local และการอนุมัติ ดูที่ [โมเดล](./self-host-models.md)
+ไม่บังคับ: ตั้ง `OPENROUTER_API_KEY` หรือเชื่อมต่อโมเดลใน UI หลังสมัคร Claude Pro หรือ Max และแพ็กเกจ ChatGPT ที่รองรับ เชื่อมต่อด้วยการลงชื่อเข้าใช้ของตัวเองใน **Settings → Models** ([model subscriptions](../model-subscriptions.md)) provider อื่น โมเดล local และการอนุมัติ ดูที่ [โมเดล](./self-host-models.md)
 
 ตัวอย่างใช้ค่าเริ่มต้น `latest` ซึ่งติดตามเฉพาะ release เสถียร ทุกการเผยแพร่เป็น multi-arch (`amd64` + `arm64`) โฮสต์ arm64 จึงไม่ต้องใช้ tag พิเศษ ต้องมี release เสถียรอยู่แล้ว การติดตั้งจะไม่ย้อนไปใช้ build จาก main การอัปเดตอัตโนมัติปิดไว้ตามค่าเริ่มต้น เปิดใช้ได้ที่ [อัปเดตรุ่นเสถียรตามกำหนดเวลา](./self-host-upgrading.md#อัปเดตรุ่นเสถียรตามกำหนดเวลา) ถ้าต้องการ
 
@@ -47,9 +48,52 @@ app.example.com {
 
 เปิด **Agent computer** บน bot หรือส่งข้อความที่ใช้เดสก์ท็อป เพื่อดู Docker computer บนเครื่อง ถ้าต้องการ Caddy ใน stack ร่วมกับ E2B computer ระยะไกล ให้ใช้เส้นทาง [Compose สำหรับ production](./self-host-production.md#deploy-บน-vm-เดียวแบบสาธารณะ) และ `infra/compose/Caddyfile.prod` แทน proxy บนโฮสต์นี้
 
+### จากแผงควบคุม Docker
+
+แผงควบคุมเซิร์ฟเวอร์ที่ deploy ไฟล์ Compose จาก URL ได้ (Docker Manager ของ Hostinger, Coolify, Dokploy และอื่น ๆ) ไม่ต้องใช้ shell ตัวติดตั้ง หรือ `.env` ให้วาง:
+
+```text
+https://raw.githubusercontent.com/elie222/rakazo/main/infra/compose/docker-compose.standalone.yml
+```
+
+ไฟล์นี้คือไฟล์ Compose ของ images ที่เพิ่มมาอย่างเดียว: ตอนสตาร์ทครั้งแรก service `secrets` ที่รันครั้งเดียวจะสร้าง secret ทุกตัวที่ตัวติดตั้งจะสร้าง ([รายการตรวจ secret](./self-host-secrets.md)) ลงใน volume `secrets` การสตาร์ทครั้งต่อไปใช้ค่าเดิมและไม่แทนที่ค่าใดเลย แต่ละ service ได้สำเนาเฉพาะ secret ที่ตัวเองใช้ ค่าที่คุณตั้งเป็น environment variable ในแผงควบคุมจะชนะค่าที่สร้างขึ้นเสมอ จึงต้องตั้งก่อนสตาร์ทครั้งแรกหรือไม่ตั้งเลย การเปลี่ยนรหัสผ่านฐานข้อมูลหรือ `ENCRYPTION_KEY` จะทำให้การติดตั้งเดิมเสีย
+
+ตั้ง `RAKAZO_PUBLIC_URL` เป็นที่อยู่ที่ผู้คนเปิด เช่น `https://app.example.com` ทุกครั้งที่เข้าถึง Rakazo ด้วยที่อยู่อื่นที่ไม่ใช่ `127.0.0.1` ค่านี้จะตั้ง `BETTER_AUTH_URL`, `WEB_ORIGIN` และ `API_URL` และอนุญาตโฮสต์นั้น ถ้าไม่ตั้ง แอปจะปฏิเสธที่อยู่นั้น ตัวแปรที่ไม่บังคับ:
+
+- `OPENROUTER_API_KEY` หรือเพิ่มโมเดลในแอปหลังสมัคร
+- `RAKAZO_WEB_BIND`: พอร์ตเว็บอยู่ที่ `127.0.0.1:5173` จึงยังไม่มีอะไรเปิดสู่สาธารณะจนกว่าคุณจะเลือก ถ้า proxy ของแผงควบคุมเข้าถึง service `web` ที่พอร์ต 5173 ผ่านเครือข่ายของ Docker ก็ไม่ต้องเปลี่ยน ถ้าจะเปิดแอปตรงที่ที่อยู่ของเซิร์ฟเวอร์ ให้ตั้ง `RAKAZO_WEB_BIND=0.0.0.0` และ `RAKAZO_PUBLIC_URL=http://<server-address>:5173` ซึ่งจะให้บริการการลงชื่อเข้าใช้ผ่าน HTTP ธรรมดา จึงใช้เพื่อทดลอง Rakazo เท่านั้น และวาง TLS ไว้ด้านหน้าก่อนใช้งานจริง
+
+volume `secrets` เก็บ `ENCRYPTION_KEY` จึงต้องสำรองไปพร้อมกับฐานข้อมูล เนื้อหาที่เข้ารหัสอ่านไม่ได้ถ้าไม่มีคีย์นี้ การลบ volume ของ stack จะลบทั้งสองอย่าง
+
+[คำสั่งผู้ดูแล](#คำสั่งผู้ดูแล)รันผ่านขั้นตอนสตาร์ทเดียวกันซึ่งอ่าน secret ที่สร้างไว้: `docker compose exec api sh /run/rakazo-secrets/start node dist/cli/admin.js …`
+
 ### เครือข่ายที่ถูกจำกัดหรือดาวน์โหลดผ่าน mirror
 
 ถ้าตัวติดตั้ง การดาวน์โหลดของ Compose หรือการดึง image ถูกบล็อก ให้ดู [คู่มือเครือข่ายที่ถูกจำกัด](../self-host-restricted-network.md) สำหรับการตั้งค่า mirror และไฟล์ local
+
+## แพลตฟอร์มโฮสติ้ง
+
+ถ้าต้องการรัน Rakazo โดยไม่ต้องดูแลเซิร์ฟเวอร์ ให้ [deploy บน Railway](https://railway.com/new/template/rakazo-template) ([คู่มือการตั้งค่า](../../infra/railway/README.md)) หรือ [deploy ไปที่ Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo) ([คู่มือการตั้งค่า](../../infra/render/README.md))
+
+## VPS ใดก็ได้: วาง user data
+
+โฮสต์อย่าง DigitalOcean, Vultr, Akamai (Linode), Hetzner และ Hostinger รับสคริปต์ cloud-init "user data" ตอนสร้างเซิร์ฟเวอร์ สร้างเซิร์ฟเวอร์ Ubuntu 22.04 ขึ้นไปที่มี[ขนาดตามด้านบน](#สิ่งที่ต้องมี) วาง [`infra/cloud-init/user-data.yaml`](../../infra/cloud-init/user-data.yaml) ลงในช่องนั้น แล้ว Rakazo จะติดตั้งตัวเองลงใน `/opt/rakazo` ตอนบูตครั้งแรกโดยไม่ต้องใช้ SSH ดูความคืบหน้าได้ที่ `/var/log/cloud-init-output.log`
+
+การตั้งค่าสองตัวของสคริปต์ไม่บังคับ `OPENROUTER_API_KEY` ให้ทุกคนมีโมเดลใช้ แต่ user data ยังอ่านได้จาก metadata service ของโฮสต์ จึงอาจเลือกเชื่อมต่อโมเดลในแอปแทน ถ้าไม่ตั้ง `RAKAZO_DOMAIN` Rakazo จะ listen เฉพาะ loopback ของเซิร์ฟเวอร์ ให้เปิด SSH tunnel ด้วย `ssh -N -L 5173:127.0.0.1:5173 root@SERVER_IP` แล้วเปิด `http://127.0.0.1:5173`
+
+ถ้าจะเปิดให้บริการสาธารณะ ให้ชี้ DNS ของโดเมนมาที่เซิร์ฟเวอร์แล้วรัน:
+
+```bash
+sudo bash /opt/rakazo/setup-server.sh --domain app.example.com
+```
+
+คำสั่งนี้ตั้ง origin สาธารณะใน `.env` รีสตาร์ท stack และเริ่ม Caddy ซึ่งให้บริการโดเมนพร้อม certificate HTTPS อัตโนมัติ การตั้ง `RAKAZO_DOMAIN` ใน user data ทำแบบเดียวกันตอนบูตครั้งแรก การสมัครยังเปิดอยู่ เมื่อสร้างบัญชีของคุณแล้วให้ปิด:
+
+```bash
+sudo bash /opt/rakazo/setup-server.sh --close-signup
+```
+
+รันสคริปต์ซ้ำได้อย่างปลอดภัย และข้อความตอนล็อกอินจะบอกขั้นตอนถัดไปซ้ำ
 
 ## Docker Compose (เครื่องเดียว)
 
@@ -74,6 +118,8 @@ Postgres อยู่ในเครือข่าย Compose เท่าน�
 บน Mac ชิป Apple silicon ที่ใช้ macOS 26 ขึ้นไป build ที่มี server bundle รัน stack นี้ได้โดยไม่ต้องใช้ Docker การตั้งค่าใหม่จะใช้เส้นทางนี้ และดาวน์โหลดเซิร์ฟเวอร์กับ runtime ของ computer ตามที่ต้องใช้ การตั้งค่า Docker เดิมจะได้รับข้อเสนอให้ย้ายขณะ Docker ทำงานอยู่ **Keep Docker** จะคงเส้นทาง Docker ไว้ การย้ายจะคัดลอก bot และข้อมูล แล้วหยุด Docker stack เดิมโดยไม่ลบทิ้ง เซิร์ฟเวอร์แบบไม่ใช้ Docker จะหยุดเมื่อปิดแอปเดสก์ท็อป
 
 build และแพลตฟอร์มอื่นใช้ Docker Compose กับ published images (ดู [Published images](#published-images-ไม่ต้อง-checkout)) API ที่แอปจัดการจะได้พอร์ต loopback ที่ Docker กำหนดให้ container Docker เหล่านี้ยังทำงานต่อหลังปิดแอป **Quit and Stop Bots** ในเมนูแอปจะหยุด stack ที่แอปจัดการแล้วปิดแอป ใช้ได้กับทั้งสอง runtime การสลับไปเซิร์ฟเวอร์อื่นก็หยุด stack นั้นเช่นกัน build สำหรับพัฒนาที่ไม่ได้ package ปกติไม่มี server bundle ให้ใช้ **Existing instance** กับ stack พัฒนาจาก source
+
+บนโฮสต์ Linux แบบ headless ที่รัน API และ worker โดยตรง ให้ติดตั้ง Fontconfig และฟอนต์ละตินสำหรับป้ายกำกับของกราฟ PNG บน Debian และ Ubuntu ให้ติดตั้ง `fontconfig` และ `fonts-dejavu-core`
 
 สำหรับการพัฒนาจาก source ใน WSL ให้เก็บ checkout และไดเรกทอรี `data` ไว้ใน filesystem ของ Linux (เช่น `~/rakazo`) และรัน `pnpm dev` ด้วยผู้ใช้ปกติ supervisor ที่รันบนโฮสต์จะตั้ง UID/GID ของ container bot ให้ตรงกับผู้ใช้นั้น ถ้าเข้าถึง IP ของ container ใน Docker Desktop ไม่ได้ ให้ตั้ง `SANDBOX_CONTROL_VIA_LOOPBACK=true` ใน `.env` ซึ่งจะ publish control service ที่ป้องกันด้วย token บนพอร์ต loopback แบบสุ่ม ไม่ต้องตั้งค่านี้สำหรับ supervisor ที่รันใน Compose
 
@@ -112,6 +158,8 @@ docker compose --env-file .env -f docker-compose.images.yml exec api \
 
 ### การลบบัญชีและ billing
 
+ให้สิทธิ์ใช้คีย์ของตัวเองฟรีด้วย `node dist/cli/admin.js access grant <email> <free-months> [standard|pro|max|ultra]` เช่น `node dist/cli/admin.js access grant person@example.test 6 max` ให้สิทธิประโยชน์ระดับ Max เป็นเวลาหกเดือน (เดือนละ 30 วัน) โดยไม่สร้าง subscription การให้สิทธิ์ในระดับเดียวกันจะต่ออายุวันหมดอายุของระดับนั้น ระดับสูงสุดที่ยังไม่หมดอายุจะมีผลขณะที่องค์กรใช้ API key ของตัวเองและไม่มี subscription ที่ใช้งานอยู่หรือ subscription ที่รอกู้คืน billing ถ้าไม่ระบุระดับ จะใช้การให้สิทธิ์ระดับ Standard แบบเดิม
+
 รันคำสั่งเหล่านี้จาก container ของ API ถ้าไม่ใส่ `--confirm` จะแสดงตัวอย่างเป้าหมายและการกระทำเท่านั้น
 
 ```sh
@@ -132,6 +180,12 @@ node dist/cli/admin.js billing refund person@example.test EXAMPLE-0001 --confirm
 docker compose -f docker-compose.images.yml exec api node dist/cli/diagnostics.js
 ```
 
-จาก checkout ให้ใช้ `-f infra/compose/docker-compose.yml` (หรือไฟล์ production) แทน รายงานแสดง revision ฟีเจอร์ที่เปิดอยู่ สถานะ migration MCP server ของแต่ละ bot พร้อมสถานะ และการรันล่าสุด ไม่พิมพ์ secret ค่าการตั้งค่า ชื่อ ที่อยู่ path หรือเนื้อหาข้อความ เซิร์ฟเวอร์ bot และการรันจะแสดงเป็น hash สั้น ๆ เท่านั้น
+จาก checkout ให้รันคำสั่งนี้จาก root ของ repository แทน ถ้าเป็นการ deploy แบบ production ให้ใช้ `infra/compose/docker-compose.prod.yml`:
+
+```bash
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node dist/cli/diagnostics.js
+```
+
+รายงานแสดง revision ฟีเจอร์ที่เปิดอยู่ สถานะ migration MCP server ของแต่ละ bot พร้อมสถานะ และการรันล่าสุด ไม่พิมพ์ secret ค่าการตั้งค่า ชื่อ ที่อยู่ path หรือเนื้อหาข้อความ เซิร์ฟเวอร์ bot และการรันจะแสดงเป็น hash สั้น ๆ เท่านั้น
 
 เมื่อผู้ใช้ขอให้ bot รายงานบั๊กหรือส่งความคิดเห็น รายงานจะถูกบันทึกบนเซิร์ฟเวอร์ของคุณในตาราง `feedback_reports` พร้อมแชท bot และการรันที่มา ไม่มีอะไรถูกส่งไปยังโปรเจกต์ Rakazo

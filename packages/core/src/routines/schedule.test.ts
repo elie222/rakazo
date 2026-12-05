@@ -21,6 +21,7 @@ import {
   ENGLISH_CRON_LABELS,
   formatCron,
   hasMixedOneShotSchedule,
+  InvalidRecurringCronError,
   isOneShotRoutineCrons,
   localizedClock,
   nextCronDate,
@@ -412,9 +413,9 @@ describe("nextCronDate", () => {
 
   it("rejects malformed expressions instead of scheduling one minute later", () => {
     const from = new Date("2026-08-24T10:00:00.000Z");
-    expect(() => nextCronDate("61 25 * * *", from)).toThrow();
-    expect(() => nextCronDate("not-a-cron", from)).toThrow();
-    expect(() => nextCronDate("0 0 9 * * *", from)).toThrow();
+    expect(() => nextCronDate("61 25 * * *", from)).toThrow(InvalidRecurringCronError);
+    expect(() => nextCronDate("not-a-cron", from)).toThrow(InvalidRecurringCronError);
+    expect(() => nextCronDate("0 0 9 * * *", from)).toThrow(InvalidRecurringCronError);
   });
 });
 

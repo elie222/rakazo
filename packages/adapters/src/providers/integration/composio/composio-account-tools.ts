@@ -57,6 +57,11 @@ export function composioAccountTools(
     connection: ConnectedConnector,
   ) => Promise<{ session?: ComposioSession; connectedAccounts: Record<string, string[]> }>,
   isNoAuth: (app: string) => Promise<boolean | undefined>,
+  prepareArgs: (
+    tool: string,
+    args: Record<string, unknown>,
+    context: AdapterContext,
+  ) => Promise<Record<string, unknown>>,
 ) {
   async function tools(context: AdapterContext) {
     const catalogs = new Map<string, Promise<ConnectorTool[]>>();
@@ -123,8 +128,7 @@ export function composioAccountTools(
       }
       const result = await session.execute(
         route.toolName,
-        call.args,
-        ref ? { account: ref } : undefined,
+        await prepareArgs(route.toolName, call.args, context),
       );
       if (result.error || result.resultType !== "completed") {
         yield {

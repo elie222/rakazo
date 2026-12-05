@@ -62,7 +62,7 @@ export function SubscriptionSignInSteps({
                 href={setup.url}
                 target="_blank"
                 rel="noreferrer"
-                className={buttonVariants({ variant: "outline", className: "mt-2" })}
+                className={buttonVariants({ variant: "secondary", className: "mt-2" })}
               >
                 <Trans>Open settings</Trans>
                 <ArrowUpRight aria-hidden="true" />
@@ -163,7 +163,7 @@ export function SubscriptionSignInSteps({
                 autoComplete="off"
                 spellCheck={false}
               />
-              <Button variant="outline" disabled={!pasteCode.trim()} onClick={onSubmitCode}>
+              <Button variant="secondary" disabled={!pasteCode.trim()} onClick={onSubmitCode}>
                 <Trans>Submit</Trans>
               </Button>
             </span>

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
+import { deferred } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -12,6 +13,7 @@ const voice = vi.hoisted(() => ({
   credentials: vi.fn(),
   status: vi.fn(),
   voices: vi.fn(),
+  models: vi.fn(),
   connect: vi.fn(),
   disconnect: vi.fn(),
   setVoice: vi.fn(),
@@ -51,11 +53,13 @@ vi.mock("@lingui/react/macro", () => {
       (value === 1 ? one : other).replace("#", String(value)),
   };
 });
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { Disclosure, OptionSelect, SwitchField, useCopyText } =
+  const { Disclosure, Label, OptionSelect, Switch, useCopyText } =
     await importOriginal<typeof UiWeb>();
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    toast,
     Spinner: (props: ComponentProps<"svg">) => <svg role="status" {...props} />,
     Button: ({
       variant: _variant,
@@ -73,11 +77,14 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     ),
     Input: (props: ComponentProps<"input">) => <input {...props} />,
     OptionSelect,
-    SwitchField,
+    Switch,
+    Label,
     useCopyText,
   };
 });
 
+import { spaceQueries } from "../../lib/query/query";
+import { spaceChanged } from "../../lib/query/space-changes";
 import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { VoiceSettingsOverlay } from "./VoiceSettingsOverlay";
 
@@ -679,7 +686,7 @@ it.each([null, "space-edited"])("plays a sample for the bound space %s", async (
     });
     await act(async () => {
       [...container.querySelectorAll("button")]
-        .find((button) => button.textContent === "Hear a sample")
+        .find((button) => button.getAttribute("aria-label") === "Hear a sample")
         ?.click();
     });
     await vi.waitFor(() =>
@@ -715,7 +722,7 @@ it("does not play a sample during a call", async () => {
       );
     });
     const sample = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Hear a sample",
+      (button) => button.getAttribute("aria-label") === "Hear a sample",
     );
     if (!sample) throw new Error("Missing sample button");
     expect(sample.disabled).toBe(true);
@@ -723,6 +730,161 @@ it("does not play a sample during a call", async () => {
     expect(speak).not.toHaveBeenCalled();
   } finally {
     activeCall.current = null;
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("shows the new saved voice when preferences change while the pane is open", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  voice.catalog.mockResolvedValue([
+    { id: "elevenlabs", name: "ElevenLabs", description: "", transcribe: true },
+  ]);
+  voice.credentials.mockResolvedValue([eleven]);
+  voice.status.mockResolvedValue({ ready: true, provider: "elevenlabs" });
+  voice.voices.mockResolvedValue([
+    { id: "rachel", label: "Rachel" },
+    { id: "sam", label: "Sam" },
+  ]);
+  const client = new QueryClient();
+  const credentialsRead = spaceQueries(null, null).voice.credentials.queryOptions({
+    input: { scope: "account" },
+  });
+  const otherReader = new QueryObserver(client, { ...credentialsRead, staleTime: Infinity });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        withQueries(
+          <VoiceSettingsOverlay embedded scope="account" onClose={() => undefined} />,
+          client,
+        ),
+      );
+    });
+    expect(container.textContent).toContain("Rachel");
+    const unsubscribe = otherReader.subscribe(() => undefined);
+    voice.credentials.mockResolvedValue([{ ...eleven, voiceId: "sam" }]);
+    await act(async () => spaceChanged("preferences", client));
+    unsubscribe();
+    expect(container.textContent).toContain("Sam");
+  } finally {
+    otherReader.destroy();
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("removes old choices if a preference change cannot load its voice list", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  voice.catalog.mockResolvedValue([
+    { id: "elevenlabs", name: "ElevenLabs", description: "", transcribe: true },
+  ]);
+  voice.credentials.mockResolvedValue([eleven]);
+  voice.status.mockResolvedValue({ ready: true, provider: "elevenlabs" });
+  voice.voices.mockResolvedValue([{ id: "rachel", label: "Old voice label" }]);
+  const client = new QueryClient();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        withQueries(
+          <VoiceSettingsOverlay embedded scope="account" onClose={() => undefined} />,
+          client,
+        ),
+      );
+    });
+    expect(container.textContent).toContain("Old voice label");
+    voice.voices.mockRejectedValue(new Error("Voice list unavailable"));
+    await act(async () => spaceChanged("preferences", client));
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Voice list unavailable");
+    expect(container.textContent).not.toContain("Old voice label");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("reloads speech model choices on a preference change", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  voice.catalog.mockResolvedValue([
+    {
+      id: "elevenlabs",
+      name: "ElevenLabs",
+      transcribe: true,
+      speechModel: true,
+      speechModels: true,
+    },
+  ]);
+  voice.credentials.mockResolvedValue([{ ...eleven, speechModel: "first" }]);
+  voice.status.mockResolvedValue({ ready: true, provider: "elevenlabs" });
+  voice.voices.mockResolvedValue([]);
+  voice.models.mockReset().mockResolvedValueOnce([{ id: "first", label: "First model" }]);
+  const client = new QueryClient();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        withQueries(
+          <VoiceSettingsOverlay embedded scope="account" onClose={() => undefined} />,
+          client,
+        ),
+      );
+    });
+    expect(container.textContent).toContain("First model");
+    voice.credentials.mockResolvedValue([{ ...eleven, speechModel: "second" }]);
+    voice.models.mockResolvedValue([{ id: "second", label: "Second model" }]);
+    await act(async () => spaceChanged("preferences", client));
+    expect(voice.models).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain("Second model");
+    expect(container.textContent).not.toContain("First model");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("reads again when preferences change during the opening read", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const older = deferred<(typeof eleven)[]>();
+  voice.catalog.mockResolvedValue([
+    { id: "elevenlabs", name: "ElevenLabs", description: "", transcribe: true },
+  ]);
+  voice.credentials
+    .mockReturnValueOnce(older.promise)
+    .mockResolvedValue([{ ...eleven, voiceId: "sam" }]);
+  voice.status.mockResolvedValue({ ready: true, provider: "elevenlabs" });
+  voice.voices.mockResolvedValue([
+    { id: "rachel", label: "Rachel" },
+    { id: "sam", label: "Sam" },
+  ]);
+  const client = new QueryClient();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        withQueries(
+          <VoiceSettingsOverlay embedded scope="account" onClose={() => undefined} />,
+          client,
+        ),
+      );
+    });
+    expect(voice.credentials).toHaveBeenCalledTimes(1);
+    await act(async () => spaceChanged("preferences", client));
+    await act(async () => older.resolve([eleven]));
+    expect(container.textContent).toContain("Sam");
+  } finally {
     await act(async () => root.unmount());
     container.remove();
     vi.unstubAllGlobals();
@@ -924,7 +1086,7 @@ it("reports a disconnect as disconnected when the read after it fails", async ()
     if (!disconnect) throw new Error("Missing disconnect button");
     await act(async () => disconnect.click());
     await vi.waitFor(() => expect(voice.credentials).toHaveBeenCalledTimes(2));
-    expect(container.querySelector("p.text-destructive")?.textContent).toBe(
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
       "Could not load voice settings",
     );
     expect(container.textContent).not.toContain("(Connected)");
@@ -1104,7 +1266,9 @@ it("picks a Space's own voice from the account's connections without managing th
         withQueries(<VoiceSettingsOverlay embedded scope="space" onClose={() => undefined} />),
       );
     });
-    await vi.waitFor(() => expect(container.textContent).toContain("Hear a sample"));
+    await vi.waitFor(() =>
+      expect(container.querySelector('[aria-label="Hear a sample"]')).not.toBeNull(),
+    );
     expect(voice.credentials).toHaveBeenCalledWith({ scope: "space" }, expect.anything());
     expect(voice.status).toHaveBeenCalledWith({ scope: "space" }, expect.anything());
     // The connection itself belongs to the account.

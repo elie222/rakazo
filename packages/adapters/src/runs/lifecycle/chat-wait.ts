@@ -1,4 +1,10 @@
-import { QUEUE_HOLDING_RUN_STATUSES } from "@rakazo/core";
+import {
+  APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX,
+  CHAT_WAITING_RUN_TRIGGERS,
+  isAppConnectionFollowUp,
+  PERSON_RUN_TRIGGERS,
+  QUEUE_HOLDING_RUN_STATUSES,
+} from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { HOLDS_CHAT, handQueuedRunToWorkingRun } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -10,7 +16,7 @@ import { wakeRun } from "../wakeups/wake-run.js";
 /** How long a run waits for its busy chat before it looks again, or a scheduled task hands over. */
 export const CHAT_WAIT_MS = 5 * 60_000;
 
-const CHAT_WAITING_TRIGGERS: readonly string[] = ["routine", "bot_message"];
+const CHAT_WAITING_TRIGGERS: readonly string[] = CHAT_WAITING_RUN_TRIGGERS;
 
 interface ChatWaitingRun {
   id: string;
@@ -18,6 +24,7 @@ interface ChatWaitingRun {
   threadId: string;
   taskId: string;
   trigger: string;
+  clientNonce: string | null;
   status: string;
   startedAt: Date | null;
   wakeAt: Date | null;
@@ -25,8 +32,18 @@ interface ChatWaitingRun {
   routine: { name: string; inChat: boolean } | null;
 }
 
+function waitsForChat(run: Pick<ChatWaitingRun, "trigger" | "clientNonce">) {
+  return CHAT_WAITING_TRIGGERS.includes(run.trigger) || isAppConnectionFollowUp(run);
+}
+
+export function isWaitingForFirstChatTurn(
+  run: Pick<ChatWaitingRun, "trigger" | "clientNonce" | "startedAt">,
+) {
+  return !run.startedAt && waitsForChat(run);
+}
+
 /**
- * A scheduled task or a message from another bot never starts beside another run in its chat, so
+ * A scheduled task, a message from another bot or an app connection follow-up waits for its chat, so
  * their messages never mix and it reads what that run did instead of doing the same work at the
  * same time: its claim waits for that run to end. Holds until then; after a while a scheduled task
  * hands itself to that run instead, so a run that goes on for hours does not hold it back. A
@@ -34,16 +51,28 @@ interface ChatWaitingRun {
  * in the chat.
  */
 export function claimWaitsForChat(
-  run: Pick<ChatWaitingRun, "id" | "botId" | "trigger" | "startedAt" | "createdAt">,
+  run: Pick<ChatWaitingRun, "id" | "botId" | "trigger" | "createdAt">,
   now: Date,
 ): Prisma.RunWhereInput {
-  if (!CHAT_WAITING_TRIGGERS.includes(run.trigger) || run.startedAt) return {};
   const chatFree: Prisma.RunWhereInput = { thread: { runs: { none: busyRunWhere(run, now) } } };
   if (run.trigger !== "routine") return chatFree;
   return { OR: [{ routine: { is: { inChat: false } } }, chatFree] };
 }
 
-/** Another run in the chat is under way, or queued ahead of this one and due. */
+/** A person's turn that never waits for its chat, so a chat-waiting run must not start first. */
+const PERSON_TURN: Prisma.RunWhereInput = {
+  trigger: { in: [...PERSON_RUN_TRIGGERS] },
+  OR: [
+    { trigger: { not: "follow_up" } },
+    { clientNonce: null },
+    { NOT: { clientNonce: { startsWith: APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX } } },
+  ],
+};
+
+/**
+ * Another run in the chat is under way, or due and ahead of this one: queued earlier, or a
+ * person's turn, since someone waiting for an answer goes before work queued for the bot.
+ */
 function busyRunWhere(
   run: Pick<ChatWaitingRun, "id" | "botId" | "createdAt">,
   now: Date,
@@ -60,6 +89,7 @@ function busyRunWhere(
         OR: [
           { createdAt: { lt: run.createdAt } },
           { createdAt: run.createdAt, id: { lt: run.id } },
+          PERSON_TURN,
         ],
         AND: [{ OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] }],
       },
@@ -73,8 +103,7 @@ function busyRunWhere(
  * own, because its reply goes back to that bot.
  */
 export async function holdRunForChat(deps: ExecutorDeps, run: ChatWaitingRun): Promise<void> {
-  if (!CHAT_WAITING_TRIGGERS.includes(run.trigger) || run.status !== "queued" || run.startedAt)
-    return;
+  if (!waitsForChat(run) || run.status !== "queued" || run.startedAt) return;
   // Read again: the claim saw the routine as it is now, which an edit may have changed since the
   // run was loaded.
   const current = await deps.prisma.run.findUnique({
@@ -138,14 +167,23 @@ export async function startRunsWaitingOnChat(
       id: { not: run.id },
       threadId: run.threadId,
       botId: run.botId,
-      trigger: { in: [...CHAT_WAITING_TRIGGERS] },
       status: "queued",
       startedAt: null,
-      OR: [{ routineId: null }, { routine: { is: { inChat: true } } }],
+      OR: [
+        {
+          trigger: { in: [...CHAT_WAITING_TRIGGERS] },
+          OR: [{ routineId: null }, { routine: { is: { inChat: true } } }],
+          wakeAt: { gt: new Date() },
+        },
+        {
+          // The active turn can finish before the follow-up has recorded its wait.
+          trigger: "follow_up",
+          clientNonce: { startsWith: APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX },
+        },
+      ],
       // A retry, or a run backing off after a failed attempt, keeps its own delay.
       retryOfRunId: null,
       attempts: { none: {} },
-      wakeAt: { gt: new Date() },
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true },

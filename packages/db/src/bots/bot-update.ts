@@ -21,6 +21,7 @@ export async function commitBotUpdate(
     data: Omit<Prisma.BotUncheckedUpdateInput, "instructions"> & { instructions?: string };
     emitBotUpdated: boolean;
     expectedInstructions?: string;
+    expectedDisabledBuiltinTools?: string[];
     /** Write only while these settings hold; otherwise Prisma throws P2025. */
     expectedSettings?: Partial<
       Pick<
@@ -40,19 +41,40 @@ export async function commitBotUpdate(
   },
   appendEvent: AppendEvent = appendEventInTransaction,
 ): Promise<{ id: string; name: string; description: string } | null> {
+  if (options.data.modelProvider !== undefined && options.data.modelCredentialId === undefined) {
+    const current = await options.prisma.bot.findUnique({
+      where: { id: options.botId },
+      select: { modelProvider: true, modelId: true, modelCredentialId: true },
+    });
+    const after = botModelCredentialAfter(current, {
+      modelProvider: options.data.modelProvider as string | null,
+      modelId: (options.data.modelId ?? null) as string | null,
+    });
+    // Written only when it changes, so resending the model never restores an older connection.
+    if (after !== (current?.modelCredentialId ?? null)) {
+      options = { ...options, data: { ...options.data, modelCredentialId: after } };
+    }
+  }
   if (typeof options.data.name === "string") {
     options = {
       ...options,
       data: { ...options.data, name: displayName(options.data.name, "") },
     };
   }
+  const where: Prisma.BotWhereUniqueInput = {
+    id: options.botId,
+    ...options.expectedSettings,
+    ...(options.expectedDisabledBuiltinTools
+      ? { disabledBuiltinTools: { equals: options.expectedDisabledBuiltinTools } }
+      : {}),
+  };
   if (
     !options.emitBotUpdated &&
     options.data.instructions === undefined &&
     !options.instructionRestore
   ) {
     return options.prisma.bot.update({
-      where: { id: options.botId, ...options.expectedSettings },
+      where,
       data: options.data,
       select: { id: true, name: true, description: true },
     });
@@ -80,7 +102,7 @@ export async function commitBotUpdate(
       });
     }
     const updated = await tx.bot.update({
-      where: { id: options.botId, ...options.expectedSettings },
+      where,
       data,
       select: { id: true, name: true, description: true },
     });
@@ -103,6 +125,24 @@ export async function commitBotUpdate(
     getLogger().error("bot.updated realtime notification", error);
   });
   return committed.updated;
+}
+
+/**
+ * The connection a bot's model keeps after a write: the one it names, else the saved one while
+ * the model stays the same. A new model drops it.
+ */
+export function botModelCredentialAfter(
+  current: {
+    modelProvider: string | null;
+    modelId: string | null;
+    modelCredentialId: string | null;
+  } | null,
+  next: { modelProvider: string | null; modelId: string | null; modelCredentialId?: string | null },
+): string | null {
+  if (next.modelCredentialId !== undefined) return next.modelCredentialId;
+  return current?.modelProvider === next.modelProvider && current.modelId === next.modelId
+    ? current.modelCredentialId
+    : null;
 }
 
 export function botProfileLabelsChanged(input: {

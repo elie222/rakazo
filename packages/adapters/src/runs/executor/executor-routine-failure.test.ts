@@ -32,6 +32,7 @@ const MINUTE = 60_000;
 interface Scenario {
   error?: Error;
   trigger?: string;
+  continuationRunId?: string;
   retryOfRunId?: string | null;
   routineNotify?: boolean;
   notifyOnFinish?: boolean;
@@ -180,6 +181,9 @@ async function failRun(scenario: Scenario) {
         nextMessageSeq: 1,
       })),
     },
+    steeringMessage: {
+      findMany: vi.fn(async () => []),
+    },
     message: {
       findMany: vi.fn(async () => []),
       findUnique: vi.fn(async () => null),
@@ -196,6 +200,7 @@ async function failRun(scenario: Scenario) {
     connection: { findMany: vi.fn(async () => []) },
     userModelPreference: { findFirst: vi.fn(async () => null) },
     spaceSettingOverride: { findUnique: vi.fn(async () => null) },
+    aiDataDecline: { findMany: vi.fn(async () => []) },
     userModelRoleChoice: {
       findMany: vi.fn(async ({ where }: { where: { role: string } }) =>
         where.role !== "main"
@@ -247,10 +252,12 @@ async function failRun(scenario: Scenario) {
     externalEffect: { findMany: vi.fn(async () => []) },
     artifact: { findMany: vi.fn(async () => []) },
     $queryRaw: vi.fn(async () => []),
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   };
-  const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));
+  const finalizeRun = vi.fn(async () => ({
+    continuationRunId: scenario.continuationRunId ?? null,
+  }));
   const enqueue = vi.fn(async (job: { name: string }) => {
     if (job.name === "routine.retry" && scenario.retryEnqueueFails) throw new Error("queue down");
   });
@@ -562,6 +569,12 @@ describe("retrying a routine run after a transient model failure", () => {
       },
     ]);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("keeps the routine retry when finalization queues a human follow-up", async () => {
+    const { retries } = await failRun({ error: overloaded(), continuationRunId: "follow-up" });
+
+    expect(retries).toEqual([expect.objectContaining({ payload: { runId: "run-1" } })]);
   });
 
   it.each([
