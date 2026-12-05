@@ -110,8 +110,7 @@ export const areas = [
         web: ["pages/shell/chat/chat-context-menu.tsx", "pages/shell/sidebar/snoozed-chats.tsx"],
         mobile: ["index"],
         exact: ["src/inbox/chat-list.contract"],
-        status: "partial",
-        gap: "Dragging bots to reorder them or move them into sections from the window sidebar remains.",
+        status: "done",
       },
       {
         id: "switch-space",
@@ -501,7 +500,7 @@ export const areas = [
         mobile: ["pages", "page"],
         exact: ["route:pages", "route:pageView"],
         status: "partial",
-        gap: "Page installs through the browser. A desktop launcher and emailing a page remain.",
+        gap: "Page installs through the browser. The desktop launcher remains.",
       },
       {
         id: "page-sharing",
