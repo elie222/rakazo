@@ -172,7 +172,6 @@ function PromptAskCard({
   const [error, setError] = useState<string | null>(null);
   const submitting = pendingAction !== null;
   const answered = block.status === "answered" || acceptedAnswer !== undefined;
-  const answeredQuestion = answered && isQuestionAskBlock(block);
   const displayedAnswer = block.status === "answered" ? block.answer : acceptedAnswer;
   const approvalActions = isApprovalAskBlock(block) ? block.actions : undefined;
   // The import option opens the importer instead of answering, so it has no place once answered.
@@ -280,11 +279,7 @@ function PromptAskCard({
               ? "question-card"
               : undefined
       }
-      className={cn(
-        "w-full min-w-0 px-5 py-4",
-        routineUpdate ? "max-w-md" : "max-w-xl",
-        answeredQuestion && "opacity-50 [&_button:disabled]:opacity-100",
-      )}
+      className={cn("w-full min-w-0 px-5 py-4", routineUpdate ? "max-w-md" : "max-w-xl")}
     >
       <div
         className={cn(
