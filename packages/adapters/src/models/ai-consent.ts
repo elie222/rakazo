@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AiDataUse, AiRecipient } from "@rakazo/contracts";
+import { aiRecipientKeyInput } from "@rakazo/contracts";
 import { localBaseUrl } from "../runtime/pi/models/pi-local-provider.js";
 import { listPiCatalog } from "../runtime/pi/models/pi-models.js";
 import { voiceCatalogEntry } from "../voice/voice-factory.js";
@@ -35,7 +36,7 @@ export function aiRecipient(input: {
   // One approval per service: switching models never asks again, while a different custom
   // endpoint is a different recipient. Private URL components stay out of the disclosure.
   const key = createHash("sha256")
-    .update(JSON.stringify([input.use, input.provider, endpoint ?? ""]))
+    .update(aiRecipientKeyInput(input.use, input.provider, endpoint))
     .digest("hex");
   return {
     key,
