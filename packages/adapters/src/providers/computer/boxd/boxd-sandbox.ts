@@ -22,7 +22,6 @@ import {
 } from "@rakazo/adapter-kit";
 import { withAbort } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
-import { bestEffort } from "@rakazo/logging";
 import {
   BASE_SNAPSHOT_BUILD_TIMEOUT_MS,
   BaseSnapshotCache,
@@ -109,35 +108,6 @@ interface BoxdCommandResult {
   aborted: boolean;
 }
 
-type SharedPreparation = {
-  promise: Promise<void>;
-  controller: AbortController;
-  waiters: Set<symbol>;
-};
-
-async function awaitSharedPreparation(
-  entry: SharedPreparation,
-  signal: AbortSignal,
-): Promise<void> {
-  const token = Symbol();
-  entry.waiters.add(token);
-  let onAbort!: () => void;
-  const aborted = new Promise<never>((_resolve, reject) => {
-    onAbort = () => {
-      entry.waiters.delete(token);
-      if (entry.waiters.size === 0) entry.controller.abort(signal.reason);
-      reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-  try {
-    await Promise.race([entry.promise, aborted]);
-  } finally {
-    entry.waiters.delete(token);
-    signal.removeEventListener("abort", onAbort);
-  }
-}
-
 export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxProvider {
   billsWhileRunning(): boolean {
     return true;
@@ -173,7 +143,7 @@ export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   private readonly org: string | undefined;
   private readonly machines: UnreferencedMachineRecords | undefined;
   private readonly prepared = new Set<string>();
-  private readonly preparations = new Map<string, SharedPreparation>();
+  private readonly preparations = new Map<string, Promise<void>>();
   private readonly screens = new Map<string, string>();
   private readonly baseSnapshot = new BaseSnapshotCache({
     provider: "boxd",
@@ -316,52 +286,41 @@ export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   async prepare(computer: ComputerRef, context: AdapterContext): Promise<void> {
     const id = this.id(computer);
     if (this.prepared.has(id)) return;
-    if (context.signal.aborted) {
-      throw context.signal.reason ?? new DOMException("Aborted", "AbortError");
-    }
-    let entry = this.preparations.get(id);
-    if (!entry) {
-      const controller = new AbortController();
-      const waiters = new Set<symbol>();
-      let created!: SharedPreparation;
-      created = {
-        controller,
-        waiters,
-        promise: (async () => {
-          await this.ensureRunning(id, controller.signal);
-          // Added now so its certificate, about 20 seconds for a new machine, is ready by the first
-          // screen. A machine created from a snapshot does not get proxies passed to create.
-          await this.client.machines.proxies
-            .create(id, SCREEN_PROXY, SCREEN_PORT)
-            .catch(async (error) => {
-              if (!(error instanceof (await boxdSdk()).ConflictError))
-                throw await providerError(error, id);
-            });
-          // A computer from the snapshot already has the tools; this only checks for them.
-          const result = await this.run(
-            id,
-            bashCommand([CONFIGURE_WORKSPACE, PREPARE_BOXD_DESKTOP].join("\n")),
-            { timeoutMs: PREPARE_TIMEOUT_MS, signal: controller.signal },
-          );
-          if (result.exitCode !== 0 || result.timedOut) {
-            throw new Error("could not prepare boxd computer", {
-              cause: new Error(commandFailure(result)),
-            });
-          }
-          if (this.preparations.get(id) !== created) {
-            throw new Error("boxd computer preparation was invalidated during teardown");
-          }
-          this.prepared.add(id);
-        })().finally(() => {
-          if (this.preparations.get(id) === created) this.preparations.delete(id);
-        }),
-      };
-      // Prevent unhandled rejections if the final waiter aborts before the shared work settles.
-      void bestEffort("boxd shared preparation", created.promise);
-      entry = created;
-      this.preparations.set(id, entry);
-    }
-    return awaitSharedPreparation(entry, context.signal);
+    const pending = this.preparations.get(id);
+    if (pending) return withAbort(pending, context.signal);
+    // Shared by every caller, so it runs on its own deadline rather than one caller's signal.
+    const signal = AbortSignal.timeout(READY_TIMEOUT_MS + PREPARE_TIMEOUT_MS);
+    let preparation!: Promise<void>;
+    preparation = (async () => {
+      await this.ensureRunning(id, signal);
+      // Added now so its certificate, about 20 seconds for a new machine, is ready by the first
+      // screen. A machine created from a snapshot does not get proxies passed to create.
+      await this.client.machines.proxies
+        .create(id, SCREEN_PROXY, SCREEN_PORT)
+        .catch(async (error) => {
+          if (!(error instanceof (await boxdSdk()).ConflictError))
+            throw await providerError(error, id);
+        });
+      // A computer from the snapshot already has the tools; this only checks for them.
+      const result = await this.run(
+        id,
+        bashCommand([CONFIGURE_WORKSPACE, PREPARE_BOXD_DESKTOP].join("\n")),
+        { timeoutMs: PREPARE_TIMEOUT_MS, signal },
+      );
+      if (result.exitCode !== 0 || result.timedOut) {
+        throw new Error("could not prepare boxd computer", {
+          cause: new Error(commandFailure(result)),
+        });
+      }
+      if (this.preparations.get(id) !== preparation) {
+        throw new Error("boxd computer preparation was invalidated during teardown");
+      }
+      this.prepared.add(id);
+    })().finally(() => {
+      if (this.preparations.get(id) === preparation) this.preparations.delete(id);
+    });
+    this.preparations.set(id, preparation);
+    return withAbort(preparation, context.signal);
   }
 
   async *execute(
