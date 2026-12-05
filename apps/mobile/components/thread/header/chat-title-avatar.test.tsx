@@ -32,9 +32,29 @@ vi.mock("react-native", () => ({
     ),
 }));
 vi.mock("../../bots/bot-avatar", () => ({
-  BotAvatar: ({ color, size, muted }: { color: string; size: number; muted: boolean }) =>
-    createElement("i", { "data-color": color, "data-size": size, "data-muted": String(muted) }),
+  BotAvatar: ({
+    color,
+    size,
+    muted,
+    motion,
+    status,
+  }: {
+    color: string;
+    size: number;
+    muted: boolean;
+    motion?: string;
+    status?: string;
+  }) =>
+    createElement("i", {
+      "data-color": color,
+      "data-size": size,
+      "data-muted": String(muted),
+      "data-motion": motion,
+      "data-status": status,
+    }),
 }));
+const reduced = vi.hoisted(() => ({ on: false }));
+vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => reduced.on }));
 vi.mock("../../../lib/native/native", () => ({
   useThemedStyles: <T,>(factory: () => T) => factory(),
 }));
@@ -66,6 +86,7 @@ let renders: boolean[];
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   session.generation = 1;
+  reduced.on = false;
   renders = [];
   setSearchInbox([]);
   container = document.createElement("div");
@@ -77,13 +98,22 @@ afterEach(() => {
 });
 
 /** The chat title's avatar as the chat draws it: its own roster bot, else the inbox's. */
-function Title({ rosterBot }: { rosterBot?: MobileBot }) {
+function Title({
+  rosterBot,
+  status,
+  composing = false,
+}: {
+  rosterBot?: MobileBot;
+  status?: string;
+  composing?: boolean;
+}) {
   const inboxBot = useInboxBot("bot-1");
   const bot = rosterBot ?? inboxBot;
   renders.push(Boolean(bot));
-  return <ChatTitleAvatar bot={bot} status={undefined} composing={false} />;
+  return <ChatTitleAvatar bot={bot} status={status} composing={composing} />;
 }
-const render = (rosterBot?: MobileBot) => act(() => root.render(<Title rosterBot={rosterBot} />));
+const render = (rosterBot?: MobileBot, props: { status?: string; composing?: boolean } = {}) =>
+  act(() => root.render(<Title rosterBot={rosterBot} {...props} />));
 const avatar = () => container.querySelector("i");
 const slot = () => container.querySelector("span");
 
@@ -94,6 +124,51 @@ it("draws the bot's avatar on the very first render when the inbox already loade
   expect(avatar()?.getAttribute("data-color")).toBe(helper.color);
   expect(avatar()?.getAttribute("data-size")).toBe(String(CHAT_TITLE_AVATAR_SIZE));
   expect(avatar()?.getAttribute("data-muted")).toBe("true");
+});
+
+it("draws a shape avatar live: blinking at rest, moving while its bot works", () => {
+  setSearchInbox([space("space-1", [helper], true)]);
+  render();
+  expect(avatar()?.getAttribute("data-motion")).toBe("live");
+});
+
+it("draws the avatar lazy under Reduce Motion, so it stays a picture at rest", () => {
+  reduced.on = true;
+  setSearchInbox([space("space-1", [helper], true)]);
+  render();
+  expect(avatar()?.getAttribute("data-motion")).toBe("lazy");
+});
+
+it("draws a Rakazo logo avatar lazy, so it does not start its idle loop at rest", () => {
+  const logoBot = { ...helper, color: "#10B981", avatarSet: "rakazo" } as MobileBot;
+  setSearchInbox([space("space-1", [logoBot], true)]);
+  render();
+  expect(avatar()?.getAttribute("data-motion")).toBe("lazy");
+});
+
+it("hands the avatar its bot's status while the bot works", () => {
+  setSearchInbox([space("space-1", [helper], true)]);
+  render(undefined, { status: "running" });
+  expect(avatar()?.getAttribute("data-status")).toBe("running");
+});
+
+it("hands the avatar no status while the bot writes, as the chat already shows it", () => {
+  setSearchInbox([space("space-1", [helper], true)]);
+  render(undefined, { status: "running", composing: true });
+  expect(avatar()?.getAttribute("data-status")).toBeNull();
+});
+
+it("draws an ordinary avatar static while its bot writes, so it stays a picture", () => {
+  setSearchInbox([space("space-1", [helper], true)]);
+  render(undefined, { status: "running", composing: true });
+  expect(avatar()?.getAttribute("data-motion")).toBe("static");
+});
+
+it("draws a Rakazo logo avatar static while its bot writes, so its clock never starts", () => {
+  const logoBot = { ...helper, color: "#10B981", avatarSet: "rakazo" } as MobileBot;
+  setSearchInbox([space("space-1", [logoBot], true)]);
+  render(undefined, { status: "running", composing: true });
+  expect(avatar()?.getAttribute("data-motion")).toBe("static");
 });
 
 it("holds the avatar's place at its final size until an unknown bot arrives", () => {

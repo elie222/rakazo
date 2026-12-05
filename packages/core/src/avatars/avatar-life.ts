@@ -33,9 +33,9 @@ export function avatarLifeState(
 
 /**
  * How an avatar is allowed to move:
- * - static: always a picture (the default: headers, profiles, pickers, group faces);
+ * - static: always a picture (the default: profiles, pickers, group faces);
  * - lazy: a picture at rest, moving while its bot is busy (inbox rows, pinned chats);
- * - live: blinks at rest too (the call card);
+ * - live: blinks at rest too (the call card, the chat header);
  * - running: always moving (the activity mark in a chat).
  */
 export type AvatarMotionMode = "static" | "lazy" | "live" | "running";

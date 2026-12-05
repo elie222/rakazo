@@ -261,8 +261,8 @@ function LegacyBotAvatar({
   muted?: boolean;
   /**
    * How the avatar may move: still (the default), lazy (inbox rows and pinned chats: still
-   * at rest, moving while the bot is busy), live (the call card: also blinks at rest) or
-   * running (the activity mark in a chat).
+   * at rest, moving while the bot is busy), live (the call card and the chat header: also
+   * blinks at rest) or running (the activity mark in a chat).
    */
   motion?: AvatarMotionMode;
   /**

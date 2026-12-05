@@ -215,7 +215,7 @@ export const AVATAR_CLIP_POOLS: Record<
     ...["tilt", "scan", "lean", "glance", "bob", "peer"].flatMap((clip) => [clip, clip]),
     "spin",
   ],
-  /** A live avatar at rest (the call card) only blinks. */
+  /** A live avatar at rest (the call card, the chat header) only blinks. */
   idle: ["rest", "hold", "blink"],
   /** Small live avatars keep to the gentlest idle clips. */
   compactIdle: ["rest", "hold"],

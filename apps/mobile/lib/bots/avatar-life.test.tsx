@@ -168,6 +168,16 @@ describe("avatar motion on mobile", () => {
     expect(workingDot()).not.toBeNull();
   });
 
+  it("starts the clock for a resting live 28 pt avatar, for its blink", () => {
+    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} motion="live" />);
+    expect(clockStarted()).toBe(true);
+  });
+
+  it("keeps a resting live 28 pt avatar asleep, blinking without moving", () => {
+    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} motion="live" />);
+    expect(awake()).toBe(0);
+  });
+
   it("draws the working dot as a green disc ringed in the surface colour, sized for the avatar", () => {
     render(<BotAvatar color={SHAPE} identity="bot-1" size={62} status="running" motion="lazy" />);
     expect(workingDot()?.getAttribute("data-bg")).toBe("#3FA266");

@@ -1,5 +1,7 @@
 import type { SpaceBot } from "@rakazo/contracts";
+import { usesLogoAvatar } from "@rakazo/core";
 import { StyleSheet, View } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 import type { MobileBot } from "../../../lib/api/mobile-types";
 import { mobileTokens } from "../../../lib/appearance/appearance";
 import { useThemedStyles } from "../../../lib/native/native";
@@ -22,7 +24,12 @@ function createChatTitleAvatarStyles() {
 
 /**
  * The bot's avatar in a chat title. While the bot isn't known yet a plain circle holds the
- * avatar's place, so the capsule has its final width from the first frame of the push.
+ * avatar's place, so the capsule has its final width from the first frame of the push. The
+ * avatar moves while its bot works and blinks at rest (`live`). It stays a picture at rest under
+ * Reduce Motion, and for the Rakazo logo set, whose resting avatar would play its whole idle
+ * loop rather than only blink (both lazy). While the bot writes its reply the chat already
+ * shows that, so the avatar is static then, whatever its set: a picture, with no working dot
+ * and no typing dots.
  */
 export function ChatTitleAvatar({
   bot,
@@ -34,6 +41,7 @@ export function ChatTitleAvatar({
   composing: boolean;
 }) {
   const styles = useThemedStyles(createChatTitleAvatarStyles);
+  const reducedMotion = useReducedMotion();
   if (!bot) {
     return (
       <View
@@ -49,8 +57,9 @@ export function ChatTitleAvatar({
       avatarSet={bot.avatarSet}
       identity={bot.id}
       size={CHAT_TITLE_AVATAR_SIZE}
-      status={status}
+      status={composing ? undefined : status}
       composing={composing}
+      motion={composing ? "static" : reducedMotion || usesLogoAvatar(bot) ? "lazy" : "live"}
       muted={bot.notifyOnFinish === false}
     />
   );
