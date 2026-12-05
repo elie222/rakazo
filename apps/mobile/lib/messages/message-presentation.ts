@@ -50,6 +50,14 @@ export function messagePresentationSegments(
   return content.length > 0 ? [{ kind: "content", blocks: content }] : [];
 }
 
+/** The blocks of one kind, typed as that kind. */
+export function blocksOfKind<K extends MessageBlock["kind"]>(
+  blocks: readonly MessageBlock[],
+  kind: K,
+): Extract<MessageBlock, { kind: K }>[] {
+  return blocks.filter((block): block is Extract<MessageBlock, { kind: K }> => block.kind === kind);
+}
+
 /** Keep standalone cards between the contiguous bubble content around them. */
 export function splitMessageBlocks(
   blocks: MessageBlock[],
