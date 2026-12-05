@@ -211,7 +211,11 @@ final class SocksFront {
       }
     }
     upstream.receive { data in
-      guard let data else { return relay.close() }
+      // Ends the client's stream after the bytes already queued for it, so the last ones arrive.
+      guard let data else {
+        return client.send(content: nil, contentContext: .finalMessage, isComplete: true,
+                           completion: .contentProcessed { _ in relay.close() })
+      }
       client.send(content: data, completion: .contentProcessed { error in if error != nil { relay.close() } })
     }
     clientToUpstream()
