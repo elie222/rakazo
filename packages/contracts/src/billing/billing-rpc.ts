@@ -106,7 +106,13 @@ export const billingRpc = {
       .output(BillingStatusSchema),
     /** Owners only: keeps a trial that was set to cancel, on the chosen own-key plan, billed when the trial ends. */
     renewTrial: oc
-      .input(z.object({ tier: ByokTierSchema, interval: ByokIntervalSchema }))
+      .input(
+        z.object({
+          tier: ByokTierSchema,
+          interval: ByokIntervalSchema,
+          quote: ByokPlanQuoteSchema.optional(),
+        }),
+      )
       .output(BillingStatusSchema),
     /** Records who invited this organization; ignored once it has subscribed. */
     claimReferral: oc

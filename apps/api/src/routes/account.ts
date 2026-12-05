@@ -226,7 +226,7 @@ export function accountRoutes(ctx: RouterContext) {
       }),
       renewTrial: authed.billing.renewTrial.handler(async ({ context, input }) => {
         const billing = requireBilling(deps);
-        await billing.renewTrial(context.actor, input.tier, input.interval);
+        await billing.renewTrial(context.actor, input.tier, input.interval, input.quote);
         return billing.status(context.actor);
       }),
       claimReferral: authed.billing.claimReferral.handler(async ({ context, input }) => {

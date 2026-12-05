@@ -30,6 +30,13 @@ shape OwnKeyChange
   terms: string
   quote: OwnKeyQuote
 
+shape TrialRenewal
+  tier: string
+  interval: string
+  label: string
+  terms: string
+  quote: OwnKeyQuote
+
 shape BillingSummary
   spaceId: string
   loaded: bool
@@ -54,6 +61,9 @@ shape BillingSummary
   planAction: string
   ownKeyOffers: OwnKeyOffer[]
   ownKeyChanges: OwnKeyChange[]
+  canStartPlanNow: bool
+  canRenewTrialInPortal: bool
+  trialRenewals: TrialRenewal[]
 
 shape BillingBrowser
   spaceId: string
