@@ -619,6 +619,8 @@ def run_type_argv(argv, display, env):
     """Type with every character's key already on the keymap, so xdotool remaps nothing."""
     deadline = time.monotonic() + CONTROL_TIMEOUT_SEC
     text = argv[6]
+    # Built here, not from the request: only the text comes from it, always after "--".
+    xdotool = ["env", f"DISPLAY={display}", "xdotool"]
 
     def run_xdotool(command):
         try:
@@ -629,7 +631,7 @@ def run_type_argv(argv, display, env):
             raise RuntimeError("computer action failed")
 
     def type_piece(piece):
-        run_xdotool(argv if piece == text else [*argv[:6], piece])
+        run_xdotool([*xdotool, "type", "--clearmodifiers", "--", piece])
 
     if all(ord(char) < 0x80 for char in text):
         # Every character is on the keyboard: the keymap is neither read nor changed.
@@ -653,7 +655,7 @@ def run_type_argv(argv, display, env):
                 time.sleep(KEYMAP_SETTLE_SEC)
             for kind, value in typing_runs(piece, keys, shadowed):
                 if kind == "key":
-                    run_xdotool([argv[0], argv[1], "xdotool", "key", "--clearmodifiers", *map(str, value)])
+                    run_xdotool([*xdotool, "key", "--clearmodifiers", *map(str, value)])
                 else:
                     type_piece(value)
             typed += len(piece)
