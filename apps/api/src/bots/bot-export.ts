@@ -287,8 +287,12 @@ export function mountBotsExportRoute(
       // export does at its own limit.
       for await (const { path, data } of botExports(deps, actor!, bots!, signal)) {
         if (data instanceof Error) throw data;
-        // The import checks how far an entry inflates only past 1 MiB, so one that large is stored.
-        yield { path, data: [data], store: data.length > 1024 * 1024 };
+        // The import checks how far a large entry inflates, so one that large is stored.
+        yield {
+          path,
+          data: [data],
+          store: data.length > AGENT_IMPORT_ARCHIVE_LIMITS.ratioCheckedBytes,
+        };
       }
     }
     const zip = zipStream(runGeneratorAsTenant(tenant, files()), {

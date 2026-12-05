@@ -23,6 +23,8 @@ export const AGENT_IMPORT_ARCHIVE_LIMITS = {
   inflatedBytes: 512 * 1024 * 1024,
   /** Inflated size per compressed byte above which data is treated as a bomb. */
   ratio: 200,
+  /** Smallest inflated size the ratio is checked at. */
+  ratioCheckedBytes: 1024 * 1024,
 } as const;
 
 export type AgentImportArchiveLimits = Record<keyof typeof AGENT_IMPORT_ARCHIVE_LIMITS, number>;
@@ -235,7 +237,8 @@ function zipEntries(data: Uint8Array, limits: AgentImportArchiveLimits, keepUnsu
     if (!entry) return undefined;
     if (entry.unreadable) throw unreadable();
     if (entry.size > limits.fileBytes) return undefined;
-    if (entry.size > 1024 * 1024 && entry.size > entry.compressed * limits.ratio) throw tooLarge();
+    if (entry.size > limits.ratioCheckedBytes && entry.size > entry.compressed * limits.ratio)
+      throw tooLarge();
     if (view.getUint32(entry.local, true) !== 0x04034b50) throw unreadable();
     // The local header must agree with the central directory on name and method.
     const nameLength = view.getUint16(entry.local + 26, true);
@@ -304,7 +307,8 @@ function tarEntries(data: Uint8Array, limits: AgentImportArchiveLimits): Entry[]
   const gunzip = new Gunzip((chunk) => {
     inflated += chunk.length;
     if (inflated > limits.inflatedBytes) throw tooLarge();
-    if (inflated > 1024 * 1024 && inflated > data.length * limits.ratio) throw tooLarge();
+    if (inflated > limits.ratioCheckedBytes && inflated > data.length * limits.ratio)
+      throw tooLarge();
     tar.push(chunk);
   });
   try {
