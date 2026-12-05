@@ -124,6 +124,7 @@ component App
   members "./src/auth/session-actions.contract"
   members "./src/organizations/activity-export.contract"
   members "./src/inbox/chat-history.contract"
+  members "./src/files/artifacts.contract"
   members "./src/onboarding/window-onboarding.contract"
   members "./src/meetings/meetings.contract"
   members "./src/meetings/calendar.contract"
@@ -694,13 +695,6 @@ component App
   action openPageReview(id: string)
     nav = push(nav, path("pageReview", id))
   derive botNames = inbox.bots.map(b => `${b.id} ${b.name}`).join("\n")
-  // Moves when a file is deleted here, so the list reads again before the server's signal.
-  state artifactsChanged = 0
-  derive artifactsRevision = signals.artifacts + artifactsChanged
-  action artifactDidChange
-    artifactsChanged = artifactsChanged + 1
-  action openArtifact(id: string)
-    nav = push(nav, path("artifact", id))
   // Moves when this device changes what is connected, for the chat list's stack of apps.
   state appsChanged = 0
   action openApps
@@ -988,10 +982,10 @@ component App
           SharedPagesScreen(entry=e, revision=signals.pages, signedIn=session.signedIn, open=openPageReview, back=goBack)
         if e.name == "artifacts" and session.signedIn
           ArtifactsScreen(entry=e, botId="", bots=inbox.bots, botNames=botNames, revision=artifactsRevision,
-            time=time, open=openArtifact, back=goBack)
+            time=time, cards=artifactCards, toggleView=toggleArtifactView, open=openArtifact, back=goBack)
         if e.name == "botArtifacts" and session.signedIn
           ArtifactsScreen(entry=e, botId=e.params.id, bots=inbox.bots, botNames=botNames,
-            revision=artifactsRevision, time=time, open=openArtifact, back=goBack)
+            revision=artifactsRevision, time=time, cards=artifactCards, toggleView=toggleArtifactView, open=openArtifact, back=goBack)
         if e.name == "artifact" and session.signedIn
           ArtifactScreen(entry=e, artifactId=e.params.id, revision=artifactsRevision, time=time, shares=phone,
             changed=artifactDidChange, back=goBack)
