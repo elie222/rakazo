@@ -22,6 +22,33 @@ answer fetch "https://rakazo.test/rpc/groups/listArchived" with 200 {"json": []}
 answer fetch "https://rakazo.test/rpc/health" with 200 {"json": {"ok": true, "version": "1.2.3"}}
 answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
 
+test "A device voice choice belongs to the bot that picked it"
+  answer source speechSynthesisVoices with {"voices":[{"voiceURI":"fixture-default","name":"System voice","lang":"en-US","localService":true,"default":true,"apple":null,"android":null},{"voiceURI":"fixture-alternate","name":"Alternate voice","lang":"en-GB","localService":true,"default":false,"apple":null,"android":null}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  tap "device-voice"
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  type "bot-device-voice" "fixture-alternate"
+  clock data
+  expect text "bot-device-voice" == "fixture-alternate"
+  type "home" "/bot/b2"
+  clock data
+  clock settle
+  expect text "bot-device-voice" == ""
+  type "home" "/bot/b1"
+  clock data
+  reload
+  clock data
+  expect text "bot-device-voice" == "fixture-alternate"
+
 test "A bot can save an avatar color and shape"
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"

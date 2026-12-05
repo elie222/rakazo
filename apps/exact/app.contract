@@ -209,6 +209,9 @@ component App
     deviceVoiceSettings
     setDeviceVoice
     setDeviceVoiceChoice
+    accountDeviceBotVoices
+    activeDeviceBotVoiceSave
+    setBotDeviceVoice
   state server = ""
   state name = ""
   state email = ""

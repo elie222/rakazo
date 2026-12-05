@@ -115,6 +115,7 @@ export const grants = [
   "secret.keep voice-call.waiting-sound",
   "secret.keep voice-call.greeting",
   "secret.keep voice-call.auto-language",
+  "secret.keep device-voice.bots",
   "secret.keep session.server",
   "secret.keep session.profile",
   "secret.keep session.space",
