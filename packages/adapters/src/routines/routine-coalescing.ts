@@ -38,6 +38,8 @@ export async function findPendingRoutineTick(
     modelPinned?: true;
   },
 ) {
+  // Cancellation records an event on the thread. Take that lock before any queued run rows.
+  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${config.threadId} FOR NO KEY UPDATE`;
   const pristine: Prisma.RunWhereInput = {
     routineId: config.routineId,
     // Older firings did not distinguish recurring ticks from one-shot schedules.

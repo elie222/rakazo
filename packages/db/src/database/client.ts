@@ -319,6 +319,6 @@ export function parsePositiveInteger(value: string | undefined, fallback: number
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-export type { Pool } from "pg";
+export type { Pool, PoolClient } from "pg";
 export * from "../generated/prisma/client.js";
 export { Prisma, PrismaClient } from "../generated/prisma/client.js";

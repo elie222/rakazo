@@ -116,6 +116,27 @@ describe("sidebarGroupsForSpaces", () => {
     ]);
   });
 
+  it("puts every Space's pinned tiles untitled at the top when several Spaces are listed", () => {
+    const personal = space("space-1", "Personal", {
+      bots: [{ ...chat("pin", "Pinned bot"), pinned: true }, chat("loose", "Loose bot")],
+    });
+    const team = space("space-2", "Team", {
+      bots: [{ ...chat("team-pin", "Team pin"), pinned: true }, chat("team-loose", "Team bot")],
+    });
+    expect(
+      sidebarGroupsForSpaces([personal, team], "").map((group) => [
+        group.key,
+        group.title,
+        group.canOpenSpaceSettings,
+      ]),
+    ).toEqual([
+      ["space:space-1:pinned", null, false],
+      ["space:space-2:pinned", null, false],
+      ["space:space-1:unassigned", "Personal", true],
+      ["space:space-2:unassigned", "Team", true],
+    ]);
+  });
+
   it("keeps the Space name above the tiles when every chat is pinned", () => {
     const input = {
       ...space("space-1", "Personal", { bots: [{ ...chat("pin", "Pinned bot"), pinned: true }] }),

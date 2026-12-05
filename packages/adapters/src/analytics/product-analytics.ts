@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from "node:crypto";
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
-import { AnalyticsEvent } from "@rakazo/contracts";
+import { AnalyticsEvent, AnalyticsPersonProperties } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 
 /** Vendor configuration and translation stay here; no SDK ever reads the UI or request context. */
@@ -63,6 +63,13 @@ export function createProductAnalytics(
     await sending;
     sending = undefined;
   };
+  const distinctId = (userId: string) =>
+    `product:${createHmac("sha256", pseudonymSecret!).update(`user:${userId}`).digest("hex")}`;
+  const enqueue = (event: object) => {
+    pending.push(event);
+    timer ??= setTimeout(() => void flush(), 1_000);
+    timer.unref();
+  };
   return {
     capture(userId, input, identity, experiments) {
       const parsed = AnalyticsEvent.safeParse(input);
@@ -73,9 +80,9 @@ export function createProductAnalytics(
       const hash = identity
         ? createHmac("sha256", pseudonymSecret!).update(`${name}:${identity.id}`).digest("hex")
         : undefined;
-      pending.push({
+      enqueue({
         event: name,
-        distinct_id: `product:${createHmac("sha256", pseudonymSecret!).update(`user:${userId}`).digest("hex")}`,
+        distinct_id: distinctId(userId),
         uuid: hash
           ? `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`
           : randomUUID(),
@@ -91,8 +98,18 @@ export function createProductAnalytics(
           $process_person_profile: false,
         },
       });
-      timer ??= setTimeout(() => void flush(), 1_000);
-      timer.unref();
+    },
+    setPersonProperties(userId, input) {
+      const parsed = AnalyticsPersonProperties.safeParse(input);
+      if (!parsed.success || typeof userId !== "string" || !userId || pending.length >= 256) return;
+      // Setting a property creates the person profile that ordinary events skip.
+      enqueue({
+        event: "$set",
+        distinct_id: distinctId(userId),
+        uuid: randomUUID(),
+        timestamp: new Date().toISOString(),
+        properties: { $set: parsed.data, source: "product", $geoip_disable: true },
+      });
     },
     flush,
   };
@@ -105,6 +122,11 @@ function logAnalytics(): ProductAnalytics {
       const parsed = AnalyticsEvent.safeParse(input);
       if (parsed.success)
         getLogger().info("analytics event", { "analytics.event": parsed.data, experiments });
+    },
+    setPersonProperties(_userId, input) {
+      const parsed = AnalyticsPersonProperties.safeParse(input);
+      if (parsed.success)
+        getLogger().info("analytics person properties", { "analytics.person": parsed.data });
     },
     flush: async () => {},
   };

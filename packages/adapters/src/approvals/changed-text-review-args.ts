@@ -11,26 +11,21 @@ export function isReviewedChanges(value: unknown): value is ReviewedChanges {
   );
 }
 
-/**
- * What Auto Review sees of an edit to the bot's own instructions (`update_bot`, which carries the
- * text it replaces) or a routine's prompt (`schedule_update`, given the stored prompt): the changed
- * lines with a little context instead of the whole new text, so a small edit to a long text fits
- * the review. Unchanged lines were already in force. The call is reviewed as it was when the old
- * text is unknown or empty, or when the changes leave nothing out: a rewrite or a short text reads
- * best whole, beside the text it replaces.
- */
+/** Show Auto Review the changed lines of a long prompt or instruction update. */
 export function changedTextReviewArgs(
   toolName: string,
   args: Record<string, unknown>,
   currentRoutinePrompt: string | undefined,
+  editedRoutinePrompt?: string,
 ): Record<string, unknown> {
-  return reshape(toolName, args, currentRoutinePrompt) ?? args;
+  return reshape(toolName, args, currentRoutinePrompt, editedRoutinePrompt) ?? args;
 }
 
 function reshape(
   toolName: string,
   args: Record<string, unknown>,
   currentRoutinePrompt: string | undefined,
+  editedRoutinePrompt: string | undefined,
 ): Record<string, unknown> | undefined {
   if (toolName === "update_bot") {
     const {
@@ -46,7 +41,15 @@ function reshape(
     return changes && { ...rest, instructions: changes };
   }
   if (toolName === "schedule_update") {
-    if (typeof args.prompt !== "string" || !currentRoutinePrompt?.trim()) return undefined;
+    if (!currentRoutinePrompt?.trim()) return undefined;
+    if (editedRoutinePrompt !== undefined) {
+      const { promptEdits: _edits, ...rest } = args;
+      return {
+        ...rest,
+        prompt: changesOf(currentRoutinePrompt, editedRoutinePrompt) ?? editedRoutinePrompt,
+      };
+    }
+    if (typeof args.prompt !== "string" || !args.prompt.trim()) return undefined;
     const changes = changesOf(currentRoutinePrompt, args.prompt);
     return changes && { ...args, prompt: changes };
   }

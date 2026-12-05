@@ -20,7 +20,11 @@ type TargetSpace = {
   deletingAt: Date | null;
 } | null;
 
-function renameHarness(target: TargetSpace, currentOrganizationId: string | null = "org-1") {
+function renameHarness(
+  target: TargetSpace,
+  currentOrganizationId: string | null = "org-1",
+  pausedSpaceId?: string,
+) {
   const update = vi.fn(async () => ({ id: "space-target" }));
   const tx = {
     $queryRaw: vi.fn(async () => []),
@@ -44,6 +48,11 @@ function renameHarness(target: TargetSpace, currentOrganizationId: string | null
     callback(tx),
   );
   const prisma = {
+    space: {
+      findUnique: vi.fn(async (args: { where: { id: string } }) =>
+        args.where.id === pausedSpaceId ? { pausedAt: new Date() } : null,
+      ),
+    },
     $transaction: transaction,
     // The router checks membership before scoping the database to the target Space.
     spaceMember: {
@@ -126,6 +135,19 @@ describe("spaces.rename", () => {
     const response = await rename(handler, "Stolen");
 
     expect(response.status).toBe(404);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("rejects renaming another of the member's Spaces while it is paused", async () => {
+    const { update, handler } = renameHarness(
+      { organizationId: "org-1", role: "owner", deletingAt: null },
+      "org-1",
+      "space-target",
+    );
+
+    const response = await rename(handler, "Renamed");
+
+    expect(response.status).toBe(403);
     expect(update).not.toHaveBeenCalled();
   });
 
