@@ -48,6 +48,8 @@ export interface TurnCheckpoint {
   effectOccurrences?: Array<{ executionId: string; fingerprint: string; occurrence: number }>;
   /** Tool calls the turn made before it was saved; the resumed turn counts on from here. */
   toolCallCount?: number;
+  /** Skill reminder counters, so a resumed run keeps its interval and cap. */
+  skillNudge?: { toolCallsSinceSkill: number; nudgesSent: number };
   /** The reply so far, saved only when the turn was handed back between steps. */
   reply?: unknown;
   /** Only explicit sequential checkpoints guarantee an unstarted tail. */

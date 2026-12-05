@@ -4,6 +4,7 @@ import { parseConnectionToolRuleValue } from "@rakazo/contracts";
 export { isSecretAskBlock } from "../asks/ask-kind.js";
 
 import { isRecord } from "../primitives/records.js";
+import { isSkillWriteTool } from "../skills/skill-nudge.js";
 import { argumentGiven, writesRoutinePrompt } from "./given-arguments.js";
 import { HTTP_LINK, productLinks } from "./show-products-links.js";
 
@@ -363,7 +364,6 @@ export function connectorReadRequiresApproval(input: {
 }
 
 const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory"]);
-const SKILL_WRITE_TOOLS = new Set(["skill_create", "skill_update"]);
 
 /**
  * A memory or skill save is checked by the approval model in Auto once outside text entered the
@@ -376,7 +376,7 @@ export async function savedContextWriteNeedsReview(
   actionTainted: () => Promise<boolean>,
 ): Promise<boolean> {
   return (
-    (MEMORY_WRITE_TOOLS.has(toolName) || SKILL_WRITE_TOOLS.has(toolName)) && (await actionTainted())
+    (MEMORY_WRITE_TOOLS.has(toolName) || isSkillWriteTool(toolName)) && (await actionTainted())
   );
 }
 
