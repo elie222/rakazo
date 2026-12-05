@@ -132,6 +132,7 @@ export const PluginSubmissionPreviewSchema = z.object({
   name: SubmissionNameSchema,
   description: SubmissionDescriptionSchema.nullable(),
   website: HttpsUrlSchema.nullable(),
+  logo: HttpsUrlSchema.nullable().optional(),
 });
 
 export const PluginSubmissionInputSchema = z.object({

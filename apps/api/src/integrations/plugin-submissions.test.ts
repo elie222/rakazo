@@ -1,4 +1,9 @@
-import { EmailEmulator, fetchAnonymousGitHubRepo } from "@rakazo/adapters";
+import {
+  EmailEmulator,
+  fetchAnonymousGitHubRepo,
+  parsePluginDirectory,
+  parsePluginSource,
+} from "@rakazo/adapters";
 import { writeEmailCopyDir } from "@rakazo/auth/test-email-copy";
 import {
   INTEGRATION_CLAIMS_PATH,
@@ -20,6 +25,7 @@ const {
   listPluginSubmissions,
   pluginSubmissionRoutes,
   reviewPluginSubmission,
+  withListedServers,
 } = await import("./plugin-submissions.js");
 
 const SHA = "a".repeat(40);
@@ -55,6 +61,7 @@ function fakePrisma(users: Array<{ id: string; email: string; emailVerified: boo
   const stamp = (data: Record<string, unknown>): Record<string, unknown> => ({
     reviewedAt: null,
     reason: null,
+    endpoint: null,
     ...data,
   });
   const pluginSubmission = {
@@ -62,12 +69,22 @@ function fakePrisma(users: Array<{ id: string; email: string; emailVerified: boo
       where,
       select,
     }: {
-      where: { source?: string; claim?: string; email: string; status: Status };
+      where: {
+        source?: string;
+        endpoint?: string;
+        claim?: string;
+        email: string;
+        status: Status;
+      };
       select?: { integrationClaim?: true };
     }) => {
       const row = rows.find(
         (candidate) =>
-          (where.claim ? candidate.claim === where.claim : candidate.source === where.source) &&
+          (where.claim
+            ? candidate.claim === where.claim
+            : where.endpoint
+              ? candidate.endpoint === where.endpoint
+              : candidate.source === where.source) &&
           candidate.email === where.email &&
           statusIs(candidate.status, where.status),
       );
@@ -230,14 +247,16 @@ describe("public plugin submissions", () => {
     expect(statuses[15]).toBe(429);
   });
 
-  it("does not fetch non-GitHub repositories for a public preview", async () => {
+  it("does not fetch an MCP server URL that carries credentials for a public preview", async () => {
     const { prisma } = fakePrisma();
     const response = await routes(prisma).submit(
-      { source: "https://example.test/acme/plugin" },
+      { source: "https://user:secret@mcp.example.test/mcp" },
       PLUGIN_SUBMISSION_PREVIEW_PATH,
     );
     expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: "Use a public GitHub repository" });
+    expect(await response.json()).toEqual({
+      error: "Use a GitHub repository or an https MCP server URL",
+    });
     expect(preview).not.toHaveBeenCalled();
   });
 
@@ -246,6 +265,32 @@ describe("public plugin submissions", () => {
     const { testing: _notes, logo: _logo, tested: _tested, ...input } = valid;
     expect((await routes(prisma).submit(input)).status).toBe(201);
     expect(rows[0]).toMatchObject({ testing: null, logo: null });
+  });
+
+  it("stores an MCP server URL as the submission's endpoint", async () => {
+    const { rows, prisma } = fakePrisma();
+    expect((await routes(prisma).submit({ ...valid, source: "mcp.acme.test/mcp" })).status).toBe(
+      201,
+    );
+    expect(rows[0]).toMatchObject({ source: null, endpoint: "https://mcp.acme.test/mcp" });
+  });
+
+  it("installs an approved MCP server listing as a plugin with one connector", async () => {
+    const listing = {
+      id: "sub-1",
+      name: "Acme Tickets",
+      description: "Track tickets.",
+      website: "https://acme.test/",
+      endpoint: "https://mcp.acme.test/mcp",
+    };
+    const prisma = { pluginSubmission: { findFirst: async () => listing } };
+    const fetch = withListedServers(prisma as never, fetchAnonymousGitHubRepo);
+    const repo = await fetch(parsePluginSource("https://rakazo.com/mcp/sub-1"));
+    const plugin = parsePluginDirectory({ ...repo, fallbackName: "sub-1" });
+    expect(plugin.skills).toEqual([]);
+    expect(plugin.mcpServers).toEqual([
+      expect.objectContaining({ transport: "streamable_http", endpoint: listing.endpoint }),
+    ]);
   });
 
   it("stores the repository, branch and folder and emails the submitter and admins", async () => {
@@ -293,7 +338,11 @@ describe("public plugin submissions", () => {
   });
 
   it.each([
-    ["a non-GitHub source", { source: "https://gitlab.com/acme/plugin" }, "source"],
+    [
+      "an MCP URL with credentials",
+      { source: "https://user:secret@mcp.example.test/mcp" },
+      "source",
+    ],
     ["an http logo", { logo: "http://example.test/logo.svg" }, "logo"],
     ["an untested plugin", { tested: false }, "tested"],
     ["a missing email", { email: "" }, "email"],
