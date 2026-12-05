@@ -118,7 +118,11 @@ test "a profile keeps its existing avatar photo"
   clock data
   clock settle
   expect text "bot-appearance-photo" == "Photo"
-  expect tree missing "bot-appearance-open"
+  tap "bot-appearance-open"
+  clock data
+  tap "bot-photo-remove"
+  tap "bot-appearance-cancel"
+  expect text "bot-appearance-photo" == "Photo"
 
 test "a refused new bot says why, and creating it then closes the sheet"
   answer fetch "https://rakazo.test/rpc/bots/create" with 409 {"json": {"defined": false, "code": "CONFLICT", "status": 409, "message": "A bot with this name already exists"}}

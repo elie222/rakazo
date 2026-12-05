@@ -3,9 +3,10 @@ import {
   isBotAvatarFileUrl,
   isBotAvatarValue,
 } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
-import { KEPT, rethrowBake, serverBase, serverRequest } from "../api/client.ts";
-import { keepMadeBytes } from "../thread/attachments.ts";
+import { KEPT, Refusal, reply, rethrowBake, serverBase, serverRequest } from "../api/client.ts";
+import { keepMadeBytes, toBase64 } from "../thread/attachments.ts";
 
 const MAX_PHOTO_BYTES = Math.floor((BOT_AVATAR_VALUE_MAX_LENGTH * 3) / 4);
 const PHOTO_EXTENSIONS = new Map([
@@ -14,6 +15,12 @@ const PHOTO_EXTENSIONS = new Map([
   ["image/webp", "webp"],
   ["image/gif", "gif"],
 ]);
+
+const PREPARED_PHOTOS = "app:/cache/files/avatar-previews";
+const PHOTO_MIME_TYPE = "image/png";
+const PHOTO_DATA_PREFIX = `data:${PHOTO_MIME_TYPE};base64,`;
+const MAX_PREPARED_BYTES =
+  3 * Math.floor((BOT_AVATAR_VALUE_MAX_LENGTH - PHOTO_DATA_PREFIX.length) / 4);
 
 type Inbox = Result<"inbox">;
 
@@ -86,6 +93,31 @@ export function inboxAvatarUrls({
     ),
   ];
 }
+
+export const prepareBotPhoto: Sources["prepareBotPhoto"] = async ([picked], _store, storage) => {
+  let src = "";
+  const { error } = await reply(async () => {
+    const destination = `${PREPARED_PHOTOS}/${crypto.randomUUID()}.png`;
+    await storage.fs.mkdir(PREPARED_PHOTOS);
+    try {
+      await storage.fs.compressImage(picked, destination, {
+        maxDimension: 256,
+        maxBytes: MAX_PREPARED_BYTES,
+        type: PHOTO_MIME_TYPE,
+      });
+    } catch (error) {
+      rethrowBake(error);
+      throw new Refusal("Could not open that image. Choose another photo.");
+    }
+    try {
+      const bytes = new Uint8Array(await storage.fs.readFile(destination));
+      src = PHOTO_DATA_PREFIX + toBase64(bytes);
+    } finally {
+      await bestEffort("remove the prepared avatar photo", storage.fs.rm(destination));
+    }
+  });
+  return { src, error };
+};
 
 export const avatarPhotoSources: Pick<Sources, "avatarPhoto" | "rosterAvatarPhoto"> = {
   avatarPhoto: async ([photo], store, storage) => ({
