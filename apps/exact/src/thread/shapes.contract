@@ -10,6 +10,24 @@ shape Live
 
 shape ComposerIdentity
   id: string
+  maxQuotes: number
+  maxQuoteComment: number
+
+shape Quote
+  messageId: string
+  text: string
+  comment: string
+
+shape QuoteSelectionResult
+  messageId: string
+  text: string
+  error: string
+
+shape DraftQuote
+  id: string
+  messageId: string
+  text: string
+  comment: string
 
 // One choice of a question or approval. `letter` is "" for an approval's plain buttons.
 shape RowOption
@@ -75,13 +93,31 @@ shape Row
   voiceBotId: string
   copy: string
   reply: string
+  quoteSource: string
+  quotes: Quote[]
   reactions: string[]
   artifactId: string
+  artifactVersion: number
   skipModel: bool
   imageSkips: ImageSkip[]
   video: bool
   body: string
   link: string
+  computerBotId: string
+  webhookBotId: string
+
+shape ChartFrames
+  chat: string
+  items: ChartFrame[]
+
+shape ChartFrame
+  rowId: string
+  file: string
+  failed: bool
+
+shape ComputerRequestPreview
+  rowId: string
+  image: string
 
 // How many pictures this launch has brought onto the device.
 shape Kept
@@ -115,6 +151,7 @@ shape MentionPicker
 // attached (paths beside names and types). `visit` is the opening it was read for.
 shape Draft
   visit: number
+  sharedRevision: number
   text: string
   pageId: string
   pageTitle: string
@@ -123,6 +160,7 @@ shape Draft
   paths: string[]
   names: string[]
   types: string[]
+  quotes: DraftQuote[]
 
 shape StagedAttachments
   visit: number
@@ -169,3 +207,41 @@ shape SetupMarks
   rowId: string
   complete: bool
   done: number[]
+
+shape McpAppFrame
+  rowId: string
+  id: string
+  file: string
+  wire: string
+  failed: bool
+
+shape McpAppFrames
+  chat: string
+  items: McpAppFrame[]
+
+shape McpAppAnswer
+  frame: string
+  rowId: string
+  height: number
+  started: bool
+  failed: bool
+  wire: string
+  link: string
+  text: string
+
+shape McpAppPresentation
+  frame: string
+  height: number
+  started: bool
+  failed: bool
+
+shape McpAppLink
+  rowId: string
+  frame: string
+  url: string
+
+shape McpComposerOffer
+  chat: string
+  rowId: string
+  frame: string
+  text: string

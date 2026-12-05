@@ -34,6 +34,34 @@
   "id": "com.rakazo.exact",
   "start_url": "/",
   "display": "standalone",
+  "share_target": {
+    "action": "/share",
+    "hosts": ["ios"],
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "claim": "acknowledged",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        {
+          "name": "files",
+          "accept": [
+            "image/*",
+            "video/*",
+            "audio/*",
+            "text/*",
+            "application/json",
+            "application/pdf",
+            "application/zip",
+            "application/octet-stream"
+          ]
+        }
+      ]
+    },
+    "apple": { "presentation": "confirmation" }
+  },
   "display_override": ["window-controls-overlay"],
   "icons": [
     {

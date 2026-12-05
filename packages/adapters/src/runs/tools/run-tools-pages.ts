@@ -37,7 +37,12 @@ import { argumentGiven } from "../../bots/update-bot-patch.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../../runtime/pi/pi-runtime-limits.js";
 import { editText } from "../../tools/text-edits.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { markReadOutsideContent, neverAsks } from "../assembly/run-context.js";
+import {
+  chatPageScope,
+  conversationGroupId,
+  markReadOutsideContent,
+  neverAsks,
+} from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
@@ -57,14 +62,14 @@ import {
  * made in a member's private chat is reached only from that private chat, for the same reason.
  */
 function reachablePages(ctx: RunContext) {
-  const { run, bot, thread } = ctx;
-  const member = ctx.privateMemberUserId;
-  return {
+  const { run, bot } = ctx;
+  return chatPageScope({
     spaceId: run.spaceId,
     userId: run.userId,
-    OR: thread.groupId ? [{ botId: bot.id }, { groupId: thread.groupId }] : [{ botId: bot.id }],
-    AND: [{ OR: [{ memberUserId: null }, ...(member ? [{ memberUserId: member }] : [])] }],
-  };
+    botId: bot.id,
+    groupId: conversationGroupId(ctx),
+    memberUserId: ctx.privateMemberUserId,
+  });
 }
 
 function reachablePage(ctx: RunContext, pageId: string) {
@@ -272,7 +277,7 @@ function pageSharingHint(visibility: string | undefined) {
 }
 
 async function savePage(ctx: RunContext, call: ToolCall) {
-  const { deps, run, bot, thread } = ctx;
+  const { deps, run, bot } = ctx;
   const { args } = call;
   if (args.help === true) return { guide: PAGE_KIT_GUIDE };
   if (args.list === true) return listPages(ctx, args);
@@ -396,7 +401,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             spaceId: run.spaceId,
             userId: run.userId,
             botId: bot.id,
-            groupId: thread.groupId,
+            groupId: conversationGroupId(ctx),
             memberUserId: ctx.privateMemberUserId,
             title: title!,
             ...appIcon,

@@ -52,10 +52,12 @@ export {
 export { previewSnippet } from "../messages/markdown-plain.js";
 export { projectMessageReactions } from "../messages/message-reactions.js";
 export {
+  blocksWithoutQuoteComments,
   channelMessageSender,
   isPageOriginReply,
   messageAuthorName,
   previewMessageText,
+  quotableTextBlocks,
   replyAttachment,
   replyLabel,
   replyLineLabel,
@@ -70,3 +72,7 @@ export { formatCompactDuration } from "../routines/routine-runs.js";
 export { isApprovalAskBlock } from "../runs/action-approval.js";
 export { normalizeRunError } from "../runs/run-error.js";
 export { canRetryRun, helperCardState, isRunWorking } from "../runs/run-state.js";
+export {
+  isPendingTakeoverComputer,
+  takeoverComputerSettledState,
+} from "./thread-message-updates.js";

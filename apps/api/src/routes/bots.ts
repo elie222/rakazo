@@ -431,7 +431,7 @@ export function botsRoutes(ctx: RouterContext) {
         return duplicate;
       }),
       reorder: authed.bots.reorder.handler(async ({ context, input }) => {
-        await repos.reorderBots(context.actor, input.botIds);
+        await repos.reorderBots(context.actor, input.botIds, input.expectedBotIds);
         return { ok: true as const };
       }),
       update: authed.bots.update.handler(async ({ context, input }) => {

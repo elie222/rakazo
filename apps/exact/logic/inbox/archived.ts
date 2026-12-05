@@ -37,6 +37,8 @@ export const archivedSources: Pick<Sources, "archivedChats" | "restoreChat"> = {
           at: Date.parse(bot.updatedAt),
           faces: [],
           more: "",
+          memberIds: [],
+          canAddMember: false,
         })),
       ...groups.map((group) => ({
         ...PLACED,

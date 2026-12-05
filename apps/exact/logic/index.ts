@@ -3,6 +3,7 @@ import type { Answer, Overlay, Sources } from "../app.contract.d.ts";
 import { appDetailSources } from "./apps/app-detail.ts";
 import { appsSources } from "./apps/apps.ts";
 import { mcpServerSources } from "./apps/mcp-servers.ts";
+import { mcpSignInSources } from "./apps/mcp-sign-in.ts";
 import { ownedSources } from "./apps/owned.ts";
 import { pluginSources } from "./apps/plugins.ts";
 import { toolPermissionSources } from "./apps/tool-permissions.ts";
@@ -37,6 +38,7 @@ import { modelsSources } from "./models/models.ts";
 import { onboardingSources } from "./onboarding/onboarding.ts";
 import { organizationSources } from "./organizations/organizations.ts";
 import { pageActionSources } from "./pages/page-actions.ts";
+import { pagePreviewSources } from "./pages/page-previews.ts";
 import { pageViewSources } from "./pages/page-view.ts";
 import { pagesSources } from "./pages/pages.ts";
 import { panelSources } from "./panel/panel.ts";
@@ -55,10 +57,13 @@ import { voiceSources } from "./settings/voice.ts";
 import { spaceSources } from "./spaces/spaces.ts";
 import { templateSources } from "./templates/templates.ts";
 import { attachmentSources } from "./thread/attachments.ts";
+import { chartSources } from "./thread/chart-frames.ts";
 import { conversationRequestSources } from "./thread/conversation-requests.ts";
 import { deviceDictationSources } from "./thread/device-dictation.ts";
 import { dictationSources } from "./thread/dictation.ts";
 import { draftSources } from "./thread/drafts.ts";
+import { incomingShareSources } from "./thread/incoming-share.ts";
+import { mcpAppFrameSources } from "./thread/mcp-app-frames.ts";
 import { mentionSources } from "./thread/mentions.ts";
 import { messagePinSources } from "./thread/message-pins.ts";
 import { readAloudSources } from "./thread/read-aloud.ts";
@@ -84,6 +89,9 @@ export const grants = [
   "fs.read app:/cache/dictation",
   "fs.write app:/cache/dictation",
   "fs.read app:/tmp/picked",
+  "fs.read app:/tmp/shared",
+  "fs.read app:/data/shared-attachments",
+  "fs.write app:/data/shared-attachments",
   "fs.read doc:/",
   "fs.read app:/data/composer-drafts.json",
   "fs.write app:/data/composer-drafts.json",
@@ -94,12 +102,17 @@ export const grants = [
   "net.fetch loopback",
   "secret.keep session.token",
   "secret.keep voice-call.lifecycle",
+  "secret.keep voice-call.sounds",
+  "secret.keep voice-call.waiting-sound",
+  "secret.keep voice-call.greeting",
+  "secret.keep voice-call.auto-language",
   "secret.keep session.server",
   "secret.keep session.profile",
   "secret.keep session.space",
   "secret.keep session.chats",
   "secret.keep session.provider-sign-in",
   "secret.keep session.calendar-sign-in",
+  "secret.keep session.mcp-sign-ins",
 ].join("\n");
 
 installConsoleLogger("exact");
@@ -119,10 +132,13 @@ const sources: Sources = {
   ...agentImportSources,
   ...groupSources,
   ...threadSources,
+  ...chartSources,
+  ...mcpAppFrameSources,
   ...conversationRequestSources,
   ...messagePinSources,
   ...mentionSources,
   ...draftSources,
+  ...incomingShareSources,
   ...attachmentSources,
   ...dictationSources,
   ...deviceDictationSources,
@@ -138,6 +154,7 @@ const sources: Sources = {
   ...appDetailSources,
   ...ownedSources,
   ...mcpServerSources,
+  ...mcpSignInSources,
   ...pluginSources,
   ...toolPermissionSources,
   ...settingsSources,
@@ -167,6 +184,7 @@ const sources: Sources = {
   ...modelOptionsSources,
   ...pagesSources,
   ...pageViewSources,
+  ...pagePreviewSources,
   ...pageActionSources,
   ...artifactSources,
   ...boardSources,

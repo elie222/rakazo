@@ -6,12 +6,17 @@ import type { Store } from "../../app.contract.d.ts";
 export const KEPT = {
   token: "session.token",
   callLifecycle: "voice-call.lifecycle",
+  callSounds: "voice-call.sounds",
+  callWaitingSound: "voice-call.waiting-sound",
+  callGreeting: "voice-call.greeting",
+  callAutoLanguage: "voice-call.auto-language",
   server: "session.server",
   profile: "session.profile",
   space: "session.space",
   chats: "session.chats",
   // The provider sign-in this app started, which only its own return may finish.
   providerSignIn: "session.provider-sign-in",
+  mcpSignIns: "session.mcp-sign-ins",
   calendarSignIn: "session.calendar-sign-in",
 } as const;
 
@@ -136,18 +141,36 @@ async function failure(response: Response): Promise<ApiError> {
 }
 
 /** One RPC call: `POST {server}/rpc/<path>` with the `{json}` envelope both ways. */
-export async function rpc<Path extends RpcPath>(
+export function rpc<Path extends RpcPath>(
   store: Store,
   path: Path,
   input: RpcInput<Path>,
   options: RequestOptions = {},
+): Promise<RpcOutput<Path>> {
+  return rpcRequest(store, path, () => ({ body: JSON.stringify({ json: input ?? {} }) }), options);
+}
+
+export function rpcFromFile<Path extends RpcPath>(
+  store: Store,
+  path: Path,
+  bodyPath: string,
+  options: RequestOptions,
+): Promise<RpcOutput<Path>> {
+  return rpcRequest(store, path, () => ({ exactBodyFrom: bodyPath }), options);
+}
+
+async function rpcRequest<Path extends RpcPath>(
+  store: Store,
+  path: Path,
+  body: () => Pick<RequestInit, "body" | "exactBodyFrom">,
+  options: RequestOptions,
 ): Promise<RpcOutput<Path>> {
   let response: Response;
   try {
     response = await fetch(`${options.base ?? serverBase(store)}/rpc/${path}`, {
       method: "POST",
       headers: requestHeaders(store, options),
-      body: JSON.stringify({ json: input ?? {} }),
+      ...body(),
       exactTimeout: options.timeout ?? RPC_TIMEOUT_MS,
       ...(options.signal ? { signal: options.signal } : {}),
     });

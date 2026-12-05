@@ -192,3 +192,37 @@ test "a picked file is attached, can be removed, and is sent with the message" o
   expect text "file-name-m3#0" == "note.txt"
   expect tree missing "attached-0"
   expect tree missing "send-error"
+
+test "A file larger than the signed-in server allows stays in the draft" on web
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","maxUploadSizeBytes":1048576}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "attach-button"
+  pick "attach" "../../../docs/screenshots/demo.mp4"
+  tap "send"
+  clock data
+  expect text "send-error" == "demo.mp4 exceeds the attachment limit of 1 MiB."
+  expect text "attached-name-0" == "demo.mp4"
+
+test "A native upload can send a file larger than the inline request limit" on macos, ios
+  answer fetch "https://rakazo.test/rpc/artifacts/create" with 200 {"json":{"id":"video-fixture","botId":"b1","groupId":null,"runId":null,"name":"demo.mp4","description":null,"mimeType":"video/mp4","size":4414968,"version":1,"createdAt":"2026-01-01T09:01:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/threads/send" with 200 {"json":{"taskId":"k1","runId":"r1","seq":3}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "attach-button"
+  pick "attach" "../../../docs/screenshots/demo.mp4"
+  expect text "attached-name-0" == "demo.mp4"
+  tap "send"
+  clock data
+  expect tree missing "attached-0"
+  expect tree missing "send-error"

@@ -1,10 +1,14 @@
-import type { CapabilityInstall, McpServer, McpServerConnection } from "@rakazo/contracts";
+import type {
+  CapabilityInstall,
+  McpServer,
+  McpServerConnection,
+  SpaceNavigation,
+} from "@rakazo/contracts";
 import { mcpServerConnection } from "@rakazo/contracts";
 import {
   addedMcpEndpoints,
   customMcpServerInput,
   installedPluginParts,
-  reachesOtherSpaces,
 } from "@rakazo/core/app-catalog";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
@@ -72,11 +76,34 @@ const NO_SOURCE: Result<"toolSource"> = {
   source: "",
   everywhere: false,
   manageable: false,
+  availability: { allSpaces: false, spaceIds: [], choices: [] },
 };
+
+export function installReachesOtherSpaces(install: CapabilityInstall): boolean {
+  return (
+    Boolean(install.organization) ||
+    Boolean(install.availability?.allSpaces) ||
+    (install.availability?.spaceIds.length ?? 0) > 1
+  );
+}
+
+export function installAvailability(
+  install: CapabilityInstall,
+  spaces: SpaceNavigation["spaces"],
+): Result<"toolSource">["availability"] {
+  return {
+    allSpaces: install.availability?.allSpaces ?? false,
+    spaceIds: install.availability?.spaceIds ?? [],
+    choices:
+      install.availability && !install.organization && install.manageable !== false
+        ? spaces.map(({ id: key, name: title }) => ({ key, title }))
+        : [],
+  };
+}
 
 export const ownedSources: Pick<
   Sources,
-  "owned" | "toolSource" | "removeInstall" | "addToolSource"
+  "owned" | "toolSource" | "setInstallAvailability" | "removeInstall" | "addToolSource"
 > = {
   // What the person added beyond the catalog: plugins, saved MCP servers and tool sources, and
   // what the add menu offers on this server.
@@ -158,11 +185,24 @@ export const ownedSources: Pick<
       name: source.name,
       kind: sourceKindLabel(source.kind),
       source: source.source,
-      everywhere:
-        Boolean(source.organization) ||
-        reachesOtherSpaces(source.availability, spaces.spaces.length),
+      everywhere: installReachesOtherSpaces(source),
       manageable: source.manageable !== false,
+      availability: installAvailability(source, spaces.spaces),
     };
+  },
+
+  setInstallAvailability: async ([spaceId, id, allSpaces, spaceIds], store) => {
+    let availableHere = true;
+    const result = await reply(async () => {
+      const saved = await rpc(
+        store,
+        "availability/set",
+        { kind: "install", id, allSpaces, spaceIds },
+        { space: spaceId },
+      );
+      availableHere = saved.allSpaces || saved.spaceIds.includes(spaceId);
+    });
+    return { ...result, availableHere };
   },
 
   removeInstall: ([spaceId, id], store) =>

@@ -10,6 +10,7 @@
       "development": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./chart-limits": "./src/threads/chart-limits.ts",
     "./local-settings": "./src/clients/local-settings.js",
     "./agent-import": {
       "types": "./src/integrations/agent-import.ts",
