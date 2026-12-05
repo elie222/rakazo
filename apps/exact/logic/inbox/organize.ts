@@ -1,5 +1,5 @@
 import type { RosterDropTarget } from "@rakazo/core/bot-sections";
-import { groupBotsForSidebar, resolveRosterDrop } from "@rakazo/core/bot-sections";
+import { groupBotsForSidebar, reorderBotTo, resolveRosterDrop } from "@rakazo/core/bot-sections";
 import type { SnoozePreset } from "@rakazo/core/chat-snooze";
 import { chatSnoozed, SNOOZE_PRESETS, snoozePresetTime } from "@rakazo/core/chat-snooze";
 import type { Overlay, Result, Sources } from "../../app.contract.d.ts";
@@ -71,24 +71,6 @@ function update(
 }
 
 type SpaceRoster = Awaited<ReturnType<typeof readRoster>>;
-
-function placeBot<T extends { id: string }>(
-  bots: T[],
-  botId: string,
-  targetId: string,
-  side: string,
-): T[] {
-  const from = bots.findIndex((bot) => bot.id === botId);
-  const target = bots.findIndex((bot) => bot.id === targetId);
-  if (from < 0 || target < 0 || from === target) return bots;
-  const to = target + Number(side === "after") - Number(from < target);
-  if (from === to) return bots;
-  const ordered = [...bots];
-  const [bot] = ordered.splice(from, 1);
-  if (!bot) return bots;
-  ordered.splice(to, 0, bot);
-  return ordered;
-}
 
 async function readRoster(store: Store, space: string, base: string, token: string) {
   const navigation = await rpc(store, "spaces/list", {}, { space, base, token });
@@ -180,7 +162,12 @@ export const organizeSources: Pick<
       if (!action) throw new Refusal("This chat can’t be moved there.");
       const scope = { space, base, token };
       if (action.action === "reorder") {
-        const order = placeBot(roster.bots, botId, action.targetBotId, side);
+        const order = reorderBotTo(
+          roster.bots,
+          botId,
+          action.targetBotId,
+          side === "after" ? "after" : "before",
+        );
         if (order !== roster.bots)
           await rpc(store, "bots/reorder", { botIds: order.map((bot) => bot.id) }, scope);
       } else if (action.action === "move") {
@@ -321,7 +308,7 @@ function sectionChange(
 export const inboxOverlay: Overlay = (source, _args, answer, writes) => {
   if (source !== "inbox") return undefined;
   const shown = answer as Inbox;
-  let chats: Chat[] = shown.chats;
+  let chats: readonly Chat[] = shown.chats;
   let sections: Section[] = shown.sections;
   let changed = false;
   for (const write of writes) {
@@ -345,7 +332,7 @@ export const inboxOverlay: Overlay = (source, _args, answer, writes) => {
       const action = resolveRosterDrop({ dragged: withSection(chat), target, sameList: true });
       const reordered =
         action?.action === "reorder"
-          ? placeBot(chats, botId, action.targetBotId, side)
+          ? reorderBotTo(chats, botId, action.targetBotId, side === "after" ? "after" : "before")
           : action?.action === "move"
             ? chats.map((entry) =>
                 entry === chat ? { ...entry, sectionId: action.sectionId ?? "" } : entry,
@@ -388,7 +375,7 @@ export const inboxOverlay: Overlay = (source, _args, answer, writes) => {
     changed = true;
   }
   if (!changed) return undefined;
-  const next: Inbox = { ...shown, chats, sections, ...chatGroups(chats, sections) };
+  const next: Inbox = { ...shown, chats: [...chats], sections, ...chatGroups(chats, sections) };
   return next as never;
 };
 

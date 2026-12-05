@@ -60,13 +60,18 @@ export function reorderBotTo<T extends { id: string }>(
   bots: readonly T[],
   sourceId: string,
   targetId: string,
+  side?: "before" | "after",
 ): readonly T[] {
   const sourceIndex = bots.findIndex((bot) => bot.id === sourceId);
   const targetIndex = bots.findIndex((bot) => bot.id === targetId);
   if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return bots;
+  const insertAt = side
+    ? targetIndex + Number(side === "after") - Number(sourceIndex < targetIndex)
+    : targetIndex;
+  if (sourceIndex === insertAt) return bots;
   const reordered = [...bots];
   const [source] = reordered.splice(sourceIndex, 1);
   if (!source) return bots;
-  reordered.splice(targetIndex, 0, source);
+  reordered.splice(insertAt, 0, source);
   return reordered;
 }
