@@ -352,7 +352,27 @@ test "a configured organization sign-in can be linked from the native Account se
   expect tree has "account-link-sso"
   tap "account-link-sso"
   clock data
-  expect text "account-link-sso-error" == "Linking is unavailable."
+  expect text "account-link-sign-in-error" == "Linking is unavailable."
+
+test "Account offers the configured sign-ins that are not yet linked" on web, macos
+  prefer platform macos
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":true,"passwordChangeEnabled":true,"freshOidcAuth":false,"ssoLinked":true,"linkedProviderIds":["credential","oidc","fixture-linked"],"emailDeletion":false,"sso":{"name":"Sample SSO"}}
+  answer fetch "https://rakazo.test/api/auth/link-social" with 400 {"message":"Linking is unavailable."}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth":true,"passwordReset":false,"resetUrl":null,"sso":{"name":"Sample SSO","availability":"available"},"providers":[{"id":"fixture-linked","name":"Linked sign-in"},{"id":"fixture-personal","name":"Sample personal sign-in"},{"id":"oidc","name":"Sample SSO"}]}
+  type "home" "/settings"
+  clock data
+  clock settle
+  expect tree missing "account-link-provider-fixture-linked"
+  expect tree missing "account-link-provider-oidc"
+  expect text "account-link-provider-fixture-personal" == "Link Sample personal sign-in"
+  tap "account-link-provider-fixture-personal"
+  clock data
+  expect text "account-link-sign-in-error" == "Linking is unavailable."
 
 test "the account's passkeys are renamed and deleted" on web, macos
   answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null, "passkeyRpId": "rakazo.test"}

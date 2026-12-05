@@ -103,8 +103,8 @@ component AccountPane
           SettingsValue(value=known.email, testId="account-email")
       if renameError != "" and not pending(renamed)
         SettingsError(message=renameError, testId="account-error")
-      if canOpenSignIn and security.ssoLinkName != ""
-        LinkAccountSignIn(provider=security.ssoLinkName, platform=page.platform)
+      if canOpenSignIn and (security.ssoLinkName != "" or security.providerLinksAvailable)
+        LinkAccountSignIn(security=security, server=session.server, platform=page.platform)
       if security.password
         ChangePassword()
       if passkeys.items.length > 0

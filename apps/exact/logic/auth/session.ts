@@ -231,6 +231,7 @@ const startedSignInSchema = z.object({
   vault: vaultVerification.optional(),
   identity: accountVerification.optional(),
   linking: z.boolean().optional(),
+  linkProvider: z.string().min(1).optional(),
   returnToAccount: z.boolean().optional(),
   webhook: webhookDestination.optional(),
 });
@@ -240,6 +241,7 @@ type VaultDestination = Pick<z.infer<typeof vaultVerification>, "spaceId" | "ite
 type WebhookDestination = z.infer<typeof webhookDestination>;
 type VerificationDestination = {
   linking?: boolean;
+  linkProvider?: string;
   returnToAccount?: boolean;
   vault?: VaultDestination;
   webhook?: WebhookDestination;
@@ -376,6 +378,7 @@ async function beginProviderSignIn(
       verifier,
       identity: verification?.account,
       linking: linking || undefined,
+      linkProvider: verification?.linkProvider,
       returnToAccount: verification?.returnToAccount,
       vault: verification?.vault && { ...verification.account, ...verification.vault },
       webhook: verification?.webhook,
@@ -408,7 +411,7 @@ async function startIdentitySignIn(
     const { userId: accountId } = await rpc(store, "me", {}, { base, token, space: null });
     const tokenHash = await signInHash(token);
     if (!sameSession(store, base, token)) throw new Refusal("The session changed. Try again.");
-    url = await beginProviderSignIn(store, base, "oidc", platform, {
+    url = await beginProviderSignIn(store, base, destination.linkProvider ?? "oidc", platform, {
       token,
       account: { accountId, tokenHash },
       ...destination,
@@ -470,7 +473,7 @@ export const sessionSources: Pick<
   | "startVaultSignIn"
   | "startAccountIdentitySignIn"
   | "startAccountSettingsSignIn"
-  | "startAccountSsoLink"
+  | "startAccountSignInLink"
   | "startRoutineWebhookSignIn"
   | "cancelRoutineWebhookSignIn"
   | "finishVaultSignIn"
@@ -601,9 +604,9 @@ export const sessionSources: Pick<
       ? startIdentitySignIn(store, platform, { returnToAccount: true })
       : { url: "", error: IDENTITY_SIGN_IN_UNAVAILABLE },
 
-  startAccountSsoLink: ([platform], store) =>
+  startAccountSignInLink: ([platform, provider], store) =>
     supportsIdentitySignIn(platform)
-      ? startIdentitySignIn(store, platform, { linking: true })
+      ? startIdentitySignIn(store, platform, { linking: true, linkProvider: provider || undefined })
       : { url: "", error: IDENTITY_SIGN_IN_UNAVAILABLE },
 
   startRoutineWebhookSignIn: async ([platform, target], store) => {
@@ -683,7 +686,10 @@ export const sessionSources: Pick<
           continued = none;
           return;
         }
-        if (!body.ssoLinked) throw new Refusal("Could not link this sign-in. Try again.");
+        const linked = started.linkProvider
+          ? body.linkedProviderIds?.includes(started.linkProvider)
+          : body.ssoLinked;
+        if (!linked) throw new Refusal("Could not link this sign-in. Try again.");
         return;
       }
       const fresh = await exchangeProviderCode(store, params, started);

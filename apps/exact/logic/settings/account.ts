@@ -25,6 +25,8 @@ const NO_SECURITY: Result<"accountSecurity"> = {
   deleteWith: "",
   deleteSignIn: false,
   ssoLinkName: "",
+  providerLinksAvailable: false,
+  excludedLinkProviders: [],
 };
 
 // Servers from before account security had only password accounts.
@@ -100,6 +102,8 @@ export const accountSources: Pick<
         deleteWith: deleteWith(security),
         deleteSignIn: identityConfirmationMethods(security).signIn,
         ssoLinkName: security.sso && !security.ssoLinked ? security.sso.name : "",
+        providerLinksAvailable: security.linkedProviderIds !== undefined,
+        excludedLinkProviders: ["oidc", ...(security.linkedProviderIds ?? [])],
       };
     } catch (error) {
       rethrowBake(error);
