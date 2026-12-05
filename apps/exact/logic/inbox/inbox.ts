@@ -8,6 +8,7 @@ import { isRunWorking, previewSnippet } from "@rakazo/core/thread-cards";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { isUnauthorized, KEPT, reply, rpc, rpcStream } from "../api/client.ts";
 import { botAvatar, NO_AVATAR } from "../bots/avatar.ts";
+import { inboxAvatarUrls } from "../bots/avatar-photo.ts";
 import { initial } from "../common/initial.ts";
 import { chatGroups } from "./organize.ts";
 
@@ -232,9 +233,11 @@ async function readNavigation(store: Store, space: string | null): Promise<Space
 }
 
 export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace" | "keepChat"> = {
-  inbox: async ([signedIn], store) => {
+  inbox: async ([signedIn, avatarEpoch], store) => {
     if (!signedIn)
       return {
+        avatarEpoch,
+        avatarUrls: [],
         requestedSpace: "",
         spaceId: "",
         spaceName: "",
@@ -281,6 +284,8 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
     const grouped = chatGroups(listed, sections);
     const other = elsewhere(navigation, Date.now());
     return {
+      avatarEpoch,
+      avatarUrls: inboxAvatarUrls({ bots, chats: listed, incomingCalls }),
       requestedSpace: requestedSpace ?? "",
       spaceId: navigation.current.id,
       spaceName: navigation.current.name,

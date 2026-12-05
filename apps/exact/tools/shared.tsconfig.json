@@ -35,6 +35,7 @@
     "../../../packages/core/src/bots/display-name.ts",
     "../../../packages/core/src/calls/speech-locale.ts",
     "../../../packages/core/src/calls/speech-text.ts",
+    "../../../packages/core/src/calls/voice-assignment.ts",
     "../../../packages/core/src/calls/voice-response.ts",
     "../../../packages/core/src/routines/routine-presets.ts",
     "../../../packages/core/src/bots/bot-model.ts",

@@ -47,6 +47,108 @@ test "settings rename the account, and say why when the server refuses" on web, 
   expect text "account-name" == "Ada Lovelace"
   expect disabled "account-save"
 
+test "Account imports a picked Rakazo backup as a ZIP"
+  answer fetch "https://rakazo.test/api/account/import" method POST with 200 {"spaces":[{"id":"restored","name":"Saved Space"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  tap "account-import"
+  pick "account-import-file" "../fixtures/account-backup.zip"
+  clock data
+  expect text "account-import-done" == "Imported"
+
+test "Account uses the import page when the host cannot pick files"
+  prefer can-open-files false
+  answer fetch "https://rakazo.test/rpc/export/accountPage" with 200 {"json":{"url":"https://rakazo.test/account/export"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  expect tree missing "account-import-file"
+  tap "account-import"
+  clock data
+  expect text "account-data-error" == "Account import is unavailable on this server."
+
+test "Account confirms a password before preparing the export download"
+  answer fetch "https://rakazo.test/rpc/export/accountToken" with 403 {"json":{"code":"IDENTITY_CONFIRMATION_REQUIRED","message":"Confirm it's you"}}
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":true,"passwordChangeEnabled":true,"freshOidcAuth":false,"ssoLinked":false,"emailDeletion":false,"sso":null}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  tap "account-export"
+  clock data
+  expect tree has "account-export-proof"
+  expect tree missing "account-export-download"
+  answer fetch "https://rakazo.test/api/auth/confirm-identity" method POST with 200 {}
+  answer fetch "https://rakazo.test/rpc/export/accountToken" with 200 {"json":{"token":"fixture-export-token"}}
+  type "account-export-proof" "correct-password"
+  tap "account-export-submit"
+  clock data
+  expect text "account-export-download" == "Download ZIP"
+
+test "Account can still export with a code when resending is refused"
+  answer fetch "https://rakazo.test/rpc/export/accountToken" with 403 {"json":{"code":"IDENTITY_CONFIRMATION_REQUIRED","message":"Confirm it's you"}}
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":false,"passwordChangeEnabled":false,"freshOidcAuth":false,"ssoLinked":false,"emailDeletion":true,"sso":null}
+  answer fetch "https://rakazo.test/api/auth/request-identity-code" method POST with 200 {}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  tap "account-export"
+  clock data
+  tap "account-export-send-code"
+  clock data
+  type "account-export-proof" "432109"
+  answer fetch "https://rakazo.test/api/auth/request-identity-code" method POST with 429 {"message":"Try again in a minute."}
+  tap "account-export-send-code"
+  clock data
+  expect text "account-export-error" == "Try again in a minute."
+  expect enabled "account-export-submit"
+  answer fetch "https://rakazo.test/api/auth/confirm-identity" method POST with 200 {}
+  answer fetch "https://rakazo.test/rpc/export/accountToken" with 200 {"json":{"token":"fixture-export-token"}}
+  tap "account-export-submit"
+  clock data
+  expect text "account-export-download" == "Download ZIP"
+
+test "Account offers native sign-in again to export ZIP data" on web, macos
+  prefer platform macos
+  answer fetch "https://rakazo.test/rpc/export/accountToken" with 403 {"json":{"code":"IDENTITY_CONFIRMATION_REQUIRED","message":"Confirm it's you"}}
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":false,"passwordChangeEnabled":false,"freshOidcAuth":false,"ssoLinked":true,"emailDeletion":false,"sso":{"name":"Sample SSO"}}
+  answer fetch "https://rakazo.test/api/auth/sign-in/social" method POST with 400 {"message":"Sign-in is unavailable."}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  tap "account-export"
+  clock data
+  expect tree missing "account-export-download"
+  expect text "account-export-browser" == "Sign in again"
+  tap "account-export-browser"
+  clock data
+  expect text "account-export-error" == "Sign-in is unavailable."
+
 test "the settings dialog grows with the window up to the web's size" on web
   size 1600x1000
   type "server" "rakazo.test"
@@ -76,6 +178,23 @@ test "the appearance chosen is kept across launches" on web, macos
   expect state scheme == "dark"
   reload
   expect state scheme == "dark"
+
+test "the haptics choice stays off after restarting the app" on ios
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/general"
+  clock data
+  clock settle
+  expect tree has "device-haptics"
+  expect state hapticsEnabled == true
+  tap "device-haptics"
+  expect state hapticsEnabled == false
+  reload
+  clock data
+  expect state hapticsEnabled == false
 
 test "the Account section checks the new password and changes it" on web, macos
   answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword": true, "passwordChangeEnabled": true, "freshOidcAuth": false, "ssoLinked": false, "emailDeletion": false, "sso": null}
@@ -218,6 +337,59 @@ test "an account without a password is deleted with an emailed code" on web, mac
   clock data
   clock settle
   expect tree has "sign-in"
+
+test "an account with SSO asks for fresh sign-in before deletion" on web, macos
+  prefer platform macos
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":false,"passwordChangeEnabled":false,"freshOidcAuth":false,"ssoLinked":true,"emailDeletion":false,"sso":{"name":"Sample SSO"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  tap "delete-account"
+  expect tree has "delete-account-sign-in"
+  expect tree missing "delete-account-confirm"
+  expect tree missing "delete-send-code"
+
+test "a configured organization sign-in can be linked from the native Account section" on web, macos
+  prefer platform macos
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":true,"passwordChangeEnabled":true,"freshOidcAuth":false,"ssoLinked":false,"emailDeletion":false,"sso":{"name":"Sample SSO"}}
+  answer fetch "https://rakazo.test/api/auth/link-social" with 400 {"message":"Linking is unavailable."}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  expect tree has "account-link-sso"
+  tap "account-link-sso"
+  clock data
+  expect text "account-link-sign-in-error" == "Linking is unavailable."
+
+test "Account offers the configured sign-ins that are not yet linked" on web, macos
+  prefer platform macos
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":true,"passwordChangeEnabled":true,"freshOidcAuth":false,"ssoLinked":true,"linkedProviderIds":["credential","oidc","fixture-linked"],"emailDeletion":false,"sso":{"name":"Sample SSO"}}
+  answer fetch "https://rakazo.test/api/auth/link-social" with 400 {"message":"Linking is unavailable."}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth":true,"passwordReset":false,"resetUrl":null,"sso":{"name":"Sample SSO","availability":"available"},"providers":[{"id":"fixture-linked","name":"Linked sign-in"},{"id":"fixture-personal","name":"Sample personal sign-in"},{"id":"oidc","name":"Sample SSO"}]}
+  type "home" "/settings"
+  clock data
+  clock settle
+  expect tree missing "account-link-provider-fixture-linked"
+  expect tree missing "account-link-provider-oidc"
+  expect text "account-link-provider-fixture-personal" == "Link Sample personal sign-in"
+  tap "account-link-provider-fixture-personal"
+  clock data
+  expect text "account-link-sign-in-error" == "Linking is unavailable."
 
 test "the account's passkeys are renamed and deleted" on web, macos
   answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null, "passkeyRpId": "rakazo.test"}
@@ -731,6 +903,31 @@ test "the Account section can confirm API key creation with an email code"
   clock data
   expect text "api-key-created" == "rkz_fixture_example"
 
+test "Account offers native sign-in again before creating an API key" on web, macos
+  prefer platform macos
+  answer fetch "https://rakazo.test/rpc/apiKeys/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/apiKeys/create" with 403 {"json":{"code":"IDENTITY_CONFIRMATION_REQUIRED","message":"Confirm it's you"}}
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":false,"passwordChangeEnabled":false,"freshOidcAuth":false,"ssoLinked":true,"emailDeletion":false,"sso":{"name":"Sample SSO"}}
+  answer fetch "https://rakazo.test/api/auth/sign-in/social" method POST with 400 {"message":"Sign-in is unavailable."}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/account"
+  clock data
+  clock settle
+  scroll "api-key-create"
+  tap "api-key-create"
+  type "api-key-name" "Reports"
+  tap "api-key-submit"
+  clock data
+  expect tree missing "api-key-created"
+  expect text "api-key-browser" == "Sign in again"
+  tap "api-key-browser"
+  clock data
+  expect text "api-key-error" == "Sign-in is unavailable."
+
 test "Desktop sidebar density hides chat previews and survives reload" on web
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -753,3 +950,41 @@ test "Desktop sidebar density hides chat previews and survives reload" on web
   tap "sidebar-density-comfortable"
   tap "settings-done"
   expect text "preview-b1" == "The report is ready."
+
+
+test "the app icon link leads to General on the web" on web
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/app-icon"
+  clock data
+  clock settle
+  expect text "settings-title" == "General"
+  expect tree has "general-pane"
+
+test "a person can change the installed app icon and restore the original" on ios
+  prefer extension app-icon.icons=["sunglasses","bowtie"]
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/general"
+  clock data
+  clock settle
+  tap "open-app-icon"
+  clock data
+  clock settle
+  expect text "settings-title" == "App icon"
+  expect text "app-icon-bowtie" == "Bow tie"
+  expect tree has "app-icon-selected-original"
+  tap "app-icon-sunglasses"
+  tap "@app-icon" ok
+  clock data
+  expect tree has "app-icon-selected-sunglasses"
+  tap "app-icon-original"
+  tap "@app-icon" ok
+  clock data
+  expect tree has "app-icon-selected-original"

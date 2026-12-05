@@ -83,6 +83,7 @@
       "@rakazo/core/display-name": ["./shared/display-name"],
       "@rakazo/core/speech-locale": ["./shared/speech-locale"],
       "@rakazo/core/speech-text": ["./shared/speech-text"],
+      "@rakazo/core/voice-assignment": ["./shared/voice-assignment"],
       "@rakazo/core/voice-response": ["./shared/voice-response"],
       "@rakazo/core/ui-locale": ["./shared/ui-locale"],
       "@rakazo/core/vault": ["./shared/vault"]

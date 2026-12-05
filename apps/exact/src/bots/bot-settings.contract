@@ -10,7 +10,7 @@ use IconButton from "../ui/buttons.contract"
 use sheetSide from "../ui/sheet.contract"
 use ModelMenu from "../ui/model-menu.contract"
 use OpenWorkSection from "../knowledge/open-work.contract"
-use DeviceVoiceSettings from "../thread/device-voice.contract"
+use DeviceBotVoice, DeviceBotVoiceSave, DeviceVoicePicker, DeviceVoiceSettings from "../thread/device-voice.contract"
 use BotMemory from "../knowledge/memory.contract"
 
 fn versionTime(at: number, offset: number): string = `${formatDate(at, offset, "medium")} ${formatTime(at, offset, "short")}`
@@ -32,12 +32,16 @@ component BotSettings
     rosterRevision: number
     preferencesRevision: number
     done: action
+    generateAvatar: action
     // The bot changed, so the chat list reads again.
     changed: action
     // The bot is archived or deleted: its chat closes.
     removed: action
   inject
     deviceVoiceSettings: DeviceVoiceSettings
+    accountDeviceBotVoices: DeviceBotVoice[]
+    activeDeviceBotVoiceSave: option<DeviceBotVoiceSave>
+    setBotDeviceVoice: action
   state nameDraft = ""
   state nameEdited = false
   state instructionsDraft = ""
@@ -88,6 +92,9 @@ component BotSettings
   derive exportError = match exported { case some(r) => r.error, case none => "" }
   derive clearError = match cleared { case some(r) => r.error, case none => "" }
   derive goneError = match archived { case some(r) => r.error, case none => "" } + match deleted { case some(r) => r.error, case none => "" }
+  derive deviceVoiceError = match activeDeviceBotVoiceSave { case some(result) => result.botId == botId ? result.error : "", case none => "" }
+  derive deviceVoicePicked = match first(accountDeviceBotVoices.filter(voice => voice.botId == botId)) { case some(voice) => voice.voiceId, case none => "" }
+  derive deviceDefaultLabel = match first(deviceVoiceSettings.voices.filter(voice => voice.id == deviceVoiceSettings.picked)) { case some(voice) => `Device default (${voice.label})`, case none => "Automatic" }
   derive autoReadAvailable = deviceVoiceSettings.enabled ? deviceVoiceSettings.voices.length > 0 : botVoiceChoices.ready
   derive shares = page.platform == "ios"
   derive emailAddress = match claimed { case some(r) => r.address != "" ? r.address : email.address, case none => email.address }
@@ -207,7 +214,7 @@ component BotSettings
           row justify-content="center" padding="48px 0"
             progress aria-label="Loading"
         else
-          BotAppearance(botId=botId, spaceId=bot.spaceId, savedValue=bot.avatarValue, avatarSet=bot.avatarSet, keepsMatchingDefault=bot.keepsMatchingDefault, savedAvatar=bot.avatar, refreshing=pending(bot), changed=avatarChanged)
+          BotAppearance(botId=botId, spaceId=bot.spaceId, savedValue=bot.avatarValue, avatarSet=bot.avatarSet, keepsMatchingDefault=bot.keepsMatchingDefault, savedAvatar=bot.avatar, refreshing=pending(bot), changed=avatarChanged, generationBlocked=(dirty or busy), generateAvatar=generateAvatar)
           SettingsSection(title="")
             SettingsRow(label="Name", first=true)
               SettingsInput(value=name, label="Name", limit=80, edit=editName, submit=save, testId="bot-name")
@@ -248,7 +255,10 @@ component BotSettings
               SwitchRow(label="Read replies aloud", first=false,
                 checked=(switching == "readAloud" ? switchingTo : bot.readAloud),
                 enabled=(not switchBusy), native=shares, toggle=flip("readAloud"), testId="bot-read-aloud")
-            if not deviceVoiceSettings.enabled and botVoiceChoices.voices.length > 0 and (not botVoiceChoices.ready or bot.offers.includes("readAloud"))
+            if deviceVoiceSettings.enabled and deviceVoiceSettings.voices.length > 0
+              DeviceVoicePicker(settings=deviceVoiceSettings, picked=deviceVoicePicked, defaultLabel=deviceDefaultLabel,
+                native=shares, pick=setBotDeviceVoice(botId), testId="bot-device-voice")
+            else if not deviceVoiceSettings.enabled and botVoiceChoices.voices.length > 0 and (not botVoiceChoices.ready or bot.offers.includes("readAloud"))
               SettingsRow(label="Voice", first=false)
                 select value=bot.voice change=pickVoice disabled=pending(voicePicked) aria-label="Voice" testId="bot-voice"
                   option "Account default" value=""
@@ -267,6 +277,8 @@ component BotSettings
                 enabled=(not switchBusy), native=shares, toggle=flip("fleet"), testId="bot-fleet")
           if modelError != "" and not modelBusy
             SettingsError(message=modelError, testId="bot-model-error")
+          if deviceVoiceSettings.enabled and deviceVoiceError != ""
+            SettingsError(message=deviceVoiceError, testId="bot-device-voice-error")
           if switchError != "" and not pending(switched) and not pending(voicePicked)
             SettingsError(message=switchError, testId="bot-switch-error")
           column gap=8

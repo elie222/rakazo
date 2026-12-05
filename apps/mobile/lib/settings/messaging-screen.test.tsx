@@ -403,6 +403,29 @@ it("links DMs to the bot that answers in the workspace", async () => {
   expect(container.textContent).toContain("ABCD-2345");
 });
 
+it("says which app holds a bot that can't be picked", async () => {
+  responses["bots/list"] = [
+    { id: "bot-1", name: "Chief" },
+    { id: "bot-2", name: "Team" },
+  ];
+  responses["messaging/status"] = {
+    enabled: true,
+    providers: ["slack", "telegram"],
+    identities: [
+      { id: "mi-1", provider: "telegram", botId: "bot-1", botName: "Chief", address: "12345" },
+    ],
+  };
+  responses["messaging/installations/list"] = {
+    available: true,
+    installations: [],
+    personalLinkAvailable: true,
+  };
+  await act(async () => root.render(<MessagingSettings />));
+  expect(button("Slack", "Chief, linked to Telegram").disabled).toBe(true);
+  await press("Slack", "Team");
+  expect(rpc).toHaveBeenCalledWith("messaging/link/start", { botId: "bot-2" }, expect.anything());
+});
+
 it("lets a workspace member link DMs without installing the app again", async () => {
   responses["messaging/status"] = { enabled: true, providers: ["slack"], identities: [] };
   responses["messaging/installations/list"] = {

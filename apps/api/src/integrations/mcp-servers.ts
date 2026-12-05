@@ -21,7 +21,7 @@ import {
   MCP_SERVER_IN_ORGANIZATION,
   mcpOAuthEnvReferences,
 } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, mcpAppLogo } from "@rakazo/core";
 import type { McpServer as McpServerRow, Prisma } from "@rakazo/db";
 import {
   assertNameFreeWhereAvailable,
@@ -97,6 +97,7 @@ export function mcpServerDto(
     description: row.description,
     transport: row.transport as McpServer["transport"],
     endpoint: row.endpoint,
+    logo: mcpAppLogo(row.endpoint),
     command: row.command,
     hasArgs: row.hasArgs || legacyMcpArgs(row.args).length > 0,
     envKeys,

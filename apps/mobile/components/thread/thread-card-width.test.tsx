@@ -855,8 +855,8 @@ describe("thread cards", () => {
     expect(card?.textContent).toContain("Yes");
     expect(card?.textContent).not.toContain("Answered:");
     const buttons = [...container.querySelectorAll("button")];
-    expect(buttons).toHaveLength(2);
-    expect(buttons.every((button) => button.disabled)).toBe(true);
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]?.disabled).toBe(true);
     expect(buttons[0]?.getAttribute("aria-pressed")).toBe("true");
   });
 

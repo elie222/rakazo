@@ -24,6 +24,7 @@ import type {
 import {
   INTEGRATION_CLAIM_CONFIRM_PATH,
   INTEGRATION_CLAIMS_PATH,
+  INTEGRATIONS_DIRECTORY_URL,
   IntegrationClaimInputSchema,
   integrationPageUrl,
   PLUGIN_SUBMISSION_PREVIEW_PATH,
@@ -505,6 +506,15 @@ export async function reviewPluginSubmission(
   });
   if (decided.count === 0)
     throw new ORPCError("CONFLICT", { message: "Changed or already reviewed. Reload to see it." });
+  const reviewed = await deps.prisma.pluginSubmission.findUniqueOrThrow({
+    where: { id: row.id },
+    include: { integrationClaim: submissionRelations.integrationClaim },
+  });
+  const claim = reviewed.integrationClaim;
+  const integrationUrl =
+    claim?.status === "approved" && claim.claim
+      ? integrationPageUrl(claim.claim)
+      : INTEGRATIONS_DIRECTORY_URL;
   // The decision is saved: the author's language (English without an account) only shapes the email.
   sendLater(
     deps,
@@ -513,14 +523,19 @@ export async function reviewPluginSubmission(
       .catch(() => null)
       .then((author) =>
         pluginSubmissionReviewedEmail(
-          { email: row.email, name: row.name, status, reason, claim: row.claim !== null },
+          {
+            email: row.email,
+            name: row.name,
+            status,
+            reason,
+            claim: row.claim !== null,
+            integrationUrl,
+          },
           emailLocale(author?.locale),
         ),
       ),
   );
-  return pluginSubmissionDto(
-    await deps.prisma.pluginSubmission.findUniqueOrThrow({ where: { id: row.id } }),
-  );
+  return pluginSubmissionDto(reviewed);
 }
 
 /** Newest approval per repository and folder. */

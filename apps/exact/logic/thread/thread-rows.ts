@@ -52,6 +52,7 @@ import {
 } from "./card-rows.ts";
 import { flattenLists } from "./markdown-lists.ts";
 import { splitTables } from "./markdown-tables.ts";
+import { productCards } from "./product-cards.ts";
 import { stepsRow } from "./steps-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
 
@@ -73,11 +74,13 @@ export function blankRow(id: string, kind: string, at: number): Row {
     state: "",
     options: [],
     fields: [],
+    receipt: null,
     steps: [],
     mine: false,
     src: "",
     avatar: NO_AVATAR,
     table: [],
+    products: { id: "", photoSet: "", items: [] },
     messageId: "",
     reactable: false,
     pinnable: false,
@@ -268,6 +271,11 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
       case "chart":
         rows.push({ ...blankRow(id, "chart", at), text: block.name });
         break;
+      case "products": {
+        const products = productCards(id, block.items);
+        if (products.items.length) rows.push({ ...blankRow(id, "products", at), products });
+        break;
+      }
       case "page": {
         const superseded = pageCardSuperseded(reading.newestPages, message.id, block);
         rows.push({
@@ -578,11 +586,15 @@ export function threadView(
     day = messageDay;
     const member = message.role === "bot" && message.botId ? members.get(message.botId) : undefined;
     if (member && member.botId !== speaker) {
-      const look = memberLooks?.get(member.botId) ?? member;
+      const look = memberLooks?.get(member.botId);
       rows.push({
         ...blankRow(`author:${message.id}`, "author", at),
         text: member.name,
-        avatar: botAvatar(member.botId, look.color, look.avatarSet),
+        avatar: botAvatar(
+          member.botId,
+          look?.color ?? member.color,
+          look?.avatarSet ?? member.avatarSet,
+        ),
       });
     }
     speaker = member?.botId ?? "";
