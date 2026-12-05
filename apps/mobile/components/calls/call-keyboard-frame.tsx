@@ -3,14 +3,8 @@ import { Platform } from "react-native";
 import { KeyboardAvoidingView, useKeyboardContext } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 
-/**
- * Keeps the call card and player bar above the keyboard while a call is active.
- *
- * On Android Fabric, toggling `KeyboardAvoidingView`'s `enabled` prop to `false` returns `{}`
- * from its animated style, which leaves the previous `paddingBottom` applied after the call ends
- * with the keyboard open. Driving Android's padding explicitly with `0` when inactive ensures the
- * root container returns to full height.
- */
+// Keeps the call card above the keyboard during a call. On Android, disabling
+// KeyboardAvoidingView leaves its last padding behind, so Android drives the padding itself.
 export function CallKeyboardFrame({ call, children }: { call: boolean; children: ReactNode }) {
   const isAndroid = Platform.OS === "android";
   const {
