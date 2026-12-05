@@ -102,7 +102,11 @@ describe("vault destinations", () => {
 });
 
 describe("the vault list's subtitle, shared by web and mobile", () => {
-  const words = { apiKey: "API key", expires: (date: string) => `Expires ${date}` };
+  const words = {
+    apiKey: "API key",
+    expires: (date: string) => `Expires ${date}`,
+    expired: (date: string) => `Expired ${date}`,
+  };
   const item = (fields: Partial<Parameters<typeof vaultItemSubtitle>[0]>) => ({
     name: "item",
     origin: "",
@@ -152,6 +156,15 @@ describe("the vault list's subtitle, shared by web and mobile", () => {
       vaultItemSubtitle(item({ name: "deploy-token", auth: { type: "command" } }), words),
     ).toBe("$DEPLOY_TOKEN");
     expect(vaultItemSubtitle(item({ auth: null }), words)).toBe("");
+  });
+
+  it("says a card has expired once the month on it is over", () => {
+    const card = item({
+      auth: { type: "card" },
+      preview: { card: { brand: "Visa", last4: "4242", expMonth: 3, expYear: 2026 } },
+    });
+    expect(vaultItemSubtitle(card, words, new Date(2026, 2, 31))).toBe("Expires 03/26");
+    expect(vaultItemSubtitle(card, words, new Date(2026, 3, 1))).toBe("Expired 03/26");
   });
 });
 
