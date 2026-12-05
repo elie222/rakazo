@@ -67,7 +67,7 @@ test "Other lists plugins with no category"
 
 test "a category keeps the installed tile for a standalone plugin"
   answer fetch "https://rakazo.test/rpc/marketplace/catalog" with 200 {"json":{"entries":[{"id":"p1","name":"alerts","displayName":"Alerts","description":"","keywords":["incident"],"category":"ops","logo":null,"homepage":null,"domains":[],"registry":"main","source":"github:fixture/alerts","installedSource":"github:fixture/alerts","hasConnector":true,"skillCount":1}],"unavailableRegistries":[],"skippedEntries":0}}
-  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json":[{"id":"k1","kind":"plugin","name":"Alerts","source":"github:fixture/alerts","version":null,"digest":null,"secretConfigured":false,"config":{"parts":["skills"]},"createdAt":"2026-01-01T09:00:00Z"}]}
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json":[{"id":"k1","kind":"plugin","name":"Logistics","source":"github:fixture/alerts","version":null,"digest":null,"secretConfigured":false,"config":{"parts":["skills"]},"createdAt":"2026-01-01T09:00:00Z"}]}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -81,6 +81,9 @@ test "a category keeps the installed tile for a standalone plugin"
   expect tree has "owned-plugin-k1"
   expect tree missing "plugin-github:fixture/alerts"
   type "apps-search" "incident"
+  clock data
+  expect tree has "owned-plugin-k1"
+  type "apps-search" "logist"
   clock data
   expect tree has "owned-plugin-k1"
 

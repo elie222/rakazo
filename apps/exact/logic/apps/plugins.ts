@@ -171,17 +171,27 @@ export const pluginSources: Pick<
 
   browsePlugins: ([plugins, query, category]) => {
     const needle = query.trim().toLowerCase();
-    const matching = plugins.rows.filter((row) =>
+    const categoryRows = category
+      ? plugins.rows.filter((row) =>
+          matchesPluginBrowse(
+            { category: row.category || null, searchText: row.searchText },
+            "",
+            category,
+          ),
+        )
+      : plugins.rows;
+    const matching = categoryRows.filter((row) =>
       matchesPluginBrowse(
         { category: row.category || null, searchText: row.searchText },
         query,
-        category,
+        null,
         row.name.toLowerCase().includes(needle) || row.description.toLowerCase().includes(needle),
       ),
     );
     return {
       rows: matching.filter((row) => !row.installed),
       ownedSources: category ? matching.map((row) => row.installedSource) : [],
+      categorySources: category ? categoryRows.map((row) => row.installedSource) : [],
       brandKeys: category
         ? plugins.brands
             .filter((row) =>
