@@ -2,19 +2,20 @@ import { randomUUID } from "node:crypto";
 import type { MessageBlock } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createOrganizationWithDefaultSpace } from "../account/bootstrap-user.js";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
-import { asSystem, runAsSystem, runAsTenant } from "../database/row-security.js";
-import { provisionMessagingIdentity } from "../messaging/messaging.js";
+import { asSystem, runAsTenant } from "../database/row-security.js";
 import { sendUserMessage } from "../threads/events.js";
-import { readRunSourceImage, readRunSourceImageInTransaction } from "./run-source-image.js";
+import { readRunSourceImage } from "./run-source-image.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
   process.env.VERIFY_DATABASE === "1" && databaseUrl ? describe : describe.skip;
 
 describePostgres("leased owner-DM image source (PostgreSQL)", () => {
-  const address = `+1556${String(Date.now()).slice(-7)}`;
+  const userId = randomUUID();
+  const spaceId = randomUUID();
   let db: ReturnType<typeof createDb>;
   let system: PrismaClient;
   let owner: { spaceId: string; userId: string; botId: string; threadId: string };
@@ -22,17 +23,34 @@ describePostgres("leased owner-DM image source (PostgreSQL)", () => {
   beforeAll(async () => {
     db = createDb(databaseUrl!);
     system = asSystem(db.prisma);
-    owner = await runAsSystem("test fixture", () =>
-      provisionMessagingIdentity(db.prisma, { provider: "sendblue", address }),
-    );
+    await system.user.create({
+      data: { id: userId, name: "Image owner", email: `${userId}@example.com` },
+    });
+    await createOrganizationWithDefaultSpace(system, {
+      userId,
+      orgId: spaceId,
+      name: "Image source tests",
+      slug: spaceId,
+    });
+    const bot = await system.bot.create({
+      data: {
+        spaceId,
+        userId,
+        name: "Image assistant",
+        color: "#112233",
+        thread: { create: { spaceId, userId } },
+      },
+      include: { thread: true },
+    });
+    if (!bot.thread) throw new Error("Fixture thread missing");
+    owner = { spaceId, userId, botId: bot.id, threadId: bot.thread.id };
   });
 
   afterAll(async () => {
     try {
-      if (owner) {
-        await system.messagingIdentity.deleteMany({ where: { provider: "sendblue", address } });
-        await system.organization.deleteMany({ where: { id: owner.spaceId } });
-        await system.user.deleteMany({ where: { id: owner.userId } });
+      if (system) {
+        await system.organization.deleteMany({ where: { id: spaceId } });
+        await system.user.deleteMany({ where: { id: userId } });
       }
     } finally {
       await db?.prisma.$disconnect();
@@ -40,7 +58,9 @@ describePostgres("leased owner-DM image source (PostgreSQL)", () => {
     }
   });
 
-  async function fixture(options: { groupUpload?: boolean; confirmation?: boolean } = {}) {
+  async function fixture(
+    options: { groupUpload?: boolean; confirmation?: boolean; skipModel?: true } = {},
+  ) {
     await system.run.updateMany({
       where: { threadId: owner.threadId },
       data: { status: "cancelled" },
@@ -72,6 +92,7 @@ describePostgres("leased owner-DM image source (PostgreSQL)", () => {
         artifactId: artifact.id,
         mimeType: artifact.mimeType,
         ...(options.confirmation === false ? {} : { imageHandling: "confirm" }),
+        ...(options.skipModel ? { skipModel: true } : {}),
       },
     ];
     const model = { provider: "fixture-provider", id: "fixture-image-model" };
@@ -104,8 +125,30 @@ describePostgres("leased owner-DM image source (PostgreSQL)", () => {
     };
   }
 
-  const read = (run: Parameters<typeof readRunSourceImage>[1]) =>
-    runAsTenant(owner, () => readRunSourceImage(db.prisma, run));
+  type SourceRun = Parameters<typeof readRunSourceImage>[1];
+  type SourceSnapshot = Parameters<typeof readRunSourceImage>[2];
+  const readInTransaction = (run: SourceRun, expected?: SourceSnapshot) =>
+    db.prisma.$transaction((tx) => readRunSourceImage(tx, run, expected));
+  const read = (run: SourceRun, expected?: SourceSnapshot) =>
+    runAsTenant(owner, () => readInTransaction(run, expected));
+
+  async function waitForBlockedWriterOrReader(blocker: number) {
+    await expect
+      .poll(
+        async () => {
+          const [lock] = await system.$queryRaw<[{ waiting: boolean }]>`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_stat_activity
+              WHERE pid <> pg_backend_pid() AND wait_event_type = 'Lock'
+                AND ${blocker}::integer = ANY(pg_blocking_pids(pid))
+            ) AS waiting
+          `;
+          return lock.waiting;
+        },
+        { timeout: 4_000 },
+      )
+      .toBe(true);
+  }
 
   it("uses the run's source, not a newer message or an unscoped client", async () => {
     const { sent, artifact, blocks, run } = await fixture();
@@ -129,9 +172,9 @@ describePostgres("leased owner-DM image source (PostgreSQL)", () => {
         storageKey: artifact.storageKey,
       },
     });
-    await expect(readRunSourceImage(db.prisma, run)).resolves.toBeNull();
+    await expect(readInTransaction(run)).resolves.toBeNull();
     await expect(
-      runAsTenant({ ...owner, userId: "another-user" }, () => readRunSourceImage(db.prisma, run)),
+      runAsTenant({ ...owner, userId: "another-user" }, () => readInTransaction(run)),
     ).resolves.toBeNull();
   });
 
@@ -139,7 +182,7 @@ describePostgres("leased owner-DM image source (PostgreSQL)", () => {
     const { run, artifact, sent, blocks } = await fixture();
     const expected = await read(run);
     if (!expected) throw new Error("Fixture source missing");
-    const recheck = () => runAsTenant(owner, () => readRunSourceImage(db.prisma, run, expected));
+    const recheck = () => read(run, expected);
     await expect(recheck()).resolves.toEqual(expected);
     await system.message.update({
       where: { id: sent.messageId },
@@ -170,22 +213,8 @@ describePostgres("leased owner-DM image source (PostgreSQL)", () => {
     let pending: Promise<typeof expected | null> | undefined;
     try {
       const blocker = await edited.promise;
-      pending = runAsTenant(owner, () => readRunSourceImage(db.prisma, run, expected));
-      await expect
-        .poll(
-          async () => {
-            const [lock] = await system.$queryRaw<[{ waiting: boolean }]>`
-          SELECT EXISTS (
-            SELECT 1 FROM pg_stat_activity
-            WHERE pid <> pg_backend_pid() AND wait_event_type = 'Lock'
-              AND ${blocker}::integer = ANY(pg_blocking_pids(pid))
-          ) AS waiting
-        `;
-            return lock.waiting;
-          },
-          { timeout: 4_000 },
-        )
-        .toBe(true);
+      pending = read(run, expected);
+      await waitForBlockedWriterOrReader(blocker);
       commit.resolve();
       await change;
       await expect(pending).resolves.toBeNull();
@@ -198,14 +227,12 @@ describePostgres("leased owner-DM image source (PostgreSQL)", () => {
 
   it("keeps the snapshot locks with the enclosing tenant transaction", async () => {
     const { run, artifact } = await fixture();
-    await expect(
-      system.$transaction((tx) => readRunSourceImageInTransaction(tx, run)),
-    ).resolves.toBeNull();
+    await expect(system.$transaction((tx) => readRunSourceImage(tx, run))).resolves.toBeNull();
     const locked = deferred<number>();
     const commit = deferred();
     const reading = runAsTenant(owner, () =>
       db.prisma.$transaction(async (tx) => {
-        expect(await readRunSourceImageInTransaction(tx, run)).not.toBeNull();
+        expect(await readRunSourceImage(tx, run)).not.toBeNull();
         const [backend] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
         locked.resolve(backend.pid);
         await commit.promise;
@@ -219,21 +246,7 @@ describePostgres("leased owner-DM image source (PostgreSQL)", () => {
         where: { id: artifact.id },
         data: { hash: "a".repeat(64) },
       });
-      await expect
-        .poll(
-          async () => {
-            const [lock] = await system.$queryRaw<[{ waiting: boolean }]>`
-          SELECT EXISTS (
-            SELECT 1 FROM pg_stat_activity
-            WHERE pid <> pg_backend_pid() AND wait_event_type = 'Lock'
-              AND ${blocker}::integer = ANY(pg_blocking_pids(pid))
-          ) AS waiting
-        `;
-            return lock.waiting;
-          },
-          { timeout: 4_000 },
-        )
-        .toBe(true);
+      await waitForBlockedWriterOrReader(blocker);
       commit.resolve();
       await reading;
       await writing;
@@ -259,7 +272,8 @@ describePostgres("leased owner-DM image source (PostgreSQL)", () => {
     connection.searchParams.set("options", "-c TimeZone=Pacific/Honolulu");
     const regional = createDb(connection.href);
     try {
-      const load = () => runAsTenant(owner, () => readRunSourceImage(regional.prisma, run));
+      const load = () =>
+        runAsTenant(owner, () => regional.prisma.$transaction((tx) => readRunSourceImage(tx, run)));
       const [timezone] = await regional.pool
         .query<{ zone: string }>("SELECT current_setting('TimeZone') AS zone")
         .then((result) => result.rows);
@@ -292,6 +306,11 @@ describePostgres("leased owner-DM image source (PostgreSQL)", () => {
 
   it("does not treat an image without confirmation as native input", async () => {
     const { run } = await fixture({ confirmation: false });
+    await expect(read(run)).resolves.toBeNull();
+  });
+
+  it("does not return an image excluded from model turns", async () => {
+    const { run } = await fixture({ skipModel: true });
     await expect(read(run)).resolves.toBeNull();
   });
 
