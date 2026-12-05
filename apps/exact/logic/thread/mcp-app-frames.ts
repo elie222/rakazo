@@ -8,7 +8,7 @@ import {
 } from "@rakazo/core/mcp-app";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
-import { Refusal, rethrowBake, rpc, serverBase } from "../api/client.ts";
+import { ApiError, Refusal, rethrowBake, rpc, serverBase } from "../api/client.ts";
 import { keepMadeFile, toBytes } from "./attachments.ts";
 import { rowBlock } from "./thread-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
@@ -21,8 +21,8 @@ type HostContext = ReturnType<typeof contextFor>;
 type AppFrame = {
   id: string;
   rowId: string;
-  artifactId: string;
-  file: Promise<string>;
+  content: string;
+  file: Promise<string | null>;
   app: AppBlock;
   context: HostContext;
   policy: ReturnType<typeof mcpAppCsp>;
@@ -109,8 +109,9 @@ function appDocumentHost(frame: AppFrame, documentId: string) {
           "method" in message &&
           message.method === "ui/initialize",
       );
-      started ||= answer.started;
       host.receive(message);
+      answer.started = answer.started && messages.length > 0;
+      started ||= answer.started;
       return { ...answer, wire: replyWire(messages) };
     },
     update(context: HostContext) {
@@ -128,6 +129,7 @@ function keepAppFrame(
   thread: OpenThread,
   rowId: string,
   app: AppBlock,
+  content: string,
   context: HostContext,
 ): AppFrame {
   const id = crypto.randomUUID();
@@ -138,7 +140,7 @@ function keepAppFrame(
   return {
     id,
     rowId,
-    artifactId: app.artifactId,
+    content,
     app,
     context,
     policy,
@@ -151,6 +153,13 @@ function keepAppFrame(
         throw new Refusal("This attachment is not an app.");
       const html = new TextDecoder().decode(toBytes(artifact.contentBase64));
       return mcpAppShellDocument(mcpAppDocument(html, policy, excluded), { exactBridge: true });
+    }).catch((error: unknown) => {
+      rethrowBake(error);
+      console.warn(
+        "Could not load Exact MCP app",
+        error instanceof ApiError ? error.status : "Invalid app file",
+      );
+      return null;
     }),
   };
 }
@@ -182,7 +191,10 @@ function retainFrame(storage: Storage, list: Map<string, AppFrame>, frame: AppFr
   if (oldest) removeFrame(storage, oldest[1], oldest[0]);
 }
 
-export const mcpAppFrameSources: Pick<Sources, "mcpAppFrames" | "readMcpAppMessage"> = {
+export const mcpAppFrameSources: Pick<
+  Sources,
+  "mcpAppFrames" | "retryMcpAppFrame" | "readMcpAppMessage"
+> = {
   mcpAppFrames: async (
     [kind, id, view, rows, theme, zone, platform, touch],
     store,
@@ -198,10 +210,14 @@ export const mcpAppFrameSources: Pick<Sources, "mcpAppFrames" | "readMcpAppMessa
       rows.map(async (rowId): Promise<AppFrames["items"][number]> => {
         const { messageId, index } = rowBlock(rowId);
         const block = (messages.get(messageId)?.blocks as MessageBlock[] | undefined)?.[index];
-        const empty = { rowId, id: "", file: "", wire: "" };
+        const empty = { rowId, id: "", file: "", wire: "", failed: false };
         if (block?.kind !== "app") return empty;
         let frame = list.get(rowId);
-        if (!frame || frame.artifactId !== block.artifactId) {
+        const content =
+          frame?.app === block
+            ? frame.content
+            : JSON.stringify([block.artifactId, block.toolArguments, block.toolResult, block.csp]);
+        if (!frame || frame.content !== content) {
           if (frame) removeFrame(storage, list, frame);
           frame = keepAppFrame(
             store,
@@ -209,31 +225,35 @@ export const mcpAppFrameSources: Pick<Sources, "mcpAppFrames" | "readMcpAppMessa
             thread,
             rowId,
             block,
+            content,
             contextFor(theme, zone, platform, touch),
           );
           list.set(rowId, frame);
         }
         frame.app = block;
         retainFrame(storage, list, frame);
-        try {
-          const file = await frame.file;
-          if (!file || list.get(rowId) !== frame) return empty;
-          const contextChanged =
-            frame.context.theme !== context.theme ||
-            frame.context.timeZone !== context.timeZone ||
-            frame.context.deviceCapabilities.touch !== context.deviceCapabilities.touch;
-          const wire = contextChanged ? (frame.document?.update(context) ?? "") : "";
-          if (contextChanged) Object.assign(frame.context, context);
-          return { rowId, id: frame.id, file, wire };
-        } catch (error) {
-          rethrowBake(error);
-          recentFrames.delete(frame);
-          if (list.get(rowId) === frame) list.delete(rowId);
-          return empty;
-        }
+        const file = await frame.file;
+        if (list.get(rowId) !== frame) return empty;
+        if (file === null) return { ...empty, failed: true };
+        if (!file) return empty;
+        const contextChanged =
+          frame.context.theme !== context.theme ||
+          frame.context.timeZone !== context.timeZone ||
+          frame.context.deviceCapabilities.touch !== context.deviceCapabilities.touch;
+        const wire = contextChanged ? (frame.document?.update(context) ?? "") : "";
+        if (contextChanged) Object.assign(frame.context, context);
+        return { rowId, id: frame.id, file, wire, failed: false };
       }),
     );
     return { chat, items };
+  },
+  retryMcpAppFrame: async ([kind, id, view, rowId], _store, storage) => {
+    const list = frames.get(openThread(kind, id))?.get(view);
+    const frame = list?.get(rowId);
+    if (list && frame && (await frame.file) === null && list.get(rowId) === frame) {
+      removeFrame(storage, list, frame);
+    }
+    return true;
   },
   readMcpAppMessage: ([kind, id, view, rowId, frameId, text, focused]) => {
     if (text.length > MAX_ENVELOPE_LENGTH) return EMPTY_ANSWER;

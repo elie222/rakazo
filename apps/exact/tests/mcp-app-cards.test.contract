@@ -26,7 +26,7 @@ test "An MCP app receives its tool result and sizes its sandboxed view"
   clock settle
   expect layout "app-frame-m1#0" height == 208
 
-test "An unavailable MCP app leaves the bot’s message readable"
+test "An unavailable MCP app can be retried and leaves the bot’s message readable"
   answer fetch "https://rakazo.test/rpc/artifacts/get" with 404 {"json":{"message":"Artifact unavailable"}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -37,4 +37,5 @@ test "An unavailable MCP app leaves the bot’s message readable"
   clock data
   clock settle
   expect tree missing "app-frame-m1#0"
+  expect enabled "retry-app-m1#0"
   expect text "message-m1" == "I found the Ridge Loop."

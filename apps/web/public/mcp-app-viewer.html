@@ -6,7 +6,12 @@
   const up = (message) => native ? window.ReactNativeWebView.postMessage(JSON.stringify(message)) : parent.postMessage(message, "*");
   const GESTURE_WINDOW_MS = 1000;
   let key = "", documentId = "", gesture = 0, gestureAt = 0;
-  let startupTimer;
+  let startupTimer, ready = false;
+  const dispose = () => {
+    if (!ready) return;
+    ready = false;
+    frame.contentWindow.postMessage({ jsonrpc: "2.0", id: "rakazo-teardown-exact", method: "ui/resource-teardown", params: {} }, "*");
+  };
   const guard = () => {
     key = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join("");
     return `<script>(() => { const up = parent, key = "${key}"; document.currentScript.remove(); const apply = Reflect.apply, repeat = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "repeat").get; const tell = () => up.postMessage({ type: "rakazo-app:gesture", key }, "*"); addEventListener("pointerup", (event) => { if (event.isTrusted) tell(); }, true); addEventListener("keydown", (event) => { if (event.isTrusted && !apply(repeat, event, [])) tell(); }, true); })();</${"script"}>`;
@@ -15,6 +20,7 @@
     if (!app || typeof app.head !== "string" || typeof app.body !== "string") return;
     documentId = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join("-");
     gesture = 0;
+    ready = false;
     if (exact) up({ type: "rakazo-app:document", documentId });
     frame.srcdoc = app.head + guard() + app.body;
     clearTimeout(startupTimer);
@@ -32,7 +38,8 @@
         return;
       }
       if (!rpc(data)) return;
-      if (data.method === "ui/initialize") clearTimeout(startupTimer);
+      if (data.method === "ui/initialize" && (typeof data.id === "string" || typeof data.id === "number") && JSON.stringify(data).length <= 64000) clearTimeout(startupTimer);
+      if (exact && data.method === "ui/notifications/initialized" && typeof data.id !== "string" && typeof data.id !== "number") ready = true;
       const fresh = active && gesture > 0 && Date.now() - gestureAt <= GESTURE_WINDOW_MS ? key + ":" + gesture : null;
       up({ type: "rakazo-app:view", documentId, message: data, gesture: fresh });
       return;
@@ -45,6 +52,7 @@
     if (typeof data === "string") { try { data = JSON.parse(data); } catch { return; } }
     if (!data || typeof data !== "object") return;
     if (data.type === "rakazo-app:load") load(data);
+    else if (exact && data.type === "rakazo-app:dispose") dispose();
     else if (data.type === "rakazo-app:host" && rpc(data.message)) frame.contentWindow.postMessage(data.message, "*");
     else if (data.type === "rakazo-app:host-batch" && Array.isArray(data.messages)) {
       for (const message of data.messages) if (rpc(message)) frame.contentWindow.postMessage(message, "*");

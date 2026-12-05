@@ -211,6 +211,7 @@ shape McpAppFrame
   id: string
   file: string
   wire: string
+  failed: bool
 
 shape McpAppFrames
   chat: string

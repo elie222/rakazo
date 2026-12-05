@@ -28,6 +28,8 @@ component Message
     appPresentations: McpAppPresentation[]
     appMessage: action
     appClosed: action
+    retryApp: action
+    retryingApp: bool
     retryCharts: action
     answer: action
     toggle: action
@@ -131,7 +133,7 @@ component Message
               if row.kind == "chart"
                 ChartCard(row=row, frames=chartFrames, visible=chartVisible, retry=retryCharts)
               else if row.kind == "app"
-                McpAppCard(row=row, frames=appFrames, presentations=appPresentations, visible=appVisible, hear=appMessage, closed=appClosed)
+                McpAppCard(row=row, frames=appFrames, presentations=appPresentations, visible=appVisible, hear=appMessage, closed=appClosed, retry=retryApp, retrying=retryingApp)
               else if row.kind == "ask" or row.kind == "form"
                 AskCard(row=row, busy=busy, nativeSwitch=nativeSwitch, answer=answer)
               else if row.kind == "steps"

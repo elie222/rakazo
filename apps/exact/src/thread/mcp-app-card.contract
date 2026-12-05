@@ -1,10 +1,13 @@
 use Viewport from "../shapes.contract"
-use McpAppAnswer, McpAppFrame, McpAppLink, McpAppPresentation, McpComposerOffer, Row from "./shapes.contract"
+use SmallButton from "../ui/buttons.contract"
+use McpAppAnswer, McpAppFrames, McpAppFrame, McpAppLink, McpAppPresentation, McpComposerOffer, Row from "./shapes.contract"
 
 shape AppInterest
   chat: string
   recent: string[]
   near: string[]
+
+fn mcpFrameKey(frames: McpAppFrames): string = `${frames.chat}:${frames.items.map(f => `${f.rowId}:${f.id}:${f.failed}`).join(",")}`
 
 members ThreadPane
   resource appViewport = exactViewport() as shape Viewport
@@ -22,6 +25,29 @@ members ThreadPane
   state appOffer = McpComposerOffer(chat="", rowId="", frame="", text="")
   state appOfferRevision = 0
   mutation appHeard as shape McpAppAnswer queue then onAppReply
+  mutation retriedMcpApp as shape bool then reloadMcpApps
+  action retryMcpApp(rowId: string)
+    if activeThreadKey == chatKey and mcpRows.includes(rowId) and not pending(retriedMcpApp)
+      send retriedMcpApp = retryMcpAppFrame(kind, id, routeId, rowId)
+  action reloadMcpApps
+    refresh mcpFrames
+  state shownMcpApps = McpAppFrames(chat="", items=[])
+  state appDisposals: string[] = []
+  derive wantedApps = mcpFrames.chat == chatKey ? mcpFrames : McpAppFrames(chat=chatKey, items=[])
+  derive wantedAppIds = wantedApps.items.map(f => f.id)
+  derive retiringApps = shownMcpApps.items.filter(f => f.id != "" and not wantedAppIds.includes(f.id) and not appDisposals.includes(f.id))
+  derive mcpTargetKey = mcpFrameKey(wantedApps)
+  // Exact revokes a frame's message channel as it is removed. Tell its guest first.
+  task mountMcpApps when current(mcpFrames) and mcpFrameKey(shownMcpApps) != mcpTargetKey key=`${mcpTargetKey}:${appDisposals.join(",")}`
+    after(1, transitionMcpApps)
+  action transitionMcpApps
+    match first(retiringApps)
+      case some(frame)
+        postMessage("{\"type\":\"rakazo-app:dispose\"}", frame.id)
+        appDisposals = appDisposals.concat([frame.id])
+      case none
+        shownMcpApps = wantedApps
+        appDisposals = []
   state appContextQueue: McpAppFrame[] = []
   derive appContextFrames = mcpFrames.chat == chatKey ? mcpFrames.items.filter(f => f.wire != "") : []
   derive appContextKey = appContextFrames.map(f => `${f.id}:${f.wire}`).join("\n")
@@ -29,7 +55,7 @@ members ThreadPane
     after(1, keepAppContext)
   action keepAppContext
     appContextQueue = appContextFrames
-  derive nextAppContext = match first(appContextQueue) { case some(frame) => frame, case none => McpAppFrame(rowId="", id="", file="", wire="") }
+  derive nextAppContext = match first(appContextQueue) { case some(frame) => frame, case none => McpAppFrame(rowId="", id="", file="", wire="", failed=false) }
   task forwardAppContext when activeThreadKey == chatKey and nextAppContext.id != "" key=nextAppContext.id
     after(1, sendAppContext)
   action sendAppContext
@@ -89,7 +115,9 @@ component McpAppCard
     visible: action
     hear: action
     closed: action
-  derive frame = match first(frames.filter(f => f.rowId == row.id)) { case some(f) => f, case none => McpAppFrame(rowId="", id="", file="", wire="") }
+    retry: action
+    retrying: bool
+  derive frame = match first(frames.filter(f => f.rowId == row.id)) { case some(f) => f, case none => McpAppFrame(rowId="", id="", file="", wire="", failed=false) }
   derive opened = match first(presentations.filter(v => v.frame == frame.id)) { case some(v) => v, case none => McpAppPresentation(frame="", height=0, started=false, failed=false) }
   derive title = row.text.trim() == "" ? "App" : row.text
   action observe(event: IntersectionObserverEntry)
@@ -98,13 +126,17 @@ component McpAppCard
     closed(row.id, frame.id)
   view
     column width="34.5rem" max-width="100%" min-width=0 gap=6 intersect=observe intersect-margin="160px 0px" testId=`app-${row.id}`
-      if frame.rowId == "" or frame.file != ""
+      if frame.rowId == "" or frame.file != "" or frame.failed
         text title color="muted-foreground" font="-exact-caption1" line-clamp=1 padding="0 4px"
         column min-height=(opened.started and opened.height > 0 ? opened.height : 160) overflow="hidden" border-radius="radius.card"
           background-color=(row.state == "plain" ? "transparent" : "card")
           border=(row.state == "plain" ? "none" : "1px solid border")
-          if opened.failed
-            text "App didn’t load" color="muted-foreground" font="-exact-footnote" role="status" padding=12
+          if opened.failed or frame.failed
+            row align-items="center" gap=8 padding=12
+              text "App didn’t load" color="muted-foreground" font="-exact-footnote" role="status" flex=1
+              if frame.failed
+                SmallButton(label="Try again", height=26, inset=9, font="-exact-caption1", fill="transparent", busy=retrying,
+                  press=retry(row.id), testId=`retry-app-${row.id}`)
           if frame.file != ""
             iframe id=frame.id src=frame.file title=title sandbox="allow-scripts allow-forms" message=hear(row.id, frame.id) close=frameClosed
               width="100%" height=(opened.failed ? 1 : (opened.started and opened.height > 0 ? opened.height : 160)) opacity=(opened.failed ? 0 : 1) inert=opened.failed border="none" testId=`app-frame-${row.id}`
