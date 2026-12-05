@@ -13,7 +13,8 @@ afterEach(() => {
 // Each person's own unread count: Ada has 2 unread chats, Bea 5.
 const snoozing = vi.hoisted(() => new Set<string>());
 const muted = vi.hoisted(() => new Map<string, boolean>());
-vi.mock("@rakazo/db", () => ({
+vi.mock("@rakazo/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/db")>()),
   countUnreadInboxChats: async (_: unknown, { userId }: { userId: string }) =>
     userId === "user-1" ? 2 : 5,
   chatHoldsFor: async (_: unknown, _threadId: string, userIds: string[]) =>
@@ -23,10 +24,6 @@ vi.mock("@rakazo/db", () => ({
         return hold.snoozed || hold.muted !== null ? [[userId, hold]] : [];
       }),
     ),
-  chatMutedByDefault: (bot?: { notifyOnFinish: boolean } | null) =>
-    bot ? !bot.notifyOnFinish : false,
-  ownerHearsChat: (mutedValue: boolean | null | undefined, mutedByDefault: boolean) =>
-    (mutedValue ?? null) !== null || !mutedByDefault,
 }));
 
 const run = {
