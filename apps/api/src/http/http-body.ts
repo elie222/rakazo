@@ -111,6 +111,14 @@ export function cancelBody(body: { cancel(): Promise<void> } | null): void {
   }
 }
 
+export function parseJson(body: string): unknown {
+  try {
+    return JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+}
+
 function parseContentLength(header: string): number | null {
   if (!/^[0-9]+$/.test(header)) return null;
   const length = Number(header);

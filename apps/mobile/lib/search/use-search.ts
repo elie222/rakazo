@@ -1,8 +1,9 @@
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { SearchHit } from "@rakazo/contracts";
+import { normalizeSpaceSearchQuery } from "@rakazo/core";
 import { useEffect, useRef, useState } from "react";
 import { errorText } from "../api/user-error";
-import { normalizeSpaceSearchQuery, querySpaceSearch } from "./search";
+import { querySpaceSearch } from "./search";
 
 export function useSearch(query: string) {
   const [hits, setHits] = useState<SearchHit[]>([]);

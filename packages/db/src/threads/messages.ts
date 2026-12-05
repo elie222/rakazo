@@ -1,12 +1,25 @@
-import type { MessageAuthor, MessageBlock, ToolHistory } from "@rakazo/contracts";
+import type { MessageAuthor, MessageBlock, ReplyQuote, ToolHistory } from "@rakazo/contracts";
+import { ReplyQuotesSchema } from "@rakazo/contracts";
 import { splitToolHistory } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
+import { readJsonColumn } from "../database/json-column.js";
 import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "../database/transaction-retry.js";
-import { markThreadUnreadForMembers } from "./thread-reads.js";
+import { markThreadReadForAuthor, markThreadUnreadForMembers } from "./thread-reads.js";
+
+/** The passages a stored reply quotes, for showing it; none when the column is empty or unreadable. */
+export function storedReplyQuotes(message: { id: string; replyQuotes?: unknown }): ReplyQuote[] {
+  if (message.replyQuotes == null) return [];
+  return readJsonColumn(
+    ReplyQuotesSchema,
+    message.replyQuotes,
+    { table: "messages", column: "replyQuotes", id: message.id },
+    { fallback: [] },
+  );
+}
 
 /**
  * What a group turn reads of its thread: one channel's messages, or only the message that woke
@@ -14,7 +27,7 @@ import { markThreadUnreadForMembers } from "./thread-reads.js";
  */
 export type GroupTurnHistory = { channelId: string } | { sourceMessageId: string };
 
-const HISTORY_MESSAGE_SELECT = (botId: string) =>
+const HISTORY_MESSAGE_SELECT_BASE = (botId: string) =>
   ({
     id: true,
     threadId: true,
@@ -23,15 +36,21 @@ const HISTORY_MESSAGE_SELECT = (botId: string) =>
     botId: true,
     runId: true,
     blocks: true,
-    // Only the bot's own runs read this: it is what its earlier tool calls were sent and returned.
-    toolHistory: true,
     authorUserId: true,
     createdAt: true,
     replyToMessageId: true,
     replyQuote: true,
+    replyQuotes: true,
     replyTo: { select: { id: true, threadId: true, role: true, botId: true, blocks: true } },
     clientNonce: true,
     steeringMessages: { where: { botId, runId: null }, select: { id: true } },
+  }) satisfies Prisma.MessageSelect;
+
+const HISTORY_MESSAGE_SELECT = (botId: string) =>
+  ({
+    ...HISTORY_MESSAGE_SELECT_BASE(botId),
+    // Only the bot's own runs read this: it is what its earlier tool calls were sent and returned.
+    toolHistory: true,
   }) satisfies Prisma.MessageSelect;
 
 /**
@@ -56,6 +75,12 @@ export function routineReadableSql(ownerId: string, botId: string): Prisma.Sql {
         AND owned.trigger IN (${Prisma.join(OWNER_TURN_TRIGGERS)}))))`;
 }
 
+function afterCompactionCursorSql(threadId: string): Prisma.Sql {
+  return Prisma.sql`m.seq > COALESCE((
+    SELECT t."historyCompactedUpToSeq" FROM threads t WHERE t.id = ${threadId}
+  ), -1)`;
+}
+
 /**
  * Group turns use channel inputs and their own outputs, never private thread history.
  * `steeringMessages` is non-empty for a message still waiting for its own run, which the caller
@@ -69,57 +94,92 @@ export async function loadRunHistoryMessages(
   /**
    * A routine run acts with its owner's accounts and nobody is there to vouch for anyone else's
    * words, so it reads only what its owner wrote and this bot replied in turns they started, plus
-   * the latest replies of the routine's earlier runs, however far back they are.
+   * the latest replies of the routine's earlier runs. Both reads start after the thread's
+   * compaction cursor.
    */
-  routine?: { routineId: string; earlierResults: number },
+  routine?: { routineId: string; earlierResults: number; ownerMessages?: number },
+  options?: {
+    /**
+     * Skip selecting and decrypting `toolHistory` (and its run-owner lookup) when the caller
+     * already knows this run will not replay earlier tool calls. Defaults to `true`.
+     */
+    includeToolHistory?: boolean;
+  },
 ) {
+  const includeToolHistory = options?.includeToolHistory ?? true;
+  const routineWindow = Prisma.sql`m."threadId" = ${run.threadId}
+    AND ${afterCompactionCursorSql(run.threadId)} AND ${routineReadableSql(run.userId, run.botId)}`;
   const readableIds = routine
     ? (
         await prisma.$queryRaw<Array<{ id: string }>>`
-          SELECT m.id FROM messages m
-          WHERE m."threadId" = ${run.threadId} AND ${routineReadableSql(run.userId, run.botId)}
-          ORDER BY m.seq DESC
-          LIMIT ${limit}`
+          (SELECT m.id FROM messages m
+           WHERE ${routineWindow}
+           ORDER BY m.seq DESC LIMIT ${limit})
+          ${
+            routine.ownerMessages && limit > 0
+              ? Prisma.sql`UNION
+            (SELECT m.id FROM messages m
+             WHERE ${routineWindow} AND m.role = 'user'
+             ORDER BY m.seq DESC LIMIT ${routine.ownerMessages})`
+              : Prisma.empty
+          }`
       ).map(({ id }) => id)
     : undefined;
-  const recent = await prisma.message.findMany({
-    where: {
-      threadId: run.threadId,
-      ...(readableIds ? { id: { in: readableIds } } : {}),
-      ...(groupTurn
-        ? {
-            OR: [
-              "channelId" in groupTurn
-                ? {
-                    role: "user",
-                    blocks: {
-                      array_contains: [{ kind: "channel_message", channelId: groupTurn.channelId }],
-                    },
-                  }
-                : { id: groupTurn.sourceMessageId },
-              { role: "bot", runId: run.id },
-            ],
-          }
-        : {}),
-    },
-    orderBy: { seq: "desc" },
-    take: limit,
-    select: HISTORY_MESSAGE_SELECT(run.botId),
-  });
+  const recentLimit = limit > 0 ? limit + (routine?.ownerMessages ?? 0) : 0;
+  const recentWhere = {
+    threadId: run.threadId,
+    ...(readableIds ? { id: { in: readableIds } } : {}),
+    ...(groupTurn
+      ? {
+          OR: [
+            "channelId" in groupTurn
+              ? {
+                  role: "user",
+                  blocks: {
+                    array_contains: [{ kind: "channel_message", channelId: groupTurn.channelId }],
+                  },
+                }
+              : { id: groupTurn.sourceMessageId },
+            { role: "bot", runId: run.id },
+          ],
+        }
+      : {}),
+  };
+  const recent = includeToolHistory
+    ? await prisma.message.findMany({
+        where: recentWhere,
+        orderBy: { seq: "desc" },
+        take: recentLimit,
+        select: HISTORY_MESSAGE_SELECT(run.botId),
+      })
+    : (
+        await prisma.message.findMany({
+          where: recentWhere,
+          orderBy: { seq: "desc" },
+          take: recentLimit,
+          select: HISTORY_MESSAGE_SELECT_BASE(run.botId),
+        })
+      ).map((message) => ({ ...message, toolHistory: null as string | null }));
   const earlier = routine?.earlierResults
     ? await earlierRoutineResults(prisma, run, {
         routineId: routine.routineId,
         limit: routine.earlierResults,
+        includeToolHistory,
       })
     : [];
   const recentIds = new Set(recent.map((message) => message.id));
   const messages = [...recent, ...earlier.filter((message) => !recentIds.has(message.id))]
     .sort((left, right) => right.seq - left.seq)
     // What a message replied to may be anyone's, so a routine reads no reply targets.
-    .map((message) =>
-      routine ? { ...message, replyToMessageId: null, replyQuote: null, replyTo: null } : message,
-    );
-  return withOwnToolHistory(prisma, run, messages);
+    .map((message) => ({
+      ...message,
+      ...(routine
+        ? { replyToMessageId: null, replyQuote: null, replyQuotes: null, replyTo: null }
+        : {}),
+      // A result already in the recent window uses that window's replay budget.
+      earlierRoutineResult: !recentIds.has(message.id),
+    }));
+  return includeToolHistory ? withOwnToolHistory(prisma, run, messages) : messages;
 }
 
 /**
@@ -129,13 +189,14 @@ export async function loadRunHistoryMessages(
 async function earlierRoutineResults(
   prisma: PrismaClient,
   run: { id: string; threadId: string; botId: string; userId: string },
-  earlier: { routineId: string; limit: number },
+  earlier: { routineId: string; limit: number; includeToolHistory: boolean },
 ) {
   const latest = await prisma.$queryRaw<Array<{ id: string }>>`
     SELECT last_reply.id FROM runs r
     CROSS JOIN LATERAL (
       SELECT m.id FROM messages m
       WHERE m."runId" = r.id AND m."threadId" = ${run.threadId} AND m.role = 'bot'
+        AND ${afterCompactionCursorSql(run.threadId)}
       ORDER BY m.seq DESC
       LIMIT 1
     ) last_reply
@@ -144,11 +205,21 @@ async function earlierRoutineResults(
     ORDER BY r."createdAt" DESC
     LIMIT ${earlier.limit}`;
   if (!latest.length) return [];
-  return prisma.message.findMany({
-    where: { id: { in: latest.map(({ id }) => id) } },
-    orderBy: { seq: "desc" },
-    select: HISTORY_MESSAGE_SELECT(run.botId),
-  });
+  const ids = latest.map(({ id }) => id);
+  if (earlier.includeToolHistory) {
+    return prisma.message.findMany({
+      where: { id: { in: ids } },
+      orderBy: { seq: "desc" },
+      select: HISTORY_MESSAGE_SELECT(run.botId),
+    });
+  }
+  return (
+    await prisma.message.findMany({
+      where: { id: { in: ids } },
+      orderBy: { seq: "desc" },
+      select: HISTORY_MESSAGE_SELECT_BASE(run.botId),
+    })
+  ).map((message) => ({ ...message, toolHistory: null as string | null }));
 }
 
 /**
@@ -176,6 +247,91 @@ async function withOwnToolHistory<
   );
 }
 
+/**
+ * User image messages belonging to the current run: its source message, steering bound to it
+ * (including waiting-input replies), and for helper runs any user messages created under it.
+ * Resolves candidate ids through indexed lookups first so Postgres never scans the whole thread.
+ */
+export async function loadCurrentRunImageMessages(
+  prisma: PrismaClient,
+  run: {
+    id: string;
+    threadId: string;
+    botId: string;
+    trigger: string;
+    sourceMessageId: string | null;
+  },
+) {
+  const steering = await prisma.steeringMessage.findMany({
+    where: { runId: run.id, botId: run.botId },
+    select: { messageId: true },
+  });
+  const candidateIds = [
+    ...new Set([
+      ...(run.sourceMessageId ? [run.sourceMessageId] : []),
+      ...steering.map((row) => row.messageId),
+    ]),
+  ];
+  const imageFilter = {
+    threadId: run.threadId,
+    role: "user",
+    blocks: { array_contains: [{ kind: "image" }] },
+  } as const;
+  if (run.trigger !== "helper") {
+    if (!candidateIds.length) return [];
+    return prisma.message.findMany({
+      where: { ...imageFilter, id: { in: candidateIds } },
+      select: { id: true, blocks: true },
+      orderBy: { seq: "asc" },
+    });
+  }
+  const [byId, byRun] = await Promise.all([
+    candidateIds.length
+      ? prisma.message.findMany({
+          where: { ...imageFilter, id: { in: candidateIds } },
+          select: { id: true, seq: true, blocks: true },
+          orderBy: { seq: "asc" },
+        })
+      : [],
+    prisma.message.findMany({
+      where: { ...imageFilter, runId: run.id },
+      select: { id: true, seq: true, blocks: true },
+      orderBy: { seq: "asc" },
+    }),
+  ]);
+  const merged = new Map<string, { id: string; seq: number; blocks: Prisma.JsonValue }>();
+  for (const row of [...byId, ...byRun]) merged.set(row.id, row);
+  return [...merged.values()]
+    .sort((left, right) => left.seq - right.seq)
+    .map(({ id, blocks }) => ({ id, blocks }));
+}
+
+/**
+ * User messages whose attachments belong to a run (its source message and claimed steering rows),
+ * resolved through indexed lookups so Postgres never scans the whole thread.
+ */
+export async function loadRunSourceAttachmentMessages(
+  client: PrismaClient | Prisma.TransactionClient,
+  run: { threadId: string; runId: string; sourceMessageId: string | null },
+) {
+  const steering = await client.steeringMessage.findMany({
+    where: { runId: run.runId, claimedAt: { not: null } },
+    select: { messageId: true },
+  });
+  const candidateIds = [
+    ...new Set([
+      ...(run.sourceMessageId ? [run.sourceMessageId] : []),
+      ...steering.map((row) => row.messageId),
+    ]),
+  ];
+  if (!candidateIds.length) return [];
+  return client.message.findMany({
+    where: { threadId: run.threadId, role: "user", id: { in: candidateIds } },
+    select: { id: true, blocks: true },
+    orderBy: { seq: "asc" },
+  });
+}
+
 /** Marks the bot message that keeps the reply text of a run that failed partway through it. */
 export function partialReplyClientNonce(runId: string): string {
   return `partial-reply:${runId}`;
@@ -196,6 +352,7 @@ export interface CreateThreadMessageInput {
   authorUserId?: string;
   replyToMessageId?: string;
   replyQuote?: string;
+  replyQuotes?: ReplyQuote[];
   runId?: string;
   clientNonce?: string;
   nativeCalendarSessionId?: string;
@@ -238,6 +395,14 @@ export async function createThreadMessageInTransaction(
       exceptUserId: input.authorUserId,
     });
   }
+  // Writing in a chat means having read it: the author's own message never leaves it unread.
+  if (input.role === "user" && input.authorUserId !== undefined) {
+    await markThreadReadForAuthor(tx, {
+      threadId: input.threadId,
+      userId: input.authorUserId,
+      seq: thread.nextMessageSeq - 1,
+    });
+  }
   // Kept calls never stay in the blocks clients read; they go in their own encrypted column.
   const split = splitToolHistory(input.blocks);
   const toolHistory = input.toolHistory ?? split.toolHistory;
@@ -252,6 +417,7 @@ export async function createThreadMessageInTransaction(
       authorUserId: input.authorUserId,
       replyToMessageId: input.replyToMessageId,
       replyQuote: input.replyQuote,
+      ...(input.replyQuotes ? { replyQuotes: input.replyQuotes } : {}),
       runId: input.runId,
       clientNonce: input.clientNonce,
       nativeCalendarSessionId: input.nativeCalendarSessionId,

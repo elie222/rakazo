@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../api/api";
 import { queryClient, rpcQuery } from "../query/query";
-import { saveBotRoutine, useBotRoutines } from "./routine-store";
+import { saveBotRoutine, useBotRoutines, WebhookKeyForbiddenError } from "./routine-store";
 
 vi.mock("../api/api", () => ({
   rpc: vi.fn(),
@@ -70,4 +70,39 @@ it("keeps a routine deleted while its update was saving out of the list", async 
   await update(() => queryClient.setQueryData(key, []));
   await saveBotRoutine("bot-1", { update: { routineId: "routine-1", name: "Renamed" } });
   expect(queryClient.getQueryData(key)).toEqual([]);
+});
+
+it("distinguishes webhook key forbidden from routine save forbidden", async () => {
+  const create = {
+    botId: "bot-1",
+    name: "Inbound",
+    prompt: "Handle event.",
+    crons: [],
+    timezone: "UTC",
+    active: true,
+    webhookEnabled: true,
+  };
+  vi.mocked(rpc).mockRejectedValueOnce(
+    Object.assign(new Error("Only the bot's creator can set its webhook key."), {
+      code: "FORBIDDEN",
+    }),
+  );
+  await expect(saveBotRoutine("bot-1", { create }, { addsWebhook: true })).rejects.toBeInstanceOf(
+    WebhookKeyForbiddenError,
+  );
+
+  const routineForbidden = Object.assign(
+    new Error(
+      "Only the bot's creator can add a webhook, GitHub, or email trigger to its routines.",
+    ),
+    { code: "FORBIDDEN" },
+  );
+  vi.mocked(rpc)
+    .mockResolvedValueOnce({ path: "/api/webhooks/bot-1", webhookConfigured: true })
+    .mockRejectedValueOnce(routineForbidden);
+  const error = await saveBotRoutine("bot-1", { create }, { addsWebhook: true }).catch(
+    (cause) => cause,
+  );
+  expect(error).toBe(routineForbidden);
+  expect(error).not.toBeInstanceOf(WebhookKeyForbiddenError);
 });

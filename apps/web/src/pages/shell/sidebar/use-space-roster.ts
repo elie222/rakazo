@@ -6,14 +6,18 @@ import type {
   ComputerStatus,
   Group,
   Me,
+  ReorderBotsInput,
   Space,
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import { reorderBotTo } from "@rakazo/core";
+import type { RosterDropTarget } from "@rakazo/core/bot-sections";
+import { resolveRosterDrop } from "@rakazo/core/bot-sections";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
+import { linkedPlanSearch } from "../../../lib/billing/plan-selection";
 import {
   applyAccountCapabilities,
   peekBootstrapSeed,
@@ -39,8 +43,6 @@ import { useEventListener } from "../../../lib/use-event-listener";
 import type { ThreadState } from "../chat/use-thread-state";
 import type { useShellNavigation } from "../use-shell-navigation";
 import { firstThreadRoute } from "../use-shell-navigation";
-import type { RosterDropTarget } from "./roster-drop";
-import { resolveRosterDrop } from "./roster-drop";
 import { createRosterSignals } from "./roster-signals";
 
 type Navigation = ReturnType<typeof useShellNavigation>;
@@ -70,6 +72,18 @@ export function useSpaceRosterSeed(
 }
 
 /** The space's bots, groups, sections and spaces, refreshed while the shell is open. */
+type BotOrderMove = {
+  sourceId: string;
+  targetId: string;
+  side: "before" | "after";
+};
+
+function botOrderIds(bots: readonly Bot[]): string[] {
+  return [...bots.filter((bot) => bot.pinned), ...bots.filter((bot) => !bot.pinned)].map(
+    (bot) => bot.id,
+  );
+}
+
 export function useSpaceRoster({
   rpc,
   seed,
@@ -88,7 +102,7 @@ export function useSpaceRoster({
   const botsRef = useRef(bots);
   botsRef.current = bots;
   const botOrderEpochRef = useRef(0);
-  const pendingBotOrderRef = useRef<string[] | null>(null);
+  const pendingBotOrderRef = useRef<(ReorderBotsInput & { moves: BotOrderMove[] }) | null>(null);
   const savingBotOrderRef = useRef(false);
   const [botSections, setBotSections] = useState<BotSection[]>(seed?.botSections ?? []);
   const [spaces, setSpaces] = useState<Space[]>(seed?.spaces ?? []);
@@ -161,7 +175,7 @@ export function useSpaceRoster({
         );
       }
       const [navigation, archived, archivedGroupList] = await Promise.all([
-        rpc.spaces.list(),
+        rpc.spaces.list({ avatarFiles: true }),
         includeArchived ? rpc.bots.listArchived() : Promise.resolve(null),
         includeArchived ? rpc.groups.listArchived() : Promise.resolve(null),
       ]);
@@ -207,7 +221,7 @@ export function useSpaceRoster({
         // says: an empty space beside used ones, or in a new organization of
         // someone who has chatted before, stays in the app so it can be
         // switched from, filled or deleted instead of trapping the user.
-        navigate("/onboarding", { replace: true });
+        navigate(`/onboarding${linkedPlanSearch(window.location.search)}`, { replace: true });
         return;
       }
       // The chat a switch is opening is in the other space's roster, and moving the route cancels it.
@@ -240,20 +254,45 @@ export function useSpaceRoster({
   const flushBotOrder = useCallback(async () => {
     if (savingBotOrderRef.current) return;
     savingBotOrderRef.current = true;
+    let repairOrder = false;
+    let acceptedBots: readonly Bot[] | undefined;
     try {
       while (pendingBotOrderRef.current) {
-        const botIds = pendingBotOrderRef.current;
+        const { moves, ...order } = pendingBotOrderRef.current;
         pendingBotOrderRef.current = null;
         try {
-          await rpc.bots.reorder({ botIds });
-        } catch {
-          // Keep a newer order queued during this failed save; only roll back
-          // when nothing else is pending.
-          if (pendingBotOrderRef.current === null) {
-            await refreshBots(false, true).catch(() => undefined);
+          if (repairOrder) {
+            // Later gestures were made over an optimistic order. Replay those gestures
+            // over the server's roster without applying the rejected order again.
+            const current = acceptedBots ?? (await rpc.spaces.list({})).current.bots;
+            const next = moves.reduce<readonly Bot[]>((bots, { sourceId, targetId, side }) => {
+              const dragged = bots.find((bot) => bot.id === sourceId);
+              const target = bots.find((bot) => bot.id === targetId);
+              if (!dragged || !target) return bots;
+              const action = resolveRosterDrop({
+                dragged,
+                target: { kind: "bot", chat: target },
+                sameList: true,
+              });
+              return action?.action === "reorder"
+                ? reorderBotTo(bots, sourceId, targetId, side)
+                : bots;
+            }, current);
+            if (next !== current)
+              await rpc.bots.reorder({
+                botIds: botOrderIds(next),
+                expectedBotIds: botOrderIds(current),
+              });
+            acceptedBots = next;
+          } else {
+            await rpc.bots.reorder(order);
           }
+        } catch {
+          repairOrder = true;
+          acceptedBots = undefined;
         }
       }
+      if (repairOrder) await refreshBots(false, true).catch(() => undefined);
     } finally {
       savingBotOrderRef.current = false;
       // A reorder may have arrived while saving=true and returned early.
@@ -272,7 +311,17 @@ export function useSpaceRoster({
       botOrderEpochRef.current += 1;
       botsRef.current = next;
       setBots(next);
-      pendingBotOrderRef.current = next.map((bot) => bot.id);
+      const pending = pendingBotOrderRef.current;
+      const side =
+        reordered.findIndex((bot) => bot.id === sourceId) <
+        reordered.findIndex((bot) => bot.id === targetId)
+          ? "before"
+          : "after";
+      pendingBotOrderRef.current = {
+        botIds: botOrderIds(next),
+        expectedBotIds: pending?.expectedBotIds ?? botOrderIds(current),
+        moves: [...(pending?.moves ?? []), { sourceId, targetId, side }],
+      };
       void flushBotOrder();
     },
     [flushBotOrder],
@@ -489,7 +538,7 @@ export function useSpaceBootstrap({
           !bootstrap.spaces.some((space) => space.hasContent) &&
           bootstrap.firstBotDue !== false
         ) {
-          navigate("/onboarding", { replace: true });
+          navigate(`/onboarding${linkedPlanSearch(window.location.search)}`, { replace: true });
           return;
         }
         if (route.groupId) {

@@ -23,6 +23,8 @@ vi.mock("@lingui/react/macro", () => ({
 vi.mock("@rakazo/ui-web", () => {
   const Plain = ({ children }: { children?: ReactNode }) => <>{children}</>;
   return {
+    FieldError: ({ children }: { children?: ReactNode }) =>
+      children ? <div role="alert">{children}</div> : null,
     Button: ({ variant: _variant, ...props }: ComponentProps<"button"> & { variant?: string }) => (
       <button {...props} />
     ),
@@ -47,7 +49,8 @@ vi.mock("@rakazo/ui-web", () => {
     DialogHeader: Plain,
     DialogTitle: Plain,
     Input: (props: ComponentProps<"input">) => <input {...props} />,
-    Label: ({ htmlFor, children, ...props }: ComponentProps<"label">) => (
+    Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+    FieldLabel: ({ htmlFor, children, ...props }: ComponentProps<"label">) => (
       <label htmlFor={htmlFor} {...props}>
         {children}
       </label>

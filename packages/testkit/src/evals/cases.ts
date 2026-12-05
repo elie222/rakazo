@@ -38,7 +38,7 @@ export type Step =
   /** A JSON payload posted to the bot's webhook, which wakes its webhook routine. */
   | { webhook: Record<string, unknown> }
   /** A request from the case's peer bot, delivered through message_bot's product path. */
-  | { fromPeer: string }
+  | { fromPeer: string; setup?: true }
   /** A member posts a handoff through the real group delivery path. */
   | { fromMember: string; text: string };
 export type Evidence = {
@@ -80,6 +80,8 @@ export type Evidence = {
   calls: ServiceCall[];
   /** The bot under test, to tell its calls from a peer's. */
   subjectBotId?: string;
+  /** The subject's page titles and versions, in creation order. */
+  pages?: Array<{ title: string; currentVersion: number }>;
   routines: Array<{
     name: string;
     prompt: string;

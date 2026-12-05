@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { BillingStatus, ByokInterval } from "@rakazo/contracts";
+import type { BillingStatus, ByokInterval, ByokTier } from "@rakazo/contracts";
 import {
   DEFAULT_MONTHLY_CREDIT_AMOUNT,
   ModelCreditAmountSchema,
@@ -7,7 +7,15 @@ import {
 } from "@rakazo/contracts";
 import { formatBillingAmount, formatMonthlyPrice } from "@rakazo/i18n/billing";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { Button, Card, CardContent, CardFooter, CardHeader } from "@rakazo/ui-web";
+import {
+  Button,
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  SectionHeading,
+  toast,
+} from "@rakazo/ui-web";
 import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -18,7 +26,7 @@ import { rpc } from "../../lib/query/rpc";
 import { AccountMenu } from "../account/AccountMenu";
 import { InfoTooltip } from "../InfoTooltip";
 import type { CreditAmount } from "./PlanControls";
-import { ByokIntervalToggle, CreditAmountSelect } from "./PlanControls";
+import { ByokIntervalToggle, ByokTierSelect, CreditAmountSelect } from "./PlanControls";
 
 /** A checked line on a plan, with more about it behind an info button when it needs it. */
 type PlanFeature = string | { text: string; info: { label: string; text: string } };
@@ -26,6 +34,7 @@ type PlanFeature = string | { text: string; info: { label: string; text: string 
 /** One plan to choose: its name, price, what it includes and the button that picks it. */
 function PlanCard({
   title,
+  titleAction,
   price,
   detail,
   features,
@@ -33,6 +42,8 @@ function PlanCard({
   highlighted = false,
 }: {
   title: ReactNode;
+  /** Beside the title, in a row as tall as a segmented toggle so cards side by side line up. */
+  titleAction?: ReactNode;
   price: ReactNode;
   detail?: ReactNode;
   features: PlanFeature[];
@@ -41,8 +52,11 @@ function PlanCard({
 }) {
   return (
     <Card className={highlighted ? "ring-2 ring-primary" : undefined}>
-      <CardHeader>
-        <h2 className="text-heading3 font-medium">{title}</h2>
+      <CardHeader className="flex min-h-9 flex-wrap items-center justify-between gap-3">
+        <SectionHeading as="h2" variant="heading">
+          {title}
+        </SectionHeading>
+        {titleAction}
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-4">
         {price}
@@ -86,10 +100,14 @@ export function CreditChoice({
   status,
   client,
   dismissible = false,
+  initialTier = "standard",
+  initialInterval = "year",
 }: {
   status: BillingStatus;
   client: RpcClient;
   dismissible?: boolean;
+  initialTier?: ByokTier;
+  initialInterval?: ByokInterval;
 }) {
   const { t, i18n } = useLingui();
   const features = [
@@ -99,11 +117,18 @@ export function CreditChoice({
   ];
   const trialDays = status.trialDays;
   const [amount, setAmount] = useState<CreditAmount>(DEFAULT_MONTHLY_CREDIT_AMOUNT);
-  const [interval, setByokInterval] = useState<ByokInterval>("month");
+  const [chosenInterval, setByokInterval] = useState(initialInterval);
+  const tiers = status.byokTiers ?? [];
+  const [chosenTier, setTier] = useState(initialTier);
+  const tier = tiers.some((candidate) => candidate.tier === chosenTier) ? chosenTier : "standard";
+  const offer = tiers.find((candidate) => candidate.tier === tier);
+  const monthlyCents = offer?.monthlyPriceCents ?? status.byokPriceCents;
+  const annualCents = offer ? offer.annualPriceCents : status.byokAnnualPriceCents;
+  // A tier offered monthly only bills monthly whatever was picked before.
+  const interval = annualCents ? chosenInterval : "month";
   const credit = formatBillingAmount(amount, "usd", i18n.locale);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const { logOut, signingOut } = useSignOut("/sign-in", setError);
+  const { logOut, signingOut } = useSignOut("/sign-in", toast.error);
   // A choice that answers after the plans were closed must not leave the app.
   const closed = useRef(false);
   useEffect(() => {
@@ -131,8 +156,7 @@ export function CreditChoice({
   }, []);
   async function choose(ownKey: boolean) {
     setPending(true);
-    setError(null);
-    const terms = { interval };
+    const terms = { interval, ...(offer ? { tier } : {}) };
     try {
       if (ownKey && status.byokFreeUntil) {
         go((await client.billing.checkout(terms)).url);
@@ -147,7 +171,7 @@ export function CreditChoice({
         go(url);
       }
     } catch {
-      setError(t`Could not open billing`);
+      toast.error(t`Could not open billing`);
     } finally {
       // Desktop opens the URL in the system browser and this page stays, so re-enable.
       setPending(false);
@@ -183,34 +207,45 @@ export function CreditChoice({
           </p>
         ) : null}
       </div>
-      <div className="grid gap-4 min-[480px]:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-2">
         <PlanCard
-          title={<Trans>Your subscription or API key</Trans>}
+          title={<Trans>Your own AI</Trans>}
+          titleAction={
+            monthlyCents && annualCents ? (
+              <ByokIntervalToggle
+                monthlyCents={monthlyCents}
+                annualCents={annualCents}
+                value={interval}
+                onChange={setByokInterval}
+              />
+            ) : null
+          }
           price={
-            status.byokPriceCents && status.byokAnnualPriceCents ? (
-              <div className="flex h-12 items-center justify-between gap-3">
-                <MonthlyPrice
-                  cents={
-                    interval === "year"
-                      ? Math.round(status.byokAnnualPriceCents / 12)
-                      : status.byokPriceCents
-                  }
-                />
-                <ByokIntervalToggle
-                  monthlyCents={status.byokPriceCents}
-                  annualCents={status.byokAnnualPriceCents}
-                  value={interval}
-                  onChange={setByokInterval}
-                />
-              </div>
+            tiers.length > 1 ? (
+              <ByokTierSelect
+                wide
+                tiers={tiers}
+                interval={interval}
+                value={tier}
+                disabled={pending}
+                onChange={(next) => setTier(next.tier)}
+              />
             ) : (
-              <p className="flex h-12 items-center text-display font-medium tracking-tight">
-                {status.byokPriceCents ? (
-                  formatMonthlyPrice(status.byokPriceCents, i18n.locale)
+              <div className="flex h-12 items-center">
+                {monthlyCents && annualCents ? (
+                  <MonthlyPrice
+                    cents={interval === "year" ? Math.round(annualCents / 12) : monthlyCents}
+                  />
                 ) : (
-                  <Trans>Free</Trans>
+                  <p className="text-display font-medium tracking-tight">
+                    {monthlyCents ? (
+                      formatMonthlyPrice(monthlyCents, i18n.locale)
+                    ) : (
+                      <Trans>Free</Trans>
+                    )}
+                  </p>
                 )}
-              </p>
+              </div>
             )
           }
           detail={<Trans>Works with your ChatGPT or Claude plan.</Trans>}
@@ -260,11 +295,6 @@ export function CreditChoice({
           }
         />
       </div>
-      {error ? (
-        <p role="alert" className="text-body text-destructive">
-          {error}
-        </p>
-      ) : null}
     </div>
   );
 }

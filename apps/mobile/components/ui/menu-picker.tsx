@@ -101,6 +101,7 @@ export function MenuPicker({
   choices,
   value,
   placeholder,
+  menuTitle,
   onChange,
   onPress,
   divider = false,
@@ -112,6 +113,7 @@ export function MenuPicker({
   choices: readonly MenuPickerChoice[];
   value: string;
   placeholder?: string;
+  menuTitle?: string;
   onChange: (key: string) => void;
   onPress?: () => void;
   divider?: boolean;
@@ -174,7 +176,7 @@ export function MenuPicker({
     <MenuPickerMenu
       choices={choices}
       disabled={disabled}
-      label={label}
+      label={menuTitle ?? label}
       onChange={onChange}
       value={value}
     >
