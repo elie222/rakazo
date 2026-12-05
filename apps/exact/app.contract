@@ -982,13 +982,16 @@ component App
           SharedPagesScreen(entry=e, revision=signals.pages, signedIn=session.signedIn, open=openPageReview, back=goBack)
         if e.name == "artifacts" and session.signedIn
           ArtifactsScreen(entry=e, botId="", bots=inbox.bots, botNames=botNames, revision=artifactsRevision,
-            time=time, cards=artifactCards, toggleView=toggleArtifactView, open=openArtifact, back=goBack)
+            time=time, cards=artifactCards, toggleView=toggleArtifactView, open=openArtifact,
+            watchingGallery=(showingArtifactGallery and e.id == artifactGalleryList), refreshGallery=refreshArtifactGallery, back=goBack)
         if e.name == "botArtifacts" and session.signedIn
           ArtifactsScreen(entry=e, botId=e.params.id, bots=inbox.bots, botNames=botNames,
-            revision=artifactsRevision, time=time, cards=artifactCards, toggleView=toggleArtifactView, open=openArtifact, back=goBack)
+            revision=artifactsRevision, time=time, cards=artifactCards, toggleView=toggleArtifactView, open=openArtifact,
+            watchingGallery=(showingArtifactGallery and e.id == artifactGalleryList), refreshGallery=refreshArtifactGallery, back=goBack)
         if e.name == "artifact" and session.signedIn
           ArtifactScreen(entry=e, artifactId=e.params.id, revision=artifactsRevision, time=time, shares=phone,
-            changed=artifactDidChange, back=goBack)
+            gallery=(e.id == artifactGalleryEntry and currentArtifactGallery ? artifactGallery : []),
+            move=moveArtifact, changed=artifactDidChange, back=goBack)
         if e.name == "spaceInvite" and session.signedIn
           SpaceInviteScreen(entry=e, token=e.params.token, joined=inviteJoined, close=goBack)
         if e.name == "organizationInvite" and session.signedIn

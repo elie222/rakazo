@@ -517,7 +517,7 @@ export const areas = [
         mobile: ["artifacts", "artifact"],
         exact: ["route:artifacts", "route:botArtifacts", "route:artifact"],
         status: "partial",
-        gap: "List and card views are verified in the browser and on the iOS simulator. Swiping between pictures and videos remains.",
+        gap: "List and card views and the media gallery are available. Gallery buttons are verified on iOS. Swipe navigation is verified in the browser.",
       },
       {
         id: "board",
