@@ -200,10 +200,10 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
     const emitFrame = (bytes: Uint8Array) => {
       const data = decoder
         .decode(bytes)
-        .split(/\r?\n/)
+        .split("\n")
         .filter((line) => line.startsWith("data:"))
         .map((line) => line.slice(5).trim())
-        .join("\n");
+        .join("");
       if (!data || data === "[DONE]") return;
       try {
         const parsed = JSON.parse(data) as { json?: ThreadEvent; error?: { message?: string } };
@@ -250,8 +250,7 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
         if (used + index - start >= MAX_MOBILE_RPC_RESPONSE_BYTES) {
           throw new RangeError(`Thread SSE frame exceeds ${MAX_MOBILE_RPC_RESPONSE_BYTES} bytes`);
         }
-        const byte = value[index];
-        const isLf = byte === 10;
+        const isLf = value[index] === 10;
         if (previousLf && isLf) {
           let frame: Uint8Array = value.subarray(start, index + 1);
           if (used) {
@@ -262,8 +261,8 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
           used = 0;
           previousLf = false;
           start = index + 1;
-        } else if (byte !== 13) {
-          // Preserve previousLf across CR so CRLF (\r\n\r\n) frame boundaries still flush.
+        } else if (value[index] !== 13) {
+          // Skip CR so \r\n\r\n ends a frame like \n\n.
           previousLf = isLf;
         }
       }
