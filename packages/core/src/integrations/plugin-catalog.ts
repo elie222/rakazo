@@ -225,23 +225,24 @@ export function matchesWordPrefixes(text: string, query: string): boolean {
   );
 }
 
+export function pluginSearchText(entry: PluginMarketplaceEntry, categoryLabel = ""): string {
+  return [
+    entry.name,
+    entry.displayName,
+    entry.description,
+    entry.category ?? "",
+    categoryLabel,
+    ...entry.keywords,
+    ...entry.domains,
+  ].join(" ");
+}
+
 export function matchesPluginQuery(
   entry: PluginMarketplaceEntry,
   query: string,
   categoryLabel = "",
 ): boolean {
-  return matchesWordPrefixes(
-    [
-      entry.name,
-      entry.displayName,
-      entry.description,
-      entry.category ?? "",
-      categoryLabel,
-      ...entry.keywords,
-      ...entry.domains,
-    ].join(" "),
-    query,
-  );
+  return matchesWordPrefixes(pluginSearchText(entry, categoryLabel), query);
 }
 
 function brandKey(name: string): string {

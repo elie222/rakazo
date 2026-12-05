@@ -277,10 +277,10 @@ component AppsScreen
       else if shownView == "source"
         ToolSourceView(spaceId=spaceId, sourceId=subject, revision=revision + ownedChanged, removed=ownedGone, availabilityChanged=installAvailabilityChanged)
       else if shownView == "plugin"
-        PluginView(spaceId=spaceId, source=subject, installId="", revision=revision + ownedChanged,
+        PluginView(spaceId=spaceId, skillsOnly=false, heading="", dismiss=closeView, source=subject, installId="", revision=revision + ownedChanged,
           openServer=openServer, removed=ownedGone, availabilityChanged=installAvailabilityChanged)
       else if shownView == "ownedPlugin"
-        PluginView(spaceId=spaceId, source="", installId=subject, revision=revision + ownedChanged,
+        PluginView(spaceId=spaceId, skillsOnly=false, heading="", dismiss=closeView, source="", installId=subject, revision=revision + ownedChanged,
           openServer=openServer, removed=ownedGone, availabilityChanged=installAvailabilityChanged)
       else if shownView == "add"
         AddSourceView(spaceId=spaceId, kind=addKind, preset=addPreset, signIn=addSignIn, startName=fillName, startUrl=fillUrl,

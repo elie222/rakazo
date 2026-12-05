@@ -1,5 +1,5 @@
 import type { CapabilityInstall, McpServer, PluginPart, PluginPreview } from "@rakazo/contracts";
-import { PluginPartSchema } from "@rakazo/contracts";
+import { PluginPartSchema, PluginPreviewSchema } from "@rakazo/contracts";
 import {
   browsablePlugins,
   catalogMcpServers,
@@ -63,15 +63,17 @@ async function installedPage(
       )
     : undefined;
   const parts = installedPluginParts(install.config);
+  const preview = PluginPreviewSchema.safeParse(install.config);
   const connectors = servers.filter((server) => server.installId === install.id);
   const availability = installAvailability(install, navigation?.spaces ?? []);
   return {
     ...NO_PLUGIN,
     loaded: true,
     name: install.name,
+    skills: preview.success ? preview.data.skills.map((skill) => skill.name) : [],
     installId: install.id,
     servers: connectors.map((server) => server.name),
-    hasSkills: true,
+    hasSkills: !preview.success || preview.data.skills.length > 0,
     hasConnector: true,
     skillsOn: parts.includes("skills"),
     connectorOn: parts.includes("connector"),

@@ -320,7 +320,7 @@ component PaneBody
     else if pane == "messaging"
       MessagingPane(inset=inset, spaceId=spaceId, revision=revision, routed=false, title="", leave=done)
     else if pane == "skills"
-      SkillsPane(inset=inset, spaceId=spaceId)
+      SkillsPane(inset=inset, spaceId=spaceId, serverRevision=revision)
     else if pane == "memory"
       MemoryPane(inset=inset, spaceId=spaceId, providerSpaceId="", settingsRevision=revision)
     else if pane == "space" and sub == "memory"

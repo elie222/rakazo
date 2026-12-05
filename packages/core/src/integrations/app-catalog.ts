@@ -38,7 +38,9 @@ export {
   filterPlugins,
   installedPluginParts,
   installedPluginSelection,
+  matchesWordPrefixes,
   pluginInstallIsReadOnly,
   pluginInstallScope,
+  pluginSearchText,
   selectPluginInstall,
 } from "./plugin-catalog.js";

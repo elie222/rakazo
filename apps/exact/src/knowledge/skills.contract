@@ -1,20 +1,58 @@
 // Skills: your own and the built-in ones, each opened in place as its SKILL.md.
 use Page, Reply from "../shapes.contract"
-use SkillRow, Skill, SkillSharing from "./shapes.contract"
+use SkillRow, Skill, SkillSharing, SkillPack, SkillPacks from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsButton, SettingsError, SwitchRow, NavRow from "../ui/settings.contract"
 use IconButton from "../ui/buttons.contract"
+use SearchBox, TextField, FieldLabel from "../ui/fields.contract"
+use PluginView from "../apps/plugin.contract"
 
 component SkillsPane
   props
     inset: number
     spaceId: string
+    serverRevision: number
   // The skill open, and whether the editor shows: open "" with the editor is a new skill.
   state open = ""
   state editing = false
   // The Space the editor was opened in: another Space closes it.
   state openedIn = ""
   state revision = 0
-  resource skills = skills(spaceId) with revision as shape SkillRow[] else empty()
+  resource skills = skills(spaceId) with revision + serverRevision as shape SkillRow[] else empty()
+  resource packs = skillPacks(spaceId) with revision + serverRevision as shape SkillPacks else empty()
+  state search = ""
+  state importing = false
+  state gitUrl = ""
+  state packOpened = false
+  state packSource = ""
+  state packInstall = ""
+  state packTitle = ""
+  resource browse = searchSkillPacks(packs.available, search) as shape SkillPack[] else empty()
+  action searchPacks(value: string)
+    search = value
+  action editUrl(value: string)
+    gitUrl = value
+  action toggleImport
+    importing = not importing
+  action openPack(source: string, installId: string, title: string)
+    packSource = source
+    packInstall = installId
+    packTitle = title
+    openedIn = spaceId
+    packOpened = true
+  action previewImport
+    let source = gitUrl.trim()
+    if source != ""
+      openPack(source, "", "Plugin preview")
+  action closePack
+    packOpened = false
+  action closePackForServer(_serverId: string)
+    closePack()
+  action packChanged(stillHere: bool)
+    revision = revision + 1
+    if not stillHere
+      closePack()
+  action reloadPacks
+    refresh packs
   action openSkill(id: string)
     open = id
     editing = true
@@ -34,6 +72,9 @@ component SkillsPane
   view
     if editing and openedIn == spaceId
       SkillEditor(inset=inset, skillId=open, spaceId=spaceId, back=closed, saved=changed)
+    else if packOpened and openedIn == spaceId
+      PluginView(spaceId=spaceId, source=packSource, installId=packInstall, skillsOnly=true, heading=packTitle, dismiss=closePack,
+        revision=(revision + serverRevision), openServer=closePackForServer, removed=closePack, availabilityChanged=packChanged)
     else
       SettingsPage(inset=inset, testId="skills-pane")
         if failed(skills)
@@ -48,6 +89,35 @@ component SkillsPane
             for s, i in skills key=s.id
               NavRow(title=s.name, detail=s.detail, first=(i == 0), press=openSkill(s.id), testId=`skill-${s.id}`)
             NavRow(title="New skill", detail="", first=(skills.length == 0), press=openNew, testId="skill-new")
+        if current(packs) and packs.spaceId == spaceId and packs.installed.length > 0
+          SettingsSection(title="Installed packs")
+            for pack, i in packs.installed key=pack.id
+              NavRow(title=pack.name, detail=pack.detail, first=(i == 0), press=openPack("", pack.id, pack.name), testId=`skill-pack-installed-${pack.id}`)
+        column gap=12
+          row gap=8 justify-content="space-between" align-items="center"
+            text "Browse" font="-exact-subheadline" font-weight=500 color="muted-foreground"
+            SettingsButton(label="From GitHub", kind="secondary", enabled=true, press=toggleImport, testId="skill-pack-git")
+          if importing
+            column gap=8
+              FieldLabel(label="Plugin GitHub URL")
+              TextField(value=gitUrl, label="Plugin GitHub URL", placeholder="https://github.com/owner/plugin", kind="url", align="start",
+                limit=2048, focus=true, disabled=false, edit=editUrl, submit=previewImport, testId="skill-pack-url")
+              row justify-content="flex-end"
+                SettingsButton(label="Preview", kind="primary", enabled=(gitUrl.trim() != ""), press=previewImport, testId="skill-pack-preview")
+          SearchBox(query=search, placeholder="Search skill packs", label="Search skill packs", focus=false, search=searchPacks, testId="skill-pack-search")
+          if pending(packs) and not current(packs)
+            row justify-content="center" padding="20px 0"
+              progress aria-label="Loading"
+          else if current(packs) and packs.partial
+            row gap=12 align-items="center" justify-content="space-between"
+              text "Some skill packs could not be loaded." color="muted-foreground" role="alert" testId="skill-pack-load-error"
+              SettingsButton(label="Retry", kind="secondary", enabled=(not pending(packs)), press=reloadPacks, testId="skill-pack-retry")
+          if current(packs) and packs.spaceId == spaceId and current(browse) and browse.length > 0
+            SettingsSection(title="")
+              for pack, i in browse key=pack.id
+                NavRow(title=pack.name, detail=pack.detail, first=(i == 0), press=openPack(pack.source, "", pack.name), testId=`skill-pack-${pack.id}`)
+          else if current(packs) and not packs.partial and current(browse) and search.trim() != ""
+            text "No skill packs match your search." color="muted-foreground" role="status" testId="skill-pack-empty"
 
 // One skill's SKILL.md: your own are edited and deleted here, built-in ones only read.
 component SkillEditor
