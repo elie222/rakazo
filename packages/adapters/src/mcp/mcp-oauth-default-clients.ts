@@ -159,7 +159,22 @@ export function defaultClientApplies(
   const discovery = material.oauth?.discoveryState;
   if (discovery?.authorizationServerUrl)
     return matchingDefault(clients, discovery, server) !== undefined;
-  return Object.values(clients).some((client) => client.servers.includes(server));
+  return defaultListsServer(clients, mcpEndpoint);
+}
+
+/**
+ * Whether any default lists this MCP server. Its discovery must then come from the authorization
+ * server itself: metadata the MCP server serves for its own origin, even saved earlier, could
+ * name any token endpoint and receive the shared secret.
+ */
+export function defaultListsServer(
+  clients: McpOAuthDefaultClients,
+  mcpEndpoint: string | null | undefined,
+): boolean {
+  const server = originOf(mcpEndpoint);
+  return (
+    Boolean(server) && Object.values(clients).some((client) => client.servers.includes(server!))
+  );
 }
 
 /** Every configured secret, for redaction wherever one could surface. */

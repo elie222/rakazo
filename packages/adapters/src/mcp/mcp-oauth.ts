@@ -52,6 +52,7 @@ import type {
 } from "./mcp-oauth-default-clients.js";
 import {
   defaultClientApplies,
+  defaultListsServer,
   deploymentClient,
   fixedMcpOAuthDefaultClients,
 } from "./mcp-oauth-default-clients.js";
@@ -1493,11 +1494,10 @@ export class McpOAuthBroker {
       server.endpoint ? loaded.material : withoutRequestCredentials(loaded.material),
       this.allowPrivateEndpoint,
       this.defaultClientSecrets(),
-      // With a default client in play, discovery must come from the authorization server itself.
       // A client entered by hand or registered earlier takes precedence, so the mirror stays open.
       !loaded.material.oauthClient &&
         !loaded.material.oauth?.clientInformation &&
-        defaultClientApplies(defaultClients, loaded.material, server.endpoint),
+        defaultListsServer(defaultClients, server.endpoint),
     );
     let retryOnLoopback = false;
     try {

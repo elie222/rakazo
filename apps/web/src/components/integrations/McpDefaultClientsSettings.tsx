@@ -102,8 +102,8 @@ export function McpDefaultClientsSettings() {
           {settings.clients.map((client) => (
             <li key={client.issuer} className="flex items-center gap-3 px-3 py-2">
               <div className="min-w-0 flex-1">
-                <div className="truncate text-sm">{host(client.issuer)}</div>
-                <div className="truncate text-muted-foreground text-xs">
+                <div className="truncate text-body">{host(client.issuer)}</div>
+                <div className="truncate text-label text-muted-foreground">
                   {client.servers.map(host).join(", ")}
                 </div>
               </div>
