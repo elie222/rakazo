@@ -186,6 +186,30 @@ test "an MCP server put off says where to connect it later"
   expect text "server-note-m2#0" == "Dismissed. Reconnect anytime from MCP settings."
   expect tree missing "server-approve-m2#0"
 
+test "native MCP sign-in from a chat card returns to that chat" on web
+  prefer platform macos
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "mcp_approval", "name": "Tickets", "serverId": "srv1", "transport": "http", "endpoint": "https://tickets.example/mcp", "needsOAuth": true, "status": "pending"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "server-approve-m2#0" == "Authorize"
+  answer fetch "https://rakazo.test/rpc/mcp/oauth/begin" with 200 {"json":{"status":"authorization_required","sessionId":"exact-card","authorizationUrl":"https://tickets.example.test/authorize"}}
+  tap "server-approve-m2#0"
+  clock data
+  tap "@browser" opened
+  answer fetch "https://rakazo.test/rpc/mcp/oauth/complete" with 200 {"json":{"ok":true}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "mcp_approval", "name": "Tickets", "serverId": "srv1", "transport": "http", "endpoint": "https://tickets.example/mcp", "needsOAuth": true, "status": "connected"}]}]}}
+  type "home" "/mcp-oauth?state=exact-card&code=fixture-code"
+  clock +10
+  clock data
+  clock +10
+  clock data
+  expect tree has "connected-m2#0"
+
 test "an app is connected from its card through the browser"
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "app_connect", "connectorId": "c1", "provider": "notes", "name": "Notes", "description": "Search and edit notes.", "logo": null, "status": "pending"}]}]}}
   type "server" "rakazo.test"
