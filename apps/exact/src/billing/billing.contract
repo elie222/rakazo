@@ -1,4 +1,4 @@
-use BillingBrowser, BillingRefresh, BillingSummary from "./shapes.contract"
+use BillingBrowser, BillingRefresh, BillingSummary, MonthlyCreditsChange from "./shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsError, ActionRow from "../ui/settings.contract"
 
@@ -11,18 +11,42 @@ component BillingPane
   state amount = ""
   state externalSpace = ""
   state recurring = false
+  state monthlyEditor = ""
+  state monthlyPick = ""
   resource billing = billingOverview(spaceId) with revision as shape BillingSummary else empty()
   mutation checkout as shape BillingBrowser then openCheckout
   mutation browser as shape BrowserResult then afterBrowser
   mutation refreshed as shape BillingRefresh refreshes billing
-  derive busy = pending(checkout) or pending(browser) or pending(refreshed)
+  mutation adjusted as shape MonthlyCreditsChange refreshes billing then afterMonthlyChange
+  derive busy = pending(checkout) or pending(browser) or pending(refreshed) or pending(adjusted)
   derive ready = billing.loaded and billing.spaceId == spaceId and not pending(billing)
   derive checkoutError = match checkout { case some(r) => r.spaceId == spaceId ? r.error : "", case none => "" }
   derive checkoutUrl = match checkout { case some(r) => r.spaceId == spaceId ? r.url : "", case none => "" }
   derive refreshError = match refreshed { case some(r) => r.spaceId == spaceId ? r.error : "", case none => "" }
-  derive problem = checkoutError != "" ? checkoutError : refreshError
+  derive adjustmentError = match adjusted { case some(r) => r.spaceId == spaceId and monthlyEditor == spaceId ? r.error : "", case none => "" }
+  derive problem = adjustmentError != "" ? adjustmentError : (checkoutError != "" ? checkoutError : refreshError)
+  derive editingMonthly = monthlyEditor == spaceId and billing.monthlyCredits > 0
+  derive activeMonthlyKey = `${billing.monthlyCredits}`
+  derive shownMonthlyKey = monthlyPick != "" and editingMonthly ? monthlyPick : activeMonthlyKey
+  derive chosenMonthlyAmount = match parseNumber(shownMonthlyKey) { case some(n) => n, case none => 0 }
+  derive currentMonthlyOffered = billing.creditAmounts.filter(c => c.key == activeMonthlyKey).length > 0
+  action toggleMonthly
+    monthlyEditor = editingMonthly ? "" : spaceId
+    monthlyPick = ""
+    buy = false
+  action pickMonthly(value: string)
+    monthlyPick = value
+  action saveMonthly
+    if ready and not busy and editingMonthly and chosenMonthlyAmount > 0 and chosenMonthlyAmount != billing.monthlyCredits
+      send adjusted = changeMonthlyCredits(spaceId, billing.monthlyCredits, chosenMonthlyAmount)
+  action afterMonthlyChange
+    if match adjusted { case some(r) => r.spaceId == spaceId, case none => false }
+      monthlyPick = ""
+      if adjustmentError == ""
+        monthlyEditor = ""
   action toggleBuy
     buy = not buy
+    monthlyEditor = ""
     amount = ""
     recurring = false
   action pickAmount(value: string)
@@ -58,21 +82,39 @@ component BillingPane
             if billing.balance != ""
               SettingsRow(label="Balance", first=true)
                 SettingsValue(value=billing.balance, testId="billing-balance")
-            if billing.canBuyCredits
+            if billing.monthlyCredits > 0
+              if editingMonthly
+                SettingsRow(label="Monthly credits", first=(billing.balance == ""))
+                  select value=shownMonthlyKey change=pickMonthly disabled=busy aria-label="Monthly credits"
+                    testId="billing-monthly-amount"
+                    if not currentMonthlyOffered
+                      option billing.monthlyCreditLabel value=activeMonthlyKey
+                    for choice in billing.creditAmounts key=choice.key
+                      option choice.label value=choice.key
+                if chosenMonthlyAmount != billing.monthlyCredits
+                  ActionRow(label=(chosenMonthlyAmount > billing.monthlyCredits ? "Upgrade now" : "Downgrade at renewal"),
+                    destructive=false, busy=busy, first=false, press=saveMonthly, testId="billing-monthly-save")
+                ActionRow(label="Cancel", destructive=false, busy=busy, first=false, press=toggleMonthly,
+                  testId="billing-monthly-edit")
+              else
+                ActionRow(label="Change monthly credits", destructive=false, busy=busy, first=(billing.balance == ""),
+                  press=toggleMonthly, testId="billing-monthly-edit")
+            if billing.canBuyCredits and not editingMonthly
               ActionRow(label=(buy ? "Cancel" : "Buy credits"), destructive=false, busy=busy,
-                first=(billing.balance == ""), press=toggleBuy, testId="billing-buy")
+                first=(billing.balance == "" and billing.monthlyCredits == 0), press=toggleBuy, testId="billing-buy")
               if buy
                 SettingsRow(label="Amount", first=false)
                   select value=amount change=pickAmount disabled=busy aria-label="Amount" testId="billing-amount"
                     option "Choose amount" value=""
                     for choice in billing.creditAmounts key=choice.key
                       option choice.label value=choice.key
-                SettingsRow(label="Frequency", first=false)
-                  select value=(recurring ? "monthly" : "once") change=pickCadence disabled=busy aria-label="Frequency" testId="billing-frequency"
-                    option "One time" value="once"
-                    option "Monthly" value="monthly"
+                if billing.monthlyCredits == 0
+                  SettingsRow(label="Frequency", first=false)
+                    select value=(recurring ? "monthly" : "once") change=pickCadence disabled=busy aria-label="Frequency" testId="billing-frequency"
+                      option "One time" value="once"
+                      option "Monthly" value="monthly"
                 ActionRow(label="Continue to checkout", destructive=false, busy=(busy or amount == ""), first=false,
-                  press=start(recurring ? "monthly" : "once"), testId="billing-checkout")
+                  press=start((recurring and billing.monthlyCredits == 0) ? "monthly" : "once"), testId="billing-checkout")
         SettingsSection(title="")
           if billing.plan != ""
             SettingsRow(label="Plan", first=true)

@@ -756,7 +756,7 @@ export const areas = [
         mobile: ["(settings)/billing", "paywall"],
         exact: ["pane:billing"],
         status: "partial",
-        gap: "Exact offers a first plan during onboarding and shows the current plan and allowances in Billing. Changes to existing plans still go through the billing portal.",
+        gap: "Exact offers a first plan during onboarding and lets owners change monthly credits. Own-key plan changes still go through the billing portal.",
       },
       {
         id: "wallet",

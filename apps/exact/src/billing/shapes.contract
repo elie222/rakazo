@@ -33,6 +33,8 @@ shape BillingSummary
   canSelectCredits: bool
   canStartMonthlyCredits: bool
   creditAmounts: LabeledChoice[]
+  monthlyCredits: number
+  monthlyCreditLabel: string
   requiresPlan: bool
   canChoosePlan: bool
   planAction: string
@@ -47,3 +49,7 @@ shape BillingRefresh
   spaceId: string
   error: string
   requiresPlan: bool
+
+shape MonthlyCreditsChange
+  spaceId: string
+  error: string

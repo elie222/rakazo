@@ -2,6 +2,7 @@ import type { BillingStatus } from "@rakazo/contracts";
 import {
   ByokIntervalSchema,
   ByokTierSchema,
+  HeldCreditAmountSchema,
   MODEL_CREDIT_AMOUNTS,
   ModelCreditAmountSchema,
   paymentOverdue,
@@ -57,9 +58,18 @@ function ownKeyOffers(status: BillingStatus) {
   ];
 }
 
+function editableMonthlyCredits(status: BillingStatus): number {
+  return status.canChangeMonthlyCredits &&
+    status.creditPurchasesEnabled &&
+    subscriptionLive(status.state)
+    ? (status.monthlyAmountCents ?? 0)
+    : 0;
+}
+
 function formatSummary(spaceId: string, status: BillingStatus): Result<"billingOverview"> {
   const date = billingDate(status);
   const ownKeyCents = ownKeySubscriptionCents(status);
+  const monthlyCredits = editableMonthlyCredits(status);
   const price =
     ownKeyCents === null
       ? status.price
@@ -104,6 +114,8 @@ function formatSummary(spaceId: string, status: BillingStatus): Result<"billingO
     canChoosePlan: status.canManage,
     planAction: paymentOverdue(status) ? "manage" : "subscribe",
     ownKeyOffers: ownKeyOffers(status),
+    monthlyCredits,
+    monthlyCreditLabel: monthlyCredits > 0 ? currency(monthlyCredits / 100) : "",
     creditAmounts: MODEL_CREDIT_AMOUNTS.map((cents) => ({
       key: String(cents),
       label: currency(cents / 100),
@@ -130,7 +142,11 @@ const emptyBilling = {
 
 export const billingSources: Pick<
   Sources,
-  "billingOverview" | "startBillingBrowser" | "startOwnKeyPlan" | "refreshBilling"
+  | "billingOverview"
+  | "startBillingBrowser"
+  | "startOwnKeyPlan"
+  | "refreshBilling"
+  | "changeMonthlyCredits"
 > = {
   billingOverview: async ([spaceId], store) =>
     spaceId
@@ -163,6 +179,20 @@ export const billingSources: Pick<
       url = result.url ?? "";
     });
     return { error, url, spaceId };
+  },
+  changeMonthlyCredits: async ([spaceId, shownAmount, nextAmount], store) => {
+    const result = await reply(async () => {
+      await rpc(
+        store,
+        "billing/setMonthlyCredits",
+        {
+          amountCents: ModelCreditAmountSchema.parse(nextAmount),
+          expectedAmountCents: HeldCreditAmountSchema.parse(shownAmount),
+        },
+        { space: spaceId },
+      );
+    });
+    return { ...result, spaceId };
   },
   refreshBilling: async ([spaceId], store) => {
     let requiresPlan = false;
