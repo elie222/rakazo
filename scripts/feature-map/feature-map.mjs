@@ -574,7 +574,7 @@ export const areas = [
         mobile: ["(settings)/voice"],
         exact: ["src/settings/voice.contract", "pane:voice", "route:spaceVoice"],
         status: "partial",
-        gap: "Account and Space provider connections, speech models, voice selection, playback previews and separate transcription settings work. Device settings include local voice, call greetings, call cues, a waiting sound and automatic call language detection. The device voice picker starts with the system language and can show all local voices. Each bot can follow the device voice or use another installed voice. Expo also assigns distinct voices automatically.",
+        gap: "Account and Space provider connections, speech models, voice selection, playback previews and separate transcription settings work. Device settings include local voice, call greetings, call cues, a waiting sound and automatic call language detection. The device voice picker starts with the system language and can show all local voices. Each bot can use a selected voice or be assigned an installed voice automatically.",
       },
     ],
   },

@@ -245,6 +245,11 @@
       "development": "./src/calls/speech-text.ts",
       "default": "./src/calls/speech-text.ts"
     },
+    "./voice-assignment": {
+      "types": "./src/calls/voice-assignment.ts",
+      "development": "./src/calls/voice-assignment.ts",
+      "default": "./src/calls/voice-assignment.ts"
+    },
     "./voice-response": {
       "types": "./src/calls/voice-response.ts",
       "development": "./src/calls/voice-response.ts",
