@@ -350,6 +350,16 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["models/disconnect"],
       ["models/deployment/get"],
       ["models/deployment/update", { provider: null }],
+      ["mcp/defaultClients/get"],
+      [
+        "mcp/defaultClients/save",
+        {
+          issuer: "https://auth.example.test",
+          clientId: "fake-client",
+          servers: ["https://mcp.example.test"],
+        },
+      ],
+      ["mcp/defaultClients/remove", { issuer: "https://auth.example.test/" }],
       ["spaces/list"],
       ["meetingCalendar/status", { botId: "missing-bot" }],
       ["meetingCalendar/upcoming", { botId: "missing-bot" }],
@@ -2883,6 +2893,16 @@ describeWithDatabase("API authorization and resource isolation", () => {
         provider: "openrouter",
         modelId: "anthropic/claude-haiku-5.5",
         apiKey: "fake-key",
+      });
+      await expectForbidden(app, cookie, "mcp/defaultClients/get", {});
+      await expectForbidden(app, cookie, "mcp/defaultClients/save", {
+        issuer: "https://auth.example.test",
+        clientId: "fake-client",
+        clientSecret: "fake-client-secret",
+        servers: ["https://mcp.example.test"],
+      });
+      await expectForbidden(app, cookie, "mcp/defaultClients/remove", {
+        issuer: "https://auth.example.test/",
       });
     }
   });
