@@ -29,7 +29,9 @@ members ThreadPane
   action pagePreviewVisible(rowId: string, visible: bool)
     let rows = pagePreviewInterest.chat == chatKey ? pagePreviewInterest.rows : []
     if visible and not rows.includes(rowId)
-      pagePreviewInterest = PagePreviewInterest(chat=chatKey, rows=rows.concat([rowId]).slice(-16))
+      // The virtual list can recycle a row before its observer reports a leave.
+      let mounted = rows.filter(id => frame(`page-card-surface-${id}`).height > 0)
+      pagePreviewInterest = PagePreviewInterest(chat=chatKey, rows=mounted.concat([rowId]))
     else if not visible and rows.includes(rowId)
       pagePreviewInterest = PagePreviewInterest(chat=chatKey, rows=rows.filter(r => r != rowId))
 
@@ -45,7 +47,7 @@ component PageCard
   action observePage(event: IntersectionObserverEntry)
     visible(row.id, event.isIntersecting)
   view
-    column width="34.5rem" max-width="100%" min-width=0 margin="3px 0" border="1px solid border"
+    column id=`page-card-surface-${row.id}` width="34.5rem" max-width="100%" min-width=0 margin="3px 0" border="1px solid border"
       border-radius="radius.card" overflow="hidden" background-color="card" intersect=observePage intersect-margin="160px 0px"
       button press=openPage(row.artifactId) disabled=preview.gone appearance="none" width="100%" min-width=0
         padding=0 border="none" background-color="transparent" color="foreground" text-align="start"

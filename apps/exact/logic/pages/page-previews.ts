@@ -64,13 +64,23 @@ export const pagePreviewSources: Pick<Sources, "pagePreviewFrames"> = {
     const selectedSpace = store.get(KEPT.space);
     const token = store.get(KEPT.token);
     const reads = new Map<string, Promise<PageDetail>>();
-    function read(pageId: string, version?: number) {
-      const key = JSON.stringify([pageId, version]);
+    function read(pageId: string, version?: number, recheck = false) {
+      const key = JSON.stringify([pageId, version, recheck]);
       const existing = reads.get(key);
       if (existing) return existing;
       const pending = rpc(store, "pages/get", { pageId, version }, { space });
       reads.set(key, pending);
       return pending;
+    }
+
+    async function missingNow(pageId: string) {
+      try {
+        await read(pageId, undefined, true);
+        return false;
+      } catch (error) {
+        rethrowBake(error);
+        return isGone(error);
+      }
     }
 
     const items = await Promise.all(
@@ -89,13 +99,20 @@ export const pagePreviewSources: Pick<Sources, "pagePreviewFrames"> = {
           title: current.title,
           sharing: sharingLabel(current.visibility),
         };
+        let shown = current;
+        if (superseded && current.version !== postedVersion) {
+          try {
+            shown = await read(pageId, postedVersion);
+          } catch (error) {
+            rethrowBake(error);
+            if (isGone(error) && (await missingNow(pageId))) return { ...detail, gone: true };
+            return { ...detail, failed: true };
+          }
+        }
+
+        if (store.get(KEPT.token) !== token || store.get(KEPT.space) !== selectedSpace)
+          return empty;
         try {
-          const shown =
-            superseded && current.version !== postedVersion
-              ? await read(pageId, postedVersion)
-              : current;
-          if (store.get(KEPT.token) !== token || store.get(KEPT.space) !== selectedSpace)
-            return empty;
           const file = await previewFile(store, storage, space, shown, theme);
           return { ...detail, file };
         } catch (error) {
