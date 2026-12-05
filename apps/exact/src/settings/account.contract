@@ -11,6 +11,7 @@ use IconButton from "../ui/buttons.contract"
 use McpClientList from "./mcp-clients.contract"
 use ApiKeyList from "./api-keys.contract"
 use AccountExportRow from "./account-export.contract"
+use LinkAccountSignIn from "./link-account-sign-in.contract"
 
 fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
 
@@ -24,6 +25,7 @@ component AccountPane
     deleted: action
   inject
     accountSessionRevision: number
+    accountLinkRevision: number
   state draft = ""
   state editing = false
   state securityReads = 0
@@ -32,7 +34,7 @@ component AccountPane
   state importEmail = ""
   resource page = exactPage() as shape Page
   resource account = account() as shape Account else empty()
-  resource security = accountSecurity() with securityReads + accountSessionRevision as shape Security else empty()
+  resource security = accountSecurity() with securityReads + accountSessionRevision + accountLinkRevision as shape Security else empty()
   resource passkeys = passkeys() as shape Passkeys else empty()
   resource trusted = trustedSites() as shape TrustedSites else empty()
   resource board = boardOn() as shape BoardOn else empty()
@@ -44,7 +46,8 @@ component AccountPane
   derive name = editing ? draft : known.name
   derive changed = editing and draft.trim() != "" and draft.trim() != known.name
   derive renameError = replyError(renamed)
-  derive canSignInToDelete = security.deleteSignIn and (page.platform == "ios" or page.platform == "macos") and security.deleteWith != "fresh"
+  derive canOpenSignIn = page.platform == "ios" or page.platform == "macos"
+  derive canSignInToDelete = security.deleteSignIn and canOpenSignIn and security.deleteWith != "fresh"
   derive dataError = match dataPage { case some(result) => result.error, case none => "" }
   derive dataUrl = match dataPage { case some(result) => result.url, case none => "" }
   derive dataBusy = pending(dataPage) or pending(importedBackup)
@@ -99,6 +102,8 @@ component AccountPane
           SettingsValue(value=known.email, testId="account-email")
       if renameError != "" and not pending(renamed)
         SettingsError(message=renameError, testId="account-error")
+      if canOpenSignIn and security.ssoLinkName != ""
+        LinkAccountSignIn(provider=security.ssoLinkName, platform=page.platform)
       if security.password
         ChangePassword()
       if passkeys.items.length > 0

@@ -6,10 +6,11 @@ shape VaultIdentityReturn
   item: string
   edit: bool
   proof: string
+  accountLink: bool
   error: string
   webhook: WebhookIdentityDestination
 
-fn noVaultIdentity(): VaultIdentityReturn = VaultIdentityReturn(spaceId="", item="", edit=false, proof="", error="", webhook=emptyWebhookIdentityDestination())
+fn noVaultIdentity(): VaultIdentityReturn = VaultIdentityReturn(spaceId="", item="", edit=false, proof="", accountLink=false, error="", webhook=emptyWebhookIdentityDestination())
 
 members App
   mutation verifiedVault as shape VaultIdentityReturn then afterVaultSignIn
@@ -17,6 +18,7 @@ members App
   state vaultIdentityVisit = -1
   state vaultIdentityCanOpen = false
   state vaultReturnVisit = -1
+  state accountLinkRevision = 0
   derive identityForVaultVisit = top(nav).id == vaultIdentityVisit and top(nav).name != "vaultSignInReturn" ? vaultIdentity : noVaultIdentity()
   task discardVaultIdentity when (vaultIdentity.item != "" or vaultIdentity.webhook.botId != "") and top(nav).id != vaultIdentityVisit key=vaultIdentityVisit
     after(1, consumeVaultIdentity)
@@ -30,6 +32,8 @@ members App
       send verifiedVault = finishVaultSignIn(url)
   action afterVaultSignIn
     let result = match verifiedVault { case some(r) => r, case none => noVaultIdentity() }
+    if result.accountLink and result.error == ""
+      accountLinkRevision = accountLinkRevision + 1
     if result.proof != ""
       sessionEpoch = sessionEpoch + 1
       attempt = attempt + 1
@@ -45,12 +49,12 @@ members App
         if result.error != ""
           notice = result.error
           noticed = noticed + 1
-      else if result.item == ""
+      else if result.accountLink or result.item == ""
         if result.error != ""
           notice = result.error
           noticed = noticed + 1
         if entry.name == "vaultSignInReturn"
-          nav = go(nav, "/")
+          nav = go(nav, result.accountLink ? path("settingsPane", "account") : "/")
       else if entry.name == "vaultSignInReturn"
         let returned = go(nav, result.spaceId == "" ? path("settingsPane", "vault") : path("spaceVault", result.spaceId))
         nav = returned

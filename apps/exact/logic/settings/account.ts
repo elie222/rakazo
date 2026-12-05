@@ -24,6 +24,7 @@ const NO_SECURITY: Result<"accountSecurity"> = {
   password: false,
   deleteWith: "",
   deleteSignIn: false,
+  ssoLinkName: "",
 };
 
 // Servers from before account security had only password accounts.
@@ -98,6 +99,7 @@ export const accountSources: Pick<
         password: security.hasPassword && security.passwordChangeEnabled !== false,
         deleteWith: deleteWith(security),
         deleteSignIn: identityConfirmationMethods(security).signIn,
+        ssoLinkName: security.sso && !security.ssoLinked ? security.sso.name : "",
       };
     } catch (error) {
       rethrowBake(error);
