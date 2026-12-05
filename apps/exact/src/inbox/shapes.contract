@@ -41,6 +41,7 @@ shape IncomingCall
 // account's other Spaces that are not snoozed. `firstBotDue` while a new account's first bot is
 // still to be made.
 shape Inbox
+  photoRevision: string
   requestedSpace: string
   spaceId: string
   spaceName: string
@@ -55,6 +56,10 @@ shape Inbox
   lastChat: string
   firstBotDue: bool
   otherUnread: number
+
+shape PhotoInbox
+  sessionEpoch: number
+  inbox: Inbox
 
 // A run's alert from the server, already filtered by the chat's mute settings. `kind` is
 // "completion", "failure", "help" or "takeover"; `groupId` is "" for a bot's own chat. `seq`

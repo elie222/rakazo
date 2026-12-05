@@ -3,18 +3,31 @@ import {
   isBotAvatarFileUrl,
   isBotAvatarValue,
 } from "@rakazo/contracts";
-import type { Result, Sources, Store } from "../../app.contract.d.ts";
+import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import { KEPT, rethrowBake, serverBase, serverRequest } from "../api/client.ts";
-import { toBase64 } from "../thread/attachments.ts";
+import { keepMadeBytes } from "../thread/attachments.ts";
 
 const MAX_PHOTO_BYTES = Math.floor((BOT_AVATAR_VALUE_MAX_LENGTH * 3) / 4);
-const PHOTO_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+const PHOTO_EXTENSIONS = new Map([
+  ["image/png", "png"],
+  ["image/jpeg", "jpg"],
+  ["image/webp", "webp"],
+  ["image/gif", "gif"],
+]);
 
 type Inbox = Result<"inbox">;
 type Chat = Inbox["chats"][number];
 type BotAvatar = Chat["avatar"];
 
-let photoSession: { base: string; token: string; reads: Map<string, Promise<string>> } | undefined;
+type PhotoSession = {
+  base: string;
+  token: string;
+  cacheKey: string;
+  reads: Map<string, Promise<string>>;
+  unavailable: Set<string>;
+};
+
+let photoSession: PhotoSession | undefined;
 
 export function forgetAvatarPhotos() {
   photoSession = undefined;
@@ -22,47 +35,57 @@ export function forgetAvatarPhotos() {
 
 async function readPhoto(
   store: Store,
+  storage: Storage,
   photo: string,
-  scope: { base: string; token: string },
-): Promise<string> {
+  scope: PhotoSession,
+): Promise<string | undefined> {
   try {
+    const { base, token } = scope;
+    const current = () =>
+      photoSession === scope && base === serverBase(store) && token === store.get(KEPT.token);
     const response = await serverRequest(
       store,
       photo,
       { method: "GET" },
-      { ...scope, space: null, maxResponseBytes: MAX_PHOTO_BYTES },
+      { base, token, space: null, maxResponseBytes: MAX_PHOTO_BYTES },
     );
-    const type = response.headers.get("content-type") ?? "";
-    if (!response.ok || !PHOTO_TYPES.has(type)) return "";
+    if (!current()) return undefined;
+    if (!response.ok) return response.status === 404 || response.status === 410 ? "" : undefined;
+    const extension = PHOTO_EXTENSIONS.get(response.headers.get("content-type") ?? "");
+    if (!extension) return "";
     const bytes = new Uint8Array(await response.arrayBuffer());
-    if (
-      photoSession !== scope ||
-      scope.base !== serverBase(store) ||
-      scope.token !== store.get(KEPT.token)
-    )
-      return "";
-    const src = `data:${type};base64,${toBase64(bytes)}`;
-    return isBotAvatarValue(src) ? src : "";
+    if (!current()) return undefined;
+    if (!bytes.length) return "";
+    const name = `${scope.cacheKey}-${photo.slice(-32)}.${extension}`;
+    const path = await keepMadeBytes(storage, "bot-avatars", name, async () => bytes);
+    return current() ? path || undefined : undefined;
   } catch (error) {
     rethrowBake(error);
-    return "";
+    return undefined;
   }
 }
 
-function avatarPhoto(store: Store, photo: string): Promise<string> {
+function avatarPhoto(store: Store, storage: Storage, photo: string): Promise<string> {
   if (photo.startsWith("data:image/") && isBotAvatarValue(photo)) return Promise.resolve(photo);
   const token = store.get(KEPT.token);
   if (!token || !isBotAvatarFileUrl(photo)) return Promise.resolve("");
   const base = serverBase(store);
   if (photoSession?.base !== base || photoSession.token !== token)
-    photoSession = { base, token, reads: new Map() };
-  const { reads } = photoSession;
+    photoSession = {
+      base,
+      token,
+      cacheKey: crypto.randomUUID(),
+      reads: new Map(),
+      unavailable: new Set(),
+    };
+  const { reads, unavailable } = photoSession;
   const kept = reads.get(photo);
   if (kept) return kept;
-  const loading = readPhoto(store, photo, photoSession).then(
+  const loading = readPhoto(store, storage, photo, photoSession).then(
     (path) => {
-      if (!path) reads.delete(photo);
-      return path;
+      if (path === undefined) reads.delete(photo);
+      else if (path === "") unavailable.add(photo);
+      return path ?? "";
     },
     (error: unknown) => {
       reads.delete(photo);
@@ -74,10 +97,10 @@ function avatarPhoto(store: Store, photo: string): Promise<string> {
 }
 
 export const avatarPhotoSources: Pick<Sources, "avatarPhoto" | "inboxAvatars"> = {
-  avatarPhoto: async ([photo], store) => ({
-    src: await avatarPhoto(store, photo),
+  avatarPhoto: async ([photo], store, storage) => ({
+    src: await avatarPhoto(store, storage, photo),
   }),
-  inboxAvatars: async ([inbox], store) => {
+  inboxAvatars: async ([inbox, sessionEpoch], store, storage) => {
     const paths = new Set(
       [
         ...inbox.bots.map((bot) => bot.color),
@@ -88,10 +111,19 @@ export const avatarPhotoSources: Pick<Sources, "avatarPhoto" | "inboxAvatars"> =
         ...inbox.incomingCalls.map((call) => call.avatar.photo),
       ].filter(isBotAvatarFileUrl),
     );
-    if (!paths.size) return inbox;
+    // A version that reappears after being removed should be read again.
+    const currentSession = photoSession;
+    if (currentSession) {
+      for (const path of currentSession.unavailable) {
+        if (paths.has(path)) continue;
+        currentSession.unavailable.delete(path);
+        currentSession.reads.delete(path);
+      }
+    }
+    if (!paths.size) return { sessionEpoch, inbox };
     const photos = new Map(
       await Promise.all(
-        [...paths].map(async (path) => [path, await avatarPhoto(store, path)] as const),
+        [...paths].map(async (path) => [path, await avatarPhoto(store, storage, path)] as const),
       ),
     );
     const painted = (avatar: BotAvatar): BotAvatar => {
@@ -107,14 +139,20 @@ export const avatarPhotoSources: Pick<Sources, "avatarPhoto" | "inboxAvatars"> =
     );
     const byId = new Map(chats.map((chat) => [chat.id, chat]));
     return {
-      ...inbox,
-      chats,
-      groups: inbox.groups.map((group) => ({
-        ...group,
-        chats: group.chats.map((chat) => byId.get(chat.id) ?? chat),
-      })),
-      bots: inbox.bots.map((bot) => ({ ...bot, photo: photos.get(bot.color) ?? "" })),
-      incomingCalls: inbox.incomingCalls.map((call) => ({ ...call, avatar: painted(call.avatar) })),
+      sessionEpoch,
+      inbox: {
+        ...inbox,
+        chats,
+        groups: inbox.groups.map((group) => ({
+          ...group,
+          chats: group.chats.map((chat) => byId.get(chat.id) ?? chat),
+        })),
+        bots: inbox.bots.map((bot) => ({ ...bot, photo: photos.get(bot.color) ?? "" })),
+        incomingCalls: inbox.incomingCalls.map((call) => ({
+          ...call,
+          avatar: painted(call.avatar),
+        })),
+      },
     };
   },
 };

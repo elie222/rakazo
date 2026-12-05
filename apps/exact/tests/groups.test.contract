@@ -49,6 +49,27 @@ test "a group shows a saved photo from its authenticated avatar URL"
   expect tree has "faces-g1"
   expect tree has "bot-avatar-photo"
 
+test "changing Spaces shows the new roster while its photo is pending" on web
+  hold fetch "https://rakazo.test/api/v1/bot-avatars/s2/w1/cccccccccccccccccccccccccccccccc" method GET
+  answer fetch "https://rakazo.test/api/v1/bot-avatars/s2/w1/cccccccccccccccccccccccccccccccc" with 200 header "content-type" "image/png" "work avatar fixture"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect tree has "chat-b1"
+  tap "spaces"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s2","name":"Work"},"spaces":[{"id":"s2","name":"Work","groups":[],"bots":[{"id":"w1","name":"Planner","preview":"","unread":false,"status":"idle","color":"/api/v1/bot-avatars/s2/w1/cccccccccccccccccccccccccccccccc","pinned":false,"parentBotId":null,"runErrorId":null,"updatedAt":"2026-01-01T09:00:00.000Z"}]},{"id":"s1","name":"Personal","groups":[],"bots":[]}]}}
+  tap "space-s2"
+  clock data
+  clock settle
+  expect tree missing "chat-b1"
+  expect tree has "chat-w1"
+  release fetch "https://rakazo.test/api/v1/bot-avatars/s2/w1/cccccccccccccccccccccccccccccccc" method GET
+  clock data
+  expect tree has "bot-avatar-photo"
+
 test "a new group chat takes the bots picked and opens"
   answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": [{"id": "b1", "name": "Research", "color": "#3EC5A8", "archivedAt": null}, {"id": "b2", "name": "Standup", "color": "#F5A03C", "archivedAt": null}, {"id": "b3", "name": "Digest", "color": "#7A6CF0", "archivedAt": null}, {"id": "b4", "name": "Old", "color": "#7A6CF0", "archivedAt": "2026-01-01T09:00:00.000Z"}]}
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t9", "groupId": "g1", "groupName": "Launch team", "cursor": 1, "olderCursor": null, "run": null, "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}], "messages": [{"id": "m1", "threadId": "t9", "seq": 1, "role": "bot", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Ready."}]}]}}

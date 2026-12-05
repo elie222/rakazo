@@ -2,7 +2,7 @@
 use Page, Viewport, Session, Reply, Time, Chat, BotAvatar from "./src/shapes.contract"
 use WebhookReturnRetry from "./src/vault/vault-identity.contract"
 use SignInOptions, SignInReply, SessionCheck, ProviderStart from "./src/auth/shapes.contract"
-use Inbox, Signals, ArchivedChats, Alert from "./src/inbox/shapes.contract"
+use Inbox, PhotoInbox, Signals, ArchivedChats, Alert from "./src/inbox/shapes.contract"
 use Created from "./src/bots/shapes.contract"
 use TemplateCreated from "./src/templates/shapes.contract"
 use SignIn from "./src/auth/sign-in.contract"
@@ -404,8 +404,9 @@ component App
   state attempt = 0
   resource signals = inboxSignals(session.signedIn, attempt) as shape Signals else empty()
   resource inbox = inbox(session.signedIn) with signals.seq + signals.organizations as shape Inbox else empty()
-  resource avatarInbox = inboxAvatars(inbox, sessionEpoch) as shape Inbox else empty()
-  derive presentedInbox = current(avatarInbox) ? avatarInbox : inbox
+  resource avatarInbox = inboxAvatars(inbox, sessionEpoch) as shape PhotoInbox else empty()
+  derive useAvatarInbox = current(avatarInbox) and avatarInbox.sessionEpoch == sessionEpoch and avatarInbox.inbox.photoRevision == inbox.photoRevision
+  derive presentedInbox = useAvatarInbox ? avatarInbox.inbox : inbox
   resource archivedList = archivedChats(session.signedIn, inbox.spaceId) with signals.seq as shape ArchivedChats else empty()
   mutation spaceChosen as shape Reply refreshes inbox then afterChooseSpace
   mutation groupCreated as shape Created refreshes inbox then afterGroupCreate

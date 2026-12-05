@@ -235,6 +235,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
   inbox: async ([signedIn], store) => {
     if (!signedIn)
       return {
+        photoRevision: "",
         requestedSpace: "",
         spaceId: "",
         spaceName: "",
@@ -250,6 +251,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
         firstBotDue: false,
         otherUnread: 0,
       };
+    const photoRevision = crypto.randomUUID();
     const requestedSpace = store.get(KEPT.space);
     const navigation = await readNavigation(store, requestedSpace);
     const current = navigation.spaces.find((space) => space.id === navigation.current.id);
@@ -282,6 +284,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
     const grouped = chatGroups(listed, sections);
     const other = elsewhere(navigation, Date.now());
     return {
+      photoRevision,
       requestedSpace: requestedSpace ?? "",
       spaceId: navigation.current.id,
       spaceName: navigation.current.name,
