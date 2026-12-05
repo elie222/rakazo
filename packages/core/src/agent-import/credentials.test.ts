@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { looksLikeCredential } from "./credentials.js";
-import { parseAgentImport } from "./index.js";
-import { agentImportSelection, agentImportUncheckedByDefault } from "./selection.js";
+import { agentImportUncheckedByDefault, parseAgentImport } from "./index.js";
 
 // Synthetic values, built from parts so no scanner mistakes this file for a leak.
 const body = (length: number) => "Ab3dE5gH7jK9mN1pQ2rS4tU6vW8xY0zA".repeat(4).slice(0, length);
@@ -30,6 +29,7 @@ describe("credential shapes", () => {
     ["bearer", join("Authorization: Bearer ", body(40))],
     ["lowercase bearer", join("authorization: bearer ", body(40))],
     ["uppercase bearer", join("AUTHORIZATION: BEARER ", body(40))],
+    ["API-key header", `x-api-key: ${body(40)}`],
     // Fixed-prefix shapes need no digit: these tokens can be all letters.
     ["all-letter GitHub", join("gh", "p_", "abcdefghijklmnopqrstuvwxyzABCDEFGHIJ")],
     ["all-letter GitLab", join("gl", "pat-", "abcdefghijKLMNOPQRSTuv")],
@@ -100,14 +100,9 @@ it("leaves imported notes with an opaque API-key header unselected", () => {
   ]);
   if ("error" in result) throw new Error(result.error);
 
-  const unchecked = new Set(agentImportUncheckedByDefault(result));
-  expect(
-    agentImportSelection(result, { unchecked, destinations: {}, modelUsable: false }),
-  ).toMatchObject({
-    instructions: result.instructions.map(({ id }) => id),
-    memory: [],
-  });
-  expect(result.memory.map(({ containsKey }) => containsKey)).toEqual([true]);
+  const [note] = result.memory;
+  expect(note?.containsKey).toBe(true);
+  expect(agentImportUncheckedByDefault(result)).toEqual([note?.id]);
 });
 
 describe("a key only in a title", () => {
