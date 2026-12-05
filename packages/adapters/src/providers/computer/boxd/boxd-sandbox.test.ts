@@ -559,5 +559,29 @@ describe("boxd computers", () => {
       gate.resolve();
       await expect(second).resolves.toBeUndefined();
     });
+
+    it("cancels a shared preparation when the machine is stopped, so it cannot wake it", async () => {
+      const boxd = new FakeBoxd();
+      const reached = deferred<void>();
+      const gate = deferred<void>();
+      const client = boxd.client();
+      const baseCreate = client.machines.proxies.create;
+      client.machines.proxies.create = async (id, name, port, options) => {
+        reached.resolve();
+        await gate.promise;
+        return baseCreate(id, name, port, options);
+      };
+      boxd.snapshots.set(BOXD_COMPUTER_SNAPSHOT, "ready");
+      const provider = new BoxdSandboxProvider({}, client);
+      const computer = await provider.provision({ botId: "bot", homePath: "/unused" }, ctx);
+
+      const preparing = provider.prepare(computer, ctx);
+      await reached.promise;
+      await provider.stop(computer);
+      gate.resolve();
+
+      await expect(preparing).rejects.toThrow();
+      expect(boxd.machine(computer.providerRef).status).toBe("suspended");
+    });
   });
 });
