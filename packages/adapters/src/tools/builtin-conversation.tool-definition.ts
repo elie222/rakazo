@@ -10,6 +10,7 @@ import {
   ProductsInputSchema,
   SecretAskPurpose,
   SecretHttpRequest,
+  SHARED_MEMORY_INDEX_MAX_BYTES,
 } from "@rakazo/contracts";
 import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import { z } from "zod";
@@ -54,7 +55,9 @@ export const RememberInputSchema = z.object({
   path: z
     .string()
     .optional()
-    .describe(`Another existing memory document to edit. Defaults to ${MEMORY_INDEX_PATH}.`),
+    .describe(
+      `Another existing memory document to edit. Defaults to ${MEMORY_INDEX_PATH}. In shared memory, a new projects/<name>.md, such as projects/website-redesign.md, starts a page for one project's details.`,
+    ),
   shared: z
     .boolean()
     .optional()
@@ -362,7 +365,7 @@ export const conversationTools: ConnectorTool[] = [
     name: "remember",
     // Read lazily: the limit comes from process.env, which may be filled after import.
     get description() {
-      return `Edit your memory; replace needs old_text and the new content. Each entry is one lasting fact in a short plain sentence, not an instruction to yourself. Record a decision as it now stands, not a dated log of who approved what when; when memory holds such a log, replace all of it with the current state; keep long approved text in a file and its path here. Open loops such as waiting for a reply, task progress, one-off details and promises do not belong; the lasting result of finished work, such as where it was saved, does. Operations apply all or none, and the ${botMemoryMaxBytes() / 1024} KB limit counts only the result, so one call can make room and add: remove what ended or is outdated, merge duplicates, rewrite dated histories as how things now stand, or move detail to a file, rather than abbreviating.`;
+      return `Edit your memory; replace needs old_text and the new content. Each entry is one lasting fact in a short plain sentence, not an instruction to yourself. Record a decision as it now stands, not a dated log of who approved what when; when memory holds such a log, replace all of it with the current state; keep long approved text in a file and its path here. Open loops such as waiting for a reply, task progress, one-off details and promises do not belong; the lasting result of finished work, such as where it was saved, does. Operations apply all or none, and the ${botMemoryMaxBytes() / 1024} KB limit (${SHARED_MEMORY_INDEX_MAX_BYTES / 1024} KB for shared MEMORY.md) counts only the result, so one call can make room and add: remove what ended or is outdated, merge duplicates, rewrite dated histories as how things now stand, or move detail to a file, rather than abbreviating.`;
     },
     inputSchema: z.toJSONSchema(RememberInputSchema, { io: "input" }),
   },
