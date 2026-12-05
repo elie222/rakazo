@@ -469,6 +469,7 @@ struct RakazoSession {
     request.setValue("text/event-stream", forHTTPHeaderField: "accept")
     let config = URLSessionConfiguration.ephemeral
     config.timeoutIntervalForResource = timeout
+    RakazoTailscaleRouting.apply(to: config)
     let stream = URLSession(configuration: config, delegate: RejectRedirects(), delegateQueue: nil)
     defer { stream.invalidateAndCancel() }
     do {
