@@ -16,6 +16,7 @@ import type { Actor, SettingsScope } from "@rakazo/contracts";
 import { isDeletableMemoryDocument } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { accountPreferencesChangesScope, IsolationError } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import {
   disconnectMemoryProvider,
   persistMemoryProviderConfig,
@@ -130,30 +131,35 @@ export function memoryRoutes(ctx: RouterContext) {
         let responseRevision = updated.revision;
         const memoryEntries = resolveMemoryEntryStore(deps);
         if (memoryEntries) {
-          const refreshed = await deps.prisma.memoryDocument.findFirst({
-            where: { id: updated.id, spaceId: context.actor.spaceId },
-            select: { updatedAt: true },
-          });
-          updatedAt = refreshed?.updatedAt ?? updatedAt;
-          await memoryEntries.syncDocumentToEntries({
-            id: updated.id,
-            spaceId: doc.spaceId,
-            userId: doc.userId,
-            botId: doc.botId,
-            scope: doc.scope,
-            path: updated.path,
-            content: updated.content,
-            updatedAt,
-          });
-          const live = await deps.prisma.memoryDocument.findFirst({
-            where: { id: updated.id, spaceId: context.actor.spaceId },
-            select: { content: true, revision: true, updatedAt: true },
-          });
-          if (live && live.revision >= updated.revision) {
-            responseContent = live.content;
-            responseRevision = live.revision;
-            updatedAt = live.updatedAt;
-          }
+          await bestEffort(
+            "sync memory document entries",
+            (async () => {
+              const refreshed = await deps.prisma.memoryDocument.findFirst({
+                where: { id: updated.id, spaceId: context.actor.spaceId },
+                select: { updatedAt: true },
+              });
+              updatedAt = refreshed?.updatedAt ?? updatedAt;
+              await memoryEntries.syncDocumentToEntries({
+                id: updated.id,
+                spaceId: doc.spaceId,
+                userId: doc.userId,
+                botId: doc.botId,
+                scope: doc.scope,
+                path: updated.path,
+                content: updated.content,
+                updatedAt,
+              });
+              const live = await deps.prisma.memoryDocument.findFirst({
+                where: { id: updated.id, spaceId: context.actor.spaceId },
+                select: { content: true, revision: true, updatedAt: true },
+              });
+              if (live && live.revision >= updated.revision) {
+                responseContent = live.content;
+                responseRevision = live.revision;
+                updatedAt = live.updatedAt;
+              }
+            })(),
+          );
         }
         return {
           id: updated.id,

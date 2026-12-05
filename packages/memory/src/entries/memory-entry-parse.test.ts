@@ -253,4 +253,38 @@ describe("parseMemoryDocument & renderMemoryDocument", () => {
       ],
     );
   });
+
+  it("escapes and round-trips entries that start with # headings", () => {
+    const entries = [
+      {
+        topic: "General",
+        content: "# of seats is 12.",
+        savedDate: "2026-06-01",
+        expiresAt: null,
+        endsWhen: null,
+      },
+      {
+        topic: "Planning",
+        content: "## Q3 goals stay private.",
+        savedDate: "2026-06-01",
+        expiresAt: null,
+        endsWhen: null,
+      },
+    ];
+    const rendered = renderMemoryDocument(entries, {
+      path: MEMORY_INDEX_PATH,
+      heading: "# Assistant",
+    });
+    expect(rendered).toContain("\\# of seats is 12.");
+    expect(rendered).toContain("\\## Q3 goals stay private.");
+
+    const reparsed = parseMemoryDocument(rendered);
+    expect(reparsed.heading).toBe("# Assistant");
+    expect(
+      reparsed.entries.map((entry) => ({ topic: entry.topic, content: entry.content })),
+    ).toEqual([
+      { topic: "General", content: "# of seats is 12." },
+      { topic: "Planning", content: "## Q3 goals stay private." },
+    ]);
+  });
 });

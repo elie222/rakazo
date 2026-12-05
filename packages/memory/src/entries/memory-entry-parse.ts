@@ -4,6 +4,7 @@ const HEADING_H1 = /^#\s+(.+)$/;
 const HEADING_H2 = /^##\s+(.+)$/;
 const HEADING_SUB = /^#{3,6}\s+(.+)$/;
 const ANY_HEADING = /^#{1,6}\s+/;
+const ESCAPED_HEADING_PREFIX = /^\\(?=#{1,6}\s)/;
 
 export const DEFAULT_MEMORY_TOPIC = "General";
 
@@ -175,6 +176,7 @@ export function parseEntryLine(rawLine: string): ParsedEntryLine | null {
     }
   }
 
+  content = content.replace(ESCAPED_HEADING_PREFIX, "");
   if (!content) return null;
   return { content, savedDate, expiresAt, endsWhen };
 }
@@ -249,7 +251,8 @@ export function formatEntryLine(entry: {
   expiresAt: string | null;
   endsWhen: string | null;
 }): string {
-  const text = entry.content.trim();
+  const rawText = entry.content.trim();
+  const text = ANY_HEADING.test(rawText) ? `\\${rawText}` : rawText;
   const endPart = entry.expiresAt
     ? `ends ${entry.expiresAt}`
     : entry.endsWhen

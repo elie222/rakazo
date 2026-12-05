@@ -94,7 +94,11 @@ export class MarkdownMemoryStore implements MemoryStore {
           const doc = existing
             ? await tx.memoryDocument.update({
                 where: { id: existing.id },
-                data: { content: request.content, revision: existing.revision + 1 },
+                data: {
+                  content: request.content,
+                  revision: existing.revision + 1,
+                  entriesSyncedAt: null,
+                },
               })
             : await tx.memoryDocument.create({
                 data: {

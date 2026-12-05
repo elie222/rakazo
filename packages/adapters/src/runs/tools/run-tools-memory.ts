@@ -15,15 +15,15 @@ import { latestEndedDate, stampMemoryEntry, userMemoryDate } from "../../memory/
 import { reportRecallFailure } from "../../memory/memory-failures.js";
 import { editMemory } from "../../memory/memory-tools.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
-import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
+import {
+  REMEMBER_ALREADY_SAVED_NOTE,
+  RememberInputSchema,
+} from "../../tools/builtin-conversation.tool-definition.js";
 import { SearchMemoryInputSchema } from "../../tools/builtin-memory.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
 import { argsError } from "../turn/tool-args.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
-
-const ALREADY_SAVED_NOTE =
-  "Memory already had these entries, so they were not added again. Keep the existing entries.";
 
 /** Cross-chat history requires a surviving direct human request in this app thread. */
 export function historyMyChatsAllowed(
@@ -247,7 +247,7 @@ export const memoryTools: ToolHandlers = {
         result.alreadySaved && result.alreadySaved.length > 0
           ? {
               alreadySaved: result.alreadySaved,
-              note: ALREADY_SAVED_NOTE,
+              note: REMEMBER_ALREADY_SAVED_NOTE,
             }
           : undefined;
       return call.finish({
@@ -288,7 +288,7 @@ export const memoryTools: ToolHandlers = {
         ? {
             ok: true,
             alreadySaved,
-            note: ALREADY_SAVED_NOTE,
+            note: REMEMBER_ALREADY_SAVED_NOTE,
           }
         : { ok: true };
       if (content === (existing?.content ?? "")) return call.finish(result);

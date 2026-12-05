@@ -1559,6 +1559,60 @@ describe("memory documents", () => {
       updatedAt: t2.toISOString(),
     });
   });
+
+  it("still returns committed memory/update revision when eager entry sync fails transiently", async () => {
+    const actor = {
+      spaceId: "space-1",
+      userId: "user-1",
+      email: "user@rakazo.test",
+      isDeploymentOwner: true,
+    } satisfies Actor;
+    const deps = {
+      prisma: {
+        memoryDocument: {
+          findFirst: vi.fn().mockResolvedValue({
+            id: "doc-1",
+            spaceId: "space-1",
+            userId: "user-1",
+            botId: "bot-1",
+            scope: "bot",
+            path: "USER.md",
+            content: "Old content",
+            revision: 1,
+            updatedAt: new Date("2026-06-01T12:00:00Z"),
+          }),
+        },
+        memoryEntry: {
+          findMany: vi.fn().mockResolvedValue([]),
+        },
+      },
+      memory: {
+        commit: vi.fn(async () => ({
+          id: "doc-1",
+          path: "USER.md",
+          content: "Committed edit",
+          revision: 2,
+        })),
+      },
+      memoryEntries: {
+        syncDocumentToEntries: vi.fn().mockRejectedValue(new Error("transient db error")),
+      },
+      env: { webOrigin: "https://example.test" },
+    } as unknown as RouterDeps;
+    const client = createRouterClient(createRouter(deps), { context: { actor } as never });
+
+    const res = await client.memory.update({
+      documentId: "doc-1",
+      content: "Committed edit",
+      expectedRevision: 1,
+    });
+    expect(res).toMatchObject({
+      id: "doc-1",
+      path: "USER.md",
+      content: "Committed edit",
+      revision: 2,
+    });
+  });
 });
 
 describe("a paused Space", () => {

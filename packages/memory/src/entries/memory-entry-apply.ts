@@ -33,8 +33,7 @@ import type {
 } from "./types.js";
 
 function normalizeSeenSet(seen?: ReadonlySet<string> | readonly string[]): Set<string> {
-  if (!seen) return new Set();
-  return seen instanceof Set ? new Set(seen) : new Set(seen);
+  return seen ? new Set(seen) : new Set();
 }
 
 function isClearUntilValue(raw: string): boolean {

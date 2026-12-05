@@ -1570,4 +1570,58 @@ describe("MemoryEntryStore.applyOperations, security locks & projections", () =>
       }),
     );
   });
+
+  it("syncDocumentToEntries reconciles same-millisecond edits when entriesSyncedAt was reset to null", async () => {
+    const db = createFakeMemoryDb();
+    const store = new MemoryEntryStore(db.prisma);
+    const sameMs = new Date("2026-12-05T10:00:00.000Z");
+
+    const doc = await db.prisma.memoryDocument.create({
+      data: {
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        scope: "bot",
+        path: MEMORY_INDEX_PATH,
+        content: "# Assistant\n\nOld rule.\n",
+        revision: 1,
+        entriesSyncedAt: sameMs,
+        updatedAt: sameMs,
+      },
+    });
+    await db.prisma.memoryEntry.create({
+      data: {
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        scope: "bot",
+        documentPath: MEMORY_INDEX_PATH,
+        shortId: "b1",
+        content: "Old rule.",
+      },
+    });
+
+    await db.prisma.memoryDocument.update({
+      where: { id: doc.id },
+      data: {
+        content: "# Assistant\n\nNew rapid edit.\n",
+        revision: 2,
+        entriesSyncedAt: null,
+        updatedAt: sameMs,
+      },
+    });
+
+    await store.syncDocumentToEntries({
+      id: doc.id,
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      scope: "bot",
+      path: MEMORY_INDEX_PATH,
+      content: "# Assistant\n\nNew rapid edit.\n",
+      updatedAt: sameMs,
+    });
+
+    expect(db.entries.map((entry) => entry.content)).toEqual(["New rapid edit."]);
+  });
 });

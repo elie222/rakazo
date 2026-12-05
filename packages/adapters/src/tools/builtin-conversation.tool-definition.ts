@@ -21,6 +21,8 @@ const memoryEntryUntil = z
   .string()
   .optional()
   .describe('End date (YYYY-MM-DD) or end event; pass "none" on replace to clear.');
+export const REMEMBER_ALREADY_SAVED_NOTE =
+  "Memory already had these entries, so they were not added again. Keep the existing entries.";
 const memoryEntryId = z
   .string()
   .trim()
