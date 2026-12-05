@@ -50,9 +50,9 @@ import {
   RuntimeTooOldError,
   resolveContainerRuntime,
 } from "./mac-runtime.js";
-
 import type { ServiceSpec, SpawnProcess } from "./native-stack-processes.js";
 import { Service, spawnProcess } from "./native-stack-processes.js";
+import { waitForStackReady } from "./stack-readiness.js";
 
 /** Phases between `up-start` and a stop or failure, while the stack runs or restarts. */
 const ACTIVE_PHASES = new Set<DesktopLocalStackPhase>(["starting", "waiting-healthy", "ready"]);
@@ -573,46 +573,45 @@ export class NativeStackController extends StackLifecycle {
     for (const service of [api, worker, web]) service.start();
 
     this.push({ type: "wait-start" });
-    const sleep = this.deps.sleep ?? defaultSleep;
-    const deadline = Date.now() + (this.deps.healthTimeoutMs ?? STACK_HEALTH_TIMEOUT_MS);
-    const crashed = () => this.services.find((service) => !service.alive);
-    let apiHealthy = false;
-    const runtimeRoot = await this.runtimeRoot(runtime.cli);
-    while (!signal.aborted) {
-      const down = crashed();
+    const failIfCrashed = () => {
+      const down = this.services.find((service) => !service.alive);
       if (down)
         throw new StartFailure(servicesFailed(), [...down.tail, `${down.spec.name} exited`]);
-      apiHealthy ||= await this.deps
-        .fetch(`http://127.0.0.1:${ports.api}/health`, { signal })
-        .then((response) => response.ok)
-        .catch(() => false);
-      if (
-        apiHealthy &&
-        (await this.deps.probe(this.currentWebUrl, signal, stackToken)) === this.deps.imageTag
-      ) {
-        // A service that exits while the probe resolves is not restarted, so fail, not report ready.
-        const down = crashed();
-        if (down)
-          throw new StartFailure(servicesFailed(), [...down.tail, `${down.spec.name} exited`]);
-        this.push({ type: "ready" });
-        // A prefetch in flight keeps its partial files; the next start prunes instead.
-        if (this.prefetch === null) {
-          this.pruning = pruneRuntimes(this.dir("runtime"), [
-            `container-${CONTAINER_RUNTIME_VERSION}`,
-            path.basename(path.dirname(server.dir)),
-            ...(this.nextVersion === null ? [] : [`server-${this.nextVersion}`]),
-            ...runtimeRoot,
-          ]).catch(() => undefined);
-          await this.pruning;
-        }
-        this.startPrefetch();
-        this.pullComputerImage(runtime.cli, computerImage);
-        return;
+    };
+    const stackReady = await waitForStackReady({
+      timeoutMs: this.deps.healthTimeoutMs ?? STACK_HEALTH_TIMEOUT_MS,
+      intervalMs: HEALTH_POLL_INTERVAL_MS,
+      signal,
+      sleep: this.deps.sleep ?? defaultSleep,
+      webUrl: this.currentWebUrl,
+      imageTag: this.deps.imageTag,
+      stackToken,
+      probe: this.deps.probe,
+      apiHealth: { url: `http://127.0.0.1:${ports.api}/health`, fetch: this.deps.fetch },
+      beforeAttempt: failIfCrashed,
+    });
+    if (stackReady) {
+      const runtimeRoot = await this.runtimeRoot(runtime.cli);
+      if (signal.aborted) throw new Error("aborted");
+      // A service that exits while the probe resolves is not restarted, so fail, not report ready.
+      failIfCrashed();
+      this.push({ type: "ready" });
+      // A prefetch in flight keeps its partial files; the next start prunes instead.
+      if (this.prefetch === null) {
+        this.pruning = pruneRuntimes(this.dir("runtime"), [
+          `container-${CONTAINER_RUNTIME_VERSION}`,
+          path.basename(path.dirname(server.dir)),
+          ...(this.nextVersion === null ? [] : [`server-${this.nextVersion}`]),
+          ...runtimeRoot,
+        ]).catch(() => undefined);
+        await this.pruning;
       }
-      if (Date.now() >= deadline) break;
-      await sleep(HEALTH_POLL_INTERVAL_MS, signal);
+      this.startPrefetch();
+      this.pullComputerImage(runtime.cli, computerImage);
+      return;
     }
     if (signal.aborted) throw new Error("aborted");
+    failIfCrashed();
     throw new StartFailure(
       t("The stack started but the web app did not answer. Retry, and check the output below."),
       [...api.tail, ...web.tail].slice(-STACK_OUTPUT_LINES),

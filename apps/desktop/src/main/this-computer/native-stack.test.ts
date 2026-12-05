@@ -781,6 +781,119 @@ describe("NativeStackController", () => {
     await expect(controller.stop()).resolves.toMatchObject({ phase: "idle" });
   });
 
+  it("fails the start and stops services when the API health request hangs past the deadline", async () => {
+    let healthSignal: AbortSignal | undefined;
+    let probeCalls = 0;
+    const { deps, children, runtime } = harness({
+      healthTimeoutMs: 25,
+      fetch: (_url, init) => {
+        healthSignal = init.signal;
+        return new Promise<Response>((_resolve, reject) => {
+          init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
+        });
+      },
+      probe: async () => {
+        probeCalls += 1;
+        return "v1.0.0";
+      },
+    });
+    const controller = new NativeStackController(deps);
+    const state = await controller.start();
+    expect(healthSignal?.aborted).toBe(true);
+    expect(probeCalls).toBe(0);
+    expect(state).toMatchObject({
+      phase: "failed",
+      message:
+        "The stack started but the web app did not answer. Retry, and check the output below.",
+    });
+    expect(controller.hasProcesses()).toBe(false);
+    expect(runtime.database?.running).toBe(false);
+    expect(children.length).toBeGreaterThan(0);
+    expect(children.every((child) => child.signals.length > 0)).toBe(true);
+  });
+
+  it("fails the start and stops services when the web probe hangs past the deadline", async () => {
+    let probeSignal: AbortSignal | undefined;
+    const { deps, children, runtime } = harness({
+      healthTimeoutMs: 25,
+      probe: (_url, signal) => {
+        probeSignal = signal;
+        return new Promise<string | null>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
+      },
+    });
+    const controller = new NativeStackController(deps);
+    const state = await controller.start();
+    expect(probeSignal?.aborted).toBe(true);
+    expect(state).toMatchObject({
+      phase: "failed",
+      message:
+        "The stack started but the web app did not answer. Retry, and check the output below.",
+    });
+    expect(controller.hasProcesses()).toBe(false);
+    expect(runtime.database?.running).toBe(false);
+    expect(children.length).toBeGreaterThan(0);
+    expect(children.every((child) => child.signals.length > 0)).toBe(true);
+  });
+
+  it("reports an interrupted start when aborted while waiting on a hung health request", async () => {
+    const waiting = deferred();
+    let healthSignal: AbortSignal | undefined;
+    const { deps, runtime } = harness({
+      healthTimeoutMs: 60_000,
+      fetch: (_url, init) => {
+        healthSignal = init.signal;
+        waiting.resolve();
+        return new Promise<Response>((_resolve, reject) => {
+          init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
+        });
+      },
+    });
+    const controller = new NativeStackController(deps);
+    const pending = controller.start();
+    await waiting.promise;
+    controller.abort();
+    const state = await pending;
+    expect(healthSignal?.aborted).toBe(true);
+    expect(state).toMatchObject({
+      phase: "failed",
+      message: "The start was interrupted. Retry to continue.",
+    });
+    expect(controller.hasProcesses()).toBe(false);
+    expect(runtime.database?.running).toBe(false);
+  });
+
+  it("bounds the retry sleep by the remaining readiness deadline", async () => {
+    const sleeps: { ms: number; signal: AbortSignal }[] = [];
+    const { deps, children } = harness({
+      healthTimeoutMs: 100,
+      fetch: async () => new Response("", { status: 503 }),
+    });
+    const controller = new NativeStackController({
+      ...deps,
+      sleep: (ms, signal) => {
+        if (children.some((child) => child.signals.length > 0)) return Promise.resolve();
+        sleeps.push({ ms, signal });
+        return new Promise<void>((resolve) => {
+          if (signal.aborted) return resolve();
+          signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+      },
+    });
+    const state = await controller.start();
+    expect(state).toMatchObject({
+      phase: "failed",
+      message:
+        "The stack started but the web app did not answer. Retry, and check the output below.",
+    });
+    expect(sleeps).toHaveLength(1);
+    expect(sleeps[0]!.ms).toBeGreaterThan(0);
+    expect(sleeps[0]!.ms).toBeLessThanOrEqual(100);
+    expect(sleeps[0]!.signal.aborted).toBe(true);
+    expect(controller.hasProcesses()).toBe(false);
+  });
+
   it("reports a failed or tampered download without starting anything", async () => {
     const { deps, children } = harness();
     const controller = new NativeStackController({
