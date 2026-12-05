@@ -74,26 +74,39 @@ function collectCalls(calls, deltas) {
     if (!delta || typeof delta !== "object") continue;
     const index = delta.index ?? offset;
     if (!Number.isInteger(index) || index < 0 || index > 7) continue;
-    const call = calls.get(index) ?? { id: "", name: "", arguments: "" };
-    if (typeof delta.id === "string") call.id = delta.id.slice(0, 256);
-    if (typeof delta.function?.name === "string") call.name += delta.function.name;
-    if (typeof delta.function?.arguments === "string") call.arguments += delta.function.arguments;
-    if (call.name.length > 32 || call.arguments.length > 8_000) continue;
-    calls.set(index, call);
+    const previous = calls.get(index);
+    if (previous === null) continue;
+    const id = typeof delta.id === "string" ? delta.id.slice(0, 256) : (previous?.id ?? "");
+    const name =
+      (previous?.name ?? "") +
+      (typeof delta.function?.name === "string" ? delta.function.name : "");
+    const args =
+      (previous?.arguments ?? "") +
+      (typeof delta.function?.arguments === "string" ? delta.function.arguments : "");
+    calls.set(
+      index,
+      name.length > 32 || args.length > 8_000 ? null : { id, name, arguments: args },
+    );
   }
 }
 
 function requestedTask(calls) {
-  for (const call of calls.values()) {
-    if (!call.id || call.name !== "ask_bot") continue;
+  let id;
+  const parts = new Set();
+  for (const [, call] of [...calls].sort(([a], [b]) => a - b)) {
+    if (!call?.id || call.name !== "ask_bot") continue;
     try {
       const text = JSON.parse(call.arguments)?.text;
-      if (typeof text === "string" && text.trim())
-        return { id: call.id, text: text.trim().slice(0, 4_000) };
+      if (typeof text === "string" && text.trim()) {
+        id ??= call.id;
+        parts.add(text.trim());
+      }
     } catch {
       // Incomplete tool arguments cannot start a bot run.
     }
   }
+  // The broker treats newer requests as corrections. Give it one turn with all the work.
+  if (id) return { id, text: [...parts].join("\n").slice(0, 4_000) };
 }
 
 async function* speechPhrases(chunks) {
@@ -242,17 +255,19 @@ export function connectSiliconFlowLive(
       "千问回复",
     );
     const answer = { role: "assistant", content: "" };
+    const startMs = performance.now();
     const calls = new Map();
     const onCalls = delegate ? (deltas) => collectCalls(calls, deltas) : undefined;
     for await (const phrase of speechPhrases(chatText(chat.body, signal, onCalls))) {
       await say(phrase, signal, () => {
         if (!answer.content) remember(answer);
         answer.content += answer.content ? ` ${phrase}` : phrase;
-        handlers.transcript({ speaker: "assistant", text: `${phrase} ` });
+        handlers.transcript({ speaker: "assistant", text: `${phrase} `, startMs });
       });
     }
     signal.throwIfAborted();
-    if (answer.content) handlers.transcript({ speaker: "assistant", text: "", final: true });
+    if (answer.content)
+      handlers.transcript({ speaker: "assistant", text: "", startMs, final: true });
     const task = delegate ? requestedTask(calls) : undefined;
     if (task) {
       pendingResult = undefined;

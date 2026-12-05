@@ -200,6 +200,7 @@ export function createLiveVoiceBot({
         } else if (
           !turn.active &&
           runId === turn.receipt.runId &&
+          // If a run became busy after the snapshot, the send returns its ID but omits this entry.
           message.runIds?.includes(runId)
         ) {
           mayReadReply = true;

@@ -225,6 +225,29 @@ test("a group-channel claim on a busy run cannot release its reply to the privat
   assert.equal(await bridge.run({ text: "private follow-up" }), "这次回复会留在 Rakazo 聊天里。");
 });
 
+test("keeps the reply in chat when a send finds a busy run after an idle snapshot", async () => {
+  let callId;
+  const { bridge } = stub({
+    send(input) {
+      callId = input.clientNonce.split(":")[1];
+      return Response.json({ json: { runId: "r1", runIds: ["r1"], taskId: "t1", seq: 2 } });
+    },
+    subscribe: () =>
+      events(
+        event(4, "thread.message.created", {
+          role: "user",
+          messageId: "voice-message",
+          seq: 2,
+          callId,
+          author: { id: "u1" },
+        }),
+        reply("reply to the earlier turn"),
+        event(6, "run.completed", {}),
+      ),
+  });
+  assert.equal(await bridge.run({ text: "new request" }), "这次回复会留在 Rakazo 聊天里。");
+});
+
 test("a later chat correction from the same caller keeps the shared run reply in chat", async () => {
   let callId;
   const { bridge } = stub({

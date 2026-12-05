@@ -33,6 +33,13 @@ function chatResponse(text) {
   return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
 }
 
+function toolCallResponse(deltas) {
+  const frames = deltas.map(
+    (delta) => `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [delta] } }] })}`,
+  );
+  return new Response([...frames, "data: [DONE]", ""].join("\n\n"));
+}
+
 function audioResponse(...chunks) {
   return new Response(
     new ReadableStream({
@@ -364,10 +371,7 @@ test("delegates a streamed tool call and voices the actual result in the same co
             { index: 0, id: "task-7", function: { name: "ask_bot", arguments: '{"text":"查' } },
             { index: 0, function: { arguments: '周四的日历"}' } },
           ];
-          const frames = deltas.map(
-            (delta) => `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [delta] } }] })}`,
-          );
-          return new Response([...frames, "data: [DONE]", ""].join("\n\n"));
+          return toolCallResponse(deltas);
         }
         case "/v1/audio/speech":
           spoken.push(JSON.parse(options.body).input);
@@ -395,6 +399,85 @@ test("delegates a streamed tool call and voices the actual result in the same co
     content: "周四14:00，例会",
   });
   assert.deepEqual(spoken, ["周四下午两点有会。"]);
+});
+
+test("delegates all parallel tool calls as one bot request", async (t) => {
+  const { events, session, recognition } = streamingFixture(
+    async () =>
+      toolCallResponse([
+        {
+          index: 1,
+          id: "second",
+          function: { name: "ask_bot", arguments: '{"text":"查明天的天气"}' },
+        },
+        {
+          index: 0,
+          id: "first",
+          function: { name: "ask_bot", arguments: '{"text":"查今天的日历"}' },
+        },
+      ]),
+    { botTasks: true },
+  );
+  t.after(() => session.close());
+  const task = once(events, "task");
+  recognition.ready();
+  recognition.speechStarted("turn");
+  recognition.transcript("turn", "帮我查今天的日历和明天的天气。");
+  assert.deepEqual(await task, [{ id: "first", text: "查今天的日历\n查明天的天气" }]);
+});
+
+test("discards an oversized tool call and ignores more deltas for its index", async (t) => {
+  const { events, session, recognition } = streamingFixture(
+    async () =>
+      toolCallResponse([
+        { index: 0, id: "oversized", function: { name: "ask_bot", arguments: "a".repeat(8_001) } },
+        {
+          index: 0,
+          id: "same-index",
+          function: { name: "ask_bot", arguments: '{"text":"不应执行"}' },
+        },
+        {
+          index: 1,
+          id: "second",
+          function: { name: "ask_bot", arguments: '{"text":"查今天的日历"}' },
+        },
+      ]),
+    { botTasks: true },
+  );
+  t.after(() => session.close());
+  const task = once(events, "task");
+  recognition.ready();
+  recognition.speechStarted("turn");
+  recognition.transcript("turn", "帮我查今天的日历。");
+  assert.deepEqual(await task, [{ id: "second", text: "查今天的日历" }]);
+});
+
+test("keeps all spoken phrases in one caption group", async (t) => {
+  const { events, session, recognition } = streamingFixture(async (url) => {
+    switch (new URL(url).pathname) {
+      case "/v1/chat/completions":
+        return chatResponse("第一句话。第二句话。");
+      case "/v1/audio/speech":
+        return audioResponse([1, 2]);
+      default:
+        throw new Error("Unexpected endpoint");
+    }
+  });
+  t.after(() => session.close());
+  const times = [];
+  events.on("transcript", (caption) => {
+    if (caption.speaker !== "assistant") return;
+    times.push(caption.startMs);
+    if (caption.final) events.emit("answered");
+  });
+  const answered = once(events, "answered");
+  recognition.ready();
+  recognition.speechStarted("turn");
+  recognition.transcript("turn", "你好");
+  await answered;
+  assert.equal(times.length, 3);
+  assert.ok(Number.isFinite(times[0]));
+  assert.deepEqual(times, Array(3).fill(times[0]));
 });
 
 test("keeps pre-roll, streams Qwen text and emits only complete PCM samples", {
