@@ -600,8 +600,7 @@ export const areas = [
         web: ["overlay:skills"],
         mobile: ["(settings)/skills", "(settings)/skill"],
         exact: ["pane:skills"],
-        status: "partial",
-        gap: "No plugin skill packs: browsing, installing one or from a GitHub address.",
+        status: "done",
       },
       {
         id: "bot-templates",

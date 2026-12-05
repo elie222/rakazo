@@ -4,7 +4,7 @@ import type {
   PluginMarketplaceEntry,
   PluginPart,
 } from "@rakazo/contracts";
-import { PluginPartSchema } from "@rakazo/contracts";
+import { PluginPartSchema, PluginPreviewSchema } from "@rakazo/contracts";
 import { catalogItemKey } from "./connection-catalog.js";
 
 export const PLUGIN_CATEGORIES = [
@@ -365,6 +365,23 @@ export function filterPluginBrands(
   );
 }
 
+/** Catalog packs add skills on their own. Plugins with connectors are browsed in Integrations. */
+export function skillPacks(entries: readonly PluginMarketplaceEntry[], query = "") {
+  return entries.filter((entry) => !entry.hasConnector && matchesPluginQuery(entry, query));
+}
+
+/** The saved skills are readable independently of the rest of a plugin's preview. */
+export function installedPluginSkills(config: CapabilityInstall["config"]) {
+  return PluginPreviewSchema.shape.skills.safeParse(config.skills).data;
+}
+
+/** A missing count still leaves an explicitly enabled pack available to manage. */
+export function pluginSkillCount(install: CapabilityInstall): number | null {
+  const parts = savedPluginParts(install.config);
+  if (install.kind !== "plugin" || (parts && !parts.includes("skills"))) return 0;
+  return installedPluginSkills(install.config)?.length ?? (parts ? null : 0);
+}
+
 /** GitHub homepages would give every plugin the same mark, so they never stand in for a site. */
 export function pluginSite(
   entry: Pick<PluginMarketplaceEntry, "homepage" | "domains">,
@@ -382,10 +399,13 @@ export function pluginSite(
   }
 }
 
+function savedPluginParts(config: Record<string, unknown>): PluginPart[] | undefined {
+  return PluginPartSchema.array().safeParse(config.parts).data;
+}
+
 /** Installs from before parts could be chosen added everything they had. */
 export function installedPluginParts(config: Record<string, unknown>): PluginPart[] {
-  const parsed = PluginPartSchema.array().safeParse(config.parts);
-  return parsed.success ? parsed.data : ["connector", "skills"];
+  return savedPluginParts(config) ?? ["connector", "skills"];
 }
 
 export function selectPluginInstall(
