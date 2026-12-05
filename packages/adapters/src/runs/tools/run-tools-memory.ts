@@ -3,8 +3,12 @@ import {
   HistoryReadInputSchema,
   HistorySearchInputSchema,
   isDeletableMemoryDocument,
+  isSharedProjectPagePath,
   MEMORY_INDEX_PATH,
+  memoryMaxBytes,
+  SHARED_MEMORY_MAX_DOCUMENTS,
 } from "@rakazo/contracts";
+import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import { readHistory, searchHistory } from "@rakazo/db";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js";
@@ -116,18 +120,34 @@ export const memoryTools: ToolHandlers = {
       ? { scope: "user" as const }
       : { scope: "bot" as const, botId: bot.id };
     // A save may edit any document the memory already has, such as an imported one. A path it
-    // does not have means the index: a save never creates a document, so models cannot
-    // invent file names to get past the size cap.
+    // does not have means the index, so models cannot invent file names to get past the size
+    // cap. The one exception is a shared project page, and only up to a fixed number of pages.
     const requested = parsed.data.path?.trim() || MEMORY_INDEX_PATH;
+    const startsProjectPage = owner.scope === "user" && isSharedProjectPagePath(requested);
     const read = (path: string) => deps.memory.read({ ...owner, path }, context);
     // A concurrent save changes the revision, so re-read and apply the edit again.
     for (let attempt = 1; ; attempt += 1) {
       let snapshot = await read(requested);
-      if (!snapshot.documents[0] && requested !== MEMORY_INDEX_PATH)
-        snapshot = await read(MEMORY_INDEX_PATH);
+      let path = requested;
+      if (!snapshot.documents[0] && requested !== MEMORY_INDEX_PATH) {
+        if (startsProjectPage) {
+          const pages = (await deps.memory.read(owner, context)).documents.length;
+          if (pages >= SHARED_MEMORY_MAX_DOCUMENTS)
+            return call.finish({
+              error: `Shared memory already has ${pages} documents, the most a bot may start, so ${requested} was not created and nothing was saved. Add to an existing page, or ask the user to delete one.`,
+            });
+        } else {
+          snapshot = await read(MEMORY_INDEX_PATH);
+          path = MEMORY_INDEX_PATH;
+        }
+      }
       const existing = snapshot.documents[0];
-      const path = existing?.path ?? MEMORY_INDEX_PATH;
-      const edit = editMemory(existing?.content ?? "", operations);
+      path = existing?.path ?? path;
+      const edit = editMemory(
+        existing?.content ?? "",
+        operations,
+        memoryMaxBytes(owner.scope, path, botMemoryMaxBytes()),
+      );
       if ("error" in edit) return call.finish(edit);
       const { content, alreadySaved } = edit;
       // Without this, a model reads the unchanged add as a new copy and deletes the original.
