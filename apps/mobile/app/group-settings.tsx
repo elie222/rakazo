@@ -21,6 +21,7 @@ import { announceToScreenReader } from "../lib/native/announce";
 import { native, useMobileTokens } from "../lib/native/native";
 import { formRead, queryClient, rpcQuery, useSave } from "../lib/query/query";
 import type { SettingsTarget } from "../lib/query/settings-target";
+import { useChatExport } from "../lib/thread/chat-export";
 
 export default function GroupSettingsScreen() {
   const rootAvoidsKeyboard = useContext(CallKeyboardContext);
@@ -160,6 +161,8 @@ export default function GroupSettingsScreen() {
     saving.run(input);
   }
 
+  const exportChat = useChatExport({ groupId });
+
   function remove() {
     if (groupId && group) confirmDeleteGroup(group, () => removal.run(groupId));
   }
@@ -233,6 +236,12 @@ export default function GroupSettingsScreen() {
             style={{ marginTop: 16 }}
           />
         ) : null}
+        <NativeActionButton
+          label={exportChat.label}
+          busy={exportChat.pending}
+          onPress={exportChat.run}
+          style={{ marginTop: 16 }}
+        />
         <NativeActionButton
           label={t`Delete group`}
           onPress={remove}
