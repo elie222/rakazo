@@ -37,6 +37,7 @@ component GeneralPane
     avatarDesignerSpace: string
     avatarDesignerBusy: bool
     avatarDesignerError: string
+    avatarDesignerLink: string
     createAvatarSet: action
   // The switch being saved and where to, shown until the account answers.
   state switching = ""
@@ -81,7 +82,15 @@ component GeneralPane
           ChoiceRow(label="Bot style", first=false)
             Segments(choices=avatarStyles(), value=prefs.botStyle, label="Bot style", enabled=(not busy), off=[],
               pick=pickStyle, testId="bot-style")
-          if avatarDesignerSpace != "" and current(avatarGeneration) and avatarGeneration != ""
+          if avatarDesignerLink != ""
+            box height=1 background-color="border"
+            link href=avatarDesignerLink target="main" display="flex" align-items="center" gap=12 min-height="row.default"
+              padding="8px 16px" color="foreground" text-decoration="none" testId="open-avatar-designer"
+              :hover
+                background-color = "accent"
+              text "Open designer chat" flex=1
+              image "symbol:forward-chevron" color="faint-foreground" font="-exact-footnote" aria-hidden="true"
+          else if avatarDesignerSpace != "" and current(avatarGeneration) and avatarGeneration != ""
             ActionRow(label="Generate matching bot photos", destructive=false, busy=avatarDesignerBusy,
               first=false, press=createAvatarSet, testId="generate-matching-bot-photos")
           if avatarDesignerError != ""

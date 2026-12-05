@@ -118,7 +118,7 @@ component ThreadPane
   state restoredVisit = 0
   derive draftRestored = visit > 0 and restoredVisit == visit
   state draftSharedRevision = 0
-  resource storedDraft = composerDraft(kind, id, visit) with sharedDraftChanged as shape Draft else empty()
+  resource storedDraft = composerDraft(kind, id, visit, page.platform == "macos") with sharedDraftChanged as shape Draft else empty()
   mutation draftKept as shape Reply queue
   state attempt = 0
   resource live = threadLive(kind, id, attempt) as shape Live else empty()

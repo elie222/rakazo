@@ -7,7 +7,7 @@ import {
 } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources, Storage } from "../../app.contract.d.ts";
-import { Refusal, reply, rethrowBake } from "../api/client.ts";
+import { KEPT, Refusal, reply, rethrowBake, serverBase } from "../api/client.ts";
 import type { SharedAttachment } from "./shared-attachments.ts";
 import {
   isNativeShareId,
@@ -81,12 +81,13 @@ function draftAttachmentPaths(local: DraftStore): string[] {
   return Array.from(local.drafts.values()).flatMap((draft) => draft.paths);
 }
 
-async function readDrafts(storage: Storage): Promise<DraftStore> {
+async function readDrafts(storage: Storage, recoverAttachments = true): Promise<DraftStore> {
   try {
     const record = JSON.parse(new TextDecoder().decode(await storage.fs.readFile(DRAFTS_FILE)));
     if (record?.version !== 1) return emptyStore();
     if (typeof record.drafts !== "object" || !record.drafts || Array.isArray(record.drafts)) {
-      await bestEffort("recover Exact shared attachments", recoverSharedAttachments(storage, []));
+      if (recoverAttachments)
+        await bestEffort("recover Exact shared attachments", recoverSharedAttachments(storage, []));
       return emptyStore();
     }
     const drafts = new Map(
@@ -137,6 +138,7 @@ async function readDrafts(storage: Storage): Promise<DraftStore> {
           : [];
       }),
     };
+    if (!recoverAttachments) return local;
     const present = await bestEffort(
       "recover Exact shared attachments",
       recoverSharedAttachments(storage, [
@@ -167,8 +169,10 @@ async function readDrafts(storage: Storage): Promise<DraftStore> {
     return local;
   } catch (error) {
     rethrowBake(error);
-    if (error instanceof SyntaxError || (error as { code?: string } | null)?.code === "ENOENT")
-      await bestEffort("recover Exact shared attachments", recoverSharedAttachments(storage, []));
+    if (error instanceof SyntaxError || (error as { code?: string } | null)?.code === "ENOENT") {
+      if (recoverAttachments)
+        await bestEffort("recover Exact shared attachments", recoverSharedAttachments(storage, []));
+    } else if (!recoverAttachments) throw error;
     else console.warn("Could not read saved drafts.");
     return emptyStore();
   }
@@ -306,8 +310,10 @@ export async function keepNewBotDraft(
   botId: string,
   text: string,
   isCurrent: () => boolean,
+  fromSettingsWindow: boolean,
 ): Promise<void> {
-  const local = await loaded(storage);
+  // The Settings window has no composer of its own. Start from what the main window last wrote.
+  const local = fromSettingsWindow ? await readDrafts(storage, false) : await loaded(storage);
   const key = chatKey("bot", botId);
   if (!isCurrent() || local.drafts.has(key)) return;
   const draft = { ...EMPTY, text };
@@ -501,10 +507,29 @@ export async function addShareToDraft(
 
 export const draftSources: Pick<Sources, "composerDraft" | "keepDraft"> = {
   // `visit` counts the chats the composer has shown, so each opening reads the draft afresh.
-  composerDraft: async ([kind, id, visit], _store, storage) => ({
-    visit,
-    ...((await loaded(storage)).drafts.get(chatKey(kind, id)) ?? EMPTY),
-  }),
+  composerDraft: async ([kind, id, visit, multipleWindows], store, storage) => {
+    const alreadyLoaded = drafts !== null;
+    const local = await loaded(storage);
+    const key = chatKey(kind, id);
+    if (multipleWindows && alreadyLoaded && kind === "bot" && id && !local.drafts.has(key)) {
+      // A separate Settings window can save a draft after this window read its own.
+      const token = store.get(KEPT.token);
+      const base = serverBase(store);
+      if (token) {
+        const saved = (
+          await bestEffort("read the draft saved in another window", readDrafts(storage, false))
+        )?.drafts.get(key);
+        if (
+          saved &&
+          store.get(KEPT.token) === token &&
+          serverBase(store) === base &&
+          !local.drafts.has(key)
+        )
+          local.drafts.set(key, saved);
+      }
+    }
+    return { visit, ...(local.drafts.get(key) ?? EMPTY) };
+  },
 
   keepDraft: (
     [

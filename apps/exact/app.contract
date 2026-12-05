@@ -144,6 +144,7 @@ component App
     avatarDesignerSpace = inbox.spaceId
     avatarDesignerBusy = pending(avatarDesigner)
     avatarDesignerError
+    avatarDesignerLink
     createAvatarSet
     accountSessionRevision = sessionEpoch
     accountLinkRevision
