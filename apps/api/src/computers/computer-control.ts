@@ -11,6 +11,7 @@ import {
   enqueueTakeoverContinuation,
   expireComputerControl,
   hasActiveComputerControl,
+  hasComputerRepairConflict,
   holdsUserControl,
   isSandboxGoneError,
   releaseComputerControlLease,
@@ -22,7 +23,8 @@ import {
   screenLeaseIdForRun,
 } from "@rakazo/adapters";
 import type { Actor, ComputerStatus } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
+import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
+import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { createRepos, IsolationError, recordComputerRunEnd, spaceIsShared } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -36,6 +38,12 @@ type ControlDeps = Pick<RouterDeps, "prisma" | "events" | "jobs" | "sandbox">;
 const BOOT_LEASE_RETRY_MS = 250;
 const BOOT_LEASE_ATTEMPTS = 20;
 
+/** The lease a boot works under, and whether the boot took it and so lets it go afterwards. */
+interface BootLease {
+  lease: ComputerExecutionLease | null;
+  owned: boolean;
+}
+
 /**
  * A run lets go of its computer in its executor's finally, a moment after the run ends. A boot
  * sent as the run finishes waits that moment out instead of being refused as busy.
@@ -43,29 +51,43 @@ const BOOT_LEASE_ATTEMPTS = 20;
 export async function acquireBootLease(
   prisma: PrismaClient,
   input: { computerId: string; runId: string; botId: string },
-): Promise<ComputerExecutionLease | null> {
+): Promise<BootLease> {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await acquireComputerExecutionLease(prisma, input);
+      return { lease: await acquireComputerExecutionLease(prisma, input), owned: true };
     } catch (error) {
       if (!(error instanceof ComputerBusyError) || attempt >= BOOT_LEASE_ATTEMPTS) throw error;
-      if (!(await leaseHeldByFinishedRun(prisma, input))) throw error;
+      const holder = await liveBotLeaseHolder(prisma, input);
+      // The bot's own run keeps this lease while it waits for someone to take control, so the
+      // person waking the computer to answer it boots under that lease and leaves it to the run.
+      if (holder?.status === "waiting_takeover") return { lease: holder.lease, owned: false };
+      if (!holder || (ACTIVE_RUN_STATUSES as readonly string[]).includes(holder.status))
+        throw error;
       await new Promise((resolve) => setTimeout(resolve, BOOT_LEASE_RETRY_MS));
     }
   }
 }
 
-async function leaseHeldByFinishedRun(
+async function liveBotLeaseHolder(
   prisma: PrismaClient,
   input: { computerId: string; botId: string },
-): Promise<boolean> {
+): Promise<{ lease: ComputerExecutionLease; status: string } | null> {
   const lease = await prisma.computerExecutionLease.findUnique({
     where: { computerId_botId: { computerId: input.computerId, botId: input.botId } },
-    select: { runId: true, expiresAt: true },
+    select: { runId: true, fence: true, expiresAt: true },
   });
-  if (!lease || lease.expiresAt.getTime() <= Date.now()) return false;
+  if (!lease || lease.expiresAt.getTime() <= Date.now()) return null;
   const run = await prisma.run.findUnique({ where: { id: lease.runId }, select: { status: true } });
-  return Boolean(run && !(ACTIVE_RUN_STATUSES as readonly string[]).includes(run.status));
+  if (!run) return null;
+  return {
+    lease: {
+      computerId: input.computerId,
+      botId: input.botId,
+      runId: lease.runId,
+      fence: lease.fence,
+    },
+    status: run.status,
+  };
 }
 
 export async function computerStatus(
@@ -78,15 +100,28 @@ export async function computerStatus(
   if (await expireStaleComputerControl(deps, bot.computer)) {
     bot = await repos.getBot(actor, botId);
   }
-  const [work, shared] = await Promise.all([
+  const computer = bot.computer;
+  const [work, shared, repairWork] = await Promise.all([
     resolveComputerWork(deps.prisma, {
       computerId: bot.computer?.id,
       botId,
       botName: bot.name,
     }),
     spaceIsShared(deps.prisma, actor.spaceId),
+    computer &&
+      hasComputerRepairConflict(
+        deps.prisma,
+        computer.id,
+        botId,
+        sandboxKindCapabilities(computer.kind).inPlaceUpdate,
+      ),
   ]);
-  return toComputerStatus(botId, bot.computer, work, shared, actor.userId);
+  const status = toComputerStatus(botId, computer, work, shared, actor.userId);
+  const otherBotControls = status.controlHolder === "user" && status.controlBotId !== botId;
+  const revokePending = computer?.controlLeaseId && status.controlHolder !== "user";
+  return repairWork || otherBotControls || revokePending
+    ? { ...status, repairBlocked: true }
+    : status;
 }
 
 /** Whether this person holds this bot's user control, so they may drive its screen. */
@@ -104,6 +139,30 @@ export function holdsComputerControl(
     computer.controlBotId === botId &&
     holdsUserControl(computer, actor.userId)
   );
+}
+
+export class ComputerControlEndedError extends ClientError {
+  constructor() {
+    super("CONFLICT", "Computer control ended.");
+  }
+}
+
+class ComputerControlHeldError extends ClientError {
+  constructor() {
+    super("CONFLICT", "You already control this computer.", COMPUTER_CONTROL_ALREADY_HELD);
+  }
+}
+
+export function holdsExpectedComputerControl(
+  computer: Parameters<typeof holdsComputerControl>[0] | null | undefined,
+  botId: string,
+  actor: Actor,
+  expectedLeaseId?: string,
+): boolean {
+  const holder = Boolean(computer && holdsComputerControl(computer, botId, actor));
+  if (expectedLeaseId && (!holder || computer?.controlLeaseId !== expectedLeaseId))
+    throw new ComputerControlEndedError();
+  return holder;
 }
 
 /** Members share a Space's computers, but only the person holding control can keep or end it. */
@@ -210,16 +269,26 @@ export async function waitingTakeoverRun(
   });
 }
 
+export function assertComputerRepairTarget(computerId: string, expectedComputerId?: string) {
+  if (expectedComputerId && expectedComputerId !== computerId)
+    throw new ClientError(
+      "CONFLICT",
+      "The computer changed. Check its status before trying again.",
+    );
+}
+
 export async function runComputerReplace(
   deps: RouterDeps,
   context: { actor: Actor },
   botId: string,
   mode: "recover" | "reset" | "update",
   operationId: string,
+  expectedComputerId?: string,
 ): Promise<ComputerStatus> {
   const repos = createRepos(deps.prisma);
   const bot = await repos.getBot(context.actor, botId);
   if (!bot.computer) throw new IsolationError();
+  assertComputerRepairTarget(bot.computer.id, expectedComputerId);
   // Stopping, resetting or updating would end someone else's control of the screen.
   assertNotAnotherPersonsControl(bot.computer, context.actor);
   if (mode === "update" && !sandboxKindCapabilities(bot.computer.kind).inPlaceUpdate) {
@@ -244,7 +313,7 @@ export async function runComputerReplace(
       },
       "none",
       undefined,
-      { handBackIdleTakeover: true },
+      { handBackIdleTakeover: true, requireAssignedBot: Boolean(expectedComputerId) },
     );
     scheduleComputerSleep(deps.jobs, bot.computer.id);
   } finally {
@@ -362,24 +431,39 @@ export async function takeComputerControl(
   deps: ControlDeps,
   actor: Actor,
   botId: string,
+  existingLease?: "reject" | "replace",
 ): Promise<{ leaseId: string; expiresAt: string }> {
+  const assertCanTake = (computer: Parameters<typeof holdsComputerControl>[0]) => {
+    if (
+      existingLease === "reject" &&
+      hasActiveComputerControl(computer) &&
+      holdsUserControl(computer, actor.userId)
+    ) {
+      throw new ComputerControlHeldError();
+    }
+  };
+  const renewHeldControl = async (computer: { id: string; controlLeaseId: string | null }) => {
+    const leaseId = computer.controlLeaseId;
+    const expiresAt = controlLeaseExpiresAt();
+    if (!leaseId || !(await renewComputerControl(deps, computer.id, leaseId, expiresAt)))
+      return null;
+    return { leaseId, expiresAt: expiresAt.toISOString() };
+  };
   const repos = createRepos(deps.prisma);
   let bot = await repos.getBot(actor, botId);
   if (!bot.computer?.providerRef || bot.computer.state !== "running") {
     throw new ORPCError("BAD_REQUEST", { message: "computer must be running" });
   }
   assertNotAnotherPersonsControl(bot.computer, actor);
-  if (holdsComputerControl(bot.computer, bot.id, actor)) {
-    const expiresAt = controlLeaseExpiresAt();
-    const leaseId = bot.computer.controlLeaseId!;
-    if (await renewComputerControl(deps, bot.computer.id, leaseId, expiresAt)) {
-      return { leaseId, expiresAt: expiresAt.toISOString() };
-    }
+  assertCanTake(bot.computer);
+  if (!existingLease && holdsComputerControl(bot.computer, bot.id, actor)) {
+    const renewed = await renewHeldControl(bot.computer);
+    if (renewed) return renewed;
     // The lease lapsed or was handed back meanwhile: take control afresh.
     bot = await repos.getBot(actor, botId);
     if (!bot.computer) throw new IsolationError();
   }
-  // This person's control of another bot's screen on a shared computer ends first.
+  // This person's previous screen ends first when moving to another window or another bot.
   if (hasActiveComputerControl(bot.computer) && bot.computer.controlBotId) {
     await releaseComputerControl(deps, actor, bot.computer, bot.computer.controlBotId);
   } else if (bot.computer.controlLeaseId) {
@@ -414,11 +498,10 @@ export async function takeComputerControl(
   if (granted.count !== 1) {
     const current = await deps.prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
     // A second Take control from the holder, such as a double tap, keeps their lease.
-    if (holdsComputerControl(current, bot.id, actor)) {
-      const renewed = controlLeaseExpiresAt();
-      if (await renewComputerControl(deps, computerId, current.controlLeaseId!, renewed)) {
-        return { leaseId: current.controlLeaseId!, expiresAt: renewed.toISOString() };
-      }
+    assertCanTake(current);
+    if (!existingLease && holdsComputerControl(current, bot.id, actor)) {
+      const renewed = await renewHeldControl(current);
+      if (renewed) return renewed;
     }
     assertNotAnotherPersonsControl(current, actor);
     throw new ORPCError("CONFLICT", { message: "Computer is busy" });

@@ -59,6 +59,7 @@ const SANDBOX_PROVIDERS = [
   "Boxd",
   "CreateOS",
   "Daytona",
+  "DigitalOcean",
   "E2B",
   "InstaBox",
   "Novita",
