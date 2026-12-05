@@ -65,24 +65,28 @@ export function chartViewerDocument(
 }
 
 export const PAGE_PREVIEW_SCROLL_MESSAGE = "rakazo-page:scroll-preview";
-export const PAGE_PREVIEW_SCROLL_GUARD = `<style>
-@media (pointer: fine) {
+export function pagePreviewScrollGuard(requireFinePointer: boolean): string {
+  const scrollbarRules = `
   :root { overflow-anchor: none; scrollbar-width: none; }
   :root::-webkit-scrollbar { display: none; }
-}
-</style><script>
+`;
+  const stylesheet = requireFinePointer
+    ? `@media (pointer: fine) {${scrollbarRules}}`
+    : scrollbarRules;
+  return `<style>${stylesheet}</style><script>
 (() => {
   const shell = parent;
-  const finePointer = matchMedia("(pointer: fine)");
+  ${requireFinePointer ? 'const finePointer = matchMedia("(pointer: fine)");' : ""}
   const scroll = window.scrollTo.bind(window);
   addEventListener("message", (event) => {
     const data = event.data;
-    if (finePointer.matches && event.source === shell && data?.type === "${PAGE_PREVIEW_SCROLL_MESSAGE}" && Number.isFinite(data.top) && data.top >= 0) {
+    if (${requireFinePointer ? "finePointer.matches && " : ""}event.source === shell && data?.type === "${PAGE_PREVIEW_SCROLL_MESSAGE}" && Number.isFinite(data.top) && data.top >= 0) {
       scroll({ top: data.top, behavior: "instant" });
     }
   });
 })();
 </script>`;
+}
 
 /**
  * A page as one self-contained document for the same sandboxed viewers: the runtime
@@ -135,7 +139,7 @@ export function pageViewerDocument(input: {
   return [
     `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}${input.confirmActions ? " data-confirm-actions" : ""}><head><meta charset="utf-8">`,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    input.scrollPreview ? PAGE_PREVIEW_SCROLL_GUARD : "",
+    input.scrollPreview ? pagePreviewScrollGuard(false) : "",
     `<script>${input.runtime}</script>`,
     input.surface !== undefined && HEX_COLOR.test(input.surface)
       ? `<style>@media screen{:root[data-theme]{--background:${input.surface}}}</style>`

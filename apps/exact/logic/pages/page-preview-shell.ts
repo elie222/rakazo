@@ -9,16 +9,26 @@ export function scrollablePagePreview(document: string): string {
 </head><body><iframe title="Page preview" sandbox="allow-scripts"></iframe><script>
 (() => {
   const frame = document.querySelector("iframe");
+  const maxExtent = 1000000;
   let lastExtent = -1;
+  let documentHeight = 0;
   let top = 0;
-  const sendScroll = () => frame.contentWindow.postMessage({type:"${PAGE_PREVIEW_SCROLL_MESSAGE}", top}, "*");
+  const sendScroll = () => {
+    const viewport = frame.clientHeight;
+    const previewRange = maxExtent - viewport;
+    const documentTop = documentHeight > maxExtent && previewRange > 0
+      ? Math.min(1, top / previewRange) * (documentHeight - viewport)
+      : top;
+    frame.contentWindow.postMessage({type:"${PAGE_PREVIEW_SCROLL_MESSAGE}", top:documentTop}, "*");
+  };
   addEventListener("message", (event) => {
     if (event.source === frame.contentWindow) {
       const report = event.data;
       if (report?.type !== "rakazo-page:height") return;
       const height = report.scrollHeight ?? report.height;
       if (typeof height !== "number" || !Number.isFinite(height) || height < 0) return;
-      const extent = Math.min(1000000, Math.ceil(height));
+      documentHeight = Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(height));
+      const extent = Math.min(maxExtent, documentHeight);
       if (extent !== lastExtent) {
         lastExtent = extent;
         parent.postMessage("preview-height:" + extent, "*");
@@ -28,7 +38,7 @@ export function scrollablePagePreview(document: string): string {
     }
     if (event.source !== parent || typeof event.data !== "string" || !event.data.startsWith("preview-scroll:")) return;
     const offset = Number(event.data.slice("preview-scroll:".length));
-    if (!Number.isFinite(offset) || offset < 0 || offset > 1000000) return;
+    if (!Number.isFinite(offset) || offset < 0 || offset > maxExtent) return;
     top = offset;
     sendScroll();
   });

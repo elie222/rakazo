@@ -1,5 +1,5 @@
 import { HTML_VIEWER_PATH } from "@rakazo/contracts/content-security-policy";
-import { PAGE_PREVIEW_SCROLL_GUARD, PAGE_PREVIEW_SCROLL_MESSAGE } from "@rakazo/core/page-viewer";
+import { PAGE_PREVIEW_SCROLL_MESSAGE, pagePreviewScrollGuard } from "@rakazo/core/page-viewer";
 import { useEffect, useRef, useState } from "react";
 import { useEventListener } from "../../lib/use-event-listener";
 
@@ -21,7 +21,7 @@ document.addEventListener("submit", (event) => event.preventDefault(), true);
 function previewDocument(html: string, scrollable: boolean): string {
   const meta = `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}">`;
   const referrer = `<meta name="referrer" content="no-referrer">`;
-  return `${meta}${referrer}${PREVIEW_GUARD}${scrollable ? PAGE_PREVIEW_SCROLL_GUARD : ""}${html}`;
+  return `${meta}${referrer}${PREVIEW_GUARD}${scrollable ? pagePreviewScrollGuard(true) : ""}${html}`;
 }
 
 function sendPreviewScroll(frame: HTMLIFrameElement | null, top: number) {
