@@ -93,6 +93,7 @@ export function createTextRuntime(start: Spawn, sessionTurn?: NativeTextSessionT
       signal.addEventListener("abort", onAbort, { once: true });
       running.set(request.runId, controller);
       let scratch: string | undefined;
+      let accountingFailure: { error: unknown } | undefined;
       try {
         signal.throwIfAborted();
         const scope = sessionTurn ? nativeTextSessionScope(sessionTurn, request) : undefined;
@@ -233,7 +234,12 @@ export function createTextRuntime(start: Spawn, sessionTurn?: NativeTextSessionT
           totalTokens: null,
           costUsd: null,
         } as const;
-        await request.onUsage?.(usage);
+        try {
+          await request.onUsage?.(usage);
+        } catch (error) {
+          accountingFailure = { error };
+          throw error;
+        }
         if (sessionTurn && scope && nativeSessionId) {
           if (!assistantUuid || !exitedCleanly || !(await withAbort(exitedCleanly, signal)))
             throw new Error("The native process did not flush a completed turn.");
@@ -252,8 +258,10 @@ export function createTextRuntime(start: Spawn, sessionTurn?: NativeTextSessionT
         signal.throwIfAborted();
         yield { ...usage, accounted: Boolean(request.onUsage) };
         yield streamedText ? { type: "done" } : { type: "done", text: completed.result };
-      } catch {
+      } catch (error) {
         if (ctx?.signal?.aborted || controller.signal.aborted) return;
+        // The worker owns persistence failures and needs the host callback's original error.
+        if (accountingFailure && Object.is(error, accountingFailure.error)) throw error;
         // Never expose SDK stderr, errors or provider payloads; they can carry credentials.
         throw new Error("The primary runtime failed or timed out. No other runtime was used.");
       } finally {
