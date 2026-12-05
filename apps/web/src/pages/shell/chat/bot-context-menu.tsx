@@ -22,6 +22,7 @@ import {
   FolderPlus,
   Pencil,
   Pin,
+  Square,
   Trash2,
 } from "lucide-react";
 
@@ -45,6 +46,8 @@ export function BotContextMenu({
   onClear,
   onArchive,
   onDelete,
+  onStop,
+  stopsGroup,
 }: {
   bot: ChatMenuTarget;
   onClose: () => void;
@@ -63,6 +66,9 @@ export function BotContextMenu({
   onClear: () => void;
   onArchive: () => void;
   onDelete: () => void;
+  /** Stops the open chat's running reply, for one that is stuck; absent while nothing runs. */
+  onStop?: () => void;
+  stopsGroup?: boolean;
 }) {
   const { t, i18n } = useLingui();
   const presetLabels: Record<SnoozePreset, string> = {
@@ -159,6 +165,12 @@ export function BotContextMenu({
         {t`Duplicate`}
       </ContextMenuItem>
       <ContextMenuSeparator />
+      {onStop ? (
+        <ContextMenuItem onClick={onStop}>
+          <Square />
+          {stopsGroup ? t`Stop the bots` : t`Stop the bot`}
+        </ContextMenuItem>
+      ) : null}
       <ContextMenuItem onClick={onClear}>
         <Eraser />
         {t`Clear conversation`}

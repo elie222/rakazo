@@ -477,7 +477,7 @@ test.describe("touch message actions", () => {
   });
 });
 
-test("a reaction receipt refreshes live work and exposes Stop", async ({ page }, testInfo) => {
+test("a reaction receipt refreshes live work", async ({ page }, testInfo) => {
   await signup(page, `reaction-work-${Date.now()}@rakazo.test`, "password12", "Reaction Work");
   await completeOnboarding(page);
   await expect(page.getByText("What do you want me on first?", { exact: true })).toBeVisible({
@@ -525,6 +525,8 @@ test("a reaction receipt refreshes live work and exposes Stop", async ({ page },
   const rail = await revealHoverRail(row);
   await rail.getByRole("button", { name: "React" }).click();
   await page.getByRole("button", { name: "🎉", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  await expect(
+    page.getByTestId("transcript").getByRole("status").filter({ hasText: "Thinking…" }),
+  ).toBeVisible();
   await captureScreenshot(page, testInfo, "reaction-run-working");
 });

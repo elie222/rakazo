@@ -619,6 +619,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     dialogs,
     openChatSettings,
     navigate,
+    runningChatId: (composerRunning && (inGroup ? groupId : active?.id)) || null,
+    onStopRun: () => void stopRun(),
   });
   const shell = (
     <BotsSidebarLayout
@@ -768,7 +770,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             meId={userId}
             memberName={view.resolveMemberName}
             recordingSkill={Boolean(recordingSkill)}
-            running={composerRunning}
             enterToSend={enterToSend}
             sendColors={userBubble}
             modelPicker={chatPreferences.composerModelPicker ? modelShortcuts.pickerProps : null}

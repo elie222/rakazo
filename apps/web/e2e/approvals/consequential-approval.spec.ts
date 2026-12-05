@@ -4,6 +4,7 @@ import {
   activeBotId,
   captureScreenshot,
   completeOnboarding,
+  openChatWorking,
   openUserSettings,
   rpc,
   signup,
@@ -159,7 +160,7 @@ async function expectComposerReady(page: Page) {
   const composer = page.getByPlaceholder(/Message/);
   await expect(composer).toBeVisible();
   await expect(composer).toBeEnabled();
-  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+  await expect(openChatWorking(page)).toHaveCount(0);
 }
 
 async function requestDestinationWrite(page: Page, prompt: string) {

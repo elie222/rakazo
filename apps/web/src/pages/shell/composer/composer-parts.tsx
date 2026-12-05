@@ -3,7 +3,7 @@ import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core";
 import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
-import { ArrowUp, Box, Paperclip, Settings, Square, X } from "lucide-react";
+import { ArrowUp, Box, Paperclip, Settings, X } from "lucide-react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import type { PendingAttachment } from "../chat/chat-shared";
 import { MentionOptionIcon, slashActionLabel } from "./composer-mentions";
@@ -205,35 +205,32 @@ export function SlashPicker({
   );
 }
 
-/** Hold-to-talk, Send, and while a reply runs, Stop. */
+/**
+ * Hold-to-talk and Send, also while a reply runs: a message sent then steers the bot, and a stuck
+ * reply stops from the chat's menu.
+ */
 export function ComposerActions({
   actionsRef,
   expanded,
   talk,
-  running,
   showTalk,
   talkDisabled,
   sendDisabled,
-  stopDisabled,
   sendColors,
   modelPicker,
   onSend,
-  onStop,
 }: {
   actionsRef: RefObject<HTMLDivElement | null>;
   expanded: boolean;
   talk: ReturnType<typeof useHoldToTalk>;
-  running: boolean;
   /** Hold-to-talk shows beside Send while the draft is empty. */
   showTalk: boolean;
   talkDisabled: boolean;
   sendDisabled: boolean | undefined;
-  stopDisabled: boolean;
   /** The bot's color, as your messages to it wear it; the send button matches them. */
   sendColors?: { background: string; foreground: string };
   modelPicker?: ReactNode;
   onSend: () => void;
-  onStop: () => void;
 }) {
   const { t } = useLingui();
   // The same chat-user colors your bubbles in this chat wear (set the same way in the transcript).
@@ -255,30 +252,6 @@ export function ComposerActions({
       {talk.recording?.locked ? null : modelPicker}
       {talk.recording?.locked ? (
         <HoldToTalkControls talk={talk} />
-      ) : running ? (
-        <>
-          {showTalk ? <HoldToTalkControls talk={talk} disabled={talkDisabled} /> : null}
-          <Button
-            size="icon"
-            aria-label={t`Send`}
-            disabled={sendDisabled}
-            onClick={onSend}
-            style={sendStyle}
-            className={sendClassName}
-          >
-            <ArrowUp size={16} strokeWidth={2.2} />
-          </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label={t`Stop`}
-            disabled={stopDisabled}
-            onClick={onStop}
-            className="rounded-full border border-border bg-muted text-foreground/80 shadow-sm transition-colors hover:bg-accent hover:text-foreground"
-          >
-            <Square size={11} strokeWidth={0} fill="currentColor" />
-          </Button>
-        </>
       ) : (
         <>
           {showTalk ? <HoldToTalkControls talk={talk} disabled={talkDisabled} /> : null}
