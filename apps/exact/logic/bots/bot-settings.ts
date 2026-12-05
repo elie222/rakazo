@@ -89,6 +89,10 @@ export const botSettingsSources: Pick<
       spaceId: bot.spaceId ?? "",
       avatarValue: bot.color ?? "",
       avatarSet: bot.avatarSet ?? "",
+      keepsMatchingDefault:
+        bot.avatarSetPinned === true &&
+        bot.avatarSet !== undefined &&
+        bot.avatarSet === bot.defaultAvatarSet,
       avatar: botAvatar(bot.id, bot.color ?? "", bot.avatarSet),
       name: bot.name,
       instructions: bot.instructions,
