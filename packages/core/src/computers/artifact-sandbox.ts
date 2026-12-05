@@ -64,6 +64,30 @@ export function chartViewerDocument(
   );
 }
 
+export const PAGE_PREVIEW_SCROLL_MESSAGE = "rakazo-page:scroll-preview";
+export function pagePreviewScrollGuard(requireFinePointer: boolean): string {
+  const scrollbarRules = `
+  :root { overflow-anchor: none; scrollbar-width: none; }
+  :root::-webkit-scrollbar { display: none; }
+`;
+  const stylesheet = requireFinePointer
+    ? `@media (pointer: fine) {${scrollbarRules}}`
+    : scrollbarRules;
+  return `<style>${stylesheet}</style><script>
+(() => {
+  const shell = parent;
+  ${requireFinePointer ? 'const finePointer = matchMedia("(pointer: fine)");' : ""}
+  const scroll = window.scrollTo.bind(window);
+  addEventListener("message", (event) => {
+    const data = event.data;
+    if (${requireFinePointer ? "finePointer.matches && " : ""}event.source === shell && data?.type === "${PAGE_PREVIEW_SCROLL_MESSAGE}" && Number.isFinite(data.top) && data.top >= 0) {
+      scroll({ top: data.top, behavior: "instant" });
+    }
+  });
+})();
+</script>`;
+}
+
 /**
  * A page as one self-contained document for the same sandboxed viewers: the runtime
  * and a boot script carrying the page's compiled code. `<` is escaped in the JSON so no page
@@ -77,6 +101,8 @@ export function pageViewerDocument(input: {
   errorTitle: string;
   /** The host surface the page sits on, as a hex colour; it paints behind the page on screen. */
   surface?: string;
+  /** A scrollable, read-only preview follows the surrounding card’s scroll position. */
+  scrollPreview?: boolean;
   /** A touch tablet or phone, where pages sit closer to the edge. */
   touch?: boolean;
   /** The host can put a page's reply in a chat composer beside it; public pages have none. */
@@ -113,6 +139,7 @@ export function pageViewerDocument(input: {
   return [
     `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}${input.confirmActions ? " data-confirm-actions" : ""}><head><meta charset="utf-8">`,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    input.scrollPreview ? pagePreviewScrollGuard(false) : "",
     `<script>${input.runtime}</script>`,
     input.surface !== undefined && HEX_COLOR.test(input.surface)
       ? `<style>@media screen{:root[data-theme]{--background:${input.surface}}}</style>`

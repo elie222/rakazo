@@ -27,6 +27,7 @@ component Message
     chartVisible: action
     pageFrames: PagePreviewFrame[]
     pageVisible: action
+    scrollPagePreviews: bool
     appFrames: McpAppFrame[]
     appVisible: action
     appPresentations: McpAppPresentation[]
@@ -178,7 +179,7 @@ component Message
           row align-items="center" gap=6 hover=hoverMessage(row.messageId)
             focusin=focusMessage(row.messageId, true) focusout=focusMessage(row.messageId, false)
             contextmenu=aimMessage(row.messageId, row.copy, row.reactable) contextPopover=(row.messageId == "" ? "" : "message-menu")
-            PageCard(row=row, frames=pageFrames, visible=pageVisible, openPage=openPage)
+            PageCard(row=row, frames=pageFrames, visible=pageVisible, scrollable=scrollPagePreviews, openPage=openPage)
             if pointer and row.messageId != ""
               MessageActions(row=row, shown=hovered, aimMessage=aimMessage, replyTo=replyTo)
         else if row.kind == "working"
