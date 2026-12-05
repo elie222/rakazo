@@ -23,6 +23,7 @@ shape RoleList
   empty: string
   emptyDetail: string
   primaryKey: string
+  sharedPrimary: bool
   rows: RoleRow[]
   options: Choice[]
   fallbacks: Choice[]
@@ -53,6 +54,7 @@ shape ConnectionRow
 shape ModelsData
   loaded: bool
   customized: bool
+  organizationUnknown: bool
   first: bool
   roles: RoleList[]
   media: MediaPick[]

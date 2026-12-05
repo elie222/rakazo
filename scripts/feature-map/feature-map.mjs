@@ -777,7 +777,7 @@ export const areas = [
         ],
         exact: ["pane:organization", "route:newOrganization", "src/organizations/models.contract"],
         status: "partial",
-        gap: "Organization model connections can be added and removed. Selecting a shared model, shared logins, activity history and switching between organizations remain.",
+        gap: "Organization model connections can be managed and selected in Exact. Shared logins, activity history and switching between organizations remain.",
       },
       {
         id: "admin",
