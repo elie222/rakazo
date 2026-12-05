@@ -3731,6 +3731,7 @@ describe("MCP OAuth", () => {
 
   it("completes a persisted OAuth session after the API process restarts", async () => {
     const sessionId = "5d259fd9-b9fa-478e-a268-cc778816a043";
+    const card = { botId: "bot-1", threadId: "thread-1", messageId: "message-1" };
     let tokenRequestBody = "";
     vi.stubGlobal(
       "fetch",
@@ -3745,6 +3746,7 @@ describe("MCP OAuth", () => {
       }),
     );
     const material = {
+      approvalCard: card,
       oauth: {
         redirectUri: "http://127.0.0.1:5173/mcp/oauth/callback",
         codeVerifier: "persisted-verifier",
@@ -3810,13 +3812,15 @@ describe("MCP OAuth", () => {
     };
     const restartedBroker = new McpOAuthBroker(prisma as never, secrets as never, TEST_NETWORK);
 
-    await restartedBroker.complete({
-      sessionId,
-      code: "authorization-code",
-      state: sessionId,
-      spaceId: "workspace-1",
-      userId: "user-1",
-    });
+    await expect(
+      restartedBroker.complete({
+        sessionId,
+        code: "authorization-code",
+        state: sessionId,
+        spaceId: "workspace-1",
+        userId: "user-1",
+      }),
+    ).resolves.toMatchObject({ card });
 
     expect(sessions.deleteMany).toHaveBeenCalledWith({
       where: { id: sessionId, spaceId: "workspace-1", userId: "user-1" },

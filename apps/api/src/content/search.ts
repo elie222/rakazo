@@ -169,7 +169,8 @@ export async function querySpaceSearch(
   signal?: AbortSignal,
 ): Promise<SearchHit[]> {
   const query = q.trim();
-  if (!query) return [];
+  // Postgres stores no NUL byte in text or jsonb, so a query containing one matches nothing.
+  if (!query || query.includes("\u0000")) return [];
   // The database side has to match the text the user typed, the way
   // `matchesSearchQuery` does in memory: a `%` or `_` would otherwise widen
   // the match, and a `\` would swallow the character after it.

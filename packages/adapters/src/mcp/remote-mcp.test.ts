@@ -2,10 +2,13 @@ import dns from "node:dns";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createServer as createNetServer } from "node:net";
+import { ATTACHMENT_MAX_BASE64_LENGTH } from "@rakazo/contracts";
 import { fetch as undiciFetch } from "undici";
 import { describe, expect, it, vi } from "vitest";
 import { toolCompletionAuditPayload } from "../runs/turn/tool-completion-audit.js";
 import { MAX_MCP_RESPONSE_BYTES } from "./mcp-response-limit.js";
+import { liftMcpResultImages } from "./mcp-result-images.js";
+import { MCP_IMAGE_NOT_ATTACHED } from "./mcp-result-images.prompt.js";
 import {
   assertSafeRemoteUrl,
   ConnectorRedirectError,
@@ -839,6 +842,47 @@ describe("remote MCP waits", () => {
 });
 
 describe("remote MCP result limits", () => {
+  it("keeps two attachable images above the result budget for the runtime to lift", () => {
+    const images = [500_000, 800_000].map((size) => {
+      const bytes = Buffer.alloc(size);
+      // JPEG signature and a frame header declaring a 640 by 480 image.
+      Buffer.from("ffd8ffc000110801e0028003", "hex").copy(bytes);
+      return { type: "image", data: bytes.toString("base64"), mimeType: "image/jpeg" };
+    });
+    const result = { content: [{ type: "text", text: "Two previews" }, ...images] };
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeGreaterThan(1_000_000);
+
+    const limited = limitRemoteMcpPayload(result);
+
+    expect(Object.is(limited, result)).toBe(true);
+    expect(liftMcpResultImages(limited).images).toEqual(images);
+  });
+
+  it("counts an oversized image but replaces its base64 in the truncated preview", () => {
+    const header = Buffer.from("ffd8ffc000110801e0028003", "hex").toString("base64");
+    const value = {
+      content: [
+        {
+          type: "image",
+          data: header + "A".repeat(ATTACHMENT_MAX_BASE64_LENGTH),
+          mimeType: "image/jpeg",
+        },
+      ],
+    };
+
+    expect(limitRemoteMcpPayload(value)).toEqual({
+      truncated: true,
+      content: JSON.stringify({
+        content: [{ type: "image", data: MCP_IMAGE_NOT_ATTACHED, mimeType: "image/jpeg" }],
+      }),
+    });
+  });
+
+  it("returns small results unchanged", () => {
+    const value = { content: [{ type: "text", text: "One preview" }] };
+    expect(limitRemoteMcpPayload(value)).toBe(value);
+  });
+
   it("applies the result budget in UTF-8 bytes instead of JavaScript characters", () => {
     const value = { content: "界".repeat(400_000) };
     const limited = limitRemoteMcpPayload(value) as { truncated: boolean; content: string };

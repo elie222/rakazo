@@ -26,9 +26,10 @@ describeIntegration("bot templates", () => {
   let stop: () => Promise<void>;
   const composio = new ComposioConnector({ client: new FakeComposioClient() });
   const stamp = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-bot-templates-"));
+  let dataDir = "";
 
   beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-bot-templates-"));
     const { createApp } = await import("@rakazo/api/app");
     const handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
@@ -44,8 +45,11 @@ describeIntegration("bot templates", () => {
   });
 
   afterAll(async () => {
-    await stop?.();
-    rmSync(dataDir, { recursive: true, force: true });
+    try {
+      await stop?.();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it("creates the bot, its skill and a paused routine, and asks only for missing apps", async () => {
