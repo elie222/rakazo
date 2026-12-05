@@ -132,7 +132,7 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get inst
 COPY --from=x11vnc-builder /debs/ /tmp/x11vnc-debs/
 RUN stock="$(dpkg-query -W -f '${Version}' x11vnc)" \
   && dpkg -i /tmp/x11vnc-debs/x11vnc_*.deb \
-  && [ "$(dpkg-query -W -f '${Version}' x11vnc)" = "${stock}+rakazo2" ] \
+  && [ "$(dpkg-query -W -f '${Version}' x11vnc)" = "${stock}+rakazo3" ] \
   && apt-mark hold x11vnc \
   && rm -rf /tmp/x11vnc-debs
 # Google Chrome or Brave replaces Chromium only when built with BROWSER=chrome

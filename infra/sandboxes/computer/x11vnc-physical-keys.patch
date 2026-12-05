@@ -34,8 +34,14 @@ Description: Send physical keys with their characters
  named second group is a layout's own), and clears the record; at startup it
  removes those a killed x11vnc recorded. With X11VNC_PHYSICAL_KEYS unset or
  off nothing changes, apart from that startup cleanup when a record is named.
+ The cleanup makes no X request when nothing is filled and no key is held,
+ so a SIGTERM that lands while x11vnc is inside Xlib cannot deadlock in it.
+ A keysym that -remap changes goes by keysym. The record's temporary file is
+ created with O_EXCL. Each setting is also a command-line option
+ (-physical_keys, -physical_keys_snapshot, -keymap_lock,
+ -physical_keys_record), which wins over its variable.
 Author: Rakazo
-Forwarded: no
+Forwarded: https://github.com/LibVNC/x11vnc/pull/300
 Last-Update: 2026-12-05
 ---
 diff --git a/src/cleanup.c b/src/cleanup.c
@@ -72,19 +78,108 @@ index 253ece6..3f8fcd3 100644
  	if (use_solid_bg && client_count == 0) {
  		solid_bg(1);
  	}
+diff --git a/src/help.c b/src/help.c
+index bbd1803..14988de 100644
+--- a/src/help.c
++++ b/src/help.c
+@@ -3235,6 +3235,81 @@ void print_help(int mode) {
+ "                       (at most 100) after each key is mapped; 20 is enough\n"
+ "                       for Chromium.  x11vnc does nothing else while it\n"
+ "                       waits, and by default it does not wait.  Default: %s\n"
++"-physical_keys mode    For VNC viewers that send the QEMU extended key event\n"
++"                       (noVNC does): each key press with its keysym and the\n"
++"                       PC key's XT scan code.  \"mode\" is off, chords or\n"
++"                       always.  With off, the default, x11vnc does not\n"
++"                       accept the event, and the viewer sends plain key\n"
++"                       events.\n"
++"\n"
++"                       With chords, while Control, Alt or Super is down on\n"
++"                       the X server and AltGr is not, x11vnc presses the\n"
++"                       physical key: an ASCII letter goes to the key that\n"
++"                       types it in the starting keymap, any other character\n"
++"                       but a digit from a letter or digit key goes to that\n"
++"                       key, other ASCII characters go by keysym, and\n"
++"                       anything else goes to the physical key.  So Ctrl+C is\n"
++"                       Ctrl+C whatever keyboard layout the viewer's machine\n"
++"                       uses.  Other key presses go by keysym as before.\n"
++"\n"
++"                       With always, typing goes by the physical key too: to\n"
++"                       the key itself when it gives the character with the\n"
++"                       current Shift and Lock, by keysym when the first\n"
++"                       group of some key has the character (or its other\n"
++"                       case), else x11vnc puts the character into a second\n"
++"                       group of that key and locks that group for the one\n"
++"                       press.  While physical keys are on, x11vnc sends each\n"
++"                       key event inside a server grab that leaves group 1\n"
++"                       locked.  The second groups are removed again when the\n"
++"                       last client leaves and when x11vnc exits.\n"
++"\n"
++"                       A key goes by keysym when its first group was empty\n"
++"                       in the starting keymap, has changed since, or holds a\n"
++"                       keysym added by -add_keysyms; modifiers and keysyms\n"
++"                       that -remap changes always go by keysym.  The repeats\n"
++"                       and the release of a key go the way its press went.\n"
++"                       Keys a client still holds when it leaves are\n"
++"                       released.  Physical keys need -xkb mode, the\n"
++"                       XKEYBOARD extension with evdev keycodes, and none of\n"
++"                       -threads, -multiptr and -nomodtweak; otherwise x11vnc\n"
++"                       logs that they are off.  If this option is not given,\n"
++"                       the env. var X11VNC_PHYSICAL_KEYS=mode is used.\n"
++"                       Default: off\n"
++"-physical_keys_snapshot file\n"
++"                       The starting keymap for -physical_keys: the output of\n"
++"                       \"xmodmap -pke\" saved before anything changed the\n"
++"                       keymap, e.g. right after the X server started.\n"
++"                       Without it, or when the file has no keycode lines,\n"
++"                       x11vnc reads the keymap it finds at startup, so it\n"
++"                       should then start before other programs change the\n"
++"                       keymap.  If this option is not given, the env. var\n"
++"                       X11VNC_PHYSICAL_KEYS_SNAPSHOT=file is used (an empty\n"
++"                       option turns it off).\n"
++"-keymap_lock file      A lock file shared with other programs that change\n"
++"                       the keymap, e.g. a script that types with xdotool and\n"
++"                       holds an flock(2) on the file meanwhile.  x11vnc\n"
++"                       takes the lock without waiting before it fills a\n"
++"                       second group for -physical_keys always or removes the\n"
++"                       second groups again; while another program holds it,\n"
++"                       the character goes by keysym and the removal waits\n"
++"                       for the next cleanup.  x11vnc creates the file if it\n"
++"                       is missing.  Without it x11vnc takes no lock.  If\n"
++"                       this option is not given, the env. var\n"
++"                       X11VNC_KEYMAP_LOCK=file is used (an empty option\n"
++"                       turns it off).\n"
++"-physical_keys_record file\n"
++"                       For -physical_keys always: x11vnc writes the keys\n"
++"                       whose second group it filled to this file before each\n"
++"                       change, and at startup, in any mode, removes the\n"
++"                       second groups that an x11vnc that was killed recorded\n"
++"                       there, where they still hold what it put there.\n"
++"                       x11vnc replaces the file through a new file\n"
++"                       \"file.pid\" beside it, so put it in a directory other\n"
++"                       users cannot write to.  Without it, the second groups\n"
++"                       of an x11vnc that was killed stay in the keymap.  If\n"
++"                       this option is not given, the env. var\n"
++"                       X11VNC_PHYSICAL_KEYS_RECORD=file is used (an empty\n"
++"                       option turns it off).\n"
+ "-clear_mods            At startup and exit clear the modifier keys by sending\n"
+ "                       KeyRelease for each one. The Lock modifiers are skipped.\n"
+ "                       Used to clear the state if the display was accidentally\n"
 diff --git a/src/keyboard.c b/src/keyboard.c
-index 789ee11..e2dbea6 100644
+index 789ee11..760b89f 100644
 --- a/src/keyboard.c
 +++ b/src/keyboard.c
-@@ -49,6 +49,7 @@ so, delete this exception statement from your version.
+@@ -49,6 +49,10 @@ so, delete this exception statement from your version.
  #include "macosx.h"
  #include "screen.h"
  #include "xi2_devices.h"
++#if !NO_X11 && HAVE_XKEYBOARD && !SKIP_XKB
++/* flock() for -keymap_lock, where the system has it (LOCK_EX) */
 +#include <sys/file.h>
++#endif
  
  
  void get_keystate(int *keystate);
-@@ -74,6 +75,7 @@ void get_allowed_input(rfbClientPtr client, allowed_input_t *input);
+@@ -74,6 +78,7 @@ void get_allowed_input(rfbClientPtr client, allowed_input_t *input);
  double typing_rate(double time_window, int *repeating);
  int skip_cr_when_scaling(char *mode);
  void keyboard(rfbBool down, rfbKeySym keysym, rfbClientPtr client);
@@ -92,13 +187,13 @@ index 789ee11..e2dbea6 100644
  
  
  static void delete_keycode(KeyCode kc, int bequiet);
-@@ -1178,6 +1180,17 @@ void switch_to_xkb_if_better(void) {}
+@@ -1178,6 +1183,17 @@ void switch_to_xkb_if_better(void) {}
  
  #else
  
 +/*
 + * Keys whose second group x11vnc filled with one character for a physical
-+ * key press (X11VNC_PHYSICAL_KEYS=always), and that character.  See
++ * key press (-physical_keys always), and that character.  See
 + * physkeys_fill().
 + */
 +static unsigned char physkeys_filled[256];
@@ -110,7 +205,7 @@ index 789ee11..e2dbea6 100644
  void switch_to_xkb_if_better(void) {
  	KeySym keysym, *keymap;
  	int miss_noxkb[256], miss_xkb[256], missing_noxkb = 0, missing_xkb = 0;
-@@ -1885,6 +1898,14 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+@@ -1885,6 +1901,14 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
  			if (added_keycode_stale(kc, keysym)) {
  				continue;
  			}
@@ -125,7 +220,7 @@ index 789ee11..e2dbea6 100644
  			/* got a keysym match */
  			state = xkbstate[kc][grp][lvl];
  
-@@ -2500,8 +2521,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+@@ -2500,8 +2524,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
  				    "inadvertent Multi_key from Shift "
  				    "(doing %03d up now)\n", shift_is_down);
  			}
@@ -135,7 +230,7 @@ index 789ee11..e2dbea6 100644
  		} else {
  			involves_multi_key = 0;
  		}
-@@ -2512,7 +2532,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+@@ -2512,7 +2535,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
  			if (sentmods[i] == 0) continue;
  			dn = (Bool) needmods[i];
  			if (dn) continue;
@@ -144,7 +239,7 @@ index 789ee11..e2dbea6 100644
  		}
  		for (j=0; j<8; j++) {
  			/* next, do the Mod downs */
-@@ -2520,7 +2540,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+@@ -2520,7 +2543,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
  			if (sentmods[i] == 0) continue;
  			dn = (Bool) needmods[i];
  			if (!dn) continue;
@@ -153,7 +248,7 @@ index 789ee11..e2dbea6 100644
  		}
  
  		if (involves_multi_key) {
-@@ -2532,14 +2552,13 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+@@ -2532,14 +2555,13 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
  				    "inadvertent Multi_key from Shift "
  				    "(doing %03d down now)\n", shift_is_down);
  			}
@@ -170,7 +265,7 @@ index 789ee11..e2dbea6 100644
  
  		/*
  		 * Now undo the modifier work:
-@@ -2550,8 +2569,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+@@ -2550,8 +2572,7 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
  			if (sentmods[i] == 0) continue;
  			dn = (Bool) needmods[i];
  			if (!dn) continue;
@@ -180,7 +275,7 @@ index 789ee11..e2dbea6 100644
  		}
  		for (j=7; j>=0; j--) {
  			/* finally reverse the Mod ups we did */
-@@ -2559,13 +2577,12 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
+@@ -2559,13 +2580,12 @@ static void xkb_tweak_keyboard(rfbBool down, rfbKeySym keysym,
  			if (sentmods[i] == 0) continue;
  			dn = (Bool) needmods[i];
  			if (dn) continue;
@@ -196,7 +291,7 @@ index 789ee11..e2dbea6 100644
  	}
  	X_UNLOCK;
  }
-@@ -3271,6 +3288,1402 @@ int skip_cr_when_scaling(char *mode) {
+@@ -3271,6 +3291,1470 @@ int skip_cr_when_scaling(char *mode) {
  	}
  }
  
@@ -204,10 +299,11 @@ index 789ee11..e2dbea6 100644
 + * Physical keys.  noVNC sends each PC key press as a QEMU extended key
 + * event (pseudo-encoding -258), the keysym together with the key's XT
 + * ("qnum") code, once the server has confirmed the event.  With
-+ * X11VNC_PHYSICAL_KEYS=chords or always, x11vnc confirms it and presses
-+ * the physical key for a shortcut, so Ctrl+C is Ctrl+C whatever language
-+ * the client's keyboard is set to.  Unset or off is stock: the event is
-+ * never confirmed.
++ * -physical_keys chords or always, x11vnc confirms it and presses the
++ * physical key for a shortcut, so Ctrl+C is Ctrl+C whatever language the
++ * client's keyboard is set to.  Unset or off is stock: the event is never
++ * confirmed.  Each option falls back to an environment variable, see
++ * physkeys_option().
 + *
 + * With always, typing goes by the physical key too: in group 1 when that
 + * gives the character under the live Shift and Lock state, else with the
@@ -217,7 +313,7 @@ index 789ee11..e2dbea6 100644
 + * never in two places.
 + *
 + * Only keys that are safe are pressed physically: group 1 is non-empty in
-+ * the starting keymap (X11VNC_PHYSICAL_KEYS_SNAPSHOT, an "xmodmap -pke"
++ * the starting keymap (-physical_keys_snapshot, an "xmodmap -pke"
 + * snapshot, or the live keymap at startup), it is unchanged since, and
 + * add_keysym() has not taken the key.  Modifiers always go by keysym.
 + * Everything else, and every key event without a physical key, goes the
@@ -226,6 +322,14 @@ index 789ee11..e2dbea6 100644
 + * leaves group 1 locked (physkeys_lock_press()).
 + */
 +int physkeys_mode = 0;	/* 0 off, 1 chords, 2 always */
++
++/*
++ * The value of an option, or when the option is not given, of its
++ * environment variable (named in the option's help text).
++ */
++static char *physkeys_option(char *opt, char *var) {
++	return opt ? opt : getenv(var);
++}
 +
 +/* how a client's key press went, so its release goes the same way */
 +#define PK_KEYSYM	0	/* by keysym, as stock */
@@ -516,7 +620,7 @@ index 789ee11..e2dbea6 100644
 +static KeyCode physkeys_us_letter[26];
 +/* the server's key types and syms, fetched for each typing press */
 +static XkbDescPtr physkeys_xkb = NULL;
-+/* X11VNC_KEYMAP_LOCK, the flock shared with whoever else maps keys */
++/* -keymap_lock, the flock shared with whoever else maps keys */
 +static int physkeys_lock_fd = -1;
 +/* the client's keyboard device, for physkeys_lock_press() */
 +static int physkeys_dev_id = -1;
@@ -584,7 +688,8 @@ index 789ee11..e2dbea6 100644
 +}
 +
 +static void physkeys_snapshot(void) {
-+	char *path = getenv("X11VNC_PHYSICAL_KEYS_SNAPSHOT");
++	char *path = physkeys_option(physical_keys_snapshot,
++	    "X11VNC_PHYSICAL_KEYS_SNAPSHOT");
 +	int kc, i;
 +
 +	memset(physkeys_snap, 0, sizeof(physkeys_snap));
@@ -651,6 +756,18 @@ index 789ee11..e2dbea6 100644
 +/* Shift, Control, Alt, Meta, Super, Hyper, AltGr and the Locks */
 +static int physkeys_modifier(rfbKeySym keysym) {
 +	return IsModifierKey((KeySym) keysym) || keysym == XK_Scroll_Lock;
++}
++
++/* a keysym -remap changes: it goes by keysym, so keyboard() remaps it */
++static int physkeys_remapped(rfbKeySym keysym) {
++	keyremap_t *remap;
++
++	for (remap = keyremaps; remap != NULL; remap = remap->next) {
++		if (remap->before == (KeySym) keysym) {
++			return 1;
++		}
++	}
++	return 0;
 +}
 +
 +/* Digit1-Digit0, KeyQ-KeyP, KeyA-KeyL and KeyZ-KeyM */
@@ -760,18 +877,19 @@ index 789ee11..e2dbea6 100644
 +}
 +
 +/*
-+ * Take X11VNC_KEYMAP_LOCK without waiting: whoever else changes the keymap
-+ * (a program typing with xdotool) holds it meanwhile.  1 when taken or
-+ * there is no lock.
++ * Take the -keymap_lock flock without waiting: whoever else changes the
++ * keymap (a program typing with xdotool) holds it meanwhile.  1 when taken
++ * or there is no lock.
 + */
 +static int physkeys_trylock(void) {
-+	char *path = getenv("X11VNC_KEYMAP_LOCK");
++	char *path = physkeys_option(keymap_lock_file, "X11VNC_KEYMAP_LOCK");
 +
 +	if (! path || ! *path) {
 +		return 1;
 +	}
++#ifdef LOCK_EX
 +	if (physkeys_lock_fd < 0) {
-+		physkeys_lock_fd = open(path, O_RDWR | O_CREAT, 0666);
++		physkeys_lock_fd = open(path, O_RDWR | O_CREAT, 0644);
 +		if (physkeys_lock_fd < 0) {
 +			rfbLogPerror("physkeys: keymap lock");
 +			return 0;
@@ -779,25 +897,37 @@ index 789ee11..e2dbea6 100644
 +		fcntl(physkeys_lock_fd, F_SETFD, FD_CLOEXEC);
 +	}
 +	return flock(physkeys_lock_fd, LOCK_EX | LOCK_NB) == 0;
++#else
++	/* asked for, but no flock(): never change the keymap (-2: logged) */
++	if (physkeys_lock_fd == -1) {
++		physkeys_lock_fd = -2;
++		rfbLog("physical keys: no flock() here, -keymap_lock is always "
++		    "busy\n");
++	}
++	return 0;
++#endif
 +}
 +
 +static void physkeys_unlock(void) {
++#ifdef LOCK_EX
 +	if (physkeys_lock_fd >= 0) {
 +		flock(physkeys_lock_fd, LOCK_UN);
 +	}
++#endif
 +}
 +
 +/*
-+ * Write X11VNC_PHYSICAL_KEYS_RECORD: one "<keycode> <keysym>" line per key
-+ * whose group 2 x11vnc filled, through a temporary file and a rename, so
++ * Write the -physical_keys_record file: one "<keycode> <keysym>" line per
++ * key whose group 2 x11vnc filled, through a temporary file and a rename, so
 + * a later x11vnc removes them after a crash (physkeys_cleanup_from_record).
 + * A key being refilled has the keysym it replaces after it: a crash before
 + * the change reaches the server leaves that one.
 + */
 +static void physkeys_record_write(void) {
-+	char *path = getenv("X11VNC_PHYSICAL_KEYS_RECORD"), *tmp;
-+	FILE *out;
-+	int kc, ok;
++	char *path = physkeys_option(physical_keys_record,
++	    "X11VNC_PHYSICAL_KEYS_RECORD"), *tmp;
++	FILE *out = NULL;
++	int kc, ok, fd;
 +
 +	if (! path || ! *path) {
 +		return;
@@ -807,7 +937,13 @@ index 789ee11..e2dbea6 100644
 +		return;
 +	}
 +	sprintf(tmp, "%s.%d", path, (int) getpid());
-+	out = fopen(tmp, "w");
++	/* a new file, never one a symlink planted there points to */
++	unlink(tmp);
++	fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0644);
++	if (fd >= 0 && (out = fdopen(fd, "w")) == NULL) {
++		close(fd);
++		unlink(tmp);
++	}
 +	if (out == NULL) {
 +		rfbLogPerror("physkeys: record");
 +		free(tmp);
@@ -1054,8 +1190,9 @@ index 789ee11..e2dbea6 100644
 +	KeyCode phys = qnum < 0x100 ? (KeyCode) physkeys_qnum_to_evdev[qnum] : 0;
 +	unsigned int mods;
 +
-+	/* no physical key or a spare one, or a modifier */
-+	if (! phys || ! physkeys_safe(phys) || physkeys_modifier(keysym)) {
++	/* no physical key or a spare one, a modifier, or a -remap keysym */
++	if (! phys || ! physkeys_safe(phys) || physkeys_modifier(keysym)
++	    || physkeys_remapped(keysym)) {
 +		return PK_KEYSYM;
 +	}
 +	if (! physkeys_chord(&mods)) {
@@ -1250,9 +1387,9 @@ index 789ee11..e2dbea6 100644
 + * the character put there (physkeys_ours()), and write the record.  A key
 + * someone else has changed since, or given actions, is left as it is and
 + * is no longer ours; one whose removal failed stays in the record.  While
-+ * the lock is busy (the bot is typing, and xdotool locks the group of each
-+ * key it sends) neither is done, and the record keeps the keys for the
-+ * next cleanup.  Call with the X lock held.
++ * the lock is busy (another program is typing, and xdotool locks the group
++ * of each key it sends) neither is done, and the record keeps the keys for
++ * the next cleanup.  Call with the X lock held.
 + */
 +static void physkeys_clean_keymap(Display *d) {
 +	XkbDescPtr xkb;
@@ -1260,6 +1397,18 @@ index 789ee11..e2dbea6 100644
 +	KeySym ks;
 +	int types[XkbNumKbdGroups], kc, ours, removed;
 +
++	/*
++	 * nothing filled: group 2 was never locked, and no X request is made
++	 * (this also runs in the signal handler, see physkeys_cleanup())
++	 */
++	for (kc = 0; kc < 0x100; kc++) {
++		if (physkeys_fill_sym[kc] != NoSymbol) {
++			break;
++		}
++	}
++	if (kc == 0x100) {
++		return;
++	}
 +	if (! physkeys_trylock()) {
 +		rfbLog("physical keys: keymap lock busy, group and second groups "
 +		    "kept for the next cleanup\n");
@@ -1267,12 +1416,7 @@ index 789ee11..e2dbea6 100644
 +	}
 +	XkbLockGroup(d, XkbUseCoreKbd, 0);
 +	XFlush_wr(d);
-+	for (kc = 0; kc < 0x100; kc++) {
-+		if (physkeys_fill_sym[kc] != NoSymbol) {
-+			break;
-+		}
-+	}
-+	if (kc == 0x100 || ! physkeys_map()) {
++	if (! physkeys_map()) {
 +		physkeys_unlock();
 +		return;
 +	}
@@ -1327,12 +1471,13 @@ index 789ee11..e2dbea6 100644
 +}
 +
 +/*
-+ * The fills a killed x11vnc left (X11VNC_PHYSICAL_KEYS_RECORD): remove
-+ * those still in place.  Once, when the display has opened, in any mode.
-+ * Call with the X lock held.
++ * The fills a killed x11vnc left (-physical_keys_record): remove those
++ * still in place.  Once, when the display has opened, in any mode.  Call
++ * with the X lock held.
 + */
 +static void physkeys_cleanup_from_record(Display *d) {
-+	char *path = getenv("X11VNC_PHYSICAL_KEYS_RECORD");
++	char *path = physkeys_option(physical_keys_record,
++	    "X11VNC_PHYSICAL_KEYS_RECORD");
 +	char line[256];
 +	unsigned long ks, old;
 +	FILE *in;
@@ -1414,9 +1559,11 @@ index 789ee11..e2dbea6 100644
 +	}
 +	if (! physkeys_confirm(cl) && pc) {
 +		/*
-+		 * closed before libvncserver added the extension to cl, so
-+		 * physkeys_close() never runs for this one: drop it here, or
-+		 * it outlives cl.  An earlier one physkeys_close() has freed.
++		 * rfbCloseClient() ran before libvncserver enables the
++		 * extension for cl, so physkeys_close() has not seen this
++		 * record, and the extension is then enabled with no data:
++		 * drop it here, or it outlives cl.  An earlier record (a
++		 * repeated SetEncodings) physkeys_close() frees.
 +		 */
 +		for (p = &physkeys_clients; *p; p = &(*p)->next) {
 +			if (*p == pc) {
@@ -1513,11 +1660,17 @@ index 789ee11..e2dbea6 100644
 + * (physkeys_clean_keymap()).  A second group someone else set is never in
 + * the record, so it is never touched.  Takes the X lock itself; call
 + * without it.
++ *
++ * interrupted() calls this from the signal handler, where an Xlib call can
++ * wait forever for the display lock that the interrupted code holds.  So
++ * with nothing filled and no key held, which is always so in chords mode
++ * once the keys are up, it makes no X request at all, as stock x11vnc
++ * makes none there without -add_keysyms keycodes or -clear_mods.
 + */
 +void physkeys_cleanup(Display *d) {
 +#if PHYSKEYS
 +	struct physkeys_client *pc;
-+	int kc, filled = 0;
++	int kc, filled = 0, held = 0;
 +
 +	if (! d || raw_fb || ! xkb_present) {
 +		return;
@@ -1527,7 +1680,14 @@ index 789ee11..e2dbea6 100644
 +			filled = 1;
 +		}
 +	}
-+	if (! physkeys_mode && ! filled) {
++	for (pc = physkeys_clients; pc; pc = pc->next) {
++		for (kc = 0; kc < 0x100; kc++) {
++			if (pc->held[kc]) {
++				held = 1;
++			}
++		}
++	}
++	if (! filled && ! held) {
 +		return;
 +	}
 +	/* SIGTERM may come between physkeys_key() setting it and keyboard() */
@@ -1545,11 +1705,12 @@ index 789ee11..e2dbea6 100644
 +}
 +
 +/*
-+ * Read X11VNC_PHYSICAL_KEYS and, when it is chords or always and x11vnc
-+ * runs with -xkb on evdev keycodes, offer the QEMU extended key event.
++ * Read -physical_keys (or X11VNC_PHYSICAL_KEYS) and, when it is chords or
++ * always and x11vnc runs with -xkb on evdev keycodes, offer the QEMU
++ * extended key event.  x11vnc.c has checked the option's value already.
 + */
 +void physkeys_register(rfbScreenInfoPtr screen) {
-+	char *env = getenv("X11VNC_PHYSICAL_KEYS");
++	char *env = physkeys_option(physical_keys_str, "X11VNC_PHYSICAL_KEYS");
 +
 +	if (! screen) {}
 +	physkeys_mode = 0;
@@ -1590,8 +1751,10 @@ index 789ee11..e2dbea6 100644
 +			return;
 +		}
 +	}
-+	rfbLog("physical keys need -xkb on evdev keycodes, without -threads: "
-+	    "off\n");
++	rfbLog("physical keys need -xkb on evdev keycodes, without -threads, "
++	    "-multiptr or -nomodtweak: off\n");
++#else
++	rfbLog("physical keys need XKEYBOARD support: off\n");
 +#endif
 +	physkeys_mode = 0;
 +}
@@ -1599,7 +1762,7 @@ index 789ee11..e2dbea6 100644
  /*
   * key event handler.  See the above functions for contortions for
   * running under -modtweak.
-@@ -3611,6 +5024,20 @@ void keyboard(rfbBool down, rfbKeySym keysym, rfbClientPtr client) {
+@@ -3611,6 +5095,20 @@ void keyboard(rfbBool down, rfbKeySym keysym, rfbClientPtr client) {
  		return;
  	}
  
@@ -1633,6 +1796,36 @@ index 39a1a89..6709d7c 100644
 +extern void physkeys_cleanup(Display *dpy);
  
  #endif /* _X11VNC_KEYBOARD_H */
+diff --git a/src/options.c b/src/options.c
+index 7dea844..4919aa4 100644
+--- a/src/options.c
++++ b/src/options.c
+@@ -407,6 +407,10 @@ int sloppy_keys = 0;
+ #define ADDKEYSYMS 1
+ #endif
+ int add_keysyms = ADDKEYSYMS;	/* automatically add keysyms to X server */
++char *physical_keys_str = NULL;	/* -physical_keys */
++char *physical_keys_snapshot = NULL;	/* -physical_keys_snapshot */
++char *keymap_lock_file = NULL;	/* -keymap_lock */
++char *physical_keys_record = NULL;	/* -physical_keys_record */
+ 
+ char *remap_file = NULL;	/* -remap */
+ char *pointer_remap = NULL;
+diff --git a/src/options.h b/src/options.h
+index 609f4ce..b9242cd 100644
+--- a/src/options.h
++++ b/src/options.h
+@@ -313,6 +313,10 @@ extern int skip_duplicate_key_events;
+ extern char *skip_keycodes;
+ extern int sloppy_keys;
+ extern int add_keysyms;
++extern char *physical_keys_str;
++extern char *physical_keys_snapshot;
++extern char *keymap_lock_file;
++extern char *physical_keys_record;
+ 
+ extern char *remap_file;
+ extern char *pointer_remap;
 diff --git a/src/screen.c b/src/screen.c
 index 203e55a..8c6d1b9 100644
 --- a/src/screen.c
@@ -1645,3 +1838,57 @@ index 203e55a..8c6d1b9 100644
  	screen->ptrAddEvent = pointer_event;
  	screen->setXCutText = xcut_receive;
  	screen->setTranslateFunction = set_xlate_wrapper;
+diff --git a/src/x11vnc.c b/src/x11vnc.c
+index 1a549cf..dae5ac0 100644
+--- a/src/x11vnc.c
++++ b/src/x11vnc.c
+@@ -1535,6 +1535,14 @@ static void print_settings(int try_http, int bg, char *gui_str) {
+ 	fprintf(stderr, " sloppykeys: %d\n", sloppy_keys);
+ 	fprintf(stderr, " skip_dups:  %d\n", skip_duplicate_key_events);
+ 	fprintf(stderr, " addkeysyms: %d\n", add_keysyms);
++	fprintf(stderr, " physkeys:   %s\n", physical_keys_str
++	    ? physical_keys_str : "null");
++	fprintf(stderr, " physkeysnap:%s\n", physical_keys_snapshot
++	    ? physical_keys_snapshot : "null");
++	fprintf(stderr, " keymaplock: %s\n", keymap_lock_file
++	    ? keymap_lock_file : "null");
++	fprintf(stderr, " physkeysrec:%s\n", physical_keys_record
++	    ? physical_keys_record : "null");
+ 	fprintf(stderr, " xkbcompat:  %d\n", xkbcompat);
+ 	fprintf(stderr, " clearmods:  %d\n", clear_mods);
+ 	fprintf(stderr, " remap:      %s\n", remap_file ? remap_file
+@@ -3274,6 +3282,34 @@ int main(int argc, char* argv[]) {
+ 			add_keysyms = 0;
+ 			continue;
+ 		}
++		if (!strcmp(arg, "-physical_keys")) {
++			CHECK_ARGC
++			physical_keys_str = strdup(argv[++i]);
++			if (strcmp(physical_keys_str, "off")
++			    && strcmp(physical_keys_str, "chords")
++			    && strcmp(physical_keys_str, "always")) {
++				fprintf(stderr, "invalid -physical_keys arg: %s,"
++				    " must be \"off\", \"chords\" or \"always\"\n",
++				    argv[i]);
++				exit(1);
++			}
++			continue;
++		}
++		if (!strcmp(arg, "-physical_keys_snapshot")) {
++			CHECK_ARGC
++			physical_keys_snapshot = strdup(argv[++i]);
++			continue;
++		}
++		if (!strcmp(arg, "-keymap_lock")) {
++			CHECK_ARGC
++			keymap_lock_file = strdup(argv[++i]);
++			continue;
++		}
++		if (!strcmp(arg, "-physical_keys_record")) {
++			CHECK_ARGC
++			physical_keys_record = strdup(argv[++i]);
++			continue;
++		}
+ 		if (!strcmp(arg, "-clear_mods")) {
+ 			clear_mods = 1;
+ 			continue;

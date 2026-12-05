@@ -26,7 +26,7 @@ cd x11vnc-*/
 cp "$reuse_patch" debian/patches/x11vnc-reuse-keycodes.patch
 cp "$physical_patch" debian/patches/x11vnc-physical-keys.patch
 printf '%s\n' x11vnc-reuse-keycodes.patch x11vnc-physical-keys.patch >>debian/patches/series
-version="$(dpkg-parsechangelog -S Version)+rakazo2"
+version="$(dpkg-parsechangelog -S Version)+rakazo3"
 distribution="$(dpkg-parsechangelog -S Distribution)"
 {
   printf 'x11vnc (%s) %s; urgency=medium\n\n' "$version" "$distribution"
