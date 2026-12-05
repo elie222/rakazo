@@ -1,3 +1,4 @@
+import { release } from "node:os";
 import path from "node:path";
 import type { DesktopRecentBot } from "@rakazo/contracts";
 import { DESKTOP_RECENT_BOTS_LIMIT } from "@rakazo/contracts";
@@ -54,6 +55,8 @@ export function registerDesktopTrayQuickAsk(
   reopen: (focusComposer: boolean, afterOpen?: (win: BrowserWindow) => void) => void,
 ) {
   const isMac = process.platform === "darwin";
+  // NSMenuItem badges began with macOS 14 (Darwin 23).
+  const hasMenuBadges = isMac && Number.parseInt(release(), 10) >= 23;
   let unreadCount = 0;
   let tray: Tray | undefined;
   let recentBots: DesktopRecentBot[] = [];
@@ -114,9 +117,9 @@ export function registerDesktopTrayQuickAsk(
       menu.unshift(
         { label: t("Recent Bots"), enabled: false },
         ...recentBots.map<MenuItemConstructorOptions>((bot) => ({
-          label: bot.name,
+          label: bot.unread && !hasMenuBadges ? `● ${bot.name}` : bot.name,
           accessibilityLabel: bot.unread ? t("{name}, unread", { name: bot.name }) : bot.name,
-          badge: bot.unread ? { content: "●" } : undefined,
+          badge: bot.unread && hasMenuBadges ? { content: "●" } : undefined,
           icon: menuAvatar(bot.icon),
           click: () => {
             const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);

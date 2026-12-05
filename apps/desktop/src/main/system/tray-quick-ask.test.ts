@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { EventEmitter } from "node:events";
+import type * as os from "node:os";
 import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
@@ -10,6 +11,7 @@ import { registerDesktopTrayQuickAsk } from "./tray-quick-ask.js";
 
 const native = vi.hoisted(() => ({
   buildMenu: vi.fn((items: MenuItemConstructorOptions[]) => items),
+  osRelease: vi.fn(() => "25.0.0"),
   onQuit: vi.fn<(event: string, cleanup: () => void) => void>(),
   setBadgeCount: vi.fn(() => true),
   handleIpc: vi.fn<(channel: string, handler: (...args: never[]) => unknown) => void>(),
@@ -19,6 +21,11 @@ const native = vi.hoisted(() => ({
     setContextMenu: vi.fn(),
     destroy: vi.fn(),
   },
+}));
+
+vi.mock("node:os", async (original) => ({
+  ...(await original<typeof os>()),
+  release: native.osRelease,
 }));
 
 vi.mock("electron", () => ({
@@ -134,6 +141,17 @@ describe("desktop tray quick ask", () => {
     expect(menuItems().some(({ label }) => label === "Design")).toBe(true);
     window.webContents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
     expect(menuItems().some(({ label }) => label === "Recent Bots")).toBe(false);
+  });
+
+  it("marks unread bots in the label on macOS versions without native menu badges", () => {
+    native.osRelease.mockReturnValueOnce("22.0.0");
+    registerDesktopTrayQuickAsk(vi.fn())();
+    handler("desktop.tray.setRecentBots")({ sender: testWindow().webContents } as never, [bot]);
+    expect(menuItems()[1]).toMatchObject({
+      label: "● Design",
+      accessibilityLabel: "Design, unread",
+      badge: undefined,
+    });
   });
 
   it("ignores stale menu actions from a replaced window and keeps its replacement's rows", () => {
