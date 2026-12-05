@@ -8,6 +8,7 @@ import {
   catalogWithOrganizationConnections,
   connectedAppMarks,
   isCatalogItemConnected,
+  matchFeaturedConnectorId,
   nextCatalogAccountLabel,
 } from "@rakazo/core/app-catalog";
 import {
@@ -42,9 +43,14 @@ export async function sharingOrganization(store: Store, spaceId: string): Promis
 }
 
 function shown(spaceId: string, { catalog, connections }: Catalog, organization: string): Apps {
+  const tiles = buildFeaturedConnectorTiles(catalog);
+  const featuredNames = new Map(
+    tiles.flatMap(({ item, label }) => (item ? [[catalogItemKey(item), label]] : [])),
+  );
   const rows = catalog.map((item) => ({
     key: catalogItemKey(item),
     name: item.name,
+    featuredName: featuredNames.get(catalogItemKey(item)) ?? "",
     logo: item.logo ?? "",
     initial: initial(item.name),
     connected: isCatalogItemConnected(connections, item),
@@ -52,9 +58,18 @@ function shown(spaceId: string, { catalog, connections }: Catalog, organization:
     connectionIds: removable(connections, item).map(({ id }) => id),
   }));
   const byKey = new Map(rows.map((row) => [row.key, row]));
-  const featured = buildFeaturedConnectorTiles(catalog).flatMap(({ item, label }) => {
-    const row = item ? byKey.get(catalogItemKey(item)) : undefined;
-    return row && !row.connected ? [{ ...row, name: label, initial: initial(label) }] : [];
+  const featured = tiles.flatMap(({ id, item, label }) => {
+    if (!item) return [];
+    const row = byKey.get(catalogItemKey(item));
+    if (!row || row.connected) return [];
+    const alreadyConnected = catalog.some(
+      (candidate) =>
+        candidate.connectorId === item.connectorId &&
+        (matchFeaturedConnectorId(candidate.slug) === id ||
+          matchFeaturedConnectorId(candidate.name) === id) &&
+        byKey.get(catalogItemKey(candidate))?.connected,
+    );
+    return alreadyConnected ? [] : [{ ...row, name: label, initial: initial(label) }];
   });
   return {
     spaceId,

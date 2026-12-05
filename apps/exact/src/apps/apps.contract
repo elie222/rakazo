@@ -85,7 +85,7 @@ component AppsScreen
   derive needle = query.trim().toLowerCase()
   derive currentApps = apps.loaded and apps.spaceId == spaceId
   derive currentOwned = owned.loaded and owned.spaceId == spaceId
-  derive shown = apps.rows.filter(a => category == "" ? (needle == "" or a.name.toLowerCase().includes(needle)) : (current(browse) and browse.brandKeys.includes(a.key)))
+  derive shown = apps.rows.filter(a => category == "" ? (needle == "" or a.name.toLowerCase().includes(needle) or a.featuredName.toLowerCase().includes(needle)) : (current(browse) and browse.brandKeys.includes(a.key)))
   derive connected = shown.filter(a => a.connected)
   derive available = shown.filter(a => not a.connected)
   derive featured = needle == "" and category == "" ? apps.featured : []

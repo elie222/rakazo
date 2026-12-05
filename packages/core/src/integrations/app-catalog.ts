@@ -14,7 +14,7 @@ export {
   isCatalogItemConnected,
   nextCatalogAccountLabel,
 } from "./connection-catalog.js";
-export { buildFeaturedConnectorTiles } from "./featured-connectors.js";
+export { buildFeaturedConnectorTiles, matchFeaturedConnectorId } from "./featured-connectors.js";
 export type { CatalogMcpServer } from "./integration-catalog.js";
 export {
   addedMcpEndpoints,
