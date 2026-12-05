@@ -1,5 +1,12 @@
-import type { Sources, Store } from "../../app.contract.d.ts";
+import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { auth, KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
+
+export const NO_ACCOUNT_CONFIRMATION: Result<"createAccountKey">["confirm"] = {
+  accountId: "",
+  password: false,
+  emailCode: false,
+  browser: false,
+};
 
 export function accountScope(store: Store) {
   const token = store.get(KEPT.token);

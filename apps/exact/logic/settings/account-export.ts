@@ -1,20 +1,18 @@
 import { isIdentityConfirmationRequired } from "@rakazo/contracts/auth";
-import type { Result, Sources } from "../../app.contract.d.ts";
+import type { Sources } from "../../app.contract.d.ts";
 import { Refusal, reply, rpc } from "../api/client.ts";
 import { identityConfirmationMethods, readAccountSecurity } from "./account.ts";
-import { accountScope, checkSession, confirmAccountIdentity } from "./account-identity.ts";
-
-const NO_CONFIRMATION: Result<"prepareAccountExport">["confirm"] = {
-  accountId: "",
-  password: false,
-  emailCode: false,
-  browser: false,
-};
+import {
+  accountScope,
+  checkSession,
+  confirmAccountIdentity,
+  NO_ACCOUNT_CONFIRMATION,
+} from "./account-identity.ts";
 
 export const accountExportSources: Pick<Sources, "prepareAccountExport"> = {
   prepareAccountExport: async ([method, proof, accountId], store) => {
     let url = "";
-    let confirm = NO_CONFIRMATION;
+    let confirm = NO_ACCOUNT_CONFIRMATION;
     const { error } = await reply(async () => {
       const request = accountScope(store);
       if (method) await confirmAccountIdentity(store, request, accountId, method, proof);

@@ -9,17 +9,11 @@ import {
   checkSession,
   confirmAccount,
   confirmAccountIdentity,
+  NO_ACCOUNT_CONFIRMATION,
   sameSession,
 } from "./account-identity.ts";
 
 const LAST_USED = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
-const NO_CONFIRMATION: Result<"createAccountKey">["confirm"] = {
-  accountId: "",
-  password: false,
-  emailCode: false,
-  browser: false,
-};
-
 export const apiKeySources: Pick<
   Sources,
   "accountKeys" | "createAccountKey" | "revokeAccountKey" | "apiKeysPage"
@@ -50,7 +44,7 @@ export const apiKeySources: Pick<
 
   createAccountKey: async ([name, method, proof, accountId], store) => {
     let key = "";
-    let confirm = NO_CONFIRMATION;
+    let confirm = NO_ACCOUNT_CONFIRMATION;
     const { error } = await reply(async () => {
       const request = accountScope(store);
       if (method) await confirmAccountIdentity(store, request, accountId, method, proof);
