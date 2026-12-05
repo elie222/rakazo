@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 
 import { i18n } from "@lingui/core";
-import { flush } from "@rakazo/core/test-async";
+import type { BillingStatus } from "@rakazo/contracts";
+import { deferred, flush } from "@rakazo/core/test-async";
+import { toast } from "@rakazo/ui-web";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -9,6 +11,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const billing = vi.hoisted(() => ({
   checkout: vi.fn(),
+  portal: vi.fn(),
   selectFunding: vi.fn(),
   purchaseCredits: vi.fn(),
 }));
@@ -165,3 +168,66 @@ it.each([
     container.remove();
   },
 );
+
+function manageBillingButton(container: HTMLElement) {
+  return Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Manage billing",
+  );
+}
+
+const portalStatus = { ...status, hasCustomer: true, state: "canceled" };
+
+it.each(["canceled", "past_due", "incomplete"])(
+  "opens the billing portal for an owner with a customer in state %s",
+  async (state) => {
+    const url = "https://billing.example/portal";
+    billing.portal.mockResolvedValue({ url });
+    const { container, root } = await renderChoice({ ...portalStatus, state });
+    const manage = manageBillingButton(container);
+    expect(manage).toBeDefined();
+
+    await settle(() => manage?.click());
+
+    expect(billing.portal).toHaveBeenCalledOnce();
+    expect(assign).toHaveBeenCalledWith(url);
+    act(() => root.unmount());
+    container.remove();
+  },
+);
+
+it.each<Partial<BillingStatus>>([
+  { canManage: false },
+  { hasCustomer: false },
+  { state: "none" },
+  { state: "trialing" },
+  { state: "active" },
+])("hides Manage billing with %o", async (overrides) => {
+  const { container, root } = await renderChoice({ ...portalStatus, ...overrides });
+
+  expect(manageBillingButton(container)).toBeUndefined();
+
+  act(() => root.unmount());
+  container.remove();
+});
+
+it("disables billing actions while opening the portal and re-enables them on failure", async () => {
+  const portal = deferred<{ url: string }>();
+  billing.portal.mockReturnValue(portal.promise);
+  const { container, root } = await renderChoice(portalStatus);
+  const manage = manageBillingButton(container);
+
+  await settle(() => manage?.click());
+  expect(manage?.disabled).toBe(true);
+  expect(buttonByLabel(container, "Subscribe to credits").disabled).toBe(true);
+  expect(buttonByLabel(container, "Subscribe with your own AI").disabled).toBe(true);
+
+  await settle(() => portal.reject(new Error("Portal unavailable")));
+  expect(toast.error).toHaveBeenCalledWith("Could not open billing");
+  expect(assign).not.toHaveBeenCalled();
+  expect(manage?.disabled).toBe(false);
+  expect(buttonByLabel(container, "Subscribe to credits").disabled).toBe(false);
+  expect(buttonByLabel(container, "Subscribe with your own AI").disabled).toBe(false);
+
+  act(() => root.unmount());
+  container.remove();
+});
