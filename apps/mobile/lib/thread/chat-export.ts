@@ -2,6 +2,8 @@ import { useLingui } from "@lingui/react/macro";
 import { Alert } from "react-native";
 import { errorText } from "../api/user-error";
 import { useSave } from "../query/query";
+import type { SettingsTarget } from "../query/settings-target";
+import { chatExportFileName } from "./chat-export-file";
 
 export type ChatExportTarget = { botId: string } | { groupId: string };
 
@@ -11,11 +13,11 @@ async function shareChatExport(fileName: string, markdown: string): Promise<void
     import("expo-file-system"),
     import("expo-sharing"),
   ]);
-  const directory = new Directory(Paths.cache, "chat-exports");
-  directory.create({ intermediates: true, idempotent: true });
-  // The share sheet takes the file's name; a separator from the server must not leave this folder.
-  const file = new File(directory, /^[^/\\.][^/\\]*$/.test(fileName) ? fileName : "chat.md");
-  file.create({ overwrite: true });
+  // A folder per export: chats can share a file name, and an earlier share may still be reading.
+  const directory = new Directory(Paths.cache, "chat-exports", String(Date.now()));
+  directory.create({ intermediates: true });
+  const file = new File(directory, chatExportFileName(fileName));
+  file.create();
   file.writeSync(markdown);
   await Sharing.shareAsync(file.uri, {
     mimeType: "text/markdown",
@@ -24,9 +26,10 @@ async function shareChatExport(fileName: string, markdown: string): Promise<void
 }
 
 /** Exports a bot or group chat as Markdown and opens the share sheet to save or send it. */
-export function useChatExport(target: ChatExportTarget) {
+export function useChatExport(target: ChatExportTarget, settingsTarget?: SettingsTarget) {
   const { t } = useLingui();
   const exporting = useSave({
+    target: settingsTarget,
     save: async (_, send) => {
       const { fileName, markdown } = await send("threads/exportMarkdown", target);
       await shareChatExport(fileName, markdown);

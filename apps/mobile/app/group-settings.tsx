@@ -161,7 +161,7 @@ export default function GroupSettingsScreen() {
     saving.run(input);
   }
 
-  const exportChat = useChatExport({ groupId });
+  const exportChat = useChatExport({ groupId }, target);
 
   function remove() {
     if (groupId && group) confirmDeleteGroup(group, () => removal.run(groupId));
