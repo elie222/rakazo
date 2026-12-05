@@ -744,8 +744,7 @@ export const areas = [
         mobile: ["(settings)/account"],
         mobileGap: "Shown on the account screen.",
         exact: ["pane:usage"],
-        status: "partial",
-        gap: "Totals, filters, breakdowns and model subscription allowances are in Usage. Exact shows history as a list.",
+        status: "done",
       },
       {
         id: "billing",
