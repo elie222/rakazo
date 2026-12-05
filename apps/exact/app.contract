@@ -1,8 +1,8 @@
 // The root file: the routes, who is signed in, and the signed-in app's navigation.
-use Page, Viewport, Session, Reply, Time, Chat, BotAvatar from "./src/shapes.contract"
+use Page, Viewport, Session, Reply, Time from "./src/shapes.contract"
 use WebhookReturnRetry from "./src/vault/vault-identity.contract"
 use SignInOptions, SignInReply, SessionCheck, ProviderStart from "./src/auth/shapes.contract"
-use Inbox, RosterAvatarPhoto, Signals, ArchivedChats, Alert from "./src/inbox/shapes.contract"
+use Inbox, RosterAvatarPhoto, Signals, ArchivedChats, Alert, chatOf, routedChat from "./src/inbox/shapes.contract"
 use Created from "./src/bots/shapes.contract"
 use TemplateCreated from "./src/templates/shapes.contract"
 use SignIn from "./src/auth/sign-in.contract"
@@ -111,12 +111,6 @@ routes nav
 // A link that opens an invite, an invitation or a code, which waits for a sign-in when there is none.
 fn inviteLink(url: string): bool = url.startsWith("/invite/") or url.startsWith("/join/") or url.startsWith("/redeem")
 
-fn chatWithFallback(chats: Chat[], id: string, name: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name=name, preview="", unread=false, working=false, avatar=BotAvatar(frame="", eyes=[], path="", color="", eye="page", tilt=0, offset=0, photo="", photoUrl=""), bubble="", initial="", at=0, faces=[], more="", memberIds=[], canAddMember=false, pinned=false, sectionId="", wake=0, woke=false) }
-
-fn chatOf(chats: Chat[], id: string): Chat = chatWithFallback(chats, id, "")
-
-fn routedChat(inbox: Inbox, id: string): Chat = chatWithFallback(inbox.chats, id, match first(inbox.bots.filter(b => b.id == id)) { case some(b) => b.name, case none => "" })
-
 fn alertLink(a: Alert): string = (a.externalConversationId != "" ? path("linkExternal", a.externalConversationId) : a.groupId != "" ? path("linkGroup", a.groupId) : path("linkBot", a.botId)) + `?space=${encodeURIComponent(a.spaceId)}`
 component App
   members "./src/apps/mcp-sign-in.contract"
@@ -135,7 +129,7 @@ component App
   members "./src/inbox/open-space-chat.contract"
   members "./src/inbox/chat-list.contract"
   members "./src/panel/right-panel.contract"
-  members "./src/thread/composer-preferences.contract"
+  members "./src/settings/device-preferences.contract"
   members "./src/thread/dictation.contract"
   members "./src/thread/device-dictation.contract"
   members "./src/thread/read-aloud.contract"
@@ -145,7 +139,13 @@ component App
   members "./src/thread/incoming-call.contract"
   members "./src/thread/hands-free.contract"
   members "./src/bots/bot-creation.contract"
+  members "./src/bots/avatar-designer.contract"
   provide
+    avatarDesignerSpace = inbox.spaceId
+    avatarDesignerBusy = pending(avatarDesigner)
+    avatarDesignerError
+    avatarDesignerLink
+    createAvatarSet
     accountSessionRevision = sessionEpoch
     accountLinkRevision
     vaultIdentity = identityForVaultVisit
@@ -168,6 +168,9 @@ component App
     speechRosterRevision = signals.roster
     inboxBots = inbox.bots
     avatarPhotos = rosterPhotos.filter(photo => photo.sessionEpoch == sessionEpoch and photo.src != "")
+    hapticsEnabled
+    setHapticsEnabled
+    playHaptic
     sendWithEnter
     setSendWithEnter
     showToolActivity
@@ -233,8 +236,6 @@ component App
   // The Mac opens settings in a window of their own, named for the route.
   derive settingsWindow = page.name == "settings"
   derive settingsWide = settingsWindow or viewport.width >= 640
-  state scheme = "system" persist
-  derive pageTheme = scheme == "system" ? (viewport.prefersColorScheme == "dark" ? "dark" : "light") : scheme
   state searching = false
   // The window's focused element, so the web's chat-switch chords can leave the composer alone.
   state focusedId = ""
@@ -396,9 +397,6 @@ component App
       setAppBadge(contents=unreadChats)
     else
       clearAppBadge()
-  action chooseScheme(s: string)
-    scheme = s
-    setScheme(s)
   action chatRemoved
     picked = ""
     refresh inbox
@@ -574,7 +572,7 @@ component App
       heldLink = url
     else if url.startsWith("/apps/mcp/") or url.startsWith("/app/c/")
       nav = push(nav, url)
-    else if ["/invite-a-friend", "/settings/organization-models", "/settings/organization-activity", "/settings/organization-shared-logins"].includes(url) or (url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice") or url.endsWith("/models") or url.endsWith("/vault") or url.endsWith("/memory")))
+    else if ["/invite-a-friend", "/settings/app-icon", "/settings/organization-models", "/settings/organization-activity", "/settings/organization-shared-logins"].includes(url) or (url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice") or url.endsWith("/models") or url.endsWith("/vault") or url.endsWith("/memory")))
       nav = push(nav, url)
     else
       nav = url == "/new-space" or url == "/new-organization" or url == "/shared-pages" or url == "/artifacts" or url == "/board" or url == "/new-ticket" or url.startsWith("/ticket/") or url.startsWith("/pages/") or (url.startsWith("/bot/") and (url.endsWith("/artifacts") or url.endsWith("/computer"))) ? push(nav, url) : (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
@@ -751,6 +749,7 @@ component App
       send groupCreated = createGroup(name, botIds, botNames)
   action afterGroupCreate
     if groupCreateError == "" and createdGroupId != "" and top(nav).name == "newGroup"
+      playHaptic("success")
       rememberChatPick(createdGroupId)
       picked = createdGroupId
       send kept = keepChat(inbox.spaceId, createdGroupId)
@@ -764,6 +763,7 @@ component App
     nav = push(nav, "/new-space")
   // A new Space or organization is ready: the app moves into it and the sheet closes.
   action spaceMade(id: string)
+    playHaptic("success")
     picked = ""
     send spaceChosen = chooseSpace(id)
     nav = back(nav)

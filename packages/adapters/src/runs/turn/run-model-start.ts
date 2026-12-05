@@ -37,13 +37,13 @@ export function runModelBackups(
   defaults: DeploymentModelDefaults,
   scripted: boolean,
   registerSecrets: (values: string[]) => void,
-  organizationPrimary = false,
+  fixedPrimaryConnection = false,
 ) {
   let backupChoices: Promise<ModelRoleChoice[]> | undefined;
-  // A shared model selection uses organization funding for the entire run.
+  // A fixed primary connection must not silently switch to an account backup.
   const load = () =>
     (backupChoices ??=
-      scripted || organizationPrimary
+      scripted || fixedPrimaryConnection
         ? Promise.resolve([])
         : effectiveModelRole(deps.prisma, run, "main", defaults)
             .then((role) => withoutDeclinedModels(deps, run, role.backups))
@@ -104,6 +104,7 @@ export async function startRunModel(
     credential: Awaited<ReturnType<typeof resolveConnectedModelKey>>["credential"];
     thinkingLevel: AgentRunRequest["model"]["thinkingLevel"];
     connectionId?: string;
+    fixedPersonalConnection?: boolean;
     adminSettings?: SavedDeploymentModel | null;
   },
   restored: Awaited<ReturnType<typeof restoreComputerModels>> | undefined,
@@ -156,6 +157,7 @@ export async function startRunModel(
               {
                 adminSettings: selected.adminSettings,
                 connectionId: selected.connectionId,
+                fixedPersonalConnection: selected.fixedPersonalConnection,
                 creditOfferingId: creditOfferingFromConnectionId(selected.connectionId),
                 requireStoredSecret: Boolean(
                   selected.connectionId && !creditOfferingFromConnectionId(selected.connectionId),
@@ -183,5 +185,10 @@ export async function startRunModel(
     if (retryPrimary) throw retryPrimary;
     return { failure: primaryFailure };
   }
-  return { start };
+  return {
+    start: {
+      ...start,
+      resolved: { ...start.resolved, fixedPersonalConnection: selected.fixedPersonalConnection },
+    },
+  };
 }

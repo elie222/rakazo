@@ -891,6 +891,7 @@ model PluginSubmission {
   confirmToken     String?   @unique
   confirmExpiresAt DateTime?
   source       String?
+  endpoint     String?
   description  String
   testing      String?
   status       String    @default("pending")
@@ -904,6 +905,7 @@ model PluginSubmission {
 
   @@index([status, createdAt])
   @@index([source])
+  @@index([endpoint])
   @@index([claim, status])
   @@index([email])
   @@index([pageSubmissionId])

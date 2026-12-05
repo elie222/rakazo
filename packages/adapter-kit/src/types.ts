@@ -686,6 +686,8 @@ export interface AgentRunModel {
   id: string;
   /** Opaque id of the stored connection serving it, so a model can fall back to another account. */
   connectionId?: string;
+  /** The bot explicitly chose this personal connection, disabling account backups. */
+  fixedPersonalConnection?: boolean;
   apiKey?: string;
   /** Cloudflare account id stored with a gateway BYOK credential. */
   accountId?: string;

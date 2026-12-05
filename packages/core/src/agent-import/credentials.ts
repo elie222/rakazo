@@ -3,10 +3,8 @@
  * pasted into a prompt or a note; an item with one starts unticked and says so, so it never
  * reaches a bot without the user choosing it. The text itself is never changed.
  *
- * Deterministic: each shape needs its provider's prefix and a minimum length. Only the two
- * generic shapes (`sk-` and `Bearer`) must also look random, so words and placeholders
- * ("sk-...", "sk-your-key-here", "Bearer <token>") do not count. A hyphenated word long
- * enough and with a digit ("sk-learn-…-v2-…") still does: over-flagging only unticks an item.
+ * Generic shapes such as `sk-` and labeled header values must also look random to avoid
+ * flagging common placeholders. A false positive only unticks an item.
  */
 const SHAPES: { pattern: RegExp; random?: boolean }[] = [
   // OpenAI, Anthropic, OpenRouter and other `sk-` keys (`sk-proj-`, `sk-ant-`, `sk-or-v1-`).
@@ -28,6 +26,12 @@ const SHAPES: { pattern: RegExp; random?: boolean }[] = [
   { pattern: /\bbearer\s+([A-Za-z0-9._~+/-]{24,}=*)/gi, random: true },
 ];
 
+// Leave the value available to scan as a header if it starts a new line.
+// Include the first colon in the token so a URL scheme fails validation.
+const API_KEY_HEADER =
+  /(?:\b|_)api[-_]?key["'`]?[ \t]*:[ \t]*(?:\r?\n[ \t]*)?["'`]?(?=([^\s"'`,:;)\]}]+:?))/gi;
+const API_KEY_VALUE = /^([A-Za-z0-9_+/-][A-Za-z0-9._+/-]{22,}[A-Za-z0-9_+/-])=*[.!?]*$/;
+
 function random(value: string): boolean {
   return /[A-Za-z]/.test(value) && /\d/.test(value) && new Set(value).size > 4;
 }
@@ -39,6 +43,10 @@ export function looksLikeCredential(text: string): boolean {
     for (const match of text.matchAll(pattern)) {
       if (!needsRandom || random(match[1] ?? match[0])) return true;
     }
+  }
+  for (const [, token] of text.matchAll(API_KEY_HEADER)) {
+    const value = token?.match(API_KEY_VALUE)?.[1];
+    if (value && random(value)) return true;
   }
   return false;
 }

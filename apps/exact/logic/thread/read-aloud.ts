@@ -1,6 +1,7 @@
 import { SettingsScopeSchema } from "@rakazo/contracts";
 import { nextAutoSpeakAction } from "@rakazo/core/call-client";
 import { toUtterances } from "@rakazo/core/speech-text";
+import { isNoveltyVoice, pickUnusedVoice } from "@rakazo/core/voice-assignment";
 import {
   readVoiceAudio,
   readVoiceError,
@@ -37,7 +38,13 @@ function samePlayback(playback: Playback, store: Store): boolean {
 }
 
 const DeviceBotVoicesSchema = z.array(
-  z.object({ server: z.string(), account: z.string(), botId: z.string(), voiceId: z.string() }),
+  z.object({
+    server: z.string(),
+    account: z.string(),
+    botId: z.string(),
+    voiceId: z.string(),
+    automatic: z.boolean().optional(),
+  }),
 );
 
 function deviceBotVoices(store: Store) {
@@ -49,6 +56,47 @@ function deviceBotVoices(store: Store) {
     if (!(error instanceof SyntaxError)) throw error;
     return [];
   }
+}
+
+function resolveDeviceVoice(
+  store: Store,
+  server: string,
+  account: string,
+  botId: string,
+  deviceVoice: string,
+  useDeviceVoice: boolean,
+  voices: readonly { id: string; label: string; language: string }[],
+): string {
+  if (!botId || !account || !store.get(KEPT.token) || serverBase(store) !== server)
+    return deviceVoice;
+  const assignments = deviceBotVoices(store);
+  const scoped = assignments.filter(
+    (entry) => entry.account === account && entry.server === server,
+  );
+  const current = scoped.find((entry) => entry.botId === botId);
+  if (current && !current.automatic)
+    return voices.some(({ id }) => id === current.voiceId) ? current.voiceId : deviceVoice;
+  if (useDeviceVoice) return deviceVoice;
+
+  const language = voices.find(({ id }) => id === deviceVoice)?.language;
+  const candidates = voices
+    .flatMap(({ id, label, language: tag }) =>
+      tag === language && !isNoveltyVoice({ identifier: id, name: label }) ? [id] : [],
+    )
+    .sort();
+  if (!candidates.length) return deviceVoice;
+  if (current && candidates.includes(current.voiceId)) return current.voiceId;
+
+  const taken = new Set(scoped.filter((entry) => entry !== current).map((entry) => entry.voiceId));
+  const voiceId = pickUnusedVoice(candidates, taken, botId);
+  store.set(
+    KEPT.deviceBotVoices,
+    JSON.stringify([
+      ...assignments.filter((entry) => entry !== current),
+      { server, account, botId, voiceId, automatic: true },
+    ]),
+  );
+  return voiceId;
 }
 
 export const readAloudSources: Pick<
@@ -68,7 +116,7 @@ export const readAloudSources: Pick<
     const voices =
       signedIn && account && store.get(KEPT.token)
         ? deviceBotVoices(store).filter(
-            (entry) => entry.server === server && entry.account === account,
+            (entry) => entry.server === server && entry.account === account && !entry.automatic,
           )
         : [];
     return { account, server, voices: voices.map(({ botId, voiceId }) => ({ botId, voiceId })) };
@@ -118,11 +166,17 @@ export const readAloudSources: Pick<
     };
   },
 
-  prepareDeviceVoice: ([text, version, available]) => ({
+  prepareDeviceVoice: (
+    [text, version, server, account, botId, deviceVoice, useDeviceVoice, voices],
+    store,
+  ) => ({
     version,
-    utterances: available ? toUtterances(text) : [],
-    error: available ? "" : "On-device voice is unavailable.",
-    settings: available ? "" : "voice",
+    utterances: deviceVoice ? toUtterances(text) : [],
+    error: deviceVoice ? "" : "On-device voice is unavailable.",
+    settings: deviceVoice ? "" : "voice",
+    voice: deviceVoice
+      ? resolveDeviceVoice(store, server, account, botId, deviceVoice, useDeviceVoice, voices)
+      : "",
   }),
 
   prepareReadAloud: async ([spaceId, botId, text, version, requestedScope], store) => {
@@ -178,7 +232,7 @@ export const readAloudSources: Pick<
         throw reason;
       }
     });
-    return { utterances, error, settings, version };
+    return { utterances, error, settings, version, voice: "" };
   },
   renderReadAloud: async ([spaceId, botId, text, version, requestedScope], store, storage) => {
     let path = "";
