@@ -211,6 +211,7 @@ test "creating a bot in another Space opens its chat"
   clock +10
   clock data
   expect state inbox.spaceId == "s2"
+  expect state inbox.lastChat == "b9"
   expect tree missing "new-bot-name"
 
 test "a bot is renamed from its chat, and the chat list follows"

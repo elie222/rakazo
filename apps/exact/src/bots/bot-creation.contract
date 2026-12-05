@@ -16,10 +16,10 @@ members App
       send created = createBot(name, id, color, spaceId)
   action afterCreate
     if currentCreate and createError == "" and createdId != "" and top(nav).name == "newBot"
+      send kept = keepChat(createSpace, createdId)
       if createSpace == inbox.spaceId
         rememberChatPick(createdId)
         picked = createdId
-        send kept = keepChat(createSpace, createdId)
         nav = nativeBar ? replace(nav, path("chat", "bot", createdId)) : back(nav)
       else
         nav = go(nav, path("linkBot", createdId) + `?space=${encodeURIComponent(createSpace)}`)
