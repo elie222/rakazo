@@ -35,6 +35,7 @@ import { useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
 import { useLab } from "../../../lib/use-lab";
 import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
+import { PanelHeader } from "../panel-header";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import {
   DescriptionGroup,
@@ -523,7 +524,7 @@ export function BotSettings({
   };
   const routineCount = routines?.routines.length ?? 0;
   const headerButtons = (
-    <Button variant="floating" size="icon" aria-label={t`Close panel`} onClick={onClose}>
+    <Button variant="floating" size="icon-lg" aria-label={t`Close panel`} onClick={onClose}>
       <X className="size-4.5" strokeWidth={1.75} />
     </Button>
   );
@@ -531,10 +532,10 @@ export function BotSettings({
   return (
     <div data-testid="bot-settings">
       {view !== "settings" ? (
-        <div className="mb-4 flex items-center justify-between">
+        <PanelHeader>
           <Button
             variant="floating"
-            size="icon"
+            size="icon-lg"
             aria-label={t`Back`}
             onClick={() => onViewChange?.("settings")}
           >
@@ -544,16 +545,16 @@ export function BotSettings({
             {view === "routines" ? <Trans>Routines</Trans> : <Trans>Pages</Trans>}
           </div>
           {headerButtons}
-        </div>
+        </PanelHeader>
       ) : null}
       {view === "routines" && routines ? <RoutineList {...routines} /> : null}
       {view === "pages" ? <PagesList botId={bot.id} /> : null}
       {/* Stays mounted so drafts and the open sections survive a visit to a whole list. */}
       <div hidden={view !== "settings"}>
-        <div className="mb-4 flex items-center justify-end gap-2">
+        <PanelHeader align="end">
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={<Button variant="floating" size="icon" aria-label={t`More actions`} />}
+              render={<Button variant="floating" size="icon-lg" aria-label={t`More actions`} />}
             >
               <MoreHorizontal className="size-4.5" strokeWidth={1.75} />
             </DropdownMenuTrigger>
@@ -577,7 +578,7 @@ export function BotSettings({
             </DropdownMenuContent>
           </DropdownMenu>
           {headerButtons}
-        </div>
+        </PanelHeader>
         <div
           data-testid="bot-profile-header"
           className="flex flex-col items-center pb-5 text-center"
