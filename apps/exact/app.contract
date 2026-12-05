@@ -135,7 +135,7 @@ component App
   members "./src/inbox/open-space-chat.contract"
   members "./src/inbox/chat-list.contract"
   members "./src/panel/right-panel.contract"
-  members "./src/thread/composer-preferences.contract"
+  members "./src/settings/device-preferences.contract"
   members "./src/thread/dictation.contract"
   members "./src/thread/device-dictation.contract"
   members "./src/thread/read-aloud.contract"
@@ -168,6 +168,9 @@ component App
     speechRosterRevision = signals.roster
     inboxBots = inbox.bots
     avatarPhotos = rosterPhotos.filter(photo => photo.sessionEpoch == sessionEpoch and photo.src != "")
+    hapticsEnabled
+    setHapticsEnabled
+    playHaptic
     sendWithEnter
     setSendWithEnter
     showToolActivity
@@ -233,8 +236,6 @@ component App
   // The Mac opens settings in a window of their own, named for the route.
   derive settingsWindow = page.name == "settings"
   derive settingsWide = settingsWindow or viewport.width >= 640
-  state scheme = "system" persist
-  derive pageTheme = scheme == "system" ? (viewport.prefersColorScheme == "dark" ? "dark" : "light") : scheme
   state searching = false
   // The window's focused element, so the web's chat-switch chords can leave the composer alone.
   state focusedId = ""
@@ -396,9 +397,6 @@ component App
       setAppBadge(contents=unreadChats)
     else
       clearAppBadge()
-  action chooseScheme(s: string)
-    scheme = s
-    setScheme(s)
   action chatRemoved
     picked = ""
     refresh inbox
@@ -751,6 +749,7 @@ component App
       send groupCreated = createGroup(name, botIds, botNames)
   action afterGroupCreate
     if groupCreateError == "" and createdGroupId != "" and top(nav).name == "newGroup"
+      playHaptic("success")
       rememberChatPick(createdGroupId)
       picked = createdGroupId
       send kept = keepChat(inbox.spaceId, createdGroupId)
@@ -764,6 +763,7 @@ component App
     nav = push(nav, "/new-space")
   // A new Space or organization is ready: the app moves into it and the sheet closes.
   action spaceMade(id: string)
+    playHaptic("success")
     picked = ""
     send spaceChosen = chooseSpace(id)
     nav = back(nav)
