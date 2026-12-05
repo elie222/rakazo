@@ -115,7 +115,7 @@ function query<T extends object>(rows: T[], { where, orderBy, take }: FindArgs =
   return structuredClone(found.slice(0, take));
 }
 
-/** The `leases` table as `withLease` and `heldLeaseKeys` query it. */
+/** The `leases` table as `withLease` and `heldLeases` query it. */
 function leaseTable() {
   const leases = new Map<string, { fence: number; expiresAt: number }>();
   let fences = 0;
@@ -145,7 +145,9 @@ function leaseTable() {
       return live(key) && leases.get(key)?.fence === fence ? [1] : [];
     }
     if (text.includes('FROM "leases"'))
-      return (values[0] as string[]).filter(live).map((key) => ({ key }));
+      return (values[0] as string[])
+        .filter(live)
+        .map((key) => ({ key, expiresAt: new Date(leases.get(key)!.expiresAt) }));
     throw new Error(`Unexpected query: ${text}`);
   };
   /** Lets a lease lapse, as if its holder's renewals stopped reaching the database. */
@@ -153,7 +155,9 @@ function leaseTable() {
     const lease = leases.get(key);
     if (lease) lease.expiresAt = 0;
   };
-  return { query, lapse };
+  /** Whether the key still has a row: its holder's work has not settled and released it. */
+  const has = (key: string) => leases.has(key);
+  return { query, lapse, has };
 }
 
 function setup(
@@ -890,6 +894,7 @@ describe("TeamChatBridge voice notes", () => {
       userId: "owner-1",
       botId: "bot-1",
       artifactId: "document-1",
+      signal: expect.any(AbortSignal),
     });
     expect(transcribe).toHaveBeenCalledTimes(2);
     expect(chat.row(target.externalMessageId)?.voiceTranscripts).toEqual(kept);
@@ -1146,6 +1151,7 @@ describe("TeamChatBridge thread history", () => {
       userId: "owner-1",
       botId: "bot-1",
       artifactId: "document-1",
+      signal: expect.any(AbortSignal),
     });
     const words = { id: "document-1", name: "voice.ogg", mimeType: "audio/ogg", size: 3 };
     expect(chat.row(target.externalMessageId)?.voiceTranscripts).toEqual([
@@ -1167,6 +1173,46 @@ describe("TeamChatBridge thread history", () => {
     // Its words are kept, so another delivery does not transcribe it again.
     await chat.bridge.receive({ ...voiceNote, kind: "mention" });
     expect(transcribe).toHaveBeenCalledOnce();
+  });
+
+  it("gives up a read of kept audio that hangs once the mirror lease is lost", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const transcribe = vi.fn<InboundVoiceTranscriber>(async () => "Ship it Friday");
+      const reading = deferred<AbortSignal>();
+      const voiceNote: TeamChatInboundMessage = {
+        ...earlier("100.1"),
+        attachments: [
+          { name: "voice.ogg", mimeType: "audio/ogg", fetch: async () => new Uint8Array([1]) },
+        ],
+      };
+      const chat = setup({
+        transcribe,
+        // Storage that never answers and ignores the signal.
+        readAttachmentBytes: ({ signal }) => {
+          reading.resolve(signal!);
+          return new Promise(() => {});
+        },
+        history: [voiceNote],
+      });
+      await chat.bridge.receive(mention);
+      const key = teamChatMirrorLeaseKey(chat.byEvent("100.1")!.id);
+
+      const receiving = chat.bridge.receive({ ...voiceNote, kind: "mention" });
+      const outcome = receiving.catch((error: unknown) => error);
+      const signal = await reading.promise;
+      chat.leases.lapse(key);
+      await vi.advanceTimersByTimeAsync(VOICE_TRANSCRIBE_BUDGET_MS / 2);
+
+      expect(await outcome).toBeInstanceOf(LeaseLostError);
+      expect(signal.aborted).toBe(true);
+      // The delivery's work settled and gave the lease back instead of waiting on the read.
+      await vi.waitFor(() => expect(chat.leases.has(key)).toBe(false));
+      expect(transcribe).not.toHaveBeenCalled();
+      expect(chat.byEvent("100.1")?.voiceTranscripts).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("leaves a redelivery of a voice note history kept to the process transcribing it", async () => {

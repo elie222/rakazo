@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { createDb } from "./client.js";
 import {
   assertLeaseHeld,
-  heldLeaseKeys,
+  heldLeases,
   LeaseHeldError,
   LeaseLostError,
   withLease,
@@ -113,11 +113,14 @@ describePostgres("withLease (PostgreSQL)", () => {
       INSERT INTO "leases" ("key", "fence", "expiresAt")
       VALUES (${lapsed}, nextval('leases_fence_seq'), now() - interval '1 minute')`;
 
-    expect(await heldLeaseKeys(prisma(), [holding, lapsed, free])).toEqual(new Set([holding]));
+    const held = await heldLeases(prisma(), [holding, lapsed, free]);
+    expect([...held.keys()]).toEqual([holding]);
+    // Until its holder renews it.
+    expect(held.get(holding)!.getTime()).toBeGreaterThan(Date.now() + TTL_MS / 2);
     release.resolve();
     await running;
-    expect(await heldLeaseKeys(prisma(), [holding])).toEqual(new Set());
-    expect(await heldLeaseKeys(prisma(), [])).toEqual(new Set());
+    expect(await heldLeases(prisma(), [holding])).toEqual(new Map());
+    expect(await heldLeases(prisma(), [])).toEqual(new Map());
   });
 
   it("takes each key once even when many processes race for it", async () => {

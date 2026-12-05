@@ -16,7 +16,7 @@ import {
 import type { HeldLease, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertLeaseHeld,
-  heldLeaseKeys,
+  heldLeases,
   readJsonColumn,
   runAsSystem,
   SendClaimLostError,
@@ -48,8 +48,6 @@ export const TEAM_CHAT_ROUTING_MS = 2 * 60_000;
 const DEFAULT_AMBIENT_DEBOUNCE_MS = 15_000;
 const AMBIENT_BATCH_SIZE = 100;
 const AMBIENT_CONTEXT_MESSAGES = 20;
-/** How soon an ambient decision held back by a voice note still being transcribed looks again. */
-const AMBIENT_MIRROR_RECHECK_MS = 5_000;
 /** Messages stuck this long in a waiting state have lost the job that moves them on. */
 const STALLED_MESSAGE_MS = 5 * 60_000;
 const SWEEP_BATCH = 100;
@@ -490,6 +488,14 @@ export class TeamChat {
         await this.drop(message.id, ["received", "queueing", "deferred"]);
         return;
       }
+      // The process mirroring it answers it; this job is back for when that process stops.
+      const mirroredBy = await this.mirroredBy([message.id]);
+      if (mirroredBy) {
+        await this.deps.prisma.$transaction((tx) =>
+          this.deps.jobs.enqueueIn(tx, teamChatEngageJob(message.id, mirroredBy)),
+        );
+        return;
+      }
       await this.mirrorTranscript(message);
       if (message.status === "received") await this.startAgentRun(message.id, ["received"]);
       // The previous release's queueing claim, left by a process that stopped mid-way. Rows in this
@@ -547,21 +553,13 @@ export class TeamChat {
       });
       if (observed.length > 0) {
         // A message still being stored and transcribed elsewhere would be judged without its
-        // voice notes' words: look again shortly instead.
-        const mirroring = await heldLeaseKeys(
-          this.deps.prisma,
-          observed.map((message) => teamChatMirrorLeaseKey(message.id)),
-        );
-        if (mirroring.size > 0) {
+        // voice notes' words. Its mirror schedules the decision when it finishes; this one runs
+        // only if that process stops and its lease lapses.
+        const mirroredBy = await this.mirroredBy(observed.map(({ id }) => id));
+        if (mirroredBy) {
           await this.deps.prisma.$transaction(async (tx) => {
             await lockAmbientSchedule(tx, conversation.id);
-            await this.deps.jobs.enqueueIn(
-              tx,
-              teamChatAmbientJob(
-                conversation.id,
-                new Date(Date.now() + Math.min(this.debounceMs, AMBIENT_MIRROR_RECHECK_MS)),
-              ),
-            );
+            await this.deps.jobs.enqueueIn(tx, teamChatAmbientJob(conversation.id, mirroredBy));
           });
           return;
         }
@@ -598,6 +596,18 @@ export class TeamChat {
       if (Number.isFinite(nextAt))
         await this.deps.jobs.enqueueIn(tx, teamChatAmbientJob(conversationId, new Date(nextAt)));
     });
+  }
+
+  /**
+   * When the last mirror lease held on any of these messages lapses unless renewed, or nothing
+   * when no process is mirroring them.
+   */
+  private async mirroredBy(externalMessageIds: string[]): Promise<Date | undefined> {
+    const held = await heldLeases(this.deps.prisma, externalMessageIds.map(teamChatMirrorLeaseKey));
+    if (held.size === 0) return undefined;
+    return new Date(
+      Math.max(...[...held.values()].map((expiresAt) => expiresAt.getTime()), Date.now() + 1_000),
+    );
   }
 
   /**

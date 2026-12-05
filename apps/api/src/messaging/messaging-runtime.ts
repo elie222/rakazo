@@ -107,16 +107,16 @@ export async function startMessagingRuntime({
         fetchThreadHistory: createMessagingTeamChatHistory(messaging),
         storeAttachment: stores.teamChat,
         transcribe: inboundDeps.transcribe,
-        readAttachmentBytes: async ({ spaceId, userId, botId, artifactId }) => {
+        readAttachmentBytes: async ({ spaceId, userId, botId, artifactId, signal }) => {
           const row = await prisma.artifact.findFirst({
             where: { id: artifactId, spaceId, botId },
             select: { storageKey: true },
           });
           return row
-            ? artifacts.get(
-                row.storageKey,
-                createAdapterContext({ spaceId, userId }, botId, `artifact-get:${artifactId}`),
-              )
+            ? artifacts.get(row.storageKey, {
+                ...createAdapterContext({ spaceId, userId }, botId, `artifact-get:${artifactId}`),
+                ...(signal ? { signal } : {}),
+              })
             : null;
         },
         providerId: "slack",

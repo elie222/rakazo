@@ -149,8 +149,8 @@ function setup(
     spaceDeleting: false,
     /** Runs inside a run send just before its claim, like a commit racing it. */
     beforeClaim: undefined as (() => void) | undefined,
-    /** Mirror lease keys another process holds. */
-    mirroring: new Set<string>(),
+    /** Mirror leases another process holds, by key, with when each lapses. */
+    mirroring: new Map<string, Date>(),
     /** Runs as the mirror leases are looked up, like a mirror committing just before. */
     onLeaseCheck: undefined as (() => void) | undefined,
   };
@@ -213,7 +213,10 @@ function setup(
     $queryRaw: async (sql: TemplateStringsArray, senders: string[], conversationId: string) => {
       if (sql.join("").includes('"leases"')) {
         state.onLeaseCheck?.();
-        return senders.filter((key) => state.mirroring.has(key)).map((key) => ({ key }));
+        return senders.flatMap((key) => {
+          const expiresAt = state.mirroring.get(key);
+          return expiresAt ? [{ key, expiresAt }] : [];
+        });
       }
       return senders.map((senderId) => ({
         senderId,
@@ -772,6 +775,19 @@ describe("TeamChat.routeToAgent and drop", () => {
 });
 
 describe("TeamChat.engageJob", () => {
+  it("leaves a message being mirrored to its mirror, coming back when the lease would lapse", async () => {
+    const chat = setup();
+    const message = chat.record({ content: "Status?" });
+    const lapses = new Date(Date.now() + 30_000);
+    chat.state.mirroring.set(teamChatMirrorLeaseKey(message.id), lapses);
+
+    await chat.teamChat.engageJob(message.id);
+
+    expect(chat.sendUserMessage).not.toHaveBeenCalled();
+    expect(chat.row(message.id)).toMatchObject({ status: "received", threadMessageId: null });
+    expect(chat.jobs.get(teamChatEngageJobKey(message.id))?.availableAt).toEqual(lapses);
+  });
+
   it.each(["received", "queueing"])(
     "answers a %s message whose receiving process stopped",
     async (status) => {
@@ -987,16 +1003,15 @@ describe("TeamChat.ambientJob", () => {
   it("waits to judge a batch while one of its voice notes is still being transcribed", async () => {
     const chat = setup({ judge: async () => ({ act: true, reason: "Asked a question." }) });
     const voice = chat.ambient({ content: "" });
-    chat.state.mirroring.add(teamChatMirrorLeaseKey(voice.id));
-    const before = Date.now();
+    const lapses = new Date(Date.now() + 30_000);
+    chat.state.mirroring.set(teamChatMirrorLeaseKey(voice.id), lapses);
 
     await chat.teamChat.ambientJob(chat.conversation.id);
 
     expect(chat.decide).not.toHaveBeenCalled();
     expect(chat.row(voice.id)).toMatchObject({ status: "observed", threadMessageId: null });
-    const next = chat.jobs.get(`team_chat.ambient:${chat.conversation.id}`)?.availableAt?.getTime();
-    expect(next).toBeGreaterThanOrEqual(before + 5_000);
-    expect(next).toBeLessThanOrEqual(Date.now() + 5_000);
+    // Its mirror brings the decision back when done; this one is for a holder that stopped.
+    expect(chat.jobs.get(`team_chat.ambient:${chat.conversation.id}`)?.availableAt).toEqual(lapses);
     chat.state.mirroring.clear();
 
     await chat.teamChat.ambientJob(chat.conversation.id);

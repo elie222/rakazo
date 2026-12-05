@@ -14,6 +14,7 @@ import {
   voiceTranscriptsFor,
 } from "@rakazo/adapters";
 import { ATTACHMENT_MAX_COUNT, isAttachmentAudioMimeType } from "@rakazo/contracts";
+import { deadlineSignal, withAbort } from "@rakazo/core";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { isUniqueViolation, LeaseHeldError, spacePaused, withLease } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -42,6 +43,7 @@ export interface TeamChatBridgeDeps {
     userId: string;
     botId: string;
     artifactId: string;
+    signal?: AbortSignal;
   }) => Promise<Uint8Array | null>;
   providerId: string;
   botId: string;
@@ -142,8 +144,8 @@ export class TeamChatBridge {
         // after; its backup job takes over if that process stops.
         return { ...target, deferred: false };
       }
-      // The decision waited for the voice notes' words, which it now has.
-      if (recorded.status === "observed" && this.hearsVoice(message))
+      // The decision waits while a mirror lease is held, and runs once the mirror is done.
+      if (recorded.status === "observed")
         await this.deps.prisma.$transaction((tx) =>
           this.deps.teamChat.scheduleAmbientIn(tx, conversation.id),
         );
@@ -214,6 +216,7 @@ export class TeamChatBridge {
     const stored = await this.withKeptAudio(
       conversation,
       kept.artifacts.map((artifact) => ({ artifact, bytes: undefined })),
+      lease.signal,
     );
     const artifacts = await transcribeStoredAttachments(
       this.deps.transcribe,
@@ -232,29 +235,40 @@ export class TeamChatBridge {
 
   /**
    * Reads the stored bytes of audio a delivery has no download for: a file kept by thread history,
-   * or by a delivery that stopped before mirroring, which the store hands back without them.
+   * or by a delivery that stopped before mirroring, which the store hands back without them. Each
+   * read gets the transcription budget and stops with `signal`; one that does not finish in time
+   * leaves its file untranscribed.
    */
   private withKeptAudio<T extends { id: string; mimeType: string }>(
     conversation: { spaceId: string; userId: string; botId: string },
     stored: ReadonlyArray<{ artifact: T; bytes: Uint8Array | undefined }>,
+    signal?: AbortSignal,
   ): Promise<Array<{ artifact: T; bytes: Uint8Array | undefined }>> {
     const read = this.deps.readAttachmentBytes;
+    const readKept = async (artifactId: string) => {
+      if (!read) return undefined;
+      const bounded = deadlineSignal(VOICE_TRANSCRIBE_BUDGET_MS, signal);
+      const bytes = await bestEffort(
+        "read a kept voice note to transcribe",
+        withAbort(
+          read({
+            spaceId: conversation.spaceId,
+            userId: conversation.userId,
+            botId: conversation.botId,
+            artifactId,
+            signal: bounded,
+          }),
+          bounded,
+        ),
+      );
+      return bytes ?? undefined;
+    };
     return Promise.all(
       stored.map(async ({ artifact, bytes }) => ({
         artifact,
         bytes:
           bytes ??
-          (read && isAttachmentAudioMimeType(artifact.mimeType)
-            ? ((await bestEffort(
-                "read a kept voice note to transcribe",
-                read({
-                  spaceId: conversation.spaceId,
-                  userId: conversation.userId,
-                  botId: conversation.botId,
-                  artifactId: artifact.id,
-                }),
-              )) ?? undefined)
-            : undefined),
+          (isAttachmentAudioMimeType(artifact.mimeType) ? await readKept(artifact.id) : undefined),
       })),
     );
   }
@@ -377,7 +391,7 @@ export class TeamChatBridge {
       ? await transcribeStoredAttachments(
           this.deps.transcribe,
           conversation,
-          await this.withKeptAudio(conversation, stored),
+          await this.withKeptAudio(conversation, stored, options.signal),
           options.signal,
         )
       : stored.map(({ artifact }) => artifact);

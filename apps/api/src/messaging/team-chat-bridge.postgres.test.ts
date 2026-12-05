@@ -20,7 +20,7 @@ import {
   asSystem,
   createDb,
   createPool,
-  heldLeaseKeys,
+  heldLeases,
   provisionMessagingIdentity,
   runAsSystem,
   sendUserMessage as sendUserMessageTo,
@@ -280,7 +280,7 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     const receiving = runAsSystem("teamchat first delivery", () => first.receive(delivery));
     await storing.promise;
     const redelivered = await runAsSystem("teamchat redelivery", () => bridge().receive(delivery));
-    const leased = await heldLeaseKeys(system, [
+    const leased = await heldLeases(system, [
       teamChatMirrorLeaseKey(redelivered.externalMessageId),
     ]);
     const waiting = await row(redelivered.externalMessageId);
@@ -293,7 +293,7 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       leased: leased.size,
       waiting: { status: waiting.status, transcript: waiting.threadMessageId },
       answered: { status: answered.status, transcript: Boolean(answered.threadMessageId) },
-      released: (await heldLeaseKeys(system, [teamChatMirrorLeaseKey(answered.id)])).size,
+      released: (await heldLeases(system, [teamChatMirrorLeaseKey(answered.id)])).size,
       transcripts: await system.message.count({
         where: { clientNonce: `teamchat-transcript:slack:${delivery.eventId}` },
       }),
