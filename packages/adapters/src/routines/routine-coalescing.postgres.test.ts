@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { BackgroundJob } from "@rakazo/adapter-kit";
 import { ONCE_ROUTINE_CRON } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   appendEvent,
@@ -83,6 +84,43 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
     expect(results[0]!.id).toBe(results[1]!.id);
     expect(await system.run.count({ where: { routineId: routine.id } })).toBe(1);
   });
+
+  it("waits for a thread lock before locking the queued ticks it may cancel", async () => {
+    const { routine, config, create } = await fixture();
+    const queued = await system.$transaction(async (tx) => {
+      await create(tx, routineTimerNonce(routine.id, "2026-01-01T00:00:00Z"));
+      return create(tx, routineTimerNonce(routine.id, "2026-01-01T00:01:00Z"));
+    });
+    const locked = deferred();
+    const coalesced = system.$transaction(
+      async (tx) => {
+        await locked.promise;
+        await tx.routine.update({ where: { id: routine.id }, data: { lastRunAt: new Date() } });
+        return findPendingRoutineTick(tx, config);
+      },
+      { timeout: 10_000 },
+    );
+    try {
+      await system.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${identity.threadId} FOR NO KEY UPDATE`;
+        const [holder] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
+        locked.resolve();
+        await vi.waitFor(async () => {
+          const [blocked] = await tx.$queryRaw<[{ waiting: boolean }]>`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_stat_activity WHERE ${holder.pid} = ANY(pg_blocking_pids(pid))
+            ) AS waiting`;
+          expect(blocked.waiting).toBe(true);
+        });
+        // A claimant holding the thread must still be able to lock the candidate.
+        await tx.$queryRaw`SELECT id FROM runs WHERE id = ${queued.id} FOR NO KEY UPDATE NOWAIT`;
+      });
+    } finally {
+      locked.resolve();
+      await coalesced;
+    }
+  });
+
   it("preserves ambiguous legacy runs even with scheduled firing events", async () => {
     const { config, create } = await fixture();
     const legacy = await system.$transaction((tx) => create(tx, null));

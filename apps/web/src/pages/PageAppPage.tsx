@@ -4,10 +4,11 @@ import {
   pageWebAppIconUrl,
   pageWebAppManifestUrl,
 } from "@rakazo/contracts";
-import { Button } from "@rakazo/ui-web";
+import { Button, SectionHeading } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
+import { DownloadPdfButton } from "../components/pages/DownloadPdfButton";
 import { PageDrawing, usePageDrawing } from "../components/pages/PageDrawing";
 import { PageNotice } from "../components/pages/PageNotice";
 import { usePageStateSaver } from "../lib/pages/page-state";
@@ -33,18 +34,31 @@ declare global {
 }
 
 /** One of the user's pages by itself in the whole window, which a browser can install as an app. */
-export default function PageAppPage() {
+export default function PageAppPage({ printOnly = false }: { printOnly?: boolean }) {
   const { pageId = "" } = useParams();
   const [searchParams] = useSearchParams();
   const spaceId = searchParams.get(PAGE_WEB_APP_SPACE_PARAM);
   return (
     <SpaceRpcProvider spaceId={spaceId ?? undefined}>
-      <PageApp key={`${pageId}:${spaceId ?? ""}`} pageId={pageId} spaceId={spaceId} />
+      <PageApp
+        key={`${pageId}:${spaceId ?? ""}:${printOnly}`}
+        pageId={pageId}
+        spaceId={spaceId}
+        printOnly={printOnly}
+      />
     </SpaceRpcProvider>
   );
 }
 
-function PageApp({ pageId, spaceId }: { pageId: string; spaceId: string | null }) {
+function PageApp({
+  pageId,
+  spaceId,
+  printOnly,
+}: {
+  pageId: string;
+  spaceId: string | null;
+  printOnly: boolean;
+}) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const subscribe = queries.notifications.subscribe.call;
@@ -70,7 +84,8 @@ function PageApp({ pageId, spaceId }: { pageId: string; spaceId: string | null }
     asking.current = controller;
     return () => controller.abort();
   }, []);
-  const askChat = data?.abilities.includes("ask") === true && pageAskChat(data) !== null;
+  const askChat =
+    !printOnly && data?.abilities.includes("ask") === true && pageAskChat(data) !== null;
   const viewer = usePageDocument(
     useReviewedPageContent(pageId, data),
     "card",
@@ -85,10 +100,11 @@ function PageApp({ pageId, spaceId }: { pageId: string; spaceId: string | null }
   const drawing = usePageDrawing(data ? viewer.document : null);
   const [installPrompt, setInstallPrompt] = useState<InstallPrompt | null>(null);
   useEventListener(window, "beforeinstallprompt", (event) => {
+    if (printOnly) return;
     event.preventDefault();
     setInstallPrompt(event);
   });
-  usePageAppHead(pageId, spaceId, data?.title);
+  usePageAppHead(pageId, spaceId, data?.title, !printOnly);
 
   // Busy or unreachable keeps the page being read; deleted or no longer theirs does not.
   const failed = page.isError && data === undefined;
@@ -109,6 +125,23 @@ function PageApp({ pageId, spaceId }: { pageId: string; spaceId: string | null }
         }}
       />
     ) : null;
+  if (printOnly)
+    return (
+      <main
+        data-page-print
+        className="flex h-dvh flex-col bg-card text-foreground print:h-auto print:bg-transparent"
+      >
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2 print:hidden">
+          <SectionHeading as="h2" className="truncate">
+            {data?.title}
+          </SectionHeading>
+          {!notice && drawing.drawn ? <DownloadPdfButton className="shrink-0" /> : null}
+        </header>
+        <div className="min-h-0 flex-1 print:overflow-visible">
+          {notice ?? <PageDrawing drawing={drawing} title={data?.title ?? ""} />}
+        </div>
+      </main>
+    );
   return (
     <main className="relative h-dvh bg-card text-foreground">
       {notice ?? (
@@ -152,8 +185,14 @@ function PageApp({ pageId, spaceId }: { pageId: string; spaceId: string | null }
  * Points the document at this page's own manifest and icons in place of Rakazo's, so the browser
  * installs the page rather than the whole app, and puts them back when the page closes.
  */
-function usePageAppHead(pageId: string, spaceId: string | null, title: string | undefined) {
+function usePageAppHead(
+  pageId: string,
+  spaceId: string | null,
+  title: string | undefined,
+  installable: boolean,
+) {
   useEffect(() => {
+    if (!installable) return;
     const restore = [
       setHead("link", "manifest", "href", pageWebAppManifestUrl(pageId, spaceId), {
         crossorigin: "use-credentials",
@@ -163,7 +202,7 @@ function usePageAppHead(pageId: string, spaceId: string | null, title: string | 
     return () => {
       for (const undo of restore) undo();
     };
-  }, [pageId, spaceId]);
+  }, [pageId, spaceId, installable]);
   useEffect(() => {
     if (!title) return;
     const previous = document.title;
