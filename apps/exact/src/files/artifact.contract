@@ -27,7 +27,8 @@ component ArtifactScreen
   derive mediaPosition = gallery.indexOf(artifactId)
   derive previous = match first(gallery.slice(max(0, mediaPosition - 1), mediaPosition)) { case some(id) => id, case none => "" }
   derive next = match first(gallery.slice(mediaPosition + 1, mediaPosition + 2)) { case some(id) => id, case none => "" }
-  derive paging = mediaPosition >= 0 and gallery.length > 1 and not pending(removed)
+  derive mediaPreview = shown.preview == "image" or shown.preview == "video"
+  derive paging = mediaPosition >= 0 and gallery.length > 1 and not pending(removed) and (mediaPreview or shown.problem != "" or failed(shown))
   action pickVersion(v: string)
     versionPick = v
   action reload
@@ -88,7 +89,7 @@ component ArtifactScreen
       else if shown.file == ""
         column flex=1 align-items="center" justify-content="center"
           progress aria-label="Loading…"
-      else if shown.preview == "image" or shown.preview == "video"
+      else if mediaPreview
         ArtifactMedia(file=shown.file, name=shown.name, video=(shown.preview == "video"),
           previous=(paging ? previous : ""), next=(paging ? next : ""), move=move)
       else if shown.preview == "html"

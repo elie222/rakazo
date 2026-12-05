@@ -24,6 +24,8 @@ component ArtifactsScreen
     cards: bool
     toggleView: action
     open: action
+    watchingGallery: bool
+    refreshGallery: action
     back: action
   // "" until a bot is picked here; "all" when every bot is picked.
   state botPick = ""
@@ -35,6 +37,11 @@ component ArtifactsScreen
   derive bot = botPick == "" ? botId : botPick == "all" ? "" : botPick
   resource files = artifactList(bot, madeBy, query, since, time.utcOffset, botNames, pages, revision) as shape ArtifactList else empty()
   mutation removed as shape Reply queue refreshes files
+  derive media = files.items.filter(file => file.media).map(file => file.id)
+  task galleryRefresh when watchingGallery and current(files) key=revision
+    change(reconcileGallery)
+  action reconcileGallery
+    refreshGallery(entry.id, revision, media)
   derive target = artifactNamed(files.items, aimed)
   derive removeError = match removed { case some(r) => r.error, case none => "" }
   derive filtering = query.trim() != "" or since != "all" or madeBy != "all"
@@ -55,7 +62,7 @@ component ArtifactsScreen
   action aim(id: string)
     aimed = id
   action openFile(id: string)
-    open(id, files.items.filter(file => file.media).map(file => file.id))
+    open(id, entry.id, (current(files) ? media : []))
   action askDelete
     showModal("delete-artifact")
   action confirmDelete
@@ -223,15 +230,25 @@ members App
     artifactsChanged = artifactsChanged + 1
   state artifactGallery = []
   state artifactGalleryEntry = 0
+  state artifactGalleryList = 0
+  state artifactGalleryRevision = 0
   state artifactGallerySpace = ""
-  action openArtifact(id: string, media: string[])
+  derive showingArtifactGallery = top(nav).id == artifactGalleryEntry and artifactGallerySpace == inbox.spaceId
+  derive currentArtifactGallery = showingArtifactGallery and artifactGalleryRevision == artifactsRevision
+  action openArtifact(id: string, listEntry: number, media: string[])
     let opened = push(nav, path("artifact", id))
     artifactGallery = media.length > 1 and media.includes(id) ? media : []
     artifactGalleryEntry = top(opened).id
+    artifactGalleryList = listEntry
+    artifactGalleryRevision = artifactsRevision
     artifactGallerySpace = inbox.spaceId
     nav = opened
+  action refreshArtifactGallery(listEntry: number, revision: number, media: string[])
+    if showingArtifactGallery and listEntry == artifactGalleryList and revision == artifactsRevision
+      artifactGallery = artifactGallery.filter(id => media.includes(id))
+      artifactGalleryRevision = revision
   action moveArtifact(id: string)
-    if top(nav).id == artifactGalleryEntry and artifactGallerySpace == inbox.spaceId and artifactGallery.includes(id)
+    if currentArtifactGallery and artifactGallery.includes(id)
       let opened = replace(nav, path("artifact", id))
       artifactGalleryEntry = top(opened).id
       nav = opened
