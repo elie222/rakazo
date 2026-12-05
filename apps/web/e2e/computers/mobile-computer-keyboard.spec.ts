@@ -193,37 +193,45 @@ test("a multi-line paste from the phone keyboard goes straight to the computer",
   page,
 }) => {
   await openComputerEmbed(page);
+  // Only a computer whose clipboard watcher reads marks pastes the text itself; it says so in
+  // its desktop name.
+  await page.evaluate(() =>
+    (Reflect.get(globalThis, "__rfb") as EventTarget).dispatchEvent(
+      new CustomEvent("desktopname", { detail: { name: "rakazo-marked-clipboard" } }),
+    ),
+  );
   await page.getByRole("button", { name: "Show keyboard" }).click();
   const keyboardInput = page.getByRole("textbox", { name: "Remote computer keyboard input" });
   await expect(keyboardInput).toBeFocused();
   const text = "echo one\necho two\n";
+  const pasteNow = `\u0002rakazo-paste-now\u0003${text}`;
   // A clipboard strip commits its text as typed input.
   await keyboardInput.evaluate((element, value) => {
     const input = element as HTMLTextAreaElement;
     input.value += value;
     input.dispatchEvent(new InputEvent("input", { inputType: "insertText", data: value }));
   }, text);
-  // The field's own Paste fires a paste event.
+  // The field's own Paste puts the text in the field as a paste; the page never catches the
+  // paste event itself.
   await keyboardInput.evaluate((element, value) => {
-    const clipboardData = new DataTransfer();
-    clipboardData.setData("text/plain", value);
-    element.dispatchEvent(
-      new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
-    );
+    const input = element as HTMLTextAreaElement;
+    input.value += value;
+    input.dispatchEvent(new InputEvent("input", { inputType: "insertFromPaste" }));
   }, text);
   await expect
     .poll(() => page.evaluate(() => Reflect.get(globalThis, "__rfbClipboard")))
-    .toEqual([text, text]);
+    .toEqual([pasteNow, pasteNow]);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(keyboardInput).toBeFocused();
 });
 
-test("desktop embed shows only zoom, fit and hide", async ({ page }) => {
+test("desktop embed shows only Keys, zoom, fit and hide", async ({ page }) => {
   await openComputerEmbed(page, { touch: false });
-  for (const name of ["Zoom out", "Fit to screen", "Zoom in", "Hide controls"]) {
+  // A mouse has the Keys panel too, for keys the PC keeps for itself.
+  for (const name of ["Keys", "Zoom out", "Fit to screen", "Zoom in", "Hide controls"]) {
     await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
   }
-  await expect(page.locator("#remote-dock button:visible")).toHaveCount(4);
+  await expect(page.locator("#remote-dock button:visible")).toHaveCount(5);
   await expect(page.getByRole("button", { name: "Show keyboard" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Use direct touch" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Escape" })).toHaveCount(0);
@@ -339,7 +347,7 @@ for (const { width, height, visibleHeight } of [
     // Too short for a second row, the modifiers scroll with the keys instead of covering them.
     const pinned = visibleHeight >= 200;
     expect(reach).toEqual({
-      count: 39,
+      count: 40,
       unreachable: [],
       hiddenModifiers: pinned ? [] : ["Control", "Alt", "Shift", "Super"],
     });

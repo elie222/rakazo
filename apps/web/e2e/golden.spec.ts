@@ -51,9 +51,9 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   await expect(bar.getByRole("button", { name: "I’m done", exact: true })).toBeVisible();
   if (process.env.SANDBOX_PROVIDER === "boat") await waitForBoatFramebuffer(page);
   await captureScreenshot(page, testInfo, "09-computer-takeover-outcomes");
+  // I'm done gives control back and closes the screen, so the person is back with the agent.
   await bar.getByRole("button", { name: "I’m done", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Close computer" })).toBeVisible();
-  await page.getByRole("button", { name: "Close computer" }).click();
+  await expect(page.getByTestId("computer-chrome")).toBeHidden();
   await expect(page.getByText(/signed in|session stays/i).first()).toBeVisible({
     timeout: realSandboxTimeout(90_000, 30_000),
   });
@@ -92,8 +92,7 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
     .getByRole("button", { name: "Take control", exact: true })
     .click();
   await bar.getByRole("button", { name: "Skip", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Close computer" })).toBeVisible();
-  await page.getByRole("button", { name: "Close computer" }).click();
+  await expect(page.getByTestId("computer-chrome")).toBeHidden();
   await expect(page.getByText(/login was skipped/i).last()).toBeVisible({
     timeout: realSandboxTimeout(90_000, 30_000),
   });
