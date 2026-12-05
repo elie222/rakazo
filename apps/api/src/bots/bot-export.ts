@@ -25,7 +25,6 @@ import {
   requireMembership,
   runAsTenant,
   runGeneratorAsTenant,
-  spacePaused,
 } from "@rakazo/db";
 import type { Hono } from "hono";
 import * as z from "zod";
@@ -273,8 +272,12 @@ export function mountBotsExportRoute(
     // Someone who has since left the Space, or whose account was deactivated, gets nothing.
     if (!user || (await accountDeactivated(deps.prisma, userId))) return expired();
     const actor = await actorFromMembership(requireMembership(deps.prisma, user, spaceId));
-    // A Space paused since the link was issued is refused, as its signed-in requests are.
-    if (!actor || (await spacePaused(deps.prisma, spaceId))) return expired();
+    // A Space paused or being deleted since the link was issued gets nothing.
+    const space = await deps.prisma.space.findUnique({
+      where: { id: spaceId },
+      select: { pausedAt: true, deletingAt: true },
+    });
+    if (!actor || !space || space.pausedAt || space.deletingAt) return expired();
     const tenant = { spaceId, userId };
     const bots = await runAsTenant(tenant, () => spaceBots(deps.prisma, actor, botIds));
     if (!bots) return expired();
