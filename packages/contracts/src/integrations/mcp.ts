@@ -290,6 +290,7 @@ export const McpServerSchema = z.object({
   description: z.string(),
   transport: McpTransportSchema,
   endpoint: z.string().url().nullable(),
+  logo: z.string().nullable().optional(),
   command: z.string().nullable(),
   /** Arguments are stored encrypted and never returned. */
   hasArgs: z.boolean(),
