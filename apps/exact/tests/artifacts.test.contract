@@ -54,6 +54,26 @@ test "Artifacts opens from Account settings, names each file's bot, and searches
   expect tree has "artifact-a1"
   expect tree missing "artifact-a2"
 
+test "Artifacts remembers the card view after a reload" on web
+  answer fetch "https://rakazo.test/rpc/artifacts/listSpace" with 200 {"json":{"items":[{"id":"a1","botId":"b1","groupId":null,"runId":null,"name":"Plan.md","description":"Launch plan","mimeType":"text/markdown","size":16,"version":2,"createdAt":"2026-01-01T09:00:00.000Z","versionCount":2}],"nextCursor":null}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/artifacts"
+  clock data
+  clock settle
+  expect tree has "artifacts-rows"
+  tap "artifacts-view"
+  expect tree has "artifact-card-a1"
+  reload
+  clock data
+  clock settle
+  expect tree has "artifact-card-a1"
+  tap "artifacts-view"
+  expect tree has "artifact-a1"
+
 test "a bot's Artifacts open filtered to it, and a file shows its text, copies, and switches version" on web
   size 390x844
   answer fetch "https://rakazo.test/rpc/artifacts/listSpace" with 200 {"json": {"items": [{"id": "a1", "botId": "b1", "groupId": null, "runId": null, "name": "Plan.md", "description": "Launch plan", "mimeType": "text/markdown", "size": 16, "version": 2, "createdAt": "2026-01-01T09:00:00.000Z", "versionCount": 2}], "nextCursor": null}}

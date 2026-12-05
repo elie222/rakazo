@@ -519,7 +519,7 @@ export const areas = [
         mobile: ["artifacts", "artifact"],
         exact: ["route:artifacts", "route:botArtifacts", "route:artifact"],
         status: "partial",
-        gap: "A list only, without the web's card view, and pictures and videos open one at a time rather than swiping through the list as on a phone.",
+        gap: "List and card views are available. Swiping between pictures and videos remains.",
       },
       {
         id: "board",
