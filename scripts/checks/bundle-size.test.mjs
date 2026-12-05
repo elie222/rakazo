@@ -109,6 +109,20 @@ test("missing build output says to run the build", (t) => {
   );
 });
 
+test("an entry that names no readable file fails instead of measuring nothing", (t) => {
+  const root = fakeBuild(t);
+  // A relative src is what a build with a relative base writes, and the startup set is empty.
+  writeFileSync(
+    path.join(root, "apps/web/dist/index.html"),
+    '<!doctype html><html><head><script type="module" src="./assets/index-a1b2c3.js"></script></head></html>',
+  );
+  const { failures } = checkBundleSizes(root, BUDGETS);
+  assert.equal(failures.length, 1);
+  assert.match(failures[0], /^Cannot measure web-startup, web startup \(/);
+  assert.match(failures[0], /the entry names no file this check can read/);
+  assert.match(failures[0], /pnpm --filter @rakazo\/web build/);
+});
+
 test("every measured bundle has a committed budget", (t) => {
   const budgets = JSON.parse(
     readFileSync(
