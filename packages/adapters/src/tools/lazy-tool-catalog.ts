@@ -321,10 +321,17 @@ export function resolveCatalogCall(
   if (!args || typeof args !== "object" || Array.isArray(args)) {
     throw new Error("Tool arguments must be an object");
   }
-  const parsed = parseConnectorToolArgs(
-    entry.tool.inputSchema,
-    coerceToolArgs(entry.tool.inputSchema, args) as Record<string, unknown>,
-  );
+  const schema = entry.tool.inputSchema;
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = parseConnectorToolArgs(schema, args as Record<string, unknown>);
+  } catch {
+    // Only arguments that fail as sent are coerced, so a valid call is never altered.
+    parsed = parseConnectorToolArgs(
+      schema,
+      coerceToolArgs(schema, args) as Record<string, unknown>,
+    );
+  }
   return {
     tool: entry.tool,
     call: {
@@ -347,14 +354,16 @@ function schemaTypes(schema: JsonObject): string[] {
 
 function resolveLocalRef(root: JsonObject, ref: string): unknown {
   if (!ref.startsWith("#/")) return undefined;
+  // Decode before splitting, as hoistPointerRefs does for the validator.
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(ref.slice(2));
+  } catch {
+    return undefined;
+  }
   let node: unknown = root;
-  for (const raw of ref.slice(2).split("/")) {
-    let segment: string;
-    try {
-      segment = decodeURIComponent(raw).replace(/~1/g, "/").replace(/~0/g, "~");
-    } catch {
-      return undefined;
-    }
+  for (const raw of decoded.split("/")) {
+    const segment = raw.replace(/~1/g, "/").replace(/~0/g, "~");
     if (!isObject(node) || !Object.hasOwn(node, segment)) return undefined;
     node = node[segment];
   }
@@ -378,11 +387,13 @@ export function coerceToolArgs(
   value: unknown,
   root: JsonObject = schema,
   depth = 0,
+  // Shared across one pass: self-referencing unions would otherwise branch exponentially.
+  budget = { calls: 10_000 },
 ): unknown {
-  if (depth > 32) return value;
+  if (depth > 32 || --budget.calls < 0) return value;
   if (typeof schema.$ref === "string") {
     const target = resolveLocalRef(root, schema.$ref);
-    return isObject(target) ? coerceToolArgs(target, value, root, depth + 1) : value;
+    return isObject(target) ? coerceToolArgs(target, value, root, depth + 1, budget) : value;
   }
   const union = schema.anyOf ?? schema.oneOf;
   if (Array.isArray(union)) {
@@ -398,7 +409,7 @@ export function coerceToolArgs(
     };
     if (alternatives.some(matches)) return value;
     for (const alt of alternatives) {
-      const coerced = coerceToolArgs(alt, value, root, depth + 1);
+      const coerced = coerceToolArgs(alt, value, root, depth + 1, budget);
       if (coerced !== value) return coerced;
     }
     return value;
@@ -423,14 +434,17 @@ export function coerceToolArgs(
   }
   if (Array.isArray(value) && isObject(schema.items)) {
     const items = schema.items;
-    return value.map((item) => coerceToolArgs(items, item, root, depth + 1));
+    return value.map((item) => coerceToolArgs(items, item, root, depth + 1, budget));
   }
   if (isObject(value) && isObject(schema.properties)) {
     const properties = schema.properties;
     return Object.fromEntries(
       Object.entries(value).map(([key, entry]) => {
         const property = Object.hasOwn(properties, key) ? properties[key] : undefined;
-        return [key, isObject(property) ? coerceToolArgs(property, entry, root, depth + 1) : entry];
+        return [
+          key,
+          isObject(property) ? coerceToolArgs(property, entry, root, depth + 1, budget) : entry,
+        ];
       }),
     );
   }

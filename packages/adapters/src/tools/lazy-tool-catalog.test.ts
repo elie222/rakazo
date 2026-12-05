@@ -602,6 +602,7 @@ describe("lazy tool catalog", () => {
 
     expect(() => assertConnectorToolArgs(schema, args)).not.toThrow();
     expect(() => assertConnectorToolArgs(schema, { ...args, slash: 1 })).toThrow(/invalid/i);
+    expect(coerceToolArgs(schema, { ...args, slash: 1 })).toEqual({ ...args, slash: "1" });
   });
 
   it("leaves ref-shaped data in defaults untouched while hoisting refs", () => {
@@ -688,6 +689,34 @@ describe("lazy tool catalog", () => {
     expect(() =>
       parseConnectorToolArgs(schema, coerceToolArgs(schema, args) as Record<string, unknown>),
     ).toThrow(/invalid/i);
+  });
+
+  it("stops coercing a self-referencing union after a bounded number of steps", () => {
+    const schema = { anyOf: [{ $ref: "#" }, { $ref: "#" }] };
+    expect(coerceToolArgs(schema, { a: 1 })).toEqual({ a: 1 });
+  });
+
+  it("keeps catalog call arguments that already validate", () => {
+    const [tool] = tools(1);
+    const entries = catalogEntries([
+      {
+        ...tool!,
+        inputSchema: {
+          type: "object",
+          properties: { value: { anyOf: [{ const: "5" }, { type: "integer", minimum: 10 }] } },
+        },
+      },
+    ]);
+    const resolved = resolveCatalogCall(
+      {
+        tool: "wrapper",
+        args: { id: "source-0:tool-0", arguments: { value: "5" } },
+        executionId: "exec",
+        route: { connectorId: "test", toolName: "__catalog_execute" },
+      },
+      entries,
+    );
+    expect(resolved.call.args).toEqual({ value: "5" });
   });
 
   it("coerces catalog call arguments but keeps stored arguments strict", () => {
