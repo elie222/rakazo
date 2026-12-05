@@ -208,6 +208,14 @@ describePostgres("each member's own read state (PostgreSQL)", () => {
     expect(await unread(bea)).toBe(true);
   });
 
+  it("marks a chat read for the member who writes in it, and for nobody else", async () => {
+    // Bea has the chat unread from its first message; writing in it catches her up to her own message.
+    const sent = await post(bea, { role: "user", text: "Saturday works for me." });
+    expect(await stateOf(bea)).toEqual({ unread: false, lastReadSeq: sent.seq });
+    expect(await unread(ada)).toBe(true);
+    await expect(asSystem(prisma).threadRead.count({ where: { userId: otto } })).resolves.toBe(0);
+  });
+
   it("waits for a Mark as Unread from another tab instead of overwriting it", async () => {
     await as(ada, () => markThreadReadFor(prisma, reader(ada)));
     const held = deferred();

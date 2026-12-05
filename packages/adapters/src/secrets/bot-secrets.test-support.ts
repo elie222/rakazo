@@ -227,8 +227,30 @@ export function fakeDatabase() {
       count: vi.fn(
         async ({ where }: { where: Where }) => bots.filter((b) => matches(b, where)).length,
       ),
+      findMany: vi.fn(async ({ where }: { where: Where }) =>
+        bots
+          .filter((b) => matches(b, where))
+          .map((b) => ({
+            ...b,
+            name: b.id,
+            color: "#000000",
+            avatarSet: "organic",
+            archivedAt: null,
+          })),
+      ),
+    },
+    // The member belongs to both Spaces the bots are in.
+    spaceMember: {
+      findMany: vi.fn(async ({ where }: { where: { userId: string } }) =>
+        ["space-1", "space-2"].map((spaceId) => ({
+          spaceId,
+          userId: where.userId,
+          space: { name: spaceId },
+        })),
+      ),
     },
     spaceSettingOverride: {
+      findMany: vi.fn(async () => [...ownVaults].map((spaceId) => ({ spaceId }))),
       findUnique: vi.fn(
         async ({ where }: { where: { spaceId_userId_setting: { spaceId: string } } }) =>
           ownVaults.has(where.spaceId_userId_setting.spaceId) ? { setting: "credentials" } : null,

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
@@ -144,9 +144,10 @@ async function mcpRequestRetryAfter(
     .update(JSON.stringify([userId, clientId]))
     .digest("hex")}`;
   // A single row per account and client survives token refresh and is shared by all API instances.
+  // Use a fresh primary key per attempt so concurrent first-window inserts conflict only on `key`.
   const allowed = await prisma.$executeRaw`
     INSERT INTO "rateLimit" (id, key, count, "lastRequest")
-    VALUES (${key}, ${key}, 1, ${windowStart})
+    VALUES (${randomUUID()}, ${key}, 1, ${windowStart})
     ON CONFLICT (key) DO UPDATE
       SET count = CASE WHEN "rateLimit"."lastRequest" < EXCLUDED."lastRequest"
         THEN 1 ELSE "rateLimit".count + 1 END,

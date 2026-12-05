@@ -15,7 +15,7 @@ import {
   initialBotMemory,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
-import { displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
+import { ClientError, displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
 import type { ComputerMode } from "../computers/computers.js";
 import {
   ensureComputerRecord,
@@ -97,6 +97,7 @@ function mapBot(
     autoSpeak?: boolean;
     modelProvider?: string | null;
     modelId?: string | null;
+    modelCredentialId?: string | null;
     thinkingLevel?: string | null;
     teamChatAmbientEnabled?: boolean;
     teamChatRules?: string;
@@ -145,6 +146,7 @@ function mapBot(
     autoSpeak: bot.autoSpeak ?? false,
     modelProvider: bot.modelProvider ? canonicalPiProviderId(bot.modelProvider) : null,
     modelId: bot.modelId ?? null,
+    modelCredentialId: bot.modelCredentialId ?? null,
     thinkingLevel: (bot.thinkingLevel as Bot["thinkingLevel"]) ?? null,
     teamChatAmbientEnabled: bot.teamChatAmbientEnabled ?? false,
     teamChatRules: bot.teamChatRules ?? "",
@@ -281,7 +283,15 @@ export function createRepos(
           })
         : [];
     const callsByThread = new Map(callMessages.map((message) => [message.threadId, message]));
-    const { previews, newestAt } = await botThreadPreviews(prisma, threadIds);
+    const profile = options.botId && bots[0]?.avatarSetPinned ? bots[0] : undefined;
+    const [{ previews, newestAt }, avatarOwner] = await Promise.all([
+      botThreadPreviews(prisma, threadIds),
+      profile &&
+        prisma.user.findUnique({
+          where: { id: profile.userId },
+          select: { botAvatarSet: true },
+        }),
+    ]);
     return bots.map((bot) => {
       const threadId = bot.thread?.id;
       const activeRun = primaryActiveRun(bot.runs);
@@ -296,7 +306,11 @@ export function createRepos(
       return {
         ...mapped,
         threadStatus: threadRunStatus(bot.runs, mapped.threadId),
-        ...(options.botId !== undefined && botHistory(bot)),
+        ...(options.botId !== undefined && {
+          ...botHistory(bot),
+          avatarSetPinned: bot.avatarSetPinned,
+          defaultAvatarSet: avatarOwner ? resolveBotAvatarSet(avatarOwner.botAvatarSet) : undefined,
+        }),
       };
     });
   }
@@ -469,6 +483,7 @@ export function createRepos(
         spawnKey?: string;
         modelProvider?: string | null;
         modelId?: string | null;
+        modelCredentialId?: string | null;
         thinkingLevel?: string | null;
         disabledBuiltinTools?: string[];
         initialMessage?: {
@@ -485,6 +500,7 @@ export function createRepos(
       const spawnKey = input.spawnKey ?? input.id;
       let modelProvider = input.modelProvider ?? null;
       let modelId = input.modelId ?? null;
+      let modelCredentialId = modelId ? (input.modelCredentialId ?? null) : null;
       let thinkingLevel = input.thinkingLevel ?? null;
       let disabledBuiltinTools = input.disabledBuiltinTools ?? [];
       if (input.parentBotId) {
@@ -498,6 +514,7 @@ export function createRepos(
         if (!modelId) {
           modelProvider = parent.modelProvider ?? null;
           modelId = parent.modelId ?? null;
+          modelCredentialId = parent.modelCredentialId ?? null;
         }
         if (thinkingLevel == null) thinkingLevel = parent.thinkingLevel ?? null;
         if (input.disabledBuiltinTools === undefined) {
@@ -581,6 +598,7 @@ export function createRepos(
               spawnKey,
               modelProvider,
               modelId,
+              modelCredentialId,
               thinkingLevel,
               disabledBuiltinTools,
             },
@@ -669,24 +687,34 @@ export function createRepos(
       return { ...mapBot(bot), ...botHistory(bot) };
     },
 
-    async reorderBots(actor: Actor, botIds: string[]): Promise<void> {
-      await prisma.$transaction(async (tx) => {
-        const bots = await tx.bot.findMany({
-          where: {
-            spaceId: actor.spaceId,
-            archivedAt: null,
+    async reorderBots(actor: Actor, botIds: string[], expectedBotIds?: string[]): Promise<void> {
+      await withTransactionRetry(() =>
+        prisma.$transaction(
+          async (tx) => {
+            const bots = await tx.bot.findMany({
+              where: { spaceId: actor.spaceId, archivedAt: null },
+              orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
+              select: { id: true },
+            });
+            if (
+              expectedBotIds &&
+              (expectedBotIds.length !== bots.length ||
+                bots.some(({ id }, index) => id !== expectedBotIds[index]))
+            ) {
+              throw new ClientError("CONFLICT", "The bot order changed. Refresh and try again.");
+            }
+            const existing = new Set(bots.map((bot) => bot.id));
+            if (existing.size !== botIds.length || botIds.some((id) => !existing.has(id))) {
+              throw new IsolationError();
+            }
+            // Rosters are small. Write every position together so a partial list cannot be saved.
+            await Promise.all(
+              botIds.map((id, position) => tx.bot.update({ where: { id }, data: { position } })),
+            );
           },
-          select: { id: true },
-        });
-        const existing = new Set(bots.map((bot) => bot.id));
-        if (existing.size !== botIds.length || botIds.some((id) => !existing.has(id))) {
-          throw new IsolationError();
-        }
-        // ponytail: rosters are small; switch to one SQL CASE update only if this becomes hot.
-        await Promise.all(
-          botIds.map((id, position) => tx.bot.update({ where: { id }, data: { position } })),
-        );
-      });
+          { isolationLevel: "Serializable" },
+        ),
+      );
     },
 
     async setBotComputer(actor: Actor, botId: string, mode: ComputerMode): Promise<Bot> {

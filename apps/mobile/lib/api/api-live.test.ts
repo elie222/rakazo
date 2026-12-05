@@ -473,4 +473,30 @@ describe("mobile thread subscription", () => {
     expect(vi.getTimerCount()).toBe(0);
     expect(removeListener).toHaveBeenCalledWith("abort", expect.any(Function));
   });
+
+  it("delivers CRLF-delimited SSE frames split across chunks", async () => {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode('data: {"json":{"type":"thread.progress","seq":1}}\r\n\r'),
+        );
+        controller.enqueue(
+          encoder.encode('\ndata: {"json":{"type":"thread.progress",\r\ndata: "seq":2}}\r\n\r\n'),
+        );
+        controller.close();
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(stream)),
+    );
+    const onEvent = vi.fn();
+
+    await subscribeThread({ botId: "bot-1" }, -1, onEvent, new AbortController().signal);
+
+    expect(onEvent).toHaveBeenCalledTimes(2);
+    expect(onEvent).toHaveBeenNthCalledWith(1, { type: "thread.progress", seq: 1 });
+    expect(onEvent).toHaveBeenNthCalledWith(2, { type: "thread.progress", seq: 2 });
+  });
 });

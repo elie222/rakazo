@@ -12,10 +12,21 @@ import type { LeftBehindStop } from "../this-computer/stop-local-stack.js";
 import type { createAppOpener } from "../windows/app-opener.js";
 import { markOnce, windowIcon } from "../windows/app-window.js";
 import { setupWindowOptions } from "../windows/window-options.js";
-import { managedLocalOpenUrl, parseSetupInput, RAKAZO_CLOUD_URL } from "./setup-config.js";
+import {
+  managedLocalOpenUrl,
+  parseSetupInput,
+  RAKAZO_CLOUD_URL,
+  serversAfterSwitch,
+} from "./setup-config.js";
 import { writeSetup } from "./setup-store.js";
 
 let setupSaveInProgress = false;
+let switchServer: ((payload: unknown) => Promise<{ ok: boolean; error?: string }>) | undefined;
+
+/** Opens a saved server the way setup's Continue does, without the setup window. */
+export function switchToSavedServer(setup: DesktopSetup): Promise<{ ok: boolean; error?: string }> {
+  return switchServer?.(setup) ?? Promise.resolve({ ok: false });
+}
 let onAppReadyCallback: (() => void) | undefined;
 
 export function isSetupSaveInProgress(): boolean {
@@ -210,24 +221,26 @@ export function registerSetupIpc({
     return probeServer(url, undefined, parsedHeaders);
   });
 
-  handleIpc("desktop.setup.save", (_event, payload) => {
+  const saveFromSetup = (payload: unknown) => {
     if (desktop.quitting || setupSaveInProgress || appOpener.busy())
-      return { ok: false, error: t("A connection attempt is already running.") };
+      return Promise.resolve({ ok: false, error: t("A connection attempt is already running.") });
     const setup = parseSetupInput(payload);
     if (setup === null) {
-      return {
+      return Promise.resolve({
         ok: false,
         error: t(
           "Enter a valid server address. Public servers require HTTPS; a new local instance must use localhost.",
         ),
-      };
+      });
     }
     const saving = saveSetup(setup);
     if (setup.mode === "existing") {
       trackLeftBehindWork(bestEffort("complete the server switch before quitting", saving));
     }
     return saving;
-  });
+  };
+  switchServer = saveFromSetup;
+  handleIpc("desktop.setup.save", (_event, payload) => saveFromSetup(payload));
 
   async function saveSetup(setup: DesktopSetup) {
     setupSaveInProgress = true;
@@ -278,28 +291,30 @@ export function registerSetupIpc({
         appWindow !== null && !appWindow.isDestroyed()
           ? watchRendererUntilCommitted(appWindow)
           : null;
+      const previousServers = desktop.savedServers;
+      const rollBack = async () => {
+        desktop.savedServers = previousServers;
+        const message = await recoverFromCrashedSave(userDataDir, previousSetup, previousUrl);
+        return { ok: false, error: message };
+      };
       try {
-        await writeSetup(userDataDir, openSetup);
-        if (rendererWatch?.crashed()) {
-          const message = await recoverFromCrashedSave(userDataDir, previousSetup, previousUrl);
-          return { ok: false, error: message };
-        }
+        desktop.savedServers = await writeSetup(
+          userDataDir,
+          openSetup,
+          serversAfterSwitch(previousSetup, previousServers, openSetup),
+        );
+        if (rendererWatch?.crashed()) return await rollBack();
         // Commit while the crash listener is still armed.
         commitPendingAppSwitch();
-        if (rendererWatch?.crashed()) {
-          const message = await recoverFromCrashedSave(userDataDir, previousSetup, previousUrl);
-          return { ok: false, error: message };
-        }
+        if (rendererWatch?.crashed()) return await rollBack();
         destroySetupWindow();
         // Final check after setup closes — a crash in this gap still rolls back.
-        if (rendererWatch?.crashed()) {
-          const message = await recoverFromCrashedSave(userDataDir, previousSetup, previousUrl);
-          return { ok: false, error: message };
-        }
+        if (rendererWatch?.crashed()) return await rollBack();
         // Only now is the switch final; a crash rollback above may restore the local server.
         trackLeftBehindStop(stopStackLeftBehind(previousSetup?.mode));
         return { ok: true };
       } catch {
+        desktop.savedServers = previousServers;
         const outcome = abandonPendingAppSwitch(previousSetup, previousUrl);
         return {
           ok: false,

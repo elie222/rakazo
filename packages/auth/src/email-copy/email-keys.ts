@@ -23,11 +23,11 @@ export const EMAIL_COPY_KEYS = {
     afterLink: [],
     signature: [],
   },
-  "model-connection": {
+  "model-credit": {
     subject: [],
     intro: [],
-    connect: ["subscriptions"],
     button: [],
+    connect: [],
   },
   "agent-import": {
     subject: [],
