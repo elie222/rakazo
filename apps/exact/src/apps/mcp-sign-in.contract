@@ -31,5 +31,7 @@ members App
             let destination = result.chatId == "" ? path("appMcpServer", result.id) : result.chatKind == "group" ? path("linkGroup", result.chatId) : path("linkBot", result.chatId)
             nav = push(go(nav, "/"), destination + `?space=${encodeURIComponent(result.space)}`)
             appsDidChange()
+            if result.chatId != ""
+              botDidChange()
         case none
           nav = go(nav, "/")

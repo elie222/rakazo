@@ -2,7 +2,7 @@
 // it, its sign-in and removing it. Stored secrets are never shown: a blank field keeps them.
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Reply, Page from "../shapes.contract"
-use McpServerPage, McpDraft, McpAdded, AppCheck from "./shapes.contract"
+use McpServerPage, McpDraft, McpAdded, McpSignInStarted, AppCheck from "./shapes.contract"
 use ToolGroup, ToolPermissions from "./tool-permissions.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError, SettingsValue, ActionRow, SwitchRow from "../ui/settings.contract"
 
@@ -20,8 +20,8 @@ component McpServerView
     // Prefilled from a catalog search, for a new server.
     startName: string
     startEndpoint: string
-    // Whether a sign-in to this server waits in the browser.
-    watching: bool
+    // The open browser sign-in, if there is one.
+    signInAttempt: string
     added: action
     signingIn: action
     stopped: action
@@ -53,7 +53,7 @@ component McpServerView
   mutation created as shape McpAdded then afterCreate
   mutation tested as shape Reply then afterSave
   mutation deleted as shape Reply then afterDelete
-  mutation signIn as shape McpAdded then afterSignIn
+  mutation signIn as shape McpSignInStarted then afterSignIn
   mutation signOut as shape Reply then afterSave
   mutation browser as shape BrowserResult then check
   mutation checked as shape AppCheck then afterCheck
@@ -66,10 +66,12 @@ component McpServerView
   derive saveError = adding ? match created { case some(r) => r.error, case none => "" } : replyError(saved)
   derive actionError = replyError(tested) + replyError(deleted) + replyError(signOut) + match signIn { case some(r) => r.error, case none => "" }
   derive signInUrl = match signIn { case some(r) => r.url, case none => "" }
+  derive attempt = match signIn { case some(r) => r.attempt, case none => "" }
   derive createdId = match created { case some(r) => r.id, case none => "" }
   derive checkStatus = match checked { case some(r) => r.status, case none => "" }
   derive native = page.platform == "ios"
   derive nativeSignIn = native or page.platform == "macos"
+  derive watching = signInAttempt != ""
 
   // The draft starts from what is saved, and again after each save.
   task fill when server.loaded key=`${server.id}:${saves}`
@@ -77,6 +79,8 @@ component McpServerView
   // The web callback finishes browser sign-in; native sign-in returns to the app.
   task waitForSignIn when watching and not nativeSignIn and not pending(checked) key=checks
     after(2000, check)
+  task expireSignIn when watching and nativeSignIn key=signInAttempt
+    after(600000, stopWaiting)
 
   action load
     name = adding ? startName : server.name
@@ -161,7 +165,7 @@ component McpServerView
   action afterSignIn
     if signInUrl != ""
       checks = 0
-      signingIn()
+      signingIn(attempt)
       send browser = openBrowser(url=signInUrl)
   action check
     if watching and not nativeSignIn and not pending(checked)
@@ -173,8 +177,8 @@ component McpServerView
       stopped()
       saves = saves + 1
   action stopWaiting
-    if nativeSignIn
-      send cancelled = cancelMcpSignIn(spaceId, serverId)
+    if nativeSignIn and watching
+      send cancelled = cancelMcpSignIn(signInAttempt)
     stopped()
   action disconnect
     send signOut = signOutMcpServer(spaceId, serverId)

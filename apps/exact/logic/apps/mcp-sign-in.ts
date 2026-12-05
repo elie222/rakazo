@@ -4,16 +4,10 @@ import * as z from "zod";
 import type { Sources, Store } from "../../app.contract.d.ts";
 import { KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
 import { signInHash } from "../auth/session.ts";
-import { forgetThread } from "../thread/thread-store.ts";
+import { openThread } from "../thread/thread-store.ts";
 
-const McpCard = z.object({
-  chatKind: z.string(),
-  chatId: z.string(),
-  botId: z.string(),
-  threadId: z.string(),
-  messageId: z.string(),
-});
-type McpCard = z.infer<typeof McpCard>;
+const McpChat = z.object({ kind: z.string(), id: z.string() });
+type McpChat = z.infer<typeof McpChat>;
 
 const PendingSignIn = z.object({
   state: z.string(),
@@ -21,7 +15,7 @@ const PendingSignIn = z.object({
   tokenHash: z.string(),
   space: z.string(),
   id: z.string(),
-  card: McpCard.optional(),
+  chat: McpChat.optional(),
   expiresAt: z.number(),
 });
 type PendingSignIn = z.infer<typeof PendingSignIn>;
@@ -58,7 +52,7 @@ export async function mcpSignInUrl(
   id: string,
   started: RpcOutput<"mcp/oauth/begin">,
   native: boolean,
-  card?: McpCard,
+  chat?: McpChat,
 ): Promise<string> {
   if (started.status !== "authorization_required") return "";
   const url = new URL(started.authorizationUrl);
@@ -74,9 +68,7 @@ export async function mcpSignInUrl(
   if (native) {
     const pending = pendingSignIns(store).filter(
       (entry) =>
-        entry.base === base &&
-        entry.tokenHash === tokenHash &&
-        (entry.space !== space || entry.id !== id),
+        entry.base === base && entry.tokenHash === tokenHash && entry.state !== started.sessionId,
     );
     saveSignIns(store, [
       ...pending,
@@ -86,7 +78,7 @@ export async function mcpSignInUrl(
         tokenHash,
         space,
         id,
-        card,
+        chat,
         expiresAt: Date.now() + SIGN_IN_LIFETIME_MS,
       },
     ]);
@@ -100,6 +92,7 @@ export const mcpSignInSources: Pick<
 > = {
   signInMcpServer: async ([space, id, native], store) => {
     let url = "";
+    let attempt = "";
     const request = mcpSignInRequest(store, space);
     const result = await reply(async () => {
       const started = await rpc(
@@ -113,13 +106,15 @@ export const mcpSignInSources: Pick<
           "This server is already connected. Disconnect it first to sign in again.",
         );
       url = await mcpSignInUrl(store, request, id, started, native);
+      if (url && started.status === "authorization_required") attempt = started.sessionId;
     });
-    return { ...result, id, url };
+    return { ...result, id, url, attempt };
   },
 
   connectFoundServer: async ([space, name, endpoint, native], store) => {
     let id = "";
     let url = "";
+    let attempt = "";
     const request = mcpSignInRequest(store, space);
     const result = await reply(async () => {
       const connected = await rpc(
@@ -131,8 +126,10 @@ export const mcpSignInSources: Pick<
       if (!sameSession(store, request)) return;
       id = connected.server.id;
       url = await mcpSignInUrl(store, request, id, connected.signIn, native);
+      if (url && connected.signIn.status === "authorization_required")
+        attempt = connected.signIn.sessionId;
     });
-    return { ...result, id, url };
+    return { ...result, id, url, attempt };
   },
 
   finishMcpSignIn: async ([location], store) => {
@@ -159,8 +156,8 @@ export const mcpSignInSources: Pick<
         store,
         entries.filter((entry) => entry !== pending),
       );
-      const { id, space, card } = pending;
-      destination = { id, space, chatKind: card?.chatKind ?? "", chatId: card?.chatId ?? "" };
+      const { id, space, chat } = pending;
+      destination = { id, space, chatKind: chat?.kind ?? "", chatId: chat?.id ?? "" };
       const code = params.get("code");
       if (!code && params.get("error") === "access_denied") return;
       if (!code || params.has("error")) throw new Refusal("MCP sign-in did not complete.");
@@ -170,25 +167,17 @@ export const mcpSignInSources: Pick<
         { sessionId: state, code, state },
         { ...request, space, timeout: 40_000 },
       );
-      if (card && sameSession(store, request)) {
-        await rpc(
-          store,
-          "mcp/assignments/approve",
-          { botId: card.botId, serverId: id, threadId: card.threadId, messageId: card.messageId },
-          { ...request, space },
-        );
-        if (sameSession(store, request)) forgetThread(card.chatKind, card.chatId);
-      }
+      if (chat && sameSession(store, request)) openThread(chat.kind, chat.id).stale = true;
     });
     return sameSession(store, request)
       ? { ...destination, error }
       : { id: "", space: "", chatKind: "", chatId: "", error: "" };
   },
 
-  cancelMcpSignIn: ([space, id], store) => {
+  cancelMcpSignIn: ([attempt], store) => {
     saveSignIns(
       store,
-      pendingSignIns(store).filter((entry) => entry.space !== space || entry.id !== id),
+      pendingSignIns(store).filter((entry) => entry.state !== attempt),
     );
     return { error: "" };
   },

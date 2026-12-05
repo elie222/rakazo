@@ -3,7 +3,7 @@
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use EmptyState from "exact:content"
 use Page, Reply, Viewport from "../shapes.contract"
-use Apps, AppRow, Connecting, AppCheck, Owned, OwnedRow, Plugins, PluginRow, McpAdded from "./shapes.contract"
+use Apps, AppRow, Connecting, AppCheck, Owned, OwnedRow, Plugins, PluginRow, McpSignInStarted from "./shapes.contract"
 use AppIcon from "./app-icon.contract"
 use AppDetailView from "./app-detail.contract"
 use McpServerView from "./mcp-server.contract"
@@ -52,6 +52,7 @@ component AppsScreen
   state asked = ""
   // The MCP server whose sign-in waits in the browser.
   state watchingServer = ""
+  state watchingAttempt = ""
   state ownedChanged = 0
   // Moves when a connection started here finishes, so an open app's page reads its accounts again.
   state connections = 0
@@ -73,7 +74,7 @@ component AppsScreen
   mutation browser as shape BrowserResult then check
   mutation checked as shape AppCheck then afterCheck
   mutation removed as shape Reply refreshes apps then afterRemove
-  mutation foundConnected as shape McpAdded then afterFound
+  mutation foundConnected as shape McpSignInStarted then afterFound
   mutation serverBrowser as shape BrowserResult
   derive needle = query.trim().toLowerCase()
   derive currentApps = apps.loaded and apps.spaceId == spaceId
@@ -93,6 +94,7 @@ component AppsScreen
   derive foundError = match foundConnected { case some(r) => r.error, case none => "" }
   derive foundId = match foundConnected { case some(r) => r.id, case none => "" }
   derive foundUrl = match foundConnected { case some(r) => r.url, case none => "" }
+  derive foundAttempt = match foundConnected { case some(r) => r.attempt, case none => "" }
   derive shownView = openedSpace == spaceId ? view : ""
   derive heading = shownView == "" ? "Integrations" : shownView == "github" ? "From GitHub" : shownView == "domain" ? "Search by domain" : title
 
@@ -110,6 +112,7 @@ component AppsScreen
     view = ""
     subject = ""
     watchingServer = ""
+    watchingAttempt = ""
   action open(to: string, id: string, name: string)
     openedSpace = spaceId
     view = to
@@ -167,6 +170,7 @@ component AppsScreen
       open("server", foundId, "MCP server")
       if foundUrl != ""
         watchingServer = foundId
+        watchingAttempt = foundAttempt
         send serverBrowser = openBrowser(url=foundUrl)
   action serverAdded(id: string)
     ownedChanged = ownedChanged + 1
@@ -187,10 +191,12 @@ component AppsScreen
     changed()
     if not availableHere
       closeView()
-  action watchServer
+  action watchServer(attempt: string)
     watchingServer = subject
+    watchingAttempt = attempt
   action stopWatching
     watchingServer = ""
+    watchingAttempt = ""
     ownedChanged = ownedChanged + 1
   action connect(key: string)
     connectAs(key, "me")
@@ -266,7 +272,7 @@ component AppsScreen
       else if shownView == "server"
         McpServerView(spaceId=spaceId, serverId=subject, revision=revision + ownedChanged,
           organization=apps.organization, stdio=owned.stdio, startName=fillName, startEndpoint=fillUrl,
-          watching=(watchingServer != "" and watchingServer == subject), added=serverAdded, signingIn=watchServer,
+          signInAttempt=(watchingServer == subject ? watchingAttempt : ""), added=serverAdded, signingIn=watchServer,
           stopped=stopWatching, removed=ownedGone)
       else if shownView == "source"
         ToolSourceView(spaceId=spaceId, sourceId=subject, revision=revision + ownedChanged, removed=ownedGone, availabilityChanged=installAvailabilityChanged)

@@ -68,6 +68,9 @@ type OAuthState = {
   codeVerifier?: string;
 };
 
+type McpOAuthCard = { botId: string; threadId: string; messageId: string };
+type OAuthSessionMaterial = OAuthMaterial & { approvalCard?: McpOAuthCard };
+
 export type OAuthMaterial = {
   secret?: string;
   /** Stdio launch arguments. */
@@ -927,6 +930,7 @@ type Pending = {
   provider: StoredMcpOAuthProvider;
   /** The bot that gets the server once this sign-in finishes. */
   botId: string | null;
+  card?: McpOAuthCard;
   createdAt: number;
   expiry?: ReturnType<typeof setTimeout>;
 };
@@ -1343,6 +1347,7 @@ export class McpOAuthBroker {
     redirectUri: string;
     client?: McpOAuthClientKind;
     botId?: string;
+    card?: McpOAuthCard;
     /** The client can take the code from a loopback redirect, so a server that registers
      * only loopback redirects (RFC 8252) is tried again on one when it refuses ours. */
     capturesLoopback?: boolean;
@@ -1444,8 +1449,9 @@ export class McpOAuthBroker {
       }
       return { status: "authorization_not_requested" };
     }
+    const session: OAuthSessionMaterial = { ...loaded.material, approvalCard: input.card };
     const sessionMaterial = await this.secrets.put(
-      JSON.stringify(loaded.material),
+      JSON.stringify(session),
       {
         operationId: "mcp.oauth.session",
         traceId: "mcp.oauth.session",
@@ -1484,6 +1490,7 @@ export class McpOAuthBroker {
       generation: loaded.material.oauthGeneration ?? 0,
       provider,
       botId: input.botId ?? null,
+      card: input.card,
       createdAt: Date.now(),
       expiry,
     });
@@ -1500,7 +1507,7 @@ export class McpOAuthBroker {
     state: string;
     spaceId: string;
     userId: string;
-  }): Promise<{ serverId: string; revision: number; botId: string | null }> {
+  }): Promise<{ serverId: string; revision: number; botId: string | null; card?: McpOAuthCard }> {
     await this.sweepExpiredPending();
     if (input.state !== input.sessionId) {
       throw new McpOAuthRefusedError(SESSION_INVALID);
@@ -1528,8 +1535,9 @@ export class McpOAuthBroker {
       });
       if (!server) throw new McpOAuthRefusedError(SESSION_INVALID);
       const context = { spaceId: input.spaceId, userId: input.userId };
+      const { approvalCard, ...material } = await this.read(session.oauthCiphertext, session.id);
       const loaded = {
-        material: await this.read(session.oauthCiphertext, session.id),
+        material,
         ...(server.secretId ? { secretId: server.secretId } : {}),
       };
       // A stdio sign-in began at its authorization server; one that began anywhere else began
@@ -1560,6 +1568,7 @@ export class McpOAuthBroker {
           { redirectUri: session.redirectUri, state: session.id },
         ),
         botId: session.botId,
+        card: approvalCard,
         createdAt: session.createdAt.getTime(),
         expiry: undefined,
       };
@@ -1638,7 +1647,7 @@ export class McpOAuthBroker {
         });
       },
     );
-    return { serverId: pending.serverId, revision, botId: pending.botId };
+    return { serverId: pending.serverId, revision, botId: pending.botId, card: pending.card };
   }
 
   private async sweepExpiredPending(): Promise<void> {
@@ -2076,10 +2085,10 @@ export class McpOAuthBroker {
     return { revision };
   }
 
-  private async read(ciphertext: string, recordId: string): Promise<OAuthMaterial> {
+  private async read(ciphertext: string, recordId: string): Promise<OAuthSessionMaterial> {
     try {
       const value = JSON.parse(await this.secrets.load(ciphertext, recordId));
-      return value && typeof value === "object" ? (value as OAuthMaterial) : {};
+      return value && typeof value === "object" ? (value as OAuthSessionMaterial) : {};
     } catch (error) {
       if (error instanceof SecretStoreUnavailableError) throw error;
       return {};

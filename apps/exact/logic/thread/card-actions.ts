@@ -175,9 +175,8 @@ export async function beginCardSignIn(
     );
     if (begun.status === "authorization_required") {
       const url = await mcpSignInUrl(store, request, block.serverId, begun, native, {
-        ...approval,
-        chatKind: card.kind,
-        chatId: card.id,
+        kind: card.kind,
+        id: card.id,
       });
       return { url, connectionId: native ? "" : block.serverId };
     }

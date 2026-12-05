@@ -246,6 +246,32 @@ test "native MCP sign-in returns to its server" on web
   expect tree has "mcp-server-sign-out"
   expect tree missing "mcp-server-cancel-sign-in"
 
+test "native MCP sign-in stops waiting when its browser attempt expires" on web
+  prefer platform macos
+  answer fetch "https://rakazo.test/rpc/mcp/servers/list" with 200 {"json": [{"id": "m1", "spaceId": "s1", "installId": null, "slug": "docs", "name": "Docs", "description": "", "transport": "streamable_http", "endpoint": "https://docs.rakazo.test/mcp", "command": null, "hasArgs": false, "envKeys": [], "fileKeys": [], "headerKeys": [], "hasSecret": false, "oauthStatus": "none", "oauthClientId": null, "health": {"status": "error", "message": "Unauthorized", "code": null, "toolCount": null, "checkedAt": "2026-01-01T08:00:00.000Z"}, "enabled": true, "verbatimResults": false, "revision": 1, "allBots": true, "manageable": true, "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/mcp/assignments/all" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/mcp/oauth/begin" with 200 {"json": {"status": "authorization_required", "sessionId": "exact-x1", "authorizationUrl": "https://sign-in.rakazo.test/docs"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  tap "owned-server-m1"
+  clock settle
+  clock data
+  tap "mcp-server-sign-in"
+  clock data
+  tap "@browser" opened
+  expect tree has "mcp-server-cancel-sign-in"
+  clock +600001
+  clock data
+  expect tree missing "mcp-server-cancel-sign-in"
+  expect tree has "mcp-server-sign-in"
+
 test "an MCP server is added from the add menu"
   answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": []}
   answer fetch "https://rakazo.test/rpc/mcp/assignments/all" with 200 {"json": []}

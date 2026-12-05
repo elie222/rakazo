@@ -237,6 +237,12 @@ shape McpAdded
   id: string
   url: string
 
+shape McpSignInStarted
+  error: string
+  id: string
+  url: string
+  attempt: string
+
 // A tool source added from a URL.
 shape ToolSource
   loaded: bool
