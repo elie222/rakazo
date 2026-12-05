@@ -36,12 +36,19 @@ import { detachVoiceCall, forgetVoiceCall } from "../thread/voice-call.ts";
 type Session = Result<"session">;
 type Profile = Pick<
   Session,
-  "name" | "email" | "modelPicker" | "sounds" | "billingEnabled" | "phoneCallsEnabled"
+  | "name"
+  | "email"
+  | "modelPicker"
+  | "sounds"
+  | "billingEnabled"
+  | "walletProvider"
+  | "phoneCallsEnabled"
 >;
 type Me = {
   name: string;
   email: string;
   billingEnabled?: boolean;
+  paymentWalletProvider?: { name: string } | null;
   phoneCallsEnabled?: boolean;
   maxUploadSizeBytes?: number;
   chatPreferences?: { composerModelPicker: boolean | null; notificationSounds?: boolean | null };
@@ -53,6 +60,7 @@ const NO_PROFILE: Profile = {
   modelPicker: false,
   sounds: false,
   billingEnabled: false,
+  walletProvider: "",
   phoneCallsEnabled: false,
 };
 
@@ -67,6 +75,7 @@ const keptProfileSchema = z
     modelPicker: z.boolean(),
     sounds: z.boolean(),
     billingEnabled: z.boolean(),
+    walletProvider: z.string(),
     phoneCallsEnabled: z.boolean(),
   })
   .partial();
@@ -89,6 +98,7 @@ export function profileOf(me: Me): Profile & { maxUploadSizeBytes?: number } {
     modelPicker: me.chatPreferences?.composerModelPicker === true,
     sounds: me.chatPreferences?.notificationSounds === true,
     billingEnabled: me.billingEnabled === true,
+    walletProvider: me.paymentWalletProvider?.name ?? "",
     phoneCallsEnabled: me.phoneCallsEnabled === true,
     maxUploadSizeBytes: me.maxUploadSizeBytes,
   };
@@ -465,6 +475,7 @@ export const sessionSources: Pick<
           now.email !== kept.email ||
           now.modelPicker !== kept.modelPicker ||
           now.billingEnabled !== kept.billingEnabled ||
+          now.walletProvider !== kept.walletProvider ||
           now.phoneCallsEnabled !== kept.phoneCallsEnabled ||
           now.sounds !== kept.sounds,
       };

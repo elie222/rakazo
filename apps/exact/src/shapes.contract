@@ -31,6 +31,7 @@ shape Session
   modelPicker: bool
   sounds: bool
   billingEnabled: bool
+  walletProvider: string
   phoneCallsEnabled: bool
 
 // A choice a control offers: what it saves and what it reads as.

@@ -19,19 +19,20 @@ use AccountPane from "./account.contract"
 use GeneralPane, LabsPane, AiSharingPane from "./general.contract"
 use UsagePane from "../usage/usage.contract"
 use BillingPane from "../billing/billing.contract"
+use WalletPane from "../billing/wallet.contract"
 use ComputersPane from "../computers/computers.contract"
 use VaultPane from "../vault/vault.contract"
 use CardIcon, SystemIcon, VaultIcon from "../ui/icons.contract"
 use IconButton from "../ui/buttons.contract"
 use MessagingPane from "./messaging.contract"
 
-fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="models", title="Models", symbol="symbol:sparkles"), Pane(id="voice", title="Voice", symbol="symbol:activity"), Pane(id="general", title="General", symbol="symbol:settings"), Pane(id="approvals", title="Approvals", symbol="symbol:lock"), Pane(id="messaging", title="Messaging apps", symbol="symbol:messages"), Pane(id="vault", title="Vault", symbol=""), Pane(id="skills", title="Skills", symbol="symbol:book"), Pane(id="memory", title="Memory", symbol="symbol:bookmark"), Pane(id="spaces", title="Spaces", symbol="symbol:layers"), Pane(id="organization", title="Organization", symbol="symbol:people"), Pane(id="ai-data-sharing", title="AI data sharing", symbol="symbol:info"), Pane(id="computers", title="Computers", symbol=""), Pane(id="usage", title="Usage", symbol="symbol:activity"), Pane(id="billing", title="Billing", symbol=""), Pane(id="labs", title="Labs", symbol="symbol:package"), Pane(id="server", title="Server", symbol="symbol:globe")]
+fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="models", title="Models", symbol="symbol:sparkles"), Pane(id="voice", title="Voice", symbol="symbol:activity"), Pane(id="general", title="General", symbol="symbol:settings"), Pane(id="approvals", title="Approvals", symbol="symbol:lock"), Pane(id="messaging", title="Messaging apps", symbol="symbol:messages"), Pane(id="vault", title="Vault", symbol=""), Pane(id="skills", title="Skills", symbol="symbol:book"), Pane(id="memory", title="Memory", symbol="symbol:bookmark"), Pane(id="spaces", title="Spaces", symbol="symbol:layers"), Pane(id="organization", title="Organization", symbol="symbol:people"), Pane(id="ai-data-sharing", title="AI data sharing", symbol="symbol:info"), Pane(id="computers", title="Computers", symbol=""), Pane(id="usage", title="Usage", symbol="symbol:activity"), Pane(id="billing", title="Billing", symbol=""), Pane(id="wallet", title="Wallet", symbol=""), Pane(id="labs", title="Labs", symbol="symbol:package"), Pane(id="server", title="Server", symbol="symbol:globe")]
 
 // The web app's settings dialog: as large as this, less a margin, on a smaller window.
 fn dialogMaxWidth(): number = 936
 fn dialogMaxHeight(): number = 760
 
-fn visiblePanes(billing: bool): Pane[] = panes().filter(p => p.id != "billing" or billing)
+fn visiblePanes(billing: bool, wallet: bool): Pane[] = panes().filter(p => (p.id != "billing" or billing) and (p.id != "wallet" or wallet))
 
 fn paneTitle(id: string): string = match first(panes().filter(p => p.id == id)) { case some(p) => p.title, case none => "Settings" }
 
@@ -84,9 +85,9 @@ component SettingsScreen
   resource time = exactTime() as shape Time
   resource prefs = preferences(time.timeZone) as shape Preferences else empty()
   // Labs is listed once the server offers a feature in it.
-  derive listed = visiblePanes(session.billingEnabled).filter(p => p.id != "labs" or prefs.labs.length > 0)
+  derive listed = visiblePanes(session.billingEnabled, session.walletProvider != "").filter(p => p.id != "labs" or prefs.labs.length > 0)
   // Settings links from before General replaced Appearance still open it.
-  derive shown = pane == "" or (pane == "billing" and not session.billingEnabled) ? "account" : pane == "appearance" ? "general" : pane
+  derive shown = pane == "" or (pane == "billing" and not session.billingEnabled) or (pane == "wallet" and session.walletProvider == "") ? "account" : pane == "appearance" ? "general" : pane
   derive spaceTitle = spaceNamed(spaces, subject)
   derive spaceDetail = shown == "space" and sub != ""
   derive title = shown == "space" ? (sub == "approvals" ? `${spaceTitle} approvals` : sub == "voice" ? `${spaceTitle} voice` : sub == "models" ? `${spaceTitle} models` : sub == "vault" ? `${spaceTitle} Vault` : sub == "memory" ? `${spaceTitle} memory` : spaceTitle) : paneTitle(shown)
@@ -171,7 +172,7 @@ component SettingsScreen
                   :active
                     background-color="secondary"
                   row width=24 justify-content="center" flex-shrink=0
-                    if p.id == "billing"
+                    if p.id == "billing" or p.id == "wallet"
                       CardIcon(size=17, ink="muted-foreground")
                     else if p.id == "computers"
                       SystemIcon(size=17, ink="muted-foreground")
@@ -240,7 +241,7 @@ component SectionList
           :hover
             background-color="secondary"
           row width=20 justify-content="center" flex-shrink=0
-            if p.id == "billing"
+            if p.id == "billing" or p.id == "wallet"
               CardIcon(size=16, ink=(p.id == shown ? "foreground" : "muted-foreground"))
             else if p.id == "computers"
               SystemIcon(size=16, ink=(p.id == shown ? "foreground" : "muted-foreground"))
@@ -324,6 +325,8 @@ component PaneBody
       UsagePane(inset=inset, spaces=spaces, revision=usageRevision, modelRevision=modelsRevision)
     else if pane == "billing" and session.billingEnabled
       BillingPane(inset=inset, spaceId=spaceId, revision=revision)
+    else if pane == "wallet" and session.walletProvider != ""
+      WalletPane(inset=inset, native=native, provider=session.walletProvider)
     else if pane == "computers"
       ComputersPane(inset=inset, billing=session.billingEnabled, revision=revision, go=go)
     else if pane == "server"
