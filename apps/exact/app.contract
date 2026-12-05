@@ -156,6 +156,7 @@ component App
     sendWithEnter
     setSendWithEnter
     showToolActivity
+    chartTheme = pageTheme
     setShowToolActivity
     openGroupMember
     openBotComputer

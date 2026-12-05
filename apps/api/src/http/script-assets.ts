@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { PAGE_RUNTIME_PATH } from "@rakazo/core";
-import { buildPageRuntime } from "@rakazo/page-kit/runtime-build";
+import { CHART_RUNTIME_PATH, PAGE_RUNTIME_PATH } from "@rakazo/core/page-viewer";
+import { buildChartRuntime, buildPageRuntime } from "@rakazo/page-kit/runtime-build";
 import type { Hono } from "hono";
 import { matchesIfNoneMatch } from "./conditional-request.js";
 
@@ -42,21 +42,29 @@ const loadDiagramScript = cachedScript(async () => {
 // checked it.
 declare const __RAKAZO_PAGE_RUNTIME__: string;
 
-const loadPageRuntime = cachedScript(async () => {
-  const runtime =
-    typeof __RAKAZO_PAGE_RUNTIME__ === "string"
-      ? __RAKAZO_PAGE_RUNTIME__
-      : await buildPageRuntime();
-  const body = new TextEncoder().encode(runtime);
-  const hash = createHash("sha256").update(body).digest("base64url").slice(0, 22);
-  return { body, etag: `"page-runtime-${hash}"`, cacheControl: "public, no-cache" };
-});
+declare const __RAKAZO_CHART_RUNTIME__: string;
 
-/** Public scripts that are the same for every caller: Mermaid and the page runtime. */
+function viewerScript(name: string, build: () => Promise<string>) {
+  return cachedScript(async () => {
+    const body = new TextEncoder().encode(await build());
+    const hash = createHash("sha256").update(body).digest("base64url").slice(0, 22);
+    return { body, etag: `"${name}-${hash}"`, cacheControl: "public, no-cache" };
+  });
+}
+
+const loadPageRuntime = viewerScript("page-runtime", async () =>
+  typeof __RAKAZO_PAGE_RUNTIME__ === "string" ? __RAKAZO_PAGE_RUNTIME__ : buildPageRuntime(),
+);
+const loadChartRuntime = viewerScript("chart-runtime", async () =>
+  typeof __RAKAZO_CHART_RUNTIME__ === "string" ? __RAKAZO_CHART_RUNTIME__ : buildChartRuntime(),
+);
+
+/** Public scripts with the same bytes for every caller. */
 export function mountScriptAssets(app: Hono) {
   for (const [path, load] of [
     [DIAGRAM_SCRIPT_PATH, loadDiagramScript],
     [PAGE_RUNTIME_PATH, loadPageRuntime],
+    [CHART_RUNTIME_PATH, loadChartRuntime],
   ] as const) {
     app.get(path, async (c) => {
       const { body, etag, cacheControl } = await load();

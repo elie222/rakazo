@@ -256,6 +256,9 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
           mine: message.role === "user",
         });
         break;
+      case "chart":
+        rows.push({ ...blankRow(id, "chart", at), text: block.name });
+        break;
       case "page":
         rows.push({
           ...blankRow(id, "page", at),

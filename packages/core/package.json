@@ -320,6 +320,11 @@
       "development": "./src/plot/plot-spec.ts",
       "default": "./src/plot/plot-spec.ts"
     },
+    "./chart-runtime": {
+      "types": "./src/plot/chart-runtime.ts",
+      "development": "./src/plot/chart-runtime.ts",
+      "default": "./src/plot/chart-runtime.ts"
+    },
     "./plot-catalog": {
       "types": "./src/plot/plot-catalog.ts",
       "development": "./src/plot/plot-catalog.ts",
