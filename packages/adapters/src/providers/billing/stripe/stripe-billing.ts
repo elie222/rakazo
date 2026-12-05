@@ -767,7 +767,7 @@ export class StripeBillingProvider implements BillingProvider {
     return paidAt ? { ...snapshot, paidAt } : snapshot;
   }
 
-  private async firstPaymentAt(subscriptionId: string) {
+  async firstPaymentAt(subscriptionId: string) {
     const invoices = await this.listPages(
       `/v1/invoices?subscription=${encodeURIComponent(subscriptionId)}&status=paid`,
       z.object({

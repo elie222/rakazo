@@ -285,7 +285,7 @@ const props: Omit<ComponentProps<typeof ThreadComposer>, "ref"> = {
   agentSkills: [skill],
   composerMentionTargets: [bot],
   composerPrompt: "Message…",
-  replyQuote: null,
+  replyQuotes: [],
   attachmentIds: [],
   botId: "bot-1",
   onCall: false,
@@ -1123,14 +1123,14 @@ describe("thread composer isolation", () => {
     type("Draft");
     render({
       replyTargetId: "reply-1",
-      replyQuote: "Quote",
+      replyQuotes: [{ messageId: "reply-1", text: "Quote" }],
       attachmentIds: ["attachment-1"],
       sending: true,
     });
     expect(composer.current!.snapshot()).toMatchObject({
       promptText: "Draft",
       replyTargetId: "reply-1",
-      replyQuote: "Quote",
+      replyQuotes: [{ messageId: "reply-1", text: "Quote" }],
       attachmentIds: ["attachment-1"],
     });
     render({ threadKey: "bot-2" });

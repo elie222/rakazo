@@ -19,9 +19,12 @@ export type ComposerSnapshot = {
   mentions: ComposerMention[];
   skill: AgentSkillCatalogEntry | null;
   replyTargetId?: string;
-  replyQuote: string | null;
+  replyQuotes: ReplyQuoteInput[];
   attachmentIds: string[];
 };
+
+/** A picked passage as a send carries it. */
+export type ReplyQuoteInput = { messageId: string; text: string; comment?: string };
 
 export function settleComposer(submitted: ComposerSnapshot, current: ComposerSnapshot) {
   return {
@@ -40,7 +43,9 @@ export type SendPayload = {
   plan: ReturnType<typeof resolveComposerSendPlan>;
   attachments: PickedAttachment[];
   replyTargetId?: string;
-  replyQuote: string | null;
+  /** Only in sends saved by an earlier release, which quoted one passage. */
+  replyQuote?: string | null;
+  replyQuotes?: ReplyQuoteInput[];
   /** A reply to a page's card, sent from the page: it quotes nothing. */
   fromPage?: true;
 };
@@ -113,6 +118,7 @@ export async function deliverSend(
     artifactIds: artifactIds.length ? artifactIds : undefined,
     replyToMessageId: reroutedToGroup ? undefined : payload.replyTargetId,
     replyQuote: reroutedToGroup ? undefined : (payload.replyQuote ?? undefined),
+    replyQuotes: reroutedToGroup ? undefined : payload.replyQuotes,
     fromPage: reroutedToGroup ? undefined : payload.fromPage,
     ...(deviceKey && { nativeCalendarDeviceKey: deviceKey }),
   } as const;

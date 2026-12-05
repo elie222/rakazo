@@ -1,0 +1,84 @@
+{
+  "host": {
+    "web": {},
+    "ios": {
+      "minimumOS": "17.0",
+      "deviceFamily": ["iphone", "ipad"],
+      "launchImage": {
+        "src": "assets/splash.png",
+        "width": 200
+      },
+      "urlSchemes": ["rakazo-exact"]
+    },
+    "macos": {
+      "minimumOS": "14.0",
+      "window": {
+        "width": 1180,
+        "height": 780,
+        "minWidth": 760,
+        "minHeight": 520
+      },
+      "urlSchemes": ["rakazo-exact"]
+    }
+  },
+  "deploy": {
+    "store": {
+      "web": "0",
+      "ios": "0",
+      "macos": "0"
+    }
+  },
+  "$schema": ".exact/checkout/scripts/app.schema.json",
+  "name": "Rakazo Exact",
+  "data": ["op-ignore", "lpignore", "bwignore", "form-type"],
+  "short_name": "Rakazo Exact",
+  "id": "com.rakazo.exact",
+  "start_url": "/",
+  "display": "standalone",
+  "share_target": {
+    "action": "/share",
+    "hosts": ["ios"],
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "claim": "acknowledged",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        {
+          "name": "files",
+          "accept": [
+            "image/*",
+            "video/*",
+            "audio/*",
+            "text/*",
+            "application/json",
+            "application/pdf",
+            "application/zip",
+            "application/octet-stream"
+          ]
+        }
+      ]
+    },
+    "apple": { "presentation": "confirmation" }
+  },
+  "display_override": ["window-controls-overlay"],
+  "icons": [
+    {
+      "src": "assets/icon.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "background_color": "#fcfcfc",
+  "color_scheme_dark": {
+    "background_color": "#141414"
+  },
+  "app": {
+    "id": "com.rakazo.exact",
+    "name": "Rakazo Exact"
+  },
+  "env": ["RAKAZO_API_URL"]
+}

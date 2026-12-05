@@ -1,8 +1,14 @@
-import type { DesktopMenuCommand, DesktopUpdateState } from "@rakazo/contracts";
+import type { DesktopMenuCommand, DesktopSetup, DesktopUpdateState } from "@rakazo/contracts";
 import { app, dialog, Menu } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopLocale, t } from "../i18n.js";
-import { showSetupWindow } from "../setup/setup-window.js";
+import {
+  destroySetupWindow,
+  isSetupSaveInProgress,
+  leftBehindStopSettled,
+  showSetupWindow,
+  switchToSavedServer,
+} from "../setup/setup-window.js";
 import type { createLocalComputerChoice } from "../this-computer/local-settings.js";
 import { quitAndStopBotsItem } from "../this-computer/stop-local-stack.js";
 import { updaterSupport } from "../updates/auto-update.js";
@@ -18,11 +24,16 @@ function checkForUpdatesFromMenu() {
   });
   return menuUpdateCheck;
 }
+/** Only attach a sheet to a window the user can see; a hidden or minimized parent hides the alert. */
+function alertParent() {
+  const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);
+  return win?.isVisible() && !win.isMinimized() ? win : null;
+}
 async function runMenuUpdateCheck() {
-  const alert = (options: Electron.MessageBoxOptions) =>
-    desktop.mainWindow && !desktop.mainWindow.isDestroyed()
-      ? dialog.showMessageBox(desktop.mainWindow, options)
-      : dialog.showMessageBox(options);
+  const alert = (options: Electron.MessageBoxOptions) => {
+    const parent = alertParent();
+    return parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
+  };
   let state = await desktop.desktopUpdater.check(true);
   // A found update starts downloading on its own; wait for it so the answer can be "restart".
   if (state.phase === "available" || state.phase === "downloading") {
@@ -70,6 +81,7 @@ async function runMenuUpdateCheck() {
 export async function installUpdate() {
   if (desktop.desktopUpdater.state().phase !== "ready") return desktop.desktopUpdater.state();
   desktop.quitting = true;
+  await leftBehindStopSettled();
   // Another install already replaced the app on disk: open that one instead of this download.
   if (desktop.desktopUpdater.installedElsewhere()) {
     app.relaunch();
@@ -121,6 +133,60 @@ type MenuActions = {
   updaterEnvironment: Parameters<typeof updaterSupport>[0];
 };
 
+/**
+ * Change Server opens setup. With servers used before, it becomes a list to switch between them
+ * at once, each signed in to its own session; setup stays one item below.
+ */
+function changeServerMenuItem(
+  current: DesktopSetup | null,
+  saved: readonly DesktopSetup[],
+  rebuildMenu: () => void,
+): Electron.MenuItemConstructorOptions {
+  // A switch in flight closes setup when it ends, so setup waits for it instead of losing input.
+  const openSetup = {
+    accelerator: "CmdOrCtrl+Shift+K",
+    click: () => {
+      if (!isSetupSaveInProgress()) showSetupWindow();
+    },
+  };
+  if (saved.length === 0) {
+    return { id: "change-rakazo-server", label: t("Change Rakazo Server…"), ...openSetup };
+  }
+  return {
+    id: "change-rakazo-server",
+    label: t("Switch Server"),
+    submenu: [
+      ...(current === null ? [] : [current]).map((server) => ({
+        label: server.mode === "new" ? t("This computer") : new URL(server.serverUrl).host,
+        type: "radio" as const,
+        checked: true,
+      })),
+      ...saved.map((server) => ({
+        label: new URL(server.serverUrl).host,
+        type: "radio" as const,
+        checked: false,
+        click: () => {
+          const setupWasOpen = desktop.setupWindow !== null && !desktop.setupWindow.isDestroyed();
+          void switchToSavedServer(server).then((result) => {
+            // A radio item checks itself when clicked; the rebuilt menu shows where the app is.
+            rebuildMenu();
+            if (result.ok) return;
+            // Setup would show the server still in use; the failure belongs to the one picked.
+            if (!setupWasOpen) destroySetupWindow();
+            void dialog.showMessageBox({
+              type: "warning",
+              message: new URL(server.serverUrl).host,
+              detail: result.error ?? "",
+            });
+          });
+        },
+      })),
+      { type: "separator" },
+      { label: t("Add Server…"), ...openSetup },
+    ],
+  };
+}
+
 /** The app menu's installer. It runs again whenever what the menu shows changes. */
 export function applicationMenuInstaller({
   revokeLocalComputerAccess,
@@ -152,12 +218,9 @@ export function applicationMenuInstaller({
       visible: updaterSupport(updaterEnvironment).supported,
       click: () => void checkForUpdatesFromMenu(),
     };
-    const changeServer: Electron.MenuItemConstructorOptions = {
-      id: "change-rakazo-server",
-      label: t("Change Rakazo Server…"),
-      accelerator: "CmdOrCtrl+Shift+K",
-      click: () => showSetupWindow(),
-    };
+    const changeServer = changeServerMenuItem(desktop.currentSetup, desktop.savedServers, () =>
+      installApplicationMenu(),
+    );
     const quitAndStopBots = quitAndStopBotsItem({
       mode: desktop.currentSetup?.mode,
       stackRunning: desktop.localStack.managedStackRunning(),
