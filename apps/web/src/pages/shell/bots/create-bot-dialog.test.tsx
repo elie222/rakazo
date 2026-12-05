@@ -172,23 +172,14 @@ describe("CreateBotDialog", () => {
   });
 
   it("hides the space selector when the account has one space", async () => {
-    const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
-    await render(onCreate, "organic", [twoSpaces[0]!]);
+    await render(async () => undefined, "organic", [twoSpaces[0]!]);
     expect(document.querySelector('[data-testid="create-bot-space"]')).toBeNull();
   });
 
-  it("offers a space selector and starts on the current space", async () => {
+  it("offers a space selector and creates in the current space by default", async () => {
     const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
     await render(onCreate, "organic", twoSpaces, "space-b");
-    expect(document.querySelector('[data-testid="create-bot-space"]')).not.toBeNull();
-    await typeName("Scout");
-    await click(button("Create"));
-    expect(onCreate.mock.lastCall?.[0]).toMatchObject({ spaceId: "space-b" });
-  });
-
-  it("sends the one space without a selector", async () => {
-    const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
-    await render(onCreate, "organic", [twoSpaces[0]!]);
+    expect(document.querySelector('[data-testid="create-bot-space"]')?.textContent).toBe("Beta");
     await typeName("Scout");
     await click(button("Create"));
     expect(onCreate.mock.lastCall?.[0]).not.toHaveProperty("spaceId");

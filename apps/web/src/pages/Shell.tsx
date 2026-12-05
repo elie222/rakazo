@@ -1,6 +1,6 @@
 import { Trans } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
-import { DEFAULT_NEW_BOT_AVATAR_SET, hasLab } from "@rakazo/contracts";
+import { hasLab } from "@rakazo/contracts";
 import { chatWoke } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button } from "@rakazo/ui-web";
@@ -598,19 +598,20 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     navigate(`/app/${bot.id}`);
     setPanel(null);
   }
-  async function createBot(input: CreateBotDialogInput, client: RpcClient) {
-    const revision = navigationRevision.current;
-    await createBotInSpace(input, {
-      client,
-      spaceId: shellSpaceId ?? bootstrapMe?.spaceId ?? null,
-      startFocusPrompt: composer.startFocusPrompt,
+  function openAndRefreshBot(bot: Bot) {
+    openCreatedBot(bot);
+    void bestEffort("refresh bots after opening one", refreshBots());
+  }
+
+  const createBot = (input: CreateBotDialogInput, client: RpcClient) =>
+    createBotInSpace(input, client, {
+      navigationRevision,
       openSpaceChat,
       openCreatedBot,
-      closeDialog: () => dialogs.setCreateBotOpen(false),
       refreshBots,
-      isActive: () => navigationRevision.current === revision,
+      startFocusPrompt: composer.startFocusPrompt,
+      closeDialog: () => dialogs.setCreateBotOpen(false),
     });
-  }
 
   const chatMenu = useChatMenu({
     bots,
@@ -907,9 +908,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           refreshBots={refreshBots}
           closeMobileSidebar={() => setMobileSidebarOpen(false)}
           createBot={createBot}
-          botAvatarSet={bootstrapMe?.botAvatarSet ?? DEFAULT_NEW_BOT_AVATAR_SET}
+          me={bootstrapMe}
           spaces={spaces}
-          spaceId={shellSpaceId ?? bootstrapMe?.spaceId ?? null}
           discardChatAttachments={composer.discardThreadAttachments}
           clearOpenThread={thread.clearOpenThread}
           deleteRoutineDialogProps={deleteRoutineDialogProps}
@@ -922,10 +922,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           stdioEnabled={bootstrapMe?.mcpStdioEnabled === true}
           messagingEnabled={messagingSurfaceEnabled}
           onConnectedAppsChange={setFooterLogos}
-          onOpenBot={(bot) => {
-            openCreatedBot(bot);
-            void bestEffort("refresh bots after opening one", refreshBots());
-          }}
+          onOpenBot={openAndRefreshBot}
         />
       </Suspense>
 
@@ -953,10 +950,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           active={active}
           peerBot={view.resolveBot}
           openNewSpace={() => dialogs.setNewSpaceOpen(true)}
-          onOpenBot={(bot) => {
-            openCreatedBot(bot);
-            void bestEffort("refresh bots after opening one", refreshBots());
-          }}
+          onOpenBot={openAndRefreshBot}
         />
       </Suspense>
 

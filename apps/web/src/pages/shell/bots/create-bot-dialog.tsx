@@ -34,7 +34,7 @@ export interface CreateBotDialogInput {
   id?: string;
   /** The organic family the preview drew; omitted when a studio shape is picked. */
   avatarFamily?: number;
-  /** The chosen space, when the account has more than one. */
+  /** The chosen space, when it is not the current one. */
   spaceId?: string;
 }
 
@@ -57,10 +57,7 @@ export function CreateBotDialog({
   const spaceSelectId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
-  const [spaceId, setSpaceId] = useState(
-    () =>
-      (spaces.some((space) => space.id === currentSpaceId) ? currentSpaceId : spaces[0]?.id) ?? "",
-  );
+  const [spaceId, setSpaceId] = useState(() => chooseSpaceId(null, spaces, currentSpaceId));
   useEffect(() => {
     if (spaces.length === 0) return;
     setSpaceId((current) => chooseSpaceId(current, spaces, currentSpaceId));
@@ -78,7 +75,7 @@ export function CreateBotDialog({
     save.run({
       name: trimmed,
       ...newBotLookInput(avatarSet, look),
-      ...(spaces.length > 1 ? { spaceId } : {}),
+      ...(spaceId && spaceId !== currentSpaceId ? { spaceId } : {}),
     });
   }
 

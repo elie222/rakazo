@@ -53,7 +53,7 @@ import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { clearActiveThreadRuns, threadRunError } from "../../../lib/query/thread-events";
 import { errorText } from "../../../lib/query/user-error";
-import { clearFocusPrompt, peekFocusPrompt } from "../bots/pending-focus-prompt";
+import { takeFocusPrompt } from "../bots/create-bot-in-space";
 import type { PendingAttachment } from "../chat/chat-shared";
 import type { useShellNavigation } from "../use-shell-navigation";
 
@@ -280,14 +280,14 @@ export function useComposerActions({
   }
 
   /** Starts a new bot's onboarding, then offers its focus card unless the user engages first. */
-  async function startFocusPrompt(botId: string, client: typeof rpc = rpc) {
+  async function startFocusPrompt(botId: string) {
     // Register cancellation before awaiting start so leaving the bot during
     // startup cannot miss the abort and still schedule a late focus card.
     cancelFocusPrompt();
     const controller = new AbortController();
     focusPromptAbortRef.current = controller;
     focusPromptBotIdRef.current = botId;
-    const started = await bestEffort("start bot onboarding", client.onboarding.start({ botId }));
+    const started = await bestEffort("start bot onboarding", rpc.onboarding.start({ botId }));
     if (!started || controller.signal.aborted || focusPromptBotIdRef.current !== botId) {
       if (focusPromptAbortRef.current === controller) {
         focusPromptAbortRef.current = null;
@@ -296,7 +296,7 @@ export function useComposerActions({
       return;
     }
     void scheduleFocusPrompt({
-      immediate: started.firstBot ?? false,
+      immediate: started.firstBot,
       signal: controller.signal,
       shouldSkip: () => sendingRef.current,
       prompt: async () => {
@@ -318,10 +318,7 @@ export function useComposerActions({
   }, [activeId]);
 
   useEffect(() => {
-    const pending = peekFocusPrompt();
-    if (!pending || pending.botId !== activeId) return;
-    clearFocusPrompt();
-    void startFocusPrompt(pending.botId);
+    if (activeId && takeFocusPrompt(activeId)) void startFocusPrompt(activeId);
   }, [activeId]);
 
   useEffect(() => () => cancelFocusPrompt(), []);

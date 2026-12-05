@@ -1,5 +1,4 @@
 import type { CreateBotInput } from "@rakazo/contracts";
-import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Href } from "expo-router";
 import { captureApiRequestContext, selectedSpaceId, spaceSelectionSeq } from "../api/api";
 import { askToAddModel } from "../models/model-settings";
@@ -105,12 +104,11 @@ export async function createInboxBot({
     params: { botId: bot.id, name: bot.name, ...(spaceId ? { spaceId } : {}) },
   });
   void (async () => {
-    const started = await bestEffort(
-      "start bot onboarding",
-      send("onboarding/start", { botId: bot.id }),
-    );
+    const started = await send("onboarding/start", { botId: bot.id })
+      .then(() => true)
+      .catch(() => false);
     if (!started) return;
-    scheduleFocusPrompt(bot.id, started.firstBot ?? isFirstBot, send);
+    scheduleFocusPrompt(bot.id, isFirstBot, send);
   })();
   return "created";
 }
