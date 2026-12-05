@@ -1,5 +1,4 @@
-// A chat's face. A bot is its organic body in its own colour with two eyes, drawn from the same
-// art as the other clients (the data module supplies the path). A chat with no avatar shows its initial.
+// A chat's avatar, drawn from shared bot art. A chat with no avatar shows its initial.
 use BotAvatar, Chat from "../shapes.contract"
 
 fn eyeInk(tone: string): string = tone == "dark" ? "eye-dark" : tone == "light" ? "eye-light" : "eye-page"
@@ -16,11 +15,11 @@ component Avatar
           justify-content="center" background-color="secondary"
           text initial font-weight=600 font-size=(size * 0.4) color="foreground"
       else
-        svg width=size height=size viewBox="-60 -60 120 120"
+        svg width=size height=size viewBox=avatar.frame
           path d=avatar.path fill=avatar.color stroke="glass-stroke" stroke-width=2
           g transform=`rotate(${avatar.tilt})`
-            rect x=-14 y=-12 width=7 height=24 rx=3.5 fill=eyeInk(avatar.eye)
-            rect x=7 y=-12 width=7 height=24 rx=3.5 fill=eyeInk(avatar.eye)
+            for eye in avatar.eyes key=eye.x
+              rect x=eye.x y=eye.y width=eye.width height=eye.height rx=eye.rx fill=eyeInk(avatar.eye)
 
 // A chat's avatar wherever it is named: a bot's own, or a group's members together.
 component ChatAvatar

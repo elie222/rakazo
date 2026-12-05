@@ -13,6 +13,7 @@ import { referralSources } from "./billing/referral.ts";
 import { walletSources } from "./billing/wallet.ts";
 import { boardSources } from "./board/board.ts";
 import { agentImportSources } from "./bots/agent-import.ts";
+import { avatarSources } from "./bots/avatar.ts";
 import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
@@ -186,6 +187,7 @@ const sources: Sources = {
   ...usageSources,
   ...generalSources,
   ...botSettingsSources,
+  ...avatarSources,
   ...botModelSources,
   ...skillSources,
   ...memorySources,

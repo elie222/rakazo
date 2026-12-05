@@ -1,4 +1,5 @@
 // One chat: its transcript, kept current by the server's event stream, over a composer.
+use SpaceBot from "../inbox/shapes.contract"
 use PageReplyOffer from "../pages/shapes.contract"
 use Reply, Time, Chat, Page from "../shapes.contract"
 use PagePreviewFrames from "./page-card.contract"
@@ -74,6 +75,7 @@ component ThreadPane
     pagePreviewSpace: string
     pagesRevision: number
     speechRosterRevision: number
+    inboxBots: SpaceBot[]
     sendWithEnter: bool
     showToolActivity: bool
     chartTheme: string
@@ -121,7 +123,8 @@ component ThreadPane
   resource live = threadLive(kind, id, attempt) as shape Live else empty()
   resource missing = missingPictures(kind, id) with live.seq as shape string[] else empty()
   resource pictures = keptPictures(kind, id, missing) with live.seq as shape Kept else empty()
-  resource thread = thread(kind, id, time.utcOffset, chat.name, showToolActivity, revealedToolMessage) with `${live.seq + pictures.count + revision}:${chat.memberIds.join(":")}` as shape Thread else empty()
+  derive groupRoster = kind == "group" ? inboxBots.filter(bot => chat.memberIds.includes(bot.id)) : []
+  resource thread = thread(kind, id, time.utcOffset, chat.name, showToolActivity, revealedToolMessage, (kind == "group" ? pagePreviewSpace : ""), groupRoster) with `${live.seq + pictures.count + revision}:${chat.memberIds.join(":")}` as shape Thread else empty()
   derive setupRows = thread.loaded and (showingThread or lastShownChat.id == id) ? thread.rows.filter(r => r.kind == "setup").map(r => r.id) : []
   resource setup = importSetupRead(kind, id, setupRows) with setupRevision as shape SetupMarks[] else empty()
   resource callProgress = readVoiceCall(ownCall ? voiceCall.id : "", voiceCall.turnRevision) with live.seq as shape CallProgress else empty()

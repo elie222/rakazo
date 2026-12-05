@@ -111,7 +111,7 @@ routes nav
 // A link that opens an invite, an invitation or a code, which waits for a sign-in when there is none.
 fn inviteLink(url: string): bool = url.startsWith("/invite/") or url.startsWith("/join/") or url.startsWith("/redeem")
 
-fn chatWithFallback(chats: Chat[], id: string, name: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name=name, preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", memberIds=[], canAddMember=false, pinned=false, sectionId="", wake=0, woke=false) }
+fn chatWithFallback(chats: Chat[], id: string, name: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name=name, preview="", unread=false, working=false, avatar=BotAvatar(frame="", eyes=[], path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", memberIds=[], canAddMember=false, pinned=false, sectionId="", wake=0, woke=false) }
 
 fn chatOf(chats: Chat[], id: string): Chat = chatWithFallback(chats, id, "")
 
@@ -166,6 +166,7 @@ component App
     scrollPagePreviews = page.platform == "macos" or (page.platform == "web" and viewport.pointer == "fine")
     pagesRevision
     speechRosterRevision = signals.roster
+    inboxBots = inbox.bots
     sendWithEnter
     setSendWithEnter
     showToolActivity
