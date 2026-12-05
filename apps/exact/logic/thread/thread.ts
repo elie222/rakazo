@@ -255,9 +255,9 @@ export const threadSources: Pick<
   ) => {
     const thread = openThread(kind, id);
     await fresh(store, kind, id, thread);
-    const memberColors =
+    const memberLooks =
       kind === "group" && rosterSpace === thread.snapshot?.spaceId
-        ? new Map(groupRoster.map(({ id, color }) => [id, color]))
+        ? new Map(groupRoster.map((bot) => [bot.id, bot]))
         : undefined;
     return threadView(
       thread,
@@ -266,7 +266,7 @@ export const threadSources: Pick<
       botName,
       showToolActivity,
       revealedToolMessage,
-      memberColors,
+      memberLooks,
     );
   },
 
