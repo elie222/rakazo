@@ -3756,6 +3756,11 @@ td:last-child .pricing-hint__tip {
     grid-template-columns: 1fr;
   }
 
+  .card-grid-4,
+  .capability-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .stats-band {
     display: grid;
     padding: 38px 28px;
@@ -4254,24 +4259,6 @@ td:last-child .pricing-hint__tip {
   color: var(--ink);
   font-size: 15px;
   font-weight: 500;
-}
-
-.self-host-tag {
-  margin-left: auto;
-  padding: 2px 7px;
-  border: 1px solid var(--line-2);
-  border-radius: 999px;
-  color: var(--muted-2);
-  font-size: 11px;
-  white-space: nowrap;
-  text-decoration: none;
-  transition: border-color 160ms ease, color 160ms ease;
-}
-
-.self-host-tag:hover,
-.self-host-tag:focus-visible {
-  border-color: var(--muted);
-  color: var(--ink);
 }
 
 .slack-mock {

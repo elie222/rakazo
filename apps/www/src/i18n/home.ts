@@ -68,7 +68,6 @@ export type HomeCopy = {
     mobile: string;
   };
   roster: {
-    eyebrow: string;
     heading: string;
     copy: string;
     bots: RosterBot[];
@@ -159,7 +158,7 @@ const EN_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Review applications and shortlist candidates.",
   },
@@ -171,7 +170,7 @@ const EN_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Make code changes on your computer.",
   },
@@ -189,7 +188,7 @@ const EN_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Prepare briefings and coordinate your bots.",
   },
@@ -210,7 +209,7 @@ const DE_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Prüft Bewerbungen und wählt Kandidaten aus.",
   },
@@ -222,7 +221,7 @@ const DE_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Ändert Code auf deinem Computer.",
   },
@@ -240,7 +239,7 @@ const DE_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Erstellt Briefings und koordiniert deine Bots.",
   },
@@ -261,7 +260,7 @@ const KO_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "지원서를 검토하고 후보를 추립니다.",
   },
@@ -273,7 +272,7 @@ const KO_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "내 컴퓨터에서 코드를 수정합니다.",
   },
@@ -291,7 +290,7 @@ const KO_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "브리핑을 준비하고 봇을 조율합니다.",
   },
@@ -312,7 +311,7 @@ const ZH_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "审核简历，筛选候选人。",
   },
@@ -324,7 +323,7 @@ const ZH_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "在你的电脑上修改代码。",
   },
@@ -342,7 +341,7 @@ const ZH_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "准备简报，协调 Bot。",
   },
@@ -363,7 +362,7 @@ const JA_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "応募書類を確認して、候補者を絞り込みます。",
   },
@@ -375,7 +374,7 @@ const JA_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "あなたのコンピューターでコードを変更します。",
   },
@@ -393,7 +392,7 @@ const JA_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "ブリーフィングを準備して、ボットたちを取りまとめます。",
   },
@@ -414,7 +413,7 @@ const ES_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Revisa solicitudes y preselecciona candidatos.",
   },
@@ -426,7 +425,7 @@ const ES_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Hace cambios en el código en tu computadora.",
   },
@@ -444,7 +443,7 @@ const ES_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Prepara resúmenes y coordina a tus bots.",
   },
@@ -465,7 +464,7 @@ const FR_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Examine les candidatures et présélectionne les candidats.",
   },
@@ -477,7 +476,7 @@ const FR_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Modifie le code sur votre ordinateur.",
   },
@@ -495,7 +494,7 @@ const FR_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Prépare des briefings et coordonne vos bots.",
   },
@@ -516,7 +515,7 @@ const PT_BR_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Analisa candidaturas e pré-seleciona candidatos.",
   },
@@ -528,7 +527,7 @@ const PT_BR_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Faz alterações no código no seu computador.",
   },
@@ -546,7 +545,7 @@ const PT_BR_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Prepara resumos e coordena seus bots.",
   },
@@ -567,7 +566,7 @@ const NL_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Beoordeelt sollicitaties en maakt een shortlist.",
   },
@@ -579,7 +578,7 @@ const NL_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Past code aan op je computer.",
   },
@@ -597,7 +596,7 @@ const NL_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Maakt briefings en coördineert je bots.",
   },
@@ -618,7 +617,7 @@ const RU_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Разбирает отклики и отбирает кандидатов.",
   },
@@ -630,7 +629,7 @@ const RU_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Вносит изменения в код на вашем компьютере.",
   },
@@ -648,7 +647,7 @@ const RU_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Готовит сводки и координирует ваших ботов.",
   },
@@ -669,7 +668,7 @@ const TR_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Başvuruları inceler ve adayları kısa listeye alır.",
   },
@@ -681,7 +680,7 @@ const TR_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Bilgisayarınızda kod değişiklikleri yapar.",
   },
@@ -699,7 +698,7 @@ const TR_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Brifingler hazırlar ve botlarınızı koordine eder.",
   },
@@ -720,7 +719,7 @@ const HE_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "בודק מועמדויות ובוחר מועמדים לשלב הבא.",
   },
@@ -732,7 +731,7 @@ const HE_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "מבצע שינויים בקוד במחשב שלך.",
   },
@@ -750,7 +749,7 @@ const HE_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "מכין תדריכים ומתאם את הבוטים שלך.",
   },
@@ -771,7 +770,7 @@ const HI_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "आवेदनों की समीक्षा करता है और उम्मीदवारों को शॉर्टलिस्ट करता है।",
   },
@@ -783,7 +782,7 @@ const HI_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "आपके कंप्यूटर पर कोड में बदलाव करता है।",
   },
@@ -801,7 +800,7 @@ const HI_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "ब्रीफ़िंग तैयार करता है और आपके बॉट्स के बीच तालमेल बिठाता है।",
   },
@@ -822,7 +821,7 @@ const ZH_TW_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "審閱履歷，篩選候選人。",
   },
@@ -834,7 +833,7 @@ const ZH_TW_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "在你的電腦上修改程式碼。",
   },
@@ -852,7 +851,7 @@ const ZH_TW_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "準備簡報，協調你的機器人。",
   },
@@ -873,7 +872,7 @@ const PL_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Przegląda zgłoszenia i wybiera kandydatów.",
   },
@@ -885,7 +884,7 @@ const PL_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Wprowadza zmiany w kodzie na Twoim komputerze.",
   },
@@ -903,7 +902,7 @@ const PL_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Przygotowuje podsumowania i koordynuje pracę botów.",
   },
@@ -1006,7 +1005,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Telefon",
     },
     roster: {
-      eyebrow: "Twój zespół botów",
       heading: "Przydziel każdemu botowi zadanie",
       copy: "Zacznij od szablonu i dostosuj go do siebie.",
       bots: PL_ROSTER,
@@ -1190,7 +1188,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Mobile",
     },
     roster: {
-      eyebrow: "Your bot team",
       heading: "Give each bot a job",
       copy: "Start with a template. Make it yours.",
       bots: EN_ROSTER,
@@ -1378,7 +1375,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Mobil",
     },
     roster: {
-      eyebrow: "Dein Bot-Team",
       heading: "Gib jedem Bot eine Aufgabe",
       copy: "Wähle eine Vorlage und passe sie an.",
       bots: DE_ROSTER,
@@ -1558,7 +1554,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "모바일",
     },
     roster: {
-      eyebrow: "나만의 봇 팀",
       heading: "봇마다 역할을 주세요",
       copy: "템플릿을 골라 내 일에 맞추세요.",
       bots: KO_ROSTER,
@@ -1732,7 +1727,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "移动端",
     },
     roster: {
-      eyebrow: "你的 Bot 团队",
       heading: "给每个 Bot 分配工作",
       copy: "选个模板，按你的需求调整。",
       bots: ZH_ROSTER,
@@ -1901,7 +1895,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "モバイル",
     },
     roster: {
-      eyebrow: "あなたのボットチーム",
       heading: "ボットごとに仕事を任せましょう",
       copy: "テンプレートから始めて、自分好みに。",
       bots: JA_ROSTER,
@@ -2081,7 +2074,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Móvil",
     },
     roster: {
-      eyebrow: "Tu equipo de bots",
       heading: "Dale un trabajo a cada bot",
       copy: "Empieza con una plantilla. Hazla tuya.",
       bots: ES_ROSTER,
@@ -2273,7 +2265,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Mobile",
     },
     roster: {
-      eyebrow: "Votre équipe de bots",
       heading: "Confiez une mission à chaque bot",
       copy: "Partez d’un modèle. Adaptez-le à vos besoins.",
       bots: FR_ROSTER,
@@ -2462,7 +2453,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Celular",
     },
     roster: {
-      eyebrow: "Sua equipe de bots",
       heading: "Dê um trabalho a cada bot",
       copy: "Comece com um template. Deixe do seu jeito.",
       bots: PT_BR_ROSTER,
@@ -2651,7 +2641,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Mobiel",
     },
     roster: {
-      eyebrow: "Je botteam",
       heading: "Geef elke bot een taak",
       copy: "Begin met een sjabloon. Maak het je eigen.",
       bots: NL_ROSTER,
@@ -2834,7 +2823,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Телефон",
     },
     roster: {
-      eyebrow: "Ваша команда ботов",
       heading: "Дайте каждому боту работу",
       copy: "Начните с шаблона. Настройте под себя.",
       bots: RU_ROSTER,
@@ -3024,7 +3012,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Mobil",
     },
     roster: {
-      eyebrow: "Bot ekibiniz",
       heading: "Her bota bir iş verin",
       copy: "Bir şablonla başlayın. Size göre uyarlayın.",
       bots: TR_ROSTER,
@@ -3206,7 +3193,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "מובייל",
     },
     roster: {
-      eyebrow: "צוות הבוטים שלך",
       heading: "לכל בוט תפקיד משלו",
       copy: "מתחילים מתבנית ומתאימים אותה.",
       bots: HE_ROSTER,
@@ -3385,7 +3371,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "मोबाइल",
     },
     roster: {
-      eyebrow: "आपकी बॉट टीम",
       heading: "हर बॉट को एक काम दें",
       copy: "किसी टेम्पलेट से शुरू करें। उसे अपने हिसाब से बनाएं।",
       bots: HI_ROSTER,
@@ -3565,7 +3550,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "行動版",
     },
     roster: {
-      eyebrow: "你的機器人團隊",
       heading: "為每個機器人分配工作",
       copy: "從範本開始，調整成你要的樣子。",
       bots: ZH_TW_ROSTER,
