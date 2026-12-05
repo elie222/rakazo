@@ -111,7 +111,7 @@ export function readRestockPage(
     sources = [jsonLdProducts(page.ldBlocks.map(parseBounded)), page.products];
   }
   const base = pageUrls[0];
-  const queries = new Set(pageUrls.map((url) => queryKey(url, base)).filter(Boolean));
+  const queries = watchedQueries(pageUrls, base);
   const urls = [...pageUrls, tags.canonical, tags.meta.get("og:url")].flatMap((url) =>
     url ? [url] : [],
   );
@@ -149,18 +149,37 @@ function pageKey(url: string, base: string | undefined): string {
   }
 }
 
-/** A page address with its query, sorted, for products that differ only by it; "" without one. */
+const MAX_QUERY_URL = 4096;
+const MAX_QUERY_PARAMS = 64;
+
+const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * A page address with its query, sorted, for products that differ only by it; "" without one, or
+ * for an address too long or with too many parameters to compare cheaply.
+ */
 function queryKey(url: string, base: string | undefined): string {
+  if (url.length > MAX_QUERY_URL) return "";
   try {
     const parsed = new URL(url, base);
-    const entries = [...parsed.searchParams].sort(([a, x], [b, y]) =>
-      a === b ? x.localeCompare(y) : a.localeCompare(b),
-    );
+    const entries = [...parsed.searchParams];
+    if (entries.length > MAX_QUERY_PARAMS) return "";
+    entries.sort(([a, x], [b, y]) => (a === b ? byCodeUnit(x, y) : byCodeUnit(a, b)));
     const key = pageKey(url, base);
     return entries.length && key ? `${key}?${new URLSearchParams(entries)}` : "";
   } catch {
     return "";
   }
+}
+
+/**
+ * The query that names the watched variant: the watched address's own, so a redirect or canonical
+ * link to another variant never counts as it. Only an address with no query, such as a short
+ * link, takes the others'.
+ */
+function watchedQueries(urls: readonly string[], base: string | undefined): Set<string> {
+  const own = urls[0] ? queryKey(urls[0], base) : "";
+  return new Set(own ? [own] : urls.map((url) => queryKey(url, base)).filter(Boolean));
 }
 
 /** The one product that `matches`, or none when no product or several do. */
@@ -183,7 +202,7 @@ function primaryProduct(
   base: string | undefined,
 ): ProductFacts | undefined {
   if (products.length <= 1) return products[0];
-  const queries = new Set(pageUrls.map((url) => queryKey(url, base)).filter(Boolean));
+  const queries = watchedQueries(pageUrls, base);
   const atQuery = queries.size
     ? only(products, (facts) => facts.urls.some((url) => queries.has(queryKey(url, base))))
     : undefined;

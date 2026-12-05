@@ -394,6 +394,29 @@ describe("readRestockPage", () => {
     expect(readRestockPage(page, "text/html", undefined, watched).availability).toBe("unavailable");
   });
 
+  it("reads the watched variant, not another one its address redirected to", () => {
+    const offer = (color: string, availability: string) => ({
+      "@type": "Offer",
+      url: `https://shop.example.com/shirt?variant=${color}`,
+      availability: `https://schema.org/${availability}`,
+    });
+    const page = ld({
+      "@type": "Product",
+      name: "Shirt",
+      offers: [offer("red", "InStock"), offer("blue", "OutOfStock")],
+    });
+    const redirected = [
+      "https://shop.example.com/shirt?variant=blue",
+      "https://shop.example.com/shirt?variant=red",
+    ];
+    expect(readRestockPage(page, "text/html", undefined, redirected).availability).toBe(
+      "unavailable",
+    );
+    // A short link with no query of its own takes the variant it lands on.
+    const short = ["https://shop.example.com/s/abc", "https://shop.example.com/shirt?variant=blue"];
+    expect(readRestockPage(page, "text/html", undefined, short).availability).toBe("unavailable");
+  });
+
   it("reads a JSON-LD block whose text has a tag name starting with script", () => {
     const page = ld({
       "@type": "Product",
@@ -555,5 +578,16 @@ describe("readRestockPage", () => {
       })),
     };
     expectLinearTime(() => readRestockPage(ld(group), "text/html", "zz"));
+    const params = Array.from({ length: 2_000 }, (_, index) => `p${2_000 - index}=v`).join("&");
+    const shirts = Array.from({ length: 200 }, (_, index) => ({
+      "@type": "Product",
+      url: `https://shop.example.com/shirt?${params}&n=${index}`,
+      offers: { url: `https://shop.example.com/shirt?${params}&o=${index}` },
+    }));
+    expectLinearTime(() =>
+      readRestockPage(ld(...shirts), "text/html", undefined, [
+        `https://shop.example.com/shirt?${params}`,
+      ]),
+    );
   });
 });

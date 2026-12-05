@@ -5,6 +5,7 @@ import { isEgressRefused } from "../network/network-address.js";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
 import { decodeWebText, fetchSafeWebBytes, WebHttpError } from "../web/web-ssrf.js";
 import { readRestockPage } from "./routine-restock-page.js";
+import { restockDetail } from "./routine-watch.prompt.js";
 import { httpFailureKind, RoutineWatchError, RoutineWatchRetry } from "./routine-watch-errors.js";
 import { sha256, stableStringify } from "./routine-watch-reading.js";
 
@@ -96,16 +97,6 @@ export function compareRestockObservation(
     previous.restock.lastKnownAvailability === "unavailable";
   if (!changed) return { changed, state: { ...base, outcome: "unchanged", detail: null } };
   return { changed, state: { ...base, outcome: "changed", detail: restockDetail(restock) } };
-}
-
-function restockDetail(restock: RestockObservation): string {
-  const item = restock.productName ? `"${restock.productName}"` : "The watched item";
-  const lines = [
-    `${item}${restock.variant ? ` (${restock.variant})` : ""} is back in stock. It was out of stock at an earlier check.`,
-  ];
-  if (restock.price) lines.push(`Price: ${restock.price}`);
-  if (restock.seller) lines.push(`Seller: ${restock.seller}`);
-  return lines.join("\n");
 }
 
 /**

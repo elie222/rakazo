@@ -13,7 +13,7 @@ import {
   productPhotos,
   productRestockCard,
   productStoreName,
-  restockNotifyPrompt,
+  restockNotifyTarget,
 } from "@rakazo/core";
 import type { ColorTokens } from "@rakazo/ui-tokens";
 import { darkTokens, fontWeight, typeScale } from "@rakazo/ui-tokens";
@@ -55,8 +55,15 @@ export function ProductsBlockView({
   const onNotifyRestock = readOnly
     ? undefined
     : (item: ProductItem) => {
-        const prompt = restockNotifyPrompt(item);
-        if (prompt) offerComposerText("botId" in target ? target.botId : target.groupId, prompt);
+        const watched = restockNotifyTarget(item);
+        if (!watched) return;
+        const { title, variant, url } = watched;
+        offerComposerText(
+          "botId" in target ? target.botId : target.groupId,
+          variant
+            ? t`Notify me when "${title}" (${variant}) is back in stock: ${url}`
+            : t`Notify me when "${title}" is back in stock: ${url}`,
+        );
       };
   const tokens = useMobileTokens();
   const { width: screenWidth } = useWindowDimensions();
