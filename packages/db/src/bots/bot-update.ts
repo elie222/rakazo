@@ -31,6 +31,7 @@ export async function commitBotUpdate(
         | "thinkingLevel"
         | "autoSpeak"
         | "voiceId"
+        | "avatarSet"
         | "avatarSetPinned"
         | "color"
       >

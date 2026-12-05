@@ -336,7 +336,7 @@ export const areas = [
         mobile: ["bot-profile"],
         exact: ["route:botSettings"],
         status: "partial",
-        gap: "Exact displays both saved icon sets and can choose an avatar color and shape. Per-bot icon set selection and photos remain.",
+        gap: "Exact can choose an avatar icon set, color and shape. Photos remain.",
       },
       {
         id: "bot-instructions",

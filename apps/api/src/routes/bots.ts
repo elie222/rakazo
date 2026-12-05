@@ -477,17 +477,16 @@ export function botsRoutes(ctx: RouterContext) {
         if (!modelChange.ok) throw new ORPCError("BAD_REQUEST", { message: modelChange.error });
         const thinkingLevel = input.thinkingLevel;
         if (!existing.thread) throw new IsolationError();
-        // Picking a set on one bot pins it unless it is the owner's default, which unpins it.
-        const avatarSetPinned =
+        const owner =
           input.avatarSet === undefined
             ? undefined
-            : await deps.prisma.user
-                .findUniqueOrThrow({
-                  where: { id: context.actor.userId },
-                  select: { botAvatarSet: true },
-                })
-                .then((user) => input.avatarSet !== resolveBotAvatarSet(user.botAvatarSet));
-        await commitBotUpdate({
+            : await deps.prisma.user.findUniqueOrThrow({
+                where: { id: existing.userId },
+                select: { botAvatarSet: true },
+              });
+        const compareAvatar =
+          input.expectedColor !== undefined || input.expectedAvatarSet !== undefined;
+        const updated = await commitBotUpdate({
           prisma: deps.prisma,
           notify: (threadId, seq) => deps.events.notify(threadId, seq),
           spaceId: context.actor.spaceId,
@@ -499,10 +498,14 @@ export function botsRoutes(ctx: RouterContext) {
             input.dailyCheckIns !== undefined ||
             input.replyMode !== undefined,
           expectedInstructions: input.expectedInstructions,
-          expectedSettings:
-            input.expectedColor === undefined
-              ? input.expectedSettings
-              : { ...input.expectedSettings, color: input.expectedColor },
+          expectedSettings: {
+            ...input.expectedSettings,
+            color: input.expectedColor,
+            avatarSet: input.expectedAvatarSet,
+          },
+          expectedUserAvatarSet: owner
+            ? { userId: existing.userId, botAvatarSet: owner.botAvatarSet }
+            : undefined,
           expectedDisabledBuiltinTools: expectedTools ? existing.disabledBuiltinTools : undefined,
           data: {
             name: input.name,
@@ -511,7 +514,9 @@ export function botsRoutes(ctx: RouterContext) {
             notifyOnFinish: input.notifyOnFinish,
             color: input.color,
             avatarSet: input.avatarSet,
-            avatarSetPinned,
+            avatarSetPinned: owner
+              ? input.avatarSet !== resolveBotAvatarSet(owner.botAvatarSet)
+              : undefined,
             pinned: input.pinned,
             memoryScope: input.memoryScope,
             sectionId: input.sectionId,
@@ -546,7 +551,7 @@ export function botsRoutes(ctx: RouterContext) {
         }).catch((error) => {
           if (expectedTools && isRecordNotFound(error))
             throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
-          if (input.expectedColor !== undefined && isRecordNotFound(error))
+          if (compareAvatar && isRecordNotFound(error))
             throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
           if (input.expectedSettings && isRecordNotFound(error))
             throw new ClientError(
@@ -555,6 +560,7 @@ export function botsRoutes(ctx: RouterContext) {
             );
           throw error;
         });
+        if (!updated) throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
         for (const setting of changedBotSettings(existing, input)) {
           deps.analytics?.capture(context.actor.userId, { name: "bot_setting_changed", setting });
         }
