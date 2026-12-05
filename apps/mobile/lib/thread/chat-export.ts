@@ -17,12 +17,17 @@ async function shareChatExport(fileName: string, markdown: string): Promise<void
   const directory = new Directory(Paths.cache, "chat-exports", String(Date.now()));
   directory.create({ intermediates: true });
   const file = new File(directory, chatExportFileName(fileName));
-  file.create();
-  file.writeSync(markdown);
-  await Sharing.shareAsync(file.uri, {
-    mimeType: "text/markdown",
-    UTI: "net.daringfireball.markdown",
-  });
+  try {
+    file.create();
+    file.writeSync(markdown);
+    await Sharing.shareAsync(file.uri, {
+      mimeType: "text/markdown",
+      UTI: "net.daringfireball.markdown",
+    });
+  } finally {
+    // The share sheet has closed, so its destination already has its copy.
+    directory.delete();
+  }
 }
 
 /** Exports a bot or group chat as Markdown and opens the share sheet to save or send it. */
@@ -30,13 +35,15 @@ export function useChatExport(target: ChatExportTarget, settingsTarget?: Setting
   const { t } = useLingui();
   const exporting = useSave({
     target: settingsTarget,
-    save: async (_, send) => {
-      const { fileName, markdown } = await send("threads/exportMarkdown", target);
-      await shareChatExport(fileName, markdown);
-    },
-    // A too-long chat keeps the server's own message.
-    onFailed: (error) => Alert.alert(t`Could not export chat`, errorText(error, t`Try again.`)),
+    save: (_, send) => send("threads/exportMarkdown", target),
+    // Runs only while this screen and session are still the ones the export was asked from.
+    onSaved: ({ fileName, markdown }) => shareChatExport(fileName, markdown).catch(failed),
+    onFailed: (error) => failed(error),
   });
+  // A too-long chat keeps the server's own message.
+  function failed(error: unknown) {
+    Alert.alert(t`Could not export chat`, errorText(error, t`Try again.`));
+  }
   return {
     label: exporting.pending ? t`Exporting chat…` : t`Export chat`,
     pending: exporting.pending,
