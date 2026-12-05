@@ -62,6 +62,22 @@ test "Account imports a picked Rakazo backup as a ZIP"
   clock data
   expect text "account-import-done" == "Imported"
 
+test "Account uses the import page when the host cannot pick files"
+  prefer can-open-files false
+  answer fetch "https://rakazo.test/rpc/export/accountPage" with 200 {"json":{"url":"https://rakazo.test/account/export"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  expect tree missing "account-import-file"
+  tap "account-import"
+  clock data
+  expect text "account-data-error" == "Account import is unavailable on this server."
+
 test "Account confirms a password before preparing the export download"
   answer fetch "https://rakazo.test/rpc/export/accountToken" with 403 {"json":{"code":"IDENTITY_CONFIRMATION_REQUIRED","message":"Confirm it's you"}}
   answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":true,"passwordChangeEnabled":true,"freshOidcAuth":false,"ssoLinked":false,"emailDeletion":false,"sso":null}

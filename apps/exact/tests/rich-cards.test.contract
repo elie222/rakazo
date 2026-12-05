@@ -33,6 +33,23 @@ test "the approval card says when an allow covers several actions"
   clock data
   expect text "option-m2#0-always" == "Always allow these tools"
 
+test "a payment approval shows the page total and the amount on the button separately"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":2,"olderCursor":null,"run":{"id":"r1","userId":"u1","botId":"b1","threadId":"t1","taskId":"k1","status":"waiting_input","trigger":"user","routineId":null,"modelProvider":null,"modelId":null,"error":null,"startedAt":null,"completedAt":null,"createdAt":"2026-01-01T09:00:00.000Z"},"activeRuns":[{"id":"r1","userId":"u1","botId":"b1","threadId":"t1","taskId":"k1","status":"waiting_input","trigger":"user","routineId":null,"modelProvider":null,"modelId":null,"error":null,"startedAt":null,"completedAt":null,"createdAt":"2026-01-01T09:00:00.000Z"}],"messages":[{"id":"m2","threadId":"t1","seq":2,"role":"bot","runId":"r1","botId":"b1","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"ask","text":"Submit the sample order?","detail":"Fixture fallback detail","status":"pending","approvalEffectId":"effect-1","actions":[{"id":"allow","label":"Allow once"},{"id":"deny","label":"Deny"}],"receipt":{"items":[{"name":"Notebook","amount":"$12.00"},{"name":"Total due","amount":"$99.00"}],"more":{"count":2,"atLeast":true},"total":"$16.00","amount":"$18.00","amountSource":"button","button":"Place order"}}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "payment-receipt-item-m2#0-0-value" == "$12.00"
+  expect tree missing "payment-receipt-item-m2#0-1"
+  expect text "payment-receipt-more-m2#0" == "2+ more"
+  expect text "payment-receipt-total-m2#0-value" == "$16.00"
+  expect text "payment-receipt-amount-m2#0-value" == "$18.00"
+  expect text "payment-receipt-source-m2#0" == "Button “Place order” · Unverified page text"
+  expect text "option-m2#0-deny" == "Deny"
+
 test "a draft is edited and sent, then shows what went out"
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": {"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}, "activeRuns": [{"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Send this email?", "detail": "Sam asked yesterday.", "status": "pending", "actions": [{"id": "allow", "label": "Send"}, {"id": "deny", "label": "Discard"}], "outgoingDraft": {"source": "Mail", "values": {"kind": "email", "to": "sam@example.com", "subject": "Lunch", "body": "Noon at the usual place?"}, "keys": {"to": "to", "subject": "subject", "body": "body"}}}]}]}}
   type "server" "rakazo.test"
