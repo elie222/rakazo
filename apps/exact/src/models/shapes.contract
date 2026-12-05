@@ -54,6 +54,7 @@ shape ConnectionRow
 shape ModelsData
   loaded: bool
   customized: bool
+  organizationUnknown: bool
   first: bool
   roles: RoleList[]
   media: MediaPick[]

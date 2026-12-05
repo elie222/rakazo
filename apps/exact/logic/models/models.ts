@@ -36,7 +36,7 @@ import {
 } from "@rakazo/core/model-settings-form";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
-import { KEPT, Refusal, reply, rethrowBake, rpc, serverBase } from "../api/client.ts";
+import { ApiError, KEPT, Refusal, reply, rethrowBake, rpc, serverBase } from "../api/client.ts";
 import { THINKING_LABELS } from "../bots/bot-model.ts";
 import {
   connectableProviders,
@@ -65,6 +65,7 @@ const MEDIA: { role: MediaModelRole; title: string }[] = [
 const NOT_LOADED: Result<"models"> = {
   loaded: false,
   customized: false,
+  organizationUnknown: false,
   first: false,
   roles: [],
   media: [],
@@ -99,12 +100,17 @@ async function readOrganizationChoices(store: Store, { scope, request }: ModelSe
           rpc(store, "spaceSettings/overrides", undefined, request),
         )
       : undefined;
-  if (scope === "account" && (!overrides || overrides.includes("models"))) return undefined;
+  if (scope === "account" && !overrides) return null;
+  if (overrides?.includes("models")) return undefined;
   const available = await bestEffort(
     "Read shared models for the Space",
-    rpc(store, "models/organizationConnections/available", undefined, request),
+    rpc(store, "models/organizationConnections/available", undefined, request).catch((error) => {
+      if (error instanceof ApiError && error.status === 404)
+        return { connections: [], selectedId: null, canManage: false };
+      throw error;
+    }),
   );
-  return organizationModelRoleState("main", scope, overrides, available);
+  return available ? organizationModelRoleState("main", scope, overrides, available) : null;
 }
 
 async function readRole(
@@ -138,7 +144,7 @@ function roleList(
   spec: { role: ModelRole; title: string },
   { view, catalog, options }: RoleRead,
   credentials: ModelCredential[],
-  mainSeesImages: boolean,
+  mainSeesImages: boolean | undefined,
   organization?: ReturnType<typeof organizationModelRoleState>,
 ): Omit<RoleList, "connectable"> {
   const entryFor = (choice: ModelRoleChoice) =>
@@ -175,11 +181,11 @@ function roleList(
   const deploymentName = deployment ? modelLabel(deployment) : "";
   const included = view.deploymentIncluded ? "Included" : "";
   const fallbackLabel =
-    spec.role === "computer"
-      ? mainSeesImages
+    spec.role !== "computer" || mainSeesImages === undefined
+      ? "Choose a model"
+      : mainSeesImages
         ? "Same as main model"
-        : "Choose a model that can see the screen"
-      : "Choose a model";
+        : "Choose a model that can see the screen";
   const choice = (option: ConnectedBackupOption) => ({
     key: modelRoleChoiceKey(option),
     title: withConnectionName(option.label, option.connectionName),
@@ -359,6 +365,7 @@ export const modelsSources: Pick<
     const providers = all.map((provider) => ({ key: provider.key, title: provider.name }));
     if (
       me &&
+      organization !== null &&
       !organization?.connections.length &&
       isFirstModelConnection("account", me.needsModel, credentials.length)
     )
@@ -367,7 +374,12 @@ export const modelsSources: Pick<
       ROLES.map(({ role }) => readRole(store, role, credentials, target)),
     );
     const main = reads[0]?.view;
-    const mainSeesImages = !main?.primary || main.seesImages === true;
+    const mainSeesImages =
+      organization === null
+        ? undefined
+        : organization?.selected
+          ? organization.selected.supportsImages
+          : !main?.primary || main.seesImages === true;
     const connectable = unconnectedProviders(all, credentials).map((provider) => ({
       key: provider.key,
       title: provider.name,
@@ -375,6 +387,7 @@ export const modelsSources: Pick<
     return {
       loaded: true,
       customized: true,
+      organizationUnknown: organization === null,
       first: false,
       roles: ROLES.map((spec, index) => ({
         ...roleList(
@@ -382,7 +395,7 @@ export const modelsSources: Pick<
           reads[index] as RoleRead,
           credentials,
           mainSeesImages,
-          spec.role === "main" ? organization : undefined,
+          spec.role === "main" ? (organization ?? undefined) : undefined,
         ),
         connectable,
       })),
@@ -422,7 +435,7 @@ export const modelsSources: Pick<
         await rpc(
           store,
           "models/organizationConnections/select",
-          { id: op === "primary" ? organizationId : null },
+          op === "primary" ? { id: organizationId } : { id: null, expectedId: organizationId },
           target.request,
         );
         return;

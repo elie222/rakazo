@@ -65,3 +65,34 @@ test "An inherited Space can choose a shared model from account settings"
   clock data
   clock settle
   expect text "role-main-0-title" == "Shared gateway"
+
+test "A failed organization model read keeps the main model closed until retry succeeds"
+  answer fetch "https://rakazo.test/rpc/models/organizationConnections/available" with 503 {"json":{"message":"Temporarily unavailable."}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2/models"
+  clock data
+  clock settle
+  expect tree missing "role-main-pick"
+  expect tree missing "role-main-0-menu"
+  answer fetch "https://rakazo.test/rpc/models/organizationConnections/available" with 200 {"json":{"connections":[{"id":"o-model","provider":"acme","modelId":"acme-swift","label":"Shared gateway"}],"selectedId":"o-model","canManage":false}}
+  tap "main-model-retry"
+  clock data
+  clock settle
+  expect text "role-main-0-title" == "Shared gateway"
+
+test "The computer hint uses the active shared model's image capability"
+  answer fetch "https://rakazo.test/rpc/models/role" with 200 {"json":{"primary":null,"backups":[]}}
+  answer fetch "https://rakazo.test/rpc/models/organizationConnections/available" with 200 {"json":{"connections":[{"id":"o-model","provider":"acme","modelId":"acme-swift","label":"Shared gateway","supportsImages":false}],"selectedId":"o-model","canManage":false}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2/models"
+  clock data
+  clock settle
+  expect text "role-computer-empty" == "Choose a model that can see the screen"

@@ -2,7 +2,7 @@
 // the connections that run them. An account with none yet is offered the providers to connect.
 use Reply, Choice from "../shapes.contract"
 use ModelsData, RoleList, MediaPick, ConnectionRow, DisconnectQuestion from "./shapes.contract"
-use SettingsPage, SettingsSection, SettingsInput, SettingsButton, SettingsError from "../ui/settings.contract"
+use SettingsPage, SettingsSection, SettingsInput, SettingsButton, SettingsError, ActionRow from "../ui/settings.contract"
 
 component ModelsPane
   props
@@ -28,11 +28,11 @@ component ModelsPane
   derive connectionError = match renamed { case some(r) => r.error, case none => "" } + match asked { case some(r) => r.error, case none => "" } + match disconnected { case some(r) => r.error, case none => "" }
   derive question = match asked { case some(r) => r, case none => DisconnectQuestion(error="", id="", title="", message="") }
   action changeRole(role: string, op: string, key: string)
-    if not busy and current(data)
+    if not busy and current(data) and (role != "main" or not data.organizationUnknown)
       let sharedPrimary = data.roles.filter(r => r.role == role and r.sharedPrimary).length > 0
       send roleSaved = setModelRole(spaceId, modelSpaceId, role, op, key, "", sharedPrimary)
   action replaceFallback(role: string, fallbackKey: string, key: string)
-    if not busy and current(data)
+    if not busy and current(data) and (role != "main" or not data.organizationUnknown)
       send roleSaved = setModelRole(spaceId, modelSpaceId, role, "replace", key, fallbackKey, false)
   action changeMedia(role: string, key: string)
     if not busy
@@ -79,7 +79,12 @@ component ModelsPane
               testId=`connect-${p.key}`)
       else
         for r in data.roles key=r.role
-          RoleSection(list=r, busy=busy, account=(spaceId == ""), change=changeRole, replace=replaceFallback, go=go)
+          if r.role == "main" and data.organizationUnknown
+            SettingsSection(title=r.title)
+              ActionRow(label="Retry loading main model", destructive=false, busy=pending(data), first=true,
+                press=reload, testId="main-model-retry")
+          else
+            RoleSection(list=r, busy=busy, account=(spaceId == ""), change=changeRole, replace=replaceFallback, go=go)
         if roleError != "" and not pending(roleSaved)
           SettingsError(message=roleError, testId="role-error")
         for m in data.media key=m.role
