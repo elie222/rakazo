@@ -313,6 +313,30 @@ describe("connected calendar contract", () => {
     ).toEqual({ status: "denied", detail: "Access is denied." });
   });
 
+  it("keeps a failed write uncertain when its response also names a rate limit", async () => {
+    const proxy = vi
+      .fn<Parameters<typeof executeConnectedCalendar>[0]>()
+      .mockResolvedValueOnce({
+        status: 200,
+        data: { id: calendar.calendarId, accessRole: "owner" },
+      })
+      .mockResolvedValueOnce({
+        status: 503,
+        data: {
+          error: {
+            code: 503,
+            message: "Rate Limit Exceeded",
+            errors: [{ reason: "rateLimitExceeded" }],
+          },
+        },
+      });
+    await expect(executeConnectedCalendar(proxy, connection, draft, "write")).resolves.toEqual({
+      status: "uncertain",
+      detail:
+        "Rate Limit Exceeded. The provider is limiting requests; try again in a few minutes. Reconnecting will not help.",
+    });
+  });
+
   it("pins Outlook writes to the selected calendar, local timezone and a stable transaction id", async () => {
     const proxy = vi
       .fn<Parameters<typeof executeConnectedCalendar>[0]>()

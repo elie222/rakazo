@@ -15,6 +15,7 @@ import { CalendarResults } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 import * as z from "zod";
 import { accessRefusal, isComposioOutage, sanitizeIntegrationError } from "./composio-errors.js";
+import { CALENDAR_READ_ONLY_DETAIL } from "./composio-refusals.prompt.js";
 import { ianaZone } from "./windows-zones.js";
 
 type ProxyRequest = Omit<ToolProxyParams, "connectedAccountId">;
@@ -108,14 +109,14 @@ function providerMessage(data: unknown) {
 function failure(response: ProxyResponse, write = false): CalendarResponse {
   const { status: code } = response;
   const refusal = accessRefusal(JSON.stringify(response.data ?? null), code);
-  const status =
-    refusal?.reason === "rate_limited"
+  const mayHaveSaved = write && (code < 400 || code === 408 || code >= 500);
+  const status = mayHaveSaved
+    ? "uncertain"
+    : refusal?.reason === "rate_limited"
       ? "unavailable"
       : code === 401 || code === 403
         ? "denied"
-        : write && (code < 400 || code === 408 || code >= 500)
-          ? "uncertain"
-          : "unavailable";
+        : "unavailable";
   if (!refusal && status !== "denied") return { status };
   const detail = [providerMessage(response.data), refusal?.recovery].filter(Boolean).join(" ");
   return detail ? { status, detail } : { status };
@@ -123,7 +124,7 @@ function failure(response: ProxyResponse, write = false): CalendarResponse {
 
 const readOnly: CalendarResponse = {
   status: "denied",
-  detail: "This calendar is read-only for the account; choose one it can edit.",
+  detail: CALENDAR_READ_ONLY_DETAIL,
 };
 
 function okayResult<A extends keyof typeof CalendarResults>(
