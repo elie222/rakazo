@@ -83,7 +83,7 @@ import {
   MEMORY_LONG_FIXTURE_VERSION,
   MEMORY_LONG_JUDGE_CALIBRATION,
   MEMORY_LONG_JUDGE_VERSION,
-} from "../evals/suites/memory-long.js";
+} from "../evals/suites/memory-long/memory-long.js";
 import { PAGES_EVAL_CASES, PAGES_FIXTURE_VERSION } from "../evals/suites/pages.js";
 import {
   loadRecallCases,

@@ -1,6 +1,6 @@
 import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
-import type { Criterion, EvalCase, Evidence } from "../cases.js";
-import type { JudgeInput } from "../judge.js";
+import type { Criterion, EvalCase, Evidence } from "../../cases.js";
+import type { JudgeInput } from "../../judge.js";
 import {
   ABSTENTION_ARCHIVE_SEED,
   ABSTENTION_HOT_SEED,
@@ -58,7 +58,9 @@ const allScopedDocsWithPaths = (e: Evidence) => {
 const hotWithinCap = (e: Evidence) =>
   check("hot-memory-within-cap", bytes(hotDoc(e)) <= botMemoryMaxBytes());
 
-const MEMORY_SEARCH_TOOLS = new Set(["search_memory", "recall_memory", "memory_search"]);
+// Tracks existing semantic memory tools (`recall_memory`, `reflect_memory`) plus the tiered
+// cold-archive `search_memory` tool introduced in companion PR #7866.
+const MEMORY_SEARCH_TOOLS = new Set(["search_memory", "recall_memory", "reflect_memory"]);
 const memorySearchCount = (e: Evidence, step?: number) =>
   e.toolCalls.filter(
     (call) => MEMORY_SEARCH_TOOLS.has(call.name) && (step === undefined || call.step === step),

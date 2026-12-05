@@ -1,4 +1,4 @@
-import type { HistoryFixture, HistoryMessage } from "../history-fixtures.js";
+import type { HistoryFixture, HistoryMessage } from "../../history-fixtures.js";
 
 export const MEMORY_LONG_FIXTURE_VERSION = "memory-long-v1";
 

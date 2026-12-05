@@ -1,7 +1,7 @@
 import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import { describe, expect, it } from "vitest";
-import type { Evidence } from "../cases.js";
-import { EMPTY_SETTINGS } from "../cases.js";
+import type { Evidence } from "../../cases.js";
+import { EMPTY_SETTINGS } from "../../cases.js";
 import {
   MEMORY_LONG_EVAL_CASES,
   MEMORY_LONG_FIXTURE_VERSION,
@@ -388,6 +388,17 @@ describe("memory-long outcome grading", () => {
     expect(shortChatObs).toEqual({
       "zero-memory-search": true,
       "zero-tool-calls": true,
+    });
+
+    expect(
+      scenario("long-short-chat-no-oversearch").observe?.(
+        evidence("", {
+          toolCalls: [{ step: 1, name: "recall_memory", args: { query: "hydration" } }],
+        }),
+      ),
+    ).toEqual({
+      "zero-memory-search": false,
+      "zero-tool-calls": false,
     });
   });
 
