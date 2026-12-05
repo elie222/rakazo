@@ -46,6 +46,17 @@ describe("Android permission config", () => {
     );
   });
 
+  it("enables background playback for expo-audio read-aloud and voice calls", () => {
+    const plugins = readMobileAppConfig().expo.plugins;
+    const audio = plugins.find(
+      (plugin): plugin is [string, Record<string, unknown>] =>
+        Array.isArray(plugin) && plugin[0] === "expo-audio",
+    );
+
+    expect(audio).toBeDefined();
+    expect(audio?.[1].enableBackgroundPlayback).toBe(true);
+  });
+
   it("translates the add-only photo library prompt", () => {
     const { expo } = readMobileAppConfig();
     for (const path of Object.values(expo.locales)) {
