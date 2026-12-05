@@ -5,6 +5,7 @@ import {
   GenerateSecretInput,
   LOGIN_FIELD_LIMIT,
   MEMORY_INDEX_PATH,
+  MESSAGE_REACTIONS,
   PAGE_ICON_COLORS,
   PAGE_LIST_MAX_LIMIT,
   ProductsInputSchema,
@@ -180,6 +181,16 @@ export const conversationTools: ConnectorTool[] = [
         },
         required: ["message"],
       };
+    },
+  },
+  {
+    name: "react_to_message",
+    description:
+      "React with an emoji to the person's message that started this turn, shown beneath it as a person's reaction is. Use it where a person would react; it can stand in for a reply that would only acknowledge. Once per turn.",
+    inputSchema: {
+      type: "object",
+      properties: { emoji: { type: "string", enum: [...MESSAGE_REACTIONS] } },
+      required: ["emoji"],
     },
   },
   {

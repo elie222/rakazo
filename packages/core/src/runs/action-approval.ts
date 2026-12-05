@@ -316,6 +316,7 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "list_fleet",
   "list_secrets",
   "message_user",
+  "react_to_message",
   "read_history",
   "recall_memory",
   "reflect_memory",

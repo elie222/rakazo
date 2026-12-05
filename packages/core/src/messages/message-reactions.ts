@@ -10,12 +10,15 @@ type ReactionMessage = {
   replyQuotes?: unknown;
 };
 
-/** Emoji-only user replies are conversation messages displayed compactly beneath their target. */
+/**
+ * Emoji-only replies, from a person or a bot, are conversation messages displayed compactly
+ * beneath their target.
+ */
 export function messageReaction(
   message: Pick<ReactionMessage, "role" | "blocks" | "replyToMessageId" | "replyQuotes">,
 ): MessageReaction | null {
   if (
-    message.role !== "user" ||
+    (message.role !== "user" && message.role !== "bot") ||
     !message.replyToMessageId ||
     message.blocks.length !== 1 ||
     (Array.isArray(message.replyQuotes) && message.replyQuotes.length > 0)

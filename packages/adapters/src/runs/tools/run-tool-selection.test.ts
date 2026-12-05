@@ -165,6 +165,31 @@ describe("selectBuiltinToolsForRun", () => {
       messagingChannelRun: false,
     }).find((tool) => tool.name === "shell")?.description;
 
+  it("offers reactions in the app's chats only", () => {
+    const names = (options: {
+      trigger: string;
+      messagingChannelRun: boolean;
+      voiceCall?: boolean;
+    }) =>
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: false,
+        groupId: null,
+        semanticMemoryEnabled: false,
+        ...options,
+      }).map((tool) => tool.name);
+
+    expect(names({ trigger: "user", messagingChannelRun: false })).toContain("react_to_message");
+    expect(names({ trigger: "messaging", messagingChannelRun: true })).not.toContain(
+      "react_to_message",
+    );
+    expect(names({ trigger: "user", messagingChannelRun: false, voiceCall: true })).not.toContain(
+      "react_to_message",
+    );
+    for (const trigger of ["routine", "reaction", "bot_message", "tickets"]) {
+      expect(names({ trigger, messagingChannelRun: false })).not.toContain("react_to_message");
+    }
+  });
+
   it("points the shell at a screen tool the run was offered", () => {
     expect(shellFor(true, true)).toContain("call computer_observe to open it");
     expect(shellFor(false, true)).toContain("call browser_snapshot,");

@@ -264,6 +264,13 @@ export function selectBuiltinToolsForRun(options: {
         (tool.name !== "board_tickets" && !tool.name.startsWith("ticket_"))) &&
       (!isBackgroundRunTrigger(options.trigger) || !BACKGROUND_DROPPED_TOOL_NAMES.has(tool.name)) &&
       (options.voiceCall || tool.name !== "end_call") &&
+      // Only a message the person just wrote in the app gets one: channels carry no reactions,
+      // so there it would arrive as a lone emoji message.
+      (((options.trigger === "user" ||
+        (options.trigger === "follow_up" && Boolean(options.followUpFromUser))) &&
+        !options.messagingChannelRun &&
+        !options.voiceCall) ||
+        tool.name !== "react_to_message") &&
       (emailMailbox || !EMAIL_INBOX_TOOL_NAMES.has(tool.name)) &&
       ((emailMailbox && options.emailSend) || tool.name !== "send_email") &&
       (emailClaimOffered || tool.name !== "claim_email_address") &&

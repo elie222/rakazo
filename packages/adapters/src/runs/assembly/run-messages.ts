@@ -1,7 +1,8 @@
-import type { HistoryToolStep, MessageBlock } from "@rakazo/contracts";
+import type { HistoryToolStep, MessageBlock, MessageReaction } from "@rakazo/contracts";
 import {
   callIdFromClientNonce,
   isBackgroundRunTrigger,
+  messageReaction,
   redactSecrets,
   splitToolHistory,
 } from "@rakazo/core";
@@ -11,6 +12,7 @@ import {
   assertRunCanWriteHistory,
   changeMessageBlocks,
   createThreadMessageInTransaction,
+  readMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "@rakazo/db";
@@ -241,6 +243,82 @@ export async function publishOrReplaceRunBlock(
       lease,
     );
   });
+}
+
+/**
+ * The bot's emoji reaction to the person's message that started the run, stored the way a
+ * person's reaction is (an emoji-only reply), so clients show it beneath that message. One per
+ * run; a retried call with the same emoji succeeds again. Returns an error for the model, or null.
+ */
+export async function publishReaction(
+  deps: ExecutorDeps,
+  run: {
+    id: string;
+    spaceId: string;
+    threadId: string;
+    botId: string;
+    sourceMessageId: string | null;
+  },
+  reaction: MessageReaction,
+): Promise<string | null> {
+  const sourceId = run.sourceMessageId;
+  if (!sourceId) return "There is no message from the person in this turn to react to.";
+  const lease = runLeaseFor(deps, run.id);
+  const blocks: MessageBlock[] = [{ kind: "text", text: reaction }];
+  const committed = await withTransactionRetry(() =>
+    deps.prisma.$transaction(async (tx) => {
+      const source = await tx.message.findFirst({
+        where: { id: sourceId, threadId: run.threadId },
+        select: { id: true, role: true, blocks: true, replyToMessageId: true },
+      });
+      const stored = source ? readMessageBlocks(source) : undefined;
+      // A reaction to a reaction would show as a bubble, so only a person's own message counts.
+      if (
+        !source ||
+        !stored?.intact ||
+        source.role !== "user" ||
+        messageReaction({ ...source, blocks: stored.blocks })
+      )
+        return { error: "Only a message the person wrote can get a reaction." };
+      const earlier = await tx.message.findFirst({
+        where: { threadId: run.threadId, runId: run.id, replyToMessageId: source.id, role: "bot" },
+        select: { id: true, blocks: true, replyToMessageId: true, role: true },
+      });
+      if (earlier) {
+        const same =
+          messageReaction({ ...earlier, blocks: readMessageBlocks(earlier).blocks }) === reaction;
+        return same ? { eventSeq: null } : { error: "You already reacted to this message." };
+      }
+      const message = await createThreadMessageInTransaction(tx, {
+        threadId: run.threadId,
+        role: "bot",
+        blocks,
+        botId: run.botId,
+        runId: run.id,
+        replyToMessageId: source.id,
+        // A reaction alone does not make the chat unread.
+        markUnread: false,
+        lease,
+      });
+      const event = await appendEventInTransaction(tx, {
+        spaceId: run.spaceId,
+        threadId: run.threadId,
+        botId: run.botId,
+        type: "thread.message.created",
+        runId: run.id,
+        lease,
+        payload: { messageId: message.id, role: "bot", blocks, replyToMessageId: source.id },
+      });
+      return { eventSeq: event.seq };
+    }, THREAD_LOCK_TRANSACTION_OPTIONS),
+  );
+  if (committed.error !== undefined) return committed.error;
+  if (typeof committed.eventSeq === "number") {
+    await deps.events.notify(run.threadId, committed.eventSeq).catch((error) => {
+      getLogger().error("thread reaction realtime notification", error);
+    });
+  }
+  return null;
 }
 
 export async function persistMessageInTransaction(

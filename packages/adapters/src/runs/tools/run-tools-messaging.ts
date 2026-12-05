@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
+import { ATTACHMENT_MAX_COUNT, MessageReactionSchema } from "@rakazo/contracts";
 import {
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
@@ -22,6 +22,7 @@ import {
 import { messageBot, unresolvedBotError } from "../../messaging/bot-messages.js";
 import { startBackgroundHelper } from "../../tasks/background-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { publishReaction } from "../assembly/run-messages.js";
 import {
   canPostLongTaskHeadsUp,
   canPostUnwatchedUpdate,
@@ -330,6 +331,15 @@ export const messagingTools: ToolHandlers = {
       reply.lastDiscardedMidTurnNarration = "";
     }
     return call.finish(result);
+  },
+  async react_to_message(ctx, call) {
+    const reaction = MessageReactionSchema.safeParse(call.args.emoji).data;
+    if (!reaction) return call.finish({ error: "emoji must be one of the listed reactions" });
+    const error = await publishReaction(ctx.deps, ctx.run, reaction);
+    if (error) return call.finish({ error });
+    // The person has seen the bot respond, so the turn may end without a written reply.
+    ctx.state.reply.publishedMidTurnUserMessage = true;
+    return call.finish({ ok: true });
   },
   async message_bot(ctx, call) {
     const { deps, run, bot } = ctx;
