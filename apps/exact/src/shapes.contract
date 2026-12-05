@@ -74,6 +74,8 @@ shape Chat
   at: number
   faces: Face[]
   more: string
+  memberIds: string[]
+  canAddMember: bool
   pinned: bool
   sectionId: string
   wake: number

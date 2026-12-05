@@ -64,3 +64,41 @@ test "Alt and an arrow reorder the focused bot within its group" on web, macos
   expect sent dropRosterBot.1 == "b2"
   expect sent dropRosterBot.4 == "before"
   expect layout "roster-row-b2" x <= layout "roster-row-b1" x
+
+test "Dropping a bot onto an open group updates its mention choices" on web
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal"},"spaces":[{"id":"s1","name":"Personal","bots":[{"id":"b1","name":"Research","sectionId":null,"pinned":true,"parentBotId":null,"preview":"","status":"idle","color":"#3EC5A8","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z"},{"id":"b2","name":"Standup","sectionId":null,"pinned":true,"parentBotId":null,"preview":"","status":"idle","color":"#3EC5A8","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z"},{"id":"b3","name":"Planning","sectionId":"focus","pinned":false,"parentBotId":null,"preview":"","status":"idle","color":"#3EC5A8","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z"},{"id":"b4","name":"Inbox","sectionId":"later","pinned":false,"parentBotId":null,"preview":"","status":"idle","color":"#3EC5A8","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z"},{"id":"b5","name":"Helper","sectionId":null,"pinned":false,"parentBotId":"b3","preview":"","status":"idle","color":"#3EC5A8","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z"}],"groups":[{"id":"g1","spaceId":"s1","name":"Launch team","pinned":false,"sectionId":"later","archivedAt":null,"threadId":"tg","preview":"","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z","createdAt":"2026-01-01T09:00:00.000Z","members":[{"botId":"b2","name":"Standup","color":"#3EC5A8"},{"botId":"b4","name":"Inbox","color":"#3EC5A8"}]}],"botSections":[{"id":"focus","name":"Focus"},{"id":"later","name":"Later"}]}]}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"tg","groupId":"g1","groupName":"Launch team","cursor":2,"olderCursor":null,"run":null,"messages":[],"members":[{"botId":"b2","name":"Standup","color":"#3EC5A8"},{"botId":"b4","name":"Inbox","color":"#3EC5A8"}]}}
+  answer fetch "https://rakazo.test/rpc/groups/update" with 200 {"json":{"id":"g1","spaceId":"s1","name":"Launch team","pinned":false,"sectionId":"later","archivedAt":null,"threadId":"tg","preview":"","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z","createdAt":"2026-01-01T09:00:00.000Z","members":[{"botId":"b2","name":"Standup","color":"#3EC5A8"},{"botId":"b4","name":"Inbox","color":"#3EC5A8"},{"botId":"b3","name":"Planning","color":"#3EC5A8"}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  clock settle
+  tap "chat-g1"
+  clock data
+  type "composer" "@"
+  clock data
+  expect layout "mention-bot:b1" y <= layout "mention-bot:b3" y
+  hold fetch "https://rakazo.test/rpc/groups/update"
+  tap "chat-b3" drag to "roster-row-g1" mouse over 350
+  clock data
+  expect sent dropRosterBot.2 == "group"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal"},"spaces":[{"id":"s1","name":"Personal","bots":[{"id":"b1","name":"Research","sectionId":null,"pinned":true,"parentBotId":null,"preview":"","status":"idle","color":"#3EC5A8","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z"},{"id":"b2","name":"Standup","sectionId":null,"pinned":true,"parentBotId":null,"preview":"","status":"idle","color":"#3EC5A8","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z"},{"id":"b3","name":"Planning","sectionId":"focus","pinned":false,"parentBotId":null,"preview":"","status":"idle","color":"#3EC5A8","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z"},{"id":"b4","name":"Inbox","sectionId":"later","pinned":false,"parentBotId":null,"preview":"","status":"idle","color":"#3EC5A8","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z"},{"id":"b5","name":"Helper","sectionId":null,"pinned":false,"parentBotId":"b3","preview":"","status":"idle","color":"#3EC5A8","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z"}],"groups":[{"id":"g1","spaceId":"s1","name":"Launch team","pinned":false,"sectionId":"later","archivedAt":null,"threadId":"tg","preview":"","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z","createdAt":"2026-01-01T09:00:00.000Z","members":[{"botId":"b2","name":"Standup","color":"#3EC5A8"},{"botId":"b4","name":"Inbox","color":"#3EC5A8"},{"botId":"b3","name":"Planning","color":"#3EC5A8"}]}],"botSections":[{"id":"focus","name":"Focus"},{"id":"later","name":"Later"}]}]}}
+  release fetch "https://rakazo.test/rpc/groups/update"
+  clock data
+  clock settle
+  expect layout "mention-bot:b3" y <= layout "mention-bot:b1" y
+
+test "A drop onto a removed section reports the refusal and keeps the bot in its section" on web
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  clock settle
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal"},"spaces":[{"id":"s1","name":"Personal","bots":[{"id":"b1","name":"Research","sectionId":null,"pinned":true,"parentBotId":null,"preview":"","status":"idle","color":"#3EC5A8","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z"},{"id":"b2","name":"Standup","sectionId":null,"pinned":true,"parentBotId":null,"preview":"","status":"idle","color":"#3EC5A8","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z"},{"id":"b3","name":"Planning","sectionId":"focus","pinned":false,"parentBotId":null,"preview":"","status":"idle","color":"#3EC5A8","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z"},{"id":"b4","name":"Inbox","sectionId":"later","pinned":false,"parentBotId":null,"preview":"","status":"idle","color":"#3EC5A8","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z"},{"id":"b5","name":"Helper","sectionId":null,"pinned":false,"parentBotId":"b3","preview":"","status":"idle","color":"#3EC5A8","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z"}],"groups":[],"botSections":[{"id":"focus","name":"Focus"}]}]}}
+  tap "chat-b3" drag to "fold-section:later" from 4 24 mouse over 350
+  clock data
+  expect text "notice" == "Could not save"
+  expect layout "roster-row-b3" y <= layout "fold-unassigned" y

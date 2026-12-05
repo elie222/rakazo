@@ -327,7 +327,7 @@ component ChatRows
   action dropOnChat(kind: string, id: string)
     if arranging and draggingBot != id
       let target = chatNamed(inbox.chats, id)
-      if kind == "group" and target.name != ""
+      if kind == "group" and canDropOnChat(draggedChat, target)
         dropBot(draggingSpace, draggingBot, kind, id, "")
       else if kind == "bot" and target.name != "" and target.pinned == draggedChat.pinned
         if not draggedChat.pinned and target.sectionId != draggedChat.sectionId
@@ -360,7 +360,7 @@ component ChatRows
     let dx = e.clientX - dragX
     let dy = e.clientY - dragY
     if arranging and dx * dx + dy * dy > 36 and hitsRosterFrame(frame("chats"), e)
-      let targets = rosterTargets.filter(c => c.id != draggingBot and (c.kind == "group" or c.pinned == draggedChat.pinned))
+      let targets = rosterTargets.filter(c => canDropOnChat(draggedChat, c))
       match first(targets.filter(c => hitsRosterFrame(frame(`roster-row-${c.id}`), e)))
         case some(chat)
           if released
@@ -574,7 +574,7 @@ component ChatRows
 
 fn foldKey(space: string, key: string): string = `${space}:${key}`
 
-fn chatNamed(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", pinned=false, sectionId="", wake=0, woke=false) }
+fn chatNamed(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", memberIds=[], canAddMember=false, pinned=false, sectionId="", wake=0, woke=false) }
 
 // A heading that folds what follows it: its name, and how many chats it holds.
 component FoldHeading
@@ -697,6 +697,8 @@ component SnoozeMenu
 // One row: a link to the chat's route, or a button that picks it for the pane beside the list.
 // On an iPhone the link swipes, as the Expo app's rows do: toward the end to read, toward the
 // start to archive or pin.
+fn canDropOnChat(source: Chat, target: Chat): bool = source.name != "" and target.name != "" and source.id != target.id and (target.kind == "group" ? target.canAddMember and not target.memberIds.includes(source.id) : source.pinned == target.pinned)
+
 fn hitsRosterFrame(g: Geometry, e: PointerEvent): bool = g.width > 0 and g.height > 0 and e.clientX >= g.x and e.clientX < g.x + g.width and e.clientY >= g.y and e.clientY < g.y + g.height
 
 component RosterChat
@@ -727,7 +729,7 @@ component RosterChat
     markUnread: action
     archive: action
   derive grip = arrange and not asleep and chat.kind == "bot"
-  derive accepts = arrange and not asleep and dragged.name != "" and dragged.id != chat.id and (chat.kind == "group" or dragged.pinned == chat.pinned)
+  derive accepts = arrange and not asleep and canDropOnChat(dragged, chat)
   derive targetKey = `chat:${chat.id}`
   action lift
     start(chat.id)

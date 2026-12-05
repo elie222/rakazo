@@ -3,8 +3,8 @@ import { groupBotsForSidebar, resolveRosterDrop } from "@rakazo/core/bot-section
 import type { SnoozePreset } from "@rakazo/core/chat-snooze";
 import { chatSnoozed, SNOOZE_PRESETS, snoozePresetTime } from "@rakazo/core/chat-snooze";
 import type { Overlay, Result, Sources } from "../../app.contract.d.ts";
-import { KEPT, reply, rethrowBake, rpc, serverBase } from "../api/client.ts";
-import { threadTarget } from "../thread/thread-store.ts";
+import { KEPT, Refusal, reply, rethrowBake, rpc, serverBase } from "../api/client.ts";
+import { threadTarget, updateOpenGroup } from "../thread/thread-store.ts";
 
 type Inbox = Result<"inbox">;
 type Chat = Inbox["chats"][number];
@@ -166,23 +166,27 @@ export const organizeSources: Pick<
     reply(async () => {
       const base = serverBase(store);
       const token = store.get(KEPT.token);
-      if (!space || !token) return;
+      if (!space || !token) throw new Refusal("Open the Space again.");
       const roster = await readRoster(store, space, base, token);
       const dragged = roster?.bots.find((bot) => bot.id === botId);
       const now = Date.now();
-      if (!roster || !dragged || dragged.parentBotId || chatSnoozed(dragged, now)) return;
+      if (!roster || !dragged || dragged.parentBotId || chatSnoozed(dragged, now))
+        throw new Refusal("This chat can’t be moved there.");
       const target = dropTarget(roster, kind, id, now);
-      if (!target || token !== store.get(KEPT.token) || base !== serverBase(store)) return;
+      if (token !== store.get(KEPT.token) || base !== serverBase(store))
+        throw new Refusal("Open the Space again.");
+      if (!target) throw new Refusal("This chat can’t be moved there.");
       const action = resolveRosterDrop({ dragged, target, sameList: true });
+      if (!action) throw new Refusal("This chat can’t be moved there.");
       const scope = { space, base, token };
-      if (action?.action === "reorder") {
+      if (action.action === "reorder") {
         const order = placeBot(roster.bots, botId, action.targetBotId, side);
         if (order !== roster.bots)
           await rpc(store, "bots/reorder", { botIds: order.map((bot) => bot.id) }, scope);
-      } else if (action?.action === "move") {
+      } else if (action.action === "move") {
         await rpc(store, "bots/update", { botId, sectionId: action.sectionId }, scope);
-      } else if (action?.action === "join") {
-        await rpc(
+      } else if (action.action === "join") {
+        const group = await rpc(
           store,
           "groups/update",
           {
@@ -192,6 +196,7 @@ export const organizeSources: Pick<
           },
           scope,
         );
+        if (token === store.get(KEPT.token) && base === serverBase(store)) updateOpenGroup(group);
       }
     }),
 
