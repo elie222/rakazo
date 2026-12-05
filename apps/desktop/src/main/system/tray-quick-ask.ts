@@ -1,10 +1,14 @@
 import path from "node:path";
+import type { DesktopRecentBot } from "@rakazo/contracts";
+import { DESKTOP_RECENT_BOTS_LIMIT } from "@rakazo/contracts";
+import { isBotChatRouteId, isReservedAppSegment } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { BrowserWindow, MenuItemConstructorOptions, WebContents } from "electron";
 import { app, Menu, nativeImage, Tray } from "electron";
 import { desktop } from "../desktop-state.js";
 import { onDesktopLocaleChange, t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
+import { navigateAppWindow } from "../windows/deep-link.js";
 import { revealSecondInstanceWindow, secondInstanceWindow } from "../windows/second-instance.js";
 import { createBadgeHandler } from "./badge.js";
 
@@ -46,13 +50,18 @@ export function focusDesktopComposer(win: BrowserWindow | null): void {
   ).finally(() => pendingFocus.delete(contents));
 }
 
-export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => void) {
+export function registerDesktopTrayQuickAsk(
+  reopen: (focusComposer: boolean, afterOpen?: (win: BrowserWindow) => void) => void,
+) {
   const isMac = process.platform === "darwin";
   let unreadCount = 0;
   let tray: Tray | undefined;
+  let recentBots: DesktopRecentBot[] = [];
+  let owner: WebContents | undefined;
+  let detachOwner: (() => void) | undefined;
 
   function reveal(focusComposer: boolean) {
-    if (desktop.quitting) return;
+    if (desktop.quitting) return null;
     const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);
     if (win) {
       if (win === desktop.mainWindow) clearTimeout(desktop.warmWindowTimer);
@@ -62,6 +71,29 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
     }
     if (isMac) app.focus({ steal: true });
     if (focusComposer && win === desktop.mainWindow) focusDesktopComposer(win);
+    return win;
+  }
+
+  function openSettings() {
+    if (desktop.quitting) return;
+    const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);
+    if (win) {
+      reveal(false);
+      if (win === desktop.mainWindow) win.webContents.send("desktop.settings.open");
+      return;
+    }
+    reopen(false, (opened) => {
+      const target = desktop.currentTargetUrl;
+      if (target) navigateAppWindow(opened, new URL("/app?settings=general", target).href);
+    });
+  }
+
+  function clearRecentBots() {
+    detachOwner?.();
+    detachOwner = undefined;
+    owner = undefined;
+    recentBots = [];
+    refreshMenu();
   }
 
   function updateUnreadTitle() {
@@ -73,9 +105,35 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
     const menu: MenuItemConstructorOptions[] = [
       { label: t("Quick Ask"), click: () => reveal(true) },
       { label: t("Open Rakazo"), click: () => reveal(false) },
+      ...(isMac ? [{ label: t("Settings…"), accelerator: "Command+,", click: openSettings }] : []),
       { type: "separator" },
       { role: "quit", label: t("Quit {name}", { name: app.name }) },
     ];
+    if (isMac && recentBots.length > 0) {
+      const menuOwner = owner;
+      menu.unshift(
+        { label: t("Recent Bots"), enabled: false },
+        ...recentBots.map<MenuItemConstructorOptions>((bot) => ({
+          label: bot.name,
+          accessibilityLabel: bot.unread ? t("{name}, unread", { name: bot.name }) : bot.name,
+          badge: bot.unread ? { content: "●" } : undefined,
+          icon: menuAvatar(bot.icon),
+          click: () => {
+            const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);
+            if (
+              !win ||
+              win !== desktop.mainWindow ||
+              win.webContents !== menuOwner ||
+              owner !== menuOwner ||
+              !recentBots.some((current) => current.id === bot.id)
+            )
+              return;
+            if (reveal(false)) win.webContents.send("desktop.tray.openBot", bot.id);
+          },
+        })),
+        { type: "separator" },
+      );
+    }
     if (!isMac && unreadCount > 0) {
       menu.unshift(
         {
@@ -108,6 +166,31 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
     }),
   );
 
+  handleIpc("desktop.tray.setRecentBots", ({ sender }, value) => {
+    if (!isMac || desktop.quitting) return;
+    const bots = parseRecentBots(value);
+    if (!bots) return;
+    if (owner !== sender) {
+      detachOwner?.();
+      owner = sender;
+      const onNavigate = (
+        details: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
+      ) => {
+        if (details.isMainFrame && !details.isSameDocument) clearRecentBots();
+      };
+      sender.on("did-start-navigation", onNavigate);
+      sender.once("render-process-gone", clearRecentBots);
+      sender.once("destroyed", clearRecentBots);
+      detachOwner = () => {
+        sender.removeListener("did-start-navigation", onNavigate);
+        sender.removeListener("render-process-gone", clearRecentBots);
+        sender.removeListener("destroyed", clearRecentBots);
+      };
+    }
+    recentBots = bots;
+    refreshMenu();
+  });
+
   return function startTray() {
     if (desktop.quitting) return;
     void bestEffort(
@@ -128,6 +211,7 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
           detachLocale();
           tray?.destroy();
           tray = undefined;
+          clearRecentBots();
         });
         tray.setToolTip("Rakazo");
         if (isMac) updateUnreadTitle();
@@ -135,4 +219,51 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
       })(),
     );
   };
+}
+
+function parseRecentBots(value: unknown): DesktopRecentBot[] | undefined {
+  if (!Array.isArray(value) || value.length > DESKTOP_RECENT_BOTS_LIMIT) return;
+  const bots: DesktopRecentBot[] = [];
+  for (const bot of value) {
+    if (
+      !bot ||
+      typeof bot.id !== "string" ||
+      !isBotChatRouteId(bot.id) ||
+      isReservedAppSegment(bot.id.toLowerCase()) ||
+      typeof bot.name !== "string" ||
+      typeof bot.unread !== "boolean"
+    )
+      continue;
+    const name = Array.from(
+      bot.name
+        .slice(0, 160)
+        .replace(/[\p{Cc}\p{Bidi_Control}]/gu, " ")
+        .trim(),
+    )
+      .slice(0, 80)
+      .join("");
+    if (name) bots.push({ id: bot.id, name, unread: bot.unread, icon: validMenuPng(bot.icon) });
+  }
+  return bots;
+}
+
+const PNG_PREFIX = "data:image/png;base64,";
+function validMenuPng(icon: unknown): string | undefined {
+  if (typeof icon !== "string" || icon.length > 6500 || !icon.startsWith(PNG_PREFIX)) return;
+  const header = Buffer.from(icon.slice(PNG_PREFIX.length, PNG_PREFIX.length + 32), "base64");
+  if (
+    header.length === 24 &&
+    header.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")) &&
+    header.toString("ascii", 12, 16) === "IHDR" &&
+    header.readUInt32BE(16) === 32 &&
+    header.readUInt32BE(20) === 32
+  )
+    return icon;
+}
+
+function menuAvatar(dataURL: string | undefined) {
+  if (!dataURL) return;
+  const image = nativeImage.createEmpty();
+  image.addRepresentation({ scaleFactor: 2, dataURL });
+  return image.isEmpty() ? undefined : image;
 }

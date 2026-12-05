@@ -186,7 +186,7 @@ describe("navigateWindowToDeepLink", () => {
     const link = parseDeepLink("rakazo://app/bot-42")!;
     expect(navigateWindowToDeepLink(win, link, "https://rakazo.example")).toBe(true);
     await vi.waitFor(() => {
-      expect(warn).toHaveBeenCalledWith("best effort failed: navigate to desktop deep link", {
+      expect(warn).toHaveBeenCalledWith("best effort failed: navigate desktop app window", {
         error: failure,
       });
     });

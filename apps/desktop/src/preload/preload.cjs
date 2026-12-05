@@ -25,6 +25,16 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   badge: {
     set: (count) => ipcRenderer.invoke("desktop.badge.set", count),
   },
+  ...(process.platform === "darwin" && {
+    tray: {
+      setRecentBots: (bots) => ipcRenderer.invoke("desktop.tray.setRecentBots", bots),
+      onOpenBot: (listener) => {
+        const handler = (_event, botId) => listener(botId);
+        ipcRenderer.on("desktop.tray.openBot", handler);
+        return () => ipcRenderer.off("desktop.tray.openBot", handler);
+      },
+    },
+  }),
   computer: {
     managesHostChoice: true,
     requestAccess: () => ipcRenderer.invoke("desktop.computer.requestAccess"),
