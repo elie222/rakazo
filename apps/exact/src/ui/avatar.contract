@@ -12,7 +12,7 @@ component Avatar
     size: number
   view
     box width=size height=size flex-shrink=0 aria-hidden="true"
-      if avatar.photo.startsWith("data:image/") or avatar.photo.startsWith("app:/cache/files/bot-avatars/")
+      if avatar.photo != ""
         box width=size height=size border-radius=(size * 0.23) overflow="hidden"
           image avatar.photo width=size height=size object-fit="cover" aria-hidden="true" testId="bot-avatar-photo"
       else if avatar.path == ""

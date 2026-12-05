@@ -80,10 +80,10 @@ export function inboxAvatarUrls({
       [
         ...bots.map((bot) => bot.color),
         ...chats.flatMap((chat) => [
-          chat.avatar.photo,
-          ...chat.faces.map((face) => face.avatar.photo),
+          chat.avatar.photoUrl,
+          ...chat.faces.map((face) => face.avatar.photoUrl),
         ]),
-        ...incomingCalls.map((call) => call.avatar.photo),
+        ...incomingCalls.map((call) => call.avatar.photoUrl),
       ].filter(isBotAvatarFileUrl),
     ),
   ];
@@ -109,7 +109,7 @@ export const avatarPhotoSources: Pick<
     );
     if (!photos.size) return { sessionEpoch, inbox };
     const painted = (avatar: BotAvatar): BotAvatar => {
-      const src = photos.get(avatar.photo);
+      const src = photos.get(avatar.photoUrl);
       return src ? { ...avatar, photo: src } : avatar;
     };
     const chats = inbox.chats.map(

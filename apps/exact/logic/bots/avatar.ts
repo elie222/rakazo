@@ -48,6 +48,7 @@ export function botAvatar(
       color,
       eye: logoAvatarEyeInk(color),
       photo: "",
+      photoUrl: "",
       tilt: 0,
       offset: LOGO_AVATAR_BODY_Y,
     };
@@ -65,6 +66,7 @@ export function botAvatar(
       color,
       eye,
       photo: "",
+      photoUrl: "",
       tilt: 0,
       offset: 0,
     };
@@ -79,9 +81,11 @@ export function botAvatar(
     photo:
       photo ??
       (parsed.kind === "image" &&
-      (parsed.imageUrl.startsWith("/") || isBotAvatarValue(parsed.imageUrl))
+      !parsed.imageUrl.startsWith("/") &&
+      isBotAvatarValue(parsed.imageUrl)
         ? parsed.imageUrl
         : ""),
+    photoUrl: parsed.kind === "image" && parsed.imageUrl.startsWith("/") ? parsed.imageUrl : "",
     tilt: organicAvatarEyeTilt(seed),
     offset: 0,
   };
@@ -94,6 +98,7 @@ export const NO_AVATAR: BotAvatar = {
   color: "",
   eye: "page",
   photo: "",
+  photoUrl: "",
   tilt: 0,
   offset: 0,
 };

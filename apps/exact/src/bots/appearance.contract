@@ -49,7 +49,7 @@ component BotAppearance
   state shapeIndex = -1
   resource options = botAppearanceChoices(botId, savedValue, avatarSet) as shape AppearanceChoices else empty()
   resource preview = botAppearancePreview(botId, color, shapeIndex, style) as shape AppearancePreview else empty()
-  resource photo = avatarPhoto(savedAvatar.photo, accountSessionRevision) as shape AvatarPhoto else empty()
+  resource photo = avatarPhoto(savedAvatar.photoUrl, accountSessionRevision) as shape AvatarPhoto else empty()
   mutation saved as shape Reply then afterSave
   derive busy = pending(saved) or refreshing
   derive open = editing and initialValue == savedValue and initialSet == avatarSet
@@ -95,7 +95,7 @@ component BotAppearance
         else if current(options) and options.hasPhoto
           row align-items="center" gap=8
             text "Photo" color="muted-foreground" testId="bot-appearance-photo"
-            Avatar(avatar=BotAvatar(savedAvatar, photo=(current(photo) ? photo.src : "")), initial="", size=28)
+            Avatar(avatar=BotAvatar(savedAvatar, photo=(current(photo) and photo.src != "" ? photo.src : savedAvatar.photo)), initial="", size=28)
         else
           button press=openEditor disabled=(busy or not current(options)) aria-label="Edit avatar" testId="bot-appearance-open"
             appearance="none" display="flex" align-items="center" justify-content="flex-end" gap=10

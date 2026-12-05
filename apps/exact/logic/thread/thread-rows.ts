@@ -585,7 +585,7 @@ export function threadView(
         avatar: botAvatar(
           member.botId,
           look?.color ?? member.color,
-          look?.avatarSet || member.avatarSet,
+          look?.avatarSet ?? member.avatarSet,
           look?.photo || undefined,
         ),
       });
