@@ -7,6 +7,7 @@ use IconButton from "../ui/buttons.contract"
 use PlugIcon, SidebarCollapseIcon, SidebarExpandIcon from "../ui/icons.contract"
 use SearchBox from "../ui/fields.contract"
 use AppsEntry from "../apps/apps-entry.contract"
+use OrganizationChoice from "../organizations/shapes.contract"
 
 // The list as a route of its own, under the platform's navigation bar (a phone).
 component ChatList
@@ -28,6 +29,7 @@ component ChatList
     chooseSpace: action
     pick: action
     appsRevision: number
+    organizationRevision: number
     openApps: action
     pin: action
     markUnread: action
@@ -54,8 +56,15 @@ component ChatList
       header display="flex" align-items="center" gap=8 padding="8px 16px"
         link href="/settings" target=(page.platform == "macos" ? "settings" : "_self") aria-keyshortcuts="Meta+, Control+," aria-label="Settings" testId="open-settings"
           image "symbol:person"
-        text (inbox.spaceName == "" ? "Rakazo" : inbox.spaceName) role="heading" aria-level=2 flex=1
-          contextPopover="space-menu" testId="space-name"
+        if page.platform == "ios"
+          text (inbox.spaceName == "" ? "Rakazo" : inbox.spaceName) role="heading" aria-level=2 flex=1
+            contextPopover="space-menu" testId="space-name"
+        else
+          button popovertarget="space-menu" aria-label="Spaces" display="flex" align-items="center"
+            gap=4 flex=1 min-width=0 padding=0 border="none" background-color="transparent" color="foreground"
+            overflow="hidden" testId="spaces"
+            text (inbox.spaceName == "" ? "Rakazo" : inbox.spaceName) testId="space-name"
+            image "symbol:chooser" aria-hidden="true"
         button press=toggleSearch aria-label="Search" testId="toggle-search"
           image "symbol:search"
         link href="/activity" aria-label="Activity" testId="open-activity"
@@ -74,7 +83,7 @@ component ChatList
           createSection=createSection, renameSection=renameSection, deleteSection=deleteSection,
           duplicate=duplicate, clear=clear, remove=remove, restore=restore, openHit=openHit)
       AppsEntry(signedIn=true, spaceId=inbox.spaceId, revision=appsRevision, compact=true, open=openApps)
-      SpaceMenu(inbox=inbox, chooseSpace=chooseSpace)
+      SpaceMenu(inbox=inbox, revision=organizationRevision, chooseSpace=chooseSpace)
       CreateMenu(openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace)
 
 // The list as the first pane of a window. It runs to the top, beside the window's controls.
@@ -100,6 +109,7 @@ component Sidebar
     chooseSpace: action
     pick: action
     appsRevision: number
+    organizationRevision: number
     openApps: action
     pin: action
     markUnread: action
@@ -182,7 +192,7 @@ component Sidebar
           else
             column flex=1 min-width=0 pointer-events="auto"
               AppsEntry(signedIn=true, spaceId=inbox.spaceId, revision=appsRevision, compact=false, open=openApps)
-      SpaceMenu(inbox=inbox, chooseSpace=chooseSpace)
+      SpaceMenu(inbox=inbox, revision=organizationRevision, chooseSpace=chooseSpace)
       CreateMenu(openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace)
 
 component SearchField
@@ -211,14 +221,26 @@ component CreateMenu
 component SpaceMenu
   props
     inbox: Inbox
+    revision: number
     chooseSpace: action
+  resource organizations = organizationChoices(inbox.spaceId) with revision as shape OrganizationChoice[] else empty()
+  action chooseOrganization(spaceId: string, active: bool)
+    if not active
+      chooseSpace(spaceId)
   view
-    column id="space-menu" popover="auto" role="menu"
+    column id="space-menu" popover="auto" role="menu" aria-label=(organizations.length > 1 ? "Spaces and organizations" : "Spaces")
       for s in inbox.spaces key=s.id
         button press=chooseSpace(s.id) popovertarget="space-menu" popovertargetaction="hide" testId=`space-${s.id}`
           if s.id == inbox.spaceId
             image "symbol:checkmark"
           text s.name
+      if current(organizations) and organizations.length > 1
+        hr
+        text "Organizations" font="-exact-footnote" color="muted-foreground" padding="4px 10px"
+        for organization in organizations key=organization.id
+          button role="menuitemradio" aria-checked=organization.active press=chooseOrganization(organization.spaceId, organization.active)
+            popovertarget="space-menu" popovertargetaction="hide" testId=`switch-organization-${organization.id}`
+            text organization.title
 
 // The rows, or what stands in their place. `routed` rows are links to the chat's route; the
 // others select the chat for the pane beside them, and mark the one `selected`. Without a search
