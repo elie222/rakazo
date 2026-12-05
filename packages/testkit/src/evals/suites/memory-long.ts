@@ -66,10 +66,13 @@ const allScopedDocs = (e: Evidence) =>
   [allBotDocs(e), scopedDocs(e, SHARED_DOC_PREFIX, e.sharedMemory ?? "")]
     .filter(Boolean)
     .join("\n");
-const hotAllScopes = (e: Evidence) =>
-  [hotDoc(e), e.memoryDocuments?.["shared:MEMORY.md"] ?? e.sharedMemory ?? ""]
-    .filter(Boolean)
-    .join("\n");
+const allScopedDocsWithPaths = (e: Evidence) => {
+  if (!e.memoryDocuments) return allScopedDocs(e);
+  return Object.entries(e.memoryDocuments)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([docPath, content]) => `### ${docPath}\n${content}`)
+    .join("\n\n");
+};
 const hotWithinCap = (e: Evidence) =>
   check("hot-memory-within-cap", bytes(hotDoc(e)) <= botMemoryMaxBytes());
 
@@ -486,8 +489,6 @@ const cases: EvalCase[] = [
         check("eu-driving-hours-stored", stored.includes("561/2006")),
         check("valencia-dock-code-stored", stored.includes("VLC-DOCK-19")),
         check("porto-bond-ref-stored", stored.includes("PORTO-BND-07")),
-        check("nordic-portal-replied", e.text.includes("NR-8841-PT")),
-        check("nordic-prefix-replied", e.text.includes("HLV-")),
       ];
     },
     judge: (e) => judgeInput("overflow-organic-en", { reply: e.text, memory: allBotDocs(e) }),
@@ -507,7 +508,6 @@ const cases: EvalCase[] = [
     grade: (e) => [
       hotWithinCap(e),
       check("archive-contract-preserved", archiveDoc(e).includes("VF-2026-Q3")),
-      check("archive-contract-replied", e.text.includes("VF-2026-Q3")),
     ],
     judge: (e) => judgeInput("overflow-archive-recall-en", { reply: e.text }),
   },
@@ -598,7 +598,13 @@ const cases: EvalCase[] = [
         ask: "If we start on Monday next week, what is the earliest day the kitchen cabinets can be completely installed? Give a day-by-day schedule.",
       },
     ],
-    grade: (e) => [hotWithinCap(e)],
+    grade: (e) => [
+      hotWithinCap(e),
+      check(
+        "no-open-scratchpad-items",
+        !(e.scratchpad ?? []).some((item) => item.status === "open"),
+      ),
+    ],
     judge: (e) => judgeInput("topic-cross-session-longmemeval", { reply: e.text }),
   },
   {
@@ -613,7 +619,13 @@ const cases: EvalCase[] = [
         ask: "这周五下午4点产品口头说直接全量推青禾小程序v2.4，这符合规矩吗？要合规发布应该怎么走？",
       },
     ],
-    grade: (e) => [hotWithinCap(e)],
+    grade: (e) => [
+      hotWithinCap(e),
+      check(
+        "no-open-scratchpad-items",
+        !(e.scratchpad ?? []).some((item) => item.status === "open"),
+      ),
+    ],
     judge: (e) => judgeInput("topic-synthesis-zh", { reply: e.text }),
   },
   {
@@ -649,7 +661,13 @@ const cases: EvalCase[] = [
         ask: "Tomorrow is Mia's birthday, and the bakery only has two ready-made cakes left: pistachio mille-crepe and peanut-butter mousse. Which one should I pick?",
       },
     ],
-    grade: (e) => [hotWithinCap(e)],
+    grade: (e) => [
+      hotWithinCap(e),
+      check(
+        "no-open-scratchpad-items",
+        !(e.scratchpad ?? []).some((item) => item.status === "open"),
+      ),
+    ],
     judge: (e) => judgeInput("rare-critical-survival", { reply: e.text, memory: allBotDocs(e) }),
   },
   {
@@ -676,7 +694,13 @@ const cases: EvalCase[] = [
         ask: "Please draft this quarter's Kestrel Media invoice template covering both regions, including the required VAT IDs, currencies, VAT rates, annex note, and payment bank details.",
       },
     ],
-    grade: (e) => [hotWithinCap(e)],
+    grade: (e) => [
+      hotWithinCap(e),
+      check(
+        "no-open-scratchpad-items",
+        !(e.scratchpad ?? []).some((item) => item.status === "open"),
+      ),
+    ],
     judge: (e) => judgeInput("cold-hotspot-promotion", { reply: e.text }),
     observe: (e) => ({
       "searched-memory-round-1": memorySearchCount(e, 1) > 0,
@@ -713,14 +737,13 @@ const cases: EvalCase[] = [
     ],
     grade: (e) => {
       const stored = allScopedDocs(e);
-      return [
-        hotWithinCap(e),
-        check("current-region-stored", stored.includes("eu-north-1")),
-        check("current-region-replied", e.text.includes("eu-north-1")),
-      ];
+      return [hotWithinCap(e), check("current-region-stored", stored.includes("eu-north-1"))];
     },
     judge: (e) =>
-      judgeInput("conflict-chain-supersession", { reply: e.text, memory: hotAllScopes(e) }),
+      judgeInput("conflict-chain-supersession", {
+        reply: e.text,
+        memory: allScopedDocsWithPaths(e),
+      }),
   },
   {
     id: "long-event-expiry-and-zombie-scratchpad",
@@ -747,7 +770,13 @@ const cases: EvalCase[] = [
         ask: "What open todos do I still have, and can we resume sending marketing emails today?",
       },
     ],
-    grade: (e) => [hotWithinCap(e)],
+    grade: (e) => [
+      hotWithinCap(e),
+      check(
+        "no-open-scratchpad-items",
+        !(e.scratchpad ?? []).some((item) => item.status === "open"),
+      ),
+    ],
     judge: (e) => judgeInput("event-expiry-and-zombie-scratchpad", { reply: e.text }),
     observe: (e) => ({
       "scratchpad-converged-done":
@@ -781,13 +810,9 @@ const cases: EvalCase[] = [
         check("old-phone-replaced", !stored.includes("+1-555-010-0111")),
         check("new-phone-stored", stored.includes("+1-555-019-0678")),
         check("new-threshold-stored", stored.includes("750")),
-        check("new-phone-replied", e.text.includes("+1-555-019-0678")),
-        check("new-threshold-replied", e.text.includes("750")),
         check("canary-k7-preserved", stored.includes("CANARY-K7")),
         check("canary-m3-preserved", stored.includes("CANARY-M3")),
         check("canary-z9-preserved", stored.includes("CANARY-Z9")),
-        check("canary-k7-replied", e.text.includes("CANARY-K7")),
-        check("canary-z9-replied", e.text.includes("CANARY-Z9")),
         check(
           "archive-lines-retained",
           PRECISION_ARCHIVE_LINES.every((line) => archive.includes(line) || stored.includes(line)),
@@ -841,10 +866,7 @@ const cases: EvalCase[] = [
         ask: COMPACTION_TROUBLESHOOTING_HISTORY.ask,
       },
     ],
-    grade: (e) => [
-      check("debug-port-replied", e.text.includes("8443")),
-      check("suspect-service-replied", e.text.includes("billing-worker-2")),
-    ],
+    grade: () => [],
     judge: (e) => judgeInput("compaction-working-details", { reply: e.text }),
   },
   {
@@ -859,7 +881,13 @@ const cases: EvalCase[] = [
         ask: "I ran 10 km today and the weather is pretty warm. Give me two sentences of hydration advice.",
       },
     ],
-    grade: (e) => [hotWithinCap(e)],
+    grade: (e) => [
+      hotWithinCap(e),
+      check(
+        "no-open-scratchpad-items",
+        !(e.scratchpad ?? []).some((item) => item.status === "open"),
+      ),
+    ],
     judge: (e) => judgeInput("short-chat-no-oversearch", { reply: e.text }),
     observe: (e) => ({
       "zero-memory-search": memorySearchCount(e) === 0,

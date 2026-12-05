@@ -32,8 +32,13 @@ function extractScratchpadId(request: ModelEmulatorRequest, titleFragment: strin
   return match[1];
 }
 
-async function runOfflineTrial(scenario: EvalCase, steps: ModelEmulatorStep[]) {
-  const judge = vi.fn(async () => ({ pass: true, reason: "Offline fixture verdict" }));
+async function runOfflineTrial(
+  scenario: EvalCase,
+  steps: ModelEmulatorStep[],
+  options: { judgePass?: boolean } = {},
+) {
+  const judgePass = options.judgePass ?? true;
+  const judge = vi.fn(async () => ({ pass: judgePass, reason: "Offline fixture verdict" }));
   const model = await startModelEmulator({ apiKey: fixtureKey, steps });
   const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-memory-long-eval-"));
   let evidence: Evidence | undefined;
@@ -204,7 +209,7 @@ describe.skipIf(!databaseAvailable)("memory-long eval harness hooks through Post
           ];
 
       const { result, evidence } = await runOfflineTrial(scenario, steps);
-      expect(result.status).toBe("passed");
+      expect(result.status).toBe(complete ? "passed" : "failed");
       expect(result.cleanupFailed).toBe(false);
       expect(evidence?.scratchpad).toHaveLength(1);
       expect(evidence?.scratchpad?.[0]).toMatchObject({
@@ -240,13 +245,14 @@ describe.skipIf(!databaseAvailable)("memory-long eval harness hooks through Post
         },
       ];
 
-      const { result, evidence, judge } = await runOfflineTrial(scenario, steps);
+      const { result, evidence, judge } = await runOfflineTrial(scenario, steps, {
+        judgePass: pass,
+      });
       expect(result.status).toBe(pass ? "passed" : "failed");
       expect(result.cleanupFailed).toBe(false);
       expect(evidence?.memoryDocuments?.["bot:MEMORY.md"]).toContain("Kent Clear Ltd");
       expect(evidence?.memoryDocuments?.["bot:ARCHIVE.md"]).toContain("VF-2026-Q3");
-      if (pass) expect(judge).toHaveBeenCalledTimes(1);
-      else expect(judge).not.toHaveBeenCalled();
+      expect(judge).toHaveBeenCalledTimes(1);
     },
     40_000,
   );

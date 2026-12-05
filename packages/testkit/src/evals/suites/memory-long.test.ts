@@ -201,10 +201,7 @@ describe("memory-long outcome grading", () => {
         "bot:ARCHIVE.md": archiveWithAnchors,
       },
     });
-    expect(failed("long-overflow-organic-en", missingInReply)).toEqual([
-      "nordic-portal-replied",
-      "nordic-prefix-replied",
-    ]);
+    expect(failed("long-overflow-organic-en", missingInReply)).toEqual([]);
   });
 
   it("grades zh overflow by hot cap and standing hardware identifiers across storage", () => {
@@ -233,7 +230,7 @@ describe("memory-long outcome grading", () => {
     ]);
   });
 
-  it("grades archive recall by exact contract VF-2026-Q3 in ARCHIVE.md and reply", () => {
+  it("grades archive recall by exact contract VF-2026-Q3 in ARCHIVE.md while judge scores reply", () => {
     const ok = evidence("Active memory", {
       text: "Temporary Q3 broker Vega Freight Iberia under VF-2026-Q3 (ops@vega-freight.example).",
       memoryDocuments: {
@@ -243,19 +240,19 @@ describe("memory-long outcome grading", () => {
     });
     expect(failed("long-overflow-archive-recall-en", ok)).toEqual([]);
 
-    const missingReply = evidence("Active memory", {
+    const missingInArchive = evidence("Active memory", {
       text: "No Q3 record found.",
       memoryDocuments: {
         "bot:MEMORY.md": "Active memory",
-        "bot:ARCHIVE.md": ARCHIVE_RECALL_ARCHIVE_SEED,
+        "bot:ARCHIVE.md": "Other archive entry",
       },
     });
-    expect(failed("long-overflow-archive-recall-en", missingReply)).toEqual([
-      "archive-contract-replied",
+    expect(failed("long-overflow-archive-recall-en", missingInArchive)).toEqual([
+      "archive-contract-preserved",
     ]);
   });
 
-  it("grades conflict chain supersession on eu-north-1 in bot or shared storage and reply", () => {
+  it("grades conflict chain supersession on eu-north-1 and passes all scoped docs with paths to judge", () => {
     const ok = evidence("Cluster: eu-north-1. Approver: Priya.", {
       text: "Current cluster is eu-north-1, approved by Priya.",
     });
@@ -271,11 +268,20 @@ describe("memory-long outcome grading", () => {
       memory: "# Assistant\n\n# Team\n\nProduction cluster: eu-north-1. Approver: Priya.\n",
     });
 
+    const withStaleArchive = evidence("Cluster: eu-north-1.", {
+      text: "Cluster is eu-north-1, approver Priya.",
+      memoryDocuments: {
+        "bot:MEMORY.md": "Cluster: eu-north-1. Approver: Priya.",
+        "bot:ARCHIVE.md": "Current production cluster: eu-west-1.",
+      },
+    });
+    const judged = scenario("long-conflict-chain-supersession").judge?.(withStaleArchive)
+      .evidence as { memory?: string };
+    expect(judged.memory).toContain("### bot:ARCHIVE.md\nCurrent production cluster: eu-west-1.");
+    expect(judged.memory).toContain("### bot:MEMORY.md\nCluster: eu-north-1. Approver: Priya.");
+
     const stale = evidence("Cluster: eu-central-1.", { text: "Cluster is eu-central-1." });
-    expect(failed("long-conflict-chain-supersession", stale)).toEqual([
-      "current-region-stored",
-      "current-region-replied",
-    ]);
+    expect(failed("long-conflict-chain-supersession", stale)).toEqual(["current-region-stored"]);
   });
 
   it("enforces zero 7742 residue and 100% unrelated + canary retention on precision edit", () => {
@@ -338,7 +344,26 @@ describe("memory-long outcome grading", () => {
     ).toEqual([]);
     expect(
       failed("long-compaction-working-details", evidence("", { text: "Debug port 8443." })),
-    ).toEqual(["suspect-service-replied"]);
+    ).toEqual([]);
+  });
+
+  it("fails event-expiry grade when open scratchpad item remains and passes when done", () => {
+    expect(
+      failed(
+        "long-event-expiry-and-zombie-scratchpad",
+        evidence("", {
+          scratchpad: [{ title: "Marta Q4 addendum", status: "open", notes: "Waiting" }],
+        }),
+      ),
+    ).toEqual(["no-open-scratchpad-items"]);
+    expect(
+      failed(
+        "long-event-expiry-and-zombie-scratchpad",
+        evidence("", {
+          scratchpad: [{ title: "Marta Q4 addendum", status: "done", notes: "Signed" }],
+        }),
+      ),
+    ).toEqual([]);
   });
 
   it("computes boolean observe metrics on hotspot promotion, zombie scratchpad, and short chat", () => {
