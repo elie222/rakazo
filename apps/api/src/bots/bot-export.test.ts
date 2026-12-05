@@ -36,11 +36,7 @@ const juniper = {
 };
 
 /** A database holding one bot. */
-function botDb(
-  overrides: {
-    memory?: () => Promise<{ path: string; content: string }[]>;
-  } = {},
-) {
+function botDb(overrides: { memory?: () => Promise<{ path: string; content: string }[]> } = {}) {
   return {
     bot: { findFirst: vi.fn(async () => juniper) },
     memoryDocument: { findMany: vi.fn(overrides.memory ?? (async () => [])) },
