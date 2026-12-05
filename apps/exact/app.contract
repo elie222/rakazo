@@ -169,6 +169,9 @@ component App
     showToolActivity
     chartTheme = pageTheme
     setShowToolActivity
+    sidebarDensity
+    setSidebarDensity
+    showSidebarDensity = settingsWindow or not nativeBar
     openGroupMember
     openBotComputer
     computerUpdates = signals.computerUpdates
