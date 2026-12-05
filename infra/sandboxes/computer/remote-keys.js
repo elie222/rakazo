@@ -44,9 +44,14 @@ export const REMOTE_MODIFIERS = Object.freeze(["Control", "Alt", "Shift", "Super
 /**
  * Shortcuts the PC's browser or system keeps for itself, so a key pressed on the PC never reaches
  * the computer: Chrome takes Ctrl+W, T, N, Shift+T and Tab in a normal tab, and Windows takes
- * Alt+Tab and Alt+F4. One tap sends the whole shortcut, with the person's held modifiers added.
- * Alt+Tab is one whole press: the computer's window manager goes through the windows in a fixed
- * order, so each tap still reaches the next window. The Windows key is the Super modifier above.
+ * Alt+Tab, Alt+F4 and the Windows key. One tap sends the whole shortcut, with the person's held
+ * modifiers added. Alt+Tab is one whole press: the computer's window manager goes through the
+ * windows in a fixed order, so each tap still reaches the next window.
+ *
+ * `systems` names the computers a shortcut works on; without it, it works on all. Win is the right
+ * Super key alone, so it never lifts a left Super that a held modifier or the person keeps down. It
+ * is kept for Windows computers: Linux ones (fluxbox) react to no lone Super, so the Keys panel
+ * leaves it out, and Win+key goes through the Super modifier.
  */
 export const REMOTE_SHORTCUTS = Object.freeze({
   CloseTab: { modifiers: ["Control"], keysym: 0x77, code: "KeyW" },
@@ -56,7 +61,21 @@ export const REMOTE_SHORTCUTS = Object.freeze({
   NextTab: { modifiers: ["Control"], ...REMOTE_KEYS.Tab },
   SwitchWindow: { modifiers: ["Alt"], ...REMOTE_KEYS.Tab },
   CloseWindow: { modifiers: ["Alt"], ...REMOTE_KEYS.F4 },
+  Win: {
+    modifiers: [],
+    keysym: 0xffec,
+    code: "MetaRight",
+    ignores: ["Super"],
+    systems: ["windows"],
+  },
 });
+
+/** The shortcuts that work on a computer of this system, in the panel's order. */
+export function shortcutsFor(system) {
+  return Object.keys(REMOTE_SHORTCUTS).filter(
+    (name) => REMOTE_SHORTCUTS[name].systems?.includes(system) ?? true,
+  );
+}
 
 const REPEATING_KEYS = new Set([
   "ArrowLeft",
@@ -231,12 +250,15 @@ export function createRemoteKeys(rfb, { onChange, lookupKeysym } = {}) {
 
   /**
    * The shortcut's own modifiers and the held ones. A Shift already down, left or right, turns Tab
-   * into Shift+Tab and W into Shift+W; it stays the person's, neither pressed again nor let go.
+   * into Shift+Tab and W into Shift+W; it stays the person's, neither pressed again nor let go. A
+   * lone key such as Win sends nothing while the person holds that key, so it never lifts it.
    */
   function tapShortcut(shortcut, control) {
     if (rfb.viewOnly) return;
+    if (shortcut.modifiers.length === 0 && alreadyDown(shortcut.keysym)) return;
     const wanted = (name) =>
-      shortcut.modifiers.includes(name) || held.get(name) || (control && name === "Control");
+      (shortcut.modifiers.includes(name) || held.get(name) || (control && name === "Control")) &&
+      !shortcut.ignores?.includes(name);
     const names = REMOTE_MODIFIERS.filter(wanted);
     const shift = names.includes("Shift") || SHIFT_KEYSYMS.some(alreadyDown);
     sendChord(names, shortcut.keysym, shortcut.code, shift);

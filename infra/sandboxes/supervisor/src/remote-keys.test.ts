@@ -8,6 +8,7 @@ import {
   REMOTE_KEYS,
   REMOTE_SHORTCUTS,
   shiftedKeysym,
+  shortcutsFor,
 } from "../../computer/remote-keys.js";
 import { COMPUTER_IMAGE_CONTEXT_FILES } from "./computer-image-files.js";
 
@@ -303,6 +304,8 @@ describe("createRemoteKeys", () => {
 
   describe("shortcuts the PC browser keeps for itself", () => {
     const F4 = 0xffc1;
+    const SUPER = 0xffeb;
+    const SUPER_R = 0xffec;
     const key = (keysym: number, code: string): SentKey[] => [
       [keysym, code, true],
       [keysym, code, false],
@@ -310,8 +313,8 @@ describe("createRemoteKeys", () => {
     const altDown: SentKey = [ALT, "AltLeft", true];
     const altUp: SentKey = [ALT, "AltLeft", false];
 
-    it("lists the seven shortcuts of the panel's row", () => {
-      expect(Object.keys(REMOTE_SHORTCUTS)).toEqual([
+    it("lists seven shortcuts for every computer, and Win for Windows ones only", () => {
+      const everywhere = [
         "CloseTab",
         "NewTab",
         "NewWindow",
@@ -319,7 +322,11 @@ describe("createRemoteKeys", () => {
         "NextTab",
         "SwitchWindow",
         "CloseWindow",
-      ]);
+      ];
+      expect(Object.keys(REMOTE_SHORTCUTS)).toEqual([...everywhere, "Win"]);
+      expect(shortcutsFor("linux")).toEqual(everywhere);
+      expect(shortcutsFor("mac")).toEqual(everywhere);
+      expect(shortcutsFor("windows")).toEqual([...everywhere, "Win"]);
       expect(isRepeatingKey("CloseTab")).toBe(false);
     });
 
@@ -332,6 +339,7 @@ describe("createRemoteKeys", () => {
         ["NextTab", [ctrlDown, ...key(TAB, "Tab"), ctrlUp]],
         ["SwitchWindow", [altDown, ...key(TAB, "Tab"), altUp]],
         ["CloseWindow", [altDown, ...key(F4, "F4"), altUp]],
+        ["Win", [[SUPER_R, "MetaRight", undefined]]],
       ];
       for (const [name, expected] of cases) {
         const { keys, sent } = keysFixture();
@@ -379,6 +387,39 @@ describe("createRemoteKeys", () => {
       keys.tap("CloseTab");
       expect(sent).toEqual([ctrlDown, ...key(0x77, "KeyW"), ctrlUp]);
       expect(keys.modifierHeld("Control")).toBe(true);
+    });
+
+    it("sends Win alone even while Super is held", () => {
+      const { keys, sent } = keysFixture();
+      keys.toggleModifier("Super");
+      keys.tap("Win");
+      expect(sent).toEqual([[SUPER_R, "MetaRight", undefined]]);
+    });
+
+    it("never lifts the left Super a drag holds down", () => {
+      const { keys, sent } = keysFixture();
+      keys.toggleModifier("Super");
+      const release = keys.holdPointerModifiers(() => {});
+      keys.tap("Win");
+      expect(sent).toEqual([
+        [SUPER, "MetaLeft", true],
+        [SUPER_R, "MetaRight", undefined],
+      ]);
+      release();
+      expect(sent.at(-1)).toEqual([SUPER, "MetaLeft", false]);
+    });
+
+    it("sends no Win while the person holds the right Super, so it never lifts it", () => {
+      const onPhone = keysFixture();
+      onPhone.keys.keyEvent(SUPER_R, "MetaRight", true);
+      onPhone.sent.length = 0;
+      onPhone.keys.tap("Win");
+      expect(onPhone.sent).toEqual([]);
+
+      const onCanvas = keysFixture();
+      Reflect.set(onCanvas.rfb, "_keyboard", { _keyDownList: { MetaRight: SUPER_R } });
+      onCanvas.keys.tap("Win");
+      expect(onCanvas.sent).toEqual([]);
     });
 
     it("sends nothing in view-only mode", () => {
@@ -1640,9 +1681,11 @@ describe("remote keys packaging", () => {
         true,
       );
     }
-    const row = ["Control", "Alt", "Shift", "Super", ...Object.keys(REMOTE_SHORTCUTS)];
+    // The computers are Linux ones, so the row has their shortcuts and no Win button.
+    const row = ["Control", "Alt", "Shift", "Super", ...shortcutsFor("linux")];
     expect(names.slice(0, row.length)).toEqual(row);
-    for (const name of Object.keys(REMOTE_SHORTCUTS)) {
+    expect(names).not.toContain("Win");
+    for (const name of shortcutsFor("linux")) {
       expect(bar).toMatch(
         new RegExp(`<button type="button" data-key="${name}" aria-label="[^"]+">`),
       );

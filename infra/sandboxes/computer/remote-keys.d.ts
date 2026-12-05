@@ -4,12 +4,21 @@ export const REMOTE_KEYS: Readonly<Record<string, RemoteKeyDefinition>>;
 
 export const REMOTE_MODIFIERS: readonly string[];
 
+export type RemoteComputerSystem = "linux" | "windows" | "mac";
+
 export type RemoteShortcutDefinition = RemoteKeyDefinition & {
   modifiers: readonly string[];
+  /** Held modifiers this shortcut leaves out. */
+  ignores?: readonly string[];
+  /** The computers it works on. Without it, it works on all. */
+  systems?: readonly RemoteComputerSystem[];
 };
 
 /** Shortcuts the PC keeps for itself, each sent by one tap with its own modifiers. */
 export const REMOTE_SHORTCUTS: Readonly<Record<string, RemoteShortcutDefinition>>;
+
+/** The shortcuts that work on a computer of this system, in the panel's order. */
+export function shortcutsFor(system: RemoteComputerSystem): string[];
 
 export function isRepeatingKey(name: string): boolean;
 
