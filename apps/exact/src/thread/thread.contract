@@ -4,6 +4,7 @@ use Reply, Time, Chat, Page from "../shapes.contract"
 use PagePreviewFrames from "./page-card.contract"
 use AutomaticReply from "./auto-read-aloud.contract"
 use EmptyState from "exact:content"
+use RoutineChatWebhookDialog, WebhookIdentityDestination from "./routine-chat-webhook.contract"
 use ChartFrames, McpAppFrames, Row, Thread, Live, Kept, SetupMarks, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments, ComputerRequestPreview from "./shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Avatar, ChatAvatar from "../ui/avatar.contract"
@@ -18,8 +19,10 @@ use DictationButton, DictationView from "./dictation.contract"
 use ReadAloudState, SpokenMessagePlayer from "./read-aloud.contract"
 use QuoteSelectionButton, DraftQuotes from "./quote-selection.contract"
 use CallProgress, VoiceCallControls, VoiceCallView from "./voice-call.contract"
+
 component ThreadPane
   members "./chart.contract"
+  members "./routine-chat-webhook.contract"
   members "./page-card.contract"
   members "./mcp-app-card.contract"
   members "./video-attachment.contract"
@@ -32,7 +35,6 @@ component ThreadPane
     id: string
     routeId: string
     chat: Chat
-    // The pane names its chat in a pill floating over the transcript, where no bar does.
     floatingTitle: bool
     detailsOpen: bool
     toggleDetails: action
@@ -48,9 +50,7 @@ component ThreadPane
     jumpKey: number
     jumped: action
     openPage: action
-    // Moves when what a checklist item waits on may have changed, so its done marks read again.
     setupRevision: number
-    // The account can invite a friend, which a bot's chat offers beside its title.
     invite: bool
     openInvite: action
     openImport: action
@@ -65,6 +65,11 @@ component ThreadPane
     openBotComputer: action
     computerUpdates: number
     pageReplyScope: string
+    routineWebhookSpace: string
+    webhookIdentity: WebhookIdentityDestination
+    webhookIdentityCanOpen: bool
+    webhookSignInReturning: bool
+    consumeWebhookIdentity: action
     pagePreviewSpace: string
     pagesRevision: number
     speechRosterRevision: number
@@ -179,8 +184,7 @@ component ThreadPane
   mutation answered as shape Reply refreshes thread
   mutation retried as shape Reply refreshes thread
   state openSteps = []
-  // The message under the pointer, the one holding keyboard focus, the one a menu was opened on (with
-  // its text to copy), and the one the next message replies to, in the chat it was chosen in.
+  // Track the hovered, focused, selected and quoted messages in their chat.
   state hoveredId = ""
   state focusedId = ""
   state aimedId = ""
@@ -233,7 +237,6 @@ component ThreadPane
   derive olderError = olderChat != chatKey ? "" : match older { case some(r) => r.error, case none => "" }
   derive fileError = fetchingChat != chatKey ? "" : match fetchedFile { case some(r) => r.error, case none => "" }
   derive shares = page.platform == "ios"
-
   // What the title and bubbles draw, so a renamed or recoloured chat is remembered as it now looks.
   derive chatLook = [chat.id, chat.name, chat.bubble, chat.initial, chat.more, chat.avatar.path, chat.avatar.color,
     chat.avatar.eye, `${chat.avatar.tilt}`].concat(chat.faces.map(f => `${f.avatar.path}${f.avatar.color}`)).join("\n")
@@ -241,12 +244,10 @@ component ThreadPane
     change(rememberChat)
   action rememberChat
     lastShownChat = chat
-
   task seen when showingThread and not holdRead and not thread.viewingHistory and not pending(visitOpened) key=`${chatKey}:${thread.latestMessageSeq}`
     change(markSeen)
   action markSeen
     send read = markRead(kind, id)
-
   task open when live.status == -1 and not pending(live) key=attempt
     after(1, again)
   // The stream ended: open it again. The data module re-reads the chat when it does.
@@ -614,7 +615,6 @@ component ThreadPane
     else if k == "Escape" and not e.isComposing
       closeFind()
       preventDefault()
-
   // An app or server card's sign-in: started here, opened in the browser, then asked after until it
   // finishes. It stays with the chat it was started in.
   state signingRow = ""
@@ -695,8 +695,8 @@ component ThreadPane
             selectQuote=selectQuote(chatKey, r.id, r.quoteSource), jumpToQuote=jumpToMessage, viewPicture=viewPicture,
             openFile=openFile, openPage=openPage, video=videoPreview, showVideo=showVideo, failVideo=failVideo, shares=shares, nativeSwitch=(page.platform == "ios"), filesBusy=pending(fetchedFile), fetchingFile=fetchingFile,
             signing=(signingKind == kind and signingId == id and (pending(cardStarted) or signingConnection != "") ? signingRow : ""),
-            signIn=signIn, openPeer=openPeer, openComputer=openBotComputer)
-      // One menu for every message: a right click or long press on a bubble, or its More button.
+            signIn=signIn, openPeer=openPeer, openComputer=openBotComputer, openWebhook=openChatWebhook)
+      RoutineChatWebhookDialog(dialogId=chatWebhookDialog, active=chatWebhookOpen, target=chatWebhook, platform=page.platform, visible=(page.visibilityState != "hidden"), closeDialog=closeChatWebhook, dismissed=clearChatWebhook)
       column id="message-menu" popover="auto" role="menu"
         button press=replyAimed popovertarget="message-menu" popovertargetaction="hide" testId="menu-reply"
           text "Reply"
