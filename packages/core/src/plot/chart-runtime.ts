@@ -45,7 +45,8 @@ function showChart() {
       legend.hidden = swatches.length === 0;
       element.removeAttribute("role");
       element.replaceChildren(parts.plotted);
-    } catch {
+    } catch (error) {
+      console.error("Could not render chart", error);
       element.setAttribute("role", "alert");
       element.textContent = "Could not render chart";
     }

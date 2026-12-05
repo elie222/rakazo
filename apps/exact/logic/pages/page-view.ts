@@ -20,7 +20,7 @@ import { NO_ACTION, readPageAction } from "./page-actions.ts";
 import { isGone } from "./pages.ts";
 
 const ERROR_TITLE = "This page couldn't be shown.";
-const pageRuntime = viewerRuntime(PAGE_RUNTIME_PATH, ERROR_TITLE);
+const { read: pageRuntime } = viewerRuntime(PAGE_RUNTIME_PATH, ERROR_TITLE);
 
 async function pageImages(
   store: Store,

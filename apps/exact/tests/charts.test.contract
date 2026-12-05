@@ -66,3 +66,23 @@ test "A chart outside the transcript viewport loads when scrolled into view" on 
   clock data
   clock settle
   expect tree has "chart-frame-m1#0"
+
+test "Live chat updates leave a failed chart waiting for an explicit retry" on web
+  answer fetch "https://rakazo.test/api/v1/assets/chart-runtime.js" with 404 {}
+  answer stream "https://rakazo.test/rpc/threads/subscribe" method POST with 200
+    event {"json":{"id":"next","spaceId":"s1","threadId":"t1","botId":"b1","seq":2,"type":"thread.message.created","createdAt":"2026-01-01T09:01:00.000Z","payload":{"messageId":"m2","role":"bot","blocks":[{"kind":"text","text":"The trail is open."}]}}} after 3000
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock settle
+  expect tree has "retry-m1#0"
+  answer fetch "https://rakazo.test/api/v1/assets/chart-runtime.js" with 200 "document.getElementById('plot').textContent = 'Chart ready';"
+  clock +4000
+  clock data
+  clock settle
+  expect text "message-m2" == "The trail is open."
+  expect tree has "retry-m1#0"

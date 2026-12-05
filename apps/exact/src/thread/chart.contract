@@ -14,7 +14,11 @@ members ThreadPane
       chartInterest = ChartInterest(chat=chatKey, rows=rows.concat([rowId]).slice(-16))
     else if not visible and rows.includes(rowId)
       chartInterest = ChartInterest(chat=chatKey, rows=rows.filter(r => r != rowId))
+  mutation chartRuntimeRetried as shape bool then reloadCharts
   action retryCharts
+    if not pending(chartRuntimeRetried)
+      send chartRuntimeRetried = retryChartRuntime()
+  action reloadCharts
     refresh charts
 
 component ChartCard

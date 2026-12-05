@@ -3,19 +3,36 @@ import { ApiError, rethrowBake, serverBase } from "./client.ts";
 
 const RUNTIME_TIMEOUT_MS = 15_000;
 
-type Runtime = { url: string; text: string; etag: string | null; pending?: Promise<string> };
+type Runtime = {
+  url: string;
+  text: string;
+  etag: string | null;
+  pending?: Promise<string>;
+  failure?: ApiError;
+};
 
 /** The sandbox inlines this script. Revalidate it when a document needs a fresh copy. */
-export function viewerRuntime(path: string, failure: string) {
+export function viewerRuntime(path: string, failure: string, { rememberFailure = false } = {}) {
   let kept: Runtime | undefined;
-  return (store: Store): Promise<string> => {
-    const url = `${serverBase(store)}${path}`;
-    const runtime = kept?.url === url ? kept : { url, text: "", etag: null };
-    kept = runtime;
-    runtime.pending ??= load(runtime, failure).finally(() => {
-      runtime.pending = undefined;
-    });
-    return runtime.pending;
+  return {
+    read(store: Store): Promise<string> {
+      const url = `${serverBase(store)}${path}`;
+      const runtime: Runtime = kept?.url === url ? kept : { url, text: "", etag: null };
+      kept = runtime;
+      if (runtime.failure) return Promise.reject(runtime.failure);
+      runtime.pending ??= load(runtime, failure)
+        .catch((error: unknown) => {
+          if (rememberFailure && error instanceof ApiError) runtime.failure = error;
+          throw error;
+        })
+        .finally(() => {
+          runtime.pending = undefined;
+        });
+      return runtime.pending;
+    },
+    retry() {
+      if (kept) kept.failure = undefined;
+    },
   };
 }
 
