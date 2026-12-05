@@ -259,6 +259,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
       name,
       color,
       avatarSet: avatarSet ?? "",
+      photo: "",
     }));
     const incomingCalls = (navigation.current.bots ?? []).flatMap((bot) => {
       const call = bot.incomingCall;

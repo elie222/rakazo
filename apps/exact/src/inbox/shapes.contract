@@ -24,6 +24,7 @@ shape SpaceBot
   name: string
   color: string
   avatarSet: string
+  photo: string
 
 shape IncomingCall
   id: string

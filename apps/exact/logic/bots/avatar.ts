@@ -1,4 +1,4 @@
-import { BotAvatarSetSchema, resolveBotAvatarSet } from "@rakazo/contracts";
+import { BotAvatarSetSchema, isBotAvatarValue, resolveBotAvatarSet } from "@rakazo/contracts";
 import {
   avatarEyeRects,
   avatarIdentitySeed,
@@ -29,7 +29,12 @@ import { reply, rpc } from "../api/client.ts";
 type BotAvatar = Result<"newBotLook">["avatar"];
 
 /** The same still avatar in a bot's profile, chats and groups. */
-export function botAvatar(id: string, value: string, avatarSet?: string): BotAvatar {
+export function botAvatar(
+  id: string,
+  value: string,
+  avatarSet?: string,
+  photo?: string,
+): BotAvatar {
   const parsed = parseBotAvatarValue(value);
   if (avatarSet === "rakazo" && parsed.kind !== "shape" && parsed.kind !== "image") {
     const color = resolvePersonaColorDef(
@@ -42,6 +47,7 @@ export function botAvatar(id: string, value: string, avatarSet?: string): BotAva
       eyes: avatarEyeRects(LOGO_AVATAR_EYES),
       color,
       eye: logoAvatarEyeInk(color),
+      photo: "",
       tilt: 0,
       offset: LOGO_AVATAR_BODY_Y,
     };
@@ -58,6 +64,7 @@ export function botAvatar(id: string, value: string, avatarSet?: string): BotAva
       eyes: avatarEyeRects(SHIPPED_BOT_AVATAR_EYES),
       color,
       eye,
+      photo: "",
       tilt: 0,
       offset: 0,
     };
@@ -69,6 +76,12 @@ export function botAvatar(id: string, value: string, avatarSet?: string): BotAva
     eyes: avatarEyeRects(ORGANIC_AVATAR_EYES),
     color,
     eye,
+    photo:
+      photo ??
+      (parsed.kind === "image" &&
+      (parsed.imageUrl.startsWith("/") || isBotAvatarValue(parsed.imageUrl))
+        ? parsed.imageUrl
+        : ""),
     tilt: organicAvatarEyeTilt(seed),
     offset: 0,
   };
@@ -80,6 +93,7 @@ export const NO_AVATAR: BotAvatar = {
   path: "",
   color: "",
   eye: "page",
+  photo: "",
   tilt: 0,
   offset: 0,
 };

@@ -26,6 +26,7 @@ import {
   rpc,
   serverBase,
 } from "../api/client.ts";
+import { forgetAvatarPhotos } from "../bots/avatar-photo.ts";
 import { forgetArtifacts } from "../files/artifacts.ts";
 import { forgetInbox } from "../inbox/inbox.ts";
 import { forgetAuditExports } from "../organizations/activity.ts";
@@ -139,6 +140,7 @@ export async function forgetSession(
   store.forget(KEPT.providerSignIn);
   store.forget(KEPT.calendarSignIn);
   store.forget(KEPT.mcpSignIns);
+  forgetAvatarPhotos();
   forgetInbox();
   forgetThreads();
   forgetPagePreviews();

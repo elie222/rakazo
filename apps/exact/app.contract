@@ -111,7 +111,7 @@ routes nav
 // A link that opens an invite, an invitation or a code, which waits for a sign-in when there is none.
 fn inviteLink(url: string): bool = url.startsWith("/invite/") or url.startsWith("/join/") or url.startsWith("/redeem")
 
-fn chatWithFallback(chats: Chat[], id: string, name: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name=name, preview="", unread=false, working=false, avatar=BotAvatar(frame="", eyes=[], path="", color="", eye="page", tilt=0, offset=0), bubble="", initial="", at=0, faces=[], more="", memberIds=[], canAddMember=false, pinned=false, sectionId="", wake=0, woke=false) }
+fn chatWithFallback(chats: Chat[], id: string, name: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name=name, preview="", unread=false, working=false, avatar=BotAvatar(frame="", eyes=[], path="", color="", eye="page", tilt=0, offset=0, photo=""), bubble="", initial="", at=0, faces=[], more="", memberIds=[], canAddMember=false, pinned=false, sectionId="", wake=0, woke=false) }
 
 fn chatOf(chats: Chat[], id: string): Chat = chatWithFallback(chats, id, "")
 
@@ -166,7 +166,7 @@ component App
     scrollPagePreviews = page.platform == "macos" or (page.platform == "web" and viewport.pointer == "fine")
     pagesRevision
     speechRosterRevision = signals.roster
-    inboxBots = inbox.bots
+    inboxBots = presentedInbox.bots
     sendWithEnter
     setSendWithEnter
     showToolActivity
@@ -404,10 +404,12 @@ component App
   state attempt = 0
   resource signals = inboxSignals(session.signedIn, attempt) as shape Signals else empty()
   resource inbox = inbox(session.signedIn) with signals.seq + signals.organizations as shape Inbox else empty()
+  resource avatarInbox = inboxAvatars(inbox, sessionEpoch) as shape Inbox else empty()
+  derive presentedInbox = current(avatarInbox) ? avatarInbox : inbox
   resource archivedList = archivedChats(session.signedIn, inbox.spaceId) with signals.seq as shape ArchivedChats else empty()
   mutation spaceChosen as shape Reply refreshes inbox then afterChooseSpace
   mutation groupCreated as shape Created refreshes inbox then afterGroupCreate
-  derive pickedChat = chatOf(inbox.chats, picked)
+  derive pickedChat = chatOf(presentedInbox.chats, picked)
   derive groupCreateError = match groupCreated { case some(r) => r.error, case none => "" }
   derive createdGroupId = match groupCreated { case some(r) => r.id, case none => "" }
 
@@ -795,7 +797,7 @@ component App
               planReadFailed=planReadFailed, retryPlan=retryPlan)
           else
             if nativeBar
-              ChatList(entry=e, inbox=inbox, searching=searching,
+              ChatList(entry=e, inbox=presentedInbox, searching=searching,
                 loading=pending(inbox), failed=failed(inbox), query=query, time=time, search=search,
                 toggleSearch=toggleSearch, endSearch=endSearch, reload=reload, openNew=openNew, openNewGroup=openNewGroup,
                 openNewSpace=openNewSpace,
@@ -814,7 +816,7 @@ component App
             else
               row navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
                 background-color="background" focusin=focusedIn focusout=focusedOut testId="window"
-                Sidebar(inbox=inbox, selected=picked, mini=sidebarCollapsed, toggleLayout=toggleSidebar, searching=searching, loading=pending(inbox),
+                Sidebar(inbox=presentedInbox, selected=picked, mini=sidebarCollapsed, toggleLayout=toggleSidebar, searching=searching, loading=pending(inbox),
                   failed=failed(inbox), query=query, time=time,
                   account=(session.name == "" ? session.email : session.name), search=search, toggleSearch=toggleSearch,
                   reload=reload, openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace,
@@ -878,7 +880,7 @@ component App
             else
               progress aria-label="Confirming identity"
         if e.name == "chat" and session.signedIn
-          ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=routedChat(inbox, e.params.id), time=time,
+          ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=routedChat(presentedInbox, e.params.id), time=time,
             modelPicker=session.modelPicker, revision=botsChanged, pinsRevision=signals.messagePins, openBot=openBotSettings(e.params.id),
             openGroup=openGroupSettings(e.params.id), openPage=openPage, setupRevision=(signals.routines + signals.integrations + signals.preferences + modelsChanged), jump=(jumpChat == e.params.id ? jumpMessage : ""), jumpKey=jumps,
             jumped=jumpDone, invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=meetingsVisible, openMeetings=openMeetings(e.params.id))

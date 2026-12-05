@@ -38,6 +38,17 @@ test "a group shows its members in the list and names each bot that answers"
   expect text "author-author:m4" == "Standup"
   expect text "message-m4" == "Agreed."
 
+test "a group shows a saved photo from its authenticated avatar URL"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal"},"spaces":[{"id":"s1","name":"Personal","bots":[],"groups":[{"id":"g1","spaceId":"s1","name":"Launch team","pinned":false,"sectionId":null,"preview":"","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z","members":[{"botId":"b1","name":"Research","color":"/api/v1/bot-avatars/s1/b1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}]}]}}
+  answer fetch "https://rakazo.test/api/v1/bot-avatars/s1/b1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" with 200 header "content-type" "image/png" "avatar fixture"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect tree has "faces-g1"
+  expect tree has "bot-avatar-photo"
+
 test "a new group chat takes the bots picked and opens"
   answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": [{"id": "b1", "name": "Research", "color": "#3EC5A8", "archivedAt": null}, {"id": "b2", "name": "Standup", "color": "#F5A03C", "archivedAt": null}, {"id": "b3", "name": "Digest", "color": "#7A6CF0", "archivedAt": null}, {"id": "b4", "name": "Old", "color": "#7A6CF0", "archivedAt": "2026-01-01T09:00:00.000Z"}]}
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t9", "groupId": "g1", "groupName": "Launch team", "cursor": 1, "olderCursor": null, "run": null, "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}], "messages": [{"id": "m1", "threadId": "t9", "seq": 1, "role": "bot", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Ready."}]}]}}
