@@ -1,6 +1,11 @@
-import type { SettingsScope } from "@rakazo/contracts";
+import type { EffectiveApprovalTarget, SettingsScope } from "@rakazo/contracts";
+import { APPROVAL_RULES_CHANGED, ScopedBatchAction } from "@rakazo/contracts";
+import { approvalRuleTargetKey, ClientError, toolAllowsStandingApproval } from "@rakazo/core";
+import * as z from "zod";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
+import { readJsonColumn } from "../database/json-column.js";
+import { storedText } from "../database/text-sanitization.js";
 import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
 
 type Scope = { userId: string; spaceId: string };
@@ -15,12 +20,48 @@ type ConfirmationsClient = Pick<
   | "userActionAutoReviewPreference"
 >;
 
+const BatchActions = z.array(z.union([z.string(), ScopedBatchAction]));
+
 /** A stored effect's batch actions, or undefined when the effect is not a batch. */
 export function storedBatchActions(
   value: Prisma.JsonValue | null | undefined,
-): string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  return value.filter((action): action is string => typeof action === "string");
+  id: string,
+): z.infer<typeof BatchActions> | undefined {
+  if (value == null) return undefined;
+  return readJsonColumn(
+    BatchActions,
+    value,
+    { table: "external_effects", column: "batchActions", id },
+    "reject",
+  );
+}
+
+export async function currentBatchStandingApproval(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw" | "mcpServer">,
+  tools: z.infer<typeof BatchActions>,
+): Promise<z.infer<typeof BatchActions>> {
+  const scoped = tools.find((tool) => typeof tool !== "string");
+  if (!scoped) return tools;
+  const server = await tx.mcpServer.findUnique({
+    where: { id: scoped.connectionId },
+    select: { organizationId: true },
+  });
+  if (!server) return [];
+  let revision: number | undefined;
+  if (server.organizationId) {
+    // Keep the shared server revision stable until the answer and rule save commit together.
+    const [current] = await tx.$queryRaw<Array<{ revision: number }>>`
+      SELECT revision FROM mcp_servers WHERE id = ${scoped.connectionId} FOR SHARE
+    `;
+    if (!current) return [];
+    revision = current.revision;
+  }
+  return tools.filter(
+    (tool) =>
+      typeof tool !== "string" &&
+      tool.connectionId === scoped.connectionId &&
+      tool.connectionRevision === revision,
+  );
 }
 
 export type ApprovalRuleInput = { effect: string; matchKind: string; matchValue: string };
@@ -32,6 +73,44 @@ export type AutoReviewPreference = { enabled: boolean; skipApprovals: boolean };
  */
 function confirmationsTarget(prisma: ConfirmationsClient, scope: Scope, requested?: SettingsScope) {
   return settingsTarget(prisma, scope, "confirmations", requested);
+}
+
+class ApprovalRulesChangedError extends ClientError {
+  constructor() {
+    super("CONFLICT", "Approval rules changed. Try again.", APPROVAL_RULES_CHANGED);
+  }
+}
+
+async function approvalWriteTarget(
+  tx: ConfirmationsTx,
+  scope: Scope,
+  requested?: SettingsScope,
+  expected?: EffectiveApprovalTarget,
+) {
+  if (expected && requested !== undefined && requested !== expected.scope) {
+    throw new ApprovalRulesChangedError();
+  }
+  await lockSpaceSettings(tx, scope);
+  const effective = await confirmationsTarget(tx, scope, expected ? undefined : requested);
+  if (expected && (expected.spaceId !== scope.spaceId || expected.scope !== effective)) {
+    throw new ApprovalRulesChangedError();
+  }
+  return effective;
+}
+
+/** Rules and mode come from the same effective copy in one database snapshot. */
+export function readEffectiveApprovalRules(prisma: PrismaClient, actor: Scope) {
+  return prisma.$transaction(
+    async (tx) => {
+      const scope = await confirmationsTarget(tx, actor);
+      const [rules, preference] = await Promise.all([
+        listApprovalRules(tx, actor, scope),
+        findAutoReviewPreference(tx, actor, scope),
+      ]);
+      return { target: { scope, spaceId: actor.spaceId }, rules, preference };
+    },
+    { isolationLevel: "RepeatableRead" },
+  );
 }
 
 export async function listApprovalRules(
@@ -50,19 +129,31 @@ export async function listApprovalRules(
 
 /**
  * Saves a rule once and drops any other effect on the same match in the same copy, so a match
- * has one rule. Matching ignores case, so the replacement does too; the lock keeps concurrent
- * saves of different effects from both landing. Runs inside the caller's transaction.
+ * has one rule. Tool paths on a connection match exactly, other targets ignore case, and the lock
+ * keeps concurrent saves of different effects from both landing. Runs in the caller's transaction.
  */
 export async function saveApprovalRule(
   tx: ConfirmationsTx,
   scope: Scope,
-  rule: ApprovalRuleInput,
+  input: ApprovalRuleInput,
   requested?: SettingsScope,
+  expected?: EffectiveApprovalTarget,
 ) {
-  await lockSpaceSettings(tx, scope);
-  const account = (await confirmationsTarget(tx, scope, requested)) === "account";
+  // The row stores the match value repaired, so the lock, the comparison and the save go by that.
+  const rule = { ...input, matchValue: storedText(input.matchValue, "matchValue") };
+  if (
+    rule.effect === "always_allow" &&
+    rule.matchKind === "tool" &&
+    !toolAllowsStandingApproval(rule.matchValue)
+  ) {
+    throw new ClientError(
+      "BAD_REQUEST",
+      "This tool requires approval each time and cannot be always allowed.",
+    );
+  }
+  const account = (await approvalWriteTarget(tx, scope, requested, expected)) === "account";
   const owner = account ? `account:${scope.userId}` : `${scope.spaceId}:${scope.userId}`;
-  const value = rule.matchValue.toLowerCase();
+  const value = approvalRuleTargetKey(rule.matchKind, rule.matchValue);
   await tx.$queryRaw(Prisma.sql`
     SELECT pg_advisory_xact_lock(hashtextextended(${`approval-rule:${owner}:${rule.matchKind}:${value}`}, 0))::text AS "lock"
   `);
@@ -70,7 +161,7 @@ export async function saveApprovalRule(
   // insensitive mode: that is ILIKE, where "_" is a wildcard.
   const replaced = (rows: Array<{ id: string; effect: string; matchValue: string }>) =>
     rows
-      .filter((row) => row.matchValue.toLowerCase() === value)
+      .filter((row) => approvalRuleTargetKey(rule.matchKind, row.matchValue) === value)
       .filter((row) => row.effect !== rule.effect || row.matchValue !== rule.matchValue)
       .map((row) => row.id);
   const select = { id: true, effect: true, matchValue: true } as const;
@@ -105,15 +196,16 @@ export async function removeApprovalRule(
   scope: Scope,
   id: string,
   requested?: SettingsScope,
+  expected?: EffectiveApprovalTarget,
 ) {
-  await lockSpaceSettings(prisma, scope);
-  if ((await confirmationsTarget(prisma, scope, requested)) === "account") {
-    await prisma.userActionApprovalRule.deleteMany({ where: { id, userId: scope.userId } });
-  } else {
-    await prisma.actionApprovalRule.deleteMany({
-      where: { id, spaceId: scope.spaceId, createdByUserId: scope.userId },
-    });
-  }
+  const target = await approvalWriteTarget(prisma, scope, requested, expected);
+  const { count } =
+    target === "account"
+      ? await prisma.userActionApprovalRule.deleteMany({ where: { id, userId: scope.userId } })
+      : await prisma.actionApprovalRule.deleteMany({
+          where: { id, spaceId: scope.spaceId, createdByUserId: scope.userId },
+        });
+  if (expected && count === 0) throw new ApprovalRulesChangedError();
 }
 
 export async function findAutoReviewPreference(
@@ -140,13 +232,13 @@ export async function saveAutoReviewPreference(
   update: Partial<AutoReviewPreference>,
   defaults: AutoReviewPreference,
   requested?: SettingsScope,
+  expected?: EffectiveApprovalTarget,
 ) {
   const create = {
     enabled: update.enabled ?? defaults.enabled,
     skipApprovals: update.skipApprovals ?? defaults.skipApprovals,
   };
-  await lockSpaceSettings(prisma, scope);
-  if ((await confirmationsTarget(prisma, scope, requested)) === "account") {
+  if ((await approvalWriteTarget(prisma, scope, requested, expected)) === "account") {
     await prisma.userActionAutoReviewPreference.upsert({
       where: { userId: scope.userId },
       create: { userId: scope.userId, ...create },

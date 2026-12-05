@@ -1,5 +1,6 @@
 import type { AgentRunRequest, AgentRuntimeEvent, BackgroundJob } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
+import { AGENT_IMPORT_ASK_ACTION_ID, FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { AppendEventInput, Prisma } from "@rakazo/db";
 import {
@@ -11,7 +12,12 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { PARTIAL_REPLY_NOTE } from "../../messaging/automated-messages.prompt.js";
-import { loadBotMessageContext, returnBotMessageOutcome } from "../../messaging/bot-messages.js";
+import {
+  loadBotMessageContext,
+  peerUpdateEndsQuietly,
+  returnBotMessageOutcome,
+  returnDelegatedReplyQuietly,
+} from "../../messaging/bot-messages.js";
 import type * as ModelVisionModule from "../../models/model-vision.js";
 import {
   GROUP_UNADDRESSED_REPLY_GUIDANCE,
@@ -20,10 +26,7 @@ import {
 import { PEER_NOTHING_NEW_REPLY } from "../assembly/silent-reply.js";
 import type * as RunNotificationsModule from "../lifecycle/run-notifications.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
-import {
-  MID_TURN_PROGRESS_MIN_TURN_AGE_MS,
-  userProgressClientNonce,
-} from "../lifecycle/user-progress.js";
+import { userProgressClientNonce } from "../lifecycle/user-progress.js";
 import { createJobReconciler } from "../wakeups/job-reconciler.js";
 import { createRunExecutor } from "./executor.js";
 
@@ -56,6 +59,8 @@ vi.mock("../../messaging/bot-messages.js", () => ({
   })),
   returnBotMessageOutcome: vi.fn(async () => undefined),
   reportBotMessageWait: vi.fn(async () => undefined),
+  returnDelegatedReplyQuietly: vi.fn(async () => "skipped" as const),
+  peerUpdateEndsQuietly: vi.fn(async () => true),
 }));
 
 async function runTurn(
@@ -63,9 +68,11 @@ async function runTurn(
   silent = true,
   narration: string | string[] = "I will check that.",
   secrets: string[] = [],
-  intent: "fyi" | "request" | "question" = "fyi",
+  intent: "fyi" | "request" | "question" | "status" | "result" = "fyi",
   options: {
     trigger?: string;
+    /** The run's bot is the one a new account starts with. */
+    firstBot?: boolean;
     doneText?: string;
     splitText?: boolean;
     priorProgressText?: string;
@@ -95,6 +102,8 @@ async function runTurn(
     directChat?: boolean;
     /** The peer message answers a request this bot sent, so the user reads the reply. */
     repliesToRequest?: boolean;
+    /** The run is in the bot's own chat, where a delegated request's answer can stay quiet. */
+    ownThread?: boolean;
   } = {},
 ) {
   vi.mocked(loadBotMessageContext).mockResolvedValue({
@@ -105,6 +114,7 @@ async function runTurn(
     intent,
     hop: 1,
     repliesToRequest: options.repliesToRequest ?? false,
+    repliesToOwnRequest: options.repliesToRequest ?? false,
   });
   const run = {
     id: "run-1",
@@ -162,7 +172,7 @@ async function runTurn(
   const savedEvents: AppendEventInput[] = [];
   let failMessage = options.failMessageOnce;
   const prisma = {
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
     run: {
@@ -197,6 +207,7 @@ async function runTurn(
         memoryScope: null,
         replyMode: options.replyMode ?? "chat",
         computer: { id: "computer-1", scope: "dedicated" },
+        spawnKey: options.firstBot ? FIRST_BOT_SPAWN_KEY : null,
       })),
       findMany: vi.fn(async () => []),
     },
@@ -212,6 +223,7 @@ async function runTurn(
       })),
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.threadId,
+        botId: options.ownThread ? run.botId : null,
         groupId: options.group ? "group-1" : null,
         historyCompactionSummary: null,
         historyCompactedUpToSeq: null,
@@ -229,6 +241,9 @@ async function runTurn(
         savedEvents.push(data);
         return { ...data, seq: savedEvents.length };
       }),
+    },
+    steeringMessage: {
+      findMany: vi.fn(async () => []),
     },
     message: {
       create: vi.fn(async ({ data }: { data: { blocks: MessageBlock[] } }) => {
@@ -300,7 +315,7 @@ async function runTurn(
     taughtSkill: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },
-    scratchpadItem: { findMany: vi.fn(async () => []) },
+    scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
     externalEffect: {
       findMany: vi.fn(async () => []),
       findFirst: vi.fn(async () => null),
@@ -525,6 +540,148 @@ it("does not restore narration already published as durable progress", async () 
 it("keeps background ticket runs silent", async () => {
   const { finalizeRun } = await runTurn("", true, undefined, [], "fyi", { trigger: "tickets" });
   expect(finalizeRun.mock.calls[0]![0].blocks).toEqual([]);
+});
+
+describe("quiet answers to peer requests", () => {
+  const savedText = (finalizeRun: Awaited<ReturnType<typeof runTurn>>["finalizeRun"]) =>
+    finalizeRun.mock.calls[0]![0].blocks.flatMap((block) =>
+      block.kind === "text" ? [block.text] : [],
+    ).join("");
+  const answer = (quietReturn: "sent" | "skipped" | "undelivered") => {
+    vi.mocked(returnBotMessageOutcome).mockClear();
+    vi.mocked(returnDelegatedReplyQuietly).mockClear();
+    vi.mocked(returnDelegatedReplyQuietly).mockResolvedValueOnce(quietReturn);
+    return runTurn("Done: PR #12 is open.", true, undefined, [], "request", {
+      trigger: "bot_message",
+      ownThread: true,
+    });
+  };
+
+  it("keeps only the work in the chat and returns the answer to the requester", async () => {
+    vi.mocked(notifyRun).mockClear();
+    const { finalizeRun } = await answer("sent");
+    const saved = finalizeRun.mock.calls[0]![0];
+    expect(saved.blocks).toEqual([expect.objectContaining({ kind: "steps", peerInline: true })]);
+    expect(saved.markUnread).toBe(false);
+    expect(notifyRun).not.toHaveBeenCalled();
+    expect(returnBotMessageOutcome).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      "Done: PR #12 is open.",
+      "result",
+    );
+  });
+
+  it("shows the answer when it is not one to answer quietly", async () => {
+    const { finalizeRun } = await answer("skipped");
+    expect(savedText(finalizeRun)).toBe("Done: PR #12 is open.");
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+  });
+
+  it("shows the answer and marks the chat unread when the requester could not get it", async () => {
+    vi.mocked(notifyRun).mockClear();
+    const { finalizeRun } = await answer("undelivered");
+    expect(savedText(finalizeRun)).toBe("Done: PR #12 is open.");
+    const saved = finalizeRun.mock.calls[0]![0];
+    expect(saved.blocks).toContainEqual({
+      kind: "text",
+      text: "Done: PR #12 is open.",
+      peerInline: true,
+    });
+    expect(saved.markUnread).toBe(true);
+    expect(notifyRun).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ kind: "completion", body: "Done: PR #12 is open." }),
+    );
+    expect(returnDelegatedReplyQuietly).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.objectContaining({ id: "run-1" }),
+      expect.objectContaining({ id: "bot-1" }),
+      "Done: PR #12 is open.",
+    );
+  });
+
+  it("asks nothing outside the bot's own chat", async () => {
+    vi.mocked(returnDelegatedReplyQuietly).mockClear();
+    const { finalizeRun } = await runTurn("Done.", true, undefined, [], "request", {
+      trigger: "bot_message",
+    });
+    expect(savedText(finalizeRun)).toBe("Done.");
+    expect(returnDelegatedReplyQuietly).not.toHaveBeenCalled();
+  });
+});
+
+describe("quiet teammate updates", () => {
+  const savedBlocks = (finalizeRun: Awaited<ReturnType<typeof runTurn>>["finalizeRun"]) =>
+    finalizeRun.mock.calls[0]![0].blocks;
+  const update = (
+    intent: "fyi" | "status" | "result",
+    options: { ownThread?: boolean; repliesToRequest?: boolean } = {},
+  ) =>
+    runTurn("Noted: the deploy is out.", true, undefined, [], intent, {
+      trigger: "bot_message",
+      ownThread: true,
+      ...options,
+    });
+
+  it.each(["fyi", "status", "result"] as const)(
+    "folds the reply to an unasked %s under the run's work, without marking it unread",
+    async (intent) => {
+      vi.mocked(peerUpdateEndsQuietly).mockResolvedValueOnce(true);
+      const { finalizeRun } = await update(intent);
+      const blocks = savedBlocks(finalizeRun);
+      expect(blocks.map((block) => block.kind)).toEqual(["steps"]);
+      const steps = blocks[0]!.kind === "steps" ? blocks[0]!.steps : [];
+      expect(steps.at(-1)?.note).toContain("Noted: the deploy is out.");
+      expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+    },
+  );
+
+  it("drops an acknowledgment without adding a tool row or a notification", async () => {
+    vi.mocked(notifyRun).mockClear();
+    vi.mocked(peerUpdateEndsQuietly).mockResolvedValueOnce(true);
+    const { finalizeRun } = await runTurn("Noted.", true, [], [], "status", {
+      trigger: "bot_message",
+      ownThread: true,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+    expect(notifyRun).not.toHaveBeenCalled();
+  });
+
+  it("ends an unasked status silently on NO_RESPONSE", async () => {
+    vi.mocked(notifyRun).mockClear();
+    const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "status", {
+      trigger: "bot_message",
+      ownThread: true,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+    expect(notifyRun).not.toHaveBeenCalled();
+  });
+
+  it("shows a result for the bot's own request", async () => {
+    vi.mocked(peerUpdateEndsQuietly).mockClear();
+    const { finalizeRun } = await update("result", { repliesToRequest: true });
+    expect(savedBlocks(finalizeRun).some((block) => block.kind === "text")).toBe(true);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
+    expect(peerUpdateEndsQuietly).not.toHaveBeenCalled();
+  });
+
+  it("shows the reply when the turn turned to the user", async () => {
+    vi.mocked(peerUpdateEndsQuietly).mockResolvedValueOnce(false);
+    const { finalizeRun } = await update("status");
+    expect(savedBlocks(finalizeRun).some((block) => block.kind === "text")).toBe(true);
+  });
+
+  it("leaves a reply outside the bot's own chat as it is", async () => {
+    vi.mocked(peerUpdateEndsQuietly).mockClear();
+    const { finalizeRun } = await update("fyi", { ownThread: false });
+    expect(savedBlocks(finalizeRun).some((block) => block.kind === "text")).toBe(true);
+    expect(peerUpdateEndsQuietly).not.toHaveBeenCalled();
+  });
 });
 
 describe("held-back narration on peer requests", () => {
@@ -810,49 +967,144 @@ describe("notes that can't be posted as messages", () => {
     expect(lines).toContainEqual({ text: "Reading march.csv", activity: true });
   });
 
-  it("tells the bot whether a message_user update it can't post can be retried", async () => {
-    const update = async ({
+  const updateTurn = async (
+    updates: string[],
+    {
       startedAt,
-      earlier = [],
       steerAt = -1,
-    }: {
-      startedAt?: Date;
-      earlier?: string[];
-      steerAt?: number;
-    } = {}) => {
-      let result: unknown;
-      const { messages } = await runTurn("", false, undefined, [], "fyi", {
-        startedAt,
-        runtime: async function* (request) {
-          for (const [index, message] of [...earlier, "On it, checking now."].entries()) {
-            const executionId = `call-${index}`;
-            if (index === steerAt) yield { type: "steered", fromRunUser: true };
-            yield { type: "tool", name: "message_user", args: { message }, executionId };
-            result = await request.executeTool!("message_user", { message }, executionId);
-          }
-          yield { type: "text", text: "Done." };
-          yield { type: "done", text: "" };
-        },
-      });
-      return { result, sent: sentTexts(messages) };
-    };
-    const notYet = {
-      ok: true,
-      note: `This update was not posted because the turn just started. Keep working and put anything the person needs in your final reply. Once the turn has run ${MID_TURN_PROGRESS_MIN_TURN_AGE_MS / 1000} seconds, a later update can be posted.`,
-    };
-    const stop = {
-      ok: true,
-      note: "This update was not posted. The chat already has enough interim messages for this run. Do not send more progress updates — keep working and put everything in your final reply.",
-    };
-    expect(await update()).toEqual({ result: notYet, sent: [] });
+      final = "Done.",
+      trigger,
+    }: { startedAt?: Date; steerAt?: number; final?: string; trigger?: string } = {},
+  ) => {
+    const results: unknown[] = [];
+    const { messages, append, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      startedAt,
+      trigger,
+      runtime: async function* (request) {
+        for (const [index, message] of updates.entries()) {
+          const executionId = `call-${index}`;
+          if (index === steerAt) yield { type: "steered", fromRunUser: true };
+          yield { type: "tool", name: "message_user", args: { message }, executionId };
+          results.push(await request.executeTool!("message_user", { message }, executionId));
+        }
+        if (final) yield { type: "text", text: final };
+        yield { type: "done", text: "" };
+      },
+    });
+    const statuses = progress(append)
+      .filter((event) => (event.payload as { reset?: boolean }).reset)
+      .map((event) => (event.payload as { text: string }).text);
+    return { results, sent: sentTexts(messages), statuses, reply: finalText(finalizeRun) };
+  };
 
+  it("shows a message_user update it can't post as the working line, with nothing to retry", async () => {
+    expect(await updateTurn(["On it, checking now."])).toEqual({
+      results: [{ ok: true }],
+      sent: [],
+      statuses: ["On it, checking now."],
+      reply: "Done.",
+    });
     const earlier = ["One.", "Two.", "Three."];
     const longTurn = new Date(Date.now() - 120_000);
-    expect(await update({ startedAt: longTurn, earlier })).toEqual({ result: stop, sent: earlier });
-    // The person's message restarts the budget, so after the answer the turn is fresh again.
+    expect(await updateTurn([...earlier, "Four."], { startedAt: longTurn })).toEqual({
+      results: Array(4).fill({ ok: true }),
+      sent: earlier,
+      statuses: ["Four."],
+      reply: "Done.",
+    });
+    // The person's message restarts the budget: the answer is posted, the next update waits.
     expect(
-      await update({ startedAt: longTurn, earlier: [...earlier, "Yes, still on it."], steerAt: 3 }),
-    ).toEqual({ result: notYet, sent: [...earlier, "Yes, still on it."] });
+      await updateTurn([...earlier, "Yes, still on it.", "Nearly there."], {
+        startedAt: longTurn,
+        steerAt: 3,
+      }),
+    ).toMatchObject({ sent: [...earlier, "Yes, still on it."], statuses: ["Nearly there."] });
+  });
+
+  it("posts an update at once in a scheduled run, where nobody watches the working line", async () => {
+    const alert = "The backpack is down to $87.99.";
+    for (const trigger of ["routine", "webhook"])
+      expect(await updateTurn([alert], { trigger, final: "The alert was sent." })).toMatchObject({
+        sent: [alert],
+        statuses: [],
+      });
+    expect(await updateTurn([alert], { trigger: "reaction" })).toMatchObject({ sent: [] });
+  });
+
+  it("replies with an update it couldn't post when the bot writes nothing after it", async () => {
+    expect(await updateTurn(["The total is 4."], { final: "" })).toMatchObject({
+      sent: [],
+      reply: "The total is 4.",
+    });
+  });
+
+  it("prefers that update over a note written before it", async () => {
+    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtime: async function* (request) {
+        yield { type: "text", text: "Looking it up." };
+        yield { type: "tool", name: "message_user", args: {}, executionId: "call-1" };
+        await request.executeTool!("message_user", { message: "The total is 4." }, "call-1");
+        yield { type: "done", text: "" };
+      },
+    });
+    expect(finalText(finalizeRun)).toBe("The total is 4.");
+    expect(stepNotes(finalizeRun)).toEqual(["Looking it up."]);
+  });
+
+  it("does not reply with an update it couldn't post once a later one was posted", async () => {
+    expect(
+      await updateTurn(["Starting.", "The total is 4."], { steerAt: 1, final: "" }),
+    ).toMatchObject({ sent: ["The total is 4."], reply: "" });
+  });
+
+  it("does not post the same update twice in a row", async () => {
+    const longTurn = new Date(Date.now() - 120_000);
+    expect(
+      await updateTurn(["Checking.", "Checking.", "Checking.", "Done checking."], {
+        startedAt: longTurn,
+      }),
+    ).toMatchObject({
+      results: Array(4).fill({ ok: true }),
+      sent: ["Checking.", "Done checking."],
+    });
+  });
+
+  it("posts a repeated update when it answers the person's message", async () => {
+    expect(
+      await updateTurn(["Still checking.", "Still checking."], {
+        startedAt: new Date(Date.now() - 120_000),
+        steerAt: 1,
+      }),
+    ).toMatchObject({ sent: ["Still checking.", "Still checking."] });
+  });
+
+  it("replies with an update it couldn't post even when an earlier message said the same", async () => {
+    expect(
+      await updateTurn(["A.", "B.", "C.", "A."], {
+        startedAt: new Date(Date.now() - 120_000),
+        final: "",
+      }),
+    ).toMatchObject({ sent: ["A.", "B.", "C."], statuses: ["A."], reply: "A." });
+  });
+
+  it("keeps an update it couldn't post as the reply when the bot then repeats an earlier one", async () => {
+    expect(
+      await updateTurn(["A.", "B.", "C.", "D.", "C."], {
+        startedAt: new Date(Date.now() - 120_000),
+        final: "",
+      }),
+    ).toMatchObject({ sent: ["A.", "B.", "C."], statuses: ["D."], reply: "D." });
+  });
+
+  it("still says when an update was cut off, whether it was posted or shown as the working line", async () => {
+    const long = `Checking ${"every invoice ".repeat(60)}`.trim();
+    const cutOff = { ok: true, truncated: true, note: expect.stringContaining("cut off") };
+    const fresh = await updateTurn([long]);
+    expect(fresh.results).toEqual([cutOff]);
+    expect(fresh.sent).toEqual([]);
+    const posted = await updateTurn([long], { startedAt: new Date(Date.now() - 120_000) });
+    expect(posted.results).toEqual([cutOff]);
+    expect(posted.sent).toHaveLength(1);
   });
 
   it("posts one heads-up at once once a fresh turn calls a browser or desktop tool", async () => {
@@ -876,11 +1128,10 @@ describe("notes that can't be posted as messages", () => {
     const headsUp = ["This will take a few minutes."];
     expect(await sent("user", "computer_observe")).toEqual(headsUp);
     expect(await sent("messaging", "browser_snapshot")).toEqual(headsUp);
-    // Other steps, tools this computer lacks, and runs nobody is waiting on keep the
-    // fresh-turn rule.
+    // Other steps, tools this computer lacks, reactions and bot messages keep the fresh-turn rule.
     expect(await sent("user", "shell")).toEqual([]);
     expect(await sent("user", "browser_snapshot", false)).toEqual([]);
-    for (const trigger of ["routine", "webhook", "reaction", "bot_message"])
+    for (const trigger of ["reaction", "bot_message"])
       expect(await sent(trigger, "browser_snapshot")).toEqual([]);
   });
 });
@@ -976,6 +1227,35 @@ describe("messages mode", () => {
     });
     expect(sentTexts(messages)).toEqual(updates);
     expect(finalText(finalizeRun)).toBe("Here is the answer.");
+  });
+
+  it("does not post the same update twice in a row", async () => {
+    const updates = ["Starting.", "Starting.", "Found it.", "Starting."];
+    const { messages } = await runTurn("", false, undefined, [], "fyi", {
+      ...messagesMode,
+      runtime: async function* (request) {
+        for (const [index, message] of updates.entries())
+          await request.executeTool!("message_user", { message }, `call-${index + 1}`);
+        yield { type: "done", text: "" };
+      },
+    });
+    expect(sentTexts(messages)).toEqual(["Starting.", "Found it.", "Starting."]);
+  });
+
+  it("keeps text written before a repeated update out of the reply", async () => {
+    const { finalizeRun, messages } = await runTurn("", false, undefined, [], "fyi", {
+      ...messagesMode,
+      runtime: async function* (request) {
+        yield { type: "tool", name: "message_user", args: {}, executionId: "call-1" };
+        await request.executeTool!("message_user", { message: "The total is 4." }, "call-1");
+        yield { type: "text", text: "Double-checking privately." };
+        yield { type: "tool", name: "message_user", args: {}, executionId: "call-2" };
+        await request.executeTool!("message_user", { message: "The total is 4." }, "call-2");
+        yield { type: "done", text: "" };
+      },
+    });
+    expect(sentTexts(messages)).toEqual(["The total is 4."]);
+    expect(finalText(finalizeRun)).toBe("");
   });
 
   it("shows the latest text as the reply when nothing follows the last step", async () => {
@@ -1178,6 +1458,44 @@ describe("text written before a question", () => {
         ],
       }),
     );
+  });
+
+  describe("a first bot's opening question", () => {
+    const opening = { kind: "ask", text: "Which order?" } as const;
+    const offered = async (options: Parameters<typeof runTurn>[5]) => {
+      const { pauseRunForInput } = await runTurn("", false, "", [], "fyi", {
+        trigger: "created",
+        firstBot: true,
+        ...options,
+        runtimeEvents: [
+          { type: "tool", name: "ask_user", args: {}, executionId: "ask-1" },
+          { type: "ask", text: "Which order?", actions: [{ id: "choice-1", label: "Art first" }] },
+        ],
+      });
+      const blocks = (pauseRunForInput.mock.calls[0] as unknown as [{ blocks: MessageBlock[] }])[0]
+        .blocks;
+      const ask = blocks.find((block) => block.kind === "ask");
+      expect(ask).toMatchObject(opening);
+      return ask?.kind === "ask" ? ask.actions?.map((action) => action.id) : undefined;
+    };
+
+    it("also offers the agent import", async () => {
+      expect(await offered({})).toEqual(["choice-1", AGENT_IMPORT_ASK_ACTION_ID]);
+    });
+
+    it("is not offered on any other bot", async () => {
+      expect(await offered({ firstBot: false })).toEqual(["choice-1"]);
+    });
+
+    it("is not offered after the person has written", async () => {
+      expect(await offered({ history: [{ id: "m1", seq: 1, role: "user", text: "Hi" }] })).toEqual([
+        "choice-1",
+      ]);
+    });
+
+    it("is not offered outside a new bot's introduction", async () => {
+      expect(await offered({ trigger: "user" })).toEqual(["choice-1"]);
+    });
   });
 
   it("posts the text on runs that may finish silently", async () => {

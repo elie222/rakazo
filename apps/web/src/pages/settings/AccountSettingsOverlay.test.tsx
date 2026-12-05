@@ -28,6 +28,9 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   ),
   buttonVariants: (await importOriginal<typeof UiWeb>()).buttonVariants,
   Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  FieldError: (await importOriginal<typeof UiWeb>()).FieldError,
+  SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
+  toast: { error: vi.fn(), success: vi.fn() },
   FieldLabel: ({ children, htmlFor }: { children?: ReactNode; htmlFor?: string }) => (
     <label htmlFor={htmlFor}>{children}</label>
   ),
@@ -111,6 +114,12 @@ vi.mock("../../components/account/AccountAccess", () => ({
 
 vi.mock("../../components/settings/AccountDataSettings", () => ({
   AccountDataSettings: () => null,
+}));
+vi.mock("../../components/settings/ApiKeysSettings", () => ({
+  ApiKeysSettings: () => null,
+}));
+vi.mock("../../components/settings/McpClientsSettings", () => ({
+  McpClientsSettings: () => null,
 }));
 vi.mock("../../components/settings/ApprovalRulesSettings", () => ({
   ApprovalRulesSettings: () => null,

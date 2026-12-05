@@ -1,18 +1,16 @@
-import { t } from "@lingui/core/macro";
+import type { Messages } from "@lingui/core";
+import { i18n } from "@lingui/core";
 import type { RunActivityRow } from "@rakazo/contracts";
-import { describe, expect, it, vi } from "vitest";
+import { activityPreview } from "@rakazo/i18n/activity";
+import { messages as germanMessages } from "@rakazo/i18n/locales/de/messages.po";
+import { describe, expect, it } from "vitest";
 import {
   activityFiltersActive,
-  activityPreview,
   clearActivityFilterField,
   emptyActivityFilters,
   filterActivityRuns,
   runMatchesActivityFilters,
 } from "./activity-list-filters";
-
-vi.mock("@lingui/core/macro", () => ({
-  t: vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values)),
-}));
 
 function row(overrides: Partial<RunActivityRow> = {}): RunActivityRow {
   return {
@@ -39,7 +37,6 @@ describe("filterActivityRuns", () => {
       agentMessage: { fromBotName: "Maya", kind: "update", text: "Ready" },
       promptSnippet: "Legacy English label",
     });
-    vi.mocked(t).mockClear();
     expect(activityPreview(run)).toBe("Update from Maya: Ready");
     expect(
       runMatchesActivityFilters(run, {
@@ -70,14 +67,14 @@ describe("filterActivityRuns", () => {
       agentMessage: { fromBotName: "Maya", kind: "request", text: "Ready" },
       promptSnippet: "Legacy English label",
     });
-    vi.mocked(
-      t as (strings: TemplateStringsArray, ...values: unknown[]) => string,
-    ).mockImplementationOnce((strings, ...values) =>
-      String.raw(strings, ...values).replace(" asked:", " fragt:"),
-    );
-    expect(runMatchesActivityFilters(run, { ...emptyActivityFilters(), query: "Maya fragt" })).toBe(
-      true,
-    );
+    i18n.loadAndActivate({ locale: "de", messages: germanMessages as Messages });
+    try {
+      expect(
+        runMatchesActivityFilters(run, { ...emptyActivityFilters(), query: "Maya fragt" }),
+      ).toBe(true);
+    } finally {
+      i18n.activate("en");
+    }
   });
 
   it("preserves composed snippets from older servers without agentMessage", () => {

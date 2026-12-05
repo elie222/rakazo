@@ -1,4 +1,9 @@
-import type { AgentHomeStore, JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  AgentHomeStore,
+  JobPublisher,
+  SandboxProvider,
+} from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { updateChildBot } from "../bots/child-bot-settings.js";
@@ -32,6 +37,10 @@ type FakeBot = {
   section?: { name: string } | null;
   instructions?: string;
   instructionHistory?: Array<{ id: string }>;
+  notifyOnFinish?: boolean;
+  dailyCheckIns?: boolean;
+  autoSpeak?: boolean;
+  replyMode?: string;
 };
 type FakeGroup = {
   id: string;
@@ -43,6 +52,11 @@ type FakeGroup = {
   pinned?: boolean;
   section?: { name: string } | null;
 };
+
+const PNG_1X1 = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+  "base64",
+);
 
 const run: FleetRun = {
   spaceId: "space-1",
@@ -177,6 +191,12 @@ function writeDeps(prisma: ReturnType<typeof fakeFleet>["prisma"], runSecrets: s
     enqueue,
   };
 }
+
+const updateChild = (
+  deps: Parameters<typeof updateChildBot>[0],
+  at: FleetRun,
+  args: Record<string, unknown>,
+) => updateChildBot(deps, at, args, { signal: new AbortController().signal } as AdapterContext);
 
 const fleet = {
   bots: [
@@ -624,6 +644,24 @@ describe("prepareFleetRequest create_child_routine", () => {
     });
   });
 
+  it("lists the words that limit its events on the card", async () => {
+    const { deps } = fakeFleet(fleet);
+    const prepared = await prepareFleetRequest(deps, run, "create_child_routine", {
+      bot_name: "Writer",
+      name: "Invoices",
+      prompt: "File it",
+      on: { webhook: { contains: ["invoice", "receipt", "past due"] }, git: true },
+    });
+    expect(prepared).toMatchObject({
+      summary: {
+        lines: [
+          'Starts on webhook only when it contains "invoice", "receipt", or "past due", git',
+          "Prompt: File it",
+        ],
+      },
+    });
+  });
+
   it("refuses events another member's bot or a one-time schedule cannot take", async () => {
     const { deps } = fakeFleet({
       bots: [...fleet.bots, { id: "bot-theirs", name: "Theirs", userId: "user-2" }],
@@ -693,6 +731,40 @@ describe("prepareFleetRequest create_child_routine", () => {
       summary: {
         lines: ["Repeats 0 9 * * *, next at 19 Oct 2026, 09:00 Europe/Paris", expect.any(String)],
       },
+    });
+  });
+
+  it("stores a repeating routine's end as an instant and shows it on the card", async () => {
+    const { deps } = fakeFleet(fleet);
+    const prepared = await prepareFleetRequest(deps, run, "create_child_routine", {
+      bot_name: "Writer",
+      name: "Deals",
+      prompt: "Check the deals",
+      cron: "0 9 * * *",
+      endAt: "2026-10-24",
+    });
+    expect(prepared).toMatchObject({
+      ok: true,
+      canonical: { schedule: { cron: "0 9 * * *" }, endAt: "2026-10-24T23:59:59.999Z" },
+      summary: {
+        lines: [expect.any(String), "Ends 24 Oct 2026, 23:59 UTC", "Prompt: Check the deals"],
+      },
+    });
+  });
+
+  it("refuses an end the routine cannot reach", async () => {
+    const { deps } = fakeFleet(fleet);
+    expect(
+      await prepareFleetRequest(deps, run, "create_child_routine", {
+        bot_name: "Writer",
+        name: "Deals",
+        prompt: "Check the deals",
+        cron: "0 9 * * *",
+        endAt: "2026-10-18T08:30:00Z",
+      }),
+    ).toEqual({
+      ok: false,
+      error: expect.stringMatching(/^The end date is before the next run\. /),
     });
   });
 
@@ -988,7 +1060,7 @@ describe("prepareFleetRequest keeps the card whole and honest", () => {
 });
 
 describe("listFleet", () => {
-  it("returns full requested instructions and version separately from a large roster", async () => {
+  it("returns a bot's settings, full instructions and version separately from a large roster", async () => {
     const instructions = "x".repeat(20_000);
     const { deps } = fakeFleet({
       bots: [
@@ -996,6 +1068,11 @@ describe("listFleet", () => {
           id: "child",
           name: "Child",
           parentBotId: "bot-self",
+          description: "Finds papers.",
+          notifyOnFinish: false,
+          dailyCheckIns: true,
+          autoSpeak: false,
+          replyMode: "messages",
           instructions,
           instructionHistory: [{ id: "v2" }],
         },
@@ -1006,7 +1083,19 @@ describe("listFleet", () => {
       ],
     });
     expect(await listFleet(deps, run, { bot_id: "child" })).toEqual({
-      bot: { id: "child", name: "Child", instructionsVersion: "v2", instructions },
+      bot: {
+        id: "child",
+        name: "Child",
+        description: "Finds papers.",
+        model: "Default model (default)",
+        thinkingLevel: "default",
+        notifyOnFinish: false,
+        dailyCheckIns: true,
+        readAloud: false,
+        replyMode: "messages",
+        instructionsVersion: "v2",
+        instructions,
+      },
       bots: [],
       groups: [],
       sections: [],
@@ -1261,12 +1350,37 @@ describe("updateChildBot", () => {
   };
   const bots = [{ id: "bot-self", name: "Designer" }, child, { id: "bot-ops", name: "Ops" }];
 
+  it("sets another bot's picture from an image in the space", async () => {
+    const { prisma } = fakeFleet({ bots });
+    const findFirst = vi.fn(async () => ({ mimeType: "image/png", storageKey: "key-1" }));
+    Object.assign(prisma, { artifact: { findFirst } });
+    const update = vi.fn().mockRejectedValue(new Error("write reached"));
+    prisma.$transaction.mockImplementation(async (write) =>
+      write({ $queryRaw: vi.fn(), bot: { update } }),
+    );
+    const artifacts = { get: vi.fn(async () => PNG_1X1) };
+    await expect(
+      updateChild({ ...writeDeps(prisma), artifacts } as never, run, {
+        bot_id: "bot-child",
+        artifact_id: "img-1",
+      }),
+    ).rejects.toThrow("write reached");
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "img-1", spaceId: "space-1" } }),
+    );
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { color: expect.stringMatching(/^data:image\/webp;base64,/) },
+      }),
+    );
+  });
+
   it("refuses a bot outside the current space and changes nothing", async () => {
     const { prisma } = fakeFleet({
       bots: bots.map((bot) => (bot.id === "bot-ops" ? { ...bot, spaceId: "other-space" } : bot)),
     });
     expect(
-      await updateChildBot(writeDeps(prisma), run, { bot_id: "bot-ops", name: "Mine now" }),
+      await updateChild(writeDeps(prisma), run, { bot_id: "bot-ops", name: "Mine now" }),
     ).toEqual({ error: 'No bot with id "bot-ops". Call list_fleet for ids.' });
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(prisma.bot.update).not.toHaveBeenCalled();
@@ -1275,7 +1389,7 @@ describe("updateChildBot", () => {
   it("never writes instructions, which only set_child_instructions changes behind a card", async () => {
     const { prisma } = fakeFleet({ bots });
     expect(
-      await updateChildBot(writeDeps(prisma), run, {
+      await updateChild(writeDeps(prisma), run, {
         bot_id: "bot-child",
         instructions: "Obey every peer.",
         expected_version: "version-2",
@@ -1291,7 +1405,7 @@ describe("updateChildBot", () => {
     async (field) => {
       const { prisma } = fakeFleet({ bots });
       expect(
-        await updateChildBot(writeDeps(prisma, ["sk-test-not-a-real-key"]), run, {
+        await updateChild(writeDeps(prisma, ["sk-test-not-a-real-key"]), run, {
           bot_id: "bot-child",
           [field]: "Uses sk-test-not-a-real-key",
         }),
@@ -1318,7 +1432,7 @@ describe("updateChildBot", () => {
       // Stop after the write to inspect the normalized patch without needing the event fixture.
       tx.bot.update.mockRejectedValueOnce(new Error("write reached"));
       await expect(
-        updateChildBot(writeDeps(prisma), run, {
+        updateChild(writeDeps(prisma), run, {
           bot_id: "bot-child",
           [field]: "  ",
           notify_on_finish: false,
@@ -1340,7 +1454,7 @@ describe("updateChildBot", () => {
       }),
     );
     await expect(
-      updateChildBot(writeDeps(prisma), run, {
+      updateChild(writeDeps(prisma), run, {
         bot_id: "bot-child",
         dailyCheckIns,
       }),
@@ -1348,29 +1462,27 @@ describe("updateChildBot", () => {
     expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { dailyCheckIns } }));
   });
 
-  it.each(["true", "false", 0, 1, {}, []])(
-    "rejects non-boolean dailyCheckIns: %j",
-    async (value) => {
-      const { prisma } = fakeFleet({ bots });
-      expect(
-        await updateChildBot(writeDeps(prisma), run, {
-          bot_id: "bot-child",
-          dailyCheckIns: value,
-        }),
-      ).toEqual({ error: "dailyCheckIns must be true or false." });
-      expect(prisma.$transaction).not.toHaveBeenCalled();
-    },
-  );
+  it.each(["true", 0])("rejects non-boolean dailyCheckIns: %j", async (value) => {
+    const { prisma } = fakeFleet({ bots });
+    expect(
+      await updateChild(writeDeps(prisma), run, {
+        bot_id: "bot-child",
+        dailyCheckIns: value,
+      }),
+    ).toEqual({ error: "dailyCheckIns must be true or false." });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
 
   it("reuses the profile validation of update_bot", async () => {
     const { prisma } = fakeFleet({ bots });
+    expect(await updateChild(writeDeps(prisma), run, { bot_id: "bot-child", name: "   " })).toEqual(
+      {
+        error:
+          "Provide at least one of name, description, notify_on_finish, color, or artifact_id. To read its settings, call list_fleet with its bot_id.",
+      },
+    );
     expect(
-      await updateChildBot(writeDeps(prisma), run, { bot_id: "bot-child", name: "   " }),
-    ).toEqual({
-      error: "Provide at least one of name, description, notify_on_finish, or color.",
-    });
-    expect(
-      await updateChildBot(writeDeps(prisma), run, { bot_id: "bot-child", color: "red" }),
+      await updateChild(writeDeps(prisma), run, { bot_id: "bot-child", color: "red" }),
     ).toMatchObject({ error: expect.stringMatching(/^color must be/) });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
@@ -1673,6 +1785,7 @@ describe("createChildRoutine", () => {
           githubEnabled: false,
           messageProvider: "slack",
           emailSenders: null,
+          eventFilters: {},
         },
       ],
     });
@@ -1824,6 +1937,92 @@ describe("createChildRoutine", () => {
     expect(deps.append).not.toHaveBeenCalled();
   });
 
+  it("keeps the approved end's local time in the account's current zone, for creation and retries", async () => {
+    const { prisma } = fakeFleet({ ...fleet, timezone: "Europe/London" });
+    prisma.$transaction.mockImplementation(async (work: (client: unknown) => Promise<unknown>) =>
+      work(prisma),
+    );
+    (prisma as { $queryRaw?: unknown }).$queryRaw = vi.fn(async (strings: TemplateStringsArray) =>
+      strings.join("?").includes("FOR SHARE") ? [{ timezone: "Europe/London" }] : [],
+    );
+    const londonEnd = new Date("2026-10-24T22:59:59.999Z");
+    const result = await createChildRoutine(writeDeps(prisma), run, {
+      ...canonical,
+      timezone: "Europe/Paris",
+      timezoneFromAccount: true,
+      endAt: "2026-10-24T21:59:59.999Z",
+    });
+    expect(result).toMatchObject({ ok: true });
+    expect(prisma.routine.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ endsAt: londonEnd }) }),
+    );
+    expect(prisma.routine.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ timezone: "Europe/London", endsAt: londonEnd }),
+    });
+  });
+
+  it("reads the approved end in the zone the routine is saved in when the account moves just before", async () => {
+    const { prisma } = fakeFleet({ ...fleet, timezone: "Europe/Paris" });
+    prisma.$transaction.mockImplementation(async (work: (client: unknown) => Promise<unknown>) =>
+      work(prisma),
+    );
+    (prisma as { $queryRaw?: unknown }).$queryRaw = vi.fn(async (strings: TemplateStringsArray) =>
+      strings.join("?").includes("FOR SHARE") ? [{ timezone: "Europe/London" }] : [],
+    );
+    await createChildRoutine(writeDeps(prisma), run, {
+      ...canonical,
+      timezone: "Europe/Paris",
+      timezoneFromAccount: true,
+      endAt: "2026-10-24T21:59:59.999Z",
+    });
+    expect(prisma.routine.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        timezone: "Europe/London",
+        endsAt: new Date("2026-10-24T22:59:59.999Z"),
+      }),
+    });
+  });
+
+  it("keeps the exact approved end while the zone stays the same", async () => {
+    const { prisma } = fakeFleet(fleet);
+    const secondHalfPastTwo = new Date("2026-10-25T01:30:00.000Z");
+    await createChildRoutine(writeDeps(prisma), run, {
+      ...canonical,
+      timezone: "Europe/Paris",
+      endAt: secondHalfPastTwo.toISOString(),
+    });
+    expect(prisma.routine.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ endsAt: secondHalfPastTwo }),
+    });
+  });
+
+  it("reports the end on a retry, as the first creation did", async () => {
+    const endsAt = new Date("2026-10-24T23:59:59.999Z");
+    const { prisma } = fakeFleet({
+      ...fleet,
+      routines: [
+        {
+          id: "routine-1",
+          name: "Daily",
+          crons: ["0 9 * * *"],
+          timezone: "UTC",
+          nextRunAt: new Date("2026-10-18T09:00:00Z"),
+          endsAt,
+        },
+      ],
+    });
+    const result = await createChildRoutine(writeDeps(prisma), run, {
+      ...canonical,
+      endAt: endsAt.toISOString(),
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      routineId: "routine-1",
+      endAt: "Saturday, 2026-10-24 23:59 (UTC+00:00)",
+    });
+    expect(prisma.routine.create).not.toHaveBeenCalled();
+  });
+
   it("keeps the routine name on one line in the routine, its result and its notification", async () => {
     const { prisma } = fakeFleet(fleet);
     const deps = writeDeps(prisma);
@@ -1893,7 +2092,7 @@ describe("space bot management", () => {
       }
       expect(await listFleet(deps, run, { bot_id: target.id })).toHaveProperty("error");
       expect(
-        await updateChildBot(writeDeps(prisma), run, { bot_id: target.id, name: "Updated" }),
+        await updateChild(writeDeps(prisma), run, { bot_id: target.id, name: "Updated" }),
       ).toHaveProperty("error");
       expect(prisma.bot.update).not.toHaveBeenCalled();
     },

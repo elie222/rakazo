@@ -3,6 +3,7 @@ import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type {
   CompatibleEndpointPreset,
+  ModelCatalogEntry,
   ModelOAuthSignInMode,
   ModelRoutingField,
   ThinkingLevel,
@@ -11,6 +12,7 @@ import {
   assertHeaderSafeApiKey,
   ConnectionSetupError,
   canonicalPiProviderId,
+  DEFAULT_MODEL_CONTEXT_WINDOW,
   MODEL_KEY_REJECTED_ERROR,
   trimEndChars,
 } from "@rakazo/contracts";
@@ -55,7 +57,7 @@ export type PiCatalogEntry = {
   authHint?: string;
   subscription: boolean;
   signIn?: ModelOAuthSignInMode;
-  signInSetup?: { label: string; url: string };
+  signInSetup?: ModelCatalogEntry["signInSetup"];
   reasoning?: boolean;
   thinkingLevels?: ThinkingLevel[];
   defaultCapabilities?: { images?: boolean; reasoning?: boolean; thinkingLevels?: ThinkingLevel[] };
@@ -336,7 +338,8 @@ function buildPiCatalog(): PiCatalogEntry[] {
       subscription: false,
       reasoning: true,
       thinkingLevels: ["off", "minimal", "low", "medium", "high"],
-      ...(catalogProbeBaseUrls.has("openrouter") ? { catalogProbe: true } : {}),
+      contextWindow: DEFAULT_MODEL_CONTEXT_WINDOW,
+      live: true,
       ...(modelProviderDefinition("openrouter")?.dataRetentionControl
         ? { dataRetentionControl: true as const }
         : {}),

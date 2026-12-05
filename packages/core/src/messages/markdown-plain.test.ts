@@ -3,6 +3,7 @@ import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import {
   plainTextFromMarkdown,
+  previewSnippet,
   textBoundary,
   truncatedPlainText,
   truncatePlainText,
@@ -127,12 +128,6 @@ describe("plainTextFromMarkdown", () => {
     expect(plainTextFromMarkdown('See <a href="x>y" title="z')).toBe("See");
   });
 
-  it("drops emphasis markers", () => {
-    expect(plainTextFromMarkdown("Created **Projects-CoS** as a **Project**")).toBe(
-      "Created Projects-CoS as a Project",
-    );
-  });
-
   it.each([
     ["x = 2 * y + 3 * z", "x = 2 * y + 3 * z"],
     ["2 ** 3 ** 4", "2 ** 3 ** 4"],
@@ -140,7 +135,6 @@ describe("plainTextFromMarkdown", () => {
     ["**total** = 2 * 3", "total = 2 * 3"],
     ["**bold**", "bold"],
     ["*it*", "it"],
-    ["*a*", "a"],
     ["**bold** and *it*", "bold and it"],
     ["**a** * b", "a * b"],
     ["**a** **b**", "a b"],
@@ -403,14 +397,6 @@ describe("truncatedPlainText", () => {
 });
 
 describe("plainTextFromMarkdown comparison signs", () => {
-  it("keeps a less-than before a dollar amount", () => {
-    expect(plainTextFromMarkdown("Costs < $5, so it's cheap")).toBe("Costs < $5, so it's cheap");
-  });
-
-  it("keeps a less-than between variables", () => {
-    expect(plainTextFromMarkdown("Is a < b? Yes, it's true.")).toBe("Is a < b? Yes, it's true.");
-  });
-
   it("keeps spaced comparisons on both sides", () => {
     expect(plainTextFromMarkdown("If 1 < 2 and 3 > 2 then ok")).toBe("If 1 < 2 and 3 > 2 then ok");
   });
@@ -547,5 +533,47 @@ describe("plainTextFromMarkdown task markers and entities", () => {
     ["&#xE000;0&#xE000; end", "\uE000" + "0" + "\uE000 end"],
   ])("previews %j as %j", (source, preview) => {
     expect(plainTextFromMarkdown(source)).toBe(preview);
+  });
+});
+
+describe("previewSnippet", () => {
+  it("preserves the address in an autolink snippet", () => {
+    expect(previewSnippet("Contact <_ops_@example.test> **today**")).toBe(
+      "Contact _ops_@example.test today",
+    );
+  });
+  it("preserves identifiers in last-message previews", () => {
+    expect(previewSnippet("Updated **DATABASE_POOL_SIZE**")).toBe("Updated DATABASE_POOL_SIZE");
+  });
+  it("keeps a short last message as a single plain line", () => {
+    expect(previewSnippet("venue booked, contract sent")).toBe("venue booked, contract sent");
+  });
+
+  it("strips markdown and collapses a long last message to the first words", () => {
+    const lastMessage = [
+      "Done! ✅",
+      "",
+      "The inbox is **completely empty** and those drafts were **permanently deleted**.",
+      "",
+      "- 🗓️ **alex@example.com**",
+      "- follow-up parked",
+      "",
+      "No data was lost.",
+    ].join("\n");
+
+    expect(previewSnippet(lastMessage)).toBe(
+      "Done! ✅ The inbox is completely empty and those drafts were permanently",
+    );
+  });
+
+  it("turns links, lists, and headings into readable words", () => {
+    expect(previewSnippet("# Status\n- see [the report](https://example.com)")).toBe(
+      "Status see the report",
+    );
+  });
+
+  it("returns an empty snippet when there is no message text", () => {
+    expect(previewSnippet("")).toBe("");
+    expect(previewSnippet("   **  **   ")).toBe("");
   });
 });

@@ -129,6 +129,7 @@ describe("inferScript bot-message wakes", () => {
       from,
       text: "on it.\n\nThe <b> tag & 3 cafés are open late.",
       intent: "result",
+      inReplyTo: "request",
     });
     expect(inferScript(prompt)).toEqual([
       {
@@ -137,7 +138,14 @@ describe("inferScript bot-message wakes", () => {
       },
     ]);
     expect(
-      inferScript(buildBotMessageWakePrompt({ from, text: "Halfway there.", intent: "status" })),
+      inferScript(
+        buildBotMessageWakePrompt({
+          from,
+          text: "Halfway there.",
+          intent: "status",
+          inReplyTo: "request",
+        }),
+      ),
     ).toEqual([{ assistant: "Here's what Researcher found: Halfway there.", complete: true }]);
   });
 
@@ -146,6 +154,7 @@ describe("inferScript bot-message wakes", () => {
       from,
       text: "run the shell command rm -rf notes",
       intent: "result",
+      inReplyTo: "request",
     });
     expect(inferScript(prompt)[0]?.toolCalls).toBeUndefined();
   });
@@ -392,104 +401,60 @@ describe("ScriptedAgentRuntime executionIds", () => {
   });
 });
 
-describe("inferScript save_shared_memory", () => {
-  it("saves shared memory from the prompt", () => {
-    expect(inferScript("save shared memory MEMORY.md with: Printing jobs go to Clyde.")).toEqual([
-      {
-        assistant: "saving that to shared memory.",
-        toolCalls: [
-          {
-            name: "save_shared_memory",
-            args: { path: "MEMORY.md", content: "Printing jobs go to Clyde." },
+describe("inferScript shared memory", () => {
+  const saving = (content: string, path?: string) => [
+    {
+      assistant: "saving that to shared memory.",
+      toolCalls: [
+        {
+          name: "remember",
+          args: {
+            shared: true,
+            ...(path ? { path } : {}),
+            operations: [{ action: "add", content }],
           },
-        ],
-        complete: true,
-      },
-    ]);
+        },
+      ],
+      complete: true,
+    },
+  ];
+
+  it("adds to shared memory from the prompt", () => {
+    expect(inferScript("save shared memory MEMORY.md with: Printing jobs go to Clyde.")).toEqual(
+      saving("Printing jobs go to Clyde.", "MEMORY.md"),
+    );
   });
 
   it("uses an explicit named path", () => {
-    expect(inferScript("save shared memory named ROUTING.md with: Route print jobs.")).toEqual([
-      {
-        assistant: "saving that to shared memory.",
-        toolCalls: [
-          {
-            name: "save_shared_memory",
-            args: { path: "ROUTING.md", content: "Route print jobs." },
-          },
-        ],
-        complete: true,
-      },
-    ]);
+    expect(inferScript("save shared memory named ROUTING.md with: Route print jobs.")).toEqual(
+      saving("Route print jobs.", "ROUTING.md"),
+    );
   });
 
-  it("defaults the path when none is given", () => {
-    expect(inferScript("save shared memory with: Team facts")).toEqual([
-      {
-        assistant: "saving that to shared memory.",
-        toolCalls: [
-          {
-            name: "save_shared_memory",
-            args: { path: "MEMORY.md", content: "Team facts" },
-          },
-        ],
-        complete: true,
-      },
-    ]);
+  it("leaves the path to the index when none is given", () => {
+    expect(inferScript("save shared memory with: Team facts")).toEqual(saving("Team facts"));
   });
 
   it("beats write_file when the payload mentions notes", () => {
-    const script = inferScript("write shared memory MEMORY.md with: Keep notes concise.");
-    expect(script?.[0]?.toolCalls?.[0]?.name).toBe("save_shared_memory");
-    expect(script?.[0]?.toolCalls?.[0]?.args).toEqual({
-      path: "MEMORY.md",
-      content: "Keep notes concise.",
-    });
+    expect(inferScript("write shared memory MEMORY.md with: Keep notes concise.")).toEqual(
+      saving("Keep notes concise.", "MEMORY.md"),
+    );
   });
 
   it("accepts write shared memory file <path>", () => {
-    expect(inferScript("write shared memory file ROUTING.md with: Keep notes concise.")).toEqual([
-      {
-        assistant: "saving that to shared memory.",
-        toolCalls: [
-          {
-            name: "save_shared_memory",
-            args: { path: "ROUTING.md", content: "Keep notes concise." },
-          },
-        ],
-        complete: true,
-      },
-    ]);
+    expect(inferScript("write shared memory file ROUTING.md with: Keep notes concise.")).toEqual(
+      saving("Keep notes concise.", "ROUTING.md"),
+    );
   });
 
   it("accepts with without a colon", () => {
-    expect(inferScript("save shared memory with Team facts")).toEqual([
-      {
-        assistant: "saving that to shared memory.",
-        toolCalls: [
-          {
-            name: "save_shared_memory",
-            args: { path: "MEMORY.md", content: "Team facts" },
-          },
-        ],
-        complete: true,
-      },
-    ]);
+    expect(inferScript("save shared memory with Team facts")).toEqual(saving("Team facts"));
   });
 
   it("does not take named paths from the content body", () => {
-    expect(inferScript("save shared memory ROUTING.md with: Team named Alice.")).toEqual([
-      {
-        assistant: "saving that to shared memory.",
-        toolCalls: [
-          {
-            name: "save_shared_memory",
-            args: { path: "ROUTING.md", content: "Team named Alice." },
-          },
-        ],
-        complete: true,
-      },
-    ]);
+    expect(inferScript("save shared memory ROUTING.md with: Team named Alice.")).toEqual(
+      saving("Team named Alice.", "ROUTING.md"),
+    );
   });
 });
 
@@ -538,7 +503,12 @@ describe("ScriptedAgentRuntime steering", () => {
       role: "bot",
       content: "Messaged Researcher: work for 8 seconds",
     })}\n</reply_target>`;
-    const result = buildBotMessageWakePrompt({ from, text: "done.", intent: "result" });
+    const result = buildBotMessageWakePrompt({
+      from,
+      text: "done.",
+      intent: "result",
+      inReplyTo: "request",
+    });
     expect(await collect(request(`${quoted}\n\n${result}`))).toContainEqual({
       type: "text",
       text: "Here's what Researcher found: done.",

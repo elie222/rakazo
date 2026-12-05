@@ -5,10 +5,13 @@ vi.mock("@lingui/core/macro", () => ({
 }));
 
 import type { Routine } from "@rakazo/contracts";
+import { ROUTINE_DEFAULT_NAME, ROUTINE_DEFAULT_PROMPT } from "@rakazo/core";
 import {
   draftStateFromRoutine,
   emptyRoutineDraftState,
   emptyWatchDraft,
+  eventFiltersFromDraft,
+  routineDefaults,
   watchFromDraft,
 } from "./routine-draft";
 
@@ -98,6 +101,7 @@ it("reads whether a routine runs in the chat", () => {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
+    eventFilters: {},
     modelProvider: null,
     modelId: null,
     thinkingLevel: null,
@@ -105,9 +109,59 @@ it("reads whether a routine runs in the chat", () => {
     watchState: null,
     lastRunAt: null,
     nextRunAt: null,
+    endsAt: null,
     createdAt: "2026-01-01T00:00:00.000Z",
   };
   expect(emptyRoutineDraftState().inChat).toBe(false);
   expect(draftStateFromRoutine(routine).inChat).toBe(true);
   expect(draftStateFromRoutine({ ...routine, inChat: false }).inChat).toBe(false);
+});
+
+it("gives a blank routine core's name and instruction, which native clients save", () => {
+  expect(routineDefaults()).toEqual({ name: ROUTINE_DEFAULT_NAME, prompt: ROUTINE_DEFAULT_PROMPT });
+});
+
+it("reads each trigger's words as a comma list, keeping only the triggers it still has", () => {
+  const read = (webhook: string) =>
+    eventFiltersFromDraft({
+      eventContains: { webhook, chat: "invoice" },
+      savedEventFilters: {},
+      eventWhere: {},
+      webhookEnabled: true,
+      githubEnabled: false,
+      messageProvider: null,
+      emailSenders: null,
+      watch: null,
+    });
+  expect(read(" invoice, past due ,, invoice")).toEqual({
+    filters: { webhook: { contains: ["invoice", "past due"] } },
+    edited: true,
+  });
+  expect(read("")).toEqual({ filters: {}, edited: false });
+  expect(read("x".repeat(201))).toHaveProperty("error");
+  expect(read(Array.from({ length: 11 }, (_, index) => `word ${index}`).join(","))).toHaveProperty(
+    "error",
+  );
+});
+
+it("keeps a trigger's field conditions with its words, and sends the change when one is removed", () => {
+  const savedEventFilters = {
+    webhook: { contains: ["invoice"], where: { status: ["open"], "headers.x-kind": ["a"] } },
+  };
+  const read = (eventWhere: { webhook?: Record<string, string[]> }) =>
+    eventFiltersFromDraft({
+      eventContains: {},
+      savedEventFilters,
+      eventWhere,
+      webhookEnabled: true,
+      githubEnabled: false,
+      messageProvider: null,
+      emailSenders: null,
+      watch: null,
+    });
+  expect(read({})).toEqual({ filters: savedEventFilters, edited: false });
+  expect(read({ webhook: { status: ["open"] } })).toEqual({
+    filters: { webhook: { contains: ["invoice"], where: { status: ["open"] } } },
+    edited: true,
+  });
 });

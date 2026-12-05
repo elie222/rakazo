@@ -3,6 +3,7 @@ import type { PageReview, PageSectionAnchor } from "@rakazo/contracts";
 import { pageReviewPath } from "@rakazo/contracts";
 import type { PageReviewSections } from "@rakazo/core";
 import { pageReviewContent } from "@rakazo/core";
+import { unavailablePageReviewText } from "@rakazo/i18n/page-review";
 import {
   Button,
   Dialog,
@@ -18,11 +19,12 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { MessageSquare } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { useMedia, usePageDocument } from "../../lib/pages/pages";
+import { usePageStateSaver } from "../../lib/pages/page-state";
+import { useMedia, usePageDocument, useReviewedPageContent } from "../../lib/pages/pages";
 import { followStream } from "../../lib/query/follow-stream";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
-import { errorText } from "../../lib/query/user-error";
+import { errorCode, errorText } from "../../lib/query/user-error";
 import { PageNotice } from "./PageNotice";
 import { PageReviewComments } from "./PageReviewComments";
 import { PageView } from "./PageView";
@@ -65,19 +67,30 @@ function ReviewPage({ pageId, onClose }: { pageId: string; onClose: () => void }
   const [anchors, setAnchors] = useState<PageReviewSections>();
   const read = queries.pageReviews.get.queryOptions({ input: { pageId, version } });
   const review = useQuery({ ...read, refetchOnMount: "always", refetchOnWindowFocus: "always" });
+  const unavailable = errorCode(review.error) === "NOT_FOUND";
   const page = review.isError ? undefined : review.data;
   const draft = useQuery({
     ...queries.pageReviews.draft.queryOptions({ input: { pageId, requestId: draftId ?? "" } }),
     enabled: Boolean(page?.owner && draftId),
     gcTime: 0,
   });
-  const { code, sections } = pageReviewContent({
+  const { shown, sections } = pageReviewContent({
     page,
     showingDraft: Boolean(draftId),
-    draftCode: draft.isError ? undefined : draft.data?.code,
+    draft: draft.isError ? undefined : draft.data,
     reported: anchors,
   });
-  const preview = usePageDocument(code, "card", false, 0, !draftId, revision?.anchor);
+  const readerState = draftId ? undefined : page?.readerState;
+  const preview = usePageDocument(
+    useReviewedPageContent(pageId, shown),
+    "card",
+    false,
+    0,
+    !draftId,
+    revision?.anchor,
+    readerState,
+  );
+  const stateSaver = usePageStateSaver(pageId, read.queryKey);
   const publish = useSave({
     save: (requestId: string, rpc) => rpc.pageReviews.publish({ pageId, requestId }),
     stale: [
@@ -101,6 +114,7 @@ function ReviewPage({ pageId, onClose }: { pageId: string; onClose: () => void }
       }}
       title={page?.title ?? ""}
       document={preview.document}
+      onSaveState={readerState ? stateSaver.save : undefined}
       onSections={
         page && !draftId ? (sections) => setAnchors({ version: page.version, sections }) : undefined
       }
@@ -118,7 +132,7 @@ function ReviewPage({ pageId, onClose }: { pageId: string; onClose: () => void }
               >
                 <Trans>Back to comments</Trans>
               </Button>
-              <Button onClick={() => publish.run(draftId)} disabled={publish.pending || !code}>
+              <Button onClick={() => publish.run(draftId)} disabled={publish.pending || !shown}>
                 <Trans>Publish revision</Trans>
               </Button>
             </>
@@ -140,10 +154,11 @@ function ReviewPage({ pageId, onClose }: { pageId: string; onClose: () => void }
       notice={
         review.isError ? (
           <PageNotice
-            title={t`This page isn't available`}
-            detail={errorText(review.error)}
-            onRetry={() => void review.refetch()}
+            title={unavailable ? t`This page isn't available` : t`This page couldn't load`}
+            detail={unavailable ? unavailablePageReviewText() : errorText(review.error)}
+            onRetry={unavailable ? undefined : () => void review.refetch()}
             onClose={onClose}
+            closeLabel={t`Back`}
           />
         ) : draft.isError && draftId ? (
           <PageNotice
@@ -160,8 +175,12 @@ function ReviewPage({ pageId, onClose }: { pageId: string; onClose: () => void }
           />
         ) : null
       }
-      renameError={
-        draftId && publish.input === draftId && publish.error ? errorText(publish.error) : null
+      titleError={
+        draftId && publish.input === draftId && publish.error
+          ? errorText(publish.error)
+          : stateSaver.failed && readerState
+            ? t`Your changes aren't saved. Check your connection.`
+            : null
       }
     />
   );

@@ -1,8 +1,9 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useLinkPrompt } from "@rakazo/chat-ui/web";
 import type { MessageBlock } from "@rakazo/contracts";
-import { appConnectedInput, appConnectLabel, waitForSignIn } from "@rakazo/core";
+import { appConnectedInput, appConnectRequest, appConnectState, waitForSignIn } from "@rakazo/core";
 import { Button, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
+import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BuiCard, SuccessPop } from "../../../components/ai/primitives";
@@ -13,11 +14,14 @@ import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { chartViewport } from "../../../lib/pages/chart-viewport";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
 import { importChunk } from "../../../lib/platform/preload-recovery";
-import { useSave } from "../../../lib/query/query";
+import { queryClient, useSave, useSpaceQueries } from "../../../lib/query/query";
 import { rpc } from "../../../lib/query/rpc";
+import { useBoundSpaceId, useSpaceRpc } from "../../../lib/query/space-rpc";
 import type { ErrorDetails } from "../../../lib/query/user-error";
 import { errorDetails, errorText } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
+import { useNearViewport } from "../../../lib/use-near-viewport";
+import { galleryImageKey, ImageLightbox, useOpenImage } from "./image-gallery";
 
 export function ChoiceCard({
   botId,
@@ -151,22 +155,28 @@ export function AppConnectCard({
   const [error, setError] = useState<string | null>(null);
   const connectionAttempt = useRef<AbortController | null>(null);
   const readOnReturn = useRef<(() => void) | null>(null);
-  const status = block.status === "connected" ? "connected" : localStatus;
+  const queries = useSpaceQueries();
+  const connections = useQuery(
+    queries.connections.list.queryOptions({ enabled: Boolean(block.organizationConnectionId) }),
+    queryClient,
+  ).data;
+  const { canAuthorize, status } = appConnectState(block, connections, localStatus);
   useEffect(() => () => connectionAttempt.current?.abort(), []);
   useEventListener(window, "focus", () => readOnReturn.current?.());
 
   async function authorize() {
+    if (!canAuthorize) return;
     connectionAttempt.current?.abort();
     const controller = new AbortController();
     connectionAttempt.current = controller;
     setBusy(true);
     setError(null);
     try {
-      const started = await rpc.connections.begin({
-        connectorId: block.connectorId,
-        provider: block.provider,
-        displayName: appConnectLabel(block),
-      });
+      const request = appConnectRequest(block);
+      const started =
+        request.procedure === "connections/reconnectOrganization"
+          ? await rpc.connections.reconnectOrganization(request.input)
+          : await rpc.connections.begin(request.input);
       if (started.authorizationUrl) {
         window.open(started.authorizationUrl, "rakazo-app-connect", "popup,width=560,height=720");
       }
@@ -216,21 +226,25 @@ export function AppConnectCard({
           />
         ) : (
           <span className="grid h-10 w-10 place-items-center rounded-md bg-muted text-body-lg text-foreground">
-            {block.name.slice(0, 1).toUpperCase()}
+            {Array.from(block.name)[0]?.toUpperCase()}
           </span>
         )}
         <span className="min-w-0 flex-1">
           <span className="block text-body-lg font-medium text-foreground">{block.name}</span>
           <span className="block truncate text-body-sm text-muted-foreground">
-            {block.description}
+            {block.organizationConnectionId ? <Trans>Organization</Trans> : block.description}
           </span>
         </span>
         {status === "connected" ? (
           <SuccessPop label={t`Connected`} />
-        ) : (
+        ) : canAuthorize ? (
           <Button disabled={busy} onClick={() => void authorize()}>
-            {busy ? t`Waiting…` : t`Connect`}
+            {busy ? t`Waiting…` : block.organizationConnectionId ? t`Reconnect` : t`Connect`}
           </Button>
+        ) : (
+          <span className="text-body-sm text-muted-foreground">
+            <Trans>Needs sign-in</Trans>
+          </span>
         )}
       </div>
       {error ? <p className="mt-2 text-label text-destructive">{error}</p> : null}
@@ -262,23 +276,11 @@ function ChartCanvas({
     // Plot loads lazily so threads without charts never pay for the library.
     void (async () => {
       try {
-        const { buildPlotParts } = await importChunk(() => import("@rakazo/core/plot"));
+        const { buildPlotParts, interactivePlotSpec } = await importChunk(
+          () => import("@rakazo/core/plot"),
+        );
         if (cancelled || !ref.current) return;
-        // Hover inspection by default: give the first mark a tooltip unless
-        // the spec already asks for one somewhere.
-        const marks = Array.isArray((spec as { marks?: unknown[] }).marks)
-          ? ((spec as { marks: { options?: Record<string, unknown> }[] }).marks ?? [])
-          : [];
-        const hasTip = marks.some((mark) => mark.options && "tip" in mark.options);
-        const liveSpec = hasTip
-          ? spec
-          : {
-              ...spec,
-              marks: marks.map((mark, index) =>
-                index === 0 ? { ...mark, options: { ...(mark.options ?? {}), tip: true } } : mark,
-              ),
-            };
-        const parts = buildPlotParts(liveSpec as never, data, document, { width, height });
+        const parts = buildPlotParts(interactivePlotSpec(spec), data, document, { width, height });
         setMeta({ title: parts.title, swatches: parts.swatches });
         setError(null);
         ref.current.replaceChildren(parts.plotted);
@@ -333,13 +335,17 @@ type McpApprovalState = "pending" | "connecting" | "connected" | "dismissed";
 export function McpApprovalCard({
   botId,
   threadId,
+  messageId,
   block,
 }: {
   botId: string | undefined;
   threadId: string | undefined;
+  messageId?: string;
   block: Extract<MessageBlock, { kind: "mcp_approval" }>;
 }) {
   const { t } = useLingui();
+  const client = useSpaceRpc();
+  const spaceId = useBoundSpaceId();
   const { name, serverId, transport, endpoint, needsOAuth, status: savedStatus } = block;
   const [localStatus, setLocalStatus] = useState<McpApprovalState>("pending");
   const [error, setError] = useState<ErrorDetails | null>(null);
@@ -366,13 +372,17 @@ export function McpApprovalCard({
     setError(null);
     try {
       if (needsOAuth) {
-        const result = await connectMcpOauth(serverId);
+        const result = await connectMcpOauth(
+          serverId,
+          spaceId,
+          threadId && messageId ? { botId, threadId, messageId } : undefined,
+        );
         if (result === "cancelled") {
           setLocalStatus("pending");
           return;
         }
       }
-      await rpc.mcp.assignments.approve({ botId, serverId, threadId });
+      await client.mcp.assignments.approve({ botId, serverId, threadId, messageId });
       setLocalStatus("connected");
     } catch (err) {
       setError(errorDetails(err, t`Could not approve this server`));
@@ -388,7 +398,7 @@ export function McpApprovalCard({
     setError(null);
     try {
       if (botId) {
-        await rpc.mcp.assignments.dismiss({ botId, serverId, threadId });
+        await client.mcp.assignments.dismiss({ botId, serverId, threadId, messageId });
       }
       setLocalStatus("dismissed");
     } catch (err) {
@@ -523,37 +533,21 @@ export function ArtifactImage({
   artifactId: string;
   name: string;
 }) {
-  const { t } = useLingui();
   const [open, setOpen] = useState(false);
-  const [visible, setVisible] = useState(false);
   const container = useRef<HTMLDivElement>(null);
+  const visible = useNearViewport(container);
   const src = useArtifactImage(target, artifactId, visible);
-
-  useEffect(() => {
-    const element = container.current;
-    if (!element || typeof IntersectionObserver === "undefined") {
-      setVisible(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setVisible(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "320px" },
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+  const openImage = useOpenImage();
 
   return (
     <div ref={container}>
       {src ? (
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            if (openImage) openImage({ artifactId, name, target });
+            else setOpen(true);
+          }}
           className="max-w-[240px] overflow-hidden rounded-2xl"
         >
           <img src={src} alt={name} className="max-h-48 w-full object-cover" />
@@ -561,26 +555,13 @@ export function ArtifactImage({
       ) : (
         <div className="rounded-2xl bg-muted px-4 py-3 text-body text-muted-foreground">{name}</div>
       )}
-      {src ? (
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogContent
-            showCloseButton={false}
-            className="w-auto max-w-none bg-transparent p-0 ring-0 sm:max-w-none"
-          >
-            <DialogTitle className="sr-only">{name}</DialogTitle>
-            <DialogClose
-              aria-label={t`Close image preview`}
-              render={<Button variant="ghost" size="icon-sm" className="absolute end-2 top-2" />}
-            >
-              <X />
-            </DialogClose>
-            <img
-              src={src}
-              alt={name}
-              className="max-h-[85vh] max-w-[90vw] rounded-xl object-contain"
-            />
-          </DialogContent>
-        </Dialog>
+      {src && open && !openImage ? (
+        <ImageLightbox
+          images={[{ artifactId, name, target }]}
+          selectedKey={galleryImageKey({ artifactId, name, target })}
+          onSelect={() => undefined}
+          onClose={() => setOpen(false)}
+        />
       ) : null}
     </div>
   );

@@ -8,7 +8,8 @@ import {
 import { CALENDAR_CSS } from "./calendar.js";
 import { CONTROLS_CSS } from "./controls.js";
 import { DATAVIZ_CSS } from "./dataviz-styles.js";
-import { MEDIA_CSS } from "./media.js";
+import { ICON_CSS } from "./icon.js";
+import { MEDIA_CSS } from "./media-styles.js";
 import { TEXT_KIT_CSS } from "./text.js";
 
 // Print is always light: paper has no dark mode, and shadows print as grey smudges.
@@ -106,7 +107,14 @@ body{font-size:1rem}
 .rk-check[data-done="true"] .rk-check-mark circle{fill:var(--rk-success);stroke:var(--rk-success)}
 .rk-check[data-done="true"] .rk-check-mark path{stroke:var(--background);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .rk-check[data-done="true"] .rk-check-text{color:var(--rk-secondary)}
-.rk-check-meta{margin:.1rem 0 0 1.75rem;font-size:.8125rem;line-height:1.4;color:var(--rk-secondary)}
+.rk-checklist[data-tickable] .rk-check{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.rk-checklist[data-tickable] .rk-check-mark circle{transition:fill .14s,stroke .14s}
+.rk-checklist[data-tickable] .rk-check-mark{border-radius:9999px;transition:transform .1s}
+.rk-checklist[data-tickable] .rk-check:hover .rk-check-mark{stroke:var(--rk-secondary)}
+.rk-checklist[data-tickable] .rk-check:active .rk-check-mark{transform:scale(.9)}
+.rk-check input:focus-visible+.rk-check-mark{outline:2px solid var(--ring);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.rk-checklist[data-tickable] .rk-check-mark,.rk-checklist[data-tickable] .rk-check-mark circle{transition:none}}
+.rk-check-meta{margin:.1rem 0 0;margin-inline-start:1.75rem;font-size:.8125rem;line-height:1.4;color:var(--rk-secondary)}
 .rk-table-wrap{display:flex;flex-direction:column;gap:.5rem;min-width:0}
 .rk-table-filter{align-self:flex-start;width:min(16rem,100%);height:1.75rem;padding:0 .625rem;border:1px solid var(--rk-line);border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:.8125rem}
 .rk-table-filter::placeholder{color:var(--rk-secondary)}
@@ -117,6 +125,7 @@ body{font-size:1rem}
 .rk-table-scroll[data-fade-start]{--rk-fade-start:transparent}
 .rk-table-scroll[data-fade-end]{--rk-fade-end:transparent}
 .rk-table-scroll[data-long]{max-height:34rem;overflow-y:auto}
+@media (pointer:coarse){.rk-table-scroll[data-long]{max-height:none;overflow-y:visible}}
 .rk-table-box:has(.rk-table-scroll:focus-visible){outline:2px solid var(--ring);outline-offset:2px}
 .rk-table-scroll:focus-visible{outline:0}
 .rk-table{width:100%;border-collapse:separate;border-spacing:0;font-size:.9375rem;line-height:1.375rem;letter-spacing:.006em}
@@ -168,9 +177,9 @@ body{font-size:1rem}
 .rk-pie{display:flex;flex-wrap:wrap;align-items:center;gap:1rem 1.5rem}
 .rk-pie-ring{position:relative;flex:none;width:120px;height:120px}
 .rk-pie svg{display:block;width:120px;height:120px}
-.rk-pie-total{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
-.rk-pie-total-figure{font-size:.875rem;line-height:1.25rem;font-weight:500;font-variant-numeric:tabular-nums}
-.rk-pie-total-label{font-size:.75rem;line-height:1rem;color:var(--rk-axis)}
+.rk-pie-total{position:absolute;inset:28px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;pointer-events:none}
+.rk-pie-total-figure{white-space:nowrap;font-size:.875rem;line-height:1.25rem;font-weight:500;font-variant-numeric:tabular-nums}
+.rk-pie-total-label{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;max-width:100%;overflow:hidden;overflow-wrap:break-word;hyphens:auto;font-size:.75rem;line-height:.875rem;color:var(--rk-axis)}
 .rk-pie-legend{display:flex;flex-direction:column;gap:.375rem;margin:0;padding:0;list-style:none;font-size:.8125rem;line-height:1.125rem;letter-spacing:.015em}
 .rk-pie-legend li{display:flex;align-items:baseline;gap:.5rem;font-variant-numeric:tabular-nums;color:var(--rk-secondary)}
 .rk-pie-legend li::before{content:"";flex:none;align-self:center;width:8px;height:8px;border-radius:50%;background:var(--rk-swatch)}
@@ -230,4 +239,4 @@ const RHYTHM_CSS = `
 .rk-section>.rk-section-head+.rk-section-fold:not([data-open]){margin-top:0}
 `;
 
-export const PAGE_STYLES = `${renderTokensCss()}\n${KIT_CSS}\n${TEXT_KIT_CSS}\n${DATAVIZ_CSS}\n${CONTROLS_CSS}\n${MEDIA_CSS}\n${CALENDAR_CSS}\n${RHYTHM_CSS}`;
+export const PAGE_STYLES = `${renderTokensCss()}\n${KIT_CSS}\n${TEXT_KIT_CSS}\n${DATAVIZ_CSS}\n${CONTROLS_CSS}\n${MEDIA_CSS}\n${CALENDAR_CSS}\n${ICON_CSS}\n${RHYTHM_CSS}`;

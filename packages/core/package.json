@@ -10,10 +10,260 @@
       "development": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./user-device-client": {
+      "types": "./src/devices/user-device-client.ts",
+      "development": "./src/devices/user-device-client.ts",
+      "default": "./src/devices/user-device-client.ts"
+    },
     "./user-error": {
       "types": "./src/primitives/user-error.ts",
       "development": "./src/primitives/user-error.ts",
       "default": "./src/primitives/user-error.ts"
+    },
+    "./app-catalog": {
+      "types": "./src/integrations/app-catalog.ts",
+      "development": "./src/integrations/app-catalog.ts",
+      "default": "./src/integrations/app-catalog.ts"
+    },
+    "./messaging-providers": {
+      "types": "./src/messaging/messaging-providers.ts",
+      "development": "./src/messaging/messaging-providers.ts",
+      "default": "./src/messaging/messaging-providers.ts"
+    },
+    "./activity-filters": {
+      "types": "./src/runs/activity-filters.ts",
+      "development": "./src/runs/activity-filters.ts",
+      "default": "./src/runs/activity-filters.ts"
+    },
+    "./activity-sections": {
+      "types": "./src/runs/activity-sections.ts",
+      "development": "./src/runs/activity-sections.ts",
+      "default": "./src/runs/activity-sections.ts"
+    },
+    "./room-settings": {
+      "types": "./src/bots/room-settings.ts",
+      "development": "./src/bots/room-settings.ts",
+      "default": "./src/bots/room-settings.ts"
+    },
+    "./messaging-requests": {
+      "types": "./src/messaging/messaging-requests.ts",
+      "development": "./src/messaging/messaging-requests.ts",
+      "default": "./src/messaging/messaging-requests.ts"
+    },
+    "./meeting-display": {
+      "types": "./src/meetings/meeting-display.ts",
+      "development": "./src/meetings/meeting-display.ts",
+      "default": "./src/meetings/meeting-display.ts"
+    },
+    "./avatar-art": {
+      "types": "./src/avatars/avatar-art.ts",
+      "development": "./src/avatars/avatar-art.ts",
+      "default": "./src/avatars/avatar-art.ts"
+    },
+    "./action-approval": {
+      "types": "./src/runs/approval/action-approval.ts",
+      "development": "./src/runs/approval/action-approval.ts",
+      "default": "./src/runs/approval/action-approval.ts"
+    },
+    "./agent-import": {
+      "types": "./src/agent-import/index.ts",
+      "development": "./src/agent-import/index.ts",
+      "default": "./src/agent-import/index.ts"
+    },
+    "./agent-import-document": {
+      "types": "./src/agent-import/document.ts",
+      "development": "./src/agent-import/document.ts",
+      "default": "./src/agent-import/document.ts"
+    },
+    "./agent-import-rakazo-export": {
+      "types": "./src/agent-import/rakazo-export.ts",
+      "development": "./src/agent-import/rakazo-export.ts",
+      "default": "./src/agent-import/rakazo-export.ts"
+    },
+    "./import-setup": {
+      "types": "./src/agent-import/setup.ts",
+      "development": "./src/agent-import/setup.ts",
+      "default": "./src/agent-import/setup.ts"
+    },
+    "./tool-activity": {
+      "types": "./src/runs/tool-activity.ts",
+      "development": "./src/runs/tool-activity.ts",
+      "default": "./src/runs/tool-activity.ts"
+    },
+    "./agent-import-selection": {
+      "types": "./src/agent-import/selection.ts",
+      "development": "./src/agent-import/selection.ts",
+      "default": "./src/agent-import/selection.ts"
+    },
+    "./usage-model-labels": {
+      "types": "./src/billing/usage-model-labels.ts",
+      "development": "./src/billing/usage-model-labels.ts",
+      "default": "./src/billing/usage-model-labels.ts"
+    },
+    "./subscription": {
+      "types": "./src/billing/subscription.ts",
+      "development": "./src/billing/subscription.ts",
+      "default": "./src/billing/subscription.ts"
+    },
+    "./spending": {
+      "types": "./src/billing/spending.ts",
+      "development": "./src/billing/spending.ts",
+      "default": "./src/billing/spending.ts"
+    },
+    "./password-policy": {
+      "types": "./src/account/password-policy.ts",
+      "development": "./src/account/password-policy.ts",
+      "default": "./src/account/password-policy.ts"
+    },
+    "./device-timezone": {
+      "types": "./src/locale/device-timezone.ts",
+      "development": "./src/locale/device-timezone.ts",
+      "default": "./src/locale/device-timezone.ts"
+    },
+    "./bot-model": {
+      "types": "./src/bots/bot-model.ts",
+      "development": "./src/bots/bot-model.ts",
+      "default": "./src/bots/bot-model.ts"
+    },
+    "./model-providers": {
+      "types": "./src/models/model-providers.ts",
+      "development": "./src/models/model-providers.ts",
+      "default": "./src/models/model-providers.ts"
+    },
+    "./model-connection-form": {
+      "types": "./src/models/model-connection-form.ts",
+      "development": "./src/models/model-connection-form.ts",
+      "default": "./src/models/model-connection-form.ts"
+    },
+    "./model-settings-form": {
+      "types": "./src/models/model-settings-form.ts",
+      "development": "./src/models/model-settings-form.ts",
+      "default": "./src/models/model-settings-form.ts"
+    },
+    "./provider-settings-form": {
+      "types": "./src/models/provider-settings-form.ts",
+      "development": "./src/models/provider-settings-form.ts",
+      "default": "./src/models/provider-settings-form.ts"
+    },
+    "./model-role-settings": {
+      "types": "./src/models/model-role-settings.ts",
+      "development": "./src/models/model-role-settings.ts",
+      "default": "./src/models/model-role-settings.ts"
+    },
+    "./model-probe": {
+      "types": "./src/models/model-probe.ts",
+      "development": "./src/models/model-probe.ts",
+      "default": "./src/models/model-probe.ts"
+    },
+    "./model-oauth": {
+      "types": "./src/models/model-oauth.ts",
+      "development": "./src/models/model-oauth.ts",
+      "default": "./src/models/model-oauth.ts"
+    },
+    "./model-connection-error": {
+      "types": "./src/models/model-connection-error.ts",
+      "development": "./src/models/model-connection-error.ts",
+      "default": "./src/models/model-connection-error.ts"
+    },
+    "./bot-sections": {
+      "types": "./src/bots/bot-sections.ts",
+      "development": "./src/bots/bot-sections.ts",
+      "default": "./src/bots/bot-sections.ts"
+    },
+    "./bot-templates": {
+      "types": "./src/bots/bot-templates.ts",
+      "development": "./src/bots/bot-templates.ts",
+      "default": "./src/bots/bot-templates.ts"
+    },
+    "./open-work-list": {
+      "types": "./src/bots/open-work-list.ts",
+      "development": "./src/bots/open-work-list.ts",
+      "default": "./src/bots/open-work-list.ts"
+    },
+    "./organizations": {
+      "types": "./src/account/organizations.ts",
+      "development": "./src/account/organizations.ts",
+      "default": "./src/account/organizations.ts"
+    },
+    "./mcp-app": {
+      "types": "./src/integrations/mcp-app.ts",
+      "development": "./src/integrations/mcp-app.ts",
+      "default": "./src/integrations/mcp-app.ts"
+    },
+    "./page-viewer": {
+      "types": "./src/computers/artifact-sandbox.ts",
+      "development": "./src/computers/artifact-sandbox.ts",
+      "default": "./src/computers/artifact-sandbox.ts"
+    },
+    "./page-review": {
+      "types": "./src/pages/review.ts",
+      "development": "./src/pages/review.ts",
+      "default": "./src/pages/review.ts"
+    },
+    "./page-links": {
+      "types": "./src/messages/page-links.ts",
+      "development": "./src/messages/page-links.ts",
+      "default": "./src/messages/page-links.ts"
+    },
+    "./search": {
+      "types": "./src/primitives/search.ts",
+      "development": "./src/primitives/search.ts",
+      "default": "./src/primitives/search.ts"
+    },
+    "./chat-snooze": {
+      "types": "./src/threads/chat-snooze.ts",
+      "development": "./src/threads/chat-snooze.ts",
+      "default": "./src/threads/chat-snooze.ts"
+    },
+    "./routine-presets": {
+      "types": "./src/routines/routine-presets.ts",
+      "development": "./src/routines/routine-presets.ts",
+      "default": "./src/routines/routine-presets.ts"
+    },
+    "./signup-policy": {
+      "types": "./src/account/signup-policy.ts",
+      "development": "./src/account/signup-policy.ts",
+      "default": "./src/account/signup-policy.ts"
+    },
+    "./call-client": {
+      "types": "./src/calls/call-client.ts",
+      "development": "./src/calls/call-client.ts",
+      "default": "./src/calls/call-client.ts"
+    },
+    "./display-name": {
+      "types": "./src/bots/display-name.ts",
+      "development": "./src/bots/display-name.ts",
+      "default": "./src/bots/display-name.ts"
+    },
+    "./speech-locale": {
+      "types": "./src/calls/speech-locale.ts",
+      "development": "./src/calls/speech-locale.ts",
+      "default": "./src/calls/speech-locale.ts"
+    },
+    "./speech-text": {
+      "types": "./src/calls/speech-text.ts",
+      "development": "./src/calls/speech-text.ts",
+      "default": "./src/calls/speech-text.ts"
+    },
+    "./voice-response": {
+      "types": "./src/calls/voice-response.ts",
+      "development": "./src/calls/voice-response.ts",
+      "default": "./src/calls/voice-response.ts"
+    },
+    "./thread-cards": {
+      "types": "./src/threads/thread-cards.ts",
+      "development": "./src/threads/thread-cards.ts",
+      "default": "./src/threads/thread-cards.ts"
+    },
+    "./live-thread": {
+      "types": "./src/threads/live-thread.ts",
+      "development": "./src/threads/live-thread.ts",
+      "default": "./src/threads/live-thread.ts"
+    },
+    "./attachment-mime": {
+      "types": "./src/messages/attachments.ts",
+      "development": "./src/messages/attachments.ts",
+      "default": "./src/messages/attachments.ts"
     },
     "./message-quote": {
       "types": "./src/messages/message-quote.ts",
@@ -29,6 +279,11 @@
       "types": "./src/primitives/async.test-support.ts",
       "development": "./src/primitives/async.test-support.ts",
       "default": "./src/primitives/async.test-support.ts"
+    },
+    "./node/bot-memory-limit": {
+      "types": "./src/node/bot-memory-limit.ts",
+      "development": "./src/node/bot-memory-limit.ts",
+      "default": "./src/node/bot-memory-limit.ts"
     },
     "./node/load-root-env": {
       "types": "./src/node/load-root-env.ts",
@@ -69,6 +324,11 @@
       "types": "./src/plot/plot-spec.ts",
       "development": "./src/plot/plot-spec.ts",
       "default": "./src/plot/plot-spec.ts"
+    },
+    "./chart-runtime": {
+      "types": "./src/plot/chart-runtime.ts",
+      "development": "./src/plot/chart-runtime.ts",
+      "default": "./src/plot/chart-runtime.ts"
     },
     "./plot-catalog": {
       "types": "./src/plot/plot-catalog.ts",
@@ -144,10 +404,25 @@
       "types": "./src/node/sandbox-command.ts",
       "development": "./src/node/sandbox-command.ts",
       "default": "./src/node/sandbox-command.ts"
+    },
+    "./node/desktop-stack-identity": {
+      "types": "./src/node/desktop-stack-identity.ts",
+      "development": "./src/node/desktop-stack-identity.ts",
+      "default": "./src/node/desktop-stack-identity.ts"
+    },
+    "./vault": {
+      "types": "./src/integrations/vault.ts",
+      "development": "./src/integrations/vault.ts",
+      "default": "./src/integrations/vault.ts"
+    },
+    "./first-bot": {
+      "types": "./src/account/first-bot.ts",
+      "development": "./src/account/first-bot.ts",
+      "default": "./src/account/first-bot.ts"
     }
   },
   "scripts": {
-    "check": "tsc --noEmit -p tsconfig.json",
+    "check": "tsrs --noEmit -p tsconfig.json",
     "test": "vitest run --root ../.. packages/core/src"
   },
   "dependencies": {
@@ -165,6 +440,7 @@
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",
     "tldts": "7.4.19",
+    "unicode-segmenter": "0.17.1",
     "unified": "11.0.5",
     "yaml": "2.9.1"
   },

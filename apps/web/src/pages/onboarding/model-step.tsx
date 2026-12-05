@@ -44,8 +44,6 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
     needsGateway,
     needsProject,
     needsRouting,
-    notice,
-    oauth,
     provider,
     providerItems,
     providerOptions,
@@ -216,21 +214,14 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
           ) : null}
         </>
       ) : null}
-      {notice ? (
-        <p className="mt-3 text-body text-success" role="status">
-          {notice}
-        </p>
-      ) : null}
       {error ? <p className="mt-3 text-body text-destructive">{error}</p> : null}
-      {oauth ? null : (
-        <Button
-          className="mt-6"
-          disabled={!credits && !canSaveModel}
-          onClick={() => void (credits ? fundWithCredits() : saveModel())}
-        >
-          <Trans>Continue</Trans>
-        </Button>
-      )}
+      <Button
+        className="mt-6"
+        disabled={!credits && !canSaveModel}
+        onClick={() => void (credits ? fundWithCredits() : saveModel())}
+      >
+        <Trans>Continue</Trans>
+      </Button>
     </div>
   );
 }

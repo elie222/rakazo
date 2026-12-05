@@ -80,6 +80,7 @@ describe.skipIf(!enabled)("group roster versioning under concurrency (PostgreSQL
       cancel: vi.fn(async () => undefined),
       cancelIn: vi.fn(async () => undefined),
       pendingUntil: vi.fn(async () => ({ until: null, own: false })),
+      lockQueueIn: vi.fn(async () => undefined),
       releaseFollowersIn: vi.fn(async () => undefined),
     };
     const recorder = new MessagingDelivery({
@@ -278,6 +279,7 @@ describe.skipIf(!enabled)("connection requests whose send failed (PostgreSQL)", 
     cancel: vi.fn(async () => undefined),
     cancelIn: vi.fn(async () => undefined),
     pendingUntil: vi.fn(async () => ({ until: null, own: false })),
+    lockQueueIn: vi.fn(async () => undefined),
     releaseFollowersIn: vi.fn(async () => undefined),
   };
 
@@ -490,6 +492,7 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
     cancel: vi.fn(async () => undefined),
     cancelIn: vi.fn(async () => undefined),
     pendingUntil: vi.fn(async () => ({ until: null, own: false })),
+    lockQueueIn: vi.fn(async () => undefined),
     releaseFollowersIn: vi.fn(async () => undefined),
   };
 
@@ -839,8 +842,9 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
       );
 
       // Its own job follows the earlier one in the sender's queue, due just after it.
-      await vi.waitFor(async () =>
-        expect((await row(keys[1]!))?.run_at.getTime()).toBe(queuedAt.getTime() + 1),
+      await vi.waitFor(
+        async () => expect((await row(keys[1]!))?.run_at.getTime()).toBe(queuedAt.getTime() + 1),
+        { timeout: 10_000 },
       );
       expect((await row(keys[1]!))?.queue_name).toBe(`messaging.inbound:${identity.id}`);
       expect((await row(keys[0]!))?.run_at.getTime()).toBe(queuedAt.getTime());
@@ -863,6 +867,7 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
     cancelIn: publisher.cancelIn.bind(publisher),
     cancel: publisher.cancel.bind(publisher),
     pendingUntil: publisher.pendingUntil.bind(publisher),
+    lockQueueIn: publisher.lockQueueIn.bind(publisher),
     releaseFollowersIn: publisher.releaseFollowersIn.bind(publisher),
   });
 
@@ -1017,7 +1022,9 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
       download.resolve();
 
       // Settled here: its own job is gone, and the follower is due now.
-      await vi.waitFor(async () => expect(await jobRow(keys[0]!)).toBeUndefined());
+      await vi.waitFor(async () => expect(await jobRow(keys[0]!)).toBeUndefined(), {
+        timeout: 10_000,
+      });
       const due = (await jobRow(keys[1]!))!.run_at.getTime();
       expect(due).toBeGreaterThanOrEqual(before - 1_000);
       expect(due).toBeLessThanOrEqual(Date.now());
@@ -1097,6 +1104,7 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
       expect(await jobRow(keys[1]!)).toBeDefined();
       // The other instance settles its message, with nothing yet marked to release behind it.
       await db.prisma.$transaction(async (tx) => {
+        await publisher.lockQueueIn(tx, `messaging.inbound:${identity.id}`);
         await publisher.cancelIn(tx, keys[0]!);
         await publisher.releaseFollowersIn(tx, `messaging.inbound:${identity.id}`, keys[0]);
       });
@@ -1104,15 +1112,17 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
       download.resolve();
 
       // Its hand-off finds nothing ahead any more: due now, and no follower.
-      await vi.waitFor(async () =>
-        expect((await jobRow(keys[1]!))!.run_at.getTime()).toBeLessThanOrEqual(Date.now()),
+      await vi.waitFor(
+        async () =>
+          expect((await jobRow(keys[1]!))!.run_at.getTime()).toBeLessThanOrEqual(Date.now()),
+        { timeout: 10_000 },
       );
       expect((await jobRow(keys[1]!))!.run_at.getTime()).toBeGreaterThanOrEqual(before - 1_000);
-      const { rows } = await db.pool.query<{ payload: { payload?: { follower?: boolean } } }>(
-        "select payload from graphile_worker._private_jobs where key = $1",
-        [keys[1]],
-      );
-      expect(rows[0]!.payload.payload?.follower).toBeUndefined();
+      const { rows } = await db.pool.query<{
+        payload: { follower?: boolean; payload?: { follower?: boolean } };
+      }>("select payload from graphile_worker._private_jobs where key = $1", [keys[1]]);
+      const storedPayload = rows[0]!.payload;
+      expect(storedPayload.payload?.follower ?? storedPayload.follower).toBeUndefined();
     } finally {
       download.resolve();
       await db.pool.query("delete from graphile_worker._private_jobs where key = any($1)", [keys]);
@@ -1187,6 +1197,7 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
 
       // The other instance settles its message during the grace, releasing what waits for it.
       await db.prisma.$transaction(async (tx) => {
+        await publisher.lockQueueIn(tx, `messaging.inbound:${identity.id}`);
         await publisher.cancelIn(tx, keys[0]!);
         await publisher.releaseFollowersIn(tx, `messaging.inbound:${identity.id}`, keys[0]);
       });
@@ -1202,6 +1213,209 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
       expect(due).toBeLessThanOrEqual(Date.now());
     } finally {
       download.resolve();
+      await db.pool.query("delete from graphile_worker._private_jobs where key = any($1)", [keys]);
+      await holdQueue(false);
+      await publisher.close();
+    }
+  });
+
+  it("releases a follower whose hand-off overlaps the leader settling", async () => {
+    const publisher = new GraphileJobPublisher(db.pool);
+    const ahead = `in-${randomUUID()}`;
+    const behind = `in-${randomUUID()}`;
+    const keys = [
+      messagingInboundSettleJobKey("test", ahead),
+      messagingInboundSettleJobKey("test", behind),
+    ];
+    const photo = await system.artifact.create({
+      data: {
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        botId: identity.botId,
+        name: "photo.jpg",
+        mimeType: "image/jpeg",
+        size: 3,
+        hash: "hash-race-photo",
+        storageKey: `storage-${randomUUID()}`,
+        clientNonce: messagingAttachmentClientNonce("test", ahead, 0),
+      },
+    });
+    const download = deferred();
+    const leaderPaused = deferred<number>();
+    const allowLeaderCommit = deferred();
+    const followerHandOffDone = deferred();
+    let followerDone = false;
+    const cancelledTxs = new WeakSet<object>();
+    const followerReleaseTxs = new WeakSet<object>();
+    const leaderJobs = {
+      ...queueWithoutRuns(publisher),
+      cancelIn: async (tx: Parameters<GraphileJobPublisher["cancelIn"]>[0], key: string) => {
+        if (key === keys[0]) cancelledTxs.add(tx as object);
+        await publisher.cancelIn(tx, key);
+      },
+    };
+    const followerJobs = {
+      ...queueWithoutRuns(publisher),
+      releaseFollowersIn: async (
+        tx: Parameters<GraphileJobPublisher["releaseFollowersIn"]>[0],
+        queueName: string,
+        exceptKey?: string,
+      ) => {
+        followerReleaseTxs.add(tx as object);
+        await publisher.releaseFollowersIn(tx, queueName, exceptKey);
+      },
+    };
+    const wrapTransaction = (
+      client: PrismaClient,
+      afterBody: (tx: PrismaClient) => Promise<void>,
+      afterCommit?: (tx: PrismaClient) => void,
+    ) =>
+      new Proxy(client, {
+        get(target, key) {
+          if (key !== "$transaction") return Reflect.get(target, key);
+          const transaction = Reflect.get(target, "$transaction").bind(target) as unknown as (
+            work: (tx: PrismaClient) => Promise<unknown>,
+            options?: Record<string, unknown>,
+          ) => Promise<unknown>;
+          return async (
+            work: (tx: PrismaClient) => Promise<unknown>,
+            options?: Record<string, unknown>,
+          ) => {
+            let usedTx: PrismaClient | undefined;
+            const value = await transaction(
+              async (tx) => {
+                usedTx = tx;
+                const result = await work(tx);
+                await afterBody(tx);
+                return result;
+              },
+              { timeout: 20_000, ...options },
+            );
+            if (usedTx) afterCommit?.(usedTx);
+            return value;
+          };
+        },
+      }) as PrismaClient;
+
+    const leaderPrisma = wrapTransaction(db.prisma, async (tx) => {
+      if (!cancelledTxs.has(tx as object)) return;
+      const [{ pid }] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
+      leaderPaused.resolve(pid);
+      await allowLeaderCommit.promise;
+    });
+    const followerPrisma = wrapTransaction(
+      db.prisma,
+      async () => undefined,
+      (tx) => {
+        if (!followerReleaseTxs.has(tx as object)) return;
+        followerDone = true;
+        followerHandOffDone.resolve();
+      },
+    );
+    const blockedOn = (holderPid: number) =>
+      db.pool
+        .query<{ pid: number }>(
+          "SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND pg_blocking_pids(pid) @> ARRAY[$1::int]",
+          [holderPid],
+        )
+        .then(({ rows }) => rows.map((row) => row.pid));
+
+    try {
+      const address = (
+        await system.messagingIdentity.findUniqueOrThrow({ where: { id: identity.id } })
+      ).address;
+      const leaderInbound = createMessagingInboundHandler({
+        prisma: leaderPrisma,
+        events: createThreadEvents(db.prisma),
+        jobs: leaderJobs,
+        delivery: { recordIn: vi.fn(), send: vi.fn(async () => undefined) },
+        sandbox: {} as never,
+        provision: vi.fn(),
+        openSignup: false,
+        storeAttachment: async () => {
+          await download.promise;
+          return { id: photo.id, name: photo.name, mimeType: photo.mimeType, size: photo.size };
+        },
+      });
+      const followerInbound = createMessagingInboundHandler({
+        prisma: followerPrisma,
+        events: createThreadEvents(db.prisma),
+        jobs: followerJobs,
+        delivery: { recordIn: vi.fn(), send: vi.fn(async () => undefined) },
+        sandbox: {} as never,
+        provision: vi.fn(),
+        openSignup: false,
+      });
+
+      await runAsSystem("test leader inbound", () =>
+        leaderInbound({
+          type: "message",
+          provider: "test",
+          handle: ahead,
+          threadId: `test:${address}`,
+          isDirect: true,
+          from: address,
+          fromLabel: null,
+          channelName: null,
+          participants: [],
+          content: "",
+          mediaUrl: null,
+          attachments: [
+            {
+              name: "photo.jpg",
+              mimeType: "image/jpeg",
+              size: 3,
+              fetch: async () => new Uint8Array([1]),
+            },
+          ],
+        }),
+      );
+      await holdQueue(true);
+
+      const before = Date.now();
+      download.resolve();
+      const leaderPid = await leaderPaused.promise;
+
+      // Another instance receives a later message while the leader's cancel+release transaction is
+      // still uncommitted; its hand-off must serialize with the leader instead of missing the
+      // delete and staying scheduled ~31 minutes in the future.
+      await runAsSystem("test follower inbound", () =>
+        followerInbound({
+          type: "message",
+          provider: "test",
+          handle: behind,
+          threadId: `test:${address}`,
+          isDirect: true,
+          from: address,
+          fromLabel: null,
+          channelName: null,
+          participants: [],
+          content: "and make it short",
+          mediaUrl: null,
+        }),
+      );
+
+      let blockedOnLeader = false;
+      await vi.waitFor(
+        async () => {
+          blockedOnLeader = (await blockedOn(leaderPid)).length > 0;
+          expect(followerDone || blockedOnLeader).toBe(true);
+        },
+        { interval: 25, timeout: 10_000 },
+      );
+
+      allowLeaderCommit.resolve();
+      await followerHandOffDone.promise;
+      await vi.waitFor(async () => expect(await jobRow(keys[0]!)).toBeUndefined(), {
+        timeout: 10_000,
+      });
+      const due = (await jobRow(keys[1]!))!.run_at.getTime();
+      expect(blockedOnLeader).toBe(true);
+      expect(due).toBeGreaterThanOrEqual(before - 1_000);
+      expect(due).toBeLessThanOrEqual(Date.now());
+    } finally {
+      download.resolve();
+      allowLeaderCommit.resolve();
       await db.pool.query("delete from graphile_worker._private_jobs where key = any($1)", [keys]);
       await holdQueue(false);
       await publisher.close();

@@ -107,7 +107,7 @@ function payload(text = "Hello"): SendPayload {
       { id: "attachment-1", name: "photo.png", mimeType: "image/png", contentBase64: "fake" },
     ],
     replyTargetId: "reply-1",
-    replyQuote: "Quoted message",
+    replyQuotes: [{ messageId: "reply-1", text: "Quoted message" }],
   };
 }
 
@@ -117,7 +117,7 @@ describe("composer settlement", () => {
     mentions: [{ kind: "bot", id: "bot-1", name: "Bot" }],
     skill: null,
     replyTargetId: "reply-1",
-    replyQuote: "Quoted message",
+    replyQuotes: [{ messageId: "reply-1", text: "Quoted message" }],
     attachmentIds: ["attachment-1"],
   };
   it("clears an unchanged composition", () => {
@@ -129,7 +129,7 @@ describe("composer settlement", () => {
     { mentions: [{ kind: "bot", id: "bot-2", name: "Bot" }] },
     { skill: { id: "skill-1", name: "Skill", description: "", source: "user", readOnly: false } },
     { replyTargetId: "reply-2" },
-    { replyQuote: "Edited quote" },
+    { replyQuotes: [{ messageId: "reply-1", text: "Edited quote" }] },
     { attachmentIds: ["attachment-1", "attachment-2"] },
     { attachmentIds: [] },
   ])("keeps an edited composition: %j", (edit) => {
@@ -1174,6 +1174,52 @@ describe("scoped mobile outbox", () => {
     expect(request).toHaveBeenCalledOnce();
     expect(notDelivered).not.toHaveBeenCalled();
   });
+  it("resumes the ordered outbox after Retry-After without another user action", async () => {
+    vi.useFakeTimers();
+    try {
+      request.mockRejectedValueOnce(
+        new AiConsentBlocked(
+          "Consent check",
+          Object.assign(new Error("Slow down"), { status: 429, retryAfterMs: 2_000 }),
+        ),
+      );
+      const attempt = feedback.sendAttempt({ ...payload("First"), attachments: [] });
+      await act(async () => {
+        await feedback.send(attempt);
+        await feedback.send(feedback.sendAttempt({ ...payload("Second"), attachments: [] }), true);
+        await vi.advanceTimersByTimeAsync(1_999);
+      });
+      expect(request).toHaveBeenCalledOnce();
+      await act(async () => void (await vi.advanceTimersByTimeAsync(1)));
+      expect(request.mock.calls.map(([, body]) => body)).toMatchObject([
+        { text: "First" },
+        { text: "First" },
+        { text: "Second" },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("preserves a forced retry during the rate-limit wait", async () => {
+    vi.useFakeTimers();
+    try {
+      request.mockRejectedValueOnce(
+        Object.assign(new Error("Slow down"), { status: 429, retryAfterMs: 2_000 }),
+      );
+      const attempt = feedback.sendAttempt({ ...payload("First"), attachments: [] });
+      await act(async () => void (await feedback.send(attempt)));
+      reachable = false;
+      await sendWaitingMessages(true);
+      expect(request).toHaveBeenCalledOnce();
+
+      await act(async () => void (await vi.advanceTimersByTimeAsync(2_000)));
+      expect(attempt.acceptedSeq).toBe(42);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe("a send in flight while a password change replaces the session", () => {
     let current: typeof scope | null;
     let refuse: (() => void) | undefined;

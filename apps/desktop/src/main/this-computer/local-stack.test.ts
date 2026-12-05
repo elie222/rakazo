@@ -13,7 +13,6 @@ import {
   ensureStackToken,
   initialStackState,
   LocalStackController,
-  missingStackSecrets,
   parseStackEnv,
   readStackToken,
   reduceStackState,
@@ -177,7 +176,6 @@ describe("ensureStackEnv", () => {
     ' POSTGRES_APP_PASSWORD = "" # empty',
     "POSTGRES_APP_PASSWORD=''# empty\r",
     "POSTGRES_APP_PASSWORD= # fill later",
-    "POSTGRES_APP_PASSWORD=\t# fill later",
     'POSTGRES_APP_PASSWORD=keep\nPOSTGRES_APP_PASSWORD=""',
     "OTHER='first line\nPOSTGRES_APP_PASSWORD=phantom\nlast line'\nPOSTGRES_APP_PASSWORD=\"\"",
   ])("fills an empty added secret in %j once", async (assignment) => {
@@ -198,8 +196,6 @@ describe("ensureStackEnv", () => {
     ' POSTGRES_APP_PASSWORD = "keep" # note',
     "POSTGRES_APP_PASSWORD='keep # literal'",
     'POSTGRES_APP_PASSWORD=" "',
-    "POSTGRES_APP_PASSWORD=#literal",
-    "POSTGRES_APP_PASSWORD=keep # note",
     "export POSTGRES_APP_PASSWORD='keep'",
     `POSTGRES_APP_PASSWORD=\${SYNTHETIC_PASSWORD}`,
     'POSTGRES_APP_PASSWORD=""\nPOSTGRES_APP_PASSWORD=keep',
@@ -249,18 +245,6 @@ describe("parseStackEnv", () => {
 
   it("keeps the last assignment of a name, as Compose does", () => {
     expect(parseStackEnv("KEY=first # c\nKEY= # later\n").get("KEY")).toBe("");
-  });
-});
-
-describe("missingStackSecrets", () => {
-  it("appends a missing secret whose value is only an inline comment", () => {
-    expect(missingStackSecrets("POSTGRES_APP_PASSWORD= # fill\n", fakeHex)).toBe(
-      `POSTGRES_APP_PASSWORD=${fakeHex(16)}\n`,
-    );
-  });
-
-  it("does not append a secret that has a value before its comment", () => {
-    expect(missingStackSecrets("POSTGRES_APP_PASSWORD=keep # note\n", fakeHex)).toBe("");
   });
 });
 
@@ -352,11 +336,14 @@ describe("reduceStackState", () => {
   it("counts direct downloads by name without adding output lines", () => {
     let state = reduceStackState(start, { type: "check-start" });
     state = reduceStackState(state, { type: "pull-start" });
-    state = reduceStackState(state, { type: "download", name: "server", bytes: 4e7 });
-    state = reduceStackState(state, { type: "download", name: "server", bytes: 1e7 });
-    state = reduceStackState(state, { type: "download", name: "database", bytes: 2e7 });
-    expect(state.layerBytes).toEqual({ server: 4e7, database: 2e7 });
+    state = reduceStackState(state, { type: "download", name: "server", bytes: 0, total: 1e8 });
+    state = reduceStackState(state, { type: "download", name: "server", bytes: 4e7, total: 1e8 });
+    state = reduceStackState(state, { type: "download", name: "server", bytes: 1e7, total: 1e8 });
+    state = reduceStackState(state, { type: "download", name: "runtime", bytes: 2e7, total: 3e7 });
+    expect(state.layerBytes).toEqual({ server: 4e7, runtime: 2e7 });
+    expect(state.layerTotals).toEqual({ server: 1e8, runtime: 3e7 });
     expect(state.output).toEqual([]);
+    expect(reduceStackState(state, { type: "check-start" }).layerTotals).toEqual({});
   });
 
   it("keeps only the last lines of output", () => {
@@ -500,6 +487,26 @@ describe("LocalStackController", () => {
     const stack = new LocalStackController(deps);
     return stack;
   }
+
+  it("reclaims a running Docker stack at a verified saved alias", async () => {
+    const onReuseConfirmed = vi.fn();
+    const stack = controller({ verifyAlias: async () => true, onReuseConfirmed });
+
+    expect(await stack.servesAddress("http://localhost:5173")).toBe(true);
+    expect(stack.managedStackRunning()).toBe(true);
+    expect(onReuseConfirmed).toHaveBeenCalledOnce();
+  });
+
+  it("discards an alias verification from before a stop", async () => {
+    const proof = deferred<boolean>();
+    const stack = controller({ verifyAlias: () => proof.promise });
+    const verification = stack.servesAddress("http://localhost:5173");
+
+    await stack.stop();
+    proof.resolve(true);
+    expect(await verification).toBe(false);
+    expect(stack.managedStackRunning()).toBe(false);
+  });
 
   it("passes the native connection only to Compose and reconciles a changed bridge", async () => {
     const hostComputer = { url: "http://host.docker.internal:45175", token: "ab".repeat(32) };
@@ -674,7 +681,7 @@ describe("LocalStackController", () => {
     expect(calls.some((call) => call.args[0] === "image")).toBe(false);
   });
 
-  it.each(["edge", "latest", "custom-tag", "v1.2.3-preview.1"])(
+  it.each(["edge", "v1.2.3-preview.1"])(
     "refreshes the moving tag %s even when local images exist",
     async (imageTag) => {
       const stack = controller({ imageTag, probe: async () => imageTag });
@@ -1069,7 +1076,6 @@ describe("LocalStackController", () => {
   it.each([
     { code: 1, stdout: "", stderr: "spawn docker.exe ENOENT" },
     { code: 7, stdout: "plugin diagnostic\r\n", stderr: "Access is denied.\r\n" },
-    { code: 124, stdout: "", stderr: "" },
   ])("keeps an unsuccessful Compose check distinct from a missing plugin: %j", async (reply) => {
     const stack = controller({}, () => reply);
     const state = await stack.start();

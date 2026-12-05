@@ -2,6 +2,11 @@
 
 Run Rakazo on a public server with automatic HTTPS, hardened hosts and zero-downtime deploys.
 
+For a personal server, the [one-line installer](./self-host.md#published-images-no-checkout) on any
+VPS with 4 GB of RAM, or the [Railway template](../infra/railway/README.md), is enough. Once your account
+exists on a public host, set `SIGNUPS_ENABLED=false` ([accounts](./self-host-accounts.md)) so nobody else
+can sign up. This page covers running Rakazo for many users.
+
 For a single-node cluster, see [Kubernetes / k3s installation](./self-host-kubernetes.md).
 Putting a cookie-based login gate in front of any deployment also needs
 [capability-aware screen routing](./self-host-kubernetes.md#add-a-login-gate-without-breaking-the-computer):
@@ -37,8 +42,8 @@ container logs, default no-new-privileges, and the kernel NAT path instead of Do
    from Cloudflare's [published IP ranges](https://www.cloudflare.com/ips/); reconcile those ranges
    whenever Cloudflare publishes a change. A Cloudflare Tunnel can replace the public web listeners.
 2. Clone the repository on the VM and create a root `.env` with production-only values. At minimum set
-   `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`, `ENCRYPTION_KEY`, `SCREEN_PROXY_SECRET`,
-   `OPENROUTER_API_KEY`, the API key for your selected sandbox provider,
+   `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`, `BETTER_AUTH_SECRET`, `ENCRYPTION_KEY`,
+   `SCREEN_PROXY_SECRET`, `OPENROUTER_API_KEY`, the API key for your selected sandbox provider,
    `RAKAZO_HOST`, and the three public origins. Set `RAKAZO_DEPLOY_DIR` when the checkout is not at
    the supported Linux default, `/srv/rakazo`. Use URL-safe random values for database credentials.
    If you enable the `updater` profile, also set a dedicated `RAKAZO_UPDATER_TOKEN` (at least 32
@@ -69,9 +74,12 @@ RAKAZO_IMAGE_TAG=local
 # RAKAZO_UPDATER_TOKEN=replace-with-32-plus-character-updater-token
 ```
 
-4. Build the images from your checkout and start the stack, then verify its public health endpoint:
+4. Pull the database and proxy images, build the app images from your checkout and start the stack,
+   then verify its public health endpoint:
 
 ```bash
+docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
+  pull --ignore-buildable
 docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
   build --build-arg GIT_SHA="$(git rev-parse HEAD)"
 docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
@@ -79,9 +87,11 @@ docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
 curl --fail https://app.example.com/health
 ```
 
-**Build, do not pull, for a first deployment.** `RAKAZO_IMAGE_TAG` ships as `local`, a tag no
-registry serves, so the commands above build `api`, `worker`, and `web` from the checkout you just
-cloned. The opt-in command under [Updater sidecar](./self-host-upgrading.md#updater-sidecar) builds `updater` when needed.
+**Build the app images, do not pull them, for a first deployment.** `RAKAZO_IMAGE_TAG` ships as
+`local`, a tag no registry serves, so the commands above build `api`, `worker`, and `web` from the
+checkout you just cloned. `pull --ignore-buildable` fetches only Postgres and Caddy, which are not
+built. The opt-in command under [Updater sidecar](./self-host-upgrading.md#updater-sidecar) builds
+`updater` when needed.
 
 The public `/health` only reports liveness. Runtime, sandbox, and revision details stay on the API
 port at `/internal/health`, which the edge does not route:
@@ -156,8 +166,8 @@ checkout tracks, so a fork pulls what its own CI published. If the pull fails or
 the host instead; set `RAKAZO_DEPLOY_IMAGE=` (empty) to always build. This repository's images are public, so the
 host needs no registry login; for a private fork package, `docker login ghcr.io` as root with a
 token that can only read packages. The deploy
-starts each new API, web and worker container beside the running one and stops the old one only
-once the new one is healthy, so a deploy does not take the site offline or pause chat, then waits for
+starts each new API, web and worker container beside the running ones, one at a time, and stops
+the old one it replaces only once the new one is healthy, so a deploy does not take the site offline or pause chat, then waits for
 `https://$RAKAZO_HOST/health` and rolls back on failure by restoring the image the previous
 containers ran. The old worker is not stopped: it finishes the jobs it is running, for up to 45
 minutes, while the new one takes new jobs, and the deploy waits for it before it exits. The

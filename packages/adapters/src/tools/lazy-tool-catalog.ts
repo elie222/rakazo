@@ -34,6 +34,9 @@ export const DIRECT_TOOL_LIMIT = 20;
 export const SELECTED_SCHEMA_MAX_BYTES = 100_000;
 const MAX_TOOL_NAME_LENGTH = 200;
 export const MAX_DESCRIPTION_LENGTH = 500;
+// Loading is the step before a call, and servers put argument shapes and examples in the
+// description, so a load returns it nearly whole; search hits keep the short form.
+export const MAX_LOADED_DESCRIPTION_LENGTH = 20_000;
 
 export type CatalogEntry = { id: string; tool: ConnectorTool; group: string };
 
@@ -42,6 +45,7 @@ export type CatalogSearchHit = {
   name: string;
   description: string;
   readOnly: boolean;
+  inputSchema?: Record<string, unknown>;
 };
 
 export type CatalogSearchResult =
@@ -98,9 +102,11 @@ export function catalogGroupLabel(
 }
 
 export function searchCatalog(
-  entries: CatalogEntry[],
+  catalog: CatalogEntry[],
   args: Record<string, unknown>,
+  withSchemas = false,
 ): CatalogSearchResult {
+  const entries = withSchemas ? catalog.filter(catalogSchemaFits) : catalog;
   // Source labels can differ only by case, so pick a source from the query as typed.
   const typedQuery = String(args.query ?? "")
     .slice(0, MAX_QUERY_LENGTH)
@@ -118,14 +124,25 @@ export function searchCatalog(
     }
   }
   const scoped = groupFilter ? entriesInGroup(entries, groupFilter) : entries;
+  const requested = Number(args.limit ?? TOOL_SEARCH_LIMIT);
+  const limit = Number.isFinite(requested)
+    ? Math.max(1, Math.min(TOOL_SEARCH_LIMIT, Math.trunc(requested)))
+    : TOOL_SEARCH_LIMIT;
 
+  if (withSchemas && !query) {
+    const sorted = scoped.toSorted((a, b) =>
+      catalogShortName(a).localeCompare(catalogShortName(b)),
+    );
+    return { tools: catalogSearchHits(sorted.slice(0, limit), true) };
+  }
   if (!query) {
     if (groupFilter) {
       if (scoped.length === 0) {
         return {
           group: groupFilter,
           names: [],
-          error: "Unknown or empty group",
+          error:
+            "Unknown or empty group. This catalog only includes the sources it lists, so a missing group does not mean a tool is unavailable elsewhere.",
         };
       }
       const group = scoped[0]!.group;
@@ -149,23 +166,25 @@ export function searchCatalog(
     return { index: grouped };
   }
 
-  const requested = Number(args.limit ?? TOOL_SEARCH_LIMIT);
-  const limit = Number.isFinite(requested)
-    ? Math.max(1, Math.min(TOOL_SEARCH_LIMIT, Math.trunc(requested)))
-    : TOOL_SEARCH_LIMIT;
   const ranked = rankCatalogEntries(scoped, query, limit);
-  const hits = ranked.hits.map((entry) => ({
-    id: entry.id,
-    name: entry.tool.name,
-    description: entry.tool.description.slice(0, MAX_DESCRIPTION_LENGTH),
-    readOnly: entry.tool.readOnly === true,
-  }));
+  const hits = catalogSearchHits(ranked.hits, withSchemas);
+  if (withSchemas) return { tools: hits };
   if (hits.length > 0 && ranked.complete) return { tools: hits };
   return {
     tools: hits,
     groups: groupedNames(entries).map(({ group, names }) => ({ group, count: names.length })),
-    hint: "No tool matches every word. Try other words or pass group. Built-in tools are not in this catalog.",
+    hint: "No tool in this catalog matches every word. Try other words or pass group. Built-in tools are not in this catalog, and neither are other connected apps. An empty result does not mean a tool is unavailable elsewhere.",
   };
+}
+
+function catalogSearchHits(entries: CatalogEntry[], withSchemas: boolean): CatalogSearchHit[] {
+  return entries.map(({ id, tool }) => ({
+    id,
+    name: tool.name,
+    description: tool.description.slice(0, MAX_DESCRIPTION_LENGTH),
+    readOnly: tool.readOnly === true,
+    ...(withSchemas ? { inputSchema: tool.inputSchema } : {}),
+  }));
 }
 
 /** The best `limit` entries for a query; `complete` when they match every query word. */
@@ -198,6 +217,16 @@ export function rankCatalogEntries(
     .slice(0, limit)
     .map(({ entry }) => entry);
   return { hits, complete: bestMatched === words.length };
+}
+
+/** How well one entry matches a query, scored as rankCatalogEntries scores it. */
+export function catalogEntryScore(
+  entry: CatalogEntry,
+  query: string,
+): { matched: number; score: number } {
+  const words = searchWords(query);
+  const atStart = catalogScore(entry, query, words, false);
+  return atStart.matched === words.length ? atStart : catalogScore(entry, query, words, true);
 }
 
 /** Exact label first; a model often capitalizes a source name ("Linear" for "linear"). */
@@ -273,9 +302,14 @@ function matchesGroupQualifiedName(entry: CatalogEntry, id: string): boolean {
   return false;
 }
 
+function catalogSchemaFits(entry: CatalogEntry): boolean {
+  return (
+    Buffer.byteLength(JSON.stringify(entry.tool.inputSchema), "utf8") <= SELECTED_SCHEMA_MAX_BYTES
+  );
+}
+
 function assertSchemaSize(entry: CatalogEntry): void {
-  const schemaBytes = Buffer.byteLength(JSON.stringify(entry.tool.inputSchema), "utf8");
-  if (schemaBytes > SELECTED_SCHEMA_MAX_BYTES) throw new Error("Tool schema is too large");
+  if (!catalogSchemaFits(entry)) throw new Error("Tool schema is too large");
 }
 
 export function resolveCatalogCall(
@@ -410,7 +444,7 @@ export async function* executeLazyCatalogControl(
   executeResolved: (resolved: ConnectorCall) => AsyncIterable<ConnectorEvent>,
 ): AsyncIterable<ConnectorEvent> {
   if (call.route?.toolName === CATALOG_SEARCH) {
-    yield { type: "result", data: searchCatalog(entries, call.args) };
+    yield { type: "result", data: searchCatalog(entries, call.args, call.withCatalogSchemas) };
     return;
   }
   if (call.route?.toolName === CATALOG_LOAD) {
@@ -418,9 +452,9 @@ export async function* executeLazyCatalogControl(
     yield {
       type: "result",
       data: {
-        id: call.args.id,
+        id: call.withCatalogSchemas ? entry.id : call.args.id,
         name: entry.tool.name,
-        description: entry.tool.description.slice(0, MAX_DESCRIPTION_LENGTH),
+        description: entry.tool.description.slice(0, MAX_LOADED_DESCRIPTION_LENGTH),
         inputSchema: entry.tool.inputSchema,
         readOnly: entry.tool.readOnly === true,
       },

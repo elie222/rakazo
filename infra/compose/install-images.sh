@@ -31,6 +31,14 @@ readonly ENV_EXAMPLE=".env.images.example"
 readonly ENV_FILE=".env"
 readonly EGRESS_SCRIPT="restrict-computer-egress.sh"
 
+if [[ ${1:-} == --setup-link && $# == 1 ]]; then
+  setup_files=(-f "$COMPOSE_FILE")
+  if [[ -f "$OVERRIDE_FILE" ]]; then
+    setup_files+=(-f "$OVERRIDE_FILE")
+  fi
+  exec docker compose --env-file "$ENV_FILE" "${setup_files[@]}" exec -T api node dist/cli/first-account-link.js
+fi
+
 prepare_only=false
 skip_existing=false
 pull_never=false
@@ -60,7 +68,7 @@ for arg in "$@"; do
       offline=true
       ;;
     *)
-      echo "Usage: bash install-images.sh [--prepare-only] [--local] [--pull-never] [--offline]" >&2
+      echo "Usage: bash install-images.sh [--prepare-only] [--local] [--pull-never] [--offline] or bash install-images.sh --setup-link" >&2
       exit 2
       ;;
   esac
@@ -87,11 +95,6 @@ if [[ "$offline" == true ]]; then
 else
   command -v curl >/dev/null 2>&1 || fail "'curl' is required."
 fi
-
-for command_name in docker openssl; do
-  command -v "$command_name" >/dev/null 2>&1 || fail "'$command_name' is required."
-done
-docker compose version >/dev/null 2>&1 || fail "the Docker Compose plugin is required."
 
 # Optional proxy knobs from an existing .env (operators often set them there for
 # containers). Do not override values already present in the shell. Treat each
@@ -189,6 +192,17 @@ prepare_proxy_env() {
   sync_curl_proxy_env
 }
 prepare_proxy_env
+
+if ! command -v docker >/dev/null 2>&1 && [[ "$offline" != true && "$(uname -s)" == Linux ]]; then
+  [[ "$(id -u)" == 0 ]] || fail "'docker' is required. Run this installer as root to install it automatically, or install Docker Engine first."
+  echo "Installing Docker Engine with Docker's official script (https://get.docker.com)..."
+  curl -fsSL https://get.docker.com | sh || fail "could not install Docker Engine; install it and rerun."
+fi
+
+for command_name in docker openssl; do
+  command -v "$command_name" >/dev/null 2>&1 || fail "'$command_name' is required."
+done
+docker compose version >/dev/null 2>&1 || fail "the Docker Compose plugin is required."
 
 curl_download() {
   local url="$1"
@@ -384,18 +398,13 @@ configure_computer_egress() {
 }
 
 remove_replaced_images() {
-  local ref repo id tag repos=" "
+  local ref origin origins=" "
   while IFS= read -r ref; do
-    repo="${ref%@*}"
-    [[ "${repo##*/}" != *:* ]] || repo="${repo%:*}"
-    repo="${repo#docker.io/}"
-    repos+="${repo#library/} "
+    origin=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.source"}}' "$ref" 2>/dev/null) || continue
+    [[ -n "$origin" && "$origins" != *" ${origin} "* ]] || continue
+    origins+="${origin} "
+    docker image prune --force --filter "label=org.opencontainers.image.source=${origin}" >/dev/null 2>&1 || true
   done < <(docker compose --env-file "$ENV_FILE" "${compose_files[@]}" config --images 2>/dev/null)
-  [[ "$repos" != " " ]] || return 0
-  while read -r id repo tag; do
-    [[ "$tag" == "<none>" && "$repos" == *" ${repo} "* ]] || continue
-    docker image rm "$id" >/dev/null 2>&1 || true
-  done < <(docker image ls --no-trunc --format '{{.ID}} {{.Repository}} {{.Tag}}' 2>/dev/null)
 }
 
 for filename in "${required_files[@]}"; do

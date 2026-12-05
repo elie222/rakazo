@@ -109,8 +109,8 @@ sudo systemctl start rakazo-backup.service
 Run it from the deployment directory. The deployment directory is added to
 `/etc/rakazo/backup.env` on a line of its own, without replacing settings already there. The
 last command takes the first backup now, so a misconfiguration shows at once in
-`journalctl -u rakazo-backup.service`. The restore steps below apply with your own Compose file
-and volume names. That first backup is plaintext until you set recipients as described under
+`journalctl -u rakazo-backup.service`. [Restoring](#restoring-an-encrypted-backup) says what to
+change for this install. That first backup is plaintext until you set recipients as described under
 [encrypted and off-site backups](#encrypted-and-off-site-backups); the drill reads encrypted
 snapshots only. Its script is not part of this install. Where you keep the identity file, fetch
 it and run it on an encrypted snapshot you copied there:
@@ -138,14 +138,19 @@ and keep the identity file (the private key) offline, ideally with a second reci
 another operator:
 
 ```bash
-age-keygen -o rakazo-backup.key   # prints "Public key: age1..."
+age-keygen -pq -o rakazo-backup.key   # prints "Public key: age1pq1..."
 ```
 
-`harden-host.sh` installs `age`; on other hosts run `apt-get install age`. Then set the public keys in
+`-pq` makes a hybrid post-quantum key, so backups copied today stay private if quantum computers
+later break X25519. age refuses to mix post-quantum and classic recipients, so give every operator
+a `-pq` key. This needs age 1.3 or newer wherever you generate keys, back up or restore; many
+distribution packages are older, so `harden-host.sh` installs a current release on the server. When
+replacing a classic key, keep its identity until every snapshot encrypted to it has expired. Then
+set the public keys in
 `/etc/rakazo/backup.env`, separated by spaces, or point at a recipients file with one key per line:
 
 ```env
-RAKAZO_BACKUP_AGE_RECIPIENTS=age1exampleprimaryrecipient age1examplerecoveryrecipient
+RAKAZO_BACKUP_AGE_RECIPIENTS=age1pq1exampleprimaryrecipient age1pq1examplerecoveryrecipient
 # or: RAKAZO_BACKUP_AGE_RECIPIENTS_FILE=/etc/rakazo/backup-recipients.txt
 ```
 
@@ -202,6 +207,12 @@ any step fails.
 Run these commands in one Bash session on the machine with the identity file. Replace the
 snapshot and volume names first. `VOLUME` must name the volume the API currently mounts at
 `/data`, which can differ when the stack uses another project name.
+
+For a [published-images install](#published-images-installs), run the same steps from its
+deployment directory in place of `/srv/rakazo`, with
+`COMPOSE="sudo docker compose --env-file .env -f docker-compose.images.yml"` (add `-f` for each
+overlay you layer) and `VOLUME=rakazo_appdata`. That stack's `supervisor` also writes to the
+volume, so stop and start `api worker web supervisor` wherever the steps name `api worker web`.
 
 ```bash
 set -euo pipefail
@@ -304,7 +315,7 @@ PITR_ENDPOINT=https://s3.example.com
 PITR_REGION=example-region
 PITR_ACCESS_KEY_ID=replace-me
 PITR_SECRET_ACCESS_KEY=replace-me
-PITR_AGE_RECIPIENTS=age1exampleprimaryrecipient age1examplerecoveryrecipient
+PITR_AGE_RECIPIENTS=age1pq1exampleprimaryrecipient age1pq1examplerecoveryrecipient
 # Optional: PITR_PREFIX (a key prefix), PITR_PATH_STYLE=true (path-style bucket addressing),
 # PITR_RETAIN_DAYS, PITR_MAX_WAL_GB.
 ```
@@ -375,3 +386,6 @@ spaces you own. Routines arrive switched off. Credentials and connections (model
 MCP servers, messaging) stay behind, so connect them again on the new install. Workspace files
 over 8 MiB are left out, the export must stay under 4 GiB, and the upload must finish within
 the server's request timeout (5 minutes by default in Node).
+
+To move whole Spaces with their members, ids and credentials between two installs you operate,
+see [Moving Spaces between installs](self-host-space-transfer.md).

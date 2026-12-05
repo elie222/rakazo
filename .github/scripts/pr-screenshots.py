@@ -6,8 +6,8 @@ The agent browsed a preview built from the pull request (and one built from main
 
   pr-screenshots.py ready REPO PR SHA
       prints "ready" when trusted preview deployment and E2E publication have finished
-  pr-screenshots.py prompt PROMPT_FILE PR_JSON_FILE DIFF_FILE
-      prints the agent's prompt, cut to fit in one environment variable
+  pr-screenshots.py context PR_JSON_FILE DIFF_FILE
+      prints the pull request context, truncated to fit the model input budget
   pr-screenshots.py prepare RESULT_JSON SHOTS_DIR BASE_URL OUT_DIR
       writes OUT_DIR/uploads.txt (one file name per line) and OUT_DIR/section.md
   pr-screenshots.py retain BODY_FILE SECTION_FILE SHA
@@ -30,9 +30,8 @@ MAX_CAPTION = 200
 MAX_BYTES = 5 * 1024 * 1024
 FILE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.png$")
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
-# The action passes the prompt, and all its inputs as JSON, in environment variables; Linux
-# refuses to start a process when one is over 128 KiB.
-MAX_PROMPT_JSON = 100_000
+# Bound how much pull request data a single screenshot assessment sends to the model.
+MAX_CONTEXT_JSON = 100_000
 MAX_BODY_JSON = 16_000
 MAX_FILES = 300
 
@@ -55,14 +54,14 @@ def fit(text: str, budget: int) -> str:
     return text[:low]
 
 
-def prompt(instructions: str, pr: dict, diff: str) -> str:
+def context(pr: dict, diff: str) -> str:
     pr = dict(pr)
     pr["body"] = fit(str(pr.get("body") or ""), MAX_BODY_JSON)
     pr["existing_e2e_screenshots"] = fit(str(pr.get("existing_e2e_screenshots") or ""), 24_000)
     pr["changed_files"] = list(pr.get("changed_files") or [])[:MAX_FILES]
-    head = f"{instructions.rstrip()}\n\n<pull_request>\n{json.dumps(pr, indent=2)}\n</pull_request>\n\n<diff>\n"
+    head = f"<pull_request>\n{json.dumps(pr, indent=2)}\n</pull_request>\n\n<diff>\n"
     tail = "\n</diff>\n"
-    return head + fit(diff, MAX_PROMPT_JSON - json_size(head + tail)) + tail
+    return head + fit(diff, MAX_CONTEXT_JSON - json_size(head + tail)) + tail
 
 
 def obsolete(pr: dict, sha: str) -> bool:
@@ -113,6 +112,7 @@ SOURCE_WORKFLOWS = {
     "preview": ".github/workflows/preview-deploy.yml",
     "e2e": ".github/workflows/publish-playwright-report.yml",
 }
+MANUAL_WORKFLOW = ".github/workflows/pr-screenshots-manual.yml"
 
 
 def trusted_artifact(repo: str, name: str, workflows: list[str]) -> bool:
@@ -128,7 +128,7 @@ def trusted_artifact(repo: str, name: str, workflows: list[str]) -> bool:
                 continue
             run = api(f"repos/{repo}/actions/runs/{artifact['workflow_run']['id']}")
             if (
-                run["event"] == "workflow_run"
+                run["event"] == ("workflow_dispatch" if run["path"].split("@", 1)[0] == MANUAL_WORKFLOW else "workflow_run")
                 and run["path"].split("@", 1)[0] in workflows
                 and run["head_repository"]["full_name"] == repo
             ):
@@ -153,7 +153,7 @@ def sources_ready(repo: str, pr: str, sha: str) -> bool:
 def assessed(repo: str, pr: str, sha: str) -> bool:
     if not re.fullmatch(r"[0-9a-f]{40}", sha) or not re.fullmatch(r"[1-9][0-9]*", pr):
         raise ValueError("Expected a pull request number and commit SHA")
-    return trusted_artifact(repo, f"pr-screenshot-reviewed-{pr}-{sha}", list(SOURCE_WORKFLOWS.values()))
+    return trusted_artifact(repo, f"pr-screenshot-reviewed-{pr}-{sha}", [*SOURCE_WORKFLOWS.values(), MANUAL_WORKFLOW])
 
 
 def clean_caption(value: object) -> str:
@@ -323,12 +323,12 @@ def main(argv: list[str]) -> int:
     if len(argv) == 4 and argv[1] == "evidence":
         sys.stdout.write(evidence(json.loads(Path(argv[2]).read_text()), argv[3]))
         return 0
-    if len(argv) == 5 and argv[1] == "prompt":
-        instructions, pr = (Path(path).read_text(errors="replace") for path in argv[2:4])
+    if len(argv) == 4 and argv[1] == "context":
+        pr = json.loads(Path(argv[2]).read_text(errors="replace"))
         # Only the start of a huge diff can fit, so the rest is never read.
-        with open(argv[4], "rb") as file:
-            diff = file.read(MAX_PROMPT_JSON).decode(errors="replace")
-        sys.stdout.write(prompt(instructions, json.loads(pr), diff))
+        with open(argv[3], "rb") as file:
+            diff = file.read(MAX_CONTEXT_JSON).decode(errors="replace")
+        sys.stdout.write(context(pr, diff))
         return 0
     if len(argv) == 6 and argv[1] == "prepare":
         _, _, result_json, shots_dir, base_url, out_dir = argv

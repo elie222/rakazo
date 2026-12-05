@@ -1,6 +1,7 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { Id } from "../ids.js";
+import { organizationVaultRpc } from "../integrations/organization-vault.js";
 import { groupId } from "../rpc/inputs.js";
 import { SpaceSettingSchema } from "../settings-scope.js";
 import { CreateGroupInput, GroupDetailSchema, GroupSchema, UpdateGroupInput } from "./groups.js";
@@ -23,7 +24,9 @@ const organizationName = spaceName;
 
 export const spacesRpc = {
   spaces: {
-    list: oc.output(SpaceNavigationSchema),
+    list: oc
+      .input(z.object({ avatarFiles: z.boolean().optional() }).optional())
+      .output(SpaceNavigationSchema),
     create: oc.input(z.object({ name: spaceName })).output(SpaceSchema),
     rename: oc
       .input(z.object({ spaceId: Id, name: spaceName }))
@@ -65,6 +68,7 @@ export const spacesRpc = {
     },
   },
   organizations: {
+    vault: organizationVaultRpc,
     list: oc.output(OrganizationListSchema),
     create: oc
       .input(z.object({ name: organizationName }))

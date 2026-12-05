@@ -32,10 +32,12 @@ function handlers(): BackgroundJobHandlers {
     "routine.retry": vi.fn(async () => undefined),
     "computer.update": vi.fn(async () => undefined),
     "computer.sleep": vi.fn(async () => undefined),
+    "task.callback": vi.fn(async () => undefined),
     "computer.control-expire": vi.fn(async () => undefined),
     "skill.teaching-expire": vi.fn(async () => undefined),
     "run.forget-secrets": vi.fn(async () => undefined),
     "approval.expire": vi.fn(async () => undefined),
+    "device.invocation-expire": vi.fn(async () => undefined),
     "call.expire": vi.fn(async () => undefined),
     "history.compact": vi.fn(async () => undefined),
     "memory.retain-turn": vi.fn(async () => undefined),
@@ -48,12 +50,15 @@ function handlers(): BackgroundJobHandlers {
     "secret.cleanup": vi.fn(async () => undefined),
     "messaging.credential-cleanup": vi.fn(async () => undefined),
     "connection.cleanup": vi.fn(async () => undefined),
+    "connection.hosted-sign-in-cleanup": vi.fn(async () => undefined),
+    "connection.organization-cleanup": vi.fn(async () => undefined),
     "computer.machine-cleanup": vi.fn(async () => undefined),
     "team_chat.engage": vi.fn(async () => undefined),
     "team_chat.ambient": vi.fn(async () => undefined),
     "cloud_agent.poll": vi.fn(async () => undefined),
     "meeting.calendar-sync": vi.fn(async () => undefined),
     "page.revise": vi.fn(async () => undefined),
+    "page.app-unused": vi.fn(async () => undefined),
     "meeting.work": vi.fn(async () => undefined),
     "purchase.poll": vi.fn(async () => undefined),
     "media.poll": vi.fn(async () => undefined),
@@ -63,6 +68,19 @@ function handlers(): BackgroundJobHandlers {
 }
 
 describe("background job contracts", () => {
+  it("acknowledges a queued reminder retired by a newer release without sending it", async () => {
+    const target = handlers();
+    await expect(
+      dispatchBackgroundJob(target, "email.lifecycle", {
+        kind: "model-connection",
+        organizationId: "organization-1",
+        userId: "user-1",
+        message: { subject: "Test subject", text: "Test body" },
+      }),
+    ).resolves.toBeUndefined();
+    expect(target["email.lifecycle"]).not.toHaveBeenCalled();
+  });
+
   it("validates and dispatches captured memory cleanup with native retry limits", async () => {
     const payload = {
       spaceId: "space-1",

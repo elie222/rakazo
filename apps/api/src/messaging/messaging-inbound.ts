@@ -21,11 +21,12 @@ import {
   ownerStopKey,
   sealSettleText,
   stoppedSince,
+  storedRoutinesStartedBy,
   wakeRun,
 } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_COUNT, isAttachmentAudioMimeType } from "@rakazo/contracts";
-import type { MessagingCommand } from "@rakazo/core";
+import type { EventFieldValue, MessagingCommand, RoutineEvent } from "@rakazo/core";
 import {
   abortableDelay,
   displayName,
@@ -44,12 +45,14 @@ import type {
 } from "@rakazo/db";
 import {
   accountDeactivated,
+  accountPreferencesChangesScope,
   createThreadMessage,
   crossSpaceCommunicationAllowed,
   normalizeMessagingLinkCode,
   redeemMessagingLinkCode,
   SendClaimLostError,
   SpaceDeletionInProgressError,
+  spacePaused,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -82,7 +85,7 @@ import type { MessagingReceipts } from "./messaging-receipts.js";
 
 export interface MessagingInboundDeps {
   prisma: PrismaClient;
-  events: Pick<ThreadEvents, "sendUserMessage" | "notify">;
+  events: Pick<ThreadEvents, "sendUserMessage" | "notify" | "publishSpaceChange">;
   /**
    * The job queue, also asked whether a sender's backup jobs are still settling earlier messages,
    * and told when one settles so the jobs waiting for it are due.
@@ -375,8 +378,10 @@ async function prepareDirectEvent(
   const existing = await deps.prisma.messagingIdentity.findUnique({ where });
   if (existing && event.installationSpaceId && existing.spaceId !== event.installationSpaceId)
     return null;
-  // A deactivated person's chat apps act for nobody: no commands, messages or links.
+  // A deactivated person's chat apps act for nobody: no commands, messages or links. A paused
+  // Space drops what reaches it, so nothing waits to replay when it resumes.
   if (existing && (await accountDeactivated(deps.prisma, existing.userId))) return null;
+  if (existing && (await spacePaused(deps.prisma, existing.spaceId))) return null;
   if (existing) {
     const command = parseMessagingCommand(event.content);
     const releasesHeld = existing.outboundSinceInbound >= MESSAGING_DM_OUTBOUND_CAP;
@@ -580,7 +585,9 @@ async function settleDirectMessage(
     const unavailable = await deliverDirectMessage(deps, ids, event, text, outcome.stored, quiet);
     const lane = await writeJob(arrival, async (job) => {
       const lane = { identityId: job.payload.identityId };
+      const queueName = messagingInboundSettleQueue(lane.identityId);
       await deps.prisma.$transaction(async (tx) => {
+        await deps.jobs.lockQueueIn(tx, queueName);
         if (unavailable.length > 0) {
           await deps.delivery.recordIn(tx, lane, [
             filesNotReceivedReply(lane.identityId, event.provider, event.handle),
@@ -590,7 +597,7 @@ async function settleDirectMessage(
         // The sender's jobs that waited only for this one are due now.
         await deps.jobs.releaseFollowersIn(
           tx,
-          messagingInboundSettleQueue(lane.identityId),
+          queueName,
           messagingInboundSettleJobKey(event.provider, event.handle),
         );
       });
@@ -640,9 +647,11 @@ async function endOwnJob(
   event: MessagingInboundMessage,
 ): Promise<void> {
   const key = messagingInboundSettleJobKey(event.provider, event.handle);
+  const queueName = messagingInboundSettleQueue(identityId);
   await deps.prisma.$transaction(async (tx) => {
+    await deps.jobs.lockQueueIn(tx, queueName);
     await deps.jobs.cancelIn(tx, key);
-    await deps.jobs.releaseFollowersIn(tx, messagingInboundSettleQueue(identityId), key);
+    await deps.jobs.releaseFollowersIn(tx, queueName, key);
   });
 }
 
@@ -702,9 +711,11 @@ async function writeSettleJob(
   dueAt: number,
 ): Promise<void> {
   if (!payload.follower) return settleJobAt(deps.jobs, payload, new Date(dueAt));
+  const queueName = messagingInboundSettleQueue(payload.identityId);
   await deps.prisma.$transaction(async (tx) => {
+    await deps.jobs.lockQueueIn(tx, queueName);
     await recordSettleJob(deps.jobs, tx, payload, new Date(dueAt));
-    await deps.jobs.releaseFollowersIn(tx, messagingInboundSettleQueue(payload.identityId));
+    await deps.jobs.releaseFollowersIn(tx, queueName);
   });
 }
 
@@ -928,6 +939,22 @@ async function withVoiceTranscript(
   return normalized ? { ...artifact, transcript: normalized } : artifact;
 }
 
+/**
+ * A chat message as a routine's condition reads it, with the fields `ROUTINE_EVENT_FIELDS.chat`
+ * names: the sender by their id, never their display name, which anyone can take, and the channel
+ * when it has a name.
+ */
+function messageRoutineEvent(event: MessagingInboundMessage, said: string[]): RoutineEvent {
+  const fields: Record<string, EventFieldValue | EventFieldValue[]> = {
+    from: event.from,
+    ...(event.channelName ? { channel: event.channelName } : {}),
+  };
+  return {
+    text: [event.content, ...said].join("\n"),
+    field: (name) => (Object.hasOwn(fields, name) ? fields[name] : undefined),
+  };
+}
+
 /** Wake provider-neutral message routines through the same approval boundary as webhooks. */
 export async function wakeMessageRoutines(
   deps: Pick<MessagingInboundDeps, "prisma" | "events"> & {
@@ -948,7 +975,7 @@ export async function wakeMessageRoutines(
     externalMessageId?: string;
   },
 ): Promise<boolean> {
-  const routines = await deps.prisma.routine.findMany({
+  const candidates = await deps.prisma.routine.findMany({
     where: {
       botId: target.botId,
       spaceId: target.spaceId,
@@ -964,9 +991,14 @@ export async function wakeMessageRoutines(
       modelProvider: true,
       modelId: true,
       thinkingLevel: true,
+      eventFilters: true,
     },
     orderBy: { updatedAt: "desc" },
   });
+  // A message no routine asks for gets the bot's normal reply, as when it has no routine. What
+  // was said in a voice message counts as its text.
+  const said = options?.artifacts?.map((artifact) => artifact.transcript ?? "") ?? [];
+  const routines = storedRoutinesStartedBy(candidates, "chat", messageRoutineEvent(event, said));
   if (routines.length === 0) return false;
 
   const prompt = formatMessagingEventPrompt(event.provider, {
@@ -1115,7 +1147,13 @@ async function tryRedeemLinkCode(
     },
   );
   if (!redeemed) return false;
-  await deps.delivery.send([{ identityId: redeemed.identityId }]);
+  await Promise.all([
+    deps.delivery.send([{ identityId: redeemed.identityId }]),
+    deps.events.publishSpaceChange?.(
+      accountPreferencesChangesScope(redeemed.userId),
+      "preferences",
+    ),
+  ]);
   return true;
 }
 
@@ -1434,6 +1472,8 @@ async function handleChannelEvent(
       const identity = await tx.messagingIdentity.findUnique({
         where: { provider_address: { provider: event.provider, address } },
       });
+      // A paused Space's member keeps their place untouched; a roster after resume updates it.
+      if (identity && (await spacePaused(tx, identity.spaceId))) continue;
       const member = await tx.messagingChannelMember.findUnique({
         where: { channelId_address: { channelId: channel.id, address } },
       });
@@ -1558,6 +1598,7 @@ async function handleChannelEvent(
       where: { id: member.identityId! },
     });
     if (!identity || (await accountDeactivated(deps.prisma, identity.userId))) continue;
+    if (await spacePaused(deps.prisma, identity.spaceId)) continue;
     const thread = await deps.prisma.thread.findFirst({ where: { botId: identity.botId } });
     if (!thread) continue;
     const target = {
@@ -1635,7 +1676,7 @@ async function announceInvite(
         },
       ],
     });
-    await deps.events.notify(thread.id, note.seq).catch(() => undefined);
+    await deps.events.notify(thread.id, note.seq);
   }
 }
 

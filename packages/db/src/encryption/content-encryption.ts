@@ -1,3 +1,4 @@
+import { isRecord } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { createRowId } from "../database/row-id.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
@@ -23,7 +24,14 @@ import { ROW_OWNER } from "./content-keys.js";
  * them (`array_contains`, `path`, artifact lookups). Everything else in a block,
  * including these values, is only authoritative inside the sealed copy.
  */
-const MESSAGE_BLOCK_PLAIN_KEYS = new Set(["kind", "status", "channelId", "serverId", "artifactId"]);
+const MESSAGE_BLOCK_PLAIN_KEYS = new Set([
+  "kind",
+  "status",
+  "channelId",
+  "serverId",
+  "artifactId",
+  "peerInline",
+]);
 /** Event payload keys that event queries filter on. */
 const EVENT_PAYLOAD_PLAIN_KEYS = new Set([
   "messageId",
@@ -52,17 +60,21 @@ interface ModelSpec {
   space: { column: "spaceId" } | { parent: SpaceSource };
   /** Relation field for the owner column (ROW_OWNER), for `connect` writes. */
   ownerRelation: string;
-  searchTokens?: boolean;
+  searchTokens?: "prefix" | "han-pairs";
 }
 
 /** Further content columns (external messages, steering, skills, …) add an entry here. */
 export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
   Message: {
     table: "messages",
-    fields: { blocks: { plainKeys: MESSAGE_BLOCK_PLAIN_KEYS }, toolHistory: { hidden: true } },
+    fields: {
+      blocks: { plainKeys: MESSAGE_BLOCK_PLAIN_KEYS },
+      toolHistory: { hidden: true },
+      replyQuotes: { plainKeys: NO_PLAINTEXT_KEYS },
+    },
     space: { parent: "threads" },
     ownerRelation: "thread",
-    searchTokens: true,
+    searchTokens: "han-pairs",
   },
   Event: {
     table: "events",
@@ -104,13 +116,26 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { column: "spaceId" },
     ownerRelation: "user",
   },
+  /** The text that starts a run: often the person's own words, answers to a bot's questions included. */
+  Task: {
+    table: "tasks",
+    fields: { prompt: {} },
+    space: { column: "spaceId" },
+    ownerRelation: "thread",
+  },
+  PageReaderState: {
+    table: "page_reader_states",
+    fields: { values: { plainKeys: NO_PLAINTEXT_KEYS } },
+    space: { column: "spaceId" },
+    ownerRelation: "user",
+  },
   /** A bot's inbox. Recipients and file names stay plaintext; `key` and `messageId` are lookups. */
   BotEmailMessage: {
     table: "bot_email_messages",
     fields: { fromAddress: {}, fromName: {}, subject: {}, text: {} },
     space: { column: "spaceId" },
     ownerRelation: "bot",
-    searchTokens: true,
+    searchTokens: "prefix",
   },
 };
 
@@ -125,10 +150,6 @@ type RecordValue = Record<string, unknown>;
 type RuntimeDataModel = {
   models: Record<string, { fields: Array<{ name: string; kind: string; type: string }> }>;
 };
-
-function isRecord(value: unknown): value is RecordValue {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
 
 /** Nulls (SQL or JSON) are stored as nulls: there is nothing to encrypt. */
 function writable(value: unknown): boolean {
@@ -426,7 +447,11 @@ export function withContentEncryption(prisma: PrismaClient, ring: ContentKeyRing
     }
     // Tokens cover the fields written here: indexed models write all of them together.
     if (spec.searchTokens && fields.some((field) => !spec.fields[field]!.hidden))
-      next.searchTokens = searchTokens(key, { words: words.join("\n"), strings });
+      next.searchTokens = searchTokens(
+        key,
+        { words: words.join("\n"), strings },
+        { hanPairs: spec.searchTokens === "han-pairs" },
+      );
     ring.remember(spec.table, rowId, context);
     return next;
   }

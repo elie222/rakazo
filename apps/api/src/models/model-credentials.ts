@@ -6,6 +6,7 @@ import {
   buildModelConnectPlaintext,
   CHATGPT_OAUTH_PROVIDER,
   codexLiveListsModel,
+  compatibleEndpointPreset,
   compatibleThinkingLevels,
   dataRetentionForConnect,
   defaultCatalogModelId,
@@ -16,6 +17,7 @@ import {
   modelCredentialDto,
   parseModelSecret,
   prepareAllowedThinkingLevels as prepareModelThinkingLevels,
+  probeOpenAiCompatibleModelDetails,
   providerCatalogCache,
   releaseRoutineBackoffs,
   resolveCodexOAuthDefaultModel,
@@ -443,10 +445,13 @@ export function modelConnectionErrorMessage(
   ...attempted: ConnectionCredentials[]
 ): string {
   if (!(error instanceof Error)) return fallback;
-  return sanitizeModelConnectionError(
-    error.message,
-    attempted.flatMap(({ apiKey, headers }) => [apiKey, ...Object.values(headers ?? {})]),
-  );
+  const headerValues = attempted.flatMap(({ headers }) => Object.values(headers ?? {}));
+  // The sanitizer only masks short values as whole words, but a provider can echo one anywhere.
+  if (headerValues.some((value) => value.trim().length < 8)) return fallback;
+  return sanitizeModelConnectionError(error.message, [
+    ...attempted.map(({ apiKey }) => apiKey),
+    ...headerValues,
+  ]);
 }
 
 /** The key and headers a saved connection holds, which a request that leaves them out reuses. */
@@ -505,14 +510,31 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
           }
         }
       }
-      plaintext = buildModelConnectPlaintext(input, previousPlaintext, {
-        omitVisionModelIds,
-        allowPrivateEndpoint: mayUsePrivateEndpoint(deps),
-      });
+      const options = { omitVisionModelIds, allowPrivateEndpoint: mayUsePrivateEndpoint(deps) };
+      plaintext = buildModelConnectPlaintext(input, previousPlaintext, options);
       if (input.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
         const saved = parseModelSecret(plaintext);
         if (saved.kind === "openai_compatible") {
           await verifyOpenAiCompatibleApiKey(saved, deps.modelConnectionFetch, signal);
+          const preset = compatibleEndpointPreset(saved.baseUrl);
+          // Without an answer, the connection keeps what the list said before.
+          const listedModels = await bestEffort(
+            "read the model list's details",
+            probeOpenAiCompatibleModelDetails(
+              saved,
+              preset ? deps.modelConnectionFetch : undefined,
+              signal,
+              { allowPrivate: options.allowPrivateEndpoint, catalogProbe: preset !== undefined },
+            ).catch((error) => {
+              if (error instanceof Error && error.name === "AbortError") throw error;
+              throw new Error(modelConnectionErrorMessage(error, "Could not list models", saved));
+            }),
+          );
+          if (listedModels)
+            plaintext = buildModelConnectPlaintext(input, previousPlaintext, {
+              ...options,
+              listedModels,
+            });
         }
       }
       const saved = parseModelSecret(plaintext);

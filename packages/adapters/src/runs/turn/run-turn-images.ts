@@ -3,10 +3,11 @@ import type { MessageBlock } from "@rakazo/contracts";
 import {
   ATTACHMENT_MAX_BYTES,
   isAttachmentImageMimeType,
+  isModelImageBlock,
   storedImageMimeType,
 } from "@rakazo/contracts";
-import { blocksToAgentHistoryText } from "@rakazo/core";
-import { detectImageMimeType } from "../../media/image-mime-type.js";
+import { blocksToAgentHistoryText, textWithoutQuoteComments } from "@rakazo/core";
+import { MODEL_IMAGE_MAX_RAW_BYTES, prepareImageForModel } from "../../media/tool-result-image.js";
 import { listCurrentTurnFiles } from "../../storage/thread-artifacts.js";
 import { currentTurnFilesInstruction } from "../../storage/thread-artifacts.prompt.js";
 import { loadReplyContext } from "../assembly/reply-context.js";
@@ -31,7 +32,7 @@ export async function settleSteeringAttachmentLoads<TImage, TFile>(
     if (loadedImages.status === "rejected") throw loadedImages.reason;
     if (loadedFiles.status === "rejected") throw loadedFiles.reason;
   }
-  const expectedImageCount = blocks?.filter((block) => block.kind === "image").length ?? 0;
+  const expectedImageCount = blocks?.filter(isModelImageBlock).length ?? 0;
   const loadedImageCount =
     loadedImages.status === "fulfilled" ? (loadedImages.value?.length ?? 0) : 0;
   const unavailable =
@@ -59,9 +60,7 @@ export async function loadCurrentTurnImages(
   },
 ) {
   if (!deps.artifacts || !blocks?.length) return undefined;
-  const imageBlocks = blocks.filter(
-    (block): block is Extract<MessageBlock, { kind: "image" }> => block.kind === "image",
-  );
+  const imageBlocks = blocks.filter(isModelImageBlock);
   if (!imageBlocks.length) return undefined;
 
   const rows = await deps.prisma.artifact.findMany({
@@ -78,10 +77,12 @@ export async function loadCurrentTurnImages(
     if (!row || !isAttachmentImageMimeType(block.mimeType)) continue;
     try {
       const bytes = await deps.artifacts.get(row.storageKey, context);
+      const prepared = await prepareImageForModel(bytes, block.mimeType);
+      if (!prepared) continue;
       images.push({
         name: block.name,
-        mimeType: detectImageMimeType(bytes) ?? block.mimeType,
-        data: bytes,
+        mimeType: prepared.mimeType,
+        data: prepared.data,
       });
     } catch (error) {
       if (context.signal.aborted) throw error;
@@ -126,9 +127,7 @@ async function loadTurnImagesWithinBudget(
   /** Image blocks in attachment order. `unavailable` means the bytes could not be read. */
   outcomes: Array<{ name: string; unavailable: boolean }>;
 }> {
-  const imageBlocks = blocks.filter(
-    (block): block is Extract<MessageBlock, { kind: "image" }> => block.kind === "image",
-  );
+  const imageBlocks = blocks.filter(isModelImageBlock);
   const empty = {
     images: [] as NonNullable<AgentRunRequest["currentTurnImages"]>,
     bytes: 0,
@@ -168,7 +167,11 @@ async function loadTurnImagesWithinBudget(
       break;
     }
     const declared = declaredArtifactBytes(row.size);
-    if (declared !== undefined && declared > roomBytes) {
+    if (
+      declared !== undefined &&
+      declared > roomBytes &&
+      (declared <= MODEL_IMAGE_MAX_RAW_BYTES || declared > ATTACHMENT_MAX_BYTES)
+    ) {
       skippedForBudget = true;
       continue;
     }
@@ -180,16 +183,21 @@ async function loadTurnImagesWithinBudget(
       unavailable.add(index);
       continue;
     }
-    if (bytes.byteLength > roomBytes) {
+    const prepared = await prepareImageForModel(bytes, block.mimeType);
+    if (!prepared) {
+      unavailable.add(index);
+      continue;
+    }
+    if (prepared.data.byteLength > roomBytes) {
       skippedForBudget = true;
       continue;
     }
     newestFirst.push({
       name: block.name,
-      mimeType: detectImageMimeType(bytes) ?? block.mimeType,
-      data: bytes,
+      mimeType: prepared.mimeType,
+      data: prepared.data,
     });
-    usedBytes += bytes.byteLength;
+    usedBytes += prepared.data.byteLength;
     usedCount += 1;
   }
 
@@ -312,7 +320,7 @@ export async function withRecentTurnImages(
     const entry = history[index];
     if (!entry?.id || entry.role !== "user" || entry.id === options.skipMessageId) continue;
     const blocks = blocksByMessageId.get(entry.id);
-    if (!blocks?.some((block) => block.kind === "image")) continue;
+    if (!blocks?.some(isModelImageBlock)) continue;
     turns += 1;
     if (remainingImages <= 0 || remainingBytes <= 0) break;
     const loaded = await loadTurnImagesWithinBudget(deps, blocks, context, {
@@ -361,27 +369,41 @@ export async function claimRunSteering(
   seenIds: string[],
   context: Parameters<typeof loadCurrentTurnImages>[2],
   pendingTurnFiles: MessageBlock[][],
-  currentTurn: { messageId?: string; hasImages: boolean },
+  currentTurn: {
+    messageId?: string;
+    hasImages: boolean;
+    computerAvailable?: boolean;
+    resumeAnswerReplyContexts?: ReadonlyMap<string, string>;
+  },
 ): Promise<AgentSteeringMessage[]> {
   const steering = await deps.events.claimSteering({ ...lease, seenIds });
   return Promise.all(
     steering.map(async (item) => {
       const { images, files, unavailableInstruction } = await settleSteeringAttachmentLoads(
         loadCurrentTurnImages(deps, item.blocks, context),
-        deps.artifacts ? listCurrentTurnFiles(deps, item.blocks, context) : Promise.resolve([]),
+        deps.artifacts && currentTurn.computerAvailable !== false
+          ? listCurrentTurnFiles(deps, item.blocks, context)
+          : Promise.resolve([]),
         item.blocks,
         context.signal,
       );
       if (files.length) pendingTurnFiles.push(item.blocks);
       const filesInstruction = currentTurnFilesInstruction(files);
+      const answerReplyContext = currentTurn.resumeAnswerReplyContexts?.get(item.messageId);
+      const reply =
+        answerReplyContext === undefined
+          ? await loadReplyContext(deps.prisma, lease.threadId, item.messageId)
+          : undefined;
       return {
         id: item.id,
         messageId: item.messageId,
         origin: item.origin,
         historyText: item.text,
         text: [
-          await loadReplyContext(deps.prisma, lease.threadId, item.messageId),
-          item.text,
+          answerReplyContext ?? reply?.note,
+          answerReplyContext === undefined
+            ? textWithoutQuoteComments(item.text, reply?.quotes)
+            : undefined,
           filesInstruction,
           unavailableInstruction,
         ]
@@ -395,7 +417,7 @@ export async function claimRunSteering(
           images?.length &&
             files.length &&
             !item.blocks.some(
-              (block) => block.kind === "image" && block.imageHandling === "confirm",
+              (block) => isModelImageBlock(block) && block.imageHandling === "confirm",
             ),
         ),
       };
@@ -439,7 +461,12 @@ export async function withLatestStepScreenshot(
     const mimeType = row && storedImageMimeType(row.mimeType);
     if (!row || !mimeType) return history;
     const declared = declaredArtifactBytes(row.size);
-    if (declared !== undefined && declared > maxBytes) return history;
+    if (
+      declared !== undefined &&
+      declared > maxBytes &&
+      (declared <= MODEL_IMAGE_MAX_RAW_BYTES || declared > ATTACHMENT_MAX_BYTES)
+    )
+      return history;
     let data: Uint8Array;
     try {
       data = await deps.artifacts.get(row.storageKey, context);
@@ -447,8 +474,9 @@ export async function withLatestStepScreenshot(
       if (context.signal.aborted) throw error;
       return history;
     }
-    if (data.byteLength > maxBytes) return history;
-    const image = { name: "screenshot", mimeType, data };
+    const prepared = await prepareImageForModel(data, mimeType);
+    if (!prepared || prepared.data.byteLength > maxBytes) return history;
+    const image = { name: "screenshot", mimeType: prepared.mimeType, data: prepared.data };
     return history.map((item, at) => (at === index ? { ...item, images: [image] } : item));
   }
   return history;

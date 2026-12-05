@@ -1,7 +1,7 @@
 import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
-import type { BillingStatus, ComputerSize } from "@rakazo/contracts";
-import { COMPUTER_SIZE_SPECS, SANDBOX_SIZE_HOURLY_COST_MICROS } from "@rakazo/contracts";
+import type { BillingStatus, ComputerMode, ComputerSize } from "@rakazo/contracts";
+import { COMPUTER_SIZE_SPECS, computerSizeUsageRate } from "@rakazo/contracts";
 
 export function tierComputerDescription(offer: NonNullable<BillingStatus["byokTiers"]>[number]) {
   const { vcpus, memoryGb } = COMPUTER_SIZE_SPECS[offer.computerSize];
@@ -21,7 +21,7 @@ export function tierComputerSummary(offer: NonNullable<BillingStatus["byokTiers"
 
 /** The size's name with how many times faster than Standard it uses computer hours. */
 export function computerSizeLabel(size: ComputerSize): string {
-  const rate = SANDBOX_SIZE_HOURLY_COST_MICROS[size] / SANDBOX_SIZE_HOURLY_COST_MICROS.standard;
+  const rate = computerSizeUsageRate(size);
   switch (size) {
     case "standard":
       return t`Standard`;
@@ -37,6 +37,11 @@ export function computerName(computer: { scope: "team" | "dedicated"; botName: s
   return computer.scope === "team"
     ? i18n._({ id: "ZrvL3B", message: "Team Computer" })
     : (computer.botName ?? i18n._({ id: "vNFOXs", message: "Private Computer" }));
+}
+
+/** The computer a bot works on: its own, or the Space's Team Computer. */
+export function computerLabel(mode: ComputerMode | undefined, name: string) {
+  return mode === "dedicated" ? t`${name}’s computer` : t`Team Computer`;
 }
 
 type UsageRead = {

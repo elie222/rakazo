@@ -3,6 +3,7 @@
 import { i18n } from "@lingui/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
+import { toast } from "@rakazo/ui-web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -18,9 +19,15 @@ const models = vi.hoisted(() => ({
   role: vi.fn(),
   forRole: vi.fn(),
   setRole: vi.fn(),
+  media: vi.fn(),
+  setMedia: vi.fn(),
   credentials: vi.fn(),
+  organizationConnections: {
+    available: vi.fn(async () => ({ connections: [], canManage: false, selectedId: null })),
+  },
   connect: vi.fn(),
   disconnect: vi.fn(),
+  disconnectPreview: vi.fn(),
   rename: vi.fn(),
   saveModelSettings: vi.fn(),
   setDefault: vi.fn(),
@@ -40,6 +47,7 @@ vi.mock("../../lib/query/rpc", () => {
     autoReview,
     bots: { list: vi.fn(async () => []), update: vi.fn() },
     me: vi.fn(),
+    spaceSettings: { overrides: vi.fn(async () => []) },
   };
   return {
     selectedSpaceId: () => "space-1",
@@ -70,6 +78,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
   const Pass = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     ...actual,
+    toast: Object.assign(actual.toast, { error: vi.fn() }),
     AlertDialog: ({ open, children }: { open?: boolean; children?: ReactNode }) =>
       open ? <div>{children}</div> : null,
     AlertDialogAction: ({
@@ -228,6 +237,16 @@ async function click(element: Element | null | undefined) {
   });
 }
 
+/** Opens the disconnect question and answers it once its preview has been read. */
+async function confirmDisconnect(container: HTMLElement) {
+  await click(buttons(container, "Disconnect")[0]);
+  const answer = () => buttons(container, "Disconnect").at(-1) as HTMLButtonElement;
+  await act(async () => {
+    await vi.waitFor(() => expect(answer().disabled).toBe(false));
+  });
+  await click(answer());
+}
+
 function section(role: "main" | "approval" | "computer") {
   const found = document.querySelector(`[data-testid="model-role-${role}"]`);
   if (!found) throw new Error(`Missing ${role} model list`);
@@ -342,6 +361,8 @@ beforeEach(() => {
   vi.mocked(rpc.me).mockResolvedValue(account("deepseek", "deepseek-chat"));
   models.list.mockResolvedValue([deepseekEntry]);
   models.credentials.mockResolvedValue([]);
+  const noMedia = { options: [], selected: null };
+  models.media.mockResolvedValue({ image: noMedia, video: noMedia });
   autoReview.get.mockResolvedValue({
     mode: "ask",
     enabled: false,
@@ -350,6 +371,12 @@ beforeEach(() => {
   });
   models.connect.mockResolvedValue({});
   models.disconnect.mockResolvedValue(undefined);
+  models.disconnectPreview.mockResolvedValue({
+    mainModel: false,
+    otherChoice: false,
+    usedBy: [],
+    usedByTotal: 0,
+  });
   models.forRole.mockImplementation(() => models.list());
   models.setRole.mockImplementation(
     async ({ role: _role, expectedUserId: _user, ...patch }: Record<string, unknown>) => ({
@@ -438,9 +465,7 @@ it("shows a stored BYOK key when provider settings reopen", async () => {
     expect(keyField(view.container).placeholder).toBe(STORED_PLACEHOLDER);
 
     models.credentials.mockResolvedValue([]);
-    await click(buttons(view.container, "Disconnect")[0]);
-    const confirm = buttons(view.container, "Disconnect");
-    await click(confirm[confirm.length - 1]);
+    await confirmDisconnect(view.container);
     expect(models.disconnect).toHaveBeenCalledWith({
       provider: "deepseek",
       credentialId: "cred-deepseek",
@@ -534,9 +559,8 @@ it("resets a customized model to its defaults", async () => {
         ),
       );
     await reset();
-    expect(view.container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith("offline");
     await reset();
-    expect(view.container.querySelector('[role="alert"]')).toBeNull();
     expect(models.saveModelSettings).toHaveBeenCalledWith({
       credentialId: "cred-deepseek",
       modelId: "deepseek-chat",
@@ -1810,9 +1834,7 @@ it("replaces one connection's key and disconnects only that connection", async (
       }),
     );
 
-    await click(buttons(view.container, "Disconnect")[0]);
-    const confirm = buttons(view.container, "Disconnect");
-    await click(confirm[confirm.length - 1]);
+    await confirmDisconnect(view.container);
     expect(models.disconnect).toHaveBeenCalledWith({
       provider: "deepseek",
       credentialId: "cred-deepseek-work",
@@ -1914,7 +1936,7 @@ it("says why a rename failed and offers Save again", async () => {
       input.form?.requestSubmit();
     });
     await vi.waitFor(() =>
-      expect(input.form?.textContent).toContain("Could not rename connection"),
+      expect(vi.mocked(toast.error)).toHaveBeenCalledWith("Could not rename connection"),
     );
     const save = input.form?.querySelector<HTMLButtonElement>('button[type="submit"]');
     expect(save?.disabled).toBe(false);
@@ -1944,9 +1966,7 @@ it("shows what a disconnect left, not a read sent before it", async () => {
   try {
     expect(providerNames()).toContain("DeepSeek (Work)");
     await openProvider("DeepSeek (Work)");
-    await click(buttons(view.container, "Disconnect")[0]);
-    const confirm = buttons(view.container, "Disconnect");
-    await click(confirm[confirm.length - 1]);
+    await confirmDisconnect(view.container);
     await act(async () => releaseStale());
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
     expect(providerNames()).not.toContain("DeepSeek (Work)");
@@ -2034,6 +2054,49 @@ it("counts a sign-in as replaced when another connection opens over it", async (
     expect(models.beginOAuth).toHaveBeenCalledOnce();
     await manage();
     expect(models.cancelOAuth).toHaveBeenCalledWith({ loginId: "login-1", reason: "replaced" });
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("shows localized errorText guidance instead of raw error.message when saving a media model fails", async () => {
+  models.credentials.mockResolvedValue([deepseekCredential]);
+  models.media.mockResolvedValue({
+    image: {
+      options: [
+        {
+          provider: "deepseek",
+          connectionLabel: "DeepSeek",
+          credentialId: deepseekCredential.id,
+          modelId: "image-1",
+          label: "Image One",
+        },
+        {
+          provider: "deepseek",
+          connectionLabel: "DeepSeek",
+          credentialId: deepseekCredential.id,
+          modelId: "image-2",
+          label: "Image Two",
+        },
+      ],
+      selected: { credentialId: deepseekCredential.id, modelId: "image-1" },
+    },
+    video: { options: [], selected: null },
+  });
+  models.setMedia.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+
+  const view = await renderSettings();
+  try {
+    const imageSection = await vi.waitFor(() => {
+      const section = view.container.querySelector('[data-testid="model-role-image"]');
+      expect(section).not.toBeNull();
+      return section!;
+    });
+    await click(imageSection.querySelector('button[aria-label="Change Image model"]'));
+    await choose("Image Two");
+    await act(flush);
+
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith("Could not reach the server");
   } finally {
     await view.unmount();
   }

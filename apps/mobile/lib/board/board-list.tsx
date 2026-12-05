@@ -2,7 +2,7 @@ import type { MenuComponentRef } from "@expo/ui/community/menu";
 import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import type { Ticket, TicketStatus } from "@rakazo/contracts";
-import { TICKET_STATUSES } from "@rakazo/contracts";
+import { TICKET_STATUSES, TicketStatusSchema } from "@rakazo/contracts";
 import { useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
@@ -29,12 +29,23 @@ export type BoardListProps = {
   error: string;
   /** Counts failed loads, so a repeat of the same error is announced again. */
   refreshFailures: number;
+  /** A move is saving: no other is offered until it ends. */
+  moving?: boolean;
   onMove: (ticket: Ticket, status: TicketStatus) => void;
+  onArchive: (ticket: Ticket) => void;
   onRefresh: () => Promise<void>;
 };
 
 /** Settings-style groups, one per column; iOS renders the same groups as a SwiftUI list. */
-export function BoardList({ sections, error, refreshFailures, onMove, onRefresh }: BoardListProps) {
+export function BoardList({
+  sections,
+  error,
+  refreshFailures,
+  moving = false,
+  onMove,
+  onArchive,
+  onRefresh,
+}: BoardListProps) {
   const styles = useThemedStyles(createStyles);
   const stacked = useStackedSettings();
   const sideInsets = useSideInsets();
@@ -71,7 +82,9 @@ export function BoardList({ sections, error, refreshFailures, onMove, onRefresh 
               key={ticket.id}
               ticket={ticket}
               colorScheme={colorScheme}
+              moving={moving}
               onMove={onMove}
+              onArchive={onArchive}
             />
           ))}
         </SettingsGroup>
@@ -83,22 +96,42 @@ export function BoardList({ sections, error, refreshFailures, onMove, onRefresh 
 function TicketMoveRow({
   ticket,
   colorScheme,
+  moving,
   onMove,
-}: Pick<BoardListProps, "onMove"> & { ticket: Ticket; colorScheme: ResolvedAppearance }) {
+  onArchive,
+}: Pick<BoardListProps, "onMove" | "onArchive"> & {
+  ticket: Ticket;
+  colorScheme: ResolvedAppearance;
+  moving: boolean;
+}) {
   const { t } = useLingui();
   const menu = useRef<MenuComponentRef>(null);
   // Android's menu host handles pointer input but is not itself accessible.
   const openMenu = Platform.OS === "android" ? () => menu.current?.show() : undefined;
+  const statuses = ticket.archivedAt
+    ? []
+    : TICKET_STATUSES.filter((status) => status !== ticket.status);
+  const archive =
+    ticket.archivedAt !== undefined
+      ? [{ id: "archive", title: ticket.archivedAt ? t`Restore ticket` : t`Archive ticket` }]
+      : [];
+  if (moving) return <SettingsRow title={ticket.title} detail={ticket.ref} disabled dimmed />;
   return (
     <MenuView
       ref={menu}
-      actions={TICKET_STATUSES.filter((status) => status !== ticket.status).map((status) => ({
-        id: status,
-        title: ticketStatusLabel(status),
-      }))}
+      actions={[
+        ...statuses.map((status) => ({ id: status, title: ticketStatusLabel(status) })),
+        ...archive,
+      ]}
       colorScheme={colorScheme}
-      onPressAction={(event) => onMove(ticket, event.nativeEvent.event as TicketStatus)}
-      title={t`Move to`}
+      onPressAction={({ nativeEvent }) => {
+        if (nativeEvent.event === "archive") onArchive(ticket);
+        else {
+          const status = TicketStatusSchema.safeParse(nativeEvent.event);
+          if (status.success) onMove(ticket, status.data);
+        }
+      }}
+      title={t`Ticket actions`}
     >
       <SettingsRow
         accessibilityRole="button"

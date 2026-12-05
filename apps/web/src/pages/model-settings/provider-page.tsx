@@ -1,10 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useListSearch } from "@rakazo/chat-ui/hooks";
 import type { ConnectionModel } from "@rakazo/core";
 import { ListSearchInput, SectionHeading } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
-import { useListSearch } from "../../lib/use-list-search";
-import { SettingsListRow } from "./providers-section";
+import { SettingsGroup, SettingsListRow } from "../../components/settings/SettingsRows";
 
 type ProviderModel = ConnectionModel;
 
@@ -44,7 +44,7 @@ export function ProviderPage({
       {connection}
       {models.length ? (
         <section className="mt-8" data-testid="model-provider-models">
-          <SectionHeading className="mb-2.5">
+          <SectionHeading variant="heading" className="mb-2.5">
             <Trans>Models</Trans>
           </SectionHeading>
           {showSearch ? (
@@ -57,7 +57,7 @@ export function ProviderPage({
               />
             </div>
           ) : null}
-          <ul className="divide-y divide-border rounded-xl border border-border">
+          <SettingsGroup as="ul">
             {matching.map((model) => (
               <li key={model.id}>
                 <SettingsListRow
@@ -72,7 +72,7 @@ export function ProviderPage({
                 <Trans>No matching models</Trans>
               </li>
             )}
-          </ul>
+          </SettingsGroup>
         </section>
       ) : null}
       {footer}

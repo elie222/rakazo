@@ -20,7 +20,9 @@ import {
   recordAuditEvent,
   runAsTenant,
 } from "@rakazo/db";
+import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { mountBotAvatarFiles, rosterAvatarFile } from "../bots/bot-avatar-file.js";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
@@ -154,6 +156,47 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     await system.user.deleteMany({ where: { id: { in: users } } });
     await prisma.$disconnect();
     await db.pool.end();
+  });
+
+  it("serves a cached bot avatar only while the requester still belongs to its Space", async () => {
+    const owner = await person("avatar-owner");
+    const spaceId = await sharedSpace(owner, "Avatar Space");
+    const color = "data:image/png;base64,iVBORw0KGgo=";
+    const bot = await system.bot.create({
+      data: { userId: owner.id, spaceId, name: "Portrait", color },
+    });
+    const url = rosterAvatarFile(spaceId, bot.id, color);
+    const app = new Hono();
+    mountBotAvatarFiles(app, prisma, async () => owner.id);
+    const image = await app.request(url);
+    expect(image.status).toBe(200);
+    expect(image.headers.get("content-type")).toBe("image/png");
+    expect(image.headers.get("cache-control")).toBe("private, no-cache");
+    expect(Buffer.from(await image.arrayBuffer()).toString("base64")).toBe("iVBORw0KGgo=");
+
+    const cached = { headers: { "if-none-match": `"other", W/${image.headers.get("etag")}` } };
+    expect((await app.request(url, cached)).status).toBe(304);
+    await system.spaceMember.deleteMany({ where: { spaceId, userId: owner.id } });
+    expect((await app.request(url, cached)).status).toBe(404);
+  });
+
+  it("refuses to revalidate a cached bot avatar in a paused Space", async () => {
+    const owner = await person("paused-avatar-owner");
+    const spaceId = await sharedSpace(owner, "Paused Avatar Space");
+    const color = "data:image/png;base64,iVBORw0KGgo=";
+    const bot = await system.bot.create({
+      data: { userId: owner.id, spaceId, name: "Portrait", color },
+    });
+    const url = rosterAvatarFile(spaceId, bot.id, color);
+    const app = new Hono();
+    mountBotAvatarFiles(app, prisma, async () => owner.id);
+    const image = await app.request(url);
+    expect(image.status).toBe(200);
+
+    await system.space.update({ where: { id: spaceId }, data: { pausedAt: new Date() } });
+    const response = await app.request(url, { headers: { "if-none-match": "*" } });
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
   it("joins a shared space through a single-use link", async () => {
@@ -361,6 +404,7 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
         userId: invitee.id,
         name: "Groceries",
         prompt: "List groceries",
+        computerPromptHash: "invitee-approved",
         crons: ["0 9 * * 1"],
         watchState: { fingerprint: "invitee-account" },
         accountFailures: 3,
@@ -452,6 +496,8 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
       system.routine.findUniqueOrThrow({ where: { id: routine.id } }),
     ).resolves.toMatchObject({
       userId: owner.id,
+      // The member approved it for their own computer, not the owner's.
+      computerPromptHash: null,
       active: false,
       nextRunAt: null,
       watchState: null,

@@ -1,20 +1,22 @@
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
 import { BillingEmulator } from "@rakazo/adapters";
-import type { Actor, AnalyticsEvent } from "@rakazo/contracts";
+import type { Actor, AnalyticsEvent, AnalyticsPersonProperties } from "@rakazo/contracts";
 import { BYOK_TIERS } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, billingAccountForOrganization, createDb } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createExperiments } from "../telemetry/experiments.js";
 import { createBillingService, TRIAL_DAYS } from "./billing.js";
 
-const experiments = createExperiments("plan-layout");
 const dbTests = process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
 dbTests("plan choice funnel", () => {
   const stamp = `${process.pid}-${Date.now()}`;
-  const userId = `funnel-owner-${stamp}`,
-    organizationId = `funnel-org-${stamp}`,
-    spaceId = `funnel-space-${stamp}`;
+  const owner = (name: string) => ({
+    userId: `${name}-owner-${stamp}`,
+    organizationId: `${name}-org-${stamp}`,
+    spaceId: `${name}-space-${stamp}`,
+  });
+  const { userId, organizationId, spaceId } = owner("funnel");
+  const failing = owner("failing");
   const actor: Actor = {
     userId,
     spaceId,
@@ -24,12 +26,15 @@ dbTests("plan choice funnel", () => {
   const provider = new BillingEmulator({ modelCredits: true, namespace: `funnel-${stamp}` });
   const events: AnalyticsEvent[] = [];
   const identities: Array<string | undefined> = [];
+  const people: Array<[string, AnalyticsPersonProperties]> = [];
+  let expectedUser = userId;
   const analytics: ProductAnalytics = {
     capture: (captured, event, identity) => {
-      expect(captured).toBe(userId);
+      expect(captured).toBe(expectedUser);
       events.push(event);
       identities.push(identity?.id);
     },
+    setPersonProperties: (captured, properties) => people.push([captured, properties]),
     flush: async () => {},
   };
   let prisma: PrismaClient,
@@ -39,37 +44,55 @@ dbTests("plan choice funnel", () => {
     db = createDb(process.env.DATABASE_URL!);
     prisma = asSystem(db.prisma);
     const createdAt = new Date();
-    await prisma.user.create({
-      data: { id: userId, name: "Demo owner", email: actor.email, emailVerified: false },
-    });
-    await prisma.organization.create({
-      data: { id: organizationId, name: "Funnel fixture", slug: organizationId, createdAt },
-    });
-    await prisma.space.create({
-      data: { id: spaceId, organizationId, name: "Personal", isDefault: true },
-    });
-    await prisma.member.create({
-      data: { id: `member-${stamp}`, organizationId, userId, role: "owner", createdAt },
-    });
+    for (const fixture of [{ userId, organizationId, spaceId }, failing]) {
+      await prisma.user.create({
+        data: {
+          id: fixture.userId,
+          name: "Demo owner",
+          email: `${fixture.userId}@rakazo.test`,
+          emailVerified: false,
+        },
+      });
+      await prisma.organization.create({
+        data: {
+          id: fixture.organizationId,
+          name: "Funnel fixture",
+          slug: fixture.organizationId,
+          createdAt,
+        },
+      });
+      await prisma.space.create({
+        data: {
+          id: fixture.spaceId,
+          organizationId: fixture.organizationId,
+          name: "Personal",
+          isDefault: true,
+        },
+      });
+      await prisma.member.create({
+        data: {
+          id: `member-${fixture.userId}`,
+          organizationId: fixture.organizationId,
+          userId: fixture.userId,
+          role: "owner",
+          createdAt,
+        },
+      });
+    }
     service = createBillingService({
       prisma,
       provider,
-      experiments,
       webOrigin: "https://example.test",
       analytics,
     });
   });
   afterAll(async () => {
-    await prisma.organization.delete({ where: { id: organizationId } });
-    await prisma.user.delete({ where: { id: userId } });
+    for (const fixture of [{ userId, organizationId }, failing]) {
+      await prisma.organization.delete({ where: { id: fixture.organizationId } });
+      await prisma.user.delete({ where: { id: fixture.userId } });
+    }
     await db.prisma.$disconnect();
     await db.pool.end();
-  });
-
-  it("lays out the plan choice the same way on every read", async () => {
-    const first = await service.status(actor);
-    expect(first.planLayout).toBe(experiments.variant("plan-layout", organizationId));
-    await expect(service.status(actor)).resolves.toMatchObject({ planLayout: first.planLayout });
   });
 
   it("reports the chosen tier from checkout through the end of its trial, once each", async () => {
@@ -103,13 +126,28 @@ dbTests("plan choice funnel", () => {
     expect(events).toEqual([
       { name: "checkout_opened", plan: "credits", interval: "month", amountCents: 3000 },
       { name: "checkout_opened", ...terms },
-      { name: "subscription_started", ...terms, trial: true },
-      { name: "trial_ended", ...terms, converted: true },
+      { name: "subscription_started", ...terms, billingCustomerId: customer, trial: true },
+      { name: "subscription_first_paid", ...terms, billingCustomerId: customer },
+      {
+        name: "trial_ended",
+        ...terms,
+        billingCustomerId: customer,
+        converted: true,
+        outcome: "paid",
+      },
     ]);
     // The analytics provider deduplicates lifecycle events that concurrent syncs both report.
-    expect(identities).toEqual([undefined, undefined, subscriptionId, subscriptionId]);
-    // A returning subscriber is not part of the layout comparison.
-    expect((await service.status(actor)).planLayout).toBeUndefined();
+    expect(identities).toEqual([
+      undefined,
+      undefined,
+      subscriptionId,
+      organizationId,
+      subscriptionId,
+    ]);
+    expect(people).toEqual([
+      [userId, { billingCustomerId: customer }],
+      [userId, { billingCustomerId: customer }],
+    ]);
   });
 
   it("reports credits as connected when the purchase that funds them lands, once", async () => {
@@ -128,6 +166,47 @@ dbTests("plan choice funnel", () => {
     await service.sync(customer);
     expect(events.slice(before).filter((event) => event.name === "model_connected")).toEqual([
       { name: "model_connected", method: "credits", attempt: 2 },
+    ]);
+  });
+
+  it("ends a trial once when its first charge fails, and reports the later payment as a recovery", async () => {
+    expectedUser = failing.userId;
+    const before = events.length;
+    await service.selectFunding(
+      { ...actor, userId: failing.userId, spaceId: failing.spaceId },
+      "byok",
+      undefined,
+      "month",
+      "standard",
+    );
+    const customer = (await billingAccountForOrganization(prisma, failing.organizationId))!
+      .customerId;
+    provider.completeByokCheckout(customer);
+    await service.sync(customer);
+    provider.setStatus(customer, "past_due");
+    await service.sync(customer);
+    await service.sync(customer);
+    // The snapshot confirms payment, but its earlier paid invoices are temporarily unavailable.
+    Object.assign(provider, {
+      firstPaymentAt: async () => {
+        throw new Error("Invoice history unavailable");
+      },
+    });
+    provider.pay(customer);
+    await service.sync(customer);
+    await service.sync(customer);
+    const terms = {
+      plan: "own_key",
+      tier: "standard",
+      interval: "month",
+      amountCents: BYOK_TIERS.standard.monthlyPriceCents,
+      billingCustomerId: customer,
+    };
+    expect(events.slice(before).filter((event) => event.name !== "checkout_opened")).toEqual([
+      { name: "subscription_started", ...terms, trial: true },
+      { name: "trial_ended", ...terms, converted: false, outcome: "payment_failed" },
+      { name: "subscription_first_paid", ...terms, paymentDateEstimated: true },
+      { name: "payment_recovered", ...terms },
     ]);
   });
 });

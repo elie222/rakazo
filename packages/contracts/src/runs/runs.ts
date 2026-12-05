@@ -115,6 +115,12 @@ export const RoutineHistorySchema = z.object({
 });
 export type RoutineHistory = z.infer<typeof RoutineHistorySchema>;
 
+export const RunActivityChatFilterSchema = z.object({
+  bots: z.array(Id),
+  groups: z.array(Id),
+});
+export type RunActivityChatFilter = z.infer<typeof RunActivityChatFilterSchema>;
+
 export const RunActivityRowSchema = z.object({
   runId: Id,
   botId: Id,
@@ -158,6 +164,8 @@ export const RunSchema = z.object({
   modelProvider: z.string().nullable(),
   modelId: z.string().nullable(),
   error: z.string().nullable(),
+  /** The worker confirmed that this failure can start a fresh reply. */
+  retryable: z.boolean().optional(),
   startedAt: z.string().nullable(),
   completedAt: z.string().nullable(),
   createdAt: z.string(),

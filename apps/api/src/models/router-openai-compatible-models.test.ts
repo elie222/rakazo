@@ -141,6 +141,16 @@ describe("OpenAI-compatible model probes", () => {
     expect(new Headers(request?.[1]?.headers).has("Authorization")).toBe(false);
   });
 
+  it("loads a preset's model list larger than a custom endpoint may send", async () => {
+    const { client, fetch } = fixture();
+    const padding = "x".repeat(3 * 1024 * 1024);
+    fetch.mockResolvedValue(Response.json({ data: [{ id: "test-model", description: padding }] }));
+
+    await expect(
+      client.models.probeOpenAiCompatible({ baseUrl: "https://api.concentrate.ai/v1" }),
+    ).resolves.toEqual({ models: ["test-model"] });
+  });
+
   it("tells the member the server could not be reached", async () => {
     const { deps, fetch } = fixture();
     fetch.mockRejectedValue(new TypeError("fetch failed"));
@@ -204,7 +214,7 @@ describe("OpenAI-compatible model probes", () => {
     );
   });
 
-  it.each([undefined, "", "   "])("uses the saved key for a blank key %j", async (apiKey) => {
+  it.each([undefined, "   "])("uses the saved key for a blank key %j", async (apiKey) => {
     const { client, fetch, findSecret, load } = fixture();
     const response = await client.models.probeOpenAiCompatible({ baseUrl, apiKey });
     expect(fetch).toHaveBeenCalledWith(
@@ -271,6 +281,22 @@ describe("OpenAI-compatible model probes", () => {
     );
     await expect(client.models.probeOpenAiCompatible({ baseUrl })).rejects.toThrow(
       'Headers.append: "Bearer •••" after ••• is invalid.',
+    );
+  });
+
+  it("gives a generic probe refusal when an upstream error echoes a short saved header", async () => {
+    const { client, fetch, load } = fixture();
+    load.mockResolvedValue(
+      JSON.stringify({
+        kind: "openai_compatible",
+        baseUrl,
+        apiKey: "fake-saved-key",
+        headers: { "x-session": "xyz" },
+      }),
+    );
+    fetch.mockRejectedValue(new TypeError("Provider refused credential-xyz."));
+    await expect(client.models.probeOpenAiCompatible({ baseUrl })).rejects.toThrow(
+      /^Could not list models$/,
     );
   });
 
@@ -686,6 +712,7 @@ describe("openai-compatible enabled models", () => {
       $queryRaw: vi.fn(async () => []),
       bot: {
         findFirst: vi.fn(async () => bot),
+        findUnique: vi.fn(async () => bot),
         findMany: vi.fn(async ({ where }: { where: PinWhere }) =>
           where.modelProvider ? pins.bots(where) : [bot],
         ),

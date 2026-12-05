@@ -1,6 +1,7 @@
 import { Button, Menu, Section, Text, VStack } from "@expo/ui/swift-ui";
 import {
   contentShape,
+  disabled,
   font,
   foregroundStyle,
   frame,
@@ -20,7 +21,15 @@ import { boardRefreshFailure, ticketStatusLabel } from "./board";
 import type { BoardListProps } from "./board-list";
 
 /** A SwiftUI inset list: a section per column, and a pull-down menu on each ticket to move it. */
-export function BoardList({ sections, error, refreshFailures, onMove, onRefresh }: BoardListProps) {
+export function BoardList({
+  sections,
+  error,
+  refreshFailures,
+  moving = false,
+  onMove,
+  onArchive,
+  onRefresh,
+}: BoardListProps) {
   const { t } = useLingui();
   const headerInset = useFloatingHeaderInset();
   const edges = useInsetListEdges();
@@ -62,6 +71,7 @@ export function BoardList({ sections, error, refreshFailures, onMove, onRefresh 
           {section.tickets.map((ticket) => (
             <Menu
               key={ticket.id}
+              modifiers={[disabled(moving)]}
               label={
                 <VStack
                   alignment="leading"
@@ -91,15 +101,23 @@ export function BoardList({ sections, error, refreshFailures, onMove, onRefresh 
                 </VStack>
               }
             >
-              <Section title={t`Move to`}>
-                {TICKET_STATUSES.filter((status) => status !== ticket.status).map((status) => (
-                  <Button
-                    key={status}
-                    label={ticketStatusLabel(status)}
-                    onPress={() => onMove(ticket, status)}
-                  />
-                ))}
-              </Section>
+              {!ticket.archivedAt ? (
+                <Section title={t`Move to`}>
+                  {TICKET_STATUSES.filter((status) => status !== ticket.status).map((status) => (
+                    <Button
+                      key={status}
+                      label={ticketStatusLabel(status)}
+                      onPress={() => onMove(ticket, status)}
+                    />
+                  ))}
+                </Section>
+              ) : null}
+              {ticket.archivedAt !== undefined ? (
+                <Button
+                  label={ticket.archivedAt ? t`Restore ticket` : t`Archive ticket`}
+                  onPress={() => onArchive(ticket)}
+                />
+              ) : null}
             </Menu>
           ))}
         </Section>

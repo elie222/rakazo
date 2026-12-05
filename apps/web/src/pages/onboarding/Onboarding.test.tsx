@@ -3,17 +3,25 @@
 import { deferred } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act } from "react";
+import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import type { NavigateFunction } from "react-router-dom";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 let account = deferred<unknown>();
+const billing = vi.hoisted(() => ({ showPlans: vi.fn() }));
+
+vi.mock("../../components/billing/SubscriptionGate", () => ({ useBilling: () => billing }));
 
 vi.mock("../../lib/query/rpc", () => ({
   selectedSpaceId: () => null,
   rpc: {
     onboarding: { firstBot: vi.fn() },
+    billing: {
+      selectFunding: vi.fn(async () => ({ ok: true })),
+      status: vi.fn(async () => ({ funding: null })),
+    },
     me: vi.fn(() => {
       account = deferred();
       return account.promise;
@@ -47,7 +55,30 @@ vi.mock("@lingui/react/macro", () => {
 import { rpc } from "../../lib/query/rpc";
 import { OnboardingPage } from "./Onboarding";
 
+const roots = new Set<Root>();
+
+function mountRoot(host = document.body.appendChild(document.createElement("div"))) {
+  const root = createRoot(host);
+  roots.add(root);
+  return root;
+}
+
+async function cleanup() {
+  await act(async () => {
+    for (const root of roots) root.unmount();
+    roots.clear();
+    // Session stores defer their cleanup after the last subscriber leaves. Run it
+    // while jsdom still owns window, before restoring real timers and globals.
+    await vi.runOnlyPendingTimersAsync();
+  });
+}
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json(null)),
+  );
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
     "ResizeObserver",
@@ -59,15 +90,20 @@ beforeEach(() => {
   );
   Element.prototype.scrollIntoView = () => {};
 });
-afterEach(() => {
-  document.body.innerHTML = "";
-  vi.unstubAllGlobals();
+afterEach(async () => {
+  try {
+    await cleanup();
+  } finally {
+    document.body.innerHTML = "";
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
 });
 
 it("marks onboarding as usable for the desktop only once a step shows", async () => {
   const host = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(host);
-  // The shell sends a new account to /onboarding, which loads before it picks a step.
+  const root = mountRoot(host);
   await act(async () =>
     root.render(
       <MemoryRouter initialEntries={["/onboarding"]}>
@@ -85,14 +121,13 @@ it("marks onboarding as usable for the desktop only once a step shows", async ()
   );
   expect(host.querySelector("h1")?.textContent).toBe("Connect a model");
   expect(marked()).not.toBeNull();
-  act(() => root.unmount());
 });
 
 it("recovers a failed discovery and searches a long custom endpoint list during onboarding", async () => {
   const probe = vi.mocked(rpc.models.probeOpenAiCompatible);
   probe.mockClear();
   probe.mockRejectedValueOnce(new Error("Temporary discovery failure"));
-  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const root = mountRoot();
   await act(async () =>
     root.render(
       <MemoryRouter initialEntries={["/onboarding"]}>
@@ -145,7 +180,38 @@ it("recovers a failed discovery and searches a long custom endpoint list during 
   ]);
   await act(async () => document.querySelector<HTMLElement>("[cmdk-item]")!.click());
   expect(document.querySelector('[aria-label="Models from server"]')?.textContent).toBe("found-10");
-  await act(async () => root.unmount());
+});
+
+it("offers the plans when Rakazo credits are chosen with no credits on the account", async () => {
+  const assign = vi.fn();
+  vi.stubGlobal("location", { ...window.location, assign });
+  const root = mountRoot();
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/onboarding"]}>
+        <Routes>
+          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: true }),
+  );
+  await act(async () => document.querySelector<HTMLElement>('[aria-label="Provider"]')!.click());
+  await act(async () =>
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((option) => option.textContent === "Rakazo credits")!
+      .click(),
+  );
+  await act(async () =>
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent === "Continue")!
+      .click(),
+  );
+  expect(rpc.billing.selectFunding).toHaveBeenCalledWith({ funding: "credits", surface: "web" });
+  expect(billing.showPlans).toHaveBeenCalledOnce();
+  expect(assign).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -161,7 +227,7 @@ it.each([
     router.pathname = useLocation().pathname;
     return null;
   }
-  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const root = mountRoot();
   await act(async () =>
     root.render(
       <MemoryRouter initialEntries={["/onboarding"]}>
@@ -178,7 +244,6 @@ it.each([
 
   await act(async () => settle());
   expect(router.pathname).toBe("/sign-in");
-  act(() => root.unmount());
 });
 
 it.each([
@@ -187,7 +252,7 @@ it.each([
 ])("%s", async (_name, botId, path) => {
   vi.mocked(rpc.onboarding.firstBot).mockResolvedValue({ botId });
   const host = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(host);
+  const root = mountRoot(host);
   let pathname = "";
   function Location() {
     pathname = useLocation().pathname;
@@ -209,5 +274,66 @@ it.each([
   );
   await vi.waitFor(() => expect(pathname).toBe(path));
   expect(rpc.onboarding.firstBot).toHaveBeenCalledOnce();
-  act(() => root.unmount());
+});
+
+it("keeps the linked pricing plan when onboarding takes a user with access to their first bot", async () => {
+  const firstBot = deferred<{ botId: string }>();
+  vi.mocked(rpc.onboarding.firstBot).mockReturnValueOnce(firstBot.promise);
+  const root = mountRoot();
+  let destination = "";
+  function Location() {
+    const { pathname, search } = useLocation();
+    destination = pathname + search;
+    return null;
+  }
+  const search = "?plans=pro&interval=month";
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={[`/onboarding${search}`]}>
+        <Routes>
+          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+          <Route path="/app/*" element={null} />
+        </Routes>
+        <Location />
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({ needsModel: false, needsSignupSurvey: false, billingEnabled: true }),
+  );
+  expect(destination).toBe(`/onboarding${search}`);
+
+  await act(async () => firstBot.resolve({ botId: "chief-1" }));
+  expect(destination).toBe(`/app/chief-1${search}`);
+});
+
+it("cleans up the account session before the browser globals are torn down", async () => {
+  const removeListener = vi.spyOn(window, "removeEventListener");
+  const root = mountRoot();
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/onboarding"]}>
+        <Routes>
+          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: false }),
+  );
+  expect(document.querySelector('[aria-label="Account"]')).not.toBeNull();
+
+  await cleanup();
+
+  // Model environment teardown without relying on a race with the real clock.
+  const browserWindow = window;
+  vi.stubGlobal("window", undefined);
+  Reflect.deleteProperty(globalThis, "window");
+  try {
+    await vi.runOnlyPendingTimersAsync();
+  } finally {
+    vi.stubGlobal("window", browserWindow);
+  }
+  expect(removeListener).toHaveBeenCalledWith("storage", expect.any(Function));
 });

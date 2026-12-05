@@ -49,10 +49,12 @@ function handlers(overrides: Partial<BackgroundJobHandlers> = {}): BackgroundJob
     "routine.retry": vi.fn(async () => undefined),
     "computer.update": vi.fn(async () => undefined),
     "computer.sleep": vi.fn(async () => undefined),
+    "task.callback": vi.fn(async () => undefined),
     "computer.control-expire": vi.fn(async () => undefined),
     "skill.teaching-expire": vi.fn(async () => undefined),
     "run.forget-secrets": vi.fn(async () => undefined),
     "approval.expire": vi.fn(async () => undefined),
+    "device.invocation-expire": vi.fn(async () => undefined),
     "call.expire": vi.fn(async () => undefined),
     "history.compact": vi.fn(async () => undefined),
     "memory.retain-turn": vi.fn(async () => undefined),
@@ -65,12 +67,15 @@ function handlers(overrides: Partial<BackgroundJobHandlers> = {}): BackgroundJob
     "secret.cleanup": vi.fn(async () => undefined),
     "messaging.credential-cleanup": vi.fn(async () => undefined),
     "connection.cleanup": vi.fn(async () => undefined),
+    "connection.hosted-sign-in-cleanup": vi.fn(async () => undefined),
+    "connection.organization-cleanup": vi.fn(async () => undefined),
     "computer.machine-cleanup": vi.fn(async () => undefined),
     "team_chat.engage": vi.fn(async () => undefined),
     "team_chat.ambient": vi.fn(async () => undefined),
     "cloud_agent.poll": vi.fn(async () => undefined),
     "meeting.calendar-sync": vi.fn(async () => undefined),
     "page.revise": vi.fn(async () => undefined),
+    "page.app-unused": vi.fn(async () => undefined),
     "meeting.work": vi.fn(async () => undefined),
     "purchase.poll": vi.fn(async () => undefined),
     "media.poll": vi.fn(async () => undefined),
@@ -454,7 +459,7 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     const host = new GraphileJobWorkerHost(testPool(), { concurrency: 4, pollInterval: 25 });
     const userId = `lifecycle-user-${Date.now()}`;
     const payload = {
-      kind: "model-connection",
+      kind: "model-credit",
       organizationId: "lifecycle-organization",
       userId,
       message: { subject: "Subject", text: "Text" },
@@ -1201,7 +1206,33 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     }
   });
 
-  it("logs a job that asks for a later try as a failed try, with what it waits for", async () => {
+  it("holds a job without using up an attempt", async () => {
+    const publisher = new GraphileJobPublisher(testPool());
+    const host = new GraphileJobWorkerHost(testPool(), { concurrency: 1, pollInterval: 25 });
+    const outboundId = `contract-held-${Date.now()}`;
+    const key = messagingSendJobKey(outboundId);
+    const tried = vi.fn();
+    const target = handlers({
+      "messaging.send": async () => {
+        tried();
+        throw new RetryJobLaterError(10 * 60_000, { held: true });
+      },
+    });
+    try {
+      await host.start(target);
+      await publisher.enqueue(messagingSendJob(outboundId, new Date()));
+      await waitFor(async () => {
+        expect(tried).toHaveBeenCalled();
+        expect(await jobState(key)).toMatchObject({ attempts: 0, locked_at: null });
+      });
+    } finally {
+      await host.stop();
+      await publisher.cancel(key);
+      await publisher.close();
+    }
+  });
+
+  it("logs a job that asks for a later try as deferred, with what it waits for", async () => {
     const publisher = new GraphileJobPublisher(testPool());
     const host = new GraphileJobWorkerHost(testPool(), { concurrency: 1, pollInterval: 25 });
     const cleanup = {
@@ -1227,13 +1258,12 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
       await waitFor(async () =>
         expect(await jobState(key)).toMatchObject({ attempts: 1, locked_at: null }),
       );
-      // The same record every job's retry-later gets: an error with its cause, never a quiet one.
       const completed = sink.events.filter((event) => event.message === "job.completed");
       expect(completed).toEqual([
         expect.objectContaining({
-          level: "error",
+          level: "warn",
           "job.type": "connection.cleanup",
-          "job.outcome": "error",
+          "job.outcome": "deferred",
           error: expect.objectContaining({
             cause: expect.objectContaining({ message: "still connecting" }),
           }),

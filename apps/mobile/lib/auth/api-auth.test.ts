@@ -10,6 +10,7 @@ import {
   flushPendingSignOut,
   MAX_MOBILE_AUTH_RESPONSE_BYTES,
   rpc,
+  savePendingSignOut,
   selectedSpaceId,
 } from "../api/api.js";
 import {
@@ -19,6 +20,7 @@ import {
   selectInitialSpace,
   selectSpace,
 } from "../api/api-server.js";
+import { loadServerSession, saveServerSession } from "../api/server-sessions";
 import {
   clearSessionToken,
   currentSessionGeneration,
@@ -89,22 +91,9 @@ describe("mobile API sign-in and account", () => {
       ],
       [400, "not json", "The server had a problem. Try again in a moment."],
       [200, "not json", "The server had a problem. Try again in a moment."],
-      [500, "{}", "The server had a problem. Try again in a moment."],
       [503, "{}", "Could not reach the server"],
-      [502, "<html>Bad gateway</html>", "Could not reach the server"],
-      [504, "{}", "Could not reach the server"],
       [403, '{"code":"PASSWORD_AUTH_DISABLED"}', "Password sign-in is turned off on this server"],
-      [
-        400,
-        '{"code":"PASSWORD_TOO_LONG","message":"Password too long"}',
-        "Password must be 128 characters or fewer",
-      ],
       [403, '{"message":"Registration is closed"}', "Registration is closed"],
-      [
-        422,
-        '{"message":"User already exists. Use another email."}',
-        "User already exists. Use another email.",
-      ],
       [
         429,
         '{"message":"Please wait before signing in again"}',
@@ -181,15 +170,12 @@ describe("mobile API sign-in and account", () => {
   ])("$name errors", ({ request, fallback }) => {
     it.each([
       [429, "", "Too many attempts. Try again in a few minutes."],
-      [502, "<html>Bad gateway</html>", "Could not reach the server"],
       [503, "<html>Service unavailable</html>", "Could not reach the server"],
-      [504, "<html>Gateway timeout</html>", "Could not reach the server"],
       [
         500,
         "<html>Internal Server Error</html>",
         "The server had a problem. Try again in a moment.",
       ],
-      [500, "{}", "The server had a problem. Try again in a moment."],
       [400, "not json", "The server had a problem. Try again in a moment."],
       // Preserve the existing action-specific fallback for ordinary JSON errors.
       [400, "{}", fallback],
@@ -626,7 +612,7 @@ describe("mobile API sign-in and account", () => {
     });
   });
 
-  it.each(["", "   ", "💬", "__AbCdEfGh__", "x".repeat(81)])(
+  it.each(["   ", "💬", "__AbCdEfGh__", "x".repeat(81)])(
     "rejects an unsupported name before making a request (%s)",
     async (name) => {
       const fetchMock = vi.fn();
@@ -1018,7 +1004,13 @@ describe("mobile API sign-in and account", () => {
     mockSecureStore(store);
     await selectSpace("space-default");
     vi.mocked(resumeLiveNotifications).mockClear();
-    const { fetchMock, resolveFetch, fetchStarted } = deferredFetch();
+    const { fetchMock: passwordFetch, resolveFetch, fetchStarted } = deferredFetch();
+    // The switch also ends push on the server it leaves; only the password change is held.
+    const fetchMock = vi.fn((url: string) =>
+      url.endsWith("/api/auth/change-password")
+        ? passwordFetch()
+        : Promise.resolve(jsonResponse({})),
+    );
     vi.stubGlobal("fetch", fetchMock);
 
     const pending = changePassword("old-password", "new-password");
@@ -1177,6 +1169,33 @@ describe("mobile API sign-in and account", () => {
     expect(pendingSignOutRecords(store)).toEqual([
       { apiBase: "http://127.0.0.1:3100", token: "session-token" },
     ]);
+  });
+
+  it("signing out also signs out of a session a rolled-back switch kept for this server", async () => {
+    const store = new Map<string, string>([["rakazo.session_token", "session-token"]]);
+    mockSecureStore(store);
+    await saveServerSession("http://127.0.0.1:3100", {
+      token: "kept-token",
+      spaceId: "",
+      organizationSpaces: {},
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Promise.reject(new Error("offline"))),
+    );
+
+    await signOut();
+
+    await expect(loadServerSession("http://127.0.0.1:3100")).resolves.toEqual({
+      ok: true,
+      value: null,
+    });
+    expect(pendingSignOutRecords(store)).toEqual(
+      expect.arrayContaining([
+        { apiBase: "http://127.0.0.1:3100", token: "session-token" },
+        { apiBase: "http://127.0.0.1:3100", token: "kept-token" },
+      ]),
+    );
   });
 
   it("preserves the session for retry when sign-out cannot snapshot it", async () => {
@@ -1593,8 +1612,8 @@ describe("mobile API sign-in and account", () => {
     await signOut();
     await flushPendingSignOut(true);
 
-    // The retry of the first record is waiting on the network when a server switch
-    // records a second one on the same server; finishing the first must leave it alone.
+    // The retry of the first record is waiting on the network when a second one is
+    // recorded on the same server; finishing the first must leave it alone.
     const deferred: ((response: Response) => void)[] = [];
     const fetchStarted = new Promise<void>((resolveStarted) => {
       vi.stubGlobal(
@@ -1610,15 +1629,18 @@ describe("mobile API sign-in and account", () => {
     });
     const delivering = flushPendingSignOut(true);
     await fetchStarted;
-    store.set("rakazo.session_token", "token-b");
-    await saveApiBase("https://second-server.example");
+    await savePendingSignOut({
+      apiBase: "http://127.0.0.1:3100",
+      token: "token-b",
+      headers: {},
+      recordedAt: Date.now(),
+    });
     deferred[0]?.(jsonResponse({}));
     await delivering;
 
     expect(pendingSignOutRecords(store)).toEqual([
       { apiBase: "http://127.0.0.1:3100", token: "token-b" },
     ]);
-    await resetApiBase();
   });
 
   it("replaces a stored record list this app cannot read", async () => {

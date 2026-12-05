@@ -8,6 +8,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
 import { DeleteItemDialog } from "../shell/create-delete-dialogs";
+import { PanelHeader, panelBodyFill } from "../shell/panel-header";
 
 function validSelection(name: string, selected: readonly string[]) {
   return (
@@ -40,9 +41,13 @@ function MemberPicker({
   const listId = useId();
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const [query, setQuery] = useState("");
-  // Every bot ever picked this session stays listed when collapsed, so an
-  // unchecked member remains re-checkable until the form is saved.
+  // Every bot ever selected this session, picked here or arriving with a
+  // refreshed group, stays listed when collapsed, so an unchecked member
+  // remains re-checkable until the form is saved.
   const [everPicked, setEverPicked] = useState<ReadonlySet<string>>(() => new Set(selected));
+  if (selected.some((id) => !everPicked.has(id))) {
+    setEverPicked(new Set([...everPicked, ...selected]));
+  }
   const selectable = useMemo(() => bots.filter((bot) => !bot.archivedAt), [bots]);
   // The filter field only exists in the expanded view; never let a stale
   // query hide members when the list is collapsed.
@@ -57,7 +62,6 @@ function MemberPicker({
     if (selected.includes(botId)) {
       onChange(selected.filter((id) => id !== botId));
     } else if (selected.length < GROUP_MEMBER_MAX) {
-      setEverPicked((current) => new Set(current).add(botId));
       onChange([...selected, botId]);
     }
   }
@@ -172,52 +176,54 @@ export function CreateGroupForm({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="mb-4 flex items-center justify-between">
+    <>
+      <PanelHeader>
         <span className="text-body text-muted-foreground">
           <Trans>New group</Trans>
         </span>
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-lg"
           aria-label={t`Cancel new group`}
           onClick={onCancel}
           className="text-muted-foreground"
         >
           <X className="size-4.5" strokeWidth={1.75} />
         </Button>
-      </div>
-      {error ? (
-        <p role="alert" className="mb-3 text-body text-destructive">
-          {error}
-        </p>
-      ) : null}
-      <label htmlFor={nameId} className="block text-body text-muted-foreground">
-        <Trans>Name</Trans>
-        <Input
-          id={nameId}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder={t`Name this group`}
-          maxLength={GROUP_NAME_MAX_LENGTH}
-          className="mt-2"
+      </PanelHeader>
+      <div className={`flex ${panelBodyFill} min-h-0 flex-col`}>
+        {error ? (
+          <p role="alert" className="mb-3 text-body text-destructive">
+            {error}
+          </p>
+        ) : null}
+        <label htmlFor={nameId} className="block text-body text-muted-foreground">
+          <Trans>Name</Trans>
+          <Input
+            id={nameId}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={t`Name this group`}
+            maxLength={GROUP_NAME_MAX_LENGTH}
+            className="mt-2"
+          />
+        </label>
+        <MemberPicker
+          bots={bots}
+          selected={selected}
+          onChange={setSelected}
+          onOpenBot={onOpenBot}
+          initiallyExpanded
         />
-      </label>
-      <MemberPicker
-        bots={bots}
-        selected={selected}
-        onChange={setSelected}
-        onOpenBot={onOpenBot}
-        initiallyExpanded
-      />
-      <Button
-        className="mt-5 w-full"
-        disabled={submitting || !validSelection(name, selected)}
-        onClick={() => void create()}
-      >
-        {submitting ? <Trans>Creating…</Trans> : <Trans>Create group</Trans>}
-      </Button>
-    </div>
+        <Button
+          className="mt-5 w-full"
+          disabled={submitting || !validSelection(name, selected)}
+          onClick={() => void create()}
+        >
+          {submitting ? <Trans>Creating…</Trans> : <Trans>Create group</Trans>}
+        </Button>
+      </div>
+    </>
   );
 }
 
@@ -309,68 +315,75 @@ export function GroupSettings({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="mb-4 flex items-center justify-between">
+    <>
+      <PanelHeader>
         <span className="text-body text-muted-foreground">
           <Trans>Group settings</Trans>
         </span>
         <Button
-          variant="ghost"
-          size="icon"
+          variant="floating"
+          size="icon-lg"
           aria-label={t`Close panel`}
           disabled={saving}
           onClick={onClose}
         >
           <X className="size-4.5" strokeWidth={1.75} />
         </Button>
+      </PanelHeader>
+      <div className={`flex ${panelBodyFill} min-h-0 flex-col`}>
+        {error ? (
+          <p role="alert" className="mb-3 text-body text-destructive">
+            {error}
+          </p>
+        ) : null}
+        <label htmlFor={nameId} className="block text-body text-muted-foreground">
+          <Trans>Name</Trans>
+          <Input
+            id={nameId}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={GROUP_NAME_MAX_LENGTH}
+            className="mt-2"
+          />
+        </label>
+        <MemberPicker
+          bots={bots}
+          selected={selected}
+          onChange={setSelected}
+          onOpenBot={onOpenBot}
+        />
+        <Button
+          className="mt-5 w-full"
+          disabled={saving || !validSelection(name, selected)}
+          onClick={() => void save()}
+        >
+          {saving ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
+        </Button>
+        {pages ? (
+          <section className="mt-6">
+            <SectionHeading variant="label" className="mb-2">
+              <Trans>Pages</Trans>
+            </SectionHeading>
+            {pages}
+          </section>
+        ) : null}
+        <Button
+          variant="destructive"
+          className="mt-4 w-full"
+          disabled={saving}
+          onClick={() => setConfirmingDelete(true)}
+        >
+          <Trans>Delete group</Trans>
+        </Button>
+        {confirmingDelete ? (
+          <DeleteItemDialog
+            item={group}
+            noun="group"
+            onCancel={() => setConfirmingDelete(false)}
+            onConfirm={onRemove}
+          />
+        ) : null}
       </div>
-      {error ? (
-        <p role="alert" className="mb-3 text-body text-destructive">
-          {error}
-        </p>
-      ) : null}
-      <label htmlFor={nameId} className="block text-body text-muted-foreground">
-        <Trans>Name</Trans>
-        <Input
-          id={nameId}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          maxLength={GROUP_NAME_MAX_LENGTH}
-          className="mt-2"
-        />
-      </label>
-      <MemberPicker bots={bots} selected={selected} onChange={setSelected} onOpenBot={onOpenBot} />
-      <Button
-        className="mt-5 w-full"
-        disabled={saving || !validSelection(name, selected)}
-        onClick={() => void save()}
-      >
-        {saving ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
-      </Button>
-      {pages ? (
-        <section className="mt-6">
-          <SectionHeading variant="label" className="mb-2">
-            <Trans>Pages</Trans>
-          </SectionHeading>
-          {pages}
-        </section>
-      ) : null}
-      <Button
-        variant="destructive"
-        className="mt-4 w-full"
-        disabled={saving}
-        onClick={() => setConfirmingDelete(true)}
-      >
-        <Trans>Delete group</Trans>
-      </Button>
-      {confirmingDelete ? (
-        <DeleteItemDialog
-          item={group}
-          noun="group"
-          onCancel={() => setConfirmingDelete(false)}
-          onConfirm={onRemove}
-        />
-      ) : null}
-    </div>
+    </>
   );
 }

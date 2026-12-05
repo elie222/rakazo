@@ -23,6 +23,8 @@ import {
   backOffRoutineAfterAccountError,
   modelAccountRefusal,
 } from "../../routines/routine-backoff.js";
+import { deleteEndedRoutine } from "../../routines/routine-end.js";
+import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { rejectedRequestsOf } from "../../runtime/provider-request-shape.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
@@ -163,6 +165,16 @@ export async function failRun(
     leaseFence: ctx.fence,
     outcome: "failed",
     error: message,
+    // A fresh run has fresh tool effect keys. Only offer it when this was the first
+    // attempt and its model failed, or answered with nothing usable, before any tool
+    // could have done work. A refused request or a reply cut at its limit would fail again.
+    retryable:
+      run.trigger === "user" &&
+      ctx.fence === 1 &&
+      !ctx.state.toolStarted &&
+      partialReply.length === 0 &&
+      (error instanceof TransientModelError ||
+        (error instanceof ModelOutputError && normalizeRunError(message).retryMayHelp === true)),
     ...(partialReply.length > 0 ? { partialReply } : {}),
   });
   if (!failed) return;
@@ -207,7 +219,7 @@ export async function failRun(
       { id: bot.id, name: bot.name },
       `Could not complete the delegated request: ${message}`,
       "status",
-      { forceUnread: true },
+      { forceUnread: true, failed: true },
     ).catch((returnError) => getLogger().error("bot message failure return", returnError));
   }
   if (run.trigger === BACKGROUND_HELPER_TRIGGER) {
@@ -234,7 +246,30 @@ export async function failRun(
       refusal?.resetAt,
     );
   }
-  const retrying = !failed.continuationRunId && (await scheduleRoutineRetry(deps, run, error));
+  // A chat continuation answers steering; it does not rerun the scheduled task.
+  const retrying = await scheduleRoutineRetry(deps, run, error);
+  if (run.trigger === "routine" && !failed.continuationRunId && !retrying) {
+    await deleteEndedRoutine(deps, run);
+  }
+  // The user's own model connection failing, or a spent allowance, is theirs to fix; a retry
+  // still due gets its chance first.
+  if (
+    run.trigger === "routine" &&
+    run.routineId &&
+    !retrying &&
+    ((model.ownCredential &&
+      (error instanceof TransientModelError ||
+        error instanceof ModelAccountError ||
+        error instanceof ModelOutputError)) ||
+      error instanceof SandboxAllowanceUsedError)
+  ) {
+    await pauseRoutineAfterRepeatedFailures(deps, {
+      routineId: run.routineId,
+      userId: run.userId,
+      spaceId: run.spaceId,
+      botId: bot.id,
+    });
+  }
   // Nobody asked for a check-in, so its failure is not news to the user.
   if (
     runSendsFinishNotification(run.trigger) &&

@@ -62,9 +62,7 @@ test("hosted compatible providers appear in onboarding and require a key", async
   await expect(page.getByLabel("OpenAI-compatible server URL", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Find models", exact: true })).toHaveCount(0);
   await expect(models).toHaveText("first-model");
-  expect(probes).toEqual([
-    { baseUrl: "https://api.concentrate.ai/v1", apiProtocol: "chat-completions" },
-  ]);
+  expect(probes).toEqual([{ baseUrl: "https://api.concentrate.ai/v1", apiProtocol: "responses" }]);
   await expect(continueButton).toBeDisabled();
   await captureScreenshot(page, testInfo, "onboarding-concentrate");
   await apiKey.fill("fake-concentrate-key");
@@ -111,6 +109,8 @@ test("Rakazo credits are chosen like a provider, with nothing else to fill in", 
     timeout: 20_000,
   });
   await page.getByRole("combobox", { name: "Provider" }).click();
+  await expect(page.getByRole("option", { name: "Rakazo credits", exact: true })).toBeVisible();
+  await captureScreenshot(page, testInfo, "onboarding-provider-choices");
   await page.getByRole("option", { name: "Rakazo credits", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveCount(0);
   await expect(page.getByLabel(/API key/)).toHaveCount(0);

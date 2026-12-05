@@ -15,6 +15,7 @@ import {
 } from "@rakazo/contracts";
 import {
   AttachmentValidationError,
+  attachmentStoredName,
   ClientError,
   decodeAttachmentBase64,
   inferAttachmentMimeType,
@@ -201,6 +202,8 @@ async function storeOwnedArtifact(
   },
 ) {
   const { mimeType, bytes } = input;
+  // An Office file keeps its type's own extension (attachmentStoredName).
+  input = { ...input, name: attachmentStoredName(input.name, mimeType) };
   const context = createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`);
   const stored = await deps.artifacts.put({ name: input.name, mimeType, bytes }, context);
   const hash = createHash("sha256").update(bytes).digest("hex");
@@ -430,6 +433,7 @@ function decodeArtifactListCursor(value: string): ArtifactListCursor {
     typeof record.createdAt !== "string" ||
     typeof record.id !== "string" ||
     !record.id ||
+    record.id.includes("\u0000") ||
     typeof record.asOf !== "string"
   ) {
     throw new ArtifactListCursorError();
@@ -452,7 +456,7 @@ function decodeArtifactListCursor(value: string): ArtifactListCursor {
 }
 
 function cursorBotId(value: unknown): string | null {
-  if (value === null || typeof value === "string") return value;
+  if (value === null || (typeof value === "string" && !value.includes("\u0000"))) return value;
   throw new ArtifactListCursorError();
 }
 
