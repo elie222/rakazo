@@ -181,6 +181,8 @@ export interface RouterDeps {
     phoneCallsEnabled?: boolean;
     phoneCallRingSeconds?: number;
     maxUploadSizeBytes?: number;
+    /** Per-person storage limit in bytes; unset means none. */
+    userStorageLimitBytes?: number;
     maxAttachmentsPerMessage?: number;
     agentRuntime: string;
     teamChatJudgeProvider?: string;
@@ -257,6 +259,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     adminEmails: env.adminEmails,
     creditCodes: env.creditCodes,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
+    userStorageLimitBytes: env.userStorageLimitBytes,
     maxAttachmentsPerMessage: env.maxAttachmentsPerMessage,
     agentRuntime: env.agentRuntime,
     defaultProvider: env.defaultProvider,

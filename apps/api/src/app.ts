@@ -869,7 +869,12 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   mountVoiceHttpRoutes(app, { prisma, secrets, env }, (c) => sessionActor(c.req.raw), env);
   mountAccountImportRoute(
     app,
-    { ...spaceDeletionDeps, maxArtifactBytes: env.maxUploadSizeBytes, realtime },
+    {
+      ...spaceDeletionDeps,
+      maxArtifactBytes: env.maxUploadSizeBytes,
+      userStorageLimitBytes: env.userStorageLimitBytes,
+      realtime,
+    },
     sessionActor,
   );
   if (meetingProvider) mountMeetingWebhook(app, meetings);
@@ -883,11 +888,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       jobs,
       ...env.inboundEmail,
       storeAttachment: ({ spaceId, userId, ...input }) =>
-        storeInboundAttachment(
-          { prisma, artifacts, maxUploadSizeBytes: env.maxUploadSizeBytes },
-          { spaceId, userId },
-          input,
-        ),
+        storeInboundAttachment({ prisma, artifacts, ...env }, { spaceId, userId }, input),
     });
   }
   if (billing && billingProvider) {

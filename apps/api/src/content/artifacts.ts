@@ -28,10 +28,13 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  assertUserStorageAvailable,
   HIDDEN_ARTIFACT_MIME_TYPES,
   IsolationError,
   isRecordNotFound,
   Prisma,
+  runAsSystem,
+  runAsTenant,
   withResolvedArtifactVersion,
 } from "@rakazo/db";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
@@ -42,6 +45,7 @@ export async function createOwnedArtifact(
     prisma: PrismaClient;
     artifacts: ArtifactStore;
     maxUploadSizeBytes?: number;
+    userStorageLimitBytes?: number;
   },
   actor: Actor,
   input: {
@@ -82,6 +86,7 @@ export async function storeInboundAttachment(
     maxUploadSizeBytes?: number;
     /** This process's memory for downloads: each reserves its size before it starts. */
     downloadBudget?: DownloadBudget;
+    userStorageLimitBytes?: number;
   },
   owner: ArtifactOwner,
   input: {
@@ -188,7 +193,7 @@ export async function storeInboundAttachment(
 type ArtifactOwner = Pick<Actor, "spaceId" | "userId">;
 
 async function storeOwnedArtifact(
-  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore; userStorageLimitBytes?: number },
   actor: ArtifactOwner,
   input: {
     botId: string;
@@ -204,6 +209,12 @@ async function storeOwnedArtifact(
   const { mimeType, bytes } = input;
   // An Office file keeps its type's own extension (attachmentStoredName).
   input = { ...input, name: attachmentStoredName(input.name, mimeType) };
+  await assertUserStorageAvailable(
+    deps.prisma,
+    actor.userId,
+    deps.userStorageLimitBytes,
+    bytes.byteLength,
+  );
   const context = createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`);
   const stored = await deps.artifacts.put({ name: input.name, mimeType, bytes }, context);
   const hash = createHash("sha256").update(bytes).digest("hex");
@@ -545,6 +556,47 @@ export async function listSpaceArtifacts(
 }
 
 const NOT_STEP_SCREENSHOT = { mimeType: { notIn: STEP_SCREENSHOT_MIME_TYPES } };
+const HIDDEN_MIME_TYPES = new Set<string>(HIDDEN_ARTIFACT_MIME_TYPES);
+
+/**
+ * Deletes a file family only when every version belongs to the caller and none is a file the
+ * chat keeps for itself. The storage manager calls this from whatever Space Settings opened, so
+ * the family's own Space is checked and used for the delete.
+ */
+export async function deleteWhollyOwnedArtifactFamily(
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  actor: Actor,
+  artifactId: string,
+) {
+  const userId = actor.userId;
+  const anchor = await runAsSystem("find a stored file its owner asked to delete", () =>
+    deps.prisma.artifact.findFirst({
+      where: { id: artifactId, userId },
+      select: { id: true, rootArtifactId: true, spaceId: true, mimeType: true },
+    }),
+  );
+  if (!anchor || HIDDEN_MIME_TYPES.has(anchor.mimeType)) throw new IsolationError();
+  const rootId = anchor.rootArtifactId ?? anchor.id;
+  const allowed = await runAsSystem("check a stored file belongs only to its owner", async () => {
+    const member = await deps.prisma.spaceMember.findFirst({
+      where: { spaceId: anchor.spaceId, userId },
+      select: { userId: true },
+    });
+    if (!member) return false;
+    const members = await deps.prisma.artifact.findMany({
+      where: { spaceId: anchor.spaceId, OR: [{ id: rootId }, { rootArtifactId: rootId }] },
+      select: { userId: true, mimeType: true },
+    });
+    return (
+      members.length > 0 &&
+      members.every((row) => row.userId === userId && !HIDDEN_MIME_TYPES.has(row.mimeType))
+    );
+  });
+  if (!allowed) throw new IsolationError();
+  await runAsTenant({ spaceId: anchor.spaceId, userId }, () =>
+    deleteArtifactFamily(deps, { ...actor, spaceId: anchor.spaceId }, { familyId: rootId }),
+  );
+}
 
 export async function listArtifactVersions(
   deps: { prisma: Pick<PrismaClient, "artifact"> },

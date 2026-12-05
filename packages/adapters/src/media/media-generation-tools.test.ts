@@ -1,6 +1,6 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
-import { toolRequiresApproval } from "@rakazo/core";
+import { StorageFullError, toolRequiresApproval } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { selectBuiltinToolsForRun } from "../runs/tools/run-tool-selection.js";
@@ -197,6 +197,16 @@ describe("bot media tools", () => {
       expect.objectContaining({ mimeType: "image/jpeg" }),
       "generated-local-job.jpg",
       expect.anything(),
+    );
+  });
+  it("reports storage full instead of retrying a finished image", async () => {
+    const { options, attach, externalEffect } = setup();
+    attach.mockRejectedValue(new StorageFullError(100, 100));
+    expect(await generateMediaFromTool(options)).toMatchObject({
+      error: expect.stringContaining("Storage is full"),
+    });
+    expect(externalEffect.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { status: "media_failed" } }),
     );
   });
   it("refuses an image in a format generated media does not support", async () => {

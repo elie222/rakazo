@@ -2288,6 +2288,9 @@ model Computer {
   homeStorageId           String?                  @unique
   homeStorageKey          String?
   homeStorageRevision     String?
+  /// Object storage only: size of the stored revision, counted toward its owner's storage limit.
+  /// Null until the home is next saved.
+  homeStorageBytes        BigInt?
   kind                    String
   providerRef             String?
   state                   String                   @default("stopped")
@@ -2332,6 +2335,8 @@ model ComputerHomeVersion {
   storageId  String
   revision   String
   savedAt    DateTime
+  /// Sealed size of this revision, when the save that stored it recorded one.
+  bytes      BigInt?
 
   @@unique([storageId, revision])
   @@index([computerId, savedAt])
@@ -2441,6 +2446,7 @@ model Artifact {
   @@index([spaceId, botId])
   @@index([groupId])
   @@index([rootArtifactId])
+  @@index([userId])
   // artifacts_family_version_key is raw SQL: Prisma cannot express COALESCE indexes.
   @@map("artifacts")
 }

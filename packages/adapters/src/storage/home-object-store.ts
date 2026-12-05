@@ -73,9 +73,16 @@ export interface AgentHomeRecords {
   create(homeKey: string): Promise<StoredHome | undefined>;
   /**
    * Moves the current revision from `from` to `to` and keeps `to` as a version; false when another
-   * save got there first.
+   * save got there first. `bytes` is the stored size of `to`, which counts toward the owner's
+   * storage limit.
    */
-  advance(homeKey: string, storageId: string, from: string | null, to: string): Promise<boolean>;
+  advance(
+    homeKey: string,
+    storageId: string,
+    from: string | null,
+    to: string,
+    bytes?: number,
+  ): Promise<boolean>;
   /** Forgets the versions no longer kept and returns their revisions, never the current one. */
   prune(homeKey: string, storageId: string, now: Date): Promise<string[]>;
   /** The kept versions, current included. Undefined when the home is not stored. */
@@ -427,14 +434,18 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const revision = newRevision();
     const key = objectKey(stored.storageId, revision);
     const digest = createHash("sha256");
+    const stream = { bytes: 0 };
     const home = options.source ?? this.pathFor(botId);
     await mkdir(home, { recursive: true });
     await this.storage.put(
       key,
-      sealArtifact(
-        stored.key,
-        sealedId(stored.storageId, revision),
-        tap(packHome(home, this.limits, this.saveLimits), digest),
+      counted(
+        sealArtifact(
+          stored.key,
+          sealedId(stored.storageId, revision),
+          tap(packHome(home, this.limits, this.saveLimits), digest),
+        ),
+        stream,
       ),
     );
     const discard = () => this.storage.delete([key]).catch(() => undefined);
@@ -451,7 +462,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     // Only a confirmed refusal discards the upload. An error may hide a committed update, so
     // that object is left for the sweep, which keeps whatever revision the home points at.
     const advanced = await this.records
-      .advance(botId, stored.storageId, base, revision)
+      .advance(botId, stored.storageId, base, revision, stream.bytes)
       .catch(async (error: unknown) => {
         const current = await this.records.load(botId).catch(() => undefined);
         if (current?.storageId === stored.storageId && current.revision === revision) return true;
@@ -622,6 +633,7 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
           homeStorageId: true,
           homeStorageKey: true,
           homeStorageRevision: true,
+          homeStorageBytes: true,
           homeRevisionAt: true,
           updatedAt: true,
         },
@@ -643,7 +655,12 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     data: Record<string, unknown>,
     alsoWrite?: (
       tx: Pick<PrismaClient, "computerHomeVersion">,
-      row: { id: string; homeRevisionAt: Date | null; updatedAt: Date },
+      row: {
+        id: string;
+        homeRevisionAt: Date | null;
+        updatedAt: Date;
+        homeStorageBytes: bigint | null;
+      },
     ) => Promise<unknown>,
   ) {
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -695,19 +712,34 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
         "create an agent home's storage key",
         homeKey,
         { homeStorageId: null },
-        { homeStorageId: storageId, homeStorageKey: wrapped, homeStorageRevision: null },
+        {
+          homeStorageId: storageId,
+          homeStorageKey: wrapped,
+          homeStorageRevision: null,
+          homeStorageBytes: null,
+        },
       );
     }
     return this.load(homeKey);
   }
 
-  async advance(homeKey: string, storageId: string, from: string | null, to: string) {
+  async advance(
+    homeKey: string,
+    storageId: string,
+    from: string | null,
+    to: string,
+    bytes?: number,
+  ) {
     const row = await this.updateKeepingClaim(
       "record an agent home's saved revision",
       homeKey,
       { homeStorageId: storageId, homeStorageRevision: from },
-      { homeStorageRevision: to },
-      (tx, before) => recordHomeVersion(tx, before, storageId, from, to),
+      { homeStorageRevision: to, ...(bytes === undefined ? {} : { homeStorageBytes: bytes }) },
+      (tx, before) =>
+        recordHomeVersion(tx, before, storageId, from, to, {
+          previous: before.homeStorageBytes,
+          next: bytes === undefined ? null : BigInt(bytes),
+        }),
     );
     return row !== undefined;
   }
@@ -861,6 +893,17 @@ function sealedId(storageId: string, revision: string) {
 
 function keyLocation(computerId: string, storageId: string): ContentLocation {
   return { table: "computers", column: "homeStorageKey", rowId: computerId, owner: storageId };
+}
+
+/** Passes the stream through while adding up its size, which is final once it has been read. */
+async function* counted<T extends Uint8Array>(
+  source: AsyncIterable<T>,
+  total: { bytes: number },
+): AsyncGenerator<T> {
+  for await (const chunk of source) {
+    total.bytes += chunk.byteLength;
+    yield chunk;
+  }
 }
 
 async function* tap<T extends Uint8Array>(source: AsyncIterable<T>, hash: Hash): AsyncGenerator<T> {
