@@ -7,6 +7,8 @@ import type {
 } from "@rakazo/contracts";
 import { providerDisplayName } from "@rakazo/contracts/model-backups";
 import {
+  MODEL_API_PROTOCOLS,
+  ModelApiProtocolSchema,
   modelRoutingForm,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts/model-connections";
@@ -39,6 +41,7 @@ type Form = Result<"modelConnection">;
 /** A connect checks the key with the provider, which can take a while. */
 const CONNECT_TIMEOUT_MS = 60_000;
 const SCOPE = "account" as const;
+const PROTOCOL_CHOICES = [{ key: "auto", title: "Automatic" }, ...MODEL_API_PROTOCOLS];
 
 const NO_FORM: Form = {
   loaded: false,
@@ -47,8 +50,10 @@ const NO_FORM: Form = {
   providerKey: "",
   credentialId: "",
   compatible: false,
-  preset: false,
+  presetUrls: [],
   baseUrl: "",
+  apiProtocol: "auto",
+  protocols: PROTOCOL_CHOICES,
   acceptsKey: false,
   hasKey: false,
   signIn: false,
@@ -152,14 +157,18 @@ function connectFailure(error: unknown, apiKey: string): never {
   throw error;
 }
 
-/**
- * The hosted service a compatible address points at, and the protocol to use there: with no
- * protocol choice here, an address other than the saved one takes its hosted service's protocol.
- */
-function compatibleEndpoint(read: Setup, saved: ModelApiProtocol, baseUrl: string) {
+function compatibleEndpoint(
+  read: Setup,
+  saved: ModelApiProtocol,
+  baseUrl: string,
+  protocol: string,
+) {
   const preset = matchCompatibleEndpointPreset(compatibleEndpointPresets(read.catalog), baseUrl);
   const moved = !savedCompatibleEndpointMatches(baseUrl, read.credential?.baseUrl ?? "");
-  return { preset, apiProtocol: (moved && preset?.apiProtocol) || saved };
+  const automatic = (moved && preset?.apiProtocol) || saved;
+  const selected = ModelApiProtocolSchema.safeParse(protocol === "auto" ? automatic : protocol);
+  if (!selected.success) throw new Refusal("Choose a supported protocol.");
+  return { preset, apiProtocol: selected.data };
 }
 
 /** The sign-ins still waiting on their provider, so a cancel stops the wait before it saves. */
@@ -183,6 +192,7 @@ async function cancelSignIn(store: Store, loginId: string, reason: "cancelled" |
 export const connectionSources: Pick<
   Sources,
   | "modelConnection"
+  | "modelEndpointPolicy"
   | "probeModels"
   | "connectModel"
   | "beginModelSignIn"
@@ -222,8 +232,12 @@ export const connectionSources: Pick<
       providerKey: key,
       credentialId: credential?.id ?? "",
       compatible,
-      preset: Boolean(preset),
+      presetUrls: compatible
+        ? compatibleEndpointPresets(catalog).map((entry) => entry.baseUrl)
+        : [],
       baseUrl: fields.baseUrl,
+      apiProtocol: fields.apiProtocol,
+      protocols: PROTOCOL_CHOICES,
       acceptsKey,
       hasKey: credential?.hasKey === true,
       signIn: !compatible && offersSignIn && (!signedIn || credential?.reconnectRequired === true),
@@ -267,14 +281,23 @@ export const connectionSources: Pick<
     };
   },
 
+  modelEndpointPolicy: ([baseUrl, savedBaseUrl, hasKey, presets]) => ({
+    preset: presets.some((url) => savedCompatibleEndpointMatches(baseUrl, url)),
+    savedKey: hasKey && savedCompatibleEndpointMatches(baseUrl, savedBaseUrl),
+  }),
+
   // The models an OpenAI-compatible server lists, once its address (and key, where it needs one)
   // says enough to ask.
-  probeModels: async ([key, credentialId, baseUrl, apiKey], store) => {
-    const asked = `${baseUrl}\n${apiKey}`;
+  probeModels: async ([key, credentialId, baseUrl, apiKey, protocol, asked], store) => {
     try {
       const read = await setup(store, key, credentialId);
       const { fields } = formState(read);
-      const { preset, apiProtocol } = compatibleEndpoint(read, fields.apiProtocol, baseUrl);
+      const { preset, apiProtocol } = compatibleEndpoint(
+        read,
+        fields.apiProtocol,
+        baseUrl,
+        protocol,
+      );
       const input = compatibleModelDiscovery({
         baseUrl,
         apiKey,
@@ -323,6 +346,7 @@ export const connectionSources: Pick<
       projectId,
       region,
       retention,
+      protocol,
     ],
     store,
   ) => {
@@ -333,7 +357,12 @@ export const connectionSources: Pick<
       const compatible = provider === OPENAI_COMPATIBLE_PROVIDER_ID;
       const { fields, selected } = formState(read, compatible ? "" : modelId);
       if (!selected) throw new Refusal("This provider is no longer offered.");
-      const { preset, apiProtocol } = compatibleEndpoint(read, fields.apiProtocol, baseUrl);
+      const { preset, apiProtocol } = compatibleEndpoint(
+        read,
+        fields.apiProtocol,
+        baseUrl,
+        protocol,
+      );
       const connect = modelConnectRequest({
         form: {
           ...fields,

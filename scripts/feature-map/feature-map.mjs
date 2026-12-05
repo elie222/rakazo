@@ -682,7 +682,7 @@ export const areas = [
         ],
         exact: ["pane:models", "route:modelConnection", "route:modelConnect", "route:modelOptions"],
         status: "partial",
-        gap: "An OpenAI-compatible server runs one model, with no protocol choice or custom headers. There is no switch for the bots' model or organization models.",
+        gap: "An OpenAI-compatible server runs one model, with a protocol choice. Custom headers remain. There is no switch for the bots' model or organization models.",
       },
       {
         id: "memory",
