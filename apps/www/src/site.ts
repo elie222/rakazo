@@ -1,7 +1,7 @@
 export const SITE_NAME = "Rakazo";
 export const SITE_URL = "https://rakazo.com";
 export const SITE_DESCRIPTION =
-  "Rakazo is an open source Grok Bot alternative for persistent AI teammates that do real work. Your keys, your model, your machine.";
+  "Rakazo is the open source Grok Bot alternative. Give each AI bot a job, message it from Slack or your phone, and use the Claude or ChatGPT plan you already have.";
 
 export const APP_URL = "https://app.rakazo.com";
 export const PLUGIN_SUBMISSIONS_URL = `${APP_URL}/api/v1/plugin-submissions`;

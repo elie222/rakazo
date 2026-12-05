@@ -375,7 +375,7 @@ export default function SignIn() {
                       marginTop: 8,
                     }}
                   >
-                    {t`Persistent AI teammates that do real work`}
+                    {t`Give your AI bots a job`}
                   </Text>
                 ) : null}
                 {resetSent ? (

@@ -11,7 +11,7 @@
 
 Rakazo 是 Grok Bot 的开源、自托管替代方案。
 
-长期在线的 AI 队友，各自拥有记忆、例行任务、应用和计算机。在自己的机器上运行，使用自己的模型。
+给每个 AI Bot 分配一份工作。每个 Bot 都有自己的记忆、例行任务、应用和计算机。在自己的机器上运行，模型随你选，也可以直接用你已有的 Claude 或 ChatGPT 订阅。
 
 可在[网页](https://app.rakazo.com)、[桌面端](https://rakazo.com/download/)、[iPhone](https://apps.apple.com/app/rakazo/id6801531099) 和
 [Android](https://play.google.com/store/apps/details?id=com.rakazo.app) 上使用。
