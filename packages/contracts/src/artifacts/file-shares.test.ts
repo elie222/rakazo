@@ -11,6 +11,12 @@ describe("file share links", () => {
     expect(fileShareUrl("https://app.example.test", "日本語", token)).toBe(
       `https://app.example.test/api/v1/files/shared/${token}`,
     );
+    expect(fileShareUrl("https://app.example.test", `--..${"a".repeat(78)}---.txt`, token)).toBe(
+      `https://app.example.test/api/v1/files/shared/${token}/${"a".repeat(78)}`,
+    );
+    expect(fileShareUrl("https://app.example.test", `${"-".repeat(50_000)}report.txt`, token)).toBe(
+      `https://app.example.test/api/v1/files/shared/${token}/report.txt`,
+    );
   });
 
   it("accepts only a whole token", () => {

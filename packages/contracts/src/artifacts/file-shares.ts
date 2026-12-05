@@ -10,6 +10,14 @@ export const FILE_SHARE_PATH_PREFIX = "/api/v1/files/shared/";
 export const FileShareSchema = z.strictObject({ shareUrl: z.string().nullable() });
 export type FileShare = z.infer<typeof FileShareSchema>;
 
+function trimEdgeSeparators(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && (value[start] === "-" || value[start] === ".")) start++;
+  while (end > start && (value[end - 1] === "-" || value[end - 1] === ".")) end--;
+  return value.slice(start, end);
+}
+
 /**
  * A file name as it can sit in a URL path: lower-case letters, digits, dots, dashes and
  * underscores, with the extension kept so a chat app can tell what the link is. The name only
@@ -20,11 +28,8 @@ function fileShareNameSegment(name: string): string {
     .normalize("NFKD")
     .toLowerCase()
     .replace(/[^a-z0-9._]+/g, "-")
-    .replace(/\.{2,}/g, ".")
-    .replace(/^[-.]+|[-.]+$/g, "")
-    .slice(0, FILE_SHARE_NAME_MAX_LENGTH)
-    .replace(/[-.]+$/, "");
-  return cleaned;
+    .replace(/\.{2,}/g, ".");
+  return trimEdgeSeparators(trimEdgeSeparators(cleaned).slice(0, FILE_SHARE_NAME_MAX_LENGTH));
 }
 
 /** `<web origin>/api/v1/files/shared/<token>/<file name>`; the download is served by the API. */
