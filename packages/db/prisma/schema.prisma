@@ -2748,11 +2748,15 @@ model McpServer {
   availableIn   McpServerSpace[]
   /// Every agent of its owner can use it; otherwise only agents with an assignment.
   allBots       Boolean           @default(false)
+  /// The operator-configured server group this server belongs to. Its servers share one
+  /// credential row (secretId), so one sign-in and one refresh token serve them all.
+  groupKey      String?
 
   @@unique([spaceId, userId, slug])
   @@unique([organizationId, slug])
   @@index([spaceId, userId])
   @@index([installId])
+  @@index([userId, groupKey])
   @@map("mcp_servers")
 }
 

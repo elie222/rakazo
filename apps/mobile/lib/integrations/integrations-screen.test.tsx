@@ -1861,3 +1861,54 @@ it("does not say nothing matched when the screen lists a match but the catalog f
   expect(container.textContent).toContain("Example app");
   expect(container.textContent).not.toContain("No apps match your search.");
 });
+
+it("connects only the apps picked in an operator group, with one sign-in", async () => {
+  const fallback = state.rpc.getMockImplementation();
+  state.authSession.mockResolvedValue({ type: "cancel" });
+  state.rpc.mockImplementation((proc: string, args: unknown) => {
+    if (proc === "mcp/groups/list")
+      return Promise.resolve([
+        {
+          id: "google",
+          name: "Google Workspace",
+          logo: null,
+          status: "none",
+          servers: [
+            { name: "Gmail", connected: false },
+            { name: "Sheets", connected: false },
+          ],
+        },
+      ]);
+    if (proc === "mcp/groups/connect")
+      return Promise.resolve({
+        serverId: "sheets",
+        signIn: {
+          status: "authorization_required",
+          sessionId: "mobile-session",
+          authorizationUrl: "https://accounts.example.test/authorize",
+        },
+      });
+    return fallback?.(proc, args);
+  });
+  await render();
+  await act(async () => catalog.resolve([]));
+  const group = container.querySelector('[data-testid="mcp-server-group"]');
+  expect(group?.textContent).toContain("Google Workspace");
+  // Every app starts ticked; the person unticks Gmail.
+  await press("Gmail");
+  expect(group?.querySelector('[data-symbol="square"]')?.parentElement?.textContent).toBe("Gmail");
+  await press("Connect");
+  expect(state.rpc).toHaveBeenCalledWith(
+    "mcp/groups/connect",
+    {
+      groupId: "google",
+      client: "mobile",
+      servers: ["Sheets"],
+    },
+    expect.any(Object),
+  );
+  expect(state.authSession).toHaveBeenCalledWith(
+    "https://accounts.example.test/authorize",
+    "rakazo://mcp-oauth",
+  );
+});

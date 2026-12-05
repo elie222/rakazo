@@ -15,9 +15,10 @@ import {
   recordMcpServerHealth,
   removeMcpServerInTransaction,
 } from "@rakazo/adapters";
-import type { Actor, McpServer, McpServerConfigInput } from "@rakazo/contracts";
+import type { Actor, McpServer, McpServerConfigInput, McpServerHealth } from "@rakazo/contracts";
 import {
   ConnectionSetupError,
+  MCP_OAUTH_CLIENT_REQUIRED,
   MCP_SERVER_IN_ORGANIZATION,
   mcpOAuthEnvReferences,
 } from "@rakazo/contracts";
@@ -35,6 +36,8 @@ import { isAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
 import { userAddedAvailability } from "../spaces/name-claims.js";
+import type { McpServerGroupConfig } from "./mcp-groups/mcp-server-groups.js";
+import { operatorClientFor } from "./mcp-groups/mcp-server-groups.js";
 import type { McpSecretMaterial } from "./mcp-material.js";
 import { legacyMcpArgs } from "./mcp-material.js";
 
@@ -62,6 +65,7 @@ export function mcpServerDto(
     allSpaces?: boolean;
     availableIn?: Array<{ spaceId: string }>;
     allBots?: boolean;
+    groupKey?: string | null;
     enabled: boolean;
     verbatimResults?: boolean;
     revision: number;
@@ -72,19 +76,28 @@ export function mcpServerDto(
     createdAt: Date;
     updatedAt: Date;
   },
-  oauth: McpOAuthSummary,
-  viewer: McpViewer,
+  oauth: McpOAuthSummary = {
+    status: "none",
+    clientId: null,
+    authorizationServer: null,
+    credential: true,
+    hasBearerToken: false,
+  },
+  viewer?: McpViewer,
+  /** The operator's groups: a lone server at one of their addresses signs in with its client. */
+  groups?: McpServerGroupConfig[],
 ): McpServer {
   const organizationId = row.organizationId ?? null;
   const keysOf = (value: unknown) =>
     value && typeof value === "object" && !Array.isArray(value) ? Object.keys(value) : [];
   const envKeys = keysOf(row.env);
   const headerKeys = keysOf(row.headers);
-  const manageable = organizationId === null || organizationId === viewer.managedOrganizationId;
+  const manageable =
+    organizationId === null || organizationId === (viewer?.managedOrganizationId ?? null);
   return {
     id: row.id,
     // An organization's server is in no one Space; it reads as in the viewer's.
-    spaceId: row.spaceId ?? viewer.spaceId,
+    spaceId: row.spaceId ?? viewer?.spaceId ?? "",
     slug: row.slug,
     name: row.name,
     description: row.description,
@@ -112,21 +125,36 @@ export function mcpServerDto(
     enabled: row.enabled,
     verbatimResults: row.verbatimResults ?? false,
     revision: row.revision,
-    health: mcpServerHealthDto(row),
+    health: operatorClientHealth(mcpServerHealthDto(row), row, groups),
     availability: spaceAvailability({
       ...row,
-      spaceId: row.spaceId ?? viewer.spaceId,
+      spaceId: row.spaceId ?? viewer?.spaceId ?? "",
       allSpaces: row.allSpaces ?? false,
     }),
     allBots: row.allBots ?? false,
     organization: organizationId !== null,
     manageable,
+    groupId: row.groupKey ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
 
 export const MCP_OAUTH_PENDING_MESSAGE = "Connect this server's account to check it.";
+
+/**
+ * A lone server the operator's client covers no longer needs a client of its own: an earlier
+ * "needs a client" outcome reads as waiting for sign-in, which uses the operator's client.
+ */
+function operatorClientHealth(
+  health: McpServerHealth,
+  row: { endpoint: string | null; groupKey?: string | null },
+  groups: McpServerGroupConfig[] | undefined,
+): McpServerHealth {
+  if (health.code !== MCP_OAUTH_CLIENT_REQUIRED || row.groupKey) return health;
+  if (!operatorClientFor(groups, row.endpoint)) return health;
+  return { ...health, status: "unknown", message: MCP_OAUTH_PENDING_MESSAGE, code: null };
+}
 
 /** Private server endpoints require explicit operator configuration. */
 export function mayUsePrivateEndpoint(deps: Pick<RouterDeps, "env">): boolean {
@@ -344,7 +372,12 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     stored: Awaited<ReturnType<typeof prepareMcpServer>>,
     // What the user adds reaches all their spaces and agents; an import stays with its agent.
     // An organization's server reaches every member's agents in each of its Spaces.
-    options: { everywhere?: boolean; allBots?: boolean; organizationId?: string } = {},
+    options: {
+      everywhere?: boolean;
+      allBots?: boolean;
+      organizationId?: string;
+      groupKey?: string;
+    } = {},
   ) => {
     const { organizationId } = options;
     // An import keeps the agent's own copy; what a member adds by hand uses the organization's.
@@ -379,6 +412,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
               userId: actor.userId,
               allSpaces: options.everywhere ?? false,
               allBots: options.allBots ?? options.everywhere ?? false,
+              groupKey: options.groupKey,
             }),
         slug: input.slug,
         name: input.name,
@@ -408,6 +442,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
       await beginMcpProbe(row, actor, oauth),
       oauth,
       await mcpViewer(deps.prisma, actor),
+      deps.env.mcpServerGroups,
     );
   };
   return {

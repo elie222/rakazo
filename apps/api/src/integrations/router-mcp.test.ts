@@ -14,6 +14,7 @@ describe("MCP server deletion", () => {
       space: { findUnique: async () => null },
       mcpServer: {
         findMany: vi.fn(async () => []),
+        count: vi.fn(async () => 0),
         findFirst: vi.fn().mockResolvedValue({ id: "server-1", secretId: "old-secret" }),
         delete: deleteServer,
       },

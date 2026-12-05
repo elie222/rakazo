@@ -1,7 +1,12 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { CapabilityInstall, McpServer, McpServerConnection } from "@rakazo/contracts";
-import { mcpServerConnection, mcpServerNeedsSignIn } from "@rakazo/contracts";
+import type {
+  CapabilityInstall,
+  McpServer,
+  McpServerConnection,
+  McpServerGroup,
+} from "@rakazo/contracts";
+import { mcpServerConnection, mcpServerNeedsSignIn, pickedMcpGroupApps } from "@rakazo/contracts";
 import { mcpServerStatusLabel } from "@rakazo/i18n/plugin-catalog";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
@@ -154,9 +159,118 @@ export function sourceKindLabel(source: Pick<CapabilityInstall, "kind">) {
   return source.kind === "api" ? "OpenAPI" : source.kind === "graphql" ? "GraphQL" : "MCP";
 }
 
-/** What this account already has: connected apps, plugins with a connector, saved servers, then custom sources. */
+/** Apps the deployment owner set up together: one sign-in connects the ones the person picks. */
+function McpGroupRow({
+  group,
+  picks,
+  pending,
+  onTogglePick,
+  onConnect,
+  onDisconnect,
+}: {
+  group: McpServerGroup;
+  picks: string[] | undefined;
+  pending: string | null;
+  onTogglePick: (groupId: string, picked: string[]) => void;
+  onConnect: (group: McpServerGroup, picked: string[]) => void;
+  onDisconnect: (group: McpServerGroup) => void;
+}) {
+  const styles = useThemedStyles(createIntegrationsStyles);
+  const { t } = useLingui();
+  const tokens = mobileTokens();
+  const picked = pickedMcpGroupApps(group, picks);
+  const adding = group.servers.some((server) => !server.connected && picked.includes(server.name));
+  const busy = pending === `group:${group.id}`;
+  const toggle = (name: string) =>
+    onTogglePick(
+      group.id,
+      picked.includes(name)
+        ? picked.filter((other) => other !== name)
+        : group.servers
+            .map((server) => server.name)
+            .filter((other) => other === name || picked.includes(other)),
+    );
+  const color =
+    group.status === "connected"
+      ? tokens.success
+      : group.status === "reconnect"
+        ? tokens.warning
+        : native.secondaryLabel;
+  return (
+    <View testID="mcp-server-group" style={styles.row}>
+      <ConnectorIcon name={group.name} logo={group.logo} size={LOGO_SIZE} />
+      <View style={styles.grow}>
+        <Text numberOfLines={1} style={styles.title}>
+          {group.name}
+        </Text>
+        <View style={styles.groupApps}>
+          {group.servers.map((server) => {
+            const checked = server.connected === true || picked.includes(server.name);
+            return (
+              <Pressable
+                key={server.name}
+                accessibilityRole="checkbox"
+                accessibilityLabel={t`Connect ${server.name}`}
+                // An app already connected stays: remove it from the apps list instead.
+                accessibilityState={{ checked, disabled: server.connected === true || busy }}
+                disabled={server.connected === true || pending !== null}
+                onPress={() => toggle(server.name)}
+                style={styles.groupApp}
+              >
+                <NativeSymbol
+                  ios={checked ? "checkmark.square.fill" : "square"}
+                  android={checked ? "checkbox" : "square-outline"}
+                  size={16}
+                  color={checked ? native.label : native.secondaryLabel}
+                />
+                <Text style={styles.secondary}>{server.name}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        {group.status === "none" ? null : (
+          <Text style={[styles.secondary, { color }]}>
+            {group.status === "connected" ? t`Connected` : t`Needs sign-in`}
+          </Text>
+        )}
+      </View>
+      {group.status === "connected" && !adding ? null : (
+        <NativeActionButton
+          label={
+            group.status === "reconnect"
+              ? t`Reconnect`
+              : group.status === "connected"
+                ? t`Add apps`
+                : t`Connect`
+          }
+          fill={false}
+          busy={busy}
+          disabled={pending !== null || picked.length === 0}
+          onPress={() => onConnect(group, picked)}
+          prominence="secondary"
+        />
+      )}
+      {group.status === "none" ? null : (
+        <NativeActionButton
+          label={t`Disconnect`}
+          fill={false}
+          disabled={pending !== null}
+          onPress={() => onDisconnect(group)}
+          prominence="destructive"
+        />
+      )}
+    </View>
+  );
+}
+
+/** What this account already has: connected apps, groups, plugins with a connector, saved servers, then custom sources. */
 export function ConnectedApps({
   connectedCatalog,
+  groups,
+  groupPicks,
+  onTogglePick,
+  onConnectGroup,
+  onDisconnectGroup,
   connectorPlugins,
   mcpServers,
   standaloneServers,
@@ -171,6 +285,11 @@ export function ConnectedApps({
 }: {
   /** Rows for the catalog apps already connected. */
   connectedCatalog: ReactNode[];
+  groups: McpServerGroup[];
+  groupPicks: Record<string, string[]>;
+  onTogglePick: (groupId: string, picked: string[]) => void;
+  onConnectGroup: (group: McpServerGroup, picked: string[]) => void;
+  onDisconnectGroup: (group: McpServerGroup) => void;
   connectorPlugins: CapabilityInstall[];
   mcpServers: McpServer[];
   /** Servers no plugin installed. */
@@ -188,7 +307,11 @@ export function ConnectedApps({
   const styles = useThemedStyles(createIntegrationsStyles);
   const { t } = useLingui();
   const apps =
-    connectedCatalog.length + connectorPlugins.length + standaloneServers.length + sources.length;
+    connectedCatalog.length +
+    groups.length +
+    connectorPlugins.length +
+    standaloneServers.length +
+    sources.length;
   if (!apps && !mcpError) return null;
   return (
     <View testID="connected-apps" style={styles.catalogStack}>
@@ -205,6 +328,17 @@ export function ConnectedApps({
         </View>
       ) : null}
       {connectedCatalog}
+      {groups.map((group) => (
+        <McpGroupRow
+          key={group.id}
+          group={group}
+          picks={groupPicks[group.id]}
+          pending={pending}
+          onTogglePick={onTogglePick}
+          onConnect={onConnectGroup}
+          onDisconnect={onDisconnectGroup}
+        />
+      ))}
       {connectorPlugins.map((install) => {
         const servers = mcpServers.filter((server) => server.installId === install.id);
         return (

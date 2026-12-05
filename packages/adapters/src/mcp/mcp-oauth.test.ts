@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthMaterial } from "./mcp-oauth.js";
 import {
   launchArgSecrets,
+  lockMcpOAuthMaterial,
   MCP_LOOPBACK_REDIRECT_URI,
   McpOAuthBroker,
   McpOAuthClientRequiredError,
@@ -4355,5 +4356,39 @@ describe("MCP sign-in on a loopback redirect", () => {
     });
     await expect(server.begin(true)).rejects.toBeInstanceOf(McpOAuthRefusedError);
     expect(server.registrations).toEqual(["refused", "refused"]);
+  });
+});
+
+describe("the lock on an MCP server's credential", () => {
+  const lockedKeys = async (...calls: Array<[string, { userId: string; groupKey?: string }?]>) => {
+    const keys: string[] = [];
+    const tx = {
+      $executeRaw: vi.fn(
+        async (_strings: TemplateStringsArray, _namespace: string, key: string) => {
+          keys.push(key);
+          return 1;
+        },
+      ),
+    };
+    for (const [serverId, group] of calls) await lockMcpOAuthMaterial(tx as never, serverId, group);
+    return keys;
+  };
+
+  it("is shared by the servers of one person's group, which hold one credential", async () => {
+    const [first, second, other] = await lockedKeys(
+      ["server-1", { userId: "user-1", groupKey: "workspace" }],
+      ["server-2", { userId: "user-1", groupKey: "workspace" }],
+      ["server-3", { userId: "user-2", groupKey: "workspace" }],
+    );
+
+    expect(first).toBe(second);
+    expect(other).not.toBe(first);
+  });
+
+  it("stays per server for a server outside any group", async () => {
+    expect(await lockedKeys(["server-1"], ["server-2", { userId: "user-1" }])).toEqual([
+      "server-1",
+      "server-2",
+    ]);
   });
 });
