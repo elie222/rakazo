@@ -178,6 +178,33 @@ test "the open gallery skips a neighbor removed on another device" on web
   clock settle
   expect text "artifact-title" == "Wide.png"
 
+test "opening a picture while the list refreshes follows the updated gallery" on web
+  size 390x844
+  answer stream "https://rakazo.test/rpc/notifications/subscribe" method POST with 200
+    event {"json":{"type":"roster"}}
+    event {"json":{"type":"artifacts"}} after 30000
+  answer fetch "https://rakazo.test/rpc/artifacts/listSpace" with 200 {"json":{"items":[{"botId":"b1","groupId":null,"runId":null,"description":null,"size":65,"version":2,"versionCount":2,"id":"a1","name":"Cover.png","mimeType":"image/png","createdAt":"2026-01-03T09:00:00.000Z"},{"botId":"b1","groupId":null,"runId":null,"description":null,"size":65,"version":1,"versionCount":1,"id":"a3","name":"Clip.mp4","mimeType":"video/mp4","createdAt":"2026-01-02T09:00:00.000Z"}],"nextCursor":null}}
+  answer fetch "https://rakazo.test/rpc/artifacts/listVersions" with 200 {"json":[{"botId":"b1","groupId":null,"runId":null,"description":null,"size":65,"version":2,"versionCount":2,"id":"a1","name":"Cover.png","mimeType":"image/png","createdAt":"2026-01-03T09:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/artifacts/getById" with 200 {"json":{"botId":"b1","groupId":null,"runId":null,"description":null,"size":65,"version":2,"versionCount":2,"id":"a1","name":"Cover.png","mimeType":"image/png","createdAt":"2026-01-03T09:00:00.000Z","contentBase64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII="}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/artifacts"
+  clock data
+  clock settle
+  answer fetch "https://rakazo.test/rpc/artifacts/listSpace" with 200 {"json":{"items":[{"botId":"b1","groupId":null,"runId":null,"description":null,"size":65,"version":1,"versionCount":1,"id":"a4","name":"Wide.png","mimeType":"image/png","createdAt":"2026-01-04T09:00:00.000Z"},{"botId":"b1","groupId":null,"runId":null,"description":null,"size":65,"version":2,"versionCount":2,"id":"a1","name":"Cover.png","mimeType":"image/png","createdAt":"2026-01-03T09:00:00.000Z"},{"botId":"b1","groupId":null,"runId":null,"description":null,"size":65,"version":1,"versionCount":1,"id":"a3","name":"Clip.mp4","mimeType":"video/mp4","createdAt":"2026-01-02T09:00:00.000Z"}],"nextCursor":null}} after 2000
+  clock +30000
+  clock data
+  tap "artifact-open-a1"
+  clock data
+  expect tree missing "artifact-gallery"
+  clock +2000
+  clock data
+  clock settle
+  expect text "artifact-media-position" == "2 of 3"
+
 test "a bot's Artifacts open filtered to it, and a file shows its text, copies, and switches version" on web
   size 390x844
   answer fetch "https://rakazo.test/rpc/artifacts/listSpace" with 200 {"json": {"items": [{"id": "a1", "botId": "b1", "groupId": null, "runId": null, "name": "Plan.md", "description": "Launch plan", "mimeType": "text/markdown", "size": 16, "version": 2, "createdAt": "2026-01-01T09:00:00.000Z", "versionCount": 2}], "nextCursor": null}}

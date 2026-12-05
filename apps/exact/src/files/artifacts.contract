@@ -237,7 +237,7 @@ members App
   derive currentArtifactGallery = showingArtifactGallery and artifactGalleryRevision == artifactsRevision
   action openArtifact(id: string, listEntry: number, media: string[])
     let opened = push(nav, path("artifact", id))
-    artifactGallery = media.length > 1 and media.includes(id) ? media : []
+    artifactGallery = media
     artifactGalleryEntry = top(opened).id
     artifactGalleryList = listEntry
     artifactGalleryRevision = artifactsRevision
@@ -245,7 +245,7 @@ members App
     nav = opened
   action refreshArtifactGallery(listEntry: number, revision: number, media: string[])
     if showingArtifactGallery and listEntry == artifactGalleryList and revision == artifactsRevision
-      artifactGallery = artifactGallery.filter(id => media.includes(id))
+      artifactGallery = media
       artifactGalleryRevision = revision
   action moveArtifact(id: string)
     if currentArtifactGallery and artifactGallery.includes(id)
