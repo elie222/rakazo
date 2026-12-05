@@ -1,4 +1,4 @@
-use BillingBrowser, BillingRefresh, BillingSummary, MonthlyCreditsChange from "./shapes.contract"
+use BillingBrowser, BillingChange, BillingRefresh, BillingSummary, OwnKeyChange, OwnKeyQuote from "./shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsError, ActionRow from "../ui/settings.contract"
 
@@ -13,24 +13,45 @@ component BillingPane
   state recurring = false
   state monthlyEditor = ""
   state monthlyPick = ""
+  state planEditor = ""
+  state quotedSpace = ""
+  state planQuote = OwnKeyChange(key="", label="", callout="", terms="", quote=OwnKeyQuote(tier="", interval="", state="", amountCents=0, nextAmountCents=0))
   resource billing = billingOverview(spaceId) with revision as shape BillingSummary else empty()
   mutation checkout as shape BillingBrowser then openCheckout
   mutation browser as shape BrowserResult then afterBrowser
   mutation refreshed as shape BillingRefresh refreshes billing
-  mutation adjusted as shape MonthlyCreditsChange refreshes billing then afterMonthlyChange
-  derive busy = pending(checkout) or pending(browser) or pending(refreshed) or pending(adjusted)
+  mutation adjusted as shape BillingChange refreshes billing then afterMonthlyChange
+  mutation planAdjusted as shape BillingChange refreshes billing then afterPlanChange
+  derive busy = pending(checkout) or pending(browser) or pending(refreshed) or pending(adjusted) or pending(planAdjusted)
   derive ready = billing.loaded and billing.spaceId == spaceId and not pending(billing)
   derive checkoutError = match checkout { case some(r) => r.spaceId == spaceId ? r.error : "", case none => "" }
   derive checkoutUrl = match checkout { case some(r) => r.spaceId == spaceId ? r.url : "", case none => "" }
   derive refreshError = match refreshed { case some(r) => r.spaceId == spaceId ? r.error : "", case none => "" }
   derive adjustmentError = match adjusted { case some(r) => r.spaceId == spaceId and monthlyEditor == spaceId ? r.error : "", case none => "" }
-  derive problem = adjustmentError != "" ? adjustmentError : (checkoutError != "" ? checkoutError : refreshError)
+  derive planError = match planAdjusted { case some(r) => r.spaceId == spaceId and planEditor == spaceId ? r.error : "", case none => "" }
+  derive problem = planError != "" ? planError : (adjustmentError != "" ? adjustmentError : (checkoutError != "" ? checkoutError : refreshError))
+  derive editingPlan = planEditor == spaceId
   derive editingMonthly = monthlyEditor == spaceId and billing.monthlyCredits > 0
   derive activeMonthlyKey = `${billing.monthlyCredits}`
   derive shownMonthlyKey = monthlyPick != "" and editingMonthly ? monthlyPick : activeMonthlyKey
   derive chosenMonthlyAmount = match parseNumber(shownMonthlyKey) { case some(n) => n, case none => 0 }
   derive currentMonthlyOffered = billing.creditAmounts.filter(c => c.key == activeMonthlyKey).length > 0
+  action togglePlan
+    planEditor = editingPlan ? "" : spaceId
+    monthlyEditor = ""
+    buy = false
+  action askPlanChange(offer: OwnKeyChange)
+    planQuote = offer
+    quotedSpace = spaceId
+    showModal("billing-confirm-plan")
+  action savePlan
+    if ready and not busy and quotedSpace == spaceId and planQuote.key != ""
+      send planAdjusted = changeOwnKeyPlan(spaceId, planQuote.key, planQuote.quote)
+  action afterPlanChange
+    if match planAdjusted { case some(r) => r.spaceId == spaceId and r.error == "", case none => false }
+      planEditor = ""
   action toggleMonthly
+    planEditor = ""
     monthlyEditor = editingMonthly ? "" : spaceId
     monthlyPick = ""
     buy = false
@@ -47,6 +68,7 @@ component BillingPane
   action toggleBuy
     buy = not buy
     monthlyEditor = ""
+    planEditor = ""
     amount = ""
     recurring = false
   action pickAmount(value: string)
@@ -55,6 +77,8 @@ component BillingPane
     recurring = value == "monthly"
   action start(actionId: string)
     if not busy and ready
+      planEditor = ""
+      monthlyEditor = ""
       send checkout = startBillingBrowser(spaceId, actionId, amount, false)
   action openCheckout
     if checkoutUrl != ""
@@ -127,6 +151,13 @@ component BillingPane
           if billing.date != ""
             SettingsRow(label=billing.dateLabel, first=false)
               SettingsValue(value=billing.date, testId="billing-date")
+          if billing.ownKeyChanges.length > 0
+            ActionRow(label=(editingPlan ? "Cancel" : "Change plan"), destructive=false, busy=busy, first=false,
+              press=togglePlan, testId="billing-change-plan")
+            if editingPlan
+              for option in billing.ownKeyChanges key=option.key
+                ActionRow(label=option.label, destructive=false, busy=busy, first=false,
+                  press=askPlanChange(option), testId=`billing-plan-${option.key}`)
           if billing.canManage
             ActionRow(label="Manage billing", destructive=false, busy=busy, first=false,
               press=start("manage"), testId="billing-manage")
@@ -146,3 +177,9 @@ component BillingPane
                 SettingsValue(value=billing.media, testId="billing-media")
         if problem != ""
           SettingsError(message=problem, testId="billing-error")
+      dialog id="billing-confirm-plan" role="alertdialog" aria-label=planQuote.callout
+        text planQuote.terms testId="billing-plan-change-terms"
+        button press=savePlan commandfor="billing-confirm-plan" command="close" testId="billing-confirm-plan-change"
+          text "Switch"
+        button commandfor="billing-confirm-plan" command="close"
+          text "Cancel"

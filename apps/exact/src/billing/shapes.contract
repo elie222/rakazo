@@ -16,6 +16,20 @@ shape OwnKeyOffer
   yearly: string
   computerHours: string
 
+shape OwnKeyQuote
+  tier: string
+  interval: string
+  state: string
+  amountCents: number
+  nextAmountCents: number
+
+shape OwnKeyChange
+  key: string
+  label: string
+  callout: string
+  terms: string
+  quote: OwnKeyQuote
+
 shape BillingSummary
   spaceId: string
   loaded: bool
@@ -39,6 +53,7 @@ shape BillingSummary
   canChoosePlan: bool
   planAction: string
   ownKeyOffers: OwnKeyOffer[]
+  ownKeyChanges: OwnKeyChange[]
 
 shape BillingBrowser
   spaceId: string
@@ -50,6 +65,6 @@ shape BillingRefresh
   error: string
   requiresPlan: bool
 
-shape MonthlyCreditsChange
+shape BillingChange
   spaceId: string
   error: string
