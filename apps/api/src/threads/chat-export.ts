@@ -1,5 +1,5 @@
-import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
-import { AGENT_IMPORT_ASK_ACTION_ID } from "@rakazo/contracts";
+import type { ThreadMessage } from "@rakazo/contracts";
+import { AGENT_IMPORT_ASK_ACTION_ID, MessageBlock } from "@rakazo/contracts";
 import {
   askOptionLetter,
   ClientError,
@@ -59,19 +59,13 @@ function askLines(block: Block<"ask">): string[] {
   const actions = block.actions?.filter((action) => action.id !== AGENT_IMPORT_ASK_ACTION_ID);
   const chosen = answer ? resolveAskChoice(answer, actions) : undefined;
   const text = closedText(block.text, closed);
-  if (isQuestionAskBlock(block) && actions?.length) {
-    return [
-      text,
-      actions
-        .map((action, index) =>
-          option(askOptionLetter(index), action.label, action.id === chosen?.id),
-        )
-        .join("\n"),
-    ];
-  }
-  // A typed reply with its own message is already in the file.
-  if (isQuestionAskBlock(block) && answer && !block.answerMessageId) {
-    return [text, `> ${oneLine(answer)}`];
+  if (isQuestionAskBlock(block)) {
+    // A typed reply with its own message is already in the file.
+    const typed = answer && !chosen && !block.answerMessageId ? `> ${oneLine(answer)}` : "";
+    const options = (actions ?? []).map((action, index) =>
+      option(askOptionLetter(index), action.label, action.id === chosen?.id),
+    );
+    return [text, options.join("\n"), typed];
   }
   if (!chosen) return [text];
   return [text, `${chosen.id === "deny" ? "✕" : "✓"} ${oneLine(chosen.label)}`];
@@ -163,7 +157,7 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
   cloud_agent: (block) => [titled("💻", block.title, block.status), block.prUrl ?? block.url],
   feedback_receipt: (block) => [`✓ ${block.description}`],
   meta: (block) => [`_${oneLine(block.text)}_`],
-  // Listed after the message's text, as before.
+  // chatMarkdown lists a message's files after its text.
   file: omitted,
   image: omitted,
   // Work in progress and tool views: their outcome is in the reply.
@@ -177,9 +171,16 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
   import_setup: omitted,
 };
 
-function blockMarkdown<K extends MessageBlock["kind"]>(block: Block<K>): string {
+function blockParts<K extends MessageBlock["kind"]>(block: Block<K>): string[] {
+  return (BLOCK_MARKDOWN[block.kind] as (block: Block<K>) => string[])(block);
+}
+
+function blockMarkdown(stored: MessageBlock): string {
+  // Stored rows can hold an older block's shape or a kind this release does not know: those keep
+  // only their text, as every export did before.
+  const parsed = MessageBlock.safeParse(stored);
   return (
-    (BLOCK_MARKDOWN[block.kind] as (block: Block<K>) => string[])(block)
+    (parsed.success ? blockParts(parsed.data) : [historyMessageText([stored])])
       // Keeps a block's leading indentation, which can be Markdown (an indented code block).
       .map((part) => part.replace(/^(\s*\n)+/, "").trimEnd())
       .filter(Boolean)

@@ -64,6 +64,8 @@ describe("chat export", () => {
         { kind: "ask", text: "Which plan?", actions, status: "answered", answer: "pro" },
         { kind: "ask", text: "Which month?", actions },
         { kind: "ask", text: "Which day?", status: "answered", answer: "Friday" },
+        // A kind this release does not know is skipped, not a failed export.
+        { kind: "retired_card", text: "Old note" },
       ]),
     ).toBe(
       [
