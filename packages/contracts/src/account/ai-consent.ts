@@ -12,6 +12,8 @@ export const AiConsentQuerySchema = z
     routineId: z.string().optional(),
     pageId: z.string().optional(),
     uses: z.array(AiDataUseSchema).optional(),
+    /** A speech operation narrows consent to the recipient that receives its input. */
+    voiceOperation: z.enum(["synthesize", "transcribe"]).optional(),
     /** Which copy of the member's settings names the recipients; omitted means the one that applies. */
     settingsScope: SettingsScopeSchema.optional(),
   })

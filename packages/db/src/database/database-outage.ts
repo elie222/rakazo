@@ -25,6 +25,11 @@ export class DatabaseOutage {
 
   constructor(private readonly now: () => number = Date.now) {}
 
+  /** Whether the last database work this process reported failed because it was unavailable. */
+  get unavailable(): boolean {
+    return this.startedAt !== undefined;
+  }
+
   /**
    * Records a failure of work in `source`. Returns false, and records nothing, when the error is
    * not the database being unavailable: the caller handles it as before.

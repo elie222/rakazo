@@ -3,7 +3,7 @@ import { SandboxRateLimitError } from "@rakazo/adapter-kit";
 import { abortableDelay, deadlineSignal } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
-import { withAbort } from "../../../web/web-ssrf.js";
+import { createPublicOnlyFetch, withAbort } from "../../../web/web-ssrf.js";
 import type { BoatSecret } from "./boat-errors.js";
 import {
   BoatApiError,
@@ -62,8 +62,15 @@ export type BoatSandboxSdk = Pick<BoatApi, (typeof BOAT_API_METHODS)[number]> & 
 /** A deployment's API key, or an account's signed-in token, which changes as it is refreshed. */
 export type BoatKey = string | (() => Promise<string>);
 
+/** Shared by every saved connection, so accounts do not each hold a connection pool. */
+let publicOnlyFetch: typeof fetch | undefined;
+const sharedPublicOnlyFetch = () => {
+  publicOnlyFetch ??= createPublicOnlyFetch();
+  return publicOnlyFetch;
+};
+
 export function createBoatClient(
-  config: { apiKey: BoatKey; apiUrl?: string },
+  config: { apiKey: BoatKey; apiUrl?: string; publicUrlsOnly?: boolean },
   api?: BoatSandboxSdk,
 ): BoatSandboxSdk {
   const gate = new BoatRequestGate();
@@ -76,11 +83,13 @@ export function createBoatClient(
     if (!sent.includes(current)) sent = [current, ...sent].slice(0, 3);
     return current;
   };
-  return boatClient(
-    api ?? createBoatSdk({ ...config, token, secret: () => sent }, gate),
-    () => sent,
-    gate,
-  );
+  const sdk = () => {
+    const fetchApi: typeof fetch = config.publicUrlsOnly
+      ? sharedPublicOnlyFetch()
+      : (input, init) => fetch(input, init);
+    return createBoatSdk({ apiUrl: config.apiUrl, fetchApi, token, secret: () => sent }, gate);
+  };
+  return boatClient(api ?? sdk(), () => sent, gate);
 }
 
 /** Boat deletes a stopped sandbox's data after 14 days but keeps the record; it cannot resume. */
@@ -192,9 +201,15 @@ function boatClient(
 }
 
 function createBoatSdk(
-  config: { token: () => Promise<string>; secret: () => string[]; apiUrl?: string },
+  config: {
+    token: () => Promise<string>;
+    secret: () => string[];
+    apiUrl?: string;
+    fetchApi: typeof fetch;
+  },
   gate: BoatRequestGate,
 ): BoatSandboxSdk {
+  const { fetchApi } = config;
   const apiUrl = (config.apiUrl ?? BOAT_API_BASE).replace(/\/$/, "");
   // The SDK loads on the first call, so a process without Boat configured never loads it.
   let api: Promise<BoatApi> | undefined;
@@ -206,7 +221,7 @@ function createBoatSdk(
             basePath: apiUrl,
             accessToken: config.token,
             // The SDK defaults to its own HTTP/2 client; keep requests on the runtime fetch.
-            fetchApi: (input, init) => fetch(input, init),
+            fetchApi: (input, init) => fetchApi(input, init),
           }),
         ),
     ));
@@ -226,7 +241,7 @@ function createBoatSdk(
       try {
         const headers = { Authorization: `Bearer ${await config.token()}` };
         await withAbort(gate.wait(signal), signal);
-        const response = await fetch(url, {
+        const response = await fetchApi(url, {
           method: "DELETE",
           headers: {
             ...headers,
@@ -240,7 +255,7 @@ function createBoatSdk(
         }
         for (let pause = 500; !signal.aborted; pause = nextPoll(pause)) {
           await withAbort(gate.wait(signal), signal);
-          const status = await fetch(url, { headers, signal });
+          const status = await fetchApi(url, { headers, signal });
           if (status.status === 404) return;
           if (!status.ok) {
             throw await boatResponseError(status, config.secret, signal);

@@ -47,6 +47,7 @@ import {
   hasRoutineEvents,
   NO_ROUTINE_EVENTS,
   resolveRoutineEvents,
+  routineEventsInWords,
   routineEventsView,
   toolEventsFromArg,
 } from "../routines/routine-triggers.js";
@@ -388,11 +389,7 @@ async function prepareChildRoutine(
   if ("error" in checked) return refuse(checked.error);
   const events = routineEventsView(checked.events);
   const eventLine = hasRoutineEvents(checked.events)
-    ? [
-        `Starts on ${Object.entries(events)
-          .map(([key, value]) => (value === true ? key : `${key} ${value}`))
-          .join(", ")}`,
-      ]
+    ? [`Starts on ${routineEventsInWords(events)}`]
     : [];
 
   const when = resolved ? formatTime(resolved.nextRunAt, timezone) : "";
@@ -520,8 +517,15 @@ export type FleetListing = {
   groups: FleetGroup[];
   sections: string[];
   truncated: boolean;
-  /** With `bot_id`: what an instruction edit must start from. */
-  bot?: { id: string; name: string; instructions: string; instructionsVersion: string };
+  /** With `bot_id`: its settings, and what an instruction edit must start from. */
+  bot?: Omit<FleetBot, "section" | "pinned" | "createdByMe"> & {
+    notifyOnFinish: boolean;
+    dailyCheckIns: boolean;
+    readAloud: boolean;
+    replyMode: string;
+    instructions: string;
+    instructionsVersion: string;
+  };
 };
 
 /** The version an instruction edit must echo back: the newest history entry, or "initial". */
@@ -543,11 +547,33 @@ export async function listFleet(
     if ("error" in child) return { error: child.error };
     const row = await prisma.bot.findUniqueOrThrow({
       where: { id: child.id },
-      select: { instructions: true, instructionHistory: true },
+      select: {
+        description: true,
+        modelProvider: true,
+        modelId: true,
+        thinkingLevel: true,
+        notifyOnFinish: true,
+        dailyCheckIns: true,
+        autoSpeak: true,
+        replyMode: true,
+        instructions: true,
+        instructionHistory: true,
+      },
     });
+    const model =
+      row.modelProvider && row.modelId
+        ? modelLabel(row.modelProvider, row.modelId)
+        : botModelLabel(row, await deps.modelChange.defaultModel());
     detail = {
       id: child.id,
       name: singleLine(child.name),
+      description: row.description,
+      model,
+      thinkingLevel: row.thinkingLevel ?? "default",
+      notifyOnFinish: row.notifyOnFinish,
+      dailyCheckIns: row.dailyCheckIns,
+      readAloud: row.autoSpeak,
+      replyMode: row.replyMode,
       instructionsVersion: instructionsVersionOf(row),
       instructions: row.instructions,
     };
@@ -980,20 +1006,20 @@ export async function createChildRoutine(
   if (!child.thread || child.thread.id !== canonical.threadId) return { error: NOT_FOUND };
 
   const on = asRecord(canonical.on);
+  const read = on ? toolEventsFromArg(on) : undefined;
+  const approved = read && "on" in read ? read.on : undefined;
   // The approved app, as the bot is linked now: a routine for an app it was linked to before
   // is not the approved one.
-  const linked =
-    typeof on?.chat === "string"
-      ? await deps.prisma.messagingIdentity.findUnique({
-          where: { botId: child.id },
-          select: { provider: true },
-        })
-      : null;
+  const linked = approved?.chat
+    ? await deps.prisma.messagingIdentity.findUnique({
+        where: { botId: child.id },
+        select: { provider: true },
+      })
+    : null;
   // A chat app the bot no longer links matches nothing (""), and creation then refuses it.
-  const chatProvider =
-    typeof on?.chat === "string"
-      ? ((linked && messagingProviderNamed(on.chat, [linked.provider])) ?? "")
-      : null;
+  const chatProvider = approved?.chat
+    ? ((linked && messagingProviderNamed(approved.chat, [linked.provider])) ?? "")
+    : null;
   const runAt = text(schedule.runAt);
   const cron = runAt ? ONCE_ROUTINE_CRON : text(schedule.cron);
   if (!cron && !on) return { error: "The approved routine is incomplete." };
@@ -1021,10 +1047,11 @@ export async function createChildRoutine(
       endsAt: endAt ? routineEndInZone(new Date(endAt), timezone, replayTimezone) : null,
       // The identical routine has the approved events too, so a retry returns it instead of a
       // twin. A bot links one chat app, so any chat event on it is the approved one.
-      webhookEnabled: on?.webhook === true,
-      githubEnabled: on?.git === true,
+      webhookEnabled: approved?.webhook === true,
+      githubEnabled: approved?.git === true,
       messageProvider: chatProvider,
-      emailSenders: typeof on?.email === "string" ? on.email : null,
+      emailSenders: approved?.email ?? null,
+      eventFilters: { equals: approved?.filters ?? {} },
     },
     select: {
       id: true,
@@ -1035,6 +1062,7 @@ export async function createChildRoutine(
       githubEnabled: true,
       messageProvider: true,
       emailSenders: true,
+      eventFilters: true,
       timezone: true,
       endsAt: true,
     },
@@ -1311,6 +1339,27 @@ function formatTime(date: Date, timezone: string): string {
   return `${local} ${timezone}`;
 }
 
+/** Reads an image artifact of the space as bytes, or null when it is missing or not an image. */
+export function spaceImageLoader(
+  deps: Pick<ExecutorDeps, "prisma" | "artifacts">,
+  spaceId: string,
+  context: AdapterContext,
+) {
+  return async (id: string) => {
+    if (!deps.artifacts) return null;
+    const row = await deps.prisma.artifact.findFirst({
+      where: { id, spaceId },
+      select: { mimeType: true, storageKey: true },
+    });
+    if (!row || !isAttachmentImageMimeType(row.mimeType)) return null;
+    try {
+      return await deps.artifacts.get(row.storageKey, context);
+    } catch {
+      return null;
+    }
+  };
+}
+
 /** update_bot on the calling bot's own profile. */
 export async function updateOwnBotFromTool(
   deps: ExecutorDeps,
@@ -1339,19 +1388,7 @@ export async function updateOwnBotFromTool(
     artifactId: args.artifact_id,
     useAttachedImage: args.use_attached_image,
     sourceImageArtifactIds,
-    loadArtifact: async (id) => {
-      if (!deps.artifacts) return null;
-      const row = await deps.prisma.artifact.findFirst({
-        where: { id, spaceId: run.spaceId },
-        select: { mimeType: true, storageKey: true },
-      });
-      if (!row || !isAttachmentImageMimeType(row.mimeType)) return null;
-      try {
-        return await deps.artifacts.get(row.storageKey, context);
-      } catch {
-        return null;
-      }
-    },
+    loadArtifact: spaceImageLoader(deps, run.spaceId, context),
   });
   if ("error" in avatar && avatar.error !== "missing") {
     return { error: avatar.error };
