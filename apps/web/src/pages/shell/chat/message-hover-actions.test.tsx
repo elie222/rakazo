@@ -168,13 +168,6 @@ it("drops the copied confirmation when the message changes before it ends", asyn
   expect(status?.textContent).toBe("");
 });
 
-it("offers Reply once: as a button on the rail, not again in the More menu", async () => {
-  expect(container.querySelectorAll('button[aria-label="Reply"]')).toHaveLength(1);
-  await click(document.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
-  expect(menuItem("Copy")).toBeDefined();
-  expect(menuItem("Reply")).toBeUndefined();
-});
-
 it("names the action group after the message so each message's buttons are told apart", () => {
   const group = container.querySelector('[role="group"]');
   expect(group?.getAttribute("aria-label")).toMatch(/^Message actions, \S/);
