@@ -59,7 +59,7 @@ members ThreadPane
   task forwardAppContext when activeThreadKey == chatKey and nextAppContext.id != "" key=nextAppContext.id
     after(1, sendAppContext)
   action sendAppContext
-    if mcpFrames.chat == chatKey and mcpFrames.items.map(f => f.id).includes(nextAppContext.id)
+    if mcpFrames.chat == chatKey and mcpFrames.items.filter(f => f.id == nextAppContext.id and f.wire == nextAppContext.wire).length > 0
       postMessage(nextAppContext.wire, nextAppContext.id)
     appContextQueue = appContextQueue.slice(1)
   action hearMcpApp(rowId: string, frame: string, text: string)

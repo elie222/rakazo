@@ -25,6 +25,7 @@ type AppFrame = {
   file: Promise<string | null>;
   app: AppBlock;
   context: HostContext;
+  contextWire: string;
   policy: ReturnType<typeof mcpAppCsp>;
   document?: ReturnType<typeof appDocumentHost>;
 };
@@ -143,6 +144,7 @@ function keepAppFrame(
     content,
     app,
     context,
+    contextWire: "",
     policy,
     file: keepMadeFile(storage, "mcp-apps", `${id}.html`, async () => {
       const artifact = await rpc(store, "artifacts/get", {
@@ -240,9 +242,12 @@ export const mcpAppFrameSources: Pick<
           frame.context.theme !== context.theme ||
           frame.context.timeZone !== context.timeZone ||
           frame.context.deviceCapabilities.touch !== context.deviceCapabilities.touch;
-        const wire = contextChanged ? (frame.document?.update(context) ?? "") : "";
-        if (contextChanged) Object.assign(frame.context, context);
-        return { rowId, id: frame.id, file, wire, failed: false };
+        if (contextChanged) {
+          frame.contextWire = frame.document?.update(context) ?? "";
+          Object.assign(frame.context, context);
+        }
+        // A newer resource read can replace the answer that first carried this notification.
+        return { rowId, id: frame.id, file, wire: frame.contextWire, failed: false };
       }),
     );
     return { chat, items };
@@ -267,6 +272,7 @@ export const mcpAppFrameSources: Pick<
     }
     if (typeof envelope?.documentId !== "string" || !envelope.documentId) return EMPTY_ANSWER;
     if (envelope.type === "rakazo-app:document") {
+      frame.contextWire = "";
       frame.document = appDocumentHost(frame, envelope.documentId);
       return EMPTY_ANSWER;
     }

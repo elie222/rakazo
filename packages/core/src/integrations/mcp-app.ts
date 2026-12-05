@@ -258,6 +258,8 @@ const MAX_VIEW_MESSAGE_LENGTH = 64_000;
  */
 export function createMcpAppHost(options: McpAppHostOptions) {
   let initialized = false;
+  let hostContext = options.hostContext;
+  let sentContext: Record<string, unknown> | undefined;
   let teardowns = 0;
   const reply = (id: JsonRpcId, result: object) => options.send({ jsonrpc: "2.0", id, result });
   const refuse = (id: JsonRpcId, code: number, message: string) =>
@@ -268,6 +270,7 @@ export function createMcpAppHost(options: McpAppHostOptions) {
   function request(id: JsonRpcId, method: string, params: unknown) {
     switch (method) {
       case "ui/initialize":
+        sentContext = hostContext;
         return reply(id, {
           protocolVersion: MCP_APP_PROTOCOL_VERSION,
           hostInfo: { name: "rakazo", version: "1.0.0" },
@@ -276,7 +279,7 @@ export function createMcpAppHost(options: McpAppHostOptions) {
             message: { text: {} },
             sandbox: { csp: options.csp ?? {} },
           },
-          hostContext: options.hostContext,
+          hostContext,
         });
       case "ping":
         return reply(id, {});
@@ -308,6 +311,9 @@ export function createMcpAppHost(options: McpAppHostOptions) {
       initialized = true;
       notify("ui/notifications/tool-input", { arguments: options.input });
       notify("ui/notifications/tool-result", options.result);
+      if (sentContext && sentContext !== hostContext) {
+        notify("ui/notifications/host-context-changed", hostContext);
+      }
       return;
     }
     if (method === "ui/notifications/size-changed" && params && typeof params === "object") {
@@ -330,6 +336,7 @@ export function createMcpAppHost(options: McpAppHostOptions) {
     },
     /** Host context that changed, such as the theme. */
     updateContext(context: Record<string, unknown>) {
+      hostContext = context;
       if (initialized) notify("ui/notifications/host-context-changed", context);
     },
     /** Tells the view it is going away; nothing waits for its answer. */
