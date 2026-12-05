@@ -56,6 +56,9 @@ component RoutineForm
     chatIds: string[]
     openMessage: action
     back: action
+  inject
+    routineWebhookSpace: string
+    accountSessionRevision: number
   // The draft as edited here; until the first edit the form shows the routine as loaded.
   state local: RoutineDraft = emptyDraft()
   state edited = false
@@ -64,7 +67,11 @@ component RoutineForm
   state advanced = false
   state keyShown = false
   state keyEpoch = 0
-  state password = ""
+  state keyScope = ""
+  state keyOperation = "reveal"
+  state confirmation = ""
+  state proof = ""
+  state codeSent = false
   state runs = 0
   resource page = exactPage() as shape Page
   resource zone = routineTimezone(deviceZone) as shape RoutineTimezone else empty()
@@ -80,6 +87,7 @@ component RoutineForm
   mutation removed as shape Reply then afterRemove
   mutation activeSaved as shape Reply refreshes edit
   mutation key as shape RoutineKey refreshes inbound then afterKey
+  mutation requestedCode as shape Reply then afterCode
   mutation claimed as shape ClaimedBotEmail
   derive claimedAddress = match claimed { case some(r) => r.address, case none => "" }
   derive email = claimedAddress == "" ? inbound.email : BotEmail(inbound.email, address=claimedAddress)
@@ -88,8 +96,14 @@ component RoutineForm
   derive claimError = match claimed { case some(r) => r.error, case none => "" }
   derive saveError = match saved { case some(r) => r.error, case none => "" }
   derive actionError = match ran { case some(r) => r.error, case none => "" } + match removed { case some(r) => r.error, case none => "" } + match activeSaved { case some(r) => r.error, case none => "" }
-  derive shownKey = match key { case some(k) => k, case none => RoutineKey(secret="", error="", confirm=false) }
-  derive secret = keyShown ? shownKey.secret : ""
+  derive currentKeyScope = `${accountSessionRevision}:${routineWebhookSpace}:${botId}`
+  derive keyActive = keyShown and keyScope == currentKeyScope
+  derive keyBusy = pending(key) or pending(requestedCode)
+  derive shownKey = match key { case some(k) => k, case none => RoutineKey(secret="", error="", confirmation="") }
+  derive secret = keyActive and not keyBusy ? shownKey.secret : ""
+  derive codeProblem = match requestedCode { case some(r) => r.error, case none => "" }
+  derive keyProblem = codeProblem != "" ? codeProblem : shownKey.error
+  derive proofLabel = confirmation == "password" ? "Password" : "Code"
   derive busy = pending(saved) or pending(removed) or pending(ran)
   derive events = d.webhook or d.github or d.message != "" or d.email != ""
   derive hasTrigger = d.schedules.length > 0 or d.watch.on or events
@@ -146,9 +160,8 @@ component RoutineForm
   action addInbound(kind: string)
     hidePopover(`routine-trigger-menu-${place}`)
     change(RoutineDraft(d, webhook=(d.webhook or kind == "webhook"), github=(d.github or kind == "github"), useComputer=false))
-    if not inbound.keyConfigured and not pending(key)
-      keyShown = true
-      send key = ensureRoutineKey(botId)
+    if not inbound.keyConfigured
+      requestKey("ensure")
   action removeWebhook
     change(RoutineDraft(d, webhook=false))
   action removeGithub
@@ -186,22 +199,42 @@ component RoutineForm
     change(RoutineDraft(d, inChat=on, useComputer=(on ? false : d.useComputer)))
   action toggleComputer(on: bool)
     change(RoutineDraft(d, useComputer=on))
+  action requestKey(operation: string)
+    if not readOnly and not keyBusy and routineWebhookSpace != ""
+      keyShown = true
+      keyScope = currentKeyScope
+      keyOperation = operation
+      confirmation = ""
+      proof = ""
+      codeSent = false
+      requestedCode = none
+      send key = routineKey(botId, routineWebhookSpace, operation, "", "")
   action revealKey
-    keyShown = true
-    password = ""
-    send key = revealRoutineKey(botId)
+    requestKey("reveal")
   action hideKey
     keyShown = false
+    proof = ""
+    confirmation = ""
   action rotateKey
-    keyShown = true
-    send key = rotateRoutineKey(botId)
-  action editPassword(value: string)
-    password = value
+    requestKey("rotate")
+  action editProof(value: string)
+    proof = value
+  action sendCode
+    if keyActive and confirmation == "code" and not keyBusy
+      send requestedCode = sendRoutineKeyCode(routineWebhookSpace)
+  action afterCode
+    if keyActive and codeProblem == ""
+      codeSent = true
   action confirmKey
-    if password != "" and not pending(key)
-      send key = confirmRoutineKey(botId, password)
+    if keyActive and proof != "" and (confirmation == "password" or codeSent) and not keyBusy
+      requestedCode = none
+      send key = routineKey(botId, routineWebhookSpace, keyOperation, confirmation, proof)
+      proof = ""
   action afterKey
-    keyEpoch = keyEpoch + 1
+    if keyActive
+      if shownKey.confirmation != "" or shownKey.error == ""
+        confirmation = shownKey.confirmation
+      keyEpoch = keyEpoch + 1
   // A key on screen hides again after a while, as the Vault's values do.
   task hideShownKey when secret != "" key=keyEpoch
     after(30000, hideKey)
@@ -329,27 +362,32 @@ component RoutineForm
                       testId="routine-run-at" flex=1 min-width=0 border="none" outline="none" background-color="transparent" color="foreground"
               if d.webhook
                 InboundTrigger(kind="webhook", saved=(savedId != ""), configured=inbound.keyConfigured, url=inbound.webhookUrl,
-                  secret=secret, busy=(busy or readOnly or pending(key)), remove=removeWebhook, reveal=revealKey, hide=hideKey,
+                  secret=secret, busy=(busy or readOnly or keyBusy), remove=removeWebhook, reveal=revealKey, hide=hideKey,
                   rotate=rotateKey, copy=copyValue)
                   RoutineEventCondition(condition=conditionFor(d.conditions, "webhook"), busy=busy, readOnly=readOnly,
                     edit=editCondition, removeField=removeConditionField)
               if d.github
                 InboundTrigger(kind="github", saved=(savedId != ""), configured=inbound.keyConfigured, url=inbound.githubUrl,
-                  secret=secret, busy=(busy or readOnly or pending(key)), remove=removeGithub, reveal=revealKey, hide=hideKey,
+                  secret=secret, busy=(busy or readOnly or keyBusy), remove=removeGithub, reveal=revealKey, hide=hideKey,
                   rotate=rotateKey, copy=copyValue)
                   RoutineEventCondition(condition=conditionFor(d.conditions, "git"), busy=busy, readOnly=readOnly,
                     edit=editCondition, removeField=removeConditionField)
-              if (d.webhook or d.github) and shownKey.confirm and keyShown
+              if (d.webhook or d.github) and keyActive and confirmation != ""
                 column gap=8 testId="routine-key-confirm"
                   FieldLabel(label="Confirm it's you")
-                  row gap=8 align-items="center"
-                    column flex=1 min-width=0
-                      TextField(value=password, label="Password", placeholder="Password", kind="password", align="start", limit=200,
-                        focus=true, disabled=pending(key), edit=editPassword, submit=confirmKey, testId="routine-key-password")
-                    SmallButton(label="Confirm", height=36, inset=12, font="-exact-subheadline", fill="transparent",
-                      busy=(pending(key) or password == ""), press=confirmKey, testId="routine-key-confirm-submit")
-              if shownKey.error != "" and not pending(key)
-                text shownKey.error color="destructive" role="alert" font="-exact-footnote" testId="routine-key-error"
+                  if confirmation == "password" or codeSent
+                    row gap=8 align-items="center"
+                      column flex=1 min-width=0
+                        TextField(value=proof, label=proofLabel, placeholder=proofLabel, kind=(confirmation == "password" ? "password" : "text"),
+                          align="start", limit=(confirmation == "password" ? 200 : 6), focus=true, disabled=keyBusy,
+                          edit=editProof, submit=confirmKey, testId=(confirmation == "password" ? "routine-key-password" : "routine-key-code"))
+                      SmallButton(label="Confirm", height=36, inset=12, font="-exact-subheadline", fill="transparent",
+                        busy=(keyBusy or proof == ""), press=confirmKey, testId="routine-key-confirm-submit")
+                  if confirmation == "code"
+                    SmallButton(label=(codeSent ? "Send another code" : "Send code"), height=36, inset=12, font="-exact-subheadline",
+                      fill="transparent", busy=keyBusy, press=sendCode, testId="routine-key-send-code")
+              if keyActive and keyProblem != "" and not keyBusy
+                text keyProblem color="destructive" role="alert" font="-exact-footnote" testId="routine-key-error"
               if d.watch.on
                 WatchTrigger(botId=botId, watch=d.watch, kinds=options.watchKinds, status=edit.status, statusFailed=edit.statusFailed, revision=revision,
                   savedMcp=(edit.draft.watch.kind == "mcp"), busy=(busy or readOnly), change=editWatch, remove=removeWatch)

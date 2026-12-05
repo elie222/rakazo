@@ -136,7 +136,7 @@ component RoutineChatWebhook
   action sendCode
     if not busy
       error = ""
-      send codeAnswer = sendRoutineChatWebhookCode(space)
+      send codeAnswer = sendRoutineKeyCode(space)
   action acceptCodeAnswer
     let response = match codeAnswer { case some(r) => r.error, case none => "" }
     error = response

@@ -189,12 +189,11 @@ shape RoutineInbound
   webhookUrl: string
   githubUrl: string
 
-// A webhook key just shown, made or rotated; `secret` is "" when there is none to show.
-// `confirm` says the server first wants the person to confirm it's them.
+// A webhook key shown, made or rotated, or the confirmation the server needs first.
 shape RoutineKey
   secret: string
   error: string
-  confirm: bool
+  confirmation: string
 
 shape RoutineRun
   id: string
