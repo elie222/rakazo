@@ -87,6 +87,7 @@ function replyContext(
       emoji,
       quote,
       quotes.some((item) => item.comment),
+      source.role === "bot",
     ),
     quotes,
   };

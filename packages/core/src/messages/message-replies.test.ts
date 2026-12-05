@@ -166,6 +166,10 @@ describe("message authors", () => {
     expect(messageUnreadFor({ role: "user", author: ana }, "user-a")).toBe(false);
     // A message with no known author, such as a webhook's, leaves the chat as it was.
     expect(messageUnreadFor({ role: "user" }, "user-b")).toBe(false);
+    // A bot's reaction is saved without marking the chat unread, and raises no alert.
+    const reaction = { role: "bot", blocks: [{ kind: "text", text: "🎉" }], replyToMessageId: "m" };
+    expect(messageUnreadFor(reaction, "user-a")).toBe(false);
+    expect(messageUnreadFor({ ...reaction, replyToMessageId: undefined }, "user-a")).toBe(true);
   });
 
   it("alerts the space for typed text, not a spoken call turn, a reaction or a file alone", () => {

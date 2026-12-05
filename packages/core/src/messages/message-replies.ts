@@ -164,13 +164,21 @@ export function continuedSenderMessageIds(
  * event's payload.
  */
 export function messageUnreadFor(
-  message: { role?: unknown; author?: unknown },
+  message: { role?: unknown; author?: unknown; blocks?: unknown; replyToMessageId?: unknown },
   meId: string | undefined,
 ) {
   return (
-    message.role === "bot" ||
+    (message.role === "bot" && !isBotReaction(message)) ||
     (message.role === "user" && Boolean(otherAuthor(payloadAuthor(message).author, meId)))
   );
+}
+
+/** A bot's reaction leaves the chat read, as it was saved (markUnread: false). */
+function isBotReaction(message: { blocks?: unknown; replyToMessageId?: unknown }): boolean {
+  const blocks = (Array.isArray(message.blocks) ? message.blocks : []) as MessageBlock[];
+  const replyToMessageId =
+    typeof message.replyToMessageId === "string" ? message.replyToMessageId : undefined;
+  return messageReaction({ role: "bot", blocks, replyToMessageId }) !== null;
 }
 
 /**

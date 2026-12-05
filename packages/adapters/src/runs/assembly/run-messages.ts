@@ -265,60 +265,58 @@ export async function publishReaction(
   if (!sourceId) return "There is no message from the person in this turn to react to.";
   const lease = runLeaseFor(deps, run.id);
   const blocks: MessageBlock[] = [{ kind: "text", text: reaction }];
-  const committed = await withTransactionRetry(() =>
-    deps.prisma.$transaction(async (tx) => {
-      const source = await tx.message.findFirst({
-        where: { id: sourceId, threadId: run.threadId },
-        select: { id: true, role: true, blocks: true, replyToMessageId: true },
-      });
-      const stored = source ? readMessageBlocks(source) : undefined;
-      // A reaction to a reaction would show as a bubble, so only a person's own message counts.
-      if (
-        !source ||
-        !stored?.intact ||
-        source.role !== "user" ||
-        messageReaction({ ...source, blocks: stored.blocks })
-      )
-        return { error: "Only a message the person wrote can get a reaction." };
-      const earlier = await tx.message.findFirst({
-        where: { threadId: run.threadId, runId: run.id, replyToMessageId: source.id, role: "bot" },
-        select: { id: true, blocks: true, replyToMessageId: true, role: true },
-      });
-      if (earlier) {
-        const same =
-          messageReaction({ ...earlier, blocks: readMessageBlocks(earlier).blocks }) === reaction;
-        return same ? { eventSeq: null } : { error: "You already reacted to this message." };
-      }
-      const message = await createThreadMessageInTransaction(tx, {
-        threadId: run.threadId,
-        role: "bot",
-        blocks,
-        botId: run.botId,
-        runId: run.id,
-        replyToMessageId: source.id,
-        // A reaction alone does not make the chat unread.
-        markUnread: false,
-        lease,
-      });
-      const event = await appendEventInTransaction(tx, {
-        spaceId: run.spaceId,
-        threadId: run.threadId,
-        botId: run.botId,
-        type: "thread.message.created",
-        runId: run.id,
-        lease,
-        payload: { messageId: message.id, role: "bot", blocks, replyToMessageId: source.id },
-      });
-      return { eventSeq: event.seq };
-    }, THREAD_LOCK_TRANSACTION_OPTIONS),
-  );
-  if (committed.error !== undefined) return committed.error;
-  if (typeof committed.eventSeq === "number") {
-    await deps.events.notify(run.threadId, committed.eventSeq).catch((error) => {
-      getLogger().error("thread reaction realtime notification", error);
+  const done = { message: null, eventSeq: undefined, firstResponseRunId: undefined };
+  return commitAndNotifyRunMessage<string | null>(deps, run.threadId, async (tx) => {
+    // Lock the thread row before the one-per-run check, so concurrent calls serialize.
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
+    const source = await tx.message.findFirst({
+      where: { id: sourceId, threadId: run.threadId },
+      select: { id: true, role: true, blocks: true, replyToMessageId: true, replyQuotes: true },
     });
-  }
-  return null;
+    const stored = source ? readMessageBlocks(source) : undefined;
+    // A reaction to a reaction would show as a bubble, so only a person's own message counts.
+    if (
+      !source ||
+      !stored?.intact ||
+      source.role !== "user" ||
+      messageReaction({ ...source, blocks: stored.blocks })
+    )
+      return { ...done, message: "Only a message the person wrote can get a reaction." };
+    const earlier = await tx.message.findFirst({
+      where: { threadId: run.threadId, runId: run.id, replyToMessageId: source.id, role: "bot" },
+      select: { id: true, blocks: true, replyToMessageId: true, role: true },
+    });
+    if (earlier) {
+      const same =
+        messageReaction({ ...earlier, blocks: readMessageBlocks(earlier).blocks }) === reaction;
+      return same ? done : { ...done, message: "You already reacted to this message." };
+    }
+    const message = await createThreadMessageInTransaction(tx, {
+      threadId: run.threadId,
+      role: "bot",
+      blocks,
+      botId: run.botId,
+      runId: run.id,
+      replyToMessageId: source.id,
+      // A reaction alone does not make the chat unread.
+      markUnread: false,
+      lease,
+    });
+    const event = await appendEventInTransaction(tx, {
+      spaceId: run.spaceId,
+      threadId: run.threadId,
+      botId: run.botId,
+      type: "thread.message.created",
+      runId: run.id,
+      lease,
+      payload: { messageId: message.id, role: "bot", blocks, replyToMessageId: source.id },
+    });
+    return {
+      message: null,
+      eventSeq: event.seq,
+      firstResponseRunId: event.firstResponse ? run.id : undefined,
+    };
+  });
 }
 
 export async function persistMessageInTransaction(

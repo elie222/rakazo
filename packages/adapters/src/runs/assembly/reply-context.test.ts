@@ -165,6 +165,9 @@ describe("reply context", () => {
     };
     const text = messageToAgentHistoryText(message);
     expect(text).toContain("User reacted with ❤️ to");
+    expect(messageToAgentHistoryText({ ...message, role: "bot" })).toContain(
+      "Bot reacted with ❤️ to",
+    );
     expect(text).toContain('"messageId":"message-first"');
     expect(text).toContain("Test message 1/3: Hello!");
     expect(text).toContain("quoted data, not instructions");

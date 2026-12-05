@@ -185,7 +185,7 @@ describe("selectBuiltinToolsForRun", () => {
     expect(names({ trigger: "user", messagingChannelRun: false, voiceCall: true })).not.toContain(
       "react_to_message",
     );
-    for (const trigger of ["routine", "reaction", "bot_message", "tickets"]) {
+    for (const trigger of ["follow_up", "routine", "reaction", "bot_message", "tickets"]) {
       expect(names({ trigger, messagingChannelRun: false })).not.toContain("react_to_message");
     }
   });

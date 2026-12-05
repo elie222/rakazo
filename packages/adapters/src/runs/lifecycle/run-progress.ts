@@ -7,6 +7,7 @@ import {
   endsSentence,
   isBackgroundRunTrigger,
   isConversationalRun,
+  messageReaction,
   noteLastToolStep,
   redactSecrets,
   redactSecretsAfter,
@@ -82,11 +83,17 @@ export async function createReplyState(
   const priorProgress = await deps.prisma.message.findMany({
     where: { runId: run.id, role: "bot" },
     orderBy: { seq: "asc" },
-    select: { id: true, blocks: true, clientNonce: true },
+    select: { id: true, blocks: true, clientNonce: true, replyToMessageId: true },
   });
   for (const message of priorProgress) {
+    const blocks = storedMessageBlocks(message);
+    // A reaction an earlier attempt added is a response the person has seen.
+    if (messageReaction({ role: "bot", blocks, replyToMessageId: message.replyToMessageId })) {
+      reply.publishedMidTurnUserMessage = true;
+      continue;
+    }
     if (!isUserProgressClientNonce(message.clientNonce)) continue;
-    const text = messageBlocksText(storedMessageBlocks(message)).trim();
+    const text = messageBlocksText(blocks).trim();
     if (!text) continue;
     reply.midTurnUserTexts.push(text);
     reply.publishedMidTurnUserMessage = true;

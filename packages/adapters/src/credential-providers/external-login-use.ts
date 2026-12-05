@@ -102,6 +102,7 @@ export const NOT_CODE_CAPABLE_TOOLS: ReadonlySet<string> = new Set([
   "ask_user",
   "connect_app",
   "message_user",
+  "react_to_message",
   "show_products",
   "request_secret",
   "generate_secret",
