@@ -1,8 +1,17 @@
+import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { deferred, flush } from "@rakazo/core/test-async";
-import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
+import type { BrowserWindow, MenuItem, MenuItemConstructorOptions } from "electron";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
+import { readCloseToTray } from "../setup/setup-store.js";
 import { destroySetupWindow } from "../setup/setup-window.js";
+import {
+  registerDesktopTrayQuickAsk,
+  trayPreferenceSaveSettled,
+} from "../system/tray-quick-ask.js";
 import { applicationMenuInstaller, installUpdate } from "./app-menu.js";
 
 const mocks = vi.hoisted(() => ({
@@ -10,20 +19,36 @@ const mocks = vi.hoisted(() => ({
   showMessageBox: vi.fn(),
   leftBehindStopSettled: vi.fn<() => Promise<unknown> | null>(),
   switchToSavedServer: vi.fn(),
-  trayPreferenceSaveSettled: vi.fn<() => Promise<void> | null>(),
+  getPath: vi.fn<() => string>(),
+  onQuit: vi.fn<(event: string, cleanup: () => void) => void>(),
+  trayMenu: [] as MenuItemConstructorOptions[],
 }));
 vi.mock("electron", () => ({
-  app: { name: "Rakazo" },
+  app: {
+    name: "Rakazo",
+    getPath: mocks.getPath,
+    getAppPath: () => "/fixture/desktop",
+    once: mocks.onQuit,
+  },
+  ipcMain: { handle: vi.fn() },
+  nativeImage: { createFromPath: () => ({ isEmpty: () => false, resize: () => ({}) }) },
+  Tray: class {
+    on() {}
+    setToolTip() {}
+    setContextMenu(menu: MenuItemConstructorOptions[]) {
+      mocks.trayMenu = menu;
+    }
+    destroy() {}
+  },
   dialog: { showMessageBox: mocks.showMessageBox },
   Menu: {
     buildFromTemplate: (template: MenuItemConstructorOptions[]) => {
       mocks.template = template;
-      return {};
+      return template;
     },
     setApplicationMenu: () => {},
   },
 }));
-vi.mock("../i18n.js", () => ({ t: (text: string) => text, desktopLocale: () => "en" }));
 vi.mock("../setup/setup-window.js", () => ({
   leftBehindStopSettled: mocks.leftBehindStopSettled,
   destroySetupWindow: vi.fn(),
@@ -36,9 +61,6 @@ vi.mock("../this-computer/stop-local-stack.js", () => ({
 }));
 vi.mock("../updates/auto-update.js", () => ({ updaterSupport: () => ({ supported: true }) }));
 vi.mock("./app-window.js", () => ({ remoteServerOrigin: () => null }));
-vi.mock("../system/tray-quick-ask.js", () => ({
-  trayPreferenceSaveSettled: mocks.trayPreferenceSaveSettled,
-}));
 
 function item(label: string, items = mocks.template): MenuItemConstructorOptions | undefined {
   for (const entry of items) {
@@ -70,7 +92,6 @@ afterEach(() => {
   desktop.quitting = false;
   mocks.leftBehindStopSettled.mockReset();
   mocks.showMessageBox.mockReset();
-  mocks.trayPreferenceSaveSettled.mockReset();
 });
 
 describe("the server menu", () => {
@@ -221,6 +242,12 @@ it.each(["stack stop", "tray preference"])(
   "waits for a pending %s before installing an update",
   async (pending) => {
     const stopped = deferred<void>();
+    const writing = deferred<void>();
+    const userData = await fs.mkdtemp(path.join(tmpdir(), "rakazo-menu-update-"));
+    const platform = process.platform;
+    const previousPreference = desktop.closeToTray;
+    const previousTray = desktop.trayAvailable;
+    let installing: ReturnType<typeof installUpdate> | undefined;
     const ready = {
       phase: "ready",
       currentVersion: "0.16.0",
@@ -234,13 +261,47 @@ it.each(["stack stop", "tray preference"])(
       installedElsewhere: () => false,
       install,
     } as unknown as typeof desktop.desktopUpdater;
-    if (pending === "stack stop") mocks.leftBehindStopSettled.mockReturnValue(stopped.promise);
-    else mocks.trayPreferenceSaveSettled.mockReturnValue(stopped.promise);
-    const installing = installUpdate();
-    await flush();
-    expect(install).not.toHaveBeenCalled();
-    stopped.resolve();
-    await installing;
-    expect(install).toHaveBeenCalledOnce();
+    try {
+      if (pending === "stack stop") mocks.leftBehindStopSettled.mockReturnValue(stopped.promise);
+      else {
+        mocks.getPath.mockReturnValue(userData);
+        Object.defineProperty(process, "platform", { value: "win32" });
+        const rename = fs.rename;
+        vi.spyOn(fs, "rename").mockImplementationOnce(async (from, to) => {
+          writing.resolve();
+          await stopped.promise;
+          await rename(from, to);
+        });
+        syncBuiltinESMExports();
+        registerDesktopTrayQuickAsk(vi.fn())();
+        const checkbox = mocks.trayMenu.find((entry) => entry.type === "checkbox")!;
+        checkbox.click!({ checked: false } as MenuItem, undefined, {} as never);
+        await writing.promise;
+      }
+      installing = installUpdate();
+      await flush();
+      expect(install).not.toHaveBeenCalled();
+      stopped.resolve();
+      await installing;
+      expect(install).toHaveBeenCalledOnce();
+      if (pending === "tray preference") expect(await readCloseToTray(userData)).toBe(false);
+    } finally {
+      stopped.resolve();
+      try {
+        await trayPreferenceSaveSettled();
+        await installing;
+      } finally {
+        for (const [, cleanup] of mocks.onQuit.mock.calls) cleanup();
+        mocks.onQuit.mockClear();
+        mocks.trayMenu = [];
+        mocks.getPath.mockReset();
+        desktop.closeToTray = previousPreference;
+        desktop.trayAvailable = previousTray;
+        Object.defineProperty(process, "platform", { value: platform });
+        vi.restoreAllMocks();
+        syncBuiltinESMExports();
+        await fs.rm(userData, { recursive: true, force: true });
+      }
+    }
   },
 );

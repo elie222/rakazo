@@ -115,8 +115,7 @@ export function useHoldToTalk({
   useEffect(
     () =>
       desktopBridge()?.window.onCloseToTray?.(() => {
-        if (recordingRef.current && !submitted.current && dictation.state.status !== "transcribing")
-          cancel();
+        if (recordingRef.current && !submitted.current) cancel();
       }),
     [cancel],
   );

@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
 
-import { deferred, flush } from "@rakazo/core/test-async";
+import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { deferred } from "@rakazo/core/test-async";
 import type { BrowserWindow, MenuItem, MenuItemConstructorOptions } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
 import { createLocaleHandler, startDesktopLocale } from "../i18n.js";
 import type { IpcHandler } from "../ipc/ipc.js";
+import { readCloseToTray } from "../setup/setup-store.js";
 import { registerDesktopTrayQuickAsk, trayPreferenceSaveSettled } from "./tray-quick-ask.js";
 
 const native = vi.hoisted(() => ({
@@ -16,7 +21,7 @@ const native = vi.hoisted(() => ({
   imageEmpty: vi.fn(() => false),
   resizeImage: vi.fn(),
   constructTray: vi.fn(),
-  writeCloseToTray: vi.fn<(directory: string, enabled: boolean) => Promise<void>>(),
+  getPath: vi.fn<() => string>(),
   quit: vi.fn(),
   handleIpc: vi.fn<(channel: string, handler: IpcHandler<"desktop.badge.set">) => void>(),
   tray: {
@@ -31,7 +36,7 @@ const native = vi.hoisted(() => ({
 vi.mock("electron", () => ({
   app: {
     getAppPath: () => "/fake/desktop",
-    getPath: () => "/fake/user-data",
+    getPath: native.getPath,
     name: "Rakazo",
     focus: vi.fn(),
     quit: native.quit,
@@ -52,12 +57,56 @@ vi.mock("electron", () => ({
   },
 }));
 vi.mock("../ipc/ipc.js", () => ({ handleIpc: native.handleIpc }));
-vi.mock("../setup/setup-store.js", () => ({ writeCloseToTray: native.writeCloseToTray }));
 
 const currentPlatform = process.platform;
+const rename = fs.rename;
+let userData: string;
+let writes: boolean[];
+type HeldWrite = {
+  entered: Promise<void>;
+  enter: () => void;
+  release: (error: Error | undefined) => void;
+  result: Promise<Error | undefined>;
+  claimed: boolean;
+};
+let heldWrites: HeldWrite[];
 
-beforeEach(() => {
+function holdWrite(): HeldWrite {
+  const entered = deferred<void>();
+  const released = deferred<Error | undefined>();
+  const held = {
+    entered: entered.promise,
+    enter: entered.resolve,
+    release: released.resolve,
+    result: released.promise,
+    claimed: false,
+  };
+  heldWrites.push(held);
+  return held;
+}
+
+beforeEach(async () => {
+  userData = await fs.mkdtemp(path.join(tmpdir(), "rakazo-tray-"));
+  writes = [];
+  heldWrites = [];
   vi.clearAllMocks();
+  native.getPath.mockReturnValue(userData);
+  vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+    expect(to).toBe(path.join(userData, "close-to-tray.txt"));
+    const contents = await fs.readFile(from, "utf8");
+    expect(["false\n", "true\n"]).toContain(contents);
+    writes.push(contents === "true\n");
+    const held = heldWrites.find((pending) => !pending.claimed);
+    if (held) {
+      held.claimed = true;
+      // Signal after the real writer has flushed its temporary file.
+      held.enter();
+      const error = await held.result;
+      if (error) throw error;
+    }
+    await rename(from, to);
+  });
+  syncBuiltinESMExports();
   native.loadImage.mockReset().mockReturnValue({
     isEmpty: native.imageEmpty,
     resize: native.resizeImage,
@@ -68,22 +117,28 @@ beforeEach(() => {
   native.buildMenu.mockReset().mockImplementation((items) => items);
   native.tray.setContextMenu.mockReset();
   native.tray.destroy.mockReset();
-  native.writeCloseToTray.mockReset().mockResolvedValue();
   desktop.closeToTray = true;
   startDesktopLocale("en", "en-US");
   Object.defineProperty(process, "platform", { value: "darwin" });
 });
 
 afterEach(async () => {
-  await trayPreferenceSaveSettled();
-  for (const [, cleanup] of native.onQuit.mock.calls) cleanup();
-  Object.defineProperty(process, "platform", { value: currentPlatform });
-  desktop.mainWindow = null;
-  desktop.setupWindow = null;
-  desktop.quitting = false;
-  desktop.trayAvailable = false;
-  desktop.closeToTray = true;
-  document.body.replaceChildren();
+  try {
+    for (const held of heldWrites) held.release(undefined);
+    await trayPreferenceSaveSettled();
+    for (const [, cleanup] of native.onQuit.mock.calls) cleanup();
+  } finally {
+    Object.defineProperty(process, "platform", { value: currentPlatform });
+    desktop.mainWindow = null;
+    desktop.setupWindow = null;
+    desktop.quitting = false;
+    desktop.trayAvailable = false;
+    desktop.closeToTray = true;
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
+    syncBuiltinESMExports();
+    await fs.rm(userData, { recursive: true, force: true });
+  }
 });
 
 function testWindow(executeJavaScript = vi.fn<(script: string) => Promise<unknown>>()) {
@@ -147,7 +202,8 @@ describe("close-to-tray checkbox", () => {
     toggleCloseToTray(false);
     expect(desktop.closeToTray).toBe(false);
     await trayPreferenceSaveSettled();
-    expect(native.writeCloseToTray).toHaveBeenCalledExactlyOnceWith("/fake/user-data", false);
+    expect(writes).toEqual([false]);
+    expect(await readCloseToTray(userData)).toBe(false);
     expect(win.restore).not.toHaveBeenCalled();
     expect(win.show).not.toHaveBeenCalled();
     expect(win.focus).not.toHaveBeenCalled();
@@ -160,20 +216,21 @@ describe("close-to-tray checkbox", () => {
   });
 
   it("serializes rapid toggles while preserving the latest selection", async () => {
-    const first = deferred<void>();
-    native.writeCloseToTray.mockReturnValueOnce(first.promise);
+    const first = holdWrite();
+    const mkdir = vi.spyOn(fs, "mkdir");
+    syncBuiltinESMExports();
     registerDesktopTrayQuickAsk(vi.fn())();
     toggleCloseToTray(false);
     toggleCloseToTray(true);
-    await flush();
-    expect(native.writeCloseToTray.mock.calls).toEqual([["/fake/user-data", false]]);
+    await first.entered;
+    expect(mkdir).toHaveBeenCalledExactlyOnceWith(userData, { recursive: true });
+    expect(writes).toEqual([false]);
     expect(desktop.closeToTray).toBe(true);
-    first.resolve();
+    first.release(undefined);
     await trayPreferenceSaveSettled();
-    expect(native.writeCloseToTray.mock.calls).toEqual([
-      ["/fake/user-data", false],
-      ["/fake/user-data", true],
-    ]);
+    expect(mkdir).toHaveBeenCalledTimes(2);
+    expect(writes).toEqual([false, true]);
+    expect(await readCloseToTray(userData)).toBe(true);
     expect(closeToTrayItem()?.checked).toBe(true);
   });
 
@@ -181,33 +238,39 @@ describe("close-to-tray checkbox", () => {
     registerDesktopTrayQuickAsk(vi.fn())();
     toggleCloseToTray(false);
     await trayPreferenceSaveSettled();
-    native.writeCloseToTray.mockRejectedValueOnce(new Error("disk full"));
+    expect(await readCloseToTray(userData)).toBe(false);
+    const failed = holdWrite();
     toggleCloseToTray(true);
+    await failed.entered;
+    failed.release(new Error("disk full"));
     await trayPreferenceSaveSettled();
     expect(desktop.closeToTray).toBe(false);
     expect(closeToTrayItem()?.checked).toBe(false);
+    expect(await readCloseToTray(userData)).toBe(false);
     toggleCloseToTray(true);
     await trayPreferenceSaveSettled();
     expect(desktop.closeToTray).toBe(true);
     expect(closeToTrayItem()?.checked).toBe(true);
-    expect(native.writeCloseToTray).toHaveBeenCalledTimes(3);
+    expect(writes).toEqual([false, true, true]);
+    expect(await readCloseToTray(userData)).toBe(true);
   });
 
   it("does not let an older failed write overwrite a newer selection", async () => {
-    const first = deferred<void>();
-    const second = deferred<void>();
-    native.writeCloseToTray.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const first = holdWrite();
+    const second = holdWrite();
     registerDesktopTrayQuickAsk(vi.fn())();
     toggleCloseToTray(false);
     toggleCloseToTray(true);
     toggleCloseToTray(false);
-    first.reject(new Error("first write failed"));
-    await flush();
+    await first.entered;
+    first.release(new Error("first write failed"));
+    await second.entered;
     expect(desktop.closeToTray).toBe(false);
     expect(closeToTrayItem()?.checked).toBe(false);
-    second.resolve();
+    second.release(undefined);
     await trayPreferenceSaveSettled();
-    expect(native.writeCloseToTray).toHaveBeenCalledTimes(3);
+    expect(writes).toEqual([false, true, false]);
+    expect(await readCloseToTray(userData)).toBe(false);
   });
 
   it("preserves the current preference across unread and locale menu rebuilds", async () => {
@@ -223,13 +286,13 @@ describe("close-to-tray checkbox", () => {
       checked: false,
     });
     await trayPreferenceSaveSettled();
+    expect(await readCloseToTray(userData)).toBe(false);
   });
 
   it.each([false, true])(
     "keeps a shutdown wait pending until the save settles (fails=%s)",
     async (fails) => {
-      const saved = deferred<void>();
-      native.writeCloseToTray.mockReturnValueOnce(saved.promise);
+      const saved = holdWrite();
       registerDesktopTrayQuickAsk(vi.fn())();
       expect(trayPreferenceSaveSettled()).toBeNull();
       toggleCloseToTray(false);
@@ -238,17 +301,17 @@ describe("close-to-tray checkbox", () => {
       const waiting = trayPreferenceSaveSettled()!.then(() => {
         settled = true;
       });
-      await flush();
+      await saved.entered;
       expect(settled).toBe(false);
       toggleCloseToTray(true);
       expect(desktop.closeToTray).toBe(false);
       expect(closeToTrayItem()?.checked).toBe(false);
-      if (fails) saved.reject(new Error("save failed during quit"));
-      else saved.resolve();
+      saved.release(fails ? new Error("save failed during quit") : undefined);
       await waiting;
       expect(trayPreferenceSaveSettled()).toBeNull();
-      expect(native.writeCloseToTray).toHaveBeenCalledOnce();
+      expect(writes).toEqual([false]);
       expect(desktop.closeToTray).toBe(fails);
+      expect(await readCloseToTray(userData)).toBe(fails);
     },
   );
 });
