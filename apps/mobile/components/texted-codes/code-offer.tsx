@@ -1,18 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import type { AskCodeOffer, TextedCodeCardNote } from "@rakazo/contracts";
 import { typeScale } from "@rakazo/ui-tokens";
-import { createContext, useContext } from "react";
+import { useContext } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
-import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { useMobileTokens } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
 import { NativeActionButton } from "../native/native-action-button";
-
-/** The thread and message a row's code card belongs to, for answering its texted-code offer. */
-export const CodeOfferTargetContext = createContext<
-  { target: MobileArtifactTarget; messageId: string; runId: string } | undefined
->(undefined);
+import { CodeOfferTargetContext } from "./code-offer-target";
 
 /** On a pending code card: a texted code the relay found and holds for the person to use. */
 export function CodeOffer({ offer }: { offer: AskCodeOffer }) {

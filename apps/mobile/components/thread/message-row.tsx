@@ -50,7 +50,7 @@ import { BotAvatar } from "../bots/bot-avatar";
 import { presentMessageMenu } from "../messages/message-action-menu";
 import { MessageContextMenu } from "../messages/message-context-menu";
 import { NativeSymbol } from "../native/native-symbol";
-import { CodeOfferTargetContext } from "../texted-codes/code-offer";
+import { CodeOfferTargetContext } from "../texted-codes/code-offer-target";
 import type { MessageActionProps } from "./message-bubble";
 import { MessageBubble } from "./message-bubble";
 import { QuoteLines, ReplyLine } from "./reply-line";

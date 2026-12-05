@@ -488,10 +488,6 @@ export async function answerCodeOffer(
   return true;
 }
 
-/**
- * Switching the relay off, pairing again or disconnecting drops every code it holds for the
- * person's cards, and their offers, in every Space: nothing a relay read before is used later.
- */
 /** Texted codes left in Labs: the relay is switched off, and the codes it held go. */
 export async function switchOffTextedCodes(
   deps: TextedCodeDeps,
@@ -511,6 +507,10 @@ export async function switchOffTextedCodes(
   });
 }
 
+/**
+ * Switching the relay off, pairing again or disconnecting drops every code it holds for the
+ * person's cards, and their offers, in every Space: nothing a relay read before is used later.
+ */
 export async function dropHeldCodes(deps: TextedCodeDeps, userId: string): Promise<number> {
   return runAsSystem("drop a person's held texted codes", async () => {
     const offered = await deps.prisma.textedCodeUse.findMany({
