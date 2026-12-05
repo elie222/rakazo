@@ -613,3 +613,26 @@ test "the Account section can confirm API key creation with an email code"
   tap "api-key-submit"
   clock data
   expect text "api-key-created" == "rkz_fixture_example"
+
+test "Desktop sidebar density hides chat previews and survives reload" on web
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect text "preview-b1" == "The report is ready."
+  type "home" "/settings/general"
+  clock settle
+  tap "sidebar-density-compact"
+  tap "settings-done"
+  expect tree has "chat-b1"
+  expect tree missing "preview-b1"
+  reload
+  clock data
+  expect tree has "chat-b1"
+  expect tree missing "preview-b1"
+  type "home" "/settings/general"
+  clock settle
+  tap "sidebar-density-comfortable"
+  tap "settings-done"
+  expect text "preview-b1" == "The report is ready."
