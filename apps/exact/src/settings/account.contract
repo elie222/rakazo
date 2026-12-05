@@ -129,7 +129,7 @@ component AccountPane
           text "Pages shared with you" flex=1
           image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
       SettingsSection(title="")
-        AccountExportRow(blocked=dataBusy)
+        AccountExportRow(blocked=dataBusy, signInPlatform=(canOpenSignIn ? page.platform : ""))
         ActionRow(label=(pending(importedBackup) ? "Importing…" : "Import account data"), destructive=false, busy=dataBusy, first=false,
           press=openImport, testId="account-import")
         if page.canOpenFiles

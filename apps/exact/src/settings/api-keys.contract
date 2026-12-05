@@ -140,7 +140,7 @@ component ApiKeyList
           column gap=10 padding="12px 16px"
             if confirming
               AccountConfirmationForm(confirmation=confirmation, busy=busy, problem=problem, confirm=confirm,
-                openBrowser=openBrowserConfirmation, cancel=cancel, codeRequest=codeRequest, clearProblem=clearProblem, testId="api-key")
+                openBrowser=openBrowserConfirmation, browserLabel="Continue in browser", cancel=cancel, codeRequest=codeRequest, clearProblem=clearProblem, testId="api-key")
             else
               TextField(value=draft, label="Key name", placeholder="Key name", kind="text", align="start",
                 limit=keys.nameLimit, focus=true, disabled=busy, edit=editName, submit=create, testId="api-key-name")

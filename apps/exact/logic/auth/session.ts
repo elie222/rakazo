@@ -231,6 +231,7 @@ const startedSignInSchema = z.object({
   vault: vaultVerification.optional(),
   identity: accountVerification.optional(),
   linking: z.boolean().optional(),
+  returnToAccount: z.boolean().optional(),
   webhook: webhookDestination.optional(),
 });
 type StartedSignIn = z.infer<typeof startedSignInSchema>;
@@ -239,6 +240,7 @@ type VaultDestination = Pick<z.infer<typeof vaultVerification>, "spaceId" | "ite
 type WebhookDestination = z.infer<typeof webhookDestination>;
 type VerificationDestination = {
   linking?: boolean;
+  returnToAccount?: boolean;
   vault?: VaultDestination;
   webhook?: WebhookDestination;
   signal?: AbortSignal;
@@ -374,6 +376,7 @@ async function beginProviderSignIn(
       verifier,
       identity: verification?.account,
       linking: linking || undefined,
+      returnToAccount: verification?.returnToAccount,
       vault: verification?.vault && { ...verification.account, ...verification.vault },
       webhook: verification?.webhook,
     }),
@@ -466,6 +469,7 @@ export const sessionSources: Pick<
   | "finishProviderSignIn"
   | "startVaultSignIn"
   | "startAccountIdentitySignIn"
+  | "startAccountSettingsSignIn"
   | "startAccountSsoLink"
   | "startRoutineWebhookSignIn"
   | "cancelRoutineWebhookSignIn"
@@ -592,6 +596,11 @@ export const sessionSources: Pick<
       ? startIdentitySignIn(store, platform, {})
       : { url: "", error: IDENTITY_SIGN_IN_UNAVAILABLE },
 
+  startAccountSettingsSignIn: ([platform], store) =>
+    supportsIdentitySignIn(platform)
+      ? startIdentitySignIn(store, platform, { returnToAccount: true })
+      : { url: "", error: IDENTITY_SIGN_IN_UNAVAILABLE },
+
   startAccountSsoLink: ([platform], store) =>
     supportsIdentitySignIn(platform)
       ? startIdentitySignIn(store, platform, { linking: true })
@@ -629,6 +638,7 @@ export const sessionSources: Pick<
       edit: false,
       proof: "",
       accountLink: false,
+      returnToAccount: false,
       webhook: NO_WEBHOOK_DESTINATION,
     };
     let continued = none;
@@ -656,6 +666,7 @@ export const sessionSources: Pick<
         continued = { ...none, spaceId, item, edit };
       }
       if (started.webhook) continued = { ...continued, webhook: started.webhook };
+      if (started.returnToAccount) continued = { ...continued, returnToAccount: true };
       store.forget(KEPT.providerSignIn);
       if (started.linking) {
         continued = { ...none, accountLink: true };

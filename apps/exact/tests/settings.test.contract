@@ -128,6 +128,27 @@ test "Account can still export with a code when resending is refused"
   clock data
   expect text "account-export-download" == "Download ZIP"
 
+test "Account offers native sign-in again to export ZIP data" on web, macos
+  prefer platform macos
+  answer fetch "https://rakazo.test/rpc/export/accountToken" with 403 {"json":{"code":"IDENTITY_CONFIRMATION_REQUIRED","message":"Confirm it's you"}}
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":false,"passwordChangeEnabled":false,"freshOidcAuth":false,"ssoLinked":true,"emailDeletion":false,"sso":{"name":"Sample SSO"}}
+  answer fetch "https://rakazo.test/api/auth/sign-in/social" method POST with 400 {"message":"Sign-in is unavailable."}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  tap "account-export"
+  clock data
+  expect tree missing "account-export-download"
+  expect text "account-export-browser" == "Sign in again"
+  tap "account-export-browser"
+  clock data
+  expect text "account-export-error" == "Sign-in is unavailable."
+
 test "the settings dialog grows with the window up to the web's size" on web
   size 1600x1000
   type "server" "rakazo.test"

@@ -12,6 +12,7 @@ component AccountConfirmationForm
     problem: string
     confirm: action
     openBrowser: action
+    browserLabel: string
     cancel: action
     codeRequest: action
     clearProblem: action
@@ -61,7 +62,7 @@ component AccountConfirmationForm
           SettingsButton(label=(codeSent ? "Send a new code" : "Email me a code"), kind="secondary", enabled=(not busy),
             press=sendCode, testId=`${testId}-send-code`)
         if confirmation.browser
-          SettingsButton(label="Continue in browser", kind="secondary", enabled=(not busy), press=open, testId=`${testId}-browser`)
+          SettingsButton(label=browserLabel, kind="secondary", enabled=(not busy), press=open, testId=`${testId}-browser`)
         SettingsButton(label="Cancel", kind="secondary", enabled=(not busy), press=cancel, testId=`${testId}-cancel`)
       if error != ""
         text error role="alert" color="destructive" font="-exact-footnote" testId=`${testId}-error`

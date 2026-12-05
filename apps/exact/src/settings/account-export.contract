@@ -1,3 +1,5 @@
+use ProviderStart from "../auth/shapes.contract"
+use openBrowser, BrowserResult from "@exact/in-app-browser"
 use AccountDataPage, AccountExport from "./shapes.contract"
 use ActionRow from "../ui/settings.contract"
 use AccountConfirmationForm, noAccountConfirmation from "./account-confirmation.contract"
@@ -5,6 +7,7 @@ use AccountConfirmationForm, noAccountConfirmation from "./account-confirmation.
 component AccountExportRow
   props
     blocked: bool
+    signInPlatform: string
   inject
     accountSessionRevision: number
   state requested = -1
@@ -12,9 +15,11 @@ component AccountExportRow
   state sendingCode = false
   state problem = ""
   mutation prepared as shape AccountExport then afterPrepare
-  mutation browser as shape AccountDataPage then afterBrowser
+  mutation webPage as shape AccountDataPage then afterWebPage
+  mutation signIn as shape ProviderStart then afterSignIn
+  mutation authBrowser as shape BrowserResult
   derive currentRequest = requested == accountSessionRevision
-  derive busy = blocked or pending(prepared) or sendingCode or pending(browser)
+  derive busy = blocked or pending(prepared) or sendingCode or pending(webPage) or pending(signIn) or pending(authBrowser)
   derive result = match prepared { case some(value) => value, case none => AccountExport(url="", confirm=noAccountConfirmation(), error="") }
   derive ready = currentRequest and result.url != ""
   derive confirming = currentRequest and confirmation.accountId != "" and not ready
@@ -28,7 +33,9 @@ component AccountExportRow
     sendingCode = false
     problem = ""
     prepared = none
-    browser = none
+    webPage = none
+    signIn = none
+    authBrowser = none
     requested = -1
   action start
     if not busy
@@ -51,10 +58,19 @@ component AccountExportRow
   action confirmInBrowser
     if confirming and not busy
       problem = ""
-      send browser = accountDataPage(false)
-  action afterBrowser
+      if signInPlatform == ""
+        send webPage = accountDataPage(false)
+      else
+        send signIn = startAccountSettingsSignIn(signInPlatform)
+  action afterSignIn
     if currentRequest
-      let page = match browser { case some(value) => value, case none => AccountDataPage(url="", error="") }
+      let answer = match signIn { case some(value) => value, case none => ProviderStart(url="", error="") }
+      problem = answer.error
+      if answer.url != ""
+        send authBrowser = openBrowser(url=answer.url)
+  action afterWebPage
+    if currentRequest
+      let page = match webPage { case some(value) => value, case none => AccountDataPage(url="", error="") }
       problem = page.error
       if page.url != ""
         reset()
@@ -71,7 +87,8 @@ component AccountExportRow
     else if confirming
       column padding="12px 16px"
         AccountConfirmationForm(confirmation=confirmation, busy=busy, problem=problem, confirm=confirm,
-          openBrowser=confirmInBrowser, cancel=reset, codeRequest=codeRequest, clearProblem=clearProblem, testId="account-export")
+          openBrowser=confirmInBrowser, browserLabel=(signInPlatform == "" ? "Continue in browser" : "Sign in again"),
+          cancel=reset, codeRequest=codeRequest, clearProblem=clearProblem, testId="account-export")
     else
       ActionRow(label=(pending(prepared) ? "Preparing…" : "Export account data"), destructive=false, busy=busy,
         first=true, press=start, testId="account-export")
