@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto";
 import type {
   AdapterContext,
   ConnectorCall,
@@ -13,7 +12,9 @@ import { getLogger } from "@rakazo/logging";
 import { catalogToolPrefix } from "../../../approvals/approval-effect.js";
 import { accountIdentityFromResponse } from "../../../integrations/account-identity.js";
 import {
+  approvedAccounts,
   connectorAccountRoute,
+  connectorActorId,
   resolveAccountToolCall,
   scopeConnectorTools,
 } from "../../../integrations/connector-accounts.js";
@@ -78,8 +79,6 @@ type PipedreamApp = {
   description?: unknown;
   img_src?: string;
 };
-
-type ApprovedAccount = { id: string; label: string; connectionId: string; organizationId?: string };
 
 type PipedreamAccount = {
   id: string;
@@ -164,7 +163,7 @@ export class PipedreamConnector implements ManagedConnectorProvider {
   }
 
   async needsReconnect(context: AdapterContext, externalId: string): Promise<boolean> {
-    return approvedAccounts(context, externalId).length === 0;
+    return approvedAccounts(context, "pipedream", externalId).length === 0;
   }
 
   async warmDirectory(): Promise<void> {
@@ -204,7 +203,7 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     const groups = await Promise.all(
       [...new Set(apps)].map(async (app) => {
         try {
-          const accounts = approvedAccounts(context, app);
+          const accounts = approvedAccounts(context, "pipedream", app);
           const results = await Promise.allSettled(
             accounts.map(async (account) => {
               const tools = await listRemoteMcpTools({
@@ -312,7 +311,7 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     }
     let token: string | undefined;
     try {
-      const accounts = approvedAccounts(context, app);
+      const accounts = approvedAccounts(context, "pipedream", app);
       const selected = call.route?.connectionId ?? call.connectionId;
       const account = selected
         ? accounts.find(({ connectionId }) => connectionId === selected)
@@ -530,15 +529,8 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     );
   }
 
-  /** Pipedream keys connected accounts by this stateless ID; changing it orphans them. */
   private externalUserId(context: AdapterContext): string {
-    return `rkz_${createHmac("sha256", this.config.identitySecret)
-      .update(
-        context.organizationId
-          ? `organization:${context.organizationId}`
-          : `${context.spaceId}:${context.userId}`,
-      )
-      .digest("hex")}`;
+    return connectorActorId(this.config.identitySecret, context);
   }
 
   private mcpHeaders(
@@ -678,29 +670,6 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     };
     return body.access_token;
   }
-}
-
-/**
- * The accounts this workspace approved for `app`, so Pipedream never picks one
- * itself. A row holding only the app slug cannot name its account and is skipped:
- * the run context omits revoked and pending rows, so it cannot tell which remote
- * account such a row stands for.
- */
-function approvedAccounts(context: AdapterContext, app: string): ApprovedAccount[] {
-  const approved = new Map<string, ApprovedAccount>();
-  for (const connection of context.connectedConnections ?? []) {
-    if (connection.connectorId !== "pipedream" || connection.externalId !== app) continue;
-    const ref = connection.providerRef?.trim();
-    if (ref && ref !== app && !approved.has(ref)) {
-      approved.set(ref, {
-        id: ref,
-        label: connection.displayName,
-        connectionId: connection.id,
-        organizationId: connection.organizationId,
-      });
-    }
-  }
-  return [...approved.values()];
 }
 
 async function readPipedreamBody(response: Response, signal: AbortSignal): Promise<string> {

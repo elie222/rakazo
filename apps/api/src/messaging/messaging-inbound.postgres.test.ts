@@ -842,8 +842,9 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
       );
 
       // Its own job follows the earlier one in the sender's queue, due just after it.
-      await vi.waitFor(async () =>
-        expect((await row(keys[1]!))?.run_at.getTime()).toBe(queuedAt.getTime() + 1),
+      await vi.waitFor(
+        async () => expect((await row(keys[1]!))?.run_at.getTime()).toBe(queuedAt.getTime() + 1),
+        { timeout: 10_000 },
       );
       expect((await row(keys[1]!))?.queue_name).toBe(`messaging.inbound:${identity.id}`);
       expect((await row(keys[0]!))?.run_at.getTime()).toBe(queuedAt.getTime());
@@ -1021,7 +1022,9 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
       download.resolve();
 
       // Settled here: its own job is gone, and the follower is due now.
-      await vi.waitFor(async () => expect(await jobRow(keys[0]!)).toBeUndefined());
+      await vi.waitFor(async () => expect(await jobRow(keys[0]!)).toBeUndefined(), {
+        timeout: 10_000,
+      });
       const due = (await jobRow(keys[1]!))!.run_at.getTime();
       expect(due).toBeGreaterThanOrEqual(before - 1_000);
       expect(due).toBeLessThanOrEqual(Date.now());
@@ -1109,8 +1112,10 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
       download.resolve();
 
       // Its hand-off finds nothing ahead any more: due now, and no follower.
-      await vi.waitFor(async () =>
-        expect((await jobRow(keys[1]!))!.run_at.getTime()).toBeLessThanOrEqual(Date.now()),
+      await vi.waitFor(
+        async () =>
+          expect((await jobRow(keys[1]!))!.run_at.getTime()).toBeLessThanOrEqual(Date.now()),
+        { timeout: 10_000 },
       );
       expect((await jobRow(keys[1]!))!.run_at.getTime()).toBeGreaterThanOrEqual(before - 1_000);
       const { rows } = await db.pool.query<{

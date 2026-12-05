@@ -29,6 +29,7 @@ type ModelChoice = {
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
+  modelCredentialId?: string | null;
 };
 export type ImageAdmissionRun = ModelChoice & {
   status: string;
@@ -53,7 +54,7 @@ export async function assertThreadImageInput(
   if (!blocks.some((block) => block.kind === "image")) return;
   const bot = await prisma.bot.findFirst({
     where: { id: botId, spaceId: actor.spaceId },
-    select: { modelProvider: true, modelId: true, thinkingLevel: true },
+    select: { modelProvider: true, modelId: true, modelCredentialId: true, thinkingLevel: true },
   });
   if (!bot) return;
   // A running turn has already selected its model, including any backup switch.
@@ -68,6 +69,7 @@ export async function assertThreadImageInput(
             actor,
             choice.modelProvider,
             choice.modelId,
+            { preferredCredentialId: choice.modelCredentialId },
           )
         : findModelCredential(prisma, actor, choice.modelProvider, choice.modelId)
       : null;

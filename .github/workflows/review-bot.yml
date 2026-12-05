@@ -3,8 +3,8 @@ name: Review bot
 # Qodo reviews every PR on open and on each push (.pr_agent.toml). When Qodo
 # says it is blocked, the PR is labeled review:cr and CodeRabbit reviews it
 # (.coderabbit.yaml reviews only that label). When CodeRabbit is rate limited,
-# the label becomes review:greptile and Greptile reviews it from the next push
-# (greptile.json reviews only that label).
+# the label becomes review:greptile and the workflow requests a Greptile review
+# of the current commit (greptile.json reviews only that label).
 #
 # issue_comment so fork PRs get a fallback; this workflow never checks out or
 # runs PR code.
@@ -42,6 +42,7 @@ jobs:
           if [[ "$FROM_BOT" == "coderabbitai[bot]" ]]; then
             gh api -X DELETE "repos/$REPO/issues/$PR/labels/review:cr" --silent
             gh api "repos/$REPO/issues/$PR/labels" -f "labels[]=review:greptile" --silent
+            gh api "repos/$REPO/issues/$PR/comments" -f body=@greptileai --silent
           else
             gh api "repos/$REPO/issues/$PR/labels" -f "labels[]=review:cr" --silent
           fi
