@@ -715,7 +715,7 @@ it("shows bots already linked elsewhere as unavailable", async () => {
   await renderOverlay();
   // The only bot answers Telegram: Connect still opens the menu, which says why.
   expect(rowButton("WhatsApp", "Connect").disabled).toBe(false);
-  expect(rowButton("WhatsApp", "Chief").disabled).toBe(true);
+  expect(rowButton("WhatsApp", "ChiefLinked to Telegram").disabled).toBe(true);
 });
 
 it("links a free bot when another is already linked elsewhere", async () => {

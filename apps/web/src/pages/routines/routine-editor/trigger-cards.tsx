@@ -7,6 +7,7 @@ import type {
   RoutineEventWhere,
 } from "@rakazo/contracts";
 import { ROUTINE_WATCH_MIN_MINUTES } from "@rakazo/contracts";
+import { mcpEventLabel } from "@rakazo/core/routine-presets";
 import { routineEventFieldText } from "@rakazo/i18n/routine-event";
 import {
   Button,
@@ -43,12 +44,7 @@ import { InfoTooltip } from "../../../components/InfoTooltip";
 import { authClient } from "../../../lib/auth/auth";
 import { useCopyText } from "../../../lib/copy-text";
 import type { RoutineWatchDraft } from "../../../lib/routines/routine-draft";
-import {
-  McpEventFields,
-  mcpEventLabel,
-  mcpFilterSummary,
-  useMcpEventCatalog,
-} from "./mcp-event-fields";
+import { McpEventFields, mcpFilterSummary, useMcpEventCatalog } from "./mcp-event-fields";
 
 export function WatchTriggerCard({
   botId,

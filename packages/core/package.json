@@ -30,6 +30,11 @@
       "development": "./src/messaging/messaging-providers.ts",
       "default": "./src/messaging/messaging-providers.ts"
     },
+    "./activity-filters": {
+      "types": "./src/runs/activity-filters.ts",
+      "development": "./src/runs/activity-filters.ts",
+      "default": "./src/runs/activity-filters.ts"
+    },
     "./activity-sections": {
       "types": "./src/runs/activity-sections.ts",
       "development": "./src/runs/activity-sections.ts",
@@ -180,6 +185,11 @@
       "development": "./src/account/organizations.ts",
       "default": "./src/account/organizations.ts"
     },
+    "./mcp-app": {
+      "types": "./src/integrations/mcp-app.ts",
+      "development": "./src/integrations/mcp-app.ts",
+      "default": "./src/integrations/mcp-app.ts"
+    },
     "./page-viewer": {
       "types": "./src/computers/artifact-sandbox.ts",
       "development": "./src/computers/artifact-sandbox.ts",
@@ -219,6 +229,16 @@
       "types": "./src/calls/call-client.ts",
       "development": "./src/calls/call-client.ts",
       "default": "./src/calls/call-client.ts"
+    },
+    "./display-name": {
+      "types": "./src/bots/display-name.ts",
+      "development": "./src/bots/display-name.ts",
+      "default": "./src/bots/display-name.ts"
+    },
+    "./speech-locale": {
+      "types": "./src/calls/speech-locale.ts",
+      "development": "./src/calls/speech-locale.ts",
+      "default": "./src/calls/speech-locale.ts"
     },
     "./speech-text": {
       "types": "./src/calls/speech-text.ts",
@@ -304,6 +324,11 @@
       "types": "./src/plot/plot-spec.ts",
       "development": "./src/plot/plot-spec.ts",
       "default": "./src/plot/plot-spec.ts"
+    },
+    "./chart-runtime": {
+      "types": "./src/plot/chart-runtime.ts",
+      "development": "./src/plot/chart-runtime.ts",
+      "default": "./src/plot/chart-runtime.ts"
     },
     "./plot-catalog": {
       "types": "./src/plot/plot-catalog.ts",

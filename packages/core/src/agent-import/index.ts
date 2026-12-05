@@ -45,6 +45,7 @@ export {
   type AgentImportArchiveErrorReason,
   type AgentImportArchiveLimits,
   openAgentImportArchive,
+  openExportArchive,
   safeArchivePath,
 } from "./archive.js";
 export type { AgentImportAssistant } from "./assistants.js";
@@ -80,11 +81,16 @@ export {
 } from "./grok-bot.js";
 export { GROK_BOT_EXPORT_PROMPT } from "./grok-bot.prompt.js";
 export { bundledSkillNames } from "./hermes.js";
+export type { RakazoBotArchiveEntry } from "./rakazo-bot.js";
 export {
+  RAKAZO_BOTS_EXPORT_MAX,
+  rakazoBotExportPaths,
   rakazoRoutineName,
   rakazoRoutineSchedulable,
+  readRakazoBotArchive,
   readRakazoBotExport,
   readRakazoBotImportJson,
+  spendRakazoReadBudget,
 } from "./rakazo-bot.js";
 export { agentImportSelection, agentImportUncheckedByDefault } from "./selection.js";
 export type { AgentImportReader, SkillFiles } from "./types.js";

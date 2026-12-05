@@ -17,6 +17,7 @@ import { announceUnsavedHome, scheduleComputerSleep } from "./computer-idle.js";
 import {
   ComputerBusyError,
   ComputerSpaceDeletingError,
+  computerReplacementRuns,
   replaceComputer,
 } from "./computer-lifecycle.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
@@ -35,6 +36,44 @@ const ABANDONED_MS = 60 * 60_000;
 // revoked: provider release returned, lease write still missing.
 const UNCONFIRMED_HANDBACK_STATUSES = ["reserving", "revoking"] as const;
 const PENDING_HANDBACK_STATUSES = ["reserving", "revoking", "revoked"] as const;
+
+// A run waiting for someone's answer holds no compute. Once answered, it waits
+// for the computer like any other run.
+function botBusyForComputerRepair(inPlace: boolean): Prisma.BotWhereInput {
+  return {
+    OR: [
+      { computerSwitching: true },
+      {
+        runs: {
+          some: inPlace
+            ? { status: { in: [...QUEUE_HOLDING_RUN_STATUSES] }, ...computerUsingRuns() }
+            : computerReplacementRuns(),
+        },
+      },
+    ],
+  };
+}
+
+export async function hasComputerRepairConflict(
+  prisma: PrismaClient,
+  computerId: string,
+  botId: string,
+  inPlace: boolean,
+): Promise<boolean> {
+  const conflict = await prisma.computer.findFirst({
+    where: {
+      id: computerId,
+      OR: [
+        // resolveComputerWork reads this bot’s lease. A finished run releases it without
+        // another signal, so a late cleanup must not keep the clients’ repair button disabled.
+        { executionLeases: { some: { botId: { not: botId }, expiresAt: { gt: new Date() } } } },
+        { bots: { some: botBusyForComputerRepair(inPlace) } },
+      ],
+    },
+    select: { id: true },
+  });
+  return conflict !== null;
+}
 
 export function computerUpdateView(row: {
   action: string;
@@ -152,18 +191,7 @@ export async function queueComputerUpdate(
         executionLeases: { none: { expiresAt: { gt: new Date() } } },
         bots: {
           some: { id: botId, archivedAt: null },
-          none: {
-            OR: [
-              { computerSwitching: true },
-              // A run waiting for someone's answer holds no compute, so it does not hold the
-              // update off; once answered, it waits for the computer like any other run.
-              {
-                runs: {
-                  some: { status: { in: [...QUEUE_HOLDING_RUN_STATUSES] }, ...computerUsingRuns() },
-                },
-              },
-            ],
-          },
+          none: botBusyForComputerRepair(true),
         },
       },
       data: { maintenanceId: update.id },

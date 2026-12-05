@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./activity": "./src/activity.ts",
+    "./activity-preview": "./src/activity-preview.ts",
     "./app-icon": "./src/app-icon.ts",
     "./approval-action": "./src/approval-action.ts",
     "./billing": "./src/billing.ts",
@@ -22,8 +23,10 @@
     "./model-provider": "./src/model-provider.ts",
     "./page-review": "./src/page-review.ts",
     "./plugin-catalog": "./src/plugin-catalog.ts",
+    "./plugin-category-messages": "./src/plugin-category-messages.ts",
     "./routine-approval": "./src/routine-approval.ts",
     "./routine-event": "./src/routine-event.ts",
+    "./routine-event-messages": "./src/routine-event-messages.ts",
     "./run-error": "./src/run-error.ts",
     "./run-status": "./src/run-status.ts",
     "./search": "./src/search.ts",
