@@ -321,7 +321,10 @@ export function resolveCatalogCall(
   if (!args || typeof args !== "object" || Array.isArray(args)) {
     throw new Error("Tool arguments must be an object");
   }
-  const parsed = parseConnectorToolArgs(entry.tool.inputSchema, args as Record<string, unknown>);
+  const parsed = parseConnectorToolArgs(
+    entry.tool.inputSchema,
+    coerceToolArgs(entry.tool.inputSchema, args) as Record<string, unknown>,
+  );
   return {
     tool: entry.tool,
     call: {
@@ -331,6 +334,94 @@ export function resolveCatalogCall(
       route: entry.tool.route,
     },
   };
+}
+
+type JsonObject = Record<string, unknown>;
+
+const isObject = (value: unknown): value is JsonObject =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+function schemaTypes(schema: JsonObject): string[] {
+  return [schema.type].flat().filter((type): type is string => typeof type === "string");
+}
+
+function resolveLocalRef(root: JsonObject, ref: string): unknown {
+  if (!ref.startsWith("#/")) return undefined;
+  let node: unknown = root;
+  for (const raw of ref.slice(2).split("/")) {
+    let segment: string;
+    try {
+      segment = decodeURIComponent(raw).replace(/~1/g, "/").replace(/~0/g, "~");
+    } catch {
+      return undefined;
+    }
+    if (!isObject(node) || !Object.hasOwn(node, segment)) return undefined;
+    node = node[segment];
+  }
+  return node;
+}
+
+/** Models often send an id as a number where the schema says string (or `"5"` for an integer).
+ * Convert only those unambiguous scalar mismatches, following properties, items, local refs and
+ * unions; anything else is left for validation to reject. Applied to model-supplied arguments
+ * only: stored arguments stay strictly validated. */
+export function coerceToolArgs(
+  schema: JsonObject,
+  value: unknown,
+  root: JsonObject = schema,
+  depth = 0,
+): unknown {
+  if (depth > 32) return value;
+  if (typeof schema.$ref === "string") {
+    const target = resolveLocalRef(root, schema.$ref);
+    return isObject(target) ? coerceToolArgs(target, value, root, depth + 1) : value;
+  }
+  const union = schema.anyOf ?? schema.oneOf;
+  if (Array.isArray(union)) {
+    const alternatives = union.filter(isObject);
+    const matches = (alt: JsonObject) => {
+      const types = schemaTypes(alt);
+      return (
+        (types.includes("string") && typeof value === "string") ||
+        (types.includes("number") && typeof value === "number") ||
+        (types.includes("integer") && Number.isInteger(value)) ||
+        (types.includes("boolean") && typeof value === "boolean")
+      );
+    };
+    if (alternatives.some(matches)) return value;
+    for (const alt of alternatives) {
+      const coerced = coerceToolArgs(alt, value, root, depth + 1);
+      if (coerced !== value) return coerced;
+    }
+    return value;
+  }
+  const types = schemaTypes(schema);
+  if (typeof value === "number" || typeof value === "boolean") {
+    return types.includes("string") && !types.includes(typeof value) ? String(value) : value;
+  }
+  if (typeof value === "string") {
+    if (types.includes("string")) return value;
+    const text = value.trim();
+    if (types.includes("boolean") && (text === "true" || text === "false")) return text === "true";
+    const asNumber = text === "" ? Number.NaN : Number(text);
+    if (types.includes("integer") && Number.isInteger(asNumber)) return asNumber;
+    if (types.includes("number") && Number.isFinite(asNumber)) return asNumber;
+    return value;
+  }
+  if (Array.isArray(value) && isObject(schema.items)) {
+    const items = schema.items;
+    return value.map((item) => coerceToolArgs(items, item, root, depth + 1));
+  }
+  if (isObject(value) && isObject(schema.properties)) {
+    const properties = schema.properties;
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => {
+        const property = Object.hasOwn(properties, key) ? properties[key] : undefined;
+        return [key, isObject(property) ? coerceToolArgs(property, entry, root, depth + 1) : entry];
+      }),
+    );
+  }
+  return value;
 }
 
 export function parseConnectorToolArgs(
