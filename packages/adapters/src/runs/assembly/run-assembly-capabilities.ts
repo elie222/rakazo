@@ -765,14 +765,10 @@ export async function selectRunTools(
     select: { id: true },
     take: 1,
   });
-  const phoneCallTools = await phoneCallToolAccess(deps, run, bot, conversationThread, {
-    ...parts.capabilities,
-    nonOwnerChatRun,
-  });
   const builtins = [
     ...selectBuiltinToolsForRun({
       ticketBoardEnabled,
-      ...phoneCallTools,
+      ...(await phoneCallToolAccess(deps, run, parts)),
       // A call rings the bot's own person in its own app chat, and only once they set up a voice
       // provider; other members of a shared Space reach it by message for now.
       phoneCallsEnabled:

@@ -12,23 +12,29 @@ import { createVoiceProvider, isVoiceProviderId } from "../voice/voice-factory.j
 export async function phoneCallToolAccess(
   deps: Pick<ExecutorDeps, "phoneCalls" | "prisma">,
   run: { userId: string; spaceId: string; trigger: string },
-  bot: { userId: string },
-  thread: { groupId: string | null; externalConversationId: string | null },
-  input: { nonOwnerChatRun: boolean; ownerStartedRun: boolean; voiceCall: boolean },
+  parts: {
+    records: {
+      bot: { userId: string };
+      conversationThread: { groupId: string | null; externalConversationId: string | null };
+      nonOwnerChatRun: boolean;
+    };
+    capabilities: { ownerStartedRun: boolean; voiceCall: boolean };
+  },
 ): Promise<{ readPhoneCallsEnabled: boolean; placeCallsEnabled: boolean }> {
+  const { bot, conversationThread: thread, nonOwnerChatRun } = parts.records;
   const readPhoneCallsEnabled =
     Boolean(deps.phoneCalls?.enabled(run.spaceId)) &&
     run.userId === bot.userId &&
     !thread.groupId &&
     !thread.externalConversationId &&
-    !input.nonOwnerChatRun &&
+    !nonOwnerChatRun &&
     !isBackgroundRunTrigger(run.trigger);
   return {
     readPhoneCallsEnabled,
     placeCallsEnabled:
       readPhoneCallsEnabled &&
-      input.ownerStartedRun &&
-      !input.voiceCall &&
+      parts.capabilities.ownerStartedRun &&
+      !parts.capabilities.voiceCall &&
       (await realtimeVoiceReady(deps.prisma, run)),
   };
 }

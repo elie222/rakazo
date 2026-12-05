@@ -528,8 +528,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     PAYMENT_WALLET_PROVIDER: env.paymentWalletProvider,
     PAYMENT_WALLET_CLIENT_ID: env.paymentWalletClientId,
   });
-  // One cache serves models.list, selection validation, and run-time model
-  // resolution alike, so a list call warms the run path in this process.
+  // One cache serves models.list, selection checks and run model resolution: a list warms runs.
   const codexCatalog = new CodexCatalogCache();
   // The computers bots may reach: paired desktops, and this server's own screen when it has one.
   const botUserDevices =
@@ -880,7 +879,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     sessionActor,
   );
   if (meetingProvider) mountMeetingWebhook(app, meetings);
-  phoneCalls.mount(app);
   meetingMedia?.mount(app);
   if (meetingCalendar) mountMeetingCalendarHttp(app, meetingCalendar, sessionActor);
   mountWebhookHttpRoutes(app, { prisma, secrets, events, jobs });
@@ -961,7 +959,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     runtime,
     awaitIdle: inMemoryJobs ? () => inMemoryJobs.awaitIdle() : undefined,
     backgroundFailures: inMemoryJobs ? () => inMemoryJobs.failureCounts() : undefined,
-    ...phoneCalls.upgrades(userDeviceHub),
+    ...phoneCalls.serve(app, userDeviceHub),
     stop: (options = {}) => {
       if (!options.letRunsFinish) runDrain.end();
       stopped ??= (async () => {
@@ -969,9 +967,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         // on waitForComputerReady for the full boot-wait window during shared Postgres journeys.
         // It also ends run claims at once, while ordinary requests still finish.
         shutdown.abort();
-        // Aborted runs hand themselves back while realtime is still open to announce them.
-        const runsStopped = runs?.stop();
-        await phoneCalls.drain();
+        // Aborted runs and live phone calls hand themselves back while realtime is still open.
+        const runsStopped = Promise.all([runs?.stop(), phoneCalls.drain()]);
         // The next release polls for chat messages now; replies from turns still running send.
         await messagingRuntime?.stopReceiving();
         await options.connectionsClosed;

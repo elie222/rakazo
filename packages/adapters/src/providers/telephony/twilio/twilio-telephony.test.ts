@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { TwilioTelephonyProvider, twilioMediaCodec } from "./twilio-telephony.js";
+import { twilioMediaCodec } from "../../../phone-calls/twilio-wire-format.js";
+import { TwilioTelephonyProvider } from "./twilio-telephony.js";
 
 const ACCOUNT = "AC00000000000000000000000000000000";
 const CALL = `CA${"a".repeat(32)}`;

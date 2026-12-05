@@ -35,18 +35,16 @@ export async function apiPhoneCalls(
     });
   return {
     service,
-    mount(app: Hono) {
-      if (service) mountPhoneCallWebhooks(app, service);
-    },
     /**
-     * The `upgrade` listeners: the main one takes phone audio and desktop device sockets, and
-     * the inbound-only one phone audio alone.
+     * Mounts the provider's callbacks and returns the `upgrade` listeners: the main one takes
+     * phone audio and desktop device sockets, and the inbound-only one phone audio alone.
      */
-    upgrades(devices: UserDeviceHub | undefined): {
-      handleUpgrade?: UpgradeListener;
-      handleInboundUpgrade?: UpgradeListener;
-    } {
-      if (!bridge) return { handleUpgrade: devices?.handleUpgrade };
+    serve(
+      app: Hono,
+      devices: UserDeviceHub | undefined,
+    ): { handleUpgrade?: UpgradeListener; handleInboundUpgrade?: UpgradeListener } {
+      if (!service || !bridge) return { handleUpgrade: devices?.handleUpgrade };
+      mountPhoneCallWebhooks(app, service);
       return {
         handleUpgrade: (request, socket, head) => {
           if (bridge.handleUpgrade(request, socket, head)) return;

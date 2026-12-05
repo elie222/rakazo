@@ -7,7 +7,6 @@ import type {
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
-import { twilioMediaCodec } from "../providers/telephony/twilio/twilio-telephony.js";
 import {
   CALLER_NAME,
   fakeJobs,
@@ -15,6 +14,7 @@ import {
   postgresOnly,
 } from "./phone-call.test-support.js";
 import { PhoneCallBridge } from "./phone-call-bridge.js";
+import { twilioMediaCodec } from "./twilio-wire-format.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
 const STREAM = "MZ-test";

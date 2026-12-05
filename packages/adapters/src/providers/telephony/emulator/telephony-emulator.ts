@@ -4,7 +4,10 @@ import type {
   PlacePhoneCallRequest,
   TelephonyProvider,
 } from "@rakazo/adapter-kit";
-import { statusCallbackObservation, twilioMediaCodec } from "../twilio/twilio-telephony.js";
+import {
+  statusCallbackObservation,
+  twilioMediaCodec,
+} from "../../../phone-calls/twilio-wire-format.js";
 
 interface EmulatedCall extends PlacePhoneCallRequest {
   externalId: string;

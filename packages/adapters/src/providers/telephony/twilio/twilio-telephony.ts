@@ -1,14 +1,17 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type {
   PhoneCallObservation,
-  PhoneMediaCodec,
-  PhoneMediaEvent,
   PhoneStreamTarget,
   PlacePhoneCallRequest,
   TelephonyProvider,
 } from "@rakazo/adapter-kit";
 import { cancelResponseBody, deadlineSignal, readBoundedJsonResponse } from "@rakazo/core";
 import { z } from "zod";
+import {
+  observation,
+  statusCallbackObservation,
+  twilioMediaCodec,
+} from "../../../phone-calls/twilio-wire-format.js";
 
 const TIMEOUT_MS = 15_000;
 const MAX_RESPONSE_BYTES = 256 * 1024;
@@ -26,17 +29,6 @@ const availableNumbers = z.object({
 });
 const errorBody = z.object({ code: z.number().int() });
 
-const STATUSES: Record<string, PhoneCallObservation["status"]> = {
-  queued: "ringing",
-  initiated: "ringing",
-  ringing: "ringing",
-  "in-progress": "answered",
-  completed: "completed",
-  busy: "busy",
-  "no-answer": "no_answer",
-  failed: "failed",
-  canceled: "canceled",
-};
 const ENDED = new Set<PhoneCallObservation["status"]>([
   "completed",
   "busy",
@@ -218,29 +210,6 @@ function sid(value: string, pattern: RegExp) {
   return value;
 }
 
-function observation(
-  externalId: string | null,
-  status: string | null,
-  duration?: string | null,
-): PhoneCallObservation | undefined {
-  const mapped = status ? STATUSES[status] : undefined;
-  if (!externalId || !mapped) return undefined;
-  const seconds = duration ? Number(duration) : Number.NaN;
-  return {
-    externalId,
-    status: mapped,
-    ...(Number.isSafeInteger(seconds) && seconds >= 0 && { durationSeconds: seconds }),
-  };
-}
-
-/** Reads Twilio's status callback form fields. Callers verify the signature first. */
-export function statusCallbackObservation(params: URLSearchParams) {
-  return (
-    observation(params.get("CallSid"), params.get("CallStatus"), params.get("CallDuration")) ??
-    ("ignored" as const)
-  );
-}
-
 /**
  * Twilio signs the full callback URL followed by every form field, sorted by name, as
  * name + value, with HMAC-SHA1 keyed by the account's auth token.
@@ -284,56 +253,3 @@ function escapeXml(value: string) {
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&apos;");
 }
-
-const streamMessage = z.discriminatedUnion("event", [
-  z.object({
-    event: z.literal("start"),
-    start: z.object({
-      streamSid: z.string(),
-      callSid: z.string(),
-      customParameters: z.record(z.string(), z.string()).optional(),
-    }),
-  }),
-  z.object({
-    event: z.literal("media"),
-    media: z.object({ payload: z.string(), track: z.string().optional() }),
-  }),
-  z.object({ event: z.literal("dtmf"), dtmf: z.object({ digit: z.string() }) }),
-  z.object({ event: z.literal("stop") }),
-]);
-
-/** Twilio Media Streams messages. Shared with the emulator so tests drive the same socket. */
-export const twilioMediaCodec: PhoneMediaCodec = {
-  parse(message): PhoneMediaEvent | undefined {
-    let json: unknown;
-    try {
-      json = JSON.parse(message);
-    } catch (error) {
-      if (error instanceof SyntaxError) return undefined;
-      throw error;
-    }
-    const parsed = streamMessage.safeParse(json);
-    if (!parsed.success) return undefined;
-    const value = parsed.data;
-    switch (value.event) {
-      case "start":
-        return {
-          type: "start",
-          streamId: value.start.streamSid,
-          callExternalId: value.start.callSid,
-          parameters: value.start.customParameters ?? {},
-        };
-      case "media":
-        return value.media.track === undefined || value.media.track === "inbound"
-          ? { type: "audio", payload: value.media.payload }
-          : undefined;
-      case "dtmf":
-        return { type: "keys", digits: value.dtmf.digit };
-      case "stop":
-        return { type: "stop" };
-    }
-  },
-  audio: (streamSid, payload) => JSON.stringify({ event: "media", streamSid, media: { payload } }),
-  clear: (streamSid) => JSON.stringify({ event: "clear", streamSid }),
-  keys: (streamSid, digits) => JSON.stringify({ event: "dtmf", streamSid, dtmf: { digits } }),
-};
