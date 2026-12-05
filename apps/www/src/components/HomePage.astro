@@ -94,7 +94,6 @@ const CHANNEL_LOGOS: Record<(typeof HOME_CHANNELS)[number]["id"], string> = {
   whatsapp: whatsappLogo,
   telegram: telegramLogo,
 };
-const selfHostOnlyHref = `${SELF_HOST_GUIDE_PATH}#self-host-only`;
 const pageUrl = `${SITE_URL}${homeHref === "/" ? "/" : homeHref}`;
 
 const structuredData = homeStructuredData({
@@ -209,7 +208,6 @@ const structuredData = homeStructuredData({
 
       <section id="roster" class="section">
         <div class="section-intro">
-          <div class="eyebrow">{copy.roster.eyebrow}</div>
           <h2 class="section-heading">{copy.roster.heading}</h2>
           <p class="section-copy">
             {copy.roster.copy}
@@ -238,9 +236,6 @@ const structuredData = homeStructuredData({
                 <li class="channel-tile">
                   <span class="channel-tile__logo"><Fragment set:html={CHANNEL_LOGOS[channel.id]} /></span>
                   <a class="channel-tile__name" href={`/docs/messaging-apps/#${channel.docsAnchor}`}>{channel.name}</a>
-                  {channel.selfHosted && (
-                    <a class="self-host-tag" href={selfHostOnlyHref}>{copy.selfHost.heading}</a>
-                  )}
                 </li>
               ))
             }
