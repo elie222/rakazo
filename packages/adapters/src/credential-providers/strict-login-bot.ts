@@ -5,14 +5,17 @@ import type {
   SandboxProvider,
   SecretStore,
 } from "@rakazo/adapter-kit";
-import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
+import { ClientError, WAITING_ON_USER_RUN_STATUSES, WORKING_RUN_STATUSES } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  appendEventInTransaction,
+  cancelRunsInTransaction,
   commitBotUpdate,
   expireComputerExecutionLeases,
   hasActiveComputerControl,
   recordComputerRunEnd,
   spaceIsShared,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { scheduleComputerSleep } from "../computers/computer-idle.js";
@@ -89,23 +92,26 @@ export async function makeStrictLoginBot(
   });
   if (claimed.count !== 1) throw new StrictLoginBotError("The computer is busy. Try again.");
   try {
-    // A run could use the computer while its home is deleted, or run code with the tools it was
-    // offered before they were turned off. A new bot's intro question can do neither: it is
-    // offered only ask_user and update_bot (see selectBuiltinToolsForRun), and its answer starts
-    // it over as a user run that reads the bot's settings then. So it may wait.
-    const active = await deps.prisma.run.findFirst({
+    // A working run could use the computer while its home is deleted, or run code with the tools
+    // it was offered before they were turned off, so it is stopped first. A run waiting on its
+    // person does neither until it is answered, so this ends it below, as Stop would. A new bot's
+    // intro question may keep waiting: it is offered only ask_user and update_bot (see
+    // selectBuiltinToolsForRun), and its answer starts it over as a user run that reads the
+    // bot's settings then.
+    const working = await deps.prisma.run.findFirst({
       where: {
         botId: bot.id,
-        status: { in: [...ACTIVE_RUN_STATUSES] },
+        status: { in: [...WORKING_RUN_STATUSES] },
         trigger: { not: "created" },
       },
-      select: { id: true },
+      select: { thread: { select: { botId: true, group: { select: { name: true } } } } },
     });
-    if (active) throw new StrictLoginBotError("Stop the bot first.");
+    if (working) throw new StrictLoginBotError(workingRunRefusal(working.thread));
     if (hasActiveComputerControl(computer))
       throw new StrictLoginBotError("Release the computer first.");
     // An earlier attestation ends now, so a failure below leaves the bot not strict. The checks
     // above change nothing, so a bot they refuse stays as it was.
+    await endWaitingRuns(deps, actor.spaceId, bot.id);
     await deleteProviderRows(deps, actor.userId, [strictLoginBotKind(bot.id)]);
     const disabledBuiltinTools = [
       ...new Set([...bot.disabledBuiltinTools, ...CODE_CAPABLE_TOOLS]),
@@ -190,4 +196,52 @@ export async function makeStrictLoginBot(
       deps.prisma.bot.updateMany({ where: { id: bot.id }, data: { computerSwitching: false } }),
     );
   }
+}
+
+/** Where the bot works, so its person knows which chat to stop it in. */
+function workingRunRefusal(
+  thread: { botId: string | null; group: { name: string } | null } | null,
+) {
+  const where = thread?.group
+    ? `in the group chat “${thread.group.name}”`
+    : thread?.botId
+      ? "in its chat"
+      : "on a task of its own";
+  return `The bot is still working ${where}. Stop it from that chat's menu, then try again. Anything it is only waiting on you for ends on its own when you make it a login bot.`;
+}
+
+/** Ends the bot's runs that wait on its person, as Stop would, so none resumes with old tools. */
+async function endWaitingRuns(deps: StrictLoginBotDeps, spaceId: string, botId: string) {
+  const ended = await deps.prisma.$transaction(async (tx) => {
+    const waiting = await tx.run.findMany({
+      where: {
+        botId,
+        spaceId,
+        status: { in: [...WAITING_ON_USER_RUN_STATUSES] },
+        trigger: { not: "created" },
+      },
+      select: { id: true, taskId: true, userId: true, spaceId: true, threadId: true },
+    });
+    const threadIds = [...new Set(waiting.flatMap((run) => (run.threadId ? [run.threadId] : [])))];
+    // Thread rows first, in one order, as Stop and an answer take them.
+    for (const threadId of threadIds.sort())
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+    const cancelled = await cancelRunsInTransaction(tx, waiting, new Date());
+    const events: Array<{ threadId: string; seq: number }> = [];
+    for (const run of cancelled) {
+      if (!run.threadId) continue;
+      const event = await appendEventInTransaction(tx, {
+        spaceId,
+        threadId: run.threadId,
+        botId,
+        type: "run.cancelled",
+        runId: run.id,
+        payload: {},
+      });
+      events.push({ threadId: run.threadId, seq: event.seq });
+    }
+    return events;
+  }, THREAD_LOCK_TRANSACTION_OPTIONS);
+  for (const { threadId, seq } of ended) await deps.events.notify(threadId, seq);
+  if (ended.length) await deps.events.publishSpaceChange?.(spaceId, "runs");
 }
