@@ -76,6 +76,7 @@ import { LOCAL_PROVIDER_ID } from "../../runtime/pi/models/pi-local-provider.js"
 import {
   CHATGPT_OAUTH_PROVIDER,
   isRetiredModelCredentialError,
+  RetiredModelCredentialError,
 } from "../../runtime/pi/models/pi-oauth.js";
 import type { FleetPrepareDeps } from "../../tools/fleet-tools.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
@@ -376,12 +377,14 @@ async function resolveModelKeyMaterial(
   registerSecrets?: (values: string[]) => void,
   {
     requireStoredSecret = false,
+    fixedPersonalConnection = false,
     operatorFunded = false,
     adminSettings,
   }: {
     requireStoredSecret?: boolean;
     creditOfferingId?: string;
     connectionId?: string;
+    fixedPersonalConnection?: boolean;
     operatorFunded?: boolean;
     /** The same settings snapshot used to choose the deployment fallback. */
     adminSettings?: SavedDeploymentModel | null;
@@ -428,6 +431,8 @@ async function resolveModelKeyMaterial(
         where: { id: credential.secretId, userId, spaceId: null },
       });
       if (!row) {
+        if (fixedPersonalConnection)
+          throw new RetiredModelCredentialError("Connect that model provider again.");
         if (modelCreditOfferings() || (await modelCreditBillingEnabled(deps)))
           throw new ModelConnectionGoneError("Connect that model provider again.");
         if (requireStoredSecret)
@@ -792,6 +797,7 @@ export async function resolveRunModel(
     {
       adminSettings: settings,
       connectionId: selected.connectionId,
+      fixedPersonalConnection: selected.fixedPersonalConnection,
       creditOfferingId: creditOfferingFromConnectionId(selected.connectionId),
       requireStoredSecret: Boolean(
         selected.connectionId && !creditOfferingFromConnectionId(selected.connectionId),
