@@ -36,6 +36,7 @@ import type {
 } from "./types.js";
 
 const MAX_SHORT_ID_ATTEMPTS = 3;
+export const MAX_MEMORY_SEARCH_SCAN_ROWS = 2_000;
 
 /**
  * Structured MemoryEntry persistence, bidirectional Markdown projection, lazy document sync,
@@ -454,7 +455,13 @@ export class MemoryEntryStore {
         ...whereScope,
         ...(options.includeSuperseded ? {} : { supersededById: null }),
       },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      orderBy: [
+        { importance: "desc" },
+        { updatedAt: "desc" },
+        { createdAt: "desc" },
+        { id: "asc" },
+      ],
+      take: MAX_MEMORY_SEARCH_SCAN_ROWS,
     });
 
     return searchMemoryEntries(rows.map(toEntryRecord), options);

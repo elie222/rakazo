@@ -1418,7 +1418,7 @@ describe("memory documents", () => {
     };
     const ensureSynced = vi.fn(async () => undefined);
     const syncDocumentToEntries = vi.fn(async () => undefined);
-    const removeDocumentEntries = vi.fn(async () => ({ count: 1 }));
+    const removeDocumentWithEntries = vi.fn(async () => ({ removed: true, count: 1 }));
     const loadPromptState = vi.fn(async () => ({
       botL1: [],
       botL1Bytes: 0,
@@ -1458,7 +1458,7 @@ describe("memory documents", () => {
       memoryEntries: {
         ensureSynced,
         syncDocumentToEntries,
-        removeDocumentEntries,
+        removeDocumentWithEntries,
         loadPromptState,
       },
       env: { webOrigin: "https://example.test" },
@@ -1492,7 +1492,9 @@ describe("memory documents", () => {
     );
 
     await expect(client.memory.remove({ documentId: "doc-1" })).resolves.toEqual({ ok: true });
-    expect(removeDocumentEntries).toHaveBeenCalledWith({
+    expect(deps.memory.remove).not.toHaveBeenCalled();
+    expect(removeDocumentWithEntries).toHaveBeenCalledWith({
+      id: "doc-1",
       spaceId: "space-1",
       scope: "bot",
       botId: "bot-1",

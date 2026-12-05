@@ -1,7 +1,7 @@
 import { MEMORY_ARCHIVE_PATH, MEMORY_INDEX_PATH, MEMORY_LOG_PATH } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { describe, expect, it } from "vitest";
-import { MemoryEntryStore } from "./memory-entry-store.js";
+import { describe, expect, it, vi } from "vitest";
+import { MAX_MEMORY_SEARCH_SCAN_ROWS, MemoryEntryStore } from "./memory-entry-store.js";
 
 const ENCRYPTED_ENTRY_FIELDS = new Set(["content", "topic", "endsWhen"]);
 
@@ -135,15 +135,18 @@ function createFakeMemoryDb() {
       where,
       orderBy,
       select,
+      take,
     }: {
       where?: Record<string, unknown>;
       orderBy?: Array<Record<string, "asc" | "desc">>;
       select?: Record<string, boolean>;
+      take?: number;
     } = {}) => {
-      const matched = applyOrderBy(
+      const ordered = applyOrderBy(
         entries.filter((row) => matchesWhere(row, where)),
         orderBy,
       );
+      const matched = typeof take === "number" ? ordered.slice(0, take) : ordered;
       if (select) {
         return matched.map((row) => {
           const record = row as unknown as Record<string, unknown>;
@@ -1464,5 +1467,107 @@ describe("MemoryEntryStore.applyOperations, security locks & projections", () =>
     const archive = db.docs.find((d) => d.path === MEMORY_ARCHIVE_PATH);
     expect(archive?.content).not.toContain("Cold retired secret.");
     expect(archive?.content).toContain("Decayed cold daily log entry.");
+  });
+
+  it("preserves expiry/end condition on replace without until, clears on explicit none, and bounds searchEntries scan", async () => {
+    const db = createFakeMemoryDb();
+    const store = new MemoryEntryStore(db.prisma);
+
+    const seeded = await store.applyOperations({
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      scope: "bot",
+      operations: [
+        {
+          action: "add",
+          content: "Freeze marketing sends.",
+          until: "when Marta signs addendum",
+        },
+        {
+          action: "add",
+          content: "Use backup gateway.",
+          until: "2026-12-20",
+        },
+      ],
+      today: "2026-12-01",
+    });
+    expect(seeded.ok).toBe(true);
+    if (!seeded.ok) throw new Error("seed failed");
+    const [eventEntry, datedEntry] = seeded.created;
+
+    // Replacing text without `until` preserves existing end metadata.
+    const edited = await store.applyOperations({
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      scope: "bot",
+      seenEntryIds: [eventEntry!.id, datedEntry!.id],
+      operations: [
+        {
+          action: "replace",
+          id: eventEntry!.shortId,
+          content: "Hold all marketing sends until signed.",
+        },
+        {
+          action: "replace",
+          id: datedEntry!.shortId,
+          content: "Use secondary gateway.",
+        },
+      ],
+      today: "2026-12-02",
+    });
+    expect(edited.ok).toBe(true);
+    if (!edited.ok) throw new Error("edit failed");
+    expect(edited.replaced[0]?.current).toMatchObject({
+      expiresAt: null,
+      endsWhen: "Marta signs addendum",
+    });
+    expect(edited.replaced[1]?.current).toMatchObject({
+      expiresAt: "2026-12-20",
+      endsWhen: null,
+    });
+
+    // Explicit `until: "none"` clears end metadata so the fact becomes lasting.
+    const cleared = await store.applyOperations({
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      scope: "bot",
+      seenEntryIds: edited.replaced.map((r) => r.current.id),
+      operations: [
+        {
+          action: "replace",
+          id: edited.replaced[0]!.current.shortId,
+          content: "Always check compliance before marketing sends.",
+          until: "none",
+        },
+      ],
+      today: "2026-12-03",
+    });
+    expect(cleared.ok).toBe(true);
+    if (!cleared.ok) throw new Error("clear failed");
+    expect(cleared.replaced[0]?.current).toMatchObject({
+      expiresAt: null,
+      endsWhen: null,
+    });
+
+    const spy = vi.spyOn(db.prisma.memoryEntry, "findMany");
+    await store.searchEntries({
+      spaceId: "space-1",
+      botId: "bot-1",
+      query: "gateway",
+    });
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        take: MAX_MEMORY_SEARCH_SCAN_ROWS,
+        orderBy: [
+          { importance: "desc" },
+          { updatedAt: "desc" },
+          { createdAt: "desc" },
+          { id: "asc" },
+        ],
+      }),
+    );
   });
 });

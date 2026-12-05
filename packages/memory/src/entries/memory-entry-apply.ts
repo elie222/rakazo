@@ -37,6 +37,24 @@ function normalizeSeenSet(seen?: ReadonlySet<string> | readonly string[]): Set<s
   return seen instanceof Set ? new Set(seen) : new Set(seen);
 }
 
+function isClearUntilValue(raw: string): boolean {
+  const trimmed = raw.trim();
+  return trimmed === "" || /^(?:none|clear|never|permanent)$/i.test(trimmed);
+}
+
+function resolveReplaceUntil(
+  rawUntil: string | undefined,
+  target: Pick<MemoryEntryRecord, "expiresAt" | "endsWhen">,
+): { expiresAt: string | null; endsWhen: string | null } {
+  if (rawUntil === undefined) {
+    return { expiresAt: target.expiresAt, endsWhen: target.endsWhen };
+  }
+  if (isClearUntilValue(rawUntil)) {
+    return { expiresAt: null, endsWhen: null };
+  }
+  return parseUntil(rawUntil);
+}
+
 /**
  * Executes `applyOperations` inside an already-open Serializable transaction after `ensureSynced`:
  * validates all operations before mutating DB, enforces `seenEntryIds` & Shared isolation,
@@ -317,7 +335,7 @@ export async function applyEntriesInTx(
         : target.documentPath === MEMORY_LOG_PATH || target.documentPath === MEMORY_ARCHIVE_PATH
           ? MEMORY_INDEX_PATH
           : target.documentPath;
-    const { expiresAt, endsWhen } = parseUntil(operation.until);
+    const { expiresAt, endsWhen } = resolveReplaceUntil(operation.until, target);
     const nextImportance = operation.importance
       ? importanceToNumber(operation.importance)
       : target.importance;

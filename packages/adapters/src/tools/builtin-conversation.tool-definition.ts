@@ -20,7 +20,7 @@ import { allowPrivateHttpSecretOrigins } from "../secrets/bot-secrets.js";
 const memoryEntryUntil = z
   .string()
   .optional()
-  .describe("End date (YYYY-MM-DD) or end event when temporary.");
+  .describe('End date (YYYY-MM-DD) or end event; pass "none" on replace to clear.');
 const memoryEntryId = z
   .string()
   .trim()
