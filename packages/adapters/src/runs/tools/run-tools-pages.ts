@@ -1,4 +1,3 @@
-import type { MessageBlock } from "@rakazo/contracts";
 import {
   Id,
   IsoDate,
@@ -38,7 +37,7 @@ import { TOOL_RESULT_TEXT_LIMIT } from "../../runtime/pi/pi-runtime-limits.js";
 import { editText } from "../../tools/text-edits.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent, neverAsks } from "../assembly/run-context.js";
-import { publishMessage } from "../assembly/run-messages.js";
+import { showRunPageCard } from "../assembly/run-messages.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import type { PageImageSources } from "./run-tools-page-images.js";
@@ -477,12 +476,12 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       : signalPageUsers(deps.events, [run.userId]);
     await bestEffort("signal page save", change);
   }
-  const block: MessageBlock = { kind: "page", ...saved };
+  const block = { kind: "page" as const, ...saved };
   const linkText = saved.title.replace(/[\\[\]]/g, "\\$&");
   try {
     // A routine speaks only through its final reply, which may be silence, so refreshing a
     // page it already showed posts no card; its first save still does.
-    if (!page || run.trigger !== "routine") await publishMessage(deps, run, "bot", [block]);
+    if (!page || run.trigger !== "routine") await showRunPageCard(deps, run, block);
   } catch (error) {
     // The page is saved; only its card in the chat is missing, so the bot can still link it.
     return {

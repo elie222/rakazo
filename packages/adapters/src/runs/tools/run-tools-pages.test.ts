@@ -5,10 +5,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TOOL_RESULT_TEXT_LIMIT } from "../../runtime/pi/pi-runtime-limits.js";
 import type { RunContext } from "../assembly/run-context.js";
 
-const publishMessage = vi.fn();
+const showRunPageCard = vi.fn();
 vi.mock("../assembly/run-messages.js", async (importActual) => ({
   ...(await importActual<typeof import("../assembly/run-messages.js")>()),
-  publishMessage: (...args: unknown[]) => publishMessage(...args),
+  showRunPageCard: (...args: unknown[]) => showRunPageCard(...args),
 }));
 
 const { holdSharedPageSave, pageTools } = await import("./run-tools-pages.js");
@@ -64,10 +64,10 @@ const request = (args: Record<string, unknown>, nextApprovedTool?: string) =>
   };
 
 describe("save_page", () => {
-  beforeEach(() => publishMessage.mockReset());
+  beforeEach(() => showRunPageCard.mockReset());
 
   it("keeps a saved page when its chat card cannot be posted, and says how to link it", async () => {
-    publishMessage.mockRejectedValueOnce(new Error("run was cancelled"));
+    showRunPageCard.mockRejectedValueOnce(new Error("run was cancelled"));
     const tx = { page: { create: vi.fn(async () => ({ id: "page-1", title: "Plan" })) } };
     const result = (await pageTools.save_page!(
       context(tx),
@@ -152,7 +152,7 @@ describe("save_page", () => {
     }
     expect(tx.page.create).not.toHaveBeenCalled();
     expect(tx.pageVersion.create).not.toHaveBeenCalled();
-    expect(publishMessage).not.toHaveBeenCalled();
+    expect(showRunPageCard).not.toHaveBeenCalled();
 
     const titled = (await pageTools.save_page!(
       context(tx, undefined, [secret]),
@@ -160,7 +160,7 @@ describe("save_page", () => {
     )) as Record<string, unknown>;
     expect(titled.title).toBe("Keys [redacted]");
     expect(JSON.stringify(tx.page.create.mock.calls)).not.toContain(secret);
-    expect(JSON.stringify(publishMessage.mock.calls)).not.toContain(secret);
+    expect(JSON.stringify(showRunPageCard.mock.calls)).not.toContain(secret);
     // A page card in a run's reply is redacted like its text.
     expect(
       redactBlocks(
@@ -194,7 +194,7 @@ describe("save_page", () => {
       data: { title: "Keys [redacted]" },
     });
     expect(JSON.stringify(tx.pageVersion.create.mock.calls)).not.toContain(secret);
-    expect(JSON.stringify(publishMessage.mock.calls)).not.toContain(secret);
+    expect(JSON.stringify(showRunPageCard.mock.calls)).not.toContain(secret);
   });
 });
 

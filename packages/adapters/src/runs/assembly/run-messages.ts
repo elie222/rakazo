@@ -8,7 +8,9 @@ import {
 import type { Prisma, RunLease } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  changeMessageBlocks,
   createThreadMessageInTransaction,
+  storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "@rakazo/db";
@@ -150,6 +152,67 @@ export async function publishMessage(
       getLogger().error("thread message realtime notification", error);
     });
   return committed.message;
+}
+
+/**
+ * Shows a saved page in the chat: the run's earlier card for the page moves to the saved version,
+ * so a run that saves one page several times shows a single card, and a run with none posts one.
+ * Saves of one run are decided under the thread's lock, and a card never moves to an older version.
+ */
+export async function showRunPageCard(
+  deps: ExecutorDeps,
+  run: { id: string; spaceId: string; threadId: string; botId: string; trigger: string },
+  block: Extract<MessageBlock, { kind: "page" }>,
+) {
+  if (isBackgroundRunTrigger(run.trigger)) return;
+  const lease = runLeaseFor(deps, run.id);
+  const committed = await withTransactionRetry(() =>
+    deps.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
+      const messages = await tx.message.findMany({
+        where: { threadId: run.threadId, runId: run.id, role: "bot" },
+        orderBy: { seq: "desc" },
+        select: { id: true, blocks: true },
+      });
+      for (const message of messages) {
+        const shown = storedMessageBlocks(message).find(
+          (entry) => entry.kind === "page" && entry.pageId === block.pageId,
+        );
+        if (shown?.kind !== "page") continue;
+        if (shown.version >= block.version) return null;
+        const changed = changeMessageBlocks(message, (entry) => (entry === shown ? block : entry));
+        if (!changed) return null;
+        await tx.message.update({ where: { id: message.id }, data: { blocks: changed.stored } });
+        const event = await appendEventInTransaction(tx, {
+          spaceId: run.spaceId,
+          threadId: run.threadId,
+          botId: run.botId,
+          runId: run.id,
+          lease,
+          type: "thread.message.updated",
+          payload: { messageId: message.id, role: "bot", blocks: changed.blocks },
+        });
+        return { eventSeq: event.seq, firstResponseRunId: undefined };
+      }
+      const markUnread = run.trigger === "bot_message" ? false : undefined;
+      return persistMessageInTransaction(
+        tx,
+        run,
+        "bot",
+        [block],
+        markUnread,
+        undefined,
+        false,
+        lease,
+      );
+    }, THREAD_LOCK_TRANSACTION_OPTIONS),
+  );
+  if (!committed) return;
+  await deps.events
+    .notify(run.threadId, committed.eventSeq, committed.firstResponseRunId)
+    .catch((error) => {
+      getLogger().error("thread message realtime notification", error);
+    });
 }
 
 export async function persistMessageInTransaction(
