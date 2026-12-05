@@ -967,7 +967,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Otwarty kod źródłowy",
       heading: "Otwarta alternatywa dla Grok Bot pod Twoją kontrolą",
-      lead: "Daj każdemu botowi zadanie, na przykład porządkowanie poczty albo kontakt z leadami. Pracuje na własnym komputerze, pamięta, czego się nauczył, i odzywa się na Slacku lub w telefonie.",
+      lead: "Twój własny zespół botów AI. Pracują na własnych komputerach, uczą się, jak pracujesz, i działają dalej, gdy Cię nie ma.",
       getStarted: "Zacznij",
       download: {
         mac: "Pobierz na macOS",
@@ -1156,7 +1156,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Open source",
       heading: "The open source Grok Bot alternative you actually own",
-      lead: "Give each bot a job, like sorting email or chasing leads. It works on its own computer, remembers what it learns, and checks in with you on Slack or your phone.",
+      lead: "Your own team of AI bots. They work on their own computers, learn how you work, and keep going while you're away.",
       getStarted: "Get started",
       download: {
         mac: "Download for macOS",
@@ -1340,7 +1340,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Open Source",
       heading: "Die Open-Source-Alternative zu Grok Bot, die dir wirklich gehört",
-      lead: "Gib jedem Bot eine Aufgabe, etwa E-Mails sortieren oder Leads nachfassen. Er arbeitet auf seinem eigenen Computer, merkt sich, was er lernt, und meldet sich in Slack oder auf deinem Handy.",
+      lead: "Dein eigenes Team aus KI-Bots. Sie arbeiten auf eigenen Computern, lernen, wie du arbeitest, und machen weiter, während du weg bist.",
       getStarted: "Loslegen",
       download: {
         mac: "Für macOS laden",
@@ -1533,7 +1533,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "오픈 소스",
       heading: "진짜로 내 것인 오픈소스 Grok Bot 대안",
-      lead: "이메일 정리나 리드 후속 연락처럼 봇마다 일을 맡기세요. 봇은 자기 컴퓨터에서 일하고, 배운 것을 기억하며, Slack이나 휴대폰으로 소식을 전합니다.",
+      lead: "나만의 AI 봇 팀. 봇은 각자의 컴퓨터에서 일하고, 내 일하는 방식을 배우며, 내가 자리를 비워도 계속 일합니다.",
       getStarted: "시작하기",
       download: {
         mac: "macOS용 다운로드",
@@ -1709,7 +1709,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "开源",
       heading: "真正属于你的开源 Grok Bot 替代品",
-      lead: "给每个 Bot 分配一份工作，比如整理邮件或跟进潜在客户。它在自己的电脑上干活，记住学到的东西，并通过 Slack 或手机向你汇报。",
+      lead: "属于你自己的 AI Bot 团队。它们在各自的电脑上干活，了解你的工作方式，你不在时也会继续工作。",
       getStarted: "开始使用",
       download: {
         mac: "下载 macOS 版",
@@ -1877,7 +1877,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "オープンソース",
       heading: "本当に自分のものにできる、オープンソースの Grok Bot 代替ツール",
-      lead: "メールの整理やリードへのフォローなど、ボットごとに仕事を任せましょう。ボットは自分のコンピューターで作業し、学んだことを覚え、Slack やスマホで報告します。",
+      lead: "自分だけの AI ボットチーム。それぞれが自分のコンピューターで働き、あなたの仕事のやり方を覚え、あなたが離れている間も作業を続けます。",
       getStarted: "はじめる",
       download: {
         mac: "macOS 版をダウンロード",
@@ -2057,7 +2057,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Código abierto",
       heading: "La alternativa de código abierto a Grok Bot que de verdad es tuya",
-      lead: "Dale un trabajo a cada bot, como ordenar el correo o dar seguimiento a clientes potenciales. Trabaja en su propio ordenador, recuerda lo que aprende y te avisa por Slack o en tu teléfono.",
+      lead: "Tu propio equipo de bots de IA. Trabajan en sus propios ordenadores, aprenden cómo trabajas y siguen adelante mientras no estás.",
       getStarted: "Empezar",
       download: {
         mac: "Descargar para macOS",
@@ -2245,7 +2245,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Open source",
       heading: "L’alternative open source à Grok Bot qui vous appartient vraiment",
-      lead: "Confiez une mission à chaque bot, comme trier vos e-mails ou relancer vos prospects. Il travaille sur son propre ordinateur, retient ce qu’il apprend et vous tient au courant sur Slack ou sur votre téléphone.",
+      lead: "Votre propre équipe de bots IA. Ils travaillent sur leurs propres ordinateurs, apprennent votre façon de travailler et continuent pendant votre absence.",
       getStarted: "Commencer",
       download: {
         mac: "Télécharger pour macOS",
@@ -2439,7 +2439,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Código aberto",
       heading: "A alternativa de código aberto ao Grok Bot que é realmente sua",
-      lead: "Dê um trabalho a cada bot, como organizar seus e-mails ou fazer follow-up com leads. Ele trabalha no próprio computador, lembra do que aprende e te avisa pelo Slack ou pelo celular.",
+      lead: "Sua própria equipe de bots de IA. Eles trabalham nos próprios computadores, aprendem como você trabalha e continuam enquanto você está fora.",
       getStarted: "Começar",
       download: {
         mac: "Baixar para macOS",
@@ -2630,7 +2630,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Open source",
       heading: "Het open source alternatief voor Grok Bot dat echt van jou is",
-      lead: "Geef elke bot een taak, zoals je mail sorteren of leads opvolgen. Hij werkt op zijn eigen computer, onthoudt wat hij leert en houdt je op de hoogte via Slack of je telefoon.",
+      lead: "Je eigen team van AI-bots. Ze werken op hun eigen computers, leren hoe jij werkt en gaan door terwijl je weg bent.",
       getStarted: "Aan de slag",
       download: {
         mac: "Downloaden voor macOS",
@@ -2818,7 +2818,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Открытый исходный код",
       heading: "Альтернатива Grok Bot с открытым исходным кодом, которая действительно ваша",
-      lead: "Дайте каждому боту работу, например разбирать почту или напоминать о себе клиентам. Он работает на своём компьютере, запоминает то, чему научился, и пишет вам в Slack или на телефон.",
+      lead: "Ваша собственная команда ИИ-ботов. Они работают на своих компьютерах, учатся тому, как работаете вы, и продолжают, пока вас нет.",
       getStarted: "Начать",
       download: {
         mac: "Скачать для macOS",
@@ -3006,7 +3006,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Açık kaynak",
       heading: "Gerçekten size ait, açık kaynaklı Grok Bot alternatifi",
-      lead: "Her bota bir iş verin: e-postaları ayıklamak ya da potansiyel müşterileri takip etmek gibi. Kendi bilgisayarında çalışır, öğrendiklerini hatırlar ve Slack'ten ya da telefonunuzdan size haber verir.",
+      lead: "Kendi yapay zekâ bot ekibiniz. Kendi bilgisayarlarında çalışır, nasıl çalıştığınızı öğrenir ve siz yokken de devam ederler.",
       getStarted: "Başlayın",
       download: {
         mac: "macOS için indir",
@@ -3194,7 +3194,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "קוד פתוח",
       heading: "חלופת הקוד הפתוח ל-Grok Bot ששייכת לך באמת",
-      lead: "נותנים לכל בוט משימה, כמו למיין מיילים או לעקוב אחרי לידים. הוא עובד על מחשב משלו, זוכר מה שלמד ומעדכן אותך ב-Slack או בטלפון.",
+      lead: "צוות בוטי AI משלך. הם עובדים על מחשבים משלהם, לומדים איך אתה עובד וממשיכים גם כשאתה לא שם.",
       getStarted: "להתחיל",
       download: {
         mac: "הורדה ל-macOS",
@@ -3375,7 +3375,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "ओपन सोर्स",
       heading: "Grok Bot का ओपन सोर्स विकल्प, जो सच में आपका अपना है",
-      lead: "हर बॉट को एक काम दें, जैसे ईमेल छाँटना या लीड्स का फ़ॉलो-अप करना। वह अपने कंप्यूटर पर काम करता है, जो सीखता है उसे याद रखता है, और Slack या आपके फ़ोन पर आपको अपडेट देता है।",
+      lead: "AI बॉट्स की आपकी अपनी टीम। वे अपने कंप्यूटर पर काम करते हैं, सीखते हैं कि आप कैसे काम करते हैं, और आपके न होने पर भी काम जारी रखते हैं।",
       getStarted: "शुरू करें",
       download: {
         mac: "macOS के लिए डाउनलोड करें",
@@ -3562,7 +3562,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "開源",
       heading: "真正屬於你的開源 Grok Bot 替代方案",
-      lead: "給每個機器人一份工作，例如整理郵件或追蹤潛在客戶。它在自己的電腦上工作，記住學到的東西，並透過 Slack 或手機向你回報。",
+      lead: "屬於你自己的 AI 機器人團隊。它們在各自的電腦上工作，學會你的工作方式，你不在時也會繼續進行。",
       getStarted: "開始使用",
       download: {
         mac: "下載 macOS 版",
