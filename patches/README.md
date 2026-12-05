@@ -60,3 +60,14 @@ Drop when the native stack supports setting the sheet's vertical bar behavior.
 SwiftUI bottom sheets request the same horizontal bars on the iPhone Duo
 outer display. Drop when Expo UI exposes the vertical bar behavior on the
 presented sheet content.
+
+## `@daytona__sdk@0.231.0.patch`
+
+Tar 8 creates archives as Web streams. Convert the stream to a Node readable
+for object-storage uploads. Drop when the SDK version supports tar 8.
+
+## `node-gyp@12.4.0.patch`
+
+Tar 8 extracts from an input or a file. Save the downloaded headers to a temporary
+file while calculating their checksum, extract the file, and remove it before
+installing the headers. Drop when node-gyp supports tar 8.

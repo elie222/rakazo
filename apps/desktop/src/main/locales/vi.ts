@@ -11,6 +11,8 @@ export const VI_MESSAGES: Record<string, string> = {
   "Show All": "Hiện tất cả",
   "Quick Ask": "Hỏi nhanh",
   "Open Rakazo": "Mở Rakazo",
+  "Recent Bots": "Trợ lý gần đây",
+  "{name}, unread": "{name}, chưa đọc",
   "1 unread chat": "1 cuộc trò chuyện chưa đọc",
   "{count} unread chats": "{count} cuộc trò chuyện chưa đọc",
   "Quit {name}": "Thoát {name}",

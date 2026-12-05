@@ -1735,6 +1735,68 @@ describe("computer provisioning", () => {
     }
   });
 
+  it("uses a fresh non-aborted signal to destroy a freshly provisioned computer when preparation is cancelled", async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-abort-rollback-"));
+    const abort = new AbortController();
+    const abortedContext = { ...context, signal: abort.signal };
+    const ref = {
+      id: "provider-1",
+      botId: "bot-1",
+      kind: "fake" as const,
+      providerRef: "provider-1",
+      fresh: true,
+    };
+    const destroy = vi.fn(async (_computer, ctx: AdapterContext) => {
+      if (ctx.signal.aborted) throw new Error("aborted signal passed to destroy");
+    });
+    const prepare = vi.fn(async () => {
+      abort.abort();
+      throw new Error("cancelled during prepare");
+    });
+    const prisma = transactional({
+      computer: {
+        findUniqueOrThrow: vi.fn().mockResolvedValue({
+          id: "computer-1",
+          homeKey: "bot-1",
+          providerRef: null,
+          kind: "fake",
+          scope: "dedicated",
+          state: "stopped",
+          controlLeaseId: null,
+          updatedAt: new Date("2024-01-01T00:00:00.000Z"),
+        }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+    });
+    const sandbox = {
+      provision: vi.fn().mockResolvedValue(ref),
+      prepare,
+      stop: vi.fn(),
+      destroy,
+    } as unknown as SandboxProvider;
+
+    try {
+      await expect(
+        provisionComputer(
+          {
+            prisma,
+            sandbox,
+            home: {} as AgentHomeStore,
+            jobs: jobQueue(),
+            events: {} as ThreadEvents,
+            dataDir,
+          },
+          "computer-1",
+          abortedContext,
+        ),
+      ).rejects.toThrow("cancelled during prepare");
+      expect(destroy).toHaveBeenCalledOnce();
+      expect(destroy.mock.calls[0]?.[1].signal.aborted).toBe(false);
+    } finally {
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
   it("releases the screen when activation fails on a resumed Team computer", async () => {
     const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-team-activation-rollback-"));
     const ref = {
@@ -3309,7 +3371,7 @@ function leasePrisma(options: {
   const client = {
     $queryRaw: queryRaw,
     run: { update: vi.fn().mockResolvedValue({}) },
-    computer: { findUniqueOrThrow },
+    computer: { findUniqueOrThrow, findFirst: vi.fn().mockResolvedValue({ id: "computer-1" }) },
     computerExecutionLease: { updateManyAndReturn, create, updateMany, deleteMany },
   };
   return {

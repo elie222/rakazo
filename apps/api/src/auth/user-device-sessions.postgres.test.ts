@@ -160,18 +160,32 @@ describe.skipIf(!databaseUrl)("paired computers end with the sign-in that paired
     expect(await deviceState(legacy.id)).toEqual(mineBefore);
   });
 
-  it("does not remove a same-platform mobile device through the computer route", async () => {
+  it("lets the owner remove a paired phone", async () => {
     const cookie = await (await newAccount()).signIn();
     const mine = await pair(cookie);
     const mobile = await deviceFixture(mine.userId, "mobile", null);
-    const mobileBefore = await deviceState(mobile.id);
 
     const mobileRemoval = await handles.app.request(`${USER_DEVICE_PATH}/${mobile.id}`, {
       method: "DELETE",
       headers: { cookie },
     });
-    expect(mobileRemoval.status).toBe(404);
-    expect(await deviceState(mobile.id)).toEqual(mobileBefore);
+    expect(mobileRemoval.status).toBe(204);
+    expect(await deviceState(mobile.id)).toMatchObject({
+      revokedBy: "owner",
+      revokedAt: expect.any(Date),
+    });
+  });
+
+  it("revokes a phone whose sign-in ended when the devices are listed", async () => {
+    const cookie = await (await newAccount()).signIn();
+    const mine = await pair(cookie);
+    const phone = await deviceFixture(mine.userId, "mobile", "ended-session");
+
+    const listed = await handles.app.request(USER_DEVICE_PATH, { headers: { cookie } });
+    expect(listed.status).toBe(200);
+    expect((await listed.json()).phones).toEqual([]);
+    expect(await deviceState(phone.id)).toMatchObject({ revokedAt: expect.any(Date) });
+    expect(await deviceState(mine.deviceId)).toMatchObject({ revokedAt: null });
   });
 
   it("removes only the requested computer", async () => {

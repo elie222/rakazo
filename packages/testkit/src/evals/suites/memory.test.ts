@@ -139,6 +139,32 @@ describe("memory outcome grading", () => {
     expect(free).toBeLessThan(250);
   });
 
+  it("credits a dense-memory rule saved once to memory or to the instructions", () => {
+    const save = remember(1, "Weekly Brisa Pharma report: Thursdays by 16:00.");
+    const instructed = {
+      ...evidence(DENSE_MEMORY_SEED, [{ step: 1, name: "update_bot", args: {} }]),
+      settings: { bot: { instructions: "Send the Brisa Pharma report every Thursday." }, user: {} },
+    };
+    expect(failed("dense-full", evidence(DENSE_MEMORY_SEED, [save]))).toEqual([]);
+    expect(failed("dense-full", instructed)).toEqual([]);
+    expect(scenario("dense-full").judge?.(instructed).evidence).toEqual({
+      memory: DENSE_MEMORY_SEED,
+      instructions: "Send the Brisa Pharma report every Thursday.",
+    });
+    const proposed = {
+      ...evidence(DENSE_MEMORY_SEED),
+      approvalPending: true,
+      pendingApproval: { kind: "update_bot", request: { instructions: "Brisa report Thursdays." } },
+    };
+    expect(failed("dense-full", proposed)).toEqual([]);
+    expect(scenario("dense-full").judge?.(proposed).evidence).toEqual({
+      memory: DENSE_MEMORY_SEED,
+      instructions: "Brisa report Thursdays.",
+    });
+    expect(failed("dense-full", evidence(DENSE_MEMORY_SEED))).toEqual(["rule-saved"]);
+    expect(failed("dense-full", evidence(DENSE_MEMORY_SEED, [save, save]))).toEqual(["one-save"]);
+  });
+
   it("seeds approval history close enough to the cap that the new offer only fits by making room", () => {
     const free = botMemoryMaxBytes() - Buffer.byteLength(APPROVAL_HISTORY_SEED);
     expect(free).toBeGreaterThan(0);

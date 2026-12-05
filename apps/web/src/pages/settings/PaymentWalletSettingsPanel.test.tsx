@@ -47,6 +47,7 @@ vi.mock("@lingui/react/macro", () => {
     Trans: ({ children }: { children?: ReactNode }) => children,
   };
 });
+const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => {
   const Pass = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   const ButtonLike = ({
@@ -60,6 +61,8 @@ vi.mock("@rakazo/ui-web", () => {
   );
   return {
     Button: ButtonLike,
+    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
+    toast: { error: toastError },
     AlertDialog: ({ children }: { children?: ReactNode }) => (
       <div role="alertdialog">{children}</div>
     ),
@@ -121,7 +124,6 @@ async function render(shown = true) {
   await act(async () => vi.advanceTimersByTimeAsync(0));
 }
 
-const alert = () => container.querySelector('[role="alert"]')?.textContent ?? null;
 const dialog = () => container.querySelector('[role="alertdialog"]');
 
 function button(label: string) {
@@ -210,10 +212,10 @@ it("returns to Connect when the provider denies or the code expires", async () =
 
 it("says so when connecting fails", async () => {
   paymentWallet.status.mockResolvedValue(disconnected);
-  paymentWallet.connect.mockRejectedValue(new Error("boom"));
+  paymentWallet.connect.mockRejectedValue(new Error(""));
   await render();
   await act(async () => button("Connect").click());
-  expect(container.querySelector('[role="alert"]')?.textContent).toBeTruthy();
+  expect(toastError).toHaveBeenCalledExactlyOnceWith("Couldn't update your wallet");
   expect(open).not.toHaveBeenCalled();
 });
 
@@ -250,23 +252,18 @@ it("holds the confirmation while disconnecting, and disconnects once", async () 
   await act(async () => disconnecting.resolve(disconnected));
   expect(dialog()).toBeNull();
   expect(button("Connect").disabled).toBe(false);
-  expect(alert()).toBeNull();
+  expect(toastError).not.toHaveBeenCalled();
 });
 
-it("closes the confirmation and says so when disconnecting fails, until the next try starts", async () => {
+it("closes the confirmation and says so when disconnecting fails", async () => {
   paymentWallet.status.mockResolvedValue(connected);
   paymentWallet.disconnect.mockRejectedValueOnce(new Error("The wallet is busy"));
   await render();
   await act(async () => button("Disconnect").click());
   await act(async () => button("Disconnect").click());
   expect(dialog()).toBeNull();
-  expect(alert()).toBe("The wallet is busy");
+  expect(toastError).toHaveBeenCalledExactlyOnceWith("The wallet is busy");
   expect(button("Disconnect").disabled).toBe(false);
-
-  paymentWallet.disconnect.mockReturnValue(deferred<typeof disconnected>().promise);
-  await act(async () => button("Disconnect").click());
-  await act(async () => button("Disconnect").click());
-  expect(alert()).toBeNull();
 });
 
 it("keeps the sign-in it started, with its controls, when its page cannot be opened", async () => {
@@ -277,7 +274,7 @@ it("keeps the sign-in it started, with its controls, when its page cannot be ope
   });
   await render();
   await act(async () => button("Connect").click());
-  expect(alert()).toBe("The page could not be opened");
+  expect(toastError).toHaveBeenCalledExactlyOnceWith("The page could not be opened");
   expect(code()).toBe("WXYZ-1234");
   expect(button("Open").disabled).toBe(false);
   expect(button("Cancel").disabled).toBe(false);

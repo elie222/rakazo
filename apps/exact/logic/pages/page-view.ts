@@ -10,89 +10,100 @@ import {
   pageReviewSections,
   pageStateRequest,
   pageViewerDocument,
+  withSandboxedArtifactCsp,
 } from "@rakazo/core/page-viewer";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
-import { ApiError, reply, rethrowBake, rpc, serverBase } from "../api/client.ts";
+import { ApiError, KEPT, reply, rethrowBake, rpc } from "../api/client.ts";
+import { viewerRuntime } from "../api/viewer-runtime.ts";
 import { keepMadeFile } from "../thread/attachments.ts";
+import { NO_ACTION, readPageAction } from "./page-actions.ts";
+import { scrollablePagePreview } from "./page-preview-shell.ts";
 import { isGone } from "./pages.ts";
 
-const RUNTIME_TIMEOUT_MS = 15_000;
 const ERROR_TITLE = "This page couldn't be shown.";
+const { read: pageRuntime } = viewerRuntime(PAGE_RUNTIME_PATH, ERROR_TITLE);
 
-let runtime: { url: string; text: string; etag: string | null } | null = null;
-
-/**
- * The page runtime from the person's own server, inlined into each page since the page may load
- * nothing. It is asked for each time with the last copy's tag, so a page never runs on a kit older
- * than the server that checked it.
- */
-async function pageRuntime(store: Store): Promise<string> {
-  const url = `${serverBase(store)}${PAGE_RUNTIME_PATH}`;
-  const kept = runtime?.url === url ? runtime : null;
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      headers: kept?.etag ? { "if-none-match": kept.etag } : {},
-      exactTimeout: RUNTIME_TIMEOUT_MS,
-    });
-  } catch (error) {
-    rethrowBake(error);
-    throw new ApiError("Can’t reach the server.", 0, "UNREACHABLE");
-  }
-  if (response.status === 304 && kept) return kept.text;
-  if (!response.ok) throw new ApiError(ERROR_TITLE, response.status, "");
-  const text = await response.text();
-  runtime = { url, text, etag: response.headers.get("etag") };
-  return text;
-}
-
-async function pageImages(store: Store, pageId: string, version: number, images: PageImages) {
+async function pageImages(
+  store: Store,
+  pageId: string,
+  version: number,
+  images: PageImages,
+  space?: string | null,
+) {
   const read = await Promise.all(
     Object.entries(images ?? {}).map(async ([name, imageId]) => {
       try {
-        const image = await rpc(store, "pageReviews/image", { pageId, version, imageId });
-        return [name, image.src] as const;
+        const image = await rpc(
+          store,
+          "pageReviews/image",
+          { pageId, version, imageId },
+          { space },
+        );
+        return { name, src: image.src, retry: false };
       } catch (error) {
         rethrowBake(error);
-        return [name, ""] as const;
+        return { name, src: "", retry: !(error instanceof ApiError && error.status === 404) };
       }
     }),
   );
-  return Object.fromEntries(read.filter(([, src]) => src));
+  return {
+    sources: Object.fromEntries(read.filter(({ src }) => src).map(({ name, src }) => [name, src])),
+    retry: read.some(({ retry }) => retry),
+  };
 }
 
 let drawn = 0;
 
 /**
  * A page as one document in a file, for a sandboxed frame: each drawing is a new file, so the
- * frame loads it afresh. "" when the session ended while it was made.
+ * frame loads it afresh. The file path is empty when the session ended while it was made.
  */
-async function drawPage(
+export async function drawPage(
   store: Store,
   storage: Storage,
   page: { pageId: string; code: string; images: PageImages; version: number },
   theme: string,
-  options: { review?: boolean; anchor?: PageSectionAnchor; state?: PageReview["readerState"] },
-): Promise<string> {
+  options: {
+    review?: boolean;
+    anchor?: PageSectionAnchor;
+    state?: PageReview["readerState"];
+    chat?: boolean;
+    ask?: boolean;
+    confirmActions?: boolean;
+    preview?: boolean;
+    scrollPreview?: boolean;
+    space?: string | null;
+  },
+) {
   drawn += 1;
-  return keepMadeFile(storage, `page-${page.pageId}`, `${drawn}.html`, async () => {
+  let retry = false;
+  const file = await keepMadeFile(storage, `page-${page.pageId}`, `${drawn}.html`, async () => {
     const [kit, images] = await Promise.all([
       pageRuntime(store),
-      pageImages(store, page.pageId, page.version, page.images),
+      pageImages(store, page.pageId, page.version, page.images, options.space),
     ]);
-    return pageViewerDocument({
-      runtime: kit,
-      code: page.code,
-      images,
-      theme: theme === "dark" ? "dark" : "light",
-      errorTitle: ERROR_TITLE,
-      touch: true,
-      review: options.review,
-      reviewAnchor: options.anchor?.section,
-      reviewAnchorOccurrence: options.anchor?.sectionOccurrence,
-      state: options.state,
-    });
+    retry = images.retry;
+    const document = withSandboxedArtifactCsp(
+      pageViewerDocument({
+        runtime: kit,
+        code: page.code,
+        images: images.sources,
+        theme: theme === "dark" ? "dark" : "light",
+        errorTitle: ERROR_TITLE,
+        touch: !options.preview,
+        scrollPreview: options.scrollPreview,
+        reply: options.chat,
+        ask: options.ask,
+        confirmActions: options.confirmActions,
+        review: options.review,
+        reviewAnchor: options.anchor?.section,
+        reviewAnchorOccurrence: options.anchor?.sectionOccurrence,
+        state: options.state,
+      }),
+    );
+    return options.scrollPreview ? scrollablePagePreview(document) : document;
   });
+  return { file, retry };
 }
 
 function problemText(error: unknown): string {
@@ -143,14 +154,42 @@ export const pageViewSources: Pick<
   | "publishRevision"
 > = {
   // The newest version of a page, drawn as the reader left it.
-  pageShown: async ([pageId, theme], store, storage) => {
-    const empty = { read: true, gone: false, problem: "", title: "", file: "", saves: false };
+  pageShown: async ([pageId, theme, space], store, storage) => {
+    const empty = {
+      read: true,
+      gone: false,
+      problem: "",
+      title: "",
+      file: "",
+      saves: false,
+      space: "",
+      chatKind: "",
+      chatId: "",
+      ask: false,
+    };
     try {
-      const page = await rpc(store, "pages/get", { pageId });
-      const file = await drawPage(store, storage, { ...page, pageId }, theme, {
+      const drawnSpace = space || store.get(KEPT.space) || "";
+      const page = await rpc(store, "pages/get", { pageId }, { space: drawnSpace || null });
+      const chatId = page.groupId ?? page.botId ?? "";
+      const chatKind = page.groupId ? "group" : "bot";
+      const ask = Boolean(chatId) && page.abilities?.includes("ask") === true;
+      const { file } = await drawPage(store, storage, { ...page, pageId }, theme, {
         state: page.readerState,
+        chat: Boolean(chatId),
+        ask,
+        confirmActions: true,
+        space: drawnSpace || null,
       });
-      return { ...empty, title: page.title, file, saves: page.readerState !== undefined };
+      return {
+        ...empty,
+        title: page.title,
+        file,
+        saves: page.readerState !== undefined,
+        space: drawnSpace,
+        chatKind,
+        chatId,
+        ask,
+      };
     } catch (error) {
       rethrowBake(error);
       if (isGone(error)) return { ...empty, gone: true };
@@ -159,24 +198,32 @@ export const pageViewSources: Pick<
   },
 
   // What a page posted: what its reader typed, kept when the page keeps it, or its sections.
-  heardPage: async ([pageId, version, saves, text], store) => {
-    let message: unknown = null;
+  heardPage: async ([pageId, version, saves, text, frame, space], store) => {
+    const empty = { error: "", sections: false, action: NO_ACTION };
+    let message: unknown;
     try {
       message = JSON.parse(text);
     } catch {
-      return { error: "", sections: false };
+      return empty;
     }
     const sections = pageReviewSections(message);
     if (sections) {
       reported.set(`${pageId}:${version}`, sections);
-      return { error: "", sections: true };
+      return { ...empty, sections: true };
     }
     const values = saves ? pageStateRequest(message) : null;
-    if (!values) return { error: "", sections: false };
+    if (!values) return { ...empty, action: readPageAction(message, frame) };
     const { error } = await reply(async () => {
-      await rpc(store, "pageReviews/saveState", { pageId, values });
+      await rpc(
+        store,
+        "pageReviews/saveState",
+        { pageId, values },
+        {
+          space: frame ? space || null : undefined,
+        },
+      );
     });
-    return { error: error && "Your changes aren't saved. Check your connection.", sections: false };
+    return { ...empty, error: error && "Your changes aren't saved. Check your connection." };
   },
 
   // A version of a page under review, or the owner's draft revision of it.
@@ -202,7 +249,7 @@ export const pageViewSources: Pick<
         draftId && page.owner
           ? await rpc(store, "pageReviews/draft", { pageId, requestId: draftId })
           : page;
-      const file = await drawPage(
+      const { file } = await drawPage(
         store,
         storage,
         { pageId, code: content.code, images: content.images, version: page.version },

@@ -26,6 +26,7 @@ import {
   kickModelCredentialRefresh,
   listAvailablePiCatalog,
   McpOAuthBroker,
+  memberHoldsUnspentCreditGrant,
   modelCredentialAuthKindsForSpace,
   modelCreditOfferings,
   modelProviderAllowed,
@@ -337,6 +338,9 @@ export function createRouterContext(deps: RouterDeps) {
           ? deploymentModelRole(role, {
               settings,
               deployment: { provider: deps.env.defaultProvider, model: deps.env.defaultModel },
+              unspentCreditGrant:
+                deps.billing?.modelCreditsEnabled === true &&
+                (await memberHoldsUnspentCreditGrant(deps.prisma, actor)),
             }).primary
           : null,
       };

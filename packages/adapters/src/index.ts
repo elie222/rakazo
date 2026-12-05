@@ -1,4 +1,5 @@
 export { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
+export * from "./analytics/experiments.js";
 export * from "./analytics/product-analytics.js";
 export * from "./approvals/auto-review.js";
 export {
@@ -84,6 +85,12 @@ export * from "./credential-providers/external-login-use.js";
 export * from "./credential-providers/external-login-value.js";
 export * from "./credential-providers/provider-logins-sync.js";
 export * from "./credential-providers/strict-login-bot.js";
+export {
+  claimDeviceWork,
+  deviceWorkScope,
+  submitDeviceResult,
+} from "./devices/execution/device-invocations.js";
+export * from "./devices/registry/paired-phones.js";
 export * from "./email/email-emulator.js";
 export * from "./email/email-provider.js";
 export * from "./email/inbound-email.js";
@@ -275,7 +282,7 @@ export * from "./runtime/pi/models/pi-openai-compatible-provider.js";
 export * from "./runtime/pi/pi-runtime.js";
 export { TOOL_RESULT_TEXT_LIMIT } from "./runtime/pi/pi-runtime-limits.js";
 export * from "./runtime/pi/pi-session.js";
-export { serializeToolResult } from "./runtime/pi/tools/pi-runtime-tools.js";
+export { serializeToolResult } from "./runtime/pi/tools/pi-runtime-tool-result.js";
 export { shutdownPiTelemetry } from "./runtime/pi/usage/pi-telemetry.js";
 export * from "./runtime/scripted-runtime.js";
 export {

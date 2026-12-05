@@ -47,7 +47,8 @@ msgstr "{0, plural, other {# รูปภาพ}}"
 msgid "{0, plural, one {# more} other {# more}}"
 msgstr "{0, plural, other {อีก #}}"
 
-#. placeholder {0}: skillCount(install)
+#. placeholder {0}: count ?? 0
+#: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "{0, plural, one {# skill} other {# skills}}"
 msgstr "{0, plural, other {# สกิล}}"
@@ -58,11 +59,6 @@ msgstr "{0, plural, other {# สกิล}}"
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "{0, plural, one {# space} other {# spaces}}"
 msgstr "{0, plural, other {# สเปซ}}"
-
-#. placeholder {0}: server.health.toolCount
-#: apps/web/src/pages/integrations/McpServersOverlay.tsx
-msgid "{0, plural, one {# tool} other {# tools}}"
-msgstr "{0, plural, other {# เครื่องมือ}}"
 
 #. placeholder {0}: picked.length
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
@@ -83,11 +79,6 @@ msgstr "{0, plural, other {แสดงรูปภาพทั้งหมด #
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "{0, plural, one {The code expires in about # minute.} other {The code expires in about # minutes.}}"
 msgstr "{0, plural, other {รหัสจะหมดอายุในอีกประมาณ # นาที}}"
-
-#. placeholder {0}: bot.name
-#: apps/web/src/pages/settings/UsageSettingsPanel.tsx
-msgid "{0} (deleted)"
-msgstr "{0} (ลบแล้ว)"
 
 #. placeholder {0}: file.name
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
@@ -268,6 +259,10 @@ msgstr "{bot} นี่เอง"
 msgid "{bot} here. Hi {name}."
 msgstr "{bot} นี่เอง สวัสดี {name}"
 
+#: apps/mobile/app/(settings)/messaging.tsx
+msgid "{bot}, linked to {app}"
+msgstr "{bot} เชื่อมโยงกับ {app}"
+
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "{botCount, plural, one {Delete {name} and its # bot?} other {Delete {name} and its # bots?}}"
 msgstr "{botCount, plural, other {ลบ {name} และบอท # ตัวไหม}}"
@@ -320,10 +315,6 @@ msgstr "{count, plural, other {# แถว}}"
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, one {เลือกแล้ว # รายการ} other {เลือกแล้ว # รายการ}}"
-
-#: apps/mobile/app/(settings)/skills.tsx
-msgid "{count, plural, one {# skill} other {# skills}}"
-msgstr "{count, plural, other {# สกิล}}"
 
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "{count, plural, one {Switch # bot to the space default?} other {Switch # bots to the space default?}}"
@@ -450,6 +441,19 @@ msgstr "{inviterName} เชิญคุณ"
 msgid "{label} (optional)"
 msgstr "{label} (ไม่บังคับ)"
 
+#: packages/i18n/src/routine-event-messages.ts
+msgid "{label} has {accepted}"
+msgstr "{label} มี {accepted}"
+
+#: packages/i18n/src/routine-event-messages.ts
+msgid "{label} is {accepted}"
+msgstr "{label} คือ {accepted}"
+
+#: apps/mobile/lib/routines/routine.ts
+#: apps/web/src/pages/routines/RoutineList.tsx
+msgid "{label} with {words}"
+msgstr "{label} ({words})"
+
 #: apps/mobile/components/inbox/unread-jump-overlay.tsx
 msgid "{label}, above"
 msgstr "{label}, ด้านบน"
@@ -487,6 +491,10 @@ msgstr "{name} (สำเนา)"
 msgid "{name} (could not read)"
 msgstr "{name} (อ่านไม่สำเร็จ)"
 
+#: apps/web/src/pages/settings/UsageSettingsPanel.tsx
+msgid "{name} (deleted)"
+msgstr "{name} (ลบแล้ว)"
+
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "{name} (max {count} attachments)"
 msgstr "{name} (แนบได้สูงสุด {count} ไฟล์)"
@@ -512,11 +520,11 @@ msgstr "{name} (ประเภทที่ไม่รองรับ)"
 msgid "{name} {part}"
 msgstr "{name} {part}"
 
-#: packages/i18n/src/activity.ts
+#: packages/i18n/src/activity-preview.ts
 msgid "{name} asked"
 msgstr "{name} ถาม"
 
-#: packages/i18n/src/activity.ts
+#: packages/i18n/src/activity-preview.ts
 msgid "{name} asked: {text}"
 msgstr "{name} ถาม: {text}"
 
@@ -551,6 +559,10 @@ msgstr "ตัวเลือกของ {name}"
 #: apps/web/src/lib/platform/browser-notifications.ts
 msgid "{name} stopped"
 msgstr "{name} หยุดแล้ว"
+
+#: packages/i18n/src/image-skip.ts
+msgid "{name} will be skipped in future turns"
+msgstr "{name} จะถูกข้ามในเทิร์นถัดไป"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{name}, {price} / month"
@@ -728,6 +740,11 @@ msgstr "{provider} ตอบกลับช้าเกินไป ลองอ
 msgid "{remaining} left"
 msgstr "เหลือ {remaining}"
 
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "{reviews, plural, one {# review} other {# reviews}}"
+msgstr "{reviews, plural, other {# รีวิว}}"
+
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{runs} runs, {tokens} tokens"
 msgstr "{runs} การรัน, {tokens} token"
@@ -800,6 +817,10 @@ msgstr "{summary} รีเซ็ตในวันที่ {date}"
 msgid "{summary} Your backup models also failed."
 msgstr "{summary} โมเดลสำรองก็ล้มเหลวเช่นกัน"
 
+#: packages/i18n/src/routine-event.ts
+msgid "{text}; {part}"
+msgstr "{text}; {part}"
+
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "{title}, {label}"
 msgstr "{title}, {label}"
@@ -813,6 +834,7 @@ msgid "{title}, saved as {savedAs}"
 msgstr "{title}, บันทึกเป็น {savedAs}"
 
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "{toolCount, plural, one {# tool} other {# tools}}"
 msgstr "{toolCount, plural, other {# เครื่องมือ}}"
 
@@ -987,6 +1009,11 @@ msgstr "7 วัน"
 msgid "A bit of everything"
 msgstr "ครบทุกด้าน"
 
+#: apps/mobile/app/(settings)/labs.tsx
+#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+msgid "A bot setting that keeps its working out of chat apart from short updates"
+msgstr "การตั้งค่าบอทที่ไม่แสดงขั้นตอนการทำงานในแชท ยกเว้นการอัปเดตสั้นๆ"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
 msgstr "ผลลัพธ์ของคำสั่ง"
@@ -1000,6 +1027,11 @@ msgstr "กระดาน kanban ของตั๋วที่บอททำ�
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "A model approves routine actions and asks you about the rest."
 msgstr "โมเดลอนุมัติการทำงานของรูทีนและถามคุณเรื่องส่วนที่เหลือ"
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "A reply can quote up to {MAX_REPLY_QUOTES} passages."
+msgstr "การตอบกลับสามารถอ้างอิงข้อความได้สูงสุด {MAX_REPLY_QUOTES} ช่วง"
 
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "A sandbox limits access to your computer for added security. Using {hostLabel} lets bots work with your local files and tools."
@@ -1081,6 +1113,10 @@ msgstr "เมนูบัญชีของ {name}"
 msgid "Accounts"
 msgstr "บัญชี"
 
+#: packages/i18n/src/routine-event-messages.ts
+msgid "action"
+msgstr "การดำเนินการ"
+
 #. placeholder {0}: bot.name
 #. placeholder {0}: page.title
 #. placeholder {0}: section.name
@@ -1088,6 +1124,7 @@ msgstr "บัญชี"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+#: apps/web/src/pages/space/board-views.tsx
 msgid "Actions for {0}"
 msgstr "การดำเนินการสำหรับ {0}"
 
@@ -1154,6 +1191,11 @@ msgstr "เพิ่ม {name}"
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Add a command to run"
 msgstr "เพิ่มคำสั่งที่จะรัน"
+
+#: apps/mobile/components/thread/thread-composer-dock.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Add a comment"
+msgstr "เพิ่มความคิดเห็น"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Add a file or folder to watch"
@@ -1323,6 +1365,10 @@ msgstr "เพิ่มเซิร์ฟเวอร์…"
 msgid "Add skills"
 msgstr "เพิ่มสกิล"
 
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
+msgid "Add the OAuth client's authorization server."
+msgstr "เพิ่มเซิร์ฟเวอร์การให้สิทธิ์ของไคลเอนต์ OAuth"
+
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Add to routine"
 msgstr "เพิ่มในรูทีน"
@@ -1467,6 +1513,11 @@ msgstr "ไฟล์ทั้งหมด"
 msgid "All models"
 msgstr "โมเดลทั้งหมด"
 
+#: apps/mobile/app/board.tsx
+#: apps/web/src/pages/space/Board.tsx
+msgid "All on board"
+msgstr "ทั้งหมดบนบอร์ด"
+
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "All spaces"
@@ -1546,6 +1597,10 @@ msgstr "อนุญาตให้ Rakazo ใช้การจดจำเส�
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "อนุญาตการจดจำเสียงพูดในการตั้งค่า หรือเชื่อมต่อผู้ให้บริการเสียงที่ถอดเสียงเป็นข้อความได้"
 
+#: apps/mobile/app/(settings)/this-phone.tsx
+msgid "Allow usage access"
+msgstr "อนุญาตการเข้าถึงข้อมูลการใช้งาน"
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Allow writing"
 msgstr "อนุญาตการเขียน"
@@ -1595,8 +1650,7 @@ msgstr "ลงมือทำเสมอ"
 msgid "Always allow"
 msgstr "อนุญาตเสมอ"
 
-#: apps/mobile/lib/cards/ask-action-label.ts
-#: apps/web/src/components/messages/AskCard.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Always allow {site}"
 msgstr "อนุญาต {site} เสมอ"
 
@@ -1604,8 +1658,11 @@ msgstr "อนุญาต {site} เสมอ"
 msgid "Always allow routine updates"
 msgstr "อนุญาตการอัปเดตรูทีนเสมอ"
 
-#: apps/mobile/lib/cards/ask-action-label.ts
-#: apps/web/src/components/messages/AskCard.tsx
+#: packages/i18n/src/approval-action.ts
+msgid "Always allow these tools"
+msgstr "อนุญาตเครื่องมือเหล่านี้เสมอ"
+
+#: packages/i18n/src/approval-action.ts
 msgid "Always allow this tool"
 msgstr "อนุญาตเครื่องมือนี้เสมอ"
 
@@ -1663,7 +1720,7 @@ msgstr "และอีก {more} รายการ"
 msgid "Android blocked notifications."
 msgstr "Android บล็อกการแจ้งเตือน"
 
-#: packages/i18n/src/activity.ts
+#: packages/i18n/src/activity-preview.ts
 msgid "Another agent"
 msgstr "เอเจนต์อื่น"
 
@@ -1672,7 +1729,7 @@ msgid "Another assistant"
 msgstr "แอสซิสแตนต์อื่น"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: packages/i18n/src/meeting-status.ts
 msgid "Another bot"
 msgstr "บอทตัวอื่น"
 
@@ -1756,8 +1813,7 @@ msgstr "ทุกอย่างที่ใช้ key นี้จะหยุ�
 msgid "API key"
 msgstr "API key"
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "API key for {provider}"
 msgstr "API key สำหรับ {provider}"
 
@@ -1871,6 +1927,12 @@ msgstr "แอป"
 msgid "Archive"
 msgstr "เก็บถาวร"
 
+#: apps/mobile/lib/board/board-list.ios.tsx
+#: apps/mobile/lib/board/board-list.tsx
+#: apps/web/src/pages/space/board-views.tsx
+msgid "Archive ticket"
+msgstr "เก็บตั๋วถาวร"
+
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/pages/shell/chat/message-view.tsx
 msgid "archived"
@@ -1878,9 +1940,11 @@ msgstr "เก็บถาวรแล้ว"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/mobile/app/board.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/components/vault/VaultItemAccess.tsx
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
+#: apps/web/src/pages/space/Board.tsx
 msgid "Archived"
 msgstr "เก็บถาวรแล้ว"
 
@@ -1974,6 +2038,10 @@ msgstr "แนบไฟล์"
 msgid "Attachment"
 msgstr "ไฟล์แนบ"
 
+#: packages/i18n/src/routine-event-messages.ts
+msgid "attachments"
+msgstr "ไฟล์แนบ"
+
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Authentication"
@@ -2064,7 +2132,9 @@ msgstr "Avatar Studio"
 #: apps/web/src/pages/auth/AdminDefaultsPage.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
 #: apps/web/src/pages/auth/Auth.tsx
+#: apps/web/src/pages/ConversationAsksPage.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/NavLinkPage.tsx
 #: apps/web/src/pages/plugins/AdminPluginsPage.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
@@ -2355,6 +2425,15 @@ msgstr "หูกระต่าย"
 msgid "Brain label"
 msgstr "ป้ายกำกับ Brain"
 
+#: packages/i18n/src/routine-event-messages.ts
+msgid "branch"
+msgstr "branch"
+
+#: apps/mobile/app/(settings)/labs.tsx
+#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+msgid "Brief updates"
+msgstr "อัปเดตแบบสั้น"
+
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Browse"
@@ -2483,6 +2562,7 @@ msgstr "อ่านรูปภาพไม่ได้"
 #: apps/mobile/app/(settings)/wallet.tsx
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/app/artifacts.tsx
+#: apps/mobile/app/board.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/app/index.tsx
 #: apps/mobile/app/meeting-calendar.tsx
@@ -2511,6 +2591,7 @@ msgstr "อ่านรูปภาพไม่ได้"
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
 #: apps/mobile/components/thread/selection-bar.tsx
+#: apps/mobile/components/thread/thread-pins.ts
 #: apps/mobile/components/ui/name-dialog-compose.tsx
 #: apps/mobile/components/ui/name-dialog.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
@@ -2585,9 +2666,13 @@ msgstr "ยกเลิกแล้ว"
 msgid "cancelled"
 msgstr "ยกเลิกแล้ว"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
+msgid "Cancelled"
+msgstr "ยกเลิกแล้ว"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/web/src/components/messages/AskCard.tsx
-#: packages/i18n/src/activity.ts
 msgid "Cancelled"
 msgstr "ยกเลิกแล้ว"
 
@@ -2669,6 +2754,10 @@ msgstr "เปลี่ยนเซิร์ฟเวอร์"
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Changing…"
 msgstr "กำลังเปลี่ยน…"
+
+#: packages/i18n/src/routine-event-messages.ts
+msgid "channel"
+msgstr "แชนแนล"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Chart failed to render: {error}"
@@ -2874,6 +2963,10 @@ msgstr "เลือกโฟลเดอร์"
 msgid "Choose how to use Rakazo"
 msgstr "เลือกวิธีใช้งาน Rakazo"
 
+#: apps/mobile/lib/api/client-update.ts
+msgid "Choose where you installed Rakazo."
+msgstr "เลือกแหล่งที่คุณติดตั้ง Rakazo"
+
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose your {home} folder, or a backup of it."
 msgstr "เลือกโฟลเดอร์ {home} หรือไฟล์สำรองของโฟลเดอร์นั้น"
@@ -2892,6 +2985,10 @@ msgstr "บอทที่เลือก"
 #: apps/mobile/components/vault/vault-item-editor.tsx
 msgid "Chosen bots"
 msgstr "บอทที่เลือก"
+
+#: packages/i18n/src/routine-event-messages.ts
+msgid "CI result"
+msgstr "ผลลัพธ์ CI"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -3132,13 +3229,17 @@ msgstr "ความคิดเห็น"
 msgid "Comment actions"
 msgstr "การทำงานของความคิดเห็น"
 
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Comment on: {excerpt}"
+msgstr "แสดงความคิดเห็นต่อ: {excerpt}"
+
 #: apps/mobile/app/page-review.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
 msgid "Comments"
 msgstr "ความคิดเห็น"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Communication"
 msgstr "การสื่อสาร"
 
@@ -3352,8 +3453,7 @@ msgstr "เชื่อมต่อแอป"
 msgid "Connect it again"
 msgstr "เชื่อมต่ออีกครั้ง"
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "Connect it to {app}"
 msgstr "เชื่อมต่อกับ {app}"
 
@@ -3408,7 +3508,7 @@ msgstr "เชื่อมต่อแล้ว"
 
 #. placeholder {0}: selected.name
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
-msgid "Connected {0}."
+msgid "Connected {0}"
 msgstr "เชื่อมต่อ {0} แล้ว"
 
 #: apps/mobile/components/cards/McpApprovalCard.tsx
@@ -3697,6 +3797,10 @@ msgstr "อนุมัติเซิร์ฟเวอร์นี้ไม่
 msgid "Could not archive bot"
 msgstr "เก็บถาวรบอทไม่สำเร็จ"
 
+#: apps/mobile/app/board.tsx
+msgid "Could not archive the ticket"
+msgstr "เก็บตั๋วถาวรไม่สำเร็จ"
+
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "Could not attach files"
 msgstr "แนบไฟล์ไม่สำเร็จ"
@@ -3905,6 +4009,10 @@ msgstr "สร้างบอทไม่สำเร็จ"
 #: apps/web/src/pages/shell/use-routine-editor.ts
 msgid "Could not create the webhook key"
 msgstr "สร้าง webhook key ไม่สำเร็จ"
+
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Could not create your account"
+msgstr "สร้างบัญชีของคุณไม่สำเร็จ"
 
 #: apps/web/src/pages/onboarding/Onboarding.tsx
 msgid "Could not create your bot"
@@ -4237,8 +4345,10 @@ msgstr "โหลดโมเดลขององค์กรไม่สำเ
 msgid "Could not load pages."
 msgstr "โหลดหน้าไม่สำเร็จ"
 
+#: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/mobile/components/integrations/tool-permissions.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
 msgid "Could not load permissions"
@@ -4390,6 +4500,10 @@ msgstr "เปิดบทถอดเสียงไม่สำเร็จ"
 #: apps/mobile/components/media/pdf-preview.tsx
 msgid "Could not open this PDF."
 msgstr "เปิด PDF นี้ไม่สำเร็จ"
+
+#: apps/mobile/lib/devices/paired-phone.ts
+msgid "Could not pair this phone"
+msgstr "ไม่สามารถจับคู่โทรศัพท์เครื่องนี้ได้"
 
 #: apps/mobile/app/pages.tsx
 msgid "Could not pin the page."
@@ -4556,6 +4670,10 @@ msgstr "กู้คืนแชทไม่สำเร็จ ลองอี�
 msgid "Could not restore files"
 msgstr "คืนค่าไฟล์ไม่สำเร็จ"
 
+#: apps/mobile/app/board.tsx
+msgid "Could not restore the ticket"
+msgstr "กู้คืนตั๋วไม่สำเร็จ"
+
 #: apps/mobile/components/integrations/use-connection-actions.ts
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
 msgid "Could not revoke connection"
@@ -4575,12 +4693,15 @@ msgstr "รันรูทีนไม่สำเร็จ"
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/memory-note.tsx
 #: apps/mobile/app/(settings)/team-conversation.tsx
+#: apps/mobile/app/(settings)/this-phone.tsx
+#: apps/mobile/components/thread/thread-pins.ts
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/web/src/pages/shell/chat/message-pins.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 #: apps/web/src/pages/shell/sidebar/use-chat-snooze.ts
 #: apps/web/src/pages/shell/sidebar/use-space-roster.ts
@@ -4775,6 +4896,10 @@ msgstr "เข้าสู่ระบบไม่สำเร็จ"
 msgid "Could not sign out"
 msgstr "ออกจากระบบไม่สำเร็จ"
 
+#: packages/i18n/src/image-skip.ts
+msgid "Could not skip image"
+msgstr "ข้ามรูปภาพไม่สำเร็จ"
+
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Could not speak"
 msgstr "อ่านออกเสียงไม่สำเร็จ"
@@ -4807,6 +4932,10 @@ msgstr "เริ่มการสอนไม่สำเร็จ"
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Could not start the call"
 msgstr "เริ่มการโทรไม่สำเร็จ"
+
+#: apps/mobile/components/thread/special-message-card.tsx
+msgid "Could not stop"
+msgstr "หยุดไม่สำเร็จ"
 
 #: apps/mobile/components/cards/AskActions.tsx
 msgid "Could not submit answer"
@@ -4974,6 +5103,10 @@ msgstr "โหลดวอลเล็ตไม่สำเร็จ"
 msgid "Couldn't refresh. Showing the last loaded messages."
 msgstr "รีเฟรชไม่สำเร็จ กำลังแสดงข้อความที่โหลดล่าสุด"
 
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "Couldn't start generating avatars"
+msgstr "ไม่สามารถเริ่มสร้างอวาตาร์ได้"
+
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "เปิดคอมพิวเตอร์ไม่สำเร็จ"
@@ -5117,8 +5250,7 @@ msgstr "ผู้ให้บริการข้อมูลรับรอง
 msgid "Credentials are encrypted and never sent to the model."
 msgstr "ข้อมูลรับรองถูกเข้ารหัสและจะไม่ถูกส่งไปยังโมเดล"
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "Credentials: {names}"
 msgstr "ข้อมูลรับรอง: {names}"
 
@@ -5166,6 +5298,10 @@ msgstr "รหัสผ่านปัจจุบัน"
 #: apps/mobile/app/paywall.tsx
 msgid "Current plan"
 msgstr "แผนปัจจุบัน"
+
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "Custom"
+msgstr "กำหนดเอง"
 
 #: apps/mobile/components/integrations/use-custom-source-form.ts
 msgid "Custom connector"
@@ -5222,7 +5358,7 @@ msgid "Dark"
 msgstr "มืด"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Data"
 msgstr "ข้อมูล"
 
@@ -5283,7 +5419,6 @@ msgstr "ปฏิเสธแล้ว"
 #: apps/web/src/pages/model-settings/role-model-picker.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Default"
 msgstr "ค่าเริ่มต้น"
 
@@ -5534,7 +5669,7 @@ msgid "Description"
 msgstr "คำอธิบาย"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Design"
 msgstr "การออกแบบ"
 
@@ -5562,7 +5697,7 @@ msgid "Detect call language automatically"
 msgstr "ตรวจจับภาษาในการโทรอัตโนมัติ"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Developer"
 msgstr "นักพัฒนา"
 
@@ -5707,8 +5842,8 @@ msgid "Disconnect your memory provider?"
 msgstr "ตัดการเชื่อมต่อผู้ให้บริการความจำของคุณไหม?"
 
 #: apps/web/src/pages/model-settings/use-model-settings.ts
-msgid "Disconnected {disconnectName}."
-msgstr "ตัดการเชื่อมต่อ {disconnectName} แล้ว"
+msgid "Disconnected {disconnectName}"
+msgstr "ยกเลิกการเชื่อมต่อ {disconnectName} แล้ว"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "Disconnected {provider}."
@@ -5782,6 +5917,11 @@ msgstr "เอกสารมีการเปลี่ยนแปลง เ�
 msgid "Don’t have an account?"
 msgstr "ยังไม่มีบัญชี?"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
+msgid "Done"
+msgstr "เสร็จสิ้น"
+
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
@@ -5802,7 +5942,6 @@ msgstr "ยังไม่มีบัญชี?"
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
 #: apps/web/src/pages/space/ticket-status.ts
-#: packages/i18n/src/activity.ts
 msgid "Done"
 msgstr "เสร็จสิ้น"
 
@@ -5941,6 +6080,10 @@ msgstr "ที่อยู่อีเมล"
 msgid "Email is not allowed to register"
 msgstr "อีเมลนี้ไม่ได้รับอนุญาตให้สมัครใช้งาน"
 
+#: packages/i18n/src/user-error.ts
+msgid "Email is not available"
+msgstr "ใช้อีเมลนี้ไม่ได้"
+
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 msgid "Email me a code"
@@ -6053,8 +6196,7 @@ msgstr "ID สภาพแวดล้อม"
 msgid "Environment variables"
 msgstr "ตัวแปรสภาพแวดล้อม"
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "Environment variables: {names}"
 msgstr "ตัวแปรสภาพแวดล้อม: {names}"
 
@@ -6219,6 +6361,10 @@ msgstr "วันหมดอายุ"
 msgid "Export"
 msgstr "ส่งออก"
 
+#: apps/web/src/pages/settings/AccountDataPage.tsx
+msgid "Export account data"
+msgstr "ส่งออกข้อมูลบัญชี"
+
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 msgid "Export data"
 msgstr "ส่งออกข้อมูล"
@@ -6256,9 +6402,13 @@ msgstr "ใหญ่พิเศษ (ใช้ชั่วโมง {rate}×)"
 msgid "failed"
 msgstr "ล้มเหลว"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
+msgid "Failed"
+msgstr "ไม่สำเร็จ"
+
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
-#: packages/i18n/src/activity.ts
 msgid "Failed"
 msgstr "ล้มเหลว"
 
@@ -6328,12 +6478,17 @@ msgstr "กรองตามวันที่"
 msgid "Filter by who made it"
 msgstr "กรองตามผู้สร้าง"
 
+#: apps/mobile/app/board.tsx
+#: apps/web/src/pages/space/Board.tsx
+msgid "Filter tickets"
+msgstr "กรองตั๋ว"
+
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
 msgstr "ตัวกรอง"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Finance"
 msgstr "การเงิน"
 
@@ -6489,6 +6644,10 @@ msgstr "URL เกตเวย์"
 msgid "General"
 msgstr "ทั่วไป"
 
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
+msgid "Generate"
+msgstr "สร้าง"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "รับฟรี 1 เดือนทุกครั้งที่เพื่อนเริ่มทดลองใช้"
@@ -6497,6 +6656,10 @@ msgstr "รับฟรี 1 เดือนทุกครั้งที่เ
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Get a new code"
 msgstr "รับรหัสใหม่"
+
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Get a setup link"
+msgstr "รับลิงก์ตั้งค่า"
 
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Get a sign-in code"
@@ -6532,6 +6695,10 @@ msgstr "กำลังเตรียมพร้อม"
 msgid "Git event"
 msgstr "อีเวนต์ Git"
 
+#: apps/mobile/lib/api/client-update.ts
+msgid "GitHub APK"
+msgstr "GitHub APK"
+
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
 msgid "Give a friend {weeks} weeks free"
@@ -6544,6 +6711,10 @@ msgstr "กลับหน้าแรก"
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Go to bot"
 msgstr "ไปที่บอท"
+
+#: apps/mobile/lib/api/client-update.ts
+msgid "Google Play"
+msgstr "Google Play"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Grant"
@@ -6864,6 +7035,8 @@ msgid "Ignore"
 msgstr "ไม่สนใจ"
 
 #: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/thread-pins.ts
+#: apps/web/src/pages/shell/chat/message-pins.tsx
 msgid "Image"
 msgstr "รูปภาพ"
 
@@ -6895,6 +7068,10 @@ msgstr "รูปภาพและวิดีโอ"
 #: apps/web/src/components/vault/VaultImport.tsx
 msgid "Import"
 msgstr "นำเข้า"
+
+#: apps/web/src/pages/settings/AccountDataPage.tsx
+msgid "Import account data"
+msgstr "นำเข้าข้อมูลบัญชี"
 
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 #: apps/web/src/pages/shell/bots/agent-import-dialog.tsx
@@ -6934,7 +7111,7 @@ msgid "In review"
 msgstr "กำลังตรวจสอบ"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: packages/i18n/src/meeting-status.ts
 msgid "In the meeting"
 msgstr "อยู่ในการประชุม"
 
@@ -7131,6 +7308,10 @@ msgstr "เชิญสมาชิก"
 msgid "Invited"
 msgstr "เชิญแล้ว"
 
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "invoice, past due"
+msgstr "ใบแจ้งหนี้, เกินกำหนด"
+
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Isolated"
 msgstr "แยกส่วน"
@@ -7210,17 +7391,17 @@ msgid "Join meeting"
 msgstr "เข้าร่วมการประชุม"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: packages/i18n/src/meeting-status.ts
 msgid "Join this meeting"
 msgstr "เข้าร่วมการประชุมนี้"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: packages/i18n/src/meeting-status.ts
 msgid "Join this series"
 msgstr "เข้าร่วมการประชุมชุดนี้"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: packages/i18n/src/meeting-status.ts
 msgid "Joining…"
 msgstr "กำลังเข้าร่วม…"
 
@@ -7232,6 +7413,11 @@ msgstr "ไปที่ล่าสุด"
 #: apps/mobile/components/thread/thread-list-controls.tsx
 msgid "Jump to latest, new messages"
 msgstr "ไปที่ล่าสุด, มีข้อความใหม่"
+
+#. placeholder {0}: excerpt.slice(0, 120)
+#: apps/web/src/pages/shell/chat/chat-context.tsx
+msgid "Jump to quoted message: {0}"
+msgstr "ไปที่ข้อความที่อ้างถึง: {0}"
 
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 msgid "Jump to replied message: {excerpt}"
@@ -7330,6 +7516,11 @@ msgstr "การวางข้อความยาว"
 msgid "Large text pasted inline"
 msgstr "ข้อความยาวถูกวางในเนื้อหาแล้ว"
 
+#. placeholder {0}: state.detail
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Last check {checkedAt}: {0}"
+msgstr "ตรวจสอบล่าสุด {checkedAt}: {0}"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: changed"
 msgstr "ตรวจสอบล่าสุด {checkedAt}: มีการเปลี่ยนแปลง"
@@ -7382,13 +7573,17 @@ msgid "Leave space"
 msgstr "ออกจากสเปซ"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: packages/i18n/src/meeting-status.ts
 msgid "Leaving…"
 msgstr "กำลังออก…"
 
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Left"
 msgstr "ซ้าย"
+
+#: apps/mobile/app/(settings)/this-phone.tsx
+msgid "Let bots read app usage"
+msgstr "อนุญาตให้บอทอ่านข้อมูลการใช้งานแอป"
 
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 msgid "Let bots use this computer"
@@ -7428,6 +7623,10 @@ msgstr "คัดลอกลิงก์แล้ว"
 msgid "Link DMs"
 msgstr "เชื่อมต่อ DM"
 
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Linked to {linkedApp}"
+msgstr "เชื่อมโยงกับ {linkedApp}"
+
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "List view"
 msgstr "มุมมองรายการ"
@@ -7439,6 +7638,10 @@ msgstr "กำลังฟัง"
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Listening…"
 msgstr "กำลังฟัง…"
+
+#: apps/web/src/pages/space/Board.tsx
+msgid "Live board updates are unavailable."
+msgstr "ไม่สามารถอัปเดตบอร์ดแบบสดได้"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Live update settings"
@@ -7528,7 +7731,9 @@ msgstr "กำลังโหลดปลั๊กอิน…"
 msgid "Loading preview…"
 msgstr "กำลังโหลดพรีวิว…"
 
+#: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
 msgid "Loading tool permissions…"
 msgstr "กำลังโหลดสิทธิ์ของเครื่องมือ…"
@@ -7659,10 +7864,18 @@ msgstr "โมเดลหลัก"
 msgid "Make a copy"
 msgstr "ทำสำเนา"
 
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "Make a matching set of profile pictures for every other bot in this space. Ask me what style I'd like first. Then make one picture per bot, all at once, and show me the set. Once I'm happy, set each one as that bot's picture. Keep them here so I can swap one later."
+msgstr "สร้างชุดรูปโปรไฟล์ที่เข้าชุดกันให้บอทตัวอื่นทุกตัวในสเปซนี้ ถามฉันก่อนว่าอยากได้สไตล์แบบไหน จากนั้นสร้างรูปให้บอทแต่ละตัวพร้อมกันทีเดียว แล้วแสดงให้ฉันดูทั้งชุด เมื่อฉันพอใจแล้ว ให้ตั้งแต่ละรูปเป็นรูปของบอทตัวนั้น เก็บรูปทั้งหมดไว้ที่นี่เพื่อให้ฉันสลับเปลี่ยนภายหลังได้"
+
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Make admin"
 msgstr "ตั้งเป็นผู้ดูแล"
+
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Make four options for your profile picture, all at once, and show them to me. Base them on what you do. When I pick one, set it as your picture."
+msgstr "สร้างตัวเลือกรูปโปรไฟล์ของคุณสี่แบบพร้อมกันทีเดียวแล้วแสดงให้ฉันดู ให้อิงจากหน้าที่ของคุณ เมื่อฉันเลือกหนึ่งแบบ ให้ตั้งเป็นรูปของคุณ"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
@@ -7747,7 +7960,7 @@ msgid "Markdown table"
 msgstr "ตาราง Markdown"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Marketing"
 msgstr "การตลาด"
 
@@ -7807,12 +8020,12 @@ msgid "Medium"
 msgstr "กลาง"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: packages/i18n/src/meeting-status.ts
 msgid "Meeting ended"
 msgstr "การประชุมจบแล้ว"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: packages/i18n/src/meeting-status.ts
 msgid "Meeting failed"
 msgstr "การประชุมล้มเหลว"
 
@@ -7901,9 +8114,11 @@ msgid "Mentions: {mentions}"
 msgstr "เมนชัน: {mentions}"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
+#: apps/mobile/components/thread/thread-pins.ts
 #: apps/mobile/lib/thread/thread-message-text.ts
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 #: apps/web/src/pages/shell/chat/chat-shared.ts
+#: apps/web/src/pages/shell/chat/message-pins.tsx
 #: apps/web/src/pages/shell/composer/composer.tsx
 #: packages/i18n/src/search.ts
 msgid "Message"
@@ -7953,7 +8168,7 @@ msgstr "เหตุการณ์ข้อความ"
 msgid "Message from {peer}"
 msgstr "ข้อความจาก {peer}"
 
-#: packages/i18n/src/activity.ts
+#: packages/i18n/src/activity-preview.ts
 msgid "Message from another agent"
 msgstr "ข้อความจากเอเจนต์อื่น"
 
@@ -8148,6 +8363,7 @@ msgstr "ทุกวันที่ 1 ของเดือน"
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/message-row.tsx
+#: apps/mobile/components/thread/thread-pins.ts
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -8191,7 +8407,6 @@ msgstr "ย้ายไปยังความจำที่ใช้ร่ว
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/chat-menu-items.ios.tsx
 #: apps/mobile/lib/board/board-list.ios.tsx
-#: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 msgid "Move to"
 msgstr "ย้ายไปยัง"
@@ -8285,8 +8500,7 @@ msgstr "ชื่อและคำศัพท์ (ไม่บังคับ)
 msgid "Needs an answer"
 msgstr "ต้องการคำตอบ"
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "Needs an email address"
 msgstr "ต้องการที่อยู่อีเมล"
 
@@ -8308,9 +8522,10 @@ msgstr "ต้องการ OAuth client ID"
 msgid "Needs attention"
 msgstr "ต้องดำเนินการ"
 
-#: packages/i18n/src/activity.ts
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
 msgid "Needs input"
-msgstr "ต้องป้อนข้อมูล"
+msgstr "ต้องการข้อมูล"
 
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
@@ -8329,9 +8544,10 @@ msgstr "ต้องเข้าสู่ระบบ"
 msgid "Needs sign-in"
 msgstr "ต้องเข้าสู่ระบบ"
 
-#: packages/i18n/src/activity.ts
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
 msgid "Needs takeover"
-msgstr "ต้องรับช่วงต่อ"
+msgstr "ต้องเข้าควบคุมแทน"
 
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
@@ -8339,8 +8555,7 @@ msgstr "ต้องรับช่วงต่อ"
 msgid "Needs you"
 msgstr "รอคุณดำเนินการ"
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "Needs: {names}"
 msgstr "ต้องการ: {names}"
 
@@ -8509,6 +8724,10 @@ msgstr "หน้าถัดไป"
 msgid "Next picture"
 msgstr "รูปภาพถัดไป"
 
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Next products"
+msgstr "สินค้าถัดไป"
+
 #: apps/mobile/app/routine.tsx
 #: packages/i18n/src/routine-approval.ts
 msgid "Next run"
@@ -8580,6 +8799,11 @@ msgstr "ยังไม่มีความคิดเห็น"
 msgid "No computer hours used yet"
 msgstr "ยังไม่มีการใช้ชั่วโมงคอมพิวเตอร์"
 
+#: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
+msgid "No configurable tools."
+msgstr "ไม่มีเครื่องมือที่ตั้งค่าได้"
+
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "No items yet."
@@ -8625,6 +8849,11 @@ msgstr "ไม่มีบอทที่ตรงกัน"
 #: apps/web/src/pages/shell/chat/chat-model-picker.tsx
 msgid "No matching models"
 msgstr "ไม่มีโมเดลที่ตรงกัน"
+
+#: apps/mobile/app/board.tsx
+#: apps/web/src/pages/space/Board.tsx
+msgid "No matching tickets"
+msgstr "ไม่มีตั๋วที่ตรงกัน"
 
 #: apps/mobile/components/bots/bot-member-picker.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -8891,6 +9120,10 @@ msgstr "ใช้งานไม่ได้"
 msgid "Not working"
 msgstr "ไม่ทำงาน"
 
+#: apps/web/src/pages/ConversationAsksPage.tsx
+msgid "Nothing is waiting on you here."
+msgstr "ไม่มีรายการที่รอคุณอยู่ตรงนี้"
+
 #: apps/mobile/app/(settings)/memory.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Nothing remembered yet"
@@ -9014,6 +9247,11 @@ msgstr "มีเพียง {name} เท่านั้นที่เปล�
 msgid "Only Block rules apply in Never ask."
 msgstr "ในโหมดไม่ต้องถาม ใช้เฉพาะกฎบล็อกเท่านั้น"
 
+#: apps/mobile/app/bot-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Only brief updates while working"
+msgstr "อัปเดตแบบสั้นเท่านั้นขณะทำงาน"
+
 #: apps/web/src/components/messages/SecretAskCard.tsx
 msgid "Only enter a code {codeHost} sent you."
 msgstr "กรอกเฉพาะรหัสที่ {codeHost} ส่งให้เท่านั้น"
@@ -9045,6 +9283,10 @@ msgstr "เลือกแพ็กเกจได้เฉพาะเจ้า
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Only this bot"
 msgstr "เฉพาะบอทนี้"
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Only when it contains"
+msgstr "เฉพาะเมื่อมีคำว่า"
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
@@ -9156,6 +9398,15 @@ msgstr "เปิด Rakazo"
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Open settings"
 msgstr "เปิดการตั้งค่า"
+
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Open the setup link from your server."
+msgstr "เปิดลิงก์ตั้งค่าจากเซิร์ฟเวอร์ของคุณ"
+
+#: apps/mobile/app/board.tsx
+#: apps/web/src/pages/space/Board.tsx
+msgid "Open tickets"
+msgstr "ตั๋วที่เปิดอยู่"
 
 #: apps/mobile/lib/composer/composer-dictation.ts
 #: apps/mobile/lib/thread/thread-voice.ts
@@ -9280,6 +9531,11 @@ msgstr "OTA {id}"
 msgid "OTA {id}, {date}"
 msgstr "OTA {id}, {date}"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/plugin-category-messages.ts
+msgid "Other"
+msgstr "อื่น ๆ"
+
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
 msgid "Other actions"
@@ -9308,6 +9564,10 @@ msgstr "ผลลัพธ์"
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Own computer"
 msgstr "คอมพิวเตอร์ของตัวเอง"
+
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
+msgid "Own shape"
+msgstr "รูปทรงของตัวเอง"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/page-share.tsx
@@ -9517,10 +9777,9 @@ msgstr "หยุดชั่วคราว"
 msgid "Pause {name}"
 msgstr "หยุด {name} ชั่วคราว"
 
-#: apps/mobile/lib/cards/import-setup.ts
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/RoutineList.tsx
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 #: packages/i18n/src/routine-approval.ts
 msgid "Paused"
 msgstr "หยุดชั่วคราว"
@@ -9562,6 +9821,7 @@ msgstr "Personal access token"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
+#: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Phone"
@@ -9578,6 +9838,12 @@ msgstr "โทรศัพท์"
 #: apps/web/src/pages/shell/chat/chat-shared.ts
 msgid "Photo"
 msgstr "รูปภาพ"
+
+#. placeholder {0}: index + 1
+#. placeholder {1}: photos.length
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Photo {0} of {1}"
+msgstr "รูปที่ {0} จาก {1}"
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "Photo library"
@@ -9616,12 +9882,23 @@ msgstr "เลือกเซิร์ฟเวอร์ MCP"
 msgid "Pin"
 msgstr "ปักหมุด"
 
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+msgid "Pin message"
+msgstr "ปักหมุดข้อความ"
+
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/lib/inbox/inbox-spaces.ts
 #: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/sidebar/use-sidebar-view.ts
 msgid "Pinned"
 msgstr "ปักหมุดแล้ว"
+
+#: apps/mobile/components/thread/header/thread-header-right.tsx
+#: apps/mobile/components/thread/thread-pins.ts
+#: apps/web/src/pages/shell/chat/message-pins.tsx
+msgid "Pinned messages"
+msgstr "ข้อความที่ปักหมุด"
 
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 msgid "Plain HTTP does not pair this computer. Use HTTPS, or a loopback server."
@@ -9674,8 +9951,7 @@ msgstr "คำขอปลั๊กอิน"
 msgid "Plugins"
 msgstr "ปลั๊กอิน"
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "Point its source at the new webhook"
 msgstr "ชี้ต้นทางไปที่ webhook ใหม่"
 
@@ -9698,7 +9974,7 @@ msgid "Preferences"
 msgstr "การตั้งค่า"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: packages/i18n/src/meeting-status.ts
 msgid "Preparing transcript…"
 msgstr "กำลังเตรียมบทถอดความ…"
 
@@ -9749,6 +10025,10 @@ msgstr "หน้าก่อนหน้า"
 msgid "Previous picture"
 msgstr "รูปภาพก่อนหน้า"
 
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Previous products"
+msgstr "สินค้าก่อนหน้า"
+
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
 msgid "Previous settings sections"
 msgstr "ส่วนการตั้งค่าก่อนหน้า"
@@ -9792,17 +10072,20 @@ msgid "Private workspace with its own bots and groups."
 msgstr "พื้นที่ทำงานส่วนตัวที่มีบอทและกลุ่มของตัวเอง"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Productivity"
 msgstr "เพิ่มประสิทธิภาพการทำงาน"
+
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Products"
+msgstr "สินค้า"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/components/thread/header/chat-header-title.tsx
 msgid "Profile"
 msgstr "โปรไฟล์"
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "Program: {name}"
 msgstr "โปรแกรม: {name}"
 
@@ -9866,6 +10149,10 @@ msgstr "เผยแพร่ฉบับแก้ไข"
 msgid "Published in revision {version}"
 msgstr "เผยแพร่ในฉบับแก้ไข {version}"
 
+#: packages/i18n/src/routine-event-messages.ts
+msgid "pull request"
+msgstr "pull request"
+
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/CloudAgentCard.tsx
 msgid "Pull request"
@@ -9879,7 +10166,8 @@ msgstr "ปล่อยบอทให้ทำงาน"
 msgid "Questions, approvals, takeover"
 msgstr "คำถาม, การอนุมัติ, การเข้าควบคุมแทน"
 
-#: packages/i18n/src/activity.ts
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
 msgid "Queued"
 msgstr "อยู่ในคิว"
 
@@ -9891,6 +10179,11 @@ msgstr "อ้างถึง"
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Quote selection"
 msgstr "อ้างถึงส่วนที่เลือก"
+
+#: apps/web/src/pages/shell/chat/chat-context.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Quotes"
+msgstr "การอ้างถึง"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 #: apps/mobile/app/(settings)/general.tsx
@@ -9919,6 +10212,12 @@ msgstr "rakazo-shared และ ID ที่ขึ้นต้นด้วย bo
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Rate Rakazo"
 msgstr "ให้คะแนน Rakazo"
+
+#. placeholder {0}: number.format(rating)
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Rated {0} out of 5"
+msgstr "คะแนน {0} จาก 5"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -10125,7 +10424,7 @@ msgid "Recreating the computer"
 msgstr "กำลังสร้างคอมพิวเตอร์ใหม่"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Recruiting & HR"
 msgstr "สรรหาบุคลากรและ HR"
 
@@ -10241,6 +10540,7 @@ msgstr "นำออก"
 
 #. placeholder {0}: attachment.file.name
 #. placeholder {0}: device.name
+#. placeholder {0}: phone.name
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Remove {0}"
@@ -10307,6 +10607,10 @@ msgstr "นำ {secretName} ออกไหม? บอทจะใช้ไม�
 msgid "Remove {site}"
 msgstr "นำ {site} ออก"
 
+#: apps/mobile/lib/devices/paired-phone.ts
+msgid "Remove a phone before adding another"
+msgstr "ลบโทรศัพท์ออกก่อนเพิ่มเครื่องใหม่"
+
 #: apps/mobile/app/page-share.tsx
 msgid "Remove access"
 msgstr "นำสิทธิ์เข้าถึงออก"
@@ -10359,6 +10663,10 @@ msgstr "นำทริกเกอร์ข้อความออก"
 msgid "Remove photo"
 msgstr "นำรูปออก"
 
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Remove quote: {excerpt}"
+msgstr "ลบการอ้างถึง: {excerpt}"
+
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/pages/routines/RoutineSchedule.tsx
 msgid "Remove schedule"
@@ -10377,6 +10685,10 @@ msgstr "นำสกิล {name} ออก"
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Remove skills"
 msgstr "นำสกิลออก"
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove the condition {condition}"
+msgstr "นำเงื่อนไข {condition} ออก"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Remove this saved session?"
@@ -10493,6 +10805,10 @@ msgstr "การตอบกลับและงานที่เสร็จ
 msgid "Replies to"
 msgstr "ตอบกลับถึง"
 
+#: packages/i18n/src/routine-event-messages.ts
+msgid "reply"
+msgstr "การตอบกลับ"
+
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 #: apps/web/src/pages/shell/chat/quote-selection-button.tsx
@@ -10510,6 +10826,10 @@ msgstr "กำลังตอบกลับ {replyName}"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Report unchanged checks"
 msgstr "รายงานการตรวจสอบที่ไม่มีการเปลี่ยนแปลง"
+
+#: packages/i18n/src/routine-event-messages.ts
+msgid "repository"
+msgstr "repository"
 
 #: packages/i18n/src/user-error.ts
 msgid "Request a new code"
@@ -10629,8 +10949,7 @@ msgstr "รีสตาร์ทเพื่ออัปเดต"
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/inbox/archived-bot-list.ios.tsx
 #: apps/mobile/components/inbox/archived-bot-list.tsx
-#: apps/mobile/components/thread/header/chat-route-header.tsx
-#: apps/mobile/components/thread/thread-header.tsx
+#: apps/mobile/components/thread/header/thread-header-right.tsx
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
@@ -10654,6 +10973,12 @@ msgstr "คืนค่าไฟล์จาก {savedAt} ไหม?"
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "Restore the last saved workspace. Unsaved work on the computer is lost."
 msgstr "คืนค่าพื้นที่ทำงานที่บันทึกไว้ล่าสุด งานที่ยังไม่ได้บันทึกบนคอมพิวเตอร์จะสูญหาย"
+
+#: apps/mobile/lib/board/board-list.ios.tsx
+#: apps/mobile/lib/board/board-list.tsx
+#: apps/web/src/pages/space/board-views.tsx
+msgid "Restore ticket"
+msgstr "กู้คืนตั๋ว"
 
 #: apps/mobile/components/cards/change-undo.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -10875,11 +11200,15 @@ msgstr "เวลารันต้องอยู่ในอนาคต"
 msgid "running"
 msgstr "กำลังรัน"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
+msgid "Running"
+msgstr "กำลังรัน"
+
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
 #: apps/web/src/pages/routines/RoutineList.tsx
-#: packages/i18n/src/activity.ts
 msgid "Running"
 msgstr "กำลังรัน"
 
@@ -10909,7 +11238,7 @@ msgid "Runs when this bot receives a verified message from this provider."
 msgstr "รันเมื่อบอทนี้ได้รับข้อความที่ยืนยันแล้วจากผู้ให้บริการนี้"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Sales & CRM"
 msgstr "การขายและ CRM"
 
@@ -11029,6 +11358,8 @@ msgstr "บันทึกลงห้องนิรภัย"
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
+#: apps/web/src/pages/model-settings/model-settings-panel.tsx
+#: apps/web/src/pages/model-settings/use-model-settings.ts
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 msgid "Saved"
 msgstr "บันทึกแล้ว"
@@ -11073,8 +11404,6 @@ msgstr "บันทึกแล้ว แต่เซิร์ฟเวอร�
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/model-settings.tsx
-#: apps/web/src/pages/model-settings/model-settings-panel.tsx
-#: apps/web/src/pages/model-settings/use-model-settings.ts
 msgid "Saved."
 msgstr "บันทึกแล้ว"
 
@@ -11126,7 +11455,7 @@ msgid "Schedule delayed"
 msgstr "ล่าช้ากว่ากำหนด"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: packages/i18n/src/meeting-status.ts
 msgid "Scheduled"
 msgstr "ตั้งเวลาแล้ว"
 
@@ -11276,7 +11605,7 @@ msgid "Security"
 msgstr "ความปลอดภัย"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Security & Ops"
 msgstr "ความปลอดภัยและการปฏิบัติการ"
 
@@ -11297,7 +11626,7 @@ msgid "Select text"
 msgstr "เลือกข้อความ"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: packages/i18n/src/meeting-status.ts
 msgid "Selected"
 msgstr "เลือกแล้ว"
 
@@ -11376,6 +11705,10 @@ msgstr "ส่งพรอมต์นี้ถึงผู้ช่วยขอ
 msgid "Send with Enter"
 msgstr "ส่งด้วย Enter"
 
+#: packages/i18n/src/routine-event-messages.ts
+msgid "sender"
+msgstr "ผู้ส่ง"
+
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -11447,6 +11780,10 @@ msgstr "บันทึกเซสชันแล้ว"
 msgid "Set"
 msgstr "ตั้งค่า"
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Set up Rakazo"
+msgstr "ตั้งค่า Rakazo"
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/components/calls/CallCard.tsx
 #: apps/mobile/components/inbox/inbox-footer.tsx
@@ -11498,6 +11835,10 @@ msgstr "ตั้งค่าเสร็จสิ้น"
 #: apps/web/src/components/computers/ComputersUnavailableHint.tsx
 msgid "Setup help"
 msgstr "ช่วยเหลือการตั้งค่า"
+
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Setup is busy. Try again shortly."
+msgstr "การตั้งค่ากำลังทำงานอยู่ ลองอีกครั้งในอีกสักครู่"
 
 #: apps/mobile/components/bots/bot-look-picker.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
@@ -11657,6 +11998,11 @@ msgstr "แสดงการแจ้งเตือน"
 msgid "Show password"
 msgstr "แสดงรหัสผ่าน"
 
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Show photos"
+msgstr "แสดงรูปภาพ"
+
 #: apps/mobile/components/bots/bot-member-picker.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Show selected"
@@ -11796,6 +12142,15 @@ msgstr "หน้าเข้าสู่ระบบ"
 msgid "Sign-up did not return a session"
 msgstr "การสมัครใช้งานไม่ได้รับเซสชันกลับมา"
 
+#: packages/i18n/src/routine-event-messages.ts
+msgid "signed"
+msgstr "ลงนาม"
+
+#: apps/web/src/pages/settings/AccountApiKeysPage.tsx
+#: apps/web/src/pages/settings/AccountDataPage.tsx
+msgid "Signed in as {email}"
+msgstr "เข้าสู่ระบบในชื่อ {email}"
+
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Signing in deletes unsent messages."
 msgstr "การเข้าสู่ระบบจะลบข้อความที่ยังไม่ได้ส่ง"
@@ -11868,12 +12223,16 @@ msgstr "สกิล"
 msgid "Skip"
 msgstr "ข้าม"
 
+#: packages/i18n/src/image-skip.ts
+msgid "Skip {name} for the model"
+msgstr "ข้าม {name} สำหรับโมเดล"
+
 #: apps/web/src/lib/models/localized-provider-hint.ts
 msgid "Skip or deploy key"
 msgstr "ข้ามหรือใช้ deploy key"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: packages/i18n/src/meeting-status.ts
 msgid "Skip this meeting"
 msgstr "ข้ามการประชุมนี้"
 
@@ -11882,7 +12241,7 @@ msgid "Skip unrelated memories"
 msgstr "ข้ามความจำที่ไม่เกี่ยวข้อง"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: packages/i18n/src/meeting-status.ts
 msgid "Skipped"
 msgstr "ข้ามแล้ว"
 
@@ -11967,6 +12326,10 @@ msgstr "เกิดข้อผิดพลาด ลองอีกครั�
 #: apps/mobile/lib/query/query.ts
 #: apps/mobile/lib/settings/approval-settings.ts
 #: apps/web/src/App.tsx
+#: apps/web/src/pages/model-settings/media-model-settings.tsx
+#: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+#: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: packages/i18n/src/user-error.ts
 msgid "Something went wrong. Try again."
 msgstr "เกิดข้อผิดพลาด ลองอีกครั้ง"
@@ -12025,7 +12388,7 @@ msgid "Space created"
 msgstr "สร้างสเปซแล้ว"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: packages/i18n/src/meeting-status.ts
 msgid "Space limit reached"
 msgstr "สเปซนี้ถึงขีดจำกัดแล้ว"
 
@@ -12058,6 +12421,10 @@ msgstr "กำลังพูด"
 #: packages/i18n/src/page-review.ts
 msgid "Specific people"
 msgstr "บุคคลที่ระบุ"
+
+#: packages/i18n/src/routine-event-messages.ts
+msgid "Specific sender"
+msgstr "ผู้ส่งที่ระบุ"
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -12156,7 +12523,8 @@ msgstr "เริ่มล่าช้า {count} ชั่วโมง"
 msgid "Started {count}m late"
 msgstr "เริ่มล่าช้า {count} นาที"
 
-#: packages/i18n/src/activity.ts
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-status.ts
 msgid "Starting"
 msgstr "กำลังเริ่ม"
 
@@ -12199,7 +12567,7 @@ msgid "Stop dictating"
 msgstr "หยุดพิมพ์ด้วยเสียง"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: packages/i18n/src/meeting-status.ts
 msgid "Stop joining this series"
 msgstr "หยุดเข้าร่วมการประชุมชุดนี้"
 
@@ -12238,6 +12606,10 @@ msgstr "สตรีมการตอบกลับ"
 #: packages/i18n/src/identity-display.ts
 msgid "subagent"
 msgstr "ซับเอเจนต์"
+
+#: packages/i18n/src/routine-event-messages.ts
+msgid "subject"
+msgstr "หัวเรื่อง"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -12597,6 +12969,7 @@ msgid "The selected memory provider is not available in this build."
 msgstr "ผู้ให้บริการความจำที่เลือกไม่มีให้ใช้ใน build นี้"
 
 #: apps/mobile/lib/api/api.ts
+#: apps/mobile/lib/devices/paired-phone.ts
 msgid "The server changed while starting the request"
 msgstr "เซิร์ฟเวอร์เปลี่ยนไปขณะเริ่มส่งคำขอ"
 
@@ -12780,6 +13153,10 @@ msgstr "ขีดจำกัดคำขอของการเชื่อม
 msgid "This conversation is too long for the model. Retrying won't help. Start a new chat or shorten your message."
 msgstr "การสนทนานี้ยาวเกินไปสำหรับโมเดล การลองใหม่ไม่ช่วย ให้เริ่มแชทใหม่หรือทำข้อความให้สั้นลง"
 
+#: apps/web/src/pages/ConversationAsksPage.tsx
+msgid "This conversation isn't available."
+msgstr "การสนทนานี้ไม่พร้อมใช้งาน"
+
 #. placeholder {0}: pendingDelete.versionCount
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This deletes all {0} versions of this artifact. This can't be undone."
@@ -12916,6 +13293,10 @@ msgstr "หน้านี้ไม่พร้อมใช้งาน"
 msgid "This page may not be shared with your account, or the link may be outdated. Ask the sender to check your access and the link."
 msgstr "หน้านี้อาจไม่ได้แชร์กับบัญชีของคุณ หรือลิงก์อาจล้าสมัย ให้ผู้ส่งตรวจสอบสิทธิ์เข้าถึงของคุณและลิงก์"
 
+#: packages/i18n/src/user-error.ts
+msgid "This password appeared in a data breach. Choose another."
+msgstr "รหัสผ่านนี้เคยรั่วไหลในเหตุข้อมูลรั่ว เลือกรหัสผ่านอื่น"
+
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
 msgid "This permanently deletes the routine and its run history."
@@ -12932,6 +13313,12 @@ msgstr "บัญชี บอท การสนทนา ความจำ �
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "This permanently removes every message and stops current work. The chat remains available."
 msgstr "ข้อความทั้งหมดจะถูกลบอย่างถาวรและงานที่กำลังทำจะหยุด แชทยังใช้งานได้ต่อไป"
+
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/app/(settings)/this-phone.tsx
+msgid "This phone"
+msgstr "โทรศัพท์เครื่องนี้"
 
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 msgid "This removes every message and stops current work. The bot, computer, memory, and routines are kept."
@@ -12984,6 +13371,10 @@ msgstr "เซิร์ฟเวอร์นี้ต้องใช้ OAuth cl
 msgid "This server's tool result does not fit the model. Turn off Keep tool results whole for that server, or choose another model."
 msgstr "ผลลัพธ์เครื่องมือของเซิร์ฟเวอร์นี้ไม่พอดีกับโมเดล ให้ปิดการตั้งค่าเก็บผลลัพธ์เครื่องมือทั้งหมดของเซิร์ฟเวอร์นั้น หรือเลือกโมเดลอื่น"
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "This setup link is invalid or expired."
+msgstr "ลิงก์ตั้งค่านี้ไม่ถูกต้องหรือหมดอายุแล้ว"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -13030,6 +13421,10 @@ msgstr "วันพฤหัสบดี"
 #: apps/web/src/pages/space/board-views.tsx
 msgid "Ticket"
 msgstr "ตั๋ว"
+
+#: apps/mobile/lib/board/board-list.tsx
+msgid "Ticket actions"
+msgstr "การดำเนินการกับตั๋ว"
 
 #: packages/i18n/src/app-icon.ts
 msgid "Tie"
@@ -13138,7 +13533,9 @@ msgstr "อาร์กิวเมนต์เครื่องมือต้
 msgid "Tool name"
 msgstr "ชื่อเครื่องมือ"
 
+#: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/tool-permissions.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
 msgid "Tool permissions"
 msgstr "สิทธิ์ของเครื่องมือ"
@@ -13176,7 +13573,7 @@ msgid "Transcript"
 msgstr "การถอดเสียง"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: packages/i18n/src/meeting-status.ts
 msgid "Transcript ready"
 msgstr "การถอดเสียงพร้อมแล้ว"
 
@@ -13252,11 +13649,11 @@ msgstr "เว็บไซต์ที่เชื่อถือ"
 #: apps/mobile/app/peer-chat.tsx
 #: apps/mobile/app/routines.tsx
 #: apps/mobile/app/search.tsx
+#: apps/mobile/components/cards/run-error-actions.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/mobile/components/routines/routine-run-history.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
-#: apps/mobile/components/thread/thread-error-notice.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -13299,6 +13696,8 @@ msgstr "ลองอีกครั้ง"
 #: apps/mobile/components/media/video-attachment.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/mobile/components/thread/thread-header.tsx
+#: apps/mobile/components/thread/thread-pins.ts
+#: apps/mobile/components/thread/thread-screen.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 #: apps/mobile/lib/composer/composer-dictation.ts
 #: apps/mobile/lib/inbox/use-inbox-chat-actions.ts
@@ -13399,6 +13798,11 @@ msgstr "ยกเลิกการปิดเสียง"
 msgid "Unpin"
 msgstr "ยกเลิกการปักหมุด"
 
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+msgid "Unpin message"
+msgstr "ยกเลิกการปักหมุดข้อความ"
+
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
 msgstr "ยังไม่ได้อ่าน"
@@ -13472,11 +13876,11 @@ msgstr "อัปเดต"
 msgid "Update failed"
 msgstr "อัปเดตไม่สำเร็จ"
 
-#: packages/i18n/src/activity.ts
+#: packages/i18n/src/activity-preview.ts
 msgid "Update from {name}"
 msgstr "อัปเดตจาก {name}"
 
-#: packages/i18n/src/activity.ts
+#: packages/i18n/src/activity-preview.ts
 msgid "Update from {name}: {text}"
 msgstr "อัปเดตจาก {name}: {text}"
 
@@ -13678,6 +14082,10 @@ msgstr "ใช้เครดิต Rakazo"
 msgid "Use space default"
 msgstr "ใช้ค่าเริ่มต้นของสเปซ"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Use up to {ROUTINE_EVENT_CONTAINS_MAX} words or phrases of at most {ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters each."
+msgstr "ใช้คำหรือวลีได้สูงสุด {ROUTINE_EVENT_CONTAINS_MAX} รายการ แต่ละรายการยาวไม่เกิน {ROUTINE_EVENT_PHRASE_MAX_LENGTH} อักขระ"
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Use up to 512 letters, digits, _ or -."
 msgstr "ใช้ตัวอักษร ตัวเลข _ หรือ - ได้สูงสุด 512 ตัว"
@@ -13700,6 +14108,10 @@ msgstr "ใช้ {0}"
 msgid "Used {when} by {bot}"
 msgstr "{bot} ใช้เมื่อ {when}"
 
+#: packages/i18n/src/routine-event-messages.ts
+msgid "user"
+msgstr "ผู้ใช้"
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "User peer"
 msgstr "เพียร์ของผู้ใช้"
@@ -13718,13 +14130,11 @@ msgstr "ชื่อผู้ใช้"
 msgid "Username field label"
 msgstr "ป้ายช่องชื่อผู้ใช้"
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "Uses files that are not imported"
 msgstr "ใช้ไฟล์ที่ไม่ได้นำเข้า"
 
-#: apps/mobile/lib/cards/import-setup.ts
-#: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "Uses paths on your computer"
 msgstr "ใช้พาธบนคอมพิวเตอร์ของคุณ"
 
@@ -13864,7 +14274,7 @@ msgid "Voice request timed out."
 msgstr "คำขอเสียงหมดเวลา"
 
 #. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: packages/i18n/src/meeting-status.ts
 msgid "Waiting for admission"
 msgstr "กำลังรอเข้าร่วม"
 
@@ -14227,6 +14637,14 @@ msgstr "พร้อมใช้งานแล้ว"
 #: apps/mobile/app/(settings)/profile.tsx
 msgid "Your account"
 msgstr "บัญชีของคุณ"
+
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Your account was created."
+msgstr "สร้างบัญชีของคุณแล้ว"
+
+#: apps/web/src/components/messages/AskCard.tsx
+msgid "Your answer"
+msgstr "คำตอบของคุณ"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
