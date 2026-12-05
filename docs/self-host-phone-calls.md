@@ -47,6 +47,8 @@ Rakazo buys each user a US number of their own when their first call is approved
 - Each user can place `TELEPHONY_DAILY_CALLS` calls in any 24 hours.
 - Twilio hangs up any call after `TELEPHONY_MAX_CALL_MINUTES`, even if Rakazo has stopped.
 
+These guard against a runaway bot, not against a determined user: deleting a chat also deletes its calls, so they no longer count toward the daily limit. For a hard spending ceiling, set usage triggers or a balance limit in your Twilio account.
+
 ## Privacy
 
 Rakazo does not record call audio. Audio passes through the API to the user's voice connection while the call runs. The transcript is kept with the call and shown in its thread; the bot reads it when the call ends.
