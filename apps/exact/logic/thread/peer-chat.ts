@@ -2,6 +2,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { loadPeerHistory, peerConversations } from "@rakazo/core/thread-cards";
 import type { Result, Store } from "../../app.contract.d.ts";
 import { KEPT, reply, rpc, serverBase } from "../api/client.ts";
+import { productCards } from "./product-cards.ts";
 import { openThread } from "./thread-store.ts";
 
 type PeerChat = Result<"peerChat">;
@@ -92,6 +93,11 @@ export async function peerChat(
         mine: message.direction === "sent",
         text: message.text.trim(),
         attachments: attachments(blocks),
+        products: blocks.flatMap((block, blockIndex) => {
+          if (block.kind !== "products") return [];
+          const products = productCards(`peer:${message.messageId}:${blockIndex}`, block.items);
+          return products.items.length ? [products] : [];
+        }),
         charts: blocks.flatMap((block, blockIndex) => {
           if (block.kind !== "chart") return [];
           const chartId = `peer:${message.messageId}:${blockIndex}`;
