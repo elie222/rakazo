@@ -50,6 +50,8 @@ export const UsageDateRangeSchema = z.enum(["today", "7d", "30d", "all"]);
 export type UsageDateRange = z.infer<typeof UsageDateRangeSchema>;
 
 export const UsageBreakdownInputSchema = z.object({
+  /** Omit to add up every Space the member belongs to. */
+  spaceId: Id.optional(),
   /** Omit or null to include every bot. */
   botId: Id.nullish(),
   provider: z.string().min(1).optional(),

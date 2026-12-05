@@ -626,6 +626,26 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     expect(await replace([])).toMatchObject({ status: 200, json: { botIds: [] } });
   });
 
+  it("preserves a newer grant when someone submits an older access list", async () => {
+    const owner = await person("stale-grant-owner");
+    const bot = await system.bot.create({
+      data: { spaceId: owner.actor.spaceId, userId: owner.id, name: "Test", color: "blue" },
+    });
+    const created = await call(owner.actor, "organizations/vault/create", {
+      name: "Example account",
+      origin: "https://example.test",
+      botIds: [],
+    });
+    expect(created.status).toBe(200);
+    const loginId = created.json.id as string;
+    const change = (botIds: string[]) =>
+      call(owner.actor, "organizations/vault/setAgents", { loginId, botIds, expectedBotIds: [] });
+    expect(await change([bot.id])).toMatchObject({ status: 200, json: { botIds: [bot.id] } });
+    expect((await change([])).status).toBe(409);
+    const saved = await call(owner.actor, "organizations/vault/list", undefined);
+    expect(saved.json).toEqual([expect.objectContaining({ id: loginId, botIds: [bot.id] })]);
+  });
+
   it("emails an invitation the invited address alone can accept, once", async () => {
     const owner = await person("owner");
     const invitee = await person("invitee");

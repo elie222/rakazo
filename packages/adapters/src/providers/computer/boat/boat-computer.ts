@@ -26,6 +26,7 @@ export const boatComputer: ComputerProviderDefinition = {
     storedHomeIsBackup: false,
     readStoppedFiles: true,
     sizedUsage: true,
+    browserVmMemory: true,
   },
   env: {
     boatApiKey: { name: "BOAT_API_KEY", required: true },
@@ -70,6 +71,7 @@ export const boatComputer: ComputerProviderDefinition = {
     return new BoatSandboxProvider({
       apiKey: opts.accessToken ?? opts.boatApiKey!,
       apiUrl: opts.boatApiUrl,
+      publicUrlsOnly: opts.publicUrlsOnly,
       unreferencedMachines: opts.unreferencedMachines,
     });
   },

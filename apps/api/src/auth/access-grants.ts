@@ -140,7 +140,11 @@ export async function grantCreditCode(
     select: { email: true, emailVerified: true },
   });
   if (!user?.emailVerified)
-    throw new ClientError("FORBIDDEN", "Verify your email to redeem a code");
+    throw new ClientError(
+      "FORBIDDEN",
+      "Verify your email to redeem a code",
+      "CREDIT_CODE_EMAIL_UNVERIFIED",
+    );
   const email = user.email.toLowerCase();
   const redeemed = await prisma.accessGrant.findUnique({
     where: { code_email: { code, email } },

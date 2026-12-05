@@ -27,7 +27,7 @@ import {
 import type { ComputerMode, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
-  connectionIn,
+  connectionListIn,
   createThreadMessageInTransaction,
   JsonColumnMismatchError,
   listApprovalRules,
@@ -57,6 +57,7 @@ import { fetchSafeHttpRequest } from "../web/web-ssrf.js";
 import { endWatchPastItsEnd } from "./routine-end.js";
 import type { RoutineMcpEventBatch, RoutineMcpEvents } from "./routine-mcp-watch.js";
 import { checkRoutineMcpWatch, storedMcpWatchState } from "./routine-mcp-watch.js";
+import { storedRoutineFilter } from "./routine-triggers.js";
 import {
   ROUTINE_WATCH_NOTE_START,
   routineMcpEventNote,
@@ -133,6 +134,8 @@ export type RoutineWatchTarget = {
   timezone?: string | null;
   watch: unknown;
   watchState: unknown;
+  /** Its conditions by trigger; the watch's narrows which changes start it. */
+  eventFilters?: unknown;
 };
 
 export type RoutineWatchOutcome = {
@@ -196,8 +199,9 @@ export async function checkRoutineWatch(
 ): Promise<RoutineWatchOutcome> {
   const watch = parseRoutineWatch(routine.watch);
   if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
+  const filter = watchFilter(routine);
   if (watch.kind === "mcp")
-    return checkRoutineMcpWatch(deps.mcpEvents, routine, watch.mcpEvent, now);
+    return checkRoutineMcpWatch(deps.mcpEvents, routine, watch.mcpEvent, now, filter);
   const previous = parseRoutineWatchState(routine.watchState);
   const reading =
     watch.kind === "http"
@@ -205,7 +209,17 @@ export async function checkRoutineWatch(
       : watch.kind === "tool"
         ? await readTool(deps, routine, watch, now)
         : await readComputer(deps, routine, watch);
-  return compareReading(previous, reading, now);
+  return compareReading(previous, reading, now, filter);
+}
+
+/** The watch's condition; one that cannot be read pauses the routine rather than being skipped. */
+function watchFilter(routine: RoutineWatchTarget) {
+  try {
+    return storedRoutineFilter(routine, "watch");
+  } catch (error) {
+    if (!(error instanceof JsonColumnMismatchError)) throw error;
+    throw new RoutineWatchError("The routine's conditions cannot be read.");
+  }
 }
 
 /** A structured public GET, never a shell command or an authenticated server session. */
@@ -320,7 +334,7 @@ async function toolContext(
   routine: RoutineWatchTarget,
 ): Promise<AdapterContext> {
   const rows = await prisma.connection.findMany({
-    where: connectionIn(routine),
+    where: await connectionListIn(prisma, routine),
     select: {
       id: true,
       connectorId: true,
@@ -865,7 +879,8 @@ export async function validateRoutineWatch(
   assertWatchToolReadOnly(name, declaredRead(tool));
 }
 
-/** A batch runs whatever actions its arguments name, so it is never a declared read. */
+/** A batch or explicit-approval tool is never a declared read. */
 function declaredRead(tool: ConnectorTool): boolean | undefined {
+  if (tool.explicitApproval) return false;
   return tool.batch ? undefined : tool.readOnly;
 }

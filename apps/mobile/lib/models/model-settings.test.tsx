@@ -79,6 +79,13 @@ const { push, back, replace, params, rpcCalls, saved, pinnedTo, focus } = vi.hoi
     enabledModelIds: undefined as string[] | undefined,
     /** Procedures that answer with a failure. */
     failing: [] as string[],
+    organization: {
+      connections: [] as { id: string; provider: string; modelId: string; label: string }[],
+      selectedId: null as string | null,
+      canManage: false,
+    },
+    /** Settings the Space keeps its own copy of. */
+    overrides: [] as string[],
   },
 }));
 const settingsRouter = { push, back, replace };
@@ -127,11 +134,13 @@ vi.mock("../api/api", () => ({
     }
     if (procedure === "models/setRole") {
       const {
-        role: _role,
+        role,
         scope: _scope,
         expectedUserId: _user,
         ...patch
       } = input as ModelRoleView & { role: string; scope: string; expectedUserId: string };
+      // Choosing a main model replaces the organization model, as the server does.
+      if (role === "main" && "primary" in patch) saved.organization.selectedId = null;
       saved.roleSettings = { ...saved.roleSettings, ...patch };
       return saved.roleSettings;
     }
@@ -190,8 +199,15 @@ vi.mock("../api/api", () => ({
           managed: true,
         },
       ];
-    if (procedure === "models/organizationConnections/available")
-      return { connections: [], canManage: false, selectedId: null };
+    if (procedure === "spaceSettings/overrides") return saved.overrides;
+    if (procedure === "models/organizationConnections/available") return saved.organization;
+    if (procedure === "models/organizationConnections/select") {
+      saved.organization = {
+        ...saved.organization,
+        selectedId: (input as { id: string | null }).id,
+      };
+      return {};
+    }
     if (procedure === "models/credentials")
       return [
         ...saved.extraCredentials,
@@ -214,6 +230,16 @@ vi.mock("../api/api", () => ({
   },
 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
+const preferenceListeners = vi.hoisted(() => new Set<() => unknown>());
+vi.mock("../api/roster-signals", () => ({
+  useSpaceChanges: (kind: string, onChange: () => unknown, enabled: boolean) => {
+    useEffect(() => {
+      if (kind !== "preferences" || !enabled) return;
+      preferenceListeners.add(onChange);
+      return () => void preferenceListeners.delete(onChange);
+    }, [kind, onChange, enabled]);
+  },
+}));
 vi.mock("expo-router", () => ({
   useIsFocused: () => focus.on,
   useRouter: () => settingsRouter,
@@ -383,6 +409,8 @@ beforeEach(async () => {
   saved.roleCatalog = [];
   saved.roleSettings = { primary: null, backups: [] };
   saved.extraCredentials = [];
+  saved.organization = { connections: [], selectedId: null, canManage: false };
+  saved.overrides = [];
   saved.media = { image: { options: [], selected: null }, video: { options: [], selected: null } };
   delete params.spaceId;
   back.mockClear();
@@ -1048,6 +1076,22 @@ it("paints a revisit from cache without a spinner and refreshes behind it", asyn
   }
 });
 
+it("reads the connections again when the server says one landed while the list is open", async () => {
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  expect(container.textContent).toContain("Fixture");
+  saved.label = "Signed in elsewhere";
+  try {
+    await act(async () => {
+      for (const listener of preferenceListeners) await listener();
+    });
+    expect(container.textContent).toContain("Signed in elsewhere");
+  } finally {
+    saved.label = "Fixture";
+  }
+});
+
 it("offers the image models the member's keys make and saves the one chosen", async () => {
   const option = (modelId: string, label: string) => ({
     credentialId: "key",
@@ -1289,4 +1333,80 @@ it("keeps native picker credit and personal selections distinct for the same mod
     modelId: "model-example",
     credentialId: "personal-example",
   });
+});
+
+it("runs the main model on an organization model until another model is picked", async () => {
+  const personal = {
+    provider: "anthropic",
+    modelId: "model-example",
+    credentialId: "personal-example",
+  };
+  saved.organization.connections = [
+    { id: "org-model", provider: "anthropic", modelId: "shared-model", label: "Shared" },
+  ];
+  saved.roleCatalog = [
+    {
+      provider: "anthropic",
+      providerName: "Anthropic",
+      id: "model-example",
+      label: "Example",
+      billing: "",
+    },
+  ];
+  saved.extraCredentials = [
+    {
+      id: "personal-example",
+      provider: "anthropic",
+      label: "Personal",
+      hasKey: true,
+      isDefault: false,
+    },
+  ];
+  saved.roleSettings = { primary: personal, backups: [] };
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  async function openPicker(title: string) {
+    const row = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.startsWith(title),
+    );
+    await act(async () => row!.click());
+    return modelPickerRequest(
+      (push.mock.calls.at(-1)![0] as { params: { requestId: string } }).params.requestId,
+    )!;
+  }
+
+  const first = await openPicker("Example");
+  await act(async () => {
+    first.onSelect(first.choices.find((choice) => choice.providerLabel === "Organization")!);
+  });
+  expect(saved.organization.selectedId).toBe("org-model");
+  expect(saved.roleSettings.primary).toEqual(personal);
+
+  const second = await openPicker("Shared");
+  expect(second.selectedKey).toBe("organization:org-model");
+  rpcCalls.length = 0;
+  await act(async () => {
+    second.onSelect(second.choices.find((choice) => choice.label.startsWith("Example"))!);
+  });
+  expect(saved.organization.selectedId).toBeNull();
+  const procedures = rpcCalls.map(([procedure]) => procedure);
+  expect(procedures).toContain("models/setRole");
+  expect(procedures).not.toContain("models/organizationConnections/select");
+  expect(saved.roleSettings.primary).toEqual(personal);
+});
+
+it("leaves organization models out of the account's list while the Space keeps its own", async () => {
+  saved.organization = {
+    connections: [
+      { id: "org-model", provider: "anthropic", modelId: "shared-model", label: "Shared" },
+    ],
+    selectedId: "org-model",
+    canManage: false,
+  };
+  saved.overrides = ["models"];
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  expect(container.textContent).not.toContain("Shared");
 });

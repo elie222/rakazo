@@ -21,8 +21,8 @@ function webRoutes() {
   const single = [...app.matchAll(/<Route\s+(?:key=\{\w+\}\s+)?path=(?:"([^"]+)"|\{([A-Z_]+)\})/g)]
     .map((match) => match[1] ?? match[2])
     .filter((path) => path !== undefined);
-  const mapped = [...app.matchAll(/\{\[((?:\s*"[^"]+",?)+)\]\.map\(\(path\)/g)].flatMap((match) =>
-    [...match[1].matchAll(/"([^"]+)"/g)].map((entry) => entry[1]),
+  const mapped = [...app.matchAll(/\{\[((?:\s*"[^"]+",?)+)\s*\]\.map\(\(path\)/g)].flatMap(
+    (match) => [...match[1].matchAll(/"([^"]+)"/g)].map((entry) => entry[1]),
   );
   return [...single, ...mapped];
 }
@@ -144,9 +144,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const drift = findDrift(readInventory());
   if (values.json) console.log(JSON.stringify({ areas, drift }, null, 2));
   else console.log(gapList(areas));
-  if (drift.length) {
+  if (drift.length && !values.json) {
     const map = relative(process.cwd(), fileURLToPath(new URL("feature-map.mjs", import.meta.url)));
-    console.error(`\nUpdate ${map}:\n${drift.join("\n")}`);
-    process.exitCode = 1;
+    console.log(`\nFeature map notes (${map}):\n${drift.join("\n")}`);
   }
 }

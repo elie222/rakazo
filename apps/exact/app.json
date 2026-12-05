@@ -7,7 +7,8 @@
       "launchImage": {
         "src": "assets/splash.png",
         "width": 200
-      }
+      },
+      "urlSchemes": ["rakazo-exact"]
     },
     "macos": {
       "minimumOS": "14.0",
@@ -16,7 +17,8 @@
         "height": 780,
         "minWidth": 760,
         "minHeight": 520
-      }
+      },
+      "urlSchemes": ["rakazo-exact"]
     }
   },
   "deploy": {
@@ -27,11 +29,40 @@
     }
   },
   "$schema": ".exact/checkout/scripts/app.schema.json",
-  "name": "Rakazo Rust",
-  "short_name": "Rakazo Rust",
+  "name": "Rakazo Exact",
+  "data": ["op-ignore", "lpignore", "bwignore", "form-type"],
+  "short_name": "Rakazo Exact",
   "id": "com.rakazo.exact",
   "start_url": "/",
   "display": "standalone",
+  "share_target": {
+    "action": "/share",
+    "hosts": ["ios"],
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "claim": "acknowledged",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        {
+          "name": "files",
+          "accept": [
+            "image/*",
+            "video/*",
+            "audio/*",
+            "text/*",
+            "application/json",
+            "application/pdf",
+            "application/zip",
+            "application/octet-stream"
+          ]
+        }
+      ]
+    },
+    "apple": { "presentation": "confirmation" }
+  },
   "display_override": ["window-controls-overlay"],
   "icons": [
     {
@@ -47,7 +78,7 @@
   },
   "app": {
     "id": "com.rakazo.exact",
-    "name": "Rakazo Rust"
+    "name": "Rakazo Exact"
   },
   "env": ["RAKAZO_API_URL"]
 }

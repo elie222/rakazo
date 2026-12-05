@@ -26,6 +26,13 @@ export type RoutineDraft = {
 export const ROUTINE_DEFAULT_NAME = "Routine";
 export const ROUTINE_DEFAULT_PROMPT = "Check in.";
 
+export function routineNeedsOneShotArm(
+  routine: Pick<Routine, "nextRunAt" | "lastRunAt">,
+  crons: string[],
+): boolean {
+  return isOneShotRoutineCrons(crons) && !routine.nextRunAt && !routine.lastRunAt;
+}
+
 export function emptyRoutineDraft(): RoutineDraft {
   return {
     name: "",
@@ -117,14 +124,58 @@ export function formatRoutineEnd(endsAt: string, timezone: string, locale: strin
 
 /**
  * The routine a copy starts from: paused, so it never runs alongside the original. Null for a
- * one-time routine, whose schedule is only set up from chat.
+ * one-time routine, whose schedule is only set up from chat. Copies drop creator-only inbound
+ * triggers unless the viewer is allowed to use the bot's inbound triggers.
  */
 export function routineCopy<
-  T extends Pick<Routine, "crons" | "name" | "active"> & { endsAt?: string | null },
+  T extends Pick<Routine, "crons" | "name" | "active"> & {
+    endsAt?: string | null;
+    editable?: boolean;
+    canUseInboundTriggers?: boolean;
+    webhookEnabled?: boolean;
+    githubEnabled?: boolean;
+    emailSenders?: Routine["emailSenders"];
+  },
 >(routine: T, name: string, now = Date.now()): T | null {
   if (isOneShotRoutineCrons(routine.crons)) return null;
   const ended = routine.endsAt != null && Date.parse(routine.endsAt) <= now;
-  return { ...routine, name, active: false, ...(ended ? { endsAt: null } : {}) };
+  const keepCreatorTriggers = routine.canUseInboundTriggers ?? routine.editable !== false;
+  return {
+    ...routine,
+    name,
+    active: false,
+    ...(ended ? { endsAt: null } : {}),
+    ...(keepCreatorTriggers
+      ? {}
+      : {
+          ...(routine.webhookEnabled !== undefined ? { webhookEnabled: false } : {}),
+          ...(routine.githubEnabled !== undefined ? { githubEnabled: false } : {}),
+          ...(routine.emailSenders !== undefined ? { emailSenders: null } : {}),
+        }),
+  };
+}
+
+/** Whether outside events start it (webhook, Git, chat app or email), so it can't use the computer. */
+export function routineEventTriggered(
+  triggers: Partial<
+    Pick<Routine, "webhookEnabled" | "githubEnabled" | "messageProvider" | "emailSenders">
+  >,
+): boolean {
+  return Boolean(
+    triggers.webhookEnabled ||
+      triggers.githubEnabled ||
+      triggers.messageProvider ||
+      triggers.emailSenders,
+  );
+}
+
+/** A routine's event words as a quoted list ("invoice" or "receipt"), to say when it starts. */
+export function quotedEventPhrases(phrases: readonly string[], locale: string): string {
+  const quoted = phrases.map((phrase) => `"${phrase}"`);
+  // Not every mobile engine has ListFormat; a plain list still reads.
+  return typeof Intl.ListFormat === "function"
+    ? new Intl.ListFormat(locale, { type: "disjunction" }).format(quoted)
+    : quoted.join(", ");
 }
 
 /**

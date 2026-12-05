@@ -210,8 +210,14 @@ export default function MessagingSettings() {
   });
   const slackInstall = installable.includes("slack");
   const showSlack = installProviders.includes("slack");
-  // A bot answers one chat app at a time.
-  const linkedBots = new Set(identities.map((identity) => identity.botId));
+  // A bot answers one chat app at a time: the server refuses a second link.
+  const linkedBots = new Map(identities.map((identity) => [identity.botId, identity.provider]));
+  /** A bot's name, saying which app holds it when it can't be picked. */
+  const botChoiceLabel = (bot: { id: string; name: string }, currentBotId?: string) => {
+    const linkedTo = linkedBots.get(bot.id);
+    if (!linkedTo || bot.id === currentBotId) return bot.name;
+    return t`${ph({ bot: bot.name })}, linked to ${ph({ app: messagingProviderName(linkedTo) })}`;
+  };
   const identitiesOf = (provider: string) =>
     identities.filter((identity) => identity.provider === provider);
   // A teammate's workspace: DMs link to a bot of the member's own choosing.
@@ -266,7 +272,7 @@ export default function MessagingSettings() {
   };
   /**
    * Issues a code for `provider`. With a choice of bots it asks which first, showing the
-   * ones already linked elsewhere as unavailable.
+   * ones already linked elsewhere as unavailable and to which app.
    */
   const linkAction = (row: string, provider: string, label: string, accessibilityLabel = label) => {
     const first = bots[0];
@@ -291,7 +297,7 @@ export default function MessagingSettings() {
         label={t`Bot`}
         choices={bots.map((bot) => ({
           key: bot.id,
-          label: bot.name,
+          label: botChoiceLabel(bot),
           disabled: linkedBots.has(bot.id),
         }))}
         value=""
@@ -371,7 +377,7 @@ export default function MessagingSettings() {
                 title: t`Change bot`,
                 subactions: bots.map((bot) => ({
                   id: `bot:${bot.id}`,
-                  title: bot.name,
+                  title: botChoiceLabel(bot, identity.botId),
                   attributes: { disabled: linkedBots.has(bot.id) },
                   state: bot.id === identity.botId ? ("on" as const) : undefined,
                 })),

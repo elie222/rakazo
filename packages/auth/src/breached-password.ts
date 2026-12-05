@@ -38,14 +38,7 @@ export function breachedPasswordCheck() {
               password.length > MAX_PASSWORD_LENGTH
             )
               return;
-            let compromised: boolean;
-            try {
-              compromised = await isPasswordBreached(password);
-            } catch (error) {
-              ctx.context.logger.error("Breached password check unavailable", error);
-              return;
-            }
-            if (compromised) {
+            if (await checkBreachedPassword(password, ctx.context.logger)) {
               throw new APIError("BAD_REQUEST", {
                 code: "PASSWORD_COMPROMISED",
                 message: "This password appeared in a data breach. Choose another.",
@@ -56,6 +49,18 @@ export function breachedPasswordCheck() {
       ],
     },
   } satisfies BetterAuthPlugin;
+}
+
+export async function checkBreachedPassword(
+  password: string,
+  logger: { error: (message: string, error: unknown) => void },
+): Promise<boolean> {
+  try {
+    return await isPasswordBreached(password);
+  } catch (error) {
+    logger.error("Breached password check unavailable", error);
+    return false;
+  }
 }
 
 /** Have I Been Pwned k-anonymity range lookup, aborted at the deadline. */

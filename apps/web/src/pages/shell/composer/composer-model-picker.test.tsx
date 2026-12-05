@@ -144,6 +144,7 @@ describe("ComposerModelPicker", () => {
       botId: "bot-1",
       modelProvider: "acme",
       modelId: "smart",
+      modelCredentialId: null,
       thinkingLevel: null,
     });
   });
