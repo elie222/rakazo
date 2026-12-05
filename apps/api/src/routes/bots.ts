@@ -407,6 +407,7 @@ export function botsRoutes(ctx: RouterContext) {
           ...carriedBotModelPin(source),
           disabledBuiltinTools: source.disabledBuiltinTools,
           replyMode: source.replyMode,
+          conversationMode: conversationModeOf(source),
         });
         const assignments = await deps.prisma.botMcpServer.findMany({
           where: {

@@ -773,6 +773,20 @@ describe("run tool selection", () => {
     expect(names("routine", true)).toContain("post_to_group");
   });
 
+  it("offers a member's private chat no way to create a bot for the shared Space", () => {
+    const names = (privateChat: boolean) =>
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: false,
+        groupId: null,
+        trigger: "user",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+        privateChat,
+      }).map((tool) => tool.name);
+    expect(names(false)).toContain("spawn_bot");
+    expect(names(true)).not.toContain("spawn_bot");
+  });
+
   it("offers a member's private chat no way to post to a group or hand off to a group's bot", () => {
     const names = (privateChat: boolean) =>
       selectBuiltinToolsForRun({

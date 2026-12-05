@@ -47,6 +47,7 @@ export * from "./calls/call-nonce.js";
 export * from "./calls/call-reply-speech.js";
 export * from "./calls/call-request.js";
 export * from "./calls/call-session.js";
+export * from "./calls/call-thread-guard.js";
 export * from "./calls/echo.js";
 export * from "./calls/farewell.js";
 export * from "./calls/speech-feed.js";

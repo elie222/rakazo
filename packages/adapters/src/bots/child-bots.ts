@@ -14,9 +14,10 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   GROUP_MEMBER_MIN,
 } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, retry } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, ClientError, retry } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  assertCanChangeBot,
   assertCanChangeLockedBot,
   cancelRunsInTransaction,
   clearEndedRunState,
@@ -297,7 +298,18 @@ export async function archiveSpawnedBot(
   const confirmed = confirmSpawnedBotName(confirmName, target.name);
   if (!confirmed.ok) return confirmed;
   const self = target.id === input.spawnedByBotId;
-  await archiveBot(deps, target, context, self ? { keepRunId: input.runId } : undefined);
+  const actor = { spaceId: input.spaceId, userId: input.userId };
+  try {
+    // Checked first so a refused archive stops no work; the archive checks again under the row lock.
+    await assertCanChangeBot(deps.prisma, actor, target);
+    await archiveBot(deps, target, context, {
+      actor,
+      ...(self ? { keepRunId: input.runId } : {}),
+    });
+  } catch (error) {
+    if (error instanceof ClientError) return { error: error.message };
+    throw error;
+  }
   return { ok: true as const, botId: target.id, name: target.name };
 }
 
@@ -305,7 +317,7 @@ export async function archiveBot(
   deps: BotLifecycleDeps,
   bot: LifecycleBot,
   context: AdapterContext,
-  options?: { keepRunId?: string; actor?: Actor },
+  options?: { keepRunId?: string; actor?: Pick<Actor, "spaceId" | "userId"> },
 ) {
   const [dedicated, activeRuns, activeRoutines] = await Promise.all([
     deps.prisma.computer.findUnique({

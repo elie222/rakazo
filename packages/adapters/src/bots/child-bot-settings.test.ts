@@ -1,7 +1,14 @@
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { commitBotUpdate } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { FleetPrepareDeps } from "../tools/fleet-tools.js";
-import { childSettingsGiven, prepareChildBotUpdate } from "./child-bot-settings.js";
+import { childSettingsGiven, prepareChildBotUpdate, updateChildBot } from "./child-bot-settings.js";
+
+vi.mock("@rakazo/db", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  commitBotUpdate: vi.fn(async () => null),
+}));
 
 const run = {
   spaceId: "space-1",
@@ -176,5 +183,95 @@ describe("prepareChildBotUpdate", () => {
     expect(
       await prepare({ computer: "dedicated" }, { disabledBuiltinTools: [], computer: null }),
     ).toEqual({ error: "That bot has no computer to change." });
+  });
+});
+
+describe("another private bot", () => {
+  const FORBIDDEN = "Only this bot's creator or a Space owner can change this bot's settings.";
+
+  function target(conversationMode: string, role: string) {
+    const prisma = {
+      bot: {
+        findMany: vi.fn(async () => [
+          {
+            id: "bot-child",
+            name: "Child",
+            modelProvider: null,
+            modelId: null,
+            thinkingLevel: null,
+            userId: "creator-1",
+            conversationMode,
+            thread: { id: "thread-child" },
+          },
+        ]),
+        findUniqueOrThrow: vi.fn(async () => ({ disabledBuiltinTools: [], computer: null })),
+      },
+      spaceMember: { findUnique: vi.fn(async () => ({ role })) },
+    } as unknown as PrismaClient;
+    const as = (userId: string) => ({ ...run, userId });
+    return {
+      prepare: (userId: string) =>
+        prepareChildBotUpdate(
+          {
+            prisma,
+            modelChange: {} as FleetPrepareDeps["modelChange"],
+            listVoices: vi.fn(async () => []),
+          },
+          as(userId),
+          { bot_id: "bot-child", replyMode: "messages" },
+          [],
+        ),
+      update: (userId: string) =>
+        updateChildBot(
+          {
+            prisma,
+            events: { notify: vi.fn() },
+            runSecrets: [],
+          } as unknown as Parameters<typeof updateChildBot>[0],
+          as(userId),
+          { bot_id: "bot-child", name: "Renamed" },
+          {} as Parameters<typeof updateChildBot>[3],
+        ),
+    };
+  }
+
+  it("refuses a member who is neither its creator nor a Space owner, before the card", async () => {
+    await expect(target("private", "member").prepare("member-1")).resolves.toEqual({
+      error: FORBIDDEN,
+    });
+  });
+
+  it("refuses a member who is neither its creator nor a Space owner, before any write", async () => {
+    vi.mocked(commitBotUpdate).mockClear();
+    await expect(target("private", "member").update("member-1")).resolves.toEqual({
+      error: FORBIDDEN,
+    });
+    expect(commitBotUpdate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["its creator", "creator-1", "member", "private"],
+    ["a Space owner", "owner-1", "owner", "private"],
+    ["any member, for a shared bot", "member-1", "member", "shared"],
+  ])(
+    "updates it for %s and checks the actor again under the row lock",
+    async (_, userId, role, mode) => {
+      vi.mocked(commitBotUpdate).mockClear();
+      await expect(target(mode, role).update(userId)).resolves.toEqual({ ok: true });
+      expect(commitBotUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          botId: "bot-child",
+          actor: expect.objectContaining({ spaceId: "space-1", userId }),
+          data: { name: "Renamed" },
+        }),
+      );
+    },
+  );
+
+  it("returns the row-lock refusal as a tool error", async () => {
+    vi.mocked(commitBotUpdate).mockRejectedValueOnce(new ClientError("FORBIDDEN", FORBIDDEN));
+    await expect(target("shared", "member").update("member-1")).resolves.toEqual({
+      error: FORBIDDEN,
+    });
   });
 });

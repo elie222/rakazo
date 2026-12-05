@@ -1,6 +1,6 @@
 import { CHAT_MOVED_ERROR_CODE } from "@rakazo/contracts";
 import { expect, it, vi } from "vitest";
-import { createCallThreadGuard } from "./call-thread-guard";
+import { createCallThreadGuard } from "./call-thread-guard.js";
 
 it("pins turns to the first chat learned from the feed and hangs up once the bot moves it", async () => {
   const onFeedLost = vi.fn();

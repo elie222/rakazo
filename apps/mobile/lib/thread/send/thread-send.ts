@@ -88,8 +88,13 @@ export function useThreadSend({
   const { t } = useLingui();
   const router = useRouter();
   const navigation = useNavigation();
-  const { pendingAttachments, setPendingAttachments, setAttachmentNotice, importingShare } =
-    attachments;
+  const {
+    attachmentKey,
+    pendingAttachments,
+    setPendingAttachments,
+    setAttachmentNotice,
+    importingShare,
+  } = attachments;
   const { setError } = feedback;
   const composerRef = useRef<ThreadComposerHandle>(null);
   const [replyTarget, setReplyTarget] = useState<MobileMessage | null>(null);
@@ -99,7 +104,7 @@ export function useThreadSend({
   const preparingSend = useRef(false);
 
   useEffect(() => {
-    setPendingAttachments((current) => attachmentsForThread(current, threadKey));
+    setPendingAttachments((current) => attachmentsForThread(current, attachmentKey));
     setReplyTarget(null);
     setReplyQuotes(NO_QUOTES);
     setQuoteTarget(null);
@@ -197,7 +202,8 @@ export function useThreadSend({
         ? history.snapRef.current.threadId
         : undefined;
     const initialThreadId = shownThreadId();
-    const attachments = attachmentsForThread(pendingAttachments, originThreadKey);
+    // The chat the attachments were picked for, never another chat of the same bot.
+    const attachments = attachmentsForThread(pendingAttachments, attachmentKey);
     const plan = resolveComposerSendPlan({
       text: submitted.promptText,
       mentions: submitted.mentions,

@@ -223,6 +223,27 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     ).resolves.toMatchObject({ instructions: "member edit" });
   });
 
+  it("keeps a duplicated private bot private", async () => {
+    const sourceId = `private-dup-source-${suffix}`;
+    await system.bot.create({
+      data: {
+        id: sourceId,
+        spaceId,
+        userId: alice,
+        name: "Private original",
+        color: "#000",
+        conversationMode: "private",
+      },
+    });
+    await system.thread.create({ data: { spaceId, botId: sourceId, userId: alice } });
+
+    const duplicate = await as(alice).bots.duplicate({ botId: sourceId });
+
+    expect(duplicate.conversationMode).toBe("private");
+    const stored = await system.bot.findUniqueOrThrow({ where: { id: duplicate.id } });
+    expect(stored.conversationMode).toBe("private");
+  });
+
   it("switches only while the bot has no run going in its own chats", async () => {
     const group = await system.chatGroup.create({ data: { spaceId, userId: alice, name: "Team" } });
     const groupThread = await system.thread.create({

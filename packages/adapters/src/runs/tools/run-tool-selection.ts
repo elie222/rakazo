@@ -144,7 +144,7 @@ export function offersAgentConnectionTools(options: {
   );
 }
 
-const PRIVATE_CHAT_HIDDEN_TOOLS = new Set(["post_to_group", "handoff_to_bot"]);
+const PRIVATE_CHAT_HIDDEN_TOOLS = new Set(["post_to_group", "handoff_to_bot", "spawn_bot"]);
 
 export function selectBuiltinToolsForRun(options: {
   ticketBoardEnabled?: boolean;

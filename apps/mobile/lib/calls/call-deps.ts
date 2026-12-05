@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import {
   ACTIVE_RUN_STATUSES,
   abortableDelay,
+  createCallThreadGuard,
   isRetryableError,
   latestSpokenCallReply,
   recognitionLocaleTag,
@@ -35,7 +36,6 @@ import {
   startWaitSound,
   stopWaitSound,
 } from "./call-sounds";
-import { createCallThreadGuard } from "./call-thread-guard";
 
 /** A call that cannot reach the microphone or the server this many turns in a row hangs up. */
 export const MAX_TURN_FAILURES = 3;

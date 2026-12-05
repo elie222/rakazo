@@ -6,6 +6,7 @@ import {
   createSpaceForMember,
   InstructionConflictError,
   InvalidSpaceNameError,
+  isPrivateBot,
   isRecordNotFound,
   recordAuditEvent,
   runAsSystem,
@@ -281,19 +282,21 @@ export const fleetTools: ToolHandlers = {
   async update_bot(ctx, call) {
     const { deps, run, bot, thread, context } = ctx;
     const { args } = call;
-    // A bot's instructions and settings reach every member: from a private chat only its
-    // creator or a Space owner changes them.
+    // A private bot's instructions and settings reach every member: only its creator or a Space
+    // owner changes them, from a private chat or a group chat alike.
     const member = ctx.privateMemberUserId;
     if (
-      member &&
+      (member || isPrivateBot(bot)) &&
       !(await canManageBotConversationMode(
         deps.prisma,
-        { spaceId: run.spaceId, userId: member },
+        { spaceId: run.spaceId, userId: member ?? run.userId },
         bot,
       ))
     )
       return call.finish({
-        error: "Only this bot's creator or a Space owner can change it from a private chat.",
+        error: member
+          ? "Only this bot's creator or a Space owner can change it from a private chat."
+          : "Only this bot's creator or a Space owner can change this bot's settings.",
       });
     if (argumentGiven(args.bot_id)) {
       if (
