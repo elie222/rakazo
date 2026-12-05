@@ -72,6 +72,8 @@ let deleted: Array<[string, string]>;
 let capabilities: Record<string, boolean>;
 let runs: Row[];
 let runLookups: number;
+/** Reads of the chat messages the bot's posts answered. */
+let originLookups: number;
 /** How many calls of each kind succeed before the chat app fails. */
 let failAfter: Partial<Record<"send" | "link" | "delete", number>>;
 
@@ -122,10 +124,14 @@ const prisma = {
     },
   },
   externalMessage: {
-    findFirst: async ({ where }: { where: Where }) =>
-      externalMessages.filter((row) => matches(row, where)).at(-1) ?? null,
-    findMany: async ({ where }: { where: Where }) =>
-      externalMessages.filter((row) => matches(row, where)),
+    findFirst: async ({ where }: { where: Where }) => {
+      originLookups += 1;
+      return externalMessages.filter((row) => matches(row, where)).at(-1) ?? null;
+    },
+    findMany: async ({ where }: { where: Where }) => {
+      originLookups += 1;
+      return externalMessages.filter((row) => matches(row, where));
+    },
   },
   message: {
     // Bot replies and the message that woke the run, in conversation 1's thread.
@@ -135,9 +141,9 @@ const prisma = {
         .filter((row) => matches(row, where)),
   },
   run: {
-    findUnique: async ({ where }: { where: { id: string } }) => {
+    findMany: async ({ where }: { where: Where }) => {
       runLookups += 1;
-      return runs.find((row) => row.id === where.id) ?? null;
+      return runs.filter((row) => matches(row, where));
     },
   },
   messagingOutbound: {
@@ -248,6 +254,7 @@ beforeEach(() => {
   conversations[0]!.conversationId = "slack:C1";
   runs = [];
   runLookups = 0;
+  originLookups = 0;
   failAfter = {};
   capabilities = { broadcastReply: true, messageLinks: true, deleteOwnMessage: true };
   sends = [];
@@ -296,6 +303,15 @@ describe(BROADCAST_TEAM_CHAT_REPLY, () => {
       message_id: recorded[0]!.id,
       permalink: "https://chat.example/slack:C1:1.001/2.001",
     });
+  });
+
+  it("shares every one of repeated identical calls, each split into parts", async () => {
+    for (const effectKey of ["effect-1", "effect-1:1", "effect-1:2"])
+      expect(
+        await call(BROADCAST_TEAM_CHAT_REPLY, { message: "Shipped it all today" }, { effectKey }),
+      ).toMatchObject({ ok: true });
+    expect(sends.filter((send) => send.broadcastToChannel)).toHaveLength(3);
+    expect(sends).toHaveLength(6);
   });
 
   it("sends nothing again when the same call is replayed", async () => {
@@ -608,5 +624,59 @@ describe(DELETE_TEAM_CHAT_MESSAGE, () => {
       deleted_count: 2,
     });
     expect(deleted.map(([, handle]) => handle)).toEqual(["3.003", "3.002"]);
+  });
+
+  it("deletes only the newer of two identical shares", async () => {
+    outbound = [];
+    await call(BROADCAST_TEAM_CHAT_REPLY, { message: "Shipped it all today" });
+    // The repeat gets only its first part out.
+    failAfter.send = 1;
+    await call(
+      BROADCAST_TEAM_CHAT_REPLY,
+      { message: "Shipped it all today" },
+      { effectKey: "effect-1:1" },
+    );
+    expect(await call(DELETE_TEAM_CHAT_MESSAGE)).toEqual({ ok: true, deleted_count: 1 });
+    expect(deleted.map(([, handle]) => handle)).toEqual(["2.003"]);
+  });
+
+  it("tells who a page of posts was written for in a few reads", async () => {
+    runs = [
+      { id: "run-helper", delegatedFromRunId: "run-mid", sourceMessage: null },
+      { id: "run-mid", delegatedFromRunId: "run-1", sourceMessage: null },
+    ];
+    externalMessages.push(
+      received({ id: "em-overheard", providerEventId: "1.003", senderId: "U1", kind: "ambient" }),
+    );
+    outbound.push(
+      sent({
+        id: "out-helper",
+        idempotencyKey: "team-chat-run:run-helper",
+        providerHandle: "6.001",
+      }),
+      sent({
+        id: "out-overheard",
+        idempotencyKey: "external-message:em-overheard",
+        providerHandle: "6.002",
+      }),
+    );
+    for (let index = 0; index < 40; index += 1)
+      outbound.push(
+        sent({
+          id: `out-noise-${index}`,
+          idempotencyKey: `external-message:em-2:${index + 2}`,
+          providerHandle: `5.${index}`,
+          sourceMessageId: "reply-2",
+        }),
+      );
+    originLookups = 0;
+    runLookups = 0;
+    expect(await call(DELETE_TEAM_CHAT_MESSAGE, {}, { owner: false })).toEqual({
+      ok: true,
+      deleted_count: 1,
+    });
+    expect(deleted.map(([, handle]) => handle)).toEqual(["6.001"]);
+    // The waking message, the posts' origins, then one read of each level of the run chain.
+    expect(originLookups + runLookups).toBeLessThanOrEqual(8);
   });
 });

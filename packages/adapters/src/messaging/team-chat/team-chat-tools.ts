@@ -21,9 +21,26 @@ import {
   teamChatMessageArgs,
 } from "./team-chat-tools.tool-definition.js";
 
+const BROADCAST_KEY = "team-chat-broadcast:";
+
 /** The key of a reply sent by broadcast_team_chat_reply; delivery reads it to stay silent after. */
 export function teamChatBroadcastKeyPrefix(conversationId: string, runId?: string): string {
-  return `team-chat-broadcast:${conversationId}:${runId ? `${runId}:` : ""}`;
+  return `${BROADCAST_KEY}${conversationId}:${runId ? `${runId}:` : ""}`;
+}
+
+/**
+ * What joins a reply's first key to the number of each later part. A broadcast's key ends in
+ * its tool call's key, which a repeated call already suffixes with `:<n>`, so its parts use `#`.
+ */
+function partSeparator(key: string): "#" | ":" {
+  return key.startsWith(BROADCAST_KEY) ? "#" : ":";
+}
+
+/** The first part's key of a later part, or undefined for a first part. */
+function partStem(key: string): string | undefined {
+  const separator = partSeparator(key);
+  const at = key.lastIndexOf(separator);
+  return at > 0 && /^\d+$/.test(key.slice(at + 1)) ? key.slice(0, at) : undefined;
 }
 
 /** Recorded replies to a team-chat message: `external-message:<id>` and its parts. */
@@ -196,7 +213,11 @@ async function sentPage(
               {
                 OR: [
                   { idempotencyKey: where.keyStem },
-                  { idempotencyKey: { startsWith: `${where.keyStem}:` } },
+                  {
+                    idempotencyKey: {
+                      startsWith: `${where.keyStem}${partSeparator(where.keyStem)}`,
+                    },
+                  },
                 ],
               },
             ]
@@ -282,7 +303,7 @@ async function latestReply(
     const [match] = await eligible(rows);
     if (match) {
       // Its parts may straddle a page, so they are read together.
-      const keyStem = /^(.*):\d+$/.exec(match.idempotencyKey)?.[1] ?? match.idempotencyKey;
+      const keyStem = partStem(match.idempotencyKey) ?? match.idempotencyKey;
       const parts = await ownSentMessages(prisma, conversation, {
         threadId: match.threadId,
         keyStem,
@@ -304,53 +325,101 @@ async function writtenFor(
   conversation: Conversation,
   rows: SentMessage[],
 ): Promise<Map<string, string>> {
+  type Origin = {
+    senderId: string;
+    kind: string;
+    senderIsBot: boolean;
+    batchContext: string | null;
+  };
+  const originSelect = { senderId: true, kind: true, senderIsBot: true, batchContext: true };
+  // A post the bot made on its own from overheard talk was written for no one.
+  const writer = (origin: Origin | undefined) =>
+    origin && origin.kind !== "ambient" && !origin.senderIsBot && !origin.batchContext
+      ? origin.senderId
+      : undefined;
+  const externalIds = new Set<string>();
+  const startRuns = new Set<string>();
+  for (const row of rows) {
+    const externalId = EXTERNAL_MESSAGE_KEY.exec(row.idempotencyKey)?.[1];
+    const runId = RUN_REPLY_KEY.exec(row.idempotencyKey)?.[1];
+    if (externalId) externalIds.add(externalId);
+    else if (runId) startRuns.add(runId);
+  }
+  const byExternal = new Map<string, Origin>(
+    externalIds.size
+      ? (
+          await prisma.externalMessage.findMany({
+            where: { externalConversationId: conversation.id, id: { in: [...externalIds] } },
+            select: { id: true, ...originSelect },
+          })
+        ).map(({ id, ...origin }) => [id, origin])
+      : [],
+  );
+  // A delegated run answers through the runs that asked it, back to the one a message woke:
+  // each step reads every chain still open at once.
+  const byRun = new Map<string, Origin | undefined>();
+  const chains = new Map(
+    [...startRuns].map((runId) => [runId, { at: runId, seen: new Set([runId]) }]),
+  );
+  for (let hop = 0; hop <= BOT_MESSAGE_MAX_HOPS && chains.size; hop += 1) {
+    const at = [...new Set([...chains.values()].map((chain) => chain.at))];
+    const origins = new Map<string, Origin>();
+    for (const { runId, ...origin } of await prisma.externalMessage.findMany({
+      where: { externalConversationId: conversation.id, runId: { in: at } },
+      select: { runId: true, ...originSelect },
+    }))
+      if (runId && !origins.has(runId)) origins.set(runId, origin);
+    const open = at.filter((runId) => !origins.has(runId));
+    const parents = new Map(
+      open.length
+        ? (
+            await prisma.run.findMany({
+              where: { id: { in: open } },
+              select: {
+                id: true,
+                delegatedFromRunId: true,
+                sourceMessage: { select: { replyTo: { select: { runId: true } } } },
+              },
+            })
+          ).map((run) => [
+            run.id,
+            run.delegatedFromRunId ?? run.sourceMessage?.replyTo?.runId ?? null,
+          ])
+        : [],
+    );
+    for (const [start, chain] of chains) {
+      const origin = origins.get(chain.at);
+      const parent = parents.get(chain.at);
+      if (origin || !parent || chain.seen.has(parent)) {
+        byRun.set(start, origin);
+        chains.delete(start);
+      } else {
+        chain.seen.add(parent);
+        chain.at = parent;
+      }
+    }
+  }
   const senders = new Map<string, string>();
   for (const row of rows) {
     const externalId = EXTERNAL_MESSAGE_KEY.exec(row.idempotencyKey)?.[1];
-    let runId = RUN_REPLY_KEY.exec(row.idempotencyKey)?.[1] ?? null;
-    if (!externalId && !runId) continue;
-    // A delegated run answers through the runs that asked it, back to the one a message woke.
-    const visited = new Set<string>();
-    for (let hop = 0; hop <= BOT_MESSAGE_MAX_HOPS; hop += 1) {
-      if (runId) {
-        if (visited.has(runId)) break;
-        visited.add(runId);
-      }
-      const origin = await prisma.externalMessage.findFirst({
-        where: {
-          externalConversationId: conversation.id,
-          ...(externalId ? { id: externalId } : { runId }),
-        },
-        select: { senderId: true, kind: true, senderIsBot: true, batchContext: true },
-      });
-      // A post the bot made on its own from overheard talk was written for no one.
-      if (origin && origin.kind !== "ambient" && !origin.senderIsBot && !origin.batchContext)
-        senders.set(row.id, origin.senderId);
-      if (origin || externalId || !runId) break;
-      const run = await prisma.run.findUnique({
-        where: { id: runId },
-        select: {
-          delegatedFromRunId: true,
-          sourceMessage: { select: { replyTo: { select: { runId: true } } } },
-        },
-      });
-      runId = run?.delegatedFromRunId ?? run?.sourceMessage?.replyTo?.runId ?? null;
-    }
+    const runId = RUN_REPLY_KEY.exec(row.idempotencyKey)?.[1];
+    const sender = writer(
+      externalId ? byExternal.get(externalId) : runId ? byRun.get(runId) : undefined,
+    );
+    if (sender) senders.set(row.id, sender);
   }
   return senders;
 }
 
-/** The parts one reply was split into: its first part's key, then that key with `:2`, `:3`... */
+/** The parts one reply was split into: its first part's key, then that key with each part number. */
 function replyParts(rows: SentMessage[], chosen: SentMessage): SentMessage[] {
-  const stem = /^(.*):\d+$/.exec(chosen.idempotencyKey)?.[1];
+  const stem = partStem(chosen.idempotencyKey);
   const first =
     stem && rows.some((row) => row.idempotencyKey === stem) ? stem : chosen.idempotencyKey;
   return rows.filter(
     (row) =>
       row.threadId === chosen.threadId &&
-      (row.idempotencyKey === first ||
-        (row.idempotencyKey.startsWith(`${first}:`) &&
-          /^\d+$/.test(row.idempotencyKey.slice(first.length + 1)))),
+      (row.idempotencyKey === first || partStem(row.idempotencyKey) === first),
   );
 }
 
@@ -375,7 +444,7 @@ async function broadcastReply(ctx: RunContext, call: ToolCall) {
   const threadId = resolveMessagingThreadId(conversation.conversationId, replyThreadId);
   const key = `${teamChatBroadcastKeyPrefix(conversation.id, ctx.run.id)}${call.effectKey}`;
   const parts = splitOutboundBody(scope.outbound, message);
-  const keys = parts.map((_, index) => (index === 0 ? key : `${key}:${index + 1}`));
+  const keys = parts.map((_, index) => (index === 0 ? key : `${key}#${index + 1}`));
   const sent = new Map(
     (
       await ctx.deps.prisma.messagingOutbound.findMany({
