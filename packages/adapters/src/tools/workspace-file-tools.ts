@@ -32,6 +32,8 @@ export type RunWorkspace = {
   markDirty: () => void;
   context: AdapterContext;
   runSecrets: string[];
+  /** The group of the chat the run works for, so a file it attaches is that group's. */
+  groupId?: string;
 };
 
 /** Names the file as the shell sees it: on a Team Computer the shell starts in the bot's home, not the Team root. */
@@ -366,6 +368,7 @@ export async function renderPlotFromTool(
           spaceId: run.spaceId,
           userId: run.userId,
           botId,
+          groupId: workspace.groupId,
           runId: run.id,
           filePath: outPath,
           bytes: png,

@@ -116,7 +116,8 @@ async function showConnectorApp(
         spaceId: run.spaceId,
         userId: run.userId,
         botId: bot.id,
-        groupId: thread.groupId ?? undefined,
+        // A helper's own thread has no group; the widget belongs to the chat it works for.
+        groupId: (ctx.fleetRun ? ctx.fleetRun.groupId : thread.groupId) ?? undefined,
         runId: run.id,
         server: app.server,
         html: redactSecrets(app.html, ctx.secrets),

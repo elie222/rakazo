@@ -79,6 +79,17 @@ describe("save_page", () => {
     expect(result.error).toContain("[Plan](page:page-1)");
   });
 
+  it("files a helper's new page under the group of the chat it works for", async () => {
+    const tx = { page: { create: vi.fn(async () => ({ id: "page-1", title: "Plan" })) } };
+    const ctx = context(tx);
+    // A helper runs on its own thread, which has no group.
+    Object.assign(ctx, { fleetRun: { groupId: "group-1" } });
+    await pageTools.save_page!(ctx, call({ title: "Plan", source: source("Plan") }));
+    expect(tx.page.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ groupId: "group-1" }),
+    });
+  });
+
   it("signals the owner's page list even when the page is new", async () => {
     const tx = { page: { create: vi.fn(async () => ({ id: "page-2", title: "New" })) } };
     const ctx = context(tx);

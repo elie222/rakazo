@@ -65,6 +65,7 @@ function runWorkspace(ctx: RunContext, call: ToolCall): RunWorkspace {
     markDirty: () => ctx.computer.checkpoint.markDirty(),
     context: ctx.context,
     runSecrets: ctx.secrets,
+    groupId: (ctx.fleetRun ? ctx.fleetRun.groupId : ctx.thread.groupId) ?? undefined,
   };
 }
 

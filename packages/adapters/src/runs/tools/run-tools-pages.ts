@@ -56,12 +56,18 @@ import {
  * bot's page answers as if it did not exist, since its source may hold that chat's text.
  */
 function reachablePages(ctx: RunContext) {
-  const { run, bot, thread } = ctx;
+  const { run, bot } = ctx;
+  const groupId = conversationGroupId(ctx);
   return {
     spaceId: run.spaceId,
     userId: run.userId,
-    OR: thread.groupId ? [{ botId: bot.id }, { groupId: thread.groupId }] : [{ botId: bot.id }],
+    OR: groupId ? [{ botId: bot.id }, { groupId }] : [{ botId: bot.id }],
   };
+}
+
+/** The group of the chat the run works for, which a helper's own thread does not carry. */
+function conversationGroupId(ctx: RunContext) {
+  return ctx.fleetRun ? ctx.fleetRun.groupId : ctx.thread.groupId;
 }
 
 function reachablePage(ctx: RunContext, pageId: string) {
@@ -268,7 +274,7 @@ function pageSharingHint(visibility: string | undefined) {
 }
 
 async function savePage(ctx: RunContext, call: ToolCall) {
-  const { deps, run, bot, thread } = ctx;
+  const { deps, run, bot } = ctx;
   const { args } = call;
   if (args.help === true) return { guide: PAGE_KIT_GUIDE };
   if (args.list === true) return listPages(ctx, args);
@@ -392,7 +398,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             spaceId: run.spaceId,
             userId: run.userId,
             botId: bot.id,
-            groupId: thread.groupId,
+            groupId: conversationGroupId(ctx),
             title: title!,
             ...appIcon,
             versions: {
