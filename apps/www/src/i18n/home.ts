@@ -106,7 +106,6 @@ export type HomeCopy = {
     starOnGithub: string;
     readTheDocs: string;
     cloudTitle: string;
-    cloudBadge: string;
   };
   cta: {
     heading: string;
@@ -1089,7 +1088,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "Dodaj gwiazdkę na GitHubie",
       readTheDocs: "Przeczytaj dokumentację",
       cloudTitle: "Chmura",
-      cloudBadge: "Beta",
     },
     cta: {
       heading: "Poznaj swojego pierwszego bota",
@@ -1270,7 +1268,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "Star on GitHub",
       readTheDocs: "Read the docs",
       cloudTitle: "Cloud",
-      cloudBadge: "Beta",
     },
     cta: {
       heading: "Meet your first bot",
@@ -1463,7 +1460,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "Auf GitHub mit Stern markieren",
       readTheDocs: "Docs lesen",
       cloudTitle: "Cloud",
-      cloudBadge: "Beta",
     },
     cta: {
       heading: "Triff deinen ersten Bot",
@@ -1638,7 +1634,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "GitHub에서 Star",
       readTheDocs: "문서 읽기",
       cloudTitle: "Cloud",
-      cloudBadge: "베타",
     },
     cta: {
       heading: "첫 봇을 만나보세요",
@@ -1804,7 +1799,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "在 GitHub 上点星",
       readTheDocs: "阅读文档",
       cloudTitle: "云端",
-      cloudBadge: "测试版",
     },
     cta: {
       heading: "认识你的第一个 Bot",
@@ -1983,7 +1977,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "GitHub で Star する",
       readTheDocs: "ドキュメントを読む",
       cloudTitle: "クラウド",
-      cloudBadge: "ベータ",
     },
     cta: {
       heading: "最初のボットを迎えましょう",
@@ -2170,7 +2163,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "Dar una estrella en GitHub",
       readTheDocs: "Leer la documentación",
       cloudTitle: "Cloud",
-      cloudBadge: "Beta",
     },
     cta: {
       heading: "Conoce a tu primer bot",
@@ -2363,7 +2355,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "Ajouter une étoile sur GitHub",
       readTheDocs: "Lire la documentation",
       cloudTitle: "Cloud",
-      cloudBadge: "Bêta",
     },
     cta: {
       heading: "Rencontrez votre premier bot",
@@ -2553,7 +2544,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "Dar estrela no GitHub",
       readTheDocs: "Ler a documentação",
       cloudTitle: "Cloud",
-      cloudBadge: "Beta",
     },
     cta: {
       heading: "Conheça seu primeiro bot",
@@ -2740,7 +2730,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "Ster geven op GitHub",
       readTheDocs: "Lees de docs",
       cloudTitle: "Cloud",
-      cloudBadge: "Bèta",
     },
     cta: {
       heading: "Maak kennis met je eerste bot",
@@ -2927,7 +2916,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "Поставить звезду на GitHub",
       readTheDocs: "Читать документацию",
       cloudTitle: "Облако",
-      cloudBadge: "Бета",
     },
     cta: {
       heading: "Познакомьтесь с первым ботом",
@@ -3115,7 +3103,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "GitHub'da yıldız verin",
       readTheDocs: "Belgeleri okuyun",
       cloudTitle: "Bulut",
-      cloudBadge: "Beta",
     },
     cta: {
       heading: "İlk botunuzla tanışın",
@@ -3295,7 +3282,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "סימון בכוכב ב-GitHub",
       readTheDocs: "לקריאת התיעוד",
       cloudTitle: "ענן",
-      cloudBadge: "בטא",
     },
     cta: {
       heading: "הכירו את הבוט הראשון שלכם",
@@ -3481,7 +3467,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "GitHub पर स्टार करें",
       readTheDocs: "दस्तावेज़ पढ़ें",
       cloudTitle: "क्लाउड",
-      cloudBadge: "बीटा",
     },
     cta: {
       heading: "अपने पहले बॉट से मिलें",
@@ -3647,7 +3632,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "在 GitHub 上加星號",
       readTheDocs: "閱讀說明文件",
       cloudTitle: "雲端",
-      cloudBadge: "Beta 版",
     },
     cta: {
       heading: "認識你的第一個機器人",
