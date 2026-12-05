@@ -1,7 +1,7 @@
 import { isIdentityConfirmationRequired } from "@rakazo/contracts/auth";
 import { API_KEY_NAME_LIMIT } from "@rakazo/contracts/bot-access";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import type { Result, Sources } from "../../app.contract.d.ts";
+import type { Sources } from "../../app.contract.d.ts";
 import { ApiError, Refusal, reply, rpc } from "../api/client.ts";
 import { identityConfirmationMethods, readAccountSecurity } from "./account.ts";
 import {
