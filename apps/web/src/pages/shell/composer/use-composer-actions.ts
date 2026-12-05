@@ -13,6 +13,7 @@ import {
   attachmentMaxCount,
   attachmentSizeLabel,
   isAttachmentImageMimeType,
+  MAX_REPLY_QUOTES,
   messageTextFits,
   THREAD_MESSAGE_TEXT_MAX_LENGTH,
 } from "@rakazo/contracts";
@@ -25,8 +26,10 @@ import {
   inferAttachmentMimeType,
   isImageInputConfirmation,
   newClientId,
+  replyTextWithComments,
   resolveComposerSendPlan,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../../lib/chat/run-error-storage";
@@ -50,10 +53,15 @@ import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { clearActiveThreadRuns, threadRunError } from "../../../lib/query/thread-events";
 import { errorText } from "../../../lib/query/user-error";
+import { takeFocusPrompt } from "../bots/create-bot-in-space";
 import type { PendingAttachment } from "../chat/chat-shared";
 import type { useShellNavigation } from "../use-shell-navigation";
 
 type ThreadRefresh = RefObject<(id: string) => Promise<ThreadSnapshot>>;
+
+/** A passage picked to quote in the next reply, with the comment written on it. */
+export type ArmedQuote = { message: ThreadMessage; text: string; comment?: string };
+const NO_QUOTES: readonly ArmedQuote[] = [];
 
 type RetryTarget = ({ botId: string; groupId?: never } | { groupId: string; botId?: never }) & {
   runId: string;
@@ -111,10 +119,17 @@ export function useComposerActions({
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
   usePendingAttachmentPreviewCleanup(pendingAttachments);
   const [replyTarget, setReplyTarget] = useState<ThreadMessage | null>(null);
-  const [replyQuote, setReplyQuote] = useState<string | null>(null);
+  const [replyQuotes, setReplyQuotes] = useState<readonly ArmedQuote[]>(NO_QUOTES);
   const [sending, setSending] = useState(false);
   const [pendingSends, setPendingSends] = useState<PendingSend[]>([]);
   const activeThreadKey = inGroup ? groupId : activeId;
+  // Reselecting the same chat starts a new selection.
+  const chatSelection = useRef({ threadKey: activeThreadKey, inGroup });
+  if (
+    chatSelection.current.threadKey !== activeThreadKey ||
+    chatSelection.current.inGroup !== inGroup
+  )
+    chatSelection.current = { threadKey: activeThreadKey, inGroup };
   const activeMessages = activeSnapshot?.messages;
   // A send stays shown until the chat holds its stored message, whichever update brings it;
   // a seq that lands after its message arrived is checked against the messages already here.
@@ -167,22 +182,64 @@ export function useComposerActions({
   // server resolves a paged-out target and degrades a deleted one to a plain
   // reply instead of failing the send.
   const activeReplyTarget = replyTarget;
-  const activeReplyQuote = replyTarget ? replyQuote : null;
-  // The armed reply as one value: a newer pick of the same message with a
-  // different excerpt is still a newer pick.
-  const armedReply = useRef({ target: activeReplyTarget, quote: activeReplyQuote });
-  armedReply.current = { target: activeReplyTarget, quote: activeReplyQuote };
-  const clearReply = useCallback(() => {
-    setReplyTarget(null);
-    setReplyQuote(null);
+  const activeReplyQuotes = replyTarget ? replyQuotes : NO_QUOTES;
+  // The armed reply as one value: any pick or comment since is a newer reply.
+  const armedReply = useRef({ target: activeReplyTarget, quotes: activeReplyQuotes });
+  armedReply.current = { target: activeReplyTarget, quotes: activeReplyQuotes };
+  /** Arms these quotes; the first one's message is the reply target. */
+  const armQuotes = useCallback((quotes: readonly ArmedQuote[]) => {
+    setReplyTarget(quotes[0]?.message ?? null);
+    setReplyQuotes(quotes.length ? quotes : NO_QUOTES);
   }, []);
-  /** Clears the reply a send carried; one picked while it was in flight stays armed. */
-  const clearSentReply = useCallback((sent: ThreadMessage | null, sentQuote: string | null) => {
-    if (armedReply.current.target === sent && armedReply.current.quote === sentQuote) {
-      setReplyTarget(null);
-      setReplyQuote(null);
-    }
+  const clearReply = useCallback(() => armQuotes(NO_QUOTES), [armQuotes]);
+  /** A reply to a whole message quotes nothing, so it takes the place of any quotes. */
+  const replyToMessage = useCallback((message: ThreadMessage) => {
+    setReplyTarget(message);
+    setReplyQuotes(NO_QUOTES);
   }, []);
+  const addQuote = useCallback(
+    (message: ThreadMessage, text: string) => {
+      // Quotes armed in another chat cannot travel with this one.
+      const quotes = armedReply.current.quotes.filter(
+        (quote) => quote.message.threadId === message.threadId,
+      );
+      if (quotes.some((quote) => quote.message.id === message.id && quote.text === text)) return;
+      if (quotes.length >= MAX_REPLY_QUOTES) {
+        setSendError(t`A reply can quote up to ${MAX_REPLY_QUOTES} passages.`);
+        return;
+      }
+      armQuotes([...quotes, { message, text }]);
+    },
+    [armQuotes, setSendError, t],
+  );
+  const removeQuote = useCallback(
+    (index: number) => armQuotes(armedReply.current.quotes.filter((_, place) => place !== index)),
+    [armQuotes],
+  );
+  const setQuoteComment = useCallback(
+    (index: number, comment: string) =>
+      armQuotes(
+        armedReply.current.quotes.map((quote, place) =>
+          place === index
+            ? { message: quote.message, text: quote.text, comment: comment || undefined }
+            : quote,
+        ),
+      ),
+    [armQuotes],
+  );
+  /** Clears the reply a send carried; quotes picked or edited while it was in flight stay armed. */
+  const clearSentReply = useCallback(
+    (sent: ThreadMessage | null, sentQuotes: readonly ArmedQuote[]) => {
+      const armed = armedReply.current;
+      if (!sentQuotes.length) {
+        if (armed.target === sent && !armed.quotes.length) clearReply();
+        return;
+      }
+      const kept = armed.quotes.filter((quote) => !sentQuotes.includes(quote));
+      if (kept.length !== armed.quotes.length) armQuotes(kept);
+    },
+    [armQuotes, clearReply],
+  );
   const runError = threadRunError(activeSnapshot, dismissedRunErrorIds);
   const displayedRunError = !sendError ? runError : null;
   const displayedRunErrorId = displayedRunError ? (activeSnapshot?.run?.id ?? null) : null;
@@ -223,17 +280,14 @@ export function useComposerActions({
   }
 
   /** Starts a new bot's onboarding, then offers its focus card unless the user engages first. */
-  async function startFocusPrompt(botId: string, immediate: boolean) {
+  async function startFocusPrompt(botId: string) {
     // Register cancellation before awaiting start so leaving the bot during
     // startup cannot miss the abort and still schedule a late focus card.
     cancelFocusPrompt();
     const controller = new AbortController();
     focusPromptAbortRef.current = controller;
     focusPromptBotIdRef.current = botId;
-    const started = await rpc.onboarding
-      .start({ botId })
-      .then(() => true)
-      .catch(() => false);
+    const started = await bestEffort("start bot onboarding", rpc.onboarding.start({ botId }));
     if (!started || controller.signal.aborted || focusPromptBotIdRef.current !== botId) {
       if (focusPromptAbortRef.current === controller) {
         focusPromptAbortRef.current = null;
@@ -242,7 +296,7 @@ export function useComposerActions({
       return;
     }
     void scheduleFocusPrompt({
-      immediate,
+      immediate: started.firstBot,
       signal: controller.signal,
       shouldSkip: () => sendingRef.current,
       prompt: async () => {
@@ -261,6 +315,10 @@ export function useComposerActions({
     if (focusPromptBotIdRef.current && focusPromptBotIdRef.current !== activeId) {
       cancelFocusPrompt();
     }
+  }, [activeId]);
+
+  useEffect(() => {
+    if (activeId && takeFocusPrompt(activeId)) void startFocusPrompt(activeId);
   }, [activeId]);
 
   useEffect(() => () => cancelFocusPrompt(), []);
@@ -404,17 +462,20 @@ export function useComposerActions({
       const initialBotTarget = activeBotId.current;
       const initialGroupTarget = activeGroupId.current;
       if ((!initialBotTarget && !initialGroupTarget) || sending) return false;
+      const selectionAtSend = chatSelection.current;
+      const originStillOpen = () => chatSelection.current === selectionAtSend;
       const editsAtSend = draftEdits.current;
       // The reply this send carries, read from the ref so a callback that outlived
       // a re-pick of the same message still carries the armed one; a reply picked
       // after this point is for the next message.
-      const { target: replyAtSend, quote: replyQuoteAtSend } = armedReply.current;
+      const { target: replyAtSend, quotes: quotesAtSend } = armedReply.current;
       const originThreadKey = initialGroupTarget ?? initialBotTarget;
       const attachments = attachmentsForThread(pendingAttachments, originThreadKey);
       const plan = resolveComposerSendPlan({
         text: draft,
         mentions,
-        hasAttachments: attachments.length > 0,
+        // Quotes are a message of their own.
+        hasAttachments: attachments.length > 0 || quotesAtSend.length > 0,
       });
       if (plan.isNoOp) return false;
       const reroutedToGroup = Boolean(
@@ -436,26 +497,40 @@ export function useComposerActions({
           : { text: plan.trimmed, replyToMessageId: undefined };
       const trimmed = fromPage.text.trim();
       const replyToMessageId = fromPage.replyToMessageId;
+      const sentQuotes = (reroutedToGroup || replyToMessageId ? NO_QUOTES : quotesAtSend).map(
+        ({ message, text, comment }) => ({
+          messageId: message.id,
+          text,
+          ...(comment?.trim() ? { comment: comment.trim() } : {}),
+        }),
+      );
       sendingRef.current = true;
       setSending(true);
       setSendError(null);
       clearReadBoundary();
       setSentCount((count) => count + 1);
+      const pendingText = replyTextWithComments(
+        sentQuotes.map((quote) => quote.comment),
+        trimmed,
+      );
       // Plain text shows in the chat at once; the stored message replaces it when it arrives.
       if (
         plan.shouldSend &&
         !reroutedToGroup &&
         attachments.length === 0 &&
-        trimmed &&
-        messageTextFits(trimmed)
+        (pendingText || sentQuotes.length) &&
+        messageTextFits(pendingText)
       ) {
         const send = {
           threadKey: originThreadKey!,
           clientNonce,
-          text: trimmed,
+          text: pendingText,
           afterSeq: newestMessageSeq(activeSnapshot?.messages ?? []),
           replyToMessageId: replyToMessageId ?? replyAtSend?.id,
-          replyQuote: replyToMessageId ? undefined : (replyQuoteAtSend ?? undefined),
+          replyQuote: sentQuotes[0]?.text,
+          ...(sentQuotes.length
+            ? { replyQuotes: sentQuotes.map(({ text, ...quote }) => ({ ...quote, quote: text })) }
+            : {}),
         };
         setPendingSends((current) => [
           ...current.filter((pending) => pending.clientNonce !== clientNonce),
@@ -490,14 +565,14 @@ export function useComposerActions({
             accepted = true;
           }
           dropDelayedSetup();
-          clearSentReply(replyAtSend, replyQuoteAtSend);
+          clearSentReply(replyAtSend, quotesAtSend);
           revokePendingAttachmentPreviews(attachments);
           setPendingAttachments((current) =>
             current.filter((attachment) => !attachments.includes(attachment)),
           );
           setAttachmentNotice(null);
           if (reroutedToGroup && groupTarget) {
-            navigate(`/app/g/${groupTarget}`);
+            if (originStillOpen()) navigate(`/app/g/${groupTarget}`);
             return true;
           }
           // The routine is saved; live events reconcile a failed refresh.
@@ -560,9 +635,11 @@ export function useComposerActions({
           text: trimmed || undefined,
           mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
           artifactIds: artifactIds.length ? artifactIds : undefined,
-          replyToMessageId: reroutedToGroup ? undefined : (replyToMessageId ?? replyAtSend?.id),
-          replyQuote:
-            reroutedToGroup || replyToMessageId ? undefined : (replyQuoteAtSend ?? undefined),
+          replyToMessageId:
+            reroutedToGroup || sentQuotes.length
+              ? undefined
+              : (replyToMessageId ?? replyAtSend?.id),
+          replyQuotes: sentQuotes.length ? sentQuotes : undefined,
           fromPage: !reroutedToGroup && replyToMessageId ? true : undefined,
         } as const;
         // The routines run in the same server operation as the message: both or neither.
@@ -586,7 +663,7 @@ export function useComposerActions({
         }
         uploadedSendArtifacts.current.delete(clientNonce);
         dropDelayedSetup();
-        clearSentReply(replyAtSend, replyQuoteAtSend);
+        clearSentReply(replyAtSend, quotesAtSend);
         revokePendingAttachmentPreviews(attachments);
         // Keep files picked while this send was in flight.
         setPendingAttachments((current) =>
@@ -595,7 +672,7 @@ export function useComposerActions({
         // Refresh sidebar status even when a bot→group reroute navigates away below.
         void refreshBots().catch(() => undefined);
         if (reroutedToGroup && groupTarget) {
-          navigate(`/app/g/${groupTarget}`);
+          if (originStillOpen()) navigate(`/app/g/${groupTarget}`);
           return true;
         }
         if (groupTarget && activeGroupId.current === groupTarget) setAttachmentNotice(null);
@@ -612,12 +689,7 @@ export function useComposerActions({
           message: errorText(error, t`Failed to send message`),
           imageConfirmation: confirmation,
         };
-        if (
-          reroutedToGroup &&
-          groupTarget &&
-          activeBotId.current === initialBotTarget &&
-          activeGroupId.current === initialGroupTarget
-        ) {
+        if (reroutedToGroup && originStillOpen()) {
           setSendFailure(failure);
         } else if (groupTarget && activeGroupId.current === groupTarget) {
           setSendFailure(failure);
@@ -725,9 +797,11 @@ export function useComposerActions({
     removeAttachment,
     discardThreadAttachments,
     replyTarget: activeReplyTarget,
-    replyQuote: activeReplyQuote,
-    setReplyTarget,
-    setReplyQuote,
+    replyQuotes: activeReplyQuotes,
+    replyToMessage,
+    addQuote,
+    removeQuote,
+    setQuoteComment,
     clearReply,
     sending,
     pendingSends,

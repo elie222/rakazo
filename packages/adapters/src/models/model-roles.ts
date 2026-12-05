@@ -7,9 +7,19 @@ import type {
 } from "@rakazo/contracts";
 import { backupChoiceKey, modelRoleConnectionId, usableModelId } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { appliedModelRole, organizationModelConnectionIn, runAsSystem } from "@rakazo/db";
+import {
+  appliedModelRole,
+  holdsUnspentCreditGrant,
+  organizationForMember,
+  organizationModelConnectionIn,
+  runAsSystem,
+} from "@rakazo/db";
 import { resolveAutoReviewChecker } from "../approvals/auto-review.js";
-import { approvedModelCreditOffering, modelCreditOfferings } from "../model-credits/offerings.js";
+import {
+  approvedModelCreditOffering,
+  cheapestModelCreditOffering,
+  modelCreditOfferings,
+} from "../model-credits/offerings.js";
 import type { SavedDeploymentModel } from "./deployment-model.js";
 import { adminDeploymentModel } from "./deployment-model.js";
 import type { ModelChoice, ModelCredential } from "./model-selection.js";
@@ -25,6 +35,8 @@ export type DeploymentModelDefaults = {
   deployment?: { provider: string; model: string } | null;
   env?: NodeJS.ProcessEnv;
   includedApproval?: boolean;
+  /** The member's own-key organization still has its one-time credit grant to spend. */
+  unspentCreditGrant?: boolean;
 };
 
 /** What runs for a purpose without a member's choice, in the same shape as one. */
@@ -41,6 +53,13 @@ export function deploymentModelRole(
   }
   // No computer model means the main model works the screen itself.
   if (role === "computer") return { primary: null, backups: [] };
+  // So the grant pays for many replies rather than a few expensive ones. Without offerings the
+  // deployment's one model is the only one there is.
+  const cheapest = defaults.unspentCreditGrant
+    ? cheapestModelCreditOffering(defaults.env)
+    : undefined;
+  if (cheapest)
+    return { primary: { provider: cheapest.provider, modelId: cheapest.modelId }, backups: [] };
   const admin = adminDeploymentModel(defaults.settings, defaults.env);
   const provider =
     admin?.provider ?? defaults.settings?.defaultModelProvider ?? defaults.deployment?.provider;
@@ -86,6 +105,18 @@ export async function effectiveModelRole(
     backups: own.backups.length ? own.backups : deployment.backups,
     primarySource: deployment.primary ? "deployment" : null,
   };
+}
+
+/** Whether the member's own-key organization still has some of its one-time credit grant. */
+export async function memberHoldsUnspentCreditGrant(
+  prisma: PrismaClient,
+  scope: { userId: string; spaceId: string },
+): Promise<boolean> {
+  // Only a choice among offerings depends on the grant, so without them nothing is read.
+  if (!modelCreditOfferings()) return false;
+  const membership = await organizationForMember(prisma, scope);
+  if (!membership) return false;
+  return holdsUnspentCreditGrant(prisma, membership.organizationId);
 }
 
 export type MemberMainModel = ModelRoleChoice & {

@@ -101,6 +101,10 @@ describe("run state machine", () => {
     expect(canTransition("waiting_takeover", "running")).toBe(false);
   });
 
+  it("allows an interrupted running attempt to return to the queue", () => {
+    expect(canTransition("running", "queued")).toBe(true);
+  });
+
   it("withholds user steering from routine, webhook, creation intro, and peer wake turns", () => {
     expect(isConversationalRun("user")).toBe(true);
     expect(isConversationalRun("follow_up")).toBe(true);

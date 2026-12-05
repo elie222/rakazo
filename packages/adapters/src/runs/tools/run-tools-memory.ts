@@ -8,6 +8,7 @@ import {
 import { readHistory, searchHistory } from "@rakazo/db";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js";
+import { reportRecallFailure } from "../../memory/memory-failures.js";
 import { editMemory } from "../../memory/memory-tools.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
@@ -128,8 +129,16 @@ export const memoryTools: ToolHandlers = {
       const path = existing?.path ?? MEMORY_INDEX_PATH;
       const edit = editMemory(existing?.content ?? "", operations);
       if ("error" in edit) return call.finish(edit);
-      const { content } = edit;
-      if (content === (existing?.content ?? "")) return call.finish({ ok: true });
+      const { content, alreadySaved } = edit;
+      // Without this, a model reads the unchanged add as a new copy and deletes the original.
+      const result = alreadySaved
+        ? {
+            ok: true,
+            alreadySaved,
+            note: "Memory already had these entries, so they were not added again. Keep the existing entries.",
+          }
+        : { ok: true };
+      if (content === (existing?.content ?? "")) return call.finish(result);
       try {
         await deps.memory.commit(
           {
@@ -142,7 +151,7 @@ export const memoryTools: ToolHandlers = {
           },
           context,
         );
-        return call.finish({ ok: true });
+        return call.finish(result);
       } catch (error) {
         if (!(error instanceof MemoryRevisionConflictError) || attempt >= 3) throw error;
       }
@@ -180,6 +189,7 @@ export const memoryTools: ToolHandlers = {
       },
       context,
     );
+    if (!response.ok) reportRecallFailure(response);
     // All recalled knowledge is derived data; an omitted provider marker cannot certify it.
     if (response.ok && response.value.length > 0) {
       await markReadOutsideContent(ctx, response.value);

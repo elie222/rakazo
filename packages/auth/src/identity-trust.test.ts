@@ -139,6 +139,10 @@ function fixture({
     member: { findMany: vi.fn(async () => []) },
     messagingIdentity: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     messagingLinkCode: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    pageApp: {
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+      updateMany: vi.fn(async () => ({ count: 0 })),
+    },
     account: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     userDevice: { updateMany: vi.fn(async () => ({ count: 0 })) },
     passkey: {
@@ -283,7 +287,11 @@ function fixture({
 beforeEach(() => vi.clearAllMocks());
 
 it("stores validated signup attribution once, hides it from auth responses, and captures it", async () => {
-  const analytics = { capture: vi.fn(), flush: vi.fn(async () => undefined) };
+  const analytics = {
+    capture: vi.fn(),
+    setPersonProperties: vi.fn(),
+    flush: vi.fn(async () => undefined),
+  };
   const f = fixture({ analytics });
   const attribution = { surface: "web", utmSource: "community", utmCampaign: "launch" };
   const response = await f.auth.handler(
@@ -1218,24 +1226,28 @@ describe("passkeys", () => {
 describe("account export tokens", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("names the issuing user once, and stores only a hash", async () => {
+  it("names the issuing user until spent, and stores only a hash", async () => {
     const f = fixture({ delivery: false });
     const token = await f.auth.issueAccountExportToken("user-a");
     const other = await f.auth.issueAccountExportToken("user-b");
     expect(JSON.stringify(f.data.verification)).not.toContain(token);
-    expect(await f.auth.consumeAccountExportToken(token)).toBe("user-a");
-    expect(await f.auth.consumeAccountExportToken(token)).toBeNull();
-    expect(await f.auth.consumeAccountExportToken(other)).toBe("user-b");
-    expect(await f.auth.consumeAccountExportToken("")).toBeNull();
-    expect(await f.auth.consumeAccountExportToken("made-up")).toBeNull();
+    expect(await f.auth.readAccountExportToken(token)).toBe("user-a");
+    expect(await f.auth.readAccountExportToken(token)).toBe("user-a");
+    expect(await f.auth.spendAccountExportToken(token)).toBe("user-a");
+    expect(await f.auth.readAccountExportToken(token)).toBeNull();
+    expect(await f.auth.spendAccountExportToken(token)).toBeNull();
+    expect(await f.auth.readAccountExportToken(other)).toBe("user-b");
+    expect(await f.auth.readAccountExportToken("")).toBeNull();
+    expect(await f.auth.readAccountExportToken("made-up")).toBeNull();
   });
 
-  it("expires after a minute", async () => {
+  it("expires after a minute, but a download that started in time can still spend it", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const f = fixture({ delivery: false });
     const token = await f.auth.issueAccountExportToken("user-a");
     vi.setSystemTime(Date.now() + 60_000);
-    expect(await f.auth.consumeAccountExportToken(token)).toBeNull();
+    expect(await f.auth.readAccountExportToken(token)).toBeNull();
+    expect(await f.auth.spendAccountExportToken(token)).toBe("user-a");
   });
 });
 
@@ -1439,6 +1451,13 @@ describe("ending sessions", () => {
     expect(reset.status).toBe(200);
     expect(f.data.session).toHaveLength(0);
     expect(ended(afterDeleteSession)).toEqual([...ids].sort());
+  });
+
+  it("still reports an ended session when its page apps could not be removed", async () => {
+    const { f, first, ids, afterDeleteSession } = await signedInTwice();
+    vi.mocked(f.prisma.pageApp.deleteMany).mockRejectedValue(new Error("database unavailable"));
+    await f.request("/sign-out", {}, first);
+    expect(ended(afterDeleteSession)).toEqual([ids[0]]);
   });
 
   it("reports every session that signing out everywhere ends", async () => {

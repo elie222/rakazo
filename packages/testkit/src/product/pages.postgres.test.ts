@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AdapterContext, AgentRunRequest, AgentRuntimeEvent } from "@rakazo/adapter-kit";
@@ -12,12 +12,19 @@ import {
 import type { createApp } from "@rakazo/api/app";
 import type {
   AiConsentStatus,
+  PageAppInstall,
+  PageAppView,
+  PageAskEvent,
   PageDetail,
   PageReview,
   PageSummary,
   ThreadSnapshot,
 } from "@rakazo/contracts";
-import { SHARED_PAGE_PATH_PREFIX } from "@rakazo/contracts";
+import {
+  PAGE_APP_API_PATH,
+  PAGE_APP_TOKEN_PREFIX,
+  SHARED_PAGE_PATH_PREFIX,
+} from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { deletePageShareSecrets, pageRevisionPendingCutoff } from "@rakazo/db";
 import { pageViewerCode } from "@rakazo/page-kit/compile";
@@ -60,9 +67,10 @@ describePages("pages", () => {
     }
   }
 
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-pages-"));
+  let dataDir = "";
 
   beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-pages-"));
     const { createApp } = await import("@rakazo/api/app");
     const handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
@@ -79,7 +87,11 @@ describePages("pages", () => {
   });
 
   afterAll(async () => {
-    await stop?.();
+    try {
+      await stop?.();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   const db = () => asSystem(harness!.prisma);
@@ -1863,6 +1875,213 @@ describePages("pages", () => {
       last = (await app.request(`${SHARED_PAGE_PATH_PREFIX}${"y".repeat(43)}`)).status;
     }
     expect(last).toBe(429);
+  });
+
+  it("lets an installed page app read and save only its own page until it is removed", async () => {
+    const owner = await signup(app, `app-owner-${stamp}@example.test`, "Owner");
+    const outsider = await signup(app, `app-outsider-${stamp}@example.test`, "Outsider");
+    const bot = await createBot(app, owner, "App bot");
+    const save = async (args: Record<string, unknown>) => {
+      await sendAndWait(app, owner, bot.id, {
+        text: `call save_page with ${JSON.stringify(args)}`,
+      });
+      return (await lastResult(bot.id)) as { pageId: string };
+    };
+    const { pageId } = await save({
+      title: "Deals",
+      source: page("Deals"),
+      icon: "rocket",
+      iconColor: "green",
+    });
+    const other = await save({ title: "Other", source: page("Other") });
+    expect((await raw(app, outsider, "pageApps/install", { pageId, abilities: [] })).status).toBe(
+      404,
+    );
+    const installed = await rpc<PageAppInstall>(app, owner, "pageApps/install", {
+      pageId,
+      abilities: ["notify"],
+    });
+    expect(installed).toMatchObject({ title: "Deals", icon: "rocket", iconColor: "green" });
+    const call = (path = "", init: RequestInit = {}, token = installed.token) =>
+      app.request(`${PAGE_APP_API_PATH}${path}`, {
+        ...init,
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      });
+
+    const view = (await (await call()).json()) as PageAppView;
+    // Asked for, but this version never calls notify, so nothing is approved yet.
+    expect(view).toMatchObject({ appId: installed.appId, approved: [] });
+    expect(view.page).toMatchObject({ id: pageId, title: "Deals" });
+    const saved = await call("/state", {
+      method: "PUT",
+      body: JSON.stringify({ values: { done: true } }),
+    });
+    expect(saved.status).toBe(200);
+    expect((await rpc<PageDetail>(app, owner, "pages/get", { pageId })).readerState).toEqual({
+      done: true,
+    });
+    const question = () =>
+      call("/ask", {
+        method: "POST",
+        body: JSON.stringify({ text: "Next?", clientNonce: "app-ask-1" }),
+      });
+    expect((await question()).status).toBe(403);
+    const approved = await call("/abilities", {
+      method: "PUT",
+      body: JSON.stringify({ abilities: ["ask", "notify"] }),
+    });
+    expect(await approved.json()).toEqual({ approved: [] });
+    expect(await (await call()).json()).toMatchObject({ approved: [] });
+
+    // The token names one page: nothing in it reaches the owner's other pages or session routes.
+    const forged = `${PAGE_APP_TOKEN_PREFIX}${"x".repeat(43)}`;
+    expect((await call("", {}, forged)).status).toBe(401);
+    expect(
+      (
+        await app.request(`/rpc/pages/get`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${installed.token}`,
+            "content-type": "application/json",
+            origin: "http://127.0.0.1:5173",
+          },
+          body: JSON.stringify({ json: { pageId: other.pageId } }),
+        })
+      ).status,
+    ).toBe(401);
+
+    expect((await call("", { method: "DELETE" })).status).toBe(200);
+    expect((await call()).status).toBe(401);
+
+    const again = await rpc<PageAppInstall>(app, owner, "pageApps/install", {
+      pageId,
+      abilities: [],
+    });
+    await rpc(app, owner, "pages/remove", { pageId });
+    expect((await call("", {}, again.token)).status).toBe(401);
+  });
+
+  it("keeps an existing app's approval when a new page version adds an ability", async () => {
+    const owner = await signup(app, `app-upgrade-${stamp}@example.test`, "Owner");
+    const bot = await createBot(app, owner, "Upgrade bot");
+    const source =
+      'const App = () => <Page title="Updates"><Button label="Notify" onClick={() => notify("Ready")} /></Page>;\nexport default App;\n';
+    await sendAndWait(app, owner, bot.id, {
+      text: `call save_page with ${JSON.stringify({ title: "Updates", source })}`,
+    });
+    const { pageId } = (await lastResult(bot.id)) as { pageId: string };
+    const installed = await rpc<PageAppInstall>(app, owner, "pageApps/install", {
+      pageId,
+      abilities: ["notify"],
+    });
+    await sendAndWait(app, owner, bot.id, {
+      text: `call save_page with ${JSON.stringify({
+        pageId,
+        source: source.replace(
+          "</Page>",
+          '<Button label="Ask" onClick={() => askBot("Next?")} /></Page>',
+        ),
+      })}`,
+    });
+    const headers = {
+      authorization: `Bearer ${installed.token}`,
+      "content-type": "application/json",
+    };
+    const view = await app.request(PAGE_APP_API_PATH, { headers });
+    expect(await view.json()).toMatchObject({
+      appId: installed.appId,
+      approved: ["notify"],
+      page: { version: 2, abilities: ["ask", "notify"] },
+    });
+    const updated = await app.request(`${PAGE_APP_API_PATH}/abilities`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ abilities: ["notify", "ask"] }),
+    });
+    expect(await updated.json()).toEqual({ approved: ["ask", "notify"] });
+    expect(
+      await db().pageApp.findUnique({
+        where: { id: installed.appId },
+        select: { abilities: true },
+      }),
+    ).toEqual({ abilities: ["ask", "notify"] });
+  });
+
+  it("installs with the version that wins a concurrent publication", async () => {
+    const owner = await signup(app, `app-install-version-${stamp}@example.test`, "Owner");
+    const bot = await createBot(app, owner, "Install bot");
+    const source =
+      'const App = () => <Page title="Plan"><Button label="Ask" onClick={() => askBot("Next?")} /></Page>;\nexport default App;\n';
+    await sendAndWait(app, owner, bot.id, {
+      text: `call save_page with ${JSON.stringify({ title: "Plan", source })}`,
+    });
+    const { pageId } = (await lastResult(bot.id)) as { pageId: string };
+    const { installing } = await holdingPageRow(pageId, async (waitFor, tx) => {
+      const installing = rpc<PageAppInstall>(app, owner, "pageApps/install", {
+        pageId,
+        abilities: ["ask"],
+      });
+      await waitFor(1);
+      await tx.pageVersion.create({
+        data: { pageId, version: 2, title: "Plan", source: page("Plan"), code: "" },
+      });
+      await tx.page.update({ where: { id: pageId }, data: { currentVersion: 2 } });
+      return { installing };
+    });
+    const installed = await installing;
+    expect(
+      await db().pageApp.findUnique({
+        where: { id: installed.appId },
+        select: { abilities: true },
+      }),
+    ).toEqual({ abilities: [] });
+  });
+
+  it("ends an installed app with the sign-in that installed it", async () => {
+    const owner = await signup(app, `app-session-${stamp}@example.test`, "Owner");
+    const bot = await createBot(app, owner, "Session bot");
+    await sendAndWait(app, owner, bot.id, {
+      text: `call save_page with ${JSON.stringify({ title: "Mine", source: page("Mine") })}`,
+    });
+    const { pageId } = (await lastResult(bot.id)) as { pageId: string };
+    const installed = await rpc<PageAppInstall>(app, owner, "pageApps/install", {
+      pageId,
+      abilities: [],
+    });
+    const read = () =>
+      app.request(PAGE_APP_API_PATH, { headers: { authorization: `Bearer ${installed.token}` } });
+    expect((await read()).status).toBe(200);
+    await app.request("/api/auth/sign-out", {
+      method: "POST",
+      headers: { cookie: owner, origin: "http://127.0.0.1:5173" },
+    });
+    expect((await read()).status).toBe(401);
+  });
+
+  it("streams an installed app's question to the page's bot and back", async () => {
+    const owner = await signup(app, `app-asker-${stamp}@example.test`, "Asker");
+    const bot = await createBot(app, owner, "Asked bot");
+    const source =
+      'const App = () => <Page title="Ask"><Button label="Ask" onClick={() => askBot("Next?")} /></Page>;\nexport default App;\n';
+    await sendAndWait(app, owner, bot.id, {
+      text: `call save_page with ${JSON.stringify({ title: "Ask", source })}`,
+    });
+    const { pageId } = (await lastResult(bot.id)) as { pageId: string };
+    const installed = await rpc<PageAppInstall>(app, owner, "pageApps/install", {
+      pageId,
+      abilities: ["ask"],
+    });
+    const response = await app.request(`${PAGE_APP_API_PATH}/ask`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${installed.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ text: "Next?", clientNonce: "app-ask-stream" }),
+    });
+    expect(response.status).toBe(200);
+    const events = (await response.text())
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as PageAskEvent);
+    expect(events.at(-1)).toMatchObject({ kind: "answer", text: expect.any(String) });
   });
 });
 

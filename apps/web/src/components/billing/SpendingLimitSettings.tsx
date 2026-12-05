@@ -20,10 +20,10 @@ import {
   SelectValue,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { errorText } from "../../lib/query/user-error";
 import { SettingsGroup, SettingsRow } from "../settings/SettingsRows";
 
 /** The account's spending limit, once the user has a way to pay. */
@@ -36,6 +36,7 @@ export function SpendingLimitSettings() {
   const [editing, setEditing] = useState<SpendingLimit | null>(null);
   const [amountText, setAmountText] = useState("");
   const save = useSave({
+    failed: t`Could not save spending limit`,
     save: async (next: SpendingLimit | null, rpc) => {
       const saved: SpendingStatus = await rpc.spendingLimit.set({ limit: next });
       await writeSaved(queryClient, queries.spendingLimit.get.queryKey(), () => saved);
@@ -92,7 +93,7 @@ export function SpendingLimitSettings() {
               <span className="text-body-sm text-muted-foreground">
                 {limit ? summary(limit) : <Trans>None</Trans>}
               </span>
-              <Button variant="outline" size="sm" onClick={edit}>
+              <Button variant="secondary" size="sm" onClick={edit}>
                 {limit ? <Trans>Edit</Trans> : <Trans>Set</Trans>}
               </Button>
             </>
@@ -175,21 +176,16 @@ export function SpendingLimitSettings() {
             {limit ? (
               <Button
                 type="button"
-                variant="ghost"
+                variant="destructive-secondary"
                 size="sm"
-                className="text-destructive hover:text-destructive"
                 disabled={saving}
                 onClick={() => save.run(null)}
               >
+                <Trash2 data-icon="inline-start" />
                 <Trans>Remove</Trans>
               </Button>
             ) : null}
           </form>
-        ) : null}
-        {save.error ? (
-          <p role="alert" className="mt-1 text-body-sm text-destructive">
-            {errorText(save.error, t`Could not save spending limit`)}
-          </p>
         ) : null}
       </SettingsRow>
       {payments?.length ? <RecentPayments payments={payments} money={money} /> : null}

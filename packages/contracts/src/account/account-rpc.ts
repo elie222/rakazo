@@ -20,9 +20,21 @@ import {
 import { SecurityEventListInputSchema, SecurityEventSchema } from "./security-events.js";
 
 export const accountRpc = {
+  /** Admins only: how far this server's build is behind the newest stable release, or null. */
+  releaseFreshness: oc.output(
+    z.object({ latestRelease: z.string(), daysBehind: z.number().int().positive() }).nullable(),
+  ),
+  mcpConsent: oc
+    .input(z.object({ accept: z.boolean(), query: z.string().min(1).max(32_768) }))
+    .output(z.object({ url: z.string() })),
+  mcpClients: {
+    list: oc.output(z.array(z.object({ id: Id, label: z.string().nullable() }))),
+    disconnect: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+  },
   /** Keys that let scripts and other agents use the account's bots through the public API. */
   apiKeys: {
     list: oc.output(z.array(ApiKeySchema)),
+    settingsPage: oc.output(z.object({ url: z.url() })),
     /** Needs a recent identity confirmation on this session (IDENTITY_CONFIRMATION_REQUIRED). */
     create: oc.input(z.object({ name: ApiKeyNameSchema })).output(CreatedApiKeySchema),
     revoke: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
@@ -48,6 +60,19 @@ export const accountRpc = {
         }),
       )
       .output(AiConsentStatusSchema),
+    /** Records "Not now" for recipients the request, named as in `status`, can run without. */
+    decline: oc
+      .input(
+        z.object({
+          scope: z.string(),
+          version: z.string(),
+          keys: z.array(z.string()).min(1).max(200),
+          botId: z.string().optional(),
+          groupId: z.string().optional(),
+          routineId: z.string().optional(),
+        }),
+      )
+      .output(z.object({ ok: z.literal(true) })),
     revoke: oc.input(z.object({ key: z.string().nullable() })).output(AiConsentStatusSchema),
   },
   health: oc.output(z.object({ ok: z.literal(true), version: z.string() })),
@@ -105,7 +130,9 @@ export const accountRpc = {
      */
     firstBot: oc.output(z.object({ botId: Id.nullable() })),
     /** Seed the first-run greeting into the bot's thread (focus card is separate). */
-    start: oc.input(z.object({ botId: Id })).output(z.object({ ok: z.literal(true) })),
+    start: oc
+      .input(z.object({ botId: Id }))
+      .output(z.object({ ok: z.literal(true), firstBot: z.boolean() })),
     /** Post the focus choice card when the thread is still idle. */
     promptFocus: oc.input(z.object({ botId: Id })).output(z.object({ ok: z.literal(true) })),
     /** Answer the focus choice; posts the app cards. Does not rename the bot. */
@@ -114,7 +141,7 @@ export const accountRpc = {
       .output(z.object({ ok: z.literal(true) })),
     /** Dismiss the unanswered focus card without choosing an option. */
     dismissFocus: oc.input(z.object({ botId: Id })).output(z.object({ ok: z.literal(true) })),
-    /** Flip an app_connect card to connected after authorization completes. */
+    /** Resolve an app connection card and carry on with work that was waiting for the app. */
     appConnected: oc
       .input(
         z.object({
@@ -132,6 +159,7 @@ export const accountRpc = {
   },
   export: {
     bot: oc.input(botId).output(ExportManifestSchema),
+    accountPage: oc.output(z.object({ url: z.url(), importUrl: z.url().optional() })),
     /**
      * A one-time token for `GET /api/account/export?token=`, which streams the account zip. Needs
      * a recent identity confirmation on this session (IDENTITY_CONFIRMATION_REQUIRED).

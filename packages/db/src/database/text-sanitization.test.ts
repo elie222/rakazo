@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../generated/prisma/client.js";
-import { sanitizeWriteArgs, withTextSanitization } from "./text-sanitization.js";
+import { sanitizeWriteArgs, storedText, withTextSanitization } from "./text-sanitization.js";
 
 describe("sanitizeWriteArgs", () => {
   it("replaces NUL and unpaired surrogates in written text and json", () => {
@@ -105,6 +105,15 @@ describe("sanitizeWriteArgs", () => {
   it("leaves reads alone", () => {
     const args = { where: { name: "a\0" } };
     expect(sanitizeWriteArgs("findFirst", args)).toBe(args);
+  });
+});
+
+describe("storedText", () => {
+  it("is what a write stores, so a raw query or a lookup agrees with the row", () => {
+    expect(storedText("a\u0000b\uD800c", "name")).toBe("a\uFFFDb\uFFFDc");
+    expect(storedText("\u202EDave\u202C", "name")).toBe("Dave");
+    // A field that is not a name keeps its characters, as its write does.
+    expect(storedText("mixed\u200F direction", "text")).toBe("mixed\u200F direction");
   });
 });
 

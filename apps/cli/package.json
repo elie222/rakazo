@@ -1,23 +1,32 @@
 {
   "name": "@rakazo/cli",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
   "description": "Hand work to your Rakazo bots from a terminal or script.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/elie222/rakazo.git",
+    "directory": "apps/cli"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "rakazo": "./dist/rakazo.js"
   },
-  "files": [
-    "dist"
-  ],
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node24 --banner:js='#!/usr/bin/env node' --outfile=dist/rakazo.js",
+    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node24 --banner:js='#!/usr/bin/env node' --outfile=dist/rakazo.js && node scripts/package-bundle.mjs",
     "check": "tsrs --noEmit -p tsconfig.json",
     "test": "vitest run --root ../.. apps/cli/src"
   },
   "dependencies": {
-    "@rakazo/contracts": "workspace:*"
+    "@rakazo/contracts": "workspace:*",
+    "@rakazo/core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.19.2",

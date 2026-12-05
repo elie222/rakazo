@@ -3,6 +3,7 @@ import { createRouterClient } from "@orpc/server";
 import type { ManagedConnectorProvider } from "@rakazo/adapter-kit";
 import { ConnectorRegistry, retryConnectionCleanup } from "@rakazo/adapters";
 import { ORGANIZATION_CONNECTION_NAME_TAKEN } from "@rakazo/contracts";
+import { catalogWithOrganizationConnections } from "@rakazo/core/app-catalog";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { createDb, releaseOrganizationDeletionClaim, runAsSystem, runAsTenant } from "@rakazo/db";
@@ -62,13 +63,18 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
   };
   const publishSpaceChange = vi.fn(async () => {});
   const enqueueIn = vi.fn();
-  const client = (role: (typeof people)[number], spaceId = main) =>
+  const client = (
+    role: (typeof people)[number],
+    spaceId = main,
+    messaging?: RouterDeps["messaging"],
+  ) =>
     createRouterClient(
       createRouter({
         prisma,
         connectors: new ConnectorRegistry([connector]),
         jobs: { enqueueIn, cancelIn: vi.fn() },
         events: { publishSpaceChange },
+        messaging,
         env: { webOrigin: "https://rakazo.example.test" },
       } as unknown as RouterDeps),
       { context: { actor: identity(role, spaceId) } },
@@ -134,6 +140,35 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
       await db.pool.end();
     }),
   );
+
+  it("keeps a shared messaging app recognizable when the connector catalog is unavailable", async () => {
+    const row = await runAsSystem("create shared messaging app fixture", () =>
+      prisma.connection.create({
+        data: {
+          organizationId: team,
+          connectorId: "fixture",
+          provider: "slack",
+          displayName: "Team chat",
+          status: "connected",
+        },
+      }),
+    );
+    try {
+      const member = client("member", main, {
+        enabled: true,
+        providers: ["slack"],
+        addresses: {},
+        openSignup: false,
+      });
+      const catalog = await member.catalog({ connectorId: "fixture" });
+      const items = catalogWithOrganizationConnections(catalog, await member.list());
+      expect(items).toMatchObject([{ name: "Team chat", slug: "slack", chatApp: true }]);
+    } finally {
+      await runAsSystem("remove shared messaging app fixture", () =>
+        prisma.connection.delete({ where: { id: row.id } }),
+      );
+    }
+  });
 
   it("starts one authorization and finishes it as an admin in another Space", async () => {
     const started = await client("owner").beginForOrganization(request);
@@ -238,6 +273,22 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
       expect.objectContaining({ id: sharedId, status: "connected" }),
     );
     vi.mocked(connector.revoke).mockClear();
+  });
+
+  it("keeps a failed shared app's name when it is connected again", async () => {
+    const calendar = { ...request, provider: "calendar", displayName: "Team calendar" };
+    vi.mocked(connector.begin).mockRejectedValueOnce(new Error("provider unavailable"));
+    await expect(client("owner").beginForOrganization(calendar)).rejects.toThrow();
+    const { connectionId } = await client("owner").beginForOrganization(calendar);
+    const where = { organizationId: team, provider: "calendar" };
+    const rows = await runAsSystem("read the retried connection", () =>
+      prisma.connection.findMany({ where }),
+    );
+    // Later cases count the organization's connections.
+    await runAsSystem("remove the retried connection", () =>
+      prisma.connection.deleteMany({ where }),
+    );
+    expect(rows).toMatchObject([{ id: connectionId, displayName: "Team calendar" }]);
   });
 
   it("retires a duplicate row for the exact account ref without revoking it", async () => {

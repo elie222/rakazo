@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ProtectedBrowserError } from "@rakazo/adapters";
+import { organizationSignInProblems } from "@rakazo/contracts/organization-vault-problems";
 import { ClientError, deadlineSignal } from "@rakazo/core";
 import {
   assertLeaseHeld,
@@ -23,7 +24,13 @@ class InvalidOrganizationLoginAgentsError extends ClientError {
 
 class OrganizationLoginNotFoundError extends ClientError {
   constructor() {
-    super("NOT_FOUND", "Organization login not found");
+    super("NOT_FOUND", organizationSignInProblems.loginMissing);
+  }
+}
+
+class OrganizationLoginAccessChangedError extends ClientError {
+  constructor() {
+    super("CONFLICT", "Agent access changed. Reopen Manage access and try again.");
   }
 }
 
@@ -142,11 +149,11 @@ export function organizationVaultRoutes({ deps, authed }: RouterContext) {
         false,
       );
       const browser = deps.organizationLoginBrowser;
-      if (!browser) throw new ClientError("BAD_REQUEST", "Protected sign-in is unavailable");
+      if (!browser) throw new ClientError("BAD_REQUEST", organizationSignInProblems.unavailable);
 
       const url = URL.canParse(input.url) ? new URL(input.url) : null;
       if (!url || url.origin !== login.origin || url.username || url.password) {
-        throw new ClientError("BAD_REQUEST", "Enter a sign-in page on the saved site");
+        throw new ClientError("BAD_REQUEST", organizationSignInProblems.wrongSite);
       }
       const deadline = deadlineSignal(100_000, requestSignal);
       try {
@@ -195,19 +202,19 @@ export function organizationVaultRoutes({ deps, authed }: RouterContext) {
                   code: error.code,
                 });
                 if (error.code === "sign-in-rejected") {
-                  throw new ClientError("BAD_REQUEST", "The protected sign-in could not finish");
+                  throw new ClientError("BAD_REQUEST", organizationSignInProblems.rejected);
                 }
                 if (error.code === "capacity") {
-                  throw new ClientError(
-                    "SERVICE_UNAVAILABLE",
-                    "Protected sign-in is busy. Try again shortly.",
-                  );
+                  throw new ClientError("SERVICE_UNAVAILABLE", organizationSignInProblems.busy);
                 }
                 if (error.code === "timeout") {
-                  throw new ClientError("SERVICE_UNAVAILABLE", "Protected sign-in timed out");
+                  throw new ClientError("SERVICE_UNAVAILABLE", organizationSignInProblems.timedOut);
                 }
                 if (error.code === "configuration") {
-                  throw new ClientError("SERVICE_UNAVAILABLE", "Protected sign-in is unavailable");
+                  throw new ClientError(
+                    "SERVICE_UNAVAILABLE",
+                    organizationSignInProblems.unavailable,
+                  );
                 }
                 throw error;
               }
@@ -227,7 +234,7 @@ export function organizationVaultRoutes({ deps, authed }: RouterContext) {
                 !savedState.cookies.length &&
                 !savedState.origins.some((entry) => entry.localStorage.length)
               ) {
-                throw new ClientError("BAD_REQUEST", "The site returned no session data");
+                throw new ClientError("BAD_REQUEST", organizationSignInProblems.noSession);
               }
               const operationId = randomUUID();
               const sealed = await browser.encryption.put(
@@ -245,10 +252,7 @@ export function organizationVaultRoutes({ deps, authed }: RouterContext) {
                   data: { sessionCipher: sealed.ciphertext, sessionVersion: { increment: 1 } },
                 });
                 if (!count)
-                  throw new ClientError(
-                    "CONFLICT",
-                    "The session changed while you were signing in",
-                  );
+                  throw new ClientError("CONFLICT", organizationSignInProblems.sessionChanged);
                 return readLogin(tx, organizationId, login.id);
               });
             },
@@ -256,14 +260,11 @@ export function organizationVaultRoutes({ deps, authed }: RouterContext) {
         );
       } catch (error) {
         if (error instanceof LeaseHeldError) {
-          throw new ClientError(
-            "TOO_MANY_REQUESTS",
-            "A protected sign-in is already in progress for this organization",
-          );
+          throw new ClientError("TOO_MANY_REQUESTS", organizationSignInProblems.inProgress);
         }
         if (requestSignal?.aborted && error === requestSignal.reason) throw error;
         if (error instanceof LeaseLostError || (deadline.aborted && error === deadline.reason)) {
-          throw new ClientError("SERVICE_UNAVAILABLE", "Protected sign-in timed out");
+          throw new ClientError("SERVICE_UNAVAILABLE", organizationSignInProblems.timedOut);
         }
         throw error;
       }
@@ -301,6 +302,15 @@ export function organizationVaultRoutes({ deps, authed }: RouterContext) {
           WHERE id = ${input.loginId} AND "organizationId" = ${organizationId}
           FOR UPDATE`;
         if (!login) throw new OrganizationLoginNotFoundError();
+        if (input.expectedBotIds) {
+          const expected = new Set(input.expectedBotIds);
+          const current = await readLogin(tx, organizationId, login.id);
+          if (
+            current.botIds.length !== expected.size ||
+            current.botIds.some((id) => !expected.has(id))
+          )
+            throw new OrganizationLoginAccessChangedError();
+        }
         const existing = await tx.organizationLoginGrant.findMany({
           where: { loginId: login.id },
           select: { botId: true },

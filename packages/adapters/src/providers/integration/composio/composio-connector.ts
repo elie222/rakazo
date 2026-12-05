@@ -14,7 +14,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { ConnectorAuthUnavailableError } from "@rakazo/adapter-kit";
 import { isVitestRuntime } from "@rakazo/core/node/test-runtime";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { collectPages, filterCatalog } from "../../../integrations/connector-catalog.js";
 import { isLazyCatalogControlRoute } from "../../../tools/lazy-tool-catalog.js";
 import { connectedCalendarProvider } from "./calendar.js";
@@ -40,6 +40,11 @@ import {
   staleAccountIds,
   withSharedAccessHint,
 } from "./composio-errors.js";
+import {
+  composioFileInputs,
+  returnsToolSchemas,
+  withComputerFileInputs,
+} from "./composio-file-inputs.js";
 import { asConnectorTools } from "./composio-tool-mapping.js";
 
 export type { PluginConnectionRow } from "./composio-connection-state.js";
@@ -61,6 +66,10 @@ export {
 } from "./composio-errors.js";
 export { asConnectorTools } from "./composio-tool-mapping.js";
 
+function rethrowSanitizedIntegrationError(error: unknown): never {
+  throw new Error(sanitizeIntegrationError(error));
+}
+
 type SdkSession = Awaited<ReturnType<Composio["create"]>>;
 
 export type ComposioSession = Pick<
@@ -71,15 +80,22 @@ export type ComposioSession = Pick<
 /** The Composio SDK surface the connector uses; offline tests inject a stateful fake. */
 export type ComposioClient = {
   create(userId: string, config: ToolRouterCreateSessionConfig): Promise<ComposioSession>;
-  tools?: Pick<Composio["tools"], "proxyExecute">;
+  tools?: Pick<Composio["tools"], "proxyExecute" | "getRawComposioToolBySlug">;
+  files?: Pick<Composio["files"], "upload">;
   sessions: { use(sessionId: string): Promise<ComposioSession> };
   connectedAccounts: Pick<Composio["connectedAccounts"], "list" | "waitForConnection" | "delete">;
-  toolkits: {
-    get(query: {
-      limit?: number;
-    }): Promise<Array<{ slug: string; noAuth?: boolean; composioManagedAuthSchemes?: string[] }>>;
-  };
   getClient(): {
+    toolkits: {
+      list(query: { limit: number; cursor?: string }): Promise<{
+        items: Array<{
+          slug: string;
+          meta?: { description?: unknown };
+          no_auth?: boolean;
+          composio_managed_auth_schemes?: string[];
+        }>;
+        next_cursor?: string | null;
+      }>;
+    };
     tools: {
       list(
         query: { toolkit_slug: string; limit: number; cursor?: string },
@@ -212,15 +228,16 @@ function callUsesToolkit(call: ConnectorCall, toolkit: string, toolkits: string[
   });
 }
 
-function accountIsPinned(
+function accountPinCount(
   connectedAccounts: Record<string, string[]>,
   tool: string,
   account: string,
-): boolean {
+): number {
   const toolKey = composioSlugKey(tool);
-  return Object.entries(connectedAccounts).some(
+  const pin = Object.entries(connectedAccounts).find(
     ([toolkit, ids]) => toolKey.startsWith(`${composioSlugKey(toolkit)}_`) && ids.includes(account),
   );
+  return pin?.[1].length ?? 0;
 }
 
 function dropboxFolderListCall(item: unknown): ComposioExecutionCall | undefined {
@@ -478,51 +495,69 @@ export class ComposioConnector implements ComposioProvider {
 
   private async loadDirectory(): Promise<ToolkitDirectoryEntry[]> {
     const session = await this.sessionFor("__rakazo_catalog__");
-    const [toolkits, needsSetup] = await Promise.all([
+    const [toolkits, metadata] = await Promise.all([
       collectPages((cursor) => session.toolkits({ limit: 50, cursor })),
       // Without this lookup every app stays listed, as before.
-      this.toolkitsNeedingSignInSetup().catch((error: unknown) => {
-        getLogger().warn("composio sign-in setup lookup failed", {
-          error: sanitizeIntegrationError(error),
-        });
-        return new Set<string>();
-      }),
+      bestEffort(
+        "load composio toolkit metadata",
+        this.loadToolkitMetadata().catch(rethrowSanitizedIntegrationError),
+      ),
     ]);
-    return toolkits.map((toolkit) => ({
-      slug: toolkit.slug,
-      name: toolkitDisplayName(toolkit),
-      logo: toolkit.logo ?? null,
-      noAuth: Boolean(toolkit.isNoAuth),
-      ...(!toolkit.isNoAuth && needsSetup.has(composioSlugKey(toolkit.slug))
-        ? { needsSignInSetup: true }
-        : {}),
-    }));
+    return toolkits.map((toolkit) => {
+      const details = metadata?.get(composioSlugKey(toolkit.slug));
+      return {
+        slug: toolkit.slug,
+        name: toolkitDisplayName(toolkit),
+        logo: toolkit.logo ?? null,
+        noAuth: Boolean(toolkit.isNoAuth),
+        ...(details?.description ? { description: details.description } : {}),
+        ...(!toolkit.isNoAuth && details?.needsSignInSetup ? { needsSignInSetup: true } : {}),
+      };
+    });
   }
 
   /**
    * Apps Composio has no managed sign-in for (Shopify, Twitter) connect only
    * once this project has its own auth config for them; until then hide them.
    */
-  private async toolkitsNeedingSignInSetup(): Promise<Set<string>> {
+  private async loadToolkitMetadata() {
     const composio = await this.sdk();
     const [toolkits, authConfigs] = await Promise.all([
-      composio.toolkits.get({ limit: 1000 }),
       collectPages(async (cursor) => {
-        const page = await composio.authConfigs.list({ limit: 100, cursor });
-        return { items: page.items, cursor: page.nextCursor ?? undefined };
+        const page = await composio.getClient().toolkits.list({ limit: 1000, cursor });
+        return { items: page.items, cursor: page.next_cursor ?? undefined };
       }),
+      bestEffort(
+        "load composio sign-in setup",
+        collectPages(async (cursor) => {
+          const page = await composio.authConfigs.list({ limit: 100, cursor });
+          return { items: page.items, cursor: page.nextCursor ?? undefined };
+        }).catch(rethrowSanitizedIntegrationError),
+      ),
     ]);
-    const configured = new Set(
-      authConfigs
-        .filter((config) => config.status === "ENABLED")
-        .map((config) => composioSlugKey(config.toolkit.slug)),
-    );
-    return new Set(
-      toolkits
-        // A missing field is unknown, not "no managed sign-in".
-        .filter((toolkit) => !toolkit.noAuth && toolkit.composioManagedAuthSchemes?.length === 0)
-        .map((toolkit) => composioSlugKey(toolkit.slug))
-        .filter((slug) => !configured.has(slug)),
+    const configured =
+      authConfigs &&
+      new Set(
+        authConfigs
+          .filter((config) => config.status === "ENABLED")
+          .map((config) => composioSlugKey(config.toolkit.slug)),
+      );
+    return new Map(
+      toolkits.map((toolkit) => {
+        const slug = composioSlugKey(toolkit.slug);
+        const description = toolkit.meta?.description;
+        return [
+          slug,
+          {
+            description: typeof description === "string" ? description : undefined,
+            // A missing field is unknown, not "no managed sign-in".
+            needsSignInSetup:
+              !toolkit.no_auth &&
+              toolkit.composio_managed_auth_schemes?.length === 0 &&
+              configured?.has(slug) === false,
+          },
+        ];
+      }),
     );
   }
 
@@ -573,6 +608,8 @@ export class ComposioConnector implements ComposioProvider {
     return asConnectorTools(tools);
   }
 
+  private readonly prepareFileInputs = composioFileInputs(() => this.sdk());
+
   private readonly accountTools = composioAccountTools(
     (context, app) => this.listAppTools(context, app),
     (context, connection) => this.sessionForExecute(composioOwner(context), [connection]),
@@ -589,6 +626,7 @@ export class ComposioConnector implements ComposioProvider {
         return undefined;
       }
     },
+    (tool, args, context) => this.prepareFileInputs(tool, args, context),
   );
 
   resolveCall(call: ConnectorCall, context: AdapterContext) {
@@ -649,10 +687,11 @@ export class ComposioConnector implements ComposioProvider {
         yield { type: "error", message: "No active Composio connection for this tool." };
         return;
       }
-      const planned = expandComposioMultiExecute(call.tool, call.args ?? {});
-      const unpinned = planned.find(
-        (item) => item.account && !accountIsPinned(connectedAccounts, item.tool, item.account),
-      );
+      const planned = expandComposioMultiExecute(call.tool, call.args ?? {}).map((item) => ({
+        ...item,
+        pinCount: item.account ? accountPinCount(connectedAccounts, item.tool, item.account) : 0,
+      }));
+      const unpinned = planned.find((item) => item.account && item.pinCount === 0);
       if (unpinned) {
         yield {
           type: "error",
@@ -660,11 +699,15 @@ export class ComposioConnector implements ComposioProvider {
         };
         return;
       }
+      // Every file uploads before any call runs, so a bad path fails the batch without side effects.
+      for (const item of planned) {
+        item.args = await this.prepareFileInputs(item.tool, item.args, context);
+      }
       for (const item of planned) {
         const result = await session.execute(
           item.tool,
           item.args,
-          item.account ? { account: item.account } : undefined,
+          item.account && item.pinCount > 1 ? { account: item.account } : undefined,
         );
         // A failed or hook-blocked call can come back with an empty error.
         if (result.error || result.resultType !== "completed") {
@@ -691,7 +734,11 @@ export class ComposioConnector implements ComposioProvider {
       yield {
         type: "result",
         data: {
-          data: sanitizePayload(result.data),
+          data: sanitizePayload(
+            planned.every(({ tool }) => returnsToolSchemas(tool))
+              ? withComputerFileInputs(result.data)
+              : result.data,
+          ),
           logId,
           ...(logIds.length > 1 ? { logIds: logIds.slice(1).map((id) => ({ logId: id })) } : {}),
         },

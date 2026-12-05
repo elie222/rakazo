@@ -1,3 +1,5 @@
+import type { McpServer, McpServerConfigInput } from "@rakazo/contracts";
+
 /**
  * The save rules web and mobile share for a remote MCP server's form. A form edits one header,
  * starting from the first stored one, and never reads a stored value back.
@@ -48,22 +50,141 @@ export function mcpHeaderEditValid(
   return !stored || !edited || edited === stored || Boolean(value.trim());
 }
 
-/**
- * The OAuth client a form saves, sent only when a client ID is entered: the stored scope and
- * parameters are never read back, so resending the client without them would replace them.
- */
-export function mcpOAuthClientInput(input: {
+type McpOAuthClientEdit = {
   clientId: string;
   clientSecret: string;
   scope: string;
   params: string;
-}) {
+  stored?: Pick<McpServer, "oauthClientId" | "oauthAuthorizationServer"> | null;
+};
+type McpOAuthClientSave = {
+  clientId: string;
+  clientSecret?: string;
+  scope?: string;
+  authorizationParams?: string;
+};
+
+/**
+ * The OAuth client a form saves, or undefined to keep the stored one. A cleared ID removes the
+ * stored client. The stored secret, scope and parameters are never read back, so an unchanged
+ * client is not resent: on a new URL a resent client starts afresh without them.
+ */
+export function mcpOAuthClientInput(
+  input: McpOAuthClientEdit & { authorizationServer: string },
+): (McpOAuthClientSave & { authorizationServer: string }) | null | undefined;
+export function mcpOAuthClientInput(
+  input: McpOAuthClientEdit,
+): McpOAuthClientSave | null | undefined;
+export function mcpOAuthClientInput(
+  input: McpOAuthClientEdit & { authorizationServer?: string },
+): (McpOAuthClientSave & { authorizationServer?: string }) | null | undefined {
   const clientId = input.clientId.trim();
-  if (!clientId) return undefined;
-  return {
+  const storedId = input.stored?.oauthClientId;
+  if (!clientId) return storedId ? null : undefined;
+  const client = {
     clientId,
     clientSecret: input.clientSecret || undefined,
     scope: input.scope.trim() || undefined,
     authorizationParams: input.params.trim() || undefined,
   };
+  const authorizationServer = input.authorizationServer?.trim();
+  const unchanged =
+    clientId === storedId &&
+    !client.clientSecret &&
+    !client.scope &&
+    !client.authorizationParams &&
+    (authorizationServer === undefined ||
+      authorizationServer === (input.stored?.oauthAuthorizationServer ?? ""));
+  if (unchanged) return undefined;
+  return authorizationServer === undefined ? client : { ...client, authorizationServer };
+}
+
+/** What the edit screen can change on a remote server; secrets start blank and blank keeps them. */
+export type RemoteMcpServerEdit = {
+  name: string;
+  endpoint: string;
+  token: string;
+  transport: "streamable_http" | "sse";
+  headerName: string;
+  headerValue: string;
+  oauthClientId: string;
+  oauthClientSecret: string;
+  oauthScope: string;
+  oauthParams: string;
+  verbatimResults: boolean;
+};
+
+export function remoteMcpServerEdit(server: McpServer): RemoteMcpServerEdit {
+  return {
+    name: server.name,
+    endpoint: server.endpoint ?? "",
+    token: "",
+    transport: server.transport === "sse" ? "sse" : "streamable_http",
+    headerName: server.headerKeys[0] ?? "Authorization",
+    headerValue: "",
+    oauthClientId: server.oauthClientId ?? "",
+    oauthClientSecret: "",
+    oauthScope: "",
+    oauthParams: "",
+    verbatimResults: server.verbatimResults,
+  };
+}
+
+/** Whether a saved server uses any setting kept under Advanced. */
+export function mcpAdvancedInUse(server: McpServer): boolean {
+  return (
+    server.transport === "sse" ||
+    server.headerKeys.length > 0 ||
+    server.oauthClientId !== null ||
+    server.verbatimResults
+  );
+}
+
+export function remoteMcpServerChanged(server: McpServer, edit: RemoteMcpServerEdit): boolean {
+  const stored = server.headerKeys[0];
+  return (
+    edit.name.trim() !== server.name ||
+    edit.endpoint.trim() !== server.endpoint ||
+    Boolean(edit.token.trim()) ||
+    edit.transport !== server.transport ||
+    Boolean(edit.headerValue.trim()) ||
+    (stored !== undefined && mcpEditedHeaderName(edit.headerName, edit.headerValue) !== stored) ||
+    remoteMcpOAuthClient(server, edit) !== undefined ||
+    edit.verbatimResults !== server.verbatimResults
+  );
+}
+
+/** A remote server's saved settings with the edits applied; a stdio server has none. */
+export function remoteMcpServerUpdate(
+  server: McpServer,
+  edit: RemoteMcpServerEdit,
+): McpServerConfigInput | null {
+  if (server.transport === "stdio") return null;
+  return {
+    slug: server.slug,
+    name: edit.name.trim(),
+    description: server.description,
+    enabled: server.enabled,
+    verbatimResults: edit.verbatimResults,
+    transport: edit.transport,
+    endpoint: edit.endpoint.trim(),
+    headers: mcpServerHeaders({
+      storedKeys: server.headerKeys,
+      name: edit.headerName,
+      value: edit.headerValue,
+    }),
+    // A blank token keeps the stored one.
+    secret: edit.token.trim() || undefined,
+    oauthClient: remoteMcpOAuthClient(server, edit),
+  };
+}
+
+function remoteMcpOAuthClient(server: McpServer, edit: RemoteMcpServerEdit) {
+  return mcpOAuthClientInput({
+    clientId: edit.oauthClientId,
+    clientSecret: edit.oauthClientSecret,
+    scope: edit.oauthScope,
+    params: edit.oauthParams,
+    stored: server,
+  });
 }

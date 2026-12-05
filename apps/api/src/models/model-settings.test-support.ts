@@ -99,10 +99,12 @@ export function setupModelSettings(
       return where.spaceId_userId_setting;
     }),
   };
+  const spaceMember = { updateMany: vi.fn(async () => ({ count: 0 })) };
   const tx = {
     userModelRoleChoice,
     spaceModelRoleChoice,
     spaceSettingOverride,
+    spaceMember,
     $queryRaw: vi.fn().mockResolvedValue([{ locked: 1 }]),
   };
   const prisma = {
@@ -112,10 +114,12 @@ export function setupModelSettings(
     routine: { findMany: vi.fn(async () => []) },
     space: {
       findFirst: vi.fn(async () => ({ organization: { modelCredits: { mode: "credits" } } })),
+      findUnique: vi.fn(async () => null),
     },
     userModelRoleChoice,
     spaceModelRoleChoice,
     spaceSettingOverride,
+    spaceMember,
     userModelCredential: {
       findMany: vi.fn(
         async ({ where }: { where: { userId: string; provider?: string | { in: string[] } } }) =>
@@ -154,6 +158,7 @@ export function setupModelSettings(
     codexCatalog: options.codexCatalog,
     billing: options.credits ? { modelCreditsEnabled: true } : undefined,
     prisma,
+    events: { publishSpaceChange: vi.fn(async () => undefined) },
     secrets: {
       // A fixture ciphertext that is already a stored secret decrypts to itself.
       load: vi.fn((ciphertext: string) =>
