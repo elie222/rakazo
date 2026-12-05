@@ -70,7 +70,7 @@ const openSourceAgentsLink: FooterLink[] =
     ? [{ href: OPEN_SOURCE_AGENTS_PATH, label: "Open source AI agents" }]
     : [];
 
-const columns: Array<{ heading: string; links: FooterLink[] }> = [
+const [product, resources, alternatives, company, marketplaces]: Array<{ heading: string; links: FooterLink[] }> = [
   {
     heading: linkLabels.product,
     links: [
@@ -134,6 +134,7 @@ const columns: Array<{ heading: string; links: FooterLink[] }> = [
     ],
   },
 ];
+const columns = [[product, resources], [alternatives], [company, marketplaces]];
 ---
 
 <footer class="site-footer">
@@ -192,26 +193,30 @@ const columns: Array<{ heading: string; links: FooterLink[] }> = [
   </div>
   <nav class="site-footer__columns" aria-label={navLabel}>
     {
-      columns.map((column) => (
+      columns.map((sections) => (
         <div class="site-footer__column">
-          <h2>{column.heading}</h2>
-          <ul>
-            {column.links.map((link) => (
-              <li>
-                <a
-                  href={link.external ? link.href : localizedHref(link.href, currentLocale)}
-                  aria-current={
-                    !link.external && isCurrentPage(localizedHref(link.href, currentLocale))
-                      ? "page"
-                      : undefined
-                  }
-                  {...(link.external ? { target: "_blank", rel: "noopener" } : {})}
-                >
-                  {link.label}
-                </a>
-              </li>
-            ))}
-          </ul>
+          {sections.map((section) => (
+            <div>
+              <h2>{section.heading}</h2>
+              <ul>
+                {section.links.map((link) => (
+                  <li>
+                    <a
+                      href={link.external ? link.href : localizedHref(link.href, currentLocale)}
+                      aria-current={
+                        !link.external && isCurrentPage(localizedHref(link.href, currentLocale))
+                          ? "page"
+                          : undefined
+                      }
+                      {...(link.external ? { target: "_blank", rel: "noopener" } : {})}
+                    >
+                      {link.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </div>
       ))
     }

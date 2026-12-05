@@ -1079,8 +1079,14 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
 
 .site-footer__columns {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, auto));
-  gap: clamp(24px, 3vw, 48px);
+  grid-template-columns: repeat(3, minmax(0, auto));
+  gap: clamp(32px, 5vw, 80px);
+}
+
+.site-footer__column {
+  display: grid;
+  align-content: start;
+  gap: 32px;
 }
 
 .site-footer__column h2 {
