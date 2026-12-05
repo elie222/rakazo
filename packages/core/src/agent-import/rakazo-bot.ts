@@ -39,6 +39,7 @@ export const RAKAZO_BOTS_EXPORT_MAX = 1000;
 const EXPORT_NAME_MAX_BYTES = 100;
 /** Names Windows keeps for devices, whatever follows the first dot. */
 const WINDOWS_DEVICE_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
+const SAVED_EXPORT_SUFFIX = "-export.json";
 
 /**
  * The file name each bot's export gets in a .zip of them, in order: one any system can save,
@@ -63,8 +64,8 @@ export function rakazoBotExportPaths(names: readonly string[]): string[] {
     while (cleaned[end - 1] === "." || cleaned[end - 1] === "-") end -= 1;
     const [head = "", ...rest] = (cleaned.slice(0, end) || "bot").split(".");
     const stem = [WINDOWS_DEVICE_NAME.test(head) ? `${head}-bot` : head, ...rest].join(".");
-    let path = `${stem}-export.json`;
-    for (let copy = 2; taken.has(path); copy += 1) path = `${stem}-${copy}-export.json`;
+    let path = `${stem}${SAVED_EXPORT_SUFFIX}`;
+    for (let copy = 2; taken.has(path); copy += 1) path = `${stem}-${copy}${SAVED_EXPORT_SUFFIX}`;
     taken.add(path);
     return path;
   });
@@ -81,7 +82,7 @@ export function spendRakazoReadBudget(budget: { bytes: number }, bytes: number):
 
 /** Only a file saved under this name is known as an export before it has been read. */
 function isSavedExportName(path: string): boolean {
-  return path.toLowerCase().endsWith("-export.json");
+  return path.toLowerCase().endsWith(SAVED_EXPORT_SUFFIX);
 }
 
 export type RakazoBotArchiveEntry = { path: string } & (
@@ -94,7 +95,7 @@ export type RakazoBotArchiveEntry = { path: string } & (
  * skipped, unless it is named as an export is saved, when a file that cannot be read gets a row
  * saying why; a .zip with no export is not one. What its JSON holds comes out of `budget`, shared
  * by every file chosen with it. Only each export's hash is kept of its text, and the page gets a
- * turn between files.
+ * turn while files are read.
  */
 export async function readRakazoBotArchive(
   data: Uint8Array,
@@ -120,8 +121,13 @@ export async function readRakazoBotArchive(
     sizes.reduce((sum, size) => sum + size, 0),
   );
   const entries: RakazoBotArchiveEntry[] = [];
+  let turn = Date.now();
   for (const path of archive.paths) {
-    await abortableDelay(0);
+    // A turn per file would take minutes for many small files, as timers are clamped.
+    if (Date.now() - turn > 50) {
+      await abortableDelay(0);
+      turn = Date.now();
+    }
     let text: string;
     try {
       if ((archive.size(path) ?? 0) > RAKAZO_EXPORT_MAX_BYTES) {

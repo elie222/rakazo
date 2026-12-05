@@ -232,8 +232,9 @@ function zipEntries(data: Uint8Array, limits: AgentImportArchiveLimits, keepUnsu
     entries.push({ path, method, compressed, size: uncompressed, local, crc, rawName });
   }
   if (at !== directoryEnd) throw unreadable();
+  const byPath = new Map(entries.map((entry) => [entry.path, entry]));
   const read = (path: string): Uint8Array | undefined => {
-    const entry = entries.find((candidate) => candidate.path === path);
+    const entry = byPath.get(path);
     if (!entry) return undefined;
     if (entry.unreadable) throw unreadable();
     if (entry.size > limits.fileBytes) return undefined;
