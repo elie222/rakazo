@@ -134,7 +134,7 @@ component ThreadPane
     change(reportWaiting)
   action reportWaiting
     reportCallWaiting(routeId, voiceCall.id, voiceCall.turnRevision, waitingOffer)
-  task callBotSpoke when ownCall and voiceCall.id != "" and current(callProgress) and not voiceCall.playing and not dictation.busy and callReplyWaiting key=callProgress.replyId
+  task callBotSpoke when ownCall and voiceCall.id != "" and current(callProgress) and voiceCall.audioReady and not voiceCall.playing and not dictation.busy and callReplyWaiting key=callProgress.replyId
     after(1, readCallReply)
   action readCallReply
     speakVoiceReply(callProgress.replyId, callProgress.speech, false)

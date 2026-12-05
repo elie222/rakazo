@@ -242,7 +242,7 @@ export class ExpoPushProvider implements NotificationProvider {
         let invalidExpo = false;
         try {
           if (device.platform === "ios" && device.voipToken && this.voip) {
-            const result = await this.voip.send(device.voipToken, call);
+            const result = await this.voip.send(device.voipToken, call, device.voipAppId);
             if (result === "sent") return;
             invalidVoip = result === "invalid";
           }
