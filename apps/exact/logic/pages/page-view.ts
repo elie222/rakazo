@@ -13,40 +13,14 @@ import {
   withSandboxedArtifactCsp,
 } from "@rakazo/core/page-viewer";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
-import { ApiError, KEPT, reply, rethrowBake, rpc, serverBase } from "../api/client.ts";
+import { ApiError, KEPT, reply, rethrowBake, rpc } from "../api/client.ts";
+import { viewerRuntime } from "../api/viewer-runtime.ts";
 import { keepMadeFile } from "../thread/attachments.ts";
 import { NO_ACTION, readPageAction } from "./page-actions.ts";
 import { isGone } from "./pages.ts";
 
-const RUNTIME_TIMEOUT_MS = 15_000;
 const ERROR_TITLE = "This page couldn't be shown.";
-
-let runtime: { url: string; text: string; etag: string | null } | null = null;
-
-/**
- * The page runtime from the person's own server, inlined into each page since the page may load
- * nothing. It is asked for each time with the last copy's tag, so a page never runs on a kit older
- * than the server that checked it.
- */
-async function pageRuntime(store: Store): Promise<string> {
-  const url = `${serverBase(store)}${PAGE_RUNTIME_PATH}`;
-  const kept = runtime?.url === url ? runtime : null;
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      headers: kept?.etag ? { "if-none-match": kept.etag } : {},
-      exactTimeout: RUNTIME_TIMEOUT_MS,
-    });
-  } catch (error) {
-    rethrowBake(error);
-    throw new ApiError("Can’t reach the server.", 0, "UNREACHABLE");
-  }
-  if (response.status === 304 && kept) return kept.text;
-  if (!response.ok) throw new ApiError(ERROR_TITLE, response.status, "");
-  const text = await response.text();
-  runtime = { url, text, etag: response.headers.get("etag") };
-  return text;
-}
+const pageRuntime = viewerRuntime(PAGE_RUNTIME_PATH, ERROR_TITLE);
 
 async function pageImages(
   store: Store,
