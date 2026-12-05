@@ -45,3 +45,24 @@ test "A chart can be retried when the runtime could not load"
   clock data
   clock settle
   expect tree has "chart-frame-m1#0"
+
+test "A chart outside the transcript viewport loads when scrolled into view" on web
+  size 390x600
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":1,"olderCursor":null,"run":null,"messages":[{"id":"m1","threadId":"t1","seq":1,"role":"bot","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"chart","name":"Trail elevation","spec":{"title":"Trail elevation","marks":[{"type":"barY","options":{"x":"section","y":"metres"}}]},"data":[{"section":"Creek","metres":8},{"section":"Ridge","metres":12}]},{"kind":"text","text":"Check the trail marker at point 1.\n\nCheck the trail marker at point 2.\n\nCheck the trail marker at point 3.\n\nCheck the trail marker at point 4.\n\nCheck the trail marker at point 5.\n\nCheck the trail marker at point 6.\n\nCheck the trail marker at point 7.\n\nCheck the trail marker at point 8.\n\nCheck the trail marker at point 9.\n\nCheck the trail marker at point 10.\n\nCheck the trail marker at point 11.\n\nCheck the trail marker at point 12.\n\nCheck the trail marker at point 13.\n\nCheck the trail marker at point 14.\n\nCheck the trail marker at point 15.\n\nCheck the trail marker at point 16.\n\nCheck the trail marker at point 17.\n\nCheck the trail marker at point 18.\n\nCheck the trail marker at point 19.\n\nCheck the trail marker at point 20.\n\nCheck the trail marker at point 21.\n\nCheck the trail marker at point 22.\n\nCheck the trail marker at point 23.\n\nCheck the trail marker at point 24.\n\nCheck the trail marker at point 25."},{"kind":"chart","name":"Summit elevation","spec":{"title":"Trail elevation","marks":[{"type":"barY","options":{"x":"section","y":"metres"}}]},"data":[{"section":"Creek","metres":8},{"section":"Ridge","metres":12}]}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock settle
+  scroll "chart-m1#2"
+  clock data
+  clock settle
+  expect tree has "chart-frame-m1#2"
+  expect tree missing "chart-frame-m1#0"
+  tap "transcript" into "m1#0"
+  clock data
+  clock settle
+  expect tree has "chart-frame-m1#0"

@@ -21,6 +21,7 @@ component Message
     open: bool
     busy: bool
     chartFrames: ChartFrame[]
+    chartVisible: action
     retryCharts: action
     answer: action
     toggle: action
@@ -122,7 +123,7 @@ component Message
             // A question card takes the width it would beside nothing, which its own 100% cannot say here.
             column flex-shrink=1 min-width=0 width=(row.kind == "ask" or row.kind == "form" ? "26.25rem" : row.kind == "chart" ? "34.5rem" : "auto") max-width=(pointer and row.messageId != "" ? "calc(100% - 96px)" : "100%")
               if row.kind == "chart"
-                ChartCard(row=row, frames=chartFrames, retry=retryCharts)
+                ChartCard(row=row, frames=chartFrames, visible=chartVisible, retry=retryCharts)
               else if row.kind == "ask" or row.kind == "form"
                 AskCard(row=row, busy=busy, nativeSwitch=nativeSwitch, answer=answer)
               else if row.kind == "steps"

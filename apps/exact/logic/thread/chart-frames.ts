@@ -1,14 +1,16 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { CHART_RUNTIME_PATH, chartViewerDocument } from "@rakazo/core/page-viewer";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import { rethrowBake, serverBase } from "../api/client.ts";
 import { keepMadeFile } from "./attachments.ts";
 import { rowBlock } from "./thread-rows.ts";
+import type { OpenThread } from "./thread-store.ts";
 import { openThread } from "./thread-store.ts";
 
 type Chart = Extract<MessageBlock, { kind: "chart" }>;
 type Theme = "light" | "dark";
-type Frame = Result<"chartFrames">[number];
+type Frame = Result<"chartFrames">["items"][number];
 
 let runtime: { url: string; script: Promise<string> } | undefined;
 
@@ -28,38 +30,93 @@ function chartRuntime(store: Store): Promise<string> {
   return script;
 }
 
-const files = new WeakMap<Chart, Partial<Record<Theme, Promise<string>>>>();
+const MAX_RECENT_CHART_FILES = 32;
+type CachedChart = {
+  contents: string;
+  file: Promise<string>;
+  scope: Map<string, CachedChart>;
+  key: string;
+};
+const byThread = new WeakMap<OpenThread, Map<string, CachedChart>>();
+const recent = new Set<CachedChart>();
 
-function chartFile(store: Store, storage: Storage, chart: Chart, theme: Theme) {
-  const cached = files.get(chart) ?? {};
-  files.set(chart, cached);
-  // A refreshed block gets a new frame URL, so a late older write cannot replace it.
-  cached[theme] ??= keepMadeFile(storage, "charts", `${crypto.randomUUID()}.html`, async () =>
-    chartViewerDocument(await chartRuntime(store), chart, theme),
-  )
-    .then((file) => {
-      if (!file) delete cached[theme];
-      return file;
-    })
-    .catch((error: unknown) => {
-      delete cached[theme];
-      throw error;
-    });
-  return cached[theme];
+function forgetChart(chart: CachedChart) {
+  recent.delete(chart);
+  if (chart.scope.get(chart.key) === chart) chart.scope.delete(chart.key);
+}
+
+async function chartFile(
+  store: Store,
+  storage: Storage,
+  thread: OpenThread,
+  rowId: string,
+  chart: Chart,
+  theme: Theme,
+) {
+  const scope = byThread.get(thread) ?? new Map<string, CachedChart>();
+  byThread.set(thread, scope);
+  const key = `${rowId}:${theme}`;
+  const contents = JSON.stringify([chart.spec, chart.data]);
+  const previous = scope.get(key);
+  if (previous?.contents === contents) {
+    recent.delete(previous);
+    recent.add(previous);
+    return previous.file;
+  }
+
+  // A changed chart has its own URL. An older write cannot replace the current frame.
+  const cached: CachedChart = {
+    contents,
+    scope,
+    key,
+    file: keepMadeFile(storage, "charts", `${crypto.randomUUID()}.html`, async () =>
+      chartViewerDocument(await chartRuntime(store), chart, theme),
+    ).then(
+      (file) => {
+        if (!file) forgetChart(cached);
+        return file;
+      },
+      (error: unknown) => {
+        forgetChart(cached);
+        throw error;
+      },
+    ),
+  };
+  scope.set(key, cached);
+  recent.add(cached);
+  const oldest = recent.size > MAX_RECENT_CHART_FILES ? recent.values().next().value : undefined;
+  if (!oldest) return cached.file;
+  forgetChart(oldest);
+  const cleanup = bestEffort(
+    "remove old Exact chart",
+    oldest.file.then(async (file) => {
+      if (file) await storage.fs.rm(file);
+    }),
+  );
+  const [file] = await Promise.all([cached.file, cleanup]);
+  return file;
 }
 
 export const chartSources: Pick<Sources, "chartFrames"> = {
   chartFrames: async ([kind, chatId, rowIds, theme], store, storage) => {
-    if (!rowIds.length) return [];
+    const chat = `${kind}:${chatId}`;
+    if (!rowIds.length) return { chat, items: [] };
     const thread = openThread(kind, chatId);
     const messages = new Map(thread.snapshot?.messages.map((message) => [message.id, message]));
-    return Promise.all(
+    const items = await Promise.all(
       rowIds.map(async (rowId): Promise<Frame> => {
         const { messageId, index } = rowBlock(rowId);
         const chart = (messages.get(messageId)?.blocks as MessageBlock[] | undefined)?.[index];
         if (chart?.kind !== "chart") return { rowId, file: "", failed: true };
         try {
-          const file = await chartFile(store, storage, chart, theme === "dark" ? "dark" : "light");
+          const file = await chartFile(
+            store,
+            storage,
+            thread,
+            rowId,
+            chart,
+            theme === "dark" ? "dark" : "light",
+          );
           return { rowId, file, failed: !file };
         } catch (error) {
           rethrowBake(error);
@@ -67,5 +124,6 @@ export const chartSources: Pick<Sources, "chartFrames"> = {
         }
       }),
     );
+    return { chat, items };
   },
 };

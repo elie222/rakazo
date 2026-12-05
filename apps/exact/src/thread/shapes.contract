@@ -104,6 +104,10 @@ shape Row
   link: string
   computerBotId: string
 
+shape ChartFrames
+  chat: string
+  items: ChartFrame[]
+
 shape ChartFrame
   rowId: string
   file: string
