@@ -1,10 +1,15 @@
-import { planLimitsReader, readMemberPlanLimits, resolveBotWorkspacePath } from "@rakazo/adapters";
-import type { ExportManifest, UsageRecord } from "@rakazo/contracts";
-import { attachmentMaxBytes, resolveBotAvatarSet } from "@rakazo/contracts";
+import { planLimitsReader, readMemberPlanLimits } from "@rakazo/adapters";
+import type { UsageRecord } from "@rakazo/contracts";
+import {
+  ACCOUNT_EXPORT_PAGE_PATH,
+  ACCOUNT_IMPORT_PAGE_PATH,
+  attachmentMaxBytes,
+} from "@rakazo/contracts";
 import { AttachmentValidationError, ClientError } from "@rakazo/core";
-import { IsolationError, LISTED_ARTIFACT, parseComputerMode } from "@rakazo/db";
+import { IsolationError, LISTED_ARTIFACT } from "@rakazo/db";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import { MEDIA_OPERATION_KINDS, readUsageBreakdown } from "../billing/usage-breakdown.js";
+import { exportBotManifest } from "../bots/bot-export.js";
 import {
   createOwnedArtifact,
   deleteArtifactFamily,
@@ -16,10 +21,7 @@ import {
 } from "../content/artifacts.js";
 import { querySpaceSearch } from "../content/search.js";
 import { listSpaceRuns } from "../threads/runs.js";
-import { loadAllMessages } from "../threads/thread-message-pages.js";
 import type { RouterContext } from "./context.js";
-
-const EXPORT_MESSAGE_PAGE_SIZE = 500;
 
 export function contentRoutes(ctx: RouterContext) {
   const { deps, repos, favicons, groupRepos, authed, refreshExpiredCredential } = ctx;
@@ -231,60 +233,15 @@ export function contentRoutes(ctx: RouterContext) {
       ),
     },
     export: {
-      bot: authed.export.bot.handler(async ({ context, input }) => {
-        const bot = await repos.getBot(context.actor, input.botId);
-        if (!bot.thread || !bot.computer) throw new IsolationError();
-        const homeKey = bot.computer.homeKey;
-        const computerMode = parseComputerMode(bot.computer.scope);
-        const exportContext = {
-          operationId: "export",
-          traceId: "export",
-          spaceId: context.actor.spaceId,
-          userId: context.actor.userId,
-          signal: new AbortController().signal,
-        };
-        const [memory, routines, files, history] = await Promise.all([
-          deps.prisma.memoryDocument.findMany({
-            where: { botId: input.botId, spaceId: context.actor.spaceId },
-          }),
-          deps.prisma.routine.findMany({
-            where: { botId: input.botId, spaceId: context.actor.spaceId },
-          }),
-          (async () => {
-            const exported: ExportManifest["files"] = [];
-            const directory = resolveBotWorkspacePath(computerMode, bot.id, "");
-            // Root dotfiles contain computer state rather than portable bot files.
-            for await (const file of deps.home.exportHome(homeKey, exportContext, {
-              directory,
-              skipHidden: true,
-            })) {
-              exported.push(exportFile(file.path, file.content));
-            }
-            return exported;
-          })(),
-          loadAllMessages(deps.prisma, bot.thread.id, EXPORT_MESSAGE_PAGE_SIZE),
-        ]);
-        return {
-          version: 1 as const,
-          exportedAt: new Date().toISOString(),
-          bot: {
-            name: bot.name,
-            description: bot.description,
-            instructions: bot.instructions,
-            color: bot.color,
-            avatarSet: resolveBotAvatarSet(bot.avatarSet),
-          },
-          memory: memory.map((m) => ({ path: m.path, content: m.content })),
-          routines: routines.map((r) => ({
-            name: r.name,
-            prompt: r.prompt,
-            crons: r.crons,
-            timezone: r.timezone,
-          })),
-          files,
-          history,
-        };
-      }),
+      bot: authed.export.bot.handler(async ({ context, input }) =>
+        exportBotManifest(deps, context.actor, await repos.getBot(context.actor, input.botId), {
+          signal: context.signal,
+        }),
+      ),
+      accountPage: authed.export.accountPage.handler(() => ({
+        url: new URL(ACCOUNT_EXPORT_PAGE_PATH, deps.env.webOrigin).href,
+        importUrl: new URL(ACCOUNT_IMPORT_PAGE_PATH, deps.env.webOrigin).href,
+      })),
       accountToken: authed.export.accountToken.handler(async ({ context }) => {
         await requireIdentityConfirmation(deps.auth, context);
         return { token: await deps.auth.issueAccountExportToken(context.actor.userId) };
@@ -300,20 +257,14 @@ export function contentRoutes(ctx: RouterContext) {
     },
     runs: {
       list: authed.runs.list.handler(async ({ context, input }) => ({
-        runs: await listSpaceRuns(deps.prisma, context.actor, input.filter, input.status),
+        runs: await listSpaceRuns(
+          deps.prisma,
+          context.actor,
+          input.filter,
+          input.status,
+          input.chats,
+        ),
       })),
     },
   };
-}
-
-/** Valid UTF-8 stays readable text; anything else is base64 so the bytes survive the JSON. */
-function exportFile(path: string, content: Uint8Array): ExportManifest["files"][number] {
-  try {
-    return {
-      path,
-      content: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content),
-    };
-  } catch {
-    return { path, content: Buffer.from(content).toString("base64"), encoding: "base64" };
-  }
 }

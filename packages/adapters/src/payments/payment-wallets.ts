@@ -4,8 +4,13 @@ import type {
   PaymentWalletProvider,
   SecretStore,
 } from "@rakazo/adapter-kit";
-import { PaymentWalletDisconnected, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import {
+  PaymentWalletDisconnected,
+  PaymentWalletRequestRejected,
+  SecretStoreUnavailableError,
+} from "@rakazo/adapter-kit";
 import type { PaymentWalletStatus } from "@rakazo/contracts";
+import { WalletVerificationUrlSchema } from "@rakazo/contracts";
 import type { PaymentWallet, Prisma, PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { advisoryLock } from "../locks/advisory-lock.js";
@@ -198,7 +203,11 @@ export async function paymentWalletStatus(
   const row = await currentWallet(deps, actor.userId);
   if (!provider || !row || row.status !== "connecting") return statusOf(row);
   const now = new Date();
-  if (!row.expiresAt || row.expiresAt <= now) {
+  if (
+    !row.expiresAt ||
+    row.expiresAt <= now ||
+    !WalletVerificationUrlSchema.safeParse(row.verificationUrl).success
+  ) {
     await removeWallet(deps, row);
     return DISCONNECTED;
   }
@@ -301,6 +310,8 @@ export async function connectPaymentWallet(
     { clientName: "Rakazo" },
     providerContext(actor, "connect"),
   );
+  const url = WalletVerificationUrlSchema.safeParse(start.verificationUrl);
+  if (!url.success) throw new PaymentWalletRequestRejected("Could not open wallet sign-in.");
   const ciphertext = await storeMaterial(deps, actor, {
     state: start.state,
     intervalMs: start.intervalMs,
@@ -309,7 +320,7 @@ export async function connectPaymentWallet(
     provider: provider.describe().id,
     status: "connecting",
     ciphertext,
-    verificationUrl: start.verificationUrl,
+    verificationUrl: url.data,
     userCode: start.userCode,
     expiresAt: start.expiresAt,
     nextPollAt: new Date(Date.now() + Math.max(start.intervalMs, 1_000)),
@@ -332,7 +343,7 @@ export async function connectPaymentWallet(
   }
   return {
     status: "connecting",
-    verificationUrl: start.verificationUrl,
+    verificationUrl: url.data,
     userCode: start.userCode,
     expiresAt: start.expiresAt.toISOString(),
   };

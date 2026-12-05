@@ -592,6 +592,14 @@ const BROWSER_POLICY_DIRS = [
  */
 const APT = "apt-get -o DPkg::Lock::Timeout=60";
 
+/**
+ * Bot scripts often call the unversioned `python`, which images that ship only python3 lack.
+ * `root` prefixes the link when the setup is not already running as root.
+ */
+export function linkPythonCommand(root = ""): string {
+  return `command -v python >/dev/null 2>&1 || ${root}ln -s "$(command -v python3)" /usr/local/bin/python || echo "could not link python to python3" >&2`;
+}
+
 export const PREPARE_LINUX_DESKTOP = [
   "set -eu",
   // Two processes can prepare the same computer at once, and their package installs would
@@ -630,6 +638,7 @@ export const PREPARE_LINUX_DESKTOP = [
   ...FIND_MISSING_DESKTOP_TOOLS.map((line) => `  ${line}`),
   '  if [ -n "$missing" ]; then echo "desktop tools still missing after install:$missing" >&2; exit 1; fi',
   "fi",
+  linkPythonCommand("$root "),
   // Bots read pages visually; without a color emoji font every emoji is an empty box. The
   // desktop works without it, so an image whose package manager is broken still runs.
   "if [ ! -e /usr/share/fonts/truetype/noto/NotoColorEmoji.ttf ]; then",

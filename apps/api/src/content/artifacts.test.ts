@@ -892,12 +892,12 @@ describe("storeInboundAttachment", () => {
       createdAt: new Date(0),
     }));
     const tx = {
-      $queryRaw: vi.fn().mockResolvedValue([]),
+      $queryRaw: vi.fn(async (sql: { strings?: string[] }) =>
+        sql.strings?.join(" ").includes("pg_advisory_xact_lock") ? [{ lock: "1" }] : [existing],
+      ),
       artifact: {
-        // The nonce replay check finds nothing; the version lookup finds the owner's file.
-        findFirst: vi.fn(async ({ where }: { where: { clientNonce?: string } }) =>
-          where.clientNonce ? null : existing,
-        ),
+        // The nonce replay check finds nothing; the version lookup queries via $queryRaw.
+        findFirst: vi.fn().mockResolvedValue(null),
         create,
       },
     };
@@ -1014,5 +1014,31 @@ describe("a reply's kept screenshot", () => {
       expect(query.where).toMatchObject({
         mimeType: { notIn: expect.arrayContaining(["image/png;profile=step-screenshot"]) },
       });
+  });
+});
+
+describe("listSpaceArtifacts cursor validation", () => {
+  it.each([
+    ["id", { id: "artifact\u00001", botId: null }],
+    ["botId", { id: "artifact-1", botId: "bot\u00001" }],
+  ])("rejects a cursor whose %s contains a NUL byte", async (_field, fields) => {
+    const queryRaw = vi.fn();
+    const cursor = `v1.${Buffer.from(
+      JSON.stringify({
+        createdAt: new Date(0).toISOString(),
+        asOf: new Date(0).toISOString(),
+        madeByBots: false,
+        ...fields,
+      }),
+      "utf8",
+    ).toString("base64url")}`;
+    await expect(
+      listSpaceArtifacts(
+        { prisma: { artifact: {}, $queryRaw: queryRaw } as unknown as PrismaClient },
+        actor,
+        { cursor },
+      ),
+    ).rejects.toBeInstanceOf(ArtifactListCursorError);
+    expect(queryRaw).not.toHaveBeenCalled();
   });
 });

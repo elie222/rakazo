@@ -72,6 +72,12 @@ describe("reorderBotTo", () => {
     expect(reorderBotTo(bots, "c", "a").map((bot) => bot.id)).toEqual(["c", "a", "b"]);
   });
 
+  it("places a bot on the requested side regardless of its original direction", () => {
+    const reordered = reorderBotTo(bots, "a", "c", "before");
+    expect(reordered.map((bot) => bot.id)).toEqual(["b", "a", "c"]);
+    expect(reorderBotTo(reordered, "a", "c", "before")).toBe(reordered);
+  });
+
   it("leaves the list alone when either bot is missing or unchanged", () => {
     expect(reorderBotTo(bots, "a", "missing")).toBe(bots);
     expect(reorderBotTo(bots, "a", "a")).toBe(bots);

@@ -16,7 +16,7 @@ import {
 } from "@rakazo/ui-web";
 import { Check, Code2, Copy, Download, FileText, Play, X } from "lucide-react";
 import type { RefObject } from "react";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
 import {
@@ -28,6 +28,7 @@ import {
 import { AttachmentPlaybackPausedContext } from "../../lib/pages/attachment-playback-context";
 import { selectFilePreviewContents } from "../../lib/pages/file-preview-selection";
 import { errorText } from "../../lib/query/user-error";
+import { useNearViewport } from "../../lib/use-near-viewport";
 import { BuiCard } from "../ai/primitives";
 import { IconTooltip } from "../IconTooltip";
 import { Notice } from "../Notice";
@@ -341,7 +342,7 @@ function useArtifactPlayback({ target, artifactId, mimeType }: ArtifactFileCardP
     setState({ status: "error" });
   }
 
-  async function startPlayback() {
+  async function loadMedia() {
     const current = lifetime.current;
     if (!current || current.cancelled || current.started) return;
     current.started = true;
@@ -356,7 +357,7 @@ function useArtifactPlayback({ target, artifactId, mimeType }: ArtifactFileCardP
     }
   }
 
-  return { state, startPlayback, playbackFailed };
+  return { state, loadMedia, playbackFailed };
 }
 
 type PlayableArtifactProps = ArtifactFileCardProps & {
@@ -366,7 +367,7 @@ type PlayableArtifactProps = ArtifactFileCardProps & {
 function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
   const { t } = useLingui();
   const { name } = props;
-  const { state, startPlayback } = useArtifactPlayback(props);
+  const { state, loadMedia } = useArtifactPlayback(props);
   const audio = useRef<HTMLAudioElement>(null);
   useEffect(() => {
     if (state.status !== "ready") return;
@@ -385,7 +386,7 @@ function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
             aria-label={t`Play ${name}`}
             aria-busy={state.status === "loading"}
             disabled={state.status === "loading"}
-            onClick={() => void startPlayback()}
+            onClick={() => void loadMedia()}
           >
             <Play />
           </Button>
@@ -425,37 +426,66 @@ function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
 function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
   const { t } = useLingui();
   const { name } = props;
-  const { state, startPlayback, playbackFailed } = useArtifactPlayback(props);
+  const { state, loadMedia, playbackFailed } = useArtifactPlayback(props);
   const paused = useContext(AttachmentPlaybackPausedContext);
+  const frame = useRef<HTMLDivElement>(null);
+  const near = useNearViewport(frame);
   const video = useRef<HTMLVideoElement>(null);
   const startedSrc = useRef<string>(null);
+  const [playRequested, setPlayRequested] = useState(false);
+  const controls = playRequested && state.status === "ready";
+  const preload = useEffectEvent(() => void loadMedia());
+
+  useEffect(() => {
+    if (near) preload();
+  }, [near]);
+
+  function playLoadedVideo(player: HTMLVideoElement, src: string) {
+    startedSrc.current = src;
+    void bestEffort("Start attachment video", player.play());
+  }
+
+  function play() {
+    setPlayRequested(true);
+    if (state.status === "ready" && video.current && !paused) {
+      playLoadedVideo(video.current, state.src);
+    } else {
+      void loadMedia();
+    }
+  }
+
   useEffect(() => {
     const player = video.current;
-    if (!player || state.status !== "ready") return;
+    if (!player || !controls || state.status !== "ready") return;
     if (paused) {
       player.pause();
       return;
     }
     if (startedSrc.current === state.src) return;
-    startedSrc.current = state.src;
-    void bestEffort("Start attachment video", player.play());
-  }, [paused, state]);
+    playLoadedVideo(player, state.src);
+  }, [controls, paused, state]);
 
   return (
     <>
-      <div className="relative grid aspect-video place-items-center overflow-hidden rounded-2xl bg-muted">
+      <div
+        ref={frame}
+        className="relative grid aspect-video place-items-center overflow-hidden rounded-2xl bg-muted"
+      >
         {state.status === "ready" ? (
           // biome-ignore lint/a11y/useMediaCaption: Attachment playback has no caption track supplied by the author.
           <video
             ref={video}
             src={state.src}
-            controls
+            controls={controls}
             playsInline
+            preload="auto"
             aria-label={name}
+            aria-hidden={controls ? undefined : true}
             onError={playbackFailed}
-            className="absolute inset-0 h-full w-full object-contain"
+            className="absolute inset-0 h-full w-full object-contain aria-hidden:pointer-events-none"
           />
-        ) : state.status === "loading" ? (
+        ) : null}
+        {controls ? null : playRequested && state.status === "loading" ? (
           <Spinner aria-label={t`Loading preview…`} />
         ) : (
           <IconTooltip label={t`Play ${name}`}>
@@ -463,7 +493,10 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
               variant="secondary"
               size="icon-lg"
               aria-label={t`Play ${name}`}
-              onClick={() => void startPlayback()}
+              className={
+                state.status === "ready" ? "relative bg-background hover:bg-card" : undefined
+              }
+              onClick={play}
             >
               <Play />
             </Button>
@@ -483,7 +516,9 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
           </IconTooltip>
         </div>
       </div>
-      {state.status === "error" ? <DownloadError message={t`Could not play that clip.`} /> : null}
+      {playRequested && state.status === "error" ? (
+        <DownloadError message={t`Could not play that clip.`} />
+      ) : null}
     </>
   );
 }

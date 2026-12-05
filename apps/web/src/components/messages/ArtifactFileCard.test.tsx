@@ -424,6 +424,30 @@ it("keeps a video downloadable and offers to retry when its codec cannot play", 
   expect(mocks.revoke).toHaveBeenCalledExactlyOnceWith("blob:audio-preview");
 });
 
+it("uses the in-flight thumbnail request when play is pressed before it finishes", async () => {
+  const bytes = deferred<Uint8Array>();
+  mocks.fetch.mockReturnValueOnce(bytes.promise);
+  await act(async () =>
+    root?.render(
+      <ArtifactFileCard
+        target={{ botId: "bot-1" }}
+        artifactId="video-1"
+        name="clip.mp4"
+        mimeType="video/mp4"
+        size={3}
+      />,
+    ),
+  );
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Play clip.mp4"]')!.click(),
+  );
+  await act(async () => bytes.resolve(new Uint8Array([1, 2, 3])));
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  expect(container.querySelector("video")?.controls).toBe(true);
+  expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+});
+
 it("pauses a video when the chat is covered and leaves it paused when uncovered", async () => {
   const renderVideo = (covered: boolean) =>
     root?.render(
