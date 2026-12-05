@@ -619,8 +619,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     dialogs,
     openChatSettings,
     navigate,
-    runningChatId: (composerRunning && (inGroup ? groupId : active?.id)) || null,
-    onStopRun: () => void stopRun(),
+    runningChat: composerRunning ? { id: inGroup ? groupId : active?.id, stop: stopRun } : null,
   });
   const shell = (
     <BotsSidebarLayout

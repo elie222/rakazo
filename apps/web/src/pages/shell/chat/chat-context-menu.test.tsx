@@ -67,6 +67,7 @@ afterEach(async () => {
 });
 
 async function openMenu(chat: { bot: Bot }, runningChatId: string | null) {
+  const runningChat = runningChatId ? { id: runningChatId, stop: onStopRun } : null;
   await act(async () => {
     root.render(
       <Suspense fallback={null}>
@@ -87,8 +88,7 @@ async function openMenu(chat: { bot: Bot }, runningChatId: string | null) {
           dialogs={{} as ShellDialogsState}
           openChatSettings={() => undefined}
           navigate={() => undefined}
-          runningChatId={runningChatId}
-          onStopRun={onStopRun}
+          runningChat={runningChat}
         />
       </Suspense>,
     );
