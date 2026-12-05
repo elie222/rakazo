@@ -13,6 +13,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { historyMessageText } from "@rakazo/db";
+import { FOCUS_DISMISSED_ANSWER_ID } from "../account/onboarding.js";
 import { loadAllMessages } from "./thread-message-pages.js";
 import type { ThreadTarget } from "./thread-target.js";
 
@@ -112,13 +113,17 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
   handoff: conversation,
   subagent: conversation,
   ask: askLines,
-  choice: (block) => [
-    block.question,
-    block.subtitle ?? "",
-    block.options
-      .map((choice) => option(choice.letter, choice.label, choice.id === block.answerId))
-      .join("\n"),
-  ],
+  // A dismissed choice leaves the chat.
+  choice: (block) =>
+    block.answerId === FOCUS_DISMISSED_ANSWER_ID
+      ? []
+      : [
+          block.question,
+          block.subtitle ?? "",
+          block.options
+            .map((choice) => option(choice.letter, choice.label, choice.id === block.answerId))
+            .join("\n"),
+        ],
   tool_question: (block) => [
     `**${oneLine(block.question.source)}** ${closedText(block.question.message, block.status === "expired")} ${STATUS_MARK[block.status] ?? ""}`,
   ],

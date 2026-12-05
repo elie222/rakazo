@@ -77,6 +77,22 @@ describe("chat export", () => {
     );
   });
 
+  it("writes a choice's outcome and a routine change, leaving out a dismissed choice", () => {
+    const options = [
+      { id: "a", letter: "A", label: "Email" },
+      { id: "b", letter: "B", label: "Calendar" },
+    ];
+    expect(
+      blocksMarkdown([
+        { kind: "choice", question: "Where first?", options, answerId: "b" },
+        { kind: "choice", question: "Where next?", options, answerId: "_dismissed" },
+        { kind: "routine_event", change: "disabled", name: "Daily digest" },
+      ]),
+    ).toBe(
+      ["Where first?", "- [ ] A. Email\n- [x] B. Calendar", "↻ **Daily digest** ⏸"].join("\n\n"),
+    );
+  });
+
   it("writes a card's lines and products with price and store", () => {
     expect(
       blocksMarkdown([
