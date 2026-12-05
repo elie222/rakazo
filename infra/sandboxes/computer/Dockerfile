@@ -18,15 +18,17 @@ COPY xcapture.c .
 RUN cc -O3 -fPIC -shared -Wall -Wextra -Werror -o librakazo-xcapture.so xcapture.c \
     -lX11 -lXext -lXdamage -lXfixes -lXtst -lpng
 
-# Debian's x11vnc, rebuilt with one patch so it reuses the keys it adds for
-# letters the keyboard lacks instead of dropping keystrokes once none is empty.
+# Debian's x11vnc, rebuilt with two patches: it reuses the keys it adds for
+# letters the keyboard lacks instead of dropping keystrokes once none is empty,
+# and it can take the physical key with each PC key press (X11VNC_PHYSICAL_KEYS)
+# so shortcuts work whatever language the PC is set to.
 # It builds on the same Debian release as the image, so the package it makes is that release's
-# x11vnc plus the patch.
+# x11vnc plus the patches.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS x11vnc-builder
 COPY apt-security.sh /tmp/apt-security.sh
 RUN /tmp/apt-security.sh && rm -f /tmp/apt-security.sh
-COPY build-x11vnc.sh x11vnc-reuse-keycodes.patch /tmp/
-RUN bash /tmp/build-x11vnc.sh /tmp/x11vnc-reuse-keycodes.patch
+COPY build-x11vnc.sh x11vnc-reuse-keycodes.patch x11vnc-physical-keys.patch /tmp/
+RUN bash /tmp/build-x11vnc.sh /tmp/x11vnc-reuse-keycodes.patch /tmp/x11vnc-physical-keys.patch
 
 # Google's Linux package signing key, checked by fingerprint, for BROWSER=chrome.
 # Only that key goes into the keyring apt trusts for the Google Chrome
@@ -130,7 +132,7 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get inst
 COPY --from=x11vnc-builder /debs/ /tmp/x11vnc-debs/
 RUN stock="$(dpkg-query -W -f '${Version}' x11vnc)" \
   && dpkg -i /tmp/x11vnc-debs/x11vnc_*.deb \
-  && [ "$(dpkg-query -W -f '${Version}' x11vnc)" = "${stock}+rakazo1" ] \
+  && [ "$(dpkg-query -W -f '${Version}' x11vnc)" = "${stock}+rakazo2" ] \
   && apt-mark hold x11vnc \
   && rm -rf /tmp/x11vnc-debs
 # Google Chrome or Brave replaces Chromium only when built with BROWSER=chrome

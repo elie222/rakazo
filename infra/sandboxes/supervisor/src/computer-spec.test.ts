@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
@@ -643,18 +644,37 @@ describe("graphical computer spec", () => {
     // Built from the Debian version just installed, so a cached build never replaces a newer one.
     expect(step).toMatch(/^RUN stock="\$\(dpkg-query -W -f '\$\{Version\}' x11vnc\)" \\$/m);
     expect(step).toMatch(
-      /&& \[ "\$\(dpkg-query -W -f '\$\{Version\}' x11vnc\)" = "\$\{stock\}\+rakazo1" \] \\$/m,
+      /&& \[ "\$\(dpkg-query -W -f '\$\{Version\}' x11vnc\)" = "\$\{stock\}\+rakazo2" \] \\$/m,
     );
     expect(step.indexOf("dpkg -i /tmp/x11vnc-debs/x11vnc_*.deb")).toBeLessThan(
       step.indexOf("apt-mark hold x11vnc"),
     );
-    expect(dockerfile).toContain("RUN bash /tmp/build-x11vnc.sh /tmp/x11vnc-reuse-keycodes.patch");
+    // Both patches, the keycode reuse first.
+    expect(dockerfile).toContain(
+      "RUN bash /tmp/build-x11vnc.sh /tmp/x11vnc-reuse-keycodes.patch /tmp/x11vnc-physical-keys.patch\n",
+    );
+    const build = readFileSync(path.join(computer, "build-x11vnc.sh"), "utf8");
+    expect(build).toContain(
+      "printf '%s\\n' x11vnc-reuse-keycodes.patch x11vnc-physical-keys.patch >>debian/patches/series",
+    );
+    expect(build).toContain('version="$(dpkg-parsechangelog -S Version)+rakazo2"');
     const patch = readFileSync(path.join(computer, "x11vnc-reuse-keycodes.patch"), "utf8");
     expect(patch).not.toContain("\r");
     expect(patch).toMatch(
       /^Description: [^\n]+\n[\s\S]*\n--- a\/src\/keyboard\.c\n\+\+\+ b\/src\/keyboard\.c\n/,
     );
     expect(patch).toContain("X11VNC_KEYMAP_SETTLE_MS");
+    // The first patch stays byte-identical to the upstream pull request.
+    const reuse = readFileSync(path.join(computer, "x11vnc-reuse-keycodes.patch"));
+    expect(createHash("sha256").update(reuse).digest("hex")).toBe(
+      "52551899bf74e4dd0accdf2675a345b604ecd1662ccc5344dd86a3822bd3466c",
+    );
+    const physical = readFileSync(path.join(computer, "x11vnc-physical-keys.patch"), "utf8");
+    expect(physical).not.toContain("\r");
+    expect(physical).toMatch(/^Description: [^\n]+\n[\s\S]*\nForwarded: no\n/);
+    expect(physical).toContain("\n--- a/src/keyboard.c\n+++ b/src/keyboard.c\n");
+    expect(physical).toContain("X11VNC_PHYSICAL_KEYS");
+    expect(physical).toContain("-258");
   });
 
   it("pulls a missing computer image only from a registry the name spells out", () => {

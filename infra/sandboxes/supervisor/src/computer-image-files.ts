@@ -8,6 +8,7 @@ export const COMPUTER_IMAGE_CONTEXT_FILES = [
   "xcapture.c",
   "build-x11vnc.sh",
   "x11vnc-reuse-keycodes.patch",
+  "x11vnc-physical-keys.patch",
   "rakazo-browser",
   "rakazo-focus-or-launch",
   "rakazo-page-browser",
