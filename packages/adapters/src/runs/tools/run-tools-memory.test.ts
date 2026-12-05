@@ -224,7 +224,10 @@ describe("remembering in another private memory document", () => {
 
   it("starts a shared project page that does not exist yet", async () => {
     const { memory, result } = rememberShared(
-      { path: "projects/website-redesign.md", operations: [{ action: "add", content: "# Zoo game" }] },
+      {
+        path: "projects/website-redesign.md",
+        operations: [{ action: "add", content: "# Website redesign" }],
+      },
       [{ path: "MEMORY.md", content: "# Team\n", revision: 2 } as never],
     );
     await expect(result).resolves.toEqual({ ok: true });
@@ -232,7 +235,7 @@ describe("remembering in another private memory document", () => {
       expect.objectContaining({
         scope: "user",
         path: "projects/website-redesign.md",
-        content: "# Zoo game (saved 2026-03-06)\n",
+        content: "# Website redesign (saved 2026-03-06)\n",
         expectedRevision: 0,
       }),
       {},
