@@ -51,6 +51,7 @@ import {
   startCall,
   subscribe,
   toggleMute,
+  toggleRoutineSpeech,
 } from "./call-session";
 
 const device = vi.hoisted(() => ({ languageTag: "en-US", os: "ios" }));
@@ -182,6 +183,7 @@ function fakes(opts: { onDevice?: boolean; loadThread?: boolean } = {}) {
   let threadUpdate: (thread: MobileSnapshot, nextReply?: MobileMessage) => void = () => undefined;
   let reply: (messageId: string, text: string, runId?: string) => void = () => undefined;
   let ended: (ended: CallEnded) => void = () => undefined;
+  let routine: (text: string) => void = () => undefined;
   const spoken: string[] = [];
   /** Whether each speech waits for the one before it instead of cutting it off. */
   const queued: boolean[] = [];
@@ -228,7 +230,8 @@ function fakes(opts: { onDevice?: boolean; loadThread?: boolean } = {}) {
       speeches.push(next);
       return next.promise;
     },
-    watch: (botId, onReply, onCallEnded, onThread) => {
+    watch: (botId, onReply, onCallEnded, onThread, onRoutineReply) => {
+      routine = onRoutineReply ?? routine;
       reply = onReply;
       ended = onCallEnded;
       threadUpdate = onThread;
@@ -260,6 +263,7 @@ function fakes(opts: { onDevice?: boolean; loadThread?: boolean } = {}) {
       recordings[recordings.length - 1]?.resolve({ base64: text, mimeType: "audio/m4a" }),
     replyWith: (messageId: string, text: string, runId?: string) => reply(messageId, text, runId),
     endedCall: (callId: string | undefined, farewell?: string) => ended({ callId, farewell }),
+    routineReply: (text: string) => routine(text),
   };
 }
 
@@ -3276,5 +3280,61 @@ describe("mobile call on a session change", () => {
       ["threads/send", "space-a"],
       ["threads/endCall", "space-a"],
     ]);
+  });
+
+  describe("routine replies", () => {
+    it("stays quiet about them until the caller turns them on", async () => {
+      const fake = fakes();
+      startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
+      await flush();
+      toggleMute();
+      fake.routineReply("Good evening.");
+      await flush();
+      expect(fake.spoken).toEqual([]);
+    });
+
+    it("says them to a muted caller, one after another", async () => {
+      vi.useFakeTimers();
+      try {
+        const fake = fakes();
+        startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
+        await vi.advanceTimersByTimeAsync(0);
+        toggleRoutineSpeech();
+        toggleMute();
+        fake.routineReply("Good evening.");
+        fake.routineReply("Are you hungry?");
+        await vi.advanceTimersByTimeAsync(0);
+        expect(fake.spoken).toEqual(["Good evening."]);
+        fake.speeches[0]?.resolve();
+        await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+        expect(fake.spoken).toEqual(["Good evening.", "Are you hungry?"]);
+      } finally {
+        endCall();
+        vi.useRealTimers();
+      }
+    });
+
+    it("holds them until the answer to the caller's own turn has been said", async () => {
+      vi.useFakeTimers();
+      try {
+        const fake = fakes();
+        startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
+        await vi.advanceTimersByTimeAsync(0);
+        toggleRoutineSpeech();
+        fake.say("status please");
+        await vi.advanceTimersByTimeAsync(0);
+        fake.routineReply("Good evening.");
+        expect(fake.spoken).toEqual([]);
+        fake.replyWith("message-1", "All done.", "run-1");
+        await vi.advanceTimersByTimeAsync(0);
+        expect(fake.spoken).toEqual(["All done."]);
+        fake.speeches[0]?.resolve();
+        await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+        expect(fake.spoken).toEqual(["All done.", "Good evening."]);
+      } finally {
+        endCall();
+        vi.useRealTimers();
+      }
+    });
   });
 });

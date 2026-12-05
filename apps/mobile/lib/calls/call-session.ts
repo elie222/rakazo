@@ -19,6 +19,7 @@ import {
   WAITING_ON_USER_RUN_STATUSES,
   withBotSpeech,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { useSyncExternalStore } from "react";
 import type { ApiRequestContext } from "../api/api";
 import { configureSessionEndHangUp } from "../api/api-server";
@@ -33,6 +34,7 @@ import { ExpectedTurnFailure } from "../voice/voice-clip";
 import { MAX_TURN_FAILURES, productionDeps } from "./call-deps";
 import { autoLanguageNeedsTranscription } from "./call-language-preference";
 import type { CallCue } from "./call-sounds";
+import { loadRoutineSpeech, saveRoutineSpeech } from "./routine-speech-preference";
 
 export type CallPhase = "listening" | "thinking" | "speaking";
 
@@ -43,6 +45,8 @@ export type CallState = {
   botAvatarSet?: BotAvatarSet;
   phase: CallPhase;
   muted: boolean;
+  /** Say the replies of this bot's webhook routines while on the call. */
+  speakRoutines: boolean;
   transcriptOpen: boolean;
   caption: string;
   heard: string;
@@ -93,6 +97,8 @@ export type CallDeps = {
     onCallEnded: (ended: CallEnded) => void,
     /** Every thread update, with any reply delivered just after it. */
     onThread: (thread: MobileSnapshot, nextReply?: MobileMessage) => void,
+    /** A finished reply of one of the bot's webhook runs. */
+    onRoutineReply?: (text: string) => void,
   ) => () => void;
 };
 
@@ -125,6 +131,12 @@ let consentBlocked = false;
 let botEndedCall = false;
 let hangUpTimer: ReturnType<typeof setTimeout> | null = null;
 let spokenMessageId: string | null = null;
+/** Webhook replies waiting for a moment when nothing else is being said. */
+let routineQueue: string[] = [];
+/** A switch the caller already used is not overwritten by the saved choice loading late. */
+let routineChoiceMade = false;
+/** More than this waiting means the call has fallen behind: the oldest are left to the thread. */
+const MAX_WAITING_ROUTINE_REPLIES = 5;
 /** The reply's sentences already said while its run was still writing it. */
 const replySpeech = createCallReplySpeech();
 /** The run whose reply this turn says as it is written; null once that reply is whole. */
@@ -240,6 +252,7 @@ export function startCall(
     botAvatarSet: call.botAvatarSet,
     phase: "listening",
     muted: false,
+    speakRoutines: false,
     transcriptOpen: false,
     caption: "",
     heard: "",
@@ -247,9 +260,24 @@ export function startCall(
   };
   // An ended call's watcher can still deliver a buffered snapshot; it must not reach this call.
   const watchedCallId = callId;
-  unwatch = deps.watch(call.botId, onReply, onCallEnded, (next, nextReply) => {
-    if (callId === watchedCallId) onThread(next, nextReply);
-  });
+  unwatch = deps.watch(
+    call.botId,
+    onReply,
+    onCallEnded,
+    (next, nextReply) => {
+      if (callId === watchedCallId) onThread(next, nextReply);
+    },
+    (text) => {
+      if (callId === watchedCallId) onRoutineReply(text);
+    },
+  );
+  routineChoiceMade = false;
+  void bestEffort(
+    "load the call's routine speech choice",
+    loadRoutineSpeech(call.botId).then((speakRoutines) => {
+      if (callId === watchedCallId && !routineChoiceMade) set({ speakRoutines });
+    }),
+  );
   emit();
   void openCall(callId, call.greeting);
   return callId;
@@ -320,6 +348,7 @@ export function endCall(): void {
   botEndedCall = false;
   callRunId = null;
   spokenMessageId = null;
+  routineQueue = [];
   replySpeech.clear();
   streamRunId = null;
   thread = null;
@@ -379,10 +408,23 @@ export function toggleMute(): void {
     turn?.abort();
     turn = null;
     micOpen = false;
+    speakWaitingRoutineReplies();
     return;
   }
   consentBlocked = false;
   if (state.phase === "listening" && !opening) void listen();
+}
+
+export function toggleRoutineSpeech(): void {
+  if (!state) return;
+  const speakRoutines = !state.speakRoutines;
+  routineChoiceMade = true;
+  if (!speakRoutines) routineQueue = [];
+  set({ speakRoutines });
+  void bestEffort(
+    "save the call's routine speech choice",
+    saveRoutineSpeech(state.botId, speakRoutines),
+  );
 }
 
 export function toggleTranscript(): void {
@@ -409,11 +451,15 @@ async function listen(caption = ""): Promise<void> {
     heard: "",
     caption: typeof final === "string" ? caption : errorText(final.error, t`Could not hear that.`),
   });
-  if (state.muted) return;
+  if (state.muted) {
+    speakWaitingRoutineReplies();
+    return;
+  }
   if (typeof final === "string" && final) {
     await handleTranscript(final);
     return;
   }
+  if (speakWaitingRoutineReplies()) return;
   await openMic();
 }
 
@@ -680,6 +726,27 @@ function onReply(messageId: string, text: string, runId?: string): void {
     if (streamed) endTurn();
     else if (state.phase === "thinking") void listen();
   }
+}
+
+function onRoutineReply(text: string): void {
+  if (!state?.speakRoutines || switching || botEndedCall) return;
+  routineQueue = [...routineQueue, text].slice(-MAX_WAITING_ROUTINE_REPLIES);
+  speakWaitingRoutineReplies();
+}
+
+/**
+ * Says the waiting webhook replies if the call is idle. Otherwise they wait: they cut off neither
+ * the bot, nor its answer to the caller's turn, nor a caller who is mid-sentence.
+ */
+function speakWaitingRoutineReplies(): boolean {
+  if (routineQueue.length === 0 || state?.phase !== "listening") return false;
+  if (opening || guardTimer || switching || botEndedCall || hangUpAfterReply) return false;
+  if (consentBlocked || heldForCode || pendingCallSecretAsk(thread)) return false;
+  if (state.heard || transcribing || pendingTranscript || replyStillWritten()) return false;
+  const text = routineQueue.join("\n");
+  routineQueue = [];
+  speakAndListen(text);
+  return true;
 }
 
 /**
