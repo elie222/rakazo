@@ -1340,9 +1340,21 @@ class TypePlacedKeysTest(unittest.TestCase):
         self.assertEqual(lowest, 8)
         self.assertEqual(
             keymap,
-            {8: [], 9: [0xFF1B, 0, 0xFF1B], 93: [0x10005E9, 0, 0x10005E9], 97: [0xE9, 0xC9, 0xE9, 0xC9],
+            {8: [], 9: [0xFF1B, 0, 0], 93: [0x10005E9, 0, 0], 97: [0xE9, 0xC9, 0, 0],
              103: [0x12345678]},
         )
+
+    def test_parse_keymap_ignores_group_two(self):
+        text = (
+            "There are 6 KeySyms per KeyCode; KeyCodes range from 8 to 255.\n"
+            "     38    \t0x0061 (a)\t0x0041 (A)\t0x0cf9 (hebrew_shin)\t0x0000 (NoSymbol)\t"
+            "0x00e6 (ae)\t0x00c6 (AE)\t\n"
+        )
+        _lowest, keymap = control.parse_keymap(text)
+        self.assertEqual(keymap, {38: [0x61, 0x41, 0, 0, 0xE6, 0xC6]})
+        # x11vnc's letter on the key's second group is never typed with; it counts as missing.
+        self.assertNotIn("ש", control.layout_characters(keymap, {}, set()))
+        self.assertIn("a", control.layout_characters(keymap, {}, set()))
 
     def test_keys_already_on_the_keymap_need_nothing(self):
         fake = FakeKeymap(empty={93, 97})

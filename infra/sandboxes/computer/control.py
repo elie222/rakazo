@@ -353,7 +353,12 @@ def xdotool_keysym(char):
 
 
 def parse_keymap(text):
-    """`xmodmap -pk` output as (lowest keycode, {keycode: [keysym, ...]}), NoSymbol as 0."""
+    """`xmodmap -pk` output as (lowest keycode, {keycode: [keysym, ...]}), NoSymbol as 0.
+
+    Columns 3 and 4 are a key's second group, read as NoSymbol: a layout of one group repeats the
+    first there, and x11vnc puts a person's letter there for one press and may change or clear it
+    at any time, so a letter there is never one to type with.
+    """
     keymap = {}
     lowest = None
     for line in text.splitlines():
@@ -365,7 +370,9 @@ def parse_keymap(text):
         if found:
             # The value before each "(name)"; a keysym without a name is printed as hex in both.
             values = re.findall(r"(0x[0-9a-fA-F]+)\s*\(", found.group(2))
-            keymap[int(found.group(1))] = [int(value, 16) for value in values]
+            keysyms = [int(value, 16) for value in values]
+            keysyms[2:4] = [0] * len(keysyms[2:4])
+            keymap[int(found.group(1))] = keysyms
     if lowest is None and keymap:
         lowest = min(keymap)
     return lowest, keymap

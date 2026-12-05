@@ -706,6 +706,20 @@ function keepOriginalKeymapCommand(layout: DesktopLayout) {
   return `if command -v xmodmap >/dev/null 2>&1 && xmodmap -display ${layout.display} -pke >${original}.next 2>/dev/null && mv -f ${original}.next ${original}; then :; else rm -f ${original}.next ${original}; fi`;
 }
 
+/**
+ * Whether the control x11vnc takes the physical key with each PC key press (off, chords or
+ * always), from a file on the computer so a person or a bot can change it there. A missing or
+ * unknown setting is always. A change applies at the next control session.
+ */
+export const PHYSICAL_KEYS_SETTING = "/home/rakazo/.config/rakazo/physical-keys";
+
+export function physicalKeysModeCommand(file = PHYSICAL_KEYS_SETTING) {
+  return [
+    `keys_mode=$(cat ${file} 2>/dev/null || true)`,
+    'case "$keys_mode" in off|chords|always) ;; *) keys_mode=always;; esac',
+  ].join("\n");
+}
+
 // How long a control session waits for the bot to finish typing before it leaves the keys as they
 // are. The control service types one step in about CONTROL_TIMEOUT_SEC (10 s) at most.
 const KEYMAP_LOCK_WAIT_SEC = 12;
@@ -1031,7 +1045,12 @@ export function interactiveScreenCommand(
     // A person is typing here: shorter polling and batching show input sooner. The image's x11vnc
     // waits 20 ms after putting a new letter on a key: Chromium reads keys through a second copy of
     // the keymap that updates a moment later, and typed the key's earlier letter without the wait.
-    `X11VNC_KEYMAP_SETTLE_MS=20 nohup x11vnc -display ${layout.display} -forever -shared -nopw -rfbport 0 -unixsock ${socket} -xkb -ncache 0 -wait 5 -defer 5 $clipboard_flags -gone ${leaveHook} -afteraccept ${joinHook} 8>&- 9>&- </dev/null >/tmp/rakazo/x11vnc-control-${layout.displayNumber}.log 2>&1 &`,
+    // The physical key comes with each PC key press, so shortcuts work in any PC language. x11vnc
+    // presses only keys the layout started with, puts a letter the key lacks on its second group
+    // for one press, records those so a later x11vnc removes them, and leaves the keys alone while
+    // the bot types.
+    physicalKeysModeCommand(),
+    `X11VNC_PHYSICAL_KEYS="$keys_mode" X11VNC_PHYSICAL_KEYS_SNAPSHOT=/tmp/rakazo/keymap-original-${layout.displayNumber} X11VNC_PHYSICAL_KEYS_RECORD=/tmp/rakazo/keymap-group2-${layout.displayNumber} X11VNC_KEYMAP_LOCK=/tmp/rakazo/keymap-lock-${layout.displayNumber} X11VNC_KEYMAP_SETTLE_MS=20 nohup x11vnc -display ${layout.display} -forever -shared -nopw -rfbport 0 -unixsock ${socket} -xkb -ncache 0 -wait 5 -defer 5 $clipboard_flags -gone ${leaveHook} -afteraccept ${joinHook} 8>&- 9>&- </dev/null >/tmp/rakazo/x11vnc-control-${layout.displayNumber}.log 2>&1 &`,
     `for i in $(seq 1 50); do [ -S ${socket} ] && pgrep -f ${process} >/dev/null && break; sleep 0.1; done`,
     `[ -S ${socket} ] && pgrep -f ${process} >/dev/null || exit 1`,
     `printf %s ${shellQuote(controlToken)} >${tokenFile}`,

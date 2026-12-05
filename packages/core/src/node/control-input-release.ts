@@ -15,6 +15,10 @@ const HELD_INPUT = [
   "keyup Alt_R",
   "keyup Super_L",
   "keyup Super_R",
+  // AltGr arrives as ISO_Level3_Shift, which is a key of its own, and a Meta key as Meta.
+  "keyup ISO_Level3_Shift",
+  "keyup Meta_L",
+  "keyup Meta_R",
 ].join(" ");
 
 /**

@@ -10,7 +10,7 @@ import {
 } from "./desktop-runtime.js";
 
 const RELEASE =
-  "mouseup 1 mouseup 2 mouseup 3 keyup Control_L keyup Control_R keyup Shift_L keyup Shift_R keyup Alt_L keyup Alt_R keyup Super_L keyup Super_R";
+  "mouseup 1 mouseup 2 mouseup 3 keyup Control_L keyup Control_R keyup Shift_L keyup Shift_R keyup Alt_L keyup Alt_R keyup Super_L keyup Super_R keyup ISO_Level3_Shift keyup Meta_L keyup Meta_R";
 
 const roots: string[] = [];
 

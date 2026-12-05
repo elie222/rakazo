@@ -32,6 +32,8 @@ import {
   interactiveScreenCommand,
   MAX_DESKTOP_DISPLAY,
   managedDesktopCommand,
+  PHYSICAL_KEYS_SETTING,
+  physicalKeysModeCommand,
   quiesceBrowserProfilesCommand,
   releaseDesktopCommand,
   resetDesktopRuntimeCommand,
@@ -597,9 +599,44 @@ describe("shared Linux desktop lifecycle", () => {
 
   it("lets keymap changes settle before x11vnc presses a key it just mapped", () => {
     expect(interactiveScreenCommand(true, "control")).toMatch(
-      /\nX11VNC_KEYMAP_SETTLE_MS=20 nohup x11vnc -display :1 /,
+      / X11VNC_KEYMAP_SETTLE_MS=20 nohup x11vnc -display :1 /,
     );
     expect(ensureScreenCommand(0, "bot", "view")).not.toContain("X11VNC_KEYMAP_SETTLE_MS");
+  });
+
+  it("starts the control x11vnc with the computer's physical-keys setting", () => {
+    const control = interactiveScreenCommand(true, "control");
+    expect(control).toContain(
+      `keys_mode=$(cat ${PHYSICAL_KEYS_SETTING} 2>/dev/null || true)\ncase "$keys_mode" in off|chords|always) ;; *) keys_mode=always;; esac\nX11VNC_PHYSICAL_KEYS="$keys_mode" X11VNC_PHYSICAL_KEYS_SNAPSHOT=/tmp/rakazo/keymap-original-1 X11VNC_PHYSICAL_KEYS_RECORD=/tmp/rakazo/keymap-group2-1 X11VNC_KEYMAP_LOCK=/tmp/rakazo/keymap-lock-1 X11VNC_KEYMAP_SETTLE_MS=20 nohup x11vnc -display :1 `,
+    );
+    expect(control.indexOf("X11VNC_PHYSICAL_KEYS=")).toBeGreaterThan(
+      control.indexOf("keymap-spare-1"),
+    );
+    expect(ensureScreenCommand(0, "bot", "view")).not.toContain("X11VNC_PHYSICAL_KEYS");
+  });
+
+  it("reads the physical-keys setting as off, chords or always, and always when unset", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "rk-keys-"));
+    try {
+      const file = path.join(dir, "physical-keys");
+      const mode = () =>
+        spawnSync("sh", ["-c", `${physicalKeysModeCommand(file)}\nprintf %s "$keys_mode"`], {
+          encoding: "utf8",
+        }).stdout;
+      expect(mode()).toBe("always");
+      for (const [written, read] of [
+        ["off\n", "off"],
+        ["chords", "chords"],
+        ["always\n", "always"],
+        ["nonsense\n", "always"],
+        ["", "always"],
+      ] as const) {
+        writeFileSync(file, written);
+        expect(mode(), JSON.stringify(written)).toBe(read);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("marks a real copy for the embed and never leaves the mark in the cut buffer", () => {
