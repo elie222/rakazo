@@ -509,16 +509,17 @@ describe("structured memory tools with MemoryEntryStore", () => {
     });
   });
 
-  it("delete_shared_memory removes MemoryEntry rows via MemoryEntryStore", async () => {
-    const removeDocumentEntries = vi.fn(async () => ({ count: 2 }));
+  it("delete_shared_memory atomically removes doc and MemoryEntry rows via MemoryEntryStore", async () => {
+    const removeDocumentWithEntries = vi.fn(async () => ({ removed: true, count: 2 }));
+    const fallbackRemove = vi.fn(async () => ({ removed: true }));
     const ctx = {
       context: { spaceId: "space-1" },
       deps: {
         memory: {
           read: vi.fn(async () => ({ documents: [{ id: "doc-1", path: "team.md" }] })),
-          remove: vi.fn(async () => ({ removed: true })),
+          remove: fallbackRemove,
         },
-        memoryEntries: { removeDocumentEntries },
+        memoryEntries: { removeDocumentWithEntries },
       },
     };
 
@@ -528,12 +529,21 @@ describe("structured memory tools with MemoryEntryStore", () => {
     );
 
     expect(result).toEqual({ ok: true, path: "team.md" });
-    expect(removeDocumentEntries).toHaveBeenCalledWith({
+    expect(fallbackRemove).not.toHaveBeenCalled();
+    expect(removeDocumentWithEntries).toHaveBeenCalledWith({
+      id: "doc-1",
       spaceId: "space-1",
       scope: "user",
       botId: null,
       documentPath: "team.md",
     });
+
+    removeDocumentWithEntries.mockResolvedValueOnce({ removed: false, count: 0 });
+    const missing = await memoryTools.delete_shared_memory!(
+      ctx as never,
+      { args: { path: "team.md" }, finish: (value: unknown) => value } as never,
+    );
+    expect(missing).toEqual({ error: "team.md was already deleted." });
   });
 
   it("includes alreadySaved and note when remember via MemoryEntryStore finds an existing fact", async () => {

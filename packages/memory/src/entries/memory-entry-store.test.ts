@@ -1301,4 +1301,168 @@ describe("MemoryEntryStore.applyOperations, security locks & projections", () =>
     const porto = db.entries.find((e) => e.content === "Lives in Porto.")!;
     expect(porto.tier).toBe("cold");
   });
+
+  it("removeDocumentWithEntries atomically removes doc, entries, and cold archive projection", async () => {
+    const db = createFakeMemoryDb();
+    const store = new MemoryEntryStore(db.prisma);
+
+    const teamDoc = await db.prisma.memoryDocument.create({
+      data: {
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: null,
+        scope: "user",
+        path: "TEAM.md",
+        content: "# Team\n\nHot team rule.\nCold team rule.\n",
+      },
+    });
+    await db.prisma.memoryEntry.create({
+      data: {
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: null,
+        scope: "user",
+        documentPath: "TEAM.md",
+        tier: "hot",
+        shortId: "s1",
+        content: "Hot team rule.",
+      },
+    });
+    await db.prisma.memoryEntry.create({
+      data: {
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: null,
+        scope: "user",
+        documentPath: "TEAM.md",
+        tier: "cold",
+        shortId: "s2",
+        content: "Cold team rule.",
+      },
+    });
+    await db.prisma.memoryDocument.create({
+      data: {
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: null,
+        scope: "user",
+        path: MEMORY_ARCHIVE_PATH,
+        content: "Cold team rule.\n",
+      },
+    });
+
+    const wrongId = await store.removeDocumentWithEntries({
+      id: "wrong-id",
+      spaceId: "space-1",
+      scope: "user",
+      botId: null,
+      documentPath: "TEAM.md",
+    });
+    expect(wrongId).toEqual({ removed: false, count: 0 });
+    expect(db.docs.some((d) => d.path === "TEAM.md")).toBe(true);
+    expect(db.entries).toHaveLength(2);
+
+    const removed = await store.removeDocumentWithEntries({
+      id: teamDoc.id,
+      spaceId: "space-1",
+      scope: "user",
+      botId: null,
+      documentPath: "TEAM.md",
+    });
+    expect(removed).toEqual({ removed: true, count: 2 });
+    expect(db.docs.some((d) => d.path === "TEAM.md")).toBe(false);
+    expect(db.docs.some((d) => d.path === MEMORY_ARCHIVE_PATH)).toBe(false);
+    expect(db.entries).toHaveLength(0);
+  });
+
+  it("ensureSynced purges orphaned entries after out-of-band doc deletion while keeping MEMORY.md and decayed LOG.md entries", async () => {
+    const db = createFakeMemoryDb();
+    const store = new MemoryEntryStore(db.prisma);
+
+    const retiredDoc = await db.prisma.memoryDocument.create({
+      data: {
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        scope: "bot",
+        path: "projects/retired.md",
+        content: "# Retired\n\nHot retired fact.\n",
+        entriesSyncedAt: new Date(),
+      },
+    });
+    await db.prisma.memoryEntry.create({
+      data: {
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        scope: "bot",
+        documentPath: "projects/retired.md",
+        tier: "hot",
+        shortId: "b1",
+        content: "Hot retired fact.",
+      },
+    });
+    await db.prisma.memoryEntry.create({
+      data: {
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        scope: "bot",
+        documentPath: "projects/retired.md",
+        tier: "cold",
+        shortId: "b2",
+        content: "Cold retired secret.",
+      },
+    });
+    await db.prisma.memoryEntry.create({
+      data: {
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        scope: "bot",
+        documentPath: MEMORY_INDEX_PATH,
+        tier: "hot",
+        shortId: "b3",
+        content: "Keep MEMORY.md rule even without doc row.",
+      },
+    });
+    await db.prisma.memoryEntry.create({
+      data: {
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        scope: "bot",
+        documentPath: MEMORY_LOG_PATH,
+        kind: "log",
+        tier: "cold",
+        shortId: "b4",
+        content: "Decayed cold daily log entry.",
+      },
+    });
+    await db.prisma.memoryDocument.create({
+      data: {
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        scope: "bot",
+        path: MEMORY_ARCHIVE_PATH,
+        content: "Cold retired secret.\nDecayed cold daily log entry.\n",
+        entriesSyncedAt: new Date(),
+      },
+    });
+
+    // Simulate legacy delete without entry cleanup.
+    await db.prisma.memoryDocument.deleteMany({ where: { id: retiredDoc.id } });
+
+    const search = await store.searchEntries({
+      spaceId: "space-1",
+      botId: "bot-1",
+      query: "retired",
+    });
+    expect(search.hits).toHaveLength(0);
+    expect(db.entries.map((e) => e.shortId)).toEqual(["b3", "b4"]);
+    const archive = db.docs.find((d) => d.path === MEMORY_ARCHIVE_PATH);
+    expect(archive?.content).not.toContain("Cold retired secret.");
+    expect(archive?.content).toContain("Decayed cold daily log entry.");
+  });
 });

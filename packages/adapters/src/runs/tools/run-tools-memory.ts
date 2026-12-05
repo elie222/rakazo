@@ -384,20 +384,17 @@ export const memoryTools: ToolHandlers = {
     const doc = (await deps.memory.read({ scope: "user", path }, context)).documents[0];
     if (!doc) return call.finish({ error: `No shared memory document named ${path}.` });
     // The id pins the document just read, so a newer one saved at the same path stays.
-    const { removed } = await deps.memory.remove(
-      { id: doc.id, scope: "user", path: doc.path },
-      context,
-    );
-    if (!removed) return call.finish({ error: `${path} was already deleted.` });
     const memoryEntries = resolveMemoryEntryStore(deps);
-    if (memoryEntries) {
-      await memoryEntries.removeDocumentEntries({
-        spaceId: context.spaceId,
-        scope: "user",
-        botId: null,
-        documentPath: doc.path,
-      });
-    }
+    const { removed } = memoryEntries
+      ? await memoryEntries.removeDocumentWithEntries({
+          id: doc.id,
+          spaceId: context.spaceId,
+          scope: "user",
+          botId: null,
+          documentPath: doc.path,
+        })
+      : await deps.memory.remove({ id: doc.id, scope: "user", path: doc.path }, context);
+    if (!removed) return call.finish({ error: `${path} was already deleted.` });
     return call.finish({ ok: true, path: doc.path });
   },
   async recall_memory(ctx, call) {

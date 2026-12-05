@@ -1,4 +1,5 @@
 import { MEMORY_INDEX_PATH } from "@rakazo/contracts";
+import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { describe, expect, it } from "vitest";
 import { IMPORTANCE_VALUES } from "./memory-entry-scoring.js";
 import { buildColdTopicDirectory, searchMemoryEntries } from "./memory-entry-search.js";
@@ -201,5 +202,30 @@ describe("searchMemoryEntries", () => {
     expect(res.hits).toEqual([]);
     expect(res.totalColdCount).toBe(6);
     expect(res.coldTopics.length).toBeGreaterThan(0);
+  });
+
+  it("extracts identifiers and scores degenerate queries in linear time", () => {
+    const punctuatedEmail = searchMemoryEntries(sampleEntries, {
+      spaceId: "space-1",
+      botId: "bot-1",
+      query: "Contact qa@brisa-pharma.example. for VF-2026-Q3 or NR-8841-PT.",
+    });
+    expect(punctuatedEmail.hits.slice(0, 2).map((hit) => hit.entry.id)).toEqual([
+      "e-pharma",
+      "e-rail",
+    ]);
+
+    expectLinearTime(() => {
+      searchMemoryEntries(sampleEntries, {
+        spaceId: "space-1",
+        botId: "bot-1",
+        query: "%".repeat(50_000),
+      });
+      searchMemoryEntries(sampleEntries, {
+        spaceId: "space-1",
+        botId: "bot-1",
+        query: "a".repeat(50_000),
+      });
+    });
   });
 });

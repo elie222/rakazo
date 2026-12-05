@@ -1,7 +1,5 @@
 import { MEMORY_ARCHIVE_PATH, MEMORY_LOG_PATH } from "@rakazo/contracts";
 
-const SAVED_STAMP = /\s*\(saved (\d{4}-\d{2}-\d{2})(?:,\s*ends\s+(.+))?\)$/;
-const ENDS_ONLY_STAMP = /\s*\(ends\s+(.+)\)$/;
 const HEADING_H1 = /^#\s+(.+)$/;
 const HEADING_H2 = /^##\s+(.+)$/;
 const HEADING_SUB = /^#{3,6}\s+(.+)$/;
@@ -49,18 +47,75 @@ export function isIsoDate(text: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
 }
 
+/** Unwraps outer `(...)` only when index 0 closes at the final character, keeping inner parens intact. */
+function stripOuterParens(text: string): string {
+  let current = text.trim();
+  while (current.length >= 2 && current.startsWith("(") && current.endsWith(")")) {
+    let depth = 0;
+    let wrapsWhole = true;
+    for (let i = 0; i < current.length; i += 1) {
+      const ch = current[i];
+      if (ch === "(") depth += 1;
+      else if (ch === ")") depth -= 1;
+      if (depth < 0 || (depth === 0 && i < current.length - 1)) {
+        wrapsWhole = false;
+        break;
+      }
+    }
+    if (!wrapsWhole || depth !== 0) break;
+    current = current.slice(1, -1).trim();
+  }
+  return current;
+}
+
+function findTrailingParenGroup(trimmed: string): { openIndex: number; inner: string } | null {
+  if (!trimmed.endsWith(")")) return null;
+  let depth = 0;
+  for (let i = trimmed.length - 1; i >= 0; i -= 1) {
+    const ch = trimmed[i];
+    if (ch === ")") {
+      depth += 1;
+    } else if (ch === "(") {
+      depth -= 1;
+      if (depth === 0) {
+        return { openIndex: i, inner: trimmed.slice(i + 1, -1) };
+      }
+    }
+  }
+  return null;
+}
+
+function parseSavedStampInner(
+  inner: string,
+): { savedDate: string; endsText: string | null } | null {
+  if (!inner.startsWith("saved ") || inner.length < 16) return null;
+  const candidateDate = inner.slice(6, 16);
+  if (!isIsoDate(candidateDate)) return null;
+  const rest = inner.slice(16);
+  if (rest === "") return { savedDate: candidateDate, endsText: null };
+  if (!rest.startsWith(",")) return null;
+  const afterComma = rest.slice(1).trimStart();
+  if (!afterComma.startsWith("ends") || afterComma.length <= 4 || !/\s/.test(afterComma[4]!)) {
+    return null;
+  }
+  const endsText = afterComma.slice(4).trimStart();
+  return endsText ? { savedDate: candidateDate, endsText } : null;
+}
+
+function parseEndsOnlyInner(inner: string): string | null {
+  if (!inner.startsWith("ends") || inner.length <= 4 || !/\s/.test(inner[4]!)) return null;
+  const endsText = inner.slice(4).trimStart();
+  return endsText || null;
+}
+
 /** Splits an optional `until` specification into an explicit YYYY-MM-DD expiry date or an event condition. */
 export function parseUntil(until?: string | null): {
   expiresAt: string | null;
   endsWhen: string | null;
 } {
   if (!until) return { expiresAt: null, endsWhen: null };
-  const cleaned = until
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^until\s+/i, "")
-    .replace(/[()]/g, "")
-    .trim();
+  const unwrapped = stripOuterParens(normalizeMemoryLine(until));
+  const cleaned = stripOuterParens(unwrapped.replace(/^until\s+/i, "").trim());
   if (!cleaned) return { expiresAt: null, endsWhen: null };
   if (isIsoDate(cleaned)) return { expiresAt: cleaned, endsWhen: null };
   const event = cleaned.replace(/^when\s+/i, "").trim();
@@ -96,23 +151,27 @@ export function parseEntryLine(rawLine: string): ParsedEntryLine | null {
   let expiresAt: string | null = null;
   let endsWhen: string | null = null;
 
-  const savedMatch = SAVED_STAMP.exec(trimmed);
-  if (savedMatch) {
-    const candidateDate = savedMatch[1]!;
-    if (isIsoDate(candidateDate)) savedDate = candidateDate;
-    if (savedMatch[2]) {
-      const parsedEnd = parseUntil(savedMatch[2]);
-      expiresAt = parsedEnd.expiresAt;
-      endsWhen = parsedEnd.endsWhen;
-    }
-    content = trimmed.slice(0, savedMatch.index).trim();
-  } else {
-    const endsMatch = ENDS_ONLY_STAMP.exec(trimmed);
-    if (endsMatch?.[1]) {
-      const parsedEnd = parseUntil(endsMatch[1]);
-      expiresAt = parsedEnd.expiresAt;
-      endsWhen = parsedEnd.endsWhen;
-      content = trimmed.slice(0, endsMatch.index).trim();
+  const group = findTrailingParenGroup(trimmed);
+  if (group) {
+    const savedMatch = parseSavedStampInner(group.inner);
+    if (savedMatch) {
+      savedDate = savedMatch.savedDate;
+      if (savedMatch.endsText) {
+        const parsedEnd = parseUntil(savedMatch.endsText);
+        expiresAt = parsedEnd.expiresAt;
+        endsWhen = parsedEnd.endsWhen;
+      }
+      content = trimmed.slice(0, group.openIndex).trim();
+    } else {
+      const endsText = parseEndsOnlyInner(group.inner);
+      if (endsText) {
+        const parsedEnd = parseUntil(endsText);
+        if (parsedEnd.expiresAt || parsedEnd.endsWhen) {
+          expiresAt = parsedEnd.expiresAt;
+          endsWhen = parsedEnd.endsWhen;
+          content = trimmed.slice(0, group.openIndex).trim();
+        }
+      }
     }
   }
 

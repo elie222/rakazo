@@ -178,29 +178,31 @@ export function memoryRoutes(ctx: RouterContext) {
             message: `${doc.path} cannot be deleted; edit its content instead.`,
           });
         }
-        await deps.memory.remove(
-          {
-            id: doc.id,
-            scope: doc.scope as "bot" | "user",
-            botId: doc.botId ?? undefined,
-            path: doc.path,
-          },
-          {
-            operationId: "mem",
-            traceId: "mem",
-            spaceId: context.actor.spaceId,
-            userId: context.actor.userId,
-            signal: new AbortController().signal,
-          },
-        );
         const memoryEntries = resolveMemoryEntryStore(deps);
         if (memoryEntries) {
-          await memoryEntries.removeDocumentEntries({
+          await memoryEntries.removeDocumentWithEntries({
+            id: doc.id,
             spaceId: context.actor.spaceId,
             scope: doc.scope as "bot" | "user",
             botId: doc.botId,
             documentPath: doc.path,
           });
+        } else {
+          await deps.memory.remove(
+            {
+              id: doc.id,
+              scope: doc.scope as "bot" | "user",
+              botId: doc.botId ?? undefined,
+              path: doc.path,
+            },
+            {
+              operationId: "mem",
+              traceId: "mem",
+              spaceId: context.actor.spaceId,
+              userId: context.actor.userId,
+              signal: new AbortController().signal,
+            },
+          );
         }
         return { ok: true as const };
       }),

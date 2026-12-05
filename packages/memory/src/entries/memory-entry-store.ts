@@ -95,7 +95,7 @@ export class MemoryEntryStore {
     );
   }
 
-  /** Lazily backfills/reconciles any MemoryDocument whose entriesSyncedAt is null or stale. */
+  /** Lazily backfills/reconciles stale documents and purges orphaned entries left by prior document deletes. */
   async ensureSynced(
     scope: MemoryEntryScope,
     botId: string | null,
@@ -103,7 +103,7 @@ export class MemoryEntryStore {
     tx?: TransactionClient,
   ): Promise<void> {
     const resolvedBotId = scope === "bot" ? botId : null;
-    const findDirtyDocs = async (db: DbClient) => {
+    const inspectScope = async (db: DbClient) => {
       const docs = await db.memoryDocument.findMany({
         where: {
           spaceId: context.spaceId,
@@ -112,33 +112,84 @@ export class MemoryEntryStore {
         },
         orderBy: [{ path: "asc" }],
       });
-      return docs
+      const dirty = docs
         .filter((doc) => doc.entriesSyncedAt === null || doc.entriesSyncedAt < doc.updatedAt)
         .sort((left, right) => {
           if (left.path === MEMORY_ARCHIVE_PATH && right.path !== MEMORY_ARCHIVE_PATH) return 1;
           if (right.path === MEMORY_ARCHIVE_PATH && left.path !== MEMORY_ARCHIVE_PATH) return -1;
           return left.path < right.path ? -1 : left.path > right.path ? 1 : 0;
         });
+      const validPaths = new Set<string>([
+        MEMORY_INDEX_PATH,
+        MEMORY_LOG_PATH,
+        MEMORY_ARCHIVE_PATH,
+        ...docs.map((doc) => doc.path),
+      ]);
+      const entryRefs = await db.memoryEntry.findMany({
+        where: {
+          spaceId: context.spaceId,
+          scope,
+          botId: resolvedBotId,
+        },
+        select: { id: true, documentPath: true, tier: true, userId: true },
+      });
+      const orphans = entryRefs.filter((row) => !validPaths.has(row.documentPath));
+      return { docs, dirty, orphans };
     };
 
-    if (tx) {
-      const dirty = await findDirtyDocs(tx);
-      for (const doc of dirty) {
-        await syncDocumentInClient(tx, doc, null);
+    const applySyncInTx = async (innerTx: TransactionClient) => {
+      const { docs, dirty, orphans } = await inspectScope(innerTx);
+      if (orphans.length > 0) {
+        await deleteEntriesWithAncestors(
+          innerTx,
+          orphans.map((row) => row.id),
+        );
+        const archiveDirty = dirty.some((doc) => doc.path === MEMORY_ARCHIVE_PATH);
+        if (
+          !archiveDirty &&
+          (orphans.some((row) => row.tier === "cold" || row.tier === "archived") ||
+            docs.some((doc) => doc.path === MEMORY_ARCHIVE_PATH))
+        ) {
+          const remainingRows = await innerTx.memoryEntry.findMany({
+            where: {
+              spaceId: context.spaceId,
+              scope,
+              botId: resolvedBotId,
+              supersededById: null,
+            },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          });
+          const remainingEntries = remainingRows.map(toEntryRecord);
+          const ownerUserId = orphans[0]?.userId ?? docs[0]?.userId ?? remainingEntries[0]?.userId;
+          if (ownerUserId) {
+            await projectDocumentsInTx(innerTx, {
+              spaceId: context.spaceId,
+              userId: ownerUserId,
+              scope,
+              botId: resolvedBotId,
+              paths: new Set([MEMORY_ARCHIVE_PATH]),
+              entries: remainingEntries,
+              existingDocs: docs,
+              writeTime: new Date(),
+            });
+          }
+        }
       }
-      return;
-    }
-
-    const dirtyOutside = await findDirtyDocs(this.prisma);
-    if (dirtyOutside.length === 0) return;
-
-    await loadSpaceContentKeys(this.prisma, context.spaceId);
-    await this.runWithSerializableRetry(async (innerTx) => {
-      const dirty = await findDirtyDocs(innerTx);
       for (const doc of dirty) {
         await syncDocumentInClient(innerTx, doc, null);
       }
-    });
+    };
+
+    if (tx) {
+      await applySyncInTx(tx);
+      return;
+    }
+
+    const initial = await inspectScope(this.prisma);
+    if (initial.dirty.length === 0 && initial.orphans.length === 0) return;
+
+    await loadSpaceContentKeys(this.prisma, context.spaceId);
+    await this.runWithSerializableRetry(applySyncInTx);
   }
 
   /**
@@ -422,85 +473,143 @@ export class MemoryEntryStore {
     });
   }
 
+  private async removeDocumentEntriesInTx(
+    tx: TransactionClient,
+    options: {
+      spaceId: string;
+      scope: MemoryEntryScope;
+      botId: string | null;
+      documentPath: string;
+    },
+  ): Promise<{ count: number }> {
+    const botId = options.scope === "bot" ? options.botId : null;
+    const where =
+      options.documentPath === MEMORY_ARCHIVE_PATH
+        ? {
+            spaceId: options.spaceId,
+            scope: options.scope,
+            botId,
+            tier: { in: ["cold", "archived"] },
+          }
+        : options.documentPath === MEMORY_LOG_PATH && options.scope === "bot"
+          ? {
+              spaceId: options.spaceId,
+              scope: "bot" as const,
+              botId,
+              OR: [{ documentPath: MEMORY_LOG_PATH }, { kind: "log" }],
+            }
+          : {
+              spaceId: options.spaceId,
+              scope: options.scope,
+              botId,
+              documentPath: options.documentPath,
+            };
+
+    const targets = await tx.memoryEntry.findMany({
+      where,
+      select: { id: true, tier: true, userId: true },
+    });
+    if (targets.length === 0) return { count: 0 };
+
+    await deleteEntriesWithAncestors(
+      tx,
+      targets.map((row) => row.id),
+    );
+
+    if (options.documentPath !== MEMORY_ARCHIVE_PATH) {
+      const existingDocs = await this.loadScopeDocs(tx, options.spaceId, options.scope, botId);
+      const hadColdOrArchived = targets.some(
+        (row) => row.tier === "cold" || row.tier === "archived",
+      );
+      const hasArchiveDoc = existingDocs.some((doc) => doc.path === MEMORY_ARCHIVE_PATH);
+      if (hadColdOrArchived || hasArchiveDoc) {
+        const remainingRows = await tx.memoryEntry.findMany({
+          where: {
+            spaceId: options.spaceId,
+            scope: options.scope,
+            botId,
+            supersededById: null,
+          },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        });
+        const remainingEntries = remainingRows.map(toEntryRecord);
+        const ownerUserId =
+          targets[0]?.userId ?? existingDocs[0]?.userId ?? remainingEntries[0]?.userId;
+        if (ownerUserId) {
+          await projectDocumentsInTx(tx, {
+            spaceId: options.spaceId,
+            userId: ownerUserId,
+            scope: options.scope,
+            botId,
+            paths: new Set([MEMORY_ARCHIVE_PATH]),
+            entries: remainingEntries,
+            existingDocs,
+            writeTime: new Date(),
+          });
+        }
+      }
+    }
+
+    return { count: targets.length };
+  }
+
   /** Removes MemoryEntry rows belonging to a deleted MemoryDocument (`memory/remove` cleanup). */
   async removeDocumentEntries(options: {
     spaceId: string;
     scope: MemoryEntryScope;
     botId?: string | null;
     documentPath: string;
+    tx?: TransactionClient;
   }): Promise<{ count: number }> {
+    const botId = options.scope === "bot" ? (options.botId ?? null) : null;
+    if (options.tx) {
+      return this.removeDocumentEntriesInTx(options.tx, {
+        spaceId: options.spaceId,
+        scope: options.scope,
+        botId,
+        documentPath: options.documentPath,
+      });
+    }
+    await loadSpaceContentKeys(this.prisma, options.spaceId);
+    return this.runWithSerializableRetry((tx) =>
+      this.removeDocumentEntriesInTx(tx, {
+        spaceId: options.spaceId,
+        scope: options.scope,
+        botId,
+        documentPath: options.documentPath,
+      }),
+    );
+  }
+
+  /** Atomically deletes a MemoryDocument and its MemoryEntry rows in one serializable transaction. */
+  async removeDocumentWithEntries(options: {
+    id?: string;
+    spaceId: string;
+    scope: MemoryEntryScope;
+    botId?: string | null;
+    documentPath: string;
+  }): Promise<{ removed: boolean; count: number }> {
     const botId = options.scope === "bot" ? (options.botId ?? null) : null;
     await loadSpaceContentKeys(this.prisma, options.spaceId);
 
     return this.runWithSerializableRetry(async (tx) => {
-      const where =
-        options.documentPath === MEMORY_ARCHIVE_PATH
-          ? {
-              spaceId: options.spaceId,
-              scope: options.scope,
-              botId,
-              tier: { in: ["cold", "archived"] },
-            }
-          : options.documentPath === MEMORY_LOG_PATH && options.scope === "bot"
-            ? {
-                spaceId: options.spaceId,
-                scope: "bot" as const,
-                botId,
-                OR: [{ documentPath: MEMORY_LOG_PATH }, { kind: "log" }],
-              }
-            : {
-                spaceId: options.spaceId,
-                scope: options.scope,
-                botId,
-                documentPath: options.documentPath,
-              };
-
-      const targets = await tx.memoryEntry.findMany({
-        where,
-        select: { id: true, tier: true, userId: true },
+      const { count: removedDocs } = await tx.memoryDocument.deleteMany({
+        where: {
+          ...(options.id ? { id: options.id } : {}),
+          spaceId: options.spaceId,
+          scope: options.scope,
+          botId,
+          path: options.documentPath,
+        },
       });
-      if (targets.length === 0) return { count: 0 };
-
-      await deleteEntriesWithAncestors(
-        tx,
-        targets.map((row) => row.id),
-      );
-
-      if (options.documentPath !== MEMORY_ARCHIVE_PATH) {
-        const existingDocs = await this.loadScopeDocs(tx, options.spaceId, options.scope, botId);
-        const hadColdOrArchived = targets.some(
-          (row) => row.tier === "cold" || row.tier === "archived",
-        );
-        const hasArchiveDoc = existingDocs.some((doc) => doc.path === MEMORY_ARCHIVE_PATH);
-        if (hadColdOrArchived || hasArchiveDoc) {
-          const remainingRows = await tx.memoryEntry.findMany({
-            where: {
-              spaceId: options.spaceId,
-              scope: options.scope,
-              botId,
-              supersededById: null,
-            },
-            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          });
-          const remainingEntries = remainingRows.map(toEntryRecord);
-          const ownerUserId =
-            targets[0]?.userId ?? existingDocs[0]?.userId ?? remainingEntries[0]?.userId;
-          if (ownerUserId) {
-            await projectDocumentsInTx(tx, {
-              spaceId: options.spaceId,
-              userId: ownerUserId,
-              scope: options.scope,
-              botId,
-              paths: new Set([MEMORY_ARCHIVE_PATH]),
-              entries: remainingEntries,
-              existingDocs,
-              writeTime: new Date(),
-            });
-          }
-        }
-      }
-
-      return { count: targets.length };
+      if (removedDocs === 0) return { removed: false, count: 0 };
+      const { count } = await this.removeDocumentEntriesInTx(tx, {
+        spaceId: options.spaceId,
+        scope: options.scope,
+        botId,
+        documentPath: options.documentPath,
+      });
+      return { removed: true, count };
     });
   }
 }

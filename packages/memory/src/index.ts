@@ -14,6 +14,7 @@ import type {
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { Prisma, withTransactionRetry } from "@rakazo/db";
+import { MemoryEntryStore } from "./entries/memory-entry-store.js";
 
 export * from "./entries/index.js";
 
@@ -125,6 +126,23 @@ export class MarkdownMemoryStore implements MemoryStore {
     request: MemoryRemoveRequest,
     context: AdapterContext,
   ): Promise<{ removed: boolean }> {
+    const candidate = this.prisma as {
+      $transaction?: unknown;
+      memoryEntry?: { findMany?: unknown };
+    };
+    if (
+      typeof candidate.$transaction === "function" &&
+      typeof candidate.memoryEntry?.findMany === "function"
+    ) {
+      const { removed } = await new MemoryEntryStore(this.prisma).removeDocumentWithEntries({
+        id: request.id,
+        spaceId: context.spaceId,
+        scope: request.scope,
+        botId: request.botId ?? null,
+        documentPath: request.path,
+      });
+      return { removed };
+    }
     // Revisions cascade with the document row.
     const { count } = await this.prisma.memoryDocument.deleteMany({
       where: {

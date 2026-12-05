@@ -149,6 +149,7 @@ export function selectL1OverflowDemotions(
   } = {},
 ): L1OverflowResult {
   const documentPath = options.documentPath ?? MEMORY_INDEX_PATH;
+  // Keep hot L1 bounded at the default 4 KiB cap; overflow spills to ARCHIVE.md for search_memory.
   const maxBytes = options.maxBytes ?? botMemoryMaxBytes();
   const effectiveCap = Math.max(maxBytes, options.prevBytes ?? 0);
 

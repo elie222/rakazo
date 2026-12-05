@@ -31,9 +31,12 @@ const EN_STOPWORDS = new Set([
 
 const CJK_RUN_PATTERN =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/gu;
-const IDENTIFIER_PATTERN =
-  /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|(?=[a-z0-9-_./]*\d)[a-z0-9]+(?:[-_./][a-z0-9]+)+/gi;
+const ASCII_CANDIDATE_PATTERN = /[a-z0-9._%+/@-]+/gi;
 const WORD_TOKEN_PATTERN = /[\p{L}\p{N}]+/gu;
+const WORD_CHAR_PATTERN = /^[\p{L}\p{N}]$/u;
+const EMAIL_LOCAL_PATTERN = /^[a-z0-9._%+-]+$/i;
+const EMAIL_DOMAIN_LABEL_PATTERN = /^[a-z0-9-]+$/i;
+const EMAIL_TLD_PATTERN = /^[a-z]{2,}$/i;
 
 interface QueryFeatures {
   rawLower: string;
@@ -44,13 +47,127 @@ interface QueryFeatures {
   cjkUnigrams: string[];
 }
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function hasWholeWord(text: string, word: string): boolean {
+  if (!word) return false;
+  let idx = text.indexOf(word);
+  while (idx !== -1) {
+    const before = idx > 0 ? text[idx - 1]! : "";
+    const after = idx + word.length < text.length ? text[idx + word.length]! : "";
+    if (
+      (!before || !WORD_CHAR_PATTERN.test(before)) &&
+      (!after || !WORD_CHAR_PATTERN.test(after))
+    ) {
+      return true;
+    }
+    idx = text.indexOf(word, idx + 1);
+  }
+  return false;
+}
+
+function isAsciiAlnum(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) || // 0-9
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) // a-z
+  );
+}
+
+function isAsciiDigit(code: number): boolean {
+  return code >= 48 && code <= 57;
+}
+
+function isCodeSeparator(code: number): boolean {
+  return code === 45 || code === 95 || code === 46 || code === 47; // - _ . /
+}
+
+function isEmailToken(token: string): boolean {
+  const at = token.indexOf("@");
+  if (at <= 0 || at !== token.lastIndexOf("@")) return false;
+  const local = token.slice(0, at);
+  const domain = token.slice(at + 1);
+  if (!EMAIL_LOCAL_PATTERN.test(local) || !domain.includes(".")) return false;
+  const labels = domain.split(".");
+  if (labels.some((label) => !EMAIL_DOMAIN_LABEL_PATTERN.test(label))) return false;
+  return EMAIL_TLD_PATTERN.test(labels[labels.length - 1] ?? "");
+}
+
+function extractIdentifiers(query: string): { identifiers: string[]; stripped: string } {
+  const spans: Array<{ start: number; end: number; value: string }> = [];
+
+  for (const match of query.matchAll(ASCII_CANDIDATE_PATTERN)) {
+    const raw = match[0];
+    const base = match.index ?? 0;
+
+    if (raw.includes("@")) {
+      let end = raw.length;
+      while (end > 0 && !isAsciiAlnum(raw.charCodeAt(end - 1))) {
+        end -= 1;
+      }
+      const candidate = raw.slice(0, end);
+      if (isEmailToken(candidate)) {
+        spans.push({ start: base, end: base + end, value: candidate });
+        continue;
+      }
+    }
+
+    let i = 0;
+    while (i < raw.length) {
+      if (!isAsciiAlnum(raw.charCodeAt(i))) {
+        i += 1;
+        continue;
+      }
+      const segStart = i;
+      let hasDigit = false;
+      let hasSep = false;
+      while (i < raw.length && isAsciiAlnum(raw.charCodeAt(i))) {
+        if (isAsciiDigit(raw.charCodeAt(i))) hasDigit = true;
+        i += 1;
+      }
+      let segEnd = i;
+      while (i < raw.length && isCodeSeparator(raw.charCodeAt(i))) {
+        const next = i + 1;
+        if (next >= raw.length || !isAsciiAlnum(raw.charCodeAt(next))) {
+          break;
+        }
+        hasSep = true;
+        i = next;
+        while (i < raw.length && isAsciiAlnum(raw.charCodeAt(i))) {
+          if (isAsciiDigit(raw.charCodeAt(i))) hasDigit = true;
+          i += 1;
+        }
+        segEnd = i;
+      }
+      if (hasSep && hasDigit) {
+        spans.push({
+          start: base + segStart,
+          end: base + segEnd,
+          value: raw.slice(segStart, segEnd),
+        });
+      }
+    }
+  }
+
+  if (spans.length === 0) {
+    return { identifiers: [], stripped: query };
+  }
+
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const span of spans) {
+    parts.push(query.slice(cursor, span.start), " ");
+    cursor = span.end;
+  }
+  parts.push(query.slice(cursor));
+
+  return {
+    identifiers: [...new Set(spans.map((span) => span.value))],
+    stripped: parts.join(""),
+  };
 }
 
 function extractQueryFeatures(query: string): QueryFeatures {
   const rawLower = query.trim().toLowerCase();
-  const identifiers = [...new Set((query.match(IDENTIFIER_PATTERN) ?? []).map((id) => id.trim()))];
+  const { identifiers, stripped } = extractIdentifiers(query);
 
   const cjkPhrases: string[] = [];
   const cjkBigrams = new Set<string>();
@@ -67,7 +184,7 @@ function extractQueryFeatures(query: string): QueryFeatures {
     }
   }
 
-  const strippedForLatin = query.replace(CJK_RUN_PATTERN, " ").replace(IDENTIFIER_PATTERN, " ");
+  const strippedForLatin = stripped.replace(CJK_RUN_PATTERN, " ");
   const rawWords = [...(strippedForLatin.match(WORD_TOKEN_PATTERN) ?? [])].map((token) =>
     token.toLowerCase(),
   );
@@ -109,8 +226,7 @@ function scoreEntryAgainstFeatures(entry: MemoryEntryRecord, features: QueryFeat
   }
 
   for (const token of features.latinTokens) {
-    const boundary = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(token)}(?![\\p{L}\\p{N}])`, "u");
-    if (boundary.test(contentLower)) {
+    if (hasWholeWord(contentLower, token)) {
       score += /\d/.test(token) ? 5 : 3;
     } else if (contentLower.includes(token)) {
       score += 1.5;

@@ -1,4 +1,5 @@
 import { MEMORY_ARCHIVE_PATH, MEMORY_INDEX_PATH, MEMORY_LOG_PATH } from "@rakazo/contracts";
+import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { describe, expect, it } from "vitest";
 import {
   extractLeadingHeading,
@@ -64,6 +65,71 @@ describe("parseEntryLine & normalizedEntryKey", () => {
     const endA = parseEntryLine("Hold sends. (saved 2026-03-01, ends 2026-03-12)")!;
     const endB = parseEntryLine("Hold sends. (saved 2026-03-09, ends 2026-03-30)")!;
     expect(normalizedEntryKey(endA)).not.toBe(normalizedEntryKey(endB));
+  });
+
+  it("keeps invalid saved calendar dates intact in content and round-trips", () => {
+    const parsed = parseEntryLine("Meeting note (saved 2026-02-30)")!;
+    expect(parsed).toEqual({
+      content: "Meeting note (saved 2026-02-30)",
+      savedDate: null,
+      expiresAt: null,
+      endsWhen: null,
+    });
+    expect(formatEntryLine(parsed)).toBe("Meeting note (saved 2026-02-30)");
+  });
+
+  it("preserves internal parentheses in parseUntil and entry round-trips", () => {
+    expect(parseUntil("when customer (VIP) signs")).toEqual({
+      expiresAt: null,
+      endsWhen: "customer (VIP) signs",
+    });
+    expect(parseUntil("(when customer (VIP) signs)")).toEqual({
+      expiresAt: null,
+      endsWhen: "customer (VIP) signs",
+    });
+    expect(parseUntil("(a) and (b)")).toEqual({
+      expiresAt: null,
+      endsWhen: "(a) and (b)",
+    });
+
+    const savedAndEnds = parseEntryLine(
+      "Hold sends. (saved 2026-06-01, ends when customer (VIP) signs)",
+    )!;
+    expect(savedAndEnds).toEqual({
+      content: "Hold sends.",
+      savedDate: "2026-06-01",
+      expiresAt: null,
+      endsWhen: "customer (VIP) signs",
+    });
+    expect(formatEntryLine(savedAndEnds)).toBe(
+      "Hold sends. (saved 2026-06-01, ends when customer (VIP) signs)",
+    );
+
+    const endsOnly = parseEntryLine("Hold sends. (ends when customer (VIP) signs)")!;
+    expect(endsOnly).toEqual({
+      content: "Hold sends.",
+      savedDate: null,
+      expiresAt: null,
+      endsWhen: "customer (VIP) signs",
+    });
+    expect(formatEntryLine(endsOnly)).toBe("Hold sends. (ends when customer (VIP) signs)");
+  });
+
+  it("parses degenerate tab inputs in linear time", () => {
+    expectLinearTime(() => {
+      expect(parseEntryLine(`${"\t".repeat(50_000)}x`)).toEqual({
+        content: "x",
+        savedDate: null,
+        expiresAt: null,
+        endsWhen: null,
+      });
+      expect(parseEntryLine(`(ends${"\t".repeat(50_000)})`)).toEqual({
+        content: `(ends${"\t".repeat(50_000)})`,
+        savedDate: null,
+        expiresAt: null,
+        endsWhen: null,
+      });
+    });
   });
 });
 
