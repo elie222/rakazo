@@ -764,4 +764,13 @@ describe(DELETE_TEAM_CHAT_MESSAGE, () => {
       );
     },
   );
+
+  it("refuses a requester in a batched turn a post written for someone else", async () => {
+    // The batch woke the run on another member's message; its sender cannot act for the batch.
+    Object.assign(externalMessages[0]!, { senderId: "U2", batchContext: "U1 and U2 asked" });
+    expect(
+      await call(DELETE_TEAM_CHAT_MESSAGE, { message_id: "out-u2" }, { owner: false }),
+    ).toEqual({ error: NOT_YOURS });
+    expect(deleted).toEqual([]);
+  });
 });

@@ -59,7 +59,12 @@ type Conversation = {
   thread: { id: string } | null;
 };
 type ReceivedMessage = { id: string; providerEventId: string; replyThreadId: string | null };
-type WakingMessage = ReceivedMessage & { kind: string; senderId: string; senderIsBot: boolean };
+type WakingMessage = ReceivedMessage & {
+  kind: string;
+  senderId: string;
+  senderIsBot: boolean;
+  batchContext: string | null;
+};
 
 export type TeamChatScope = {
   conversation: Conversation;
@@ -94,6 +99,7 @@ export async function loadTeamChatScope(
       kind: true,
       senderId: true,
       senderIsBot: true,
+      batchContext: true,
     },
   });
   return { conversation, waking, capabilities: platform.capabilities, outbound: platform.outbound };
@@ -626,7 +632,9 @@ async function deleteMessage(ctx: RunContext, call: ToolCall) {
   const { prisma } = ctx.deps;
   // The owner may delete any of the bot's posts; anyone else only one written for them.
   const owner = await deletesAnyPost(ctx);
-  if (!owner && !addressedToBot(waking)) return call.finish({ error: NOT_YOURS });
+  // A turn that answers a batch speaks for no one person, whichever message woke it.
+  if (!owner && (!addressedToBot(waking) || waking.batchContext))
+    return call.finish({ error: NOT_YOURS });
   const mine = async (rows: SentMessage[]) => {
     if (owner) return rows;
     const senders = await writtenFor(prisma, conversation, rows);
