@@ -177,10 +177,16 @@ shape KeptFile
   path: string
 
 // A bot-to-bot exchange, read only: who said each message and what.
+shape PeerAttachment
+  id: string
+  kind: string
+  name: string
+
 shape PeerLine
   id: string
   mine: bool
   text: string
+  attachments: PeerAttachment[]
 
 shape PeerChat
   error: string

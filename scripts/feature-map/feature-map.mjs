@@ -393,7 +393,7 @@ export const areas = [
         mobile: ["peer-chat", "(settings)/team-conversation"],
         exact: ["src/thread/thread.contract"],
         status: "partial",
-        gap: "An exchange opens read only from its chip in the chat; settings do not list a bot's conversations, and its files and pages show by name only.",
+        gap: "Settings do not list a bot’s peer conversations. Charts and products in an exchange still need rich previews.",
       },
     ],
   },
