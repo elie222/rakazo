@@ -71,6 +71,10 @@ component BotAppearance
   derive photoProblem = match prepared { case some(outcome) => outcome.error, case none => "" }
   derive canSave = open and dirty and current(options) and not busy and photoProblem == ""
   derive pickerId = `bot-avatar-picker-${botId}`
+  derive editorId = `bot-avatar-editor-${botId}`
+  derive desktop = page.platform == "web" or page.platform == "macos"
+  task focusWhenOpened when open and desktop key=scope
+    after(1, focusEditor)
   derive problem = match saved { case some(outcome) => outcome.error, case none => "" }
   action openEditor
     if current(options) and not busy
@@ -100,11 +104,27 @@ component BotAppearance
   action choosePhoto
     if open and not busy and page.canOpenFiles
       showPicker(pickerId)
-  action pickedPhoto(files: Picked[])
+  action focusEditor
+    focus(editorId)
+  action preparePhoto(path: string)
     if open and not busy
-      match first(files)
-        case some(file)
-          send prepared = prepareBotPhoto(file.path)
+      send prepared = prepareBotPhoto(path)
+  action pickedPhoto(files: Picked[])
+    match first(files)
+      case some(file)
+        preparePhoto(file.path)
+      case none
+  action dropPhoto(event: DragEvent)
+    match first(event.files)
+      case some(path)
+        preparePhoto(path)
+      case none
+  action pastePhoto(event: ClipboardEvent)
+    if open and not busy
+      match first(event.files)
+        case some(path)
+          preventDefault()
+          preparePhoto(path)
         case none
   action afterPhoto
     if open
@@ -147,7 +167,8 @@ component BotAppearance
             Avatar(avatar=BotAvatar(savedAvatar, photo=savedPhoto), initial="", size=28)
             NextIcon(size=14, ink="muted-foreground")
       if open
-        column padding="0 16px 12px" gap=8
+        column id=editorId tabindex=-1 role="group" aria-label="Avatar photo" padding="0 16px 12px" gap=8
+          drop=dropPhoto paste=pastePhoto testId="bot-photo-editor"
           row gap=8 flex-wrap="wrap"
             if page.canOpenFiles
               input type="file" id=pickerId accept="image/*" display="none" change=pickedPhoto testId="bot-photo-picker"
@@ -155,6 +176,8 @@ component BotAppearance
                 press=choosePhoto, testId="bot-photo-choose")
             if not vector or (options.hasPhoto and photoProblem != "")
               SettingsButton(label="Remove photo", kind="secondary", enabled=(not busy), press=removePhoto, testId="bot-photo-remove")
+          if desktop
+            text "Paste or drop a photo" font="-exact-footnote" color="muted-foreground"
           if photoProblem != "" and not busy
             SettingsError(message=photoProblem, testId="bot-photo-error")
           if vector

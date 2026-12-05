@@ -134,6 +134,24 @@ test "the avatar editor retains a saved color outside the palette"
   expect tree has "bot-appearance-color-custom"
   expect disabled "bot-appearance-save"
 
+test "a dropped photo previews in the bot editor before it is saved"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  tap "bot-appearance-open"
+  tap "bot-photo-editor" drop file "../assets/logo.png"
+  clock data
+  expect tree has "bot-avatar-photo"
+  expect enabled "bot-appearance-save"
+  tap "bot-appearance-cancel"
+  clock data
+  expect tree missing "bot-avatar-photo"
+
 test "a profile keeps its existing avatar photo"
   answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","color":"/api/v1/bot-avatars/s1/b1/0123456789abcdef0123456789abcdef"}}
   type "server" "rakazo.test"
