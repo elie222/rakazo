@@ -1,7 +1,10 @@
 import type { BillingStatus } from "@rakazo/contracts";
 import {
   ByokIntervalSchema,
+  ByokPlanQuoteSchema,
   ByokTierSchema,
+  byokTierChangeOffered,
+  byokYearlySwitchSavings,
   HeldCreditAmountSchema,
   MODEL_CREDIT_AMOUNTS,
   ModelCreditAmountSchema,
@@ -12,6 +15,7 @@ import {
   ownKeySubscriptionCents,
   subscribedTier,
   subscriptionLive,
+  tierPriceCents,
 } from "@rakazo/core/subscription";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
@@ -56,6 +60,55 @@ function ownKeyOffers(status: BillingStatus) {
       computerHours: "",
     },
   ];
+}
+
+function ownKeyChanges(status: BillingStatus): Result<"billingOverview">["ownKeyChanges"] {
+  const current = status.byokPriceCents;
+  if (!status.canChangeByokPlan || !current) return [];
+  const interval = status.byokInterval ?? "month";
+  const quote = {
+    tier: status.byokTier ?? "standard",
+    interval,
+    state: status.state,
+    amountCents: current,
+  };
+  const trial = status.state === "trialing";
+  const changes: Result<"billingOverview">["ownKeyChanges"] = [];
+  if (byokTierChangeOffered(status)) {
+    for (const tier of status.byokTiers ?? []) {
+      const amount = tierPriceCents(tier, interval);
+      if (tier.tier === quote.tier || !amount) continue;
+      const price = `${currency(amount / 100)} / ${interval}`;
+      const plan = `Your plan becomes ${price}.`;
+      let terms = plan;
+      if (trial) terms = `Your plan becomes ${price} when your trial ends.`;
+      else if (amount > current)
+        terms = `${plan} Your card is charged the prorated difference today.`;
+      else if (amount < current)
+        terms = `${plan} The unused difference is credited to your next invoice.`;
+      changes.push({
+        key: tier.tier,
+        label: `${tier.name} · ${price}`,
+        callout: `Switch to ${tier.name}?`,
+        terms,
+        quote: { ...quote, nextAmountCents: amount },
+      });
+    }
+  }
+  const yearly = status.byokAnnualPriceCents;
+  if (yearly && byokYearlySwitchSavings(status) !== null) {
+    const price = currency(yearly / 100);
+    changes.push({
+      key: "yearly",
+      label: `Yearly · ${price} / year`,
+      callout: "Switch to yearly?",
+      terms: trial
+        ? `Your plan becomes ${price} / year when your trial ends.`
+        : `Your card is charged ${price} today, less the unused part of this month.`,
+      quote: { ...quote, nextAmountCents: yearly },
+    });
+  }
+  return changes;
 }
 
 function editableMonthlyCredits(status: BillingStatus): number {
@@ -114,6 +167,7 @@ function formatSummary(spaceId: string, status: BillingStatus): Result<"billingO
     canChoosePlan: status.canManage,
     planAction: paymentOverdue(status) ? "manage" : "subscribe",
     ownKeyOffers: ownKeyOffers(status),
+    ownKeyChanges: ownKeyChanges(status),
     monthlyCredits,
     monthlyCreditLabel: monthlyCredits > 0 ? currency(monthlyCredits / 100) : "",
     creditAmounts: MODEL_CREDIT_AMOUNTS.map((cents) => ({
@@ -147,6 +201,7 @@ export const billingSources: Pick<
   | "startOwnKeyPlan"
   | "refreshBilling"
   | "changeMonthlyCredits"
+  | "changeOwnKeyPlan"
 > = {
   billingOverview: async ([spaceId], store) =>
     spaceId
@@ -191,6 +246,16 @@ export const billingSources: Pick<
         },
         { space: spaceId },
       );
+    });
+    return { ...result, spaceId };
+  },
+  changeOwnKeyPlan: async ([spaceId, key, shownQuote], store) => {
+    const result = await reply(async () => {
+      const quote = ByokPlanQuoteSchema.parse(shownQuote);
+      const options = { space: spaceId };
+      if (key === "yearly") await rpc(store, "billing/switchToYearly", { quote }, options);
+      else
+        await rpc(store, "billing/changeTier", { tier: ByokTierSchema.parse(key), quote }, options);
     });
     return { ...result, spaceId };
   },

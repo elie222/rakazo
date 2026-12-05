@@ -106,6 +106,14 @@ export const INVITED_TRIAL_WEEKS = 2;
 export const TRIAL_DAYS = 7;
 export const ByokIntervalSchema = z.enum(["month", "year"]);
 export type ByokInterval = z.infer<typeof ByokIntervalSchema>;
+export const ByokPlanQuoteSchema = z.object({
+  tier: ByokTierSchema,
+  interval: ByokIntervalSchema,
+  state: z.enum(["active", "trialing"]),
+  amountCents: z.number().int().positive(),
+  nextAmountCents: z.number().int().positive(),
+});
+export type ByokPlanQuote = z.infer<typeof ByokPlanQuoteSchema>;
 export const DEFAULT_MONTHLY_CREDIT_AMOUNT = 3000;
 export const ModelCreditAmountSchema = z.union(
   MODEL_CREDIT_AMOUNTS.map((amount) => z.literal(amount)),
@@ -159,6 +167,8 @@ export const BillingStatusSchema = z.object({
   byokAnnualPriceCents: z.number().int().positive().nullable().optional(),
   /** The own-key plan's tier: the subscribed one, else Standard. Absent from older servers. */
   byokTier: ByokTierSchema.optional(),
+  /** The server checks the plan terms the owner confirms before charging for a change. */
+  canChangeByokPlan: z.literal(true).optional(),
   /** The tiers on offer, in order; absent when the own-key plan is free. */
   byokTiers: z
     .array(

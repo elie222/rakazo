@@ -164,6 +164,22 @@ dbTests("own-key plan", () => {
     await expect(service.checkout(actor)).rejects.toMatchObject({ code: "CONFLICT" });
   });
 
+  it("refuses an own-key change when the confirmed amount no longer matches", async () => {
+    await expect(
+      service.changeTier(actor, "pro", {
+        tier: "standard",
+        interval: "month",
+        state: "active",
+        amountCents: 1,
+        nextAmountCents: BYOK_TIERS.pro.monthlyPriceCents!,
+      }),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "Your plan changed. Review it and try again.",
+    });
+    await expect(service.status(actor)).resolves.toMatchObject({ byokTier: "standard" });
+  });
+
   it("keeps showing the price the plan was bought at after the price changes", async () => {
     const customer = (await billingAccountForOrganization(prisma, organizationId))!.customerId;
     const plan = provider.subscriptions.find((subscription) => subscription.byokPlan)!;

@@ -99,3 +99,24 @@ test "A monthly amount change waits for the owner to review a changed plan"
   clock settle
   expect tree missing "billing-monthly-save"
   expect text "billing-error" == "Your monthly credits changed. Check the current amount and try again."
+
+test "Switching to yearly shows the rate and waits for confirmation"
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"byok","state":"active","access":true,"canManage":true,"hasCustomer":true,"canChangeByokPlan":true,"byokTier":"standard","byokPriceCents":1200,"byokAnnualPriceCents":12000,"byokInterval":"month","price":null}}
+  answer fetch "https://rakazo.test/rpc/billing/switchToYearly" with 200 {"json":{"access":true,"state":"active"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/billing"
+  clock data
+  clock settle
+  tap "billing-change-plan"
+  tap "billing-plan-yearly"
+  clock settle
+  expect text "billing-plan-change-terms" == "Your card is charged $120.00 today, less the unused part of this month."
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"byok","state":"active","access":true,"canManage":true,"hasCustomer":true,"canChangeByokPlan":true,"byokTier":"standard","byokPriceCents":12000,"byokInterval":"year","price":null}}
+  tap "billing-confirm-plan-change"
+  clock data
+  clock settle
+  expect text "billing-price" == "$120.00 / year"
