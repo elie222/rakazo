@@ -57,9 +57,16 @@ function ownKeyOffers(status: BillingStatus) {
   ];
 }
 
+function editableMonthlyCredits(status: BillingStatus): number {
+  return status.canManage && status.creditPurchasesEnabled && subscriptionLive(status.state)
+    ? (status.monthlyAmountCents ?? 0)
+    : 0;
+}
+
 function formatSummary(spaceId: string, status: BillingStatus): Result<"billingOverview"> {
   const date = billingDate(status);
   const ownKeyCents = ownKeySubscriptionCents(status);
+  const monthlyCredits = editableMonthlyCredits(status);
   const price =
     ownKeyCents === null
       ? status.price
@@ -104,6 +111,8 @@ function formatSummary(spaceId: string, status: BillingStatus): Result<"billingO
     canChoosePlan: status.canManage,
     planAction: paymentOverdue(status) ? "manage" : "subscribe",
     ownKeyOffers: ownKeyOffers(status),
+    monthlyCredits,
+    monthlyCreditLabel: monthlyCredits > 0 ? currency(monthlyCredits / 100) : "",
     creditAmounts: MODEL_CREDIT_AMOUNTS.map((cents) => ({
       key: String(cents),
       label: currency(cents / 100),
@@ -130,7 +139,11 @@ const emptyBilling = {
 
 export const billingSources: Pick<
   Sources,
-  "billingOverview" | "startBillingBrowser" | "startOwnKeyPlan" | "refreshBilling"
+  | "billingOverview"
+  | "startBillingBrowser"
+  | "startOwnKeyPlan"
+  | "refreshBilling"
+  | "changeMonthlyCredits"
 > = {
   billingOverview: async ([spaceId], store) =>
     spaceId
@@ -164,6 +177,21 @@ export const billingSources: Pick<
       url = result.url ?? "";
     });
     return { error, url, spaceId };
+  },
+  changeMonthlyCredits: async ([spaceId, shownAmount, nextAmount], store) => {
+    const result = await reply(async () => {
+      const amountCents = ModelCreditAmountSchema.parse(nextAmount);
+      const options = { space: spaceId, base: serverBase(store), token: store.get(KEPT.token) };
+      const status = await rpc(store, "billing/status", undefined, options);
+      if (options.base !== serverBase(store) || options.token !== store.get(KEPT.token))
+        throw new Refusal("Your sign-in changed. Try again.");
+      const currentAmount = editableMonthlyCredits(status);
+      if (!currentAmount || shownAmount !== currentAmount)
+        throw new Refusal("Your monthly credits changed. Check the current amount and try again.");
+      if (amountCents !== currentAmount)
+        await rpc(store, "billing/setMonthlyCredits", { amountCents }, options);
+    });
+    return { ...result, spaceId, atRenewal: result.error === "" && nextAmount < shownAmount };
   },
   refreshBilling: async ([spaceId], store) => {
     let requiresPlan = false;
