@@ -101,8 +101,8 @@ export const BUILTIN_TOOL_NAMES = [
   "end_call",
   "call_user",
   "skill_read",
-  "skill_create",
-  "skill_update",
+  "skills_list",
+  "skill_manage",
   "skill_delete",
   "run_subagent",
   "create_space",
@@ -126,6 +126,25 @@ export type BuiltinToolName = z.infer<typeof BuiltinToolNameSchema>;
 const builtinToolNameSet: ReadonlySet<string> = new Set(BUILTIN_TOOL_NAMES);
 const RETIRED_SERVICE_SEARCH = "service_search";
 
+/**
+ * Names an earlier release saved for tools that are now one. They still arrive in stored settings
+ * and in archives written before the merge, so they are read as the tool that replaced them.
+ */
+const RETIRED_TOOL_ALIASES: Readonly<Record<string, string>> = {
+  skill_create: "skill_manage",
+  skill_update: "skill_manage",
+};
+
+/** The current name for a saved tool name an older release wrote. Other names are unchanged. */
+export function canonicalBuiltinToolName(name: string): string {
+  return RETIRED_TOOL_ALIASES[name] ?? name;
+}
+
+/** Saved tool names that may include ones an older release wrote, as current names. */
+export function canonicalBuiltinToolNames(names: readonly string[]): string[] {
+  return [...new Set(names.map((name) => canonicalBuiltinToolName(name.trim())))];
+}
+
 export function isBuiltinToolName(name: string): name is BuiltinToolName {
   return builtinToolNameSet.has(name);
 }
@@ -134,7 +153,7 @@ export function disabledBuiltinToolSet(names: readonly string[] | undefined): Se
   const disabled = new Set<string>();
   if (!names) return disabled;
   for (const raw of names) {
-    const name = raw.trim();
+    const name = canonicalBuiltinToolName(raw.trim());
     // Keep the old paid discovery opt-out through the remaining paid tool's setting.
     if (name === RETIRED_SERVICE_SEARCH) disabled.add("service_call");
     else if (isBuiltinToolName(name)) disabled.add(name);
@@ -142,18 +161,26 @@ export function disabledBuiltinToolSet(names: readonly string[] | undefined): Se
   return disabled;
 }
 
-export const DisabledBuiltinToolsSchema = z
-  .array(z.string().trim().min(1).max(64))
-  .max(BUILTIN_TOOL_NAMES.length + 1)
-  .superRefine((names, ctx) => {
-    names.forEach((name, index) => {
-      if (name !== RETIRED_SERVICE_SEARCH && !isBuiltinToolName(name)) {
-        ctx.addIssue({
-          code: "custom",
-          message: `Unknown built-in tool: ${name}`,
-          path: [index],
-        });
-      }
-    });
-  })
-  .transform((names) => [...disabledBuiltinToolSet(names)]);
+export const DisabledBuiltinToolsSchema = z.preprocess(
+  (value) =>
+    Array.isArray(value)
+      ? value.map((name) =>
+          typeof name === "string" ? canonicalBuiltinToolName(name.trim()) : name,
+        )
+      : value,
+  z
+    .array(z.string().trim().min(1).max(64))
+    .max(BUILTIN_TOOL_NAMES.length + 1)
+    .superRefine((names, ctx) => {
+      names.forEach((name, index) => {
+        if (name !== RETIRED_SERVICE_SEARCH && !isBuiltinToolName(name)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Unknown built-in tool: ${name}`,
+            path: [index],
+          });
+        }
+      });
+    })
+    .transform((names) => [...disabledBuiltinToolSet(names)]),
+);

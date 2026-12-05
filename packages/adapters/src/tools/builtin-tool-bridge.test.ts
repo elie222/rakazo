@@ -53,7 +53,10 @@ describe("built-in tool bridge", () => {
       "schedule_list",
       "search_history",
       "shell",
+      "skill_delete",
+      "skill_manage",
       "skill_read",
+      "skills_list",
       "update_bot",
       "update_preferences",
       "use_tool",
@@ -81,8 +84,10 @@ describe("built-in tool bridge", () => {
     // stretch is one routine; find_tool also finds apps and paid services; attach_file says to
     // read a file the bot did not make before sending it; with create_child_routine offered,
     // schedule_create says a job in a teammate's area goes on that teammate; find_tool's name
-    // index lists show_products.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(39_400);
+    // index lists show_products; the skill tools carry the create, patch, file and delete shapes
+    // in one tool, which is what the 1,615 bytes over main's budget pay for: the two write tools
+    // it replaces, plus the file operations.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(41_015);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "render_plot",

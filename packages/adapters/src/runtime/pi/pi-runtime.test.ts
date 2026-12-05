@@ -90,6 +90,20 @@ describe("describeToolActivity", () => {
     );
   });
 
+  it("describes a skill batch by its operations rather than its first skill", () => {
+    expect(
+      describeToolActivity("skill_manage", {
+        operations: [
+          { action: "create", name: "Invoices" },
+          { action: "remove_file", name: "Rates", file_path: "references/rates.md" },
+        ],
+      }),
+    ).toBe("Updating skills: 2 operations (create, remove_file)");
+    expect(
+      describeToolActivity("skill_manage", { operations: [{ action: "patch", name: "Invoices" }] }),
+    ).toBe("Updating skill: Invoices");
+  });
+
   it("names MCP server and remote tool", () => {
     expect(describeToolActivity("mcp__brex__list_expenses", {})).toBe("Using brex: list_expenses");
     expect(describeToolActivity("mcp__demo-oauth__greet", {})).toBe("Using demo-oauth: greet");

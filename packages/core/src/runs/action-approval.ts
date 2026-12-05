@@ -1,5 +1,5 @@
 import type { ActionApprovalRule as StoredActionApprovalRule } from "@rakazo/contracts";
-import { parseConnectionToolRuleValue } from "@rakazo/contracts";
+import { canonicalBuiltinToolName, parseConnectionToolRuleValue } from "@rakazo/contracts";
 
 export { isSecretAskBlock } from "../asks/ask-kind.js";
 
@@ -65,6 +65,7 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "scratchpad_list",
   "search_history",
   "skill_read",
+  "skills_list",
   "task_catalog",
   "web_fetch",
   "web_search",
@@ -336,10 +337,10 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "scratchpad_remove",
   "scratchpad_update",
   "search_history",
-  "skill_create",
-  "skill_delete",
   "skill_read",
-  "skill_update",
+  "skill_delete",
+  "skill_manage",
+  "skills_list",
   "task_catalog",
   "update_preferences",
   "write_file",
@@ -363,7 +364,7 @@ export function connectorReadRequiresApproval(input: {
 }
 
 const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory"]);
-const SKILL_WRITE_TOOLS = new Set(["skill_create", "skill_update"]);
+const SKILL_WRITE_TOOLS = new Set(["skill_manage"]);
 
 /**
  * A memory or skill save is checked by the approval model in Auto once outside text entered the
@@ -563,7 +564,10 @@ function ruleMatches(
     case "site":
       return site === value;
     case "tool":
-      return toolName.toLowerCase() === value;
+      // A retired tool did only part of what replaced it, so its allow rule allows none of it.
+      return rule.effect === "always_allow"
+        ? toolName.toLowerCase() === value
+        : canonicalBuiltinToolName(toolName.toLowerCase()) === canonicalBuiltinToolName(value);
     case "connector":
       return connectorKind.toLowerCase() === value;
     case "category":

@@ -27,6 +27,14 @@ import {
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
+/**
+ * A skill batch names every action before any long text, so these widths keep 25 of them plus the
+ * review reason inside the detail the card shows. Each part is cut on its own: a long name cannot
+ * push the file a call edits, or its replace-all or category scope, off the card.
+ */
+const SKILL_NAME_REF_LIMIT = 40;
+const SKILL_FILE_REF_LIMIT = 36;
+const SKILL_CATEGORY_REF_LIMIT = 24;
 /** Longer fetch URLs are refused, so an approval card always shows the whole URL it sends. */
 export const MAX_FETCH_URL_LENGTH = 2_048;
 
@@ -369,6 +377,53 @@ function formatApprovalDetail(
   if (reviewReason?.trim()) {
     lines.push(reviewReason.trim().replace(/\u2014|\u2013/g, "-"));
   }
+  if (toolName === "skill_manage" && Array.isArray(args.operations)) {
+    // Every action is named before any long content, so a truncated card cannot hide one.
+    const later: string[] = [];
+    for (const operation of args.operations) {
+      if (!operation || typeof operation !== "object") continue;
+      const op = operation as Record<string, unknown>;
+      const action = typeof op.action === "string" ? op.action : "unknown";
+      // Both ends stay, so two long names that differ late still read as different skills.
+      const name = shortRef(
+        redactSecrets(typeof op.name === "string" ? op.name : "unnamed skill", secrets),
+        SKILL_NAME_REF_LIMIT,
+      );
+      const filePath = typeof op.file_path === "string" ? op.file_path.trim() : "";
+      const file = filePath
+        ? ` ${shortRef(redactSecrets(filePath, secrets), SKILL_FILE_REF_LIMIT)}`
+        : "";
+      // Redacted before it is shortened: a secret cut below its own length would not match.
+      const category =
+        typeof op.category === "string"
+          ? truncate(redactSecrets(op.category.trim(), secrets), SKILL_CATEGORY_REF_LIMIT)
+          : "";
+      const scope =
+        action === "create" && category
+          ? ` (category: ${category})`
+          : action === "patch" && op.replace_all === true && typeof op.old_string === "string"
+            ? " (replace all matches)"
+            : "";
+      // A break in a stored name would read as another action line, so the line stays one line.
+      lines.push(`${readableToolName(action)} ${name}${file}${scope}`.replace(/[\r\n]+/g, " "));
+      if (typeof op.content === "string" && op.content.trim()) {
+        later.push(`Content for ${name}:\n${redactSecrets(op.content, secrets)}`);
+      }
+      if (typeof op.file_content === "string" && op.file_content.trim()) {
+        later.push(
+          `Content for ${file.trim() || name}:\n${redactSecrets(op.file_content, secrets)}`,
+        );
+      }
+      if (typeof op.old_string === "string") {
+        later.push(`Old text for ${name}:\n${redactSecrets(op.old_string, secrets)}`);
+      }
+      if (typeof op.new_string === "string") {
+        later.push(`New text for ${name}:\n${redactSecrets(op.new_string, secrets)}`);
+      }
+    }
+    lines.push(...later);
+    return lines.join("\n");
+  }
   if (toolName === "create_space") {
     lines.push(
       "Bots, groups, chats, files, memory, and integrations in this space stay separate from other spaces.",
@@ -539,6 +594,13 @@ function pickScopeLabel(args: Record<string, unknown>): string | undefined {
     if (value != null && value !== "") return String(value);
   }
   return undefined;
+}
+
+/** Keeps both ends of a long path, so the folder it sits in and the file it names stay readable. */
+function shortRef(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const head = Math.ceil((max - 1) * 0.6);
+  return `${text.slice(0, head)}\u2026${text.slice(text.length - (max - 1 - head))}`;
 }
 
 export function truncate(value: string, maxLength: number): string {
