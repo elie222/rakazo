@@ -58,7 +58,6 @@ export function useModelConnectionForm({
   const [headerRows, setHeaderRows] = useState<ModelHeaderRow[] | null>(null);
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const modelsForProvider = useMemo(
     () => catalog.filter((entry) => entry.provider === provider),
     [catalog, provider],
@@ -104,7 +103,6 @@ export function useModelConnectionForm({
     setHeaderRows(null);
     resetOpenAiCompatibleProbe();
     setError(null);
-    setNotice(null);
   }
 
   function updateBaseUrl(nextBaseUrl: string) {
@@ -117,7 +115,6 @@ export function useModelConnectionForm({
     setEnabledModelIds(savedCompatibleModelIds(credential, nextBaseUrl));
     resetOpenAiCompatibleProbe();
     setError(null);
-    setNotice(null);
   }
 
   function updateApiKey(nextApiKey: string) {
@@ -188,7 +185,6 @@ export function useModelConnectionForm({
     isOpenAiCompatible,
     modelId,
     modelsForProvider,
-    notice,
     openConnection,
     provider,
     selected,
@@ -202,7 +198,6 @@ export function useModelConnectionForm({
     setZeroDataRetention,
     setHeaderRows,
     setModelId,
-    setNotice,
     setProvider,
     setThinkingLevel,
     thinkingLevel,

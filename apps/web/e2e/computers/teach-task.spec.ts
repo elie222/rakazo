@@ -56,18 +56,20 @@ test("teach a task records interaction and saves a draft", async ({ page }, test
   await page.mouse.move(1, 1);
   await captureScreenshot(page, testInfo, "teach-skill-draft-card");
   await expectCardWidth(draftCard, 520);
-  await page.getByTestId("skill-draft-card").getByRole("button", { name: "Save" }).click();
+  await page.getByTestId("skill-draft-card").getByRole("button", { name: "Save skill" }).click();
   await expect(
     page.getByTestId("skill-draft-card").getByRole("button", { name: "Saved" }),
   ).toBeVisible({ timeout: 10_000 });
 
   // Each card labels its own fields.
+  await draftCard.getByRole("button", { name: "Edit", exact: true }).click();
+  await captureScreenshot(page, testInfo, "teach-skill-draft-card-editing");
   const nameId = await draftCard.getByRole("textbox", { name: "Name" }).getAttribute("id");
   expect(nameId).not.toBe("skill-draft-name");
   await expect(draftCard.getByText("Name", { exact: true })).toHaveAttribute("for", nameId ?? "");
 
   // Any edit after saving is unsaved until saved again.
-  const save = draftCard.getByRole("button", { name: "Save", exact: true });
+  const save = draftCard.getByRole("button", { name: "Save skill", exact: true });
   const saved = draftCard.getByRole("button", { name: "Saved", exact: true });
   await draftCard.getByLabel("Steps").fill("Open the CRM\nExport the weekly list");
   await expect(save).toBeVisible();
@@ -94,11 +96,11 @@ test("teach a task records interaction and saves a draft", async ({ page }, test
   await save.click();
   await expect(draftCard.getByText("Could not save skill")).toBeVisible();
   await captureScreenshot(page, testInfo, "teach-skill-draft-save-failed");
-  await draftCard.getByRole("button", { name: "Test", exact: true }).click();
+  await draftCard.getByRole("button", { name: "Try it", exact: true }).click();
   await expect(draftCard.getByText("Something went wrong. Try again.")).toBeVisible();
   await page.unroute("**/rpc/skills/updateDraft");
   // Testing a saved skill writes the edit too, so the card reads Saved again.
-  await draftCard.getByRole("button", { name: "Test", exact: true }).click();
+  await draftCard.getByRole("button", { name: "Try it", exact: true }).click();
   await expect(saved).toBeVisible();
   await expect(draftCard.getByText("Something went wrong. Try again.")).toHaveCount(0);
 });

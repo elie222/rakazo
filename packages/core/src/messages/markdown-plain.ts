@@ -223,6 +223,12 @@ export function truncatedPlainText(markdown: string, maxChars: number): string {
   return truncatePlainText(plainTextFromMarkdown(markdown), maxChars);
 }
 
+/** A chat's last message as the first words of one plain line, for a chat list row. */
+export function previewSnippet(markdown: string, maxWords = 12): string {
+  const words = plainTextFromMarkdown(markdown).split(/\s+/).filter(Boolean);
+  return words.slice(0, maxWords).join(" ");
+}
+
 /** Keep UTF-16 offsets while avoiding cuts inside a surrogate pair. */
 export function textBoundary(text: string, offset: number): number {
   const before = text.charCodeAt(offset - 1);

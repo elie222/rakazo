@@ -68,22 +68,24 @@ PRD="$(git rev-parse --show-toplevel)/.agents/skills/pr-watch/pr-digest"
 ## The cycle
 
 1. Run `"$PRD" --watch` with **`run_in_background: true`**. It blocks until
-   there is something to act on: a review finding you have not seen, a check
-   that newly failed, or every check run, commit status and workflow run on the
-   exact head SHA terminal. Then it prints the digest. You are re-invoked when it exits.
+   there is something to act on: a review finding you have not seen, a check that
+   newly failed, or the checks you are waiting for and the active bot review
+   are done on the current head. Then it prints the digest. You are re-invoked
+   when it exits.
    When the base branch names required checks, only those hold it back; optional
    ones (Web E2E, image validation, code scanning) never make you wait, though a
    failure in one is still reported and a failure your change caused is yours to fix.
-   Web E2E is optional on purpose: most changes cannot break it. Add
-   `--all-checks` to wait for it too only when the change could plausibly break a
-   browser flow, such as a web UI change, a change to the E2E specs or fixtures,
-   or a change to the auth or chat paths every flow goes through.
+   Add `--web-e2e` to wait for the browser result when the change could affect
+   a browser flow, such as a web UI change, a change to the E2E specs or fixtures,
+   or a change to the auth or chat paths every flow goes through. Include it
+   when the browser tests supply the screenshot evidence. Use `--all-checks`
+   only when you need every optional check.
    It exits 0 on every verdict, so a finished watch is never a failure: read its
    `VERDICT` line. Polling is cheap: unchanged reads are conditional requests that
    GitHub does not count against the rate limit, and if the limit runs out the
    watch waits for the reset by itself. Do not diagnose or work around either.
-   Review bots usually answer long before the slowest check, so expect to
-   handle comments while CI is still running.
+   Handle findings as they arrive while CI is running. Assess all findings
+   on the current head before pushing the justified fixes together.
 
    Never wait in the foreground. `sleep` is blocked and an `until` loop is
    killed at the execution tool's timeout, costing an error round-trip plus a
@@ -172,7 +174,10 @@ title; one comment can answer several. An answered finding stays listed as
 answered and does not reopen when Qodo re-reviews a new head; a finding with a
 new title is a new finding, and an edit that adds one wakes `--watch`. The
 `qodo reviewed` line names the commit Qodo last covered; if it is not the head,
-Qodo has not produced a signal on that SHA yet.
+Qodo has not produced a signal on that SHA yet. A Qodo summary, in-progress
+review, or blocked notice keeps the watch active. If the PR is routed to
+CodeRabbit or Greptile, the watch waits for that reviewer's result on the head.
+The handoff workflow requests Greptile review as soon as it applies the label.
 
 Review summaries block only while that reviewer has an active change request;
 a later approval or dismissal clears it. A general comment does not override
@@ -267,6 +272,7 @@ the change does at length.
 ```
 "$PRD" [PR]            one-shot digest
 "$PRD" --watch [PR]    block until something is actionable or checks settle
+"$PRD" --watch --web-e2e [PR]   also wait for the browser result
 "$PRD" --all [PR]      reprint findings already shown once
 "$PRD" --logs JOB_ID   failing CI log, stripped
 "$PRD" --reply ID BODY reply to a review thread

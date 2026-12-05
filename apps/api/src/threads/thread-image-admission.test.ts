@@ -85,6 +85,7 @@ function fixture(group = false) {
   const send = (
     imageAdmission?: Parameters<typeof sendThreadMessage>[0]["imageAdmission"],
     imageHandling: "confirm" | "file" | null = "confirm",
+    replyToMessageId?: string,
   ) =>
     sendThreadMessage(
       {
@@ -109,6 +110,7 @@ function fixture(group = false) {
         clientNonce: "image-send-1",
         imageHandling: imageHandling ?? undefined,
         mentions: group ? ["bot-1", "bot-2"] : undefined,
+        replyToMessageId,
       } as Parameters<typeof sendThreadMessage>[3],
       releaseTakeover,
     );
@@ -517,6 +519,42 @@ describe("current image send admission", () => {
       },
     ] as never);
     await expect(send()).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(tx.message.create).not.toHaveBeenCalled();
+  });
+
+  it("uses a quoted waiting question's pinned run although newer messages follow it", async () => {
+    const { tx, send } = fixture();
+    const question = { kind: "ask", text: "Question", status: "pending" };
+    tx.message.findMany = vi.fn().mockResolvedValue([{ id: "ask-1", blocks: [question] }]);
+    tx.message.findFirst.mockImplementation((async ({ where }: { where: { id?: string } }) =>
+      where.id === "ask-1"
+        ? { id: "ask-1", role: "bot", botId: "bot-1", runId: "waiting", blocks: [question] }
+        : {
+            id: "newer",
+            seq: 9,
+            role: "user",
+            runId: null,
+            blocks: [{ kind: "text", text: "Something else" }],
+          }) as never);
+    tx.bot.findFirst.mockResolvedValue({
+      id: "bot-1",
+      modelProvider: "openrouter",
+      modelId: "openai/gpt-4o",
+    });
+    tx.run.findMany.mockResolvedValue([
+      {
+        id: "waiting",
+        taskId: "task-waiting",
+        status: "waiting_input",
+        trigger: "routine",
+        userId: "user-1",
+        modelProvider: "openrouter",
+        modelId: "deepseek/deepseek-v4-pro",
+        modelPinned: true,
+      },
+    ] as never);
+    // The quote makes the text answer the question, so its text-only run decides admission.
+    await expect(send(undefined, "confirm", "ask-1")).rejects.toMatchObject({ code: "CONFLICT" });
     expect(tx.message.create).not.toHaveBeenCalled();
   });
 

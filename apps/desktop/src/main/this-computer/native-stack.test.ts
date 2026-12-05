@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunDocker } from "./docker-cli.js";
 import { STACK_ENV_TEMPLATE, STACK_WEB_URL_FILE } from "./local-stack.js";
 import { DownloadError } from "./mac-runtime.js";
-import type { NativeStackDeps, SpawnProcess } from "./native-stack.js";
+import type { NativeStackDeps } from "./native-stack.js";
 import {
   choosePort,
   DATABASE_CONTAINER,
@@ -20,8 +20,9 @@ import {
   NativeStackController,
   POSTGRES_IMAGE,
   postgresAnswers,
-  restartDelay,
 } from "./native-stack.js";
+import type { SpawnProcess } from "./native-stack-processes.js";
+import { restartDelay } from "./native-stack-processes.js";
 
 const TEMPLATE = `POSTGRES_USER=rakazo
 POSTGRES_PASSWORD=
@@ -228,6 +229,18 @@ describe("choosePort", () => {
 });
 
 describe("NativeStackController", () => {
+  it("offers a stop for a native stack reclaimed at a saved alias", async () => {
+    const { deps } = harness();
+    const stack = new NativeStackController({ ...deps, verifyAlias: async () => true });
+
+    expect(await stack.servesAddress("http://localhost:5173")).toBe(true);
+    expect(stack.managedStackRunning()).toBe(true);
+    const stopping = stack.stopBeforeQuit();
+    expect(stopping).not.toBeNull();
+    await stopping;
+    expect(stack.stopBeforeQuit()).toBeNull();
+  });
+
   it("fills in CLI locations missing from the inherited PATH for the API and worker", async () => {
     const { deps, byName } = harness({
       env: {

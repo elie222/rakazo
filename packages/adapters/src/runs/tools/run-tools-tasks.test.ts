@@ -57,6 +57,7 @@ function groupRun() {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
+    eventFilters: {},
   });
   const findMany = vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
     matches(where).map(saved),
@@ -90,6 +91,7 @@ function groupRun() {
         bot: { findMany: findBots },
         scratchpadItem: { findMany: vi.fn(async () => []) },
         taughtSkill: { findMany: vi.fn(async () => []) },
+        space: { findFirst: vi.fn(async () => null) },
         agentSkill: { findMany: vi.fn(async () => []) },
       },
       jobs: { cancel: vi.fn(async () => undefined) },

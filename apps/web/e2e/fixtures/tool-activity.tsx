@@ -78,8 +78,6 @@ function SettingsFixture() {
         shellRpc={rpc}
         email="owner@example.test"
         name="Owner"
-        memoryConfig={null}
-        onMemoryConfigChange={() => {}}
         timezone="UTC"
         onTimezoneChange={async () => {}}
         labs={[]}

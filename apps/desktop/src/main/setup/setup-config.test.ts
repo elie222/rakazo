@@ -2,12 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_LOCAL_WEB_URL,
   desktopStackImageTag,
+  isLoopbackAliasOfManagedStack,
   isRakazoHealth,
   managedLocalOpenUrl,
   maySendDesktopStackToken,
   normalizeServerUrl,
   PROBE_RESPONSE_LIMIT_BYTES,
   parseSetupInput,
+  parseStoredServers,
   parseStoredSetup,
   probeFailureMessage,
   RAKAZO_CLOUD_URL,
@@ -16,6 +18,7 @@ import {
   safeExternalUrl,
   serializeSetup,
   serverHeadersFor,
+  serversAfterSwitch,
   servesBundledRenderer,
   sessionPartitionForServerUrl,
 } from "./setup-config.js";
@@ -84,10 +87,60 @@ describe("managed local open URL", () => {
     );
   });
 
+  it("accepts the configured origin exactly, wherever the stack answers", () => {
+    expect(managedLocalOpenUrl("http://10.0.0.8:3100/", "http://10.0.0.8:3100")).toBe(
+      "http://10.0.0.8:3100",
+    );
+    expect(managedLocalOpenUrl("https://rakazo.lan:8443", "https://rakazo.lan:8443")).toBe(
+      "https://rakazo.lan:8443",
+    );
+  });
+
   it("rejects a different loopback origin even when both are local", () => {
     expect(managedLocalOpenUrl("http://127.0.0.1:5199", DEFAULT_LOCAL_WEB_URL)).toBeNull();
     expect(managedLocalOpenUrl("http://localhost:5173", DEFAULT_LOCAL_WEB_URL)).toBeNull();
     expect(managedLocalOpenUrl("https://rakazo.example.com", DEFAULT_LOCAL_WEB_URL)).toBeNull();
+  });
+});
+
+describe("loopback alias of the managed local stack", () => {
+  const STACK = "http://127.0.0.1:45173";
+
+  it("accepts loopback spellings of the stack's origin as candidates", () => {
+    expect(isLoopbackAliasOfManagedStack("http://localhost:45173", STACK)).toBe(true);
+    expect(isLoopbackAliasOfManagedStack("http://[::1]:45173", STACK)).toBe(true);
+    expect(isLoopbackAliasOfManagedStack("http://127.0.0.2:45173", STACK)).toBe(true);
+    expect(isLoopbackAliasOfManagedStack("http://LOCALHOST:45173/bots", STACK)).toBe(true);
+    expect(isLoopbackAliasOfManagedStack("localhost:45173", STACK)).toBe(true);
+  });
+
+  it("is never the configured origin itself, which is matched exactly instead", () => {
+    expect(isLoopbackAliasOfManagedStack(STACK, STACK)).toBe(false);
+    expect(isLoopbackAliasOfManagedStack(`${STACK}/`, STACK)).toBe(false);
+    expect(isLoopbackAliasOfManagedStack("http://10.0.0.8:3100", "http://10.0.0.8:3100")).toBe(
+      false,
+    );
+  });
+
+  it("rejects a different port or scheme, or a host outside loopback", () => {
+    expect(isLoopbackAliasOfManagedStack("http://localhost:5173", STACK)).toBe(false);
+    // No port is the scheme's default port, not the stack's.
+    expect(isLoopbackAliasOfManagedStack("http://localhost", STACK)).toBe(false);
+    expect(isLoopbackAliasOfManagedStack("https://localhost:45173", STACK)).toBe(false);
+    expect(isLoopbackAliasOfManagedStack("http://192.168.1.5:45173", STACK)).toBe(false);
+    // A trailing dot is not the loopback name.
+    expect(isLoopbackAliasOfManagedStack("http://localhost.:45173", STACK)).toBe(false);
+  });
+
+  it("requires the configured origin to be on loopback too", () => {
+    expect(isLoopbackAliasOfManagedStack("http://localhost:3100", "http://10.0.0.8:3100")).toBe(
+      false,
+    );
+  });
+
+  it("rejects values that are not server addresses", () => {
+    expect(isLoopbackAliasOfManagedStack("not a url", STACK)).toBe(false);
+    expect(isLoopbackAliasOfManagedStack(STACK, "not a url")).toBe(false);
   });
 });
 
@@ -333,5 +386,33 @@ describe("probe failures", () => {
     ["something else entirely", "Could not reach that address."],
   ])("explains %s", (message, expected) => {
     expect(probeFailureMessage(new Error(message))).toBe(expected);
+  });
+});
+
+describe("saved servers", () => {
+  const cloud = { mode: "existing" as const, serverUrl: RAKAZO_CLOUD_URL };
+  const team = {
+    mode: "existing" as const,
+    serverUrl: "https://rakazo.example.com",
+    headers: { "CF-Access-Client-Id": "id" },
+  };
+  const local = { mode: "new" as const, serverUrl: "http://127.0.0.1:45173" };
+
+  it("reads a file saved before the list existed as having no other servers", () => {
+    const raw = serializeSetup(team);
+    expect(parseStoredSetup(raw)).toEqual(team);
+    expect(parseStoredServers(raw)).toEqual([]);
+  });
+
+  it("keeps the server left first, with its headers, and never lists the current one", () => {
+    const servers = serversAfterSwitch(team, [cloud], cloud);
+    expect(servers).toEqual([team]);
+    const raw = serializeSetup(cloud, servers);
+    expect(parseStoredSetup(raw)).toEqual(cloud);
+    expect(parseStoredServers(raw)).toEqual([team]);
+  });
+
+  it("never lists this computer, which setup has to start", () => {
+    expect(serversAfterSwitch(local, [team], cloud)).toEqual([team]);
   });
 });

@@ -14,6 +14,7 @@ import { messagingProviderNamed } from "../messaging/messaging-providers.js";
 import { isRecord } from "../primitives/records.js";
 import { nextCronDateAcrossStrict } from "../routines/schedule.js";
 import { buildSkillMd, parseSkillMd } from "../skills/agent-skill.js";
+import { GrokBotExportError } from "./bot-export-error.js";
 import { looksLikeCredential } from "./credentials.js";
 import type { AgentImportParse } from "./types.js";
 import {
@@ -28,16 +29,8 @@ export const GROK_BOT_EXPORT_FORMAT = "grok-bot-export";
 /** Raw pasted reply or chosen files, before one Bot is picked. */
 export const GROK_BOT_REPLY_MAX_LENGTH = AGENT_IMPORT_MAX_TOTAL_LENGTH;
 
-export type GrokBotExportErrorCode = "not_export" | "cut_off" | "too_large" | "newer_version";
-
-export class GrokBotExportError extends Error {
-  readonly code: GrokBotExportErrorCode;
-  constructor(code: GrokBotExportErrorCode) {
-    super(code);
-    this.name = "GrokBotExportError";
-    this.code = code;
-  }
-}
+export type { GrokBotExportErrorCode } from "./bot-export-error.js";
+export { GrokBotExportError } from "./bot-export-error.js";
 
 export type GrokBotSkill = { name: string; description: string; instructions: string };
 export type GrokBotRoutine = {
@@ -676,6 +669,24 @@ function fitsChatMessage(item: AgentImportLeftover): boolean {
   return more.length === 0 && (only?.length ?? 0) <= THREAD_MESSAGE_TEXT_MAX_LENGTH - 2_000;
 }
 
+/** Routines for the new bot's chat to set up, and those too long for one of its messages. */
+export function routineLeftovers(
+  routines: readonly GrokBotRoutine[],
+  skillNames: ReadonlyMap<string, string> = new Map(),
+): Pick<AgentImportParse, "skipped"> & { leftovers: AgentImportLeftover[] } {
+  const leftovers = routines.map((routine, index) => routineLeftover(routine, index, skillNames));
+  return {
+    leftovers: leftovers.filter(fitsChatMessage),
+    skipped: leftovers
+      .filter((item) => !fitsChatMessage(item))
+      // A name shaped like a key is not shown.
+      .map((item) => ({
+        path: `routines: ${looksLikeCredential(item.title) ? "Routine" : item.title}`,
+        reason: "unsupported" as const,
+      })),
+  };
+}
+
 /**
  * Imported text is data: nothing here follows it. Routines and apps are added by the server;
  * a routine none of `triggers` can start is left over for the new bot's chat.
@@ -690,8 +701,7 @@ export function parseGrokBot(
   const toSetUp = bot.routines.filter(
     (routine) => routine.instruction && grokRoutineTrigger(routine, triggers) === null,
   );
-  const skillNames = grokSkillNames(bot);
-  const leftovers = toSetUp.map((routine, index) => routineLeftover(routine, index, skillNames));
+  const leftovers = routineLeftovers(toSetUp, grokSkillNames(bot));
   const memory: AgentImportMemory[] = [
     ...memoryDocuments("MEMORY", memories),
     ...memoryDocuments("USER", userFacts),
@@ -714,19 +724,13 @@ export function parseGrokBot(
         ]
       : [],
     memory,
-    leftovers: leftovers.filter(fitsChatMessage),
+    leftovers: leftovers.leftovers,
     skills: skills.flatMap(({ item }) => (item ? [item] : [])),
     skipped: [
       ...skills.flatMap(({ item, path }) =>
         item ? [] : [{ path, reason: "invalid_skill" as const }],
       ),
-      ...leftovers
-        .filter((item) => !fitsChatMessage(item))
-        // A name shaped like a key is not shown.
-        .map((item) => ({
-          path: `routines: ${looksLikeCredential(item.title) ? "Routine" : item.title}`,
-          reason: "unsupported" as const,
-        })),
+      ...leftovers.skipped,
     ],
   };
 }

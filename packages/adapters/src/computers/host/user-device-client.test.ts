@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { createServer } from "node:http";
+import https from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -199,7 +200,10 @@ describe("user device client", () => {
     expect(received[0]).toEqual({
       type: "frame",
       id: "a",
-      frame: { error: "Not allowed on this computer" },
+      frame: {
+        error:
+          'Not allowed on this computer. In the desktop app, open Settings → Computers and turn on "Let bots use this computer".',
+      },
     });
 
     ws.send(
@@ -259,7 +263,8 @@ describe("user device client", () => {
     await until(() => received.some((frame) => frame.id === "long" && "error" in frame.frame));
     await until(() => received.some((frame) => frame.id === "wait"));
     expect(received.find((frame) => frame.id === "wait")?.frame).toEqual({
-      error: "Not allowed on this computer",
+      error:
+        'Not allowed on this computer. In the desktop app, open Settings → Computers and turn on "Let bots use this computer".',
     });
     answer?.resolve(true);
     ask = false;
@@ -371,4 +376,38 @@ describe("user device client", () => {
       vi.useRealTimers();
     }
   });
+});
+
+it("authenticates the device WebSocket upgrade through the configured proxy", () => {
+  const stop = new Error("Captured upgrade before connecting");
+  const request = vi.spyOn(https, "request").mockImplementation(() => {
+    throw stop;
+  });
+  const serverUrl = "https://server.example";
+  const serverHeaders = vi.fn(() => ({ "x-access-token": "test-only" }));
+  try {
+    expect(() =>
+      startUserDeviceClient({
+        serverUrl,
+        serverHeaders,
+        token,
+        root: tmpdir(),
+        authorize: async () => false,
+        onRevoked: () => undefined,
+      }),
+    ).toThrow(stop);
+    expect(serverHeaders).toHaveBeenCalledWith(
+      new URL(USER_DEVICE_CONNECT_PATH, "wss://server.example").href,
+    );
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          "x-access-token": "test-only",
+          authorization: `Bearer ${token}`,
+        }),
+      }),
+    );
+  } finally {
+    request.mockRestore();
+  }
 });
