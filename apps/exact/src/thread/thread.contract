@@ -93,7 +93,7 @@ component ThreadPane
   derive dictationBusy = ownDictation and dictation.busy
   state draftRevision = 0
   resource composer = composerIdentity(kind, id) as shape ComposerIdentity else empty()
-  resource mention = mentionPicker(kind, id, draft) as shape MentionPicker else empty()
+  resource mention = mentionPicker(kind, id, draft) with chat.memberIds.join(":") as shape MentionPicker else empty()
   state dismissedRevision = -1
   derive mentioning = current(mention) and mention.options.length > 0 and not pending(sent) and dismissedRevision != draftRevision
   state mentionIndex = 0
@@ -111,7 +111,7 @@ component ThreadPane
   resource live = threadLive(kind, id, attempt) as shape Live else empty()
   resource missing = missingPictures(kind, id) with live.seq as shape string[] else empty()
   resource pictures = keptPictures(kind, id, missing) with live.seq as shape Kept else empty()
-  resource thread = thread(kind, id, time.utcOffset, chat.name, showToolActivity, revealedToolMessage) with live.seq + pictures.count + revision as shape Thread else empty()
+  resource thread = thread(kind, id, time.utcOffset, chat.name, showToolActivity, revealedToolMessage) with `${live.seq + pictures.count + revision}:${chat.memberIds.join(":")}` as shape Thread else empty()
   derive setupRows = thread.loaded and (showingThread or lastShownChat.id == id) ? thread.rows.filter(r => r.kind == "setup").map(r => r.id) : []
   resource setup = importSetupRead(kind, id, setupRows) with setupRevision as shape SetupMarks[] else empty()
   resource callProgress = readVoiceCall(ownCall ? voiceCall.id : "", voiceCall.turnRevision) with live.seq as shape CallProgress else empty()

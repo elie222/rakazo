@@ -128,9 +128,13 @@ async function readSnapshot(
   if (thread.cleared !== cleared) return;
   // Pages the reader already loaded stay; a snapshot older than what the events built is dropped.
   const previous = thread.snapshot;
+  const groupChange = thread.groupChange;
+  // A thread read already in flight cannot undo a group change the server has accepted.
+  const group = groupChange && request <= groupChange.request ? groupChange.fields : undefined;
+  if (!group) thread.groupChange = undefined;
   thread.snapshot = mergeThreadSnapshot(
     previous,
-    { ...next, spaceId: next.spaceId ?? space ?? thread.snapshot?.spaceId },
+    { ...next, ...group, spaceId: next.spaceId ?? space ?? previous?.spaceId },
     true,
   );
   if (thread.snapshot !== previous) thread.snapshotResponse = request;

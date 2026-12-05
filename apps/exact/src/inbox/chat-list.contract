@@ -33,6 +33,7 @@ component ChatList
     markUnread: action
     snooze: action
     move: action
+    dropBot: action
     archive: action
     archived: Chat[]
     collapsed: string[]
@@ -68,7 +69,7 @@ component ChatList
       if searching and page.platform != "ios"
         SearchField(query=query, search=search)
       ChatRows(inbox=inbox, selected="", loading=loading, failed=failed, query=query, time=time, routed=true, mini=false,
-        pick=pick, reload=reload, openNew=openNew, pin=pin, markUnread=markUnread, snooze=snooze, move=move,
+        pick=pick, reload=reload, openNew=openNew, pin=pin, markUnread=markUnread, snooze=snooze, move=move, dropBot=dropBot,
         archive=archive, archived=archived, collapsed=collapsed, toggleSection=toggleSection,
           createSection=createSection, renameSection=renameSection, deleteSection=deleteSection,
           duplicate=duplicate, clear=clear, remove=remove, restore=restore, openHit=openHit)
@@ -104,6 +105,7 @@ component Sidebar
     markUnread: action
     snooze: action
     move: action
+    dropBot: action
     archive: action
     archived: Chat[]
     collapsed: string[]
@@ -155,7 +157,7 @@ component Sidebar
       column flex=1 min-height=0 position="relative"
         ChatRows(inbox=inbox, selected=selected, loading=loading, failed=failed, query=(mini ? "" : query), time=time,
           routed=false, mini=mini, pick=pick, reload=reload, openNew=openNew, pin=pin, markUnread=markUnread, snooze=snooze,
-          move=move, archive=archive, archived=archived, collapsed=collapsed, toggleSection=toggleSection,
+          move=move, dropBot=dropBot, archive=archive, archived=archived, collapsed=collapsed, toggleSection=toggleSection,
             createSection=createSection, renameSection=renameSection, deleteSection=deleteSection,
             duplicate=duplicate, clear=clear, remove=remove, restore=restore, openHit=openHit)
         // The account and the apps float over the list's end, which fades out beneath them.
@@ -239,6 +241,7 @@ component ChatRows
     markUnread: action
     snooze: action
     move: action
+    dropBot: action
     archive: action
     archived: Chat[]
     collapsed: string[]
@@ -275,6 +278,16 @@ component ChatRows
   derive searchBusy = needle != "" and not answered
   // The row under the pointer, in a window.
   state pointed = ""
+  state draggingBot = ""
+  state draggingSpace = ""
+  state dropOn = ""
+  state dragX = 0
+  state dragY = 0
+  derive canArrange = not routed and not failed and needle == "" and inbox.spaceId != ""
+  derive nativeRosterDrag = page.platform == "macos"
+  derive rosterTargets = inbox.groups.filter(g => g.key != "snoozed").map(g => g.chats).flat()
+  derive draggedChat = chatNamed(inbox.chats, draggingBot)
+  derive arranging = draggingBot != "" and draggingSpace == inbox.spaceId and draggedChat.name != "" and canArrange
   state snoozedOpen = false
   state archivedOpen = false
   // The chat whose menu is open, and the archived one.
@@ -293,6 +306,88 @@ component ChatRows
   resource removal = removal(doomedKind == "bot" ? doomedId : "") as shape Removal else empty()
   action point(id: string, over: bool)
     pointed = over ? id : pointed == id ? "" : pointed
+  action beginRosterDrag(id: string)
+    if canArrange
+      draggingSpace = inbox.spaceId
+      draggingBot = id
+  action clearRosterDrag
+    draggingBot = ""
+    draggingSpace = ""
+    dropOn = ""
+  action markRosterDrop(key: string, eligible: bool, over: bool)
+    if arranging
+      dropOn = eligible and over ? key : dropOn == key ? "" : dropOn
+  action dropInSection(section: string, event: DragEvent)
+    if event.text == "rakazo-roster"
+      placeInSection(section)
+  action placeInSection(section: string)
+    if arranging and not draggedChat.pinned and draggedChat.sectionId != section
+      dropBot(draggingSpace, draggingBot, "section", section, "")
+      clearRosterDrag()
+  action dropOnChat(kind: string, id: string)
+    if arranging and draggingBot != id
+      let target = chatNamed(inbox.chats, id)
+      if kind == "group" and canDropOnChat(draggedChat, target)
+        dropBot(draggingSpace, draggingBot, kind, id, "")
+      else if kind == "bot" and target.name != "" and target.pinned == draggedChat.pinned
+        if not draggedChat.pinned and target.sectionId != draggedChat.sectionId
+          dropBot(draggingSpace, draggingBot, "section", target.sectionId, "")
+        else
+          let ids = inbox.chats.map(c => c.id)
+          dropBot(draggingSpace, draggingBot, "bot", id, (ids.indexOf(draggingBot) > ids.indexOf(id) ? "before" : "after"))
+      clearRosterDrag()
+  // On macOS the host's system drag refuses drops inside its own app.
+  action pressRosterPointer(e: PointerEvent)
+    if nativeRosterDrag and canArrange and e.button == 0 and e.pointerType == "mouse" and not e.ctrlKey and hitsRosterFrame(frame("chats"), e)
+      match first(rosterTargets.filter(c => c.kind == "bot" and hitsRosterFrame(frame(`roster-row-${c.id}`), e)))
+        case some(chat)
+          beginRosterDrag(chat.id)
+          dragX = e.clientX
+          dragY = e.clientY
+        case none
+          clearRosterDrag()
+  action moveRosterPointer(e: PointerEvent)
+    if nativeRosterDrag and e.buttons == 1
+      pointRosterPointer(e, false)
+  action releaseRosterPointer(e: PointerEvent)
+    if nativeRosterDrag and e.button == 0 and draggingBot != ""
+      pointRosterPointer(e, true)
+      clearRosterDrag()
+  action cancelRosterPointer
+    if nativeRosterDrag
+      clearRosterDrag()
+  action pointRosterPointer(e: PointerEvent, released: bool)
+    let dx = e.clientX - dragX
+    let dy = e.clientY - dragY
+    if arranging and dx * dx + dy * dy > 36 and hitsRosterFrame(frame("chats"), e)
+      let targets = rosterTargets.filter(c => canDropOnChat(draggedChat, c))
+      match first(targets.filter(c => hitsRosterFrame(frame(`roster-row-${c.id}`), e)))
+        case some(chat)
+          if released
+            dropOnChat(chat.kind, chat.id)
+          else
+            dropOn = `chat:${chat.id}`
+        case none
+          let sections = inbox.groups.filter(g => not draggedChat.pinned and g.key != "snoozed" and g.title != "" and g.sectionId != draggedChat.sectionId)
+          match first(sections.filter(g => hitsRosterFrame(frame(`fold-${g.key}`), e)))
+            case some(section)
+              if released
+                placeInSection(section.sectionId)
+              else
+                dropOn = section.key
+            case none
+              dropOn = ""
+    else
+      dropOn = ""
+  action arrangeByKey(id: string, k: string, event: KeyboardEvent)
+    if canArrange and event.altKey and not event.ctrlKey and not event.metaKey and not event.shiftKey and (k == "ArrowUp" or k == "ArrowDown")
+      let ids = match first(inbox.groups.filter(g => g.key != "snoozed" and g.chats.map(c => c.id).includes(id))) { case some(g) => g.chats.filter(c => c.kind == "bot").map(c => c.id), case none => [] }
+      let index = ids.indexOf(id)
+      let at = index + (k == "ArrowUp" ? -1 : 1)
+      if index >= 0 and at >= 0 and at < ids.length
+        let neighbor = match ids.at(at) { case some(c) => c, case none => "" }
+        preventDefault()
+        dropBot(inbox.spaceId, id, "bot", neighbor, (k == "ArrowUp" ? "before" : "after"))
   action aim(id: string)
     aimed = id
   action aimArchive(id: string)
@@ -350,7 +445,8 @@ component ChatRows
       else if needle != "" and shown.length == 0 and otherHits.length == 0 and hits.length == 0 and not searchBusy and searchError == "" and not loading
         EmptyState(symbol="symbol:search", title=`No results for “${typed}”`, message="Try other words.")
       else
-        list id="chats" appearance="none" flex=1 min-height=0 padding=(mini ? "2px 10px 112px" : routed ? "4px 8px" : "2px 10px 64px") testId="chats"
+        list id="chats" pointerdown=pressRosterPointer pointermove=moveRosterPointer pointerup=releaseRosterPointer pointercancel=cancelRosterPointer
+          appearance="none" flex=1 min-height=0 padding=(mini ? "2px 10px 112px" : routed ? "4px 8px" : "2px 10px 64px") testId="chats"
           if needle == ""
             for g, i in inbox.groups key=g.key
               if mini
@@ -360,27 +456,32 @@ component ChatRows
                 FoldHeading(title=g.title, count=g.chats.length, open=snoozedOpen, press=toggleSnoozed, testId="snoozed")
               else if g.title != "" and g.sectionId != ""
                 button press=toggleSection(foldKey(inbox.spaceId, g.key)) appearance="none" display="flex"
-                  width="100%" box-sizing="border-box" padding=0 background-color="transparent"
+                  width="100%" box-sizing="border-box" padding=0 background-color=(dropOn == g.key ? "accent" : "transparent")
                   contextmenu=aimSection(g.sectionId, g.title) contextPopover="section-menu"
-                  aria-expanded=(not collapsed.includes(foldKey(inbox.spaceId, g.key))) testId=`fold-${g.key}`
+                  dragenter=markRosterDrop(g.key, (not draggedChat.pinned and draggedChat.sectionId != g.sectionId), true) dragleave=markRosterDrop(g.key, false, false) drop=dropInSection(g.sectionId)
+                  aria-expanded=(not collapsed.includes(foldKey(inbox.spaceId, g.key))) id=`fold-${g.key}` testId=`fold-${g.key}`
                   SectionHeading(title=g.title, key=g.key, count=g.chats.length,
                     open=(not collapsed.includes(foldKey(inbox.spaceId, g.key))))
               else if g.title != ""
                 button press=toggleSection(foldKey(inbox.spaceId, g.key)) appearance="none" display="flex"
-                  width="100%" box-sizing="border-box" padding=0 background-color="transparent"
-                  aria-expanded=(not collapsed.includes(foldKey(inbox.spaceId, g.key))) testId=`fold-${g.key}`
+                  width="100%" box-sizing="border-box" padding=0 background-color=(dropOn == g.key ? "accent" : "transparent")
+                  dragenter=markRosterDrop(g.key, (not draggedChat.pinned and draggedChat.sectionId != ""), true) dragleave=markRosterDrop(g.key, false, false) drop=dropInSection("")
+                  aria-expanded=(not collapsed.includes(foldKey(inbox.spaceId, g.key))) id=`fold-${g.key}` testId=`fold-${g.key}`
                   SectionHeading(title=g.title, key=g.key, count=g.chats.length,
                     open=(not collapsed.includes(foldKey(inbox.spaceId, g.key))))
               if g.tiles and not mini
                 row flex-wrap="wrap" padding="4px 0 8px" testId="pinned"
                   for c in g.chats key=c.id
-                    ChatTile(chat=c, selected=selected, routed=routed, width=(routed ? "25%" : "33.33%"), pick=pick,
-                      aim=aim)
+                    RosterChat(chat=c, time=time, selected=selected, pointed=pointed, routed=routed, mini=mini,
+                      tile=true, width=(routed ? "25%" : "33.33%"), asleep=false, swipes=swipes,
+                      arrange=canArrange, nativeDrag=nativeRosterDrag, dragged=draggedChat, dropOn=dropOn, start=beginRosterDrag, finish=clearRosterDrag,
+                      hoverDrop=markRosterDrop, landOn=dropOnChat, keyMove=arrangeByKey, pick=pick, point=point, aim=aim, pin=pin, markUnread=markUnread, archive=archive)
               else if (mini ? g.key != "snoozed" : (g.key != "snoozed" or snoozedOpen) and not collapsed.includes(foldKey(inbox.spaceId, g.key)))
                 for c in g.chats key=c.id
-                  ChatEntry(chat=c, time=time, selected=selected, pointed=pointed, routed=routed,
-                    snoozed=(g.key == "snoozed"), swipes=swipes, mini=mini, pick=pick, point=point, aim=aim, pin=pin,
-                    markUnread=markUnread, archive=archive)
+                  RosterChat(chat=c, time=time, selected=selected, pointed=pointed, routed=routed, mini=mini,
+                    tile=false, width="100%", asleep=(g.key == "snoozed"), swipes=swipes,
+                    arrange=canArrange, nativeDrag=nativeRosterDrag, dragged=draggedChat, dropOn=dropOn, start=beginRosterDrag, finish=clearRosterDrag,
+                    hoverDrop=markRosterDrop, landOn=dropOnChat, keyMove=arrangeByKey, pick=pick, point=point, aim=aim, pin=pin, markUnread=markUnread, archive=archive)
             if not mini and archived.length > 0
               FoldHeading(title="Archived", count=archived.length, open=archivedOpen, press=toggleArchived,
                 testId="archived")
@@ -390,7 +491,8 @@ component ChatRows
           else
             for c in shown key=c.id
               ChatEntry(chat=c, time=time, selected=selected, pointed=pointed, routed=routed, snoozed=false,
-                swipes=swipes, mini=false, pick=pick, point=point, aim=aim, pin=pin, markUnread=markUnread, archive=archive)
+                swipes=swipes, mini=false, arrange=(canArrange and not nativeRosterDrag),
+                startDrag=beginRosterDrag(c.id), finishDrag=clearRosterDrag, keyMove=arrangeByKey(c.id), pick=pick, point=point, aim=aim, pin=pin, markUnread=markUnread, archive=archive)
             for h, i in otherHits key=h.key
               SearchResult(hit=h, index=i, open=openHit)
             for h, i in hits key=h.key
@@ -472,7 +574,7 @@ component ChatRows
 
 fn foldKey(space: string, key: string): string = `${space}:${key}`
 
-fn chatNamed(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", pinned=false, sectionId="", wake=0, woke=false) }
+fn chatNamed(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", memberIds=[], canAddMember=false, pinned=false, sectionId="", wake=0, woke=false) }
 
 // A heading that folds what follows it: its name, and how many chats it holds.
 component FoldHeading
@@ -595,6 +697,59 @@ component SnoozeMenu
 // One row: a link to the chat's route, or a button that picks it for the pane beside the list.
 // On an iPhone the link swipes, as the Expo app's rows do: toward the end to read, toward the
 // start to archive or pin.
+fn canDropOnChat(source: Chat, target: Chat): bool = source.name != "" and target.name != "" and source.id != target.id and (target.kind == "group" ? target.canAddMember and not target.memberIds.includes(source.id) : source.pinned == target.pinned)
+
+fn hitsRosterFrame(g: Geometry, e: PointerEvent): bool = g.width > 0 and g.height > 0 and e.clientX >= g.x and e.clientX < g.x + g.width and e.clientY >= g.y and e.clientY < g.y + g.height
+
+component RosterChat
+  props
+    chat: Chat
+    time: Time
+    selected: string
+    pointed: string
+    routed: bool
+    mini: bool
+    tile: bool
+    width: string
+    asleep: bool
+    swipes: bool
+    arrange: bool
+    nativeDrag: bool
+    dragged: Chat
+    dropOn: string
+    start: action
+    finish: action
+    hoverDrop: action
+    landOn: action
+    keyMove: action
+    pick: action
+    point: action
+    aim: action
+    pin: action
+    markUnread: action
+    archive: action
+  derive grip = arrange and not asleep and chat.kind == "bot"
+  derive accepts = arrange and not asleep and canDropOnChat(dragged, chat)
+  derive targetKey = `chat:${chat.id}`
+  action lift
+    start(chat.id)
+  action land(event: DragEvent)
+    if accepts and event.text == "rakazo-roster"
+      landOn(chat.kind, chat.id)
+  action moveKey(k: string, e: KeyboardEvent)
+    if grip
+      keyMove(chat.id, k, e)
+  view
+    column width=width min-width=0 border-radius="radius.row" background-color=(accepts and dropOn == targetKey ? "accent" : "transparent")
+      dragenter=hoverDrop(targetKey, accepts, true) dragleave=hoverDrop(targetKey, false, false) drop=land id=`roster-row-${chat.id}` testId=`roster-row-${chat.id}`
+      if tile
+        ChatTile(chat=chat, selected=selected, routed=routed, width="100%", arrange=(grip and not nativeDrag),
+          startDrag=lift, finishDrag=finish, keyMove=moveKey, pick=pick, aim=aim)
+      else
+        ChatEntry(chat=chat, time=time, selected=selected, pointed=pointed, routed=routed, snoozed=asleep,
+          swipes=swipes, mini=mini, arrange=(grip and not nativeDrag), startDrag=lift, finishDrag=finish, keyMove=moveKey,
+          pick=pick, point=point, aim=aim, pin=pin, markUnread=markUnread, archive=archive)
+
 component ChatEntry
   props
     chat: Chat
@@ -605,6 +760,10 @@ component ChatEntry
     snoozed: bool
     swipes: bool
     mini: bool
+    arrange: bool
+    startDrag: action
+    finishDrag: action
+    keyMove: action
     pick: action
     point: action
     aim: action
@@ -643,6 +802,8 @@ component ChatEntry
         background-color=(chat.id == selected ? (mini ? "accent" : "sidebar-accent") : chat.id == pointed ? (mini ? "sidebar-accent" : "accent") : "transparent")
         title=(mini ? chat.name : "") aria-label=(mini ? (chat.unread ? `${chat.name}, unread` : chat.name) : "")
         aria-current=(chat.id == selected ? "true" : "false")
+        draggable=arrange dataTransfer=DataTransfer(text="rakazo-roster") dragstart=startDrag dragend=finishDrag
+        key=keyMove
         if mini
           box position="relative"
             ChatAvatar(chat=chat, size=40)
@@ -693,6 +854,10 @@ component ChatTile
     selected: string
     routed: bool
     width: string
+    arrange: bool
+    startDrag: action
+    finishDrag: action
+    keyMove: action
     pick: action
     aim: action
   view
@@ -703,6 +868,8 @@ component ChatTile
     else
       button press=pick(chat.id) appearance="none" width=width box-sizing="border-box" padding=0
         background-color="transparent" color="foreground" contextmenu=aim(chat.id) contextPopover="chat-menu"
+        draggable=arrange dataTransfer=DataTransfer(text="rakazo-roster") dragstart=startDrag dragend=finishDrag
+        key=keyMove
         testId=`chat-${chat.id}`
         TileFace(chat=chat, selected=(chat.id == selected))
 
@@ -755,6 +922,9 @@ component ChatRow
             color=(chat.unread ? "foreground" : "muted-foreground") testId=`preview-${chat.id}`
 
 members App
+  action dropRosterBotChosen(space: string, source: string, kind: string, target: string, side: string)
+    if space == inbox.spaceId and session.signedIn and not pending(spaceChosen)
+      send organized = dropRosterBot(space, source, kind, target, side)
   state sidebarCollapsed = false persist
   action toggleSidebar
     sidebarCollapsed = not sidebarCollapsed

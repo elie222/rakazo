@@ -110,6 +110,7 @@ export const ReorderBotsInput = z.object({
     .array(Id)
     .min(1)
     .refine((ids) => new Set(ids).size === ids.length, { error: "botIds must be distinct" }),
+  expectedBotIds: z.array(Id).optional(),
 });
 export type ReorderBotsInput = z.infer<typeof ReorderBotsInput>;
 
