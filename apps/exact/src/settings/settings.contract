@@ -287,7 +287,7 @@ component PaneBody
       OptionsBody(routed=false, inset=inset, credentialId=subId, modelRef=subKey, native=native, changed=modelsChanged,
         done=toModels)
     else if pane == "models"
-      ModelsPane(inset=inset, spaceId="", revision=(preferencesRevision + modelsRevision), go=go)
+      ModelsPane(inset=inset, spaceId="", selectedSpaceId=spaceId, revision=(preferencesRevision + modelsRevision), go=go)
     else if pane == "voice"
       VoicePane(inset=inset, revision=(preferencesRevision + modelsRevision), spaceId="", go=go)
     else if pane == "general"
@@ -295,7 +295,7 @@ component PaneBody
     else if pane == "approvals"
       ApprovalsPane(inset=inset, spaceId="", revision=revision)
     else if pane == "space" and sub == "models"
-      ModelsPane(inset=inset, spaceId=subject, revision=(revision + modelsRevision), go=go)
+      ModelsPane(inset=inset, spaceId=subject, selectedSpaceId=spaceId, revision=(revision + modelsRevision), go=go)
     else if pane == "space" and sub == "voice"
       VoicePane(inset=inset, revision=(preferencesRevision + modelsRevision), spaceId=subject, go=go)
     else if pane == "space" and sub == "approvals"

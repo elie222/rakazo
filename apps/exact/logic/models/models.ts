@@ -24,6 +24,9 @@ import { connectionForModelChoice } from "@rakazo/core/model-providers";
 import {
   isFirstModelConnection,
   modelRoleListPatch,
+  organizationChoiceId,
+  organizationChoiceKey,
+  organizationModelRoleState,
   sameModelRoleChoice,
 } from "@rakazo/core/model-role-settings";
 import {
@@ -31,6 +34,7 @@ import {
   modelSettingsEditable,
   modelThinkingLevels,
 } from "@rakazo/core/model-settings-form";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { KEPT, Refusal, reply, rethrowBake, rpc, serverBase } from "../api/client.ts";
 import { THINKING_LABELS } from "../bots/bot-model.ts";
@@ -74,10 +78,10 @@ type RoleRead = {
   options: ConnectedBackupOption[];
 };
 
-function modelSettingsTarget(store: Store, spaceId: string) {
+function modelSettingsTarget(store: Store, spaceId: string, selectedSpaceId = "") {
   const scope: SettingsScope = spaceId ? "space" : "account";
   const request = {
-    space: spaceId || undefined,
+    space: spaceId || selectedSpaceId || undefined,
     base: serverBase(store),
     token: store.get(KEPT.token),
   };
@@ -85,6 +89,23 @@ function modelSettingsTarget(store: Store, spaceId: string) {
 }
 
 type ModelSettingsTarget = ReturnType<typeof modelSettingsTarget>;
+
+async function readOrganizationChoices(store: Store, { scope, request }: ModelSettingsTarget) {
+  if (!request.space) return undefined;
+  const overrides =
+    scope === "account"
+      ? await bestEffort(
+          "Read the Space's model settings",
+          rpc(store, "spaceSettings/overrides", undefined, request),
+        )
+      : undefined;
+  if (scope === "account" && (!overrides || overrides.includes("models"))) return undefined;
+  const available = await bestEffort(
+    "Read shared models for the Space",
+    rpc(store, "models/organizationConnections/available", undefined, request),
+  );
+  return organizationModelRoleState("main", scope, overrides, available);
+}
 
 async function readRole(
   store: Store,
@@ -118,6 +139,7 @@ function roleList(
   { view, catalog, options }: RoleRead,
   credentials: ModelCredential[],
   mainSeesImages: boolean,
+  organization?: ReturnType<typeof organizationModelRoleState>,
 ): Omit<RoleList, "connectable"> {
   const entryFor = (choice: ModelRoleChoice) =>
     catalogEntryFor(catalog, choice.provider, choice.modelId);
@@ -138,7 +160,10 @@ function roleList(
     choice.creditOfferingId ? CREDITS : names(choice).connectionName;
 
   const rows = listOf(view);
-  const primary = view.primary;
+  const shared = organization?.selected;
+  const sharedKey = shared ? organizationChoiceKey(shared.id) : "";
+  const primary = shared ? null : view.primary;
+  const displayedRows = shared ? view.backups : rows;
   const levels =
     spec.role === "main" && primary
       ? modelThinkingLevels(connectionFor(primary), entryFor(primary), primary.modelId).filter(
@@ -164,35 +189,50 @@ function roleList(
     title: spec.title,
     empty: deploymentName || fallbackLabel,
     emptyDetail: deployment ? included || names(deployment).providerName : "",
-    primaryKey: primary ? modelRoleChoiceKey(primary) : "",
-    rows: rows.map((row, index) => {
-      const connection = connectionFor(row);
-      const level = index === 0 && primary && thinking && levels.length ? thinking : "";
-      const key = modelRoleChoiceKey(row);
-      const others = rows.filter((_, position) => position !== index);
-      return {
-        key,
-        model: modelLabel(row),
-        detail: [
-          connectionName(row),
-          ...(level ? [`Thinking: ${THINKING_LABELS[level as ThinkingLevel]}`] : []),
-        ].join(", "),
-        connectionId: connection?.id ?? "",
-        modelRef:
-          connection && modelSettingsEditable(connection, entryFor(row), row.modelId)
-            ? modelRef(row.modelId)
-            : "",
-        replacements:
-          index === 0 && primary
-            ? []
-            : options
-                .filter(
-                  (option) =>
-                    modelRoleChoiceKey(option) !== key && canAddModelRoleChoice(option, others),
-                )
-                .map(choice),
-      };
-    }),
+    primaryKey: sharedKey || (primary ? modelRoleChoiceKey(primary) : ""),
+    sharedPrimary: Boolean(shared),
+    rows: [
+      ...(shared
+        ? [
+            {
+              key: sharedKey,
+              model: shared.label,
+              detail: "Organization",
+              connectionId: "",
+              modelRef: "",
+              replacements: [],
+            },
+          ]
+        : []),
+      ...displayedRows.map((row, index) => {
+        const connection = connectionFor(row);
+        const level = index === 0 && primary && thinking && levels.length ? thinking : "";
+        const key = modelRoleChoiceKey(row);
+        const others = rows.filter((choice) => modelRoleChoiceKey(choice) !== key);
+        return {
+          key,
+          model: modelLabel(row),
+          detail: [
+            connectionName(row),
+            ...(level ? [`Thinking: ${THINKING_LABELS[level as ThinkingLevel]}`] : []),
+          ].join(", "),
+          connectionId: connection?.id ?? "",
+          modelRef:
+            connection && modelSettingsEditable(connection, entryFor(row), row.modelId)
+              ? modelRef(row.modelId)
+              : "",
+          replacements:
+            index === 0 && primary
+              ? []
+              : options
+                  .filter(
+                    (option) =>
+                      modelRoleChoiceKey(option) !== key && canAddModelRoleChoice(option, others),
+                  )
+                  .map(choice),
+        };
+      }),
+    ],
     options: [
       ...(spec.role !== "main" && deployment
         ? [
@@ -203,9 +243,13 @@ function roleList(
           ]
         : []),
       ...options.map(choice),
+      ...(organization?.connections ?? []).map((connection) => ({
+        key: organizationChoiceKey(connection.id),
+        title: withConnectionName(connection.label, "Organization"),
+      })),
     ],
     fallbacks: options.filter((option) => canAddModelRoleChoice(option, rows)).map(choice),
-    canAdd: Boolean(primary || deployment) && view.backups.length < MAX_MODEL_BACKUPS,
+    canAdd: Boolean(shared || primary || deployment) && view.backups.length < MAX_MODEL_BACKUPS,
     thinking,
     levels: levels.length
       ? [
@@ -296,23 +340,28 @@ export const modelsSources: Pick<
   | "askDisconnectModel"
   | "disconnectModel"
 > = {
-  models: async ([signedIn, spaceId], store) => {
+  models: async ([signedIn, spaceId, selectedSpaceId], store) => {
     if (!signedIn) return NOT_LOADED;
-    const target = modelSettingsTarget(store, spaceId);
+    const target = modelSettingsTarget(store, spaceId, selectedSpaceId);
     if (
       spaceId &&
       !(await rpc(store, "spaceSettings/overrides", undefined, target.request)).includes("models")
     )
       return { ...NOT_LOADED, loaded: true };
-    const [me, catalog, credentials, media] = await Promise.all([
+    const [me, catalog, credentials, media, organization] = await Promise.all([
       spaceId ? null : rpc(store, "me", {}, target.request),
       spaceId ? [] : rpc(store, "models/list", undefined, target.request),
       rpc(store, "models/credentials", undefined, target.request),
       readMedia(store, target),
+      readOrganizationChoices(store, target),
     ]);
     const all = connectableProviders(catalog);
     const providers = all.map((provider) => ({ key: provider.key, title: provider.name }));
-    if (me && isFirstModelConnection("account", me.needsModel, credentials.length))
+    if (
+      me &&
+      !organization?.connections.length &&
+      isFirstModelConnection("account", me.needsModel, credentials.length)
+    )
       return { ...NOT_LOADED, loaded: true, customized: true, first: true, providers };
     const reads = await Promise.all(
       ROLES.map(({ role }) => readRole(store, role, credentials, target)),
@@ -328,7 +377,13 @@ export const modelsSources: Pick<
       customized: true,
       first: false,
       roles: ROLES.map((spec, index) => ({
-        ...roleList(spec, reads[index] as RoleRead, credentials, mainSeesImages),
+        ...roleList(
+          spec,
+          reads[index] as RoleRead,
+          credentials,
+          mainSeesImages,
+          spec.role === "main" ? organization : undefined,
+        ),
         connectable,
       })),
       media: mediaPicks(media),
@@ -353,11 +408,25 @@ export const modelsSources: Pick<
     };
   },
 
-  // One change to a purpose's list, made on the list as the server holds it now. `index` is the
-  // row acted on; `key` the model picked, or the thinking level.
-  setModelRole: ([spaceId, role, op, index, key, fallbackKey], store) =>
+  // Apply the change to the server’s current list so a refresh cannot change the row it targets.
+  setModelRole: ([spaceId, selectedSpaceId, role, op, key, fallbackKey, sharedPrimary], store) =>
     reply(async () => {
-      const target = modelSettingsTarget(store, spaceId);
+      const target = modelSettingsTarget(store, spaceId, selectedSpaceId);
+      const organizationId = organizationChoiceId(key);
+      if (
+        organizationId &&
+        target.request.space &&
+        role === "main" &&
+        (op === "primary" || op === "remove")
+      ) {
+        await rpc(
+          store,
+          "models/organizationConnections/select",
+          { id: op === "primary" ? organizationId : null },
+          target.request,
+        );
+        return;
+      }
       const credentials = await rpc(store, "models/credentials", undefined, target.request);
       const { view, options } = await readRole(store, role as ModelRole, credentials, target);
       const rows = listOf(view);
@@ -381,7 +450,8 @@ export const modelsSources: Pick<
       let patch: Partial<ModelRoleSettings>;
       if (op === "primary") {
         if (key !== DEFAULT_KEY && !picked) throw new Refusal("This model is no longer offered.");
-        if (picked && view.primary && sameModelRoleChoice(view.primary, picked)) return;
+        if (!sharedPrimary && picked && view.primary && sameModelRoleChoice(view.primary, picked))
+          return;
         patch = {
           primary: picked,
           backups: picked
@@ -397,11 +467,13 @@ export const modelsSources: Pick<
       } else if (op === "remove") {
         patch = modelRoleListPatch(
           view,
-          rows.filter((_, row) => row !== index),
+          rows.filter((row) => modelRoleChoiceKey(row) !== key),
         );
       } else if (op === "up" || op === "down") {
+        const index = rows.findIndex((row) => modelRoleChoiceKey(row) === key);
         const target = index + (op === "up" ? -1 : 1);
-        if (target < 0 || target >= rows.length) return;
+        const first = sharedPrimary && view.primary ? 1 : 0;
+        if (index < first || target < first || target >= rows.length) return;
         const next = [...rows];
         next.splice(target, 0, ...next.splice(index, 1));
         patch = modelRoleListPatch(view, next);
