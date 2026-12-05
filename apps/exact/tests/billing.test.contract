@@ -228,3 +228,23 @@ test "Billing members see their allowance without the owners' usage breakdown"
   clock settle
   expect text "billing-computer-hours" == "6"
   expect tree missing "billing-computer-usage-toggle"
+
+test "Billing shows earned referral months and opens the invitation"
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"byok","state":"active","access":true,"canManage":true,"hasCustomer":true,"referral":{"url":"https://rakazo.test/invite-a-friend?ref=fixture","rewards":2}}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/billing"
+  clock data
+  clock settle
+  expect tree has "billing-invite-friends"
+  tap "billing-invite-friends"
+  clock data
+  clock settle
+  expect text "referral-earned" == "2 free months earned"
+  expect tree has "referral-share"
+  tap "referral-done"
+  clock settle
+  expect tree has "billing-invite-friends"
