@@ -1,8 +1,13 @@
 import { spawn } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AgentRunRequest, AgentRuntime, AgentRuntimeEvent } from "@rakazo/adapter-kit";
 import { expect, it, vi } from "vitest";
-import { createTextRuntime } from "./runtime.js";
+import { parseModelSecret, serializeModelSecret } from "../../../models/model-secret.js";
+import { connectionModelSettings } from "../../../models/model-settings.js";
+import { createNativeTextRuntime, createTextRuntime } from "./runtime.js";
 
 function request(runId: string, apiKey: string): AgentRunRequest {
   return {
@@ -27,6 +32,7 @@ type SeenMessage = { key: string | undefined; body: Record<string, unknown> };
 
 async function withTextRuntimeFixture(
   run: (runtime: AgentRuntime, seen: SeenMessage[]) => Promise<void>,
+  useLauncher = false,
 ) {
   const seen: SeenMessage[] = [];
   const server = createServer(async (req, res) => {
@@ -70,9 +76,21 @@ async function withTextRuntimeFixture(
     );
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  let launcherDir: string | undefined;
   try {
     const addr = server.address();
     if (!addr || typeof addr === "string") throw new Error("Fixture listener is unavailable");
+    if (useLauncher) {
+      launcherDir = await mkdtemp(join(tmpdir(), "rakazo-offline-launcher-"));
+      const launcher = join(launcherDir, "launcher");
+      await writeFile(
+        launcher,
+        `#!/bin/sh\nexport ANTHROPIC_BASE_URL=http://127.0.0.1:${addr.port}\nexec "$@"\n`,
+        { mode: 0o700 },
+      );
+      await run(createNativeTextRuntime(launcher), seen);
+      return;
+    }
     const runtime = createTextRuntime((options) =>
       spawn(options.command, options.args, {
         cwd: options.cwd,
@@ -85,6 +103,7 @@ async function withTextRuntimeFixture(
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (launcherDir) await rm(launcherDir, { recursive: true, force: true });
   }
 }
 
@@ -232,3 +251,46 @@ it("stops the actual SDK while the upstream request is still open", async () => 
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 }, 15_000);
+
+it("applies stored connection and model output limits through the native launcher", async () => {
+  await withTextRuntimeFixture(async (runtime, seen) => {
+    const connection = request("connection-cap", "fixture-connection");
+    const model = request("model-cap", "fixture-model");
+    const uncapped = request("unset", "fixture-unset");
+    const scoped = (turn: AgentRunRequest, connectionCap?: number, modelCap?: number) => {
+      const saved = parseModelSecret(
+        serializeModelSecret({
+          kind: "api_key",
+          key: turn.model.apiKey!,
+          maxTokens: connectionCap,
+          models: modelCap === undefined ? undefined : { [turn.model.id]: { maxTokens: modelCap } },
+        }),
+      );
+      const { maxTokens } = connectionModelSettings(saved, turn.model.provider, turn.model.id);
+      return { ...turn, model: { ...turn.model, maxTokens, thinkingLevel: "low" as const } };
+    };
+    await Promise.all([
+      collect(runtime.run(scoped(connection, 4096))),
+      collect(runtime.run(scoped(model, 4096, 2048))),
+      collect(runtime.run(scoped(uncapped))),
+    ]);
+    const body = (key: string) => seen.find((item) => item.key === key)?.body;
+    expect(body("fixture-unset")?.max_tokens).toBeGreaterThan(4096);
+    expect(body("fixture-connection")?.max_tokens).toBe(4096);
+    expect(body("fixture-model")?.max_tokens).toBe(2048);
+    expect(body("fixture-model")?.thinking).toMatchObject({ type: "adaptive" });
+    expect(body("fixture-model")?.output_config).toMatchObject({ effort: "low" });
+  }, true);
+}, 30_000);
+
+it("rejects an invalid output cap before starting the native SDK", async () => {
+  const start = vi.fn(() => {
+    throw new Error("unexpected spawn");
+  });
+  const turn = request("invalid-limit", "fixture-key");
+  turn.model.maxTokens = -1;
+  await expect(collect(createTextRuntime(start).run(turn))).rejects.toThrow(
+    "valid maximum output token limit",
+  );
+  expect(start).not.toHaveBeenCalled();
+});
