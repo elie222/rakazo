@@ -754,9 +754,8 @@ export const areas = [
         name: "Plans and billing",
         web: ["settings:billing", "pages/auth/Paywall.tsx"],
         mobile: ["(settings)/billing", "paywall"],
-        exact: ["pane:billing"],
-        status: "partial",
-        gap: "Exact supports first-plan onboarding, monthly credit changes, own-key tier and yearly changes, and ending or renewing a trial. Billing shows hours by computer. Referral rewards are still missing from Billing.",
+        exact: ["pane:billing", "route:referral"],
+        status: "done",
       },
       {
         id: "wallet",

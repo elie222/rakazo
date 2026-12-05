@@ -49,6 +49,6 @@ members App
       rememberChatPick(id)
       picked = id
       send kept = keepChat(inbox.spaceId, id)
-  resource referral = referral(session.signedIn, inbox.spaceId) as shape Referral else empty()
+  resource referral = referral(session.signedIn, inbox.spaceId) with (top(nav).name == "referral" ? top(nav).id : 0) as shape Referral else empty()
   action openReferral
     nav = push(nav, "/invite-a-friend")

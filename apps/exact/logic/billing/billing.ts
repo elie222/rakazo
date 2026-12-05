@@ -21,6 +21,7 @@ import {
 } from "@rakazo/core/subscription";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
+import { referralRewardLabel } from "./referral.ts";
 
 const STATE: Record<BillingStatus["state"], string> = {
   none: "Inactive",
@@ -200,6 +201,8 @@ function formatSummary(spaceId: string, status: BillingStatus): Result<"billingO
     media: status.media
       ? `${currency(status.media.leftCents / 100)} of ${currency(status.media.limitCents / 100)} left`
       : "",
+    hasReferral: Boolean(status.referral),
+    referralEarned: referralRewardLabel(status.referral?.rewards ?? 0),
     canManage: status.canManage && status.hasCustomer,
     canCheckout: status.canManage && !status.access && !subscriptionLive(status.state),
     canBuyCredits: status.canManage && status.creditPurchasesEnabled === true,
