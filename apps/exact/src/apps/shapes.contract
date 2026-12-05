@@ -192,6 +192,7 @@ shape McpServerPage
   endpoint: string
   command: string
   envKeys: string[]
+  fileKeys: string[]
   hasArgs: bool
   hasSecret: bool
   headerName: string
@@ -219,6 +220,9 @@ shape McpDraft
   command: string
   args: string
   env: string
+  filesEdited: bool
+  fileRevision: number
+  files: McpCredentialFile[]
   token: string
   headerName: string
   headerValue: string
@@ -230,6 +234,12 @@ shape McpDraft
   verbatim: bool
   access: string
   botIds: string[]
+
+shape McpCredentialFile
+  id: number
+  name: string
+  storedName: string
+  contents: string
 
 // A server added or a sign-in started. `url` is the sign-in page, "" when none is needed.
 shape McpAdded
