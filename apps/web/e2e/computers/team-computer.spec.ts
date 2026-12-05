@@ -9,7 +9,7 @@ import {
   signup,
 } from "../helpers/helpers";
 
-test("opening and releasing the computer keep a view-only stream; a failed release can be retried", async ({
+test("opening keeps a view-only stream, Exit closes it back to the agent, and a failed Exit can be retried", async ({
   page,
 }, testInfo) => {
   await signup(page, `view-only-${Date.now()}@rakazo.test`, "password12", "Computer");
@@ -44,11 +44,10 @@ test("opening and releasing the computer keep a view-only stream; a failed relea
   await expect(screen).toHaveCSS("pointer-events", "auto");
   expect(takeovers).toBe(1);
   await captureScreenshot(page, testInfo, "computer-controlling");
+  // Exit gives control back and closes the screen, so the person is back with the agent.
   await release.click();
-  await checkViewOnly();
+  await expect(chrome).toBeHidden();
   expect(takeovers).toBe(1);
-  await captureScreenshot(page, testInfo, "computer-released-view-only");
-  await page.getByRole("button", { name: "Close computer" }).click();
   await expect(page.getByTitle("Bot screen preview")).toBeVisible();
   await captureScreenshot(page, testInfo, "computer-tab-running");
   await page.getByTestId("computer-preview").hover();
@@ -67,8 +66,6 @@ test("opening and releasing the computer keep a view-only stream; a failed relea
   await captureScreenshot(page, testInfo, "48-team-computer-release-retry");
   await page.unroute("**/rpc/computer/release");
   await release.click();
-  await expect(take).toBeVisible();
-  await chrome.getByRole("button", { name: "Close computer" }).click();
   await expect(chrome).toBeHidden();
 });
 

@@ -946,6 +946,60 @@ it("ignores a second take while the first control request is pending", async () 
   });
 });
 
+it("closes the screen after Exit, Skip or Done, so the person is back with the agent", async () => {
+  for (const reason of [undefined, "skipped", "done"] as const) {
+    const { takeControl, handBack, release } = await renderTakingControl();
+    await act(async () => {
+      await takeControl();
+    });
+    expect(state.computerOpen).toBe(true);
+    await act(async () => {
+      await handBack(reason);
+    });
+    expect(release).toHaveBeenCalledWith({ botId: "bot-1", reason });
+    expect(state.computerOpen, String(reason)).toBe(false);
+  }
+});
+
+it("keeps the screen open with the error when Exit fails, so it can be retried", async () => {
+  const { takeControl, handBack, release } = await renderTakingControl();
+  await act(async () => {
+    await takeControl();
+  });
+  release.mockRejectedValueOnce(new Error("release unavailable"));
+  await act(async () => {
+    await handBack();
+  });
+  expect(state.computerOpen).toBe(true);
+  expect(state.computerError).toBe("Could not continue");
+  // The retry works: the person is back with the agent, and its panel shows no old error.
+  await act(async () => {
+    await handBack();
+  });
+  expect(state.computerOpen).toBe(false);
+  expect(state.computerError).toBeNull();
+});
+
+it("leaves another computer open when a slow Exit for the first one ends", async () => {
+  const { takeControl, handBack, release } = await renderTakingControl();
+  await act(async () => {
+    await takeControl();
+  });
+  const finish = deferred<{ ok: boolean }>();
+  release.mockImplementationOnce(() => finish.promise);
+  let pending!: Promise<void>;
+  await act(async () => {
+    pending = handBack();
+  });
+  await act(async () => state.setComputerBotId("bot-2"));
+  await act(async () => {
+    finish.resolve({ ok: true });
+    await pending;
+  });
+  expect(release).toHaveBeenCalledWith({ botId: "bot-1", reason: undefined });
+  expect(state.computerOpen).toBe(true);
+});
+
 it("matches a delayed release only to the lease handed back", async () => {
   const { takeControl, handBack } = await renderTakingControl();
   await act(async () => {

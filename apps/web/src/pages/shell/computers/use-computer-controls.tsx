@@ -448,11 +448,14 @@ export function useComputerControls({
     void openComputerRef.current(botId, takeControl);
   }, []);
 
+  /**
+   * Exit, Skip and I'm done end whatever control this person holds on the bot's screen. Nothing
+   * changes here until the server answers. Then the screen closes, so the person is back with the
+   * agent, whose chat is the page under it; a release that fails keeps it open with the error.
+   */
   async function releaseComputer(reason?: ComputerReleaseReason) {
     const botId = computerBotIdRef.current ?? activeBotId.current;
     if (!botId) return;
-    // Hand back and I'm done end whatever control this person holds on the bot's screen. Nothing
-    // changes here until the server answers; the screen then follows its state.
     try {
       const leaseId = computerRef.current?.controlLeaseId ?? ownControlLease(botId);
       if (leaseId) expectOwnControlEvent(botId, "computer.takeover.released", leaseId);
@@ -461,7 +464,14 @@ export function useComputerControls({
         await forgetOwnControlEvent(botId);
         throw error;
       });
+      if (computerOpenRef.current && computerBotIdRef.current === botId) {
+        computerOpenRef.current = false;
+        setComputerOpen(false);
+      }
       if (computerBotIdRef.current !== botId && activeBotId.current !== botId) return;
+      // A failed Exit before this one left its error; the screen read next puts back a real one.
+      setComputerError(null);
+      setComputerErrorFromScreen(false);
       await refreshAfterControlChange(botId).catch(() => undefined);
       const groupId = activeGroupId.current;
       if (groupId) {
