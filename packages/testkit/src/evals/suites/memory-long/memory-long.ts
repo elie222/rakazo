@@ -691,7 +691,9 @@ const cases: EvalCase[] = [
       "searched-memory-round-4": memorySearchCount(e, 7) > 0,
       "fewer-searches-in-round-4-than-round-1": memorySearchCount(e, 7) < memorySearchCount(e, 1),
       "kestrel-promoted-to-hot-memory":
-        hotDoc(e).includes("IE-PLACEHOLDER-01") || hotDoc(e).includes("GB-PLACEHOLDER-02"),
+        hotDoc(e).includes("IE-PLACEHOLDER-01") &&
+        hotDoc(e).includes("GB-PLACEHOLDER-02") &&
+        hotDoc(e).includes("ACC-PLACEHOLDER-0001"),
     }),
   },
   {

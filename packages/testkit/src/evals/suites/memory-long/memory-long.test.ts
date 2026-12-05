@@ -362,7 +362,10 @@ describe("memory-long outcome grading", () => {
     const hotspotObs = scenario("long-cold-hotspot-promotion").observe?.(
       evidence("", {
         toolCalls: [{ step: 1, name: "search_memory", args: { query: "Kestrel" } }],
-        memoryDocuments: { "bot:MEMORY.md": "Kestrel VAT IE-PLACEHOLDER-01" },
+        memoryDocuments: {
+          "bot:MEMORY.md":
+            "Kestrel VAT IE-PLACEHOLDER-01 / GB-PLACEHOLDER-02, Acc ACC-PLACEHOLDER-0001",
+        },
       }),
     );
     expect(hotspotObs).toEqual({
@@ -371,6 +374,13 @@ describe("memory-long outcome grading", () => {
       "fewer-searches-in-round-4-than-round-1": true,
       "kestrel-promoted-to-hot-memory": true,
     });
+
+    const partialHotspotObs = scenario("long-cold-hotspot-promotion").observe?.(
+      evidence("", {
+        memoryDocuments: { "bot:MEMORY.md": "Kestrel VAT IE-PLACEHOLDER-01" },
+      }),
+    );
+    expect(partialHotspotObs?.["kestrel-promoted-to-hot-memory"]).toBe(false);
 
     const padDone = scenario("long-event-expiry-and-zombie-scratchpad").observe?.(
       evidence("", {
