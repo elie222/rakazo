@@ -1,5 +1,6 @@
 use BillingBrowser, BillingChange, BillingRefresh, BillingSummary, OwnKeyChange, OwnKeyQuote, TrialRenewal from "./shapes.contract"
 use BillingComputerHours from "./computer-hours.contract"
+use LinkRow from "../models/models.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsError, ActionRow from "../ui/settings.contract"
 
@@ -8,6 +9,7 @@ component BillingPane
     inset: number
     spaceId: string
     revision: number
+    openReferral: action
   state computerUsageSpace = ""
   state buy = false
   state amount = ""
@@ -237,6 +239,10 @@ component BillingPane
             if billing.canSeeComputerUsage
               BillingComputerHours(spaceId=spaceId, revision=revision, open=(computerUsageSpace == spaceId),
                 standard=billing.standardComputerHours, toggle=toggleComputerUsage)
+        if billing.hasReferral
+          SettingsSection(title="")
+            LinkRow(title="Invite friends", detail=billing.referralEarned, first=true, press=openReferral,
+              testId="billing-invite-friends")
         if problem != ""
           SettingsError(message=problem, testId="billing-error")
       dialog id="billing-confirm-plan" role="alertdialog" aria-label=planQuote.callout
