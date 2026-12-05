@@ -141,12 +141,20 @@ export class LocalArtifactStore implements ArtifactStore {
   async getBounded(id: string, context: AdapterContext, maxBytes: number) {
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 0)
       throw new RangeError("Invalid artifact read limit");
-    if (!LOCAL_ARTIFACT_ID.test(id) || !/^[A-Za-z0-9_-]+$/.test(context.spaceId))
+    const { spaceId, signal } = context;
+    if (
+      !LOCAL_ARTIFACT_ID.test(id) ||
+      !spaceId ||
+      spaceId === "." ||
+      spaceId === ".." ||
+      /[/\\:]/.test(spaceId) ||
+      spaceId.includes("\0") ||
+      (process.platform === "win32" && /[. ]$/.test(spaceId))
+    )
       throw new Error("Invalid local artifact location");
-    const { signal } = context;
     signal.throwIfAborted();
     const handle = await open(
-      this.file(context.spaceId, id),
+      this.file(spaceId, id),
       constants.O_RDONLY | O_NOFOLLOW | (constants.O_NONBLOCK ?? 0),
     );
     try {
@@ -168,7 +176,7 @@ export class LocalArtifactStore implements ArtifactStore {
       });
       const parts: Buffer[] = [];
       let length = 0;
-      for await (const part of openArtifact(this.keyIn(context.spaceId), id, stream)) {
+      for await (const part of openArtifact(this.keyIn(spaceId), id, stream)) {
         signal.throwIfAborted();
         if (part.length > maxBytes - length) throw new Error("Artifact exceeds bounded read limit");
         parts.push(part);

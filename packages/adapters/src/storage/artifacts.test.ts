@@ -48,10 +48,11 @@ describe("LocalArtifactStore", () => {
     expect(info.mode & 0o777).toBe(0o600);
   });
 
-  it("bounds regular plaintext reads at the exact length", async () => {
+  it("bounds regular plaintext reads at the exact length in a space with a dotted ID", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "rakazo-artifacts-"));
     dirs.push(root);
     const store = new LocalArtifactStore(root);
+    const dottedSpace = { ...context, spaceId: "space.v1" };
     const bytes = new Uint8Array(132_000).fill(65);
     const { id } = await store.put(
       {
@@ -59,10 +60,10 @@ describe("LocalArtifactStore", () => {
         mimeType: "application/octet-stream",
         bytes,
       },
-      context,
+      dottedSpace,
     );
-    await expect(store.getBounded(id, context, bytes.length)).resolves.toEqual(bytes);
-    await expect(store.getBounded(id, context, bytes.length - 1)).rejects.toThrow("limit");
+    await expect(store.getBounded(id, dottedSpace, bytes.length)).resolves.toEqual(bytes);
+    await expect(store.getBounded(id, dottedSpace, bytes.length - 1)).rejects.toThrow("limit");
   });
 
   it("rejects an aborted bounded read before opening the file", async () => {
