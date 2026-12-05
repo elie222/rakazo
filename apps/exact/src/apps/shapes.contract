@@ -153,6 +153,8 @@ shape Plugin
   skillsOn: bool
   connectorOn: bool
   readOnly: bool
+  organization: bool
+  canShare: bool
   everywhere: bool
   availability: InstallAvailability
   connectors: OwnedRow[]

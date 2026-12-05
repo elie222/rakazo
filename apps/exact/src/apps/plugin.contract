@@ -17,20 +17,24 @@ component PluginView
     removed: action
     availabilityChanged: action
   resource page = exactPage() as shape Page
-  state saves = 0
+  state forOrganization = false
   state editingAvailability = false
-  resource plugin = plugin(spaceId, source, installId) with revision + saves as shape Plugin else empty()
+  resource plugin = plugin(spaceId, source, installId, forOrganization) with revision as shape Plugin else empty()
   mutation changed as shape Reply then afterChange
   mutation gone as shape Reply then afterRemove
   derive changeError = replyError(changed) + replyError(gone)
   derive savingPlugin = pending(changed) or pending(gone)
-  derive busy = savingPlugin or plugin.readOnly or (installed and editingAvailability)
+  derive busy = not current(plugin) or savingPlugin or plugin.readOnly or (installed and editingAvailability)
   derive installed = plugin.installId != ""
   action editAvailability(value: bool)
     editingAvailability = value
+  action chooseOrganization(value: bool)
+    forOrganization = value
+    changed = none
   action setParts(skills: bool, connector: bool)
-    let parts = (skills ? ["skills"] : []).concat(connector ? ["connector"] : [])
-    send changed = setPluginParts(spaceId, source, plugin.installId, parts)
+    if not busy
+      let parts = (skills ? ["skills"] : []).concat(connector ? ["connector"] : [])
+      send changed = setPluginParts(spaceId, source, plugin.installId, forOrganization, parts)
   action toggleSkills(on: bool)
     setParts(on, installed ? plugin.connectorOn : false)
   action toggleConnector(on: bool)
@@ -38,11 +42,13 @@ component PluginView
   action install
     setParts(plugin.hasSkills, plugin.hasConnector)
   action afterChange
-    saves = saves + 1
+    if replyError(changed) == ""
+      availabilityChanged(true)
   action ask
     showModal("remove-plugin")
   action remove
-    send gone = removeInstall(spaceId, plugin.installId)
+    if not busy
+      send gone = removeInstall(spaceId, plugin.installId)
   action afterRemove
     if replyError(gone) == ""
       removed()
@@ -58,6 +64,15 @@ component PluginView
       else
         if plugin.description != ""
           text plugin.description color="muted-foreground"
+        if installId == "" and (plugin.canShare or forOrganization)
+          SettingsSection(title="")
+            SwitchRow(label="Install for organization", first=true, checked=forOrganization,
+              enabled=(current(plugin) and not savingPlugin and not editingAvailability),
+              native=(page.platform == "ios"), toggle=chooseOrganization, testId="plugin-organization")
+        else if plugin.organization
+          SettingsSection(title="")
+            SettingsRow(label="Available in", first=true)
+              SettingsValue(value="Organization", testId="plugin-organization-scope")
         if not installed
           row justify-content="flex-end"
             SettingsButton(label=(pending(changed) ? "Installing…" : "Install"), kind="primary", enabled=(not busy),
