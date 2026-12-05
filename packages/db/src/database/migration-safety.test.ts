@@ -12,10 +12,10 @@ const LAST_UNCHECKED = "20261115120000_billing_byok_price";
 // wait for the next deploy behind the deferred marker.
 // `COLUMN` is optional in `ALTER TABLE … DROP`; dropping a constraint is fine.
 const DROP =
-  /\bDROP\s+(?:TABLE|TYPE|VIEW)\b|^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?\S+\s+DROP\s+(?!CONSTRAINT\b)|,\s*DROP\s+(?!CONSTRAINT\b)/i;
+  /\bDROP\s+(?:TABLE|TYPE|(?:MATERIALIZED\s+)?VIEW)\b|^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?\S+\s+DROP\s+(?!CONSTRAINT\b)|,\s*DROP\s+(?!CONSTRAINT\b)/i;
 // This repository writes DDL through `DO $$ ... EXECUTE format('ALTER TABLE ...') $$`, where the
 // statement starts with `DO`, so the patterns above never see the DDL inside the literal.
-const DYNAMIC_DDL = /EXECUTE\s+format\(\s*'\s*((?:[^']|'')*)'/gi;
+const DYNAMIC_DDL = /EXECUTE\s+(?:format\(\s*)?'\s*((?:[^']|'')*)'/gi;
 // No marker makes a rename safe: one of the two releases always reads the missing name.
 // Renaming a constraint is fine.
 const RENAME = /^ALTER\s+TABLE\b.*\bRENAME\s+(?!CONSTRAINT\b)/i;
@@ -64,6 +64,8 @@ describe("migration safety", () => {
       DROP TABLE IF EXISTS "old";
       DROP TYPE "old_status";
       DROP VIEW "old_dashboard";
+      DROP MATERIALIZED VIEW "old_totals";
+      DO $$ BEGIN EXECUTE 'DROP TYPE "old_kind"'; END $$;
       DO $$ BEGIN EXECUTE format('
         ALTER TABLE %I DROP COLUMN %I', 'bots', 'title'); END $$;
       ALTER TABLE "bots" RENAME COLUMN "a" TO "b";
@@ -86,6 +88,8 @@ describe("migration safety", () => {
       'DROP TABLE IF EXISTS "old"',
       'DROP TYPE "old_status"',
       'DROP VIEW "old_dashboard"',
+      'DROP MATERIALIZED VIEW "old_totals"',
+      `DO $$ BEGIN EXECUTE 'DROP TYPE "old_kind"'`,
       "DO $$ BEGIN EXECUTE format(' ALTER TABLE %I DROP COLUMN %I', 'bots', 'title')",
       'ALTER TABLE "bots" RENAME COLUMN "a" TO "b"',
       'ALTER TABLE "bots" RENAME TO "agents"',
