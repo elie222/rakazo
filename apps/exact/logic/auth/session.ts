@@ -649,6 +649,8 @@ export const sessionSources: Pick<
       const started = startedSignIn(store);
       const identity = started?.identity ?? started?.vault;
       if (!started || !identity || params.get("attempt") !== started.attempt) return;
+      if (started.returnToAccount && serverBase(store) === started.server)
+        continued = { ...none, returnToAccount: true };
       pending = started.webhook && trackWebhookSignIn(started.webhook);
       const token = store.get(KEPT.token);
       if (
@@ -666,7 +668,6 @@ export const sessionSources: Pick<
         continued = { ...none, spaceId, item, edit };
       }
       if (started.webhook) continued = { ...continued, webhook: started.webhook };
-      if (started.returnToAccount) continued = { ...continued, returnToAccount: true };
       store.forget(KEPT.providerSignIn);
       if (started.linking) {
         continued = { ...none, accountLink: true };
@@ -719,7 +720,11 @@ export const sessionSources: Pick<
     }).finally(() => pending?.finish());
     if (pending?.signal.aborted) return { ...none, error: "" };
     if (error && previous && !sameSession(store, previous.base, previous.token))
-      return { ...none, error };
+      return {
+        ...none,
+        returnToAccount: continued.returnToAccount && serverBase(store) === previous.base,
+        error,
+      };
     return { ...continued, error };
   },
 
