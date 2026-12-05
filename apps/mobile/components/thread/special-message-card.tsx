@@ -5,7 +5,7 @@ import { cloudAgentHttpsUrl, helperCardState, displayName as safeDisplayName } f
 import { typeScale } from "@rakazo/ui-tokens";
 import { useEffect, useRef, useState } from "react";
 import type { ViewInstance } from "react-native";
-import { Pressable, Text, View } from "react-native";
+import { Alert, Pressable, Text, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -13,6 +13,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import type { MobileBot, MobileSnapshot } from "../../lib/api/mobile-types";
+import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { UserBubble } from "../../lib/messages/user-bubble";
 import { withUserBubble } from "../../lib/messages/user-bubble";
@@ -81,6 +82,7 @@ function HelperMessageCard({
   const stop = useSave({
     save: (input: NonNullable<typeof stopHelper>, send) => send("threads/stopHelper", input),
     closesScreen: true,
+    onFailed: (error) => Alert.alert(t`Could not stop`, errorText(error)),
   });
   const running = special.status === "running";
   const { stopped, failed, body } = helperCardState(special);
