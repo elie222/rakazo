@@ -289,6 +289,7 @@ export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   async prepare(computer: ComputerRef, context: AdapterContext): Promise<void> {
     const id = this.id(computer);
     if (this.prepared.has(id)) return;
+    context.signal.throwIfAborted();
     const pending = this.preparations.get(id);
     if (pending) return withAbort(pending.done, context.signal);
     // Shared by every caller, so it runs on its own timeouts rather than one caller's signal, and
