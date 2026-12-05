@@ -13,8 +13,9 @@ import {
   teamChatAmbientPrompt,
   teamChatPrompt,
 } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { HeldLease, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  assertLeaseHeld,
   heldLeaseKeys,
   readJsonColumn,
   runAsSystem,
@@ -84,6 +85,7 @@ type TeamChatMessage = {
   voiceTranscripts: Prisma.JsonValue | null;
   status: string;
   batchContext: string | null;
+  batchPrompt: string | null;
   threadMessageId: string | null;
   externalConversation: Conversation;
 };
@@ -207,6 +209,24 @@ export function teamChatMirrorLeaseKey(externalMessageId: string): string {
   return `teamchat-mirror:${externalMessageId}`;
 }
 
+/** Updates a message, only while `lease` is still held when one is given. */
+export async function updateUnderLease(
+  prisma: PrismaClient,
+  lease: HeldLease | undefined,
+  externalMessageId: string,
+  data: Prisma.ExternalMessageUncheckedUpdateInput,
+): Promise<void> {
+  if (!lease) {
+    await prisma.externalMessage.update({ where: { id: externalMessageId }, data });
+    return;
+  }
+  lease.signal.throwIfAborted();
+  await prisma.$transaction(async (tx) => {
+    await assertLeaseHeld(tx, lease);
+    await tx.externalMessage.update({ where: { id: externalMessageId }, data });
+  });
+}
+
 /** The transcript-file nonce for one of a team-chat message's attachments. */
 export function teamChatAttachmentNonce(externalMessageId: string, index: number): string {
   return `teamchat-attachment:${externalMessageId}:${index}`;
@@ -226,7 +246,16 @@ export class TeamChat {
    * receiving process stored its attachments; without, uploads an earlier attempt finished are
    * reused, since attachment fetchers do not survive a restart.
    */
-  async mirrorTranscript(message: TeamChatMessage, files?: TranscriptFiles): Promise<void> {
+  async mirrorTranscript(
+    message: TeamChatMessage,
+    files?: TranscriptFiles,
+    options: {
+      /** Keep the words found, none included, so later deliveries know it was transcribed. */
+      recordVoiceTranscripts?: boolean;
+      /** The mirror lease the caller holds; a holder that lost it writes nothing. */
+      lease?: HeldLease;
+    } = {},
+  ): Promise<void> {
     if (message.threadMessageId) return;
     const conversation = message.externalConversation;
     if (!conversation.thread) throw new Error("Team chat conversation has no Rakazo thread");
@@ -235,6 +264,7 @@ export class TeamChat {
       [message.content.trim(), ...stored.unavailable].filter(Boolean).join("\n") ||
       (stored.artifacts.length ? "" : "[file (unavailable)]");
     const prompt = promptTextForAttachments(text, stored.artifacts);
+    options.lease?.signal.throwIfAborted();
     const visible = await this.deps.events.sendUserMessage({
       spaceId: conversation.spaceId,
       threadId: conversation.thread.id,
@@ -254,15 +284,13 @@ export class TeamChat {
     // Only the process that transcribed a voice note has its words; the thread copy keeps none,
     // so they are kept here for the run, the ambient decision and routines that read it later.
     const transcripts = voiceTranscriptsFor(stored);
-    await this.deps.prisma.externalMessage.update({
-      where: { id: message.id },
-      data: {
-        threadMessageId: visible.messageId,
-        ...(transcripts.length ? { voiceTranscripts: transcripts } : {}),
-      },
+    const record = options.recordVoiceTranscripts || transcripts.length > 0;
+    await updateUnderLease(this.deps.prisma, options.lease, message.id, {
+      threadMessageId: visible.messageId,
+      ...(record ? { voiceTranscripts: transcripts } : {}),
     });
     message.threadMessageId = visible.messageId;
-    if (transcripts.length) message.voiceTranscripts = transcripts;
+    if (record) message.voiceTranscripts = transcripts;
   }
 
   /**
@@ -328,7 +356,9 @@ export class TeamChat {
     await this.mirrorTranscript(message);
     const batch = readBatchContext(message.batchContext);
     const prompt =
-      batch?.prompt ?? teamChatPrompt(conversation.provider, message.senderName, said(message));
+      message.batchPrompt ??
+      batch?.prompt ??
+      teamChatPrompt(conversation.provider, message.senderName, said(message));
     const transcripts = await this.deps.prisma.message.findMany({
       where: {
         threadId: thread.id,
@@ -525,6 +555,7 @@ export class TeamChat {
           });
           return;
         }
+        await this.refreshMirrorState(observed);
         if (available) for (const message of observed) await this.mirrorTranscript(message);
         if (policy) await this.decideAmbient(conversation, policy, senderPolicies, observed, now);
         else await this.markIgnored(observed, now);
@@ -557,6 +588,31 @@ export class TeamChat {
       if (Number.isFinite(nextAt))
         await this.deps.jobs.enqueueIn(tx, teamChatAmbientJob(conversationId, new Date(nextAt)));
     });
+  }
+
+  /**
+   * Brings in what mirrors committed since the batch was read. Called once no mirror lease is held,
+   * so every mirror that finished before is seen, its voice note words included.
+   */
+  private async refreshMirrorState(observed: AmbientMessage[]): Promise<void> {
+    const stale = observed.filter(
+      (message) => !message.threadMessageId || message.voiceTranscripts === null,
+    );
+    if (stale.length === 0) return;
+    const current = new Map(
+      (
+        await this.deps.prisma.externalMessage.findMany({
+          where: { id: { in: stale.map(({ id }) => id) } },
+          select: { id: true, threadMessageId: true, voiceTranscripts: true },
+        })
+      ).map((row) => [row.id, row]),
+    );
+    for (const message of stale) {
+      const row = current.get(message.id);
+      if (!row) continue;
+      message.threadMessageId = row.threadMessageId;
+      message.voiceTranscripts = row.voiceTranscripts;
+    }
   }
 
   /**
@@ -612,6 +668,22 @@ export class TeamChat {
     }
     const trigger =
       judged.find((message) => message.providerEventId === decision.askedByEventId) ?? latest;
+    const batchPrompt = (read: (message: AmbientMessage) => string) =>
+      teamChatAmbientPrompt({
+        provider: conversation.provider,
+        channelId: conversation.conversationId,
+        channelName: conversation.displayName,
+        rules,
+        reason: decision.reason,
+        messages: judged.map((message) => ({
+          senderId: message.senderId,
+          senderName: message.senderName,
+          content: read(message),
+        })),
+      });
+    // Voice note words go only to the encrypted prompt column. The batch keeps the typed text,
+    // which the previous release still reads during a deploy.
+    const heard = judged.some((message) => voiceTranscriptsOf(message).length > 0);
     const promoted = await this.deps.prisma.$transaction(async (tx) => {
       const claimed = await tx.externalMessage.updateMany({
         where: { id: trigger.id, status: "observed" },
@@ -621,19 +693,9 @@ export class TeamChat {
           engagementReason: decision.reason ?? null,
           batchContext: JSON.stringify({
             messageIds: judged.map(({ id }) => id),
-            prompt: teamChatAmbientPrompt({
-              provider: conversation.provider,
-              channelId: conversation.conversationId,
-              channelName: conversation.displayName,
-              rules,
-              reason: decision.reason,
-              messages: judged.map((message) => ({
-                senderId: message.senderId,
-                senderName: message.senderName,
-                content: said(message),
-              })),
-            }),
+            prompt: batchPrompt((message) => message.content),
           }),
+          ...(heard ? { batchPrompt: batchPrompt(said) } : {}),
         },
       });
       if (claimed.count !== 1) return false;
@@ -730,6 +792,7 @@ export class TeamChat {
         voiceTranscripts: true,
         status: true,
         batchContext: true,
+        batchPrompt: true,
         threadMessageId: true,
         externalConversation: { select: CONVERSATION },
       },

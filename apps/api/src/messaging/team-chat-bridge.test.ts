@@ -11,12 +11,14 @@ import {
   TEAM_CHAT_ROUTING_MS,
   TeamChat,
   teamChatAttachmentNonce,
+  teamChatMirrorLeaseKey,
+  updateUnderLease,
 } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
 import { promptTextForAttachments, userTurnMessageForRun } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { Prisma, PrismaClient, SendUserMessageInput, SendUserMessageResult } from "@rakazo/db";
-import { SendClaimLostError } from "@rakazo/db";
+import { LeaseLostError, SendClaimLostError, withLease } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { materializeCurrentTurnFiles } from "../../../../packages/adapters/src/storage/thread-artifacts.js";
 import type { InboundAttachmentStore, InboundVoiceTranscriber } from "./inbound-attachments.js";
@@ -60,6 +62,7 @@ interface ExternalMessageRow {
   engagementReason: string | null;
   judgedAt: Date | null;
   batchContext: string | null;
+  batchPrompt: string | null;
   threadMessageId: string | null;
   runId: string | null;
   createdAt: Date;
@@ -117,7 +120,7 @@ function leaseTable() {
   const leases = new Map<string, { fence: number; expiresAt: number }>();
   let fences = 0;
   const live = (key: string) => (leases.get(key)?.expiresAt ?? 0) > Date.now();
-  return async (sql: TemplateStringsArray, ...values: unknown[]): Promise<unknown[]> => {
+  const query = async (sql: TemplateStringsArray, ...values: unknown[]): Promise<unknown[]> => {
     const text = sql.join("?");
     if (text.includes('INSERT INTO "leases"')) {
       const [key, ttlMs] = values as [string, number];
@@ -137,10 +140,20 @@ function leaseTable() {
       if (leases.get(key)?.fence === fence) leases.delete(key);
       return [];
     }
+    if (text.includes('SELECT 1 FROM "leases"')) {
+      const [key, fence] = values as [string, number];
+      return live(key) && leases.get(key)?.fence === fence ? [1] : [];
+    }
     if (text.includes('FROM "leases"'))
       return (values[0] as string[]).filter(live).map((key) => ({ key }));
     throw new Error(`Unexpected query: ${text}`);
   };
+  /** Lets a lease lapse, as if its holder's renewals stopped reaching the database. */
+  const lapse = (key: string) => {
+    const lease = leases.get(key);
+    if (lease) lease.expiresAt = 0;
+  };
+  return { query, lapse };
 }
 
 function setup(
@@ -159,6 +172,7 @@ function setup(
   const threadMessages = new Map<string, ThreadMessage>();
   const runs = new Map<string, { id: string; status: string }>();
   const artifacts: Array<Record<string, unknown>> = [];
+  const leases = leaseTable();
   const outbound: Array<{
     idempotencyKey: string;
     status: string;
@@ -185,6 +199,7 @@ function setup(
       engagementReason: null,
       judgedAt: null,
       batchContext: null,
+      batchPrompt: null,
       voiceTranscripts: null,
       threadMessageId: null,
       runId: null,
@@ -295,7 +310,7 @@ function setup(
     },
     // The conversation's ambient scheduling lock.
     $executeRaw: async () => 0,
-    $queryRaw: leaseTable(),
+    $queryRaw: leases.query,
   };
   const prisma = {
     ...tables,
@@ -397,6 +412,8 @@ function setup(
   return {
     bridge,
     newBridge,
+    leases,
+    artifacts,
     teamChat,
     prisma,
     jobs,
@@ -849,6 +866,110 @@ describe("TeamChatBridge voice notes", () => {
     expect(chat.transcripts()).toHaveLength(1);
   });
 
+  it("transcribes the audio a delivery that stopped before mirroring had stored", async () => {
+    const transcribe = vi.fn<InboundVoiceTranscriber>(async () => "Ship it Friday");
+    const readAttachmentBytes = vi.fn(async () => new Uint8Array([1, 2, 3]));
+    const chat = setup({ transcribe, readAttachmentBytes });
+    downloading(chat);
+    const message = inbound({ content: "", attachments: [voice] });
+    chat.sendUserMessage.mockRejectedValueOnce(new Error("process stopped"));
+    await expect(chat.bridge.receive(message)).rejects.toThrow("process stopped");
+    // The store finds the file it kept and hands it back without downloading it again.
+    const [storedFile] = chat.artifacts;
+    chat.storeAttachment.mockImplementation(async () => ({
+      id: storedFile!.id as string,
+      name: "voice.ogg",
+      mimeType: "audio/ogg",
+      size: 3,
+    }));
+
+    const target = await chat.newBridge().receive(message);
+
+    expect(readAttachmentBytes).toHaveBeenCalledExactlyOnceWith({
+      spaceId: "space-1",
+      userId: "owner-1",
+      botId: "bot-1",
+      artifactId: "document-1",
+    });
+    expect(transcribe).toHaveBeenCalledTimes(2);
+    expect(chat.row(target.externalMessageId)?.voiceTranscripts).toEqual(kept);
+    expect(chat.runSends()).toEqual([
+      expect.objectContaining({ prompt: `Slack message from Ada:\n\n${said("Ship it Friday")}` }),
+    ]);
+  });
+
+  it("reads the words a process that just finished kept, when routing a redelivery", async () => {
+    const chat = setup({ transcribe: async () => "Ship it Friday" });
+    downloading(chat);
+    const message = inbound({ content: "", attachments: [voice] });
+    const first = await chat.bridge.receive(message, { defer: true });
+    // This delivery read the row just before that process committed, and took the lease after.
+    const stale = {
+      ...chat.row(first.externalMessageId)!,
+      threadMessageId: null,
+      voiceTranscripts: null,
+    };
+    // The record lookup only reads the row's own columns.
+    vi.spyOn(chat.prisma.externalMessage, "findUnique").mockResolvedValueOnce(
+      structuredClone(stale) as Awaited<ReturnType<typeof chat.prisma.externalMessage.findUnique>>,
+    );
+
+    const again = await chat.newBridge().receive(message, { defer: true });
+
+    expect(again.files).toEqual({
+      artifacts: [{ ...voiceArtifact, transcript: "Ship it Friday" }],
+      unavailable: [],
+    });
+    expect(chat.transcripts()).toHaveLength(1);
+  });
+
+  it("stops transcribing and writes nothing once its mirror lease is lost", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const cancelled = deferred();
+      const chat = setup({
+        transcribe: ({ signal }) =>
+          new Promise((resolve) =>
+            signal.addEventListener("abort", () => {
+              cancelled.resolve();
+              resolve(null);
+            }),
+          ),
+      });
+      downloading(chat);
+
+      const receiving = chat.bridge.receive(inbound({ content: "", attachments: [voice] }));
+      const outcome = receiving.catch((error: unknown) => error);
+      await vi.waitFor(() => expect(chat.storeAttachment).toHaveBeenCalledOnce());
+      const row = chat.byEvent("Ev-1")!;
+      chat.leases.lapse(teamChatMirrorLeaseKey(row.id));
+      await vi.advanceTimersByTimeAsync(VOICE_TRANSCRIBE_BUDGET_MS / 2);
+
+      await cancelled.promise;
+      expect(await outcome).toBeInstanceOf(LeaseLostError);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(chat.sendUserMessage).not.toHaveBeenCalled();
+      expect(chat.row(row.id)).toMatchObject({ threadMessageId: null, voiceTranscripts: null });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refuses a write from a holder whose mirror lease another process has since taken", async () => {
+    const chat = setup();
+    const target = await chat.bridge.receive(inbound());
+    const key = teamChatMirrorLeaseKey(target.externalMessageId);
+    const prisma = chat.prisma as unknown as PrismaClient;
+    const stale = await withLease(prisma, key, { ttlMs: 60_000 }, async (lease) => lease);
+
+    await withLease(prisma, key, { ttlMs: 60_000 }, () =>
+      expect(
+        updateUnderLease(prisma, stale, target.externalMessageId, { voiceTranscripts: kept }),
+      ).rejects.toBeInstanceOf(LeaseLostError),
+    );
+    expect(chat.row(target.externalMessageId)?.voiceTranscripts).toBeNull();
+  });
+
   it.each(["fails", "times out"])(
     "still delivers a voice note whose transcription %s",
     async (how) => {
@@ -883,7 +1004,8 @@ describe("TeamChatBridge voice notes", () => {
             prompt: said(),
           }),
         ]);
-        expect(chat.row(target.externalMessageId)?.voiceTranscripts).toBeNull();
+        // Tried and found nothing: a redelivery does not try again.
+        expect(chat.row(target.externalMessageId)?.voiceTranscripts).toEqual([]);
         // The run gets the file, as it did before transcripts.
         expect(chat.runSends()).toEqual([
           expect.objectContaining({
@@ -1027,6 +1149,36 @@ describe("TeamChatBridge thread history", () => {
     // Its words are kept, so another delivery does not transcribe it again.
     await chat.bridge.receive({ ...voiceNote, kind: "mention" });
     expect(transcribe).toHaveBeenCalledOnce();
+  });
+
+  it("leaves a redelivery of a voice note history kept to the process transcribing it", async () => {
+    const heard = deferred<string | null>();
+    const transcribe = vi.fn<InboundVoiceTranscriber>(() => heard.promise);
+    const voiceNote: TeamChatInboundMessage = {
+      ...earlier("100.1"),
+      attachments: [
+        { name: "voice.ogg", mimeType: "audio/ogg", fetch: async () => new Uint8Array([1]) },
+      ],
+    };
+    const chat = setup({
+      transcribe,
+      readAttachmentBytes: async () => new Uint8Array([1]),
+      history: [voiceNote],
+    });
+    await chat.bridge.receive(mention);
+    const live = { ...voiceNote, kind: "mention" as const };
+
+    const first = chat.bridge.receive(live);
+    await vi.waitFor(() => expect(transcribe).toHaveBeenCalledOnce());
+    const again = await chat.newBridge().receive(live);
+
+    expect(again).toMatchObject({ deferred: false });
+    expect(chat.runSends()).toHaveLength(1);
+    heard.resolve("Ship it Friday");
+    await first;
+    expect(transcribe).toHaveBeenCalledOnce();
+    expect(chat.runSends()).toHaveLength(2);
+    expect(chat.runSends().at(-1)?.prompt).toContain("Ship it Friday");
   });
 
   it("waits for an unfinished backfill before recording later messages in the thread", async () => {

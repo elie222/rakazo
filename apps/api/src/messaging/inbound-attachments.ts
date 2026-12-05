@@ -124,17 +124,23 @@ export async function storeInboundAttachments(
 /**
  * Transcribes the audio among stored attachments, in order, under one budget for them all. Run it
  * after every download, so a slow transcription cannot use up the download deadline of the files
- * that follow. Each file keeps its place whether or not it was transcribed.
+ * that follow. Each file keeps its place whether or not it was transcribed. Once `signal` aborts,
+ * the call in flight is cancelled and the rest are left untranscribed.
  */
 export async function transcribeStoredAttachments(
   transcribe: InboundVoiceTranscriber | undefined,
   ids: { spaceId: string; userId: string },
   stored: ReadonlyArray<{ artifact: InboundArtifact; bytes: Uint8Array | undefined }>,
+  signal?: AbortSignal,
 ): Promise<StoredInboundAttachment[]> {
   const deadline = Date.now() + VOICE_TRANSCRIBE_BUDGET_MS;
   const artifacts: StoredInboundAttachment[] = [];
   for (const { artifact, bytes } of stored)
-    artifacts.push(await withVoiceTranscript(transcribe, ids, artifact, bytes, deadline));
+    artifacts.push(
+      signal?.aborted
+        ? artifact
+        : await withVoiceTranscript(transcribe, ids, artifact, bytes, deadline, signal),
+    );
   return artifacts;
 }
 
@@ -149,6 +155,7 @@ async function withVoiceTranscript(
   artifact: InboundArtifact,
   bytes: Uint8Array | undefined,
   deadline: number,
+  signal: AbortSignal | undefined,
 ): Promise<StoredInboundAttachment> {
   if (!transcribe || !bytes || !isAttachmentAudioMimeType(artifact.mimeType)) return artifact;
   const remaining = deadline - Date.now();
@@ -157,11 +164,14 @@ async function withVoiceTranscript(
   // request does not keep running after the message is delivered without it.
   const cancel = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let stop: (() => void) | undefined;
   const timedOut = new Promise<null>((resolve) => {
-    timer = setTimeout(() => {
+    stop = () => {
       cancel.abort();
       resolve(null);
-    }, remaining);
+    };
+    timer = setTimeout(stop, remaining);
+    signal?.addEventListener("abort", stop, { once: true });
   });
   const call = transcribe({
     spaceId: ids.spaceId,
@@ -176,7 +186,10 @@ async function withVoiceTranscript(
     });
     return null;
   });
-  const transcript = await Promise.race([call, timedOut]).finally(() => clearTimeout(timer));
+  const transcript = await Promise.race([call, timedOut]).finally(() => {
+    clearTimeout(timer);
+    if (stop) signal?.removeEventListener("abort", stop);
+  });
   // Normalized once here, so the direct prompt and the routine payload carry the same bounded text.
   const normalized = normalizeVoiceTranscript(transcript);
   return normalized ? { ...artifact, transcript: normalized } : artifact;

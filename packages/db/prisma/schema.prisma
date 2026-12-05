@@ -3079,6 +3079,9 @@ model ExternalMessage {
   voiceTranscripts       Json?
   replyThreadId          String?
   batchContext           String?
+  /// The prompt an ambient answer starts from when its batch held voice note words, which
+  /// `batchContext` leaves out. Encrypted with the Space's content key.
+  batchPrompt            String?
   engagementReason       String?
   judgedAt               DateTime?
   status                 String                @default("received")

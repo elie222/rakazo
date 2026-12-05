@@ -10,10 +10,11 @@ import {
   TEAM_CHAT_ROUTING_MS,
   teamChatAttachmentNonce,
   teamChatMirrorLeaseKey,
+  updateUnderLease,
   voiceTranscriptsFor,
 } from "@rakazo/adapters";
 import { ATTACHMENT_MAX_COUNT, isAttachmentAudioMimeType } from "@rakazo/contracts";
-import type { Prisma, PrismaClient } from "@rakazo/db";
+import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { isUniqueViolation, LeaseHeldError, spacePaused, withLease } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { InboundAttachmentStore, InboundVoiceTranscriber } from "./inbound-attachments.js";
@@ -109,7 +110,7 @@ export class TeamChatBridge {
       : message.kind === "ambient"
         ? "observed"
         : "received";
-    const { recorded, promotedFromHistory } = await this.record(conversation, message, status);
+    const recorded = await this.record(conversation, message, status);
     if (message.kind !== "ambient") {
       const externalMessageId = recorded.id;
       this.deps.acknowledge?.(message.conversationId, message.eventId, () =>
@@ -124,16 +125,16 @@ export class TeamChatBridge {
       externalMessageId: recorded.id,
     };
     const live = { ...recorded, externalConversation: conversation };
-    const transcribeHistory =
-      promotedFromHistory && recorded.voiceTranscripts === null && this.hearsVoice(message);
+    // A voice note mirrored without its words, by thread history or a backup job, still needs them.
+    const needsWords = recorded.voiceTranscripts === null && this.hearsVoice(message);
     let files: TranscriptFiles | undefined;
-    if (!recorded.threadMessageId || transcribeHistory) {
+    if (!recorded.threadMessageId || needsWords) {
       try {
         files = await withLease(
           this.deps.prisma,
           teamChatMirrorLeaseKey(recorded.id),
           { ttlMs: MIRROR_LEASE_MS },
-          () => this.mirrorLive(live, message, transcribeHistory),
+          (lease) => this.mirrorLive(live, message, lease),
         );
       } catch (error) {
         if (!(error instanceof LeaseHeldError)) throw error;
@@ -168,66 +169,94 @@ export class TeamChatBridge {
   }
 
   /**
-   * Stores, transcribes and mirrors a live message under its mirror lease, unless a process that
-   * held the lease before has mirrored it. A message thread history mirrored without its voice
-   * notes' words gets them from the files history kept.
+   * Stores, transcribes and mirrors a live message under its mirror lease, as of what the lease's
+   * earlier holders committed: an unmirrored message is mirrored, and a voice note mirrored
+   * without its words gets them from the files kept for it. `live` takes the committed state, so
+   * a caller that finds nothing left to do reads the words another process kept.
    */
   private async mirrorLive(
     live: LiveMessage & { voiceTranscripts: Prisma.JsonValue | null },
     message: TeamChatInboundMessage,
-    transcribeHistory: boolean,
+    lease: HeldLease,
   ): Promise<TranscriptFiles | undefined> {
     const current = await this.deps.prisma.externalMessage.findUnique({
       where: { id: live.id },
       select: { threadMessageId: true, voiceTranscripts: true },
     });
     if (!current) return undefined;
+    live.threadMessageId = current.threadMessageId;
+    live.voiceTranscripts = current.voiceTranscripts;
     if (!current.threadMessageId) {
       const files = await this.storeFiles(
         live.id,
         live.externalConversation,
         message.attachments ?? [],
-        { transcribe: true },
+        { transcribe: true, signal: lease.signal },
       );
-      await this.deps.teamChat.mirrorTranscript({ ...live, threadMessageId: null }, files);
+      await this.deps.teamChat.mirrorTranscript(live, files, {
+        recordVoiceTranscripts: this.hearsVoice(message),
+        lease,
+      });
       return files;
     }
-    if (!transcribeHistory || current.voiceTranscripts !== null) return undefined;
-    return this.transcribeKept({ ...live, voiceTranscripts: null }, message);
+    if (current.voiceTranscripts !== null || !this.hearsVoice(message)) return undefined;
+    return this.transcribeKept(live, message, lease);
   }
 
-  /** Transcribes the voice notes thread history stored for a message and keeps their words. */
+  /** Transcribes the voice notes already stored for a message and keeps their words. */
   private async transcribeKept(
-    live: LiveMessage & { voiceTranscripts: null },
+    live: LiveMessage & { voiceTranscripts: Prisma.JsonValue | null },
     message: TeamChatInboundMessage,
+    lease: HeldLease,
   ): Promise<TranscriptFiles> {
     const conversation = live.externalConversation;
     const kept = await this.deps.teamChat.storedFiles(live, message.attachments ?? []);
-    const stored = await Promise.all(
-      kept.artifacts.map(async (artifact) => ({
+    const stored = await this.withKeptAudio(
+      conversation,
+      kept.artifacts.map((artifact) => ({ artifact, bytes: undefined })),
+    );
+    const artifacts = await transcribeStoredAttachments(
+      this.deps.transcribe,
+      conversation,
+      stored,
+      lease.signal,
+    );
+    const files = { artifacts, unavailable: kept.unavailable };
+    // Kept even when empty, so a later redelivery does not transcribe it again.
+    await updateUnderLease(this.deps.prisma, lease, live.id, {
+      voiceTranscripts: voiceTranscriptsFor(files),
+    });
+    live.voiceTranscripts = voiceTranscriptsFor(files);
+    return files;
+  }
+
+  /**
+   * Reads the stored bytes of audio a delivery has no download for: a file kept by thread history,
+   * or by a delivery that stopped before mirroring, which the store hands back without them.
+   */
+  private withKeptAudio<T extends { id: string; mimeType: string }>(
+    conversation: { spaceId: string; userId: string; botId: string },
+    stored: ReadonlyArray<{ artifact: T; bytes: Uint8Array | undefined }>,
+  ): Promise<Array<{ artifact: T; bytes: Uint8Array | undefined }>> {
+    const read = this.deps.readAttachmentBytes;
+    return Promise.all(
+      stored.map(async ({ artifact, bytes }) => ({
         artifact,
         bytes:
-          isAttachmentAudioMimeType(artifact.mimeType) && this.deps.readAttachmentBytes
+          bytes ??
+          (read && isAttachmentAudioMimeType(artifact.mimeType)
             ? ((await bestEffort(
                 "read a kept voice note to transcribe",
-                this.deps.readAttachmentBytes({
+                read({
                   spaceId: conversation.spaceId,
                   userId: conversation.userId,
                   botId: conversation.botId,
                   artifactId: artifact.id,
                 }),
               )) ?? undefined)
-            : undefined,
+            : undefined),
       })),
     );
-    const artifacts = await transcribeStoredAttachments(this.deps.transcribe, conversation, stored);
-    const files = { artifacts, unavailable: kept.unavailable };
-    // Kept even when empty, so a later redelivery does not transcribe it again.
-    await this.deps.prisma.externalMessage.update({
-      where: { id: live.id },
-      data: { voiceTranscripts: voiceTranscriptsFor(files) },
-    });
-    return files;
   }
 
   /**
@@ -248,8 +277,7 @@ export class TeamChatBridge {
           },
         };
         const existing = await tx.externalMessage.findUnique({ where: key });
-        if (existing && existing.engagementReason !== "thread_history")
-          return { recorded: existing, promotedFromHistory: false };
+        if (existing && existing.engagementReason !== "thread_history") return existing;
         const recorded = existing
           ? await tx.externalMessage.update({
               where: { id: existing.id },
@@ -269,7 +297,7 @@ export class TeamChatBridge {
               },
             });
         await this.scheduleIn(tx, recorded.id, conversation.id, status, message);
-        return { recorded, promotedFromHistory: Boolean(existing) };
+        return recorded;
       });
     // Two deliveries of one event can both miss the row; the second then finds the first's.
     return write().catch((error: unknown) => {
@@ -328,7 +356,12 @@ export class TeamChatBridge {
     externalMessageId: string,
     conversation: { spaceId: string; userId: string; botId: string },
     attachments: MessagingInboundAttachment[],
-    options: { limit?: number; downloadDeadline?: number; transcribe?: boolean } = {},
+    options: {
+      limit?: number;
+      downloadDeadline?: number;
+      transcribe?: boolean;
+      signal?: AbortSignal;
+    } = {},
   ): Promise<TranscriptFiles> {
     const { stored, unavailable } = await storeInboundAttachments(
       this.deps.storeAttachment,
@@ -341,7 +374,12 @@ export class TeamChatBridge {
       },
     );
     const artifacts = options.transcribe
-      ? await transcribeStoredAttachments(this.deps.transcribe, conversation, stored)
+      ? await transcribeStoredAttachments(
+          this.deps.transcribe,
+          conversation,
+          await this.withKeptAudio(conversation, stored),
+          options.signal,
+        )
       : stored.map(({ artifact }) => artifact);
     return { artifacts, unavailable };
   }

@@ -185,15 +185,15 @@ const TABLES: TableSpec[] = [
   {
     model: "ExternalMessage",
     delegate: "externalMessage",
-    columns: ["batchContext"],
+    columns: ["batchPrompt"],
     json: false,
     scan: (cursor, limit) => Prisma.sql`
-      SELECT m.id, jsonb_build_array(m."batchContext") AS values, c."spaceId",
+      SELECT m.id, jsonb_build_array(m."batchPrompt") AS values, c."spaceId",
         m."externalConversationId" AS owner
       FROM external_messages m JOIN external_conversations c ON c.id = m."externalConversationId"
-      WHERE m.id > ${cursor} AND m."batchContext" IS NOT NULL ORDER BY m.id LIMIT ${limit}`,
+      WHERE m.id > ${cursor} AND m."batchPrompt" IS NOT NULL ORDER BY m.id LIMIT ${limit}`,
     writePlaintext: (id, row) =>
-      Prisma.sql`UPDATE external_messages SET "batchContext" = ${row.batchContext as string} WHERE id = ${id}`,
+      Prisma.sql`UPDATE external_messages SET "batchPrompt" = ${row.batchPrompt as string} WHERE id = ${id}`,
   },
   {
     model: "BotEmailMessage",
@@ -456,8 +456,8 @@ export async function contentEncryptionStatus(
         AND NOT jsonb_exists("voiceTranscripts"->0, '$sealed'))
       FROM external_messages
     UNION ALL
-    SELECT 'external_messages.batchContext', count(*) FILTER (WHERE "batchContext" IS NOT NULL),
-      count(*) FILTER (WHERE "batchContext" NOT LIKE 'rkz1:%') FROM external_messages
+    SELECT 'external_messages.batchPrompt', count(*) FILTER (WHERE "batchPrompt" IS NOT NULL),
+      count(*) FILTER (WHERE "batchPrompt" NOT LIKE 'rkz1:%') FROM external_messages
     UNION ALL
     SELECT 'bot_email_messages', count(*), count(*) FILTER (WHERE NOT (text LIKE 'rkz1:%'
       AND subject LIKE 'rkz1:%' AND "fromAddress" LIKE 'rkz1:%' AND "fromName" LIKE 'rkz1:%'))

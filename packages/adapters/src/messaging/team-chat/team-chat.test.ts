@@ -44,6 +44,7 @@ interface ExternalMessageRow {
   engagementReason: string | null;
   judgedAt: Date | null;
   batchContext: string | null;
+  batchPrompt: string | null;
   threadMessageId: string | null;
   runId: string | null;
   createdAt: Date;
@@ -150,6 +151,8 @@ function setup(
     beforeClaim: undefined as (() => void) | undefined,
     /** Mirror lease keys another process holds. */
     mirroring: new Set<string>(),
+    /** Runs as the mirror leases are looked up, like a mirror committing just before. */
+    onLeaseCheck: undefined as (() => void) | undefined,
   };
 
   const withRelations = (row: ExternalMessageRow) => ({
@@ -207,23 +210,26 @@ function setup(
     // The conversation's ambient scheduling lock.
     $executeRaw: async () => 0,
     /** Mirror leases some process holds, else each digest sender's latest decision. */
-    $queryRaw: async (sql: TemplateStringsArray, senders: string[], conversationId: string) =>
-      sql.join("").includes('"leases"')
-        ? senders.filter((key) => state.mirroring.has(key)).map((key) => ({ key }))
-        : senders.map((senderId) => ({
-            senderId,
-            judgedAt:
-              [...externalMessages.values()]
-                .filter(
-                  (row) =>
-                    row.externalConversationId === conversationId &&
-                    row.senderId === senderId &&
-                    row.senderIsBot &&
-                    row.judgedAt,
-                )
-                .map((row) => row.judgedAt!)
-                .sort((a, b) => b.getTime() - a.getTime())[0] ?? null,
-          })),
+    $queryRaw: async (sql: TemplateStringsArray, senders: string[], conversationId: string) => {
+      if (sql.join("").includes('"leases"')) {
+        state.onLeaseCheck?.();
+        return senders.filter((key) => state.mirroring.has(key)).map((key) => ({ key }));
+      }
+      return senders.map((senderId) => ({
+        senderId,
+        judgedAt:
+          [...externalMessages.values()]
+            .filter(
+              (row) =>
+                row.externalConversationId === conversationId &&
+                row.senderId === senderId &&
+                row.senderIsBot &&
+                row.judgedAt,
+            )
+            .map((row) => row.judgedAt!)
+            .sort((a, b) => b.getTime() - a.getTime())[0] ?? null,
+      }));
+    },
   };
   const prisma = {
     ...tables,
@@ -322,6 +328,7 @@ function setup(
       engagementReason: null,
       judgedAt: null,
       batchContext: null,
+      batchPrompt: null,
       threadMessageId: null,
       runId: null,
       createdAt: new Date(Date.now() - 60_000 + recorded),
@@ -911,6 +918,7 @@ describe("TeamChat.ambientJob", () => {
       messageIds: judged.map(({ id }) => id),
       prompt,
     });
+    expect(chat.row(question.id)?.batchPrompt).toBeNull();
     expect(chat.runSends()).toEqual([expect.objectContaining({ prompt })]);
     expect(chat.continued()).toEqual([chat.row(question.id)?.runId]);
     expect(chat.jobs.has(teamChatEngageJobKey(question.id))).toBe(false);
@@ -934,18 +942,44 @@ describe("TeamChat.ambientJob", () => {
         messages: [{ eventId: voice.providerEventId, ...heard[0] }],
       }),
     );
-    expect(chat.runSends()).toEqual([
+    const prompt = (messages: typeof heard) =>
+      teamChatAmbientPrompt({
+        provider: "slack",
+        channelId: "slack:C-1",
+        channelName: "launch",
+        rules: "Help with launches.",
+        reason: "Asked a question.",
+        messages,
+      });
+    // The words go only to the encrypted prompt; the batch keeps what the previous release reads.
+    expect(chat.row(voice.id)?.batchPrompt).toBe(prompt(heard));
+    expect(JSON.parse(chat.row(voice.id)?.batchContext ?? "{}")).toEqual({
+      messageIds: [voice.id],
+      prompt: prompt([{ ...heard[0]!, content: "" }]),
+    });
+    expect(chat.row(voice.id)?.batchContext).not.toContain("Ready?");
+    expect(chat.runSends()).toEqual([expect.objectContaining({ prompt: prompt(heard) })]);
+  });
+
+  it("judges a voice note by the words a mirror kept after its batch was read", async () => {
+    const chat = setup({ judge: async () => ({ act: false, reason: "Small talk." }) });
+    const voice = chat.ambient({ content: "" });
+    const note = { name: "voice.ogg", mimeType: "audio/ogg", size: 9, transcript: "Ready?" };
+    // That mirror committed and released its lease between the batch read and the lease check.
+    chat.state.onLeaseCheck = () =>
+      chat.change(voice.id, {
+        threadMessageId: "message-elsewhere",
+        voiceTranscripts: [{ artifactId: "file-1", ...note }],
+      });
+
+    await chat.teamChat.ambientJob(chat.conversation.id);
+
+    expect(chat.decide).toHaveBeenCalledWith(
       expect.objectContaining({
-        prompt: teamChatAmbientPrompt({
-          provider: "slack",
-          channelId: "slack:C-1",
-          channelName: "launch",
-          rules: "Help with launches.",
-          reason: "Asked a question.",
-          messages: heard,
-        }),
+        messages: [expect.objectContaining({ content: promptTextForAttachments("", [note]) })],
       }),
-    ]);
+    );
+    expect(chat.transcripts()).toEqual([]);
   });
 
   it("waits to judge a batch while one of its voice notes is still being transcribed", async () => {

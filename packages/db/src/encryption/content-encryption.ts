@@ -129,10 +129,10 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { column: "spaceId" },
     ownerRelation: "user",
   },
-  /** A team chat message's voice note words, and the messages an ambient answer read. */
+  /** A team chat message's voice note words, and the ambient prompt that repeats them. */
   ExternalMessage: {
     table: "external_messages",
-    fields: { voiceTranscripts: { plainKeys: NO_PLAINTEXT_KEYS }, batchContext: {} },
+    fields: { voiceTranscripts: { plainKeys: NO_PLAINTEXT_KEYS }, batchPrompt: {} },
     space: { parent: "external_conversations" },
     ownerRelation: "externalConversation",
   },
