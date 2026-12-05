@@ -44,6 +44,9 @@ test "plugin categories include managed apps that stand in for a marketplace ent
   type "apps-search" "notebook"
   clock data
   expect tree has "app-open-c1:notes"
+  type "apps-search" "otes"
+  clock data
+  expect tree has "app-open-c1:notes"
 
 
 test "Other lists plugins with no category"

@@ -138,6 +138,7 @@ shape PluginRow
 
 shape PluginBrand
   key: string
+  name: string
   category: string
   searchText: string
 

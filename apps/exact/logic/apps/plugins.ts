@@ -145,6 +145,7 @@ export const pluginSources: Pick<
         categories,
         brands: brands.map(({ item, entry }) => ({
           key: catalogItemKey(item),
+          name: item.name,
           category: entry.category ?? "",
           searchText: `${item.name} ${pluginSearchText(entry, pluginCategoryName(entry.category ?? ""))}`,
         })),
@@ -188,6 +189,7 @@ export const pluginSources: Pick<
                 { category: row.category || null, searchText: row.searchText },
                 query,
                 category,
+                row.name.toLowerCase().includes(needle),
               ),
             )
             .map(({ key }) => key)
