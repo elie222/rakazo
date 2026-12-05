@@ -451,7 +451,7 @@ async function broadcastReply(ctx: RunContext, call: ToolCall) {
   const key = `${teamChatBroadcastKeyPrefix(conversation.id, ctx.run.id)}${call.effectKey}`;
   const parts = splitOutboundBody(scope.outbound, message);
   const keys = parts.map((_, index) => (index === 0 ? key : `${key}#${index + 1}`));
-  const sent = new Map(
+  const sent = new Map<string, SentPart>(
     (
       await ctx.deps.prisma.messagingOutbound.findMany({
         where: { idempotencyKey: { in: keys }, status: "sent", providerHandle: { not: null } },
@@ -490,21 +490,25 @@ async function broadcastReply(ctx: RunContext, call: ToolCall) {
             },
       );
     }
-    const row = await ctx.deps.prisma.messagingOutbound.upsert({
-      where: { idempotencyKey },
-      create: {
-        idempotencyKey,
-        kind: "team",
-        threadId,
-        body,
-        status: "sent",
-        providerHandle: result.handle,
-        sourceMessageId,
-      },
-      update: { status: "sent", providerHandle: result.handle },
-      select: { id: true, idempotencyKey: true, providerHandle: true },
-    });
-    sent.set(idempotencyKey, row);
+    // The part is out, so a failed write must not fail the call: it stays sent but unrecorded.
+    const row = await bestEffort(
+      "team chat broadcast record",
+      ctx.deps.prisma.messagingOutbound.upsert({
+        where: { idempotencyKey },
+        create: {
+          idempotencyKey,
+          kind: "team",
+          threadId,
+          body,
+          status: "sent",
+          providerHandle: result.handle,
+          sourceMessageId,
+        },
+        update: { status: "sent", providerHandle: result.handle },
+        select: { id: true, idempotencyKey: true, providerHandle: true },
+      }),
+    );
+    sent.set(idempotencyKey, row ?? { id: null, idempotencyKey, providerHandle: result.handle });
     if (index === 0) ctx.state.teamChatBroadcastSent = true;
   }
   const first = sent.get(key)!;
@@ -520,7 +524,14 @@ async function broadcastReply(ctx: RunContext, call: ToolCall) {
           ),
         )
       : null;
-  return call.finish({ ok: true, message_id: first.id, ...(permalink ? { permalink } : {}) });
+  return call.finish({ ok: true, ...messageId(first), ...(permalink ? { permalink } : {}) });
+}
+
+/** A part that is out; its id is null when its row could not be written. */
+type SentPart = { id: string | null; idempotencyKey: string; providerHandle: string | null };
+
+function messageId(first: SentPart): { message_id?: string } {
+  return first.id ? { message_id: first.id } : {};
 }
 
 const CANCELLED = { error: "The run was cancelled." };
@@ -529,13 +540,13 @@ const CANCELLED = { error: "The run was cancelled." };
 async function broadcastStopped(
   ctx: RunContext,
   call: ToolCall,
-  first: { id: string } | undefined,
+  first: SentPart | undefined,
   failure: { error: string; uncertain?: true },
 ): Promise<unknown> {
   if (!first) return call.finish(failure);
   const partial = {
     ok: true,
-    message_id: first.id,
+    ...messageId(first),
     partial: true,
     ...failure,
     error: `Could not post every part of the reply. ${failure.error}`,

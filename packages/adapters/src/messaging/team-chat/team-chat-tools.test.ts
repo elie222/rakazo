@@ -482,6 +482,17 @@ describe(BROADCAST_TEAM_CHAT_REPLY, () => {
     expect(state.teamChatBroadcastSent).toBe(true);
   });
 
+  it("reports a reply as shared when it is out but could not be recorded", async () => {
+    vi.spyOn(prisma.messagingOutbound, "upsert").mockRejectedValueOnce(new Error("db down"));
+    const state: Record<string, unknown> = {};
+    expect(await call(BROADCAST_TEAM_CHAT_REPLY, { message: "Shipped" }, { state })).toEqual({
+      ok: true,
+      permalink: "https://chat.example/slack:C1:1.001/2.001",
+    });
+    expect(sends).toHaveLength(1);
+    expect(state.teamChatBroadcastSent).toBe(true);
+  });
+
   it("refuses where the chat app cannot share a thread reply", async () => {
     capabilities.broadcastReply = false;
     expect(await call(BROADCAST_TEAM_CHAT_REPLY, { message: "Shipped" })).toHaveProperty("error");
