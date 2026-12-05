@@ -3723,6 +3723,7 @@ describe("command watch creation approval", () => {
       name: "Inbox check",
       prompt: "Summarize",
       threadId: "thread-1",
+      memberUserId: null,
     };
     const f = fixture({ name: "schedule_create", builtin: true, routines: [taken] });
     f.setCalls([

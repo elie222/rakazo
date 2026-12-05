@@ -70,6 +70,7 @@ export async function scheduleCreateRefusal(
       botId: bot.id,
       userId: run.userId,
       threadId: thread.id,
+      memberUserId: ctx.privateMemberUserId,
       ...scheduleCreateFields(args),
     }));
   return error ? { error } : undefined;

@@ -442,8 +442,8 @@ describe("schedule tool persistence", () => {
   );
   it("refuses a name already active in the thread, not one in another thread", async () => {
     const findMany = vi.fn(async () => [
-      { id: "routine-1", name: "Morning joke", threadId: "thread-1" },
-      { id: "routine-2", name: "Evening joke", threadId: "thread-2" },
+      { id: "routine-1", name: "Morning joke", threadId: "thread-1", memberUserId: null },
+      { id: "routine-2", name: "Evening joke", threadId: "thread-2", memberUserId: null },
     ]);
     const create = vi.fn(async (args: { data: Record<string, unknown> }) => ({
       id: "routine-3",
@@ -471,7 +471,7 @@ describe("schedule tool persistence", () => {
     });
     expect(findMany).toHaveBeenCalledWith({
       where: { spaceId: "ws-1", botId: "bot-1", active: true },
-      select: { id: true, name: true, threadId: true },
+      select: { id: true, name: true, threadId: true, memberUserId: true },
     });
     expect(create).not.toHaveBeenCalled();
 
@@ -486,6 +486,74 @@ describe("schedule tool persistence", () => {
     });
     expect(other).toMatchObject({ ok: true, routineId: "routine-3" });
   });
+
+  it.each([{ cron: "0 9 * * *" }, { watch: { kind: "command", command: "ls inbox" } }])(
+    "refuses a private member's active routine name before approval and creation for %j",
+    async (timing) => {
+      const create = vi.fn();
+      const deps = {
+        prisma: {
+          routine: {
+            create,
+            findMany: async () => [
+              { id: "routine-1", name: "Digest", threadId: null, memberUserId: "alice" },
+            ],
+          },
+        },
+      } as unknown as Parameters<typeof createScheduleFromTool>[0];
+      const input = {
+        spaceId: "space-1",
+        botId: "bot-1",
+        userId: "owner",
+        threadId: "alice-thread",
+        memberUserId: "alice",
+        ...scheduleCreateFields({ name: "digest", prompt: "Summarize", ...timing }),
+      };
+      const error = await scheduleCreateError(deps, input);
+      expect(error).toContain('An active routine named "Digest" (routine-1)');
+      expect(await createScheduleFromTool(deps, input)).toEqual({ error });
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["bob", null])(
+    "does not reserve a private routine name outside its member scope (%s)",
+    async (memberUserId) => {
+      const deps = {
+        prisma: {
+          routine: {
+            create: async ({ data }: { data: Record<string, unknown> }) => ({
+              id: "routine-2",
+              ...data,
+            }),
+            findMany: async () => [
+              { id: "routine-1", name: "Digest", threadId: null, memberUserId: "alice" },
+            ],
+          },
+        },
+        events: { append: vi.fn() },
+        jobs: { enqueue: vi.fn() },
+      } as unknown as Parameters<typeof createScheduleFromTool>[0];
+      const input = {
+        spaceId: "space-1",
+        botId: "bot-1",
+        userId: "owner",
+        threadId: memberUserId ? "bob-thread" : "shared-thread",
+        memberUserId,
+        ...scheduleCreateFields({
+          name: "Digest",
+          prompt: "Summarize",
+          cron: "0 9 * * *",
+          timezone: "UTC",
+        }),
+      };
+      expect(await scheduleCreateError(deps, input)).toBeUndefined();
+      expect(await createScheduleFromTool(deps, input)).toMatchObject({
+        ok: true,
+        routineId: "routine-2",
+      });
+    },
+  );
 
   it("refuses a new routine once the bot has the maximum active", async () => {
     const create = vi.fn();
@@ -1194,7 +1262,7 @@ describe("scheduleCreateError", () => {
     user: { findUnique: vi.fn(async () => ({ timezone: "America/Denver" })) },
     routine: {
       findMany: vi.fn(async () => [
-        { id: "routine-1", name: "Daily digest", threadId: "thread-1" },
+        { id: "routine-1", name: "Daily digest", threadId: "thread-1", memberUserId: null },
       ]),
     },
   } as unknown as Parameters<typeof scheduleCreateError>[0]["prisma"];

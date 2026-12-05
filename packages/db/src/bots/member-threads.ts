@@ -41,16 +41,11 @@ export async function assertThreadVisible(
   if (thread && !canAccessThread(thread, actor.userId)) throw new IsolationError();
 }
 
-/** Rows (files, notes) a member may see: shared ones and their own private ones. */
+/** Threads, files and notes a member may see: shared ones and their own private ones. */
 export function memberVisibleWhere(userId: string) {
-  return { OR: [{ memberUserId: null }, { memberUserId: userId }] };
-}
-
-/** Threads a member may read: shared ones and their own private chats. */
-export function threadVisibleWhere(userId: string) {
   return {
     OR: [{ memberUserId: null }, { memberUserId: userId }],
-  } satisfies Prisma.ThreadWhereInput;
+  } satisfies Prisma.ThreadWhereInput & Prisma.ArtifactWhereInput & Prisma.ScratchpadItemWhereInput;
 }
 
 /**

@@ -44,9 +44,9 @@ import {
   IsolationError,
   isPrivateBot,
   isRecordNotFound,
+  memberVisibleWhere,
   Prisma,
   routineActorVisibleWhere,
-  threadVisibleWhere,
 } from "@rakazo/db";
 import { assertRoutineModel } from "../bots/model-pins.js";
 import { assertEmailTrigger } from "../email/bot-email-address.js";
@@ -242,7 +242,7 @@ export function routinesRoutes(ctx: RouterContext) {
             botId: input.botId,
             spaceId: actor.spaceId,
             routine: routineActorVisibleWhere(actor.userId),
-            thread: threadVisibleWhere(actor.userId),
+            thread: memberVisibleWhere(actor.userId),
           },
           select: { threadId: true },
         });

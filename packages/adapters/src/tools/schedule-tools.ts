@@ -601,17 +601,24 @@ export const MAX_ACTIVE_ROUTINES_PER_BOT = 50;
 /** Why the bot's active routines leave no room for one named `name`. */
 async function activeRoutineConflict(
   prisma: PrismaClient,
-  input: { spaceId: string; botId: string; threadId: string; name: string },
+  input: {
+    spaceId: string;
+    botId: string;
+    threadId: string;
+    memberUserId?: string | null;
+    name: string;
+  },
 ): Promise<string | undefined> {
   const active = await prisma.routine.findMany({
     where: { spaceId: input.spaceId, botId: input.botId, active: true },
-    select: { id: true, name: true, threadId: true },
+    select: { id: true, name: true, threadId: true, memberUserId: true },
   });
-  // Match per thread: schedule_update in a group only reaches this thread's routines.
-  const sameName = active.find(
-    (row) =>
-      row.threadId === input.threadId && row.name.trim().toLowerCase() === input.name.toLowerCase(),
-  );
+  const sameName = active.find((row) => {
+    const sameScope = input.memberUserId
+      ? row.memberUserId === input.memberUserId
+      : row.memberUserId === null && row.threadId === input.threadId;
+    return sameScope && row.name.trim().toLowerCase() === input.name.toLowerCase();
+  });
   if (sameName) {
     return `An active routine named "${sameName.name}" (${sameName.id}) is already scheduled. Do not create it again; update or cancel it to change it.`;
   }
@@ -654,6 +661,7 @@ export async function createScheduleFromTool(
     spaceId: input.spaceId,
     botId: routineBotId,
     threadId: routineThreadId,
+    memberUserId: input.memberUserId,
     name,
   });
   if (conflict) return { error: conflict };
@@ -817,9 +825,13 @@ export function scheduleCreateFields(args: Record<string, unknown>) {
  */
 export async function scheduleCreateError(
   deps: Pick<ScheduleToolDeps, "prisma" | "inboundEmailDomain">,
-  input: { spaceId: string; botId: string; userId: string; threadId: string } & ReturnType<
-    typeof scheduleCreateFields
-  >,
+  input: {
+    spaceId: string;
+    botId: string;
+    userId: string;
+    threadId: string;
+    memberUserId?: string | null;
+  } & ReturnType<typeof scheduleCreateFields>,
 ): Promise<string | undefined> {
   const { prisma } = deps;
   const name = input.name.trim();

@@ -16,7 +16,7 @@ import {
   truncatePlainText,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { Prisma, threadVisibleWhere } from "@rakazo/db";
+import { memberVisibleWhere, Prisma } from "@rakazo/db";
 
 const RECENT_LIMIT = 20;
 // Background ticket work belongs on the board, not in the activity list. A background helper and
@@ -94,7 +94,7 @@ export async function listSpaceRuns(
       spaceId: actor.spaceId,
       bot: { archivedAt: null },
       // Another member's private chat never shows up in anyone else's activity.
-      thread: threadVisibleWhere(actor.userId),
+      thread: memberVisibleWhere(actor.userId),
       trigger: { notIn: [...ACTIVITY_HIDDEN_TRIGGERS] },
       status: { in: statuses },
       ...(filter === "recent"

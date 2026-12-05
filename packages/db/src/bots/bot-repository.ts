@@ -48,7 +48,7 @@ import {
   ensureMemberThreads,
   isPrivateBot,
   isSpaceOwner,
-  threadVisibleWhere,
+  memberVisibleWhere,
 } from "./member-threads.js";
 
 function isBotCreateConflict(error: unknown, clientId?: string): boolean {
@@ -181,7 +181,7 @@ function mapBot(
 function viewerActiveRuns(userId: string) {
   return {
     ...activeRunSelection,
-    where: { ...activeRunSelection.where, thread: threadVisibleWhere(userId) },
+    where: { ...activeRunSelection.where, thread: memberVisibleWhere(userId) },
   };
 }
 
