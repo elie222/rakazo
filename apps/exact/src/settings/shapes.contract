@@ -101,7 +101,7 @@ shape AccountKeys
   nameLimit: number
   items: AccountKey[]
 
-shape KeyConfirmation
+shape AccountConfirmation
   accountId: string
   password: bool
   emailCode: bool
@@ -109,13 +109,12 @@ shape KeyConfirmation
 
 shape KeyCreation
   key: string
-  confirm: KeyConfirmation
+  confirm: AccountConfirmation
   error: string
 
 shape AccountExport
   url: string
-  download: bool
-  confirm: KeyConfirmation
+  confirm: AccountConfirmation
   error: string
 
 shape ApiKeysPage

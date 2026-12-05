@@ -1,6 +1,6 @@
 import { isIdentityConfirmationRequired } from "@rakazo/contracts/auth";
 import type { Result, Sources } from "../../app.contract.d.ts";
-import { ApiError, Refusal, reply, rpc } from "../api/client.ts";
+import { Refusal, reply, rpc } from "../api/client.ts";
 import { identityConfirmationMethods, readAccountSecurity } from "./account.ts";
 import { accountScope, checkSession, confirmAccountIdentity } from "./account-identity.ts";
 
@@ -14,7 +14,6 @@ const NO_CONFIRMATION: Result<"prepareAccountExport">["confirm"] = {
 export const accountExportSources: Pick<Sources, "prepareAccountExport"> = {
   prepareAccountExport: async ([method, proof, accountId], store) => {
     let url = "";
-    let download = false;
     let confirm = NO_CONFIRMATION;
     const { error } = await reply(async () => {
       const request = accountScope(store);
@@ -26,14 +25,7 @@ export const accountExportSources: Pick<Sources, "prepareAccountExport"> = {
         const address = new URL("/api/account/export", request.base);
         address.searchParams.set("token", token);
         url = address.href;
-        download = true;
       } catch (error) {
-        if (error instanceof ApiError && error.status === 404) {
-          const page = await rpc(store, "export/accountPage", undefined, request);
-          checkSession(store, request);
-          url = page.url;
-          return;
-        }
         if (!isIdentityConfirmationRequired(error)) throw error;
         const [security, account] = await Promise.all([
           readAccountSecurity(store, request),
@@ -46,6 +38,6 @@ export const accountExportSources: Pick<Sources, "prepareAccountExport"> = {
           throw new Refusal("Could not confirm your identity.");
       }
     });
-    return { url, download, confirm, error };
+    return { url, confirm, error };
   },
 };

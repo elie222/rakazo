@@ -80,7 +80,35 @@ test "Account confirms a password before preparing the export download"
   answer fetch "https://rakazo.test/api/auth/confirm-identity" method POST with 200 {}
   answer fetch "https://rakazo.test/rpc/export/accountToken" with 200 {"json":{"token":"fixture-export-token"}}
   type "account-export-proof" "correct-password"
-  tap "account-export-confirm-submit"
+  tap "account-export-submit"
+  clock data
+  expect text "account-export-download" == "Download ZIP"
+
+test "Account can still export with a code when resending is refused"
+  answer fetch "https://rakazo.test/rpc/export/accountToken" with 403 {"json":{"code":"IDENTITY_CONFIRMATION_REQUIRED","message":"Confirm it's you"}}
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":false,"passwordChangeEnabled":false,"freshOidcAuth":false,"ssoLinked":false,"emailDeletion":true,"sso":null}
+  answer fetch "https://rakazo.test/api/auth/request-identity-code" method POST with 200 {}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  tap "account-export"
+  clock data
+  tap "account-export-send-code"
+  clock data
+  type "account-export-proof" "432109"
+  answer fetch "https://rakazo.test/api/auth/request-identity-code" method POST with 429 {"message":"Try again in a minute."}
+  tap "account-export-send-code"
+  clock data
+  expect text "account-export-error" == "Try again in a minute."
+  expect enabled "account-export-submit"
+  answer fetch "https://rakazo.test/api/auth/confirm-identity" method POST with 200 {}
+  answer fetch "https://rakazo.test/rpc/export/accountToken" with 200 {"json":{"token":"fixture-export-token"}}
+  tap "account-export-submit"
   clock data
   expect text "account-export-download" == "Download ZIP"
 
