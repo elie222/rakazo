@@ -55,13 +55,13 @@ component PageCard
         column width="100%" min-width=0
           if not preview.gone
             column width="100%" aspect-ratio="1200 / 630" overflow="hidden" position="relative"
-              align-items="center" justify-content="center" aria-hidden=true inert=true
+              align-items="center" justify-content="center"
               if preview.file != ""
                 iframe src=preview.file sandbox="allow-scripts" title=title position="absolute" top=0 left=0
                   width="133.333%" height="133.333%" transform="scale(0.75)" transform-origin="top left"
-                  pointer-events="none" tabindex=-1 border="none" testId=`page-preview-${row.id}`
+                  pointer-events="none" tabindex=-1 border="none" aria-hidden=true inert=true testId=`page-preview-${row.id}`
               else if preview.failed
-                text "This page couldn’t load" color="muted-foreground" font="-exact-footnote" padding=12
+                text "This page couldn’t load" color="muted-foreground" font="-exact-footnote" padding=12 testId=`page-preview-error-${row.id}`
           row align-items="center" gap=12 padding="12px 16px" border-top="1px solid border"
             image "symbol:document" color="muted-foreground" aria-hidden=true
             column flex=1 min-width=0 gap=2
