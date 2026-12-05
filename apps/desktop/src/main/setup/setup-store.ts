@@ -3,7 +3,13 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import type { DesktopSetup } from "@rakazo/contracts";
-import { parseStoredSetup, SETUP_FILE_NAME, serializeSetup } from "./setup-config.js";
+import {
+  parseStoredServers,
+  parseStoredSetup,
+  resolveStartupTarget,
+  SETUP_FILE_NAME,
+  serializeSetup,
+} from "./setup-config.js";
 
 const O_NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 const O_NONBLOCK = constants.O_NONBLOCK ?? 0;
@@ -18,6 +24,36 @@ export async function readSetup(userDataDir: string): Promise<DesktopSetup | nul
   const raw = await readPrivateFile(setupFilePath(userDataDir), MAX_SETUP_BYTES);
   if (raw === null) return null;
   return parseStoredSetup(raw);
+}
+
+/** The current setup and the servers saved besides it; none when the file is missing or unusable. */
+export async function readSavedSetup(
+  userDataDir: string,
+): Promise<{ setup: DesktopSetup | null; servers: DesktopSetup[] }> {
+  const raw = await readPrivateFile(setupFilePath(userDataDir), MAX_SETUP_BYTES);
+  if (raw === null) return { setup: null, servers: [] };
+  return { setup: parseStoredSetup(raw), servers: parseStoredServers(raw) };
+}
+
+/** The startup target for what is saved here, readable or not. */
+export async function savedStartupTarget(
+  userDataDir: string,
+  input: Omit<Parameters<typeof resolveStartupTarget>[0], "hasSetupFile">,
+) {
+  return resolveStartupTarget({ ...input, hasSetupFile: await hasSavedSetup(userDataDir) });
+}
+
+/**
+ * Whether something is saved where the setup goes, readable or not. Only nothing there means a
+ * first launch; any other failure to look counts as saved, so it is not mistaken for one.
+ */
+async function hasSavedSetup(userDataDir: string): Promise<boolean> {
+  try {
+    await lstat(setupFilePath(userDataDir));
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ENOENT";
+  }
 }
 
 /** Reads a bounded regular file without accepting a final symlink. */
@@ -45,9 +81,21 @@ export async function readPrivateFile(file: string, maxBytes: number): Promise<s
   }
 }
 
-export async function writeSetup(userDataDir: string, setup: DesktopSetup): Promise<void> {
+/** Saves the setup with as many of `servers` as fit in what a read accepts; returns those. */
+export async function writeSetup(
+  userDataDir: string,
+  setup: DesktopSetup,
+  servers: readonly DesktopSetup[],
+): Promise<DesktopSetup[]> {
+  let kept = [...servers];
+  let contents = serializeSetup(setup, kept);
+  while (kept.length > 0 && Buffer.byteLength(contents) > MAX_SETUP_BYTES) {
+    kept = kept.slice(0, -1);
+    contents = serializeSetup(setup, kept);
+  }
   await mkdir(userDataDir, { recursive: true });
-  await writePrivateFile(setupFilePath(userDataDir), serializeSetup(setup));
+  await writePrivateFile(setupFilePath(userDataDir), contents);
+  return kept;
 }
 
 /**

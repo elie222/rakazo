@@ -1,6 +1,7 @@
 import type { HistoryToolStep, RunTrigger } from "@rakazo/contracts";
 import { RUN_TRIGGERS } from "@rakazo/contracts";
 import { appendToolCallSegment } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import type { ReplyState, RunContext } from "../assembly/run-context.js";
 import { redactBlocks } from "../assembly/run-messages.js";
@@ -8,6 +9,7 @@ import { withReplyToolOutcomes } from "../lifecycle/run-progress.js";
 import { toolCompletionOutcome } from "./tool-completion-audit.js";
 import {
   historyReplaysOutsideContent,
+  IMAGE_NOT_KEPT,
   keepToolStepResult,
   keptToolArguments,
   keptToolResult,
@@ -235,7 +237,7 @@ describe("tool step outcomes", () => {
       spawn: false,
       skill: false,
       bot_message: false,
-      webhook: false,
+      webhook: true,
       cloud_agent: false,
       purchase: false,
       media: false,
@@ -302,6 +304,40 @@ describe("tool step outcomes", () => {
     expect(reply.toolStepCalls.get(`call-${calls - 1}`)).toEqual({ arguments: "{}" });
     // Each kept result may add its short "characters not kept" marker to its share.
     expect(reply.keptResultChars).toBeLessThanOrEqual(TOOL_REPLY_RESULTS_MAX_CHARS + 100);
+  });
+
+  it("still says a call returned an image once the reply's result budget is spent", () => {
+    const reply = {
+      toolStepCalls: new Map([["call-1", { arguments: "{}" }]]),
+      keptResultChars: TOOL_REPLY_RESULTS_MAX_CHARS,
+    } as unknown as ReplyState;
+    keepToolStepResult(
+      reply,
+      {
+        ...base,
+        name: "read_file",
+        result: {
+          content: [
+            { type: "text", text: '{"path":"cat.png"}' },
+            { type: "image", data: "AA==", mimeType: "image/png" },
+          ],
+        },
+      },
+      [],
+    );
+    expect(reply.toolStepCalls.get("call-1")).toEqual({ arguments: "{}", result: IMAGE_NOT_KEPT });
+    // Text that only quotes the marker is not an image.
+    reply.toolStepCalls.set("call-2", { arguments: "{}" });
+    keepToolStepResult(
+      reply,
+      {
+        ...base,
+        executionId: "call-2",
+        result: { content: [{ type: "text", text: IMAGE_NOT_KEPT }] },
+      },
+      [],
+    );
+    expect(reply.toolStepCalls.get("call-2")).toEqual({ arguments: "{}" });
   });
 
   it("starts a run as having read outside content when history replays a kept outside result", () => {
@@ -391,5 +427,45 @@ describe("tool step outcomes", () => {
     expect(reply.toolStepCalls.get("call-2")).toMatchObject({ image: { artifactId: "shot-1" } });
     expect(reply.toolStepCalls.get("call-1")?.image).toBeUndefined();
     expect(reply.latestScreenshot).toBeUndefined();
+  });
+
+  it("discards a screenshot when the bot was deleted during the save", async () => {
+    const reply = {
+      toolStepCalls: new Map([["call-1", { arguments: "{}" }]]),
+      latestScreenshot: {
+        executionId: "call-1",
+        mimeType: "image/png",
+        data: new Uint8Array([1]),
+      },
+    };
+    const remove = vi.fn(async () => {});
+    const ctx = {
+      deps: {
+        prisma: {
+          artifact: {
+            findFirst: async () => null,
+            create: async () => {
+              throw Object.assign(new Error("Foreign key violation"), { code: "P2003" });
+            },
+          },
+          bot: { findUnique: async () => null },
+        },
+        artifacts: { put: async () => ({ id: "storage-1" }), remove },
+      },
+      run: { spaceId: "space-1", userId: "user-1" },
+      bot: { id: "bot-1" },
+      thread: { groupId: null },
+      runId: "run-1",
+      state: { reply },
+    } as unknown as RunContext;
+    const logError = vi.spyOn(getLogger(), "error");
+    try {
+      await saveLatestStepScreenshot(ctx);
+      expect(remove).toHaveBeenCalledWith("storage-1", expect.anything());
+      expect(reply.toolStepCalls.get("call-1")).toEqual({ arguments: "{}" });
+      expect(logError).not.toHaveBeenCalled();
+    } finally {
+      logError.mockRestore();
+    }
   });
 });

@@ -1,4 +1,5 @@
 import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
+import { EXACT_SIGN_IN_CALLBACK_URL } from "@rakazo/contracts";
 import type * as Db from "@rakazo/db";
 import { recordSecurityEvent } from "@rakazo/db";
 import { memoryAdapter } from "better-auth/adapters/memory";
@@ -77,6 +78,7 @@ function setup(options: Partial<AuthEnv> = {}, hasMembership = true) {
     member: { findMany: vi.fn(async () => []) },
     messagingIdentity: { deleteMany: vi.fn(async () => ({})) },
     messagingLinkCode: { deleteMany: vi.fn(async () => ({})) },
+    pageApp: { deleteMany: vi.fn(async () => ({})), updateMany: vi.fn(async () => ({})) },
     userDevice: { updateMany: vi.fn(async () => ({})) },
     passkey: { deleteMany: vi.fn(async () => ({})) },
     account: {
@@ -798,6 +800,73 @@ describe("OIDC callbacks", () => {
     const session = await request("/get-session", undefined, decodeURIComponent(signed));
     expect(session.status).toBe(200);
     expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
+  });
+  describe("Exact alpha sign-in", () => {
+    const verifier = "exact-verifier-with-enough-entropy-for-the-test";
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+
+    async function exactReturn() {
+      setup();
+      const callback = await start(
+        undefined,
+        false,
+        `${EXACT_SIGN_IN_CALLBACK_URL}?${new URLSearchParams({ attempt: "a1", challenge })}`,
+      );
+      const returned = new URL((await request(callback)).headers.get("location")!);
+      cookies = "";
+      return returned;
+    }
+    const exchange = (code: string | null, proof = verifier) =>
+      request("/exact-sign-in/exchange", { code, verifier: proof });
+
+    it("returns only an attempt and a code, which its verifier exchanges once", async () => {
+      const returned = await exactReturn();
+      expect(returned.protocol).toBe("rakazo-exact:");
+      expect([...returned.searchParams.keys()].sort()).toEqual(["attempt", "code"]);
+      expect(returned.searchParams.get("attempt")).toBe("a1");
+      const code = returned.searchParams.get("code");
+      const first = await exchange(code);
+      expect(first.status).toBe(200);
+      const { token } = (await first.json()) as { token: string };
+      const session = await request("/get-session", undefined, token);
+      expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
+      expect((await exchange(code)).status).toBe(400);
+    });
+    it("keeps fresh identity proof when Exact exchanges a Vault confirmation code", async () => {
+      setup();
+      await signIn();
+      const original = String(rows("session")[0]!.token);
+      cookies = "";
+      const callback = await start(
+        undefined,
+        false,
+        `rakazo-exact://vault-confirm?${new URLSearchParams({ attempt: "a1", challenge })}`,
+        true,
+        {},
+        { authorization: `Bearer ${signedBearer(original)}`, "x-skip-oauth-proxy": "true" },
+      );
+      const destination = new URL((await request(callback)).headers.get("location")!);
+      expect(destination.host).toBe("vault-confirm");
+      cookies = "";
+      const exchanged = await exchange(destination.searchParams.get("code"));
+      expect(exchanged.status).toBe(200);
+      const { token } = (await exchanged.json()) as { token: string };
+      expect(await (await request("/account-security", undefined, token)).json()).toMatchObject({
+        freshOidcAuth: true,
+      });
+    });
+
+    it("refuses a wrong verifier and spends the code", async () => {
+      const code = (await exactReturn()).searchParams.get("code");
+      expect((await exchange(code, "someone-elses-verifier")).status).toBe(400);
+      expect((await exchange(code)).status).toBe(400);
+    });
+    it("refuses an expired code", async () => {
+      const code = (await exactReturn()).searchParams.get("code");
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.now() + 5 * 60_000 + 1);
+      expect((await exchange(code)).status).toBe(400);
+    });
   });
   it.each([
     "https://attacker.example.test/authorize",
@@ -2198,6 +2267,31 @@ describe.each(["google", "apple"] as const)("%s ordinary OAuth boundary", (provi
     expect(rows("session")).toHaveLength(sessions);
     expect(await (await request("/get-session")).json()).toBeNull();
   });
+  it.each([true, false])(
+    "joins a local account on a provider-hosted mailbox only when it is verified (%s)",
+    async (localVerified) => {
+      await linked();
+      const hosted = providerId === "google" ? "owner@gmail.com" : "owner@icloud.com";
+      Object.assign(rows("user")[0]!, { email: hosted, emailVerified: localVerified });
+      rows("account")[0]!.providerId = "credential";
+      cookies = "";
+      const url = await begin();
+      const location = (await callback(url, "hosted-subject", { email: hosted })).headers.get(
+        "location",
+      );
+      expect(rows("user")).toHaveLength(1);
+      if (localVerified) {
+        expect(location).toBe(`${origin}/app`);
+        expect(rows("account").map((account) => account.providerId)).toEqual([
+          "credential",
+          providerId,
+        ]);
+      } else {
+        expect(location).toContain("error=account_not_linked");
+        expect(rows("account")).toHaveLength(1);
+      }
+    },
+  );
   it.each([6, 11])(
     "allows ordinary sign-in only within the OAuth window (%i minutes)",
     async (minutes) => {

@@ -59,4 +59,10 @@ export interface JobCorrelation {
   parentSpanId?: string;
 }
 
+/**
+ * A job that ended to be tried again later: `held` never ran, such as one waiting for its Space to
+ * resume; `deferred` ran and asked to wait, such as for a provider's retry-after.
+ */
+export type JobDeferral = "held" | "deferred";
+
 export const JOB_CORRELATION_VERSION = 1;

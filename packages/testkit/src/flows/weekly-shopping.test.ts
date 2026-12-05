@@ -54,6 +54,8 @@ function evidence(slotId: string, cron: string, firstRun?: string): FlowEvidence
         active: true,
         timezone: "America/New_York",
         nextRunAt: firstRun ?? null,
+        createdAt: "2026-10-25T12:00:00.000Z",
+        watch: null,
       },
     ],
     toolNames: [],
