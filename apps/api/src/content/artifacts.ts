@@ -128,6 +128,11 @@ export async function completeDirectUpload(
       { maxBytes: direct.maxBytes },
     );
   } catch (error) {
+    if (error instanceof DirectUploadError && error.code === "missing") {
+      // The other try of this nonce may have finished and deleted the staged file.
+      const again = await findReplayedArtifact(deps.prisma, actor, input);
+      if (again) return createdArtifact(again);
+    }
     if (error instanceof DirectUploadError) throw new AttachmentValidationError(error.message);
     throw error;
   }
@@ -355,6 +360,7 @@ export async function getOwnedArtifact(
   deps: {
     prisma: PrismaClient;
     artifacts: ArtifactStore;
+    maxUploadSizeBytes?: number;
   },
   actor: Actor,
   input: { botId: string; artifactId: string },
@@ -368,13 +374,14 @@ export async function getOwnedArtifact(
     },
   });
   if (!row) throw new IsolationError();
-  return readArtifact(deps.artifacts, actor, row, input.botId);
+  return readArtifact(deps, actor, row, input.botId);
 }
 
 export async function getSpaceArtifact(
   deps: {
     prisma: PrismaClient;
     artifacts: ArtifactStore;
+    maxUploadSizeBytes?: number;
   },
   actor: Actor,
   input: { artifactId: string; groupId: string; contextBotId: string },
@@ -387,7 +394,7 @@ export async function getSpaceArtifact(
     },
   });
   if (!row) throw new IsolationError();
-  return readArtifact(deps.artifacts, actor, row, input.contextBotId);
+  return readArtifact(deps, actor, row, input.contextBotId);
 }
 
 // Trace with the row's own bot; space and user authorize the read.
@@ -395,6 +402,7 @@ export async function getSpaceArtifactById(
   deps: {
     prisma: PrismaClient;
     artifacts: ArtifactStore;
+    maxUploadSizeBytes?: number;
   },
   actor: Actor,
   input: { artifactId: string },
@@ -406,11 +414,11 @@ export async function getSpaceArtifactById(
     },
   });
   if (!row) throw new IsolationError();
-  return readArtifact(deps.artifacts, actor, row, row.botId ?? row.groupId ?? row.id);
+  return readArtifact(deps, actor, row, row.botId ?? row.groupId ?? row.id);
 }
 
 async function readArtifact(
-  artifacts: ArtifactStore,
+  deps: { artifacts: ArtifactStore; maxUploadSizeBytes?: number },
   actor: Actor,
   row: {
     id: string;
@@ -429,7 +437,13 @@ async function readArtifact(
 ) {
   // A reply's kept screenshot is for the bot's own later runs, never for a person's client.
   if (isStepScreenshotMimeType(row.mimeType)) throw new IsolationError();
-  const bytes = await artifacts.get(
+  // A direct upload can be far larger than a JSON reply can carry. Download that file instead.
+  if (row.size > (deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES))
+    throw new ClientError(
+      "BAD_REQUEST",
+      "This file is too large to open here. Download it instead.",
+    );
+  const bytes = await deps.artifacts.get(
     row.storageKey,
     createAdapterContext(actor, contextBotId, `artifact-get:${row.id}`),
   );

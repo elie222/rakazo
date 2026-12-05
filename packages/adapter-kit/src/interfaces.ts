@@ -636,9 +636,16 @@ export interface DirectArtifactUpload {
 }
 
 export class DirectUploadError extends Error {
-  constructor(message: string) {
+  /**
+   * `missing` means the staged object is gone. A retry that already stored the artifact
+   * should return that artifact instead of asking the person to upload again.
+   */
+  readonly code: "missing" | "invalid";
+
+  constructor(message: string, code: "missing" | "invalid" = "invalid") {
     super(message);
     this.name = "DirectUploadError";
+    this.code = code;
   }
 }
 
@@ -650,6 +657,8 @@ export interface ArtifactStore {
   get(id: string, context: AdapterContext): Promise<Uint8Array>;
   /** Read the complete original within the plaintext byte limit, or reject. */
   getBounded?(id: string, context: AdapterContext, maxBytes: number): Promise<Uint8Array>;
+  /** Decrypts without holding the whole file. Absent stores are read with `get`. */
+  open?(id: string, context: AdapterContext): AsyncIterable<Uint8Array>;
   remove(id: string, context: AdapterContext): Promise<void>;
 }
 

@@ -319,13 +319,17 @@ When the deployment uses object storage (`OBJECT_STORAGE_BUCKET`) and the backen
 uploads, the web app sends files over `MAX_UPLOAD_SIZE_MB`, up to 200 MiB, straight from the
 browser to storage instead of through the API. The server hands out a one-hour address that
 accepts one file of the declared size, under the `uploads/` prefix of the same bucket and key
-prefix. When the browser finishes, the API seals the file into the artifact store with the
-space's key, deletes the upload, and counts it toward the person's storage limit.
+prefix. When the browser finishes, the API checks the file is that size, seals it into the
+artifact store with the space's key, and deletes the upload.
 
-Operator steps: the bucket needs a CORS rule that allows `PUT` from the web app's origin with
-the `Content-Type` header. A file that is uploaded but never finished stays under `uploads/`;
-add a lifecycle rule that expires that prefix after a day. Backends that cannot sign uploads
-keep the `MAX_UPLOAD_SIZE_MB` limit.
+A person can have eight unfinished uploads. Asking for another deletes ones older than the
+one-hour signing window, and is refused while eight are still open. A file that is uploaded and
+never finished stays under `uploads/` until then. Add a lifecycle rule that expires that prefix
+after a day, so uploads left by someone who never returns are removed. Backends that cannot sign
+uploads keep the `MAX_UPLOAD_SIZE_MB` limit. Files over that limit are not copied onto a
+computer and are not returned inside an API response; the web app downloads them from the API
+instead. The bucket needs a CORS rule that allows `PUT` from the web app's origin with the
+`Content-Type` header.
 
 Files sent in direct messages from chat apps download in the background, up to
 `MAX_UPLOAD_SIZE_MB`, with retries. The sender is told when a file can't be received.

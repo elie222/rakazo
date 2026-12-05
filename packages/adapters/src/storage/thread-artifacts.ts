@@ -38,6 +38,8 @@ export type MaterializedThreadFile = {
   mimeType: string;
   size: number;
   path: string;
+  /** Saved with the message, and not copied onto the computer. */
+  tooLarge?: boolean;
 };
 
 export async function attachWorkspaceFileToThread(
@@ -184,12 +186,11 @@ export async function listCurrentTurnFiles(
   return attached.map((block) => {
     const row = byId.get(block.artifactId);
     if (!row) throw new Error(`Attached file is unavailable: ${block.name}`);
-    if (row.size > (deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)) {
-      throw new Error(
-        `Attached file exceeds the ${attachmentSizeLabel(deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)} limit: ${row.name}`,
-      );
-    }
-    return threadFileMetadata(row);
+    const metadata = threadFileMetadata(row);
+    // Larger than the computer can take. The message still has the file; the run must not fail.
+    if (row.size > (deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES))
+      return { ...metadata, tooLarge: true };
+    return metadata;
   });
 }
 
@@ -229,6 +230,8 @@ async function materializeThreadFiles(
     const row = byId.get(block.artifactId);
     if (!row) throw new Error(`Attached file is unavailable: ${block.name}`);
     const metadata = threadFileMetadata(row);
+    // The computer transfer stays at the upload limit. A larger file is stored, not copied.
+    if (row.size > (deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)) continue;
     const workspacePath = resolveBotWorkspacePath(
       input.computerMode,
       input.context.botId,
