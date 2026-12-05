@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { BROWSER_POLICY, PREPARE_LINUX_DESKTOP } from "./linux-desktop.js";
+import { BROWSER_POLICY, CHROMIUM_POLICY, PREPARE_LINUX_DESKTOP } from "./linux-desktop.js";
 
 const DESKTOP_TOOLS = [
   "python3",
@@ -186,6 +186,23 @@ describe("provider desktop preparation", () => {
       "utf8",
     );
     expect(JSON.parse(BROWSER_POLICY)).toEqual(JSON.parse(imagePolicy));
+  });
+
+  it("turns off browser sign-in for Chromium only, as the computer image does", () => {
+    const imagePolicy = readFileSync(
+      new URL("../../../../../infra/sandboxes/computer/chromium-policy.json", import.meta.url),
+      "utf8",
+    );
+    expect(JSON.parse(CHROMIUM_POLICY)).toEqual(JSON.parse(imagePolicy));
+    expect(JSON.parse(CHROMIUM_POLICY)).toEqual({ BrowserSignin: 0 });
+    expect(JSON.parse(BROWSER_POLICY)).not.toHaveProperty("BrowserSignin");
+    const chromiumLoop = PREPARE_LINUX_DESKTOP.slice(
+      PREPARE_LINUX_DESKTOP.lastIndexOf("for dir in"),
+    );
+    expect(chromiumLoop).toContain("rakazo-chromium.json");
+    expect(chromiumLoop).toContain("/etc/chromium/policies/managed");
+    expect(chromiumLoop).not.toContain("/etc/opt/chrome");
+    expect(chromiumLoop).not.toContain("/etc/brave");
   });
 
   it("installs the emoji font and writes the policy for every Chrome-family browser", () => {
