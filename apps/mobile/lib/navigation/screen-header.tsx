@@ -20,7 +20,8 @@ export type ScreenHeaderAction = {
 
 export type ScreenHeaderMenuProps = {
   label: string;
-  items: readonly { id: string; label: string }[];
+  /** `selected` shows the system checkmark, for a menu that picks from its items. */
+  items: readonly { id: string; label: string; selected?: boolean }[];
   onSelect: (id: string) => void;
 };
 
@@ -129,9 +130,10 @@ function headerMenuOptions(
         accessibilityLabel: label,
         icon: { type: "sfSymbol", name: symbol },
         menu: {
-          items: items.map(({ id, label }) => ({
+          items: items.map(({ id, label, selected }) => ({
             type: "action",
             label,
+            ...(selected === undefined ? {} : { state: selected ? "on" : "off" }),
             onPress: () => onSelect(id),
           })),
         },
