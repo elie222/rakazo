@@ -12,7 +12,7 @@ import type { ResolvedAppearance } from "../../src/lib/preferences/ui-appearance
 import { applyResolvedAppearance } from "../../src/lib/preferences/ui-appearance";
 import { queryClient } from "../../src/lib/query/query";
 import "../../src/styles.css";
-import { productCards } from "./product-fixtures";
+import { productCards, restockProductCards } from "./product-fixtures";
 import { BOT, FixtureTranscript } from "./thread-fixture";
 
 // Every chat surface over fake data, so consistency can be checked without a backend.
@@ -845,6 +845,18 @@ const textStyles: Scenario = {
   ],
 };
 
+const restock: Scenario = {
+  id: "restock",
+  label: "Product restock",
+  messages: [
+    user("Can you find me a travel tumbler?"),
+    bot([
+      { kind: "text", text: "The sage tumbler is sold out. This travel mug is available." },
+      restockProductCards,
+    ]),
+  ],
+};
+
 const SCENARIOS: Scenario[] = [
   conversation,
   textStyles,
@@ -858,6 +870,7 @@ const SCENARIOS: Scenario[] = [
   feedback,
   rich,
   calls,
+  restock,
 ];
 
 const IMAGE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320"><rect width="480" height="320" fill="#d4d4d4"/><circle cx="160" cy="150" r="70" fill="#a3a3a3"/><rect x="250" y="90" width="150" height="120" rx="12" fill="#737373"/></svg>`;

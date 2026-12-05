@@ -73,3 +73,26 @@ export const productCards: MessageBlock = {
     },
   ],
 };
+
+export const restockProductCards: MessageBlock = {
+  kind: "products",
+  items: [
+    {
+      title: "Trail tumbler",
+      price: "$24.00",
+      href: "https://trail.example.test/cup",
+      images: [productPhoto("tumbler-1")],
+      store: "Trail Supply",
+      inStock: false,
+      variant: "Sage / 30 oz",
+    },
+    {
+      title: "Metro travel mug",
+      price: "$30.00",
+      href: "https://metrogoods.example.test/mug",
+      images: [productPhoto("mug-1")],
+      store: "Metro Goods",
+      inStock: true,
+    },
+  ],
+};
