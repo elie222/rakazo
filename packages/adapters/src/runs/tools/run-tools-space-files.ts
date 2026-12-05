@@ -7,9 +7,21 @@ import { SPACE_FILE_LIST_LIMIT } from "../../tools/builtin-files.tool-definition
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
+import { computerUnavailableToolReason } from "./run-tool-selection.prompt.js";
 import { recordComputerAction } from "./run-tools-computer.js";
 
 const NOT_FOUND = "No file with this id in this Space.";
+
+const FILE_LINK_CARDS: Record<string, { title: (name: string) => string; lines: string[] }> = {
+  share_file_link: {
+    title: (name) => `Make “${name}” a public download link?`,
+    lines: ["Anyone with the link can download the newest version, without signing in."],
+  },
+  stop_file_link: {
+    title: (name) => `Turn off the public link for “${name}”?`,
+    lines: ["Anyone who already has the link can no longer download the file."],
+  },
+};
 
 /**
  * The newest version of the file family an id names. The same files the Artifacts tab lists
@@ -39,19 +51,15 @@ export async function prepareFileShare(
   ctx: RunContext,
   request: ToolRequest,
 ): Promise<{ error: string } | undefined> {
-  if (request.name !== "share_file_link" || request.nextApprovedTool === request.name) {
-    return undefined;
-  }
+  const card = FILE_LINK_CARDS[request.name];
+  if (!card || request.nextApprovedTool === request.name) return undefined;
   const file = await findSpaceFile(ctx, String(request.args.artifact_id ?? ""));
   if (!file) return { error: NOT_FOUND };
   const name = redactSecrets(file.name, ctx.secrets).replace(
     new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"),
     "\\$&",
   );
-  request.fleetSummary = {
-    title: `Make “${name}” a public download link?`,
-    lines: ["Anyone with the link can download the newest version, without signing in."],
-  };
+  request.fleetSummary = { title: card.title(name), lines: card.lines };
   return undefined;
 }
 
@@ -107,6 +115,9 @@ export const spaceFileTools: ToolHandlers = {
   },
   async open_space_file(ctx, call) {
     const { deps, bot, context } = ctx;
+    // Before any read: obtaining a computer, or copying bytes into one, is the tool's whole job.
+    if (ctx.computer.available === false)
+      return { error: computerUnavailableToolReason(call.name) };
     if (!deps.artifacts) return { error: "File storage is unavailable." };
     const file = await findSpaceFile(ctx, String(call.args.artifact_id ?? ""));
     if (!file) return { error: NOT_FOUND };

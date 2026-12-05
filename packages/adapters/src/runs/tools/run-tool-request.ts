@@ -619,7 +619,11 @@ export async function prepareToolRequest(
     if (refused) return refused;
     args = request.args;
   }
-  if (name === "share_file_link") {
+  if (name === "share_file_link" || name === "stop_file_link") {
+    // Before the gate, so a link that cannot be built never posts an approval card.
+    if (!deps.webOrigin) {
+      return refusal("file_links_unavailable", "Download links are unavailable here.");
+    }
     const refused = await prepareFileShare(ctx, request);
     if (refused) return refused;
   }
