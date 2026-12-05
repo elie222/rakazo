@@ -59,11 +59,16 @@ export async function saveMcpDefaultClient(
   return replaceClients(deps, actor, (clients) => {
     const issuer = new URL(input.issuer).href;
     const rest = Object.fromEntries(Object.entries(clients).filter(([key]) => key !== issuer));
+    // A blank secret keeps the saved one for the same client, which still goes only to this issuer.
+    const previous = Object.hasOwn(clients, issuer) ? clients[issuer] : undefined;
+    const secret =
+      input.clientSecret ||
+      (previous?.client_id === input.clientId ? previous.client_secret : undefined);
     return {
       ...rest,
       [issuer]: {
         client_id: input.clientId,
-        ...(input.clientSecret ? { client_secret: input.clientSecret } : {}),
+        ...(secret ? { client_secret: secret } : {}),
         ...(input.scope ? { scope: input.scope } : {}),
         ...(input.authorizationParams ? { authorization_params: input.authorizationParams } : {}),
         // Only the origin decides which servers may use it, so a pasted server URL is enough.

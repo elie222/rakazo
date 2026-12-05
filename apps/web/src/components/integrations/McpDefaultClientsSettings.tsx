@@ -84,6 +84,13 @@ export function McpDefaultClientsSettings() {
       </Notice>
     ) : null;
   }
+  const secretSaved = settings.clients.some(
+    (client) =>
+      client.secretSaved &&
+      client.clientId === draft?.clientId.trim() &&
+      URL.canParse(draft.issuer.trim()) &&
+      client.issuer === new URL(draft.issuer.trim()).href,
+  );
   const set = (patch: Partial<Draft>) =>
     setDraft((current) => ({ ...(current ?? EMPTY), ...patch }));
 
@@ -180,6 +187,7 @@ export function McpDefaultClientsSettings() {
                   autoComplete="new-password"
                   value={draft.clientSecret}
                   onChange={(event) => set({ clientSecret: event.target.value })}
+                  placeholder={secretSaved ? t`Saved` : undefined}
                 />
               </Field>
               <Field>

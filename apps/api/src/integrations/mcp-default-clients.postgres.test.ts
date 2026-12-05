@@ -76,6 +76,16 @@ it.skipIf(!databaseUrl)(
         },
       });
 
+      // Changing the servers with the secret left blank keeps the saved secret.
+      await saveMcpDefaultClient(deps, admin, {
+        issuer: "https://issuer.example/",
+        clientId: "fake-client",
+        servers: ["https://mcp.example.test", "https://mcp2.example.test"],
+      });
+      expect((await defaults.load())["https://issuer.example/"]?.client_secret).toBe(
+        "fake-client-secret",
+      );
+
       await expect(
         saveMcpDefaultClient(deps, admin, {
           issuer: "https://issuer.example",
