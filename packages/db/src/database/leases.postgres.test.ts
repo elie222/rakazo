@@ -2,7 +2,13 @@ import { randomBytes } from "node:crypto";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createDb } from "./client.js";
-import { assertLeaseHeld, LeaseHeldError, LeaseLostError, withLease } from "./leases.js";
+import {
+  assertLeaseHeld,
+  heldLeaseKeys,
+  LeaseHeldError,
+  LeaseLostError,
+  withLease,
+} from "./leases.js";
 import { asSystem } from "./row-security.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -95,6 +101,23 @@ describePostgres("withLease (PostgreSQL)", () => {
 
     held.resolve();
     await expect(first).resolves.toEqual(expect.any(Number));
+  });
+
+  it("names the keys some process holds now, leaving out free and lapsed ones", async () => {
+    const [holding, lapsed, free] = [nextKey(), nextKey(), nextKey()];
+    const release = deferred();
+    const running = withLease(prisma(), holding, { ttlMs: TTL_MS }, () => release.promise);
+    await vi.waitFor(async () => expect(await fenceOf(holding)).toBeDefined());
+    // A holder that crashed: its row stays until another process takes the key.
+    await prisma().$executeRaw`
+      INSERT INTO "leases" ("key", "fence", "expiresAt")
+      VALUES (${lapsed}, nextval('leases_fence_seq'), now() - interval '1 minute')`;
+
+    expect(await heldLeaseKeys(prisma(), [holding, lapsed, free])).toEqual(new Set([holding]));
+    release.resolve();
+    await running;
+    expect(await heldLeaseKeys(prisma(), [holding])).toEqual(new Set());
+    expect(await heldLeaseKeys(prisma(), [])).toEqual(new Set());
   });
 
   it("takes each key once even when many processes race for it", async () => {

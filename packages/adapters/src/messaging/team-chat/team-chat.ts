@@ -15,6 +15,8 @@ import {
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  heldLeaseKeys,
+  readJsonColumn,
   runAsSystem,
   SendClaimLostError,
   SpaceDeletionInProgressError,
@@ -22,11 +24,13 @@ import {
   teamChatRunClientNonce,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { z } from "zod";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
 import {
   inboundDeliveryClientNonce,
   messagingWakeIdempotencyKey,
 } from "../../webhooks/inbound-delivery.js";
+import { unavailableFileLine } from "../intake/settle-inbound.js";
 import type { TeamChatEngagementJudge } from "./team-chat-judge.js";
 
 /** A received message's run starts at once; its backup job takes over after this. */
@@ -43,6 +47,8 @@ export const TEAM_CHAT_ROUTING_MS = 2 * 60_000;
 const DEFAULT_AMBIENT_DEBOUNCE_MS = 15_000;
 const AMBIENT_BATCH_SIZE = 100;
 const AMBIENT_CONTEXT_MESSAGES = 20;
+/** How soon an ambient decision held back by a voice note still being transcribed looks again. */
+const AMBIENT_MIRROR_RECHECK_MS = 5_000;
 /** Messages stuck this long in a waiting state have lost the job that moves them on. */
 const STALLED_MESSAGE_MS = 5 * 60_000;
 const SWEEP_BATCH = 100;
@@ -75,17 +81,50 @@ type TeamChatMessage = {
   senderId: string;
   senderName: string;
   content: string;
-  /** The text with its voice note transcripts, when it carried one; see `said`. */
-  promptContent: string | null;
+  voiceTranscripts: Prisma.JsonValue | null;
   status: string;
   batchContext: string | null;
   threadMessageId: string | null;
   externalConversation: Conversation;
 };
 
+const VoiceTranscriptsSchema = z.array(
+  z.object({
+    artifactId: z.string(),
+    name: z.string(),
+    mimeType: z.string(),
+    size: z.number(),
+    transcript: z.string(),
+  }),
+);
+type VoiceTranscripts = z.infer<typeof VoiceTranscriptsSchema>;
+
+type WithVoiceTranscripts = { id: string; voiceTranscripts: Prisma.JsonValue | null };
+
+function voiceTranscriptsOf(message: WithVoiceTranscripts): VoiceTranscripts {
+  if (message.voiceTranscripts === null) return [];
+  return readJsonColumn(
+    VoiceTranscriptsSchema,
+    message.voiceTranscripts,
+    { table: "external_messages", column: "voiceTranscripts", id: message.id },
+    { fallback: [] },
+  );
+}
+
 /** What a message said, for the bot to read: its voice notes' words too, when it had any. */
-const said = (message: { content: string; promptContent: string | null }) =>
-  message.promptContent ?? message.content;
+function said(message: WithVoiceTranscripts & { content: string }): string {
+  const transcripts = voiceTranscriptsOf(message);
+  return transcripts.length
+    ? promptTextForAttachments(message.content, transcripts)
+    : message.content;
+}
+
+/** The voice note words kept for a message, from the files it was mirrored with. */
+export function voiceTranscriptsFor(files: TranscriptFiles): VoiceTranscripts {
+  return files.artifacts.flatMap(({ id, name, mimeType, size, transcript }) =>
+    transcript ? [{ artifactId: id, name, mimeType, size, transcript }] : [],
+  );
+}
 
 /** Files kept from a message, and the names of the ones that could not be. */
 export interface TranscriptFiles {
@@ -160,6 +199,14 @@ async function lockAmbientSchedule(
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`team_chat.ambient:${conversationId}`}, 0))`;
 }
 
+/**
+ * Held by the process storing, transcribing and mirroring a live message, so a redelivery to
+ * another process and the conversation's ambient decision wait for its voice note words.
+ */
+export function teamChatMirrorLeaseKey(externalMessageId: string): string {
+  return `teamchat-mirror:${externalMessageId}`;
+}
+
 /** The transcript-file nonce for one of a team-chat message's attachments. */
 export function teamChatAttachmentNonce(externalMessageId: string, index: number): string {
   return `teamchat-attachment:${externalMessageId}:${index}`;
@@ -183,24 +230,7 @@ export class TeamChat {
     if (message.threadMessageId) return;
     const conversation = message.externalConversation;
     if (!conversation.thread) throw new Error("Team chat conversation has no Rakazo thread");
-    const stored: TranscriptFiles = files ?? {
-      artifacts: await this.deps.prisma.artifact.findMany({
-        where: {
-          spaceId: conversation.spaceId,
-          userId: conversation.userId,
-          botId: conversation.botId,
-          groupId: null,
-          clientNonce: {
-            in: Array.from({ length: ATTACHMENT_MAX_COUNT }, (_, index) =>
-              teamChatAttachmentNonce(message.id, index),
-            ),
-          },
-        },
-        select: { id: true, name: true, mimeType: true, size: true },
-        orderBy: { clientNonce: "asc" },
-      }),
-      unavailable: [],
-    };
+    const stored = files ?? (await this.storedFiles(message));
     const text =
       [message.content.trim(), ...stored.unavailable].filter(Boolean).join("\n") ||
       (stored.artifacts.length ? "" : "[file (unavailable)]");
@@ -222,16 +252,57 @@ export class TeamChat {
     // Its transcript was mirrored once and has since aged out of the chat; there is nothing to link.
     if (visible.pruned) return;
     // Only the process that transcribed a voice note has its words; the thread copy keeps none,
-    // so they are kept here for the run and the ambient decision that read the message later.
-    const promptContent = stored.artifacts.some((artifact) => artifact.transcript)
-      ? prompt
-      : undefined;
+    // so they are kept here for the run, the ambient decision and routines that read it later.
+    const transcripts = voiceTranscriptsFor(stored);
     await this.deps.prisma.externalMessage.update({
       where: { id: message.id },
-      data: { threadMessageId: visible.messageId, ...(promptContent ? { promptContent } : {}) },
+      data: {
+        threadMessageId: visible.messageId,
+        ...(transcripts.length ? { voiceTranscripts: transcripts } : {}),
+      },
     });
     message.threadMessageId = visible.messageId;
-    if (promptContent) message.promptContent = promptContent;
+    if (transcripts.length) message.voiceTranscripts = transcripts;
+  }
+
+  /**
+   * The files an earlier delivery stored for a message, with their kept voice note words, and
+   * which of `attachments` it could not keep.
+   */
+  async storedFiles(
+    message: WithVoiceTranscripts & {
+      externalConversation: Pick<Conversation, "spaceId" | "userId" | "botId">;
+    },
+    attachments: ReadonlyArray<{ name: string }> = [],
+  ): Promise<TranscriptFiles> {
+    const conversation = message.externalConversation;
+    const nonces = Array.from({ length: ATTACHMENT_MAX_COUNT }, (_, index) =>
+      teamChatAttachmentNonce(message.id, index),
+    );
+    const rows = await this.deps.prisma.artifact.findMany({
+      where: {
+        spaceId: conversation.spaceId,
+        userId: conversation.userId,
+        botId: conversation.botId,
+        groupId: null,
+        clientNonce: { in: nonces },
+      },
+      select: { id: true, name: true, mimeType: true, size: true, clientNonce: true },
+      orderBy: { clientNonce: "asc" },
+    });
+    const transcripts = new Map(
+      voiceTranscriptsOf(message).map(({ artifactId, transcript }) => [artifactId, transcript]),
+    );
+    const kept = new Set(rows.map(({ clientNonce }) => clientNonce));
+    return {
+      artifacts: rows.map(({ id, name, mimeType, size }) => {
+        const transcript = transcripts.get(id);
+        return { id, name, mimeType, size, ...(transcript ? { transcript } : {}) };
+      }),
+      unavailable: attachments.flatMap(({ name }, index) =>
+        kept.has(teamChatAttachmentNonce(message.id, index)) ? [] : [unavailableFileLine(name)],
+      ),
+    };
   }
 
   /**
@@ -350,12 +421,19 @@ export class TeamChat {
     await this.settle(externalMessageId, from, { status: "ignored" });
   }
 
-  /** Schedules the conversation's ambient decision once it has been quiet, as part of `tx`. */
-  async scheduleAmbientIn(tx: Prisma.TransactionClient, conversationId: string): Promise<void> {
+  /**
+   * Schedules the conversation's ambient decision once it has been quiet, as part of `tx`; a
+   * message whose voice notes may still be transcribed adds that time with `extraMs`.
+   */
+  async scheduleAmbientIn(
+    tx: Prisma.TransactionClient,
+    conversationId: string,
+    extraMs = 0,
+  ): Promise<void> {
     await lockAmbientSchedule(tx, conversationId);
     await this.deps.jobs.enqueueIn(
       tx,
-      teamChatAmbientJob(conversationId, new Date(Date.now() + this.debounceMs)),
+      teamChatAmbientJob(conversationId, new Date(Date.now() + this.debounceMs + extraMs)),
     );
   }
 
@@ -428,6 +506,25 @@ export class TeamChat {
         take: AMBIENT_BATCH_SIZE,
       });
       if (observed.length > 0) {
+        // A message still being stored and transcribed elsewhere would be judged without its
+        // voice notes' words: look again shortly instead.
+        const mirroring = await heldLeaseKeys(
+          this.deps.prisma,
+          observed.map((message) => teamChatMirrorLeaseKey(message.id)),
+        );
+        if (mirroring.size > 0) {
+          await this.deps.prisma.$transaction(async (tx) => {
+            await lockAmbientSchedule(tx, conversation.id);
+            await this.deps.jobs.enqueueIn(
+              tx,
+              teamChatAmbientJob(
+                conversation.id,
+                new Date(Date.now() + Math.min(this.debounceMs, AMBIENT_MIRROR_RECHECK_MS)),
+              ),
+            );
+          });
+          return;
+        }
         if (available) for (const message of observed) await this.mirrorTranscript(message);
         if (policy) await this.decideAmbient(conversation, policy, senderPolicies, observed, now);
         else await this.markIgnored(observed, now);
@@ -630,7 +727,7 @@ export class TeamChat {
         senderId: true,
         senderName: true,
         content: true,
-        promptContent: true,
+        voiceTranscripts: true,
         status: true,
         batchContext: true,
         threadMessageId: true,

@@ -3074,9 +3074,9 @@ model ExternalMessage {
   senderName             String
   senderIsBot            Boolean               @default(false)
   content                String
-  /// What the bot reads for this message when it carried a voice note: the text with its
-  /// transcripts. Null for every other message, which the bot reads as `content`.
-  promptContent          String?
+  /// The words of the message's voice notes, by artifact, for the bot to read with `content`.
+  /// Null for a message without one. Encrypted with the Space's content key.
+  voiceTranscripts       Json?
   replyThreadId          String?
   batchContext           String?
   engagementReason       String?

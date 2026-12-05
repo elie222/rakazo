@@ -503,6 +503,106 @@ describePostgres("content encryption (PostgreSQL)", () => {
       await prisma.task.deleteMany({ where: { id: { in: [task.id, legacy] } } });
     }));
 
+  it("encrypts team chat voice note words and ambient batches, and migrates them both ways", () =>
+    runAsSystem("test fixture", async () => {
+      const stored = async (id: string) =>
+        (
+          await raw.query<{ words: string | null; batch: string | null }>(
+            `SELECT "voiceTranscripts"::text AS words, "batchContext" AS batch
+             FROM external_messages WHERE id = $1`,
+            [id],
+          )
+        ).rows[0]!;
+      const conversation = await prisma.externalConversation.create({
+        data: {
+          provider: "slack",
+          workspaceId: `T-${suffix}`,
+          externalKey: `C-${suffix}`,
+          conversationId: `slack:C-${suffix}`,
+          spaceId,
+          botId,
+          userId,
+        },
+      });
+      const fields = {
+        externalConversationId: conversation.id,
+        senderId: "U-1",
+        senderName: "Ada",
+        content: "",
+        status: "observed",
+      };
+      const words = [
+        {
+          artifactId: "a-1",
+          name: "voice.ogg",
+          mimeType: "audio/ogg",
+          size: 3,
+          transcript: "Code HERON-881",
+        },
+      ];
+      const message = await prisma.externalMessage.create({
+        data: { ...fields, providerEventId: "Ev-1" },
+      });
+      await prisma.externalMessage.update({
+        where: { id: message.id },
+        data: { voiceTranscripts: words },
+        select: { id: true },
+      });
+      // As an ambient decision claims its trigger.
+      await prisma.externalMessage.updateMany({
+        where: { id: message.id, status: "observed" },
+        data: { status: "running", batchContext: '{"prompt":"Code HERON-882"}' },
+      });
+      const sealed = await stored(message.id);
+      expect(sealed.words).not.toContain("HERON");
+      expect(sealed.batch).toMatch(/^rkz1:/);
+      expect(
+        await prisma.externalMessage.findUnique({
+          where: { id: message.id },
+          select: { voiceTranscripts: true, batchContext: true },
+        }),
+      ).toEqual({ voiceTranscripts: words, batchContext: '{"prompt":"Code HERON-882"}' });
+      const nested = await prisma.externalConversation.findUnique({
+        where: { id: conversation.id },
+        include: { messages: true },
+      });
+      expect(nested?.messages[0]).toMatchObject({ voiceTranscripts: words });
+
+      const legacy = `enc-external-plain-${suffix}`;
+      // As the previous release stores it.
+      await raw.query(
+        `INSERT INTO external_messages (id, "externalConversationId", "providerEventId", "senderId",
+           "senderName", content, status, "voiceTranscripts", "batchContext", "updatedAt")
+         VALUES ($1, $2, 'Ev-2', 'U-1', 'Ada', '', 'running', $3::jsonb, 'Batch WREN-7', now())`,
+        [legacy, conversation.id, JSON.stringify(words)],
+      );
+      const plaintext = async (table: string) =>
+        (await contentEncryptionStatus(prisma)).tables.find((t) => t.table === table)!.plaintext;
+      expect(await plaintext("external_messages.voiceTranscripts")).toBeGreaterThan(0);
+      expect(await plaintext("external_messages.batchContext")).toBeGreaterThan(0);
+      await migrateContent(prisma, { mode: "encrypt" });
+      expect(await stored(legacy)).toEqual({
+        words: expect.not.stringContaining("HERON"),
+        batch: expect.stringMatching(/^rkz1:/),
+      });
+      expect(await plaintext("external_messages.voiceTranscripts")).toBe(0);
+      expect(await plaintext("external_messages.batchContext")).toBe(0);
+      expect(
+        await prisma.externalMessage.findUnique({
+          where: { id: legacy },
+          select: { voiceTranscripts: true, batchContext: true },
+        }),
+      ).toEqual({ voiceTranscripts: words, batchContext: "Batch WREN-7" });
+      await migrateContent(prisma, { mode: "decrypt" });
+      const opened = await stored(legacy);
+      expect({ words: JSON.parse(opened.words!), batch: opened.batch }).toEqual({
+        words,
+        batch: "Batch WREN-7",
+      });
+      await migrateContent(prisma, { mode: "encrypt" });
+      await prisma.externalConversation.delete({ where: { id: conversation.id } });
+    }));
+
   it("encrypts memory, revisions, event payloads and thread summaries", () =>
     runAsSystem("test fixture", async () => {
       const doc = await prisma.memoryDocument.create({

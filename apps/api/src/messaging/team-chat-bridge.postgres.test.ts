@@ -8,12 +8,19 @@ import type {
   TeamChatInboundMessage,
 } from "@rakazo/adapter-kit";
 import { teamChatEngageJobKey } from "@rakazo/adapter-kit";
-import { GraphileJobPublisher, MessagingDelivery, TeamChat } from "@rakazo/adapters";
+import {
+  GraphileJobPublisher,
+  MessagingDelivery,
+  TeamChat,
+  teamChatMirrorLeaseKey,
+} from "@rakazo/adapters";
+import { deferred as held } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
   createDb,
   createPool,
+  heldLeaseKeys,
   provisionMessagingIdentity,
   runAsSystem,
   sendUserMessage as sendUserMessageTo,
@@ -79,11 +86,15 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     return new TeamChat({ prisma: system, events, jobs, judge, ambientDebounceMs: 0 });
   }
 
-  function bridge(chat = teamChat()) {
+  function bridge(
+    chat = teamChat(),
+    storeAttachment?: ConstructorParameters<typeof TeamChatBridge>[0]["storeAttachment"],
+  ) {
     return new TeamChatBridge({
       prisma: system,
       teamChat: chat,
       jobs,
+      storeAttachment,
       providerId: "slack",
       botId: identity.botId,
     });
@@ -250,6 +261,50 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     } finally {
       await system.routine.delete({ where: { id: routine.id } });
     }
+  });
+
+  it("leaves a message another process is still mirroring to that process", async () => {
+    const download = held();
+    const storing = held();
+    const first = bridge(teamChat(), async () => {
+      storing.resolve();
+      await download.promise;
+      throw new Error("download failed");
+    });
+    const delivery = message({
+      attachments: [
+        { name: "plan.pdf", mimeType: "application/pdf", fetch: async () => new Uint8Array() },
+      ],
+    });
+
+    const receiving = runAsSystem("teamchat first delivery", () => first.receive(delivery));
+    await storing.promise;
+    const redelivered = await runAsSystem("teamchat redelivery", () => bridge().receive(delivery));
+    const leased = await heldLeaseKeys(system, [
+      teamChatMirrorLeaseKey(redelivered.externalMessageId),
+    ]);
+    const waiting = await row(redelivered.externalMessageId);
+    download.resolve();
+    const received = await receiving;
+    const answered = await row(received.externalMessageId);
+
+    expect({
+      redelivered: redelivered.deferred,
+      leased: leased.size,
+      waiting: { status: waiting.status, transcript: waiting.threadMessageId },
+      answered: { status: answered.status, transcript: Boolean(answered.threadMessageId) },
+      released: (await heldLeaseKeys(system, [teamChatMirrorLeaseKey(answered.id)])).size,
+      transcripts: await system.message.count({
+        where: { clientNonce: `teamchat-transcript:slack:${delivery.eventId}` },
+      }),
+    }).toEqual({
+      redelivered: false,
+      leased: 1,
+      waiting: { status: "received", transcript: null },
+      answered: { status: "running", transcript: true },
+      released: 0,
+      transcripts: 1,
+    });
   });
 
   it("drops a message for a Space being deleted, keeping its transcript and starting no run", async () => {

@@ -211,3 +211,12 @@ async function keepRenewed(
     }
   }
 }
+
+/** Which of `keys` some process holds now, without taking any. */
+export async function heldLeaseKeys(prisma: LeaseQueries, keys: string[]): Promise<Set<string>> {
+  if (keys.length === 0) return new Set();
+  const rows = await prisma.$queryRaw<Array<{ key: string }>>`
+    SELECT "key" FROM "leases"
+    WHERE "key" = ANY(${keys}::text[]) AND "expiresAt" > clock_timestamp()`;
+  return new Set(rows.map((row) => row.key));
+}

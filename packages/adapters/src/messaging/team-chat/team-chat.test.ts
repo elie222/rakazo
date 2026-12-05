@@ -20,6 +20,7 @@ import {
   TEAM_CHAT_ROUTING_MS,
   TeamChat,
   teamChatAttachmentNonce,
+  teamChatMirrorLeaseKey,
 } from "./team-chat.js";
 import type { TeamChatEngagementDecision, TeamChatEngagementInput } from "./team-chat-judge.js";
 
@@ -38,7 +39,7 @@ interface ExternalMessageRow {
   senderName: string;
   senderIsBot: boolean;
   content: string;
-  promptContent: string | null;
+  voiceTranscripts: Prisma.JsonValue | null;
   status: string;
   engagementReason: string | null;
   judgedAt: Date | null;
@@ -147,6 +148,8 @@ function setup(
     spaceDeleting: false,
     /** Runs inside a run send just before its claim, like a commit racing it. */
     beforeClaim: undefined as (() => void) | undefined,
+    /** Mirror lease keys another process holds. */
+    mirroring: new Set<string>(),
   };
 
   const withRelations = (row: ExternalMessageRow) => ({
@@ -203,22 +206,24 @@ function setup(
     artifact: { findMany: async (args: FindArgs) => query(artifacts, args) },
     // The conversation's ambient scheduling lock.
     $executeRaw: async () => 0,
-    /** Each digest sender's latest decision in a conversation. */
-    $queryRaw: async (_sql: TemplateStringsArray, senders: string[], conversationId: string) =>
-      senders.map((senderId) => ({
-        senderId,
-        judgedAt:
-          [...externalMessages.values()]
-            .filter(
-              (row) =>
-                row.externalConversationId === conversationId &&
-                row.senderId === senderId &&
-                row.senderIsBot &&
-                row.judgedAt,
-            )
-            .map((row) => row.judgedAt!)
-            .sort((a, b) => b.getTime() - a.getTime())[0] ?? null,
-      })),
+    /** Mirror leases some process holds, else each digest sender's latest decision. */
+    $queryRaw: async (sql: TemplateStringsArray, senders: string[], conversationId: string) =>
+      sql.join("").includes('"leases"')
+        ? senders.filter((key) => state.mirroring.has(key)).map((key) => ({ key }))
+        : senders.map((senderId) => ({
+            senderId,
+            judgedAt:
+              [...externalMessages.values()]
+                .filter(
+                  (row) =>
+                    row.externalConversationId === conversationId &&
+                    row.senderId === senderId &&
+                    row.senderIsBot &&
+                    row.judgedAt,
+                )
+                .map((row) => row.judgedAt!)
+                .sort((a, b) => b.getTime() - a.getTime())[0] ?? null,
+          })),
   };
   const prisma = {
     ...tables,
@@ -312,7 +317,7 @@ function setup(
       senderName: "Ada",
       senderIsBot: false,
       content: `Message ${recorded}`,
-      promptContent: null,
+      voiceTranscripts: null,
       status: "received",
       engagementReason: null,
       judgedAt: null,
@@ -665,10 +670,19 @@ describe("TeamChat.mirrorTranscript", () => {
     });
     await chat.teamChat.startAgentRun(message.id, ["received"]);
 
-    const said = promptTextForAttachments("Listen\n[file big.zip (unavailable)]", [
-      { ...voice, transcript: "Ship it Friday" },
-    ]);
-    expect(chat.row(message.id)).toMatchObject({ content: "Listen", promptContent: said });
+    const said = promptTextForAttachments("Listen", [{ ...voice, transcript: "Ship it Friday" }]);
+    expect(chat.row(message.id)).toMatchObject({
+      content: "Listen",
+      voiceTranscripts: [
+        {
+          artifactId: "file-1",
+          name: "voice.ogg",
+          mimeType: "audio/ogg",
+          size: 9,
+          transcript: "Ship it Friday",
+        },
+      ],
+    });
     // The thread copy shows what was sent; the words stay out of its blocks.
     expect(JSON.stringify(chat.transcripts()[0]?.blocks)).not.toContain("Ship it Friday");
     expect(chat.runSends()).toEqual([
@@ -676,7 +690,7 @@ describe("TeamChat.mirrorTranscript", () => {
     ]);
   });
 
-  it("keeps no prompt text for a message without a transcript", async () => {
+  it("keeps no voice note words for a message without a transcript", async () => {
     const chat = setup();
     const message = chat.record({ content: "Report" });
 
@@ -685,7 +699,7 @@ describe("TeamChat.mirrorTranscript", () => {
       unavailable: [],
     });
 
-    expect(chat.row(message.id)?.promptContent).toBeNull();
+    expect(chat.row(message.id)?.voiceTranscripts).toBeNull();
   });
 });
 
@@ -905,13 +919,16 @@ describe("TeamChat.ambientJob", () => {
 
   it("judges and answers a voice note by its transcript", async () => {
     const chat = setup({ judge: async () => ({ act: true, reason: "Asked a question." }) });
-    const voice = chat.ambient({ content: "", promptContent: "[voice note transcript: Ready?]" });
+    const note = { name: "voice.ogg", mimeType: "audio/ogg", size: 9, transcript: "Ready?" };
+    const voice = chat.ambient({
+      content: "",
+      voiceTranscripts: [{ artifactId: "file-1", ...note }],
+    });
 
     await chat.teamChat.ambientJob(chat.conversation.id);
 
-    const heard = [
-      { senderId: voice.senderId, senderName: voice.senderName, content: voice.promptContent! },
-    ];
+    const content = promptTextForAttachments("", [note]);
+    const heard = [{ senderId: voice.senderId, senderName: voice.senderName, content }];
     expect(chat.decide).toHaveBeenCalledWith(
       expect.objectContaining({
         messages: [{ eventId: voice.providerEventId, ...heard[0] }],
@@ -929,6 +946,27 @@ describe("TeamChat.ambientJob", () => {
         }),
       }),
     ]);
+  });
+
+  it("waits to judge a batch while one of its voice notes is still being transcribed", async () => {
+    const chat = setup({ judge: async () => ({ act: true, reason: "Asked a question." }) });
+    const voice = chat.ambient({ content: "" });
+    chat.state.mirroring.add(teamChatMirrorLeaseKey(voice.id));
+    const before = Date.now();
+
+    await chat.teamChat.ambientJob(chat.conversation.id);
+
+    expect(chat.decide).not.toHaveBeenCalled();
+    expect(chat.row(voice.id)).toMatchObject({ status: "observed", threadMessageId: null });
+    const next = chat.jobs.get(`team_chat.ambient:${chat.conversation.id}`)?.availableAt?.getTime();
+    expect(next).toBeGreaterThanOrEqual(before + 5_000);
+    expect(next).toBeLessThanOrEqual(Date.now() + 5_000);
+    chat.state.mirroring.clear();
+
+    await chat.teamChat.ambientJob(chat.conversation.id);
+
+    expect(chat.decide).toHaveBeenCalledOnce();
+    expect(chat.statuses(voice)).toEqual(["running"]);
   });
 
   it("answers the latest message when the judge names none it was shown", async () => {
