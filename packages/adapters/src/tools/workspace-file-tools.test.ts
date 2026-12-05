@@ -7,12 +7,13 @@ import type {
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import { redactSecrets } from "@rakazo/core";
 import sharp from "sharp";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TOOL_IMAGE_MAX_BYTES } from "../media/tool-result-image.js";
 import { IMAGE_MODEL_CANNOT_SEE } from "../media/tool-result-image.prompt.js";
+import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../runtime/pi/pi-runtime-limits.js";
 import type { RunWorkspace } from "./workspace-file-tools.js";
-import { readFileFromTool } from "./workspace-file-tools.js";
+import { matchesRunChart, readFileFromTool, renderPlotFromTool } from "./workspace-file-tools.js";
 
 function fileWorkspace(content: string | Uint8Array, runSecrets: string[] = []) {
   const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
@@ -538,5 +539,248 @@ describe("readFileFromTool images", () => {
     )) as ReadFileResult;
     expect(maxBytesSeen).toEqual([TOOL_IMAGE_MAX_BYTES]);
     expect(result.error).toContain("open_path");
+  });
+});
+
+describe("matchesRunChart", () => {
+  it("matches redraws by normalized title or explicit filename, without colliding untitled drafts", () => {
+    const existing = {
+      kind: "chart" as const,
+      name: "plot-1000.png",
+      spec: { title: "  Daily   Sessions " },
+      data: [],
+    };
+    expect(
+      matchesRunChart(existing, {
+        name: "plot-2000.png",
+        explicitName: false,
+        title: "daily sessions",
+      }),
+    ).toBe(true);
+    expect(
+      matchesRunChart(
+        { kind: "chart", name: "revenue.png", spec: { title: "Q1 draft" }, data: [] },
+        { name: "revenue.png", explicitName: true, title: "q1 revenue" },
+      ),
+    ).toBe(true);
+    expect(
+      matchesRunChart(
+        { kind: "chart", name: "plot-1000.png", spec: {}, data: [] },
+        { name: "plot-1000.png", explicitName: false, title: undefined },
+      ),
+    ).toBe(false);
+    expect(
+      matchesRunChart(
+        { kind: "chart", name: "plot-1000.png", spec: { title: "Revenue" }, data: [] },
+        { name: "plot-2000.png", explicitName: false, title: "users" },
+      ),
+    ).toBe(false);
+    expect(
+      matchesRunChart(
+        { kind: "image", artifactId: "a-1", mimeType: "image/png", name: "revenue.png" },
+        { name: "revenue.png", explicitName: true, title: "q1 revenue" },
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("renderPlotFromTool chart deduplication", () => {
+  function plotHarness() {
+    let nextMessageSeq = 1;
+    let nextEventSeq = 1;
+    const messages: Array<{
+      id: string;
+      threadId: string;
+      runId: string;
+      role: string;
+      seq: number;
+      blocks: Array<Record<string, unknown>>;
+    }> = [];
+    const events: Array<{ type: string; payload: Record<string, unknown> }> = [];
+    const tx = {
+      $executeRaw: vi.fn(async () => 0),
+      $queryRaw: vi.fn(async () => [{ id: "row-1" }]),
+      thread: {
+        update: vi.fn(
+          async ({ data }: { data: { nextMessageSeq?: unknown; nextEventSeq?: unknown } }) => {
+            if (data.nextMessageSeq) nextMessageSeq += 1;
+            if (data.nextEventSeq) nextEventSeq += 1;
+            return { nextMessageSeq, nextEventSeq, spaceId: "space-1" };
+          },
+        ),
+      },
+      run: {
+        findUnique: vi.fn(async () => ({
+          status: "running",
+          startedAt: new Date(),
+          firstResponseAt: new Date(),
+          userId: "user-1",
+          leaseOwner: null,
+          leaseFence: 1,
+        })),
+        updateMany: vi.fn(async () => ({ count: 0 })),
+      },
+      spaceMember: { findMany: vi.fn(async () => []) },
+      threadRead: { upsert: vi.fn(async () => ({})) },
+      message: {
+        findMany: vi.fn(
+          async ({ where }: { where: { threadId: string; runId: string; role: string } }) =>
+            messages
+              .filter(
+                (m) =>
+                  m.threadId === where.threadId && m.runId === where.runId && m.role === where.role,
+              )
+              .sort((a, b) => b.seq - a.seq)
+              .map((m) => ({ id: m.id, blocks: m.blocks })),
+        ),
+        create: vi.fn(
+          async ({
+            data,
+          }: {
+            data: {
+              threadId: string;
+              runId: string;
+              role: string;
+              seq: number;
+              blocks: Array<Record<string, unknown>>;
+            };
+          }) => {
+            const created = { id: `msg-${messages.length + 1}`, ...data };
+            messages.push(created);
+            return created;
+          },
+        ),
+        update: vi.fn(
+          async ({
+            where,
+            data,
+          }: {
+            where: { id: string };
+            data: { blocks: Array<Record<string, unknown>> };
+          }) => {
+            const found = messages.find((m) => m.id === where.id)!;
+            found.blocks = data.blocks;
+            return { ...found };
+          },
+        ),
+      },
+      event: {
+        create: vi.fn(
+          async ({
+            data,
+          }: {
+            data: { seq: number; type: string; payload: Record<string, unknown> };
+          }) => {
+            events.push({ type: data.type, payload: data.payload });
+            return { seq: data.seq };
+          },
+        ),
+      },
+    };
+    const deps = {
+      prisma: { $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)) },
+      events: { notify: vi.fn(async () => {}) },
+      sandbox: { writeFile: vi.fn(async () => {}) },
+    } as unknown as ExecutorDeps;
+    const workspace: RunWorkspace = {
+      botId: "bot-1",
+      computerMode: "dedicated",
+      computer: async () => ({
+        id: "computer-1",
+        botId: "bot-1",
+        kind: "fake",
+        providerRef: "test-sandbox",
+      }),
+      markDirty: () => {},
+      context: {} as AdapterContext,
+      runSecrets: [],
+    };
+    const run = {
+      id: "run-1",
+      spaceId: "space-1",
+      userId: "user-1",
+      threadId: "thread-1",
+      botId: "bot-1",
+      trigger: "user",
+    };
+    const barSpec = (title: string, subtitle?: string) => ({
+      title,
+      ...(subtitle ? { subtitle } : {}),
+      marks: [{ type: "barY", options: { x: "day", y: "value" } }],
+    });
+    const rows = [
+      { day: "Mon", value: 10 },
+      { day: "Tue", value: 18 },
+    ];
+    return { deps, workspace, run, messages, events, barSpec, rows };
+  }
+
+  it("replaces an earlier chart in the same run when redrawn with the same title or path, while keeping distinct charts and replies separate", async () => {
+    const { deps, workspace, run, messages, events, barSpec, rows } = plotHarness();
+    const finish = async (result: unknown) => result;
+
+    // 1. Draft + revised chart with the same title (auto-generated paths): 1 message updated in place.
+    expect(
+      await renderPlotFromTool(
+        deps,
+        run,
+        { spec: barSpec("Daily sessions", "Draft"), data: rows },
+        "exec-1",
+        workspace,
+        finish,
+      ),
+    ).toMatchObject({ ok: true, attached: true });
+    expect(
+      await renderPlotFromTool(
+        deps,
+        run,
+        { spec: barSpec("Daily sessions", "Fixed labels"), data: rows },
+        "exec-2",
+        workspace,
+        finish,
+      ),
+    ).toMatchObject({ ok: true, attached: true });
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.blocks[0]).toMatchObject({
+      kind: "chart",
+      spec: { title: "Daily sessions", subtitle: "Fixed labels" },
+    });
+    expect(events.map((e) => e.type)).toEqual(["thread.message.created", "thread.message.updated"]);
+
+    // 2. A distinct chart in the same run creates a second message; redrawing it with the same explicit path updates only that second message.
+    await renderPlotFromTool(
+      deps,
+      run,
+      { path: "charts/revenue.png", spec: barSpec("Revenue (v1)"), data: rows },
+      "exec-3",
+      workspace,
+      finish,
+    );
+    await renderPlotFromTool(
+      deps,
+      run,
+      { path: "charts/revenue.png", spec: barSpec("Revenue (final)"), data: rows },
+      "exec-4",
+      workspace,
+      finish,
+    );
+    expect(messages).toHaveLength(2);
+    expect(messages[1]?.blocks[0]).toMatchObject({
+      kind: "chart",
+      name: "revenue.png",
+      spec: { title: "Revenue (final)" },
+    });
+
+    // 3. A later reply (new run) drawing the same title posts its own chart.
+    await renderPlotFromTool(
+      deps,
+      { ...run, id: "run-2" },
+      { spec: barSpec("Daily sessions", "Next day"), data: rows },
+      "exec-5",
+      workspace,
+      finish,
+    );
+    expect(messages).toHaveLength(3);
+    expect(messages[2]?.runId).toBe("run-2");
   });
 });

@@ -8,6 +8,8 @@ import {
 import type { Prisma, RunLease } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  assertRunCanWriteHistory,
+  changeMessageBlocks,
   createThreadMessageInTransaction,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
@@ -149,6 +151,85 @@ export async function publishMessage(
     .catch((error) => {
       getLogger().error("thread message realtime notification", error);
     });
+  return committed.message;
+}
+
+/**
+ * Posts `block` on `run`'s thread, or replaces the matching block on the newest bot message
+ * already posted by this same run. Acquires the thread row lock before reading so concurrent
+ * tool calls in one run serialize instead of posting duplicates.
+ */
+export async function publishOrReplaceRunBlock(
+  deps: ExecutorDeps,
+  run: { id: string; spaceId: string; threadId: string; botId: string; trigger: string },
+  block: MessageBlock,
+  matches: (existing: MessageBlock) => boolean,
+  markUnread: boolean | undefined = run.trigger === "bot_message" ? false : undefined,
+) {
+  if (isBackgroundRunTrigger(run.trigger)) return null;
+  const lease = runLeaseFor(deps, run.id);
+  const committed = await withTransactionRetry(() =>
+    deps.prisma.$transaction(async (tx) => {
+      // Lock the thread row first (matching clearThread and call-request) so concurrent
+      // calls in the same run serialize their find-or-create check.
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
+      await assertRunCanWriteHistory(tx, run.id, { lease });
+      const existing = await tx.message.findMany({
+        where: { threadId: run.threadId, runId: run.id, role: "bot" },
+        orderBy: { seq: "desc" },
+        select: { id: true, blocks: true },
+      });
+      for (const message of existing) {
+        let replaced = false;
+        const changed = changeMessageBlocks(message, (entry) => {
+          if (!replaced && matches(entry)) {
+            replaced = true;
+            return block;
+          }
+          return entry;
+        });
+        if (!replaced) continue;
+        if (!changed) {
+          return { message: null, eventSeq: undefined, firstResponseRunId: undefined };
+        }
+        const updated = await tx.message.update({
+          where: { id: message.id },
+          data: { blocks: changed.stored },
+        });
+        const event = await appendEventInTransaction(tx, {
+          spaceId: run.spaceId,
+          threadId: run.threadId,
+          botId: run.botId,
+          runId: run.id,
+          type: "thread.message.updated",
+          lease,
+          payload: { messageId: updated.id, role: "bot", blocks: changed.blocks },
+        });
+        return {
+          message: updated,
+          eventSeq: event.seq,
+          firstResponseRunId: event.firstResponse ? run.id : undefined,
+        };
+      }
+      return persistMessageInTransaction(
+        tx,
+        run,
+        "bot",
+        [block],
+        markUnread,
+        undefined,
+        false,
+        lease,
+      );
+    }, THREAD_LOCK_TRANSACTION_OPTIONS),
+  );
+  if (committed.eventSeq !== undefined) {
+    await deps.events
+      .notify(run.threadId, committed.eventSeq, committed.firstResponseRunId)
+      .catch((error) => {
+        getLogger().error("thread message realtime notification", error);
+      });
+  }
   return committed.message;
 }
 
