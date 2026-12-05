@@ -3,6 +3,7 @@ import {
   avatarIdentitySeed,
   BOT_COLOR_LIST,
   botEyeTone,
+  botLookWithShape,
   ORGANIC_AVATAR_EYES,
   ORGANIC_AVATAR_VIEWBOX,
   organicAvatarEyeTilt,
@@ -58,7 +59,7 @@ export const NO_AVATAR: BotAvatar = {
 };
 
 function avatarValue(color: string, shape: number): string {
-  return shape < 0 ? color : `${color}::shape_${shape}`;
+  return shape < 0 ? color : botLookWithShape(color, shape);
 }
 
 const shapeNames = {
@@ -79,10 +80,14 @@ export const avatarSources: Pick<
   botAppearanceChoices: ([id, value]) => {
     const selected = botAvatar(id, value);
     const parsed = parseBotAvatarValue(value);
+    const colors = BOT_COLOR_LIST.map(({ id, name, hex }) => ({ id, title: name, value: hex }));
+    if (!colors.some(({ value }) => value === selected.color)) {
+      colors.unshift({ id: "custom", title: "Current color", value: selected.color });
+    }
     return {
       color: selected.color,
       shape: parsed.kind === "shape" ? parsed.shapeIndex : -1,
-      colors: BOT_COLOR_LIST.map(({ id, name, hex }) => ({ id, title: name, value: hex })),
+      colors,
       shapes: [
         { index: -1, title: "Automatic shape", avatar: botAvatar(id, selected.color) },
         ...SHIPPED_BOT_AVATAR_SHAPE_KEYS.map((key, index) => ({

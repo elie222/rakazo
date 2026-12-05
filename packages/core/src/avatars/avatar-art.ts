@@ -3,7 +3,7 @@
  * rest of core. Motion and activity stay in the main entry.
  */
 export { BOT_COLOR_LIST, parseBotAvatarValue } from "@rakazo/contracts";
-export { newBotLook } from "../bots/bot-look.js";
+export { botLookWithShape, newBotLook } from "../bots/bot-look.js";
 export {
   avatarEyeRects,
   avatarIdentitySeed,
