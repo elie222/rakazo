@@ -23,10 +23,12 @@ import {
   screenFrameMessage,
   screenFrameStarted,
 } from "../../../lib/computers/computer-screen";
+import { useSpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { screenReadLoaded } from "../../../lib/query/thread-events";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { Panel } from "../right-panel-state";
+import { forgetComputerLoad } from "./computer-load-query";
 
 // Caps the per-bot computer cache so a long session that opens many distinct bots
 // over time doesn't accumulate one entry per bot forever.
@@ -54,6 +56,7 @@ export function useComputerState({
   activeBotId: RefObject<string | undefined>;
 }) {
   const { t } = useLingui();
+  const queries = useSpaceQueries();
   const [computer, setComputer] = useState<ComputerStatus | null>(null);
   const computerRef = useRef<ComputerStatus | null>(null);
   // Last-known computer/screen per bot, so switching back to an already-seen
@@ -428,6 +431,8 @@ export function useComputerState({
   function commitComputer(next: ComputerStatus | null) {
     // A finished screen read stays valid until the computer stops running; control events keep it.
     if (next?.state !== "running") setScreenUrlLoadedBotId(null);
+    // Sleep and stop deliver no new reading, so the caption must not keep the last one.
+    if (next?.botId && next.state !== "running") forgetComputerLoad(queries, next.botId);
     computerRef.current = next;
     setComputer(next);
   }

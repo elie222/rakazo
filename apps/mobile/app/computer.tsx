@@ -599,7 +599,9 @@ export default function Computer() {
           />
         )}
       </View>
-      {botId && computer?.loadAvailable ? <ComputerLoadLine botId={botId} /> : null}
+      {botId && computer?.state === "running" && computer.loadAvailable ? (
+        <ComputerLoadLine botId={botId} />
+      ) : null}
       {computer?.diskFullPercent !== undefined ? (
         <View
           style={{

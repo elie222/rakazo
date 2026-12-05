@@ -102,6 +102,7 @@ import {
   markMobileStartupMounted,
   trackMobileStartup,
 } from "../lib/platform/startup";
+import { loadComputerLoadPreference } from "../lib/preferences/computer-load-preference";
 import {
   getCachedRemoteImagesEnabled,
   loadRemoteImagesPreference,
@@ -416,6 +417,7 @@ function LayoutContent() {
         ),
         trackMobileStartup("streaming", loadResponseStreamingPreference()),
         trackMobileStartup("images", loadRemoteImagesPreference()),
+        trackMobileStartup("computerLoad", loadComputerLoadPreference()),
         trackMobileStartup("enterToSend", loadComposerEnterToSendPreference()),
         trackMobileStartup("modelPicker", loadComposerModelPickerPreference()),
         trackMobileStartup("inbox", loadInboxWidth()),

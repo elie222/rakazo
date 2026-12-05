@@ -27,6 +27,8 @@ export type ChatTitle = {
   opens: ChatTitleRoute | null;
   /** A group's members, in order, for its title. */
   members?: MobileGroup["members"];
+  /** The bot's computer is running and can report CPU and memory. */
+  loadAvailable?: boolean;
 };
 
 /** The route params a chat screen opens with. */
@@ -115,7 +117,7 @@ export function ChatHeaderTitle({
           // A bot's computer load sits under its name while the computer runs.
           <View style={styles.titleText}>
             <ChatTitleLabel label={label} placeholder={!title.name} style={styles.title} />
-            <ComputerLoadCaption botId={params.botId} />
+            {title.loadAvailable ? <ComputerLoadCaption botId={params.botId} /> : null}
           </View>
         ) : (
           <ChatTitleLabel label={label} placeholder={!title.name} style={styles.title} />

@@ -4,14 +4,22 @@ import { useNow } from "@rakazo/chat-ui/hooks";
 import { COMPUTER_LOAD_HEARTBEAT_MS, computerLoadParts } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useIsFocused } from "expo-router";
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { useMobileTokens } from "../../lib/native/native";
 import { HEADER_TITLE_MAX_FONT_SCALE } from "../../lib/native/native-controls";
 import { useAppForeground } from "../../lib/platform/app-foreground";
+import {
+  getCachedComputerLoadVisible,
+  subscribeComputerLoad,
+} from "../../lib/preferences/computer-load-preference";
 import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
+
+function useComputerLoadVisible(): boolean {
+  return useSyncExternalStore(subscribeComputerLoad, getCachedComputerLoadVisible, () => false);
+}
 
 /**
  * The running computer's CPU and memory use, or nothing while there is no reading (the server
@@ -37,6 +45,11 @@ function useComputerLoad(botId: string) {
 
 /** The load as two meters, on the computer screen. */
 export function ComputerLoadLine({ botId }: { botId: string }) {
+  if (!useComputerLoadVisible()) return null;
+  return <ComputerLoadMeters botId={botId} />;
+}
+
+function ComputerLoadMeters({ botId }: { botId: string }) {
   const { t } = useLingui();
   const load = useComputerLoad(botId);
   if (!load) return null;
@@ -55,6 +68,11 @@ export function ComputerLoadLine({ botId }: { botId: string }) {
 
 /** The load as one short line, under the bot's name in the chat header. */
 export function ComputerLoadCaption({ botId }: { botId: string }) {
+  if (!useComputerLoadVisible()) return null;
+  return <ComputerLoadCaptionText botId={botId} />;
+}
+
+function ComputerLoadCaptionText({ botId }: { botId: string }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const load = useComputerLoad(botId);

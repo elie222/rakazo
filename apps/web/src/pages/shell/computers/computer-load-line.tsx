@@ -8,6 +8,16 @@ import { computerLoadPreference } from "../../../lib/preferences/computer-load-p
 import { useSpaceQueries } from "../../../lib/query/query";
 import { useSpaceRpc } from "../../../lib/query/space-rpc";
 
+/** The meters and caption render only while this bot's computer is running and can report load. */
+export function computerLoadShown(
+  computer: { botId: string; state: string; loadAvailable?: boolean } | null | undefined,
+  botId: string | undefined,
+): boolean {
+  return Boolean(
+    botId && computer?.botId === botId && computer.state === "running" && computer.loadAvailable,
+  );
+}
+
 /**
  * The running computer's CPU and memory use, or nothing while there is no reading (the server
  * answers none for a computer that is not running). It reads once and again on the server's

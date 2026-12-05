@@ -173,6 +173,9 @@ export function computerRoutes(ctx: RouterContext) {
             );
           return computerStatus(deps, context.actor, input.botId);
         }
+        // Stop stores no new reading, so open meters are told to read again and get none.
+        const publishLoad = () =>
+          deps.events?.publishSpaceChange?.(context.actor.spaceId, "computerLoad");
         const controlLeaseId = bot.computer.controlLeaseId;
         const now = new Date();
         const claimed = await deps.prisma.computer.updateMany({
@@ -269,6 +272,7 @@ export function computerRoutes(ctx: RouterContext) {
               data: { state: stillUp ? bot.computer.state : "error" },
             })
             .catch(() => undefined);
+          if (!stillUp) await publishLoad();
           if (stillUp)
             scheduleComputerSleep(deps.jobs, bot.computer.id, undefined, rateLimitEnds(error));
           throw error;
@@ -276,6 +280,7 @@ export function computerRoutes(ctx: RouterContext) {
         await deps.jobs.cancel(
           computerControlExpireJobKey(bot.computer.id, controlLeaseId ?? undefined),
         );
+        await publishLoad();
         return computerStatus(deps, context.actor, input.botId);
       }),
       recover: authed.computer.recover.handler(async ({ context, input }) => {

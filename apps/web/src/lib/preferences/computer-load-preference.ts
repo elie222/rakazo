@@ -1,11 +1,7 @@
+import { COMPUTER_LOAD_STORAGE_KEY, normalizeComputerLoadVisible } from "@rakazo/core";
 import { createStoredPreference } from "./stored-preference";
 
-export const COMPUTER_LOAD_STORAGE_KEY = "rakazo.showComputerLoad";
-
-/** Hidden unless the person saved "on" (off by default). */
-export function normalizeComputerLoadVisible(raw: string | null | undefined): boolean {
-  return raw?.trim().toLowerCase() === "on";
-}
+export { COMPUTER_LOAD_STORAGE_KEY, normalizeComputerLoadVisible };
 
 export const computerLoadPreference = createStoredPreference({
   key: COMPUTER_LOAD_STORAGE_KEY,

@@ -9,6 +9,8 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SCREEN_FRAME_LOAD_TIMEOUT_MS, screenFrames } from "../../../lib/computers/computer-screen";
+import { queryClient, spaceQueries } from "../../../lib/query/query";
+import { selectedSpaceId } from "../../../lib/query/rpc";
 
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
@@ -112,6 +114,20 @@ afterEach(() => {
   container.remove();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it("drops a cached load reading when the computer leaves running", async () => {
+  const key = spaceQueries(null, selectedSpaceId()).computer.load.queryKey({
+    input: { botId: "bot-1" },
+  });
+  const reading = { cpuPercent: 20, memUsedBytes: 1, memTotalBytes: 2 };
+  queryClient.setQueryData(key, reading);
+  await act(async () => state.commitComputer({ botId: "bot-1", state: "suspended" } as never));
+  expect(queryClient.getQueryData(key)).toBeNull();
+  queryClient.setQueryData(key, reading);
+  await act(async () => state.commitComputer({ botId: "bot-1", state: "running" } as never));
+  expect(queryClient.getQueryData(key)).toEqual(reading);
+  queryClient.removeQueries({ queryKey: key });
 });
 
 it("shows a single-use screen's failure and waits for Retry rather than spend another code", async () => {

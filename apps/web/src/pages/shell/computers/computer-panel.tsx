@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { ComputersUnavailableHint } from "../../../components/computers/ComputersUnavailableHint";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
 import { screenFrames, screenIframeSandbox } from "../../../lib/computers/computer-screen";
-import { ComputerLoadLine } from "./computer-load-line";
+import { ComputerLoadLine, computerLoadShown } from "./computer-load-line";
 import { DesktopKindEmptyState } from "./computer-view";
 
 type ComputerPanelProps = {
@@ -47,7 +47,7 @@ export function ComputerPanel({
   return (
     <>
       <ComputerPreview {...props} />
-      {props.computer?.loadAvailable && <ComputerLoadLine botId={props.bot.id} />}
+      {computerLoadShown(props.computer, props.bot.id) && <ComputerLoadLine botId={props.bot.id} />}
       {warn && (
         <div
           data-testid="computer-disk-warning"

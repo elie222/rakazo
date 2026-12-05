@@ -1,5 +1,13 @@
 const GIB = 1024 ** 3;
 
+/** Device setting for the load meters. Nothing saved stays hidden. */
+export const COMPUTER_LOAD_STORAGE_KEY = "rakazo.showComputerLoad";
+
+/** Hidden unless the person saved "on". */
+export function normalizeComputerLoadVisible(raw: string | null | undefined): boolean {
+  return raw?.trim().toLowerCase() === "on";
+}
+
 /** `3.1`, `8`, `12`: one decimal, dropped when it would be zero. */
 function gigabytes(bytes: number): string {
   const rounded = Math.round((bytes / GIB) * 10) / 10;
