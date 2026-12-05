@@ -1,6 +1,7 @@
 import type { Connection, ConnectionCatalogItem } from "@rakazo/contracts";
 import type { CatalogConnectionTarget } from "@rakazo/core/app-catalog";
 import {
+  buildFeaturedConnectorTiles,
   catalogConnectionBegin,
   catalogItemAccounts,
   catalogItemKey,
@@ -50,9 +51,15 @@ function shown(spaceId: string, { catalog, connections }: Catalog, organization:
     shared: catalogItemAccounts(connections, item).some((row) => row.organization),
     connectionIds: removable(connections, item).map(({ id }) => id),
   }));
+  const byKey = new Map(rows.map((row) => [row.key, row]));
+  const featured = buildFeaturedConnectorTiles(catalog).flatMap(({ item, label }) => {
+    const row = item ? byKey.get(catalogItemKey(item)) : undefined;
+    return row && !row.connected ? [{ ...row, name: label, initial: initial(label) }] : [];
+  });
   return {
     spaceId,
     loaded: true,
+    featured,
     // Connected apps lead; each part keeps the catalog's own order.
     rows: [...rows.filter((row) => row.connected), ...rows.filter((row) => !row.connected)],
     marks: connectedAppMarks(catalog, connections, { suggest: false }).map((mark) => ({
@@ -83,7 +90,7 @@ export const appsSources: Pick<
 > = {
   apps: async ([signedIn, spaceId], store) => {
     if (!signedIn || !spaceId)
-      return { spaceId: "", loaded: false, rows: [], marks: [], organization: "" };
+      return { spaceId: "", loaded: false, rows: [], featured: [], marks: [], organization: "" };
     const [catalog, organization] = await Promise.all([
       readCatalog(store, spaceId),
       // Without the organizations, an app is connected for this person alone.
