@@ -134,7 +134,6 @@ describe("routine tools in a group run", () => {
       },
       stillAuthorized: async () => true,
     };
-    Object.assign(ctx, { state: {} });
     const scope = { spaceId: "s", botId: "b", userId: "u" };
     await expect(taskTools.schedule_events!(ctx, call("schedule_events"))).resolves.toEqual({
       sources,
@@ -151,7 +150,6 @@ describe("routine tools in a group run", () => {
     expect(servers).toHaveBeenCalledWith(scope);
     expect(types).toHaveBeenCalledWith(scope, "build-app");
     expect(schema).toHaveBeenCalledWith(scope, "build-app", "build.failed");
-    expect(ctx.state.taintedBeyondOwnComputer).toBe(true);
   });
 
   it("lists the bot's routines from every chat and marks the group's own", async () => {

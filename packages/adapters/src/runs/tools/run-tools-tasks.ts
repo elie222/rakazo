@@ -1,7 +1,7 @@
 import { redactSecrets, textEditsGiven } from "@rakazo/core";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../../approvals/approval-ask.js";
-import { McpEventRequestError } from "../../mcp/events/event-client.js";
+import { mcpEventToolError } from "../../mcp/events/event-client.js";
 import {
   desktopGuardApplies,
   desktopGuardRefusalMessage,
@@ -45,7 +45,6 @@ import {
   skillUpdateFromTool,
 } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { markReadOutsideContent } from "../assembly/run-context.js";
 import type { ToolHandlers } from "./run-tool-gate.js";
 
 /** A command watch may not run what the desktop guard keeps the bot from running itself. */
@@ -222,17 +221,11 @@ export const taskTools: ToolHandlers = {
     if (!serverId) return { sources: await deps.mcpEvents.servers(scope) };
     const event = typeof call.args.event === "string" ? call.args.event : "";
     try {
-      if (event) {
-        const inputSchema = await deps.mcpEvents.schema(scope, serverId, event);
-        await markReadOutsideContent(ctx, inputSchema);
-        return { inputSchema };
-      }
-      const events = await deps.mcpEvents.types(scope, serverId);
-      if (events.length) await markReadOutsideContent(ctx, events);
-      return { events };
+      return event
+        ? { inputSchema: await deps.mcpEvents.schema(scope, serverId, event) }
+        : { events: await deps.mcpEvents.types(scope, serverId) };
     } catch (error) {
-      if (!(error instanceof McpEventRequestError)) throw error;
-      return { error: error.message };
+      return { error: mcpEventToolError(error) };
     }
   },
   async schedule_create(ctx, call) {

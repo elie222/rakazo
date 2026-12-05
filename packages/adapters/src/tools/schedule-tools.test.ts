@@ -1,4 +1,4 @@
-import { routineWakeupJob } from "@rakazo/adapter-kit";
+import { routineWakeupJob, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import { MISSING_MODEL_RUN_ERROR, ONCE_ROUTINE_CRON } from "@rakazo/core";
 import { Prisma } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1883,19 +1883,25 @@ describe("updateScheduleFromTool", () => {
     );
   });
 
-  it("keeps the existing MCP watch when the connection denies the new scope", async () => {
+  it.each([
+    [
+      new McpEventRequestError("The MCP server refused the event."),
+      "The MCP server refused the event.",
+    ],
+    [new SecretStoreUnavailableError(), "Could not read MCP events. Try again."],
+  ])("keeps the existing MCP watch when validation returns %s", async (failure, error) => {
     const mcpEvent = { serverId: "server-1", name: "build.completed", arguments: {} };
     const { update, updateMany, enqueue } = setup(
       { ...weekly, crons: [], watch: { kind: "mcp", mcpEvent } },
       {
         validate: async () => {
-          throw new McpEventRequestError("The MCP server refused the event.");
+          throw failure;
         },
       },
     );
     await expect(
       update({ watch: { kind: "mcp", mcpEvent: { ...mcpEvent, name: "build.failed" } } }),
-    ).resolves.toEqual({ error: "The MCP server refused the event." });
+    ).resolves.toEqual({ error });
     expect(updateMany).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
   });

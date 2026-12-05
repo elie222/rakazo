@@ -413,3 +413,9 @@ export function isMcpEventRetryable(error: unknown) {
     (error instanceof McpEventRequestError && error.retryable)
   );
 }
+
+export function mcpEventToolError(error: unknown): string {
+  if (isMcpEventRetryable(error)) return "Could not read MCP events. Try again.";
+  if (error instanceof McpEventRequestError) return error.message;
+  throw error;
+}

@@ -17,7 +17,7 @@ import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { Prisma, runAsSystemInTransaction } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { McpEventClient } from "../mcp/events/event-client.js";
-import { McpEventRequestError, validateMcpRoutineEvent } from "../mcp/events/event-client.js";
+import { mcpEventToolError, validateMcpRoutineEvent } from "../mcp/events/event-client.js";
 import {
   newRoutineEnd,
   routineEndError,
@@ -884,6 +884,7 @@ async function createWatchFromTool(
     if (parsed.data.kind === "mcp") await validateMcpRoutineEvent(deps, input, parsed.data);
     else await validateRoutineWatch(deps, parsed.data, input, bot.computer);
   } catch (error) {
+    if (parsed.data.kind === "mcp") return { error: mcpEventToolError(error) };
     return { error: error instanceof Error ? error.message : "Invalid change trigger." };
   }
   const nextRunAt = firstWatchCheck();
@@ -1355,8 +1356,7 @@ export async function updateScheduleFromTool(
     try {
       await validateMcpRoutineEvent(deps, input, watch);
     } catch (error) {
-      if (!(error instanceof McpEventRequestError)) throw error;
-      return { error: error.message };
+      return { error: mcpEventToolError(error) };
     }
   }
   // Events the bot sends were checked against the bot's creator, so their key is made even when
