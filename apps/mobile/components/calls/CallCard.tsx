@@ -14,7 +14,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { currentSessionGeneration, subscribeSessionGeneration } from "../../lib/api/session";
 import { startCallBackground, stopCallBackground } from "../../lib/calls/call-background";
 import type { CallPhase } from "../../lib/calls/call-session";
-import { hangUp, toggleMute, toggleTranscript, useCallSession } from "../../lib/calls/call-session";
+import {
+  hangUp,
+  toggleMute,
+  toggleRoutineSpeech,
+  toggleTranscript,
+  useCallSession,
+} from "../../lib/calls/call-session";
 import { useMobileTokens } from "../../lib/native/native";
 import { accountRpcQuery, queryClient } from "../../lib/query/query";
 import { getVoicePlaybackState, subscribeVoicePlayback } from "../../lib/voice/voice";
@@ -162,6 +168,15 @@ export function CallCard() {
           color={tokens.foreground}
           border={tokens.border}
           onPress={toggleTranscript}
+        />
+        <RoundButton
+          label={t`Speak routine replies`}
+          ios="megaphone"
+          android="megaphone-outline"
+          selected={call.speakRoutines}
+          color={call.speakRoutines ? tokens.foreground : tokens.mutedForeground}
+          border={tokens.border}
+          onPress={toggleRoutineSpeech}
         />
         <RoundButton
           label={call.muted ? t`Unmute` : t`Mute`}
