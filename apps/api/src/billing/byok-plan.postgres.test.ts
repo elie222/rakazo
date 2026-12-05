@@ -286,6 +286,21 @@ dbTests("own-key plan", () => {
     await expect(service.switchToYearly(actor)).rejects.toMatchObject({ code: "CONFLICT" });
   });
 
+  it("asks to review an old monthly quote after the same yearly switch already happened", async () => {
+    await expect(
+      service.switchToYearly(actor, {
+        tier: "standard",
+        interval: "month",
+        state: "active",
+        amountCents: BYOK_TIERS.standard.monthlyPriceCents!,
+        nextAmountCents: BYOK_TIERS.standard.annualPriceCents!,
+      }),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "Your plan changed. Review it and try again.",
+    });
+  });
+
   it("renews a cancelled yearly trial on a monthly plan, and no other subscription", async () => {
     const customer = (await billingAccountForOrganization(prisma, organizationId))!.customerId;
     for (const subscription of provider.subscriptions) subscription.status = "canceled";

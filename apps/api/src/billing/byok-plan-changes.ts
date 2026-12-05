@@ -40,7 +40,11 @@ export function createByokPlanChanger({
       // Decide from the provider, in case a webhook has yet to reach the app.
       await sync(stored.customerId);
       const account = await billingAccountForOrganization(prisma, organizationId);
-      const conflict = () => new ClientError("CONFLICT", "No own-key plan to change");
+      const conflict = () =>
+        new ClientError(
+          "CONFLICT",
+          quote ? "Your plan changed. Review it and try again." : "No own-key plan to change",
+        );
       const subscribed = subscribedByokPrice(account);
       if (
         !account?.subscriptionId ||
@@ -68,7 +72,7 @@ export function createByokPlanChanger({
           quote.amountCents !== from.amountCents ||
           quote.nextAmountCents !== to.amountCents)
       )
-        throw new ClientError("CONFLICT", "Your plan changed. Review it and try again.");
+        throw conflict();
 
       // This period's computer use must already fit the smaller plan's allowance.
       const allowanceCents = BYOK_TIERS[to.tier].computerAllowanceCents;
