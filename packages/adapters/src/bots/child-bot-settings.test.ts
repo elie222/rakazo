@@ -1,14 +1,7 @@
-import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { commitBotUpdate } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { FleetPrepareDeps } from "../tools/fleet-tools.js";
 import { childSettingsGiven, prepareChildBotUpdate, updateChildBot } from "./child-bot-settings.js";
-
-vi.mock("@rakazo/db", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  commitBotUpdate: vi.fn(async () => null),
-}));
 
 const run = {
   spaceId: "space-1",
@@ -189,8 +182,15 @@ describe("prepareChildBotUpdate", () => {
 describe("another private bot", () => {
   const FORBIDDEN = "Only this bot's creator or a Space owner can change this bot's settings.";
 
-  function target(conversationMode: string, role: string) {
+  /** `lockedMode` is the mode the row holds once locked: a switch may land after the first read. */
+  function target(conversationMode: string, role: string, lockedMode = conversationMode) {
     const prisma = {
+      $transaction: vi.fn(async (work: (tx: unknown) => unknown) => work(prisma)),
+      $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>
+        sql.join("?").includes('"conversationMode" FROM bots')
+          ? [{ userId: "creator-1", conversationMode: lockedMode }]
+          : [{ id: "thread-child" }],
+      ),
       bot: {
         findMany: vi.fn(async () => [
           {
@@ -205,15 +205,20 @@ describe("another private bot", () => {
           },
         ]),
         findUniqueOrThrow: vi.fn(async () => ({ disabledBuiltinTools: [], computer: null })),
+        update: vi.fn(async () => ({ id: "bot-child", name: "Renamed", description: null })),
       },
       spaceMember: { findUnique: vi.fn(async () => ({ role })) },
-    } as unknown as PrismaClient;
+      thread: { update: vi.fn(async () => ({ nextEventSeq: 2 })) },
+      event: { create: vi.fn(async ({ data }: { data: object }) => ({ ...data, id: "event-1" })) },
+    };
+    const db = prisma as unknown as PrismaClient;
     const as = (userId: string) => ({ ...run, userId });
     return {
+      prisma,
       prepare: (userId: string) =>
         prepareChildBotUpdate(
           {
-            prisma,
+            prisma: db,
             modelChange: {} as FleetPrepareDeps["modelChange"],
             listVoices: vi.fn(async () => []),
           },
@@ -224,8 +229,8 @@ describe("another private bot", () => {
       update: (userId: string) =>
         updateChildBot(
           {
-            prisma,
-            events: { notify: vi.fn() },
+            prisma: db,
+            events: { notify: vi.fn(async () => undefined) },
             runSecrets: [],
           } as unknown as Parameters<typeof updateChildBot>[0],
           as(userId),
@@ -242,36 +247,29 @@ describe("another private bot", () => {
   });
 
   it("refuses a member who is neither its creator nor a Space owner, before any write", async () => {
-    vi.mocked(commitBotUpdate).mockClear();
-    await expect(target("private", "member").update("member-1")).resolves.toEqual({
-      error: FORBIDDEN,
-    });
-    expect(commitBotUpdate).not.toHaveBeenCalled();
+    const bot = target("private", "member");
+    await expect(bot.update("member-1")).resolves.toEqual({ error: FORBIDDEN });
+    expect(bot.prisma.$transaction).not.toHaveBeenCalled();
+    expect(bot.prisma.bot.update).not.toHaveBeenCalled();
   });
 
   it.each([
     ["its creator", "creator-1", "member", "private"],
     ["a Space owner", "owner-1", "owner", "private"],
     ["any member, for a shared bot", "member-1", "member", "shared"],
-  ])(
-    "updates it for %s and checks the actor again under the row lock",
-    async (_, userId, role, mode) => {
-      vi.mocked(commitBotUpdate).mockClear();
-      await expect(target(mode, role).update(userId)).resolves.toEqual({ ok: true });
-      expect(commitBotUpdate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          botId: "bot-child",
-          actor: expect.objectContaining({ spaceId: "space-1", userId }),
-          data: { name: "Renamed" },
-        }),
-      );
-    },
-  );
+  ])("updates it for %s", async (_, userId, role, mode) => {
+    const bot = target(mode, role);
+    await expect(bot.update(userId)).resolves.toEqual({ ok: true });
+    expect(bot.prisma.bot.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { name: "Renamed" } }),
+    );
+  });
 
-  it("returns the row-lock refusal as a tool error", async () => {
-    vi.mocked(commitBotUpdate).mockRejectedValueOnce(new ClientError("FORBIDDEN", FORBIDDEN));
-    await expect(target("shared", "member").update("member-1")).resolves.toEqual({
-      error: FORBIDDEN,
-    });
+  it("refuses a member under the row lock when the bot turned private after the first read", async () => {
+    const bot = target("shared", "member", "private");
+    await expect(bot.update("member-1")).resolves.toEqual({ error: FORBIDDEN });
+    expect(bot.prisma.$transaction).toHaveBeenCalled();
+    expect(bot.prisma.bot.update).not.toHaveBeenCalled();
+    expect(bot.prisma.event.create).not.toHaveBeenCalled();
   });
 });

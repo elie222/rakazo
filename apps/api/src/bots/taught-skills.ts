@@ -518,6 +518,8 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
         include: { thread: true },
       });
       if (!bot?.thread || bot.archivedAt) throw new IsolationError();
+      // A test run would use the shared computer and write into the bot's hidden shared chat.
+      if (isPrivateBot(bot)) throw new PrivateChatComputerOffError();
       const playbook = parsePlaybook(skill.playbook);
       const taskPrompt =
         prompt ?? formatSkillRunPrompt(skill.name || skill.goal.slice(0, 80), playbook, true);
