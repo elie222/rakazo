@@ -39,6 +39,7 @@ describe("EncryptedSecretStore", () => {
     expect(store.redact("sk-abcdef123456 and ask-first-always")).toBe(
       "[redacted] and ask-first-always",
     );
+    expect(store.redact("KEY_sk-abcdef123456")).toBe("KEY_[redacted]");
   });
 
   it("still authenticates the record a cached key opens", async () => {

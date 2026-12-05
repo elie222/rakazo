@@ -186,7 +186,7 @@ export class EncryptedSecretStore extends SecretChanges implements SecretStore {
 
   redact(value: string): string {
     return value
-      .replace(/(?<![\w-])sk-[a-zA-Z0-9_-]{8,}/g, "[redacted]")
+      .replace(/(?<![A-Za-z0-9])sk-[a-zA-Z0-9_-]{8,}/g, "[redacted]")
       .replace(/eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/g, "[redacted]");
   }
 }

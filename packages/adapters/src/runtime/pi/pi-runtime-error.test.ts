@@ -441,6 +441,9 @@ describe("Pi runtime errors after every backup failed", () => {
 describe("sensitive text", () => {
   it("hides an sk- key but not a word that contains sk-", () => {
     expect(sanitizeSensitiveText("key sk-proj-abc123DEF456 here")).toBe("key [redacted] here");
+    expect(sanitizeSensitiveText("OPENAI_KEY_sk-proj-abc123 token-sk-abc123DEF456")).toBe(
+      "OPENAI_KEY_[redacted] token-[redacted]",
+    );
     expect(sanitizeSensitiveText("Keep the ask-first rule, and the desk-top note.")).toBe(
       "Keep the ask-first rule, and the desk-top note.",
     );
