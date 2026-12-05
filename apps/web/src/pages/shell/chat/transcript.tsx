@@ -64,6 +64,7 @@ import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
+import { useEnteringMessages } from "./use-entering-messages";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 
 /** Bubbles stop at a readable line length instead of stretching with wide windows. */
@@ -311,6 +312,12 @@ export const Transcript = memo(function Transcript({
     (item) => item.kind === "voiceChat" || shown(item.message),
   );
   const shownItems = showTail ? items.slice(-FIRST_FRAME_ROWS) : items;
+  const foldedMessages = useMemo(() => [...transcript.folded.values()].flat(), [transcript]);
+  const { entering, played } = useEnteringMessages(
+    messages,
+    foldedMessages,
+    new Set(shownItems.flatMap((item) => (item.kind === "voiceChat" ? [] : [item.message.id]))),
+  );
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
   const workingLabel =
     liveActivityLine(messages) ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
@@ -738,7 +745,14 @@ export const Transcript = memo(function Transcript({
                 ) : null}
                 <div
                   data-message-id={message.id}
-                  className={peerReceipt ? "relative" : "group/message relative hover:z-[1]"}
+                  className={cn(
+                    peerReceipt ? "relative" : "group/message relative hover:z-[1]",
+                    entering.has(message.id) &&
+                      "animate-in fade-in-0 slide-in-from-bottom-2 duration-200 ease-out motion-reduce:animate-none",
+                  )}
+                  onAnimationEnd={(event) => {
+                    if (event.target === event.currentTarget) played(message.id);
+                  }}
                 >
                   <div
                     className={
