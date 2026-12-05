@@ -34,11 +34,15 @@ export function useChatExport(target: ChatExportTarget, settingsTarget?: Setting
   // Through the share sheet too, which opens after the request has finished.
   const sharing = useRef(false);
   const [shareOpen, setShareOpen] = useState(false);
+  // The chat shown now, which a screen that opens another chat in place can change mid-export.
+  const shown = useRef(target);
+  shown.current = target;
   const exporting = useSave({
     target: settingsTarget,
-    save: (_, send) => send("threads/exportMarkdown", target),
+    save: (asked: ChatExportTarget, send) => send("threads/exportMarkdown", asked),
     // Runs only while this screen and session are still the ones the export was asked from.
-    onSaved: ({ fileName, markdown }) => {
+    onSaved: ({ fileName, markdown }, asked) => {
+      if (JSON.stringify(asked) !== JSON.stringify(shown.current)) return;
       sharing.current = true;
       setShareOpen(true);
       return shareChatExport(fileName, markdown)
@@ -59,7 +63,7 @@ export function useChatExport(target: ChatExportTarget, settingsTarget?: Setting
     label: pending ? t`Exporting chat…` : t`Export chat`,
     pending,
     run: () => {
-      if (!sharing.current) exporting.run(undefined);
+      if (!sharing.current) exporting.run(target);
     },
   };
 }
