@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { COMPUTER_START_FAILED_ERROR } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, createDb, provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
+import {
+  asSystem,
+  createDb,
+  createPool,
+  provisionMessagingIdentity,
+  runAsSystem,
+} from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   failurePausedRunErrors,
@@ -9,8 +16,11 @@ import {
   ROUTINE_FAILURE_PAUSE_AFTER,
 } from "./routine-failure-pause.js";
 
+// Needs DATABASE_URL as the runtime login and DATABASE_MIGRATION_URL as the owner.
 const url = process.env.DATABASE_URL;
-const describePostgres = process.env.VERIFY_DATABASE === "1" && url ? describe : describe.skip;
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
+const describePostgres =
+  process.env.VERIFY_DATABASE === "1" && url && ownerUrl ? describe : describe.skip;
 
 const TIMEOUT = "Request timed out.";
 
@@ -162,5 +172,80 @@ describePostgres("pausing a routine whose runs keep failing (PostgreSQL)", () =>
     await system.routine.update({ where: { id: routine.id }, data: { active: true } });
     await system.routine.update({ where: { id: routine.id }, data: { active: false } });
     expect(await lastRunErrors()).toEqual(new Map());
+  });
+
+  it("marks a pause written by code that does not know the flag", async () => {
+    const { routine } = await fixture();
+    const pausedAt = new Date();
+    const flag = async () =>
+      (
+        await system.routine.findUniqueOrThrow({
+          where: { id: routine.id },
+          select: { failurePaused: true },
+        })
+      ).failurePaused;
+    await system.routine.update({
+      where: { id: routine.id },
+      data: { active: false, nextRunAt: null, failurePausedAt: pausedAt },
+    });
+    expect(await flag()).toBe(true);
+
+    await system.routine.update({ where: { id: routine.id }, data: { active: true } });
+    await system.routine.update({
+      where: { id: routine.id },
+      data: { active: false, failurePausedAt: pausedAt },
+    });
+    expect(await flag()).toBe(false);
+  });
+
+  it("marks again the paused routines the first backfill missed", async () => {
+    const owner = createPool(ownerUrl!);
+    const { routine: missed } = await fixture();
+    const { routine: changedSince } = await fixture();
+    const { routine: active } = await fixture();
+    const client = await owner.connect();
+    try {
+      await client.query("BEGIN");
+      const started = `(SELECT started_at FROM _prisma_migrations
+        WHERE migration_name = '20270111000000_routine_failure_paused')`;
+      // Read as paused by failures before the first backfill, which left the flag off. Each
+      // write here leaves out active and failurePausedAt, so no trigger sets the flag.
+      await client.query(
+        `UPDATE routines SET active = false, "failurePausedAt" = now() WHERE id = ANY($1::text[])`,
+        [[missed.id, changedSince.id]],
+      );
+      await client.query(`UPDATE routines SET "failurePausedAt" = now() WHERE id = $1`, [
+        active.id,
+      ]);
+      await client.query(
+        `UPDATE routines SET "failurePaused" = false, "updatedAt" = CASE id
+          WHEN $2 THEN now() AT TIME ZONE 'UTC'
+          ELSE (${started} AT TIME ZONE 'UTC') - interval '1 hour' END
+         WHERE id = ANY($1::text[])`,
+        [[missed.id, changedSince.id, active.id], changedSince.id],
+      );
+      await client.query(
+        readFileSync(
+          new URL(
+            "../../../db/prisma/migrations/20270112000000_routine_failure_paused_trigger/migration.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
+      const { rows } = await client.query<{ id: string; failurePaused: boolean }>(
+        `SELECT id, "failurePaused" FROM routines WHERE id = ANY($1::text[])`,
+        [[missed.id, changedSince.id, active.id]],
+      );
+      expect(Object.fromEntries(rows.map((row) => [row.id, row.failurePaused]))).toEqual({
+        [missed.id]: true,
+        [changedSince.id]: false,
+        [active.id]: false,
+      });
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+      await owner.end();
+    }
   });
 });
