@@ -4,6 +4,16 @@ import * as z from "zod";
 import type { Sources, Store } from "../../app.contract.d.ts";
 import { KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
 import { signInHash } from "../auth/session.ts";
+import { forgetThread } from "../thread/thread-store.ts";
+
+const McpCard = z.object({
+  chatKind: z.string(),
+  chatId: z.string(),
+  botId: z.string(),
+  threadId: z.string(),
+  messageId: z.string(),
+});
+type McpCard = z.infer<typeof McpCard>;
 
 const PendingSignIn = z.object({
   state: z.string(),
@@ -11,8 +21,7 @@ const PendingSignIn = z.object({
   tokenHash: z.string(),
   space: z.string(),
   id: z.string(),
-  chatKind: z.string(),
-  chatId: z.string(),
+  card: McpCard.optional(),
   expiresAt: z.number(),
 });
 type PendingSignIn = z.infer<typeof PendingSignIn>;
@@ -49,8 +58,7 @@ export async function mcpSignInUrl(
   id: string,
   started: RpcOutput<"mcp/oauth/begin">,
   native: boolean,
-  chatKind = "",
-  chatId = "",
+  card?: McpCard,
 ): Promise<string> {
   if (started.status !== "authorization_required") return "";
   const url = new URL(started.authorizationUrl);
@@ -78,8 +86,7 @@ export async function mcpSignInUrl(
         tokenHash,
         space,
         id,
-        chatKind,
-        chatId,
+        card,
         expiresAt: Date.now() + SIGN_IN_LIFETIME_MS,
       },
     ]);
@@ -152,8 +159,8 @@ export const mcpSignInSources: Pick<
         store,
         entries.filter((entry) => entry !== pending),
       );
-      const { id, space, chatKind, chatId } = pending;
-      destination = { id, space, chatKind, chatId };
+      const { id, space, card } = pending;
+      destination = { id, space, chatKind: card?.chatKind ?? "", chatId: card?.chatId ?? "" };
       const code = params.get("code");
       if (!code && params.get("error") === "access_denied") return;
       if (!code || params.has("error")) throw new Refusal("MCP sign-in did not complete.");
@@ -163,6 +170,15 @@ export const mcpSignInSources: Pick<
         { sessionId: state, code, state },
         { ...request, space, timeout: 40_000 },
       );
+      if (card && sameSession(store, request)) {
+        await rpc(
+          store,
+          "mcp/assignments/approve",
+          { botId: card.botId, serverId: id, threadId: card.threadId, messageId: card.messageId },
+          { ...request, space },
+        );
+        if (sameSession(store, request)) forgetThread(card.chatKind, card.chatId);
+      }
     });
     return sameSession(store, request)
       ? { ...destination, error }

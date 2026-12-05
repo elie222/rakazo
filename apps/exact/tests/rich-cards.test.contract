@@ -202,6 +202,7 @@ test "native MCP sign-in from a chat card returns to that chat" on web
   clock data
   tap "@browser" opened
   answer fetch "https://rakazo.test/rpc/mcp/oauth/complete" with 200 {"json":{"ok":true}}
+  answer fetch "https://rakazo.test/rpc/mcp/assignments/approve" with 200 {"json":{"botId":"b1","serverId":"srv1"}}
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "mcp_approval", "name": "Tickets", "serverId": "srv1", "transport": "http", "endpoint": "https://tickets.example/mcp", "needsOAuth": true, "status": "connected"}]}]}}
   type "home" "/mcp-oauth?state=exact-card&code=fixture-code"
   clock +10

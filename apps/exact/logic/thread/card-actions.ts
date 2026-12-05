@@ -124,8 +124,9 @@ export async function answerCard(card: Card, optionId: string, values: readonly 
       threadId: card.threadId,
       messageId: message.id,
     };
-    if (optionId === APPROVE) await rpc(store, "mcp/assignments/approve", decision);
-    else await rpc(store, "mcp/assignments/dismiss", decision);
+    const options = { space: thread.snapshot?.spaceId };
+    if (optionId === APPROVE) await rpc(store, "mcp/assignments/approve", decision, options);
+    else await rpc(store, "mcp/assignments/dismiss", decision, options);
     thread.settled.set(rowId, optionId === APPROVE ? "connected" : "dismissed");
     return true;
   }
@@ -158,6 +159,8 @@ export async function beginCardSignIn(
   }
   if (block.kind === "mcp_approval") {
     const botId = message.botId ?? (card.kind === "bot" ? card.id : "");
+    if (!botId) throw new Refusal("This server cannot be assigned without a bot.");
+    const approval = { botId, threadId: card.threadId, messageId: message.id };
     const space = card.thread.snapshot?.spaceId ?? store.get(KEPT.space) ?? "";
     const request = mcpSignInRequest(store, space);
     const begun = await rpc(
@@ -165,21 +168,17 @@ export async function beginCardSignIn(
       "mcp/oauth/begin",
       {
         serverId: block.serverId,
-        ...(botId ? { card: { botId, threadId: card.threadId, messageId: message.id } } : {}),
+        card: approval,
         ...(native ? { client: "exact" } : {}),
       },
       request,
     );
     if (begun.status === "authorization_required") {
-      const url = await mcpSignInUrl(
-        store,
-        request,
-        block.serverId,
-        begun,
-        native,
-        card.kind,
-        card.id,
-      );
+      const url = await mcpSignInUrl(store, request, block.serverId, begun, native, {
+        ...approval,
+        chatKind: card.kind,
+        chatId: card.id,
+      });
       return { url, connectionId: native ? "" : block.serverId };
     }
     await answerCard(card, APPROVE, []);
