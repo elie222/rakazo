@@ -1084,7 +1084,7 @@ export class WuyingSandboxProvider implements SandboxProvider {
   private userProfile(signal: AbortSignal) {
     // Shared by every caller, so it runs on its own deadline rather than one caller's signal.
     this.profile ??= this.tools
-      .call("env_get", { name: "USERPROFILE" }, AbortSignal.timeout(30_000))
+      .call("env_get", { name: "USERPROFILE" }, AbortSignal.timeout(60_000))
       .then(({ data }) => {
         const value = (data as { value?: string } | undefined)?.value;
         if (!value || !/^[A-Za-z]:\\/.test(value))
