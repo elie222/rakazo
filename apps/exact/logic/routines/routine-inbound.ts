@@ -2,7 +2,7 @@ import type { ThinkingLevel } from "@rakazo/contracts";
 import { botModelState } from "@rakazo/core/bot-model";
 import { groupModelChoices } from "@rakazo/core/model-providers";
 import { botInboundUrl } from "@rakazo/core/routine-presets";
-import type { Result, Sources } from "../../app.contract.d.ts";
+import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import {
   ApiError,
   auth,
@@ -62,6 +62,10 @@ async function optional<T>(read: Promise<T>): Promise<T | null> {
   }
 }
 
+function inboundOrigin(store: Store, origin: string | null | undefined): string {
+  return origin ?? serverBase(store);
+}
+
 const SEE_REFUSAL = "Only the bot's creator can see its webhook key.";
 const SET_REFUSAL = "Only the bot's creator can set its webhook key.";
 
@@ -85,7 +89,7 @@ export const routineInboundSources: Pick<
       optional(rpc(store, "bots/emailAddress", { botId })),
       optional(rpc(store, "messaging/status", {})),
     ]);
-    const origin = me.inboundOrigin ?? serverBase(store);
+    const origin = inboundOrigin(store, me.inboundOrigin);
     return {
       email: botEmailDetails(email, bot.name),
       ownerDomain: me.email.slice(me.email.lastIndexOf("@") + 1),
@@ -98,7 +102,7 @@ export const routineInboundSources: Pick<
 
   routineChatWebhookUrl: async ([botId, space], store) => {
     const me = await rpc(store, "me", {}, { space });
-    return botInboundUrl(me.inboundOrigin ?? serverBase(store), botId, "webhook");
+    return botInboundUrl(inboundOrigin(store, me.inboundOrigin), botId, "webhook");
   },
 
   revealRoutineChatWebhook: async ([botId, space, platform, method, proof], store) => {

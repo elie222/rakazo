@@ -695,7 +695,7 @@ component ThreadPane
             openFile=openFile, openPage=openPage, video=videoPreview, showVideo=showVideo, failVideo=failVideo, shares=shares, nativeSwitch=(page.platform == "ios"), filesBusy=pending(fetchedFile), fetchingFile=fetchingFile,
             signing=(signingKind == kind and signingId == id and (pending(cardStarted) or signingConnection != "") ? signingRow : ""),
             signIn=signIn, openPeer=openPeer, openComputer=openBotComputer, openWebhook=openChatWebhook)
-      RoutineChatWebhookDialog(dialogId=chatWebhookDialog, active=chatWebhookOpen, target=WebhookIdentityDestination(kind=kind, chatId=id, botId=chatWebhook.botId, space=routineWebhookSpace, visit=chatWebhookToken), platform=page.platform, visible=(page.visibilityState != "hidden"), closeDialog=closeChatWebhook, dismissed=clearChatWebhook)
+      RoutineChatWebhookDialog(dialogId=chatWebhookDialog, active=chatWebhookOpen, target=chatWebhook, platform=page.platform, visible=(page.visibilityState != "hidden"), closeDialog=closeChatWebhook, dismissed=clearChatWebhook)
       // One menu for every message: a right click or long press on a bubble, or its More button.
       column id="message-menu" popover="auto" role="menu"
         button press=replyAimed popovertarget="message-menu" popovertargetaction="hide" testId="menu-reply"

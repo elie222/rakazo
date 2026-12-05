@@ -27,38 +27,41 @@ shape WebhookIdentityDestination
 
 fn emptyWebhookIdentityDestination(): WebhookIdentityDestination = WebhookIdentityDestination(kind="", chatId="", botId="", space="", visit="")
 
-shape RoutineWebhookTarget
-  botId: string
-  scope: string
-
 members ThreadPane
-  state chatWebhook = RoutineWebhookTarget(botId="", scope="")
+  state chatWebhook = emptyWebhookIdentityDestination()
+  state chatWebhookOpenScope = ""
+  mutation cancelledWebhookSignIn as shape Reply
   state chatWebhookVisit = 0
   derive chatWebhookScope = `${pageReplyScope}:${chatKey}`
-  derive chatWebhookOpen = chatWebhook.botId != "" and chatWebhook.scope == chatWebhookScope and activeThreadKey == chatKey
-  derive chatWebhookToken = `${routeId}:${chatWebhookVisit}`
+  derive chatWebhookOpen = chatWebhook.botId != "" and chatWebhookOpenScope == chatWebhookScope and activeThreadKey == chatKey
   derive webhookResumeMatches = webhookIdentity.space == routineWebhookSpace and webhookIdentity.kind == kind and webhookIdentity.chatId == id and webhookIdentity.botId != "" and activeThreadKey == chatKey
-  derive webhookResumeInPlace = chatWebhook.botId == webhookIdentity.botId and chatWebhookToken == webhookIdentity.visit
+  derive webhookResumeInPlace = chatWebhook.botId == webhookIdentity.botId and chatWebhook.visit == webhookIdentity.visit
   derive webhookResumeAllowed = webhookResumeMatches and (webhookResumeInPlace or webhookIdentityCanOpen)
   derive chatWebhookDialog = `routine-chat-webhook-${routeId}`
+  action rememberChatWebhook(botId: string)
+    let nextWebhookVisit = chatWebhookVisit + 1
+    chatWebhookVisit = nextWebhookVisit
+    chatWebhookOpenScope = chatWebhookScope
+    chatWebhook = WebhookIdentityDestination(kind=kind, chatId=id, botId=botId, space=routineWebhookSpace, visit=`${page.name}:${routeId}:${nextWebhookVisit}`)
   action openChatWebhook(botId: string)
     if activeThreadKey == chatKey and routineWebhookSpace != "" and chatWebhook.botId == ""
-      chatWebhookVisit = chatWebhookVisit + 1
-      chatWebhook = RoutineWebhookTarget(botId=botId, scope=chatWebhookScope)
+      rememberChatWebhook(botId)
       showModal(chatWebhookDialog)
   action clearChatWebhook
-    chatWebhook = RoutineWebhookTarget(botId="", scope="")
+    if chatWebhook.botId != ""
+      send cancelledWebhookSignIn = cancelRoutineWebhookSignIn(chatWebhook)
+    chatWebhook = emptyWebhookIdentityDestination()
   action closeChatWebhook
     close(chatWebhookDialog)
-  task expireChatWebhook when chatWebhook.botId != "" and not chatWebhookOpen and not webhookResumeAllowed key=chatWebhook.scope
+  task expireChatWebhook when chatWebhook.botId != "" and not chatWebhookOpen and not webhookResumeAllowed key=chatWebhookOpenScope
     after(1, closeChatWebhook)
   task reopenWebhookAfterSignIn when webhookResumeMatches key=webhookIdentity.visit
     after(1, resumeVerifiedWebhook)
   action resumeVerifiedWebhook
     if webhookResumeAllowed
-      chatWebhookVisit = chatWebhookVisit + 1
-      chatWebhook = RoutineWebhookTarget(botId=webhookIdentity.botId, scope=chatWebhookScope)
-      if not webhookResumeInPlace
+      let reopening = not webhookResumeInPlace
+      rememberChatWebhook(webhookIdentity.botId)
+      if reopening
         showModal(chatWebhookDialog)
     consumeWebhookIdentity()
 

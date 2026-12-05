@@ -207,7 +207,28 @@ type StartedSignIn = z.infer<typeof startedSignInSchema>;
 type AccountVerification = z.infer<typeof accountVerification>;
 type VaultDestination = Pick<z.infer<typeof vaultVerification>, "spaceId" | "item" | "edit">;
 type WebhookDestination = z.infer<typeof webhookDestination>;
-type VerificationDestination = { vault?: VaultDestination; webhook?: WebhookDestination };
+type VerificationDestination = {
+  vault?: VaultDestination;
+  webhook?: WebhookDestination;
+  signal?: AbortSignal;
+};
+
+const pendingWebhookSignIns = new Map<string, Set<AbortController>>();
+
+function trackWebhookSignIn(target: WebhookDestination) {
+  const key = JSON.stringify(target);
+  const pending = pendingWebhookSignIns.get(key) ?? new Set<AbortController>();
+  const controller = new AbortController();
+  pending.add(controller);
+  pendingWebhookSignIns.set(key, pending);
+  return {
+    signal: controller.signal,
+    finish() {
+      pending.delete(controller);
+      if (!pending.size) pendingWebhookSignIns.delete(key);
+    },
+  };
+}
 
 /** The provider sign-in this app started, kept so a relaunch during it still finishes it. */
 function startedSignIn(store: Store): StartedSignIn | null {
@@ -270,6 +291,7 @@ async function beginProviderSignIn(
   platform: string,
   verification?: VerificationDestination & { token: string; account: AccountVerification },
 ): Promise<string> {
+  if (verification?.signal?.aborted) return "";
   const attempt = crypto.randomUUID();
   const { verifier, challenge } = await signInProof();
   const callback = new URL(EXACT_SIGN_IN_CALLBACK_URL);
@@ -298,6 +320,7 @@ async function beginProviderSignIn(
       },
     },
   );
+  if (verification?.signal?.aborted) return "";
   const authorization = parsedUrl(body.url ?? "");
   if (authorization?.protocol !== "https:" || !authorization.searchParams.get("state"))
     throw new Refusal("Could not continue.");
@@ -407,6 +430,7 @@ export const sessionSources: Pick<
   | "finishProviderSignIn"
   | "startVaultSignIn"
   | "startRoutineWebhookSignIn"
+  | "cancelRoutineWebhookSignIn"
   | "finishVaultSignIn"
   | "sendSignInCode"
   | "signInWithCode"
@@ -522,23 +546,43 @@ export const sessionSources: Pick<
   startVaultSignIn: ([spaceId, item, edit, platform], store) =>
     startIdentitySignIn(store, platform, { vault: { spaceId, item, edit } }),
 
-  startRoutineWebhookSignIn: ([platform, target], store) => {
+  startRoutineWebhookSignIn: async ([platform, target], store) => {
     if (!supportsWebhookSignIn(platform))
       return { url: "", error: WEBHOOK_PROVIDER_SIGN_IN_UNAVAILABLE };
     const webhook = webhookDestination.safeParse(target);
     if (!webhook.success) return { url: "", error: "Open the chat and try again." };
-    return startIdentitySignIn(store, platform, { webhook: webhook.data });
+    const pending = trackWebhookSignIn(webhook.data);
+    try {
+      return await startIdentitySignIn(store, platform, {
+        webhook: webhook.data,
+        signal: pending.signal,
+      });
+    } finally {
+      pending.finish();
+    }
+  },
+
+  cancelRoutineWebhookSignIn: ([target], store) => {
+    const parsed = webhookDestination.safeParse(target);
+    if (parsed.success) {
+      const key = JSON.stringify(parsed.data);
+      for (const controller of pendingWebhookSignIns.get(key) ?? []) controller.abort();
+      if (JSON.stringify(startedSignIn(store)?.webhook) === key) store.forget(KEPT.providerSignIn);
+    }
+    return { error: "" };
   },
 
   finishVaultSignIn: async ([location], store) => {
     const none = { spaceId: "", item: "", edit: false, proof: "", webhook: NO_WEBHOOK_DESTINATION };
     let continued = none;
     let previous: { base: string; token: string } | undefined;
+    let pending: ReturnType<typeof trackWebhookSignIn> | undefined;
     const { error } = await reply(async () => {
       const params = parsedUrl(location, "app:/")?.searchParams ?? new URLSearchParams();
       const started = startedSignIn(store);
       const identity = started?.identity ?? started?.vault;
       if (!started || !identity || params.get("attempt") !== started.attempt) return;
+      pending = started.webhook && trackWebhookSignIn(started.webhook);
       const token = store.get(KEPT.token);
       if (
         !token ||
@@ -571,6 +615,7 @@ export const sessionSources: Pick<
         ) {
           throw new Refusal("Could not confirm your identity. Try again.");
         }
+        pending?.signal.throwIfAborted();
         // This is the same account. Its Space, drafts and local files still belong to it.
         store.set(KEPT.token, fresh);
         store.set(KEPT.profile, JSON.stringify(profileOf(me)));
@@ -585,7 +630,8 @@ export const sessionSources: Pick<
         }
         throw error;
       }
-    });
+    }).finally(() => pending?.finish());
+    if (pending?.signal.aborted) return { ...none, error: "" };
     if (error && previous && !sameSession(store, previous.base, previous.token))
       return { ...none, error };
     return { ...continued, error };
