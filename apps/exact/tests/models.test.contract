@@ -314,7 +314,7 @@ test "with no model connected, the chat's model picker offers to connect one"
   tap "chat-b1"
   clock data
   tap "composer-model"
-  tap "composer-model-menu-connect"
+  tap "composer-model-b1-connect"
   clock data
   clock settle
   expect tree has "models-pane"
@@ -529,3 +529,120 @@ test "An inherited Space Models link still explains which settings apply"
   clock settle
   expect text "space-models-inherited" == "Uses account model settings."
   expect tree missing "role-main-empty"
+
+test "Changing the compatible protocol refreshes model discovery"
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["first-model"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/add/openai-compatible"
+  clock data
+  clock settle
+  type "connection-url" "https://models.example.test/v1"
+  clock +500
+  clock data
+  expect text "connection-model" == "first-model"
+  tap "connection-advanced"
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["another-model"]}}
+  tap "connection-protocol"
+  tap "connection-protocol-option-2"
+  clock +500
+  clock data
+  expect text "connection-protocol" == "Responses"
+  expect text "connection-model" == "another-model"
+
+test "A custom address entered from a preset offers protocol selection"
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true,"endpointPresets":[{"name":"Hosted preset","baseUrl":"https://preset.example.test/v1","apiProtocol":"chat-completions"}]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["example-model"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/add/openai-compatible.0"
+  clock data
+  clock settle
+  expect tree missing "connection-advanced"
+  type "connection-url" "https://custom.example.test/v1"
+  clock +500
+  clock data
+  tap "connection-advanced"
+  tap "connection-protocol"
+  tap "connection-protocol-option-3"
+  clock +500
+  clock data
+  expect text "connection-protocol" == "Anthropic Messages"
+  expect enabled "connection-save"
+
+test "A hosted address pasted into a custom connection still requires a key"
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true,"endpointPresets":[{"name":"Hosted preset","baseUrl":"https://preset.example.test/v1","apiProtocol":"chat-completions","publicModels":true}]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["example-model"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/add/openai-compatible"
+  clock data
+  clock settle
+  type "connection-url" "https://preset.example.test"
+  clock +500
+  clock data
+  expect text "connection-model" == "example-model"
+  expect disabled "connection-save"
+  type "connection-key" "fixture-model-key"
+  clock +500
+  clock data
+  expect enabled "connection-save"
+
+test "Correcting an address preserves the protocol chosen for the connection"
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["example-model"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/add/openai-compatible"
+  clock data
+  clock settle
+  type "connection-url" "https://models.example.test"
+  clock data
+  tap "connection-advanced"
+  tap "connection-protocol"
+  tap "connection-protocol-option-2"
+  type "connection-url" "https://models.example.test/v1"
+  clock +500
+  clock data
+  expect text "connection-protocol" == "Responses"
+
+test "Refreshing discovery with a replacement key keeps the suggested model after a refusal"
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["example-model"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/add/openai-compatible"
+  clock data
+  clock settle
+  type "connection-url" "https://models.example.test"
+  clock +500
+  clock data
+  expect text "connection-model" == "example-model"
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 400 {"json":{"message":"Could not list models."}}
+  type "connection-key" "fixture-model-key"
+  expect enabled "connection-save"
+  clock +500
+  clock data
+  expect tree has "connection-probe-error"
+  expect enabled "connection-save"
