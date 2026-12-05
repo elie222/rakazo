@@ -352,6 +352,11 @@ vi.mock("expo-router", () => {
       useEffect(() => (mocks.focused ? effect() : undefined), [effect, mocks.focused]),
   };
 });
+vi.mock("react-native-keyboard-controller", () => ({
+  KeyboardAwareScrollView: ({ children }: { children?: import("react").ReactNode }) => (
+    <div>{children}</div>
+  ),
+}));
 vi.mock("react-native", () => {
   const view = ({
     children,

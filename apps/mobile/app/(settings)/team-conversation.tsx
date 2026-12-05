@@ -17,15 +17,15 @@ import {
 } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useContext, useRef, useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useRef, useState } from "react";
+import { Alert, StyleSheet, Text, TextInput, View } from "react-native";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { KeyboardAwareForm } from "../../components/ui/keyboard-aware-form";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { MenuPickerMenu } from "../../components/ui/menu-picker";
 import { errorText } from "../../lib/api/user-error";
-import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { native, useMobileTokens, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { formRead, queryClient, rpcQuery, useSave } from "../../lib/query/query";
@@ -38,7 +38,6 @@ export default function TeamConversationSettings() {
 }
 
 function RoomSettings({ conversationId }: { conversationId: string }) {
-  const rootAvoidsKeyboard = useContext(CallKeyboardContext);
   const { t } = useLingui();
   const router = useRouter();
   const tokens = useMobileTokens();
@@ -122,10 +121,9 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
     });
 
   return (
-    <ScrollView
+    <KeyboardAwareForm
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.content}
-      automaticallyAdjustKeyboardInsets={!rootAvoidsKeyboard}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
     >
@@ -248,7 +246,7 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
           })}
         </SettingsGroup>
       ) : null}
-    </ScrollView>
+    </KeyboardAwareForm>
   );
 }
 

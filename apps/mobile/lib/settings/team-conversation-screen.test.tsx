@@ -103,6 +103,11 @@ vi.mock("../../components/ui/menu-picker", () => ({
     </>
   ),
 }));
+vi.mock("react-native-keyboard-controller", () => ({
+  KeyboardAwareScrollView: ({ children }: { children?: import("react").ReactNode }) => (
+    <div>{children}</div>
+  ),
+}));
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
