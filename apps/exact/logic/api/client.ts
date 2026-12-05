@@ -7,6 +7,7 @@ export const KEPT = {
   token: "session.token",
   callLifecycle: "voice-call.lifecycle",
   callSounds: "voice-call.sounds",
+  callWaitingSound: "voice-call.waiting-sound",
   callGreeting: "voice-call.greeting",
   callAutoLanguage: "voice-call.auto-language",
   server: "session.server",

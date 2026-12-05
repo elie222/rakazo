@@ -7,6 +7,8 @@ export type OpenThread = {
   kind: string;
   id: string;
   snapshot: (ThreadSnapshot & LiveThreadSnapshot) | null;
+  snapshotRequest: number;
+  snapshotResponse: number;
   /** Counts applied changes, so the view re-reads when it moves. */
   seq: number;
   connected: boolean;
@@ -40,6 +42,8 @@ export function openThread(kind: string, id: string): OpenThread {
       kind,
       id,
       snapshot: null,
+      snapshotRequest: 0,
+      snapshotResponse: 0,
       seq: 0,
       connected: false,
       opened: false,

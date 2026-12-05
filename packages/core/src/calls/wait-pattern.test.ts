@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextWaitUnit } from "./wait-pattern";
+import { nextWaitUnit } from "./wait-pattern.js";
 
 /** A fixed pseudo-random sequence, so every run sees the same picks. */
 function seeded(seed: number): () => number {
