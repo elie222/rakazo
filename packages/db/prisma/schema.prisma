@@ -1024,6 +1024,8 @@ model Space {
   board                       Board?
   tickets                     Ticket[]
   ticketComments              TicketComment[]
+  ticketFields                TicketField[]
+  ticketFieldValues           TicketFieldValue[]
   agentSkillSpaces            AgentSkillSpace[]
   mcpServerSpaces             McpServerSpace[]
   capabilityInstallSpaces     CapabilityInstallSpace[]
@@ -3130,6 +3132,7 @@ model Board {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   tickets      Ticket[]
+  fields       TicketField[]
 
   @@map("boards")
 }
@@ -3156,6 +3159,7 @@ model Ticket {
   completedAt     DateTime?
   archivedAt      DateTime?
   comments        TicketComment[]
+  fieldValues     TicketFieldValue[]
 
   @@unique([boardId, number])
   @@index([spaceId, status])
@@ -3179,6 +3183,44 @@ model TicketComment {
 
   @@index([ticketId, createdAt])
   @@map("ticket_comments")
+}
+
+/// A board's custom field. A required field has a value on every ticket of the board.
+model TicketField {
+  id        String             @id @default(cuid())
+  boardId   String
+  board     Board              @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  spaceId   String
+  space     Space              @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  name      String
+  /// text, number or date; the value lives in the column of the same kind.
+  type      String
+  required  Boolean            @default(false)
+  /// Allowed values of a text field; empty means free text.
+  choices   String[]           @default([])
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+  values    TicketFieldValue[]
+
+  @@unique([boardId, name])
+  @@map("ticket_fields")
+}
+
+/// One column is set, matching the field's type; a ticket without a row has no value.
+model TicketFieldValue {
+  ticketId    String
+  ticket      Ticket      @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  fieldId     String
+  field       TicketField @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  spaceId     String
+  space       Space       @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  textValue   String?
+  numberValue Float?
+  dateValue   DateTime?   @db.Date
+
+  @@id([ticketId, fieldId])
+  @@index([fieldId])
+  @@map("ticket_field_values")
 }
 
 /// Wallet projection; financial deltas live in the append-only billing journal.

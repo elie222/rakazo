@@ -58,6 +58,7 @@ function ticket(overrides: Record<string, unknown> = {}) {
     updatedAt: NOW,
     completedAt: null,
     archivedAt: null,
+    fieldValues: [],
     ...overrides,
   };
 }
@@ -79,6 +80,7 @@ describe("ticket tools", () => {
       where: { spaceId: "ws", boardId: "board-1", archivedAt: null, status: "doing" },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 51,
+      include: { fieldValues: true },
     });
     expect(result).toEqual({ tickets: [expect.objectContaining({ ref: "RAK-1" })] });
   });
@@ -170,6 +172,7 @@ describe("ticket tools", () => {
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 51,
+      include: { fieldValues: true },
     });
 
     const invalid = await listBoardTickets({ prisma } as never, {
@@ -322,12 +325,15 @@ function mutationDeps(initial = ticket()) {
   const changes = vi.fn(async (_change: { wakeAssignee: boolean }) => {});
   const tx = {
     board: { update: vi.fn(async () => ({ nextNumber: 2 })) },
+    ticketField: { findMany: vi.fn(async () => []) },
     ticket: {
       findFirst: vi.fn(async () => current),
-      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
-        current = ticket(data);
-        return current;
-      }),
+      create: vi.fn(
+        async ({ data: { fieldValues: _, ...data } }: { data: Record<string, unknown> }) => {
+          current = ticket(data);
+          return current;
+        },
+      ),
       update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         current = { ...current, ...data };
         return current;
@@ -556,6 +562,7 @@ describe("ticket mutations", () => {
     });
     expect(s.prisma.ticket.findFirst).toHaveBeenCalledWith({
       where: { number: 1, spaceId: "ws", boardId: "board-1" },
+      include: { fieldValues: true },
     });
   });
   it("only assigns the acting user's own bots", async () => {

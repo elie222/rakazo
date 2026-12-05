@@ -481,6 +481,12 @@ describePostgres("row-level security (PostgreSQL)", () => {
         }),
       );
       keep(
+        "ticketField",
+        await o.ticketField.create({
+          data: { spaceId: t.spaceId, boardId: board.id, name: "f", type: "text" },
+        }),
+      );
+      keep(
         "ticketComment",
         await o.ticketComment.create({
           data: { spaceId: t.spaceId, ticketId: ticket.id, body: "b" },
