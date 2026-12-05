@@ -108,6 +108,57 @@ export function withSharedAccessHint(message: string): string {
   return `${message.slice(0, end)}. This call needs the ${scope} permission; reconnect if the connection was made before it was added.`;
 }
 
+type AccessRefusal = "signed_out" | "api_disabled" | "missing_permission" | "rate_limited";
+
+const ACCESS_REASONS: Array<[AccessRefusal, RegExp]> = [
+  ["api_disabled", /\b(?:accessNotConfigured|SERVICE_DISABLED)\b|\bhas not been used in project\b/],
+  [
+    "missing_permission",
+    /\b(?:insufficientPermissions|ACCESS_TOKEN_SCOPE_INSUFFICIENT)\b|\binsufficient authentication scopes\b/i,
+  ],
+  [
+    "rate_limited",
+    /\b(?:rateLimitExceeded|userRateLimitExceeded|quotaExceeded|dailyLimitExceeded|RATE_LIMIT_EXCEEDED|ApplicationThrottled)\b/,
+  ],
+  [
+    "signed_out",
+    /\b(?:authError|invalid_grant|UNAUTHENTICATED|InvalidAuthenticationToken)\b|\binvalid authentication credentials\b/i,
+  ],
+];
+
+const RECOVERY: Record<AccessRefusal, string> = {
+  signed_out:
+    "The account's sign-in expired or was revoked; reconnect it. If a Google connection keeps expiring about a week after connecting, its OAuth app is in testing mode and must be published.",
+  api_disabled:
+    "This API is turned off in the Google Cloud project the connection uses; turn it on there. Reconnecting will not help.",
+  missing_permission:
+    "The connection was not granted this permission; reconnect and allow the requested access.",
+  rate_limited:
+    "The provider is limiting requests; try again in a few minutes. Reconnecting will not help.",
+};
+
+/** The cause of an access refusal and what fixes it, from the codes the provider put in it. */
+export function accessRefusal(
+  text: string,
+  status?: number,
+): { reason: AccessRefusal; recovery: string } | undefined {
+  const reason =
+    ACCESS_REASONS.find(([, pattern]) => pattern.test(text))?.[0] ??
+    (status === 401 ? "signed_out" : status === 429 ? "rate_limited" : undefined);
+  return reason && { reason, recovery: RECOVERY[reason] };
+}
+
+/** Ends a tool error with what fixes it, when the provider's refusal names the cause. */
+export function withRecoveryHint(message: string): string {
+  const hinted = withSharedAccessHint(message);
+  if (hinted !== message) return hinted;
+  const recovery = accessRefusal(message)?.recovery;
+  if (!recovery) return message;
+  let end = message.length;
+  while (end > 0 && (message[end - 1] === "." || message[end - 1]?.trim() === "")) end--;
+  return `${message.slice(0, end)}. ${recovery}`;
+}
+
 export function sanitizeIntegrationError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   return redactConnectorText(message);
