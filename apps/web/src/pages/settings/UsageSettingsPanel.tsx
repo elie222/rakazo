@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { UsageBreakdownBot, UsageDateRange } from "@rakazo/contracts";
 import {
+  usageBarHeight,
   usageBotLabel,
   usageFormatters,
   usageModelCatalog,
@@ -224,12 +225,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
           <div data-testid="usage-bars" className="flex h-24 items-end gap-1">
             {overTime.map((point) => {
               const unknown = point.totalTokens == null;
-              const value = point.totalTokens ?? 0;
-              const height = unknown
-                ? 100
-                : value === 0
-                  ? 0
-                  : Math.max(4, Math.round((value / maxTokens) * 100));
+              const height = usageBarHeight(point.totalTokens, maxTokens);
               const label = t`${dayLabel(point.date)}: ${number(point.totalTokens)} tokens, ${cost(point.costUsd)}`;
               return (
                 <Tooltip key={point.date}>

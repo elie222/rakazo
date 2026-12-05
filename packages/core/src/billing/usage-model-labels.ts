@@ -27,6 +27,11 @@ export function usageModelCatalog(
   ];
 }
 
+export function usageBarHeight(tokens: number | null | undefined, maxTokens: number): number {
+  if (tokens == null) return 100;
+  return tokens === 0 ? 0 : Math.max(4, Math.round((tokens / maxTokens) * 100));
+}
+
 export function usageFormatters(locale: string, overTimeUnit: UsageBreakdown["overTimeUnit"]) {
   const counts = new Intl.NumberFormat(locale);
   const usd = new Intl.NumberFormat(locale, { style: "currency", currency: "USD" });

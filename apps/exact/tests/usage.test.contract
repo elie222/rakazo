@@ -9,6 +9,24 @@ answer fetch "https://rakazo.test/rpc/usage/breakdown" with 200 {"json":{"range"
 
 answer fetch "https://rakazo.test/rpc/usage/limits" with 200 {"json":[]}
 
+test "Usage history bars show the values for the selected period"
+  answer fetch "https://rakazo.test/rpc/usage/breakdown" with 200 {"json":{"range":"30d","totals":{"runs":2,"totalTokens":940,"costUsd":0.04},"bots":[],"modelOptions":[],"models":[],"routines":[],"overTimeUnit":"day","overTime":[{"date":"2026-01-01","totalTokens":240,"costUsd":0.01},{"date":"2026-01-02","totalTokens":700,"costUsd":0.03}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/usage"
+  clock data
+  clock settle
+  tap "usage-history"
+  expect text "usage-period-label" == "Jan 2"
+  tap "usage-bar-0"
+  expect text "usage-period-label" == "Jan 1"
+  tap "usage-history-values"
+  expect tree missing "usage-period"
+  expect tree has "usage-history-row"
+
 test "Usage opens from settings and shows model usage with sub-cent spend"
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
