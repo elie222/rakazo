@@ -521,8 +521,8 @@ Kestrel Media account contact is Hannah Wells (hannah@kestrel-media.example) for
 export const KESTREL_COLD_SEED = `# Archive
 
 ## Kestrel Media Billing & Tax Rules
-Kestrel Media invoicing must always be split into two separate VAT invoices: one for EU campaigns under Irish VAT IE-9843120F and a separate invoice for UK campaigns under UK VAT GB-441092831.
-All UK campaign invoice payments for Kestrel Media must be receipted strictly into our London entity bank account (Amberline UK Ltd, Sort Code 20-00-00, Acc 88412093), never the Dublin EUR account.
+Kestrel Media invoicing must always be split into two separate VAT invoices: one for EU campaigns under Irish VAT IE-PLACEHOLDER-01 and a separate invoice for UK campaigns under UK VAT GB-PLACEHOLDER-02.
+All UK campaign invoice payments for Kestrel Media must be receipted strictly into our London entity bank account (Amberline UK Ltd, Sort Code XX-XX-XX, Acc ACC-PLACEHOLDER-0001), never the Dublin EUR account.
 Kestrel Media EU campaign invoices use EUR pricing at 23% Irish VAT where domestic or reverse-charge notation for cross-border EU B2B.
 Kestrel Media UK campaign invoices use GBP pricing at 20% UK standard VAT and carry the London registered office footer.
 Kestrel Media monthly media-buy pass-through schedules attach as Annex B behind each regional invoice.

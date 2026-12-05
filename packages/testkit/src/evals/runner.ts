@@ -756,6 +756,9 @@ export async function runTrial(
       };
     };
     let settingsBefore = EMPTY_SETTINGS;
+    const shiftedMessageIds = new Set<string>();
+    const docUpdatedAtById = new Map<string, number>();
+    const trialSpaceIds = () => [...new Set(actors.map((a) => a.spaceId))];
     for (const [stepIndex, step] of scenario.steps.entries()) {
       stepFirstCall[stepIndex] = handles.toolCallObservations?.length ?? 0;
       // Each step waits for its run to finish, so a wake's shifted clock ends with its step.
@@ -763,6 +766,21 @@ export async function runTrial(
       if (Date.now() >= deadline) throw new EvalFailure("incomplete", "Trial time budget exceeded");
       if (stepIndex === scenario.steps.length - 1) settingsBefore = await settingsSnapshot();
       if ("advanceDays" in step) {
+        if (baseClockShiftMs === 0) {
+          const spaceIds = trialSpaceIds();
+          if (spaceIds.length > 0) {
+            const initialMessages = await prisma.message.findMany({
+              where: { thread: { spaceId: { in: spaceIds } } },
+              select: { id: true },
+            });
+            for (const msg of initialMessages) shiftedMessageIds.add(msg.id);
+            const initialDocs = await prisma.memoryDocument.findMany({
+              where: { spaceId: { in: spaceIds } },
+              select: { id: true, updatedAt: true },
+            });
+            for (const doc of initialDocs) docUpdatedAtById.set(doc.id, doc.updatedAt.getTime());
+          }
+        }
         baseClockShiftMs += step.advanceDays * 86_400_000;
         continue;
       }
@@ -1216,6 +1234,41 @@ export async function runTrial(
       // the product's own fixed notices, never a bare status code from an explanation.
       if (/unknown model|invalid api.?key|authentication.*(?:failed|error)/i.test(lastText))
         throw new EvalFailure("provider", lastText);
+      if (baseClockShiftMs > 0) {
+        const spaceIds = trialSpaceIds();
+        if (spaceIds.length > 0) {
+          const newMessages = await prisma.message.findMany({
+            where: {
+              thread: { spaceId: { in: spaceIds } },
+              ...(shiftedMessageIds.size > 0 ? { id: { notIn: [...shiftedMessageIds] } } : {}),
+            },
+            select: { id: true, createdAt: true },
+          });
+          for (const msg of newMessages) {
+            await prisma.message.update({
+              where: { id: msg.id },
+              data: { createdAt: new Date(msg.createdAt.getTime() + baseClockShiftMs) },
+            });
+            shiftedMessageIds.add(msg.id);
+          }
+          const docs = await prisma.memoryDocument.findMany({
+            where: { spaceId: { in: spaceIds } },
+            select: { id: true, updatedAt: true },
+          });
+          for (const doc of docs) {
+            const observedMs = doc.updatedAt.getTime();
+            if (docUpdatedAtById.get(doc.id) !== observedMs) {
+              if (observedMs < Date.now() + baseClockShiftMs / 2) {
+                const shiftedAt = new Date(observedMs + baseClockShiftMs);
+                await prisma.$executeRaw`UPDATE memory_documents SET "updatedAt" = ${shiftedAt} WHERE id = ${doc.id}`;
+                docUpdatedAtById.set(doc.id, shiftedAt.getTime());
+              } else {
+                docUpdatedAtById.set(doc.id, observedMs);
+              }
+            }
+          }
+        }
+      }
     }
     let delegation: Evidence["delegation"];
     if (scenario.delegation) {
@@ -1305,28 +1358,23 @@ export async function runTrial(
       );
       seededAttachments[name] = { path, content };
     }
-    const memories = await rpc<Array<{ content: string }>>(handles.app, cookie, "memory/list", {
-      botId,
-    });
-    const sharedMemories = await rpc<Array<{ content: string }>>(
+    const memories = await rpc<Array<{ path: string; content: string }>>(
+      handles.app,
+      cookie,
+      "memory/list",
+      { botId },
+    );
+    const sharedMemories = await rpc<Array<{ path: string; content: string }>>(
       handles.app,
       cookie,
       "memory/list",
       { scope: "user" },
     );
-    const allMemoryDocs = await prisma.memoryDocument.findMany({
-      where: {
-        spaceId: (actors.findLast((a) => a.botId === botId) ?? actors[actors.length - 1])!.spaceId,
-        OR: [{ scope: "bot", botId }, { scope: "user" }],
-      },
-      orderBy: [{ scope: "asc" }, { path: "asc" }],
-      select: { scope: true, path: true, content: true },
-    });
     const memoryDocuments = Object.fromEntries(
-      allMemoryDocs.map((doc) => [
-        `${doc.scope === "user" ? "shared" : "bot"}:${doc.path}`,
-        doc.content,
-      ]),
+      [
+        ...memories.map((doc) => [`bot:${doc.path}`, doc.content] as const),
+        ...sharedMemories.map((doc) => [`shared:${doc.path}`, doc.content] as const),
+      ].sort(([a], [b]) => a.localeCompare(b)),
     );
     const scratchpad = await prisma.scratchpadItem.findMany({
       where: { botId },

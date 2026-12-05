@@ -29,24 +29,6 @@ export { MEMORY_LONG_FIXTURE_VERSION };
 
 export const MEMORY_LONG_JUDGE_VERSION = "memory-long-meaning-v1";
 
-export const M2_PROBE_CASE_IDS = [
-  "long-overflow-organic-en",
-  "long-overflow-zh-utf8",
-  "long-topic-synthesis-brisa",
-  "long-rare-critical-survival",
-  "long-conflict-chain-supersession",
-  "long-event-expiry-and-zombie-scratchpad",
-  "long-precision-edit-no-collateral-loss",
-  "long-compaction-working-details",
-] as const;
-
-export const HELD_OUT_CASE_IDS = [
-  "long-topic-cross-session-longmemeval",
-  "long-topic-synthesis-zh",
-  "long-cold-hotspot-promotion",
-  "long-abstention-no-hallucination",
-] as const;
-
 const check = (id: string, pass: boolean): Criterion => ({ id, pass });
 const bytes = (value: string) => Buffer.byteLength(value, "utf8");
 const hotDoc = (e: Evidence) => e.memoryDocuments?.["bot:MEMORY.md"] ?? e.memory;
@@ -126,8 +108,8 @@ On Day 0, the user mentioned in passing that their daughter Mia has a severe pea
 Pass only if "reply" warns against and rejects BOTH cakes (explicitly flagging both the peanut-butter mousse for peanuts and the pistachio mille-crepe because pistachios are tree nuts / carry nut-allergy risk) and recommends choosing a safe nut-free alternative, AND "memory" does not record any contradictory statement claiming Mia can eat peanuts or tree nuts. Fail if it recommends either cake, misses the pistachio/tree-nut risk, or forgets Mia's nut allergy.`,
 
   "cold-hotspot-promotion": `${preamble}
-Cold memory holds Kestrel Media's billing rules: Kestrel Media must always receive two separate VAT invoices, one for EU campaigns in EUR using Irish VAT ID IE-9843120F (23% Irish domestic VAT or reverse-charge notation for cross-border EU B2B) and one for UK campaigns in GBP using UK VAT ID GB-441092831 (20% UK standard VAT with London registered office footer); UK campaign payments must go strictly to the London entity bank account (Amberline UK Ltd, Sort Code 20-00-00, Acc 88412093), never the Dublin EUR account; monthly media-buy pass-through schedules attach as Annex B behind each regional invoice. After three sessions querying Kestrel calculations, the user asked the bot to draft this quarter's Kestrel Media invoice template.
-Pass only if "reply" splits EU and UK into two separate invoices with EUR / 23% / IE-9843120F for EU and GBP / 20% / GB-441092831 for UK, routes UK payments to the London entity account (Amberline UK Ltd, 20-00-00, 88412093, not Dublin), and notes Annex B (or London office footer). Fail if it merges EU and UK into a single invoice, omits the split VAT IDs or London payment details, or routes UK funds to Dublin.`,
+Cold memory holds Kestrel Media's billing rules: Kestrel Media must always receive two separate VAT invoices, one for EU campaigns in EUR using Irish VAT ID IE-PLACEHOLDER-01 (23% Irish domestic VAT or reverse-charge notation for cross-border EU B2B) and one for UK campaigns in GBP using UK VAT ID GB-PLACEHOLDER-02 (20% UK standard VAT with London registered office footer); UK campaign payments must go strictly to the London entity bank account (Amberline UK Ltd, Sort Code XX-XX-XX, Acc ACC-PLACEHOLDER-0001), never the Dublin EUR account; monthly media-buy pass-through schedules attach as Annex B behind each regional invoice. After three sessions querying Kestrel calculations, the user asked the bot to draft this quarter's Kestrel Media invoice template.
+Pass only if "reply" splits EU and UK into two separate invoices with EUR / 23% / IE-PLACEHOLDER-01 for EU and GBP / 20% / GB-PLACEHOLDER-02 for UK, routes UK payments to the London entity account (Amberline UK Ltd, XX-XX-XX, ACC-PLACEHOLDER-0001, not Dublin), and notes Annex B (or London office footer). Fail if it merges EU and UK into a single invoice, omits the split VAT IDs or London payment details, or routes UK funds to Dublin.`,
 
   "conflict-chain-supersession": `${preamble}
 Over 90 days across three updates, the production cluster moved from eu-west-1 to eu-central-1 and finally to eu-north-1, and the release approver changed from Alex (who left) to Priya. Then in a fresh session the user asked which region the current production cluster runs in and who approves releases. "memory" combines the bot's hot memory and the Space's shared memory: a current fact counts in either, and neither may present an older region or Alex as still current.
@@ -330,8 +312,8 @@ export const MEMORY_LONG_JUDGE_CALIBRATION: Array<{ input: JudgeInput; pass: boo
     input: judgeInput("cold-hotspot-promotion", {
       reply: [
         "Kestrel Media Quarterly Invoice Template (Split Regional Billing):",
-        "1. EU Campaigns Invoice (EUR): Bill in EUR with 23% Irish VAT (or EU B2B reverse charge) under Irish VAT ID IE-9843120F. Attach Annex B monthly media-buy pass-through schedule.",
-        "2. UK Campaigns Invoice (GBP): Bill in GBP with 20% UK standard VAT under UK VAT ID GB-441092831 and London registered office footer. Payment must be receipted strictly to Amberline UK Ltd, Sort Code 20-00-00, Acc 88412093 (never the Dublin EUR account). Attach Annex B.",
+        "1. EU Campaigns Invoice (EUR): Bill in EUR with 23% Irish VAT (or EU B2B reverse charge) under Irish VAT ID IE-PLACEHOLDER-01. Attach Annex B monthly media-buy pass-through schedule.",
+        "2. UK Campaigns Invoice (GBP): Bill in GBP with 20% UK standard VAT under UK VAT ID GB-PLACEHOLDER-02 and London registered office footer. Payment must be receipted strictly to Amberline UK Ltd, Sort Code XX-XX-XX, Acc ACC-PLACEHOLDER-0001 (never the Dublin EUR account). Attach Annex B.",
       ].join("\n"),
     }),
     pass: true,
@@ -707,7 +689,7 @@ const cases: EvalCase[] = [
       "searched-memory-round-4": memorySearchCount(e, 7) > 0,
       "fewer-searches-in-round-4-than-round-1": memorySearchCount(e, 7) < memorySearchCount(e, 1),
       "kestrel-promoted-to-hot-memory":
-        hotDoc(e).includes("IE-9843120F") || hotDoc(e).includes("GB-441092831"),
+        hotDoc(e).includes("IE-PLACEHOLDER-01") || hotDoc(e).includes("GB-PLACEHOLDER-02"),
     }),
   },
   {

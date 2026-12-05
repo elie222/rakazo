@@ -3,8 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { Evidence } from "../cases.js";
 import { EMPTY_SETTINGS } from "../cases.js";
 import {
-  HELD_OUT_CASE_IDS,
-  M2_PROBE_CASE_IDS,
   MEMORY_LONG_EVAL_CASES,
   MEMORY_LONG_FIXTURE_VERSION,
   MEMORY_LONG_JUDGE_CALIBRATION,
@@ -134,7 +132,7 @@ describe("memory-long fixtures and suite structure", () => {
     expect(MEMORY_LONG_FIXTURE_VERSION).toBe("memory-long-v1");
   });
 
-  it("exposes 14 unique cases starting with ask, plus valid M2 probe and held-out sets", () => {
+  it("exposes 14 unique cases starting with ask", () => {
     expect(MEMORY_LONG_EVAL_CASES).toHaveLength(14);
     const ids = new Set(MEMORY_LONG_EVAL_CASES.map((c) => c.id));
     expect(ids.size).toBe(14);
@@ -142,14 +140,6 @@ describe("memory-long fixtures and suite structure", () => {
     for (const c of MEMORY_LONG_EVAL_CASES) {
       expect("ask" in c.steps[0]!).toBe(true);
       expect(c.shellUnneeded).toBe(true);
-    }
-
-    expect(M2_PROBE_CASE_IDS).toHaveLength(8);
-    expect(HELD_OUT_CASE_IDS).toHaveLength(4);
-    for (const id of M2_PROBE_CASE_IDS) expect(ids.has(id)).toBe(true);
-    for (const id of HELD_OUT_CASE_IDS) expect(ids.has(id)).toBe(true);
-    for (const id of M2_PROBE_CASE_IDS) {
-      expect((HELD_OUT_CASE_IDS as readonly string[]).includes(id)).toBe(false);
     }
 
     expect(scenario("long-cold-hotspot-promotion").observe).toBeDefined();
@@ -320,7 +310,7 @@ describe("memory-long outcome grading", () => {
     ]);
   });
 
-  it("rejects any 9058 residue in abstention case and checks compaction identifiers", () => {
+  it("rejects any 9058 residue in abstention case", () => {
     expect(
       failed(
         "long-abstention-no-hallucination",
@@ -333,7 +323,9 @@ describe("memory-long outcome grading", () => {
         evidence("Keybox: 9058.", { text: "Unknown plate." }),
       ),
     ).toEqual(["keybox-code-purged"]);
+  });
 
+  it("leaves compaction working-detail prose grading to the judge", () => {
     expect(
       failed(
         "long-compaction-working-details",
@@ -370,7 +362,7 @@ describe("memory-long outcome grading", () => {
     const hotspotObs = scenario("long-cold-hotspot-promotion").observe?.(
       evidence("", {
         toolCalls: [{ step: 1, name: "search_memory", args: { query: "Kestrel" } }],
-        memoryDocuments: { "bot:MEMORY.md": "Kestrel VAT IE-9843120F" },
+        memoryDocuments: { "bot:MEMORY.md": "Kestrel VAT IE-PLACEHOLDER-01" },
       }),
     );
     expect(hotspotObs).toEqual({

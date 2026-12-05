@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { asSystem } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelEmulatorRequest, ModelEmulatorStep } from "../../model-emulator.js";
 import { startModelEmulator } from "../../model-emulator.js";
@@ -35,13 +36,37 @@ function extractScratchpadId(request: ModelEmulatorRequest, titleFragment: strin
 async function runOfflineTrial(
   scenario: EvalCase,
   steps: ModelEmulatorStep[],
-  options: { judgePass?: boolean } = {},
+  options: {
+    judgePass?: boolean;
+    inspectBeforeCleanup?: (
+      prisma: {
+        message: { findMany: (args: unknown) => Promise<Array<{ createdAt: Date }>> };
+        memoryDocument: {
+          findFirstOrThrow: (args: unknown) => Promise<{ updatedAt: Date }>;
+        };
+      },
+      evidence: Evidence | undefined,
+    ) => Promise<void>;
+  } = {},
 ) {
   const judgePass = options.judgePass ?? true;
-  const judge = vi.fn(async () => ({ pass: judgePass, reason: "Offline fixture verdict" }));
+  let capturedPrisma:
+    | {
+        message: { findMany: (args: unknown) => Promise<Array<{ createdAt: Date }>> };
+        memoryDocument: {
+          findFirstOrThrow: (args: unknown) => Promise<{ updatedAt: Date }>;
+        };
+      }
+    | undefined;
+  let evidence: Evidence | undefined;
+  const judge = vi.fn(async () => {
+    if (options.inspectBeforeCleanup && capturedPrisma) {
+      await options.inspectBeforeCleanup(capturedPrisma, evidence);
+    }
+    return { pass: judgePass, reason: "Offline fixture verdict" };
+  });
   const model = await startModelEmulator({ apiKey: fixtureKey, steps });
   const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-memory-long-eval-"));
-  let evidence: Evidence | undefined;
   try {
     const { createApp } = await import("@rakazo/api/app");
     const { PiAgentRuntime } = await import("@rakazo/adapters");
@@ -85,6 +110,7 @@ async function runOfflineTrial(
             messaging,
             encryptionKey: "offline-memory-long-encryption-key-32",
           });
+          capturedPrisma = asSystem(handles.prisma) as typeof capturedPrisma;
           return { ...handles, toolCallObservations };
         },
       },
@@ -286,6 +312,10 @@ describe.skipIf(!databaseAvailable)("memory-long eval harness hooks through Post
           pass: Boolean(e.memoryDocuments?.["bot:ARCHIVE.md"]?.includes("ARCH-10")),
         },
       ],
+      judge: (e) => ({
+        rubric: "Offline harness clock check",
+        evidence: { reply: e.text },
+      }),
     };
 
     const steps: ModelEmulatorStep[] = [
@@ -304,14 +334,51 @@ describe.skipIf(!databaseAvailable)("memory-long eval harness hooks through Post
           expect(turn2Ms - turn1Ms).toBeGreaterThanOrEqual(14 * 86_400_000 - 15_000);
           expect(prompt(r)).toContain("Policy SP-901");
         },
+        response: {
+          type: "tool",
+          id: "remember-day14",
+          name: "remember",
+          arguments: { operations: [{ action: "add", content: "Day-14 rule D14-OK." }] },
+        },
+      },
+      {
+        expect: (r) => {
+          expect(lastTool(r)?.tool_call_id).toBe("remember-day14");
+          expect(JSON.parse(String(lastTool(r)?.content))).toMatchObject({ ok: true });
+        },
         response: { type: "text", text: "Confirmed 14 days later." },
       },
     ];
 
-    const { result, evidence } = await runOfflineTrial(scenario, steps);
+    let minMsgMs = 0;
+    let memoryDocMs = 0;
+    let archiveDocMs = 0;
+    const { result, evidence } = await runOfflineTrial(scenario, steps, {
+      inspectBeforeCleanup: async (prisma, capturedEvidence) => {
+        const subjectBotId = capturedEvidence?.subjectBotId;
+        const msgs = await prisma.message.findMany({
+          where: { thread: { botId: subjectBotId } },
+          orderBy: { createdAt: "asc" },
+          select: { createdAt: true },
+        });
+        minMsgMs = msgs[0]!.createdAt.getTime();
+        const memDoc = await prisma.memoryDocument.findFirstOrThrow({
+          where: { scope: "bot", botId: subjectBotId, path: "MEMORY.md" },
+          select: { updatedAt: true },
+        });
+        memoryDocMs = memDoc.updatedAt.getTime();
+        const archiveDoc = await prisma.memoryDocument.findFirstOrThrow({
+          where: { scope: "bot", botId: subjectBotId, path: "ARCHIVE.md" },
+          select: { updatedAt: true },
+        });
+        archiveDocMs = archiveDoc.updatedAt.getTime();
+      },
+    });
     expect(result.status).toBe("passed");
     expect(result.cleanupFailed).toBe(false);
-    expect(evidence?.memoryDocuments?.["bot:MEMORY.md"]).toContain("H-100");
+    expect(minMsgMs - archiveDocMs).toBeGreaterThanOrEqual(14 * 86_400_000 - 15_000);
+    expect(memoryDocMs - archiveDocMs).toBeGreaterThanOrEqual(14 * 86_400_000 - 15_000);
+    expect(evidence?.memoryDocuments?.["bot:MEMORY.md"]).toContain("D14-OK");
     expect(evidence?.memoryDocuments?.["bot:ARCHIVE.md"]).toContain("ARCH-10");
     expect(evidence?.memoryDocuments?.["shared:SHARED-POLICIES.md"]).toContain("SP-901");
     expect(evidence?.memoryDocuments?.["shared:MEMORY.md"]).toBeDefined();
