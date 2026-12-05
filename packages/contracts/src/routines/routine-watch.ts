@@ -1,6 +1,9 @@
 import * as z from "zod";
 import { Id } from "../ids.js";
 
+/** The longest variant a restock watch takes, and keeps from what a check saw. */
+export const RESTOCK_VARIANT_MAX = 200;
+
 /**
  * A routine that starts "when something changes". A checker, not a model,
  * takes a fingerprint of the watched thing on an interval; the routine only
@@ -109,7 +112,7 @@ export const RoutineWatchSchema = z
     mcpEvent: McpRoutineEventSchema.optional(),
     track: z.array(z.string().trim().min(1).max(100)).min(1).max(5).optional(),
     /** restock: the option or size to watch, such as "Blue / M". */
-    variant: z.string().trim().min(1).max(200).optional(),
+    variant: z.string().trim().min(1).max(RESTOCK_VARIANT_MAX).optional(),
     everyMinutes: z
       .number()
       .int()
@@ -167,7 +170,7 @@ export const RestockObservationSchema = z.object({
   /** Checks in a row that could not read the stock, while no check ever could. */
   unknownChecks: z.number().int().nonnegative().max(100).optional(),
   productName: z.string().max(200).optional(),
-  variant: z.string().max(200).optional(),
+  variant: z.string().max(RESTOCK_VARIANT_MAX).optional(),
   price: z.string().max(80).optional(),
   seller: z.string().max(120).optional(),
 });

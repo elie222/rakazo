@@ -1,5 +1,5 @@
 import type { RestockObservation } from "@rakazo/contracts";
-import { decodeHtmlEntities } from "@rakazo/contracts";
+import { decodeHtmlEntities, RESTOCK_VARIANT_MAX } from "@rakazo/contracts";
 import { flatProductText } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 
@@ -17,6 +17,8 @@ type Offer = {
   price?: string;
   seller?: string;
   aggregate?: boolean;
+  /** The address of this offer, such as a variant's own query. */
+  url?: string;
 };
 /** `urls` are the addresses the data names for the product, to tell it from related ones. */
 type ProductFacts = { name?: string; seller?: string; offers: Offer[]; urls: string[] };
@@ -109,6 +111,7 @@ export function readRestockPage(
     sources = [jsonLdProducts(page.ldBlocks.map(parseBounded)), page.products];
   }
   const base = pageUrls[0];
+  const queries = new Set(pageUrls.map((url) => queryKey(url, base)).filter(Boolean));
   const urls = [...pageUrls, tags.canonical, tags.meta.get("og:url")].flatMap((url) =>
     url ? [url] : [],
   );
@@ -116,7 +119,7 @@ export function readRestockPage(
   for (const products of sources) {
     const chosen = primaryProduct(products, variant, urls, tags.meta.get("og:title"), base);
     if (!chosen) continue;
-    const seen = observe(chosen, variant);
+    const seen = observe(chosen, variant, queries, base);
     if (seen.availability !== "unknown") return clean(seen);
     structured ??= seen;
   }
@@ -274,11 +277,15 @@ function price(amount: unknown, currency: unknown): string | undefined {
   return code ? `${code} ${value}` : value;
 }
 
-const labelsOf = (node: Json, keys: readonly string[]) =>
+const stringsOf = (node: Json, keys: readonly string[]) =>
   keys.flatMap((key) => {
     const value = node[key];
     return typeof value === "string" && value.trim() ? [value] : [];
   });
+
+/** Labels to match a variant against, each cut to a bound so matching stays cheap. */
+const labelsOf = (node: Json, keys: readonly string[]) =>
+  stringsOf(node, keys).map((label) => label.slice(0, MAX_ITEM_TEXT));
 
 const VARIANT_KEYS = ["name", "sku", "color", "size", "material", "pattern"] as const;
 const OFFER_KEYS = ["name", "sku"] as const;
@@ -341,10 +348,12 @@ function productGroup(node: Json): ProductFacts {
     offers: offers(node.offers, []),
     urls: urlsOf(node),
   };
+  // The offers of every variant together stay within one bound.
   for (const variant of asArray(node.hasVariant).slice(0, MAX_OFFERS)) {
+    if (facts.offers.length >= MAX_OFFERS) break;
     if (!isObject(variant)) continue;
     const labels = labelsOf(variant, VARIANT_KEYS);
-    const found = offers(variant.offers, labels);
+    const found = offers(variant.offers, labels, [], MAX_OFFERS - facts.offers.length);
     facts.offers.push(...(found.length ? found : [{ labels }]));
     facts.urls.push(...urlsOf(variant));
   }
@@ -352,10 +361,15 @@ function productGroup(node: Json): ProductFacts {
 }
 
 /** Offers, whether one, a list or an AggregateOffer holding more, each with the labels it carries. */
-function offers(value: unknown, labels: string[], fallback: string[] = []): Offer[] {
+function offers(
+  value: unknown,
+  labels: string[],
+  fallback: string[] = [],
+  limit = MAX_OFFERS,
+): Offer[] {
   const found: Offer[] = [];
   const pending = asArray(value).map((item) => ({ item, depth: 0 }));
-  for (let head = 0; head < pending.length && found.length < MAX_OFFERS; head += 1) {
+  for (let head = 0; head < pending.length && found.length < limit; head += 1) {
     const { item, depth } = pending[head]!;
     if (!isObject(item) || depth > 4) continue;
     const aggregate = item.offers !== undefined || types(item).has("aggregateoffer");
@@ -372,6 +386,7 @@ function offers(value: unknown, labels: string[], fallback: string[] = []): Offe
         item.priceCurrency ?? spec.priceCurrency,
       ),
       seller: nameOf(item.seller),
+      url: text(item.url),
       ...(aggregate ? { aggregate } : {}),
     });
   }
@@ -420,11 +435,12 @@ function jsonProducts(data: unknown): ProductFacts[] {
       labels: labelsOf(variant, JSON_VARIANT_KEYS),
       availability: availability(variant.available),
       price: text(variant.price),
+      url: text(variant.url),
     }));
     found.push({
       name: text(value.title) ?? text(value.name),
       seller: nameOf(value.vendor) ?? nameOf(value.brand),
-      urls: labelsOf(value, JSON_URL_KEYS),
+      urls: stringsOf(value, JSON_URL_KEYS),
       offers: listed.length
         ? listed
         : [{ labels: [], availability: availability(value.available), price: text(value.price) }],
@@ -442,8 +458,14 @@ type PageTags = {
 
 /** Open Graph and microdata tags read as one product with one offer, labelled by its name and sku. */
 function tagFacts({ meta, props }: PageTags): ProductFacts {
-  const status =
-    meta.get("product:availability") ?? meta.get("og:availability") ?? props.get("availability");
+  // The first tag that names a stock state, so an empty or unknown one never hides the next.
+  const state = [
+    meta.get("product:availability"),
+    meta.get("og:availability"),
+    props.get("availability"),
+  ]
+    .map(availability)
+    .find(Boolean);
   const amount =
     meta.get("product:price:amount") ?? meta.get("og:price:amount") ?? props.get("price");
   const currency =
@@ -455,7 +477,7 @@ function tagFacts({ meta, props }: PageTags): ProductFacts {
   return {
     name,
     seller: meta.get("og:site_name"),
-    offers: [{ labels, availability: availability(status), price: price(amount, currency) }],
+    offers: [{ labels, availability: state, price: price(amount, currency) }],
     urls: [],
   };
 }
@@ -534,7 +556,7 @@ function scanHtml(html: string): PageTags & { ldBlocks: string[]; products: Prod
       } else if (name) {
         const attributes = tagAttributes(html.slice(at + 1, end));
         if (name === "script" || name === "style") {
-          const close = lower.indexOf(`</${name}`, next);
+          const close = closingTag(lower, name, next);
           if (close === -1) break;
           if (
             name === "script" &&
@@ -626,6 +648,7 @@ function microdataProduct({ props, offers }: ItemScope): ProductFacts {
     labels,
     availability: availability(fields.get("availability")),
     price: price(fields.get("price") ?? fields.get("lowprice"), fields.get("pricecurrency")),
+    url: fields.get("url"),
     ...(aggregate ? { aggregate } : {}),
   });
   const listed = offers.map((offer) => {
@@ -641,6 +664,16 @@ function microdataProduct({ props, offers }: ItemScope): ProductFacts {
     listed.push(offerOf(props, [...sku, ...(name ? [name] : [])], listed.length > 0));
   const urls = [props.get("url"), ...offers.map((offer) => offer.props.get("url"))];
   return { name, offers: listed, urls: urls.flatMap((url) => (url ? [url] : [])) };
+}
+
+/** Where `</name` closes the element, never a longer name such as `</scripture>`, or -1. */
+function closingTag(lower: string, name: string, from: number): number {
+  const opener = `</${name}`;
+  for (let at = lower.indexOf(opener, from); at !== -1; at = lower.indexOf(opener, at + 1)) {
+    const after = lower[at + opener.length];
+    if (after === undefined || after === ">" || after === "/" || isSpace(after)) return at;
+  }
+  return -1;
 }
 
 const isSpace = (char: string | undefined) =>
@@ -728,25 +761,35 @@ function exactLabel(offer: Offer, variant: string): string | undefined {
 
 /**
  * The offers that are the variant asked for: one label naming it exactly, else every word of it
- * among all of the offer's labels together, so a color and a size given apart still match.
+ * among all of the offer's labels together, so a color and a size given apart still match. Each
+ * label is split into words once.
  */
 function matchingOffers(offers: Offer[], variant: string): Offer[] {
-  const same = offers.filter((offer) => exactLabel(offer, variant));
-  if (same.length) return same;
   const wanted = words(variant);
+  const phrase = wanted.join(" ");
+  const read = offers.map((offer) => ({ offer, labels: offer.labels.map(words) }));
+  const same = read.filter(({ labels }) => labels.some((label) => label.join(" ") === phrase));
+  if (same.length) return same.map(({ offer }) => offer);
   if (!wanted.length) return [];
-  return offers.filter((offer) => {
-    const have = new Set(offer.labels.flatMap(words));
-    return wanted.every((word) => have.has(word));
-  });
+  return read
+    .filter(({ labels }) => {
+      const have = new Set(labels.flat());
+      return wanted.every((word) => have.has(word));
+    })
+    .map(({ offer }) => offer);
 }
 
 /**
  * The stock of the product, or of the variant asked for. A variant is read only from offers that
  * name it, never from the product as a whole, so another variant's stock never counts.
  */
-function observe(facts: ProductFacts, variant: string | undefined): RestockObservation {
-  const matched = variant ? matchingOffers(facts.offers, variant) : facts.offers;
+function observe(
+  facts: ProductFacts,
+  variant: string | undefined,
+  queries: ReadonlySet<string> = new Set(),
+  base?: string,
+): RestockObservation {
+  const matched = variant ? matchingOffers(facts.offers, variant) : offersAt(facts, queries, base);
   // An aggregate's own stock counts only when none of the offers under it says.
   const concrete = matched.filter((offer) => !offer.aggregate);
   const pool = concrete.some((offer) => offer.availability) ? concrete : matched;
@@ -768,7 +811,14 @@ function observe(facts: ProductFacts, variant: string | undefined): RestockObser
   };
 }
 
-const LIMITS = { productName: 200, variant: 200, price: 80, seller: 120 } as const;
+/** The offers at the watched address's query, such as `?variant=blue`, else all of them. */
+function offersAt(facts: ProductFacts, queries: ReadonlySet<string>, base: string | undefined) {
+  if (!queries.size) return facts.offers;
+  const at = facts.offers.filter((offer) => offer.url && queries.has(queryKey(offer.url, base)));
+  return at.length ? at : facts.offers;
+}
+
+const LIMITS = { productName: 200, variant: RESTOCK_VARIANT_MAX, price: 80, seller: 120 } as const;
 
 /** One line of text per field, within the stored bounds, and no field the page left empty. */
 function clean(observation: RestockObservation): RestockObservation {

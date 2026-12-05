@@ -333,6 +333,33 @@ describe("readRestockPage", () => {
     );
   });
 
+  it("reads the offer at the watched address's query when no variant is named", () => {
+    const offer = (color: string, availability: string) => ({
+      "@type": "Offer",
+      url: `https://shop.example.com/shirt?variant=${color}`,
+      availability: `https://schema.org/${availability}`,
+    });
+    const page = ld({
+      "@type": "Product",
+      name: "Shirt",
+      offers: [offer("red", "InStock"), offer("blue", "OutOfStock")],
+    });
+    const watched = ["https://shop.example.com/shirt?variant=blue"];
+    expect(readRestockPage(page, "text/html", undefined, watched).availability).toBe("unavailable");
+  });
+
+  it("reads a JSON-LD block whose text has a tag name starting with script", () => {
+    const page = ld({
+      "@type": "Product",
+      name: "Notes </scripture> book",
+      offers: { availability: "InStock" },
+    });
+    expect(readRestockPage(page, "text/html")).toMatchObject({
+      availability: "available",
+      productName: "Notes </scripture> book",
+    });
+  });
+
   it("falls back to Open Graph product tags", () => {
     const page = `<html><head>
       <meta property="og:title" content="Camp Stove &amp; Pot">
@@ -347,6 +374,12 @@ describe("readRestockPage", () => {
       price: "USD 89.50",
       seller: "Example Store",
     });
+  });
+
+  it("reads the first availability tag that names a stock state", () => {
+    const page = `<meta property="product:availability" content="ask in store">
+      <meta property="og:availability" content="instock">`;
+    expect(readRestockPage(page, "text/html").availability).toBe("available");
   });
 
   it("falls back to microdata", () => {
@@ -433,5 +466,17 @@ describe("readRestockPage", () => {
     ];
     for (const page of pages) expectLinearTime(() => readRestockPage(page, "text/html", "a b c"));
     expectLinearTime(() => readRestockPage(`{"variants":${"[".repeat(size)}`, "application/json"));
+    const long = Array.from({ length: 300 }, (_, index) => `w${index}`).join(" ");
+    const group = {
+      "@type": "ProductGroup",
+      hasVariant: Array.from({ length: 100 }, () => ({
+        name: long,
+        sku: long,
+        color: long,
+        size: long,
+        offers: Array.from({ length: 450 }, () => ({})),
+      })),
+    };
+    expectLinearTime(() => readRestockPage(ld(group), "text/html", "zz"));
   });
 });

@@ -3,6 +3,8 @@ import { ProductItemSchema } from "../threads/message-blocks.js";
 import {
   isRoutineWatchHttpsUrl,
   McpRoutineEventSchema,
+  RESTOCK_VARIANT_MAX,
+  RestockObservationSchema,
   RoutineWatchSchema,
   RoutineWatchStateSchema,
 } from "./routine-watch.js";
@@ -79,6 +81,18 @@ describe("restock watches", () => {
   it("compares no tracked fields", () => {
     const watch = { kind: "restock", url: "https://shop.example.com/item", track: ["id"] };
     expect(RoutineWatchSchema.safeParse(watch).success).toBe(false);
+  });
+
+  it("bounds a restock variant the same way in the watch and in what a check saw", () => {
+    const watch = { kind: "restock", url: "https://shop.example.com/item" };
+    const longest = "x".repeat(RESTOCK_VARIANT_MAX);
+    expect(RoutineWatchSchema.safeParse({ ...watch, variant: longest }).success).toBe(true);
+    expect(RoutineWatchSchema.safeParse({ ...watch, variant: `${longest}x` }).success).toBe(false);
+    const seen = { availability: "unknown", variant: longest };
+    expect(RestockObservationSchema.safeParse(seen).success).toBe(true);
+    expect(RestockObservationSchema.safeParse({ ...seen, variant: `${longest}x` }).success).toBe(
+      false,
+    );
   });
 
   it("takes a variant only for a restock", () => {

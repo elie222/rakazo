@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@lingui/core/macro", () => ({
-  t: (strings: TemplateStringsArray) => strings.join(""),
+  t: (strings: TemplateStringsArray, ...values: unknown[]) =>
+    strings.reduce((text, part, index) => `${text}${String(values[index - 1])}${part}`),
 }));
 
 import type { Routine } from "@rakazo/contracts";
