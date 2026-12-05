@@ -265,7 +265,7 @@ export const areas = [
       },
       {
         id: "rich-cards",
-        name: "Rich cards: charts, apps, helpers, pages",
+        name: "Rich cards: charts, products, apps, helpers, pages",
         web: ["pages/shell/chat/message-cards.tsx", "pages/shell/chat/message-view.tsx"],
         mobile: ["thread"],
         exact: [
@@ -278,7 +278,7 @@ export const areas = [
           "src/thread/mcp-app-card.contract",
         ],
         status: "partial",
-        gap: "Drafts, helpers, cloud agents, undo, app and MCP server connections, computer requests, routine and onboarding rows, interactive charts, MCP app views, and live page previews with desktop scrolling are drawn. Webhook routine rows can reveal their key.",
+        gap: "Drafts, helpers, cloud agents, undo, app and MCP server connections, computer requests, routine and onboarding rows, interactive charts, product cards, MCP app views, and live page previews with desktop scrolling are drawn. Webhook routine rows can reveal their key.",
       },
       {
         id: "message-actions",
@@ -392,7 +392,7 @@ export const areas = [
         mobile: ["peer-chat"],
         exact: ["src/thread/peer-dialog.contract"],
         status: "partial",
-        gap: "Exact still needs rich product previews. Expo uses text for charts and products in exchanges.",
+        gap: "Exact and web show interactive charts and product cards. Expo uses text for charts and products in exchanges.",
       },
     ],
   },

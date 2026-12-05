@@ -52,6 +52,7 @@ import {
 } from "./card-rows.ts";
 import { flattenLists } from "./markdown-lists.ts";
 import { splitTables } from "./markdown-tables.ts";
+import { productCards } from "./product-cards.ts";
 import { stepsRow } from "./steps-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
 
@@ -78,6 +79,7 @@ export function blankRow(id: string, kind: string, at: number): Row {
     src: "",
     avatar: NO_AVATAR,
     table: [],
+    products: { id: "", photoSet: "", items: [] },
     messageId: "",
     reactable: false,
     pinnable: false,
@@ -268,6 +270,11 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
       case "chart":
         rows.push({ ...blankRow(id, "chart", at), text: block.name });
         break;
+      case "products": {
+        const products = productCards(id, block.items);
+        if (products.items.length) rows.push({ ...blankRow(id, "products", at), products });
+        break;
+      }
       case "page": {
         const superseded = pageCardSuperseded(reading.newestPages, message.id, block);
         rows.push({

@@ -57,6 +57,22 @@ shape ImageSkip
   artifactId: string
   name: string
 
+shape ProductCardItem
+  id: string
+  title: string
+  price: string
+  store: string
+  badge: string
+  rating: string
+  reviews: string
+  href: string
+  photos: string[]
+
+shape ProductCardsRow
+  id: string
+  photoSet: string
+  items: ProductCardItem[]
+
 // One block of a message. `kind` is "mine", "bot", "note", "working", "day", "ask", "form" (a tool's question),
 // "steps", "image", "file", "table", "page" (a page card: its title, `note` and the page in `artifactId`) or "author", which names the bot the rows under it are from, in a group.
 // The richer cards: "draft" (an email or message to review: `fields` are its values), "helper" (a
@@ -86,6 +102,7 @@ shape Row
   src: string
   avatar: BotAvatar
   table: RowLine[]
+  products: ProductCardsRow
   messageId: string
   reactable: bool
   pinnable: bool
@@ -182,16 +199,17 @@ shape PeerAttachment
   kind: string
   name: string
 
-shape PeerChartAttachment
+shape PeerCard
   id: string
   name: string
+  products: option<ProductCardsRow>
 
 shape PeerLine
   id: string
   mine: bool
   text: string
   attachments: PeerAttachment[]
-  charts: PeerChartAttachment[]
+  cards: PeerCard[]
 
 shape PeerChat
   error: string
