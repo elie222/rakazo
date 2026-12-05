@@ -129,6 +129,7 @@ export async function forgetSession(
   store.forget(KEPT.profile);
   store.forget(KEPT.space);
   store.forget(KEPT.chats);
+  store.forget(KEPT.organizationSpaces);
   store.forget(KEPT.providerSignIn);
   store.forget(KEPT.calendarSignIn);
   store.forget(KEPT.mcpSignIns);

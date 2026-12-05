@@ -333,6 +333,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
             seq: signals.seq + 1,
             roster: signals.roster + 1,
             integrations: signals.integrations + Number(opening),
+            organizations: signals.organizations + Number(opening),
             routines: signals.routines + Number(opening),
             runs: signals.runs + Number(opening),
             preferences: signals.preferences + Number(opening),
