@@ -19,6 +19,8 @@ import { errorText } from "../../lib/query/user-error";
 import { Notice } from "../Notice";
 
 type Draft = {
+  /** Editing a saved client, whose issuer names it and so stays as it is. */
+  editing?: boolean;
   issuer: string;
   clientId: string;
   clientSecret: string;
@@ -122,6 +124,7 @@ export function McpDefaultClientsSettings() {
                 disabled={save.pending}
                 onClick={() =>
                   setDraft({
+                    editing: true,
                     issuer: client.issuer,
                     clientId: client.clientId,
                     clientSecret: "",
@@ -165,6 +168,7 @@ export function McpDefaultClientsSettings() {
                   id="mcp-default-issuer"
                   type="url"
                   required
+                  readOnly={draft.editing}
                   autoComplete="off"
                   value={draft.issuer}
                   onChange={(event) => set({ issuer: event.target.value })}
