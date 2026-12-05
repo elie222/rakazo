@@ -103,11 +103,11 @@ describePostgres("account export (PostgreSQL)", () => {
         data: { role: "owner" },
       });
 
-      const bot = (id: string, spaceId: string, userId: string) =>
+      const bot = (id: string, spaceId: string, userId: string, conversationMode = "shared") =>
         prisma.bot.create({
-          data: { id, spaceId, userId, name: id, color: "blue" },
+          data: { id, spaceId, userId, name: id, color: "blue", conversationMode },
         });
-      await bot(`mine-${suffix}`, ownedSpace, exporter);
+      await bot(`mine-${suffix}`, ownedSpace, exporter, "private");
       await bot(`mine-shared-${suffix}`, sharedSpace, exporter);
       await bot(`theirs-${suffix}`, sharedSpace, other);
       const thread = await prisma.thread.create({
@@ -539,7 +539,7 @@ describePostgres("account export (PostgreSQL)", () => {
         return list.flatMap((record) => {
           switch (record.type) {
             case "bot":
-              return [`bot ${record.name} ${record.instructions}`];
+              return [`bot ${record.name} ${record.instructions} ${record.conversationMode}`];
             case "thread":
               // Every imported bot gets its thread; the fixture's bots were inserted without one.
               return record.historyCompactionSummary
@@ -583,6 +583,11 @@ describePostgres("account export (PostgreSQL)", () => {
         });
       };
 
+      expect(
+        records(archive, ownedSpace).flatMap((record) =>
+          record.type === "bot" ? [record.conversationMode] : [],
+        ),
+      ).toEqual(["private"]);
       const again = await download(importer);
       const imported = new Map(result.spaces.map((space) => [space.name, space.id]));
       expect(content(records(again, imported.get("Mine")!))).toEqual(

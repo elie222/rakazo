@@ -23,6 +23,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { deliverWebhookEvent, inboundRoutineOwnerWhere } from "../webhooks/webhook-inbound.js";
+import { requireBotThread } from "./bot-thread.js";
 
 // The runtime login applies row-level security as a deployment does; the owner login seeds.
 const runtimeUrl = process.env.DATABASE_URL;
@@ -529,6 +530,20 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
       await setMode(alice, "shared");
     },
   );
+
+  it("finds a member's own chat with a private bot, as an app connection does", async () => {
+    await setMode(alice, "private");
+    try {
+      const deps = { prisma: db, events: createThreadEvents(db) };
+      const { thread } = await runAsTenant(actor(bob), () =>
+        requireBotThread(deps, actor(bob), botId),
+      );
+      expect(thread.id).toBe(await chatOf(bob));
+      expect(thread.id).not.toBe(sharedThreadId);
+    } finally {
+      await setMode(alice, "shared");
+    }
+  });
 
   it("lists a member's private files only to that member", async () => {
     await system.artifact.create({
