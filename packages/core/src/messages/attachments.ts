@@ -1,4 +1,9 @@
-import type { AttachmentMimeType, HistoryToolStep, MessageBlock } from "@rakazo/contracts";
+import type {
+  AttachmentMimeType,
+  HistoryToolStep,
+  MessageBlock,
+  ThreadMessage,
+} from "@rakazo/contracts";
 import {
   AGENT_IMPORT_ASK_ACTION_ID,
   ATTACHMENT_COUNT_CEILING,
@@ -6,10 +11,12 @@ import {
   attachmentSizeLabel,
   isAllowedAttachmentMimeType,
   isAttachmentImageMimeType,
+  isModelImageBlock,
 } from "@rakazo/contracts";
 import { askOptionLetter, isQuestionAskBlock } from "../asks/ask-kind.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { isApprovalAskBlock, isSecretAskBlock } from "../runs/action-approval.js";
+import { skippedImageMarker } from "./attachments.prompt.js";
 import { productTextLines } from "./product-text.js";
 
 export class AttachmentValidationError extends Error {
@@ -103,6 +110,13 @@ export function validateAttachmentMimeType(mimeType: string): void {
   if (!isAllowedAttachmentMimeType(mimeType)) {
     throw new AttachmentValidationError(`Unsupported attachment type: ${mimeType}`);
   }
+}
+
+export function skippableMessageImages(
+  message: Pick<ThreadMessage, "role" | "blocks">,
+  isSender: boolean,
+) {
+  return isSender && message.role === "user" ? message.blocks.filter(isModelImageBlock) : [];
 }
 
 export function attachmentKindForMimeType(mimeType: string): "image" | "file" {
@@ -268,7 +282,9 @@ function blockHistoryText(block: MessageBlock): string {
   if (block.kind === "chart") return `[chart: ${block.name}]`;
   if (block.kind === "products") return `[products: ${productTextLines(block).join("; ")}]`;
   if (block.kind === "app") return `[app: ${block.server} showed ${block.tool}]`;
-  if (block.kind === "image") return `[image: ${block.name}]`;
+  if (block.kind === "image") {
+    return block.skipModel ? skippedImageMarker(block.name) : `[image: ${block.name}]`;
+  }
   // The id lets a later turn, or another chat, update this page instead of making a new one.
   if (block.kind === "page") {
     return `[page: ${block.title} (pageId ${block.pageId}, version ${block.version})]`;

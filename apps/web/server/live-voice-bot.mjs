@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { deadlineSignal, withAbort } from "../../../packages/core/src/primitives/async.ts";
+import { deadlineSignal, withAbort } from "@rakazo/core/async";
 
 const READ_TIMEOUT_MS = 10_000;
 const WRITE_TIMEOUT_MS = 10_000;

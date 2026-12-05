@@ -104,6 +104,7 @@ export async function createRunContext(
     parts.turnContext;
   const { scripted } = parts.model;
   const {
+    computerAvailable,
     computerKind,
     computerMode,
     earlierFiles,
@@ -230,6 +231,7 @@ export async function createRunContext(
       copyEarlierFiles: earlierFiles.add,
       checkpoint: workspaceCheckpoint,
       hostEnvironment,
+      available: computerAvailable,
       graphical,
       graphicalToolsAllowed,
       pageBrowserAllowed,

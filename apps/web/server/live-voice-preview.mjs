@@ -4,14 +4,14 @@ import { createRequire } from "node:module";
 import { basename, extname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { doubaoLiveProvider } from "../../../packages/adapters/src/providers/voice/doubao-live/doubao-live.mjs";
-import { qwenLiveProvider } from "../../../packages/adapters/src/providers/voice/qwen-live/qwen-live.mjs";
-import { connectQwenRealtimeAsr } from "../../../packages/adapters/src/providers/voice/qwen-realtime-asr/qwen-realtime-asr.mjs";
-import { siliconflowLiveProvider } from "../../../packages/adapters/src/providers/voice/siliconflow-live/siliconflow-live.mjs";
 import {
+  connectQwenRealtimeAsr,
+  doubaoLiveProvider,
   publicLiveVoiceProvider,
+  qwenLiveProvider,
   readLiveVoiceConfig,
-} from "../../../packages/adapters/src/voice/live-voice-provider.mjs";
+  siliconflowLiveProvider,
+} from "@rakazo/adapters/live-voice-preview";
 import { createLiveVoiceTasks } from "./live-voice-tasks.mjs";
 
 const require = createRequire(import.meta.url);

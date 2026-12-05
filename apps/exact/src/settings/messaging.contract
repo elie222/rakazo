@@ -9,7 +9,8 @@ shape MessagingBot
 
 shape MessagingIdentity
   id: string
-  label: string
+  title: string
+  detail: string
   botId: string
   workspaceSpaceId: string
 
@@ -58,6 +59,25 @@ shape MessagingInstall
   url: string
   error: string
 
+// A settings row: its title above a muted detail, and its buttons beside them, or below once the title would get too narrow.
+component MessagingRow
+  props
+    title: string
+    detail: string
+    first: bool
+  slot
+  view
+    column
+      if not first
+        box height=1 background-color="border"
+      row min-height="row.default" padding="8px 16px" column-gap=16 row-gap=8 flex-wrap="wrap" align-items="center" box-sizing="border-box"
+        column flex-grow=1 flex-shrink=1 flex-basis=160 min-width=0 gap=2
+          text title overflow-wrap="anywhere"
+          if detail != ""
+            text detail color="muted-foreground" font="-exact-footnote" overflow-wrap="anywhere"
+        row flex-shrink=0 margin-left="auto" gap=8 align-items="center"
+          children
+
 fn linkBots(bots: MessagingBot[], spaceId: string): MessagingBot[] = bots.filter(bot => spaceId == "" or bot.spaceId == spaceId)
 
 component MessagingPane
@@ -65,6 +85,10 @@ component MessagingPane
     inset: number
     spaceId: string
     revision: number
+    // On a phone the pane draws its own bar, whose Back steps out of an open room before it leaves.
+    routed: bool
+    title: string
+    leave: action
   resource page = exactPage() as shape Page
   resource time = exactTime() as shape Time
   resource overview = messagingOverview(spaceId) with revision as shape MessagingOverview else empty()
@@ -171,6 +195,11 @@ component MessagingPane
     roomOpenedIn = spaceId
   action closeRoom
     room = ""
+  action step
+    if room != "" and roomOpenedIn == spaceId
+      closeRoom()
+    else
+      leave()
   action roomSaved
     roomsRevision = roomsRevision + 1
     closeRoom()
@@ -180,8 +209,14 @@ component MessagingPane
     close("remove-messaging")
     change(removeKind, removeId, false)
   view
+    if routed
+      header display="flex" align-items="center" padding="8px 16px"
+        button id="back" press=step aria-label="Back" testId="messaging-back"
+          image "symbol:back"
+        text title role="heading" aria-level=2 testId="settings-title"
     if room != "" and roomOpenedIn == spaceId
-      MessagingRoomView(inset=inset, spaceId=spaceId, id=room, revision=(revision + roomsRevision), back=closeRoom, saved=roomSaved)
+      MessagingRoomView(inset=inset, spaceId=spaceId, id=room, revision=(revision + roomsRevision), backInline=(not routed),
+        back=closeRoom, saved=roomSaved)
     else
       SettingsPage(inset=inset, testId="messaging-pane")
         if failed(overview)
@@ -195,9 +230,7 @@ component MessagingPane
           if overview.requests.length > 0
             SettingsSection(title="Requests")
               for request, i in overview.requests key=request.id
-                SettingsRow(label=request.title, first=(i == 0))
-                  if request.detail != ""
-                    text request.detail color="muted-foreground" font="-exact-footnote"
+                MessagingRow(title=request.title, detail=request.detail, first=(i == 0))
                   SettingsButton(label="Decline", kind="secondary", enabled=(not busy),
                     press=change(request.kind, request.id, false), testId=`messaging-decline-${request.id}`)
                   SettingsButton(label="Allow", kind="primary", enabled=(not busy),
@@ -207,7 +240,7 @@ component MessagingPane
           for app in overview.apps key=app.id
             SettingsSection(title=app.name)
               for installedApp, i in app.installations key=installedApp.id
-                SettingsRow(label=installedApp.label, first=(i == 0))
+                MessagingRow(title=installedApp.title, detail=installedApp.detail, first=(i == 0))
                   if app.workspaceDms and not overview.linkedBots.includes(installedApp.botId)
                     SettingsButton(label="Link DMs", kind="secondary", enabled=(not busy),
                       press=linkWorkspace(installedApp.id, app.name, app.address, installedApp.botId),
@@ -215,7 +248,7 @@ component MessagingPane
                   SettingsButton(label="Disconnect", kind="secondary", enabled=(not busy),
                     press=askRemove("disconnect", installedApp.id, "Disconnect workspace?"), testId=`messaging-disconnect-${installedApp.id}`)
               for identity, i in app.identities key=identity.id
-                SettingsRow(label=identity.label, first=(i == 0 and app.installations.length == 0))
+                MessagingRow(title=identity.title, detail=identity.detail, first=(i == 0 and app.installations.length == 0))
                   if app.linkable and linkBots(overview.bots, identity.workspaceSpaceId).length > 0
                     SettingsButton(label="Change bot", kind="secondary", enabled=(not busy),
                       press=beginLink(identity.id, app.name, app.address, identity.workspaceSpaceId), testId=`messaging-change-${identity.id}`)
@@ -248,16 +281,13 @@ component MessagingPane
           if overview.groups.length > 0
             SettingsSection(title="Groups")
               for group, i in overview.groups key=group.id
-                SettingsRow(label=group.title, first=(i == 0))
-                  text group.detail color="muted-foreground" font="-exact-footnote"
+                MessagingRow(title=group.title, detail=group.detail, first=(i == 0))
                   SettingsButton(label="Leave", kind="secondary", enabled=(not busy),
                     press=askRemove("leave", group.id, "Leave group?"), testId=`messaging-leave-${group.id}`)
           if overview.connections.length > 0
             SettingsSection(title="Bot connections")
               for connection, i in overview.connections key=connection.id
-                SettingsRow(label=connection.title, first=(i == 0))
-                  if connection.detail != ""
-                    text connection.detail color="muted-foreground" font="-exact-footnote"
+                MessagingRow(title=connection.title, detail=connection.detail, first=(i == 0))
                   SettingsButton(label="Disconnect", kind="secondary", enabled=(not busy),
                     press=askRemove("revoke", connection.id, "Disconnect bots?"), testId=`messaging-revoke-${connection.id}`)
           MessagingRooms(spaceId=spaceId, revision=(revision + roomsRevision), open=openRoom)

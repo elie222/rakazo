@@ -469,6 +469,21 @@ describe("model settings", () => {
     });
   });
 
+  it("allows setting a manual contextWindow on an OpenRouter preset", async () => {
+    const { call, stored } = settingsDeps("sk-synthetic-key", "served", "openrouter");
+    const response = await call({
+      credentialId: "connection-1",
+      modelId: "@preset/deepseek-v4-1-flash-fp8",
+      settings: { contextWindow: 128_000 },
+    });
+    expect(response.status).toBe(200);
+    expect(stored()).toEqual({
+      kind: "api_key",
+      key: "sk-synthetic-key",
+      models: { "@preset/deepseek-v4-1-flash-fp8": { contextWindow: 128_000 } },
+    });
+  });
+
   it("rejects output-only overrides that fill the model's default context", async () => {
     const known = listPiCatalog().find((entry) => entry.provider === "zai" && entry.contextWindow)!;
     for (const input of [

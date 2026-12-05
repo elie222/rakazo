@@ -47,6 +47,13 @@ export const MemoryPromptBudgetSchema = z.object({
 });
 export type MemoryPromptBudget = z.infer<typeof MemoryPromptBudgetSchema>;
 
+export function omittedMemoryKilobytes(budget: MemoryPromptBudget): number {
+  const bytes =
+    budget.omitted.reduce((sum, entry) => sum + entry.totalBytes, 0) +
+    budget.documents.reduce((sum, entry) => sum + entry.totalBytes - entry.includedBytes, 0);
+  return Math.ceil(bytes / 1024);
+}
+
 /** Every bot and Space keeps its MEMORY.md index; other memory documents can be deleted. */
 export const MEMORY_INDEX_PATH = "MEMORY.md";
 /** Where memory entries go once their end date passes; people read it, bots never see it. */

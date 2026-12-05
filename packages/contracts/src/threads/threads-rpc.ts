@@ -133,6 +133,9 @@ export const threadsRpc = {
         }),
       )
       .output(z.object({ ok: z.literal(true), runIds: z.array(Id).optional() })),
+    skipImage: oc
+      .input(threadTarget.safeExtend({ messageId: Id, artifactId: Id }))
+      .output(z.object({ ok: z.literal(true) })),
     stop: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
     /** Runs a failed reply again from the message that started it. */
     retry: oc.input(threadTarget.safeExtend({ runId: Id })).output(z.object({ runId: Id })),
@@ -178,9 +181,20 @@ export const threadsRpc = {
             .min(1)
             .max(200)
             .regex(/^[^:]+$/),
+          answerKey: z.uuid().optional(),
         }),
       )
-      .output(z.object({ opening: z.string(), reason: z.string() })),
+      .output(
+        z.object({ opening: z.string(), reason: z.string(), answerKey: z.uuid().optional() }),
+      ),
+    /** Acknowledge that the answering client received and saved its pickup. */
+    confirmCallAnswer: oc
+      .input(botId.safeExtend({ callId: z.uuid(), answerKey: z.uuid() }))
+      .output(z.object({ ok: z.literal(true) })),
+    /** Release an unanswered pickup whose response could not reach its client. */
+    releaseCallAnswer: oc
+      .input(botId.safeExtend({ callId: z.uuid(), answerKey: z.uuid() }))
+      .output(z.object({ ok: z.literal(true) })),
     /** The user turned the bot's call down, asked for it later, or it rang out. */
     declineCall: oc
       .input(

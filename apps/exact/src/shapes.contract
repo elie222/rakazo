@@ -13,11 +13,13 @@ shape Page
   presented: bool
   hasFocus: bool
   visibilityState: string
+  canOpenFiles: bool
 
 // `prefersColorScheme` is "light" or "dark", the system's appearance.
 shape Viewport
   width: number
   height: number
+  pointer: string
   prefersColorScheme: string
 
 shape Session
@@ -29,6 +31,10 @@ shape Session
   modelPicker: bool
   sounds: bool
   billingEnabled: bool
+  labsAvailable: bool
+  walletProvider: string
+  walletProviderId: string
+  phoneCallsEnabled: bool
 
 // A choice a control offers: what it saves and what it reads as.
 shape LabeledChoice
@@ -71,6 +77,8 @@ shape Chat
   at: number
   faces: Face[]
   more: string
+  memberIds: string[]
+  canAddMember: bool
   pinned: bool
   sectionId: string
   wake: number

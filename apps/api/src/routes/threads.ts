@@ -40,6 +40,7 @@ import {
   routineTestRunNonce,
   routineTestTarget,
 } from "../routines/routines.js";
+import { skipThreadImage } from "../threads/thread-images.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
   createThreadRunClassifier,
@@ -153,7 +154,10 @@ export function threadsRoutes(ctx: RouterContext) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
           includeArchived: true,
         });
-        return threadSnapshot(deps, target, context.actor.userId);
+        return {
+          ...(await threadSnapshot(deps, target, context.actor.userId)),
+          spaceId: context.actor.spaceId,
+        };
       }),
       pins: authed.threads.pins.handler(async ({ context, input }) => {
         const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input, {
@@ -322,6 +326,12 @@ export function threadsRoutes(ctx: RouterContext) {
         }
         return { ok: true as const, runIds: result.runIds };
       }),
+      skipImage: authed.threads.skipImage.handler(async ({ context, input }) => {
+        const { actor } = context;
+        const target = await resolveThreadTarget(deps.prisma, actor, input);
+        await skipThreadImage(deps, actor, target, input);
+        return { ok: true as const };
+      }),
       stop: authed.threads.stop.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         await stopThreadRuns(deps, context.actor, target);
@@ -488,13 +498,49 @@ export function threadsRoutes(ctx: RouterContext) {
         const answered = await settleCallRequest(deps, {
           threadId: target.threadId,
           callId: input.callId,
+          userId: context.actor.userId,
           from: ["ringing"],
           status: "answered",
+          answerKey: input.answerKey,
         });
         if (answered?.status !== "answered")
           throw new ORPCError("CONFLICT", { message: "This call is no longer ringing." });
-        return { opening: answered.opening, reason: answered.reason };
+        return {
+          opening: answered.opening,
+          reason: answered.reason,
+          answerKey: answered.answerKey,
+        };
       }),
+      confirmCallAnswer: callsEnabled.threads.confirmCallAnswer.handler(
+        async ({ context, input }) => {
+          const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+          if (target.kind !== "bot") throw new IsolationError();
+          const confirmed = await settleCallRequest(deps, {
+            threadId: target.threadId,
+            callId: input.callId,
+            userId: context.actor.userId,
+            from: ["answered"],
+            confirmAnswerKey: input.answerKey,
+          });
+          if (!confirmed) throw new ORPCError("CONFLICT", { message: "This call has ended." });
+          return { ok: true as const };
+        },
+      ),
+      releaseCallAnswer: callsEnabled.threads.releaseCallAnswer.handler(
+        async ({ context, input }) => {
+          const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+          if (target.kind !== "bot") throw new IsolationError();
+          await settleCallRequest(deps, {
+            threadId: target.threadId,
+            callId: input.callId,
+            userId: context.actor.userId,
+            from: ["answered"],
+            status: "missed",
+            releaseAnswerKey: input.answerKey,
+          });
+          return { ok: true as const };
+        },
+      ),
       declineCall: callsEnabled.threads.declineCall.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         if (target.kind !== "bot") throw new IsolationError();

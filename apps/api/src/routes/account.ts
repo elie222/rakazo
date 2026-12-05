@@ -183,7 +183,11 @@ export function accountRoutes(ctx: RouterContext) {
         requireBilling(deps).purchaseCredits(context.actor, input),
       ),
       setMonthlyCredits: authed.billing.setMonthlyCredits.handler(async ({ context, input }) =>
-        requireBilling(deps).setMonthlyCredits(context.actor, input.amountCents),
+        requireBilling(deps).setMonthlyCredits(
+          context.actor,
+          input.amountCents,
+          input.expectedAmountCents,
+        ),
       ),
       status: authed.billing.status.handler(async ({ context, input }) => {
         const billing = requireBilling(deps);
@@ -210,19 +214,19 @@ export function accountRoutes(ctx: RouterContext) {
         await billing.endTrial(context.actor);
         return billing.status(context.actor);
       }),
-      switchToYearly: authed.billing.switchToYearly.handler(async ({ context }) => {
+      switchToYearly: authed.billing.switchToYearly.handler(async ({ context, input }) => {
         const billing = requireBilling(deps);
-        await billing.switchToYearly(context.actor);
+        await billing.switchToYearly(context.actor, input?.quote);
         return billing.status(context.actor);
       }),
       changeTier: authed.billing.changeTier.handler(async ({ context, input }) => {
         const billing = requireBilling(deps);
-        await billing.changeTier(context.actor, input.tier);
+        await billing.changeTier(context.actor, input.tier, input.quote);
         return billing.status(context.actor);
       }),
       renewTrial: authed.billing.renewTrial.handler(async ({ context, input }) => {
         const billing = requireBilling(deps);
-        await billing.renewTrial(context.actor, input.tier, input.interval);
+        await billing.renewTrial(context.actor, input.tier, input.interval, input.quote);
         return billing.status(context.actor);
       }),
       claimReferral: authed.billing.claimReferral.handler(async ({ context, input }) => {
@@ -282,7 +286,7 @@ export function accountRoutes(ctx: RouterContext) {
             data,
           });
         }
-        if (input.chatPreferences !== undefined) await preferencesChanged(userId);
+        await preferencesChanged(userId);
         if (botAvatarSet !== undefined) {
           // Every bot of this user not pinned to another set follows the new default, in every
           // space they own bots in, announced like any edit so other devices redraw it.
@@ -327,10 +331,11 @@ export function accountRoutes(ctx: RouterContext) {
       adoptTimezone: authed.preferences.adoptTimezone.handler(
         async ({ context, input }): Promise<Me> => {
           // Conditional in one statement: a concurrent explicit save always wins.
-          await deps.prisma.user.updateMany({
+          const updated = await deps.prisma.user.updateMany({
             where: { id: context.actor.userId, timezone: null },
             data: { timezone: input.timezone },
           });
+          if (updated.count > 0) await preferencesChanged(context.actor.userId);
           return meDto(deps, context.actor);
         },
       ),
@@ -509,7 +514,8 @@ export function accountRoutes(ctx: RouterContext) {
             for await (const spaceChange of followSpaceChanges(scope, signal)) {
               if (
                 special
-                  ? spaceChange === special
+                  ? spaceChange === special ||
+                    (special === "preferences" && spaceChange === "memory")
                   : spaceChange !== "meetingCalendar" &&
                     spaceChange !== "nativeCalendar" &&
                     spaceChange !== "deviceWork" &&

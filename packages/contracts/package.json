@@ -10,11 +10,17 @@
       "development": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./chart-limits": "./src/threads/chart-limits.ts",
     "./local-settings": "./src/clients/local-settings.js",
     "./agent-import": {
       "types": "./src/integrations/agent-import.ts",
       "development": "./src/integrations/agent-import.ts",
       "default": "./src/integrations/agent-import.ts"
+    },
+    "./bot-access": {
+      "types": "./src/bot-access/bot-access.ts",
+      "development": "./src/bot-access/bot-access.ts",
+      "default": "./src/bot-access/bot-access.ts"
     },
     "./mcp-paths": {
       "types": "./src/bot-access/mcp-paths.ts",
@@ -25,6 +31,11 @@
       "types": "./src/clients/client-build.ts",
       "development": "./src/clients/client-build.ts",
       "default": "./src/clients/client-build.ts"
+    },
+    "./bot": {
+      "types": "./src/bots/bot.ts",
+      "development": "./src/bots/bot.ts",
+      "default": "./src/bots/bot.ts"
     },
     "./bot-email": {
       "types": "./src/bots/bot-email.ts",
@@ -56,6 +67,7 @@
       "development": "./src/models/openai-compatible-ui.ts",
       "default": "./src/models/openai-compatible-ui.ts"
     },
+    "./model-headers": "./src/models/model-headers.ts",
     "./model-connections": {
       "types": "./src/models/model-connections.ts",
       "development": "./src/models/model-connections.ts",
@@ -100,6 +112,11 @@
       "types": "./src/bots/bot-secrets.ts",
       "development": "./src/bots/bot-secrets.ts",
       "default": "./src/bots/bot-secrets.ts"
+    },
+    "./organization-vault-problems": {
+      "types": "./src/integrations/organization-vault-problems.ts",
+      "development": "./src/integrations/organization-vault-problems.ts",
+      "default": "./src/integrations/organization-vault-problems.ts"
     },
     "./vault-items": {
       "types": "./src/integrations/vault-items.ts",

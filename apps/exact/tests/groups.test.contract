@@ -160,3 +160,23 @@ test "An available group member opens its own chat"
   back
   clock settle
   expect tree has "group-settings"
+
+test "Chat Details opens and closes the active group’s settings" on web, macos
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "bots": [], "groups": [{"id": "g1", "spaceId": "s1", "name": "Launch team", "pinned": false, "sectionId": null, "archivedAt": null, "threadId": "t9", "preview": "", "unread": false, "updatedAt": "2026-01-01T09:00:00.000Z", "createdAt": "2026-01-01T09:00:00.000Z", "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}]}]}]}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t9", "groupId": "g1", "groupName": "Launch team", "cursor": 1, "olderCursor": null, "run": null, "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}], "messages": [{"id": "m1", "threadId": "t9", "seq": 1, "role": "bot", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Ready."}]}]}}
+  answer fetch "https://rakazo.test/rpc/groups/list" with 200 {"json": [{"id": "g1", "spaceId": "s1", "name": "Launch team", "pinned": false, "sectionId": null, "archivedAt": null, "threadId": "t9", "preview": "", "unread": false, "updatedAt": "2026-01-01T09:00:00.000Z", "createdAt": "2026-01-01T09:00:00.000Z", "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}]}]}
+  answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": [{"id": "b1", "name": "Research", "color": "#3EC5A8", "archivedAt": null}, {"id": "b2", "name": "Standup", "color": "#F5A03C", "archivedAt": null}, {"id": "b3", "name": "Digest", "color": "#7A6CF0", "archivedAt": null}, {"id": "b4", "name": "Old", "color": "#7A6CF0", "archivedAt": "2026-01-01T09:00:00.000Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-g1"
+  clock data
+  type "home" key "Meta+Shift+,"
+  clock data
+  clock settle
+  expect text "group-name" == "Launch team"
+  type "group-name" key "Meta+Shift+,"
+  clock settle
+  expect tree missing "group-settings"

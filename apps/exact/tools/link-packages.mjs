@@ -8,11 +8,13 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PACKAGES = [
+  "clipboard",
   "in-app-browser",
   "media-capture",
   "notifications",
   "recording",
   "speech-recognition",
+  "speech-synthesis",
   "window-management",
 ];
 

@@ -2,6 +2,7 @@ import type { UsageBreakdownInput, UsageDateRange } from "@rakazo/contracts";
 import {
   usageBotLabel,
   usageFormatters,
+  usageHistoryBars,
   usageModelCatalog,
   usageModelKey,
   usageModelLabels,
@@ -17,7 +18,36 @@ function readCatalog<T>(label: string, request: Promise<T>): Promise<T | undefin
   });
 }
 
-export const usageSources: Pick<Sources, "usageNames" | "usageReport"> = {
+const allowanceLabels = { session: "Session", week: "Weekly", month: "Monthly" };
+
+export const usageSources: Pick<Sources, "usageNames" | "usageReport" | "usageAllowances"> = {
+  usageAllowances: async (_, store) => {
+    const plans = await rpc(store, "usage/limits", undefined, { space: null });
+    const resetTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
+    return plans.map((plan) => {
+      const count = { session: 0, week: 0, month: 0 };
+      const shown = { ...count };
+      for (const window of plan.windows) count[window.period] += 1;
+      return {
+        key: plan.credentialId,
+        title: plan.name,
+        label: plan.name === plan.label ? "" : plan.label,
+        windows: plan.windows.map((window) => {
+          const { period } = window;
+          const position = ++shown[period];
+          const label = allowanceLabels[period];
+          const repeated = count[period] > 1;
+          const at = window.resetsAt === null ? NaN : Date.parse(window.resetsAt);
+          return {
+            key: repeated ? `${period}-${position}` : period,
+            label: repeated ? `${label} ${position}` : label,
+            percent: Math.round(window.usedPercent),
+            resets: Number.isFinite(at) ? resetTime.format(at) : "",
+          };
+        }),
+      };
+    });
+  },
   usageNames: async ([request, options, models], store) => {
     if (!request) return { request, options: [], models: [] };
     const [chat, media] = await Promise.all([
@@ -75,7 +105,7 @@ export const usageSources: Pick<Sources, "usageNames" | "usageReport"> = {
           key: usageModelKey(row),
           provider: row.provider,
           model: row.model,
-          count: `${count(row.modelCalls)} calls · ${count(row.inputTokens)} input · ${count(row.cachedTokens)} cached · ${count(row.outputTokens)} output`,
+          count: `${count(row.modelCalls)} calls, ${count(row.inputTokens)} input, ${count(row.cachedTokens)} cached, ${count(row.outputTokens)} output`,
           cost: cost(row.costUsd),
         })),
         routines: report.routines.some((row) => row.id)
@@ -83,16 +113,20 @@ export const usageSources: Pick<Sources, "usageNames" | "usageReport"> = {
               key: row.id ?? "other",
               label: row.id ? row.name || "Deleted routine" : "Chats and other work",
               detail: row.botName ?? "",
-              count: `${count(row.runs)} runs · ${count(row.totalTokens)} tokens`,
+              count: `${count(row.runs)} runs, ${count(row.totalTokens)} tokens`,
               cost: cost(row.costUsd),
             }))
           : [],
-        history: report.overTime.map((point) => ({
-          key: point.date,
-          label: date(point.date),
-          detail: "",
-          count: `${count(point.totalTokens)} tokens`,
-          cost: cost(point.costUsd),
+        history: usageHistoryBars(report.overTime).map((point) => ({
+          line: {
+            key: point.date,
+            label: date(point.date),
+            detail: "",
+            count: `${count(point.totalTokens)} tokens`,
+            cost: cost(point.costUsd),
+          },
+          height: point.barHeight,
+          unknown: point.unknownTokens,
         })),
       };
     } catch (error) {

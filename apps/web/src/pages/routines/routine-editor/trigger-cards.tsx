@@ -1,7 +1,14 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Routine, RoutineEmailSenders } from "@rakazo/contracts";
+import type {
+  Routine,
+  RoutineEmailSenders,
+  RoutineEventTrigger,
+  RoutineEventWhere,
+} from "@rakazo/contracts";
 import { ROUTINE_WATCH_MIN_MINUTES } from "@rakazo/contracts";
+import { mcpEventLabel } from "@rakazo/core/routine-presets";
+import { routineEventFieldText } from "@rakazo/i18n/routine-event";
 import {
   Button,
   cn,
@@ -9,6 +16,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  Field,
+  FieldLabel,
   Input,
   OptionSelect,
   Switch,
@@ -35,12 +44,7 @@ import { InfoTooltip } from "../../../components/InfoTooltip";
 import { authClient } from "../../../lib/auth/auth";
 import { useCopyText } from "../../../lib/copy-text";
 import type { RoutineWatchDraft } from "../../../lib/routines/routine-draft";
-import {
-  McpEventFields,
-  mcpEventLabel,
-  mcpFilterSummary,
-  useMcpEventCatalog,
-} from "./mcp-event-fields";
+import { McpEventFields, mcpFilterSummary, useMcpEventCatalog } from "./mcp-event-fields";
 
 export function WatchTriggerCard({
   botId,
@@ -49,6 +53,7 @@ export function WatchTriggerCard({
   state,
   onChange,
   onRemove,
+  children,
 }: {
   botId: string;
   watch: RoutineWatchDraft;
@@ -56,6 +61,8 @@ export function WatchTriggerCard({
   state: Routine["watchState"];
   onChange: (watch: RoutineWatchDraft) => void;
   onRemove: () => void;
+  /** What narrows which changes start it. */
+  children?: ReactNode;
 }) {
   const { i18n, t } = useLingui();
   const id = useId();
@@ -73,7 +80,9 @@ export function WatchTriggerCard({
       ? t`Check failed: ${state.detail ?? ""}`
       : state.outcome === "changed"
         ? t`Last check ${checkedAt}: changed`
-        : t`Last check ${checkedAt}: no changes`;
+        : state.outcome === "unchanged" && state.detail
+          ? t`Last check ${checkedAt}: ${state.detail}`
+          : t`Last check ${checkedAt}: no changes`;
   return (
     <div className="rounded-xl border border-border p-3" data-testid="routine-watch-card">
       <div className="flex items-center gap-2.5 px-0.5">
@@ -266,6 +275,7 @@ export function WatchTriggerCard({
           {status}
         </p>
       ) : null}
+      {children}
     </div>
   );
 }
@@ -273,9 +283,12 @@ export function WatchTriggerCard({
 export function MessageTriggerCard({
   provider,
   onRemove,
+  children,
 }: {
   provider: string;
   onRemove: () => void;
+  /** What narrows its events. */
+  children?: ReactNode;
 }) {
   const { t } = useLingui();
   const label =
@@ -302,6 +315,7 @@ export function MessageTriggerCard({
       <p className="mt-2.5 text-body text-muted-foreground/70">
         <Trans>Runs when this bot receives a verified message from this provider.</Trans>
       </p>
+      {children}
     </div>
   );
 }
@@ -313,6 +327,7 @@ export function EmailTriggerCard({
   senders,
   onChange,
   onRemove,
+  children,
 }: {
   bot: { id: string; name: string };
   /** Null while loading, or when this server no longer receives email. */
@@ -321,6 +336,8 @@ export function EmailTriggerCard({
   senders: RoutineEmailSenders;
   onChange: (senders: RoutineEmailSenders) => void;
   onRemove: () => void;
+  /** What narrows its events. */
+  children?: ReactNode;
 }) {
   const { t } = useLingui();
   const ownerEmail = authClient.useSession().data?.user.email ?? "";
@@ -359,6 +376,7 @@ export function EmailTriggerCard({
           ) : null}
         </div>
       ) : null}
+      {children}
     </div>
   );
 }
@@ -373,6 +391,7 @@ export function InboundTriggerCard({
   onRotate,
   onReveal,
   onHide,
+  children,
 }: {
   kind: "webhook" | "github";
   saved: boolean;
@@ -383,6 +402,8 @@ export function InboundTriggerCard({
   onRotate: () => void;
   onReveal: () => void;
   onHide: () => void;
+  /** What narrows its events. */
+  children?: ReactNode;
 }) {
   const { t } = useLingui();
   return (
@@ -442,6 +463,7 @@ export function InboundTriggerCard({
           <Trans>Available after saving</Trans>
         </p>
       )}
+      {children}
     </div>
   );
 }
@@ -520,5 +542,70 @@ function CopyRow({
         </Button>
       ) : null}
     </div>
+  );
+}
+
+/** The words one trigger's events must contain, any one of them, to start the routine. */
+export function EventContainsField({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useLingui();
+  return (
+    <Field className="mt-2.5">
+      <FieldLabel htmlFor={id} className="font-normal">
+        <Trans>Only when it contains</Trans>
+      </FieldLabel>
+      <Input
+        id={id}
+        value={value}
+        placeholder={t`invoice, past due`}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </Field>
+  );
+}
+
+/** A trigger's field conditions in words, each removable. They are set by asking the bot. */
+export function EventWhereList({
+  trigger,
+  where,
+  onRemove,
+}: {
+  trigger: RoutineEventTrigger;
+  where: RoutineEventWhere;
+  onRemove: (field: string) => void;
+}) {
+  const { t, i18n } = useLingui();
+  const fields = Object.entries(where);
+  if (fields.length === 0) return null;
+  return (
+    <ul className="mt-2 space-y-1">
+      {fields.map(([field, values]) => {
+        const condition = routineEventFieldText(trigger, field, values, i18n.locale);
+        return (
+          <li
+            key={field}
+            className="flex items-center gap-2 px-0.5 text-body text-muted-foreground"
+          >
+            <span className="min-w-0 flex-1 break-words">{condition}</span>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={t`Remove the condition ${condition}`}
+              onClick={() => onRemove(field)}
+              className="text-muted-foreground"
+            >
+              <X />
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

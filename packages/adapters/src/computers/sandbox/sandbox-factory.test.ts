@@ -18,11 +18,13 @@ describe("createSandboxProvider", () => {
   });
 
   it("returns none when requested or when the kind is empty", async () => {
-    expect((await createSandboxProvider("none", {})).describe().id).toBe("none");
+    const none = await createSandboxProvider("none", {});
+    expect(none.describe().id).toBe("none");
+    await expect(none.provisionKind?.("b")).resolves.toBe("none");
     expect((await createSandboxProvider("", {})).describe().id).toBe("none");
-    await expect(
-      (await createSandboxProvider("none", {})).provision({ botId: "b", homePath: "/tmp" }, ctx),
-    ).rejects.toThrow(NO_SANDBOX_MESSAGE);
+    await expect(none.provision({ botId: "b", homePath: "/tmp" }, ctx)).rejects.toThrow(
+      NO_SANDBOX_MESSAGE,
+    );
   });
 
   it("boots without a remote key and keeps computers unavailable", async () => {

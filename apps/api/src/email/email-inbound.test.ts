@@ -104,7 +104,9 @@ function setup(
     },
     routine: {
       findMany: vi.fn(async ({ where }: { where: { emailSenders: { in: string[] } } }) =>
-        routines.filter((routine) => where.emailSenders.in.includes(String(routine.emailSenders))),
+        routines
+          .filter((routine) => where.emailSenders.in.includes(String(routine.emailSenders)))
+          .map((routine) => ({ eventFilters: {}, ...routine })),
       ),
     },
     user: {
@@ -593,6 +595,81 @@ describe("inbound email route", () => {
     expect(prompt).toContain("person49@example.test");
     expect(prompt).not.toContain("person50@example.test");
     expect(prompt).toContain("[350 more]");
+  });
+
+  it("starts a routine on mail that has one of its words", async () => {
+    const { post, sendUserMessage } = setup({
+      routines: [
+        { ...OWNER_ROUTINE, eventFilters: { email: { contains: ["receipt", "INVOICE"] } } },
+      ],
+    });
+    await post();
+    const started = sendUserMessage.mock.calls[0]?.[0] as unknown as { prompt: string };
+    expect(started.prompt.startsWith('Run routine "Triage"')).toBe(true);
+  });
+
+  it("starts a routine only on mail whose fields match, such as a first message, not a reply", async () => {
+    const routine = {
+      ...OWNER_ROUTINE,
+      eventFilters: { email: { where: { subject: ["invoice"], reply: ["no"] } } },
+    };
+    const reply = setup({
+      routines: [routine],
+      message: email({ references: ["<m-0@example.test>"] }),
+    });
+    await reply.post();
+    expect(reply.sendUserMessage).not.toHaveBeenCalled();
+    const first = setup({ routines: [routine] });
+    await first.post();
+    expect(first.sendUserMessage.mock.calls[0]?.[0]).toMatchObject({
+      prompt: expect.stringContaining('Run routine "Triage"'),
+    });
+  });
+
+  it("matches a routine's sender by the whole address or the whole domain", async () => {
+    const from = (sender: string) =>
+      setup({
+        routines: [{ ...OWNER_ROUTINE, eventFilters: { email: { where: { from: [sender] } } } }],
+      });
+    const part = from("example");
+    await part.post();
+    expect(part.sendUserMessage).not.toHaveBeenCalled();
+    for (const sender of ["example.test", "Owner@Example.test"]) {
+      const whole = from(sender);
+      await whole.post();
+      expect(whole.sendUserMessage).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("only saves the owner's mail when their routine waits for words it lacks", async () => {
+    // A mailbox rule may forward everything from the owner's address, so mail without the words
+    // must not start the bot as the owner's own message either.
+    const receipts = { ...OWNER_ROUTINE, eventFilters: { email: { contains: ["receipt"] } } };
+    const signed = setup({ routines: [receipts], message: email({ subject: "Lunch on Friday?" }) });
+    expect(await (await signed.post()).json()).toMatchObject({ ok: true, saved: true });
+    expect(signed.saveEmail).toHaveBeenCalledTimes(1);
+    expect(signed.sendUserMessage).not.toHaveBeenCalled();
+
+    // Its signature kept nothing from starting, so the owner gets no note about one.
+    const unsigned = setup({
+      routines: [receipts],
+      message: email({ subject: "Lunch", authenticated: false, senderAuthenticated: true }),
+    });
+    await unsigned.post();
+    expect(unsigned.sendUserMessage).not.toHaveBeenCalled();
+    expect(unsigned.claimNotice).not.toHaveBeenCalled();
+  });
+
+  it("says mail lacked a routine's words, not that its sender may not start one", async () => {
+    const { post } = setup({
+      routines: [{ ...DOMAIN_ROUTINE, eventFilters: { email: { contains: ["receipt"] } } }],
+      message: email({ from: { address: "colleague@example.test", name: "" } }),
+    });
+    expect(await (await post()).json()).toEqual({
+      ok: true,
+      saved: true,
+      skipped: "no routine words",
+    });
   });
 
   it("starts a matching routine however many routines the sender cannot start", async () => {
