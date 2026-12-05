@@ -276,6 +276,28 @@ export function modelSettingsThinkingLevels(
 }
 
 /**
+ * The level an unset per-bot or per-routine choice actually runs at, for the picker's "Default"
+ * label: off when the model's own settings turn thinking off (the run follows the connection),
+ * else the model's usual default clamped to the picker's levels, so the label is always a
+ * selectable option.
+ */
+export function pickerDefaultThinkingLevel(
+  credential:
+    | (SettingsCredential & Pick<ModelCredential, "apiProtocol" | "modelId" | "thinkingLevel">)
+    | undefined,
+  entry: Pick<ModelCatalogEntry, "thinkingLevels" | "defaultCapabilities"> | undefined,
+  modelId: string | null | undefined,
+): ThinkingLevel {
+  const on = modelThinkingLevels(credential, entry, modelId);
+  if (on.length > 0 && on.every((level) => level === "off")) return "off";
+  return modelDefaultThinkingLevel(
+    credential,
+    modelId,
+    modelPickerThinkingLevels(credential, entry, modelId),
+  );
+}
+
+/**
  * The level a model runs at when no chat, bot or role picks one, before the runtime's default:
  * its own, else the one its connection keeps for the connection's own model. Unknown stored
  * levels are ignored.

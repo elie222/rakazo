@@ -15,6 +15,15 @@ it("runs at the level the model's settings chose when the run chose none", () =>
   expect(resolvedModelRunFields(resolved, null).thinkingLevel).toBeNull();
 });
 
+it("an explicit level re-enables reasoning the connection turned off; Off and none follow it", () => {
+  const off = { ...resolved, reasoning: false, thinkingLevel: "high" as const };
+  expect(resolvedModelRunFields(off, "low").reasoning).toBe(true);
+  expect(resolvedModelRunFields(off, "low").thinkingLevel).toBe("low");
+  expect(resolvedModelRunFields(off, "off").reasoning).toBe(false);
+  expect(resolvedModelRunFields(off, null).reasoning).toBe(false);
+  expect(resolvedModelRunFields(off).reasoning).toBe(false);
+});
+
 it("runs a model at its own level, else at the one its connection keeps for that model", async () => {
   const credential = {
     id: "connection-fixture",

@@ -2,8 +2,8 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { ModelCatalogEntry, ModelCredential } from "@rakazo/contracts";
 import {
   credentialForModel,
-  modelDefaultThinkingLevel,
   modelPickerThinkingLevels,
+  pickerDefaultThinkingLevel,
 } from "@rakazo/core";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import {
@@ -62,10 +62,10 @@ export function RoutineModelSettings({
     selectedEntry,
     selectedModel?.modelId,
   );
-  const defaultThinkingLevel = modelDefaultThinkingLevel(
+  const defaultThinkingLevel = pickerDefaultThinkingLevel(
     selectedCredential,
+    selectedEntry,
     selectedModel?.modelId,
-    thinkingOptions,
   );
 
   return (

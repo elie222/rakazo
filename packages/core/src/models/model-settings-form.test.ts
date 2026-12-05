@@ -15,6 +15,7 @@ import {
   modelSettingsRequest,
   modelSettingsThinkingLevels,
   modelThinkingLevels,
+  pickerDefaultThinkingLevel,
   savedThinkingLevel,
 } from "./model-settings-form.js";
 
@@ -457,5 +458,27 @@ describe("modelPickerThinkingLevels", () => {
 
   it("offers nothing for a model that cannot think", () => {
     expect(modelPickerThinkingLevels(credential(), undefined, "live-model")).toEqual([]);
+  });
+});
+
+describe("pickerDefaultThinkingLevel", () => {
+  const entry = {
+    defaultCapabilities: {
+      images: false,
+      reasoning: true,
+      thinkingLevels: ["low", "high"] as ("low" | "high")[],
+    },
+  };
+
+  it("is Off when the model's own settings turn thinking off, as the unset run executes", () => {
+    const off = credential({ modelSettings: { "live-model": { reasoning: false } } });
+    expect(pickerDefaultThinkingLevel(off, entry, "live-model")).toBe("off");
+  });
+
+  it("clamps the default into the picker's levels, never outside them", () => {
+    // The staged default (medium) is not among the catalog's low/high, so the label shows high.
+    expect(pickerDefaultThinkingLevel(credential(), entry, "live-model")).toBe("high");
+    const low = credential({ modelSettings: { "live-model": { thinkingLevel: "low" } } });
+    expect(pickerDefaultThinkingLevel(low, entry, "live-model")).toBe("low");
   });
 });

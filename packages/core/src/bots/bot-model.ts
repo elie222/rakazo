@@ -9,9 +9,8 @@ import {
   resolveSelectableModelId,
 } from "../models/model-providers.js";
 import {
-  modelDefaultThinkingLevel,
   modelPickerThinkingLevels,
-  modelThinkingLevels,
+  pickerDefaultThinkingLevel,
 } from "../models/model-settings-form.js";
 
 type SpaceDefault = { defaultProvider: string | null; defaultModel: string | null };
@@ -93,10 +92,8 @@ export function botModelState({
         )
       : undefined;
   const credential = credentialForModel(credentials, provider, modelId);
-  const onLevels = modelThinkingLevels(credential, entry, modelId).filter(
-    (level) => level !== "off",
-  );
-  const defaultThinkingLevel = modelDefaultThinkingLevel(credential, modelId, onLevels);
+  // The default label matches what an unset run executes at, even when settings turn thinking off.
+  const defaultThinkingLevel = pickerDefaultThinkingLevel(credential, entry, modelId);
   // Off is always listed with the levels, even when the model's own settings turn thinking off.
   const thinkingLevels: ThinkingLevel[] = modelPickerThinkingLevels(credential, entry, modelId);
 
