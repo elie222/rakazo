@@ -39,7 +39,11 @@ const context: AdapterContext = {
   signal: new AbortController().signal,
 };
 const secretCount = vi.fn();
-const prisma = { secret: { count: secretCount } } as unknown as PrismaClient;
+const consentFound = vi.fn();
+const prisma = {
+  secret: { count: secretCount },
+  aiDataConsent: { findFirst: consentFound },
+} as unknown as PrismaClient;
 const deps = { prisma, secretStore: {} } as unknown as DefaultVoiceDeps;
 
 function connected(voiceId: string, speechModel = "", linked = false) {
@@ -58,6 +62,7 @@ beforeEach(() => {
   db.findDefaultVoiceCredential.mockReset();
   connection.loadDefaultVoice.mockReset();
   secretCount.mockReset().mockResolvedValue(1);
+  consentFound.mockReset().mockResolvedValue({ recipientKey: "allowed" });
 });
 
 describe("voice messages", () => {
@@ -172,6 +177,18 @@ describe("voice messages", () => {
     expect(
       await speakVoiceMessage(deps, scope, { text: "Hello", botVoiceId: null }, context),
     ).toEqual({ missing: "voice" });
+    expect(synthesize).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing to a voice provider the person has not allowed, as the app's speech", async () => {
+    const synthesize = connected("account-voice");
+    consentFound.mockResolvedValue(null);
+    expect(
+      await speakVoiceMessage(deps, scope, { text: "Hello", botVoiceId: null }, context),
+    ).toEqual({ missing: "consent" });
+    expect(consentFound).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining(scope) }),
+    );
     expect(synthesize).not.toHaveBeenCalled();
   });
 

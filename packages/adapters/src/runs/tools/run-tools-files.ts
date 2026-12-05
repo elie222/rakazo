@@ -6,7 +6,12 @@ import {
   VoiceAccountError,
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_BYTES, ProductItemSchema, ProductsInputSchema } from "@rakazo/contracts";
+import {
+  AI_CONSENT_REQUIRED,
+  ATTACHMENT_MAX_BYTES,
+  ProductItemSchema,
+  ProductsInputSchema,
+} from "@rakazo/contracts";
 import {
   cloudAgentHttpsUrl,
   containsSecret,
@@ -412,9 +417,11 @@ export const fileTools: ToolHandlers = {
     if ("missing" in spoken)
       return call.finish({
         error:
-          spoken.missing === "voice"
-            ? "No voice is chosen. Settings → Voice sets one."
-            : "No voice provider is connected. Settings → Voice connects one.",
+          spoken.missing === "consent"
+            ? AI_CONSENT_REQUIRED
+            : spoken.missing === "voice"
+              ? "No voice is chosen. Settings → Voice sets one."
+              : "No voice provider is connected. Settings → Voice connects one.",
       });
     const { clip } = spoken;
     const limit = deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES;

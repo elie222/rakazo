@@ -7,12 +7,17 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { findDefaultVoiceCredential } from "@rakazo/db";
+import { hasCredentialVoiceConsent } from "./voice-consent.js";
 import { isVoiceProviderId } from "./voice-factory.js";
 import { VoiceProviderRefusedError } from "./voice-http.js";
 import type { DefaultVoiceDeps } from "./voice-model-connection.js";
 import { loadDefaultVoice, withVoiceConnection } from "./voice-model-connection.js";
 
 type VoiceScope = { userId: string; spaceId: string };
+
+type SpokenVoiceMessage =
+  | { clip: SpeechClip; provider: string }
+  | { missing: "connection" | "voice" | "consent" };
 
 /**
  * Speaking spends the person's own voice provider without an approval card, so only their own
@@ -64,7 +69,8 @@ export async function hasVoiceForMessages(
 
 /**
  * Speaks `text` with the person's default voice connection here, in the bot's voice when it has
- * one. Otherwise says what is missing: the connection (or its key), or a chosen voice.
+ * one. Otherwise says what is missing: the connection (or its key), a chosen voice, or their OK
+ * to send text to that connection, which speaking in the app asks for too.
  *
  * A bot's voice is saved without the provider it came from, so after the person switches provider
  * it can name a voice the new one lacks. When the provider refuses the request outright, the
@@ -76,11 +82,21 @@ export async function speakVoiceMessage(
   scope: VoiceScope,
   input: { text: string; botVoiceId: string | null | undefined },
   context: AdapterContext,
-): Promise<{ clip: SpeechClip; provider: string } | { missing: "connection" | "voice" }> {
+): Promise<SpokenVoiceMessage> {
   const voice = await loadDefaultVoice(deps, scope, context.signal);
   if (!voice) return { missing: "connection" };
   const voiceId = chosenVoice(input.botVoiceId, voice.credential.voiceId);
   if (!voiceId) return { missing: "voice" };
+  if (
+    !(await hasCredentialVoiceConsent(
+      deps.prisma,
+      scope,
+      voice.credential.provider,
+      voice.apiKey,
+      "synthesize",
+    ))
+  )
+    return { missing: "consent" };
   const speak = (inVoice: string) =>
     voice.provider.synthesize(
       {

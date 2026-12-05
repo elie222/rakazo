@@ -1,4 +1,5 @@
 import { VoiceAccountError } from "@rakazo/adapter-kit";
+import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, HELPER_RESULT_TRIGGER } from "@rakazo/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { VoiceModelConnectionError } from "../../voice/voice-model-connection.js";
@@ -75,6 +76,12 @@ describe("voice_message", () => {
         error: "Voice messages are unavailable.",
       });
     expect(mocks.speak).not.toHaveBeenCalled();
+  });
+
+  it("points to AI data sharing when the person has not allowed their voice provider", async () => {
+    mocks.speak.mockResolvedValueOnce({ missing: "consent" });
+    await expect(speak("call-1")).resolves.toEqual({ error: AI_CONSENT_REQUIRED });
+    expect(mocks.attach).not.toHaveBeenCalled();
   });
 
   it("passes on an account's reason, but not a linked connection's try-again", async () => {

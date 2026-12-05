@@ -22,12 +22,16 @@ export function isVoiceProviderId(value: string): value is VoiceProviderId {
   return !!provider && (provider.available?.() ?? true);
 }
 
-/** Whether a connection to this provider may reach a private address on this instance. */
+/**
+ * Whether a connection to this provider may reach a private address on this instance: only one
+ * whose server address the person supplies, when the instance allows private endpoints
+ * (`MCP_ALLOW_PRIVATE_ENDPOINT`), like model endpoints.
+ */
 export function voiceProviderMayUsePrivateEndpoint(
   id: string,
   instanceAllows: boolean | undefined,
 ): boolean {
-  return instanceAllows === true && knownVoiceProvider(id)?.privateEndpoint === true;
+  return instanceAllows === true && knownVoiceProvider(id)?.catalog.serverEndpoint === true;
 }
 
 export function createVoiceProvider(
