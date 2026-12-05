@@ -380,11 +380,11 @@ describe("Team run checkpoints", () => {
     const home = new LocalAgentHomeStore(root);
     const saving = deferred();
     const finish = deferred();
-    const revise = home.revise.bind(home);
-    vi.spyOn(home, "revise").mockImplementationOnce(async (homeKey) => {
+    const withRevisionWrite = home.withRevisionWrite.bind(home);
+    vi.spyOn(home, "withRevisionWrite").mockImplementationOnce(async (homeKey, publish) => {
       saving.resolve();
       await finish.promise;
-      return revise(homeKey);
+      return withRevisionWrite(homeKey, publish);
     });
     const exportWorkspace = vi.fn();
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
@@ -397,6 +397,9 @@ describe("Team run checkpoints", () => {
         screenGeneration: 0,
       }),
     };
+    const transaction = vi.fn(async <T>(work: (tx: unknown) => Promise<T>) =>
+      work({ $queryRaw: async () => [1], computer }),
+    );
     const deps = {
       home,
       sandbox: { hasMountedHome: async () => true, exportWorkspace },
@@ -405,8 +408,7 @@ describe("Team run checkpoints", () => {
           .fn()
           .mockResolvedValueOnce([{ fence: 1n }])
           .mockResolvedValue([]),
-        $transaction: async <T>(work: (tx: unknown) => Promise<T>) =>
-          work({ $queryRaw: async () => [1], computer }),
+        $transaction: transaction,
         computer,
       },
     };
@@ -420,6 +422,7 @@ describe("Team run checkpoints", () => {
     const first = checkpoint();
     try {
       await Promise.race([saving.promise, first]);
+      expect(transaction).not.toHaveBeenCalled();
       await expect(checkpoint()).resolves.toBeUndefined();
     } finally {
       finish.resolve();

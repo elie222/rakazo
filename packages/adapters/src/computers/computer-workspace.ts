@@ -535,16 +535,19 @@ export async function checkpointRunComputerWorkspace(
         const { screenGeneration } = saved;
         if (home instanceof ObjectAgentHomeStore)
           return home.revise(homeKey, { lease, at, screenGeneration });
-        return prisma.$transaction(async (tx) => {
-          await assertLeaseHeld(tx, lease);
+        // Acquire the local write slot before opening the fenced transaction.
+        return home.withRevisionWrite(homeKey, (revision, writeMarker) => {
           lease.signal.throwIfAborted();
-          const revision = await home.revise(homeKey);
-          lease.signal.throwIfAborted();
-          const updated = await tx.computer.updateMany({
-            where: { id, state: "running", screenGeneration },
-            data: { homeRevision: revision, homeRevisionAt: at },
+          return prisma.$transaction(async (tx) => {
+            await assertLeaseHeld(tx, lease);
+            const updated = await tx.computer.updateMany({
+              where: { id, state: "running", screenGeneration },
+              data: { homeRevision: revision, homeRevisionAt: at },
+            });
+            if (updated.count !== 1) return undefined;
+            lease.signal.throwIfAborted();
+            return writeMarker();
           });
-          return updated.count === 1 ? revision : undefined;
         });
       },
     ).catch((error: unknown) => {
