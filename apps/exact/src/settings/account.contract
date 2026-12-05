@@ -8,6 +8,7 @@ use BoardOn from "../board/shapes.contract"
 use IconButton from "../ui/buttons.contract"
 use McpClientList from "./mcp-clients.contract"
 use ApiKeyList from "./api-keys.contract"
+use AccountExportRow from "./account-export.contract"
 
 fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
 
@@ -58,10 +59,6 @@ component AccountPane
   action afterRename
     if renameError == ""
       editing = false
-  action openExport
-    if not dataBusy
-      importedBackup = none
-      send dataPage = accountDataPage(false)
   action openImport
     if not dataBusy
       importedBackup = none
@@ -124,8 +121,7 @@ component AccountPane
           text "Pages shared with you" flex=1
           image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
       SettingsSection(title="")
-        ActionRow(label="Export account data", destructive=false, busy=dataBusy, first=true,
-          press=openExport, testId="account-export")
+        AccountExportRow(blocked=dataBusy)
         ActionRow(label=(pending(importedBackup) ? "Importing…" : "Import account data"), destructive=false, busy=dataBusy, first=false,
           press=openImport, testId="account-import")
         if page.canOpenFiles

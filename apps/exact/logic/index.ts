@@ -54,6 +54,8 @@ import { routineMcpSources } from "./routines/routine-mcp-events.ts";
 import { routineRunSources } from "./routines/routine-runs.ts";
 import { routineSources } from "./routines/routines.ts";
 import { accountSources } from "./settings/account.ts";
+import { accountExportSources } from "./settings/account-export.ts";
+import { requestAccountIdentityCode } from "./settings/account-identity.ts";
 import { apiKeySources } from "./settings/api-keys.ts";
 import { approvalSources } from "./settings/approvals.ts";
 import { generalSources } from "./settings/general.ts";
@@ -185,6 +187,8 @@ const sources: Sources = {
   ...onboardingSources,
   ...approvalSources,
   ...accountSources,
+  ...accountExportSources,
+  requestAccountIdentityCode,
   ...apiKeySources,
   ...usageSources,
   ...generalSources,
