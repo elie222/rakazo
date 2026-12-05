@@ -435,6 +435,11 @@ export async function applyEntriesInTx(
     });
   }
 
+  const recordById = new Map<string, MemoryEntryRecord>(
+    workingEntries
+      .filter((entry) => !entry.id.startsWith("__staged_"))
+      .map((entry) => [entry.id, entry]),
+  );
   const tempToRealId = new Map<string, string>();
   const createdRecords: MemoryEntryRecord[] = [];
   for (const staged of stagedCreates) {
@@ -464,6 +469,7 @@ export async function applyEntriesInTx(
     });
     const realRecord = toEntryRecord(created);
     tempToRealId.set(staged.id, realRecord.id);
+    recordById.set(realRecord.id, realRecord);
     createdRecords.push(realRecord);
     const idx = workingEntries.findIndex((entry) => entry.id === staged.id);
     if (idx >= 0) workingEntries[idx] = realRecord;
@@ -473,27 +479,24 @@ export async function applyEntriesInTx(
   const replacedRecords: Array<{ previous: MemoryEntryRecord; current: MemoryEntryRecord }> = [];
   for (const { previous, current } of stagedReplaces) {
     const realNewId = tempToRealId.get(current.id) ?? current.id;
-    const realCurrent = workingEntries.find((entry) => entry.id === realNewId) ?? {
+    const realCurrent = recordById.get(realNewId) ?? {
       ...current,
       id: realNewId,
     };
-    if (previous.id.startsWith("__staged_")) {
-      const realPrevId = tempToRealId.get(previous.id);
-      if (realPrevId) {
-        await tx.memoryEntry.update({
-          where: { id: realPrevId },
-          data: { tier: "archived", supersededById: realNewId },
-        });
-        previous.id = realPrevId;
-      }
-    } else {
-      await tx.memoryEntry.update({
-        where: { id: previous.id },
-        data: { tier: "archived", supersededById: realNewId },
-      });
-    }
-    previous.supersededById = realNewId;
-    replacedRecords.push({ previous, current: realCurrent });
+    const realPrevId = previous.id.startsWith("__staged_")
+      ? tempToRealId.get(previous.id)
+      : previous.id;
+    if (!realPrevId) continue;
+
+    await tx.memoryEntry.update({
+      where: { id: realPrevId },
+      data: { tier: "archived", supersededById: realNewId },
+    });
+    const realPrevious = recordById.get(realPrevId) ?? previous;
+    realPrevious.id = realPrevId;
+    realPrevious.tier = "archived";
+    realPrevious.supersededById = realNewId;
+    replacedRecords.push({ previous: realPrevious, current: realCurrent });
   }
 
   const activeEntries = workingEntries.filter((entry) => entry.supersededById === null);

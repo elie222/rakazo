@@ -654,4 +654,45 @@ describe("structured memory tools with MemoryEntryStore", () => {
     expect(result.hits[0]?.content).not.toContain("super-secret-xyz");
     expect(result.hits[1]?.content).toBe("Prefers dark mode.");
   });
+
+  it("queries shared docs without botId, enforces limit, and redacts secrets in fallback search", async () => {
+    const search = vi.fn(async (req: { scope: string; botId?: string }) => {
+      if (req.scope === "user") {
+        return [
+          { path: "MEMORY.md", snippet: "Shared token super-secret-xyz rule", score: 1 },
+          { path: "USER.md", snippet: "Second shared match", score: 1 },
+        ];
+      }
+      return [{ path: "MEMORY.md", snippet: "Bot match", score: 1 }];
+    });
+
+    const ctx = {
+      bot: { id: "bot-1" },
+      run: { spaceId: "space-1" },
+      context: { spaceId: "space-1" },
+      secrets: ["super-secret-xyz"],
+      state: {},
+      deps: { memory: { search } },
+    };
+
+    await memoryTools.search_memory!(
+      ctx as never,
+      { args: { query: "rule", scope: "shared" }, finish: (value: unknown) => value } as never,
+    );
+    expect(search).toHaveBeenCalledWith({ query: "rule", scope: "user" }, { spaceId: "space-1" });
+
+    search.mockClear();
+    const allRes = (await memoryTools.search_memory!(
+      ctx as never,
+      { args: { query: "rule", limit: 2 }, finish: (value: unknown) => value } as never,
+    )) as { hits: Array<{ snippet: string }> };
+
+    expect(search).toHaveBeenCalledWith(
+      { query: "rule", scope: "bot", botId: "bot-1" },
+      { spaceId: "space-1" },
+    );
+    expect(search).toHaveBeenCalledWith({ query: "rule", scope: "user" }, { spaceId: "space-1" });
+    expect(allRes.hits).toHaveLength(2);
+    expect(allRes.hits.map((h) => h.snippet).join("\n")).not.toContain("super-secret-xyz");
+  });
 });

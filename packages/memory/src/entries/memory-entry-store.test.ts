@@ -1825,4 +1825,48 @@ describe("MemoryEntryStore.applyOperations, security locks & projections", () =>
     const archive = db.docs.find((d) => d.path === MEMORY_ARCHIVE_PATH)?.content ?? "";
     expect(archive.match(/Expired notice\./g)).toHaveLength(1);
   });
+
+  it("supersedes intermediate persisted records across chained same-batch replacements without leaking to ARCHIVE.md", async () => {
+    const db = createFakeMemoryDb();
+    const store = new MemoryEntryStore(db.prisma);
+
+    const seed = await store.applyOperations({
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      scope: "bot",
+      operations: [{ action: "add", content: "Original rule." }],
+      today: "2026-12-01",
+    });
+    expect(seed.ok).toBe(true);
+    if (!seed.ok) return;
+
+    const batch = await store.applyOperations({
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      scope: "bot",
+      seenEntryIds: seed.addedSeenEntryIds,
+      operations: [
+        { action: "replace", id: "b1", content: "Intermediate rule." },
+        { action: "replace", id: "b2", content: "Final rule." },
+      ],
+      today: "2026-12-02",
+    });
+    expect(batch.ok).toBe(true);
+    if (!batch.ok) return;
+
+    const intermediate = db.entries.find((entry) => entry.shortId === "b2")!;
+    const finalEntry = db.entries.find((entry) => entry.shortId === "b3")!;
+    expect(intermediate).toMatchObject({
+      tier: "archived",
+      supersededById: finalEntry.id,
+    });
+    expect(batch.addedSeenEntryIds).toEqual([finalEntry.id]);
+    expect(db.docs.find((d) => d.path === MEMORY_INDEX_PATH)?.content).toContain("Final rule.");
+    expect(db.docs.find((d) => d.path === MEMORY_INDEX_PATH)?.content).not.toContain(
+      "Intermediate rule.",
+    );
+    expect(db.docs.find((d) => d.path === MEMORY_ARCHIVE_PATH)).toBeUndefined();
+  });
 });

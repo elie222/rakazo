@@ -317,12 +317,32 @@ export const memoryTools: ToolHandlers = {
     const memoryEntries = resolveMemoryEntryStore(deps);
     if (!memoryEntries) {
       if (parsed.data.query) {
-        const scope = parsed.data.scope === "shared" ? "user" : (parsed.data.scope ?? "all");
-        const hits = await deps.memory.search(
-          { query: parsed.data.query, scope, botId: bot.id },
-          context,
-        );
-        return call.finish({ hits, coldTopics: [], totalColdCount: 0 });
+        const limit = parsed.data.limit ?? 20;
+        const requestedScope = parsed.data.scope ?? "all";
+        let rawHits: Awaited<ReturnType<typeof deps.memory.search>>;
+        if (requestedScope === "bot") {
+          rawHits = await deps.memory.search(
+            { query: parsed.data.query, scope: "bot", botId: bot.id },
+            context,
+          );
+        } else if (requestedScope === "shared") {
+          rawHits = await deps.memory.search({ query: parsed.data.query, scope: "user" }, context);
+        } else {
+          const [botHits, sharedHits] = await Promise.all([
+            deps.memory.search({ query: parsed.data.query, scope: "bot", botId: bot.id }, context),
+            deps.memory.search({ query: parsed.data.query, scope: "user" }, context),
+          ]);
+          rawHits = [...botHits, ...sharedHits];
+        }
+        const fallbackPayload = {
+          hits: rawHits.slice(0, limit),
+          coldTopics: [],
+          totalColdCount: 0,
+        };
+        const finalFallback = ctx.secrets?.length
+          ? redactConnectorPayload(fallbackPayload, ctx.secrets)
+          : fallbackPayload;
+        return call.finish(finalFallback);
       }
       return call.finish({ hits: [], coldTopics: [], totalColdCount: 0 });
     }
