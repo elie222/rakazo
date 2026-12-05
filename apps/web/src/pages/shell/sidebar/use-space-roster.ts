@@ -72,6 +72,18 @@ export function useSpaceRosterSeed(
 }
 
 /** The space's bots, groups, sections and spaces, refreshed while the shell is open. */
+type BotOrderMove = {
+  sourceId: string;
+  targetId: string;
+  side: "before" | "after";
+};
+
+function botOrderIds(bots: readonly Bot[]): string[] {
+  return [...bots.filter((bot) => bot.pinned), ...bots.filter((bot) => !bot.pinned)].map(
+    (bot) => bot.id,
+  );
+}
+
 export function useSpaceRoster({
   rpc,
   seed,
@@ -90,7 +102,7 @@ export function useSpaceRoster({
   const botsRef = useRef(bots);
   botsRef.current = bots;
   const botOrderEpochRef = useRef(0);
-  const pendingBotOrderRef = useRef<ReorderBotsInput | null>(null);
+  const pendingBotOrderRef = useRef<(ReorderBotsInput & { moves: BotOrderMove[] }) | null>(null);
   const savingBotOrderRef = useRef(false);
   const [botSections, setBotSections] = useState<BotSection[]>(seed?.botSections ?? []);
   const [spaces, setSpaces] = useState<Space[]>(seed?.spaces ?? []);
@@ -242,20 +254,45 @@ export function useSpaceRoster({
   const flushBotOrder = useCallback(async () => {
     if (savingBotOrderRef.current) return;
     savingBotOrderRef.current = true;
+    let repairOrder = false;
+    let acceptedBots: readonly Bot[] | undefined;
     try {
       while (pendingBotOrderRef.current) {
-        const order = pendingBotOrderRef.current;
+        const { moves, ...order } = pendingBotOrderRef.current;
         pendingBotOrderRef.current = null;
         try {
-          await rpc.bots.reorder(order);
-        } catch {
-          // Keep a newer order queued during this failed save; only roll back
-          // when nothing else is pending.
-          if (pendingBotOrderRef.current === null) {
-            await refreshBots(false, true).catch(() => undefined);
+          if (repairOrder) {
+            // Later gestures were made over an optimistic order. Replay those gestures
+            // over the server's roster without applying the rejected order again.
+            const current = acceptedBots ?? (await rpc.spaces.list({})).current.bots;
+            const next = moves.reduce<readonly Bot[]>((bots, { sourceId, targetId, side }) => {
+              const dragged = bots.find((bot) => bot.id === sourceId);
+              const target = bots.find((bot) => bot.id === targetId);
+              if (!dragged || !target) return bots;
+              const action = resolveRosterDrop({
+                dragged,
+                target: { kind: "bot", chat: target },
+                sameList: true,
+              });
+              return action?.action === "reorder"
+                ? reorderBotTo(bots, sourceId, targetId, side)
+                : bots;
+            }, current);
+            if (next !== current)
+              await rpc.bots.reorder({
+                botIds: botOrderIds(next),
+                expectedBotIds: botOrderIds(current),
+              });
+            acceptedBots = next;
+          } else {
+            await rpc.bots.reorder(order);
           }
+        } catch {
+          repairOrder = true;
+          acceptedBots = undefined;
         }
       }
+      if (repairOrder) await refreshBots(false, true).catch(() => undefined);
     } finally {
       savingBotOrderRef.current = false;
       // A reorder may have arrived while saving=true and returned early.
@@ -274,13 +311,16 @@ export function useSpaceRoster({
       botOrderEpochRef.current += 1;
       botsRef.current = next;
       setBots(next);
+      const pending = pendingBotOrderRef.current;
+      const side =
+        reordered.findIndex((bot) => bot.id === sourceId) <
+        reordered.findIndex((bot) => bot.id === targetId)
+          ? "before"
+          : "after";
       pendingBotOrderRef.current = {
-        botIds: next.map((bot) => bot.id),
-        expectedBotIds:
-          pendingBotOrderRef.current?.expectedBotIds ??
-          [...current.filter((bot) => bot.pinned), ...current.filter((bot) => !bot.pinned)].map(
-            (bot) => bot.id,
-          ),
+        botIds: botOrderIds(next),
+        expectedBotIds: pending?.expectedBotIds ?? botOrderIds(current),
+        moves: [...(pending?.moves ?? []), { sourceId, targetId, side }],
       };
       void flushBotOrder();
     },
