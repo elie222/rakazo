@@ -9,7 +9,6 @@ import { app, Menu, nativeImage, Tray } from "electron";
 import { desktop } from "../desktop-state.js";
 import { onDesktopLocaleChange, t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
-import { navigateAppWindow } from "../windows/deep-link.js";
 import { revealSecondInstanceWindow, secondInstanceWindow } from "../windows/second-instance.js";
 import { createBadgeHandler } from "./badge.js";
 
@@ -53,10 +52,11 @@ export function focusDesktopComposer(win: BrowserWindow | null): void {
 
 export function registerDesktopTrayQuickAsk(
   reopen: (focusComposer: boolean, afterOpen?: (win: BrowserWindow) => void) => void,
+  { platform = process.platform, systemRelease = release() } = {},
 ) {
-  const isMac = process.platform === "darwin";
+  const isMac = platform === "darwin";
   // NSMenuItem badges began with macOS 14 (Darwin 23).
-  const hasMenuBadges = isMac && Number.parseInt(release(), 10) >= 23;
+  const hasMenuBadges = isMac && Number.parseInt(systemRelease, 10) >= 23;
   let unreadCount = 0;
   let tray: Tray | undefined;
   let recentBots: DesktopRecentBot[] = [];
@@ -77,18 +77,43 @@ export function registerDesktopTrayQuickAsk(
     return win;
   }
 
+  const openingSettings = new WeakSet<WebContents>();
+
+  function settingsAvailable() {
+    return (
+      !desktop.quitting &&
+      !secondInstanceWindow(desktop.setupWindow, null) &&
+      (desktop.currentTargetUrl !== null || secondInstanceWindow(null, desktop.mainWindow) !== null)
+    );
+  }
+
+  function sendSettingsWhenLoaded(win: BrowserWindow) {
+    const contents = win.webContents;
+    if (openingSettings.has(contents)) return;
+    const send = () => {
+      openingSettings.delete(contents);
+      if (win === desktop.mainWindow && !contents.isDestroyed() && settingsAvailable())
+        contents.send("desktop.settings.open");
+    };
+
+    // The preload buffers settings until the Shell subscribes, but must exist before sending.
+    if (contents.isLoadingMainFrame()) {
+      openingSettings.add(contents);
+      contents.once("did-finish-load", send);
+    } else {
+      send();
+    }
+  }
+
   function openSettings() {
-    if (desktop.quitting) return;
-    const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);
+    if (!settingsAvailable()) return;
+    const win = secondInstanceWindow(null, desktop.mainWindow);
     if (win) {
       reveal(false);
-      if (win === desktop.mainWindow) win.webContents.send("desktop.settings.open");
-      return;
+      sendSettingsWhenLoaded(win);
+    } else {
+      reopen(false, sendSettingsWhenLoaded);
     }
-    reopen(false, (opened) => {
-      const target = desktop.currentTargetUrl;
-      if (target) navigateAppWindow(opened, new URL("/app?settings=general", target).href);
-    });
   }
 
   function clearRecentBots() {
@@ -108,7 +133,17 @@ export function registerDesktopTrayQuickAsk(
     const menu: MenuItemConstructorOptions[] = [
       { label: t("Quick Ask"), click: () => reveal(true) },
       { label: t("Open Rakazo"), click: () => reveal(false) },
-      ...(isMac ? [{ label: t("Settings…"), accelerator: "Command+,", click: openSettings }] : []),
+      ...(isMac
+        ? [
+            {
+              id: "tray-settings",
+              label: t("Settings…"),
+              accelerator: "Command+,",
+              click: openSettings,
+              enabled: settingsAvailable(),
+            },
+          ]
+        : []),
       { type: "separator" },
       { role: "quit", label: t("Quit {name}", { name: app.name }) },
     ];
@@ -149,7 +184,14 @@ export function registerDesktopTrayQuickAsk(
         { type: "separator" },
       );
     }
-    tray.setContextMenu(Menu.buildFromTemplate(menu));
+    const contextMenu = Menu.buildFromTemplate(menu);
+    const settings = contextMenu.getMenuItemById("tray-settings");
+    if (settings) {
+      contextMenu.on("menu-will-show", () => {
+        settings.enabled = settingsAvailable();
+      });
+    }
+    tray.setContextMenu(contextMenu);
   }
 
   handleIpc(
@@ -176,16 +218,12 @@ export function registerDesktopTrayQuickAsk(
     if (owner !== sender) {
       detachOwner?.();
       owner = sender;
-      const onNavigate = (
-        details: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
-      ) => {
-        if (details.isMainFrame && !details.isSameDocument) clearRecentBots();
-      };
-      sender.on("did-start-navigation", onNavigate);
+      // A blocked external link leaves the current renderer and its menu in place.
+      sender.on("did-navigate", clearRecentBots);
       sender.once("render-process-gone", clearRecentBots);
       sender.once("destroyed", clearRecentBots);
       detachOwner = () => {
-        sender.removeListener("did-start-navigation", onNavigate);
+        sender.removeListener("did-navigate", clearRecentBots);
         sender.removeListener("render-process-gone", clearRecentBots);
         sender.removeListener("destroyed", clearRecentBots);
       };

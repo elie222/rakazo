@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import { EventEmitter } from "node:events";
-import type * as os from "node:os";
 import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
@@ -10,8 +9,11 @@ import type { IpcHandler } from "../ipc/ipc.js";
 import { registerDesktopTrayQuickAsk } from "./tray-quick-ask.js";
 
 const native = vi.hoisted(() => ({
-  buildMenu: vi.fn((items: MenuItemConstructorOptions[]) => items),
-  osRelease: vi.fn(() => "25.0.0"),
+  buildMenu: vi.fn((items: MenuItemConstructorOptions[]) =>
+    Object.assign(new EventEmitter(), {
+      getMenuItemById: (id: string) => items.find((item) => item.id === id),
+    }),
+  ),
   onQuit: vi.fn<(event: string, cleanup: () => void) => void>(),
   setBadgeCount: vi.fn(() => true),
   handleIpc: vi.fn<(channel: string, handler: (...args: never[]) => unknown) => void>(),
@@ -21,11 +23,6 @@ const native = vi.hoisted(() => ({
     setContextMenu: vi.fn(),
     destroy: vi.fn(),
   },
-}));
-
-vi.mock("node:os", async (original) => ({
-  ...(await original<typeof os>()),
-  release: native.osRelease,
 }));
 
 vi.mock("electron", () => ({
@@ -47,16 +44,13 @@ vi.mock("electron", () => ({
 }));
 vi.mock("../ipc/ipc.js", () => ({ handleIpc: native.handleIpc }));
 
-const currentPlatform = process.platform;
-
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.defineProperty(process, "platform", { value: "darwin" });
 });
 
 afterEach(() => {
-  Object.defineProperty(process, "platform", { value: currentPlatform });
   desktop.mainWindow = null;
+  desktop.currentTargetUrl = null;
   desktop.setupWindow = null;
   desktop.quitting = false;
   document.body.replaceChildren();
@@ -73,9 +67,7 @@ function testWindow(executeJavaScript = vi.fn<(script: string) => Promise<unknow
       isDestroyed: () => false,
       executeJavaScript,
       send: vi.fn(),
-      getURL: () => "https://example.test/app",
-      isLoadingMainFrame: () => false,
-      loadURL: vi.fn(async () => undefined),
+      isLoadingMainFrame: vi.fn(() => false),
     }),
   };
   return {
@@ -100,9 +92,13 @@ function handler<Name extends "desktop.badge.set" | "desktop.tray.setRecentBots"
 
 const bot = { id: "bot-1", name: "Design", unread: true };
 
+function registerTray(reopen = vi.fn(), systemRelease = "25.0.0") {
+  return registerDesktopTrayQuickAsk(reopen, { platform: "darwin", systemRelease });
+}
+
 describe("desktop tray quick ask", () => {
   it("preserves an early unread count and caps the macOS menu bar title", () => {
-    const start = registerDesktopTrayQuickAsk(vi.fn());
+    const start = registerTray();
     const reportBadge = handler("desktop.badge.set");
     const event = { sender: { once: vi.fn() } } as never;
     reportBadge(event, 4);
@@ -119,10 +115,10 @@ describe("desktop tray quick ask", () => {
     expect(native.tray.setTitle).toHaveBeenLastCalledWith("");
   });
 
-  it("opens an unread recent bot and removes private rows when the app window leaves", () => {
+  it("opens an unread recent bot and clears the menu only when main-frame navigation commits", () => {
     const window = testWindow();
     desktop.mainWindow = window.browserWindow;
-    const start = registerDesktopTrayQuickAsk(vi.fn());
+    const start = registerTray();
     handler("desktop.tray.setRecentBots")({ sender: window.webContents } as never, [bot]);
     start();
 
@@ -137,15 +133,15 @@ describe("desktop tray quick ask", () => {
     expect(window.focus).toHaveBeenCalledOnce();
     expect(window.webContents.send).toHaveBeenCalledWith("desktop.tray.openBot", "bot-1");
 
-    window.webContents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: true });
-    expect(menuItems().some(({ label }) => label === "Design")).toBe(true);
     window.webContents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+    window.webContents.emit("did-navigate-in-page");
+    expect(menuItems().some(({ label }) => label === "Design")).toBe(true);
+    window.webContents.emit("did-navigate");
     expect(menuItems().some(({ label }) => label === "Recent Bots")).toBe(false);
   });
 
   it("marks unread bots in the label on macOS versions without native menu badges", () => {
-    native.osRelease.mockReturnValueOnce("22.0.0");
-    registerDesktopTrayQuickAsk(vi.fn())();
+    registerTray(vi.fn(), "22.0.0")();
     handler("desktop.tray.setRecentBots")({ sender: testWindow().webContents } as never, [bot]);
     expect(menuItems()[1]).toMatchObject({
       label: "● Design",
@@ -155,7 +151,7 @@ describe("desktop tray quick ask", () => {
   });
 
   it("ignores stale menu actions from a replaced window and keeps its replacement's rows", () => {
-    registerDesktopTrayQuickAsk(vi.fn())();
+    registerTray()();
     const previous = testWindow();
     const next = testWindow();
     desktop.mainWindow = previous.browserWindow;
@@ -172,31 +168,56 @@ describe("desktop tray quick ask", () => {
     expect(next.webContents.send).toHaveBeenCalledWith("desktop.tray.openBot", "bot-1");
   });
 
-  it("opens settings in the warm window or on the configured server after reopening", () => {
+  it("opens Settings in the existing window or after reopening the app", () => {
     const reopen = vi.fn();
-    registerDesktopTrayQuickAsk(reopen)();
     const window = testWindow();
     desktop.mainWindow = window.browserWindow;
+    registerTray(reopen)();
     choose("Settings…");
     expect(window.webContents.send).toHaveBeenCalledWith("desktop.settings.open");
 
     desktop.mainWindow = null;
     desktop.currentTargetUrl = "https://example.test";
-    try {
-      choose("Settings…");
-      expect(reopen).toHaveBeenCalledWith(false, expect.any(Function));
-      reopen.mock.calls[0]?.[1](window.browserWindow);
-      expect(window.webContents.loadURL).toHaveBeenCalledWith(
-        "https://example.test/app?settings=general",
-      );
-    } finally {
-      desktop.currentTargetUrl = null;
-    }
+    choose("Settings…");
+    expect(reopen).toHaveBeenCalledWith(false, expect.any(Function));
+    desktop.mainWindow = window.browserWindow;
+    reopen.mock.calls[0]?.[1](window.browserWindow);
+    expect(window.webContents.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("delivers one Settings request after the main document finishes loading", () => {
+    const window = testWindow();
+    window.webContents.isLoadingMainFrame.mockReturnValue(true);
+    desktop.mainWindow = window.browserWindow;
+    registerTray()();
+
+    choose("Settings…");
+    choose("Settings…");
+    expect(window.webContents.send).not.toHaveBeenCalled();
+    window.webContents.emit("did-finish-load");
+    expect(window.webContents.send.mock.calls).toEqual([["desktop.settings.open"]]);
+  });
+
+  it("disables Settings while server setup is open and reenables it after setup closes", () => {
+    const window = testWindow();
+    desktop.mainWindow = window.browserWindow;
+    registerTray()();
+    const menu = native.buildMenu.mock.results.at(-1)?.value;
+    const settings = () => menuItems().find((item) => item.id === "tray-settings");
+
+    desktop.setupWindow = testWindow().browserWindow;
+    menu?.emit("menu-will-show");
+    expect(settings()?.enabled).toBe(false);
+    choose("Settings…");
+    expect(window.webContents.send).not.toHaveBeenCalled();
+
+    desktop.setupWindow = null;
+    menu?.emit("menu-will-show");
+    expect(settings()?.enabled).toBe(true);
   });
 
   it("does not show the macOS section or Settings in the Windows tray", () => {
-    Object.defineProperty(process, "platform", { value: "win32" });
-    registerDesktopTrayQuickAsk(vi.fn())();
+    registerDesktopTrayQuickAsk(vi.fn(), { platform: "win32" })();
     handler("desktop.tray.setRecentBots")({ sender: testWindow().webContents } as never, [bot]);
     expect(menuItems().map(({ label }) => label)).toEqual([
       "Quick Ask",
@@ -210,7 +231,7 @@ describe("desktop tray quick ask", () => {
     const execute = vi.fn(async (script: string) => new Function(`return ${script}`)() as unknown);
     const appWindow = testWindow(execute);
     desktop.mainWindow = appWindow.browserWindow;
-    registerDesktopTrayQuickAsk(vi.fn())();
+    registerTray()();
 
     choose("Quick Ask");
     choose("Quick Ask");
@@ -229,7 +250,7 @@ describe("desktop tray quick ask", () => {
     const setupWindow = testWindow();
     desktop.mainWindow = appWindow.browserWindow;
     desktop.setupWindow = setupWindow.browserWindow;
-    registerDesktopTrayQuickAsk(vi.fn())();
+    registerTray()();
 
     choose("Quick Ask");
     expect(setupWindow.focus).toHaveBeenCalledOnce();
@@ -238,7 +259,7 @@ describe("desktop tray quick ask", () => {
 
   it("reopens the app for Quick Ask after its last window closes", () => {
     const reopen = vi.fn();
-    registerDesktopTrayQuickAsk(reopen)();
+    registerTray(reopen)();
 
     choose("Quick Ask");
     expect(reopen).toHaveBeenCalledWith(true);
@@ -246,7 +267,7 @@ describe("desktop tray quick ask", () => {
 
   it("ignores Quick Ask while the app is quitting", () => {
     const reopen = vi.fn();
-    registerDesktopTrayQuickAsk(reopen)();
+    registerTray(reopen)();
     desktop.quitting = true;
 
     choose("Quick Ask");
@@ -254,7 +275,7 @@ describe("desktop tray quick ask", () => {
   });
 
   it("destroys the tray on quit", () => {
-    registerDesktopTrayQuickAsk(vi.fn())();
+    registerTray()();
 
     const [event, cleanup] = native.onQuit.mock.calls[0]!;
     expect(event).toBe("will-quit");
@@ -264,7 +285,7 @@ describe("desktop tray quick ask", () => {
 
   it("rebuilds the tray menu when the desktop locale changes", async () => {
     startDesktopLocale("en", "en-US");
-    registerDesktopTrayQuickAsk(vi.fn())();
+    registerTray()();
     native.tray.setContextMenu.mockClear();
 
     const setLocale = createLocaleHandler(async () => undefined, vi.fn());

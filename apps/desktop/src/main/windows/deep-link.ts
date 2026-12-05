@@ -67,16 +67,13 @@ export function navigateWindowToDeepLink(
   deepLink: ParsedDeepLink,
   currentTargetUrl: string | null,
 ): boolean {
-  const targetUrl = resolveDeepLinkTarget(deepLink, currentTargetUrl);
-  return targetUrl !== null && navigateAppWindow(win, targetUrl);
-}
-
-export function navigateAppWindow(win: BrowserWindow, targetUrl: string): boolean {
   if (win.isDestroyed()) return false;
+  const targetUrl = resolveDeepLinkTarget(deepLink, currentTargetUrl);
+  if (targetUrl === null) return false;
   const contents = win.webContents;
   if (contents.getURL() === targetUrl && !contents.isLoadingMainFrame()) return true;
   void bestEffort(
-    "navigate desktop app window",
+    "navigate to desktop deep link",
     contents.loadURL(targetUrl).catch((error: unknown) => {
       if (isNavigationAbort(error)) return;
       throw error;

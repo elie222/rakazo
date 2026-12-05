@@ -6,15 +6,17 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { useDesktopRecentBots } from "./use-desktop-recent-bots";
 
-vi.mock("../../../lib/platform/notification-icon", () => ({
-  rasterizeAvatar: async () => undefined,
-}));
-
 it("shows the five latest unsnoozed bots across Spaces and opens a bot in its own Space", async () => {
   const openSpaceChat = { current: vi.fn() };
   const publish = vi.fn<(bots: DesktopRecentBot[]) => Promise<void>>(async () => {});
   let choose: (id: string) => void = () => {};
   const unsubscribe = vi.fn();
+  // jsdom cannot decode canvas images without a native backend.
+  const imageSource = vi
+    .spyOn(HTMLImageElement.prototype, "src", "set")
+    .mockImplementation(function (this: HTMLImageElement) {
+      this.dispatchEvent(new Event("error"));
+    });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("rakazoDesktop", {
     tray: {
@@ -46,7 +48,8 @@ it("shows the five latest unsnoozed bots across Spaces and opens a bot in its ow
     await act(async () => root.render(<Fixture userId="user" />));
     const bots = publish.mock.lastCall?.[0];
     expect(bots?.map(({ id }) => id)).toEqual(["bot-6", "bot-5", "bot-4", "bot-3", "bot-2"]);
-    expect(bots?.[0]?.unread).toBe(true);
+    expect(bots?.[0]).toMatchObject({ unread: true, icon: undefined });
+    expect(imageSource).toHaveBeenCalledWith(expect.stringMatching(/^data:image\/svg\+xml,/));
     choose("bot-6");
     expect(openSpaceChat.current).toHaveBeenCalledWith("team", "/app/bot-6");
 
@@ -56,6 +59,7 @@ it("shows the five latest unsnoozed bots across Spaces and opens a bot in its ow
     expect(openSpaceChat.current).toHaveBeenCalledOnce();
   } finally {
     await act(async () => root.unmount());
+    imageSource.mockRestore();
     vi.unstubAllGlobals();
   }
   expect(unsubscribe).toHaveBeenCalledOnce();
