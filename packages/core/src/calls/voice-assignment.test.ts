@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pickUnusedVoice } from "./voice-assignment";
+import { pickUnusedVoice } from "./voice-assignment.js";
 
 const voices = ["en-us-x-iob-local", "en-us-x-iog-local", "en-us-x-iol-local", "en-us-x-iom-local"];
 
