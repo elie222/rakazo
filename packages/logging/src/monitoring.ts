@@ -228,8 +228,7 @@ export type ClientOperation =
   | "desktop.menu"
   | "desktop.ipc"
   | "desktop.unresponsive"
-  | "account.import.refresh"
-  | "chat.export";
+  | "account.import.refresh";
 
 export interface ClientErrorReporter {
   capture(error: unknown, operation: ClientOperation, tags?: Record<string, string>): void;
