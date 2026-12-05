@@ -5,7 +5,6 @@ import {
   catalogMcpServers,
   installedPluginParts,
   pluginInstallIsReadOnly,
-  reachesOtherSpaces,
   selectPluginInstall,
 } from "@rakazo/core/app-catalog";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -52,6 +51,7 @@ async function installedPage(
       : undefined;
   const parts = installedPluginParts(install.config);
   const connectors = servers.filter((server) => server.installId === install.id);
+  const availability = installAvailability(install, navigation?.spaces ?? []);
   return {
     ...NO_PLUGIN,
     loaded: true,
@@ -64,9 +64,8 @@ async function installedPage(
     connectorOn: parts.includes("connector"),
     readOnly: pluginInstallIsReadOnly(install, false, false),
     everywhere:
-      Boolean(install.organization) ||
-      reachesOtherSpaces(install.availability, navigation?.spaces.length ?? 0),
-    availability: installAvailability(install, navigation?.spaces ?? []),
+      Boolean(install.organization) || availability.allSpaces || availability.spaceIds.length > 1,
+    availability,
     connectors: connectors.map(serverRow),
   };
 }
