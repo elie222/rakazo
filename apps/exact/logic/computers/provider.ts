@@ -1,4 +1,5 @@
 import type { ComputerProviderSettings } from "@rakazo/contracts";
+import { safeComputerProviderProblem } from "@rakazo/contracts/computer";
 import { initialSettingsValues } from "@rakazo/core/provider-settings-form";
 import type { Args, Sources, Store } from "../../app.contract.d.ts";
 import { ApiError, KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
@@ -75,7 +76,9 @@ export const computerProviderSources: Pick<
           { ...request, timeout: 25_000 },
         );
       } catch (error) {
-        if (error instanceof ApiError) throw new Refusal("Could not save the computer provider.");
+        if (error instanceof ApiError && error.code !== "UNREACHABLE") {
+          throw new Refusal(safeComputerProviderProblem(error.message));
+        }
         throw error;
       }
     });

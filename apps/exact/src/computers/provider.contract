@@ -63,6 +63,8 @@ component ComputerProviderSetting
   derive choices = [Choice(key="default", title="Built-in")].concat(settings.providers.map(p => Choice(key=p.id, title=p.title)))
   derive editing = sameAccount(draftScope, scope) and picked == provider.id
   derive values = editing ? draft : provider.values
+  // A provider may offer browser sign-in after an account has already saved its own keys.
+  derive usesKeys = not provider.signIn or (provider.id == settings.provider and provider.status == "")
   derive busy = pending(changed) or pending(settings)
   derive destinationChanged = provider.fields.filter(field => field.kind == "url").map(field => fieldValue(values, field.key).trim() != fieldValue(provider.values, field.key)).includes(true)
   derive result = match changed { case some(r) => r, case none => ComputerProviderChange(scope=ComputerProviderScope(server="", email=""), error="", url="") }
@@ -90,7 +92,7 @@ component ComputerProviderSetting
   action setToggle(key: string, checked: bool)
     edit(key, checked ? "true" : "false")
   action save
-    if available and editing and not provider.signIn and maySave and not busy
+    if available and editing and usesKeys and maySave and not busy
       send changed = saveComputerProvider(scope, provider.id, draft)
   action disconnect
     if available and provider.signIn and provider.id == settings.provider and provider.status == "active" and not busy
@@ -117,7 +119,7 @@ component ComputerProviderSetting
         SettingsRow(label="Cloud provider", first=true)
           SettingsChoice(id="computer-provider", optionTestId="computer-provider-option", label="Cloud provider", choices=choices,
             selected=provider.id, selectedTitle=provider.title, disabled=busy, pick=choose)
-        if not provider.signIn
+        if usesKeys
           for field in provider.fields key=field.key
             if field.kind == "toggle"
               SwitchRow(label=field.label, first=false, checked=(fieldValue(values, field.key) == "true"), enabled=(not busy),
@@ -130,16 +132,16 @@ component ComputerProviderSetting
                   FormInput(value=fieldValue(values, field.key), label=field.label, kind=(field.kind == "secret" ? "password" : field.kind == "url" ? "url" : "text"),
                     placeholder=(savedField(field, values, provider.values, destinationChanged) ? "Saved" : field.placeholder),
                     disabled=busy, edit=edit(field.key), submit=save, testId=`computer-provider-field-${field.key}`)
-      row justify-content="flex-end"
+      row justify-content="flex-end" gap=8 flex-wrap="wrap"
         if provider.signIn
           if provider.status == "active"
             SettingsButton(label="Disconnect", kind="secondary", enabled=(not busy), press=disconnect, testId="computer-provider-disconnect")
           else if authorization != ""
-            SettingsButton(label="Continue in browser", kind="primary", enabled=(not busy), press=openSignIn, testId="computer-provider-continue")
+            SettingsButton(label="Continue in browser", kind=(usesKeys ? "secondary" : "primary"), enabled=(not busy), press=openSignIn, testId="computer-provider-continue")
           else
-            SettingsButton(label=(provider.status == "expired" ? "Sign in again" : "Sign in"), kind="primary", enabled=(not busy),
+            SettingsButton(label=(provider.status == "expired" ? "Sign in again" : "Sign in"), kind=(usesKeys ? "secondary" : "primary"), enabled=(not busy),
               press=prepareSignIn, testId="computer-provider-sign-in")
-        else if provider.fields.length > 0 or provider.id != settings.provider
+        if usesKeys and (provider.fields.length > 0 or provider.id != settings.provider)
           SettingsButton(label="Save", kind="primary", enabled=(editing and maySave and not busy), press=save, testId="computer-provider-save")
       if currentResult and result.error != "" and not pending(changed)
         SettingsError(message=result.error, testId="computer-provider-error")

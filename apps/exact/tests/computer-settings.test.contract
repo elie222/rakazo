@@ -73,10 +73,10 @@ test "Changing a computer provider address requires credentials for the new dest
   expect disabled "computer-provider-save"
   type "computer-provider-field-key" "fixture-test-key"
   expect enabled "computer-provider-save"
-  answer fetch "https://rakazo.test/rpc/computerProvider/account/update" with 400 {"json":{"message":"Fixture provider refusal"}}
+  answer fetch "https://rakazo.test/rpc/computerProvider/account/update" with 400 {"json":{"message":"Could not verify computer settings"}}
   tap "computer-provider-save"
   clock data
-  expect text "computer-provider-error" == "Could not save the computer provider."
+  expect text "computer-provider-error" == "Could not verify computer settings"
 
 test "An account can prepare a provider sign-in for the browser"
   answer fetch "https://rakazo.test/rpc/computerProvider/account/get" with 200 {"json":{"provider":"default","defaultProvider":"server","providers":[{"id":"example","displayName":"Example cloud","fields":[],"capabilities":{"perAccount":true,"signIn":true}}],"values":{},"savedSecrets":{},"signedIn":null}}
@@ -94,3 +94,17 @@ test "An account can prepare a provider sign-in for the browser"
   tap "computer-provider-sign-in"
   clock data
   expect tree has "computer-provider-continue"
+
+
+test "An existing API-key connection remains editable when a provider offers browser sign-in"
+  answer fetch "https://rakazo.test/rpc/computerProvider/account/get" with 200 {"json":{"provider":"example","defaultProvider":"server","providers":[{"id":"example","displayName":"Example cloud","fields":[{"key":"key","label":"API key","kind":"secret","required":true}],"capabilities":{"perAccount":true,"signIn":true}}],"values":{},"savedSecrets":{"key":true},"signedIn":null}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/computers"
+  clock data
+  clock settle
+  type "computer-provider-field-key" "fixture-replacement-key"
+  expect enabled "computer-provider-save"
