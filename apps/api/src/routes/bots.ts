@@ -479,16 +479,18 @@ export function botsRoutes(ctx: RouterContext) {
         });
         if (!modelChange.ok) throw new ORPCError("BAD_REQUEST", { message: modelChange.error });
         if (!existing.thread) throw new IsolationError();
-        // Picking a set on one bot pins it unless it is the owner's default, which unpins it.
-        const avatarSetPinned =
-          input.avatarSet === undefined
-            ? undefined
-            : await deps.prisma.user
-                .findUniqueOrThrow({
-                  where: { id: context.actor.userId },
-                  select: { botAvatarSet: true },
-                })
-                .then((user) => input.avatarSet !== resolveBotAvatarSet(user.botAvatarSet));
+        const owner =
+          input.avatarSet || input.followDefaultAvatarSet
+            ? await deps.prisma.user.findUniqueOrThrow({
+                where: { id: existing.userId },
+                select: { botAvatarSet: true },
+              })
+            : undefined;
+        const avatarSet = input.followDefaultAvatarSet
+          ? resolveBotAvatarSet(owner?.botAvatarSet)
+          : input.avatarSet;
+        const compareAvatar =
+          input.expectedColor !== undefined || input.expectedAvatarSet !== undefined;
         // Notifications are each member's own, so compare with the caller's own mute.
         const before =
           input.notifyOnFinish === undefined
@@ -498,37 +500,46 @@ export function botsRoutes(ctx: RouterContext) {
                 { botId: input.botId, userId: context.actor.userId },
                 existing,
               );
-        const data = botUpdateData(input, { provider, model, avatarSetPinned });
+        const data = botUpdateData(input, {
+          provider,
+          model,
+          avatarSet,
+          avatarSetPinned: owner && avatarSet !== resolveBotAvatarSet(owner.botAvatarSet),
+        });
         // A mute alone is the member's own: the shared bot and its updatedAt stay as they are.
         if (
           Object.values(data).some((value) => value !== undefined) ||
           input.expectedInstructions !== undefined ||
           input.expectedSettings !== undefined ||
-          input.expectedColor !== undefined ||
+          compareAvatar ||
           expectedTools
-        )
-          await commitBotUpdate({
+        ) {
+          const updated = await commitBotUpdate({
             prisma: deps.prisma,
             notify: (threadId, seq) => deps.events.notify(threadId, seq),
             spaceId: context.actor.spaceId,
             threadId: existing.thread.id,
             botId: input.botId,
             emitBotUpdated:
-              botProfileLabelsChanged(input) ||
+              botProfileLabelsChanged({ ...input, avatarSet }) ||
               input.expectedSettings !== undefined ||
               input.dailyCheckIns !== undefined ||
               input.replyMode !== undefined,
             expectedInstructions: input.expectedInstructions,
-            expectedSettings:
-              input.expectedColor === undefined
-                ? input.expectedSettings
-                : { ...input.expectedSettings, color: input.expectedColor },
+            expectedSettings: {
+              ...input.expectedSettings,
+              color: input.expectedColor,
+              avatarSet: input.expectedAvatarSet,
+            },
+            expectedUserAvatarSet: owner
+              ? { userId: existing.userId, botAvatarSet: owner.botAvatarSet }
+              : undefined,
             expectedDisabledBuiltinTools: expectedTools ? existing.disabledBuiltinTools : undefined,
             data,
           }).catch((error) => {
             if (expectedTools && isRecordNotFound(error))
               throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
-            if (input.expectedColor !== undefined && isRecordNotFound(error))
+            if (compareAvatar && isRecordNotFound(error))
               throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
             if (input.expectedSettings && isRecordNotFound(error))
               throw new ClientError(
@@ -537,6 +548,8 @@ export function botsRoutes(ctx: RouterContext) {
               );
             throw error;
           });
+          if (!updated) throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
+        }
         if (input.notifyOnFinish !== undefined)
           await setBotNotifyFor(
             deps.prisma,

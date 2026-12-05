@@ -47,6 +47,8 @@ export const BotSchema = z.object({
   instructionHistory: z.array(InstructionVersionSchema).optional(),
   color: z.string(),
   avatarSet: BotAvatarSetSchema.optional(),
+  avatarSetPinned: z.boolean().optional(),
+  defaultAvatarSet: BotAvatarSetSchema.optional(),
   /** The viewer's own setting, the inverse of `muted`; installed apps still read it. */
   notifyOnFinish: z.boolean(),
   /** The viewer muted this bot's chat: no pushes or alerts for its news. */
@@ -179,6 +181,8 @@ export const UpdateBotInput = z
     color: BotAvatarValueSchema.optional(),
     /** The exact stored value the avatar editor opened, including older encodings. */
     expectedColor: z.string().max(BOT_AVATAR_VALUE_MAX_LENGTH).optional(),
+    expectedAvatarSet: BotAvatarSetSchema.optional(),
+    followDefaultAvatarSet: z.boolean().optional(),
     avatarSet: BotAvatarSetSchema.optional(),
     pinned: z.boolean().optional(),
     memoryScope: MemoryScopeSchema.nullable().optional(),

@@ -111,7 +111,7 @@ routes nav
 // A link that opens an invite, an invitation or a code, which waits for a sign-in when there is none.
 fn inviteLink(url: string): bool = url.startsWith("/invite/") or url.startsWith("/join/") or url.startsWith("/redeem")
 
-fn chatWithFallback(chats: Chat[], id: string, name: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name=name, preview="", unread=false, working=false, avatar=BotAvatar(frame="", eyes=[], path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", memberIds=[], canAddMember=false, pinned=false, sectionId="", wake=0, woke=false) }
+fn chatWithFallback(chats: Chat[], id: string, name: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name=name, preview="", unread=false, working=false, avatar=BotAvatar(frame="", eyes=[], path="", color="", eye="page", tilt=0, offset=0), bubble="", initial="", at=0, faces=[], more="", memberIds=[], canAddMember=false, pinned=false, sectionId="", wake=0, woke=false) }
 
 fn chatOf(chats: Chat[], id: string): Chat = chatWithFallback(chats, id, "")
 
@@ -902,7 +902,7 @@ component App
             wide=settingsWide, windowed=settingsWindow, session=session, spaceId=inbox.spaceId, spaces=inbox.spaces,
             subject=(["spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault", "spaceMemory"].includes(e.name) ? e.params.id : ""), scheme=scheme, chooseScheme=chooseScheme,
             done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload,
-            revision=signals.seq + signals.organizations + ((["spaceModels", "spaceVault", "spaceApprovals", "spaceSettings"].includes(e.name) or (e.name == "settingsPane" and ["approvals", "messaging"].includes(e.params.pane))) ? signals.preferences : 0) + ((e.name == "spaceMemory" or (e.name == "settingsPane" and e.params.pane == "memory")) ? signals.memory : 0),
+            revision=signals.seq + signals.organizations + ((e.name == "settingsPane" and e.params.pane == "skills") ? signals.integrations + appsChanged : 0) + ((["spaceModels", "spaceVault", "spaceApprovals", "spaceSettings"].includes(e.name) or (e.name == "settingsPane" and ["approvals", "messaging"].includes(e.params.pane))) ? signals.preferences : 0) + ((e.name == "spaceMemory" or (e.name == "settingsPane" and e.params.pane == "memory")) ? signals.memory : 0),
             profileChanged=profileChanged, deleted=afterSignOut, activityExport=auditExportStatus,
             startActivityExport=startAuditExport, saveActivityExport=savePreparedAuditExport, discardActivityExport=discardAuditExport)
         if e.name == "newSpace" and session.signedIn

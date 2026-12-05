@@ -286,7 +286,15 @@ export function createRepos(
           })
         : [];
     const callsByThread = new Map(callMessages.map((message) => [message.threadId, message]));
-    const { previews, newestAt } = await botThreadPreviews(prisma, threadIds);
+    const profile = options.botId && bots[0]?.avatarSetPinned ? bots[0] : undefined;
+    const [{ previews, newestAt }, avatarOwner] = await Promise.all([
+      botThreadPreviews(prisma, threadIds),
+      profile &&
+        prisma.user.findUnique({
+          where: { id: profile.userId },
+          select: { botAvatarSet: true },
+        }),
+    ]);
     return bots.map((bot) => {
       const threadId = bot.thread?.id;
       const activeRun = primaryActiveRun(bot.runs);
@@ -301,7 +309,11 @@ export function createRepos(
       return {
         ...mapped,
         threadStatus: threadRunStatus(bot.runs, mapped.threadId),
-        ...(options.botId !== undefined && botHistory(bot)),
+        ...(options.botId !== undefined && {
+          ...botHistory(bot),
+          avatarSetPinned: bot.avatarSetPinned,
+          defaultAvatarSet: avatarOwner ? resolveBotAvatarSet(avatarOwner.botAvatarSet) : undefined,
+        }),
       };
     });
   }

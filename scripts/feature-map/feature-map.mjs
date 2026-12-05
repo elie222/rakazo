@@ -335,7 +335,7 @@ export const areas = [
         mobile: ["bot-profile"],
         exact: ["route:botSettings"],
         status: "partial",
-        gap: "Exact can choose an avatar color and shape. The icon set and photo remain.",
+        gap: "Exact can choose an avatar icon set, color and shape. Photos remain.",
       },
       {
         id: "bot-instructions",
@@ -583,7 +583,7 @@ export const areas = [
         mobile: ["(settings)/integrations", "(settings)/integration-setup"],
         exact: ["route:apps"],
         status: "partial",
-        gap: "Personal MCP servers and connected apps work. Featured app tiles, plugin categories and links to chat from an app remain.",
+        gap: "Personal MCP servers and connected apps work. Plugin categories are available. Links to chat from an app remain.",
       },
       {
         id: "tool-servers",
@@ -600,8 +600,7 @@ export const areas = [
         web: ["overlay:skills"],
         mobile: ["(settings)/skills", "(settings)/skill"],
         exact: ["pane:skills"],
-        status: "partial",
-        gap: "No plugin skill packs: browsing, installing one or from a GitHub address.",
+        status: "done",
       },
       {
         id: "bot-templates",
