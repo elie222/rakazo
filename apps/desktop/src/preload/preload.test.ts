@@ -9,6 +9,7 @@ function runPreload(
   ipc: { invoke?: unknown; on?: unknown; off?: unknown; sendSync?: unknown } = {},
   platform = "linux",
   argv: string[] = [],
+  env: Record<string, string> = {},
 ) {
   const invoke =
     (ipc.invoke as ReturnType<typeof vi.fn>) ?? vi.fn(async (channel: string) => ({ channel }));
@@ -21,7 +22,7 @@ function runPreload(
   const source = readFileSync(path.join(import.meta.dirname, file), "utf8");
 
   vm.runInNewContext(source, {
-    process: { platform, argv },
+    process: { platform, argv, env },
     history,
     window: {
       addEventListener: (type: string, listener: (event: { button: number }) => void) =>
@@ -284,6 +285,14 @@ describe("mouse side buttons", () => {
 });
 
 describe("setup preload bridge", () => {
+  it("offers This computer everywhere but a Snap", () => {
+    const bridgeFor = (env: Record<string, string>) =>
+      runPreload("setup-preload.cjs", {}, "linux", [], env).exposeInMainWorld.mock
+        .calls[0]?.[1] as RakazoSetup;
+    expect(bridgeFor({}).thisComputer).toBe(true);
+    expect(bridgeFor({ SNAP: "/snap/rakazo/1" }).thisComputer).toBe(false);
+  });
+
   it("exposes only the first-run setup operations", async () => {
     const { invoke, on, exposeInMainWorld } = runPreload("setup-preload.cjs");
 
@@ -300,6 +309,7 @@ describe("setup preload bridge", () => {
       "stack",
       "state",
       "test",
+      "thisComputer",
     ]);
     expect(Object.keys(bridge.stack).sort()).toEqual(["onChange", "start", "state"]);
 

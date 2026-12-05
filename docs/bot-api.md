@@ -27,6 +27,9 @@ question with a follow-up message; approve or decline an action in the app.
 
 ## OpenAI-compatible endpoint
 
+`https://rakazo.example.com/api/v1/openapi.json` describes these endpoints and the task API for
+tools that read OpenAPI.
+
 Point any OpenAI SDK at `https://rakazo.example.com/api/v1` with your key. Models are your bots:
 `GET /models` lists them, and `model` takes a bot's id or its exact name.
 

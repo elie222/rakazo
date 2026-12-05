@@ -38,7 +38,7 @@ RAKAZO_EXTRA_AUTH_ORIGINS=   # 额外允许登录和调用 API 的来源；见�
 SIGNUPS_ENABLED=true
 SIGNUP_ALLOWLIST=you@example.com,@company.com
 SCIM_BEARER_TOKEN=        # 允许身份提供商增删账号；见“登录与账号”
-SANDBOX_PROVIDER=docker   # none、docker、e2b、novita、daytona、createos、boat、boxd、instabox、wuying、incus、local-vm、kubernetes、railway；desktop 在本主机上运行命令；fake 仅用于 pnpm test。各提供商自己的密钥见 .env.example
+SANDBOX_PROVIDER=docker   # none、docker、e2b、novita、daytona、createos、boat、boxd、instabox、digitalocean、wuying、incus、exe、local-vm、kubernetes、railway；desktop 在本主机上运行命令；fake 仅用于 pnpm test。各提供商自己的密钥见 .env.example
 AGENT_RUNTIME=pi          # scripted 仅用于 pnpm test
 WAKEUP_DRIVER=graphile
 SANDBOX_IDLE_MS=600000    # 空闲 10 分钟后暂停或停止；0 表示禁用空闲休眠
@@ -49,6 +49,7 @@ COMPUTER_MAX_ACTIVE_UNBILLED_MS=0 # 不按运行时长计费的提供商（Docke
 SANDBOX_COMMAND_TIMEOUT_MS=300000 # 5 分钟后停止 shell 命令；超过 3600000（1 小时）的值按 3600000 处理
 MAX_TOOL_CALLS_PER_TURN=  # 可选的 Pi 单轮工具调用熔断值；未设置或为 0 表示不限；非整数值会导致启动失败
 RAKAZO_MESSAGE_USER_MAX_CHARS=500 # message_user 的长度上限；旁白仍为 500
+RAKAZO_BOT_MEMORY_MAX_KB=4 # 机器人可在 MEMORY.md 中保存的上限；每个回合最多携带 32 KB 记忆，或当该值更大时为其 4 倍
 E2B_API_KEY=              # SANDBOX_PROVIDER=e2b 时使用
 NOVITA_API_KEY=           # SANDBOX_PROVIDER=novita 时使用；需先构建其模板
 DAYTONA_API_KEY=          # SANDBOX_PROVIDER=daytona 时使用
@@ -139,7 +140,9 @@ API 维护 4 个 Postgres 连接，worker 维护 8 个。`DB_POOL_MAX` 会同时
 
 ## 监听地址
 
-API 监听 `API_HOST`（默认 `127.0.0.1`）和 `API_PORT`（默认 `3100`）。除非容器或可信反向代理必须访问，否则保持回环地址；Compose 文件已为你设置。已发布镜像栈把网页应用发布到 `127.0.0.1:5173`，API 发布到 `127.0.0.1:3100`；如需其他宿主端口，设置 `RAKAZO_WEB_PORT` 或 `RAKAZO_API_PORT`。局域网访问请按[同一网络连接手机](../self-host-clients.md#connecting-a-phone-on-the-same-network)设置 `RAKAZO_WEB_BIND`。
+API 监听 `API_HOST`（默认 `127.0.0.1`）和 `API_PORT`（默认 `3100`）。除非容器或可信反向代理必须访问，否则保持回环地址；Compose 文件已为你设置。当另一个 API 实例或 worker 需要通过独立私有监听器访问持有 WebSocket 的 API 时，在该 API 上把 `USER_DEVICE_FORWARD_ORIGIN` 设为该监听器的 HTTP(S) origin。请在对应实例的进程环境中设置（例如专用 API 服务的 Compose 覆盖文件）。每个配置地址必须仅指向唯一一个持有 WebSocket 的 API 实例。
+
+已发布镜像栈把网页应用发布到 `127.0.0.1:5173`，API 发布到 `127.0.0.1:3100`；如需其他宿主端口，设置 `RAKAZO_WEB_PORT` 或 `RAKAZO_API_PORT`。局域网访问请按[同一网络连接手机](../self-host-clients.md#connecting-a-phone-on-the-same-network)设置 `RAKAZO_WEB_BIND`。
 
 ## 出站代理
 

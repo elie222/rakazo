@@ -24,6 +24,7 @@ vi.mock("@rakazo/ui-web", () => {
       ...props
     }: ComponentProps<"button"> & { variant?: string; size?: string }) => <button {...props} />,
     Input: (props: ComponentProps<"input">) => <input {...props} />,
+    toast: { error: vi.fn() },
     AlertDialog: Plain,
     AlertDialogAction: Plain,
     AlertDialogCancel: Plain,
