@@ -16,6 +16,7 @@ shape AppearanceShape
 shape AppearanceChoices
   color: string
   shape: number
+  hasPhoto: bool
   colors: AppearanceColor[]
   shapes: AppearanceShape[]
 
@@ -38,7 +39,7 @@ component BotAppearance
   derive dirty = color != options.color or shapeIndex != options.shape
   derive problem = match saved { case some(outcome) => outcome.error, case none => "" }
   action openEditor
-    if current(options) and not busy
+    if current(options) and not options.hasPhoto and not busy
       color = options.color
       shapeIndex = options.shape
       initialValue = savedValue
@@ -63,8 +64,10 @@ component BotAppearance
       SettingsRow(label="Avatar", first=true)
         if open
           Avatar(avatar=(current(preview) ? preview : savedAvatar), initial="", size=28)
+        else if current(options) and options.hasPhoto
+          text "Photo" color="muted-foreground" testId="bot-appearance-photo"
         else
-          button press=openEditor disabled=busy aria-label="Edit avatar" testId="bot-appearance-open"
+          button press=openEditor disabled=(busy or not current(options)) aria-label="Edit avatar" testId="bot-appearance-open"
             appearance="none" display="flex" align-items="center" justify-content="flex-end" gap=10
             min-height="control.default" background-color="transparent" color="foreground"
             Avatar(avatar=savedAvatar, initial="", size=28)

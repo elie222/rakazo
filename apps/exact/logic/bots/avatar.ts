@@ -77,6 +77,7 @@ export const avatarSources: Pick<
     return {
       color: selected.color,
       shape: parsed.kind === "shape" ? parsed.shapeIndex : -1,
+      hasPhoto: parsed.kind === "image",
       colors,
       shapes: [
         { index: -1, title: "Automatic shape", avatar: botAvatar(id, selected.color) },

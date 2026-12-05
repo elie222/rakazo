@@ -57,6 +57,19 @@ test "the avatar editor retains a saved color outside the palette"
   expect tree has "bot-appearance-color-custom"
   expect disabled "bot-appearance-save"
 
+test "a profile keeps its existing avatar photo"
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","color":"/api/v1/bot-avatars/s1/b1/0123456789abcdef0123456789abcdef"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  expect text "bot-appearance-photo" == "Photo"
+  expect tree missing "bot-appearance-open"
+
 test "a refused new bot says why, and creating it then closes the sheet"
   answer fetch "https://rakazo.test/rpc/bots/create" with 409 {"json": {"defined": false, "code": "CONFLICT", "status": 409, "message": "A bot with this name already exists"}}
   type "server" "rakazo.test"
