@@ -138,7 +138,7 @@ final class TailscaleController: @unchecked Sendable {
   }
 
   /// Reads the device's status and, while it is still signing in or connecting, checks again
-  /// every second; once it is running, only foregrounding and the app's own reads check.
+  /// every second; once it is running, foregrounding and each tailnet connection check.
   private func refresh() {
     guard let node else { return }
     let next = try? node.status()
@@ -191,6 +191,13 @@ final class TailscaleController: @unchecked Sendable {
 
   private func dial(host: String, port: UInt16) throws -> Int32 {
     guard let node = queue.sync(execute: { node }) else { throw POSIXError(.ENETDOWN) }
+    // tsnet's dial waits without a deadline while the device isn't running, so a device that
+    // dropped out (an expired key, removed in the admin console) fails here instead, and the
+    // refresh moves the route and the status off the tailnet.
+    guard (try? node.status())?.backendState == "Running" else {
+      queue.async { self.refresh() }
+      throw POSIXError(.ENETDOWN)
+    }
     return try node.dial(host: host, port: port)
   }
 
