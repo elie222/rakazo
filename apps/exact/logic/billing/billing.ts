@@ -1,5 +1,11 @@
 import type { BillingStatus } from "@rakazo/contracts";
-import { MODEL_CREDIT_AMOUNTS, ModelCreditAmountSchema } from "@rakazo/contracts/billing";
+import {
+  ByokIntervalSchema,
+  ByokTierSchema,
+  MODEL_CREDIT_AMOUNTS,
+  ModelCreditAmountSchema,
+  paymentOverdue,
+} from "@rakazo/contracts/billing";
 import {
   billingDate,
   ownKeySubscriptionCents,
@@ -7,7 +13,7 @@ import {
   subscriptionLive,
 } from "@rakazo/core/subscription";
 import type { Result, Sources } from "../../app.contract.d.ts";
-import { Refusal, reply, rpc } from "../api/client.ts";
+import { KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
 
 const STATE: Record<BillingStatus["state"], string> = {
   none: "Inactive",
@@ -26,6 +32,29 @@ const hoursFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 })
 
 function currency(amount: number, code = "USD"): string {
   return new Intl.NumberFormat("en-US", { currency: code, style: "currency" }).format(amount);
+}
+
+function ownKeyOffers(status: BillingStatus) {
+  if (status.creditPurchasesEnabled === undefined || paymentOverdue(status)) return [];
+  if (status.byokTiers?.length) {
+    return status.byokTiers.map((tier) => ({
+      key: tier.tier,
+      name: tier.name,
+      monthly: currency(tier.monthlyPriceCents / 100),
+      yearly: tier.annualPriceCents ? currency(tier.annualPriceCents / 100) : "",
+      computerHours: hoursFormat.format(tier.computerHours),
+    }));
+  }
+  if (status.byokPriceCents === undefined) return [];
+  return [
+    {
+      key: "standard",
+      name: "Own API key",
+      monthly: status.byokPriceCents == null ? "" : currency(status.byokPriceCents / 100),
+      yearly: status.byokAnnualPriceCents ? currency(status.byokAnnualPriceCents / 100) : "",
+      computerHours: "",
+    },
+  ];
 }
 
 function formatSummary(spaceId: string, status: BillingStatus): Result<"billingOverview"> {
@@ -71,6 +100,10 @@ function formatSummary(spaceId: string, status: BillingStatus): Result<"billingO
     canSelectCredits:
       status.canManage && (status.creditPurchasesEnabled === true || (status.balanceUsd ?? 0) > 0),
     canStartMonthlyCredits: !subscriptionLive(status.state) || ownKeyCents !== null,
+    requiresPlan: status.access === false,
+    canChoosePlan: status.canManage,
+    planAction: paymentOverdue(status) ? "manage" : "subscribe",
+    ownKeyOffers: ownKeyOffers(status),
     creditAmounts: MODEL_CREDIT_AMOUNTS.map((cents) => ({
       key: String(cents),
       label: currency(cents / 100),
@@ -78,17 +111,66 @@ function formatSummary(spaceId: string, status: BillingStatus): Result<"billingO
   };
 }
 
+const emptyBilling = {
+  ...formatSummary("", {
+    state: "none",
+    access: true,
+    canManage: false,
+    trialAvailable: false,
+    trialDays: 0,
+    price: null,
+    seats: 0,
+    trialEndsAt: null,
+    currentPeriodEndsAt: null,
+    cancelAtPeriodEnd: false,
+    hasCustomer: false,
+  }),
+  loaded: false,
+};
+
 export const billingSources: Pick<
   Sources,
-  "billingOverview" | "startBillingBrowser" | "refreshBilling"
+  "billingOverview" | "startBillingBrowser" | "startOwnKeyPlan" | "refreshBilling"
 > = {
   billingOverview: async ([spaceId], store) =>
-    formatSummary(spaceId, await rpc(store, "billing/status", undefined, { space: spaceId })),
-  refreshBilling: async ([spaceId], store) => {
-    const result = await reply(async () => {
-      await rpc(store, "billing/refresh", undefined, { space: spaceId });
+    spaceId
+      ? formatSummary(spaceId, await rpc(store, "billing/status", undefined, { space: spaceId }))
+      : emptyBilling,
+  startOwnKeyPlan: async ([spaceId, key, period], store) => {
+    let url = "";
+    const { error } = await reply(async () => {
+      const options = { space: spaceId, base: serverBase(store), token: store.get(KEPT.token) };
+      const sameSession = () =>
+        options.base === serverBase(store) && options.token === store.get(KEPT.token);
+      const status = await rpc(store, "billing/status", undefined, options);
+      const tier = ByokTierSchema.parse(key);
+      const interval = ByokIntervalSchema.parse(period);
+      const offer = ownKeyOffers(status).find((offer) => offer.key === tier);
+      if (!status.canManage || !offer || (interval === "year" && !offer.yearly))
+        throw new Refusal("That plan is no longer available.");
+      if (!sameSession()) throw new Refusal("Your sign-in changed. Try again.");
+      if (status.access === true) return;
+      const client = exactHost() === "native" ? "exact" : undefined;
+      const result = await rpc(
+        store,
+        "billing/selectFunding",
+        { funding: "byok", client, tier, interval },
+        options,
+      );
+      if (!sameSession()) throw new Refusal("Your sign-in changed. Try again.");
+      if (result.url && !/^https?:\/\//.test(result.url))
+        throw new Refusal("Could not open billing.");
+      url = result.url ?? "";
     });
-    return { ...result, spaceId };
+    return { error, url, spaceId };
+  },
+  refreshBilling: async ([spaceId], store) => {
+    let requiresPlan = false;
+    const result = await reply(async () => {
+      const status = await rpc(store, "billing/refresh", undefined, { space: spaceId });
+      requiresPlan = status.access === false;
+    });
+    return { ...result, spaceId, requiresPlan };
   },
   startBillingBrowser: async ([spaceId, action, amount, returnToApp], store) => {
     let url = "";
@@ -96,18 +178,19 @@ export const billingSources: Pick<
       if (!["manage", "subscribe", "once", "monthly"].includes(action))
         throw new Refusal("Could not open billing.");
       const options = { space: spaceId };
+      const client = returnToApp && exactHost() === "native" ? "exact" : undefined;
       const result =
         action === "manage"
-          ? await rpc(store, "billing/portal", {}, options)
+          ? await rpc(store, "billing/portal", { client }, options)
           : action === "subscribe"
-            ? await rpc(store, "billing/checkout", {}, options)
+            ? await rpc(store, "billing/checkout", { client }, options)
             : await rpc(
                 store,
                 "billing/purchaseCredits",
                 {
                   amountCents: ModelCreditAmountSchema.parse(Number(amount)),
                   monthly: action === "monthly",
-                  client: returnToApp && exactHost() === "native" ? "exact" : undefined,
+                  client,
                 },
                 options,
               );
