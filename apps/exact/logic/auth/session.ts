@@ -27,6 +27,7 @@ import {
 } from "../api/client.ts";
 import { forgetArtifacts } from "../files/artifacts.ts";
 import { forgetInbox } from "../inbox/inbox.ts";
+import { forgetPagePreviews } from "../pages/page-previews.ts";
 import { forgetPictures } from "../thread/attachments.ts";
 import { forgetDrafts } from "../thread/drafts.ts";
 import { forgetThreads } from "../thread/thread-store.ts";
@@ -117,6 +118,7 @@ export async function forgetSession(
   store.forget(KEPT.calendarSignIn);
   forgetInbox();
   forgetThreads();
+  forgetPagePreviews();
   forgetArtifacts();
   await Promise.all([forgetDrafts(storage, keepIncoming), forgetPictures(storage)]);
 }

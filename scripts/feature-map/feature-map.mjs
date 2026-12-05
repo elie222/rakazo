@@ -273,12 +273,13 @@ export const areas = [
         exact: [
           "src/thread/cards.contract",
           "src/thread/rich-cards.contract",
+          "src/thread/page-card.contract",
           "src/thread/computer-request.contract",
           "src/thread/chart.contract",
           "src/thread/mcp-app-card.contract",
         ],
         status: "partial",
-        gap: "Drafts, helpers, cloud agents, undo, app and MCP server connections, computer requests, routine and onboarding rows, interactive charts, and MCP app views are drawn. A webhook routine's key and live page-card previews remain.",
+        gap: "Drafts, helpers, cloud agents, undo, app and MCP server connections, computer requests, routine and onboarding rows, interactive charts, MCP app views, and live page previews are drawn. A webhook routine's key and desktop page-preview scrolling remain.",
       },
       {
         id: "message-actions",

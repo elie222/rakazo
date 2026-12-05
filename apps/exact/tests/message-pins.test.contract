@@ -69,7 +69,7 @@ test "A pin far back opens its message context and can return to the latest mess
   clock settle
   expect tree has "message-m-old"
   expect tree missing "message-m2"
-  expect text "page-card-note-m-old#1" == "Page"
+  expect text "page-card-note-m-old#1" == "Updated below"
   tap "jump-to-latest"
   clock data
   clock settle
