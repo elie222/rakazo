@@ -5,12 +5,13 @@ use PagePreviewFrames from "./page-card.contract"
 use AutomaticReply from "./auto-read-aloud.contract"
 use EmptyState from "exact:content"
 use RoutineChatWebhookDialog, WebhookIdentityDestination from "./routine-chat-webhook.contract"
-use ChartFrames, McpAppFrames, Row, Thread, Live, Kept, SetupMarks, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments, ComputerRequestPreview from "./shapes.contract"
+use ChartFrames, McpAppFrames, Row, Thread, Live, Kept, SetupMarks, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, CardSignIn, CardCheck, StagedAttachments, ComputerRequestPreview from "./shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Avatar, ChatAvatar from "../ui/avatar.contract"
 use RoundAction, SmallButton, IconButton from "../ui/buttons.contract"
 use McpAppLinkPrompt from "./mcp-app-card.contract"
 use Message from "./message.contract"
+use PeerDialog, Refusal from "./peer-dialog.contract"
 use MessagePins, PinnedMessages from "./message-pins.contract"
 use SettingsButton from "../ui/settings.contract"
 use ComposerModel from "./composer-model.contract"
@@ -657,7 +658,6 @@ component ThreadPane
   state peerId = ""
   state peerName = ""
   state peerOpens = 0
-  resource peer = peerChat(kind, id, peerId) with peerOpens as shape PeerChat else empty()
   action openPeer(botId: string, name: string)
     peerId = botId
     peerName = name
@@ -743,25 +743,8 @@ component ThreadPane
           if viewing != ""
             image viewing alt=viewingName max-width="100%" max-height="80vh" object-fit="contain" align-self="center"
               border-radius="radius.card" testId="picture-full"
-      dialog id="peer-chat" aria-label=`${shownChat.name} and ${peerName}` padding=0 border="1px solid border"
-        border-radius="radius.sheet" background-color="background" color="foreground" width="min(36rem, 92vw)"
-        max-height="85vh" box-sizing="border-box" testId="peer-chat"
-        column gap=8 padding=12 min-width=0 max-height="85vh" box-sizing="border-box"
-          row align-items="center" gap=8
-            text `${shownChat.name} and ${peer.name == "" ? peerName : peer.name}` font-weight=600 line-clamp=1 flex=1 min-width=0
-              testId="peer-chat-title"
-            IconButton(symbol="symbol:close", label="Close", fill="transparent", press=closePeer, testId="close-peer-chat")
-          if pending(peer) and peer.lines.length == 0
-            row justify-content="center" padding=24
-              progress aria-label="Loading"
-          else if peer.error != ""
-            Refusal(message=peer.error, testId="peer-chat-error")
-          column gap=6 overflow-y="auto" min-height=0 flex=1 testId="peer-chat-lines"
-            for l in peer.lines key=l.id
-              column align-self=(l.mine ? "flex-end" : "flex-start") max-width="85%" border-radius="radius.bubble"
-                background-color=(l.mine ? "secondary" : "card")
-                text l.text markup="markdown" margin="8px 14px" overflow-wrap="break-word" user-select="text"
-                  color=(l.mine ? "foreground" : "card-foreground") testId=`peer-line-${l.id}`
+      PeerDialog(kind=kind, botId=id, botName=shownChat.name, peerId=peerId, peerName=peerName, visit=peerOpens,
+        shares=shares, closePeer=closePeer, openPage=openPage, viewPicture=viewPicture, keep=keep)
       if loadFailed and not showingThread
         column position="absolute" inset=0 align-items="center" justify-content="center"
           EmptyState(symbol="symbol:alert", title="Can’t load chat", message="")
@@ -992,9 +975,3 @@ component FindStep
       children
 
 // Why a write was refused, over the composer.
-component Refusal
-  props
-    message: string
-    testId: string
-  view
-    text message color="destructive" role="alert" font="-exact-footnote" padding="4px 16px" text-align="center" testId=testId
