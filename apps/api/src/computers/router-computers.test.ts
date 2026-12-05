@@ -616,6 +616,23 @@ describe("computer terminal and file transfer", () => {
     );
   });
 
+  it("reports that queued work blocks recovery on a dedicated computer", async () => {
+    const { prisma, call } = setup({ scope: "dedicated", state: "error" });
+    vi.mocked(prisma.computer.findFirst).mockResolvedValue({ id: "computer-1" } as never);
+    await expect(call("status", {})).resolves.toMatchObject({
+      status: 200,
+      body: { json: { canUpdate: true, repairBlocked: true } },
+    });
+  });
+
+  it("reports a stranded screen lease as a repair conflict", async () => {
+    const { call } = setup({ state: "error", controlLeaseId: "revoking-lease" });
+    await expect(call("status", {})).resolves.toMatchObject({
+      status: 200,
+      body: { json: { controlHolder: "none", repairBlocked: true } },
+    });
+  });
+
   it("offers reset for a broken Team Computer with queued work and no foreign lease", async () => {
     const { prisma, call } = setup({ kind: "wuying", state: "error" });
     vi.mocked(prisma.computer.findFirst).mockResolvedValue({ id: "computer-1" } as never);
@@ -959,7 +976,11 @@ describe("quarantined computer stop", () => {
             };
           }),
         },
-        computer: { updateMany, findUnique: vi.fn(async () => null) },
+        computer: {
+          updateMany,
+          findUnique: vi.fn(async () => null),
+          findFirst: vi.fn(async () => null),
+        },
         computerRun: { updateMany: endRun },
         computerExecutionLease: {
           updateMany: vi.fn(async () => ({ count: 0 })),

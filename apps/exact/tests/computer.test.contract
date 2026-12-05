@@ -187,6 +187,20 @@ test "A failed handback can be retried from the computer preview"
   clock data
   expect tree missing "computer-handback-retry"
 
+test "A broken computer can still wake from the compact preview" on web
+  size 1200x760
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","state":"error","canUpdate":true,"screenAvailable":false}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock settle
+  expect tree has "computer-expand"
+  expect tree has "computer-start"
+
 test "Recovery follows the computer's progress through live updates"
   answer stream "https://rakazo.test/rpc/notifications/subscribe" method POST with 200
     event {"json":{"type":"roster"}}

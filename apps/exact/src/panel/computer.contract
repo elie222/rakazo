@@ -145,7 +145,7 @@ component ComputerPreview
           if offerRepair
             SmallButton(label=repairLabel, height=26, inset=12, font="-exact-subheadline", fill="background",
               busy=(not mayRepair), press=askRepair, testId="computer-repair")
-          else if not computer.running and computer.state != "booting" and computer.repair == "" and computer.label != ""
+          else if not computer.running and computer.state != "booting" and computer.label != ""
             SmallButton(label=(pending(switched) ? "Waking…" : "Wake"), height=26, inset=12,
               font="-exact-subheadline", fill="background", busy=pending(switched), press=start,
               testId="computer-start")

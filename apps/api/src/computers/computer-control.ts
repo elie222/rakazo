@@ -109,14 +109,17 @@ export async function computerStatus(
       botName: bot.name,
     }),
     spaceIsShared(deps.prisma, actor.spaceId),
-    computer?.scope === "team" &&
+    computer &&
       (sandboxKindCapabilities(computer.kind).inPlaceUpdate
         ? hasComputerUpdateConflict(deps.prisma, computer.id, botId)
-        : hasForeignExecutionLease(deps.prisma, computer.id, botId)),
+        : computer.scope === "team" && hasForeignExecutionLease(deps.prisma, computer.id, botId)),
   ]);
   const status = toComputerStatus(botId, computer, work, shared, actor.userId);
   const otherBotControls = status.controlHolder === "user" && status.controlBotId !== botId;
-  return repairWork || otherBotControls ? { ...status, repairBlocked: true } : status;
+  const revokePending = computer?.controlLeaseId && status.controlHolder !== "user";
+  return repairWork || otherBotControls || revokePending
+    ? { ...status, repairBlocked: true }
+    : status;
 }
 
 /** Whether this person holds this bot's user control, so they may drive its screen. */
