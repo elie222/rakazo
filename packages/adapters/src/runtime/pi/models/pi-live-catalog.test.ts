@@ -146,26 +146,28 @@ describe("live catalog merge and execution", () => {
   });
   it("gives a live-only model the default window and bounded output cap instead of an unrelated sibling's", () => {
     const unrelated = resolveRuntimeModel({ provider: "openrouter", id: "vendor/new-chat:free" });
-    expect(unrelated.listed).toBe(false);
+    expect(unrelated.hasCardCeiling).toBe(false);
     expect(unrelated.model?.contextWindow).toBe(DEFAULT_MODEL_CONTEXT_WINDOW);
     expect(unrelated.model?.maxTokens).toBeLessThanOrEqual(REASONING_MODEL_MAX_TOKENS);
     expect(unrelated.model?.maxTokens).toBeLessThan(unrelated.model!.contextWindow);
-    expect(cardOutputCeiling(unrelated.model!, unrelated.listed)).toBeUndefined();
+    expect(cardOutputCeiling(unrelated.model!, unrelated.hasCardCeiling)).toBeUndefined();
     const preset = resolveRuntimeModel({
       provider: "openrouter",
       id: "@preset/deepseek-v4-1-flash-fp8",
     });
-    expect(preset.listed).toBe(false);
+    expect(preset.hasCardCeiling).toBe(false);
     expect(preset.model?.contextWindow).toBe(DEFAULT_MODEL_CONTEXT_WINDOW);
     expect(preset.model?.maxTokens).toBeLessThanOrEqual(REASONING_MODEL_MAX_TOKENS);
-    expect(cardOutputCeiling(preset.model!, preset.listed)).toBeUndefined();
+    expect(cardOutputCeiling(preset.model!, preset.hasCardCeiling)).toBeUndefined();
     const listedSibling = resolveRuntimeModel({ provider: "openai", id: "gpt-4o" });
     const sibling = listedSibling.model!;
-    expect(listedSibling.listed).toBe(true);
-    expect(cardOutputCeiling(sibling, listedSibling.listed)).toBe(sibling.maxTokens);
-    const dated = resolveRuntimeModel({ provider: "openai", id: "gpt-4o-2099-01-01" }).model;
-    expect(dated?.contextWindow).toBe(sibling.contextWindow);
-    expect(dated?.maxTokens).toBe(sibling.maxTokens);
+    expect(listedSibling.hasCardCeiling).toBe(true);
+    expect(cardOutputCeiling(sibling, listedSibling.hasCardCeiling)).toBe(sibling.maxTokens);
+    const dated = resolveRuntimeModel({ provider: "openai", id: "gpt-4o-2099-01-01" });
+    expect(dated.hasCardCeiling).toBe(true);
+    expect(dated.model?.contextWindow).toBe(sibling.contextWindow);
+    expect(dated.model?.maxTokens).toBe(sibling.maxTokens);
+    expect(cardOutputCeiling(dated.model!, dated.hasCardCeiling)).toBe(sibling.maxTokens);
   });
   it("keeps bundled metadata, hides retired models, preserves saved models and appends runnable additions", () => {
     const retired = ids[0]!;

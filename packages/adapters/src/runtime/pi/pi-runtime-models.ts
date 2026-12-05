@@ -20,7 +20,7 @@ import { withDataRetention } from "../../models/endpoints/data-retention.js";
 import { withVertexRouting } from "../../models/endpoints/google-vertex-routing.js";
 import { PiRuntimeCredentialStore, toOAuthCredential } from "./models/pi-credentials.js";
 import {
-  liveModelSibling,
+  resolveLiveModelSibling,
   withLiveImageInput,
   withModelCapabilities,
 } from "./models/pi-live-model.js";
@@ -91,8 +91,8 @@ export function resolveRuntimeModel(modelConfig: AgentRunRequest["model"]): {
   modelId: string;
   models: Models;
   model: Model<Api> | undefined;
-  /** True when the model came from the provider's bundled catalog rather than fallback inference. */
-  listed: boolean;
+  /** True when `model.maxTokens` came from a bundled or same-family card rather than an inferred default. */
+  hasCardCeiling: boolean;
   apiKey: string | undefined;
   /** Live credential store; OAuth refreshes swap the credential mid-run. */
   credentials: PiRuntimeCredentialStore | undefined;
@@ -109,6 +109,7 @@ export function resolveRuntimeModel(modelConfig: AgentRunRequest["model"]): {
   const models = modelsForRequest({ model: modelConfig }, provider, credentials);
   let model = models.getModel(provider, modelId);
   const listed = model !== undefined;
+  let hasCardCeiling = listed;
   if (
     provider === "openrouter" &&
     !model &&
@@ -119,7 +120,13 @@ export function resolveRuntimeModel(modelConfig: AgentRunRequest["model"]): {
     model = configuredOpenRouterModel(modelId, modelConfig.contextWindow);
   }
   // Saved generic limits and deployment defaults take precedence over inferred siblings.
-  model ??= liveModelSibling(models, provider, modelId);
+  if (!model) {
+    const inferred = resolveLiveModelSibling(models, provider, modelId);
+    if (inferred) {
+      model = inferred.model;
+      hasCardCeiling = inferred.sameFamily;
+    }
+  }
   if (model && (modelConfig.contextWindow !== undefined || modelConfig.maxTokens !== undefined)) {
     model = {
       ...model,
@@ -145,7 +152,7 @@ export function resolveRuntimeModel(modelConfig: AgentRunRequest["model"]): {
         (provider === "openrouter" ? process.env.OPENROUTER_API_KEY : undefined));
   if (model) model = withVertexRouting(model, modelConfig);
   if (model) model = withDataRetention(model, modelConfig);
-  return { provider, modelId, models, model, listed, apiKey, credentials };
+  return { provider, modelId, models, model, hasCardCeiling, apiKey, credentials };
 }
 
 function credentialStoreForRequest(
@@ -234,12 +241,14 @@ export function resizeRuntimeTarget(
 }
 
 /**
- * An OpenAI-compatible or synthesized (unlisted) model's card carries an inferred default,
- * not the endpoint's ceiling, which is unknown unless the connection sets one; then only
- * the input reserve (and any provider cap) bounds a raise.
+ * An OpenAI-compatible model or an unlisted model without a same-family card carries
+ * an inferred default rather than the endpoint's ceiling, which is unknown unless the
+ * connection sets one; then only the input reserve (and any provider cap) bounds a raise.
  */
-export function cardOutputCeiling(model: Model<Api>, listed = true): number | undefined {
-  return !listed || model.provider === OPENAI_COMPATIBLE_PROVIDER_ID ? undefined : model.maxTokens;
+export function cardOutputCeiling(model: Model<Api>, hasCardCeiling = true): number | undefined {
+  return !hasCardCeiling || model.provider === OPENAI_COMPATIBLE_PROVIDER_ID
+    ? undefined
+    : model.maxTokens;
 }
 
 export function withOutputBudget(

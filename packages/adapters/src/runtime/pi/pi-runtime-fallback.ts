@@ -433,7 +433,7 @@ export function fallbackAwareModelStream(
           config,
           models: resolved.models,
           model: modelForCompletion(resolved.model, config.maxTokens),
-          cardMaxTokens: cardOutputCeiling(resolved.model, resolved.listed),
+          cardMaxTokens: cardOutputCeiling(resolved.model, resolved.hasCardCeiling),
           apiKey: resolved.apiKey,
           credentials: resolved.credentials,
         };
