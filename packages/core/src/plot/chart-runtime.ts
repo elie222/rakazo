@@ -25,6 +25,7 @@ function showChart() {
         width,
         height,
       });
+      parts.svg.style.setProperty("--plot-background", "Canvas");
       const swatches = parts.swatches.map(({ label, color }) => {
         const item = document.createElement("li");
         const swatch = document.createElement("span");
