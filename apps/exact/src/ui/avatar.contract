@@ -15,11 +15,17 @@ component Avatar
           justify-content="center" background-color="secondary"
           text initial font-weight=600 font-size=(size * 0.4) color="foreground"
       else
-        svg width=size height=size viewBox=avatar.frame
-          path d=avatar.path fill=avatar.color stroke="glass-stroke" stroke-width=2
-          g transform=`rotate(${avatar.tilt})`
-            for eye in avatar.eyes key=eye.x
-              rect x=eye.x y=eye.y width=eye.width height=eye.height rx=eye.rx fill=eyeInk(avatar.eye)
+        box width=size height=size overflow="hidden" border-radius=(avatar.offset > 0 ? size * 0.23 : 0)
+          background-color=(avatar.offset > 0 ? "sidebar" : "transparent")
+          svg width=size height=size viewBox=avatar.frame
+            g transform=`translate(0 ${avatar.offset})`
+              path d=avatar.path fill=avatar.color stroke=(avatar.offset > 0 ? "none" : "glass-stroke") stroke-width=2
+              g transform=`rotate(${avatar.tilt})`
+                for eye in avatar.eyes key=eye.x
+                  if avatar.offset > 0
+                    ellipse cx=(eye.x + eye.width / 2) cy=(eye.y + eye.height / 2) rx=eye.rx ry=(eye.height / 2) fill=avatar.eye
+                  else
+                    rect x=eye.x y=eye.y width=eye.width height=eye.height rx=eye.rx fill=eyeInk(avatar.eye)
 
 // A chat's avatar wherever it is named: a bot's own, or a group's members together.
 component ChatAvatar

@@ -110,7 +110,7 @@ export function groupFaces(
   const { scale, shown, more } = groupAvatarLayout(members);
   return {
     faces: shown.map(({ member, slot }) => ({
-      avatar: botAvatar(member.botId, member.color),
+      avatar: botAvatar(member.botId, member.color, member.avatarSet),
       x: OFFSET[slot.x] * (1 - scale),
       y: OFFSET[slot.y] * (1 - scale),
       scale,
@@ -148,7 +148,7 @@ function chats(space: Space, now: number): Chat[] {
       preview: previewSnippet(bot.preview, PREVIEW_WORDS),
       unread: bot.unread,
       working: isRunWorking(status) || status === "working",
-      avatar: botAvatar(bot.id, bot.color),
+      avatar: botAvatar(bot.id, bot.color, bot.avatarSet),
       bubble: chatUserBubbleColors(bot.color, bot.id)?.background ?? "",
       initial: initial(bot.name),
       at: Date.parse(bot.updatedAt),
@@ -254,7 +254,12 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
     const navigation = await readNavigation(store, requestedSpace);
     const current = navigation.spaces.find((space) => space.id === navigation.current.id);
     const listed = current ? chats(current, Date.now()) : [];
-    const bots = (current?.bots ?? []).map(({ id, name, color }) => ({ id, name, color }));
+    const bots = (current?.bots ?? []).map(({ id, name, color, avatarSet }) => ({
+      id,
+      name,
+      color,
+      avatarSet: avatarSet ?? "",
+    }));
     const incomingCalls = (navigation.current.bots ?? []).flatMap((bot) => {
       const call = bot.incomingCall;
       if (bot.parentBotId || !call || !callIsRinging(call)) return [];
@@ -263,7 +268,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
           id: call.callId,
           botId: bot.id,
           botName: bot.name,
-          avatar: botAvatar(bot.id, bot.color),
+          avatar: botAvatar(bot.id, bot.color, bot.avatarSet),
           reason: call.reason,
           expiresAt: call.expiresAt,
           deadline: Date.parse(call.expiresAt),
