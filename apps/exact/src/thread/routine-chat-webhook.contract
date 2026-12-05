@@ -97,7 +97,7 @@ component RoutineChatWebhook
       revealedVisit = target.visit
       revealInterrupted = false
       error = ""
-      send keyAnswer = revealRoutineChatWebhook(botId, space, "", "")
+      send keyAnswer = revealRoutineChatWebhook(botId, space, platform, "", "")
   action acceptKeyAnswer
     match keyAnswer
       case some(result)
@@ -128,7 +128,7 @@ component RoutineChatWebhook
     if visible and showProof and proof != "" and not busy
       revealInterrupted = false
       error = ""
-      send keyAnswer = revealRoutineChatWebhook(botId, space, (confirmation.password ? "password" : "code"), proof)
+      send keyAnswer = revealRoutineChatWebhook(botId, space, platform, (confirmation.password ? "password" : "code"), proof)
       proof = ""
   action sendCode
     if not busy

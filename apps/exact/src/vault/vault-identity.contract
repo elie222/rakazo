@@ -34,12 +34,16 @@ members App
       attempt = attempt + 1
     let entry = top(nav)
     if entry.id == vaultReturnVisit
-      if result.webhook.botId != "" and result.proof != ""
-        vaultIdentity = result
-        vaultIdentityVisit = entry.id
-        vaultIdentityCanOpen = false
+      if result.webhook.botId != ""
+        if entry.name == "vaultSignInReturn" or result.proof != ""
+          vaultIdentity = result
+          vaultIdentityVisit = entry.id
+          vaultIdentityCanOpen = false
         if entry.name == "vaultSignInReturn"
           chooseSpace(result.webhook.space)
+        if result.error != ""
+          notice = result.error
+          noticed = noticed + 1
       else if result.item == ""
         if result.error != ""
           notice = result.error
@@ -66,8 +70,11 @@ members App
       if webhookRosterReady and inbox.spaceId == vaultIdentity.webhook.space
         let returned = go(nav, path("chat", vaultIdentity.webhook.kind, vaultIdentity.webhook.chatId))
         nav = returned
-        vaultIdentityVisit = top(returned).id
-        vaultIdentityCanOpen = true
+        if vaultIdentity.proof != ""
+          vaultIdentityVisit = top(returned).id
+          vaultIdentityCanOpen = true
+        else
+          consumeVaultIdentity()
       else
         consumeVaultIdentity()
         notice = "Open the chat and try again."

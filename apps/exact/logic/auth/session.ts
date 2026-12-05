@@ -324,6 +324,13 @@ function sameSession(store: Store, base: string, token: string): boolean {
   return store.get(KEPT.token) === token && serverBase(store) === base;
 }
 
+export const WEBHOOK_PROVIDER_SIGN_IN_UNAVAILABLE =
+  "Open Rakazo Exact on iPhone or Mac to confirm your identity.";
+
+export function supportsWebhookSignIn(platform: string): boolean {
+  return platform === "ios" || platform === "macos";
+}
+
 async function startIdentitySignIn(
   store: Store,
   platform: string,
@@ -514,6 +521,8 @@ export const sessionSources: Pick<
     startIdentitySignIn(store, platform, { vault: { spaceId, item, edit } }),
 
   startRoutineWebhookSignIn: ([platform, target], store) => {
+    if (!supportsWebhookSignIn(platform))
+      return { url: "", error: WEBHOOK_PROVIDER_SIGN_IN_UNAVAILABLE };
     const webhook = webhookDestination.safeParse(target);
     if (!webhook.success) return { url: "", error: "Open the chat and try again." };
     return startIdentitySignIn(store, platform, { webhook: webhook.data });
@@ -543,6 +552,7 @@ export const sessionSources: Pick<
         const { spaceId, item, edit } = started.vault;
         continued = { ...none, spaceId, item, edit };
       }
+      if (started.webhook) continued = { ...continued, webhook: started.webhook };
       store.forget(KEPT.providerSignIn);
       const fresh = await exchangeProviderCode(store, params, started);
       const request = { base: started.server, token: fresh, space: null };
@@ -562,7 +572,7 @@ export const sessionSources: Pick<
         // This is the same account. Its Space, drafts and local files still belong to it.
         store.set(KEPT.token, fresh);
         store.set(KEPT.profile, JSON.stringify(profileOf(me)));
-        continued = { ...continued, proof, webhook: started.webhook ?? NO_WEBHOOK_DESTINATION };
+        continued = { ...continued, proof };
       } catch (error) {
         rethrowBake(error);
         if (store.get(KEPT.token) !== fresh) {

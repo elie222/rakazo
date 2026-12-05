@@ -1,5 +1,4 @@
 import type { ThinkingLevel } from "@rakazo/contracts";
-import { identityConfirmationProviders } from "@rakazo/contracts/auth";
 import { botModelState } from "@rakazo/core/bot-model";
 import { groupModelChoices } from "@rakazo/core/model-providers";
 import { botInboundUrl } from "@rakazo/core/routine-presets";
@@ -14,8 +13,9 @@ import {
   rpc,
   serverBase,
 } from "../api/client.ts";
+import { supportsWebhookSignIn, WEBHOOK_PROVIDER_SIGN_IN_UNAVAILABLE } from "../auth/session.ts";
 import { botEmailDetails } from "../bots/bot-settings.ts";
-import { readAccountSecurity } from "../settings/account.ts";
+import { identityConfirmationMethods, readAccountSecurity } from "../settings/account.ts";
 
 type Key = Result<"revealRoutineKey">;
 type ChatKey = Result<"revealRoutineChatWebhook">;
@@ -101,7 +101,7 @@ export const routineInboundSources: Pick<
     return botInboundUrl(me.inboundOrigin ?? serverBase(store), botId, "webhook");
   },
 
-  revealRoutineChatWebhook: async ([botId, space, method, proof], store) => {
+  revealRoutineChatWebhook: async ([botId, space, platform, method, proof], store) => {
     const request = { base: serverBase(store), token: store.get(KEPT.token), space };
     const selectedSpace = store.get(KEPT.space);
     const sameSession = () =>
@@ -130,11 +130,18 @@ export const routineInboundSources: Pick<
     const { error } = await reply(async () => {
       const security = await readAccountSecurity(store, request);
       if (!sameSession()) return;
-      const password = security.hasPassword;
-      const emailCode = !password && security.emailDeletion;
-      const signIn = !password && identityConfirmationProviders(security).length > 0;
-      if (!password && !emailCode && !signIn) throw new Refusal("Could not confirm your identity.");
-      choices = { ...NO_CHAT_KEY, confirmation: { password, emailCode, signIn } };
+      const methods = identityConfirmationMethods(security);
+      const confirmation = {
+        ...methods,
+        signIn: methods.signIn && supportsWebhookSignIn(platform),
+      };
+      if (!confirmation.password && !confirmation.emailCode && !confirmation.signIn)
+        throw new Refusal(
+          methods.signIn
+            ? WEBHOOK_PROVIDER_SIGN_IN_UNAVAILABLE
+            : "Could not confirm your identity.",
+        );
+      choices = { ...NO_CHAT_KEY, confirmation };
     });
     return sameSession() ? { ...choices, error } : NO_CHAT_KEY;
   },
