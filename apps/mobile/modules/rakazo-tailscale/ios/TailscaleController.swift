@@ -19,6 +19,7 @@ final class TailscaleController: @unchecked Sendable {
   private var lastStatus: TailnetNode.Status?
   private var front: SocksFront?
   private var watch: DispatchSourceTimer?
+  private var changes: Task<Void, Never>?
   private var hostname = "rakazo-device"
   private let snapshotLock = NSLock()
   private var snapshot: [String: Any]?
@@ -124,12 +125,15 @@ final class TailscaleController: @unchecked Sendable {
   private func startNodeOrThrow() throws {
     guard node == nil else { return }
     node = try TailnetNode(directory: try Self.prepareStateDirectory(), hostname: hostname, logUpload: logUpload)
+    changes = node?.watchChanges { [weak self] in self?.queue.async { self?.refresh() } }
     refresh()
   }
 
   private func closeNode(announce: Bool = true) {
     watch?.cancel()
     watch = nil
+    changes?.cancel()
+    changes = nil
     front?.setRoute(viaTailnet: false)
     node?.close()
     node = nil
@@ -137,8 +141,8 @@ final class TailscaleController: @unchecked Sendable {
     if announce { emit() }
   }
 
-  /// Reads the device's status and, while it is still signing in or connecting, checks again
-  /// every second; once it is running, foregrounding and each tailnet connection check.
+  /// Reads the device's status: on each change the device announces, and every second while it is
+  /// still signing in or connecting; foregrounding and each tailnet connection check too.
   private func refresh() {
     guard let node else { return }
     let next = try? node.status()

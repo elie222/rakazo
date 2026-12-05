@@ -87,29 +87,58 @@ final class TailnetNode {
     return conn
   }
 
-  /// Logs the device out of the tailnet through LocalAPI, which the C API only serves over the
-  /// device's loopback HTTP server.
+  /// Logs the device out of the tailnet.
   func logout() async throws {
-    var addr = [CChar](repeating: 0, count: 64)
-    var proxyCred = [CChar](repeating: 0, count: 33)
-    var apiCred = [CChar](repeating: 0, count: 33)
-    try check(tailscale_loopback(handle, &addr, addr.count, &proxyCred, &apiCred))
-    guard let url = URL(string: "http://\(String(cString: addr))/localapi/v0/logout") else {
-      throw Failure.libtailscale("bad loopback address")
-    }
-    var request = URLRequest(url: url)
+    var request = try localAPIRequest("logout")
     request.httpMethod = "POST"
-    request.setValue("localapi", forHTTPHeaderField: "Sec-Tailscale")
-    let basic = Data(":\(String(cString: apiCred))".utf8).base64EncodedString()
-    request.setValue("Basic \(basic)", forHTTPHeaderField: "Authorization")
-    let config = URLSessionConfiguration.ephemeral
-    config.connectionProxyDictionary = [:]
-    let session = URLSession(configuration: config)
+    let session = Self.localAPISession(streaming: false)
     defer { session.finishTasksAndInvalidate() }
     let (_, response) = try await session.data(for: request)
     guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
       throw Failure.libtailscale("logout failed")
     }
+  }
+
+  /// Calls `onChange` for each change the device announces (its state, a login URL) until the task
+  /// is cancelled or the device closes. LocalAPI's IPN bus is the only change feed the C API offers.
+  func watchChanges(_ onChange: @escaping @Sendable () -> Void) -> Task<Void, Never> {
+    let request = try? localAPIRequest("watch-ipn-bus?mask=8192") // ipn.NotifyNoNetMap
+    return Task {
+      guard let request else { return }
+      let session = Self.localAPISession(streaming: true)
+      defer { session.invalidateAndCancel() }
+      guard let stream = try? await session.bytes(for: request) else { return }
+      // Ends without an error to report: cancelled, or the device closed.
+      try? await Self.forEachLine(stream.0, onChange)
+    }
+  }
+
+  private static func forEachLine(_ bytes: URLSession.AsyncBytes, _ body: () -> Void) async throws {
+    for try await _ in bytes.lines { body() }
+  }
+
+  /// A request to LocalAPI, which the C API only serves over the device's loopback HTTP server.
+  private func localAPIRequest(_ path: String) throws -> URLRequest {
+    var addr = [CChar](repeating: 0, count: 64)
+    var proxyCred = [CChar](repeating: 0, count: 33)
+    var apiCred = [CChar](repeating: 0, count: 33)
+    try check(tailscale_loopback(handle, &addr, addr.count, &proxyCred, &apiCred))
+    guard let url = URL(string: "http://\(String(cString: addr))/localapi/v0/\(path)") else {
+      throw Failure.libtailscale("bad loopback address")
+    }
+    var request = URLRequest(url: url)
+    request.setValue("localapi", forHTTPHeaderField: "Sec-Tailscale")
+    let basic = Data(":\(String(cString: apiCred))".utf8).base64EncodedString()
+    request.setValue("Basic \(basic)", forHTTPHeaderField: "Authorization")
+    return request
+  }
+
+  private static func localAPISession(streaming: Bool) -> URLSession {
+    let config = URLSessionConfiguration.ephemeral
+    config.connectionProxyDictionary = [:]
+    // The change feed stays quiet while nothing changes.
+    if streaming { config.timeoutIntervalForRequest = .infinity }
+    return URLSession(configuration: config)
   }
 
   private func check(_ result: Int32) throws {
