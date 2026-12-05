@@ -175,11 +175,14 @@ test "the command menu opens a settings pane" on web, macos
   expect text "settings-title" == "Memory"
 
 test "the command menu can open Labs when the account has a Lab" on web, macos
-  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","labsAvailable":["board"],"labs":[]}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
   tap "sign-in-submit"
+  clock data
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","labsAvailable":["board"],"labs":[]}}
+  reload
+  clock +10
   clock data
   type "home" key "Meta+k"
   type "command-search" "labs"
