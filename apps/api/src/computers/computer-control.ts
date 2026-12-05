@@ -228,6 +228,8 @@ export async function answerComputerRequest(
   const released = bot.computer
     ? await releaseComputerControl(deps, actor, bot.computer, botId, reason, expectedLeaseId)
     : false;
+  // The named control already ended: a late or repeated tap of Done or Skip. That is not an error
+  // to show the person, so it answers nothing and returns quietly.
   if (expectedLeaseId !== undefined && !released) return null;
   const answered = await deps.events.answerTakeoverRequest({
     spaceId: actor.spaceId,
