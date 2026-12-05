@@ -41,9 +41,10 @@ function previewFile(
   space: string | null,
   page: PageDetail,
   theme: string,
+  scrollPreview: boolean,
   loading: Set<string>,
 ) {
-  const key = JSON.stringify([space, page.id, page.version, theme]);
+  const key = JSON.stringify([space, page.id, page.version, theme, scrollPreview]);
   loading.add(key);
   const previous = previewFiles.get(key);
   if (previous) {
@@ -54,6 +55,7 @@ function previewFile(
 
   const file = drawPage(store, storage, { ...page, pageId: page.id }, theme, {
     preview: true,
+    scrollPreview,
     space,
   }).then(
     (result) => {
@@ -77,7 +79,7 @@ export function forgetPagePreviews() {
 
 export const pagePreviewSources: Pick<Sources, "pagePreviewFrames"> = {
   pagePreviewFrames: async (
-    [kind, id, windowName, routeId, space, rows, theme],
+    [kind, id, windowName, routeId, space, rows, theme, scrollPreview],
     store,
     storage,
   ) => {
@@ -149,7 +151,7 @@ export const pagePreviewSources: Pick<Sources, "pagePreviewFrames"> = {
           if (store.get(KEPT.token) !== token || store.get(KEPT.space) !== selectedSpace)
             return empty;
           try {
-            const file = await previewFile(store, storage, space, shown, theme, loading);
+            const file = await previewFile(store, storage, space, shown, theme, scrollPreview, loading);
             return { ...detail, file };
           } catch (error) {
             rethrowBake(error);

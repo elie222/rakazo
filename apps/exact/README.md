@@ -197,4 +197,4 @@ The Exact alpha builds with its own toolchain and is outside Rakazo's production
 ## Not here yet
 
 Voice and calls, meetings, push notifications while the app is closed, signing in or adding a passkey (an iPhone app may use one only for a domain that names it), sign-in providers on the web build (its page cannot receive the app's return link), choosing a plan during onboarding,
-translations, Android and Windows. In a transcript: computer cards and the import checklist are not drawn. Page previews open the page for scrolling. A page's own reply, ask, copy and link buttons do nothing here. Files follow the server's attachment size setting up to just under 12 MiB, the Exact file reader's limit.
+translations, Android and Windows. In a transcript: computer cards and the import checklist are not drawn. Long page previews scroll in the chat on desktop. On touch screens, tap a preview to open the page. A page's own reply, ask, copy and link buttons do nothing here. Files follow the server's attachment size setting up to just under 12 MiB, the Exact file reader's limit.

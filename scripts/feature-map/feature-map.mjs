@@ -279,7 +279,7 @@ export const areas = [
           "src/thread/mcp-app-card.contract",
         ],
         status: "partial",
-        gap: "Drafts, helpers, cloud agents, undo, app and MCP server connections, computer requests, routine and onboarding rows, interactive charts, MCP app views, and live page previews are drawn. A webhook routine's key and desktop page-preview scrolling remain.",
+        gap: "Drafts, helpers, cloud agents, undo, app and MCP server connections, computer requests, routine and onboarding rows, interactive charts, MCP app views, and live page previews are drawn. A webhook routine's key remains.",
       },
       {
         id: "message-actions",

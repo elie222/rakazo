@@ -17,6 +17,7 @@ import { ApiError, KEPT, reply, rethrowBake, rpc } from "../api/client.ts";
 import { viewerRuntime } from "../api/viewer-runtime.ts";
 import { keepMadeFile } from "../thread/attachments.ts";
 import { NO_ACTION, readPageAction } from "./page-actions.ts";
+import { scrollablePagePreview } from "./page-preview-shell.ts";
 import { isGone } from "./pages.ts";
 
 const ERROR_TITLE = "This page couldn't be shown.";
@@ -67,6 +68,7 @@ export async function drawPage(
     ask?: boolean;
     confirmActions?: boolean;
     preview?: boolean;
+    scrollPreview?: boolean;
     space?: string | null;
   },
 ): Promise<string> {
@@ -76,7 +78,7 @@ export async function drawPage(
       pageRuntime(store),
       pageImages(store, page.pageId, page.version, page.images, options.space),
     ]);
-    return withSandboxedArtifactCsp(
+    const document = withSandboxedArtifactCsp(
       pageViewerDocument({
         runtime: kit,
         code: page.code,
@@ -84,6 +86,7 @@ export async function drawPage(
         theme: theme === "dark" ? "dark" : "light",
         errorTitle: ERROR_TITLE,
         touch: !options.preview,
+        scrollPreview: options.scrollPreview,
         reply: options.chat,
         ask: options.ask,
         confirmActions: options.confirmActions,
@@ -93,6 +96,7 @@ export async function drawPage(
         state: options.state,
       }),
     );
+    return options.scrollPreview ? scrollablePagePreview(document) : document;
   });
 }
 
