@@ -1,4 +1,5 @@
 import type { Routine, RpcInput } from "@rakazo/contracts";
+import { filtersForActiveTriggers, routineEventTriggers } from "@rakazo/contracts";
 import type { RoutineDraft } from "@rakazo/core";
 import {
   cronFromPreset,
@@ -12,6 +13,14 @@ import {
 } from "@rakazo/core";
 import type { RoutineWebTrigger } from "./routine";
 import { routineWebTriggers } from "./routine";
+
+/** Raised when webhook key provisioning itself was refused, distinct from routine save denial. */
+export class WebhookKeyForbiddenError extends Error {
+  readonly code = "FORBIDDEN";
+  constructor(cause?: unknown) {
+    super("Only the bot's creator can set its webhook key.", { cause });
+  }
+}
 
 /**
  * The editor's draft. A web-only trigger is left out until the person changes it here: a draft
@@ -183,6 +192,11 @@ export function routineSaveRequest(
               messageProvider: kept.messageProvider,
               watch: kept.watch,
               inChat: kept.inChat,
+              // A copy starts on the same events as its original, so it keeps what narrows them.
+              eventFilters: filtersForActiveTriggers(
+                kept.eventFilters,
+                routineEventTriggers({ ...kept, emailSenders: draft.emailSenders }),
+              ),
             }
           : draft.webhookEnabled
             ? { webhookEnabled: true }

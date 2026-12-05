@@ -6,6 +6,7 @@ import {
   chooseOption,
   completeOnboarding,
   openUserSettings,
+  rpc,
   signup,
 } from "../helpers/helpers";
 
@@ -394,4 +395,29 @@ test("account menu shows the usage hint and Usage shows allowances and credits o
   await openUserSettings(page, "usage");
   await expect(page.getByTestId("media-balance")).toContainText("$0.62 of $1.00 left");
   await captureScreenshot(page, testInfo, "usage-media-balance");
+});
+
+test("Usage adds up every Space, and breaks it down by Space once there are two", async ({
+  page,
+}, testInfo) => {
+  const inputs: UsageBreakdownInput[] = [];
+  await page.route("**/rpc/usage/breakdown", (route) => {
+    const { json: input } = route.request().postDataJSON() as { json: UsageBreakdownInput };
+    inputs.push(input);
+    return route.fulfill({ json: { json: { ...breakdown, range: input.range } } });
+  });
+  const stamp = Date.now();
+  await signup(page, `usage-spaces-${stamp}@rakazo.test`, "password12", "Usage spaces");
+  await completeOnboarding(page);
+  const work = await rpc<{ id: string }>(page, "spaces/create", { name: "Work" });
+
+  const settings = await openUserSettings(page, "usage");
+  const spaceFilter = settings.getByRole("combobox", { name: "Space" });
+  await expect(spaceFilter).toHaveText("All Spaces");
+  await expect.poll(() => inputs.at(-1)).toEqual({ range: "30d" });
+  await captureScreenshot(page, testInfo, "usage-all-spaces");
+
+  await chooseOption(spaceFilter, "Work");
+  await expect.poll(() => inputs.at(-1)).toEqual({ range: "30d", spaceId: work.id });
+  await captureScreenshot(page, testInfo, "usage-one-space");
 });

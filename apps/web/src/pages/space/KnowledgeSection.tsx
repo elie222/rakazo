@@ -1,7 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
 import type { AgentSkill, AgentSkillCatalogEntry, MemoryDocument } from "@rakazo/contracts";
-import { isDeletableMemoryDocument, isEmptyBotMemory } from "@rakazo/contracts";
+import {
+  isDeletableMemoryDocument,
+  isEmptyBotMemory,
+  omittedMemoryKilobytes,
+} from "@rakazo/contracts/bot-memory";
 import { activeOrganizationForSpace, canShareWithOrganization } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import {
@@ -26,7 +30,7 @@ import {
 } from "../../components/integrations/space-availability";
 import { downloadArtifactBytes } from "../../lib/pages/artifact-open";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { useSpaceRpc } from "../../lib/query/space-rpc";
+import { SpaceRpcProvider, useSpaceRpc } from "../../lib/query/space-rpc";
 import { useOrganizations } from "../../lib/spaces/organizations";
 
 const NO_DOCS: MemoryDocument[] = [];
@@ -53,20 +57,33 @@ export function KnowledgeSection({ botId }: { botId: string }) {
   );
 }
 
-/** The space's shared memory documents, mounted in the Memory settings overlay. */
-export function SpaceMemorySection() {
+/**
+ * Each Space's shared memory documents, in Settings › Memory. Notes are Space content, so every
+ * Space keeps its own, under its name when there is more than one.
+ */
+export function SharedNotesSettings() {
+  const spaces = useOwnSpaces();
+  if (spaces.length === 0) return null;
   return (
     <section className="space-y-3" data-testid="space-memory-documents">
-      {/* Inset like the card's rows, so the heading starts where their text does. */}
-      <div className="px-4">
+      <div>
         <SectionHeading variant="heading">
-          <Trans>Shared memory</Trans>
+          <Trans>Shared notes</Trans>
         </SectionHeading>
         <p className="mt-1 text-body-sm text-muted-foreground">
-          <Trans>Every bot in this space reads these notes and keeps them up to date.</Trans>
+          <Trans>Every bot in a space reads its notes and keeps them up to date.</Trans>
         </p>
       </div>
-      <MemoryDocumentList input={{ scope: "user" }} testId="space-memory-list" />
+      {spaces.map((space) => (
+        <SpaceRpcProvider key={space.id} spaceId={space.id}>
+          <div className="space-y-2" data-testid={`space-memory-${space.id}`}>
+            {spaces.length > 1 ? (
+              <SectionHeading variant="label">{space.name}</SectionHeading>
+            ) : null}
+            <MemoryDocumentList input={{ scope: "user" }} testId="space-memory-list" />
+          </div>
+        </SpaceRpcProvider>
+      ))}
     </section>
   );
 }
@@ -102,11 +119,7 @@ function MemoryDocumentList({
     budgetOptions ?? { queryKey: ["memory-budget", "none"], queryFn: skipToken },
   );
   const budget = budgetInput && budgetQuery.data ? budgetQuery.data : null;
-  const bytesLeftOut = budget
-    ? budget.omitted.reduce((sum, entry) => sum + entry.totalBytes, 0) +
-      budget.documents.reduce((sum, entry) => sum + entry.totalBytes - entry.includedBytes, 0)
-    : 0;
-  const kb = Math.ceil(bytesLeftOut / 1024);
+  const kb = budget ? omittedMemoryKilobytes(budget) : 0;
   const [showAll, setShowAll] = useState(false);
   // Once shown, memory stays visible while the panel is open, even if emptied.
   const [memoryShown, setMemoryShown] = useState(false);

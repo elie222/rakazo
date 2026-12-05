@@ -1,5 +1,10 @@
-import { ConnectionSetupError, MODEL_KEY_FORMAT_ERROR } from "@rakazo/contracts";
+import {
+  ConnectionSetupError,
+  DEFAULT_MODEL_CONTEXT_WINDOW,
+  MODEL_KEY_FORMAT_ERROR,
+} from "@rakazo/contracts";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
+import { modelSettingsRequest } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { COMPATIBLE_ENDPOINT_PRESETS } from "../../../models/endpoints/openai-compatible-url.js";
@@ -480,11 +485,44 @@ describe("Pi model catalog", () => {
     vi.resetModules();
 
     const { listPiCatalog: listConfiguredCatalog } = await import("./pi-models.js");
-    expect(listConfiguredCatalog()[0]).toMatchObject({
+    const entry = listConfiguredCatalog()[0];
+    expect(entry).toMatchObject({
       provider: "openrouter",
       id: "rakazo-test/unknown-future-model",
       label: "rakazo-test/unknown-future-model",
+      contextWindow: DEFAULT_MODEL_CONTEXT_WINDOW,
+      live: true,
     });
+    expect(entry?.maxTokens).toBeUndefined();
+    expect(entry?.catalogProbe).toBeUndefined();
+    // Leaving maxTokens unset lets a configured preset save a smaller context-only limit
+    // while still rejecting explicit output limits that fill the window.
+    expect(
+      modelSettingsRequest({
+        fields: {
+          contextWindow: "16384",
+          maxTokens: "",
+          images: false,
+          maxImagesPerPrompt: "",
+          thinkingLevel: "medium",
+        },
+        provider: "openrouter",
+        entry,
+      }),
+    ).toMatchObject({ status: "ready", settings: { contextWindow: 16_384 } });
+    expect(
+      modelSettingsRequest({
+        fields: {
+          contextWindow: "16384",
+          maxTokens: "16384",
+          images: false,
+          maxImagesPerPrompt: "",
+          thinkingLevel: "medium",
+        },
+        provider: "openrouter",
+        entry,
+      }),
+    ).toEqual({ status: "invalid", field: "outputRoom" });
   });
 
   it("normalizes a PI_DEFAULT_MODEL id that ends in -latest", async () => {

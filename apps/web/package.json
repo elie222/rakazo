@@ -45,7 +45,7 @@
     "react-dom": "19.3.1",
     "react-router-dom": "7.18.5",
     "tailwindcss": "4.3.5",
-    "vite": "8.3.5",
+    "vite": "8.3.7",
     "ws": "8.22.0",
     "zod": "4.6.7"
   },

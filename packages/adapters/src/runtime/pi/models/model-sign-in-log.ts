@@ -17,6 +17,7 @@ type SignInStage =
   | "ended"
   | "resumed"
   | "replaced"
+  | "left"
   | "interrupted"
   | "handoff_lost"
   | "handoff_unreadable"

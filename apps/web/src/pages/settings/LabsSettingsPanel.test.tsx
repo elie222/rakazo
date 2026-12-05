@@ -9,7 +9,11 @@ import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-s
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
 }));
+const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => ({
+  cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
+  SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
+  toast: { error: toastError },
   Label: ({ children, htmlFor }: { children?: ReactNode; htmlFor?: string }) => (
     <label htmlFor={htmlFor}>{children}</label>
   ),
@@ -71,12 +75,12 @@ it("turns Board on by saving the whole Labs list", async () => {
   await act(async () => toggle?.click());
 
   expect(onLabsChange).toHaveBeenCalledExactlyOnceWith(["board"], client);
-  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(toastError).not.toHaveBeenCalled();
 });
 
 it("turns Board off and shows an error when the save fails", async () => {
   const onLabsChange = vi.fn(async () => {
-    throw new Error("offline");
+    throw new Error("");
   });
   const container = await render({ labs: ["board"], available: ["board"], onLabsChange });
 
@@ -85,7 +89,7 @@ it("turns Board off and shows an error when the save fails", async () => {
   );
 
   expect(onLabsChange).toHaveBeenCalledExactlyOnceWith([], client);
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe("Couldn't update Labs");
+  expect(toastError).toHaveBeenCalledExactlyOnceWith("Couldn't update Labs");
 });
 
 it("holds the switch while the save is in flight and sends one save for a double click", async () => {
