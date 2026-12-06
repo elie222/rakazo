@@ -18,6 +18,7 @@ const outgoingDrafts: Readonly<Record<string, OutgoingDraftDescriptor>> = {
     kind: "post",
     source: "X",
     keys: { body: "text", replyTo: "reply_in_reply_to_tweet_id" },
+    postLink: "https://x.com/i/web/status/",
   },
 };
 

@@ -174,9 +174,17 @@ describe("buildApprovalAskBlock", () => {
       ],
     });
     expect(post({ text: "Launch day" })).not.toHaveProperty("outgoingDraft.keys.replyTo");
+    expect(post({ text: "Launch day" })).not.toHaveProperty("outgoingDraft.replyLink");
     expect(post({ text: "Thanks", reply_in_reply_to_tweet_id: "190" })).toMatchObject({
-      outgoingDraft: { values: { kind: "post", replyTo: "190", body: "Thanks" } },
+      outgoingDraft: {
+        values: { kind: "post", replyTo: "190", body: "Thanks" },
+        replyLink: "https://x.com/i/web/status/190",
+      },
     });
+    expect(post({ text: "Thanks", reply_in_reply_to_tweet_id: "1?x=/../" })).toHaveProperty(
+      "outgoingDraft.replyLink",
+      "https://x.com/i/web/status/1%3Fx%3D%2F..%2F",
+    );
     expect(post({ text: "Look", quote_tweet_id: "190" })).not.toHaveProperty("outgoingDraft");
     expect(post({ text: "Look", reply_in_reply_to_tweet_id: null })).not.toHaveProperty(
       "outgoingDraft",

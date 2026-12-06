@@ -61,6 +61,16 @@ export function OutgoingDraftCard({
           {shown.kind === "post" && shown.replyTo
             ? t`${draft.source} reply`
             : t`${draft.source} draft`}
+          {isPost && draft.replyLink ? (
+            <a
+              href={draft.replyLink}
+              target="_blank"
+              rel="noreferrer"
+              className="ms-auto shrink-0 underline underline-offset-2 hover:text-foreground"
+            >
+              <Trans>See original post</Trans>
+            </a>
+          ) : null}
         </div>
         {open && block.detail ? (
           <p className="mt-3 whitespace-pre-wrap break-words border-s-2 border-warning ps-3 text-body-sm">

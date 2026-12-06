@@ -11,6 +11,7 @@ import { StyleSheet, Text, TextInput, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { native, useMobileTokens } from "../../lib/native/native";
+import { openExternalUrl } from "../../lib/platform/open-url";
 import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
@@ -52,6 +53,7 @@ export function OutgoingDraftCard({
   const subjectStyle = [typeScale.headline, { color: tokens.foreground }];
   const editable = Boolean(open && !answer.pending);
   const isPost = shown.kind === "post";
+  const replyLink = isPost ? draft.replyLink : undefined;
 
   return (
     <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border }]}>
@@ -68,6 +70,15 @@ export function OutgoingDraftCard({
               ? t`${draft.source} reply`
               : t`${draft.source} draft`}
           </Text>
+          {replyLink ? (
+            <Text
+              accessibilityRole="link"
+              onPress={() => void openExternalUrl(replyLink)}
+              style={[caption, styles.replyLink]}
+            >
+              {t`See original post`}
+            </Text>
+          ) : null}
         </View>
         {open && block.detail ? (
           <Text
@@ -174,6 +185,7 @@ const styles = StyleSheet.create({
   },
   content: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12, gap: 12 },
   header: { flexDirection: "row", alignItems: "center", gap: 8 },
+  replyLink: { marginStart: "auto", textDecorationLine: "underline" },
   warning: { ...typeScale.secondary, borderStartWidth: 2, paddingStart: 10 },
   input: { padding: 0 },
   recipient: {

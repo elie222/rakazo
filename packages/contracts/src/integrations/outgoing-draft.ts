@@ -47,6 +47,11 @@ export const OutgoingDraft = z.object({
     subject: argumentKey.optional(),
     replyTo: argumentKey.optional(),
   }),
+  // The post a reply answers, so the person can read it before approving a public reply.
+  replyLink: z
+    .url({ protocol: /^https$/ })
+    .max(2048)
+    .optional(),
   batch: z
     .object({
       items: argumentKey,

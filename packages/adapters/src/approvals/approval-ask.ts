@@ -636,5 +636,10 @@ function previewOutgoingDraft(
     )
   )
     return undefined;
-  return OutgoingDraft.safeParse({ source, keys, values }).data;
+  const replyLink =
+    descriptor.kind === "post" && descriptor.postLink && typeof values.replyTo === "string"
+      ? `${descriptor.postLink}${encodeURIComponent(values.replyTo)}`
+      : undefined;
+  return OutgoingDraft.safeParse({ source, keys, values, ...(replyLink ? { replyLink } : {}) })
+    .data;
 }

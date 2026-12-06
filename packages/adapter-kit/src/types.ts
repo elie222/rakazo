@@ -380,7 +380,12 @@ export type OutgoingDraftDescriptor = {
       keys: { to: string; body: string; subject?: string };
       recipientAlias?: string;
     }
-  | { kind: "post"; keys: { body: string; replyTo?: string } }
+  | {
+      kind: "post";
+      keys: { body: string; replyTo?: string };
+      /** A post's https page before its id, so a reply's card can open the post it answers. */
+      postLink?: string;
+    }
 );
 
 /**

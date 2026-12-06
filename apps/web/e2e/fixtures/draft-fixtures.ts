@@ -1,16 +1,14 @@
 import type { MessageBlock } from "@rakazo/contracts";
 
-const draftActions = [
-  { id: "allow", label: "Send" },
-  { id: "deny", label: "Discard" },
-];
-
 export const emailDraftAsk: MessageBlock = {
   kind: "ask",
   text: "Gmail",
   approvalEffectId: "draft-effect",
   status: "pending",
-  actions: draftActions,
+  actions: [
+    { id: "allow", label: "Send" },
+    { id: "deny", label: "Discard" },
+  ],
   outgoingDraft: {
     source: "Gmail",
     keys: { to: "recipient_email", subject: "subject", body: "body" },
@@ -29,10 +27,14 @@ export const postDraftAsk: MessageBlock = {
   text: "X",
   approvalEffectId: "post-effect",
   status: "pending",
-  actions: draftActions,
+  actions: [
+    { id: "allow", label: "Post" },
+    { id: "deny", label: "Discard" },
+  ],
   outgoingDraft: {
     source: "X",
     keys: { body: "text", replyTo: "reply_in_reply_to_tweet_id" },
+    replyLink: "https://x.com/i/web/status/1900000000000000000",
     values: {
       kind: "post",
       replyTo: "1900000000000000000",
