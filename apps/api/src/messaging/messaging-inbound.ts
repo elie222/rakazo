@@ -401,7 +401,7 @@ async function prepareDirectEvent(
         outboundSinceInbound: 0,
         lastInboundAt: new Date(),
         dmThreadId: event.threadId,
-        ...(event.fromLabel && { displayName: event.fromLabel }),
+        ...(event.fromLabel && { displayName: sanitizeMessagingLabel(event.fromLabel) }),
         ...(releasesHeld ? { capReleaseHandle: event.handle } : {}),
       },
     });
@@ -1129,7 +1129,7 @@ async function tryRedeemLinkCode(
       code,
       provider: event.provider,
       address: event.from,
-      displayName: event.fromLabel,
+      displayName: event.fromLabel ? sanitizeMessagingLabel(event.fromLabel) : null,
       dmThreadId: event.threadId,
       spaceId: event.installationSpaceId,
       installationId: event.installationId,
