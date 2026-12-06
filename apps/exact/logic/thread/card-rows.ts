@@ -79,13 +79,15 @@ export function draftRow(block: AskBlock, canAnswer: boolean): CardRow | null {
     state: open ? "open" : status,
     note: open
       ? ""
-      : status === "expired"
-        ? "Expired"
-        : status === "discarded"
-          ? "Discarded"
-          : status === "approved"
-            ? "Approved"
-            : "No longer active",
+      : status === "superseded"
+        ? "Closed by your new message"
+        : status === "expired"
+          ? "Expired"
+          : status === "discarded"
+            ? "Discarded"
+            : status === "approved"
+              ? "Approved"
+              : "No longer active",
     fields: [
       valueField("to", "To", shown.kind === "email" ? "email" : "text", shown.to),
       ...(shown.kind === "email" ? [valueField("subject", "Subject", "text", shown.subject)] : []),
