@@ -12,9 +12,11 @@ shape AppMark
 shape AppRow
   key: string
   name: string
+  featuredName: string
   logo: string
   initial: string
   connected: bool
+  chatApp: bool
   shared: bool
   connectionIds: string[]
 
@@ -24,6 +26,7 @@ shape Apps
   spaceId: string
   loaded: bool
   rows: AppRow[]
+  featured: AppRow[]
   marks: AppMark[]
   organization: string
 
@@ -90,6 +93,7 @@ shape AppDetail
   key: string
   name: string
   adding: bool
+  chatApp: bool
   shared: bool
   accounts: AppAccount[]
 

@@ -399,6 +399,11 @@ export class McpConnector implements ConnectorProvider {
       }) ?? (() => {});
   }
 
+  /** The grant's credentials and the deployment's default client secrets, which are not in the grant. */
+  private oauthSecrets(material: OAuthMaterial): string[] {
+    return [...oauthMaterialSecrets(material), ...(this.oauth?.defaultClientSecrets?.() ?? [])];
+  }
+
   describe() {
     return {
       id: "mcp",
@@ -609,7 +614,7 @@ export class McpConnector implements ConnectorProvider {
           // same reason execute() captures it before callTool.
           const material = (entry ?? this.sessions.get(key))?.material;
           const secrets = [
-            ...(material ? oauthMaterialSecrets(material) : []),
+            ...(material ? this.oauthSecrets(material) : []),
             ...((entry ?? this.sessions.get(key))?.launchSecrets ?? []),
           ];
           const reason = this.installing.has(key)
@@ -832,7 +837,7 @@ export class McpConnector implements ConnectorProvider {
     let used: McpSession | undefined;
     let material: OAuthMaterial | undefined;
     let launchSecrets: string[] = [];
-    const secrets = () => [...(material ? oauthMaterialSecrets(material) : []), ...launchSecrets];
+    const secrets = () => [...(material ? this.oauthSecrets(material) : []), ...launchSecrets];
     try {
       return await this.withSession(server, context, async (session) => {
         used = session;
@@ -923,7 +928,7 @@ export class McpConnector implements ConnectorProvider {
             peer = session.client.getServerVersion()?.name;
             const material = this.sessions.get(key)?.material;
             secrets = [
-              ...(material ? oauthMaterialSecrets(material) : []),
+              ...(material ? this.oauthSecrets(material) : []),
               ...(this.sessions.get(key)?.launchSecrets ?? []),
             ];
             return session.listTools({ signal: context.signal, refresh: true });
@@ -934,7 +939,7 @@ export class McpConnector implements ConnectorProvider {
         const connected = await this.connectSession(server, context, () => undefined, {
           recordHealth,
         });
-        secrets = [...oauthMaterialSecrets(connected.material), ...(connected.launchSecrets ?? [])];
+        secrets = [...this.oauthSecrets(connected.material), ...(connected.launchSecrets ?? [])];
         try {
           peer = connected.session.client.getServerVersion()?.name;
           ({ tools } = await connected.session.listTools({ signal: context.signal }));
@@ -1510,7 +1515,7 @@ export class McpConnector implements ConnectorProvider {
       if (!material) throw error;
       if (error instanceof McpReauthorizationRequiredError) throw error;
       throw new McpConnectFailure(
-        sanitizeConnectorError(error, [...oauthMaterialSecrets(material), ...launchSecrets]),
+        sanitizeConnectorError(error, [...this.oauthSecrets(material), ...launchSecrets]),
         isRejectedTokenError(error) ? "reconnect" : expectedFailure(error),
       );
     }

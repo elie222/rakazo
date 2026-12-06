@@ -67,6 +67,8 @@ import type {
   PageBrowserResult,
   PortableFile,
   ProcessEvent,
+  RealtimeVoiceSession,
+  RealtimeVoiceSessionRequest,
   SandboxCapabilities,
   ScreenRequest,
   ScreenSession,
@@ -605,6 +607,8 @@ export interface ArtifactStore {
   describe(): AdapterDescriptor<{ stream: boolean }>;
   put(artifact: ArtifactPut, context: AdapterContext): Promise<{ id: string; hash: string }>;
   get(id: string, context: AdapterContext): Promise<Uint8Array>;
+  /** Read the complete original within the plaintext byte limit, or reject. */
+  getBounded?(id: string, context: AdapterContext, maxBytes: number): Promise<Uint8Array>;
   remove(id: string, context: AdapterContext): Promise<void>;
 }
 
@@ -756,6 +760,11 @@ export interface VoiceProvider {
     request: VoiceTranscribeRequest,
     context: AdapterContext,
   ): Promise<{ text: string; usage?: VoiceUsage; providerRequestId?: string }>;
+  /** Opens a live speech-to-speech session, for providers whose capabilities set `realtime`. */
+  openRealtimeSession?(
+    request: RealtimeVoiceSessionRequest,
+    context: AdapterContext,
+  ): Promise<RealtimeVoiceSession>;
 }
 
 /**

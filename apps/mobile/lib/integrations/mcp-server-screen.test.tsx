@@ -448,11 +448,17 @@ it("marks Advanced only when the server uses one of its settings", async () => {
   expect(container.textContent).not.toContain("In use");
 });
 
-it("does not show the stored OAuth client ID", async () => {
+it("shows the stored OAuth client ID and removes the client when it is cleared", async () => {
   server = { ...remote, oauthClientId: "stored-client" };
   await render();
   await tap("Advanced: In use");
-  expect(container.innerHTML).not.toContain("stored-client");
+  const clientId = container.querySelector(
+    'input[aria-label="OAuth client ID (optional)"]',
+  ) as HTMLInputElement;
+  expect(clientId.value).toBe("stored-client");
+  await type("OAuth client ID (optional)", "");
+  expect(await save()).toBe(true);
+  expect(updates()).toEqual([expect.objectContaining({ oauthClient: null })]);
 });
 
 it("saves new settings and bot access in one write", async () => {

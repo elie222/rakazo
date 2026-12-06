@@ -89,7 +89,8 @@ export function apiKeysRoutes(ctx: RouterContext) {
         const count = await deps.prisma.apiKey.count({
           where: { referenceId: context.actor.userId },
         });
-        if (count >= MAX_API_KEYS_PER_ACCOUNT)
+        const maxApiKeys = deps.env.maxApiKeysPerAccount ?? MAX_API_KEYS_PER_ACCOUNT;
+        if (count >= maxApiKeys)
           throw new ClientError("CONFLICT", "Delete a key before adding another");
         const created = await deps.auth.createApiKey(context.actor.userId, input.name);
         await notify(context.actor.userId);

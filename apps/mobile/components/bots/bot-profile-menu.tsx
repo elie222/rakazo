@@ -18,6 +18,7 @@ import { useConfirmationGuard } from "../../lib/native/use-confirmation-guard";
 import { useSave } from "../../lib/query/query";
 import type { SearchInboxSession } from "../../lib/search/search-inbox";
 import { addToSearchInbox, searchInboxSession } from "../../lib/search/search-inbox";
+import { useChatExport } from "../../lib/thread/chat-export";
 import { useLeaveDeletedChat } from "../../lib/thread/use-leave-deleted-chat";
 import { NativeSymbol } from "../native/native-symbol";
 
@@ -59,6 +60,7 @@ export function useBotProfileActions(botId: string, name: string): BotProfileAct
     },
     // Not `closesScreen`: a profile left open under Edit stays mounted and must be able to duplicate again.
   });
+  const exportChat = useChatExport({ botId });
   return [
     {
       id: "duplicate",
@@ -67,6 +69,7 @@ export function useBotProfileActions(botId: string, name: string): BotProfileAct
         if (!leaving.current) duplicate.run({ askedIn: searchInboxSession() });
       },
     },
+    { id: "export", text: exportChat.label, onPress: exportChat.run },
     {
       id: "clear",
       text: t`Clear conversation`,

@@ -47,6 +47,8 @@ export const BotSchema = z.object({
   instructionHistory: z.array(InstructionVersionSchema).optional(),
   color: z.string(),
   avatarSet: BotAvatarSetSchema.optional(),
+  avatarSetPinned: z.boolean().optional(),
+  defaultAvatarSet: BotAvatarSetSchema.optional(),
   notifyOnFinish: z.boolean(),
   pinned: z.boolean(),
   sectionId: Id.nullable(),
@@ -171,6 +173,8 @@ export const UpdateBotInput = z
     color: BotAvatarValueSchema.optional(),
     /** The exact stored value the avatar editor opened, including older encodings. */
     expectedColor: z.string().max(BOT_AVATAR_VALUE_MAX_LENGTH).optional(),
+    expectedAvatarSet: BotAvatarSetSchema.optional(),
+    followDefaultAvatarSet: z.boolean().optional(),
     avatarSet: BotAvatarSetSchema.optional(),
     pinned: z.boolean().optional(),
     memoryScope: MemoryScopeSchema.nullable().optional(),

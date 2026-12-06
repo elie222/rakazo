@@ -31,7 +31,6 @@ vi.mock("./PdfViewer", () => ({ PdfViewer: () => null }));
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: ReactNode }) => <p>{children}</p>,
 }));
-vi.mock("./SandboxedHtmlViewer", () => ({ SandboxedHtmlViewer: () => <iframe title="HTML" /> }));
 
 import { ArtifactFileCard } from "./ArtifactFileCard";
 
@@ -511,3 +510,35 @@ it.each(["input", "textarea", "contenteditable"])(
     expect(event.defaultPrevented).toBe(false);
   },
 );
+
+it("closes the HTML preview dialog when Escape comes from the sandboxed viewer", async () => {
+  mocks.fetch.mockResolvedValue(new TextEncoder().encode("<p>Hello</p>"));
+  await act(async () =>
+    root?.render(
+      <ArtifactFileCard
+        target={{ botId: "bot-1" }}
+        artifactId="html-1"
+        name="report.html"
+        mimeType="text/html"
+        size={12}
+      />,
+    ),
+  );
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Preview report.html"]')?.click(),
+  );
+  const dialog = document.querySelector('[role="dialog"]');
+  expect(dialog).not.toBeNull();
+  const iframe = dialog?.querySelector("iframe");
+  expect(iframe).not.toBeNull();
+  iframe?.focus();
+  await act(async () => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: iframe?.contentWindow ?? null,
+        data: { type: "rakazo-page:escape" },
+      }),
+    );
+  });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});

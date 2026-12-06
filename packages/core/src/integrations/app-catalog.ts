@@ -14,6 +14,7 @@ export {
   isCatalogItemConnected,
   nextCatalogAccountLabel,
 } from "./connection-catalog.js";
+export { buildFeaturedConnectorTiles, matchFeaturedConnectorId } from "./featured-connectors.js";
 export type { CatalogMcpServer } from "./integration-catalog.js";
 export {
   addedMcpEndpoints,
@@ -38,6 +39,7 @@ export {
   filterPlugins,
   installedPluginParts,
   installedPluginSelection,
+  installedPluginSkills,
   matchesPluginBrowse,
   matchesWordPrefixes,
   OTHER_PLUGINS,
@@ -46,5 +48,7 @@ export {
   pluginInstallIsReadOnly,
   pluginInstallScope,
   pluginSearchText,
+  pluginSkillCount,
   selectPluginInstall,
+  skillPacks,
 } from "./plugin-catalog.js";

@@ -3,17 +3,16 @@ import { app, dialog, Menu } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopLocale, t } from "../i18n.js";
 import {
-  destroySetupWindow,
   isSetupSaveInProgress,
   leftBehindStopSettled,
   showSetupWindow,
-  switchToSavedServer,
 } from "../setup/setup-window.js";
 import type { createLocalComputerChoice } from "../this-computer/local-settings.js";
 import { quitAndStopBotsItem } from "../this-computer/stop-local-stack.js";
 import { updaterSupport } from "../updates/auto-update.js";
 import { remoteServerOrigin } from "./app-window.js";
 import { revealSecondInstanceWindow, secondInstanceWindow } from "./second-instance.js";
+import { switchServer } from "./server-switch.js";
 
 let menuUpdateCheck: Promise<void> | null = null;
 /** Works before sign-in, unlike the settings section, and answers with native alerts. */
@@ -165,21 +164,8 @@ function changeServerMenuItem(
         label: new URL(server.serverUrl).host,
         type: "radio" as const,
         checked: false,
-        click: () => {
-          const setupWasOpen = desktop.setupWindow !== null && !desktop.setupWindow.isDestroyed();
-          void switchToSavedServer(server).then((result) => {
-            // A radio item checks itself when clicked; the rebuilt menu shows where the app is.
-            rebuildMenu();
-            if (result.ok) return;
-            // Setup would show the server still in use; the failure belongs to the one picked.
-            if (!setupWasOpen) destroySetupWindow();
-            void dialog.showMessageBox({
-              type: "warning",
-              message: new URL(server.serverUrl).host,
-              detail: result.error ?? "",
-            });
-          });
-        },
+        // A radio item checks itself when clicked; the rebuilt menu shows where the app is.
+        click: () => void switchServer(server, rebuildMenu),
       })),
       { type: "separator" },
       { label: t("Add Server…"), ...openSetup },

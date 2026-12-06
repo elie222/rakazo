@@ -257,7 +257,7 @@ export const fleetTools: ConnectorTool[] = [
         replyMode: {
           type: "string",
           enum: [...ReplyModeSchema.options],
-          description: "messages: only what you send reaches people.",
+          description: "messages: reply in short texts, with working kept private.",
         },
         teamChatAmbientEnabled: {
           type: "boolean",

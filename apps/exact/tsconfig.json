@@ -35,6 +35,7 @@
       "@rakazo/core/meeting-display": ["./shared/meeting-display"],
       "@rakazo/i18n/meeting-status": ["./shared/meeting-status"],
       "@rakazo/i18n/plugin-category-messages": ["./shared/plugin-category-messages"],
+      "@rakazo/i18n/avatar-set-request": ["./shared/avatar-set-request.prompt"],
       "@rakazo/i18n/import-need": ["./shared/import-need"],
       "@rakazo/i18n/routine-event-messages": ["./shared/routine-event-messages"],
       "@rakazo/i18n/run-status": ["./shared/run-status"],
@@ -83,6 +84,7 @@
       "@rakazo/core/display-name": ["./shared/display-name"],
       "@rakazo/core/speech-locale": ["./shared/speech-locale"],
       "@rakazo/core/speech-text": ["./shared/speech-text"],
+      "@rakazo/core/voice-assignment": ["./shared/voice-assignment"],
       "@rakazo/core/voice-response": ["./shared/voice-response"],
       "@rakazo/core/ui-locale": ["./shared/ui-locale"],
       "@rakazo/core/vault": ["./shared/vault"]
