@@ -82,8 +82,8 @@ export type Evidence = {
   calls: ServiceCall[];
   /** The bot under test, to tell its calls from a peer's. */
   subjectBotId?: string;
-  /** The subject's page titles and versions, in creation order. */
-  pages?: Array<{ title: string; currentVersion: number }>;
+  /** The subject's saved pages with their latest source, in creation order. */
+  pages?: Array<{ title: string; currentVersion: number; versions?: Array<{ source: string }> }>;
   routines: Array<{
     name: string;
     prompt: string;

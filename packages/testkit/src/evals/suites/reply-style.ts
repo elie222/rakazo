@@ -28,15 +28,12 @@ type ReplyStyleScenario = {
 
 const PAGE_CHARS = 20_000;
 
-/** Pages the run saved, as their title and source, cut to what a judge needs. */
-export function savedPages(
-  e: Pick<Evidence, "toolCalls">,
-): Array<{ title: string; content: string }> {
-  return (e.toolCalls ?? []).flatMap((call) =>
-    call.name === "save_page" && typeof call.args.source === "string"
-      ? [{ title: String(call.args.title ?? ""), content: call.args.source.slice(0, PAGE_CHARS) }]
-      : [],
-  );
+/** Pages the run saved, as their title and latest source, cut to what a judge needs. */
+export function savedPages(e: Pick<Evidence, "pages">): Array<{ title: string; content: string }> {
+  return (e.pages ?? []).map((page) => ({
+    title: page.title,
+    content: (page.versions?.[0]?.source ?? "").slice(0, PAGE_CHARS),
+  }));
 }
 
 /** What the person saw: the run's non-empty chat messages, in order. */

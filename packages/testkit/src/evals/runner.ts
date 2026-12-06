@@ -1273,7 +1273,11 @@ export async function runTrial(
     const pages = await prisma.page.findMany({
       where: { botId },
       orderBy: { createdAt: "asc" },
-      select: { title: true, currentVersion: true },
+      select: {
+        title: true,
+        currentVersion: true,
+        versions: { orderBy: { version: "desc" }, take: 1, select: { source: true } },
+      },
     });
     const routines = await prisma.routine.findMany({
       where: { botId },
