@@ -964,9 +964,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     stop: (options = {}) => {
       if (!options.letRunsFinish) runDrain.end();
       stopped ??= (async () => {
-        // Abort in-flight continueRun boot waits before draining jobs so stop() cannot sit
-        // on waitForComputerReady for the full boot-wait window during shared Postgres journeys.
-        // It also ends run claims at once, while ordinary requests still finish.
+        // Abort boot waits before draining jobs, so stop() never waits out waitForComputerReady,
+        // and end run claims at once while ordinary requests still finish.
         shutdown.abort();
         // Aborted runs and live phone calls hand themselves back while realtime is still open.
         const runsStopped = Promise.all([runs?.stop(), phoneCalls.drain()]);
