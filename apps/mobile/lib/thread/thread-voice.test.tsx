@@ -77,7 +77,7 @@ describe("useThreadVoiceCall hand-over", () => {
   let openBotChat: ((target: MobileBot, ring: boolean) => void) | undefined;
   let startVoiceCall: (() => Promise<void>) | undefined;
 
-  function render(botId: string) {
+  function render(botId: string, shownThreadId?: string) {
     function Thread() {
       const voiceCall = useThreadVoiceCall({
         botId,
@@ -85,6 +85,7 @@ describe("useThreadVoiceCall hand-over", () => {
         displayName: bots.find((bot) => bot.id === botId)?.name,
         mentionBots: bots,
         mentionBotsRef: { current: bots },
+        shownThreadIdRef: { current: shownThreadId },
         activeBotId: { current: botId },
       });
       openBotChat = voiceCall.openBotChat;
@@ -151,6 +152,27 @@ describe("useThreadVoiceCall hand-over", () => {
         }),
       }),
     );
+  });
+
+  it("pins a call to the chat on screen before the bot list catches up with a switch", async () => {
+    const listed = [{ ...riley, threadId: "shared-chat" }, max];
+    bots.splice(0, bots.length, ...listed);
+    try {
+      render("riley", "private-chat");
+      await act(async () => {
+        await startVoiceCall?.();
+      });
+      render("riley");
+      await act(async () => {
+        await startVoiceCall?.();
+      });
+    } finally {
+      bots.splice(0, bots.length, riley, max);
+    }
+    expect(vi.mocked(startCall).mock.calls.map(([call]) => call.threadId)).toEqual([
+      "private-chat",
+      "shared-chat",
+    ]);
   });
 
   it("shows why a call could not start instead of opening Voice settings", async () => {

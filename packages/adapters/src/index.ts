@@ -37,7 +37,11 @@ export {
   createApnsActivityProvider,
   createApnsVoipProvider,
 } from "./calls/apns-voip-config.js";
-export { loadUserIncomingCalls, settleCallRequest } from "./calls/call-request.js";
+export {
+  incomingCallThreadWhere,
+  loadUserIncomingCalls,
+  settleCallRequest,
+} from "./calls/call-request.js";
 export * from "./cloud-agents/cloud-agent-emulator.js";
 export * from "./cloud-agents/cloud-agent-factory.js";
 export * from "./cloud-agents/cloud-agent-poll.js";
@@ -248,7 +252,7 @@ export {
 } from "./routines/routine-end.js";
 export * from "./routines/routine-notice.js";
 export * from "./routines/routine-owner-computer.js";
-export { routineGroupThreadId } from "./routines/routine-thread.js";
+export { routineGroupThreadId, routineHomeThreadId } from "./routines/routine-thread.js";
 export * from "./routines/routine-triggers.js";
 export * from "./routines/routine-watch.js";
 export * from "./routines/strategic-initiative.js";
@@ -364,6 +368,7 @@ export * from "./tasks/task-catalog.js";
 export { TASK_CATALOG_GUIDANCE } from "./tasks/task-catalog.prompt.js";
 export * from "./tasks/ticket-changes.js";
 export * from "./tasks/ticket-tools.js";
+export * from "./threads/linked-chat-thread.js";
 export * from "./tools/builtin.tool-definition.js";
 export * from "./tools/builtin-skills.prompt.js";
 export * from "./tools/builtin-tool-bridge.js";

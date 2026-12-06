@@ -287,6 +287,39 @@ it("does not send another chat's attachments from the open chat", async () => {
   expect(latest.activePendingAttachments.map((pending) => pending.file)).toEqual([file]);
 });
 
+it("keeps files picked in a bot's private chat out of its shared chat", async () => {
+  const file = new File(["a"], "a.txt", { type: "text/plain" });
+  activeSnapshot = {
+    botId: "bot-1",
+    threadId: "private-1",
+    messages: [],
+  } as unknown as ThreadSnapshot;
+  act(() => root.render(<Harness />));
+  act(() => void latest.onAttachmentPick([file]));
+  activeSnapshot = {
+    botId: "bot-1",
+    threadId: "shared-1",
+    messages: [],
+  } as unknown as ThreadSnapshot;
+  act(() => root.render(<Harness />));
+  expect(latest.activePendingAttachments).toEqual([]);
+  rpc.threads.send.mockResolvedValue({ runId: "run-1", taskId: "task-1" });
+  await act(async () => {
+    await latest.sendMessage("hello", [], "nonce-2");
+  });
+  expect(rpc.artifacts.create).not.toHaveBeenCalled();
+  expect(rpc.threads.send).toHaveBeenCalledWith(
+    expect.objectContaining({ artifactIds: undefined, expectedThreadId: "shared-1" }),
+  );
+  activeSnapshot = {
+    botId: "bot-1",
+    threadId: "private-1",
+    messages: [],
+  } as unknown as ThreadSnapshot;
+  act(() => root.render(<Harness />));
+  expect(latest.activePendingAttachments.map((pending) => pending.file)).toEqual([file]);
+});
+
 const digest = { kind: "routine" as const, id: "routine-1", name: "digest" };
 const review = { kind: "routine" as const, id: "routine-2", name: "review" };
 

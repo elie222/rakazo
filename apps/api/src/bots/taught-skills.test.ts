@@ -1,5 +1,5 @@
 import { runContinueJob } from "@rakazo/adapter-kit";
-import { IsolationError } from "@rakazo/db";
+import { IsolationError, PrivateChatComputerOffError } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, expect, it, vi } from "vitest";
 import type { TaughtSkillsDeps } from "./taught-skills.js";
@@ -16,7 +16,11 @@ const actor = {
   isDeploymentOwner: false,
 };
 
-it("refuses a skill test run on an archived bot without creating a task or run", async () => {
+it.each([
+  ["an archived bot", { archivedAt: new Date() }, IsolationError],
+  // Its shared chat is hidden and its computer is off in members' private chats.
+  ["a private bot", { archivedAt: null, conversationMode: "private" }, PrivateChatComputerOffError],
+])("refuses a skill test run on %s without creating a task or run", async (_, state, refusal) => {
   const savedSkill = {
     id: "skill-1",
     botId: "bot-1",
@@ -34,7 +38,7 @@ it("refuses a skill test run on an archived bot without creating a task or run",
       findUnique: vi.fn(async () => ({
         id: "bot-1",
         thread: { id: "thread-1" },
-        archivedAt: new Date(),
+        ...state,
       })),
     },
     task: { create: task },
@@ -45,7 +49,7 @@ it("refuses a skill test run on an archived bot without creating a task or run",
     jobs: { enqueue },
   } as unknown as TaughtSkillsDeps);
 
-  await expect(skills.testRun(actor, "skill-1")).rejects.toThrow(IsolationError);
+  await expect(skills.testRun(actor, "skill-1")).rejects.toThrow(refusal);
 
   expect(task).not.toHaveBeenCalled();
   expect(run).not.toHaveBeenCalled();

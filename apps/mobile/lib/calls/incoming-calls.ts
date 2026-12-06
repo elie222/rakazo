@@ -322,6 +322,7 @@ export async function respondToMobileCall(call: IncomingBotCall, action: "answer
         answered: { callId: target.callId },
         session: generation,
         requestContext: context,
+        threadId: call.threadId,
       });
       await native?.finishAnswer(target.callId, true);
     }

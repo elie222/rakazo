@@ -178,6 +178,13 @@ beforeEach(() => {
 });
 
 const verified = { ...scope };
+it("does not restore the old transcript when the same bot changes chats", () => {
+  const snapshot = thread(1);
+  writeSavedThread(scope, "bot:bot-a", snapshot);
+  expect(readSavedThread(scope, "bot:bot-a", "new-thread")).toBeNull();
+  expect(readSavedThread(scope, "bot:bot-a", snapshot.threadId)?.messages).toHaveLength(1);
+});
+
 it("round trips only what the inbox shows", () => {
   expect(readSavedInbox(scope)).toBeNull();
   writeSavedInbox(scope, navigation, me);

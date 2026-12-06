@@ -15,6 +15,7 @@ import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
   assertNameFreeWhereAvailable,
+  assertThreadVisible,
   availableInSpace,
   IsolationError,
   isUniqueViolation,
@@ -76,6 +77,7 @@ export function mcpRoutes(ctx: RouterContext) {
     actor: Actor,
     input: { botId: string; serverId: string; threadId?: string; messageId?: string },
   ) {
+    if (input.threadId) await assertThreadVisible(deps.prisma, actor, input.threadId);
     const row = await resolveMcpApprovalCards(
       onboardingDeps,
       actor,

@@ -451,9 +451,14 @@ export interface ConnectorCapabilities {
 
 export type ConnectorCatalogItem = ConnectionCatalogItem;
 
+/** "member" is one member's private memory with a bot; it needs botId. */
+export type MemoryDocumentScope = "bot" | "user" | "member";
+
 export interface MemoryReadRequest {
-  scope: "bot" | "user";
+  scope: MemoryDocumentScope;
   botId?: string;
+  /** For "member": whose memory. Defaults to the context's user. */
+  memberUserId?: string;
   path?: string;
 }
 
@@ -490,9 +495,15 @@ export class MemoryRevisionConflictError extends Error {
   }
 }
 
+export interface MemoryEditContext extends AdapterContext {
+  /** A person editing shared bot memory through settings, rather than a run writing its own memory. */
+  manualEdit?: boolean;
+}
+
 export interface MemoryCommitRequest {
-  scope: "bot" | "user";
+  scope: MemoryDocumentScope;
   botId?: string;
+  memberUserId?: string;
   path: string;
   content: string;
   /** When set, commit fails if the live document revision is no longer this value. */
@@ -504,8 +515,9 @@ export interface MemoryCommitRequest {
 export interface MemoryRemoveRequest {
   /** When set, only this exact document is removed, never a newer one at the same path. */
   id?: string;
-  scope: "bot" | "user";
+  scope: MemoryDocumentScope;
   botId?: string;
+  memberUserId?: string;
   path: string;
 }
 

@@ -7,6 +7,7 @@ import {
   expireRunToolQuestions,
   loadRunHistoryMessages,
   loadRunTurnState,
+  privateMemberOfRun,
   readMessageBlocks,
   teamChatRunFromOwner,
 } from "@rakazo/db";
@@ -349,7 +350,9 @@ export async function loadRunRecords(
           { preferredCredentialId: modelChoice.modelCredentialId },
         )
       : null;
+  const privateMemberUserId = await privateMemberOfRun(deps.prisma, run, thread);
   return {
+    privateMemberUserId,
     historyReach,
     ownerComputerRoutine,
     origin,
@@ -389,7 +392,7 @@ export async function connectRun(
 ) {
   const { executorDeps } = services;
   const { deps, run, runId, fence, computerLease, lease } = hold;
-  const { bot, configuredMemory, storedConnections, thread } = parts.records;
+  const { bot, configuredMemory, privateMemberUserId, storedConnections, thread } = parts.records;
   const runAbortController = new AbortController();
   hold.abort.controller = runAbortController;
   if (!lease.valid) runAbortController.abort();
@@ -429,7 +432,10 @@ export async function connectRun(
   const memoryScope = configuredMemory
     ? effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
     : null;
-  const semanticMemory: SemanticMemoryProvider | null = configuredMemory?.provider ?? null;
+  // A member's private chat sends nothing to the Space's outside memory connection.
+  const semanticMemory: SemanticMemoryProvider | null = privateMemberUserId
+    ? null
+    : (configuredMemory?.provider ?? null);
 
   await deps.events.append({
     spaceId: run.spaceId,
