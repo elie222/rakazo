@@ -1055,8 +1055,8 @@ async function lockOwnedRun(
 ): Promise<void> {
   const now = new Date();
   const people = [...PERSON_RUN_TRIGGERS];
-  // Background work leaves a free computer to a person's run waiting for it, but keeps one it
-  // holds. A marked person run that the lease row names already had its turn.
+  // Background work leaves a free computer to a person's run waiting for that same computer, but
+  // keeps one it holds. A marked person run that the lease row names already had its turn.
   const currentRun = await tx.$queryRaw<Array<{ yieldsToPerson?: boolean }>>`
     SELECT (
       trigger <> ALL(${people})
@@ -1074,6 +1074,20 @@ async function lockOwnedRun(
           AND waiting.trigger = ANY(${people})
           AND waiting."computerUseStartedAt" IS NOT NULL
           AND waiting."leaseExpiresAt" > ${now}
+          AND EXISTS (
+            SELECT 1 FROM bots b
+            JOIN threads t ON t.id = waiting."threadId"
+            LEFT JOIN messages sm ON sm.id = waiting."sourceMessageId" AND t."helperBotId" IS NOT NULL
+            LEFT JOIN threads st ON st.id = sm."threadId"
+            LEFT JOIN computers m ON m.scope = 'member' AND m."memberBotId" = b.id
+              AND m."userId" = COALESCE(t."memberUserId", st."memberUserId")
+            WHERE b.id = waiting."botId"
+              AND CASE
+                WHEN b."conversationMode" = 'private'
+                  AND COALESCE(t."memberUserId", st."memberUserId") IS NOT NULL
+                THEN m.id = ${input.computerId}
+                ELSE b."computerId" = ${input.computerId}
+              END)
           AND NOT EXISTS (
             SELECT 1 FROM computer_execution_leases
             WHERE "computerId" = ${input.computerId}
@@ -1269,12 +1283,16 @@ async function waitForComputerLease(
           });
           marked = true;
         }
-        const bot = await prisma.bot.findUnique({
-          where: { id: input.botId },
-          select: { computerId: true, computerSwitching: true, archivedAt: true },
-        });
-        if (!bot || bot.archivedAt || bot.computerId !== input.computerId)
-          return { changed: true as const };
+        const [bot, served] = await Promise.all([
+          prisma.bot.findUnique({
+            where: { id: input.botId },
+            select: { computerSwitching: true },
+          }),
+          prisma.computer.count({
+            where: { id: input.computerId, AND: [computerServesBot(input.botId)] },
+          }),
+        ]);
+        if (!bot || served === 0) return { changed: true as const };
         if (bot.computerSwitching) return undefined;
         const lease = await acquireComputerExecutionLease(prisma, input);
         return lease ?? (await acquireDedicatedScreenLeaseFence(prisma, input));

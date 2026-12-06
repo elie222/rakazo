@@ -4583,6 +4583,7 @@ it("fails a changed computer once instead of retrying it as a transient error", 
     waitForRunComputerLease(
       {
         bot: { findUnique },
+        computer: { count: vi.fn(async () => 0) },
         run: { updateMany: vi.fn(async () => ({ count: 1 })) },
       } as unknown as PrismaClient,
       { computerId: "original", botId: "bot", runId: "run", workerId: "worker", runFence: 1 },
@@ -4605,6 +4606,7 @@ it("looks again at once when the computer it waits for is signalled, not on its 
     const waiting = waitForRunComputerLease(
       {
         bot: { findUnique },
+        computer: { count: vi.fn(async () => (bot.computerId === "computer" ? 1 : 0)) },
         run: { updateMany: vi.fn(async () => ({ count: 1 })) },
       } as unknown as PrismaClient,
       { computerId: "computer", botId: "bot", runId: "run", workerId: "worker", runFence: 1 },
@@ -4641,6 +4643,7 @@ it("starts its backoff over after a signalled look that still finds the computer
     const waiting = waitForRunComputerLease(
       {
         bot: { findUnique },
+        computer: { count: vi.fn(async () => (bot.computerId === "computer" ? 1 : 0)) },
         run: { updateMany: vi.fn(async () => ({ count: 1 })) },
       } as unknown as PrismaClient,
       { computerId: "computer", botId: "bot", runId: "run", workerId: "worker", runFence: 1 },

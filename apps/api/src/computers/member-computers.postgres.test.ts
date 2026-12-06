@@ -2,7 +2,12 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createRouterClient } from "@orpc/server";
-import { FakeSandboxProvider, LocalAgentHomeStore, runComputerTarget } from "@rakazo/adapters";
+import {
+  FakeSandboxProvider,
+  LocalAgentHomeStore,
+  runComputerTarget,
+  waitForRunComputerLease,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import {
   addScreenProxyCapability,
@@ -302,6 +307,50 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
         runComputerTarget(db, { botId, threadId: shared.id, sourceMessageId: null }),
       ),
     ).toMatchObject({ computerId: botComputerId, scope: "team" });
+  });
+
+  it("leases a member's computer to their chat's run, which another member's run never holds up", async () => {
+    const bobs = (await memberComputer(bob))!;
+    const chatOf = (userId: string) =>
+      system.thread.findUniqueOrThrow({
+        where: { memberBotId_memberUserId: { memberBotId: botId, memberUserId: userId } },
+      });
+    const [bobChat, carolChat] = await Promise.all([chatOf(bob), chatOf(carol)]);
+    const task = await system.task.create({
+      data: { spaceId, botId, threadId: bobChat.id, userId: bob, prompt: "", status: "queued" },
+    });
+    const leaseExpiresAt = new Date(Date.now() + 60_000);
+    const running = (threadId: string, userId: string, trigger: string) =>
+      system.run.create({
+        data: {
+          spaceId,
+          botId,
+          threadId,
+          taskId: task.id,
+          userId,
+          status: "running",
+          trigger,
+          leaseOwner: "worker",
+          leaseFence: 1,
+          leaseExpiresAt,
+        },
+      });
+    const bobsRoutine = await running(bobChat.id, bob, "routine");
+    // Carol's chat run is waiting for a computer, but her own, not Bob's.
+    const carolsChat = await running(carolChat.id, carol, "chat");
+    await system.run.update({
+      where: { id: carolsChat.id },
+      data: { computerUseStartedAt: new Date() },
+    });
+    const lease = await waitForRunComputerLease(
+      system,
+      { computerId: bobs.id, botId, runId: bobsRoutine.id, workerId: "worker", runFence: 1 },
+      AbortSignal.timeout(10_000),
+    );
+    expect(lease).toMatchObject({ computerId: bobs.id, runId: bobsRoutine.id });
+    await system.computerExecutionLease.deleteMany({ where: { computerId: bobs.id } });
+    await system.run.deleteMany({ where: { id: { in: [bobsRoutine.id, carolsChat.id] } } });
+    await system.task.delete({ where: { id: task.id } });
   });
 
   it("deletes a member's computer when they leave, never handing it to the owner", async () => {
