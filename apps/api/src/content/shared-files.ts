@@ -7,6 +7,7 @@ import { getLogger } from "@rakazo/logging";
 import type { Context, Hono } from "hono";
 import { throttleKey, windowCounter } from "../http/window-counter.js";
 import { sharedFileHeaders } from "./file-download.js";
+import { mountSharedPages } from "./shared-pages.js";
 
 const MINUTE_MS = 60_000;
 const DOWNLOADS_PER_IP_PER_MINUTE = 60;
@@ -70,4 +71,14 @@ export function mountSharedFiles(
   // The file name after the token only labels the link.
   app.get(`${FILE_SHARE_PATH_PREFIX}:token`, serve);
   app.get(`${FILE_SHARE_PATH_PREFIX}:token/:name`, serve);
+}
+
+/** Signed-out page and file links. */
+export function mountPublicLinks(
+  app: Hono,
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  clientIp: (c: Context) => string | undefined,
+) {
+  mountSharedPages(app, deps, clientIp);
+  mountSharedFiles(app, deps, clientIp);
 }

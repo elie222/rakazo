@@ -755,8 +755,14 @@ async function detachBotFromGroups(tx: Prisma.TransactionClient, botId: string) 
         select: { storageKey: true },
       })
     : [];
+  // The group's files cascade away with it. Their sealed link tokens do not, so collect them
+  // first and hand them back for the remote store, the same as the group's pages.
+  const dissolvedGroup = { groupId: { in: dissolvedGroupIds } };
+  const fileShareSecrets = dissolvedGroupIds.length
+    ? await deleteArtifactShareSecrets(tx, { rootArtifact: { is: dissolvedGroup } })
+    : [];
   const pageShareSecrets = dissolvedGroupIds.length
-    ? await deletePageShareSecrets(tx, { groupId: { in: dissolvedGroupIds } })
+    ? await deletePageShareSecrets(tx, dissolvedGroup)
     : [];
   const pageImageKeys = dissolvedGroupIds.length
     ? await pageImageStorageKeys(tx, { groupId: { in: dissolvedGroupIds } })
@@ -768,7 +774,7 @@ async function detachBotFromGroups(tx: Prisma.TransactionClient, botId: string) 
     removedGroupIds: dissolvedGroupIds,
     memory,
     artifactKeys: [...groupArtifacts.map((artifact) => artifact.storageKey), ...pageImageKeys],
-    pageShareSecrets,
+    pageShareSecrets: [...fileShareSecrets, ...pageShareSecrets],
     cancelledRuns: cancelledRuns.map((run) => ({
       id: run.id,
       botId: run.botId,

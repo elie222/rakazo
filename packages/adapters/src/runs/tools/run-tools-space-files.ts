@@ -2,7 +2,12 @@ import { ATTACHMENT_MAX_BYTES, attachmentSizeLabel } from "@rakazo/contracts";
 import { attachmentComputerPath, CARD_TITLE_ESCAPED_CHARACTERS, redactSecrets } from "@rakazo/core";
 import { IsolationError, querySpaceFiles } from "@rakazo/db";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
-import { findSpaceFileFamily, setFileShare } from "../../storage/file-shares.js";
+import {
+  FileShareForbiddenError,
+  findSpaceFileFamily,
+  requireFileShareAccess,
+  setFileShare,
+} from "../../storage/file-shares.js";
 import {
   SPACE_FILE_LINKS_UNAVAILABLE,
   SPACE_FILE_LIST_LIMIT,
@@ -11,6 +16,7 @@ import {
   spaceFileTooLargeError,
 } from "../../tools/builtin-files.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { refusal } from "../turn/tool-refusal.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { computerUnavailableToolReason } from "./run-tool-selection.prompt.js";
@@ -28,6 +34,19 @@ const FILE_LINK_CARDS: Record<string, { title: (name: string) => string; lines: 
 };
 
 /**
+ * Before the gate, so a link that cannot be built never posts an approval card, and a file this
+ * run may not publish is refused without one.
+ */
+export async function holdFileShare(
+  ctx: RunContext,
+  webOrigin: string | undefined,
+  request: ToolRequest,
+): Promise<{ error: string } | undefined> {
+  if (!webOrigin) return refusal("file_links_unavailable", SPACE_FILE_LINKS_UNAVAILABLE);
+  return prepareFileShare(ctx, request);
+}
+
+/**
  * Before a link is offered for approval: the card names the file, and a file that is not in this
  * Space is refused without a card. An approved replay is already resolved.
  */
@@ -37,12 +56,18 @@ export async function prepareFileShare(
 ): Promise<{ error: string } | undefined> {
   const card = FILE_LINK_CARDS[request.name];
   if (!card || request.nextApprovedTool === request.name) return undefined;
-  const file = await findSpaceFileFamily(
-    ctx.deps.prisma,
-    ctx.run.spaceId,
-    String(request.args.artifact_id ?? ""),
-  );
-  if (!file) return { error: SPACE_FILE_NOT_FOUND };
+  let file: { name: string };
+  try {
+    file = await requireFileShareAccess(
+      ctx.deps.prisma,
+      { spaceId: ctx.run.spaceId, userId: ctx.run.userId },
+      String(request.args.artifact_id ?? ""),
+    );
+  } catch (error) {
+    if (error instanceof IsolationError) return { error: SPACE_FILE_NOT_FOUND };
+    if (error instanceof FileShareForbiddenError) return { error: error.message };
+    throw error;
+  }
   const name = redactSecrets(file.name, ctx.secrets).replace(
     new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"),
     "\\$&",
@@ -64,6 +89,7 @@ async function changeLink(ctx: RunContext, call: ToolCall, shared: boolean) {
     return call.finish(shared ? { url } : { ok: true });
   } catch (error) {
     if (error instanceof IsolationError) return call.finish({ error: SPACE_FILE_NOT_FOUND });
+    if (error instanceof FileShareForbiddenError) return call.finish({ error: error.message });
     throw error;
   }
 }

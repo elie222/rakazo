@@ -12,7 +12,7 @@ import {
   unavailableBuiltinToolReasons,
 } from "./run-tool-selection.js";
 import { computerUnavailableToolReason } from "./run-tool-selection.prompt.js";
-import { spaceFileTools } from "./run-tools-space-files.js";
+import { prepareFileShare, spaceFileTools } from "./run-tools-space-files.js";
 
 const offeredNames = (patch: Partial<Parameters<typeof selectBuiltinToolsForRun>[0]> = {}) =>
   selectBuiltinToolsForRun({
@@ -145,6 +145,52 @@ describe("space file tools without their dependencies", () => {
         } as never),
       ).toEqual({ error: "Download links are unavailable here." });
     }
+  });
+
+  it("refuses a public link for a file the run's user did not add", async () => {
+    const ctx = {
+      deps: {
+        prisma: {
+          artifact: {
+            findFirst: async () => ({
+              id: "file-1",
+              rootArtifactId: null,
+              userId: "owner",
+              botId: null,
+              name: "notes.txt",
+              mimeType: "text/plain",
+              size: 1,
+              version: 1,
+              storageKey: "blob",
+            }),
+          },
+          bot: { findFirst: async () => null },
+          spaceMember: { findUnique: async () => ({ role: "member" }) },
+        },
+        secretStore: {},
+        webOrigin: "https://app.example",
+      },
+      run: { spaceId: "space-1", userId: "member" },
+      context: { signal: new AbortController().signal },
+      secrets: [],
+    } as never;
+    const refused = {
+      error:
+        "Only the person who added this file, or the space owner, can change who can download it",
+    };
+    expect(
+      await spaceFileTools.share_file_link!(
+        ctx,
+        finish("share_file_link", { artifact_id: "file-1" }),
+      ),
+    ).toEqual(refused);
+    const request = {
+      name: "share_file_link",
+      args: { artifact_id: "file-1" },
+      fleetSummary: { title: "should not be asked" },
+    };
+    expect(await prepareFileShare(ctx, request as never)).toEqual(refused);
+    expect(request.fleetSummary).toEqual({ title: "should not be asked" });
   });
 
   it("reports a link as unavailable without a web origin", async () => {

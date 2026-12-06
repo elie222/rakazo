@@ -96,7 +96,7 @@
     "id": "files",
     "title": "Files",
     "flow": "flows/files.yaml",
-    "screens": ["artifact", "image"]
+    "screens": ["artifact", "image", "file-share"]
   },
   {
     "id": "skills",

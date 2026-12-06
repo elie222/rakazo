@@ -6,6 +6,7 @@ import type { PageShareSecret, Prisma, PrismaClient } from "@rakazo/db";
 import {
   IsolationError,
   isForeignKeyViolation,
+  isOwnerRole,
   isUniqueViolation,
   LISTED_ARTIFACT,
   runAsSystem,
@@ -21,6 +22,16 @@ type Scope = { spaceId: string; userId: string };
 export class FileShareConflictError extends ClientError {
   constructor() {
     super("CONFLICT", "The file's sharing changed at the same time; try again");
+  }
+}
+
+/** Publishing a file outside the Space, or ending that link. */
+export class FileShareForbiddenError extends ClientError {
+  constructor() {
+    super(
+      "FORBIDDEN",
+      "Only the person who added this file, or the space owner, can change who can download it",
+    );
   }
 }
 
@@ -46,18 +57,70 @@ export async function findSpaceFileFamily(
   const latest = await prisma.artifact.findFirst({
     where: { spaceId, OR: [{ id: rootId }, { rootArtifactId: rootId }], ...LISTED_ARTIFACT },
     orderBy: { version: "desc" },
-    select: { id: true, name: true, mimeType: true, size: true, version: true, storageKey: true },
+    select: {
+      id: true,
+      name: true,
+      mimeType: true,
+      size: true,
+      version: true,
+      storageKey: true,
+      userId: true,
+      botId: true,
+    },
   });
   return latest ? { rootId, ...latest } : null;
 }
 
+type SharePrisma = Pick<PrismaClient, "artifact" | "bot" | "spaceMember">;
+
 /**
- * The family a file belongs to and its newest name. A file the Space never lists is not shareable
- * and answers as if it did not exist, the same as a file in another Space.
+ * A public link publishes the file to anyone who has it, which outlives membership. The person
+ * who added the file (or its latest version), the owner of the bot that made that version, or
+ * the Space owner may make or end one. Anyone else in the Space can still open the file there.
  */
-async function requireFamily(prisma: Pick<PrismaClient, "artifact">, scope: Scope, id: string) {
+async function callerMayManageFileShare(
+  prisma: Pick<PrismaClient, "bot" | "spaceMember">,
+  scope: Scope,
+  file: { userIds: readonly string[]; botId: string | null },
+): Promise<boolean> {
+  if (file.userIds.includes(scope.userId)) return true;
+  if (file.botId) {
+    const bot = await prisma.bot.findFirst({
+      where: { id: file.botId, spaceId: scope.spaceId, userId: scope.userId },
+      select: { id: true },
+    });
+    if (bot) return true;
+  }
+  const membership = await prisma.spaceMember.findUnique({
+    where: { spaceId_userId: { spaceId: scope.spaceId, userId: scope.userId } },
+    select: { role: true },
+  });
+  return Boolean(membership && isOwnerRole(membership.role));
+}
+
+/** The family a caller may publish, or an isolation or permission error. */
+export async function requireFileShareAccess(
+  prisma: SharePrisma,
+  scope: Scope,
+  id: string,
+): Promise<{ rootId: string; name: string }> {
   const file = await findSpaceFileFamily(prisma, scope.spaceId, id);
   if (!file) throw new IsolationError();
+  const rootUserId =
+    file.id === file.rootId
+      ? file.userId
+      : (
+          await prisma.artifact.findFirst({
+            where: { id: file.rootId, spaceId: scope.spaceId },
+            select: { userId: true },
+          })
+        )?.userId;
+  if (!rootUserId) throw new IsolationError();
+  const allowed = await callerMayManageFileShare(prisma, scope, {
+    userIds: [...new Set([rootUserId, file.userId])],
+    botId: file.botId,
+  });
+  if (!allowed) throw new FileShareForbiddenError();
   return { rootId: file.rootId, name: file.name };
 }
 
@@ -82,7 +145,7 @@ export async function readFileShare(
   scope: Scope,
   artifactId: string,
 ): Promise<string | null> {
-  const family = await requireFamily(deps.prisma, scope, artifactId);
+  const family = await requireFileShareAccess(deps.prisma, scope, artifactId);
   const share = await deps.prisma.artifactShare.findUnique({
     where: { rootArtifactId: family.rootId },
     select: { secretId: true },
@@ -134,7 +197,7 @@ export async function setFileShare(
   input: { artifactId: string; shared: boolean },
   signal: AbortSignal,
 ): Promise<string | null> {
-  const family = await requireFamily(deps.prisma, scope, input.artifactId);
+  const family = await requireFileShareAccess(deps.prisma, scope, input.artifactId);
   if (!input.shared) {
     await endFileShare(deps, family.rootId);
     return null;

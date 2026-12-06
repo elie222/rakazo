@@ -81,7 +81,7 @@ import { refusal } from "../turn/tool-refusal.js";
 import { BUILTIN_AGENT_TOOL_NAMES, FLEET_WRITE_TOOL_NAMES_SET } from "./run-tool-selection.js";
 import { holdSharedPageSave } from "./run-tools-pages.js";
 import { preparePlaceCall } from "./run-tools-phone-calls.js";
-import { prepareFileShare } from "./run-tools-space-files.js";
+import { holdFileShare } from "./run-tools-space-files.js";
 import { scheduleCreateRefusal, scheduleUpdatePreview } from "./run-tools-tasks.js";
 import { USER_COMPUTER_TOOLS } from "./run-tools-user-computer.js";
 
@@ -626,11 +626,7 @@ export async function prepareToolRequest(
     args = request.args;
   }
   if (name === "share_file_link" || name === "stop_file_link") {
-    // Before the gate, so a link that cannot be built never posts an approval card.
-    if (!deps.webOrigin) {
-      return refusal("file_links_unavailable", "Download links are unavailable here.");
-    }
-    const refused = await prepareFileShare(ctx, request);
+    const refused = await holdFileShare(ctx, deps.webOrigin, request);
     if (refused) return refused;
   }
   if (name === "update_bot" && !argumentGiven(args.bot_id)) {

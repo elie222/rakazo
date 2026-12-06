@@ -717,6 +717,8 @@ describe("destroyBot", () => {
       };
       const deleteGroups = vi.fn().mockResolvedValue({ count: 1 });
       const deleteMemberships = vi.fn().mockResolvedValue({ count: 1 });
+      const deleteShareLinks = vi.fn().mockResolvedValue({ count: 1 });
+      const forgetSecret = vi.fn().mockResolvedValue(undefined);
       const cancel = vi.fn().mockResolvedValue(undefined);
       const releaseScreen = vi.fn().mockResolvedValue(undefined);
       // finished-run ended after the read, so the conditional cancel leaves it out.
@@ -798,8 +800,22 @@ describe("destroyBot", () => {
           },
           attempt: { updateMany: cancelAttempts },
           task: { updateMany: cancelTasks },
-          artifactShare: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
-          secret: { findMany: vi.fn().mockResolvedValue([]), deleteMany: vi.fn() },
+          artifactShare: { deleteMany: deleteShareLinks },
+          secret: {
+            findMany: vi.fn(
+              async (args: {
+                where?: {
+                  artifactShare?: {
+                    is?: { rootArtifact?: { is?: { groupId?: { in?: string[] } } } };
+                  };
+                };
+              }) =>
+                args.where?.artifactShare?.is?.rootArtifact?.is?.groupId?.in?.length
+                  ? [{ id: "group-link-secret", ciphertext: "sealed-group-link" }]
+                  : [],
+            ),
+            deleteMany: vi.fn(),
+          },
           chatGroupMember: { deleteMany: deleteMemberships },
           artifact: {
             findMany: vi.fn().mockResolvedValue([]),
@@ -838,6 +854,7 @@ describe("destroyBot", () => {
           home: {} as AgentHomeStore,
           jobs: { cancel } as unknown as JobPublisher,
           memoryProviders,
+          secretStore: { delete: forgetSecret },
         },
         {
           id: "bot-1",
@@ -850,6 +867,19 @@ describe("destroyBot", () => {
         { deleteMemories },
       );
 
+      expect(deleteShareLinks).toHaveBeenCalledWith({
+        where: { rootArtifact: { is: { groupId: { in: ["group-1", "group-3"] } } } },
+      });
+      const groupLinkCall = deleteShareLinks.mock.calls.findIndex(
+        ([args]) => args?.where?.rootArtifact?.is?.groupId?.in,
+      );
+      expect(deleteShareLinks.mock.invocationCallOrder[groupLinkCall]!).toBeLessThan(
+        deleteGroups.mock.invocationCallOrder[0]!,
+      );
+      expect(forgetSecret).toHaveBeenCalledWith(
+        "sealed-group-link",
+        expect.objectContaining({ recordId: "group-link-secret" }),
+      );
       expect(deleteGroups).toHaveBeenCalledWith({ where: { id: { in: ["group-1", "group-3"] } } });
       expect(deleteMemberships).toHaveBeenCalledWith({ where: { botId: "bot-1" } });
       expect(deleteMemberships.mock.invocationCallOrder[0]!).toBeLessThan(

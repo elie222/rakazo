@@ -11,10 +11,10 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Check, Globe, Lock } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { errorText } from "../../lib/query/user-error";
+import { errorCode, errorText } from "../../lib/query/user-error";
 import { Notice } from "../Notice";
 import { ManualCopy } from "../pages/SharePopover";
 
@@ -27,7 +27,7 @@ export function FileSharePopover({ artifactId, name }: { artifactId: string; nam
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const [open, setOpen] = useState(false);
-  const [copied, copy, copyFailed] = useCopyText();
+  const [copied, copy, copyFailed, resetCopy, failedText] = useCopyText();
   const read = queries.artifacts.share.queryOptions({ input: { artifactId } });
   const link = useQuery(read);
   const save = useSave({
@@ -35,12 +35,20 @@ export function FileSharePopover({ artifactId, name }: { artifactId: string; nam
     stale: [read.queryKey],
   });
   const shareUrl = link.data?.shareUrl ?? null;
+  // A failed copy keeps the old URL until reset. Drop it when the link rotates, so the
+  // fallback never offers a token that was just revoked.
+  const copiedFor = useRef<string | null>(null);
+  if (copiedFor.current !== shareUrl) {
+    copiedFor.current = shareUrl;
+    resetCopy();
+  }
   const { shared, canChoose } = fileShareSelection(shareUrl, save);
   const choose = (value: string) => {
     const next = value === "link";
     if (!canChoose(next)) return;
     save.run(next);
   };
+  if (link.isFetched && link.isError && errorCode(link.error) === "FORBIDDEN") return null;
   const error = save.error
     ? errorText(save.error, t`Could not change who can download this file.`)
     : link.error
@@ -121,7 +129,9 @@ export function FileSharePopover({ artifactId, name }: { artifactId: string; nam
                 </span>
               </a>
             </div>
-            {copyFailed ? <ManualCopy url={shareUrl} label={t`File link`} /> : null}
+            {copyFailed && failedText === shareUrl ? (
+              <ManualCopy url={failedText} label={t`File link`} />
+            ) : null}
             <span role="status" className="sr-only">
               {copied ? t`Link copied` : ""}
             </span>

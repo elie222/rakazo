@@ -1,5 +1,10 @@
 import type { ArtifactStore, SecretStore } from "@rakazo/adapter-kit";
-import { readFileShare, readSharedFile, setFileShare } from "@rakazo/adapters";
+import {
+  FileShareForbiddenError,
+  readFileShare,
+  readSharedFile,
+  setFileShare,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { MCP_APP_MIME_TYPE } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
@@ -23,6 +28,8 @@ const WEB = "https://app.example.test";
 describePostgres("file download links (PostgreSQL)", () => {
   const suffix = `${process.pid}-${Date.now()}`;
   const userId = `file-share-user-${suffix}`;
+  const memberId = `file-share-member-${suffix}`;
+  const ownerId = `file-share-owner-${suffix}`;
   const organizationId = `file-share-org-${suffix}`;
   const spaceId = `file-share-space-${suffix}`;
   const otherSpaceId = `file-share-other-${suffix}`;
@@ -101,6 +108,11 @@ describePostgres("file download links (PostgreSQL)", () => {
     await system.user.create({
       data: { id: userId, name: userId, email: `${userId}@rakazo.test`, emailVerified: false },
     });
+    for (const id of [memberId, ownerId]) {
+      await system.user.create({
+        data: { id, name: id, email: `${id}@rakazo.test`, emailVerified: false },
+      });
+    }
     await system.organization.create({
       data: { id: organizationId, name: "Share Org", slug: organizationId, createdAt: new Date() },
     });
@@ -109,12 +121,25 @@ describePostgres("file download links (PostgreSQL)", () => {
     }
     botId = (await system.bot.create({ data: { spaceId, userId, name: "Chief", color: "blue" } }))
       .id;
+    const createdAt = new Date();
+    for (const [id, role] of [
+      [userId, "member"],
+      [memberId, "member"],
+      [ownerId, "owner"],
+    ] as const) {
+      await system.member.create({
+        data: { id: `member-${id}`, organizationId, userId: id, role, createdAt },
+      });
+      await system.spaceMember.create({
+        data: { id: `space-member-${id}`, spaceId, organizationId, userId: id, role, createdAt },
+      });
+    }
   });
 
   afterAll(async () => {
     if (!prisma) return;
     await system.organization.deleteMany({ where: { id: organizationId } });
-    await system.user.deleteMany({ where: { id: userId } });
+    await system.user.deleteMany({ where: { id: { in: [userId, memberId, ownerId] } } });
     await close();
   });
 
@@ -169,6 +194,46 @@ describePostgres("file download links (PostgreSQL)", () => {
     expect(tokenOf(fresh)).not.toBe(tokenOf(url));
     expect(await system.artifactShare.count({ where: { rootArtifactId: file.id } })).toBe(1);
     await share(file.id, false);
+  });
+
+  it("refuses another member of the same space, and lets the space owner", async () => {
+    const file = await upload("private.txt", "private");
+    const member: Actor = {
+      ...actor,
+      userId: memberId,
+      email: `${memberId}@rakazo.test`,
+    };
+    const owner: Actor = { ...actor, userId: ownerId, email: `${ownerId}@rakazo.test` };
+    const asMember = (shared: boolean) =>
+      runAsTenant(member, () =>
+        setFileShare(
+          { prisma, secrets, webOrigin: WEB },
+          member,
+          { artifactId: file.id, shared },
+          signal,
+        ),
+      );
+    await expect(asMember(true)).rejects.toBeInstanceOf(FileShareForbiddenError);
+    await expect(
+      runAsTenant(member, () => readFileShare(deps(), member, file.id)),
+    ).rejects.toBeInstanceOf(FileShareForbiddenError);
+
+    const url = await share(file.id);
+    expect(url).toMatch(/private\.txt$/);
+    // A member who can see the file still cannot read or end someone else's link.
+    await expect(asMember(false)).rejects.toBeInstanceOf(FileShareForbiddenError);
+    expect(await runAsTenant(actor, () => readFileShare(deps(), actor, file.id))).toBe(url);
+
+    await runAsTenant(owner, () =>
+      setFileShare(
+        { prisma, secrets, webOrigin: WEB },
+        owner,
+        { artifactId: file.id, shared: false },
+        signal,
+      ),
+    );
+    expect(await runAsTenant(owner, () => readFileShare(deps(), owner, file.id))).toBeNull();
+    expect((await app().request(new URL(url!).pathname)).status).toBe(404);
   });
 
   it("refuses hidden files and files of another space", async () => {
