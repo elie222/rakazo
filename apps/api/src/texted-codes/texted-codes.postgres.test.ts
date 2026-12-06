@@ -670,6 +670,62 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     expect((stale.json.windows as unknown[]).length).toBe(2);
   });
 
+  it("holds a switched-off relay's ask too, and answers it when the relay is switched on", async () => {
+    const ada = await person("ada");
+    const relay = await pair(ada);
+    expect((await rpc(ada.actor, "textedCodes/setEnabled", { enabled: false })).status).toBe(200);
+    expect(await armed(relay)).toMatchObject({ enabled: false, windows: [] });
+    // Told it is off, the relay names no cards: held, so it never asks in a loop.
+    let settled = false;
+    const held = call(relay, "GET", `${ARMED}?known=${windowsDigest([])}`).finally(() => {
+      settled = true;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(settled).toBe(false);
+    expect((await rpc(ada.actor, "textedCodes/setEnabled", { enabled: true })).status).toBe(200);
+    expect((await held).json).toMatchObject({ enabled: true, windows: [] });
+  });
+
+  it("answers a held ask with no cards once the relay is disconnected", async () => {
+    const ada = await person("ada");
+    const relay = await pair(ada);
+    const card = await codeCard(ada);
+    const current = await armed(relay);
+    expect(current.windows.map((window) => window.cardId)).toEqual([card.message.id]);
+    const held = call(relay, "GET", `${ARMED}?known=${windowsDigest(current.windows)}`);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect((await rpc(ada.actor, "textedCodes/disconnect")).body).toMatchObject({ paired: false });
+    // Signed with the key it was asked with, but naming no card and no site.
+    expect((await held).json).toMatchObject({ enabled: false, windows: [] });
+  });
+
+  it("records nothing for a request over the relay's limit", async () => {
+    const ada = await person("ada");
+    const relay = await pair(ada);
+    for (let request = 0; request < 30; request++) await armed(relay);
+    const limited = await call(relay, "GET", `${ARMED}?known=new`);
+    expect(limited.status).toBe(429);
+    expect(await system.textedCodeNonce.count({ where: { relayId: relay.relayId } })).toBe(30);
+  });
+
+  it("clears a retired relay's nonces, and expired nonces of any relay", async () => {
+    const ada = await person("ada");
+    const first = await pair(ada);
+    await armed(first);
+    // Expired, from a relay that will never ask again to clear it.
+    await system.textedCodeNonce.create({
+      data: { relayId: `tcr_gone_${suffix}`, nonce: "0".repeat(32), expiresAt: new Date(0) },
+    });
+    const second = await pair(ada);
+    expect(await system.textedCodeNonce.count({ where: { relayId: first.relayId } })).toBe(0);
+    await armed(second);
+    expect(await system.textedCodeNonce.count({ where: { relayId: `tcr_gone_${suffix}` } })).toBe(
+      0,
+    );
+    expect((await rpc(ada.actor, "textedCodes/disconnect")).body).toMatchObject({ paired: false });
+    expect(await system.textedCodeNonce.count({ where: { relayId: second.relayId } })).toBe(0);
+  });
+
   it("arms only the owner's own fresh cards", async () => {
     const ada = await person("ada");
     const relay = await pair(ada);

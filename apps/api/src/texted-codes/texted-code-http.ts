@@ -136,7 +136,10 @@ export function mountTextedCodeRoutes(app: Hono, deps: TextedCodeDeps) {
   const unauthorized = (c: Context) =>
     c.json({ error: "unauthorized" }, 401, { "cache-control": "no-store" });
 
-  async function authenticate(c: Context, method: string): Promise<Authenticated | null> {
+  async function authenticate(
+    c: Context,
+    method: string,
+  ): Promise<Authenticated | "rate_limited" | null> {
     const relayId = c.req.header("x-tcr-relay") ?? "";
     const ts = c.req.header("x-tcr-ts") ?? "";
     const nonce = c.req.header("x-tcr-nonce") ?? "";
@@ -180,8 +183,11 @@ export function mountTextedCodeRoutes(app: Hono, deps: TextedCodeDeps) {
     });
     if (!timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(signature, "hex"))) return null;
     // Recorded only once signed, so unsigned traffic cannot fill the table. Kept in the database,
-    // so a request replayed to another API instance, or after a restart, still fails.
-    await deps.prisma.textedCodeNonce.deleteMany({ where: { relayId, expiresAt: { lt: at } } });
+    // so a request replayed to another API instance, or after a restart, still fails. Expired
+    // nonces go for every relay, so a replaced or disconnected relay's do not stay behind.
+    await deps.prisma.textedCodeNonce.deleteMany({ where: { expiresAt: { lt: at } } });
+    // Over the limit nothing is recorded, so a relay asking too often cannot grow the table.
+    if (await overLimit(relay.id)) return "rate_limited";
     try {
       await deps.prisma.textedCodeNonce.create({
         data: { relayId: relay.id, nonce, expiresAt: new Date(at.getTime() + NONCE_TTL_MS) },
@@ -201,7 +207,19 @@ export function mountTextedCodeRoutes(app: Hono, deps: TextedCodeDeps) {
     const recent = await deps.prisma.textedCodeNonce.count({
       where: { relayId, expiresAt: { gt: new Date(now().getTime() + NONCE_TTL_MS - 60_000) } },
     });
-    return recent > REQUESTS_PER_MINUTE;
+    return recent >= REQUESTS_PER_MINUTE;
+  }
+
+  /** The relay as it is now: a request held across a switch-off or a disconnect reads as off. */
+  async function currentRelay(relay: RelayRow): Promise<RelayRow> {
+    const row = await deps.prisma.textedCodeRelay.findUnique({
+      where: { id: relay.id },
+      select: { enabled: true, revokedAt: true },
+    });
+    const enabled =
+      Boolean(row?.enabled && !row.revokedAt) &&
+      (await textedCodesOn(deps, deps.prisma, relay.userId));
+    return { ...relay, enabled };
   }
 
   function signed(c: Context, auth: Authenticated, payload: Record<string, unknown>) {
@@ -219,7 +237,7 @@ export function mountTextedCodeRoutes(app: Hono, deps: TextedCodeDeps) {
     handle: (auth: Authenticated, c: Context) => Promise<Record<string, unknown>>,
   ) =>
     app.on(method, path, async (c) => {
-      let auth: Authenticated | null;
+      let auth: Authenticated | "rate_limited" | null;
       try {
         auth = await authenticate(c, method);
       } catch (error) {
@@ -228,14 +246,15 @@ export function mountTextedCodeRoutes(app: Hono, deps: TextedCodeDeps) {
         throw error;
       }
       if (!auth) return unauthorized(c);
-      if (await overLimit(auth.relay.id)) return c.json({ error: "rate_limited" }, 429);
+      if (auth === "rate_limited") return c.json({ error: "rate_limited" }, 429);
       return signed(c, auth, await handle(auth, c));
     });
 
   /**
    * The cards to read texts for. Answered at once when they differ from the ones the relay names
-   * in `known`; otherwise held until one of the person's runs opens a code card, or ARMED_HOLD_MS,
-   * so a relay asks again only when there may be something new.
+   * in `known`; otherwise held until one of the person's runs opens a code card, the relay is
+   * switched or replaced, or ARMED_HOLD_MS, so a relay asks again only when there may be something
+   * new, and never in a loop.
    */
   route("GET", ARMED_PATH, async ({ relay }, c) => {
     const at = now();
@@ -247,17 +266,20 @@ export function mountTextedCodeRoutes(app: Hono, deps: TextedCodeDeps) {
       },
       data: { lastSeenAt: at },
     });
-    const read = async () =>
+    const read = async (current: RelayRow) =>
       // Too many bot messages to tell which cards are open: none is armed.
-      (await armedWindows(deps, deps.prisma, relay, now(), { notes: deps })) ?? [];
+      (await armedWindows(deps, deps.prisma, current, now(), { notes: deps })) ?? [];
     const watch = await deps.events.watchCodeCards?.(relay.userId);
     try {
-      let windows = await read();
-      if (watch && relay.enabled && c.req.query("known") === windowsDigest(windows)) {
+      let current = relay;
+      let windows = await read(current);
+      // A relay that is off has no windows, so once it knows that it is held like any other.
+      if (watch && c.req.query("known") === windowsDigest(windows)) {
         await watch.wait(ARMED_HOLD_MS, c.req.raw.signal);
-        windows = await read();
+        current = await currentRelay(relay);
+        windows = await read(current);
       }
-      return { enabled: relay.enabled, windows };
+      return { enabled: current.enabled, windows };
     } finally {
       await watch?.close();
     }

@@ -11,7 +11,10 @@ export const FILL_TO_CODE_CARD_MS = 5 * 60_000;
 
 const codeCardsTopic = (userId: string) => `texted-code-cards:${userId}`;
 
-/** Tells the person's relay, if it is waiting, that one of their runs opened a code card. */
+/**
+ * Tells the person's relay, if it is waiting, that one of their runs opened a code card, or that
+ * their relay was switched, replaced or disconnected.
+ */
 export async function publishCodeCard(
   realtime: RealtimeFanout | undefined,
   userId: string,

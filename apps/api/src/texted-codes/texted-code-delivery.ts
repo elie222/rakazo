@@ -498,6 +498,7 @@ export async function switchOffTextedCodes(
     data: { enabled: false },
   });
   if (!changed.count) return;
+  await deps.events.notifyCodeCard?.(actor.userId);
   const dropped = await dropHeldCodes(deps, actor.userId);
   await recordSecurityEvent({
     type: "texted_code.relay.enabled_changed",

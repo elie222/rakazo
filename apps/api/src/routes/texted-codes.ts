@@ -4,7 +4,7 @@ import type { Actor, TextedCodesStatus } from "@rakazo/contracts";
 import { TEXTED_CODE_RELAY_CONNECTED_MS, textedCodeConflictCode } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { recordSecurityEvent } from "@rakazo/db";
+import { recordSecurityEvent, runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import { answerCodeOffer, dropHeldCodes } from "../texted-codes/texted-code-delivery.js";
@@ -43,6 +43,17 @@ export function textedCodeRoutes(ctx: RouterContext) {
 
   /** A relay switched off, replaced or disconnected leaves no held code behind. */
   const dropCodes = (actor: Actor) => dropHeldCodes(deps, actor.userId);
+  /**
+   * A relay was switched, replaced or disconnected: a request it holds is answered now, and a
+   * retired relay's nonces go, since it can no longer ask and so never clears them itself.
+   */
+  const relayChanged = async (actor: Actor, retiredRelayId?: string) => {
+    if (retiredRelayId)
+      await runAsSystem("drop a retired relay's nonces", () =>
+        deps.prisma.textedCodeNonce.deleteMany({ where: { relayId: retiredRelayId } }),
+      );
+    await deps.events.notifyCodeCard?.(actor.userId);
+  };
   /** Codes start coming in only while the Labs feature is on. */
   const requireLab = async (actor: Actor) => {
     if (!(await textedCodesOn(deps, deps.prisma, actor.userId)))
@@ -66,6 +77,7 @@ export function textedCodeRoutes(ctx: RouterContext) {
           data: { enabled: input.enabled },
         });
         if (!changed.count) throw new ClientError("NOT_FOUND", "No relay is paired");
+        await relayChanged(actor);
         const dropped = input.enabled ? 0 : await dropCodes(actor);
         await recordSecurityEvent({
           type: "texted_code.relay.enabled_changed",
@@ -89,7 +101,7 @@ export function textedCodeRoutes(ctx: RouterContext) {
           userId: actor.userId,
           signal: context.signal ?? new AbortController().signal,
         });
-        await persistPreparedSecret(deps.prisma, deps.secrets, stored, () =>
+        const retired = await persistPreparedSecret(deps.prisma, deps.secrets, stored, () =>
           deps.prisma.$transaction(async (tx) => {
             const previous = await tx.textedCodeRelay.findUnique({
               where: { userId: actor.userId },
@@ -116,8 +128,10 @@ export function textedCodeRoutes(ctx: RouterContext) {
             await tx.textedCodeRelay.create({
               data: { id: relayId, userId: actor.userId, keySecretId: stored.id },
             });
+            return previous?.id;
           }),
         );
+        await relayChanged(actor, retired);
         // A new pairing replaces the old relay, and with it every code the old one held.
         await dropCodes(actor);
         await recordSecurityEvent({
@@ -151,7 +165,7 @@ export function textedCodeRoutes(ctx: RouterContext) {
         const { actor } = context;
         const revoked = await deps.prisma.$transaction(async (tx) => {
           const relay = await tx.textedCodeRelay.findUnique({ where: { userId: actor.userId } });
-          if (!relay || relay.revokedAt) return false;
+          if (!relay || relay.revokedAt) return undefined;
           // Disconnected means not set up: the next relay starts with no remembered senders.
           await tx.textedCodeRelay.update({
             where: { id: relay.id },
@@ -165,9 +179,10 @@ export function textedCodeRoutes(ctx: RouterContext) {
               kind: TEXTED_CODE_RELAY_KEY_KIND,
             },
           });
-          return true;
+          return relay.id;
         });
         if (revoked) {
+          await relayChanged(actor, revoked);
           await dropCodes(actor);
           await recordSecurityEvent({
             type: "texted_code.relay.disconnected",
