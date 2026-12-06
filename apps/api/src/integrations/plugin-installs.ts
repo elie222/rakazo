@@ -17,6 +17,7 @@ import {
   AVAILABILITY_SELECT,
   allowConnectedTool,
   assertNameFreeWhereAvailable,
+  assertOwnsSpacesAllowing,
   isUniqueViolation,
   JsonObject,
   lockOwner,
@@ -485,6 +486,11 @@ export async function setPluginParts(
             include: { availableIn: AVAILABILITY_SELECT },
           });
           if (!install) throw new ORPCError("NOT_FOUND", { message: "Plugin is not installed" });
+          // A Space that allows the plugin allows its servers, so new ones need each such owner.
+          if (plugin && added.includes("connector"))
+            await assertOwnsSpacesAllowing(tx, actor.userId, [
+              spaceToolKey("capability", install.id),
+            ]);
           const owned = { installId: install.id };
           // The plan above was made from an unlocked read; another change since then invalidates it.
           const config = installConfig(install, "reject");

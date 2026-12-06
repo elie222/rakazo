@@ -254,19 +254,18 @@ async function lockAllowedTools(tx: LockDb, keys: string[]) {
 }
 
 /**
- * Refuses moving an MCP server to another endpoint, transport or command unless the actor owns
- * every Space that allows it by id: each would keep running it there under that allowance. Run
- * it in the transaction that moves the server, which it holds against a save that allows it.
+ * Refuses changing what an allowed tool runs, such as moving its MCP server or adding servers to
+ * its plugin, unless the actor owns every Space that allows it by one of `keys`: each would keep
+ * running the change under that allowance. Run it in the transaction that makes the change,
+ * which it holds against a save that allows the tool.
  */
-export async function assertMayMoveMcpServer(
+export async function assertOwnsSpacesAllowing(
   tx: Pick<PrismaClient, "spacePolicy" | "spaceMember"> & LockDb,
   userId: string,
-  server: { id: string; installId: string | null },
+  keys: string[],
 ): Promise<void> {
-  const keys = [spaceToolKey("mcp", server.id)];
-  if (server.installId) keys.push(spaceToolKey("capability", server.installId));
   await lockAllowedTools(tx, keys);
-  await runAsSystemInTransaction(tx, "Spaces that allow an MCP server being moved", async () => {
+  await runAsSystemInTransaction(tx, "Spaces that allow a tool being changed", async () => {
     const allowing = await tx.spacePolicy.findMany({
       where: { restrictTools: true, allowedTools: { hasSome: keys } },
       select: { spaceId: true },

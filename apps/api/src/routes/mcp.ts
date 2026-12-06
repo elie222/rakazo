@@ -15,8 +15,8 @@ import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
   allowConnectedTool,
-  assertMayMoveMcpServer,
   assertNameFreeWhereAvailable,
+  assertOwnsSpacesAllowing,
   assertToolAllowed,
   availableInSpace,
   IsolationError,
@@ -294,9 +294,6 @@ export function mcpRoutes(ctx: RouterContext) {
         Boolean(config.args?.length) &&
         JSON.stringify(config.args) !==
           JSON.stringify(existingMaterial.args ?? legacyMcpArgs(existing.args));
-      // A Space allows a server by its id, so sending it somewhere else is a new tool.
-      const moves =
-        endpointChanged || commandChanged || argsChanged || config.transport !== existing.transport;
       if (endpointChanged && nextEndpoint) {
         await assertMcpRemoteEndpoint(nextEndpoint, deps);
         if (!existing.organizationId)
@@ -319,6 +316,18 @@ export function mcpRoutes(ctx: RouterContext) {
         malformedSecret && endpointChanged && built.action === "keep"
           ? { action: "store", material: {} }
           : built;
+      // A Space allows a server by its id, so sending it somewhere else is a new tool. A stdio
+      // server's environment can pick where it sends data too.
+      const envChanged =
+        config.transport === "stdio" &&
+        update.action === "store" &&
+        JSON.stringify(update.material.env ?? {}) !== JSON.stringify(existingMaterial.env ?? {});
+      const moves =
+        endpointChanged ||
+        commandChanged ||
+        argsChanged ||
+        envChanged ||
+        config.transport !== existing.transport;
       // Without the stored credential, a move or a new one would lose what it keeps; only
       // clearing it can go ahead.
       if (
@@ -345,7 +354,11 @@ export function mcpRoutes(ctx: RouterContext) {
       const clearing = update.action === "store" && Object.keys(update.material).length === 0;
       const row = await persistPreparedSecret(deps.prisma, deps.secrets, stored ?? undefined, () =>
         deps.prisma.$transaction(async (tx) => {
-          if (moves) await assertMayMoveMcpServer(tx, actor.userId, existing);
+          if (moves)
+            await assertOwnsSpacesAllowing(tx, actor.userId, [
+              spaceToolKey("mcp", existing.id),
+              ...(existing.installId ? [spaceToolKey("capability", existing.installId)] : []),
+            ]);
           // A rename claims a name; availability changes take that lock before the secret,
           // so this takes it first too and the two can never wait on each other.
           if (config.slug !== existing.slug && !existing.organizationId)

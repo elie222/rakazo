@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
-import { EncryptedSecretStore, McpOAuthBroker } from "@rakazo/adapters";
+import { EncryptedSecretStore, McpOAuthBroker, previewPluginInstall } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -23,6 +23,24 @@ import { handleRpcError } from "../rpc-errors.js";
 
 const describePostgres =
   process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
+
+const pluginSource = "https://github.com/example/policy-plugin";
+const pluginFetcher = async () => ({
+  resolvedSha: "a".repeat(40),
+  files: [
+    { path: ".grok-plugin/plugin.json", content: JSON.stringify({ name: "policy-plugin" }) },
+    {
+      path: "skills/example/SKILL.md",
+      content: "---\nname: policy-plugin-skill\ndescription: Example\n---\n\nFollow these steps.\n",
+    },
+    {
+      path: ".mcp.json",
+      content: JSON.stringify({
+        mcpServers: { example: { type: "http", url: "https://tools.example.test/mcp" } },
+      }),
+    },
+  ],
+});
 
 describePostgres("Space policies (PostgreSQL)", () => {
   let db: ReturnType<typeof createDb>;
@@ -111,6 +129,7 @@ describePostgres("Space policies (PostgreSQL)", () => {
       prisma,
       secrets,
       mcpOAuth: new McpOAuthBroker(prisma, secrets),
+      pluginRepoFetcher: pluginFetcher,
       remoteConnectors: {
         resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
       },
@@ -440,5 +459,36 @@ describePostgres("Space policies (PostgreSQL)", () => {
     // Renaming it leaves it where it was.
     const renamed = { ...remote("Docs", "https://docs.example.test/mcp"), name: "Team docs" };
     expect((await update(renamed)).status).toBe(200);
+  });
+
+  it("keeps a member from adding servers to a plugin the Space allows", async () => {
+    const { owner, member } = await team();
+    const installed = await call(member, "capabilities/install", {
+      kind: "plugin",
+      source: pluginSource,
+      name: "Policy plugin",
+      config: {},
+      pluginDigest: (await previewPluginInstall({ source: pluginSource, fetcher: pluginFetcher }))
+        .digest,
+      pluginParts: ["skills"],
+    });
+    expect(installed.status).toBe(200);
+    const installId = installed.json.id as string;
+    await call(owner, "spacePolicy/save", {
+      ...strict,
+      allowedTools: [`capability:${installId}`],
+    });
+
+    // The Space allows the plugin, and with it every server it has.
+    expect(
+      await call(member, "capabilities/pluginParts", {
+        id: installId,
+        parts: ["skills", "connector"],
+      }),
+    ).toMatchObject({
+      status: 403,
+      json: { message: "This Space's owner hasn't allowed this tool" },
+    });
+    await expect(system.mcpServer.count({ where: { installId } })).resolves.toBe(0);
   });
 });
