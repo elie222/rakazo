@@ -347,18 +347,6 @@ export default function Account() {
             href: "/vault",
             icon: { ios: "key", android: "key-outline" },
           })}
-          {settingsLink({
-            title: t`Computers`,
-            href: "/computers",
-            icon: { ios: "desktopcomputer", android: "desktop-outline" },
-          })}
-          {appUsageSupported
-            ? settingsLink({
-                title: t`This phone`,
-                href: "/this-phone",
-                icon: { ios: "iphone", android: "phone-portrait-outline" },
-              })
-            : null}
           {me?.paymentWalletProvider
             ? settingsLink({
                 title: t`Wallet`,
@@ -374,6 +362,18 @@ export default function Account() {
               leading={icon({ ios: "dollarsign.circle", android: "cash-outline" })}
             />
           ) : null}
+          {settingsLink({
+            title: t`Computers`,
+            href: "/computers",
+            icon: { ios: "desktopcomputer", android: "desktop-outline" },
+          })}
+          {appUsageSupported
+            ? settingsLink({
+                title: t`This phone`,
+                href: "/this-phone",
+                icon: { ios: "iphone", android: "phone-portrait-outline" },
+              })
+            : null}
         </SettingsGroup>
 
         <SettingsGroup>
