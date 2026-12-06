@@ -1,7 +1,8 @@
+import { MAX_SIGNED_IN_ACCOUNTS } from "@rakazo/contracts";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { parseSetCookieHeader } from "better-auth/cookies";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { accountSwitching } from "./account-switching.js";
 
 const origin = "https://app.example.test";
@@ -45,6 +46,27 @@ function browser() {
 }
 
 describe("account switching", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("signs out of the account used longest ago when the browser is full", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { signUp, otherAccounts } = browser();
+    const emails = Array.from(
+      { length: MAX_SIGNED_IN_ACCOUNTS + 1 },
+      (_, index) => `user${index}@example.test`,
+    );
+    for (const [index, email] of emails.entries()) {
+      vi.setSystemTime(Date.UTC(2026, 0, 1, 0, index));
+      await signUp(email);
+    }
+    const kept = await otherAccounts();
+    expect(kept).toHaveLength(MAX_SIGNED_IN_ACCOUNTS - 1);
+    expect(kept).not.toContain(emails[0]);
+    expect(kept[0]).toBe(emails.at(-2));
+  });
+
   it("keeps every account signed in and switches between them", async () => {
     const { call, signUp, signedInEmail, otherAccounts } = browser();
     const first = (await signUp("first@example.test")).body as { user: { id: string } };

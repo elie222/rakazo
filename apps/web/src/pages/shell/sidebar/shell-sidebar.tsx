@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, Group, NavLink, SwitchableAccount } from "@rakazo/contracts";
+import { MAX_SIGNED_IN_ACCOUNTS } from "@rakazo/contracts";
 import { accountDisplay } from "@rakazo/core";
 import { formatBillingDate } from "@rakazo/i18n/billing";
 import {
@@ -16,6 +17,7 @@ import { useEffect, useState } from "react";
 import { PasskeyOffer } from "../../../components/account/PasskeyOffer";
 import { useUsageHint } from "../../../components/billing/PlanUsage";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
+import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { CreateOrganizationDialog } from "../../../components/spaces/CreateOrganizationDialog";
 import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import {
@@ -375,6 +377,7 @@ function ShellSidebarFooter({
   const usage = useUsageHint();
   const [menuOpen, setMenuOpen] = useState(false);
   const [accounts, setAccounts] = useState<SwitchableAccount[] | null>(null);
+  const [droppedAccount, setDroppedAccount] = useState<SwitchableAccount | null>(null);
   useEffect(() => {
     if (!menuOpen) return;
     let current = true;
@@ -498,11 +501,27 @@ function ShellSidebarFooter({
           userId
             ? () => {
                 setMenuOpen(false);
-                void addAccount(userId);
+                // A full browser signs out of the account used longest ago; say so first.
+                const dropped =
+                  accounts && accounts.length + 1 >= MAX_SIGNED_IN_ACCOUNTS
+                    ? accounts.at(-1)
+                    : null;
+                if (dropped) setDroppedAccount(dropped);
+                else void addAccount(userId);
               }
             : undefined
         }
       />
+      {droppedAccount && userId ? (
+        <ConfirmDialog
+          variant="default"
+          title={t`Sign out of ${droppedAccount.email}?`}
+          description={t`You can stay signed in to up to ${MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago.`}
+          confirmLabel={t`Add account`}
+          onCancel={() => setDroppedAccount(null)}
+          onConfirm={() => void addAccount(userId)}
+        />
+      ) : null}
       <CreateOrganizationDialog
         open={creatingOrganization}
         onOpenChange={setCreatingOrganization}

@@ -108,7 +108,10 @@ export const accountSecuritySchema = z.object({
 });
 export type AccountSecurity = z.infer<typeof accountSecuritySchema>;
 
-/** Other accounts this browser is signed in to, which the account menu can switch to. */
+/** Accounts one browser stays signed in to at once, the one in use included. */
+export const MAX_SIGNED_IN_ACCOUNTS = 10;
+
+/** Other accounts this browser is signed in to, most recently used first. */
 export const switchableAccountsSchema = z.array(
   z.object({
     id: z.string().min(1),

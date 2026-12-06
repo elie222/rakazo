@@ -1,4 +1,5 @@
 import type { GenericEndpointContext } from "@better-auth/core";
+import { MAX_SIGNED_IN_ACCOUNTS } from "@rakazo/contracts";
 import type { BetterAuthPlugin } from "better-auth";
 import {
   APIError,
@@ -8,9 +9,6 @@ import {
   sessionMiddleware,
 } from "better-auth/api";
 import { expireCookie, parseCookies, setSessionCookie } from "better-auth/cookies";
-
-/** Accounts one browser stays signed in to at once, the one in use included. */
-export const MAX_SWITCHABLE_ACCOUNTS = 5;
 
 /** Ids become part of a cookie name, so anything else is never remembered. */
 const COOKIE_SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -40,15 +38,36 @@ async function rememberedSessions(ctx: GenericEndpointContext) {
   );
 }
 
+/**
+ * The kept sessions that still work, most recently used first. Each lookup goes through the
+ * server's own session checks; a cookie whose session ended is dropped.
+ */
+async function liveSessions(ctx: GenericEndpointContext) {
+  const live = [];
+  for (const entry of await rememberedSessions(ctx)) {
+    const found = await ctx.context.internalAdapter.findSession(entry.token);
+    if (!found || found.user.id !== entry.userId || found.session.expiresAt <= new Date()) {
+      forget(ctx, entry.name);
+      continue;
+    }
+    live.push({ ...entry, found });
+  }
+  return live.sort(
+    (left, right) =>
+      new Date(right.found.session.updatedAt).getTime() -
+      new Date(left.found.session.updatedAt).getTime(),
+  );
+}
+
 async function remember(ctx: GenericEndpointContext, signedIn: SignedIn): Promise<void> {
   const userId = signedIn.user.id;
   if (!COOKIE_SAFE_ID.test(userId)) return;
-  const remembered = await rememberedSessions(ctx);
-  if (
-    !remembered.some((entry) => entry.userId === userId) &&
-    remembered.length >= MAX_SWITCHABLE_ACCOUNTS
-  )
-    return;
+  const others = (await liveSessions(ctx)).filter((entry) => entry.userId !== userId);
+  // When full, the account used longest ago is signed out of this browser; the menu says so first.
+  for (const dropped of others.slice(MAX_SIGNED_IN_ACCOUNTS - 1)) {
+    forget(ctx, dropped.name);
+    await ctx.context.internalAdapter.deleteSession(dropped.token);
+  }
   await ctx.setSignedCookie(
     `${cookiePrefix(ctx)}${userId}`,
     signedIn.session.token,
@@ -77,17 +96,14 @@ export function accountSwitching(): BetterAuthPlugin {
         { method: "GET", use: [sessionMiddleware] },
         async (ctx) => {
           const current = ctx.context.session.user.id;
-          const accounts = [];
-          for (const entry of await rememberedSessions(ctx)) {
-            if (entry.userId === current) continue;
-            const found = await ctx.context.internalAdapter.findSession(entry.token);
-            if (!found || found.user.id !== entry.userId || found.session.expiresAt <= new Date()) {
-              forget(ctx, entry.name);
-              continue;
-            }
-            const { id, name, email, image } = found.user;
-            accounts.push({ id, name, email, image: image ?? null });
-          }
+          const accounts = (await liveSessions(ctx))
+            .filter((entry) => entry.userId !== current)
+            .map(({ found: { user } }) => ({
+              id: user.id,
+              name: user.name,
+              email: user.email,
+              image: user.image ?? null,
+            }));
           return ctx.json(accounts);
         },
       ),
