@@ -265,6 +265,16 @@ describePostgres("account export (PostgreSQL)", () => {
       });
       for (const spaceId of [ownedSpace, sharedSpace]) {
         const board = await prisma.board.create({ data: { spaceId, name: `Board ${spaceId}` } });
+        const field = await prisma.ticketField.create({
+          data: {
+            boardId: board.id,
+            spaceId,
+            name: "Due",
+            type: "date",
+            required: true,
+            choices: [],
+          },
+        });
         const ticket = await prisma.ticket.create({
           data: {
             boardId: board.id,
@@ -274,6 +284,9 @@ describePostgres("account export (PostgreSQL)", () => {
             assigneeBotId: spaceId === ownedSpace ? `mine-${suffix}` : `theirs-${suffix}`,
             createdByUserId: spaceId === ownedSpace ? exporter : other,
             archivedAt: spaceId === ownedSpace ? new Date("2026-06-01T00:00:00.000Z") : null,
+            fieldValues: {
+              create: { fieldId: field.id, spaceId, dateValue: new Date("2027-02-28T00:00:00Z") },
+            },
           },
         });
         await prisma.ticketComment.create({
@@ -366,6 +379,7 @@ describePostgres("account export (PostgreSQL)", () => {
       "memory_revision",
       "agent_skill",
       "board",
+      "ticket_field",
       "ticket",
       "ticket_comment",
     ]);
@@ -400,9 +414,16 @@ describePostgres("account export (PostgreSQL)", () => {
     expect(owns("memory_document")[0]!.content).toBe("Remember TANGERINE");
     expect(owns("memory_revision")[0]!.content).toBe("Remember TANGERINE");
     expect(owns("artifact").map((artifact) => artifact.version)).toEqual([1, 2]);
+    expect(owns("ticket_field")[0]).toMatchObject({
+      name: "Due",
+      fieldType: "date",
+      required: true,
+      choices: [],
+    });
     expect(owns("ticket")[0]).toMatchObject({
       assigneeBotId: `mine-${suffix}`,
       createdByExporter: true,
+      fields: [{ fieldId: owns("ticket_field")[0]!.id, value: "2027-02-28" }],
     });
     for (const artifact of owns("artifact"))
       expect(entries[accountExportPaths.artifact(ownedSpace, artifact.id)]).toBeDefined();
@@ -580,9 +601,11 @@ describePostgres("account export (PostgreSQL)", () => {
               return [`skill ${record.name}`];
             case "board":
               return [`board ${record.name}`];
+            case "ticket_field":
+              return [`field ${record.name} ${record.fieldType} ${record.required}`];
             case "ticket":
               return [
-                `ticket ${record.number} ${record.title} ${record.createdByExporter} ${record.archivedAt}`,
+                `ticket ${record.number} ${record.title} ${record.createdByExporter} ${record.archivedAt} ${record.fields.map((field) => field.value)}`,
               ];
             case "ticket_comment":
               return [`comment ${record.body} ${record.authoredByExporter}`];

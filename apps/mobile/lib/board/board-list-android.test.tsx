@@ -89,9 +89,10 @@ it("lets the Android ticket button open its menu without moving until a status i
     await act(async () =>
       root.render(
         <BoardList
-          sections={[{ status: "todo", tickets: [first, second] }]}
+          sections={[{ key: "todo", title: "To do", showStatus: false, tickets: [first, second] }]}
           error=""
           refreshFailures={0}
+          summary={(ticket) => (ticket === second ? "Project: Apollo" : "")}
           onMove={onMove}
           onArchive={vi.fn()}
           onRefresh={onRefresh}
@@ -101,7 +102,7 @@ it("lets the Android ticket button open its menu without moving until a status i
     const buttons = [...host.querySelectorAll<HTMLButtonElement>('button[role="button"]')];
     expect(buttons.map((button) => button.textContent)).toEqual([
       "First ticketRZ-1",
-      "Second ticketRZ-2",
+      "Second ticketRZ-2\nProject: Apollo",
     ]);
     expect(host.querySelector('[role="menu"]')).toBeNull();
     await act(async () => buttons[1]?.click());
@@ -114,6 +115,46 @@ it("lets the Android ticket button open its menu without moving until a status i
     await act(async () => doing?.click());
     expect(onMove).toHaveBeenCalledExactlyOnceWith(second, "doing");
     expect(onRefresh).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("offers editing a ticket's fields from its menu unless it is archived", async () => {
+  const live = { id: "fixture-1", ref: "RZ-1", title: "Live ticket", status: "todo" } as Ticket;
+  const archived = { ...live, id: "fixture-2", title: "Old ticket", archivedAt: "then" } as Ticket;
+  const onEditFields = vi.fn();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+
+  try {
+    await act(async () =>
+      root.render(
+        <BoardList
+          sections={[{ key: "todo", title: "To do", showStatus: false, tickets: [live, archived] }]}
+          error=""
+          refreshFailures={0}
+          summary={() => ""}
+          onMove={vi.fn()}
+          onArchive={vi.fn()}
+          onEditFields={onEditFields}
+          onRefresh={vi.fn()}
+        />,
+      ),
+    );
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>('button[role="button"]')];
+    await act(async () => buttons[1]?.click());
+    expect(host.querySelector('[role="menuitem"]')?.textContent).toBe("Restore ticket");
+
+    await act(async () => buttons[0]?.click());
+    const edit = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (choice) => choice.textContent === "Edit fields",
+    );
+    await act(async () => edit?.click());
+    expect(onEditFields).toHaveBeenCalledExactlyOnceWith(live);
   } finally {
     await act(async () => root.unmount());
     host.remove();

@@ -1,6 +1,16 @@
-import type { Board, Ticket, TicketComment, TicketPriority, TicketStatus } from "@rakazo/contracts";
+import type {
+  Board,
+  Ticket,
+  TicketComment,
+  TicketField,
+  TicketFieldType,
+  TicketFieldValue,
+  TicketPriority,
+  TicketStatus,
+} from "@rakazo/contracts";
 import {
   parseTicketRef,
+  TicketFieldTypeSchema,
   TicketPrioritySchema,
   TicketStatusSchema,
   ticketRef,
@@ -10,8 +20,12 @@ import type {
   Prisma,
   PrismaClient,
   TicketComment as TicketCommentRow,
+  TicketField as TicketFieldRow,
+  TicketFieldValue as TicketFieldValueRow,
   Ticket as TicketRow,
 } from "../database/client.js";
+
+export type TicketWithValues = TicketRow & { fieldValues: TicketFieldValueRow[] };
 
 /** skipDuplicates tolerates concurrent first opens without aborting their transactions. */
 export async function ensureBoard(prisma: PrismaClient, spaceId: string): Promise<BoardRow> {
@@ -54,16 +68,19 @@ export async function findTicket(
   spaceId: string,
   board: { id: string; ticketPrefix: string },
   input: { id?: string; ref?: string },
-): Promise<TicketRow | null> {
+): Promise<TicketWithValues | null> {
+  const include = { fieldValues: true } as const;
   if (input.id) {
     return prisma.ticket.findFirst({
       where: { id: input.id, spaceId, boardId: board.id },
+      include,
     });
   }
   const parsed = input.ref ? parseTicketRef(input.ref, board.ticketPrefix) : null;
   if (!parsed) return null;
   return prisma.ticket.findFirst({
     where: { number: parsed.number, spaceId, boardId: board.id },
+    include,
   });
 }
 
@@ -90,7 +107,59 @@ function coerceTicketPriority(value: string | null | undefined): TicketPriority 
   return parsed.success ? parsed.data : "normal";
 }
 
-export function toTicketDto(row: TicketRow, ticketPrefix: string): Ticket {
+/** A field's creation order, which is the order a board shows them in. */
+export async function listTicketFields(
+  prisma: Pick<PrismaClient, "ticketField">,
+  boardId: string,
+): Promise<TicketFieldRow[]> {
+  return prisma.ticketField.findMany({
+    where: { boardId },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+}
+
+export function toTicketFieldDto(row: TicketFieldRow): TicketField {
+  return {
+    id: row.id,
+    boardId: row.boardId,
+    name: row.name,
+    type: coerceTicketFieldType(row.type),
+    required: row.required,
+    choices: row.choices,
+  };
+}
+
+/** The column that holds a value of this type; the other two stay null. */
+export function ticketFieldValueColumns(type: TicketFieldType, value: TicketFieldValue) {
+  return {
+    textValue: type === "text" ? String(value) : null,
+    numberValue: type === "number" ? Number(value) : null,
+    dateValue: type === "date" ? new Date(`${value}T00:00:00.000Z`) : null,
+  };
+}
+
+function toTicketFieldValue(
+  row: Pick<TicketFieldValueRow, "textValue" | "numberValue" | "dateValue">,
+): TicketFieldValue | undefined {
+  return row.textValue ?? row.numberValue ?? row.dateValue?.toISOString().slice(0, 10) ?? undefined;
+}
+
+/** The values a ticket has, leaving out any row that holds none. */
+export function ticketFieldEntries(
+  values: TicketWithValues["fieldValues"],
+): Array<{ fieldId: string; value: TicketFieldValue }> {
+  return values.flatMap(({ fieldId, ...stored }) => {
+    const value = toTicketFieldValue(stored);
+    return value === undefined ? [] : [{ fieldId, value }];
+  });
+}
+
+function coerceTicketFieldType(value: string): TicketFieldType {
+  const parsed = TicketFieldTypeSchema.safeParse(value);
+  return parsed.success ? parsed.data : "text";
+}
+
+export function toTicketDto(row: TicketWithValues, ticketPrefix: string): Ticket {
   return {
     id: row.id,
     boardId: row.boardId,
@@ -108,6 +177,9 @@ export function toTicketDto(row: TicketRow, ticketPrefix: string): Ticket {
     updatedAt: row.updatedAt.toISOString(),
     completedAt: row.completedAt ? row.completedAt.toISOString() : null,
     archivedAt: row.archivedAt?.toISOString() ?? null,
+    fields: Object.fromEntries(
+      ticketFieldEntries(row.fieldValues).map(({ fieldId, value }) => [fieldId, value]),
+    ),
   };
 }
 
