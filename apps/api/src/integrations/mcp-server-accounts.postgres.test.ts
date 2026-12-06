@@ -17,6 +17,7 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
   let botIds: string[];
   const suffix = randomUUID();
   const organizationId = `mcp-accounts-org-${suffix}`;
+  const email = `mcp-accounts-user-${suffix}@example.test`;
   const secrets = new EncryptedSecretStore("fake-mcp-accounts-test-encryption-key");
   const client = () =>
     createRouterClient(
@@ -29,7 +30,14 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         },
         events: { notify: vi.fn() },
         jobs: { enqueue: vi.fn(async () => undefined) },
-        env: { webOrigin: "http://localhost:5173", defaultProvider: "fake", defaultModel: "fake" },
+        env: {
+          webOrigin: "http://localhost:5173",
+          defaultProvider: "fake",
+          defaultModel: "fake",
+          adminEmails: [email],
+          mcpStdioEnabled: true,
+          mcpStdioAllowedCommands: ["fake-drive-mcp"],
+        },
         dataDir: "/tmp/mcp-accounts-db-test",
       } as unknown as RouterDeps),
       { context: { actor } },
@@ -46,7 +54,8 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
           id: userId,
           name: "Accounts",
           email: `${userId}@example.test`,
-          emailVerified: false,
+          // A local server is added by an admin.
+          emailVerified: true,
         },
       });
       await prisma.organization.create({
@@ -67,7 +76,7 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
             (await prisma.bot.create({ data: { spaceId, userId, name, color: "blue" } })).id,
         ),
       );
-      actor = { spaceId, userId, email: `${userId}@example.test`, isDeploymentOwner: false };
+      actor = { spaceId, userId, email, isDeploymentOwner: false };
     }),
   );
   afterAll(() =>
@@ -181,5 +190,69 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         oauthClientRef: { name: "Sales client", clientId: "sales-client" },
         secret: { spaceId: actor.spaceId },
       });
+    }));
+
+  it("adds an account of a local server with its command and arguments but its own environment", () =>
+    runAsTenant(actor, async () => {
+      const rpc = client();
+      const drive = await rpc.mcp.servers.create({
+        slug: "drive",
+        name: "Drive",
+        transport: "stdio",
+        command: "fake-drive-mcp",
+        args: ["--read-only"],
+        env: { DRIVE_TOKEN: "home-token" },
+      });
+      // Limited to the Space it was added in, which the account keeps.
+      const parent = await prisma.mcpServer.update({
+        where: { id: drive.id },
+        data: { allSpaces: false },
+      });
+      await prisma.secret.update({
+        where: { id: parent.secretId! },
+        data: { spaceId: actor.spaceId },
+      });
+
+      const work = await rpc.mcp.servers.addAccount({
+        id: drive.id,
+        name: "Work",
+        env: { DRIVE_TOKEN: "{{oauth.access_token}}" },
+        oauthClient: { clientId: "work-client", authorizationServer: "https://auth.example.test" },
+      });
+
+      expect(work).toMatchObject({
+        accountOfId: drive.id,
+        slug: "drive-work",
+        transport: "stdio",
+        command: "fake-drive-mcp",
+        hasArgs: true,
+        envKeys: ["DRIVE_TOKEN"],
+        oauthClientId: "work-client",
+      });
+      const row = await prisma.mcpServer.findUniqueOrThrow({
+        where: { id: work.id },
+        include: { secret: true },
+      });
+      const material = JSON.parse(await secrets.load(row.secret!.ciphertext, row.secret!.id));
+      expect(row).toMatchObject({ allSpaces: false, secret: { spaceId: actor.spaceId } });
+      expect(material).toMatchObject({
+        args: ["--read-only"],
+        env: { DRIVE_TOKEN: "{{oauth.access_token}}" },
+      });
+      // A local server's client cannot discover where to sign in.
+      await expect(
+        rpc.mcp.servers.addAccount({
+          id: drive.id,
+          name: "Home",
+          oauthClient: { clientId: "home-client" },
+        }),
+      ).rejects.toThrow("Add the OAuth client's authorization server.");
+      await expect(
+        rpc.mcp.servers.addAccount({
+          id: drive.id,
+          name: "Home",
+          newOAuthClient: { name: "Home client", clientId: "home-client" },
+        }),
+      ).rejects.toThrow("Saved OAuth client must have an authorization server");
     }));
 });

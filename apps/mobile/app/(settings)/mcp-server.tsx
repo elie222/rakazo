@@ -286,7 +286,7 @@ function McpServerScreen({ id }: { id: string }) {
               />
             )
           ) : null}
-          {takesAccounts ? (
+          {takesAccounts && (remote || accounts.length > 0) ? (
             <SettingsGroup label={t`Accounts`}>
               {accounts.map((account) => (
                 <SettingsRow
@@ -300,13 +300,18 @@ function McpServerScreen({ id }: { id: string }) {
                   }
                 />
               ))}
-              <SettingsRow
-                key="add-account"
-                title={t`Add account`}
-                tinted
-                disabled={busy}
-                onPress={() => router.push({ pathname: "/mcp-server", params: { accountOf: id } })}
-              />
+              {/* Mobile does not edit a local server's environment, which its accounts need. */}
+              {remote ? (
+                <SettingsRow
+                  key="add-account"
+                  title={t`Add account`}
+                  tinted
+                  disabled={busy}
+                  onPress={() =>
+                    router.push({ pathname: "/mcp-server", params: { accountOf: id } })
+                  }
+                />
+              ) : null}
             </SettingsGroup>
           ) : null}
           {!manageable ? (

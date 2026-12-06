@@ -299,6 +299,16 @@ const McpStdioOAuthClientInput = z
   .optional();
 /** A personal server's client to save for reuse and link to the server in the same save. */
 const McpNewOAuthClientInput = McpOAuthClientCreateInput.optional();
+const McpStdioEnvSchema = z
+  .record(z.string().regex(/^[A-Z_][A-Z0-9_]*$/), z.string().max(4096))
+  .superRefine((value, ctx) => {
+    if (Object.keys(value).length > 32) {
+      ctx.addIssue({
+        code: "custom",
+        message: "At most 32 environment variables are allowed",
+      });
+    }
+  });
 export const McpServerConfigInput = z
   .discriminatedUnion("transport", [
     McpServerBaseInput.extend({
@@ -324,17 +334,7 @@ export const McpServerConfigInput = z
       command: z.string().min(1).max(512),
       /** Update: send none to keep the stored arguments while the command is unchanged. */
       args: z.array(z.string().max(2048)).max(64).default([]),
-      env: z
-        .record(z.string().regex(/^[A-Z_][A-Z0-9_]*$/), z.string().max(4096))
-        .superRefine((value, ctx) => {
-          if (Object.keys(value).length > 32) {
-            ctx.addIssue({
-              code: "custom",
-              message: "At most 32 environment variables are allowed",
-            });
-          }
-        })
-        .default({}),
+      env: McpStdioEnvSchema.default({}),
       /** Update: omit to keep the stored files, send the complete set to replace them. */
       files: McpStdioFilesSchema.optional(),
       secret: z.string().max(16384).optional(),
@@ -350,18 +350,25 @@ export const McpServerConfigInput = z
   );
 export type McpServerConfigInput = z.infer<typeof McpServerConfigInput>;
 
-/** Another account at a remote server's address, signed in with its own OAuth client. */
+/** Another account of a server: a remote one's address, or a local one's command and arguments,
+ * with its own OAuth client and, for a local one, its own environment and credential files. */
 export const McpServerAccountInput = z
   .object({
     /** The server to add an account to. */
     id: Id,
     /** What tells this account apart, e.g. "Work". */
     name: z.string().trim().min(1).max(60),
-    /** The account's own headers, e.g. its API key; the parent's are never copied. */
+    /** A remote server's account's own headers, e.g. its API key; the parent's are never copied. */
     headers: McpHeadersSchema.default({}),
-    oauthClient: McpOAuthClientInput,
+    /** A local server's client names its authorization server, as when the server is added. */
+    oauthClient: z
+      .object({ ...McpOAuthClientFields, authorizationServer: McpRemoteEndpointSchema.optional() })
+      .nullable()
+      .optional(),
     oauthClientRefId: Id.nullable().optional(),
     newOAuthClient: McpNewOAuthClientInput,
+    env: McpStdioEnvSchema.optional(),
+    files: McpStdioFilesSchema.optional(),
   })
   .refine(
     (value) =>

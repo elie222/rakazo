@@ -7,7 +7,9 @@ import {
   mcpSavedOAuthClientToCreate,
   mcpSavedOAuthClientUpdate,
   mcpSavedOAuthClientValid,
+  mcpServerAccountInput,
   mcpServerHeaders,
+  mcpServerTakesAccounts,
   remoteMcpServerChanged,
   remoteMcpServerEdit,
   remoteMcpServerUpdate,
@@ -125,6 +127,47 @@ describe("saved OAuth client form helpers", () => {
     createdAt: "2026-11-01T00:00:00.000Z",
     updatedAt: "2026-11-01T00:00:00.000Z",
   };
+
+  it("adds accounts to the member's own servers, local ones included, in their Space", () => {
+    const local = { ...baseServer, transport: "stdio" as const, endpoint: null, command: "npx" };
+    expect(mcpServerTakesAccounts(baseServer, "space-1")).toBe(true);
+    expect(mcpServerTakesAccounts(local, "space-1")).toBe(true);
+    expect(mcpServerTakesAccounts(baseServer, "space-2")).toBe(false);
+    expect(mcpServerTakesAccounts({ ...baseServer, accountOfId: "srv-0" }, "space-1")).toBe(false);
+    // An organization's server is signed in once for every member.
+    expect(
+      mcpServerTakesAccounts({ ...baseServer, organization: true, manageable: true }, "space-1"),
+    ).toBe(false);
+  });
+
+  it("sends a local server's account its own environment and authorization server, no header", () => {
+    const draft = {
+      name: " Work ",
+      headerName: "X-Api-Key",
+      headerValue: "ignored",
+      oauthClientRefId: null,
+      oauthClientId: "work-client",
+      oauthClientSecret: "",
+      oauthScope: "",
+      oauthParams: "",
+      saveOAuthClient: false,
+      oauthClientName: "",
+    };
+    expect(
+      mcpServerAccountInput("srv-1", draft, {
+        authorizationServer: "https://auth.example.test",
+        env: { TOKEN: "{{oauth.access_token}}" },
+        files: {},
+      }),
+    ).toEqual({
+      id: "srv-1",
+      name: "Work",
+      headers: {},
+      oauthClient: { clientId: "work-client", authorizationServer: "https://auth.example.test" },
+      env: { TOKEN: "{{oauth.access_token}}" },
+      files: {},
+    });
+  });
 
   it("tracks saved client attachment, switching, detaching, and creating", () => {
     const edit = remoteMcpServerEdit(baseServer);
