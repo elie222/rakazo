@@ -42,7 +42,7 @@ function browser() {
     ((await call("/account-switching/accounts")).body as { id: string; email: string }[]).map(
       (account) => account.email,
     );
-  return { call, signUp, signedInEmail, otherAccounts };
+  return { call, signUp, signedInEmail, otherAccounts, jar };
 }
 
 describe("account switching", () => {
@@ -116,6 +116,18 @@ describe("account switching", () => {
     const result = await call("/account-switching/switch", { userId: "someone-else" });
     expect(result.status).toBe(401);
     expect(await signedInEmail()).toBe("first@example.test");
+  });
+
+  it("signs out the accounts left behind when the session in use ended another way", async () => {
+    const { call, signUp, otherAccounts, jar } = browser();
+    const first = (await signUp("first@example.test")).body as { user: { id: string } };
+    await signUp("second@example.test");
+    // The session in use expired or was revoked: the browser shows sign-in.
+    for (const name of [...jar.keys()]) if (!name.includes("_account-")) jar.delete(name);
+
+    expect((await call("/account-switching/switch", { userId: first.user.id })).status).toBe(401);
+    await signUp("someone-else@example.test");
+    expect(await otherAccounts()).toEqual([]);
   });
 
   it("logs out of every account", async () => {

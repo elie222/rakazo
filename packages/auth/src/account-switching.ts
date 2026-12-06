@@ -5,7 +5,6 @@ import {
   APIError,
   createAuthEndpoint,
   createAuthMiddleware,
-  getSessionFromCtx,
   sessionMiddleware,
 } from "better-auth/api";
 import { expireCookie, parseCookies, setSessionCookie } from "better-auth/cookies";
@@ -88,6 +87,17 @@ async function remember(
   );
 }
 
+/** Signs this browser out of every kept account but `keepUserId`'s, whose cookie is replaced. */
+async function endRemembered(ctx: GenericEndpointContext, keepUserId?: string): Promise<void> {
+  const remembered = await rememberedSessions(ctx);
+  for (const entry of remembered) forget(ctx, entry.name);
+  await Promise.all(
+    remembered
+      .filter((entry) => entry.userId !== keepUserId)
+      .map((entry) => ctx.context.internalAdapter.deleteSession(entry.token)),
+  );
+}
+
 function forget(ctx: GenericEndpointContext, name: string): void {
   expireCookie(ctx, { name, attributes: ctx.context.authCookies.sessionToken.attributes });
 }
@@ -121,7 +131,8 @@ export function accountSwitching(): BetterAuthPlugin {
       ),
       switchAccount: createAuthEndpoint(
         "/account-switching/switch",
-        { method: "POST" },
+        // Only from a signed-in page: a browser that shows sign-in cannot reach the accounts kept.
+        { method: "POST", use: [sessionMiddleware] },
         async (ctx) => {
           const { userId } = (ctx.body ?? {}) as { userId?: unknown };
           const entry = (await rememberedSessions(ctx)).find(
@@ -141,8 +152,7 @@ export function accountSwitching(): BetterAuthPlugin {
             });
           }
           // The account left stays one switch away: its kept cookie may predate its last refresh.
-          const leaving = await getSessionFromCtx(ctx);
-          if (leaving) await remember(ctx, leaving, true);
+          await remember(ctx, ctx.context.session, true);
           await setSessionCookie(ctx, found);
           return ctx.json({ success: true });
         },
@@ -169,17 +179,22 @@ export function accountSwitching(): BetterAuthPlugin {
               !ctx.context.responseHeaders?.get("set-cookie")?.includes(sessionCookie)
             )
               return;
+            // Signing in from a signed-out browser starts afresh: accounts left behind when the
+            // last session ended (expired, revoked, deleted) are signed out, not offered to whoever
+            // signs in next. Adding an account happens from a signed-in page and keeps them.
+            const before = await ctx.getSignedCookie(sessionCookie, ctx.context.secret);
+            const wasSignedIn = before
+              ? ((await ctx.context.internalAdapter.findSession(before))?.session.expiresAt ?? 0) >
+                new Date()
+              : false;
+            if (!wasSignedIn) await endRemembered(ctx, signedIn.user.id);
             await remember(ctx, signedIn);
           }),
         },
         {
           matcher: (ctx) => ctx.path === "/sign-out",
           handler: createAuthMiddleware(async (ctx) => {
-            const remembered = await rememberedSessions(ctx);
-            for (const entry of remembered) forget(ctx, entry.name);
-            await Promise.all(
-              remembered.map((entry) => ctx.context.internalAdapter.deleteSession(entry.token)),
-            );
+            await endRemembered(ctx);
           }),
         },
       ],
