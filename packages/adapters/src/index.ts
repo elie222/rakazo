@@ -84,7 +84,6 @@ export * from "./credential-providers/external-credentials.js";
 export * from "./credential-providers/external-login-use.js";
 export * from "./credential-providers/external-login-value.js";
 export * from "./credential-providers/provider-logins-sync.js";
-export * from "./credential-providers/strict-login-bot.js";
 export {
   claimDeviceWork,
   deviceWorkScope,

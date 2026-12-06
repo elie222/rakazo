@@ -10,14 +10,8 @@ export const NO_AUTHENTICATOR_KEY =
 export const SIGN_IN_AND_BUY =
   "This call signs in and would also complete a purchase, so nothing was done. Sign in first; buy in a separate browser_act call.";
 
-export const STRICT_REQUIRED =
-  "This login fills only on a strict login bot, and this bot is not one now (its tools, computer or settings changed since it was made one, or it never was). Ask the user to sign in with request_takeover, or to make this bot a login bot again in its settings.";
-
 export const OUTSIDE_CONTENT =
   "Provider logins don't fill once outside content, such as a fetched page, an email or a connector result, has entered this run or the conversation it replays. Ask the user to sign in with request_takeover, or to clear this conversation and send the request again.";
-
-export const SAVED_CONTEXT =
-  "Provider logins don't fill in a run that loaded this bot's saved memory, scratchpad, tasks, skills or an earlier conversation summary. Ask the user to sign in with request_takeover.";
 
 export const HELPER_CANNOT_FILL = "Helpers cannot fill provider logins. Fill it yourself.";
 
