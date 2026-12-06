@@ -78,7 +78,11 @@ import {
 } from "../lifecycle/run-effects.js";
 import { fleetPrepareDeps } from "../turn/run-model.js";
 import { refusal } from "../turn/tool-refusal.js";
-import { BUILTIN_AGENT_TOOL_NAMES, FLEET_WRITE_TOOL_NAMES_SET } from "./run-tool-selection.js";
+import {
+  BUILTIN_AGENT_TOOL_NAMES,
+  FLEET_WRITE_TOOL_NAMES_SET,
+  PRIVATE_CHAT_HIDDEN_TOOLS,
+} from "./run-tool-selection.js";
 import { holdSharedPageSave } from "./run-tools-pages.js";
 import { preparePlaceCall } from "./run-tools-phone-calls.js";
 import { scheduleCreateRefusal, scheduleUpdatePreview } from "./run-tools-tasks.js";
@@ -451,6 +455,9 @@ export async function prepareToolRequest(
   // A bot that archived itself only finishes its reply; retrying its own archive still reconciles.
   if ((ctx.state.selfArchived || bot.archivedAt) && !archivesItself(bot, name, args))
     return refusal("bot_archived", "You are archived, so no more tools can run. Send your reply.");
+  // Offered nowhere in a private chat, but a runtime can still emit any name.
+  if (ctx.privateMemberUserId && PRIVATE_CHAT_HIDDEN_TOOLS.has(name))
+    return refusal("private_chat_tool_unavailable", `${name} is not available in a private chat.`);
   if (name === "attach_file" && args.screenshot === true) {
     if (!ctx.tools.builtins.includes(attachFileWithScreenshot)) {
       return refusal(

@@ -146,7 +146,7 @@ export function offersAgentConnectionTools(options: {
 }
 
 /** Tools that would carry a private chat's words into a place other members read. */
-const PRIVATE_CHAT_HIDDEN_TOOLS = new Set([
+export const PRIVATE_CHAT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "post_to_group",
   "handoff_to_bot",
   "spawn_bot",
