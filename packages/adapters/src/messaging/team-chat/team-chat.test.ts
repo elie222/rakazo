@@ -7,7 +7,7 @@ import {
   teamChatEngageJobKey,
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { teamChatAmbientPrompt, teamChatPrompt } from "@rakazo/core";
+import { promptTextForAttachments, teamChatAmbientPrompt, teamChatPrompt } from "@rakazo/core";
 import type { Prisma, PrismaClient, SendUserMessageInput, SendUserMessageResult } from "@rakazo/db";
 import { SendClaimLostError, SpaceDeletionInProgressError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -20,6 +20,7 @@ import {
   TEAM_CHAT_ROUTING_MS,
   TeamChat,
   teamChatAttachmentNonce,
+  teamChatMirrorLeaseKey,
 } from "./team-chat.js";
 import type { TeamChatEngagementDecision, TeamChatEngagementInput } from "./team-chat-judge.js";
 
@@ -38,10 +39,12 @@ interface ExternalMessageRow {
   senderName: string;
   senderIsBot: boolean;
   content: string;
+  voiceTranscripts: Prisma.JsonValue | null;
   status: string;
   engagementReason: string | null;
   judgedAt: Date | null;
   batchContext: string | null;
+  batchPrompt: string | null;
   threadMessageId: string | null;
   runId: string | null;
   createdAt: Date;
@@ -146,6 +149,10 @@ function setup(
     spaceDeleting: false,
     /** Runs inside a run send just before its claim, like a commit racing it. */
     beforeClaim: undefined as (() => void) | undefined,
+    /** Mirror leases another process holds, by key, with when each lapses. */
+    mirroring: new Map<string, Date>(),
+    /** Runs as the mirror leases are looked up, like a mirror committing just before. */
+    onLeaseCheck: undefined as (() => void) | undefined,
   };
 
   const withRelations = (row: ExternalMessageRow) => ({
@@ -202,9 +209,16 @@ function setup(
     artifact: { findMany: async (args: FindArgs) => query(artifacts, args) },
     // The conversation's ambient scheduling lock.
     $executeRaw: async () => 0,
-    /** Each digest sender's latest decision in a conversation. */
-    $queryRaw: async (_sql: TemplateStringsArray, senders: string[], conversationId: string) =>
-      senders.map((senderId) => ({
+    /** Mirror leases some process holds, else each digest sender's latest decision. */
+    $queryRaw: async (sql: TemplateStringsArray, senders: string[], conversationId: string) => {
+      if (sql.join("").includes('"leases"')) {
+        state.onLeaseCheck?.();
+        return senders.flatMap((key) => {
+          const expiresAt = state.mirroring.get(key);
+          return expiresAt ? [{ key, expiresAt }] : [];
+        });
+      }
+      return senders.map((senderId) => ({
         senderId,
         judgedAt:
           [...externalMessages.values()]
@@ -217,7 +231,8 @@ function setup(
             )
             .map((row) => row.judgedAt!)
             .sort((a, b) => b.getTime() - a.getTime())[0] ?? null,
-      })),
+      }));
+    },
   };
   const prisma = {
     ...tables,
@@ -311,10 +326,12 @@ function setup(
       senderName: "Ada",
       senderIsBot: false,
       content: `Message ${recorded}`,
+      voiceTranscripts: null,
       status: "received",
       engagementReason: null,
       judgedAt: null,
       batchContext: null,
+      batchPrompt: null,
       threadMessageId: null,
       runId: null,
       createdAt: new Date(Date.now() - 60_000 + recorded),
@@ -651,6 +668,49 @@ describe("TeamChat.mirrorTranscript", () => {
     expect(chat.row(message.id)?.threadMessageId).toBeNull();
     expect(chat.threadMessages.size).toBe(0);
   });
+
+  it("keeps a voice note's transcript for the run, which reads the message after the mirror", async () => {
+    const chat = setup();
+    const message = chat.record({ content: "Listen" });
+    const voice = { id: "file-1", name: "voice.ogg", mimeType: "audio/ogg", size: 9 };
+
+    await chat.teamChat.mirrorTranscript(chat.view(message.id), {
+      artifacts: [{ ...voice, transcript: "Ship it Friday" }],
+      unavailable: ["[file big.zip (unavailable)]"],
+    });
+    await chat.teamChat.startAgentRun(message.id, ["received"]);
+
+    const said = promptTextForAttachments("Listen", [{ ...voice, transcript: "Ship it Friday" }]);
+    expect(chat.row(message.id)).toMatchObject({
+      content: "Listen",
+      voiceTranscripts: [
+        {
+          artifactId: "file-1",
+          name: "voice.ogg",
+          mimeType: "audio/ogg",
+          size: 9,
+          transcript: "Ship it Friday",
+        },
+      ],
+    });
+    // The thread copy shows what was sent; the words stay out of its blocks.
+    expect(JSON.stringify(chat.transcripts()[0]?.blocks)).not.toContain("Ship it Friday");
+    expect(chat.runSends()).toEqual([
+      expect.objectContaining({ prompt: teamChatPrompt("slack", "Ada", said) }),
+    ]);
+  });
+
+  it("keeps no voice note words for a message without a transcript", async () => {
+    const chat = setup();
+    const message = chat.record({ content: "Report" });
+
+    await chat.teamChat.mirrorTranscript(chat.view(message.id), {
+      artifacts: [{ id: "file-1", name: "voice.ogg", mimeType: "audio/ogg", size: 9 }],
+      unavailable: [],
+    });
+
+    expect(chat.row(message.id)?.voiceTranscripts).toBeNull();
+  });
 });
 
 describe("TeamChat.routeToAgent and drop", () => {
@@ -715,6 +775,19 @@ describe("TeamChat.routeToAgent and drop", () => {
 });
 
 describe("TeamChat.engageJob", () => {
+  it("leaves a message being mirrored to its mirror, coming back when the lease would lapse", async () => {
+    const chat = setup();
+    const message = chat.record({ content: "Status?" });
+    const lapses = new Date(Date.now() + 30_000);
+    chat.state.mirroring.set(teamChatMirrorLeaseKey(message.id), lapses);
+
+    await chat.teamChat.engageJob(message.id);
+
+    expect(chat.sendUserMessage).not.toHaveBeenCalled();
+    expect(chat.row(message.id)).toMatchObject({ status: "received", threadMessageId: null });
+    expect(chat.jobs.get(teamChatEngageJobKey(message.id))?.availableAt).toEqual(lapses);
+  });
+
   it.each(["received", "queueing"])(
     "answers a %s message whose receiving process stopped",
     async (status) => {
@@ -861,10 +934,90 @@ describe("TeamChat.ambientJob", () => {
       messageIds: judged.map(({ id }) => id),
       prompt,
     });
+    expect(chat.row(question.id)?.batchPrompt).toBeNull();
     expect(chat.runSends()).toEqual([expect.objectContaining({ prompt })]);
     expect(chat.continued()).toEqual([chat.row(question.id)?.runId]);
     expect(chat.jobs.has(teamChatEngageJobKey(question.id))).toBe(false);
     expect(judged.every(({ id }) => chat.row(id)?.threadMessageId)).toBe(true);
+  });
+
+  it("judges and answers a voice note by its transcript", async () => {
+    const chat = setup({ judge: async () => ({ act: true, reason: "They asked: Ready?" }) });
+    const note = { name: "voice.ogg", mimeType: "audio/ogg", size: 9, transcript: "Ready?" };
+    const voice = chat.ambient({
+      content: "",
+      voiceTranscripts: [{ artifactId: "file-1", ...note }],
+    });
+
+    await chat.teamChat.ambientJob(chat.conversation.id);
+
+    const content = promptTextForAttachments("", [note]);
+    const heard = [{ senderId: voice.senderId, senderName: voice.senderName, content }];
+    expect(chat.decide).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [{ eventId: voice.providerEventId, ...heard[0] }],
+      }),
+    );
+    const prompt = (messages: typeof heard, reason?: string) =>
+      teamChatAmbientPrompt({
+        provider: "slack",
+        channelId: "slack:C-1",
+        channelName: "launch",
+        rules: "Help with launches.",
+        reason,
+        messages,
+      });
+    // The words go only to the encrypted prompt; the batch keeps what the previous release reads.
+    // The judge's reason can quote them, so it goes there alone too.
+    const spoken = prompt(heard, "They asked: Ready?");
+    expect(chat.row(voice.id)).toMatchObject({ batchPrompt: spoken, engagementReason: null });
+    expect(JSON.parse(chat.row(voice.id)?.batchContext ?? "{}")).toEqual({
+      messageIds: [voice.id],
+      prompt: prompt([{ ...heard[0]!, content: "" }]),
+    });
+    expect(chat.row(voice.id)?.batchContext).not.toContain("Ready?");
+    expect(chat.runSends()).toEqual([expect.objectContaining({ prompt: spoken })]);
+  });
+
+  it("judges a voice note by the words a mirror kept after its batch was read", async () => {
+    const chat = setup({ judge: async () => ({ act: false, reason: "Small talk." }) });
+    const voice = chat.ambient({ content: "" });
+    const note = { name: "voice.ogg", mimeType: "audio/ogg", size: 9, transcript: "Ready?" };
+    // That mirror committed and released its lease between the batch read and the lease check.
+    chat.state.onLeaseCheck = () =>
+      chat.change(voice.id, {
+        threadMessageId: "message-elsewhere",
+        voiceTranscripts: [{ artifactId: "file-1", ...note }],
+      });
+
+    await chat.teamChat.ambientJob(chat.conversation.id);
+
+    expect(chat.decide).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [expect.objectContaining({ content: promptTextForAttachments("", [note]) })],
+      }),
+    );
+    expect(chat.transcripts()).toEqual([]);
+  });
+
+  it("waits to judge a batch while one of its voice notes is still being transcribed", async () => {
+    const chat = setup({ judge: async () => ({ act: true, reason: "Asked a question." }) });
+    const voice = chat.ambient({ content: "" });
+    const lapses = new Date(Date.now() + 30_000);
+    chat.state.mirroring.set(teamChatMirrorLeaseKey(voice.id), lapses);
+
+    await chat.teamChat.ambientJob(chat.conversation.id);
+
+    expect(chat.decide).not.toHaveBeenCalled();
+    expect(chat.row(voice.id)).toMatchObject({ status: "observed", threadMessageId: null });
+    // Its mirror brings the decision back when done; this one is for a holder that stopped.
+    expect(chat.jobs.get(`team_chat.ambient:${chat.conversation.id}`)?.availableAt).toEqual(lapses);
+    chat.state.mirroring.clear();
+
+    await chat.teamChat.ambientJob(chat.conversation.id);
+
+    expect(chat.decide).toHaveBeenCalledOnce();
+    expect(chat.statuses(voice)).toEqual(["running"]);
   });
 
   it("answers the latest message when the judge names none it was shown", async () => {

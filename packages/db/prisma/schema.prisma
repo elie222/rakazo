@@ -3076,8 +3076,14 @@ model ExternalMessage {
   senderName             String
   senderIsBot            Boolean               @default(false)
   content                String
+  /// The words of the message's voice notes, by artifact, for the bot to read with `content`.
+  /// Null for a message without one. Encrypted with the Space's content key.
+  voiceTranscripts       Json?
   replyThreadId          String?
   batchContext           String?
+  /// The prompt an ambient answer starts from when its batch held voice note words, which
+  /// `batchContext` leaves out. Encrypted with the Space's content key.
+  batchPrompt            String?
   engagementReason       String?
   judgedAt               DateTime?
   status                 String                @default("received")

@@ -129,6 +129,13 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { column: "spaceId" },
     ownerRelation: "user",
   },
+  /** A team chat message's voice note words, and the ambient prompt that repeats them. */
+  ExternalMessage: {
+    table: "external_messages",
+    fields: { voiceTranscripts: { plainKeys: NO_PLAINTEXT_KEYS }, batchPrompt: {} },
+    space: { parent: "external_conversations" },
+    ownerRelation: "externalConversation",
+  },
   /** A bot's inbox. Recipients and file names stay plaintext; `key` and `messageId` are lookups. */
   BotEmailMessage: {
     table: "bot_email_messages",
@@ -144,6 +151,7 @@ const PARENT_SOURCES: Record<string, SpaceSource> = {
   Thread: "threads",
   MemoryDocument: "memory_documents",
   Event: "events",
+  ExternalConversation: "external_conversations",
 };
 
 type RecordValue = Record<string, unknown>;
