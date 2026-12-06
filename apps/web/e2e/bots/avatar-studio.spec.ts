@@ -54,7 +54,7 @@ test("bot settings open Avatar Studio on the Bot tab", async ({ page }, testInfo
   await captureScreenshot(page, testInfo, "avatar-studio-bot-tab");
   await studio.getByRole("tab", { name: "Rakazo", exact: true }).click();
   await expect(studio.locator(".rakazo-logo-avatar").first()).toBeVisible();
-  await studio.getByRole("button", { name: "Done", exact: true }).click();
+  await studio.getByRole("button", { name: "Close", exact: true }).click();
   await page.reload();
   await openBotPanel(page);
   await page.getByTestId("bot-settings").getByTestId("avatar-studio-trigger").click();

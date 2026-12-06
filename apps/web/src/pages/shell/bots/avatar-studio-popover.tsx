@@ -234,11 +234,11 @@ export function AvatarStudioPopover({
         ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, targetSize, targetSize);
 
         onChange(canvas.toDataURL("image/webp", 0.9));
-        handleOpenChange(false);
       };
       img.src = src;
     };
     reader.readAsDataURL(file);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
   function handleDrop(event: DragEvent<HTMLButtonElement>) {
@@ -305,7 +305,7 @@ export function AvatarStudioPopover({
               type="button"
               onClick={() => handleOpenChange(false)}
               className="rounded-full text-muted-foreground"
-              aria-label={t`Close`}
+              aria-label={t`Close Avatar Studio`}
             >
               <X size={16} />
             </Button>
@@ -431,7 +431,7 @@ export function AvatarStudioPopover({
               type="button"
               onClick={() => handleOpenChange(false)}
             >
-              <Trans>Done</Trans>
+              <Trans>Close</Trans>
             </Button>
           </DialogFooter>
         </DialogContent>

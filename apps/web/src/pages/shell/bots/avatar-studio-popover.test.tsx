@@ -146,9 +146,71 @@ describe("live edit undo and default reset", () => {
     // Closing and reopening starts a fresh undo baseline from the saved look.
     await click("Color #00C972");
     expect(maybeButton("Undo")).toBeDefined();
-    await click("Done");
+    await click("Close");
     await click("Customize bot avatar");
     expect(maybeButton("Undo")).toBeUndefined();
+  });
+
+  it("keeps the studio open after uploading a photo so Undo can restore the prior look", async () => {
+    const uploadedDataUrl = "data:image/webp;base64,uploaded";
+    const originalFileReader = globalThis.FileReader;
+    const originalImage = globalThis.Image;
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      beginPath: vi.fn(),
+      arc: vi.fn(),
+      clip: vi.fn(),
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    const toDataUrlSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "toDataURL")
+      .mockReturnValue(uploadedDataUrl);
+    class FakeFileReader {
+      onload: ((event: ProgressEvent<FileReader>) => void) | null = null;
+      readAsDataURL() {
+        this.onload?.({
+          target: { result: "data:image/png;base64,raw" },
+        } as unknown as ProgressEvent<FileReader>);
+      }
+    }
+    class FakeImage {
+      width = 128;
+      height = 128;
+      onload: (() => void) | null = null;
+      set src(_value: string) {
+        this.onload?.();
+      }
+    }
+    vi.stubGlobal("FileReader", FakeFileReader);
+    vi.stubGlobal("Image", FakeImage);
+    try {
+      await render("#8B5CF6::shape_2", "organic");
+      await click("Customize bot avatar");
+      await act(async () => {
+        const uploadTab = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+          (node) => node.textContent === "Upload",
+        );
+        uploadTab?.click();
+      });
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+      expect(input).not.toBeNull();
+      const file = new File([new Uint8Array([1, 2, 3])], "portrait.png", { type: "image/png" });
+      await act(async () => {
+        Object.defineProperty(input!, "files", { value: [file], configurable: true });
+        input!.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(changed).toHaveBeenLastCalledWith(uploadedDataUrl, undefined);
+      expect(document.querySelector('[data-testid="avatar-studio"]')).not.toBeNull();
+      expect(maybeButton("Undo")).toBeDefined();
+
+      await click("Undo");
+      expect(changed).toHaveBeenLastCalledWith("#8B5CF6::shape_2", undefined);
+      expect(maybeButton("Undo")).toBeUndefined();
+    } finally {
+      vi.stubGlobal("FileReader", originalFileReader);
+      vi.stubGlobal("Image", originalImage);
+      getContextSpy.mockRestore();
+      toDataUrlSpy.mockRestore();
+    }
   });
 
   it("lets Undo recover a custom photo after clicking Use default, and disables Use default when already default", async () => {
