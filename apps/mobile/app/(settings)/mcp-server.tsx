@@ -328,7 +328,8 @@ function McpServerScreen({ id }: { id: string }) {
                 key="endpoint"
                 accessibilityLabel={t`Server URL`}
                 placeholder="https://example.com/mcp"
-                editable={!busy}
+                // An account signs in at its server's address, which only the server edits.
+                editable={!busy && !server.accountOfId}
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="url"
@@ -366,20 +367,22 @@ function McpServerScreen({ id }: { id: string }) {
           ) : null}
           {manageable && remote && advancedOpen ? (
             <>
-              <SettingsGroup label={t`Transport`}>
-                <View key="transport" style={styles.segment}>
-                  <NativeSegmentedControl
-                    accessibilityLabel={t`Transport`}
-                    disabled={busy}
-                    value={draft.transport}
-                    onChange={(transport) => edit({ transport })}
-                    options={[
-                      { value: "streamable_http", label: "HTTP" },
-                      { value: "sse", label: "SSE" },
-                    ]}
-                  />
-                </View>
-              </SettingsGroup>
+              {server.accountOfId ? null : (
+                <SettingsGroup label={t`Transport`}>
+                  <View key="transport" style={styles.segment}>
+                    <NativeSegmentedControl
+                      accessibilityLabel={t`Transport`}
+                      disabled={busy}
+                      value={draft.transport}
+                      onChange={(transport) => edit({ transport })}
+                      options={[
+                        { value: "streamable_http", label: "HTTP" },
+                        { value: "sse", label: "SSE" },
+                      ]}
+                    />
+                  </View>
+                </SettingsGroup>
+              )}
               <McpHeaderGroup
                 draft={draft}
                 edit={edit}

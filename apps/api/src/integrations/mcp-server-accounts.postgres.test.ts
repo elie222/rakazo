@@ -182,4 +182,77 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         secret: { spaceId: actor.spaceId },
       });
     }));
+
+  it("moves the accounts with their server's address, leaving their sign-ins behind", () =>
+    runAsTenant(actor, async () => {
+      const rpc = client();
+      const config = {
+        slug: "drive",
+        name: "Drive",
+        transport: "streamable_http" as const,
+        endpoint: "https://drive.example.test/mcp",
+        headers: {},
+      };
+      const drive = await rpc.mcp.servers.create(config);
+      const work = await rpc.mcp.servers.addAccount({
+        id: drive.id,
+        name: "Work",
+        oauthClient: { clientId: "work-client" },
+      });
+      // The account signed in: its client is bound to the authorization server that issued it.
+      const stored = await secrets.put(
+        JSON.stringify({
+          oauthClient: {
+            client_id: "work-client",
+            authorization_server: "https://auth.example.test/",
+          },
+          oauth: { tokens: { access_token: "work-access", token_type: "Bearer" } },
+        }),
+        {
+          operationId: "test",
+          traceId: "test",
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          signal: new AbortController().signal,
+        },
+      );
+      await prisma.secret.create({
+        data: { id: stored.id, userId: actor.userId, kind: "mcp", ciphertext: stored.ciphertext },
+      });
+      await prisma.mcpServer.update({ where: { id: work.id }, data: { secretId: stored.id } });
+
+      // An account cannot be pointed somewhere else on its own.
+      await expect(
+        rpc.mcp.servers.update({
+          id: work.id,
+          config: { ...config, slug: work.slug, name: work.name, endpoint: "https://x.test/mcp" },
+        }),
+      ).rejects.toThrow("This account uses its server's address. Change it on the server.");
+
+      // A save that keeps the address leaves the accounts as they are.
+      await rpc.mcp.servers.update({ id: drive.id, config: { ...config, name: "Files" } });
+      await rpc.mcp.servers.update({
+        id: drive.id,
+        config: { ...config, transport: "sse", endpoint: "https://files.example.test/mcp" },
+      });
+
+      const moved = await prisma.mcpServer.findUniqueOrThrow({
+        where: { id: work.id },
+        include: { secret: true },
+      });
+      expect(moved).toMatchObject({
+        transport: "sse",
+        endpoint: "https://files.example.test/mcp",
+        revision: work.revision + 1,
+        healthStatus: "unknown",
+      });
+      const material = JSON.parse(await secrets.load(moved.secret!.ciphertext, moved.secret!.id));
+      expect(material).toEqual({
+        oauthClient: {
+          client_id: "work-client",
+          authorization_server: "https://auth.example.test/",
+        },
+      });
+      expect(await prisma.secret.count({ where: { id: stored.id } })).toBe(0);
+    }));
 });

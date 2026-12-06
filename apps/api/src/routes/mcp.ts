@@ -66,7 +66,7 @@ import {
 } from "../integrations/mcp-servers.js";
 import { serverAvailability } from "../spaces/name-claims.js";
 import type { RouterContext } from "./context.js";
-import { mcpServerAccountRoutes } from "./mcp-server-accounts.js";
+import * as accounts from "./mcp-server-accounts.js";
 import { computerContext } from "./shared.js";
 
 export function mcpRoutes(ctx: RouterContext) {
@@ -357,6 +357,7 @@ export function mcpRoutes(ctx: RouterContext) {
         "newOAuthClient" in config && config.newOAuthClient
           ? await prepareMcpOAuthClient(deps, actor, config.newOAuthClient)
           : undefined;
+      const moves = await accounts.prepareMoves(deps, actor, existing, config, endpointChanged);
       const stored =
         update.action === "store" && Object.keys(update.material).length > 0
           ? await deps.secrets.put(
@@ -365,8 +366,10 @@ export function mcpRoutes(ctx: RouterContext) {
             )
           : null;
       const clearing = update.action === "store" && Object.keys(update.material).length === 0;
-      // A refused or retried save drops what it stored, a new saved client's secret included.
-      const written = [stored, newClient?.stored].filter((secret) => secret != null);
+      // A refused or retried save drops what it stored, a new saved client's and moves' included.
+      const written = [stored, newClient?.stored, ...moves.map((move) => move.stored)].flatMap(
+        (secret) => secret ?? [],
+      );
       const row = await persistPreparedSecret(deps.prisma, deps.secrets, written, () =>
         deps.prisma.$transaction(async (tx) => {
           // Names, saved client, then server: the order availability changes and removals take.
@@ -400,6 +403,8 @@ export function mcpRoutes(ctx: RouterContext) {
               })
             : null;
           if (secret?.ciphertext !== existingSecret?.ciphertext) return null;
+          const moved = await accounts.applyMoves(tx, actor, existing.id, moves);
+          if (!moved) return null;
           // An organization's names are unique within it, which its own index holds.
           if (config.slug !== current.slug && current.spaceId)
             await assertNameFreeWhereAvailable(
@@ -489,7 +494,7 @@ export function mcpRoutes(ctx: RouterContext) {
             access && !access.allBots && !current.organizationId
               ? await chooseMcpServerBots(tx, actor, existing.id, access.botIds)
               : [];
-          return { updated, seqs };
+          return { updated, seqs, moved };
         }),
       ).catch((error: unknown) => {
         // An organization's names are held by its index, so a rename onto one fails there.
@@ -499,6 +504,8 @@ export function mcpRoutes(ctx: RouterContext) {
       });
       if (row) {
         for (const event of row.seqs) await deps.events.notify(event.threadId, event.seq);
+        for (const account of row.moved)
+          await beginMcpProbe(account, actor, await mcpOAuth.summaryFor(account, actor));
         const oauth = await mcpOAuth.summaryFor(row.updated, actor);
         return mcpServerDto(await beginMcpProbe(row.updated, actor, oauth), oauth, viewer);
       }
@@ -560,7 +567,7 @@ export function mcpRoutes(ctx: RouterContext) {
   return {
     mcp: {
       servers: {
-        ...mcpServerAccountRoutes(ctx),
+        ...accounts.mcpServerAccountRoutes(ctx),
         list: authed.mcp.servers.list.handler(({ context }) => listMcpServers(context.actor)),
         create: authed.mcp.servers.create.handler(({ context, input }) =>
           createMcpServer(context.actor, input),

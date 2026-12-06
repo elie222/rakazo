@@ -261,6 +261,8 @@ export function McpServerForm({
   const { t } = useLingui();
   const duplicateNames = duplicateEnvNames(draft.envRows);
   const personal = !draft.organization && !editing?.organization;
+  // An account signs in at its server's address, which only the server edits.
+  const account = Boolean(editing?.accountOfId);
   const availableSavedClients = personal
     ? draft.transport === "stdio"
       ? savedClients.filter(
@@ -337,26 +339,28 @@ export function McpServerForm({
             />
           </Field>
         ) : null}
-        <Tabs
-          value={draft.transport}
-          onValueChange={(value) => {
-            const transport = value as McpTransport;
-            const selectedClient = draft.oauthClientRefId
-              ? savedClients.find((client) => client.id === draft.oauthClientRefId)
-              : undefined;
-            const dropRef =
-              transport === "stdio" && selectedClient && !selectedClient.authorizationServer;
-            update({ transport, ...(dropRef ? { oauthClientRefId: null } : {}) });
-          }}
-        >
-          <TabsList className="w-full">
-            <TabsTrigger value="streamable_http">HTTP</TabsTrigger>
-            <TabsTrigger value="sse">SSE</TabsTrigger>
-            {stdioEnabled || editing?.transport === "stdio" ? (
-              <TabsTrigger value="stdio">STDIO</TabsTrigger>
-            ) : null}
-          </TabsList>
-        </Tabs>
+        {account ? null : (
+          <Tabs
+            value={draft.transport}
+            onValueChange={(value) => {
+              const transport = value as McpTransport;
+              const selectedClient = draft.oauthClientRefId
+                ? savedClients.find((client) => client.id === draft.oauthClientRefId)
+                : undefined;
+              const dropRef =
+                transport === "stdio" && selectedClient && !selectedClient.authorizationServer;
+              update({ transport, ...(dropRef ? { oauthClientRefId: null } : {}) });
+            }}
+          >
+            <TabsList className="w-full">
+              <TabsTrigger value="streamable_http">HTTP</TabsTrigger>
+              <TabsTrigger value="sse">SSE</TabsTrigger>
+              {stdioEnabled || editing?.transport === "stdio" ? (
+                <TabsTrigger value="stdio">STDIO</TabsTrigger>
+              ) : null}
+            </TabsList>
+          </Tabs>
+        )}
         {draft.transport === "stdio" ? (
           <>
             <Field>
@@ -392,6 +396,7 @@ export function McpServerForm({
               type="url"
               autoComplete="off"
               value={draft.endpoint}
+              readOnly={account}
               onChange={(e) => update({ endpoint: e.target.value })}
               placeholder="https://api.mobbin.com/mcp"
             />
