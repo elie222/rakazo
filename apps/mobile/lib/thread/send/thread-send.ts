@@ -66,6 +66,7 @@ export function useThreadSend({
   showLatest,
   markCaughtUp,
   openBotChat,
+  shownThreadIdRef,
 }: {
   botId?: string;
   groupId?: string;
@@ -84,6 +85,8 @@ export function useThreadSend({
   /** Clears the "New" divider: the user has caught up. */
   markCaughtUp: () => void;
   openBotChat: (target: MobileBot, ring: boolean) => void;
+  /** The bot's chat on screen before its snapshot loads. */
+  shownThreadIdRef: RefObject<string | undefined>;
 }) {
   const { t } = useLingui();
   const router = useRouter();
@@ -200,7 +203,9 @@ export function useThreadSend({
     const shownThreadId = () =>
       initialBotTarget && history.snapRef.current?.botId === initialBotTarget
         ? history.snapRef.current.threadId
-        : undefined;
+        : initialBotTarget
+          ? shownThreadIdRef.current
+          : undefined;
     const initialThreadId = shownThreadId();
     // The chat the attachments were picked for, never another chat of the same bot.
     const attachments = attachmentsForThread(pendingAttachments, attachmentKey);

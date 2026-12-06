@@ -63,7 +63,11 @@ const said = (id: string, text: string) => ({
 });
 
 /** The chat's sender with `messages` loaded, a composer holding what replies add to it. */
-async function chat(messages: object[], shown: { botId: string; threadId: string } | object = {}) {
+async function chat(
+  messages: object[],
+  shown: { botId: string; threadId: string } | object = {},
+  onScreen?: string,
+) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const payloads: unknown[] = [];
   let sender!: Sender;
@@ -103,6 +107,7 @@ async function chat(messages: object[], shown: { botId: string; threadId: string
       showLatest: () => undefined,
       markCaughtUp: () => undefined,
       openBotChat: () => undefined,
+      shownThreadIdRef: { current: onScreen },
     } as never);
     return null;
   }
@@ -186,6 +191,16 @@ it("taps only valid sends and confirms delivery only for the visible chat", asyn
     navigation.focused = true;
     await act(async () => view.root.unmount());
     subscription.mockRestore();
+  }
+});
+
+it("binds a send to the chat on screen before its messages load", async () => {
+  const view = await chat([], {}, "private-1");
+  try {
+    view.sender().composerRef.current?.addReply("before the page loads");
+    expect(await view.sent()).toMatchObject({ expectedThreadId: "private-1" });
+  } finally {
+    await act(async () => view.root.unmount());
   }
 });
 

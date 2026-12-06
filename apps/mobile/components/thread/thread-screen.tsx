@@ -422,6 +422,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     markCaughtUp,
     // The voice hook below owns bot switching; a send only switches after this render.
     openBotChat: (target, ring) => openBotChat(target, ring),
+    shownThreadIdRef,
   });
   const { replyTarget, replyToMessage, replyQuotes, quoteTarget, setQuoteTarget } = composer;
   // A reply tapped on one of this chat's pages, full screen, lands in the composer unsent.

@@ -510,8 +510,11 @@ export function useComposerActions({
       const groupTarget = plan.rerouteGroupId ?? initialGroupTarget;
       const botTarget = reroutedToGroup ? undefined : initialBotTarget;
       // The chat on screen: a bot that has since switched between shared and private chats refuses it.
-      const expectedThreadId =
-        botTarget && activeSnapshot?.botId === botTarget ? activeSnapshot.threadId : undefined;
+      const expectedThreadId = shownBotThreadId(
+        botTarget,
+        activeSnapshot,
+        botsRef.current.find((bot) => bot.id === botTarget)?.threadId,
+      );
       if (
         plan.shouldSend &&
         (groupTarget || botsRef.current.find((bot) => bot.id === botTarget)?.notifyOnFinish)
