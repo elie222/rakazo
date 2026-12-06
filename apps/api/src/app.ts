@@ -466,6 +466,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const auth = createAuth(prisma, {
     mcpOAuthPlugins: mcpAuth?.plugins,
     directoryProvisioning: Boolean(directory),
+    apiKeyRequestsPerMinute: env.apiKeyRequestsPerMinute,
     analytics,
     partnerProgram,
     passwordAuth: env.passwordAuth,
@@ -867,7 +868,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     });
   }
   mountRpcRoute(app, router, requestSession, env);
-  mountBotAccess(app, { ...routerDeps, router, encryptionKey: env.encryptionKey }, mcpAuth);
+  await mountBotAccess(app, { ...routerDeps, router, encryptionKey: env.encryptionKey }, mcpAuth);
   mountExportRoutes(app, { prisma, auth, artifacts, home, sessionActor, env });
   mountVoiceHttpRoutes(app, { prisma, secrets, env }, (c) => sessionActor(c.req.raw), env);
   mountAccountImportRoute(
