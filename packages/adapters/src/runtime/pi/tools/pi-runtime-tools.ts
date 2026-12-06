@@ -757,9 +757,15 @@ function toAgentTool(
         },
       ),
   };
-  if (tool.name !== "message_user") return agentTool;
-  // Pi runs a batch's calls at once; messages to the person still arrive in the order sent.
+  // Pi runs a batch's calls at once; messages to the person still arrive in the order sent,
+  // and a question or takeover pauses the turn only once the messages before it are out.
   const { execute } = agentTool;
+  if (tool.name === "ask_user" || tool.name === "request_takeover")
+    return {
+      ...agentTool,
+      execute: (...args) => (host.messageOrder ?? Promise.resolve()).then(() => execute(...args)),
+    };
+  if (tool.name !== "message_user") return agentTool;
   return {
     ...agentTool,
     execute: (...args) => {

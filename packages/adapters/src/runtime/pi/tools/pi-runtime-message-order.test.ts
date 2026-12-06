@@ -62,3 +62,22 @@ it("sends messages started together in the order the model wrote them", async ()
   // Other tools keep running alongside; only messages wait for the one before.
   expect(sent).toEqual(["Searching.", "Day 1", "Day 2"]);
 });
+
+it("sends the messages before a question in the same response", async () => {
+  const sent: string[] = [];
+  const tools = toAgentTools(
+    [tool("message_user"), tool("ask_user")],
+    hostFor(async (_name, args) => {
+      if (args.message === "Day 1") await new Promise((resolve) => setTimeout(resolve, 20));
+      sent.push(String(args.message));
+      return { ok: true };
+    }),
+  );
+  const byName = (name: string) => tools.find((candidate) => candidate.name === name)!;
+  await Promise.all([
+    byName("message_user").execute("a", { message: "Day 1" }),
+    byName("message_user").execute("b", { message: "Day 2" }),
+    byName("ask_user").execute("c", { question: "Which hotel?", options: ["Alfama", "Baixa"] }),
+  ]);
+  expect(sent).toEqual(["Day 1", "Day 2"]);
+});
