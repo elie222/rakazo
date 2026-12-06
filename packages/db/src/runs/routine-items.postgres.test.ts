@@ -201,6 +201,27 @@ describePostgres("routine item decisions", () => {
     });
   });
 
+  it("keeps exact item lookups stable after rotating the Space encryption key", async () => {
+    const note = skipped("rotation-example");
+    const finish = async () => {
+      const input = await start();
+      await runAsTenant(scope, () =>
+        finalizeRun(db.prisma, {
+          ...input,
+          outcome: "completed",
+          blocks: [],
+          routineItemNotes: [note],
+        }),
+      );
+    };
+    await finish();
+    const before = await lookup([note.key]);
+    expect(before).toEqual([expect.objectContaining(note)]);
+    await db.contentKeys.rotate(scope.spaceId);
+    await finish();
+    expect(await lookup([note.key])).toEqual(before);
+  });
+
   it("forgets decisions when a routine changes owners", async () => {
     const input = await start();
     await runAsTenant(scope, () =>

@@ -461,11 +461,10 @@ export async function buildTurnPrompt(
     sharedSpaceNote,
     parts.ctx.tools.routineItems
       ? routineItemsPrompt(
-          await readRoutineItems(
-            deps.prisma,
-            parts.ctx.tools.routineItems,
-            deps.now?.() ?? new Date(),
-          ),
+          (await bestEffort(
+            "load routine item preview",
+            readRoutineItems(deps.prisma, parts.ctx.tools.routineItems, deps.now?.() ?? new Date()),
+          )) ?? [],
         )
       : undefined,
   ]

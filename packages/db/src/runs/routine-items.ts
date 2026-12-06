@@ -1,5 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHmac, hkdfSync } from "node:crypto";
 import { runAsSystem } from "../database/row-security.js";
+import { contentEncryptionOf } from "../encryption/content-encryption.js";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 
 export const ROUTINE_ITEM_BATCH_SIZE = 50;
@@ -18,8 +19,18 @@ export type RoutineItemScope = {
 };
 
 const cutoff = (now: Date) => new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-const itemId = (routineId: string, key: string) =>
-  createHash("sha256").update(routineId).update("\0").update(key).digest("hex");
+const itemId = (indexKey: Uint8Array, routineId: string, key: string) =>
+  createHmac("sha256", indexKey).update(routineId).update("\0").update(key).digest("hex");
+
+async function routineItemIndexKey(db: Prisma.TransactionClient, spaceId: string) {
+  const ring = contentEncryptionOf(db)?.ring;
+  if (!ring) throw new Error("Routine item index requires the Space key ring");
+  // The first Space key stays through rotation. The index must keep matching when
+  // a newer key encrypts the item text, including during Space transfers.
+  const [original] = await ring.all(spaceId);
+  if (!original) return undefined;
+  return Buffer.from(hkdfSync("sha256", original.key, "", "rakazo/routine-items/v1", 32));
+}
 
 function routineWhere({ routineId, spaceId, botId, userId }: RoutineItemScope) {
   return { id: routineId, spaceId, botId, userId, rememberItems: true, computerPromptHash: null };
@@ -31,6 +42,8 @@ export async function readRoutineItems(
   now: Date,
   keys?: readonly string[],
 ) {
+  const indexKey = keys ? await routineItemIndexKey(db, scope.spaceId) : undefined;
+  if (keys && !indexKey) return [];
   const rows = await db.routineItem.findMany({
     where: {
       routineId: scope.routineId,
@@ -38,7 +51,9 @@ export async function readRoutineItems(
       userId: scope.userId,
       routine: routineWhere(scope),
       decidedAt: { gt: cutoff(now) },
-      ...(keys ? { id: { in: keys.map((key) => itemId(scope.routineId, key)) } } : {}),
+      ...(keys && indexKey
+        ? { id: { in: keys.map((key) => itemId(indexKey, scope.routineId, key)) } }
+        : {}),
     },
     orderBy: [{ decidedAt: "desc" }, { id: "asc" }],
     take: keys ? ROUTINE_ITEM_BATCH_SIZE : ROUTINE_ITEM_PREVIEW_SIZE,
@@ -90,8 +105,13 @@ export async function finalizeRoutineItems(
   notes: readonly RoutineItemNote[],
   now: Date,
 ) {
+  const ring = contentEncryptionOf(tx)?.ring;
+  // Key creation also works when the operator has disabled new content encryption.
+  await ring?.current(spaceId);
+  const indexKey = await routineItemIndexKey(tx, spaceId);
+  if (!indexKey) throw new Error("Routine item index key is missing");
   const data = notes.map(({ key, decision }) => ({
-    id: itemId(routineId, key),
+    id: itemId(indexKey, routineId, key),
     routineId,
     spaceId,
     userId,
