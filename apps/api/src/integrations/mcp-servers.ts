@@ -24,10 +24,12 @@ import {
 import { ClientError, mcpAppLogo } from "@rakazo/core";
 import type { McpServer as McpServerRow, Prisma } from "@rakazo/db";
 import {
+  AVAILABILITY_SELECT,
   assertNameFreeWhereAvailable,
   IsolationError,
   managedOrganizationId,
   organizationServerAt,
+  personalOrOrganizationItemIn,
   serverSecretIn,
   spaceAvailability,
 } from "@rakazo/db";
@@ -38,6 +40,7 @@ import { computerContext } from "../routes/shared.js";
 import { userAddedAvailability } from "../spaces/name-claims.js";
 import type { McpSecretMaterial } from "./mcp-material.js";
 import { legacyMcpArgs } from "./mcp-material.js";
+import { loadSavedClientsForServers } from "./mcp-oauth-clients.js";
 
 /** Who is looking: their Space, and the organization they manage there, if any. */
 export type McpViewer = { spaceId: string; managedOrganizationId: string | null };
@@ -450,6 +453,39 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
       await mcpViewer(deps.prisma, actor),
     );
   };
+  const listMcpServers = async (actor: Actor): Promise<McpServer[]> => {
+    const rows = await deps.prisma.mcpServer.findMany({
+      where: personalOrOrganizationItemIn(actor),
+      include: { availableIn: AVAILABILITY_SELECT },
+      orderBy: [{ name: "asc" }, { createdAt: "asc" }],
+    });
+    const viewer = await mcpViewer(deps.prisma, actor);
+    const secretIds = rows.flatMap((row) => (row.secretId ? [row.secretId] : []));
+    const [secrets, savedClientById] = await Promise.all([
+      secretIds.length
+        ? deps.prisma.secret.findMany({
+            where: { id: { in: secretIds }, ...serverSecretIn(actor) },
+            select: { id: true, ciphertext: true },
+          })
+        : [],
+      loadSavedClientsForServers(deps.prisma, actor.userId, rows),
+    ]);
+    const ciphertextById = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
+    return Promise.all(
+      rows.map(async (row) =>
+        mcpServerDto(
+          row,
+          await mcpOAuth.summaryForCiphertext(
+            row.secretId ? ciphertextById.get(row.secretId) : undefined,
+            row.secretId ?? undefined,
+            row.endpoint,
+            row.oauthClientRefId ? (savedClientById.get(row.oauthClientRefId) ?? null) : null,
+          ),
+          viewer,
+        ),
+      ),
+    );
+  };
   return {
     mcpAwaitsOAuth,
     probeMcpServer,
@@ -458,6 +494,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     prepareMcpServer,
     insertMcpServer,
     announceMcpServer,
+    listMcpServers,
   };
 }
 
