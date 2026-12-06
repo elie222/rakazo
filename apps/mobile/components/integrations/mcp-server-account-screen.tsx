@@ -1,5 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import { mcpSavedOAuthClientValid, mcpServerAccountInput } from "@rakazo/core";
+import {
+  mcpSavedOAuthClientToCreate,
+  mcpSavedOAuthClientValid,
+  mcpServerAccountInput,
+} from "@rakazo/core";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text } from "react-native";
@@ -42,16 +46,8 @@ export function McpServerAccountScreen({ id }: { id: string }) {
   const failure = (error: Error) => errorText(error, t`Could not add account`);
   const add = useSave({
     save: async (next: Draft, send) => {
-      const created =
-        !next.oauthClientRefId && next.saveOAuthClient && next.oauthClientId.trim()
-          ? await send("mcp/oauthClients/create", {
-              name: next.oauthClientName.trim(),
-              clientId: next.oauthClientId.trim(),
-              ...(next.oauthClientSecret ? { clientSecret: next.oauthClientSecret } : {}),
-              ...(next.oauthScope.trim() ? { scope: next.oauthScope.trim() } : {}),
-              ...(next.oauthParams.trim() ? { authorizationParams: next.oauthParams.trim() } : {}),
-            })
-          : null;
+      const newClient = mcpSavedOAuthClientToCreate(next);
+      const created = newClient ? await send("mcp/oauthClients/create", newClient) : null;
       // The client is saved; a retry picks it instead of saving another.
       if (created) setDraft({ ...next, oauthClientRefId: created.id, saveOAuthClient: false });
       return send("mcp/servers/addAccount", mcpServerAccountInput(id, next, created?.id));

@@ -109,6 +109,17 @@ export function mcpOAuthClientInput(
   return authorizationServer === undefined ? client : { ...client, authorizationServer };
 }
 
+/** Whether the member can add another account to `server`: it needs an address to sign in at and
+ * a client of the member's own. An older API leaves `manageable` out for the member's own servers. */
+export function mcpServerTakesAccounts(server: McpServer): boolean {
+  return (
+    server.manageable !== false &&
+    !server.organization &&
+    !server.accountOfId &&
+    server.transport !== "stdio"
+  );
+}
+
 /** Adds another account to `serverId` with the saved client chosen, or the one typed in. */
 export function mcpServerAccountInput(
   serverId: string,

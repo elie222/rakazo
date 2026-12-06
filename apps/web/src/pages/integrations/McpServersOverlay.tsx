@@ -1,12 +1,13 @@
 import { t } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import type { BotMcpServer, McpServer } from "@rakazo/contracts";
+import type { BotMcpServer, McpOAuthClientCreateInput, McpServer } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import {
   connectionSharingOrganization,
   isRetryableError,
   mcpSavedOAuthClientValid,
   mcpServerAccountInput,
+  mcpServerTakesAccounts,
   organizationOfSpace,
   sameMcpServerAccess,
 } from "@rakazo/core";
@@ -314,17 +315,8 @@ export function McpServersOverlay({
   }
 
   /** Saves the client typed into the draft for other servers, returning its ID. */
-  async function saveOAuthClient() {
-    const savedClient = await rpc.mcp.oauthClients.create({
-      name: draft.oauthClientName.trim(),
-      clientId: draft.oauthClientId.trim(),
-      ...(draft.oauthClientSecret ? { clientSecret: draft.oauthClientSecret } : {}),
-      ...(draft.oauthScope.trim() ? { scope: draft.oauthScope.trim() } : {}),
-      ...(draft.oauthParams.trim() ? { authorizationParams: draft.oauthParams.trim() } : {}),
-      ...(draft.transport === "stdio" && draft.oauthAuthorizationServer.trim()
-        ? { authorizationServer: draft.oauthAuthorizationServer.trim() }
-        : {}),
-    });
+  async function saveOAuthClient(input: McpOAuthClientCreateInput) {
+    const savedClient = await rpc.mcp.oauthClients.create(input);
     // A retry after a refused save reuses this client instead of saving another.
     setDraft((current) => ({
       ...current,
@@ -343,17 +335,15 @@ export function McpServersOverlay({
 
   async function saveAccount(server: McpServer) {
     clearError();
-    const creatingSavedClient = Boolean(
-      !draft.oauthClientRefId && draft.saveOAuthClient && draft.oauthClientId.trim(),
-    );
-    if (creatingSavedClient && !draft.oauthClientName.trim()) {
+    const newClient = mcpSavedOAuthClientToCreate(draft);
+    if (newClient && !newClient.name) {
       setError(errorDetails(t`Add a name for this OAuth client.`));
       return;
     }
     setSaving(true);
     let createdClientRefId: string | undefined;
     try {
-      if (creatingSavedClient) createdClientRefId = await saveOAuthClient();
+      if (newClient) createdClientRefId = await saveOAuthClient(newClient);
       await rpc.mcp.servers.addAccount(mcpServerAccountInput(server.id, draft, createdClientRefId));
       await refresh();
       resetForm();
@@ -489,13 +479,6 @@ export function McpServersOverlay({
   const topLevel = servers.filter(
     (server) => !server.accountOfId || !serverIds.has(server.accountOfId),
   );
-  // Another account needs an address to sign in at and a client of the member's own.
-  const takesAccounts = (server: McpServer) =>
-    manageable(server) &&
-    !server.organization &&
-    !server.accountOfId &&
-    server.transport !== "stdio";
-
   function renderServer(server: McpServer, account = false) {
     const oauth =
       (server.transport !== "stdio" || server.oauthClientId) && !needsOAuthClient(server);
@@ -594,7 +577,7 @@ export function McpServersOverlay({
                 <DropdownMenuItem onClick={() => startEditing(server)}>
                   <Trans>Edit</Trans>
                 </DropdownMenuItem>
-                {takesAccounts(server) ? (
+                {mcpServerTakesAccounts(server) ? (
                   <DropdownMenuItem onClick={() => startAddingAccount(server)}>
                     <Trans>Add account</Trans>
                   </DropdownMenuItem>

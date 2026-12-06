@@ -5,7 +5,9 @@ import type { McpServerAccess, RemoteMcpServerEdit } from "@rakazo/core";
 import {
   mcpAdvancedInUse,
   mcpHeaderEditValid,
+  mcpSavedOAuthClientToCreate,
   mcpSavedOAuthClientValid,
+  mcpServerTakesAccounts,
   remoteMcpServerChanged,
   remoteMcpServerEdit,
   remoteMcpServerUpdate,
@@ -110,8 +112,7 @@ function McpServerScreen({ id }: { id: string }) {
   };
   const remote = server ? server.transport !== "stdio" : false;
   const accounts = (servers.data ?? []).filter((item) => item.accountOfId === id);
-  // Another account needs an address to sign in at and a client of the member's own.
-  const takesAccounts = manageable && personal && remote && !server?.accountOfId;
+  const takesAccounts = Boolean(server && mcpServerTakesAccounts(server));
   const configChanged = Boolean(server && remote && remoteMcpServerChanged(server, draft));
   const accessChanged = !sameMcpServerAccess(draft.access, savedAccess);
 
