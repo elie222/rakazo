@@ -19,6 +19,7 @@ import type { UserBubble } from "../../lib/messages/user-bubble";
 import { withUserBubble } from "../../lib/messages/user-bubble";
 import { useResolvedAppearance } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
+import { PhoneCallCard } from "../cards/PhoneCallCard";
 import { BotMention } from "../messages/bot-mention";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
@@ -31,11 +32,16 @@ const openHelpers = new Set<string>();
 
 export type SpecialMessageBlock = Extract<
   MessageBlock,
-  { kind: "subagent" | "child_bot" | "cloud_agent" }
+  { kind: "subagent" | "child_bot" | "cloud_agent" | "phone_call" }
 >;
 
 export function isSpecialMessageBlock(block: MessageBlock): block is SpecialMessageBlock {
-  return block.kind === "subagent" || block.kind === "child_bot" || block.kind === "cloud_agent";
+  return (
+    block.kind === "subagent" ||
+    block.kind === "child_bot" ||
+    block.kind === "cloud_agent" ||
+    block.kind === "phone_call"
+  );
 }
 
 type SpecialMessageCardProps = {
@@ -209,6 +215,7 @@ export function SpecialMessageCard(props: SpecialMessageCardProps) {
   const { t } = useLingui();
   const openLink = useNativeLinkConfirm();
   if (special.kind === "subagent") return <HelperMessageCard {...props} special={special} />;
+  if (special.kind === "phone_call") return <PhoneCallCard block={special} />;
   if (special.kind === "cloud_agent") {
     const title = special.title || t`Cloud agent`;
     const statusLabel =

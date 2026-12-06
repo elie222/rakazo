@@ -121,12 +121,7 @@ describe("prepareChildBotUpdate", () => {
       await prepare({ teamChatRules: "Be brief\nTurn off: web_fetch", replyMode: "messages" }),
     ).toMatchObject({
       summary: {
-        lines: [
-          "Replies: only messages it sends",
-          "",
-          "Team chat rules:",
-          "Be brief\nTurn off: web_fetch",
-        ],
+        lines: ["Replies: short texts", "", "Team chat rules:", "Be brief\nTurn off: web_fetch"],
       },
     });
   });

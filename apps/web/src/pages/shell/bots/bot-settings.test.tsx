@@ -237,7 +237,7 @@ describe("BotSettings rarely changed settings", () => {
     }
   });
 
-  it("offers brief updates as soon as the account turns that lab on", async () => {
+  it("offers short texts as soon as the account turns that lab on", async () => {
     const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
     await renderSettings(onSave);
     expect(container.querySelector('[id$="-brief-updates"]')).toBeNull();

@@ -698,7 +698,7 @@ test "bot settings show memory that did not fit even when the bot has no private
   clock settle
   expect text "memory-budget-note" == "About 4 KB of memory no longer reaches the bot."
 
-test "Brief updates appears in bot settings after enabling its Lab"
+test "Short texts appears in bot settings after enabling its Lab"
   size 390x844
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","labs":[],"labsAvailable":["brief_updates"]}}
   type "server" "rakazo.test"

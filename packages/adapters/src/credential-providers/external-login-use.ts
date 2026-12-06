@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentToolCompletion, SecretStore } from "@rakazo/adapter-kit";
 import type { ExternalLoginReference, ProviderCatalogItem } from "@rakazo/contracts";
@@ -11,7 +11,6 @@ import type { PrismaClient } from "@rakazo/db";
 import { readJsonColumn, recordSecurityEvent, spaceIsShared } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
-import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { detectPurchase } from "../payments/purchase-gate.js";
 import { routineTaskInstructions } from "../routines/routine-watch.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
@@ -26,7 +25,7 @@ import { openVaultValue } from "../secrets/vault/vault-values.js";
 import { FIND_TOOL } from "../tools/builtin.tool-definition.js";
 import { shownToolSearchHit } from "../tools/tool-search/tool-search.js";
 import type { ProviderStoreDeps } from "./credential-provider-store.js";
-import { connectionKey, loadAttestation, loadConnection } from "./credential-provider-store.js";
+import { connectionKey, loadConnection } from "./credential-provider-store.js";
 import {
   CredentialProviderError,
   callCredentialProvider,
@@ -40,10 +39,8 @@ import {
   OUTSIDE_CONTENT,
   OWNER_STARTED_ONLY,
   PROVIDER_FILL_FAILED,
-  SAVED_CONTEXT,
   SIGN_IN_AND_BUY,
   SIGN_IN_AND_PAY_APART,
-  STRICT_REQUIRED,
 } from "./external-login.prompt.js";
 import type {
   ProviderCode,
@@ -57,209 +54,9 @@ import { isExternalLoginValueText } from "./external-login-value.js";
  * When a saved login whose values live with an external credential provider may fill, and the
  * fill itself. Every check runs before the call is gated and again at the fill: the person's own
  * connection, the bot itself rather than a helper, a run the person started, a Space nobody else
- * uses, a strict login bot, and a run (with the history it replays) that has read nothing from
- * outside the site's own pages.
+ * uses, and a run (with the history it replays) that has read nothing from outside the site's own
+ * pages.
  */
-
-/**
- * Tools that run code, write files where they choose or show the screen on the bot's computer (or
- * the person's).
- * A strict login bot has every one of them turned off in its settings. Every built-in tool is in
- * this list or in NOT_CODE_CAPABLE_TOOLS; a test fails on any new tool that is in neither.
- */
-export const CODE_CAPABLE_TOOLS = [
-  "shell",
-  "write_file",
-  "render_plot",
-  "computer_act",
-  "computer_observe",
-  "launch_app",
-  "open_path",
-  "user_computer_shell",
-  "user_computer_observe",
-  "user_computer_act",
-  "skill_create",
-  "skill_update",
-  "add_mcp_server",
-  "run_subagent",
-  "generate_image",
-  "generate_video",
-] as const;
-const CODE_CAPABLE = new Set<string>(CODE_CAPABLE_TOOLS);
-
-/**
- * Built-in tools that neither run code nor show a screen. The only file they write is a page's
- * download, into the Downloads folder, which nothing left to a strict login bot runs or opens.
- */
-export const NOT_CODE_CAPABLE_TOOLS: ReadonlySet<string> = new Set([
-  "browser_navigate",
-  "browser_snapshot",
-  "browser_act",
-  "list_files",
-  "read_file",
-  "attach_file",
-  "request_takeover",
-  "ask_user",
-  "connect_app",
-  "message_user",
-  "show_products",
-  "request_secret",
-  "generate_secret",
-  "list_secrets",
-  "secret_request",
-  "forget_secret",
-  "save_page",
-  "remember",
-  "save_shared_memory",
-  "delete_shared_memory",
-  "remove_mcp_server",
-  "web_search",
-  "web_fetch",
-  "weather_forecast",
-  "places_search",
-  "user_computer_list",
-  "read_meeting_transcript",
-  "list_calendars",
-  "list_calendar_events",
-  "create_calendar_event",
-  "list_reminders",
-  "create_reminder",
-  "complete_reminder",
-  "phone_app_usage",
-  "post_to_group",
-  "reflect_memory",
-  "service_call",
-  "cloud_agent_launch",
-  "cloud_agent_status",
-  "cloud_agent_reply",
-  "cloud_agent_cancel",
-  "request_purchase",
-  "purchase_status",
-  "paid_request",
-  "search_history",
-  "read_history",
-  "read_email",
-  "delete_email",
-  "claim_email_address",
-  "send_email",
-  "save_memory",
-  "recall_memory",
-  "forget_memory",
-  "task_catalog",
-  "scratchpad_list",
-  "scratchpad_add",
-  "scratchpad_update",
-  "scratchpad_complete",
-  "scratchpad_remove",
-  "board_tickets",
-  "ticket_get",
-  "ticket_create",
-  "ticket_update",
-  "ticket_comment",
-  "schedule_create",
-  "schedule_list",
-  "schedule_update",
-  "schedule_cancel",
-  "end_call",
-  "call_user",
-  "skill_read",
-  "skill_delete",
-  "create_space",
-  "spawn_bot",
-  "update_bot",
-  "list_fleet",
-  "create_group",
-  "update_group",
-  "organize_bot",
-  "set_child_instructions",
-  "set_child_bot_model",
-  "create_child_routine",
-  "archive_bot",
-  "message_bot",
-  "handoff_to_bot",
-  "update_preferences",
-  "feedback",
-  "connect_agent",
-  "respond_agent_connection",
-  "message_agent",
-]);
-
-export function toolsHash(disabledBuiltinTools: readonly string[]): string {
-  return createHash("sha256")
-    .update(JSON.stringify([...new Set(disabledBuiltinTools.map((name) => name.trim()))].sort()))
-    .digest("hex");
-}
-
-type AttestationDeps = {
-  prisma: Pick<PrismaClient, "bot" | "externalEffect" | "secret" | "$transaction">;
-  secretStore: Pick<SecretStore, "put" | "load" | "delete">;
-};
-
-/**
- * Whether the bot is a strict login bot now: attested by its owner, still on the same Private
- * sandbox computer whose home was emptied then, every code-capable tool still off in its settings,
- * and none of them used since. Shared with other features that type secrets.
- *
- * The risk is code planted in the home, which persists across starts. A stop, sleep, restart,
- * Reset, Recover or image update keeps or restores only what the home held since it was emptied
- * (every saved copy is newer), and nothing that runs code has run there since, so they keep the
- * attestation. A home saved before it would not, so a revision other than the attested one counts
- * only when it was saved after the attestation. The person's own screen control and Shell tab are
- * not recorded anywhere that lasts, so they are not checked (see docs/external-credentials.md).
- */
-/**
- * Computers a strict login bot may use: only kinds whose provider declares that deleting the home
- * leaves nothing behind. Other providers follow once they show it and declare it.
- */
-export function strictLoginBotComputer(kind: string): boolean {
-  return sandboxKindCapabilities(kind).homeDeletionLeavesNothing === true;
-}
-
-export async function strictLoginBotAttested(
-  deps: AttestationDeps,
-  input: { botId: string; userId: string; spaceId: string },
-): Promise<boolean> {
-  const attestation = await loadAttestation(deps, input.userId, input.botId);
-  if (!attestation) return false;
-  const bot = await deps.prisma.bot.findFirst({
-    where: { id: input.botId, userId: input.userId, spaceId: input.spaceId, archivedAt: null },
-    select: {
-      computerId: true,
-      disabledBuiltinTools: true,
-      computer: {
-        select: { id: true, kind: true, scope: true, homeRevision: true, homeRevisionAt: true },
-      },
-    },
-  });
-  const computer = bot?.computer;
-  if (!bot || !computer) return false;
-  const disabled = new Set(bot.disabledBuiltinTools.map((name) => name.trim()));
-  if (
-    computer.id !== attestation.computerId ||
-    computer.scope !== "dedicated" ||
-    !strictLoginBotComputer(computer.kind) ||
-    (computer.homeRevision !== attestation.homeRevision &&
-      !(
-        computer.homeRevisionAt &&
-        computer.homeRevisionAt > new Date(attestation.emptiedAt ?? attestation.at)
-      )) ||
-    toolsHash(bot.disabledBuiltinTools) !== attestation.toolsHash ||
-    CODE_CAPABLE_TOOLS.some((tool) => !disabled.has(tool))
-  )
-    return false;
-  // Bot runs update the bot row, so its own timestamp can't tell a settings change: the tools hash
-  // and this check stand in for it. A call that changes nothing (`computer_observe`, or
-  // `run_subagent` itself) leaves no row: a look at the screen leaves nothing behind, and a helper's
-  // own calls are rows of this bot's runs.
-  const used = await deps.prisma.externalEffect.count({
-    where: {
-      kind: { in: [...CODE_CAPABLE_TOOLS] },
-      createdAt: { gte: new Date(attestation.at) },
-      run: { botId: input.botId },
-    },
-  });
-  return used === 0;
-}
 
 /**
  * Whether this run's owner started it, as a provider fill requires (see the module comment). A
@@ -328,8 +125,6 @@ const SITE_CHECKED_TOOLS = new Set([
  * count as outside content though `toolResultTaintsRun` counts them as the bot's own state.
  */
 const HISTORY_TOOLS = new Set(["read_history", "search_history"]);
-/** The bot's own saved state, which earlier runs may have written from outside content. */
-const SAVED_STATE_TOOLS = new Set(["scratchpad_list", "skill_read", "task_catalog"]);
 
 const ToolCallPayload = z.object({
   name: z.string().optional(),
@@ -413,13 +208,6 @@ export async function outsideContentEnteredRun(
   });
 }
 
-/** Whether the bot's saved memory, scratchpad, tasks, skills or a history summary reached the model. */
-export async function savedContextEnteredRun(ctx: RunContext): Promise<boolean> {
-  if (ctx.source.loadsSavedContext) return true;
-  const calls = await recordedToolCalls(ctx);
-  return calls.some((call) => call.name && SAVED_STATE_TOOLS.has(call.name));
-}
-
 function storeDeps(ctx: RunContext): ProviderStoreDeps {
   return { prisma: ctx.deps.prisma, secretStore: ctx.deps.secretStore };
 }
@@ -445,16 +233,6 @@ async function providerFillRefusal(
   if (!ownerProvenance(ctx)) return refuse("not_owner_started", OWNER_STARTED_ONLY);
   if (await spaceIsShared(ctx.deps.prisma, run.spaceId))
     return refuse("shared_space", NOT_IN_SHARED_SPACE);
-  // The run's own offer is fixed when it starts, before any later settings change.
-  if (ctx.tools.builtins.some((tool) => CODE_CAPABLE.has(tool.name)))
-    return refuse("not_strict", STRICT_REQUIRED);
-  const strict = await strictLoginBotAttested(
-    { prisma: ctx.deps.prisma, secretStore: ctx.deps.secretStore },
-    { botId: ctx.bot.id, userId: run.userId, spaceId: run.spaceId },
-  );
-  if (!strict) return refuse("not_strict", STRICT_REQUIRED);
-  // After the bot's own checks, whose fix is in its settings rather than a cleared conversation.
-  if (await savedContextEnteredRun(ctx)) return refuse("saved_context", SAVED_CONTEXT);
   if (await outsideContentEnteredRun(ctx, at.sites, at.executionId))
     return refuse("outside_content", OUTSIDE_CONTENT);
   return undefined;

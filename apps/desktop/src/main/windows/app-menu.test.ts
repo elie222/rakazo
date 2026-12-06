@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
 import { destroySetupWindow } from "../setup/setup-window.js";
 import { applicationMenuInstaller, installUpdate } from "./app-menu.js";
+import { switchToListedServer } from "./server-switch.js";
 
 const mocks = vi.hoisted(() => ({
   template: [] as MenuItemConstructorOptions[],
@@ -66,6 +67,7 @@ afterEach(() => {
   desktop.quitting = false;
   mocks.leftBehindStopSettled.mockReset();
   mocks.showMessageBox.mockReset();
+  mocks.switchToSavedServer.mockReset();
 });
 
 describe("the server menu", () => {
@@ -116,6 +118,16 @@ describe("the server menu", () => {
     );
     expect(destroySetupWindow).toHaveBeenCalledOnce();
     expect(item("cloud.example.test")?.checked).toBe(true);
+  });
+  it("refuses a page's switch to a server that is not saved", async () => {
+    desktop.savedServers = [selfHosted];
+    const rebuildMenu = vi.fn();
+    await expect(
+      switchToListedServer("https://attacker.example.test", rebuildMenu),
+    ).rejects.toThrow();
+    await expect(switchToListedServer({ ...selfHosted }, rebuildMenu)).rejects.toThrow();
+    expect(mocks.switchToSavedServer).not.toHaveBeenCalled();
+    expect(rebuildMenu).not.toHaveBeenCalled();
   });
 });
 

@@ -706,14 +706,21 @@ export function threadsRoutes(ctx: RouterContext) {
     externalConversations: {
       updatePolicy: authed.externalConversations.updatePolicy.handler(
         async ({ context, input }) => {
-          const { externalConversationId, previousPolicy, ...policy } = input;
+          const { externalConversationId, previousPolicy, botId, ...policy } = input;
           return createExternalConversationRepos(deps.prisma).updatePolicy(
             context.actor,
             externalConversationId,
             policy,
             previousPolicy,
+            botId,
           );
         },
+      ),
+      botChoices: authed.externalConversations.botChoices.handler(({ context, input }) =>
+        createExternalConversationRepos(deps.prisma).botChoices(
+          context.actor,
+          input.externalConversationId,
+        ),
       ),
       asks: authed.externalConversations.asks.handler(async ({ context, input }) => {
         const { threadId, title } = await createExternalConversationRepos(deps.prisma).ownThread(
