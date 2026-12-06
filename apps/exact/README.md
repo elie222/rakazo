@@ -30,21 +30,21 @@ an item of its menu bar. A transcript draws what
 chats hold besides text: questions and approvals with their choices, requests for a code, a key,
 a login, a card or an address typed into the card, a tool's questions, the tools a bot used, a failed
 run with its retry, pictures and files (and attaching them from the composer), each bot's name in a
-group, and Markdown tables. Settings (account, models, general, approvals, vault, skills, memory, Spaces, organization, AI data sharing, Labs, server) open in the
+group, Markdown tables, interactive charts and MCP app cards. Settings (account, models, general, approvals, vault, skills, memory, messaging, Spaces, organization, AI data sharing, Labs, server) open in the
 Mac's Settings window, a sheet on a phone and a dialog on the web. On servers that offer billing,
 Billing shows the organization's plan, balance and allowances and opens its billing portal or hosted
 checkout. Account changes the name and
 password, renames or deletes the account's passkeys, removes trusted sites and deletes the account.
 General sets the appearance, bot style, language, timezone and the account's chat preferences. Skills lists your own and the built-in skills, and creates, edits, shares with
 the organization and deletes them. Memory lists the notes the Space's bots share, each edited (a note
-changed meanwhile asks whether to save this edit or take the latest) or deleted. Approvals sets how much bots ask
+changed meanwhile asks whether to save this edit or take the latest) or deleted. Messaging links a bot to each chat app the server offers with a code, sets up workspaces, answers group and bot connection requests, and opens each team-chat room's settings: when its bot replies there, the room's instructions and how each automated sender is handled. Approvals sets how much bots ask
 before acting, the rules that allow, ask about or block a tool, and the spending limit. Vault lists the logins, cards, contacts, API keys and variables bots can use, by kind and by search: each opens with its protected values shown after the person confirms it's them, its recent uses, Edit, which bots may use it, and Remove, and a password manager's CSV export is imported. A chat's title opens its bot's
 settings: name and email address, model and thinking, its switches (notifications, own computer,
 read aloud and its voice, check-ins, other bots), instructions and their history, how other bots
 see it, its open work (added, completed, reopened) and its memory notes, export, clear conversation, archive and delete. A group chat's title opens its settings: rename it, change its members, or delete it. A bot's routines are listed beside its chat, where
 each pauses, resumes or is deleted, and opens in the same editor as the web's: its name, instruction,
 schedules and other triggers, model and thinking, Run now, Make a copy and its run history. A bot's or group's pages are listed in its settings (and beside a bot's chat on a window),
-where each opens, is renamed, pinned, shared or deleted; a page card in a chat opens it too. A page
+where each opens, is renamed, pinned, shared or deleted; a page card previews it in the chat and opens its latest version. A page
 shows in a sandboxed frame that keeps what its reader typed. Its sharing is only you, people added
 by email, or anyone with the link; its review takes comments on its sections, which are resolved,
 turned into a revision the bot drafts, previewed and published. Account settings list the pages
@@ -102,7 +102,7 @@ routine schedule presets, drafts, copies and run history the web's editor uses, 
 chats and sections, `chat-snooze` says when a snoozed chat wakes and offers the snooze presets,
 `signup-policy` tells a sign-up that waits for its email to be confirmed, `ui-locale` names the app languages, `device-timezone` compares timezones, `password-policy` holds the password length limits, and `bot-model` with
 `model-providers` tells what models a bot can switch to and how a picker groups them, `action-approval`
-names approval rules and what each can switch to, `spending` reads and shows a spending limit, and
+names approval rules and what each can switch to, `spending` reads and shows a spending limit, `room-settings` reads and changes a team-chat room's listening and automated senders, and
 `organizations` says who may manage, delete or share with an organization and who an address typed into a
 Space's invite belongs to, `bot-templates` names the apps a template works with, and
 `open-work-list` says which of a bot's open work its settings show, and `page-viewer`,
@@ -111,7 +111,9 @@ each review comment allows and which page card is a page's newest. The `model-*`
 packages build the Models settings: connection forms, model settings, role lists, compatible-server
 discovery, subscription sign-in and how connections are named. `vault` with the contracts'
 `vault-items`, `vault-import` and `bot-secrets` tells which bots may use a vault item, what a save
-sends and what an import adds.
+sends and what an import adds. `agent-import-reader` reads an assistant's backup or export on this
+device, `agent-import-selection` says what an import's review starts with, and `import-setup` what an
+imported bot's checklist has done.
 
 Exact reads a package's types only from `.d.ts` files, and those packages export source.
 `bun run shared` compiles what the app uses into `shared/`. Run it after changing either package.
@@ -145,7 +147,7 @@ notarization credentials. The iOS and web alpha still use their own build and di
 ## Run the macOS alpha
 
 Use an Apple silicon Mac with Xcode, Rust and Bun 1.4.2. See the
-[Exact prerequisites](https://github.com/expo/exact/blob/1d0eb53700fa3e540574761bd2b278408d02f3e6/README.md#quick-start)
+[Exact prerequisites](https://github.com/expo/exact/blob/dd58f7527a7c7357dba3a450870738cd4c41bb30/README.md#quick-start)
 for the SDKs and toolchain. The local demo API also needs Docker and Rakazo's Node and pnpm
 toolchain.
 
@@ -154,7 +156,7 @@ Set up Exact once. Use the tested revision below, since Exact is still changing 
 ```sh
 git clone https://github.com/expo/exact.git
 cd exact
-git checkout 1d0eb53700fa3e540574761bd2b278408d02f3e6
+git checkout dd58f7527a7c7357dba3a450870738cd4c41bb30
 bun scripts/exact.mjs setup
 ```
 
@@ -192,8 +194,16 @@ bun run build:web && bun run start  # build locally, then serve the static outpu
 
 The Exact alpha builds with its own toolchain and is outside Rakazo's production build.
 
-## Not here yet
+## Platform limits
 
-Voice and calls, meetings, push notifications while the app is closed, signing in or adding a passkey (an iPhone app may use one only for a domain that names it), sign-in providers on the web build (its page cannot receive the app's return link), choosing a plan during onboarding,
-translations, Android and Windows. In a transcript: charts, MCP app views, computer cards and the import checklist are not drawn, and a page card shows no preview. A page's own reply, ask, copy and link buttons do nothing here. A file to send is at most
-2.9 MB, since it travels inside one request and a native request holds 4 MiB.
+- Exact builds for iOS, macOS and the web. Its interface is currently in English.
+- Mac and iPhone can use the sign-in providers the server offers. The Exact browser build uses
+  email sign-in. Native passkey sign-in and enrollment need an association between the app and
+  the server’s domain.
+- Foreground calls can ring while the relevant Space is open. This alpha has no credentials for
+  delivery when the app is closed, so it cannot receive push notifications or ring in the background.
+- Long page previews scroll in the chat on a desktop. On a touch screen, tap the preview to open it.
+- Attachment selection follows the server’s size limit up to just under 12 MiB, the Exact file
+  reader’s limit.
+
+The feature map above tracks the remaining gaps by workflow.

@@ -1,24 +1,52 @@
+import type { MessageBlock } from "@rakazo/contracts";
+
 interface MessageIdentity {
   id: string;
   seq?: number;
+  blocks?: MessageBlock[];
 }
 
 export interface ThreadHistory<TMessage extends MessageIdentity> {
   threadId: string;
   messages: readonly TMessage[];
   olderCursor: number | null;
+  /** Live skips can arrive before a page read against an older version of the message. */
+  skippedImageIds?: Record<string, readonly string[]>;
 }
 
 export function mergeThreadHistory<
   TMessage extends MessageIdentity,
   TSnapshot extends ThreadHistory<TMessage>,
 >(previous: TSnapshot | null, recent: TSnapshot, preserveLoadedHistory = false): TSnapshot {
-  if (!previous || previous.threadId !== recent.threadId || !preserveLoadedHistory) return recent;
+  if (!previous || previous.threadId !== recent.threadId) return recent;
+  const skippedImageIds = recent.skippedImageIds ?? previous.skippedImageIds;
+  if (!preserveLoadedHistory) {
+    if (!skippedImageIds) return recent;
+    const merged = { ...recent, skippedImageIds };
+    return { ...merged, messages: applyImageSkips(merged, recent.messages) };
+  }
+  const merged = { ...recent, ...(skippedImageIds && { skippedImageIds }) };
   return {
-    ...recent,
-    messages: mergeMessagePages(previous.messages, recent.messages),
+    ...merged,
+    messages: applyImageSkips(merged, mergeMessagePages(previous.messages, recent.messages)),
     olderCursor: previous.olderCursor,
   };
+}
+
+/** Keep a confirmed skip visible even if a refresh or an older page was already in flight. */
+export function recordThreadImageSkips<
+  TMessage extends MessageIdentity,
+  TSnapshot extends ThreadHistory<TMessage>,
+>(snapshot: TSnapshot, messageId: string, artifactIds: readonly string[]): TSnapshot {
+  const known = snapshot.skippedImageIds;
+  const prior = known && Object.hasOwn(known, messageId) ? (known[messageId] ?? []) : [];
+  const skips = [...new Set([...prior, ...artifactIds])];
+  if (skips.length === 0) return snapshot;
+  const next = {
+    ...snapshot,
+    skippedImageIds: { ...snapshot.skippedImageIds, [messageId]: skips },
+  };
+  return { ...next, messages: applyImageSkips(next, snapshot.messages) };
 }
 
 export function prependThreadHistoryPage<
@@ -30,7 +58,7 @@ export function prependThreadHistoryPage<
   }
   return {
     ...previous,
-    messages: mergeMessagesById(page.messages, previous.messages),
+    messages: mergeMessagesById(applyImageSkips(previous, page.messages), previous.messages),
     olderCursor: page.olderCursor,
   };
 }
@@ -51,7 +79,7 @@ export function openThreadWindow<
   TSnapshot extends ThreadHistory<TMessage>,
 >(latest: TSnapshot, page: ThreadHistory<TMessage>): ThreadWindow<TSnapshot> {
   if (latest.threadId !== page.threadId) return { snapshot: latest, newerCursor: null };
-  const messages = mergeMessagesBySeq(latest.messages, page.messages);
+  const messages = mergeMessagesBySeq(latest.messages, applyImageSkips(latest, page.messages));
   return {
     snapshot: { ...latest, messages, olderCursor: page.olderCursor },
     newerCursor: newerGapCursor(messages, newestSeq(page.messages)),
@@ -95,7 +123,7 @@ export function appendNewerThreadPage<
   const newest = newestSeq(page.messages);
   const messages =
     newest !== null && newest > newerCursor
-      ? mergeMessagesBySeq(snapshot.messages, page.messages)
+      ? mergeMessagesBySeq(snapshot.messages, applyImageSkips(snapshot, page.messages))
       : snapshot.messages;
   const covered = coveredThroughSeq ?? overlappingPageCoverage(page, newerCursor);
   const cursor = forwardCursor(messages, newerCursor, covered);
@@ -205,6 +233,25 @@ function oldestSeq(messages: readonly MessageIdentity[]): number | null {
         : oldest,
     null,
   );
+}
+
+function applyImageSkips<T extends MessageIdentity>(
+  snapshot: ThreadHistory<T>,
+  messages: readonly T[],
+): readonly T[] {
+  const skips = snapshot.skippedImageIds;
+  if (!skips) return messages;
+  return messages.map((message) => {
+    if (!message.blocks || !Object.hasOwn(skips, message.id)) return message;
+    const skipped = new Set(skips[message.id]);
+    let changed = false;
+    const blocks = message.blocks.map((block) => {
+      if (block.kind !== "image" || block.skipModel || !skipped.has(block.artifactId)) return block;
+      changed = true;
+      return { ...block, skipModel: true as const };
+    });
+    return changed ? { ...message, blocks } : message;
+  });
 }
 
 /** Union by id (incoming wins), ordered by seq; live messages without a seq stay last. */

@@ -24,7 +24,14 @@ import { ROW_OWNER } from "./content-keys.js";
  * them (`array_contains`, `path`, artifact lookups). Everything else in a block,
  * including these values, is only authoritative inside the sealed copy.
  */
-const MESSAGE_BLOCK_PLAIN_KEYS = new Set(["kind", "status", "channelId", "serverId", "artifactId"]);
+const MESSAGE_BLOCK_PLAIN_KEYS = new Set([
+  "kind",
+  "status",
+  "channelId",
+  "serverId",
+  "artifactId",
+  "peerInline",
+]);
 /** Event payload keys that event queries filter on. */
 const EVENT_PAYLOAD_PLAIN_KEYS = new Set([
   "messageId",
@@ -75,6 +82,12 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { column: "spaceId" },
     ownerRelation: "thread",
   },
+  RoutineItem: {
+    table: "routine_items",
+    fields: { itemKey: { hidden: true } },
+    space: { column: "spaceId" },
+    ownerRelation: "routine",
+  },
   NativeCalendarRequest: {
     table: "native_calendar_requests",
     fields: {
@@ -87,6 +100,20 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
   MeetingSession: {
     table: "meeting_sessions",
     fields: { meetingUrl: { hidden: true }, transcript: { hidden: true } },
+    space: { column: "spaceId" },
+    ownerRelation: "user",
+  },
+  /** Who was called, why, what the call agent could say, and everything said. */
+  PhoneCall: {
+    table: "phone_calls",
+    fields: {
+      toNumber: { hidden: true },
+      toLabel: { hidden: true },
+      goal: { hidden: true },
+      outcome: { hidden: true },
+      facts: { plainKeys: NO_PLAINTEXT_KEYS, hidden: true },
+      transcript: { plainKeys: NO_PLAINTEXT_KEYS, hidden: true },
+    },
     space: { column: "spaceId" },
     ownerRelation: "user",
   },

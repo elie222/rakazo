@@ -339,6 +339,9 @@ jobs:
         if: steps.head.outputs.current == 'true'
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
+          # 1.106 or newer adds a post-quantum key exchange to the tunnel; the action defaults to an older release.
+          version: 1.106.4
+          sha256sum: b2ed0c7b6109669d690ceef57e9112a0fc24f45c5cafacdc2ae999a91d1050f1
           oauth-client-id: ${{ vars.TAILSCALE_CLIENT_ID }}
           audience: ${{ vars.TAILSCALE_AUDIENCE }}
           tags: tag:ci

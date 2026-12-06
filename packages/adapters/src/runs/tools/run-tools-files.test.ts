@@ -5,7 +5,7 @@ import type { RunContext } from "../assembly/run-context.js";
 import type * as RunMessagesModule from "../assembly/run-messages.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import type { ToolCall } from "./run-tool-gate.js";
-import { fileTools } from "./run-tools-files.js";
+import { connectorFileReader, fileTools, readWorkspaceFile } from "./run-tools-files.js";
 
 function setup() {
   const stored = {
@@ -25,6 +25,7 @@ function setup() {
   const controller = new AbortController();
   const ctx = {
     bot: { id: "bot-1" },
+    thread: { groupId: null },
     run: { spaceId: "space-1" },
     computer: { stored, kind: stored.kind, mode: "team", lazy: {}, get },
     context: { signal: controller.signal },
@@ -405,5 +406,34 @@ describe("show_products", () => {
   it("reports nothing shown when the run posts no message", async () => {
     vi.mocked(publishMessage).mockResolvedValueOnce(null);
     expect(await show([{ title: "Kettle", images }])).toEqual({ shown: 0 });
+  });
+});
+
+describe("computer file helpers without a computer", () => {
+  it("connectorFileReader fails without starting a computer when none is configured", async () => {
+    const get = vi.fn();
+    const ctx = {
+      bot: { id: "bot-1" },
+      computer: { available: false, mode: "team", get },
+      context: { signal: new AbortController().signal },
+      deps: { sandbox: { readFile: vi.fn() } },
+    } as unknown as RunContext;
+    const read = connectorFileReader(ctx, { name: "upload_file" } as unknown as ToolCall);
+    await expect(read("report.pdf")).rejects.toThrow("no computer is configured for this bot");
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("readWorkspaceFile returns an error without starting a computer when none is configured", async () => {
+    const get = vi.fn();
+    const ctx = {
+      bot: { id: "bot-1" },
+      computer: { available: false, mode: "team", get },
+      context: { signal: new AbortController().signal },
+      deps: { artifacts: { get: vi.fn() }, sandbox: { readFile: vi.fn() } },
+    } as unknown as RunContext;
+    await expect(
+      readWorkspaceFile(ctx, { name: "message_bot" } as unknown as ToolCall, "report.pdf"),
+    ).resolves.toEqual({ error: "no computer is configured for this bot" });
+    expect(get).not.toHaveBeenCalled();
   });
 });

@@ -568,6 +568,7 @@ function fixture({
         githubEnabled: false,
         messageProvider: null,
         emailSenders: null,
+        eventFilters: {},
       })),
       findUnique: vi.fn(async () =>
         routineId
@@ -1702,18 +1703,20 @@ describe("connection-scoped MCP batches", () => {
     const { batch } = executorApprovalFields(
       "Executor",
       { name: "call", inputSchema: { properties: { calls: {} } } },
-      source,
-      async (_name, { paths }) => ({
-        binding: source,
-        result: {
-          structuredContent: {
-            items: catalogPaths
-              .map((path) => ({ path }))
-              .filter(({ path }) => Array.isArray(paths) && paths.includes(path)),
-            missing: [],
+      {
+        connection: source,
+        lookup: async (_name, { paths }) => ({
+          binding: source,
+          result: {
+            structuredContent: {
+              items: catalogPaths
+                .map((path) => ({ path }))
+                .filter(({ path }) => Array.isArray(paths) && paths.includes(path)),
+              missing: [],
+            },
           },
-        },
-      }),
+        }),
+      },
     );
     return fixture({
       name: outer,
@@ -3423,7 +3426,7 @@ describe("bot management approvals", () => {
         blocks: [
           expect.objectContaining({
             text: "Change Alpha’s settings?",
-            detail: "Replies: only messages it sends\nTurn off: web_search",
+            detail: "Replies: short texts\nTurn off: web_search",
           }),
         ],
       }),

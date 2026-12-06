@@ -53,7 +53,12 @@ const payloadSchemas = {
   "run.forget-secrets": z.object({ runId: z.string().min(1) }),
   "approval.expire": z.object({ runId: z.string().min(1), effectId: z.string().min(1) }),
   "device.invocation-expire": z.object({ invocationId: z.string().min(1) }),
-  "call.expire": z.object({ threadId: z.string().min(1), callId: z.string().min(1) }),
+  "call.expire": z.object({
+    threadId: z.string().min(1),
+    callId: z.string().min(1),
+    releaseAnswerKey: z.uuid().optional(),
+  }),
+  "phone_call.recover": z.object({ callId: z.uuid() }),
   // The member whose turn asked for it, who pays; older jobs name only the thread.
   "history.compact": z.object({
     threadId: z.string().min(1),
@@ -381,12 +386,37 @@ export function deviceInvocationExpiryJob(invocationId: string, availableAt: Dat
   };
 }
 
-export function callExpireJob(threadId: string, callId: string, availableAt: Date): BackgroundJob {
+export function callPickupBackupKey(callId: string, answerKey: string): string {
+  return `call.expire:${callId}:${answerKey}`;
+}
+
+export function callExpireJob(
+  threadId: string,
+  callId: string,
+  availableAt: Date,
+  releaseAnswerKey?: string,
+): BackgroundJob {
   return {
     name: "call.expire",
-    payload: { threadId, callId },
+    payload: { threadId, callId, ...(releaseAnswerKey ? { releaseAnswerKey } : {}) },
     availableAt,
-    replaceKey: `call.expire:${callId}`,
+    replaceKey: releaseAnswerKey
+      ? callPickupBackupKey(callId, releaseAnswerKey)
+      : `call.expire:${callId}`,
+  };
+}
+
+export function phoneCallRecoverJobKey(callId: string): string {
+  return `phone_call.recover:${callId}`;
+}
+
+/** Recovers a phone call once its lease would have lapsed without renewal. */
+export function phoneCallRecoverJob(callId: string, availableAt: Date): BackgroundJob {
+  return {
+    name: "phone_call.recover",
+    payload: { callId },
+    availableAt,
+    replaceKey: phoneCallRecoverJobKey(callId),
   };
 }
 

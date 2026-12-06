@@ -22,19 +22,19 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Plus, X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { Suspense, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
-import { LoginBotSettings } from "../../../components/credential-providers/LoginBotSettings";
 import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { PagesList } from "../../../components/pages/PagesList";
-import { getLabs, subscribeLabs } from "../../../lib/bootstrap";
 import { botProfilePatch } from "../../../lib/bots/bot-profile-patch";
 import { composerDraftKey, offerComposerText } from "../../../lib/composer/composer-draft";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
+import { useLab } from "../../../lib/use-lab";
 import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
+import { PanelHeader } from "../panel-header";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import {
   DescriptionGroup,
@@ -156,12 +156,7 @@ export function BotSettings({
   useEffect(() => setDailyCheckIns(bot.dailyCheckIns ?? true), [bot.dailyCheckIns]);
   const [fleetManagement, setFleetManagement] = useState(bot.fleetManagement);
   useEffect(() => setFleetManagement(bot.fleetManagement), [bot.fleetManagement]);
-  // Follows a Labs change made while this panel is open.
-  const briefUpdatesLab = useSyncExternalStore(
-    subscribeLabs,
-    () => getLabs().includes("brief_updates"),
-    () => false,
-  );
+  const briefUpdatesLab = useLab("brief_updates");
   const [replyMode, setReplyMode] = useState(bot.replyMode);
   useEffect(() => setReplyMode(bot.replyMode), [bot.replyMode]);
   // A setting this panel no longer offers still shows while the bot has it changed from the
@@ -528,7 +523,7 @@ export function BotSettings({
   };
   const routineCount = routines?.routines.length ?? 0;
   const headerButtons = (
-    <Button variant="floating" size="icon" aria-label={t`Close panel`} onClick={onClose}>
+    <Button variant="floating" size="icon-lg" aria-label={t`Close panel`} onClick={onClose}>
       <X className="size-4.5" strokeWidth={1.75} />
     </Button>
   );
@@ -536,10 +531,10 @@ export function BotSettings({
   return (
     <div data-testid="bot-settings">
       {view !== "settings" ? (
-        <div className="mb-4 flex items-center justify-between">
+        <PanelHeader>
           <Button
             variant="floating"
-            size="icon"
+            size="icon-lg"
             aria-label={t`Back`}
             onClick={() => onViewChange?.("settings")}
           >
@@ -549,16 +544,16 @@ export function BotSettings({
             {view === "routines" ? <Trans>Routines</Trans> : <Trans>Pages</Trans>}
           </div>
           {headerButtons}
-        </div>
+        </PanelHeader>
       ) : null}
       {view === "routines" && routines ? <RoutineList {...routines} /> : null}
       {view === "pages" ? <PagesList botId={bot.id} /> : null}
       {/* Stays mounted so drafts and the open sections survive a visit to a whole list. */}
       <div hidden={view !== "settings"}>
-        <div className="mb-4 flex items-center justify-end gap-2">
+        <PanelHeader align="end">
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={<Button variant="floating" size="icon" aria-label={t`More actions`} />}
+              render={<Button variant="floating" size="icon-lg" aria-label={t`More actions`} />}
             >
               <MoreHorizontal className="size-4.5" strokeWidth={1.75} />
             </DropdownMenuTrigger>
@@ -582,7 +577,7 @@ export function BotSettings({
             </DropdownMenuContent>
           </DropdownMenu>
           {headerButtons}
-        </div>
+        </PanelHeader>
         <div
           data-testid="bot-profile-header"
           className="flex flex-col items-center pb-5 text-center"
@@ -778,7 +773,7 @@ export function BotSettings({
               {changed.replyMode || briefUpdatesLab ? (
                 <SwitchRow
                   id={`${ids}-brief-updates`}
-                  label={<Trans>Only brief updates while working</Trans>}
+                  label={<Trans>Reply in short texts</Trans>}
                   checked={replyMode === "messages"}
                   disabled={saving}
                   onChange={(checked) => {
@@ -789,7 +784,6 @@ export function BotSettings({
                 />
               ) : null}
             </SettingsCard>
-            <LoginBotSettings botId={bot.id} />
             <InstructionSettings key={bot.id} bot={bot} />
             <ErrorBoundary fallback={<SectionLoadFailed />}>
               <Suspense fallback={null}>

@@ -1,6 +1,8 @@
-import { routineWakeupJob } from "@rakazo/adapter-kit";
+import { routineWakeupJob, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import { MISSING_MODEL_RUN_ERROR, ONCE_ROUTINE_CRON } from "@rakazo/core";
+import { Prisma } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { McpEventRequestError } from "../mcp/events/event-client.js";
 import {
   ROUTINE_CHAT_TRIGGER_NOTE,
   ROUTINE_WEBHOOK_SETUP_NOTE,
@@ -1063,6 +1065,29 @@ describe("schedule_create with a watch", () => {
     expect(enqueue).toHaveBeenCalledTimes(1);
   });
 
+  it("validates an MCP event as the caller before saving the watch", async () => {
+    const { deps: d, create, enqueue } = deps();
+    const validate = vi.fn(async () => undefined);
+    d.mcpEvents = { validate };
+    const mcpEvent = { serverId: "server-1", name: "build.failed", arguments: { project: "web" } };
+    const result = await createScheduleFromTool(d, {
+      ...base,
+      schedule: { watch: { kind: "mcp", mcpEvent } },
+    });
+    expect(result).toMatchObject({ ok: true, routineId: "routine-w", watch: { mcpEvent } });
+    expect(validate).toHaveBeenCalledWith(
+      expect.objectContaining({ spaceId: base.spaceId, botId: base.botId, userId: base.userId }),
+      mcpEvent,
+    );
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        threadId: base.threadId,
+        watch: { kind: "mcp", mcpEvent, everyMinutes: 15, loud: false },
+      }),
+    });
+    expect(enqueue).toHaveBeenCalledOnce();
+  });
+
   it("rejects a team path escape before persisting", async () => {
     const { deps: d, create } = deps();
     vi.mocked(d.prisma.bot.findFirst).mockResolvedValue({ computer: { scope: "team" } } as never);
@@ -1212,13 +1237,13 @@ describe("scheduleCreateError", () => {
   const named = { name: "Inbox check", prompt: "Summarize what changed" };
   const watch = { kind: "command", command: "ls inbox", everyMinutes: 15 };
 
-  it("rejects creating an MCP event watch through the chat tool", async () => {
+  it("accepts a discovered MCP event as a change trigger", async () => {
     await expect(
       check({
         ...named,
         watch: { kind: "mcp", mcpEvent: { serverId: "server-1", name: "build.completed" } },
       }),
-    ).resolves.toMatch(/expected one of.*"files".*"command".*"tool".*"http"/);
+    ).resolves.toBeUndefined();
   });
 
   it("names the timing a watch was sent with and where its interval goes", async () => {
@@ -1251,6 +1276,16 @@ describe("scheduleCreateError", () => {
     await expect(check({ ...named, watch: JSON.stringify(watch) })).resolves.toBeUndefined();
     await expect(check({ ...named, every: 1, unit: "days" })).resolves.toBeUndefined();
   });
+
+  it("requires tracked items before asking for approval of a filtered command watch", async () => {
+    const narrowed = { ...watch, contains: ["invoice"] };
+    await expect(check({ ...named, watch: narrowed })).resolves.toMatch(
+      /need a tool or command watch with track/,
+    );
+    await expect(
+      check({ ...named, watch: JSON.stringify({ ...narrowed, track: ["id"] }) }),
+    ).resolves.toBeUndefined();
+  });
 });
 
 describe("command watch approval classification", () => {
@@ -1277,18 +1312,24 @@ describe("updateScheduleFromTool", () => {
     crons: ["0 10 * * 1"],
     timezone: "Europe/Berlin",
     active: true,
+    emailSenders: null,
     watch: null,
     lastRunAt: null,
     nextRunAt: new Date("2026-10-26T09:00:00.000Z"),
+    eventFilters: {},
   };
 
-  function setup(row: Record<string, unknown> | null = weekly) {
+  function setup(
+    row: Record<string, unknown> | null = weekly,
+    mcpEvents?: Parameters<typeof updateScheduleFromTool>[0]["mcpEvents"],
+  ) {
     const findFirst = vi.fn(async () => row);
     const updateMany = vi.fn(async () => ({ count: row ? 1 : 0 }));
     const enqueue = vi.fn(async () => undefined);
     const cancel = vi.fn(async () => undefined);
     const append = vi.fn(async () => undefined);
     const deps = {
+      mcpEvents,
       prisma: {
         routine: { findFirst, updateMany, count: vi.fn(async () => 0) },
         run: { updateManyAndReturn: vi.fn(async () => []) },
@@ -1296,16 +1337,23 @@ describe("updateScheduleFromTool", () => {
       events: { append },
       jobs: { enqueue, cancel },
     } as unknown as Parameters<typeof updateScheduleFromTool>[0];
-    const update = (patch: Partial<Parameters<typeof updateScheduleFromTool>[1]>) =>
-      updateScheduleFromTool(deps, {
-        spaceId: "ws-1",
-        botId: "bot-1",
-        userId: "user-1",
-        threadId: "thread-1",
-        routineId: "routine-1",
-        schedule: {},
-        ...patch,
-      });
+    const update = (
+      patch: Partial<Parameters<typeof updateScheduleFromTool>[1]>,
+      options?: Parameters<typeof updateScheduleFromTool>[2],
+    ) =>
+      updateScheduleFromTool(
+        deps,
+        {
+          spaceId: "ws-1",
+          botId: "bot-1",
+          userId: "user-1",
+          threadId: "thread-1",
+          routineId: "routine-1",
+          schedule: {},
+          ...patch,
+        },
+        options,
+      );
     return { findFirst, updateMany, enqueue, cancel, append, update };
   }
 
@@ -1780,6 +1828,83 @@ describe("updateScheduleFromTool", () => {
 
   const fileWatch = { kind: "files", paths: ["inbox"], everyMinutes: 15, loud: false };
   const watching = { ...weekly, crons: [], watch: fileWatch };
+
+  it("edits a saved MCP watch and resets its cursor only when the source changes", async () => {
+    const mcpEvent = {
+      serverId: "server-1",
+      name: "build.completed",
+      arguments: { project: "web" },
+    };
+    const watch = { kind: "mcp", mcpEvent, everyMinutes: 30, loud: true };
+    const eventFilters = { watch: { where: { result: ["failure"] } } };
+    const validate = vi.fn(async () => undefined);
+    const { update, updateMany } = setup(
+      { ...weekly, crons: [], watch, eventFilters },
+      { validate },
+    );
+    const nextEvent = { ...mcpEvent, arguments: { project: "mobile" } };
+    const patch = { watch: { kind: "mcp", mcpEvent: nextEvent } };
+    await expect(update(patch, { preview: true })).resolves.toMatchObject({ ok: true });
+    expect(validate).not.toHaveBeenCalled();
+    expect(updateMany).not.toHaveBeenCalled();
+    await expect(update(patch)).resolves.toMatchObject({
+      ok: true,
+      watch: { ...watch, mcpEvent: nextEvent, ...eventFilters.watch },
+    });
+    expect(validate).toHaveBeenCalledWith(
+      expect.objectContaining({ botId: "bot-1", userId: "user-1" }),
+      nextEvent,
+    );
+    expect(updateMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        where: expect.objectContaining({ watch: { equals: watch } }),
+        data: expect.objectContaining({
+          watch: { ...watch, mcpEvent: nextEvent },
+          watchState: Prisma.DbNull,
+        }),
+      }),
+    );
+
+    await expect(
+      update({ watch: { kind: "mcp", mcpEvent, contains: [], where: {} } }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(validate).toHaveBeenCalledOnce();
+    expect(updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ eventFilters: { equals: eventFilters } }),
+        data: expect.objectContaining({ eventFilters: {} }),
+      }),
+    );
+    expect(updateMany).not.toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ watchState: expect.anything() }),
+      }),
+    );
+  });
+
+  it.each([
+    [
+      new McpEventRequestError("The MCP server refused the event."),
+      "The MCP server refused the event.",
+    ],
+    [new SecretStoreUnavailableError(), "Could not read MCP events. Try again."],
+  ])("keeps the existing MCP watch when validation returns %s", async (failure, error) => {
+    const mcpEvent = { serverId: "server-1", name: "build.completed", arguments: {} };
+    const { update, updateMany, enqueue } = setup(
+      { ...weekly, crons: [], watch: { kind: "mcp", mcpEvent } },
+      {
+        validate: async () => {
+          throw failure;
+        },
+      },
+    );
+    await expect(
+      update({ watch: { kind: "mcp", mcpEvent: { ...mcpEvent, name: "build.failed" } } }),
+    ).resolves.toEqual({ error });
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
 
   it("points a watch's retime at everyMinutes", async () => {
     const { updateMany, update } = setup(watching);
@@ -2429,26 +2554,46 @@ describe("schedule tools with events", () => {
     expect(put).not.toHaveBeenCalled();
   });
 
-  it("replaces a routine's events on update and keeps a routine with a trigger", async () => {
-    const row = {
-      id: "routine-1",
-      spaceId: "ws-1",
-      botId: "bot-1",
-      userId: "user-1",
-      threadId: "thread-1",
-      name: "Deploys",
-      prompt: "Summarize the deploy",
-      crons: [],
-      timezone: "UTC",
-      active: true,
-      watch: null,
-      lastRunAt: null,
-      nextRunAt: null,
-      webhookEnabled: true,
-      githubEnabled: false,
-      messageProvider: null,
-      emailSenders: null,
-    };
+  it("saves the words that limit a trigger's events and reads them back", async () => {
+    const { deps, create } = eventDeps();
+    const result = await createScheduleFromTool(deps, {
+      ...owner,
+      ...scheduleCreateFields({
+        name: "Invoices",
+        prompt: "File the invoice",
+        on: { webhook: { contains: ["invoice", "past due"] } },
+      }),
+    });
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        webhookEnabled: true,
+        eventFilters: { webhook: { contains: ["invoice", "past due"] } },
+      }),
+    });
+    expect(result).toMatchObject({ on: { webhook: { contains: ["invoice", "past due"] } } });
+  });
+
+  const deployRoutine = {
+    id: "routine-1",
+    spaceId: "ws-1",
+    botId: "bot-1",
+    userId: "user-1",
+    threadId: "thread-1",
+    name: "Deploys",
+    prompt: "Summarize the deploy",
+    crons: [] as string[],
+    timezone: "UTC",
+    active: true,
+    watch: null,
+    lastRunAt: null,
+    nextRunAt: null as Date | null,
+    webhookEnabled: true,
+    githubEnabled: false,
+    messageProvider: null,
+    emailSenders: null,
+    eventFilters: {},
+  };
+  const routineUpdateDeps = (row: typeof deployRoutine) => {
     const { deps } = eventDeps();
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const updateDeps = {
@@ -2459,6 +2604,11 @@ describe("schedule tools with events", () => {
       },
       jobs: { enqueue: vi.fn(), cancel: vi.fn() },
     } as unknown as Parameters<typeof updateScheduleFromTool>[0];
+    return { updateDeps, updateMany };
+  };
+
+  it("replaces a routine's events on update and keeps a routine with a trigger", async () => {
+    const { updateDeps, updateMany } = routineUpdateDeps(deployRoutine);
     const update = (on: unknown) =>
       updateScheduleFromTool(updateDeps, { ...owner, routineId: "routine-1", schedule: {}, on });
 
@@ -2504,7 +2654,7 @@ describe("schedule tools with events", () => {
     });
   });
 
-  it("lists a routine's events", async () => {
+  it("lists a routine's events even when another routine has unreadable conditions", async () => {
     const prisma = {
       routine: {
         findMany: vi.fn(async () => [
@@ -2516,17 +2666,36 @@ describe("schedule tools with events", () => {
             timezone: "UTC",
             active: true,
             nextRunAt: null,
-            watch: null,
+            watch: { kind: "tool", tool: "list_deploys", track: ["id"] },
             threadId: "thread-1",
             webhookEnabled: false,
             githubEnabled: true,
             messageProvider: null,
             emailSenders: "domain",
+            eventFilters: { watch: { contains: ["production"] } },
+          },
+          {
+            id: "routine-2",
+            name: "Inventory",
+            crons: [],
+            timezone: "UTC",
+            active: true,
+            nextRunAt: null,
+            watch: { kind: "tool", tool: "list_items", track: ["id"] },
+            eventFilters: { watch: { contains: 42 } },
           },
         ]),
       },
     } as unknown as Parameters<typeof listSchedulesFromTool>[0]["prisma"];
     const listed = await listSchedulesFromTool({ prisma }, { spaceId: "ws-1", botId: "bot-1" });
-    expect(listed.routines[0]).toMatchObject({ on: { git: true, email: "domain" } });
+    expect(listed.routines[0]).toMatchObject({
+      on: { git: true, email: "domain" },
+      watch: { kind: "tool", tool: "list_deploys", contains: ["production"] },
+    });
+    expect(listed.routines[1]).toMatchObject({
+      routineId: "routine-2",
+      watch: { kind: "tool", tool: "list_items" },
+      eventFilterError: "The routine's event conditions cannot be read.",
+    });
   });
 });

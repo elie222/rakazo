@@ -251,6 +251,9 @@ export function selectConfiguredModel(input: {
       : null;
   return {
     ...selected,
+    ...(useOverride && overrideCredential && overrideCredential.id === bot?.modelCredentialId
+      ? { fixedPersonalConnection: true }
+      : {}),
     // Preserve bot thinking for the main model; drop it for an unavailable override.
     thinkingLevel:
       hasOverride && !useOverride

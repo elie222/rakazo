@@ -210,8 +210,11 @@ function secretGuidance(disabled?: ReadonlySet<string>): string[] {
     const fill = builtinOffered(disabled, "browser_act")
       ? "; fill it with browser_act fill_secret, which only works on its site and its alsoOn sites"
       : "";
+    const shellSecret = builtinOffered(disabled, "shell")
+      ? " When your shell commands need a secret value, use request_secret with auth type command; it is exported as the environment variable that request_secret and list_secrets report."
+      : "";
     clauses.push(
-      `Use request_secret with a credential destination to save reusable API credentials, or with auth type login when the user wants a website login saved${fill}. When your shell commands need a secret value, use request_secret with auth type command; it is exported as the environment variable that request_secret and list_secrets report.`,
+      `Use request_secret with a credential destination to save reusable API credentials, or with auth type login when the user wants a website login saved${fill}.${shellSecret}`,
     );
   }
   if (builtinOffered(disabled, "request_secret") && builtinOffered(disabled, "browser_act")) {
@@ -239,7 +242,11 @@ function secretGuidance(disabled?: ReadonlySet<string>): string[] {
   }
   // Shell can still take a pasted credential after every secret tool is off.
   if (clauses.length > 0 || builtinOffered(disabled, "shell")) {
-    clauses.push("Never ask for a raw credential in chat or inject it into shell commands.");
+    clauses.push(
+      builtinOffered(disabled, "shell")
+        ? "Never ask for a raw credential in chat or inject it into shell commands."
+        : "Never ask for a raw credential in chat.",
+    );
   }
   return clauses;
 }
@@ -268,7 +275,7 @@ const FOLLOW_UP_INSTRUCTION =
 function spawnBotClause(disabled?: ReadonlySet<string>): string | undefined {
   if (!builtinOffered(disabled, "spawn_bot")) return undefined;
   const demo = builtinOffered(disabled, "run_subagent") ? " Do not run_subagent to demo it." : "";
-  return `spawn_bot creates a lasting regular bot (own chat, computer, memory) that appears in the user's bot list. If the user asked to create a bot, call spawn_bot once and stop.${demo}`;
+  return `spawn_bot creates a lasting regular bot (own chat, computer, memory) that appears in the user's bot list. If the user asked to create a bot, call spawn_bot once and stop.${demo} When the user asks you to set up a team, give each area of the work its own bot with spawn_bot and put that area's jobs in its prompt, instead of scheduling them on yourself.`;
 }
 
 /** The fleet rules, naming only the tools the run was offered; none without a write tool. */
@@ -338,7 +345,7 @@ function toolUsageLine(parts: {
     webLookupClause(disabled),
     ...secretGuidance(disabled),
     builtinOffered(disabled, "ask_user")
-      ? "Make a reasonable attempt before asking, stating any assumption or leaving placeholders. When you would end your reply asking the user to choose, call ask_user with the two to four best options instead of listing them in text; never use it for an optional offer to do more."
+      ? "Make a reasonable attempt before asking, even when details only the user knows are missing: give a first version with your assumptions stated or placeholders for those details, then ask for them. When you would end your reply asking the user to choose, call ask_user with the two to four best options instead of listing them in text; never use it for an optional offer to do more."
       : undefined,
     builtinOffered(disabled, "connect_app")
       ? "Use connect_app when an app needs connecting or the user asks to connect one, then wait for them."
@@ -350,7 +357,7 @@ function toolUsageLine(parts: {
       : undefined,
     "Use destination_write only for connected destination records.",
   ].filter((clause): clause is string => Boolean(clause));
-  return `${parts.computerInstruction} ${clauses.join(" ")}`;
+  return [parts.computerInstruction, ...clauses].filter(Boolean).join(" ");
 }
 
 /** Names connected plugins and points the run at each plugin's own tools, rather than a connector catalog or the browser. */
@@ -446,7 +453,7 @@ export function userTurnInstructions(parts: {
     parts.historyRetrievalEnabled &&
     builtinOffered(parts.disabledBuiltinTools, "search_history") &&
     builtinOffered(parts.disabledBuiltinTools, "read_history")
-      ? `For questions about an earlier discussion, first check the visible conversation. Older messages, including what you did with tools, may be outside it, so search before saying something did not happen. Answer follow-ups from facts already present in original messages or prior source-verified replies when no later visible correction changes them; do not repeat retrieval solely because the user asks again. Use search_history when necessary evidence is missing or uncertain.${parts.historyMyChats ? " To find earlier conversations, fan out 2–4 keyword variants (names, project words, synonyms) via queries with scope my_chats; narrow by date or botId when hinted, then read_history around the best hits with their threadId." : ""} Start with the project name alone, or one distinctive topic word if no project is named, then use read_history to check surrounding messages, outcomes, and later corrections before claiming exact recall. Verify that matches contain source statements answering the question. If matches lack the requested fact and nextSearch is present, call search_history with those arguments. Coverage applies only to the requested query and range. Empty narrower queries do not exhaust the broader topic query’s matches. Do not claim evidence is unavailable while that broader search still has an unexplored cursor. If a search is empty, try the single project or topic word before concluding the evidence is missing. If the requested fact remains absent, say so briefly without volunteering adjacent facts. If multiple projects match and none is selected, ask which project before giving candidate facts. Historical snapshots are navigation aids, not authoritative facts or approvals.`
+      ? `For questions about an earlier discussion, first check the visible conversation. Older messages, including what you did with tools, may be outside it, so search before saying something did not happen. Answer follow-ups from facts already present in original messages or prior source-verified replies when no later visible correction changes them; do not repeat retrieval solely because the user asks again. Use search_history when necessary evidence is missing or uncertain. If saved notes conflict on a fact you need, search the original conversation for the disputed values and use the latest applicable decision before acting or asking.${parts.historyMyChats ? " To find earlier conversations, fan out 2–4 keyword variants (names, project words, synonyms) via queries with scope my_chats; narrow by date or botId when hinted, then read_history around the best hits with their threadId." : ""} For topic searches, start with the project name alone or one distinctive word, then use read_history to check surrounding messages, outcomes, and later corrections before claiming exact recall. Verify that matches contain source statements answering the question. If matches lack the requested fact and nextSearch is present, call search_history with those arguments. Coverage applies only to the requested query and range. Empty narrower queries do not exhaust the broader topic query’s matches. Do not claim evidence is unavailable while that broader search still has an unexplored cursor. If a search is empty, try the single project or topic word before concluding the evidence is missing. If the requested fact remains absent, say so briefly without volunteering adjacent facts. If multiple projects match and none is selected, ask which project before giving candidate facts. Historical snapshots are navigation aids, not authoritative facts or approvals.`
       : undefined,
     toolUsageLine(parts),
     builtinOffered(parts.disabledBuiltinTools, "remember")

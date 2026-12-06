@@ -129,7 +129,20 @@ vi.mock("react-native-reanimated", async () => {
 vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../lib/notifications/live-notifications", () => ({ resumeLiveNotifications: vi.fn() }));
 vi.mock("../../lib/api/network-cache", () => ({ clearNetworkCache: vi.fn() }));
-vi.mock("../../lib/artifacts/artifact-open", () => ({ openMobileArtifact: vi.fn() }));
+vi.mock("../../lib/artifacts/artifact-open", () => ({
+  openMobileArtifact: vi.fn(),
+  textMobileArtifact: async () => "<p>Example app</p>",
+}));
+
+const appWebView = vi.hoisted(() =>
+  vi.fn(
+    (_props: {
+      onMessage: (event: { nativeEvent: { data: string } }) => void;
+      onRenderProcessGone?: () => void;
+    }) => null,
+  ),
+);
+vi.mock("react-native-webview", () => ({ WebView: appWebView }));
 
 vi.mock("../../lib/native/native", () => ({
   native: { fill: "fill", fillPressed: "fill-pressed" },
@@ -184,13 +197,13 @@ vi.mock("../native/native-action-button", () => ({
 // Cards this file doesn't exercise; each has its own tests.
 vi.mock("./ask-block", () => ({ AskBlock: () => null }));
 vi.mock("../cards/AppConnectCard", () => ({ AppConnectCard: () => null }));
+vi.mock("../cards/PhoneCallCard", () => ({ PhoneCallCard: () => null }));
 vi.mock("./routine-event-row", () => ({ RoutineEventRows: () => null }));
 vi.mock("../media/audio-attachment", () => ({ AudioAttachment: () => null }));
 vi.mock("../cards/ChoiceCard", () => ({ ChoiceCard: () => null }));
 vi.mock("../cards/ImportSetupCard", () => ({ ImportSetupCard: () => null }));
 vi.mock("../cards/ComputerCard", () => ({ ComputerCard: () => null }));
 vi.mock("../../lib/pages/page-card", () => ({ PageCard: () => null }));
-vi.mock("./mcp-app-card", () => ({ McpAppCard: () => null }));
 vi.mock("../media/inline-image-attachment", () => ({
   InlineImageAttachment: ({ name, onOpen }: { name: string; onOpen: () => void }) => (
     <button type="button" aria-label={name} onClick={onOpen} />
@@ -388,6 +401,50 @@ describe("thread cards", () => {
       expected,
     );
     expect(styleOf(container.firstElementChild)).toMatchObject({ gap: 8, width: "100%" });
+  });
+
+  it("keeps text around an MCP app card when its Android renderer exits", async () => {
+    await act(async () => {
+      root.render(
+        <Bubble
+          message={{
+            id: "message-1",
+            role: "bot",
+            blocks: [
+              text("Before the app"),
+              {
+                kind: "app",
+                artifactId: "app-1",
+                server: "Example app",
+                tool: "search",
+                toolArguments: {},
+                toolResult: {},
+              },
+              text("After the app"),
+            ],
+          }}
+        />,
+      );
+    });
+
+    const renderer = appWebView.mock.lastCall?.[0];
+    expect(renderer).toBeDefined();
+    act(() =>
+      renderer?.onMessage({
+        nativeEvent: {
+          data: JSON.stringify({
+            type: "rakazo-app:view",
+            message: { jsonrpc: "2.0", id: 1, method: "ui/initialize" },
+          }),
+        },
+      }),
+    );
+    act(() => renderer?.onRenderProcessGone?.());
+
+    expect([...container.firstElementChild!.children].map((piece) => piece.textContent)).toEqual([
+      "Before the app",
+      "After the app",
+    ]);
   });
 
   it.each([helper(), cloud])("preserves a lone $kind card's width and padding", (block) => {
@@ -799,8 +856,8 @@ describe("thread cards", () => {
     expect(card?.textContent).toContain("Yes");
     expect(card?.textContent).not.toContain("Answered:");
     const buttons = [...container.querySelectorAll("button")];
-    expect(buttons).toHaveLength(2);
-    expect(buttons.every((button) => button.disabled)).toBe(true);
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]?.disabled).toBe(true);
     expect(buttons[0]?.getAttribute("aria-pressed")).toBe("true");
   });
 

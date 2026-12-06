@@ -90,6 +90,10 @@ export const threadsRpc = {
         }),
       )
       .output(ThreadMessagePageSchema),
+    /** The whole chat as a Markdown file, for anyone who can read it. */
+    exportMarkdown: oc
+      .input(threadTarget)
+      .output(z.object({ fileName: z.string(), markdown: z.string() })),
     subscribe: oc
       .input(threadTarget.safeExtend({ cursor: z.number().int().min(-1) }))
       .output(eventIterator(ProductEventSchema)),
@@ -133,6 +137,9 @@ export const threadsRpc = {
         }),
       )
       .output(z.object({ ok: z.literal(true), runIds: z.array(Id).optional() })),
+    skipImage: oc
+      .input(threadTarget.safeExtend({ messageId: Id, artifactId: Id }))
+      .output(z.object({ ok: z.literal(true) })),
     stop: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
     /** Runs a failed reply again from the message that started it. */
     retry: oc.input(threadTarget.safeExtend({ runId: Id })).output(z.object({ runId: Id })),
@@ -178,9 +185,20 @@ export const threadsRpc = {
             .min(1)
             .max(200)
             .regex(/^[^:]+$/),
+          answerKey: z.uuid().optional(),
         }),
       )
-      .output(z.object({ opening: z.string(), reason: z.string() })),
+      .output(
+        z.object({ opening: z.string(), reason: z.string(), answerKey: z.uuid().optional() }),
+      ),
+    /** Acknowledge that the answering client received and saved its pickup. */
+    confirmCallAnswer: oc
+      .input(botId.safeExtend({ callId: z.uuid(), answerKey: z.uuid() }))
+      .output(z.object({ ok: z.literal(true) })),
+    /** Release an unanswered pickup whose response could not reach its client. */
+    releaseCallAnswer: oc
+      .input(botId.safeExtend({ callId: z.uuid(), answerKey: z.uuid() }))
+      .output(z.object({ ok: z.literal(true) })),
     /** The user turned the bot's call down, asked for it later, or it rang out. */
     declineCall: oc
       .input(
@@ -331,6 +349,10 @@ export const threadsRpc = {
     updatePolicy: oc
       .input(UpdateExternalConversationPolicyInput)
       .output(ExternalConversationPolicySchema),
+    /** The bots this conversation can answer as; empty when it cannot change bot. */
+    botChoices: oc
+      .input(externalConversationTarget)
+      .output(z.array(z.object({ id: Id, name: z.string() }))),
     /** What the conversation's runs wait on its linking member for; only that member may read it. */
     asks: oc.input(externalConversationTarget).output(ExternalConversationAsksSchema),
     answer: oc

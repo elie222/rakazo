@@ -14,6 +14,7 @@ import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-d
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import { selectMemoryTools } from "../../memory/memory-tools.js";
 import { filterImageReturningComputerTools } from "../../models/model-vision.js";
+import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { agentConnectionTools, builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import {
   attachFileWithScreenshot,
@@ -30,6 +31,7 @@ import {
 import { SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
 import {
   backgroundRunToolUnavailableReason,
+  computerUnavailableToolReason,
   createdRunToolUnavailableReason,
   disabledBuiltinToolUnavailableReason,
   groupMessageBotUnavailableReason,
@@ -44,6 +46,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "read_file",
   "read_history",
   READ_MEETING_TRANSCRIPT,
+  ROUTINE_ITEMS_TOOL,
   "read_email",
   "list_calendars",
   "list_calendar_events",
@@ -55,6 +58,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "recall_memory",
   "reflect_memory",
   "schedule_list",
+  "schedule_events",
   "scratchpad_list",
   "board_tickets",
   "ticket_get",
@@ -146,12 +150,19 @@ export function offersAgentConnectionTools(options: {
 export function selectBuiltinToolsForRun(options: {
   ticketBoardEnabled?: boolean;
   phoneCallsEnabled?: boolean;
+  /** place_call: the owner's own chat, with telephony and a realtime voice connection. */
+  placeCallsEnabled?: boolean;
+  /** read_phone_call: the owner's own chat, including the wake after a call ends. */
+  readPhoneCallsEnabled?: boolean;
   historyRetrievalEnabled?: boolean;
   /** See historyMyChatsAllowed; otherwise search_history offers only this chat. */
   historyMyChats?: boolean;
   /** A routine with its owner's computer: only OWN_PROMPT_ONLY_TOOLS. */
   ownPromptOnly?: boolean;
   meetingTranscriptsAvailable?: boolean;
+  routineItemsEnabled?: boolean;
+  /** False when the bot's computer provider is unavailable (e.g. SANDBOX_PROVIDER=none). */
+  computerAvailable?: boolean;
   graphicalToolsAllowed: boolean;
   computerScreenshotAllowed?: boolean;
   /** Page browser tools need a graphical computer (Chrome), not model vision. */
@@ -241,6 +252,7 @@ export function selectBuiltinToolsForRun(options: {
   ).filter(
     (tool) =>
       !disabled.has(tool.name) &&
+      (options.computerAvailable !== false || !COMPUTER_TOOL_NAMES.has(tool.name)) &&
       (options.trigger !== "created" || CREATED_RUN_TOOL_NAMES.has(tool.name)) &&
       (options.trigger !== BACKGROUND_HELPER_TRIGGER || !SUBAGENT_HIDDEN_TOOLS.has(tool.name)) &&
       // A run nobody is watching is offered them too; its writes wait for the owner's approval.
@@ -267,6 +279,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.userComputer || options.userComputerScreen || tool.name !== "user_computer_list") &&
       (options.userComputerScreen || !USER_COMPUTER_SCREEN_TOOLS.has(tool.name)) &&
       (options.phoneAppUsage || tool.name !== PHONE_APP_USAGE_TOOL) &&
+      (options.routineItemsEnabled || tool.name !== ROUTINE_ITEMS_TOOL) &&
       // Already on a call, or reached through a messaging channel that cannot ring.
       ((options.phoneCallsEnabled &&
         !options.groupId &&
@@ -274,6 +287,8 @@ export function selectBuiltinToolsForRun(options: {
         !options.messagingChannelRun &&
         !isBackgroundRunTrigger(options.trigger)) ||
         tool.name !== "call_user") &&
+      (options.placeCallsEnabled || tool.name !== "place_call") &&
+      (options.readPhoneCallsEnabled || tool.name !== "read_phone_call") &&
       (options.historyRetrievalEnabled ||
         !["search_history", "read_history"].includes(tool.name)) &&
       (!options.ownPromptOnly || OWN_PROMPT_ONLY_TOOLS.has(tool.name)) &&
@@ -331,6 +346,7 @@ export function unavailableBuiltinToolReasons(
     groupId: string | null;
     trigger: string;
     disabledBuiltinTools?: readonly string[];
+    computerAvailable?: boolean;
   },
   offered: readonly { name: string }[],
 ): Record<string, string> {
@@ -343,6 +359,8 @@ export function unavailableBuiltinToolReasons(
       reasons[name] = createdRunToolUnavailableReason(name);
     } else if (disabled.has(name)) {
       reasons[name] = disabledBuiltinToolUnavailableReason(name);
+    } else if (options.computerAvailable === false && COMPUTER_TOOL_NAMES.has(name)) {
+      reasons[name] = computerUnavailableToolReason(name);
     } else if (options.groupId && name === "message_bot") {
       reasons[name] = groupMessageBotUnavailableReason(offeredNames.has("handoff_to_bot"));
     } else if (isBackgroundRunTrigger(options.trigger) && BACKGROUND_DROPPED_TOOL_NAMES.has(name)) {
@@ -358,6 +376,22 @@ export const PAGE_BROWSER_TOOL_NAMES = new Set([
   "browser_navigate",
   "browser_snapshot",
   "browser_act",
+]);
+
+/** Built-in tools that run on, read from, or write to the bot's own computer. */
+export const COMPUTER_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "computer_observe",
+  "computer_act",
+  ...PAGE_BROWSER_TOOL_NAMES,
+  "open_path",
+  "launch_app",
+  "list_files",
+  "read_file",
+  "write_file",
+  "shell",
+  "attach_file",
+  "render_plot",
+  "request_takeover",
 ]);
 
 export function filterPageBrowserTools<T extends { name: string }>(

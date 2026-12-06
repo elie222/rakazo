@@ -1,5 +1,5 @@
 // What the settings sections read.
-use LabeledChoice from "../shapes.contract"
+use LabeledChoice, Choice from "../shapes.contract"
 
 shape Account
   name: string
@@ -67,12 +67,20 @@ shape Spending
   period: string
   payments: Payment[]
 
+shape AccountDataPage
+  url: string
+  error: string
+
 // How the account signs in and can be deleted. `deleteWith` is "password", "code" (emailed),
 // "fresh" (a recent single sign-on needs no proof) or "" when only another client can confirm it.
 shape Security
   loaded: bool
   password: bool
   deleteWith: string
+  deleteSignIn: bool
+  ssoLinkName: string
+  providerLinksAvailable: bool
+  excludedLinkProviders: string[]
 
 shape Passkey
   id: string
@@ -84,6 +92,41 @@ shape Passkeys
 
 shape TrustedSites
   sites: string[]
+
+shape AccountKey
+  id: string
+  name: string
+  prefix: string
+  usage: string
+
+shape AccountKeys
+  sessionRevision: number
+  available: bool
+  nameLimit: number
+  items: AccountKey[]
+
+shape AccountConfirmation
+  accountId: string
+  password: bool
+  emailCode: bool
+  browser: bool
+
+shape KeyCreation
+  key: string
+  confirm: AccountConfirmation
+  error: string
+
+shape AccountExport
+  url: string
+  confirm: AccountConfirmation
+  error: string
+
+shape ApiKeysPage
+  url: string
+  error: string
+
+shape McpClients
+  items: Choice[]
 
 shape Lab
   key: string

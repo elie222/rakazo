@@ -68,7 +68,8 @@ describe("built-in tool bridge", () => {
     // search_history lists earlier tool work by kind without a keyword; message_bot is the
     // most used deferred tool, and a lookup before each message cost a step; schedule_create says
     // whether a routine runs in its chat, and takes the events (webhook, Git, chat, email) a
-    // routine can start on, saying a Git event needs no connected app; schedule_list reaches a
+    // routine can start on, saying a Git event needs no connected app, and the words that limit
+    // those events; schedule_list reaches a
     // managed bot's routines; update_bot carries the settings its owner can change and says
     // another bot's are read with list_fleet;
     // update_preferences includes the chat model picker and reply streaming; remember takes a
@@ -81,7 +82,7 @@ describe("built-in tool bridge", () => {
     // read a file the bot did not make before sending it; with create_child_routine offered,
     // schedule_create says a job in a teammate's area goes on that teammate; find_tool's name
     // index lists show_products.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(39_200);
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(39_400);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "render_plot",

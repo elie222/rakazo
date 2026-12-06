@@ -53,6 +53,11 @@ export function pageWebAppUrl(pageId: string, spaceId: string | null): string {
   return inSpace(pageWebAppPath(pageId), spaceId);
 }
 
+/** The private, authenticated print view of a page in its own Space. */
+export function pagePrintUrl(pageId: string, spaceId: string | null): string {
+  return inSpace(`${pageWebAppPath(pageId)}/print`, spaceId);
+}
+
 export function pageWebAppManifestUrl(pageId: string, spaceId: string | null): string {
   return inSpace(`/api/v1/pages/${encodeURIComponent(pageId)}/app.webmanifest`, spaceId);
 }

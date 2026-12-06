@@ -311,32 +311,23 @@ export class PiOAuthLogins<T = unknown> {
             }
             if (prompt.type === "manual_code") {
               return new Promise<string>((resolve, reject) => {
-                const signals = [abort.signal, prompt.signal].filter(
-                  (signal): signal is AbortSignal => signal !== undefined,
-                );
-                const removeAbortListeners = () => {
-                  for (const signal of signals) signal.removeEventListener("abort", onAbort);
-                };
-                const onAbort = (event: Event) => {
-                  removeAbortListeners();
+                const signal = prompt.signal
+                  ? AbortSignal.any([abort.signal, prompt.signal])
+                  : abort.signal;
+                const onAbort = () => {
                   session.submitCode = undefined;
-                  const signal = event.currentTarget as AbortSignal;
                   reject(signal.reason ?? new Error("Sign-in cancelled."));
                 };
+                if (signal.aborted) {
+                  onAbort();
+                  return;
+                }
                 session.submitCode = (code) => {
-                  removeAbortListeners();
+                  signal.removeEventListener("abort", onAbort);
                   session.submitCode = undefined;
                   resolve(code);
                 };
-                const aborted = signals.find((signal) => signal.aborted);
-                if (aborted) {
-                  removeAbortListeners();
-                  session.submitCode = undefined;
-                  reject(aborted.reason ?? new Error("Sign-in cancelled."));
-                } else {
-                  for (const signal of signals)
-                    signal.addEventListener("abort", onAbort, { once: true });
-                }
+                signal.addEventListener("abort", onAbort, { once: true });
               });
             }
             // Copilot asks for a GitHub Enterprise host first. Blank is github.com.

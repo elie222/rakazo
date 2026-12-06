@@ -10,6 +10,7 @@ answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token": "fi
 answer fetch "https://rakazo.test/api/auth/sign-out" with 200 {}
 answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1"}}
 answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}, {"id": "s2", "name": "Work", "groups": [], "bots": []}]}}
+answer fetch "https://rakazo.test/rpc/models/organizationConnections/available" with 200 {"json":{"connections":[],"selectedId":null,"canManage":false}}
 answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The report is ready."}]}]}}
 answer fetch "https://rakazo.test/rpc/threads/markRead" with 200 {"json": {"ok": true, "unreadAfterSeq": null}}
 answer fetch "https://rakazo.test/rpc/connections/catalog" with 200 {"json": [{"connectorId": "c1", "slug": "notes", "name": "Notes", "logo": null, "connected": false, "noAuth": false}, {"connectorId": "c1", "slug": "calendar", "name": "Calendar", "logo": null, "connected": false, "noAuth": false}, {"connectorId": "c1", "slug": "mail", "name": "Mail", "logo": null, "connected": true, "noAuth": false}]}
@@ -72,6 +73,35 @@ test "fallbacks with no first model chosen stay below the model that runs instea
   expect tree has "role-main-empty"
   expect text "role-main-0-title" == "Deep"
   expect tree missing "role-main-pick"
+
+test "choosing a replacement keeps the fallback in the same position"
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"acme","providerName":"Acme","id":"acme-swift","label":"Swift"},{"provider":"acme","providerName":"Acme","id":"acme-deep","label":"Deep"},{"provider":"acme","providerName":"Acme","id":"acme-focus","label":"Focus"},{"provider":"acme","providerName":"Acme","id":"acme-long","label":"Long"}]}
+  answer fetch "https://rakazo.test/rpc/models/forRole" with 200 {"json":[{"provider":"acme","providerName":"Acme","id":"acme-swift","label":"Swift"},{"provider":"acme","providerName":"Acme","id":"acme-deep","label":"Deep"},{"provider":"acme","providerName":"Acme","id":"acme-focus","label":"Focus"},{"provider":"acme","providerName":"Acme","id":"acme-long","label":"Long"}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[{"id":"k1","provider":"acme","label":"Acme","modelId":null,"hasKey":true}]}
+  answer fetch "https://rakazo.test/rpc/models/role" with 200 {"json":{"primary":{"provider":"acme","modelId":"acme-swift","credentialId":"k1"},"backups":[{"provider":"acme","modelId":"acme-deep"},{"provider":"acme","modelId":"acme-focus","credentialId":"k1"}]}}
+  answer fetch "https://rakazo.test/rpc/models/media" with 200 {"json":{"image":{"options":[],"selected":null},"video":{"options":[],"selected":null}}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models"
+  clock data
+  clock settle
+  expect text "role-main-1-title" == "Deep"
+  tap "role-main-replace-1"
+  expect text "replace-main-1-0" == "Deep (Acme)"
+  expect text "replace-main-1-1" == "Long (Acme)"
+  answer fetch "https://rakazo.test/rpc/models/replaceFallback" with 200 {"json":{"ok":true}} after 2000
+  tap "replace-main-1-1"
+  clock data
+  expect disabled "role-main-replace-1"
+  answer fetch "https://rakazo.test/rpc/models/role" with 200 {"json":{"primary":{"provider":"acme","modelId":"acme-swift","credentialId":"k1"},"backups":[{"provider":"acme","modelId":"acme-long","credentialId":"k1"},{"provider":"acme","modelId":"acme-focus","credentialId":"k1"}]}}
+  clock +2000
+  clock data
+  expect text "role-main-0-title" == "Swift"
+  expect text "role-main-1-title" == "Long"
+  expect text "role-main-2-title" == "Focus"
 
 test "an account with no model is offered the providers, and an API key connects one" on web, macos
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "needsModel": true}}
@@ -283,7 +313,7 @@ test "with no model connected, the chat's model picker offers to connect one"
   tap "chat-b1"
   clock data
   tap "composer-model"
-  tap "composer-model-menu-connect"
+  tap "composer-model-b1-connect"
   clock data
   clock settle
   expect tree has "models-pane"
@@ -314,6 +344,33 @@ test "the model picker in chat shows the bot's model and saves a pick from its m
   tap "thinking-high"
   clock data
   expect text "composer-thinking" == "High"
+
+test "composer model and thinking shortcuts work while typing"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","defaultProvider":"acme","defaultModel":"acme-deep","chatPreferences":{"composerModelPicker":true,"streamReplies":null}}}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"acme","id":"acme-deep","label":"Acme: Deep","thinkingLevels":["low","medium","high"]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[{"id":"k1","provider":"acme","label":"Acme","modelId":null}]}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","modelProvider":"acme","modelId":"acme-deep","thinkingLevel":"high"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "composer-thinking" == "High"
+  type "composer" "Keep this draft"
+  type "composer" key "Meta+Shift+M"
+  expect tree has "thinking-high"
+  type "thinking-high" key "Meta+Shift+M"
+  type "composer-model" key "Meta+Shift+M"
+  tap "thinking-high"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources."}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","modelProvider":"acme","modelId":"acme-deep","thinkingLevel":"low"}}
+  type "composer" key "Meta+Shift+E"
+  clock data
+  expect text "composer-thinking" == "Low"
+  expect text "composer" == "Keep this draft"
 
 test "the model picker stays out of the composer unless it is turned on"
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": "acme", "defaultModel": "acme-swift", "chatPreferences": {"composerModelPicker": false, "streamReplies": null}}}
@@ -440,3 +497,151 @@ test "a saved thinking level the model does not offer shows the model's default"
   tap "chat-b1"
   clock data
   expect text "composer-thinking" == "Medium"
+
+test "A customized Space shows its own model defaults"
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": ["models"]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "provider": "acme", "label": "Acme", "modelId": "acme-swift", "hasKey": true}]}
+  answer fetch "https://rakazo.test/rpc/models/forRole" with 200 {"json": [{"provider": "acme", "providerName": "Acme", "id": "acme-swift", "label": "Swift"}, {"provider": "acme", "providerName": "Acme", "id": "acme-deep", "label": "Deep"}]}
+  answer fetch "https://rakazo.test/rpc/models/role" with 200 {"json": {"primary": {"provider": "acme", "modelId": "acme-swift", "credentialId": "k1"}, "backups": []}}
+  answer fetch "https://rakazo.test/rpc/models/media" with 200 {"json": {"image": {"options": [{"credentialId": "k1", "modelId": "acme-paint", "label": "Paint", "provider": "acme", "connectionLabel": "Acme"}], "selected": {"credentialId": "k1", "modelId": "acme-paint"}}, "video": {"options": [], "selected": null}}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2/models"
+  clock data
+  clock settle
+  expect text "settings-title" == "Work models"
+  expect text "role-main-0-title" == "Swift"
+  expect text "media-image-title" == "Paint (Acme)"
+  expect tree missing "add-provider"
+
+test "An inherited Space Models link still explains which settings apply"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2/models"
+  clock data
+  clock settle
+  expect text "space-models-inherited" == "Uses account model settings."
+  expect tree missing "role-main-empty"
+
+test "Changing the compatible protocol refreshes model discovery"
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["first-model"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/add/openai-compatible"
+  clock data
+  clock settle
+  type "connection-url" "https://models.example.test/v1"
+  clock +500
+  clock data
+  expect text "connection-model" == "first-model"
+  tap "connection-advanced"
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["another-model"]}}
+  tap "connection-protocol"
+  tap "connection-protocol-option-2"
+  clock +500
+  clock data
+  expect text "connection-protocol" == "Responses"
+  expect text "connection-model" == "another-model"
+
+test "A custom address entered from a preset offers protocol selection"
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true,"endpointPresets":[{"name":"Hosted preset","baseUrl":"https://preset.example.test/v1","apiProtocol":"chat-completions"}]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["example-model"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/add/openai-compatible.0"
+  clock data
+  clock settle
+  expect tree missing "connection-advanced"
+  type "connection-url" "https://custom.example.test/v1"
+  clock +500
+  clock data
+  tap "connection-advanced"
+  tap "connection-protocol"
+  tap "connection-protocol-option-3"
+  clock +500
+  clock data
+  expect text "connection-protocol" == "Anthropic Messages"
+  expect enabled "connection-save"
+
+test "A hosted address pasted into a custom connection still requires a key"
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true,"endpointPresets":[{"name":"Hosted preset","baseUrl":"https://preset.example.test/v1","apiProtocol":"chat-completions","publicModels":true}]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["example-model"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/add/openai-compatible"
+  clock data
+  clock settle
+  type "connection-url" "https://preset.example.test"
+  clock +500
+  clock data
+  expect text "connection-model" == "example-model"
+  expect disabled "connection-save"
+  type "connection-key" "fixture-model-key"
+  clock +500
+  clock data
+  expect enabled "connection-save"
+
+test "Correcting an address preserves the protocol chosen for the connection"
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["example-model"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/add/openai-compatible"
+  clock data
+  clock settle
+  type "connection-url" "https://models.example.test"
+  clock data
+  tap "connection-advanced"
+  tap "connection-protocol"
+  tap "connection-protocol-option-2"
+  type "connection-url" "https://models.example.test/v1"
+  clock +500
+  clock data
+  expect text "connection-protocol" == "Responses"
+
+test "Refreshing discovery with a replacement key keeps the suggested model after a refusal"
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["example-model"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/add/openai-compatible"
+  clock data
+  clock settle
+  type "connection-url" "https://models.example.test"
+  clock +500
+  clock data
+  expect text "connection-model" == "example-model"
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 400 {"json":{"message":"Could not list models."}}
+  type "connection-key" "fixture-model-key"
+  expect enabled "connection-save"
+  clock +500
+  clock data
+  expect tree has "connection-probe-error"
+  expect enabled "connection-save"

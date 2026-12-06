@@ -5,11 +5,13 @@ use Preferences, AiSharing, AiRecipient from "./shapes.contract"
 use LabeledChoice from "../shapes.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsError, SwitchRow, ActionRow from "../ui/settings.contract"
 use Switch from "../ui/switch.contract"
-use Segments from "./approvals.contract"
+use Segments from "../ui/segments.contract"
+use avatarStyles from "../ui/avatar.contract"
+use AppIconLink from "./app-icon.contract"
 
 fn schemes(): LabeledChoice[] = [LabeledChoice(key="system", label="System"), LabeledChoice(key="light", label="Light"), LabeledChoice(key="dark", label="Dark")]
 
-fn botStyles(): LabeledChoice[] = [LabeledChoice(key="organic", label="Original"), LabeledChoice(key="rakazo", label="Rakazo")]
+fn sidebarDensities(): LabeledChoice[] = [LabeledChoice(key="comfortable", label="Comfortable"), LabeledChoice(key="compact", label="Compact")]
 
 fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
 
@@ -20,12 +22,30 @@ component GeneralPane
     chooseScheme: action
     // The account's model picker or alert sounds changed, which the session holds.
     profileChanged: action
+    go: action
+  inject
+    hapticsEnabled: bool
+    setHapticsEnabled: action
+    sendWithEnter: bool
+    setSendWithEnter: action
+    showToolActivity: bool
+    setShowToolActivity: action
+    sidebarDensity: string
+    setSidebarDensity: action
+    showSidebarDensity: bool
+    accountSessionRevision: number
+    avatarDesignerSpace: string
+    avatarDesignerBusy: bool
+    avatarDesignerError: string
+    avatarDesignerLink: string
+    createAvatarSet: action
   // The switch being saved and where to, shown until the account answers.
   state switching = ""
   state switchingTo = false
   resource page = exactPage() as shape Page
   resource time = exactTime() as shape Time
   resource prefs = preferences(time.timeZone) as shape Preferences else empty()
+  resource avatarGeneration = botAvatarRequest(avatarDesignerSpace) with accountSessionRevision as shape string else empty()
   mutation saved as shape Reply refreshes prefs then afterSave
   derive busy = pending(saved)
   derive problem = busy ? "" : replyError(saved)
@@ -56,10 +76,29 @@ component GeneralPane
         ChoiceRow(label="Appearance", first=true)
           Segments(choices=schemes(), value=scheme, label="Appearance", enabled=true, off=[], pick=chooseScheme,
             testId="scheme")
+        if page.platform == "ios"
+          AppIconLink(go=go)
         if prefs.botStyle != ""
           ChoiceRow(label="Bot style", first=false)
-            Segments(choices=botStyles(), value=prefs.botStyle, label="Bot style", enabled=(not busy), off=[],
+            Segments(choices=avatarStyles(), value=prefs.botStyle, label="Bot style", enabled=(not busy), off=[],
               pick=pickStyle, testId="bot-style")
+          if avatarDesignerLink != ""
+            box height=1 background-color="border"
+            link href=avatarDesignerLink target="main" display="flex" align-items="center" gap=12 min-height="row.default"
+              padding="8px 16px" color="foreground" text-decoration="none" testId="open-avatar-designer"
+              :hover
+                background-color = "accent"
+              text "Open designer chat" flex=1
+              image "symbol:forward-chevron" color="faint-foreground" font="-exact-footnote" aria-hidden="true"
+          else if avatarDesignerSpace != "" and current(avatarGeneration) and avatarGeneration != ""
+            ActionRow(label="Generate matching bot photos", destructive=false, busy=avatarDesignerBusy,
+              first=false, press=createAvatarSet, testId="generate-matching-bot-photos")
+          if avatarDesignerError != ""
+            text avatarDesignerError role="alert" color="destructive" font="-exact-footnote" margin="0 16px 8px" testId="avatar-designer-error"
+        if showSidebarDensity
+          ChoiceRow(label="Sidebar density", first=false)
+            Segments(choices=sidebarDensities(), value=sidebarDensity, label="Sidebar density", enabled=true, off=[],
+              pick=setSidebarDensity, testId="sidebar-density")
         if prefs.loaded
           SettingsRow(label="Language", first=false)
             select value=prefs.locale change=pickLocale disabled=busy aria-label="Language" min-width=0
@@ -75,14 +114,22 @@ component GeneralPane
               button press=useDeviceZone disabled=busy appearance="none" padding="0" background-color="transparent"
                 color="foreground" testId="timezone-use-device"
                 text `Use ${time.timeZone.replaceAll("_", " ")}` font="-exact-footnote" font-weight=500
-      if prefs.chatSaved
-        SettingsSection(title="Chat")
-          SwitchRow(label="Model picker in chat", first=true,
+      if page.platform == "ios"
+        SettingsSection(title="")
+          SwitchRow(label="Haptics", first=true, checked=hapticsEnabled, enabled=true, native=true,
+            toggle=setHapticsEnabled, testId="device-haptics")
+      SettingsSection(title="Chat")
+        SwitchRow(label="Send with Enter", first=true, checked=sendWithEnter, enabled=true,
+          native=(page.platform == "ios"), toggle=setSendWithEnter, testId="send-with-enter")
+        if prefs.chatSaved
+          SwitchRow(label="Model picker in chat", first=false,
             checked=(switching == "composerModelPicker" ? switchingTo : prefs.modelPicker), enabled=(not busy),
             native=(page.platform == "ios"), toggle=flip("composerModelPicker"), testId="chat-model-picker")
           SwitchRow(label="Stream replies", first=false,
             checked=(switching == "streamReplies" ? switchingTo : prefs.streamReplies), enabled=(not busy),
             native=(page.platform == "ios"), toggle=flip("streamReplies"), testId="chat-stream-replies")
+        SwitchRow(label="Show tool activity", first=false, checked=showToolActivity, enabled=true,
+          native=(page.platform == "ios"), toggle=setShowToolActivity, testId="show-tool-activity")
       if prefs.soundsOffered
         SettingsSection(title="Notifications")
           SwitchRow(label="Sound for alerts that need attention", first=true,

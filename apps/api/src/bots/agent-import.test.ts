@@ -11,8 +11,8 @@ import {
   createImportedBot,
   createImportedBots,
   previewAgentImport,
-  requestDigest,
 } from "./agent-import.js";
+import { requestDigest } from "./agent-import-digest.js";
 
 const actor: Actor = {
   userId: "user-1",
@@ -390,6 +390,21 @@ describe("the request digest", () => {
     expect(requestDigest({ ...input, selection: { ...input.selection, routines: [] } })).not.toBe(
       requestDigest(input),
     );
+  });
+
+  it("returns the existing bot’s ID when a recorded import is retried with different choices", async () => {
+    const importKey = "retry-import-1";
+    const findFirst = vi.fn(async () => ({ botId: bot.id, requestDigest: requestDigest(input) }));
+    const createBot = vi.fn(async () => bot);
+    const prisma = { agentImport: { findFirst } } as never;
+    await expect(
+      createImportedBot(services({ prisma, createBot }), actor, {
+        ...input,
+        importKey,
+        name: "A different name",
+      }),
+    ).rejects.toMatchObject({ data: { reason: "import_reused", botId: bot.id } });
+    expect(createBot).not.toHaveBeenCalled();
   });
 });
 

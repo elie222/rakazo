@@ -3,12 +3,25 @@ import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import {
   appConnectedInput,
   appConnectRequest,
+  isPendingTakeoverComputer,
   OutgoingDraftValues,
   outgoingDraftAnswer,
+  takeoverComputerSettledState,
 } from "@rakazo/core/thread-cards";
 import type { Store } from "../../app.contract.d.ts";
-import { ApiError, Refusal, rethrowBake, rpc } from "../api/client.ts";
-import { APPROVE, CLOSE_CHOICE, CONNECT, DISCARD, NOT_NOW, SEND, STOP, UNDO } from "./card-rows.ts";
+import { ApiError, KEPT, Refusal, rethrowBake, rpc } from "../api/client.ts";
+import { mcpSignInRequest, mcpSignInUrl } from "../apps/mcp-sign-in.ts";
+import {
+  APPROVE,
+  CLOSE_CHOICE,
+  CONNECT,
+  computerCardBot,
+  DISCARD,
+  NOT_NOW,
+  SEND,
+  STOP,
+  UNDO,
+} from "./card-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
 import { threadTarget } from "./thread-store.ts";
 
@@ -41,6 +54,15 @@ function editedDraft(block: Extract<MessageBlock, { kind: "ask" }>, values: read
   return parsed.data;
 }
 
+/** Both conversation types submit the same edited draft to the server. */
+export function draftAnswer(
+  block: Extract<MessageBlock, { kind: "ask" }>,
+  optionId: string,
+  values: readonly string[],
+): string {
+  return optionId === DISCARD ? DISCARD : outgoingDraftAnswer(editedDraft(block, values));
+}
+
 /**
  * A press on one of the richer cards: a draft sent or discarded, a helper stopped, a change undone,
  * a server approved or put off, an onboarding question closed. False when the block is not one.
@@ -48,12 +70,25 @@ function editedDraft(block: Extract<MessageBlock, { kind: "ask" }>, values: read
 export async function answerCard(card: Card, optionId: string, values: readonly string[]) {
   const { store, kind, id, thread, message, block, rowId } = card;
   const target = threadTarget(kind, id);
+  if (block.kind === "computer" && (optionId === "done" || optionId === "skipped")) {
+    const botId = computerCardBot(message, kind, id);
+    if (!botId || !message.runId || !isPendingTakeoverComputer(block) || thread.settled.has(rowId))
+      throw new Refusal("The bot is no longer waiting.");
+    await rpc(
+      store,
+      "computer/release",
+      { botId, runId: message.runId, reason: optionId },
+      { space: thread.snapshot?.spaceId },
+    );
+    thread.settled.set(rowId, takeoverComputerSettledState(optionId));
+    return true;
+  }
   if (block.kind === "ask" && block.outgoingDraft && (optionId === SEND || optionId === DISCARD)) {
     await rpc(store, "threads/answer", {
       ...target,
       runId: message.runId ?? "",
       messageId: message.id,
-      answer: optionId === DISCARD ? DISCARD : outgoingDraftAnswer(editedDraft(block, values)),
+      answer: draftAnswer(block, optionId, values),
     });
     return true;
   }
@@ -89,8 +124,9 @@ export async function answerCard(card: Card, optionId: string, values: readonly 
       threadId: card.threadId,
       messageId: message.id,
     };
-    if (optionId === APPROVE) await rpc(store, "mcp/assignments/approve", decision);
-    else await rpc(store, "mcp/assignments/dismiss", decision);
+    const options = { space: thread.snapshot?.spaceId };
+    if (optionId === APPROVE) await rpc(store, "mcp/assignments/approve", decision, options);
+    else await rpc(store, "mcp/assignments/dismiss", decision, options);
     thread.settled.set(rowId, optionId === APPROVE ? "connected" : "dismissed");
     return true;
   }
@@ -106,7 +142,10 @@ export async function answerCard(card: Card, optionId: string, values: readonly 
  * Starts the sign-in an app or server card asks for. "" for `url` when none is needed: an app
  * connected at once, or a server approved.
  */
-export async function beginCardSignIn(card: Card): Promise<{ url: string; connectionId: string }> {
+export async function beginCardSignIn(
+  card: Card,
+  native: boolean,
+): Promise<{ url: string; connectionId: string }> {
   const { store, message, block } = card;
   if (block.kind === "app_connect") {
     const request = appConnectRequest(block);
@@ -120,12 +159,27 @@ export async function beginCardSignIn(card: Card): Promise<{ url: string; connec
   }
   if (block.kind === "mcp_approval") {
     const botId = message.botId ?? (card.kind === "bot" ? card.id : "");
-    const begun = await rpc(store, "mcp/oauth/begin", {
-      serverId: block.serverId,
-      ...(botId ? { card: { botId, threadId: card.threadId, messageId: message.id } } : {}),
-    });
-    if (begun.status === "authorization_required")
-      return { url: begun.authorizationUrl, connectionId: block.serverId };
+    if (!botId) throw new Refusal("This server cannot be assigned without a bot.");
+    const approval = { botId, threadId: card.threadId, messageId: message.id };
+    const space = card.thread.snapshot?.spaceId ?? store.get(KEPT.space) ?? "";
+    const request = mcpSignInRequest(store, space);
+    const begun = await rpc(
+      store,
+      "mcp/oauth/begin",
+      {
+        serverId: block.serverId,
+        card: approval,
+        ...(native ? { client: "exact" } : {}),
+      },
+      request,
+    );
+    if (begun.status === "authorization_required") {
+      const url = await mcpSignInUrl(store, request, block.serverId, begun, native, {
+        kind: card.kind,
+        id: card.id,
+      });
+      return { url, connectionId: native ? "" : block.serverId };
+    }
     await answerCard(card, APPROVE, []);
     return { url: "", connectionId: block.serverId };
   }
