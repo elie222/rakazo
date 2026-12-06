@@ -2,6 +2,7 @@ import type {
   McpOAuthClientCreateInput,
   McpOAuthClientUpdateInput,
   McpServer,
+  McpServerAccountInput,
   McpServerConfigInput,
 } from "@rakazo/contracts";
 
@@ -106,6 +107,36 @@ export function mcpOAuthClientInput(
       authorizationServer === (input.stored?.oauthAuthorizationServer ?? ""));
   if (unchanged) return undefined;
   return authorizationServer === undefined ? client : { ...client, authorizationServer };
+}
+
+/** Adds another account to `serverId` with the saved client chosen, or the one typed in. */
+export function mcpServerAccountInput(
+  serverId: string,
+  draft: {
+    name: string;
+    oauthClientRefId: string | null;
+    oauthClientId: string;
+    oauthClientSecret: string;
+    oauthScope: string;
+    oauthParams: string;
+  },
+  createdClientRefId?: string,
+): McpServerAccountInput {
+  const oauthClientRefId = createdClientRefId ?? draft.oauthClientRefId;
+  return {
+    id: serverId,
+    name: draft.name.trim(),
+    ...(oauthClientRefId
+      ? { oauthClientRefId }
+      : {
+          oauthClient: mcpOAuthClientInput({
+            clientId: draft.oauthClientId,
+            clientSecret: draft.oauthClientSecret,
+            scope: draft.oauthScope,
+            params: draft.oauthParams,
+          }),
+        }),
+  };
 }
 
 /** What the edit screen can change on a remote server; secrets start blank and blank keeps them. */

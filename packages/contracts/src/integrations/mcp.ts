@@ -350,6 +350,22 @@ export const McpServerConfigInput = z
   );
 export type McpServerConfigInput = z.infer<typeof McpServerConfigInput>;
 
+/** Another account at a remote server's address, signed in with its own OAuth client. */
+export const McpServerAccountInput = z
+  .object({
+    /** The server to add an account to. */
+    id: Id,
+    /** What tells this account apart, e.g. "Work". */
+    name: z.string().trim().min(1).max(60),
+    oauthClient: McpOAuthClientInput,
+    oauthClientRefId: Id.nullable().optional(),
+  })
+  .refine(
+    (value) => !(value.oauthClient && value.oauthClientRefId),
+    "Cannot specify both an inline OAuth client and a saved OAuth client",
+  );
+export type McpServerAccountInput = z.infer<typeof McpServerAccountInput>;
+
 /**
  * Last observed launch/discovery outcome of an MCP server. `installing` covers a stdio
  * package being prepared; `unknown` means nothing has tried to reach the server yet.
@@ -392,6 +408,8 @@ export const McpServerSchema = z.object({
   oauthClientRefId: Id.nullable().optional(),
   /** Friendly name of the linked saved OAuth client, if any. */
   oauthClientName: z.string().nullable().optional(),
+  /** The server this one is another account of: same address, its own sign-in. */
+  accountOfId: Id.nullable().optional(),
   health: McpServerHealthSchema,
   enabled: z.boolean(),
   /** Keep this server's tool results whole instead of cutting them to fit context. */

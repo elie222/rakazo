@@ -6,6 +6,7 @@ import {
   connectionSharingOrganization,
   isRetryableError,
   mcpSavedOAuthClientValid,
+  mcpServerAccountInput,
   organizationOfSpace,
   sameMcpServerAccess,
 } from "@rakazo/core";
@@ -51,6 +52,7 @@ import { errorCode, errorDetails, errorText } from "../../lib/query/user-error";
 import { useOrganizations } from "../../lib/spaces/organizations";
 import { ToolPermissions } from "../plugins/tool-permissions";
 import { McpSavedOAuthClients } from "./McpSavedOAuthClients";
+import { McpServerAccountForm } from "./McpServerAccountForm";
 import {
   duplicateEnvNames,
   emptyMcpServerDraft,
@@ -94,6 +96,8 @@ export function McpServersOverlay({
   const [clientsOpen, setClientsOpen] = useState(false);
   const toolViewFocus = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
+  /** The server another account is being added to. */
+  const [accountOf, setAccountOf] = useState<McpServer | null>(null);
   const [deleting, setDeleting] = useState<McpServer | null>(null);
   const [draft, setDraft] = useState(() => emptyMcpServerDraft("streamable_http"));
   const [focusOAuthClient, setFocusOAuthClient] = useState(false);
@@ -218,6 +222,7 @@ export function McpServersOverlay({
   function resetForm() {
     setEditing(null);
     setAdding(false);
+    setAccountOf(null);
     setDraft((current) =>
       emptyMcpServerDraft(stdioEnabled ? current.transport : "streamable_http"),
     );
@@ -303,6 +308,59 @@ export function McpServersOverlay({
         void testServer(created, false);
     } catch (err) {
       setError(errorDetails(err, editing ? t`Could not save` : t`Could not add MCP server`));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** Saves the client typed into the draft for other servers, returning its ID. */
+  async function saveOAuthClient() {
+    const savedClient = await rpc.mcp.oauthClients.create({
+      name: draft.oauthClientName.trim(),
+      clientId: draft.oauthClientId.trim(),
+      ...(draft.oauthClientSecret ? { clientSecret: draft.oauthClientSecret } : {}),
+      ...(draft.oauthScope.trim() ? { scope: draft.oauthScope.trim() } : {}),
+      ...(draft.oauthParams.trim() ? { authorizationParams: draft.oauthParams.trim() } : {}),
+      ...(draft.transport === "stdio" && draft.oauthAuthorizationServer.trim()
+        ? { authorizationServer: draft.oauthAuthorizationServer.trim() }
+        : {}),
+    });
+    // A retry after a refused save reuses this client instead of saving another.
+    setDraft((current) => ({
+      ...current,
+      oauthClientRefId: savedClient.id,
+      saveOAuthClient: false,
+      oauthClientName: "",
+    }));
+    return savedClient.id;
+  }
+
+  function startAddingAccount(server: McpServer) {
+    resetForm();
+    clearError();
+    setAccountOf(server);
+  }
+
+  async function saveAccount(server: McpServer) {
+    clearError();
+    const creatingSavedClient = Boolean(
+      !draft.oauthClientRefId && draft.saveOAuthClient && draft.oauthClientId.trim(),
+    );
+    if (creatingSavedClient && !draft.oauthClientName.trim()) {
+      setError(errorDetails(t`Add a name for this OAuth client.`));
+      return;
+    }
+    setSaving(true);
+    let createdClientRefId: string | undefined;
+    try {
+      if (creatingSavedClient) createdClientRefId = await saveOAuthClient();
+      await rpc.mcp.servers.addAccount(mcpServerAccountInput(server.id, draft, createdClientRefId));
+      await refresh();
+      resetForm();
+    } catch (err) {
+      if (createdClientRefId)
+        void queryClient.invalidateQueries({ queryKey: oauthClientsOptions.queryKey });
+      setError(errorDetails(err, t`Could not add account`));
     } finally {
       setSaving(false);
     }
@@ -412,19 +470,33 @@ export function McpServersOverlay({
 
   // A save refreshes the list before it resets the form, so the form waits for the reset.
   const formOpen =
-    saving ||
+    (saving && !accountOf) ||
     adding ||
     editing !== null ||
     (!clientsOpen && serversQuery.isSuccess && servers.length === 0);
   const toolsServer =
-    !formOpen && !clientsOpen && toolView?.open
+    !formOpen && !accountOf && !clientsOpen && toolView?.open
       ? servers.find((server) => server.id === toolView.serverId && manageable(server))
       : undefined;
   useEffect(() => {
     if (toolView) toolViewFocus.current?.focus();
   }, [toolView]);
 
-  function renderServer(server: McpServer) {
+  const serverIds = new Set(servers.map((server) => server.id));
+  /** A server's accounts sit under it; one whose server is gone stands on its own. */
+  const accountsOf = (server: McpServer) =>
+    servers.filter((account) => account.accountOfId === server.id);
+  const topLevel = servers.filter(
+    (server) => !server.accountOfId || !serverIds.has(server.accountOfId),
+  );
+  // Another account needs an address to sign in at and a client of the member's own.
+  const takesAccounts = (server: McpServer) =>
+    manageable(server) &&
+    !server.organization &&
+    !server.accountOfId &&
+    server.transport !== "stdio";
+
+  function renderServer(server: McpServer, account = false) {
     const oauth =
       (server.transport !== "stdio" || server.oauthClientId) && !needsOAuthClient(server);
     // A working server does not need signing in up front, so the action waits in its menu.
@@ -443,7 +515,7 @@ export function McpServersOverlay({
       <li
         key={server.id}
         data-testid="mcp-server"
-        className="flex items-start justify-between gap-3 py-3"
+        className={`flex items-start justify-between gap-3 py-3${account ? " ps-6" : ""}`}
       >
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex items-baseline gap-2">
@@ -459,9 +531,11 @@ export function McpServersOverlay({
               </span>
             ) : null}
           </div>
-          <p className="truncate text-label text-muted-foreground">
-            {server.endpoint ?? server.command ?? server.slug}
-          </p>
+          {account ? null : (
+            <p className="truncate text-label text-muted-foreground">
+              {server.endpoint ?? server.command ?? server.slug}
+            </p>
+          )}
           <McpServerHealthLine health={server.health} checking={testing} />
           {listsTools ? (
             <Button
@@ -520,6 +594,11 @@ export function McpServersOverlay({
                 <DropdownMenuItem onClick={() => startEditing(server)}>
                   <Trans>Edit</Trans>
                 </DropdownMenuItem>
+                {takesAccounts(server) ? (
+                  <DropdownMenuItem onClick={() => startAddingAccount(server)}>
+                    <Trans>Add account</Trans>
+                  </DropdownMenuItem>
+                ) : null}
                 <DropdownMenuItem
                   disabled={testing || server.health.status === "installing"}
                   onClick={() => void testServer(server)}
@@ -601,6 +680,7 @@ export function McpServersOverlay({
             {savedClients.length > 0 &&
             !toolsServer &&
             !clientsOpen &&
+            !accountOf &&
             !saving &&
             !adding &&
             editing === null ? (
@@ -613,7 +693,7 @@ export function McpServersOverlay({
                 <Trans>Saved OAuth clients</Trans>
               </Button>
             ) : null}
-            {formOpen || toolsServer || clientsOpen ? null : (
+            {formOpen || accountOf || toolsServer || clientsOpen ? null : (
               <Button type="button" size="sm" onClick={() => setAdding(true)}>
                 <Plus />
                 <Trans>Add server</Trans>
@@ -634,6 +714,16 @@ export function McpServersOverlay({
         <div className="rk-scroll min-h-0 overflow-y-auto px-6 py-5">
           {toolsServer ? (
             <McpServerTools key={toolsServer.id} server={toolsServer} />
+          ) : accountOf ? (
+            <McpServerAccountForm
+              server={accountOf}
+              draft={draft}
+              setDraft={setDraft}
+              saving={saving}
+              savedClients={savedClients}
+              onBack={resetForm}
+              onSave={() => void saveAccount(accountOf)}
+            />
           ) : clientsOpen ? (
             <McpSavedOAuthClients clients={savedClients} onChanged={refresh} />
           ) : formOpen ? (
@@ -653,7 +743,12 @@ export function McpServersOverlay({
               onSave={() => void saveServer()}
             />
           ) : (
-            <ul className="-my-3 divide-y divide-border">{servers.map(renderServer)}</ul>
+            <ul className="-my-3 divide-y divide-border">
+              {topLevel.flatMap((server) => [
+                renderServer(server),
+                ...accountsOf(server).map((account) => renderServer(account, true)),
+              ])}
+            </ul>
           )}
         </div>
         {deleting ? (

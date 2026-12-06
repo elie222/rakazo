@@ -68,6 +68,7 @@ export function mcpServerDto(
     headers: unknown;
     secretId: string | null;
     installId?: string | null;
+    accountOfId?: string | null;
     allSpaces?: boolean;
     availableIn?: Array<{ spaceId: string }>;
     allBots?: boolean;
@@ -121,6 +122,7 @@ export function mcpServerDto(
     oauthAuthorizationServer: manageable ? oauth.authorizationServer : null,
     oauthClientRefId: manageable ? (oauth.oauthClientRefId ?? null) : null,
     oauthClientName: manageable ? (oauth.oauthClientName ?? null) : null,
+    accountOfId: row.accountOfId ?? null,
     enabled: row.enabled,
     verbatimResults: row.verbatimResults ?? false,
     revision: row.revision,
@@ -372,7 +374,12 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     stored: Awaited<ReturnType<typeof prepareMcpServer>>,
     // What the user adds reaches all their spaces and agents; an import stays with its agent.
     // An organization's server reaches every member's agents in each of its Spaces.
-    options: { everywhere?: boolean; allBots?: boolean; organizationId?: string } = {},
+    options: {
+      everywhere?: boolean;
+      allBots?: boolean;
+      organizationId?: string;
+      accountOfId?: string;
+    } = {},
   ) => {
     const { organizationId } = options;
     // Only a settings save creates the client, then passes its id here.
@@ -441,6 +448,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
           : {}) as Prisma.InputJsonValue,
         secretId: stored?.id,
         oauthClientRefId: input.oauthClientRefId ?? null,
+        accountOfId: options.accountOfId ?? null,
         enabled: input.enabled,
         verbatimResults: input.verbatimResults,
       },

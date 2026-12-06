@@ -770,6 +770,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["mcp/servers/createForBots"],
       ["mcp/servers/createForOrganization"],
       ["mcp/servers/connect"],
+      ["mcp/servers/addAccount"],
       ["mcp/servers/update"],
       ["mcp/servers/save"],
       ["mcp/servers/remove"],

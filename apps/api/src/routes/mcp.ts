@@ -66,6 +66,7 @@ import {
 } from "../integrations/mcp-servers.js";
 import { serverAvailability } from "../spaces/name-claims.js";
 import type { RouterContext } from "./context.js";
+import { mcpServerAccountRoutes } from "./mcp-server-accounts.js";
 import { computerContext } from "./shared.js";
 
 export function mcpRoutes(ctx: RouterContext) {
@@ -561,6 +562,7 @@ export function mcpRoutes(ctx: RouterContext) {
   return {
     mcp: {
       servers: {
+        ...mcpServerAccountRoutes(ctx),
         list: authed.mcp.servers.list.handler(({ context }) => listMcpServers(context.actor)),
         create: authed.mcp.servers.create.handler(({ context, input }) =>
           createMcpServer(context.actor, input),

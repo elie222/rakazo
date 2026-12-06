@@ -1,0 +1,125 @@
+import { randomUUID } from "node:crypto";
+import { createRouterClient } from "@orpc/server";
+import { EncryptedSecretStore, McpOAuthBroker, withSecretPersistence } from "@rakazo/adapters";
+import type { Actor } from "@rakazo/contracts";
+import type { PrismaClient } from "@rakazo/db";
+import { createDb, runAsSystem, runAsTenant } from "@rakazo/db";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { RouterDeps } from "../router.js";
+import { createRouter } from "../router.js";
+
+const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
+
+describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
+  let db: ReturnType<typeof createDb>;
+  let prisma: PrismaClient;
+  let actor: Actor;
+  let botIds: string[];
+  const suffix = randomUUID();
+  const organizationId = `mcp-accounts-org-${suffix}`;
+  const secrets = new EncryptedSecretStore("fake-mcp-accounts-test-encryption-key");
+  const client = () =>
+    createRouterClient(
+      createRouter({
+        prisma,
+        secrets,
+        mcpOAuth: new McpOAuthBroker(prisma, secrets),
+        remoteConnectors: {
+          resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
+        },
+        events: { notify: vi.fn() },
+        jobs: { enqueue: vi.fn(async () => undefined) },
+        env: { webOrigin: "http://localhost:5173", defaultProvider: "fake", defaultModel: "fake" },
+        dataDir: "/tmp/mcp-accounts-db-test",
+      } as unknown as RouterDeps),
+      { context: { actor } },
+    );
+
+  beforeAll(() =>
+    runAsSystem("mcp accounts fixture", async () => {
+      db = createDb(process.env.DATABASE_URL!);
+      prisma = withSecretPersistence(db.prisma, secrets);
+      const userId = `mcp-accounts-user-${suffix}`;
+      const spaceId = `mcp-accounts-space-${suffix}`;
+      await prisma.user.create({
+        data: {
+          id: userId,
+          name: "Accounts",
+          email: `${userId}@example.test`,
+          emailVerified: false,
+        },
+      });
+      await prisma.organization.create({
+        data: { id: organizationId, name: "Accounts", slug: organizationId, createdAt: new Date() },
+      });
+      await prisma.space.create({
+        data: {
+          id: spaceId,
+          organizationId,
+          name: "General",
+          isDefault: true,
+          createdByUserId: userId,
+        },
+      });
+      botIds = await Promise.all(
+        ["Mail", "Research"].map(
+          async (name) =>
+            (await prisma.bot.create({ data: { spaceId, userId, name, color: "blue" } })).id,
+        ),
+      );
+      actor = { spaceId, userId, email: `${userId}@example.test`, isDeploymentOwner: false };
+    }),
+  );
+  afterAll(() =>
+    runAsSystem("mcp accounts fixture", async () => {
+      if (prisma) {
+        await prisma.organization.deleteMany({ where: { id: organizationId } });
+        await prisma.user.deleteMany({ where: { id: actor?.userId } });
+        await prisma.$disconnect();
+        await db.pool.end();
+      }
+      await secrets.close();
+    }),
+  );
+
+  it("adds an account with the server's address and bots but its own client and tool names", () =>
+    runAsTenant(actor, async () => {
+      const rpc = client();
+      const gmail = await rpc.mcp.servers.createForBots({
+        config: {
+          slug: "gmail",
+          name: "Gmail",
+          transport: "streamable_http",
+          endpoint: "https://gmail.example.test/mcp",
+          headers: {},
+          oauthClient: { clientId: "personal-client" },
+        },
+        botIds: [botIds[0]!],
+      });
+
+      const work = await rpc.mcp.servers.addAccount({
+        id: gmail.id,
+        name: "Work",
+        oauthClient: { clientId: "work-client", clientSecret: "work-client-secret" },
+      });
+
+      expect(work).toMatchObject({
+        accountOfId: gmail.id,
+        name: "Gmail (Work)",
+        slug: "gmail-work",
+        endpoint: gmail.endpoint,
+        oauthClientId: "work-client",
+        allBots: false,
+      });
+      const assigned = await prisma.botMcpServer.findMany({ where: { serverId: work.id } });
+      expect(assigned.map((row) => row.botId)).toEqual([botIds[0]]);
+      // An account of an account would read as "Gmail (Work) (Home)"; it belongs to the server.
+      await expect(rpc.mcp.servers.addAccount({ id: work.id, name: "Home" })).rejects.toThrow(
+        "This MCP server cannot have other accounts.",
+      );
+      // Removing the server leaves its accounts as servers of their own.
+      await rpc.mcp.servers.remove({ id: gmail.id });
+      const [left] = await rpc.mcp.servers.list();
+      expect(left).toMatchObject({ id: work.id, accountOfId: null });
+    }));
+});

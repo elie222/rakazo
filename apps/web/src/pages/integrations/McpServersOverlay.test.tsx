@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   tools: vi.fn(),
   update: vi.fn(),
   agents: vi.fn(),
+  addAccount: vi.fn(),
 }));
 const oauthClientMocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -1324,6 +1325,60 @@ it("manages saved OAuth clients: rename and delete with linked server count conf
     await act(async () => confirmButtons.at(-1)?.click());
     await vi.waitFor(() =>
       expect(oauthClientMocks.remove).toHaveBeenCalledWith({ id: "client-1" }),
+    );
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("lists a server's accounts under it and adds one with a saved OAuth client", async () => {
+  oauthClientMocks.list.mockResolvedValue([
+    {
+      id: "client-work",
+      name: "Google (Work)",
+      clientId: "cid-work",
+      hasSecret: true,
+      authorizationServer: null,
+      serverCount: 0,
+      createdAt: "2026-11-01T00:00:00.000Z",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+    },
+  ]);
+  const personal = { ...oauthServer("gmail"), name: "Gmail" };
+  const home = { ...oauthServer("gmail-home"), name: "Gmail (Home)", accountOfId: "gmail" };
+  mocks.list
+    .mockReset()
+    .mockResolvedValue([home, personal, { ...oauthServer("docs"), name: "Docs" }]);
+  mocks.addAccount.mockReset().mockResolvedValue({ ...home, id: "gmail-work" });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const button = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === label);
+  try {
+    await act(async () => root.render(overlay()));
+    await vi.waitFor(() => expect(host.textContent).toContain("Gmail (Home)"));
+    const names = Array.from(host.querySelectorAll('[data-testid="mcp-server"]')).map(
+      (row) => row.querySelector("span")?.textContent,
+    );
+    expect(names).toEqual(["Gmail", "Gmail (Home)", "Docs"]);
+
+    await act(async () => button("Add account")?.click());
+    const input = host.querySelector<HTMLInputElement>("#mcp-account-name")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        "Work",
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Google (Work)")?.click());
+    await act(async () => button("Add account")?.click());
+    await vi.waitFor(() =>
+      expect(mocks.addAccount).toHaveBeenCalledWith({
+        id: "gmail",
+        name: "Work",
+        oauthClientRefId: "client-work",
+      }),
     );
   } finally {
     await act(async () => root.unmount());
