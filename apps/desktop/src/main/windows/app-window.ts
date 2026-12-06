@@ -28,6 +28,19 @@ import {
   currentAppIcon,
   loadAppIcon,
 } from "../system/app-icon.js";
+import type { DesktopThemeTarget } from "../system/appearance.js";
+import {
+  abandonPendingAppearance,
+  appWindowUsesDarkColors,
+  bindPendingAppearanceSender,
+  clearAppearanceForSender,
+  commitPendingAppearance,
+  isSetupAppearanceForced,
+  pendingAppearanceSave,
+  preparePendingAppearance,
+  registerDesktopAppearance,
+  systemUsesDarkColors,
+} from "../system/appearance.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import { LAUNCH_CHECK_DELAY_MS } from "../updates/auto-update.js";
 import type { AppDocumentState } from "./app-document-state.js";
@@ -56,6 +69,7 @@ import {
   parseSavedBackground,
   parseSavedWindowBounds,
   restorableWindowBounds,
+  serverSavedBackground,
   systemWindowBackground,
   warmWindowTtlMs,
 } from "./window-options.js";
@@ -99,6 +113,60 @@ export async function startAppIcon(userDataDir: string) {
       reportDesktopError(error, "desktop.ipc"),
     ),
   );
+}
+const windowThemeColors = new WeakMap<
+  Pick<BrowserWindow, "setBackgroundColor">,
+  { color: string; darkMode: boolean; forcedBySetup: boolean }
+>();
+
+/** Recompute the live window's background after setup releases forced dark chrome. */
+export function refreshAppWindowBackground(theme?: DesktopThemeTarget) {
+  const win = desktop.mainWindow;
+  const url = win ? appWindowTargets.get(win) : undefined;
+  if (
+    !win ||
+    win.isDestroyed() ||
+    url === undefined ||
+    typeof win.setBackgroundColor !== "function"
+  ) {
+    return;
+  }
+  const targetOrigin = safeOrigin(url);
+  const darkMode = appWindowUsesDarkColors(theme);
+  const live = windowThemeColors.get(win);
+  if (live && (!live.forcedBySetup || live.darkMode === darkMode)) {
+    win.setBackgroundColor(live.color);
+    if (!isSetupAppearanceForced() && desktop.replacedAppWindow === null) {
+      saveWindowBackground(live.color, targetOrigin, theme);
+    }
+    return;
+  }
+  windowThemeColors.delete(win);
+  win.setBackgroundColor(
+    appWindowBackground(serverSavedBackground(lastPaintedBackground(), targetOrigin), darkMode),
+  );
+}
+
+/** Before any window opens, sync native frame theme and listen for renderer updates. */
+export async function startAppAppearance(userDataDir: string) {
+  await registerDesktopAppearance(userDataDir, nativeTheme, (error) =>
+    reportDesktopError(error, "desktop.startup"),
+  );
+}
+
+/** Promote the active pending window's appearance once an open or server switch commits. */
+export function commitAppAppearance() {
+  return commitPendingAppearance(nativeTheme);
+}
+
+/** Restore appearance to the surviving window after an open or switch fails. */
+export function abandonAppAppearance(survivingSender: unknown | null) {
+  abandonPendingAppearance(survivingSender, nativeTheme);
+}
+
+/** In-flight appearance persistence promise to flush before quit, or null when idle. */
+export function pendingAppAppearanceSave() {
+  return pendingAppearanceSave();
 }
 /** The icon the person picked, else the development icon for unpackaged launches. */
 export function windowIcon() {
@@ -261,6 +329,39 @@ function saveBackground(saved: SavedBackground) {
     reportDesktopError(error, "desktop.startup");
   }
 }
+
+function saveWindowBackground(
+  color: string,
+  targetOrigin: string | null,
+  theme?: DesktopThemeTarget,
+) {
+  saveBackground({
+    color,
+    systemUsesDarkColors: systemUsesDarkColors(theme),
+    ...(targetOrigin === null ? {} : { origin: targetOrigin }),
+  });
+}
+
+/** Update live window background immediately, persisting only when setup is not forcing dark mode. */
+export function applyWindowThemeColor(
+  win: Pick<BrowserWindow, "setBackgroundColor">,
+  color: string | null | undefined,
+  persist: () => boolean,
+  targetOrigin: string | null,
+  theme: DesktopThemeTarget = nativeTheme,
+): void {
+  const background = paintedBackground(color);
+  if (background === null) return;
+  win.setBackgroundColor(background);
+  const forcedBySetup = isSetupAppearanceForced();
+  windowThemeColors.set(win, {
+    color: background,
+    darkMode: forcedBySetup || appWindowUsesDarkColors(theme),
+    forcedBySetup,
+  });
+  if (!persist() || forcedBySetup) return;
+  saveWindowBackground(background, targetOrigin, theme);
+}
 const SAVE_BOUNDS_DELAY_MS = 500;
 function windowBoundsFile() {
   return path.join(app.getPath("userData"), "window-bounds.json");
@@ -318,9 +419,14 @@ export function createWindow(url: string, partition: string | null) {
   // A window being replaced may have moved within the save delay; record it so this one opens there.
   if (desktop.mainWindow && !desktop.mainWindow.isDestroyed()) saveWindowBounds(desktop.mainWindow);
   const saved = savedWindowBounds();
+  const targetOrigin = safeOrigin(url);
+  preparePendingAppearance(url, nativeTheme);
   const win = new BrowserWindow({
     ...browserWindowOptions(process.platform, screen.getPrimaryDisplay().workAreaSize),
-    backgroundColor: appWindowBackground(lastPaintedBackground(), nativeTheme.shouldUseDarkColors),
+    backgroundColor: appWindowBackground(
+      serverSavedBackground(lastPaintedBackground(), targetOrigin),
+      appWindowUsesDarkColors(nativeTheme),
+    ),
     ...(saved === null
       ? {}
       : {
@@ -345,13 +451,17 @@ export function createWindow(url: string, partition: string | null) {
     },
   });
   if (saved?.maximized === true && !saved.fullScreen) win.maximize();
+  const contents = win.webContents;
+  bindPendingAppearanceSender(contents);
   // The page names its background in its theme-color meta tag, including an appearance picked
   // in settings; the window keeps it for resizes and opens in it next time.
-  win.webContents.on("did-change-theme-color", (_event, color) => {
-    const background = paintedBackground(color);
-    if (background === null) return;
-    win.setBackgroundColor(background);
-    saveBackground({ color: background, systemUsesDarkColors: nativeTheme.shouldUseDarkColors });
+  contents.on("did-change-theme-color", (_event, color) => {
+    applyWindowThemeColor(
+      win,
+      color,
+      () => desktop.mainWindow === win && desktop.replacedAppWindow === null,
+      targetOrigin,
+    );
   });
   win.on("unresponsive", () =>
     reportDesktopError(new Error("Renderer unresponsive"), "desktop.unresponsive"),
@@ -359,7 +469,6 @@ export function createWindow(url: string, partition: string | null) {
   desktop.mainWindow = win;
   appWindowTargets.set(win, url);
   rememberWindowBounds(win);
-  const targetOrigin = safeOrigin(url);
   // Intentional OAuth flows open the provider's authorize page via a named
   // window; give those and same-origin popups a normal frame. Everything else
   // opens in the system browser so a connected server cannot navigate us away.
@@ -475,7 +584,9 @@ export function createWindow(url: string, partition: string | null) {
   });
   win.once("closed", () => {
     clearTimeout(desktop.warmWindowTimer);
+    windowThemeColors.delete(win);
     if (desktop.mainWindow === win) desktop.mainWindow = null;
+    clearAppearanceForSender(contents, nativeTheme);
   });
   markOnce("rk:main:window-created");
   if (win.isVisible()) markOnce("rk:main:window-shown");
