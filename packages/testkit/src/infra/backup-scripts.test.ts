@@ -40,6 +40,7 @@ function fixture() {
   for (const script of [
     "scripts/backup.sh",
     "scripts/restore.sh",
+    "scripts/s3-objects.mjs",
     "infra/compose/backup-prod.sh",
     "infra/compose/backup-drill.sh",
   ]) {
