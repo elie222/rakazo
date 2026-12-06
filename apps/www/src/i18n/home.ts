@@ -1076,7 +1076,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           title: "Hasła pozostają ukryte",
-          body: "Zapisane hasła i karty są wpisywane tak, że AI nigdy ich nie widzi.",
+          body: "Zapisane hasła i numery kart są wpisywane bez pokazywania ich AI.",
         },
         {
           title: "Zatwierdzasz to, co ważne",
@@ -1277,7 +1277,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           title: "Passwords stay hidden",
-          body: "Saved passwords and cards are typed in without the AI ever seeing them.",
+          body: "Saved passwords and card numbers are typed in without being shown to the AI.",
         },
         {
           title: "You approve what matters",
@@ -1482,7 +1482,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           title: "Passwörter bleiben verborgen",
-          body: "Gespeicherte Passwörter und Karten werden eingetippt, ohne dass die KI sie je sieht.",
+          body: "Gespeicherte Passwörter und Kartennummern werden eingetippt, ohne sie der KI zu zeigen.",
         },
         {
           title: "Du gibst Wichtiges frei",
@@ -1679,7 +1679,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           title: "비밀번호는 숨겨져요",
-          body: "저장된 비밀번호와 카드는 AI가 보지 못한 채 입력돼요.",
+          body: "저장된 비밀번호와 카드 번호는 AI에게 보여 주지 않고 입력돼요.",
         },
         {
           title: "중요한 건 내가 승인",
@@ -1871,7 +1871,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
           title: "独立的浏览器",
           body: "每个机器人在自己的浏览器里工作，所用的电脑与你的电脑分开。",
         },
-        { title: "密码不会外露", body: "保存的密码和银行卡会自动填入，AI 始终看不到。" },
+        { title: "密码不会外露", body: "保存的密码和卡号会直接填入，不会展示给 AI。" },
         { title: "重要操作由你批准", body: "选择哪些操作需要等你同意，比如发送邮件或付款。" },
       ],
     },
@@ -2068,7 +2068,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           title: "パスワードは見せない",
-          body: "保存したパスワードやカードは、AI に見られることなく入力されます。",
+          body: "保存したパスワードやカード番号は、AI に見せずに入力されます。",
         },
         {
           title: "大事なことはあなたが承認",
@@ -2271,7 +2271,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           title: "Contraseñas ocultas",
-          body: "Las contraseñas y tarjetas guardadas se escriben sin que la IA las vea nunca.",
+          body: "Las contraseñas y números de tarjeta guardados se escriben sin mostrárselos a la IA.",
         },
         {
           title: "Tú apruebas lo importante",
@@ -2480,7 +2480,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           title: "Mots de passe cachés",
-          body: "Les mots de passe et cartes enregistrés sont saisis sans que l’IA ne les voie jamais.",
+          body: "Les mots de passe et numéros de carte enregistrés sont saisis sans être montrés à l’IA.",
         },
         {
           title: "Vous approuvez l’essentiel",
@@ -2686,7 +2686,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           title: "Senhas ficam ocultas",
-          body: "Senhas e cartões salvos são digitados sem que a IA os veja.",
+          body: "Senhas e números de cartão salvos são digitados sem serem mostrados à IA.",
         },
         {
           title: "Você aprova o que importa",
@@ -2892,7 +2892,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           title: "Wachtwoorden blijven verborgen",
-          body: "Opgeslagen wachtwoorden en kaarten worden ingevuld zonder dat de AI ze ooit ziet.",
+          body: "Opgeslagen wachtwoorden en kaartnummers worden ingevuld zonder ze aan de AI te tonen.",
         },
         {
           title: "Jij keurt goed wat telt",
@@ -3095,7 +3095,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           title: "Пароли скрыты",
-          body: "Сохранённые пароли и карты вводятся так, что ИИ их никогда не видит.",
+          body: "Сохранённые пароли и номера карт вводятся без показа ИИ.",
         },
         {
           title: "Важное одобряете вы",
@@ -3302,7 +3302,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           title: "Şifreler gizli kalır",
-          body: "Kayıtlı şifreler ve kartlar, yapay zekâ onları hiç görmeden girilir.",
+          body: "Kayıtlı şifreler ve kart numaraları yapay zekâya gösterilmeden girilir.",
         },
         {
           title: "Önemli olanı siz onaylarsınız",
@@ -3498,7 +3498,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         { title: "דפדפן משלו", body: "כל בוט עובד בדפדפן משלו, במחשב נפרד מהמחשב שלך." },
         {
           title: "הסיסמאות נשארות מוסתרות",
-          body: "סיסמאות וכרטיסים שמורים מוקלדים בלי שה-AI רואה אותם אף פעם.",
+          body: "סיסמאות ומספרי כרטיס שמורים מוקלדים בלי להציג אותם ל-AI.",
         },
         {
           title: "מה שחשוב מחכה לאישור שלך",
@@ -3695,7 +3695,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       heading: "कंट्रोल आपके हाथ में",
       items: [
         { title: "अपना ब्राउज़र", body: "हर बॉट अपने ब्राउज़र में, आपके कंप्यूटर से अलग कंप्यूटर पर काम करता है।" },
-        { title: "पासवर्ड छिपे रहते हैं", body: "सहेजे गए पासवर्ड और कार्ड AI को दिखाए बिना भरे जाते हैं।" },
+        { title: "पासवर्ड छिपे रहते हैं", body: "सहेजे गए पासवर्ड और कार्ड नंबर AI को दिखाए बिना भरे जाते हैं।" },
         {
           title: "ज़रूरी काम आप मंज़ूर करें",
           body: "चुनें कि कौन-से काम आपकी मंज़ूरी का इंतज़ार करें, जैसे ईमेल भेजना या भुगतान करना।",
@@ -3886,7 +3886,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
           title: "獨立的瀏覽器",
           body: "每個機器人在自己的瀏覽器中工作，使用的電腦與你的電腦分開。",
         },
-        { title: "密碼不會外露", body: "儲存的密碼和信用卡會自動填入，AI 始終看不到。" },
+        { title: "密碼不會外露", body: "儲存的密碼和卡號會直接填入，不會顯示給 AI。" },
         { title: "重要動作由你核准", body: "選擇哪些動作要等你同意，例如寄出郵件或付款。" },
       ],
     },
