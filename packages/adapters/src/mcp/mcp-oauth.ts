@@ -520,6 +520,8 @@ export class McpOAuthStoreError extends Error {
 }
 
 const SESSION_INVALID = "MCP OAuth session is invalid or expired";
+const SAVED_CLIENT_NOT_FOUND = "Saved OAuth client was not found";
+const SAVED_CLIENT_CHANGED = "Saved OAuth client changed; try again";
 const TOO_MANY_PENDING = "Too many pending MCP authorization attempts; wait and try again";
 
 export class McpReauthorizationRequiredError extends Error {
@@ -1511,16 +1513,14 @@ export class McpOAuthBroker {
     loaded?: { material: OAuthMaterial; secretId?: string },
     onPersisted?: ProviderOptions["onPersisted"],
   ): Promise<StoredMcpOAuthProvider | undefined> {
-    let resolved = loaded;
-    if (resolved) {
-      if (server.oauthClientRefId && !resolved.material.oauthClient) {
-        const saved = await this.resolveSavedClient(server.oauthClientRefId, context.userId);
-        if (saved) resolved.material.oauthClient = saved;
-      }
-    } else {
-      resolved = await this.loadMaterial(server, context);
-    }
+    const resolved = loaded ?? (await this.loadServerMaterial(server, context));
     if (!resolved.material.oauth) return undefined;
+    // A linked server signs in only as its saved client, never as a stored or default one.
+    if (server.oauthClientRefId) {
+      const saved = await this.resolveSavedClient(server.oauthClientRefId, context.userId);
+      if (!saved) throw new McpOAuthRefusedError(SAVED_CLIENT_NOT_FOUND);
+      resolved.material.oauthClient = saved;
+    }
     const defaultClients = await this.defaultClients.load();
     return this.createProvider(server, context, resolved, { onPersisted, defaultClients });
   }
@@ -1551,7 +1551,7 @@ export class McpOAuthBroker {
     const context = { spaceId: input.spaceId, userId: input.userId };
     const loaded = await this.loadMaterial(server, context);
     if (server.oauthClientRefId && !loaded.savedClient) {
-      throw new McpOAuthRefusedError("Saved OAuth client was not found");
+      throw new McpOAuthRefusedError(SAVED_CLIENT_NOT_FOUND);
     }
     // A stdio server has no MCP endpoint; OAuth runs against its authorization server.
     const target = server.endpoint ?? loaded.material.oauthClient?.authorization_server;
@@ -1987,6 +1987,8 @@ export class McpOAuthBroker {
           select: { id: true, ciphertext: true },
         })
       : null;
+    // A secret deleted or rotated since the row was read must not leave a public client.
+    if (row.secretId && !secret) throw new McpOAuthRefusedError(SAVED_CLIENT_CHANGED);
     const payload = secret
       ? await this.readClientSecretPayload(secret.ciphertext, secret.id, signal)
       : {};
@@ -2106,7 +2108,7 @@ export class McpOAuthBroker {
               const material = snapshot.secret
                 ? await this.read(snapshot.secret.ciphertext, snapshot.secret.id)
                 : {};
-              const savedClient = await this.resolveSnapshotSavedClient(snapshot.savedClient);
+              const savedClient = await this.resolveSnapshotSavedClient(snapshot);
               const effectiveMaterial: OAuthMaterial = savedClient
                 ? { ...material, oauthClient: savedClient }
                 : material;
@@ -2221,7 +2223,7 @@ export class McpOAuthBroker {
       const nextMaterial = snapshot.secret
         ? await this.read(snapshot.secret.ciphertext, snapshot.secret.id)
         : {};
-      const savedClient = await this.resolveSnapshotSavedClient(snapshot.savedClient ?? null);
+      const savedClient = await this.resolveSnapshotSavedClient(snapshot);
       const savedClientRefId = snapshot.server?.oauthClientRefId ?? null;
       const effectiveStoredClient = savedClientRefId ? savedClient : nextMaterial.oauthClient;
       const storedOAuth = nextMaterial.oauth;
@@ -2367,9 +2369,13 @@ export class McpOAuthBroker {
   }
 
   private async resolveSnapshotSavedClient(
-    savedClient: SavedClientSnapshot | null,
+    snapshot: MaterialSnapshot,
   ): Promise<PreRegisteredClient | undefined> {
-    if (!savedClient) return undefined;
+    if (!snapshot.server?.oauthClientRefId) return undefined;
+    const { savedClient } = snapshot;
+    // A client deleted or rotated meanwhile must not leave a public or default client.
+    if (!savedClient || (savedClient.secretId && !savedClient.secret))
+      throw new Error(SAVED_CLIENT_CHANGED);
     const payload = savedClient.secret
       ? await this.readClientSecretPayload(savedClient.secret.ciphertext, savedClient.secret.id)
       : {};

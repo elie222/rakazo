@@ -222,6 +222,34 @@ function createSavedClientHarness() {
   return { prisma, store, secrets, servers, savedClients, seedSavedClient, seedServer };
 }
 
+function seedExpiredGrant(h: ReturnType<typeof createSavedClientHarness>, serverId: string) {
+  h.secrets.set("srv-secret-initial", {
+    id: "srv-secret-initial",
+    ciphertext: "cipher-srv-secret-initial",
+    plaintext: JSON.stringify({
+      oauth: {
+        discoveryState: {
+          authorizationServerUrl: "https://accounts.google.example.test",
+          authorizationServerMetadata: {
+            issuer: "https://accounts.google.example.test",
+            authorization_endpoint: "https://accounts.google.example.test/authorize",
+            token_endpoint: "https://accounts.google.example.test/token",
+            response_types_supported: ["code"],
+          },
+        },
+        tokens: {
+          access_token: "expired-token",
+          refresh_token: "old-refresh-token",
+          token_type: "Bearer",
+          expires_in: 60,
+        },
+        obtainedAt: Date.now() - 120_000,
+      },
+    }),
+  });
+  h.servers.get(serverId)!.secretId = "srv-secret-initial";
+}
+
 function stubOAuthServers(
   endpoints: Record<string, { issuer: string; tokenResponse?: () => Response }>,
 ) {
@@ -637,31 +665,7 @@ describe("McpOAuthBroker with saved reusable OAuth clients", () => {
       endpoint: "https://gmail.example.test/mcp",
       oauthClientRefId: "saved-google",
     });
-    h.secrets.set("srv-secret-initial", {
-      id: "srv-secret-initial",
-      ciphertext: "cipher-srv-secret-initial",
-      plaintext: JSON.stringify({
-        oauth: {
-          discoveryState: {
-            authorizationServerUrl: "https://accounts.google.example.test",
-            authorizationServerMetadata: {
-              issuer: "https://accounts.google.example.test",
-              authorization_endpoint: "https://accounts.google.example.test/authorize",
-              token_endpoint: "https://accounts.google.example.test/token",
-              response_types_supported: ["code"],
-            },
-          },
-          tokens: {
-            access_token: "expired-token",
-            refresh_token: "old-refresh-token",
-            token_type: "Bearer",
-            expires_in: 60,
-          },
-          obtainedAt: Date.now() - 120_000,
-        },
-      }),
-    });
-    h.servers.get("srv-gmail")!.secretId = "srv-secret-initial";
+    seedExpiredGrant(h, "srv-gmail");
 
     const { tokenRequests } = stubOAuthServers({
       "https://gmail.example.test/mcp": {
@@ -687,5 +691,65 @@ describe("McpOAuthBroker with saved reusable OAuth clients", () => {
     const persisted = h.secrets.get(h.servers.get("srv-gmail")!.secretId!)!;
     expect(persisted.plaintext).not.toContain("google-refresh-secret-value");
     expect(JSON.parse(persisted.plaintext).oauthClient).toBeUndefined();
+  });
+
+  it("refuses a sign-in or refresh whose saved client or its secret is gone, never falling back to a public or default client", async () => {
+    const h = createSavedClientHarness();
+    h.seedSavedClient({
+      id: "saved-google",
+      name: "Google",
+      clientId: "google-cid",
+      clientSecret: "google-secret-value",
+      authorizationServer: "https://accounts.google.example.test/",
+    });
+    h.seedServer({
+      id: "srv-gmail",
+      endpoint: "https://gmail.example.test/mcp",
+      oauthClientRefId: "saved-google",
+    });
+    seedExpiredGrant(h, "srv-gmail");
+    const { tokenRequests } = stubOAuthServers({
+      "https://gmail.example.test/mcp": { issuer: "https://accounts.google.example.test" },
+    });
+    const defaults = fixedMcpOAuthDefaultClients({
+      "https://accounts.google.example.test/": {
+        client_id: "deployment-default-cid",
+        client_secret: "deployment-default-secret",
+        servers: ["https://gmail.example.test"],
+      },
+    });
+    const broker = new McpOAuthBroker(
+      h.prisma as never,
+      h.store as never,
+      TEST_NETWORK,
+      false,
+      undefined,
+      defaults,
+    );
+    const server = h.servers.get("srv-gmail")!;
+    const context = { spaceId: "space-1", userId: "user-1" };
+
+    // Rotated or deleted after the provider was built: the locked refresh re-reads it.
+    const provider = await broker.providerFor(server, context);
+    h.secrets.delete("client-secret-saved-google");
+    await expect(provider!.tokens({ allowStale: false })).rejects.toThrow(
+      "Saved OAuth client changed; try again",
+    );
+    // Gone before the provider or sign-in reads it.
+    await expect(broker.providerFor(server, context)).rejects.toThrow(
+      "Saved OAuth client changed; try again",
+    );
+    await expect(
+      broker.begin({
+        ...context,
+        serverId: "srv-gmail",
+        redirectUri: "https://app.example.test/cb",
+      }),
+    ).rejects.toThrow("Saved OAuth client changed; try again");
+    h.savedClients.delete("saved-google");
+    await expect(broker.providerFor(server, context)).rejects.toThrow(
+      "Saved OAuth client was not found",
+    );
+    expect(tokenRequests).toHaveLength(0);
   });
 });
