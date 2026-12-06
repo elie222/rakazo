@@ -24,6 +24,7 @@ import {
   isSecretAskBlock,
   messageReaction,
   resolveAskChoice,
+  resolveChatAppAskChoice,
   SITE_SENDING_TOOLS,
   toolAllowsStandingApproval,
 } from "@rakazo/core";
@@ -868,6 +869,46 @@ export async function answerWaitingRunWithTextInTransaction(
   return messageId
     ? commitAnswerRunInput(tx, { ...input, messageId, answer: input.answer.trim() })
     : null;
+}
+
+/**
+ * A 1:1 chat-app text that picks an option of the question its sender's own waiting run asks
+ * answers it, as the composer would: same eligibility and commit. Returns the resumed run, or null
+ * when the text is not such a choice and stays a message of its own.
+ */
+export async function answerChatAppChoiceInTransaction(
+  tx: Prisma.TransactionClient,
+  input: { spaceId: string; threadId: string; botId: string; userId: string; text: string },
+  message: { id: string; seq: number },
+): Promise<string | null> {
+  const waiting = await tx.run.findMany({
+    where: {
+      threadId: input.threadId,
+      botId: input.botId,
+      userId: input.userId,
+      status: "waiting_input",
+    },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, status: true },
+  });
+  for (const run of waiting.filter((row) => row.status === "waiting_input")) {
+    const found = await findTextAnswerableAsk(tx, { threadId: input.threadId, runId: run.id });
+    const choice = found && resolveChatAppAskChoice(input.text, found.pendingAsk.actions);
+    if (!choice) continue;
+    const answered = await answerWaitingRunWithTextInTransaction(tx, {
+      spaceId: input.spaceId,
+      threadId: input.threadId,
+      runId: run.id,
+      answeredByUserId: input.userId,
+      answer: choice.id,
+      beforeMessageSeq: message.seq,
+      answerMessageId: message.id,
+    });
+    if (!answered) continue;
+    await tx.message.update({ where: { id: message.id }, data: { runId: run.id } });
+    return run.id;
+  }
+  return null;
 }
 
 export async function pauseRunForInput(
