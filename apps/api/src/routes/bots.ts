@@ -59,6 +59,7 @@ import {
   commitBotUpdate,
   IsolationError,
   isRecordNotFound,
+  readSpacePolicy,
   recordSecurityEvent,
   restoreBotUnderComputerQuota,
   runAsSystem,
@@ -461,13 +462,15 @@ export function botsRoutes(ctx: RouterContext) {
           { ...existing, modelCredentialId: existing.modelCredentialId ?? null },
           { modelProvider: provider, modelId: model, modelCredentialId: input.modelCredentialId },
         );
+        // Under a lock a thinking level is checked against the model the Space runs.
+        const locked = (await readSpacePolicy(deps.prisma, context.actor.spaceId)).model;
         const modelChange = await validateBotModelChange(botModelValidation(context.actor), {
           userId: context.actor.userId,
           spaceId: context.actor.spaceId,
-          provider,
-          model,
+          provider: locked?.provider ?? provider,
+          model: locked?.modelId ?? model,
           thinkingLevel: input.thinkingLevel,
-          credentialId: modelCredentialId,
+          credentialId: locked ? null : modelCredentialId,
           current: {
             provider: existing.modelProvider,
             model: existing.modelId,
