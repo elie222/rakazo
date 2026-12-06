@@ -1072,7 +1072,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       items: [
         {
           title: "Własna przeglądarka",
-          body: "Każdy bot pracuje we własnej przeglądarce, na komputerze oddzielonym od Twojego.",
+          body: "Boty pracują we własnej przeglądarce na osobnym komputerze i pytają, zanim użyją Twojego.",
         },
         {
           title: "Hasła pozostają ukryte",
@@ -1273,7 +1273,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       items: [
         {
           title: "Its own browser",
-          body: "Each bot works in its own browser, on a computer apart from yours.",
+          body: "Bots work in their own browser on a separate computer, and ask before using yours.",
         },
         {
           title: "Passwords stay hidden",
@@ -1478,7 +1478,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       items: [
         {
           title: "Eigener Browser",
-          body: "Jeder Bot arbeitet in seinem eigenen Browser, auf einem Computer getrennt von deinem.",
+          body: "Bots arbeiten in ihrem eigenen Browser auf einem separaten Computer und fragen, bevor sie deinen nutzen.",
         },
         {
           title: "Passwörter bleiben verborgen",
@@ -1675,7 +1675,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       items: [
         {
           title: "전용 브라우저",
-          body: "봇마다 내 컴퓨터와 분리된 컴퓨터에서 자기 브라우저로 일해요.",
+          body: "봇은 별도 컴퓨터에서 자기 브라우저로 일하고, 내 컴퓨터를 쓰기 전에는 먼저 물어봐요.",
         },
         {
           title: "비밀번호는 숨겨져요",
@@ -1869,7 +1869,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       items: [
         {
           title: "独立的浏览器",
-          body: "每个机器人在自己的浏览器里工作，所用的电脑与你的电脑分开。",
+          body: "机器人在独立电脑上用自己的浏览器工作，使用你的电脑前会先问你。",
         },
         { title: "密码不会外露", body: "保存的密码和卡号会直接填入，不会展示给 AI。" },
         { title: "重要操作由你批准", body: "选择哪些操作需要等你同意，比如发送邮件或付款。" },
@@ -2064,7 +2064,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       items: [
         {
           title: "専用のブラウザー",
-          body: "各ボットは、あなたのものとは別のコンピューターで、専用のブラウザーを使って作業します。",
+          body: "ボットは別のコンピューターで専用のブラウザーを使い、あなたのコンピューターを使う前には確認します。",
         },
         {
           title: "パスワードは見せない",
@@ -2267,7 +2267,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       items: [
         {
           title: "Su propio navegador",
-          body: "Cada bot trabaja en su propio navegador, en una computadora separada de la tuya.",
+          body: "Los bots trabajan en su propio navegador en una computadora aparte y te preguntan antes de usar la tuya.",
         },
         {
           title: "Contraseñas ocultas",
@@ -2476,7 +2476,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       items: [
         {
           title: "Son propre navigateur",
-          body: "Chaque bot travaille dans son propre navigateur, sur un ordinateur distinct du vôtre.",
+          body: "Les bots travaillent dans leur propre navigateur sur un ordinateur séparé et vous demandent avant d’utiliser le vôtre.",
         },
         {
           title: "Mots de passe cachés",
@@ -2682,7 +2682,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       items: [
         {
           title: "Navegador próprio",
-          body: "Cada bot trabalha no próprio navegador, em um computador separado do seu.",
+          body: "Os bots trabalham no próprio navegador em um computador separado e pedem antes de usar o seu.",
         },
         {
           title: "Senhas ficam ocultas",
@@ -2888,7 +2888,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       items: [
         {
           title: "Eigen browser",
-          body: "Elke bot werkt in zijn eigen browser, op een computer los van de jouwe.",
+          body: "Bots werken in hun eigen browser op een aparte computer en vragen het voordat ze de jouwe gebruiken.",
         },
         {
           title: "Wachtwoorden blijven verborgen",
@@ -3091,7 +3091,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       items: [
         {
           title: "Свой браузер",
-          body: "Каждый бот работает в своём браузере, на компьютере отдельно от вашего.",
+          body: "Боты работают в своём браузере на отдельном компьютере и спрашивают, прежде чем использовать ваш.",
         },
         {
           title: "Пароли скрыты",
@@ -3298,7 +3298,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       items: [
         {
           title: "Kendi tarayıcısı",
-          body: "Her bot, sizinkinden ayrı bir bilgisayarda kendi tarayıcısıyla çalışır.",
+          body: "Botlar ayrı bir bilgisayarda kendi tarayıcılarıyla çalışır ve sizinkini kullanmadan önce sorar.",
         },
         {
           title: "Şifreler gizli kalır",
@@ -3495,7 +3495,10 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     security: {
       heading: "השליטה בידיים שלך",
       items: [
-        { title: "דפדפן משלו", body: "כל בוט עובד בדפדפן משלו, במחשב נפרד מהמחשב שלך." },
+        {
+          title: "דפדפן משלו",
+          body: "הבוטים עובדים בדפדפן משלהם במחשב נפרד, ושואלים לפני שהם משתמשים במחשב שלך.",
+        },
         {
           title: "הסיסמאות נשארות מוסתרות",
           body: "סיסמאות ומספרי כרטיס שמורים מוקלדים בלי להציג אותם ל-AI.",
@@ -3694,7 +3697,10 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     security: {
       heading: "कंट्रोल आपके हाथ में",
       items: [
-        { title: "अपना ब्राउज़र", body: "हर बॉट अपने ब्राउज़र में, आपके कंप्यूटर से अलग कंप्यूटर पर काम करता है।" },
+        {
+          title: "अपना ब्राउज़र",
+          body: "बॉट्स अलग कंप्यूटर पर अपने ब्राउज़र में काम करते हैं, और आपका कंप्यूटर इस्तेमाल करने से पहले पूछते हैं।",
+        },
         { title: "पासवर्ड छिपे रहते हैं", body: "सहेजे गए पासवर्ड और कार्ड नंबर AI को दिखाए बिना भरे जाते हैं।" },
         {
           title: "ज़रूरी काम आप मंज़ूर करें",
@@ -3884,7 +3890,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       items: [
         {
           title: "獨立的瀏覽器",
-          body: "每個機器人在自己的瀏覽器中工作，使用的電腦與你的電腦分開。",
+          body: "機器人在獨立電腦上用自己的瀏覽器工作，使用你的電腦前會先詢問你。",
         },
         { title: "密碼不會外露", body: "儲存的密碼和卡號會直接填入，不會顯示給 AI。" },
         { title: "重要動作由你核准", body: "選擇哪些動作要等你同意，例如寄出郵件或付款。" },
