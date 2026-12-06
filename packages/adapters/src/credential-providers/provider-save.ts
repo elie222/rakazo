@@ -1,6 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { ProviderSaveState, SettingsScope } from "@rakazo/contracts";
-import { authenticatorKey, ProviderSaveState as ProviderSaveStateSchema } from "@rakazo/contracts";
+import {
+  ANY_LOGIN_BOT,
+  authenticatorKey,
+  ProviderSaveState as ProviderSaveStateSchema,
+} from "@rakazo/contracts";
 import { ClientError, deadlineSignal } from "@rakazo/core";
 import { LeaseHeldError, recordSecurityEvent, vaultChangesScope, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -279,7 +283,10 @@ export async function startProviderSave(
   const pairing = connection && pairingOf(owner.userId, connection);
   if (!connection || !pairing)
     throw new ProviderSaveRefusedError("NOT_FOUND", "Pair this provider first.");
-  if (start.bot !== "*" && !(await strictLoginBotAttested(deps, { ...owner, botId: start.bot })))
+  if (
+    start.bot !== ANY_LOGIN_BOT &&
+    !(await strictLoginBotAttested(deps, { ...owner, botId: start.bot }))
+  )
     throw new ProviderSaveRefusedError("BAD_REQUEST", "Pick one of your login bots.");
   const request = {
     bot: start.bot,
