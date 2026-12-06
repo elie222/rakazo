@@ -192,6 +192,15 @@ describe("show_products", () => {
     });
   });
 
+  it("rounds a hotel class to the nearest half star instead of refusing the cards", async () => {
+    const hotel = { title: "Harbor Hotel", images, hotelClass: 4.2 };
+    expect(await show([hotel])).toEqual({ shown: 1 });
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [{ ...hotel, hotelClass: 4 }],
+    });
+  });
+
   it("keeps the good products when another is left unusable by cleaning", async () => {
     const mug = { title: "Mug", images };
     const longPath = `https://images.example.test/${"é".repeat(700)}`;

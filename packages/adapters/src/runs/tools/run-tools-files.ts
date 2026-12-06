@@ -291,7 +291,10 @@ export const fileTools: ToolHandlers = {
         images: [...new Set(images.flatMap((image) => safeUrl(image) ?? []))],
         rating: safeNumber(rating),
         reviews: safeNumber(reviews),
-        hotelClass: safeNumber(hotelClass),
+        // Runtimes may not enforce half steps, so a class like 4.2 is rounded rather than refused.
+        hotelClass: safeNumber(
+          hotelClass === undefined ? undefined : Math.round(hotelClass * 2) / 2,
+        ),
       }),
     );
     // Drop any item cleaning left unusable (no photo, or a field the item schema no longer accepts),

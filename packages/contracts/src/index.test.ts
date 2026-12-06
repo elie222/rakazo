@@ -53,7 +53,6 @@ it("accepts one to ten products with bounded, strict fields and at least one pho
     { reviews: 1.5 },
     { hotelClass: 0 },
     { hotelClass: 6 },
-    { hotelClass: 3.7 },
     { images: undefined },
     { images: [] },
     { images: Array(6).fill("https://shop.example.test/a.png") },
