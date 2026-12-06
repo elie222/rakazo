@@ -345,7 +345,7 @@ function toolUsageLine(parts: {
     webLookupClause(disabled),
     ...secretGuidance(disabled),
     builtinOffered(disabled, "ask_user")
-      ? "Make a reasonable attempt before asking, stating any assumption or leaving placeholders. When you would end your reply asking the user to choose, call ask_user with the two to four best options instead of listing them in text; never use it for an optional offer to do more."
+      ? "Make a reasonable attempt before asking, even when details only the user knows are missing: give a first version with your assumptions stated or placeholders for those details, then ask for them. When you would end your reply asking the user to choose, call ask_user with the two to four best options instead of listing them in text; never use it for an optional offer to do more."
       : undefined,
     builtinOffered(disabled, "connect_app")
       ? "Use connect_app when an app needs connecting or the user asks to connect one, then wait for them."
