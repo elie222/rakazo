@@ -1,8 +1,8 @@
 # Hosted Telegram operator runbook
 
-Status: implemented and tested offline; hosted delivery is **not verified**. Keep the
-self-hosted-only marketing restriction until the acceptance steps below pass on the hosted
-deployment. This runbook does not authorize production changes.
+Status: hosted delivery verified. Linking with a code and a bot reply work on the hosted
+deployment. Re-run the acceptance steps below after changing the bot, token or ingress. This
+runbook does not authorize production changes.
 
 ## Ownership and configuration
 

@@ -17,7 +17,7 @@ export const HOME_CHANNELS = [
   { id: "teams", name: "Microsoft Teams", selfHosted: false, docsAnchor: "microsoft-teams" },
   { id: "imessage", name: "iMessage & SMS", selfHosted: true, docsAnchor: "imessage-and-sms" },
   { id: "whatsapp", name: "WhatsApp", selfHosted: true, docsAnchor: "whatsapp" },
-  { id: "telegram", name: "Telegram", selfHosted: true, docsAnchor: "telegram" },
+  { id: "telegram", name: "Telegram", selfHosted: false, docsAnchor: "telegram" },
 ] as const;
 
 export const HOME_FEATURE_KINDS = ["apps", "teach", "memory", "triggers", "team", "call"] as const;
