@@ -79,6 +79,7 @@ describe("Android call foreground service", () => {
       he: "values-iw",
       hi: "values-hi",
       id: "values-in",
+      it: "values-it",
       ko: "values-ko",
       "pt-BR": "values-pt-rBR",
       th: "values-th",

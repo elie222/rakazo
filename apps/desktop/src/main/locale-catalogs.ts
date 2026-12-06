@@ -4,6 +4,7 @@ import { FR_MESSAGES } from "./locales/fr.js";
 import { HE_MESSAGES } from "./locales/he.js";
 import { HI_MESSAGES } from "./locales/hi.js";
 import { ID_MESSAGES } from "./locales/id.js";
+import { IT_MESSAGES } from "./locales/it.js";
 import { JA_MESSAGES } from "./locales/ja.js";
 import { KO_MESSAGES } from "./locales/ko.js";
 import { NL_MESSAGES } from "./locales/nl.js";
@@ -25,6 +26,7 @@ export const CATALOGS = {
   he: HE_MESSAGES,
   hi: HI_MESSAGES,
   id: ID_MESSAGES,
+  it: IT_MESSAGES,
   ja: JA_MESSAGES,
   ko: KO_MESSAGES,
   nl: NL_MESSAGES,

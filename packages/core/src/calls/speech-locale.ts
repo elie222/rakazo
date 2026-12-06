@@ -14,6 +14,7 @@ const SPEECH_LOCALE_TAGS = {
   he: "he-IL",
   hi: "hi-IN",
   id: "id-ID",
+  it: "it-IT",
   ja: "ja-JP",
   ko: "ko-KR",
   nl: "nl-NL",

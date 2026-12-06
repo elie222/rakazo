@@ -57,6 +57,16 @@ describe("resolveUiLocale", () => {
       }),
     ).toBe("id");
   });
+
+  it("matches an Italian regional tag to the Italian catalog", () => {
+    expect(
+      resolveUiLocale({
+        stored: null,
+        envDefault: null,
+        navigatorLanguage: "it-IT",
+      }),
+    ).toBe("it");
+  });
 });
 
 describe("blocked storage", () => {
