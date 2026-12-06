@@ -45,3 +45,15 @@ export function fileShareToken(segment: string): string | null {
     ? segment
     : null;
 }
+
+/** Shared toggle state for web and mobile file-link controls. */
+export function fileShareSelection(
+  shareUrl: string | null | undefined,
+  save: { pending: boolean; input?: boolean },
+): { shared: boolean; canChoose: (next: boolean) => boolean } {
+  const shared = save.pending ? save.input === true : Boolean(shareUrl);
+  return {
+    shared,
+    canChoose: (next: boolean) => !save.pending && next !== shared,
+  };
+}

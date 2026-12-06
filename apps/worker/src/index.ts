@@ -216,6 +216,7 @@ async function main() {
     prisma,
     jobs,
     events,
+    secrets,
     webOrigin: env.webOrigin,
   });
   const { executor, jobHandlers, messagingDelivery, teamChat } = createRunRuntime(env, connectors, {

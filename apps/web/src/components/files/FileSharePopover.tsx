@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { fileShareSelection } from "@rakazo/contracts";
 import {
   Button,
   Popover,
@@ -28,16 +29,17 @@ export function FileSharePopover({ artifactId, name }: { artifactId: string; nam
   const [open, setOpen] = useState(false);
   const [copied, copy, copyFailed] = useCopyText();
   const read = queries.artifacts.share.queryOptions({ input: { artifactId } });
-  const link = useQuery({ ...read, enabled: open });
+  const link = useQuery(read);
   const save = useSave({
     save: (shared: boolean, rpc) => rpc.artifacts.setShare({ artifactId, shared }),
     stale: [read.queryKey],
   });
   const shareUrl = link.data?.shareUrl ?? null;
-  const shared = save.pending ? save.input === true : shareUrl !== null;
+  const { shared, canChoose } = fileShareSelection(shareUrl, save);
   const choose = (value: string) => {
-    if (save.pending || (value === "link") === shared) return;
-    save.run(value === "link");
+    const next = value === "link";
+    if (!canChoose(next)) return;
+    save.run(next);
   };
   const error = save.error
     ? errorText(save.error, t`Could not change who can download this file.`)
@@ -99,7 +101,7 @@ export function FileSharePopover({ artifactId, name }: { artifactId: string; nam
             </label>
           ))}
         </RadioGroup>
-        {shared && shareUrl !== null && !save.pending ? (
+        {shared && shareUrl !== null && !save.pending && !link.error ? (
           <div className="flex flex-col gap-2 px-4">
             <div className="flex gap-2">
               <Button

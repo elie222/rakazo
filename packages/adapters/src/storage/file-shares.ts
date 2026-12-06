@@ -29,24 +29,36 @@ function hashFileShareToken(token: string): string {
 }
 
 /**
- * The family a file belongs to and its newest name. Any version names its family; a file the
- * Space never lists (a reply's kept screenshot, an app's hidden page) is not shareable and
- * answers as if it did not exist, the same as a file in another Space.
+ * The newest listed version of the file family `id` belongs to in `spaceId`, or null when the
+ * file is missing, hidden, or belongs to another Space. Any version names its family.
  */
-async function requireFamily(prisma: Pick<PrismaClient, "artifact">, scope: Scope, id: string) {
+export async function findSpaceFileFamily(
+  prisma: Pick<PrismaClient, "artifact">,
+  spaceId: string,
+  id: string,
+) {
   const anchor = await prisma.artifact.findFirst({
-    where: { id, spaceId: scope.spaceId, ...LISTED_ARTIFACT },
+    where: { id, spaceId, ...LISTED_ARTIFACT },
     select: { id: true, rootArtifactId: true },
   });
-  if (!anchor) throw new IsolationError();
+  if (!anchor) return null;
   const rootId = anchor.rootArtifactId ?? anchor.id;
   const latest = await prisma.artifact.findFirst({
-    where: { spaceId: scope.spaceId, OR: [{ id: rootId }, { rootArtifactId: rootId }] },
+    where: { spaceId, OR: [{ id: rootId }, { rootArtifactId: rootId }], ...LISTED_ARTIFACT },
     orderBy: { version: "desc" },
-    select: { name: true },
+    select: { id: true, name: true, mimeType: true, size: true, version: true, storageKey: true },
   });
-  if (!latest) throw new IsolationError();
-  return { rootId, name: latest.name };
+  return latest ? { rootId, ...latest } : null;
+}
+
+/**
+ * The family a file belongs to and its newest name. A file the Space never lists is not shareable
+ * and answers as if it did not exist, the same as a file in another Space.
+ */
+async function requireFamily(prisma: Pick<PrismaClient, "artifact">, scope: Scope, id: string) {
+  const file = await findSpaceFileFamily(prisma, scope.spaceId, id);
+  if (!file) throw new IsolationError();
+  return { rootId: file.rootId, name: file.name };
 }
 
 async function shareUrlFor(
@@ -150,6 +162,11 @@ export async function setFileShare(
   });
   try {
     const replaced = await deps.prisma.$transaction(async (tx) => {
+      // Serialize against root artifact deletion (`FOR UPDATE` in `deleteArtifactRootIfChildless`).
+      const rootRows = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "artifacts" WHERE id = ${family.rootId} FOR SHARE
+      `;
+      if (rootRows.length === 0) throw new IsolationError();
       const old = unreadable ? await takeDeadShare(tx, unreadable) : null;
       await tx.secret.create({
         data: {

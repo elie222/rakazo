@@ -1,16 +1,20 @@
 import { ATTACHMENT_MAX_BYTES, attachmentSizeLabel } from "@rakazo/contracts";
 import { attachmentComputerPath, CARD_TITLE_ESCAPED_CHARACTERS, redactSecrets } from "@rakazo/core";
-import { IsolationError, LISTED_ARTIFACT, querySpaceFiles } from "@rakazo/db";
+import { IsolationError, querySpaceFiles } from "@rakazo/db";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
-import { setFileShare } from "../../storage/file-shares.js";
-import { SPACE_FILE_LIST_LIMIT } from "../../tools/builtin-files.tool-definition.js";
+import { findSpaceFileFamily, setFileShare } from "../../storage/file-shares.js";
+import {
+  SPACE_FILE_LINKS_UNAVAILABLE,
+  SPACE_FILE_LIST_LIMIT,
+  SPACE_FILE_NOT_FOUND,
+  SPACE_FILE_STORAGE_UNAVAILABLE,
+  spaceFileTooLargeError,
+} from "../../tools/builtin-files.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { computerUnavailableToolReason } from "./run-tool-selection.prompt.js";
 import { recordComputerAction } from "./run-tools-computer.js";
-
-const NOT_FOUND = "No file with this id in this Space.";
 
 const FILE_LINK_CARDS: Record<string, { title: (name: string) => string; lines: string[] }> = {
   share_file_link: {
@@ -24,26 +28,6 @@ const FILE_LINK_CARDS: Record<string, { title: (name: string) => string; lines: 
 };
 
 /**
- * The newest version of the file family an id names. The same files the Artifacts tab lists
- * (the whole Space, nothing hidden), found by the run's own Space, never by an id alone.
- */
-async function findSpaceFile(ctx: RunContext, id: string) {
-  const { prisma } = ctx.deps;
-  const { spaceId } = ctx.run;
-  const anchor = await prisma.artifact.findFirst({
-    where: { id, spaceId, ...LISTED_ARTIFACT },
-    select: { id: true, rootArtifactId: true },
-  });
-  if (!anchor) return null;
-  const rootId = anchor.rootArtifactId ?? anchor.id;
-  return prisma.artifact.findFirst({
-    where: { spaceId, OR: [{ id: rootId }, { rootArtifactId: rootId }], ...LISTED_ARTIFACT },
-    orderBy: { version: "desc" },
-    select: { id: true, name: true, mimeType: true, size: true, version: true, storageKey: true },
-  });
-}
-
-/**
  * Before a link is offered for approval: the card names the file, and a file that is not in this
  * Space is refused without a card. An approved replay is already resolved.
  */
@@ -53,8 +37,12 @@ export async function prepareFileShare(
 ): Promise<{ error: string } | undefined> {
   const card = FILE_LINK_CARDS[request.name];
   if (!card || request.nextApprovedTool === request.name) return undefined;
-  const file = await findSpaceFile(ctx, String(request.args.artifact_id ?? ""));
-  if (!file) return { error: NOT_FOUND };
+  const file = await findSpaceFileFamily(
+    ctx.deps.prisma,
+    ctx.run.spaceId,
+    String(request.args.artifact_id ?? ""),
+  );
+  if (!file) return { error: SPACE_FILE_NOT_FOUND };
   const name = redactSecrets(file.name, ctx.secrets).replace(
     new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"),
     "\\$&",
@@ -65,7 +53,7 @@ export async function prepareFileShare(
 
 async function changeLink(ctx: RunContext, call: ToolCall, shared: boolean) {
   const { deps, run } = ctx;
-  if (!deps.webOrigin) return call.finish({ error: "Download links are unavailable here." });
+  if (!deps.webOrigin) return call.finish({ error: SPACE_FILE_LINKS_UNAVAILABLE });
   try {
     const url = await setFileShare(
       { prisma: deps.prisma, secrets: deps.secretStore, webOrigin: deps.webOrigin },
@@ -75,7 +63,7 @@ async function changeLink(ctx: RunContext, call: ToolCall, shared: boolean) {
     );
     return call.finish(shared ? { url } : { ok: true });
   } catch (error) {
-    if (error instanceof IsolationError) return call.finish({ error: NOT_FOUND });
+    if (error instanceof IsolationError) return call.finish({ error: SPACE_FILE_NOT_FOUND });
     throw error;
   }
 }
@@ -118,12 +106,16 @@ export const spaceFileTools: ToolHandlers = {
     // Before any read: obtaining a computer, or copying bytes into one, is the tool's whole job.
     if (ctx.computer.available === false)
       return { error: computerUnavailableToolReason(call.name) };
-    if (!deps.artifacts) return { error: "File storage is unavailable." };
-    const file = await findSpaceFile(ctx, String(call.args.artifact_id ?? ""));
-    if (!file) return { error: NOT_FOUND };
+    if (!deps.artifacts) return { error: SPACE_FILE_STORAGE_UNAVAILABLE };
+    const file = await findSpaceFileFamily(
+      deps.prisma,
+      ctx.run.spaceId,
+      String(call.args.artifact_id ?? ""),
+    );
+    if (!file) return { error: SPACE_FILE_NOT_FOUND };
     const limit = deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES;
     if (file.size > limit) {
-      return { error: `This file is over the ${attachmentSizeLabel(limit)} limit.` };
+      return { error: spaceFileTooLargeError(attachmentSizeLabel(limit)) };
     }
     const bytes = await deps.artifacts.get(file.storageKey, context);
     const path = attachmentComputerPath(file.id, file.mimeType);

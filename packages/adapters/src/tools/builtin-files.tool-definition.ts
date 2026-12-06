@@ -1,6 +1,11 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 
 export const SPACE_FILE_LIST_LIMIT = 30;
+export const SPACE_FILE_NOT_FOUND = "No file with this id in this Space.";
+export const SPACE_FILE_LINKS_UNAVAILABLE = "Download links are unavailable here.";
+export const SPACE_FILE_STORAGE_UNAVAILABLE = "File storage is unavailable.";
+export const spaceFileTooLargeError = (limitLabel: string) =>
+  `This file is over the ${limitLabel} limit.`;
 export const SPACE_FILE_TOOL_NAMES = [
   "list_space_files",
   "open_space_file",

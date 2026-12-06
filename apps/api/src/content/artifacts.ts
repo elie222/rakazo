@@ -3,6 +3,7 @@ import type { ArtifactStore, MessagingInboundAttachment, SecretStore } from "@ra
 import { createAdapterContext } from "@rakazo/adapter-kit";
 import {
   endFileShare,
+  forgetPageShareSecrets,
   inboundAttachmentMimeType,
   inboundAttachmentRefusal,
 } from "@rakazo/adapters";
@@ -30,8 +31,9 @@ import {
   validateAttachmentMimeType,
   withAbort,
 } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { PageShareSecret, PrismaClient } from "@rakazo/db";
 import {
+  deleteArtifactShareSecrets,
   IsolationError,
   isRecordNotFound,
   Prisma,
@@ -580,11 +582,12 @@ export async function deleteArtifactFamily(
 }
 
 async function deleteArtifactRootIfChildless(
-  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore; secrets?: SecretStore },
   actor: Actor,
   root: ArtifactMember,
 ): Promise<"deleted" | "gone" | "has-child"> {
   let outcome: "deleted" | "gone" | "has-child" = "gone";
+  let shareSecrets: PageShareSecret[] = [];
   await deps.prisma.$transaction(async (tx) => {
     const locked = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT id FROM "artifacts" WHERE id = ${root.id} FOR UPDATE
@@ -601,6 +604,9 @@ async function deleteArtifactRootIfChildless(
       outcome = "has-child";
       return;
     }
+    if (deps.secrets) {
+      shareSecrets = await deleteArtifactShareSecrets(tx, { rootArtifactId: root.id });
+    }
     await removeArtifactBlob(deps.artifacts, actor, root);
     try {
       await tx.artifact.delete({ where: { id: root.id } });
@@ -613,6 +619,9 @@ async function deleteArtifactRootIfChildless(
     }
     outcome = "deleted";
   });
+  if (deps.secrets && shareSecrets.length > 0) {
+    await forgetPageShareSecrets(deps.secrets, shareSecrets);
+  }
   return outcome;
 }
 

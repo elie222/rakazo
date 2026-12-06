@@ -6,6 +6,7 @@ import type {
   MeetingJoinRequest,
   MeetingObservation,
   MeetingProvider,
+  SecretStore,
 } from "@rakazo/adapter-kit";
 import { MeetingJoinRejected } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
@@ -20,6 +21,7 @@ import {
   withLease,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { forgetPageShareSecrets } from "../secrets/vault/page-share-secrets.js";
 import { parseMeetingUrl } from "./meeting-link.js";
 import { meetingTranscriptArtifact, readMeetingTurns } from "./meeting-transcript.js";
 
@@ -65,6 +67,7 @@ export class MeetingService {
       provider?: MeetingProvider;
       jobs: JobPublisher;
       events: ThreadEvents;
+      secrets?: SecretStore;
       spaceIds?: ReadonlySet<string>;
       buildJoin?: (input: MeetingJoinRequest) => Promise<MeetingJoinRequest> | MeetingJoinRequest;
     },
@@ -255,14 +258,14 @@ export class MeetingService {
   async deleteTranscript(actor: Actor, sessionId: string) {
     const row = await this.session(actor, sessionId);
     if (row.status !== "ready") return;
-    const artifactDeleted = await this.deps.prisma.$transaction(async (tx) => {
+    const { artifactDeleted, shareSecrets } = await this.deps.prisma.$transaction(async (tx) => {
       const { count } = await tx.meetingSession.updateMany({
         where: { id: sessionId, status: "ready" },
         data: { transcript: null, status: "ended" },
       });
-      if (!count) return false;
+      if (!count) return { artifactDeleted: false, shareSecrets: [] };
       // A transcript shared by link stops being served with it; its sealed token row goes too.
-      await deleteArtifactShareSecrets(tx, {
+      const shareSecrets = await deleteArtifactShareSecrets(tx, {
         rootArtifact: { is: { spaceId: row.spaceId, meetingSessionId: row.id } },
       });
       const deleted = await tx.artifact.deleteMany({
@@ -273,8 +276,14 @@ export class MeetingService {
           tx,
           workJob(sessionId, "cleanup", new Date(Date.now() + BACKUP_AFTER)),
         );
-      return deleted.count > 0;
+      return { artifactDeleted: deleted.count > 0, shareSecrets };
     });
+    if (this.deps.secrets && shareSecrets.length > 0) {
+      await bestEffort(
+        "forget transcript share secrets",
+        forgetPageShareSecrets(this.deps.secrets, shareSecrets),
+      );
+    }
     await this.notify(actor.spaceId, artifactDeleted);
     if (row.recordingId && row.provider === this.providerId)
       await this.attempt(sessionId, "cleanup");

@@ -1,5 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { fileShareSelection } from "@rakazo/contracts";
 import * as Clipboard from "expo-clipboard";
 import { useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
@@ -54,14 +55,19 @@ export default function FileShareScreen() {
     );
   }
   const link = share.data.shareUrl;
-  const shown = save.pending ? save.input === true : link !== null;
+  const { shared: shown, canChoose } = fileShareSelection(link, save);
   const choose = (shared: boolean) => {
-    if (save.pending || shared === shown) return;
+    if (!canChoose(shared)) return;
     // Turning the link on again issues a new one, which has not been copied.
     setCopied(false);
     setLinkProblem(null);
     save.run(shared);
   };
+  const problem = save.error
+    ? t`Could not change who can download this file. Try again.`
+    : share.error
+      ? errorText(share.error, t`Could not load this file.`)
+      : linkProblem;
   const check = (value: boolean) =>
     shown === value ? (
       <NativeSymbol ios="checkmark" android="checkmark" size={16} color={tokens.foreground} />
@@ -103,12 +109,12 @@ export default function FileShareScreen() {
           onPress={() => choose(true)}
         />
       </SettingsGroup>
-      {save.error || linkProblem ? (
+      {problem ? (
         <Text accessibilityRole="alert" style={[styles.error, { color: tokens.destructive }]}>
-          {save.error ? t`Could not change who can download this file. Try again.` : linkProblem}
+          {problem}
         </Text>
       ) : null}
-      {link && !save.pending ? (
+      {link && !save.pending && !share.error ? (
         <SettingsGroup>
           <SettingsRow
             key="copy"

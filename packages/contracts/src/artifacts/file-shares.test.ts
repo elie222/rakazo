@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fileShareToken, fileShareUrl } from "./file-shares.js";
+import { fileShareSelection, fileShareToken, fileShareUrl } from "./file-shares.js";
 
 describe("file share links", () => {
   const token = "A".repeat(43);
@@ -24,5 +24,29 @@ describe("file share links", () => {
     expect(fileShareToken(`x${token}`)).toBeNull();
     expect(fileShareToken("short")).toBeNull();
     expect(fileShareToken(`${"A".repeat(42)}.`)).toBeNull();
+  });
+
+  it("derives shared toggle state and guards pending or redundant choices", () => {
+    const idlePrivate = fileShareSelection(null, { pending: false });
+    expect(idlePrivate.shared).toBe(false);
+    expect(idlePrivate.canChoose(true)).toBe(true);
+    expect(idlePrivate.canChoose(false)).toBe(false);
+
+    const pendingOn = fileShareSelection(null, { pending: true, input: true });
+    expect(pendingOn.shared).toBe(true);
+    expect(pendingOn.canChoose(true)).toBe(false);
+    expect(pendingOn.canChoose(false)).toBe(false);
+
+    const idleShared = fileShareSelection(`https://app.example.test/${token}`, { pending: false });
+    expect(idleShared.shared).toBe(true);
+    expect(idleShared.canChoose(false)).toBe(true);
+    expect(idleShared.canChoose(true)).toBe(false);
+
+    const pendingOff = fileShareSelection(`https://app.example.test/${token}`, {
+      pending: true,
+      input: false,
+    });
+    expect(pendingOff.shared).toBe(false);
+    expect(pendingOff.canChoose(true)).toBe(false);
   });
 });

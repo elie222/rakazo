@@ -10,6 +10,7 @@ import { sharedFileHeaders } from "./file-download.js";
 
 const MINUTE_MS = 60_000;
 const DOWNLOADS_PER_IP_PER_MINUTE = 60;
+const MAX_IN_FLIGHT_SHARED_BYTES = 128 * 1024 * 1024;
 
 const REFUSAL_HEADERS = {
   "cache-control": "no-store",
@@ -26,8 +27,11 @@ export function mountSharedFiles(
   app: Hono,
   deps: { prisma: PrismaClient; artifacts: ArtifactStore },
   clientIp: (c: Context) => string | undefined,
+  options?: { maxInFlightBytes?: number },
 ) {
   const reads = windowCounter(MINUTE_MS);
+  const maxInFlightBytes = options?.maxInFlightBytes ?? MAX_IN_FLIGHT_SHARED_BYTES;
+  let inFlightBytes = 0;
   const serve = async (c: Context) => {
     if (reads(throttleKey(clientIp(c))) > DOWNLOADS_PER_IP_PER_MINUTE) {
       return c.json({ error: "Too many requests" }, 429, {
@@ -37,6 +41,14 @@ export function mountSharedFiles(
     }
     const file = await readSharedFile(deps.prisma, c.req.param("token") ?? "");
     if (!file) return c.json({ error: "Not found" }, 404, REFUSAL_HEADERS);
+    const reserve = Math.max(0, file.size);
+    if (inFlightBytes > 0 && inFlightBytes + reserve > maxInFlightBytes) {
+      return c.json({ error: "Too many concurrent downloads" }, 503, {
+        ...REFUSAL_HEADERS,
+        "retry-after": "5",
+      });
+    }
+    inFlightBytes += reserve;
     let bytes: Uint8Array;
     try {
       bytes = await deps.artifacts.get(
@@ -46,6 +58,8 @@ export function mountSharedFiles(
     } catch (error) {
       getLogger().error("shared file read", error);
       return c.json({ error: "Not found" }, 404, REFUSAL_HEADERS);
+    } finally {
+      inFlightBytes = Math.max(0, inFlightBytes - reserve);
     }
     return c.body(
       Buffer.from(bytes),
