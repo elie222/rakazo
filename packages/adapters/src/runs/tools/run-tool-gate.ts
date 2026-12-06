@@ -444,7 +444,7 @@ export async function gateToolCall(
         steerable:
           mode === "never" &&
           (outsideScreenshot ||
-            (name === "respond_agent_connection" &&
+            ((name === "respond_agent_connection" || name === "place_call") &&
               (!ctx.source.ownerStartedRun || (await isRunTainted(ctx))))),
         consequential: requiresApprovalByDefault,
         reviewOnly,

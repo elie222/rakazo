@@ -163,6 +163,8 @@ export const NOT_CODE_CAPABLE_TOOLS: ReadonlySet<string> = new Set([
   "schedule_cancel",
   "end_call",
   "call_user",
+  "place_call",
+  "read_phone_call",
   "skill_read",
   "skill_delete",
   "create_space",
