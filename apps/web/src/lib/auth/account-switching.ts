@@ -54,7 +54,8 @@ export async function switchAccount(account: SwitchableAccount, currentUserId: s
   if (response?.ok) {
     // Other tabs reload now rather than act as the account left until this page loads.
     forgetSignedInUser();
-    leaveAccount();
+    clearSpaceSelection();
+    clearComposerDrafts();
     window.location.assign("/app");
   } else if (response?.status === 401) {
     // That account's sign-in ended; signing in again adds it back.
@@ -62,12 +63,6 @@ export async function switchAccount(account: SwitchableAccount, currentUserId: s
   } else {
     window.location.reload();
   }
-}
-
-/** Leaves nothing of this account in the page's storage for the next one, as signing out does. */
-function leaveAccount() {
-  clearSpaceSelection();
-  clearComposerDrafts();
 }
 
 /** Opens sign-in while staying signed in; the new account becomes the one in use. */
@@ -86,7 +81,6 @@ async function openSignIn(currentUserId: string) {
     window.location.reload();
     return;
   }
-  leaveAccount();
   try {
     sessionStorage.setItem(ADDING_ACCOUNT_KEY, currentUserId);
   } catch {
