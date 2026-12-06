@@ -280,7 +280,11 @@ function SessionApp() {
               <Route
                 path="/forgot-password"
                 element={
-                  user ? <Navigate to="/app" replace /> : <AuthPage key="forgot" mode="forgot" />
+                  user && !isAddingAccount(user.id) ? (
+                    <Navigate to="/app" replace />
+                  ) : (
+                    <AuthPage key="forgot" mode="forgot" addingAccount={Boolean(user)} />
+                  )
                 }
               />
               <Route path="/reset-password" element={<PasswordResetPage />} />

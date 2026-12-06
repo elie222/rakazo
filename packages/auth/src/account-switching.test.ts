@@ -67,6 +67,28 @@ describe("account switching", () => {
     expect(kept[0]).toBe(emails.at(-2));
   });
 
+  it("never signs out the account being left, even when it signed in longest ago", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { call, signUp, signedInEmail, otherAccounts } = browser();
+    const ids: string[] = [];
+    for (let index = 0; index < MAX_SIGNED_IN_ACCOUNTS; index++) {
+      vi.setSystemTime(Date.UTC(2026, 0, 1, 0, index));
+      const created = (await signUp(`user${index}@example.test`)).body as { user: { id: string } };
+      ids.push(created.user.id);
+    }
+    vi.setSystemTime(Date.UTC(2026, 0, 1, 1));
+    await call("/account-switching/switch", { userId: ids[0] });
+    vi.setSystemTime(Date.UTC(2026, 0, 1, 2));
+    await call("/account-switching/remember", {});
+    vi.setSystemTime(Date.UTC(2026, 0, 1, 3));
+    await signUp("newest@example.test");
+
+    expect(await signedInEmail()).toBe("newest@example.test");
+    const kept = await otherAccounts();
+    expect(kept).toContain("user0@example.test");
+    expect(kept).not.toContain("user1@example.test");
+  });
+
   it("keeps every account signed in and switches between them", async () => {
     const { call, signUp, signedInEmail, otherAccounts } = browser();
     const first = (await signUp("first@example.test")).body as { user: { id: string } };

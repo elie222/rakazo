@@ -59,9 +59,21 @@ async function liveSessions(ctx: GenericEndpointContext) {
   );
 }
 
-async function remember(ctx: GenericEndpointContext, signedIn: SignedIn): Promise<void> {
+/**
+ * Keeps `signedIn` switchable. `leaving` marks the account the browser is moving away from as just
+ * used, so the account named as used longest ago is the one a full browser signs out.
+ */
+async function remember(
+  ctx: GenericEndpointContext,
+  signedIn: SignedIn,
+  leaving = false,
+): Promise<void> {
   const userId = signedIn.user.id;
   if (!COOKIE_SAFE_ID.test(userId)) return;
+  if (leaving)
+    await ctx.context.internalAdapter.updateSession(signedIn.session.token, {
+      updatedAt: new Date(),
+    });
   const others = (await liveSessions(ctx)).filter((entry) => entry.userId !== userId);
   // When full, the account used longest ago is signed out of this browser; the menu says so first.
   for (const dropped of others.slice(MAX_SIGNED_IN_ACCOUNTS - 1)) {
@@ -130,7 +142,7 @@ export function accountSwitching(): BetterAuthPlugin {
           }
           // The account left stays one switch away: its kept cookie may predate its last refresh.
           const leaving = await getSessionFromCtx(ctx);
-          if (leaving) await remember(ctx, leaving);
+          if (leaving) await remember(ctx, leaving, true);
           await setSessionCookie(ctx, found);
           return ctx.json({ success: true });
         },
@@ -140,7 +152,7 @@ export function accountSwitching(): BetterAuthPlugin {
         "/account-switching/remember",
         { method: "POST", use: [sessionMiddleware] },
         async (ctx) => {
-          await remember(ctx, ctx.context.session);
+          await remember(ctx, ctx.context.session, true);
           return ctx.json({ success: true });
         },
       ),

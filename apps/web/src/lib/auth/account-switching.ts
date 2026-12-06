@@ -3,6 +3,7 @@ import { switchableAccountsSchema } from "@rakazo/contracts";
 import { readBoundedJsonResponse } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { endCallBeforeSignOut, sessionChangedUnderPage } from "../calls/call-session";
+import { clearComposerDrafts } from "../composer/composer-draft";
 import { clearSpaceSelection } from "../query/rpc";
 
 /** Kept for the sign-in page: it stays open for this signed-in user, who is adding another. */
@@ -46,7 +47,7 @@ export async function switchAccount(account: SwitchableAccount, currentUserId: s
     }),
   );
   if (response?.ok) {
-    clearSpaceSelection();
+    leaveAccount();
     window.location.assign("/app");
   } else if (response?.status === 401) {
     // That account's sign-in ended; signing in again adds it back.
@@ -56,17 +57,29 @@ export async function switchAccount(account: SwitchableAccount, currentUserId: s
   }
 }
 
+/** Leaves nothing of this account in the page's storage for the next one, as signing out does. */
+function leaveAccount() {
+  clearSpaceSelection();
+  clearComposerDrafts();
+}
+
 /** Opens sign-in while staying signed in; the new account becomes the one in use. */
 export async function addAccount(currentUserId: string): Promise<void> {
   if (await leavePage()) await openSignIn(currentUserId);
 }
 
 async function openSignIn(currentUserId: string) {
-  // A sign-in made before switching existed is kept too, so adding does not replace it.
-  await bestEffort(
+  // A sign-in made before switching existed is kept too, so adding does not replace it. Without
+  // that, signing in would sign this account out, so the page stays as it is.
+  const kept = await bestEffort(
     "remember the current account",
     fetch("/api/auth/account-switching/remember", { method: "POST" }),
   );
+  if (!kept?.ok) {
+    window.location.reload();
+    return;
+  }
+  leaveAccount();
   try {
     sessionStorage.setItem(ADDING_ACCOUNT_KEY, currentUserId);
   } catch {
