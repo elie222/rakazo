@@ -234,13 +234,11 @@ export function ArtifactsPage() {
   const selectedShown = selected
     ? (filteredItems ?? []).filter((item) => selected.has(item.id))
     : [];
+  const tooManySelected = selectedShown.length > ARTIFACT_REMOVE_MANY_MAX;
   const removeMany = useSave({
     save: async (ids: string[], rpc) => {
-      for (let start = 0; start < ids.length; start += ARTIFACT_REMOVE_MANY_MAX) {
-        const chunk = ids.slice(start, start + ARTIFACT_REMOVE_MANY_MAX);
-        await rpc.artifacts.removeMany({ artifactIds: chunk });
-        await dropFromListing(new Set(chunk));
-      }
+      await rpc.artifacts.removeMany({ artifactIds: ids });
+      await dropFromListing(new Set(ids));
     },
     stale: [queries.artifacts.listSpace.key()],
     onSaved: () => {
@@ -467,10 +465,16 @@ export function ArtifactsPage() {
               : null
           }
           busy={removeMany.pending}
-          confirmDisabled={selectedShown.length === 0}
+          confirmDisabled={selectedShown.length === 0 || tooManySelected}
           onConfirm={() => removeMany.run(selectedShown.map((item) => item.id))}
           confirmLabel={removeMany.pending ? <Trans>Deleting…</Trans> : <Trans>Delete</Trans>}
-        />
+        >
+          {tooManySelected ? (
+            <p className="text-body-sm text-muted-foreground">
+              {t`Choose at most ${ARTIFACT_REMOVE_MANY_MAX} files at a time.`}
+            </p>
+          ) : null}
+        </ConfirmDialog>
       ) : null}
     </div>
   );
