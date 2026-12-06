@@ -1358,6 +1358,7 @@ model Bot {
   /// "shared": one chat every member sees. "private": each member gets their own chat and memory.
   conversationMode       String  @default("shared")
   memberThreads     Thread[]          @relation("BotMemberThreads")
+  memberComputers   Computer[]        @relation("BotMemberComputers")
   memberMemoryDocuments MemberMemoryDocument[]
   routines          Routine[]
   scratchpadItems   ScratchpadItem[]
@@ -2379,9 +2380,13 @@ model Computer {
   updates                 ComputerUpdate[]
   homeDeletionNotice      HomeDeletionNotice?
   homeVersions            ComputerHomeVersion[]
+  /// Scope "member": a private bot's computer for one member's chats with it, kept for that member.
+  memberBotId             String?
+  memberBot               Bot?                     @relation("BotMemberComputers", fields: [memberBotId], references: [id], onDelete: SetNull)
 
   @@index([spaceId, scope])
   @@index([userId])
+  @@index([memberBotId])
   @@map("computers")
 }
 

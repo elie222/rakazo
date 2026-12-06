@@ -458,7 +458,8 @@ export class RunWorkerHost implements JobWorkerHost {
         botId: true,
         status: true,
         trigger: true,
-        bot: { select: { computerId: true } },
+        bot: { select: { computerId: true, conversationMode: true } },
+        thread: { select: { memberUserId: true } },
       },
     });
     // The executor still acquires the lease atomically to handle races here.

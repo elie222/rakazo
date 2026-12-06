@@ -11,6 +11,7 @@ import {
   acquireComputerExecutionLease,
   anotherPersonHoldsControl,
   appendRecordingEvent,
+  botForMember,
   captureTeachingSnapshot,
   completeTeachingSession,
   emptyRecording,
@@ -42,6 +43,7 @@ import type { createRepos, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   changeMessageBlocks,
   clearEndedRunState,
+  ensureMemberThread,
   expireComputerExecutionLeases,
   IsolationError,
   isPrivateBot,
@@ -49,7 +51,7 @@ import {
   storedMessageBlocks,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { PrivateChatComputerOffError, takeComputerControl } from "../computers/computer-control.js";
+import { getComputerBot, takeComputerControl } from "../computers/computer-control.js";
 
 export interface TaughtSkillsDeps {
   prisma: PrismaClient;
@@ -124,7 +126,6 @@ async function ensureGraphicalComputer(
   actor: Actor,
   bot: Awaited<ReturnType<ReturnType<typeof createRepos>["getBot"]>>,
 ) {
-  if (isPrivateBot(bot)) throw new PrivateChatComputerOffError();
   if (sandboxKindCapabilities(bot.computer?.kind).runsOnUserMachine) {
     throw new ORPCError("BAD_REQUEST", {
       message: "Teaching needs a graphical sandbox computer, not a desktop host",
@@ -150,10 +151,7 @@ async function ensureGraphicalComputer(
     } finally {
       await releaseComputerExecutionLease(deps.prisma, lease);
     }
-    bot = await deps.prisma.bot.findUniqueOrThrow({
-      where: { id: bot.id },
-      include: { thread: true, computer: true },
-    });
+    bot = await getComputerBot(deps, actor, bot.id);
   }
   if (!bot.computer?.providerRef || bot.computer.state !== "running") {
     throw new ORPCError("BAD_REQUEST", { message: "Computer must be running to teach" });
@@ -288,10 +286,7 @@ export async function stopTeachingSession(
   if (current.status !== "recording" && current.status !== "drafting") {
     throw new ORPCError("BAD_REQUEST", { message: "Teaching session is not active" });
   }
-  const bot = await deps.prisma.bot.findUnique({
-    where: { id: current.botId },
-    include: { thread: true, computer: true },
-  });
+  const bot = await botForMember(deps.prisma, current.botId, actor.userId);
   if (!bot) throw new IsolationError();
   const stopSnapshot =
     current.status === "recording" && bot.computer?.providerRef
@@ -339,12 +334,8 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
     },
 
     async start(actor: Actor, botId: string, goal: string): Promise<TaughtSkill> {
-      let bot = await deps.prisma.bot.findFirst({
-        where: { id: botId, spaceId: actor.spaceId },
-        include: { thread: true, computer: true },
-      });
       // An archived bot is not found: archiving cancelled its runs and paused its routines.
-      if (!bot || bot.archivedAt) throw new IsolationError();
+      let bot = await getComputerBot(deps, actor, botId, { create: true });
       const alreadyRecording = await deps.prisma.taughtSkill.findFirst({
         where: { botId, status: "recording" },
         select: { id: true },
@@ -434,10 +425,7 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
       if (current.status !== "recording") {
         throw new ORPCError("BAD_REQUEST", { message: "Teaching session is not recording" });
       }
-      const bot = await deps.prisma.bot.findUnique({
-        where: { id: current.botId },
-        include: { computer: true },
-      });
+      const bot = await botForMember(deps.prisma, current.botId, actor.userId);
       if (!bot) throw new IsolationError();
       const updated = await captureTeachingSnapshot(deps, actor, bot, current);
       return skillFor(actor, updated);
@@ -518,8 +506,10 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
         include: { thread: true },
       });
       if (!bot?.thread || bot.archivedAt) throw new IsolationError();
-      // A test run would use the shared computer and write into the bot's hidden shared chat.
-      if (isPrivateBot(bot)) throw new PrivateChatComputerOffError();
+      // On a private bot the test runs in the tester's own chat, on their own computer.
+      const threadId = isPrivateBot(bot)
+        ? await ensureMemberThread(deps.prisma, { ...actor, botId: bot.id })
+        : bot.thread.id;
       const playbook = parsePlaybook(skill.playbook);
       const taskPrompt =
         prompt ?? formatSkillRunPrompt(skill.name || skill.goal.slice(0, 80), playbook, true);
@@ -527,7 +517,7 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
         data: {
           spaceId: actor.spaceId,
           botId: bot.id,
-          threadId: bot.thread.id,
+          threadId,
           userId: actor.userId,
           prompt: taskPrompt,
           status: "queued",
@@ -537,7 +527,7 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
         data: {
           spaceId: actor.spaceId,
           botId: bot.id,
-          threadId: bot.thread.id,
+          threadId,
           taskId: task.id,
           userId: actor.userId,
           status: "queued",

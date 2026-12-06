@@ -32,12 +32,14 @@ import { parseScreenLeaseId, screenLeaseId } from "@rakazo/core/node/screen-leas
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   computerLeaseTopic,
+  computerServesBot,
   expireComputerExecutionLeases,
   isUniqueViolation,
   parseComputerMode,
   planComputerSize,
   recordComputerRunEnd,
   recordComputerRunStart,
+  runsOnComputer,
   spaceTakesWork,
   withTransactionRetry,
 } from "@rakazo/db";
@@ -158,13 +160,13 @@ export function computerReplacementRuns(): Prisma.RunWhereInput {
  */
 async function hasLiveForeignRunLease(
   prisma: PrismaClient,
-  computerId: string,
+  computer: Parameters<typeof runsOnComputer>[0],
   exceptRunId?: string,
 ): Promise<boolean> {
   const live = await prisma.run.findFirst({
     where: {
       ...computerReplacementRuns(),
-      bot: { computerId },
+      ...runsOnComputer(computer),
       leaseExpiresAt: { gt: new Date() },
       ...(exceptRunId ? { id: { not: exceptRunId } } : {}),
     },
@@ -318,7 +320,7 @@ export async function provisionComputer(
           kind: existing.kind,
           screenGeneration: existing.screenGeneration,
           maintenanceId: existing.maintenanceId ?? null,
-          ...(context.botId ? { bots: { some: { id: context.botId, archivedAt: null } } } : {}),
+          ...(context.botId ? { AND: [computerServesBot(context.botId)] } : {}),
         },
         // A row activated by an older release has no clock yet; start it now.
         data: { updatedAt: new Date(), runningSince },
@@ -387,7 +389,7 @@ export async function provisionComputer(
   }
   if (
     existing.state === "booting" &&
-    (await hasLiveForeignRunLease(deps.prisma, computerId, context.runId))
+    (await hasLiveForeignRunLease(deps.prisma, existing, context.runId))
   ) {
     throw busy("boot_by_live_run");
   }
@@ -400,7 +402,7 @@ export async function provisionComputer(
     existing.state === "suspending" &&
     suspendClaimIsStale &&
     (existing.scope === "team" ||
-      !(await hasLiveForeignRunLease(deps.prisma, computerId, context.runId)));
+      !(await hasLiveForeignRunLease(deps.prisma, existing, context.runId)));
   if (
     !staleSuspending &&
     !["running", "stopped", "suspended", "error", "booting"].includes(existing.state)
@@ -422,7 +424,7 @@ export async function provisionComputer(
   if (
     existing.state === "booting" &&
     reclaimStamp !== null &&
-    (await hasLiveForeignRunLease(deps.prisma, computerId, context.runId))
+    (await hasLiveForeignRunLease(deps.prisma, existing, context.runId))
   ) {
     throw busy("reclaim_blocked_by_live_run");
   }
@@ -465,7 +467,7 @@ export async function provisionComputer(
       // A start this one reclaims from may have marked its new machine since it was read.
       restorePending: existing.restorePending,
       maintenanceId: existing.maintenanceId ?? null,
-      ...(context.botId ? { bots: { some: { id: context.botId, archivedAt: null } } } : {}),
+      ...(context.botId ? { AND: [computerServesBot(context.botId)] } : {}),
     },
     data: { state: "booting", updatedAt: claimStamp },
   });
@@ -663,7 +665,7 @@ export async function provisionComputer(
           updatedAt: claimStamp,
           ...previousRef,
           maintenanceId: existing.maintenanceId ?? null,
-          ...(context.botId ? { bots: { some: { id: context.botId, archivedAt: null } } } : {}),
+          ...(context.botId ? { AND: [computerServesBot(context.botId)] } : {}),
         },
         data: {
           state: "running",
@@ -962,17 +964,20 @@ export async function acquireDedicatedScreenLeaseFence(
   return withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
       // Lock in a fixed order and fail fast if assignment or worker ownership is changing.
+      // A member's computer for a private bot is no bot's link, so its own row names the bot.
       const assignedBot = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM bots
-      WHERE id = ${input.botId}
-        AND "computerId" = ${input.computerId}
-        AND "computerSwitching" = false
-      FOR UPDATE SKIP LOCKED`;
+      SELECT b.id FROM bots b
+      WHERE b.id = ${input.botId}
+        AND b."computerSwitching" = false
+        AND (b."computerId" = ${input.computerId} OR EXISTS (
+          SELECT 1 FROM computers m
+          WHERE m.id = ${input.computerId} AND m.scope = 'member' AND m."memberBotId" = b.id))
+      FOR UPDATE OF b SKIP LOCKED`;
       if (assignedBot.length !== 1) throw new ComputerBusyError();
 
       const computer = await tx.$queryRaw<Array<{ id: string; scope: string }>>`
       SELECT id, scope FROM computers WHERE id = ${input.computerId} FOR UPDATE SKIP LOCKED`;
-      if (computer.length !== 1 || computer[0]?.scope !== "dedicated") {
+      if (computer.length !== 1 || computer[0]?.scope === "team") {
         throw new ComputerBusyError();
       }
 
@@ -1419,7 +1424,7 @@ export async function replaceComputer(
     const activeBootRun = await deps.prisma.run.findFirst({
       where: {
         ...computerReplacementRuns(),
-        bot: { computerId },
+        ...runsOnComputer(existing),
       },
       select: { id: true },
     });
@@ -1451,7 +1456,7 @@ export async function replaceComputer(
         state: previousState,
         maintenanceId: existing.maintenanceId ?? null,
         ...(options?.requireAssignedBot
-          ? { bots: { some: { id: botId, archivedAt: null, computerSwitching: false } } }
+          ? { AND: [computerServesBot(botId, { computerSwitching: false })] }
           : {}),
         // CAS the booting/suspending stamp so a concurrent live claim cannot be overwritten.
         ...(previousState === "booting" || previousState === "suspending"
@@ -1506,7 +1511,7 @@ export async function replaceComputer(
       : await deps.prisma.run.findFirst({
           where: {
             ...computerReplacementRuns(),
-            bot: { computerId },
+            ...runsOnComputer(existing),
           },
           select: { id: true },
         });

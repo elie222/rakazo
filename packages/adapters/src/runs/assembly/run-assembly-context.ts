@@ -429,6 +429,7 @@ export async function buildTurnPrompt(
           run.spaceId,
           parts.records.privateMemberUserId ?? run.userId,
           Boolean(parts.records.privateMemberUserId),
+          !parts.records.computerOff,
         )
       : undefined;
   const prompt = [

@@ -7,7 +7,7 @@ import {
   runFailureError,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { botRunStatuses, isPrivateBot, spaceIsShared } from "@rakazo/db";
+import { botRunStatuses, isPrivateBot, memberComputerScopeKey, spaceIsShared } from "@rakazo/db";
 import { resolveComputerWork, toComputerStatus } from "../computers/computer-status.js";
 import { THREAD_MESSAGE_PAGE_SIZE } from "../routes/shared.js";
 import { loadMessagePage } from "./thread-message-pages.js";
@@ -25,8 +25,17 @@ export async function threadSnapshot(
   // past thread.message.created while the ask message page still omits it — leaving
   // waiting_input with no AskCard.
   if (target.kind === "bot") {
-    // A private bot's computer is off, so its chats learn nothing about the shared one.
-    const computerId = isPrivateBot(target.bot) ? undefined : target.bot.computer?.id;
+    // A private bot's chat is the viewer's own, and so is the computer it works on.
+    const privateBot = isPrivateBot(target.bot);
+    const computerId = !privateBot
+      ? target.bot.computer?.id
+      : viewerId &&
+        (
+          await deps.prisma.computer.findUnique({
+            where: { scopeKey: memberComputerScopeKey(target.botId, viewerId) },
+            select: { id: true },
+          })
+        )?.id;
     const core = await deps.prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR SHARE`;
@@ -74,7 +83,7 @@ export async function threadSnapshot(
               // timestamps, matching the supersession probe below.
               orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             }),
-            spaceIsShared(tx, target.bot.spaceId),
+            !privateBot && spaceIsShared(tx, target.bot.spaceId),
             computerId ? tx.computer.findUnique({ where: { id: computerId } }) : null,
             resolveComputerWork(tx, {
               computerId,

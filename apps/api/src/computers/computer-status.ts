@@ -116,7 +116,7 @@ export function toComputerStatus(
     ...(shared ? { shared } : {}),
     ...(controlledByOther ? { controlledByOther } : {}),
     ...(ownLeaseId ? { controlLeaseId: ownLeaseId } : {}),
-    mode: computer?.scope === "dedicated" ? "dedicated" : "team",
+    mode: computer && computer.scope !== "team" ? "dedicated" : "team",
     kind,
     state,
     controlHolder: (computer?.controlHolder ?? "none") as ComputerStatus["controlHolder"],

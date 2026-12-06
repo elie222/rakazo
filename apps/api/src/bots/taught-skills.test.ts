@@ -1,5 +1,5 @@
 import { runContinueJob } from "@rakazo/adapter-kit";
-import { IsolationError, PrivateChatComputerOffError } from "@rakazo/db";
+import { IsolationError } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, expect, it, vi } from "vitest";
 import type { TaughtSkillsDeps } from "./taught-skills.js";
@@ -16,31 +16,23 @@ const actor = {
   isDeploymentOwner: false,
 };
 
-it.each([
-  ["an archived bot", { archivedAt: new Date() }, IsolationError],
-  // Its shared chat is hidden and its computer is off in members' private chats.
-  ["a private bot", { archivedAt: null, conversationMode: "private" }, PrivateChatComputerOffError],
-])("refuses a skill test run on %s without creating a task or run", async (_, state, refusal) => {
-  const savedSkill = {
-    id: "skill-1",
-    botId: "bot-1",
-    status: "saved",
-    name: "File expenses",
-    goal: "File expenses",
-    playbook: null,
-  };
+function testRunFixture(bot: Record<string, unknown>) {
   const task = vi.fn(async () => ({ id: "task-1" }));
   const run = vi.fn(async () => ({ id: "run-1" }));
   const enqueue = vi.fn();
   const prisma = {
-    taughtSkill: { findFirst: vi.fn(async () => savedSkill) },
-    bot: {
-      findUnique: vi.fn(async () => ({
-        id: "bot-1",
-        thread: { id: "thread-1" },
-        ...state,
+    taughtSkill: {
+      findFirst: vi.fn(async () => ({
+        id: "skill-1",
+        botId: "bot-1",
+        status: "saved",
+        name: "File expenses",
+        goal: "File expenses",
+        playbook: null,
       })),
     },
+    bot: { findUnique: vi.fn(async () => ({ id: "bot-1", thread: { id: "thread-1" }, ...bot })) },
+    thread: { findMany: vi.fn(async () => [{ id: "member-chat", memberBotId: "bot-1" }]) },
     task: { create: task },
     run: { create: run },
   };
@@ -48,24 +40,42 @@ it.each([
     prisma,
     jobs: { enqueue },
   } as unknown as TaughtSkillsDeps);
+  return { skills, task, run, enqueue };
+}
 
-  await expect(skills.testRun(actor, "skill-1")).rejects.toThrow(refusal);
+it("refuses a skill test run on an archived bot without creating a task or run", async () => {
+  const { skills, task, run, enqueue } = testRunFixture({ archivedAt: new Date() });
+
+  await expect(skills.testRun(actor, "skill-1")).rejects.toThrow(IsolationError);
 
   expect(task).not.toHaveBeenCalled();
   expect(run).not.toHaveBeenCalled();
   expect(enqueue).not.toHaveBeenCalled();
 });
 
+it("runs a private bot's skill test in the tester's own chat", async () => {
+  const { skills, task, run } = testRunFixture({ archivedAt: null, conversationMode: "private" });
+
+  await expect(skills.testRun(actor, "skill-1")).resolves.toEqual({ runId: "run-1" });
+
+  expect(task).toHaveBeenCalledWith({ data: expect.objectContaining({ threadId: "member-chat" }) });
+  expect(run).toHaveBeenCalledWith({ data: expect.objectContaining({ threadId: "member-chat" }) });
+});
+
 it("refuses to start a teaching session on an archived bot before touching its computer", async () => {
   const prisma = {
     bot: {
-      findFirst: vi.fn(async () => ({
-        id: "bot-1",
-        spaceId: "space-1",
-        thread: { id: "thread-1" },
-        computer: { id: "computer-1" },
-        archivedAt: new Date(),
-      })),
+      findFirst: vi.fn(async ({ where }: { where: { archivedAt?: null } }) =>
+        where.archivedAt === null
+          ? null
+          : {
+              id: "bot-1",
+              spaceId: "space-1",
+              thread: { id: "thread-1" },
+              computer: { id: "computer-1" },
+              archivedAt: new Date(),
+            },
+      ),
     },
   };
   const skills = createTaughtSkillsService({ prisma } as unknown as TaughtSkillsDeps);

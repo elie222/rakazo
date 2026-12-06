@@ -823,7 +823,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     meetingCalendar,
     afterDeparture: (actor, departure) =>
       afterSpaceDeparture(
-        { prisma, sandbox, jobs, events, meetings, meetingCalendar },
+        { prisma, sandbox, home, dataDir: env.dataDir, jobs, events, meetings, meetingCalendar },
         actor,
         departure,
       ),

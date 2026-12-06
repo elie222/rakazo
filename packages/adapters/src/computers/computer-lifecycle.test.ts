@@ -20,7 +20,7 @@ import {
 import { deferred } from "@rakazo/core/test-async";
 import type * as Db from "@rakazo/db";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { clearThread, computerLeaseTopic, planComputerSize } from "@rakazo/db";
+import { clearThread, computerLeaseTopic, computerServesBot, planComputerSize } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
@@ -278,7 +278,7 @@ describe("computer provisioning", () => {
             updatedAt: expect.any(Date),
             providerRef: "provider-1",
             kind: "cloud",
-            bots: { some: { id: "bot-1", archivedAt: null } },
+            AND: [computerServesBot("bot-1")],
           },
         }),
       );
@@ -1563,7 +1563,7 @@ describe("computer provisioning", () => {
             providerRef: "provider-1",
             kind: "boat",
             updatedAt: expect.any(Date),
-            bots: { some: { id: "bot-1", archivedAt: null } },
+            AND: [computerServesBot("bot-1")],
           },
           // A start that is not a reconnect also settles who controls the screen.
           data: state === "booting" ? expect.objectContaining(activation) : activation,

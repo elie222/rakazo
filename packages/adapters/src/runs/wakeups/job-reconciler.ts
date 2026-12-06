@@ -253,7 +253,8 @@ export function createJobReconciler(
           updatedAt: true,
           botId: true,
           trigger: true,
-          bot: { select: { computerId: true } },
+          bot: { select: { computerId: true, conversationMode: true } },
+          thread: { select: { memberUserId: true } },
         },
       });
 

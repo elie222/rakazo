@@ -40,13 +40,11 @@ import {
 import { COMPUTER_SCREEN_PATH } from "@rakazo/contracts/content-security-policy";
 import { ACTIVE_RUN_STATUSES, ClientError, computerUsingRuns, scrollDirection } from "@rakazo/core";
 import { addScreenProxyCapability } from "@rakazo/core/node/screen-capability";
-import type { ComputerRunEnd } from "@rakazo/db";
+import type { ComputerRunEnd, Prisma } from "@rakazo/db";
 import {
   expireComputerExecutionLeases,
   IsolationError,
-  isPrivateBot,
   isRecordNotFound,
-  PrivateChatComputerOffError,
   parseComputerMode,
   recordComputerRunEnd,
 } from "@rakazo/db";
@@ -61,6 +59,7 @@ import {
   computerScreenContext,
   computerStatus,
   expireStaleComputerControl,
+  getComputerBot,
   holdsComputerControl,
   holdsExpectedComputerControl,
   keepComputerAwake,
@@ -108,13 +107,20 @@ function transferMaxBytes(deps: RouterContext["deps"], kind: string) {
   );
 }
 
+/** Updates of the Space's computers, and of this person's own computers for private bots. */
+function updatesVisibleTo(actor: Actor): Prisma.ComputerWhereInput {
+  return {
+    OR: [
+      { bots: { some: { archivedAt: null } } },
+      { scope: "member", userId: actor.userId, memberBot: { archivedAt: null } },
+    ],
+  };
+}
+
 export function computerRoutes(ctx: RouterContext) {
-  const { deps, repos, taughtSkills, authed } = ctx;
-  async function computerBot(actor: Actor, botId: string) {
-    const bot = await repos.getBot(actor, botId);
-    if (isPrivateBot(bot)) throw new PrivateChatComputerOffError();
-    return bot;
-  }
+  const { deps, taughtSkills, authed } = ctx;
+  const computerBot = (actor: Actor, botId: string) =>
+    getComputerBot(deps, actor, botId, { create: true });
   return {
     computer: {
       status: authed.computer.status.handler(async ({ context, input }) =>
@@ -339,10 +345,7 @@ export function computerRoutes(ctx: RouterContext) {
         const rows = await deps.prisma.computerUpdate.findMany({
           where: {
             status: { in: ["queued", "running", "interrupted", "failed"] },
-            computer: {
-              spaceId: context.actor.spaceId,
-              bots: { some: { archivedAt: null } },
-            },
+            computer: { spaceId: context.actor.spaceId, ...updatesVisibleTo(context.actor) },
           },
           include: {
             computer: {
@@ -366,10 +369,7 @@ export function computerRoutes(ctx: RouterContext) {
           where: {
             id: input.id,
             status: "failed",
-            computer: {
-              spaceId: context.actor.spaceId,
-              bots: { some: { archivedAt: null } },
-            },
+            computer: { spaceId: context.actor.spaceId, ...updatesVisibleTo(context.actor) },
           },
           data: { status: "dismissed" },
         });
@@ -378,7 +378,7 @@ export function computerRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       dismissDiskWarning: authed.computer.dismissDiskWarning.handler(async ({ context, input }) => {
-        const computer = (await computerBot(context.actor, input.botId)).computer;
+        const computer = (await getComputerBot(deps, context.actor, input.botId)).computer;
         const percent = computer ? diskUsedPercent(computer) : null;
         if (computer && percent !== null) {
           await deps.prisma.computer.updateMany({
@@ -389,7 +389,7 @@ export function computerRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       homeVersions: authed.computer.homeVersions.handler(async ({ context, input }) => {
-        const computer = (await computerBot(context.actor, input.botId)).computer;
+        const computer = (await getComputerBot(deps, context.actor, input.botId)).computer;
         if (!computer) return [];
         const store = versionedHomeStore(deps.home, computer.kind);
         if (!store) return [];
@@ -416,7 +416,7 @@ export function computerRoutes(ctx: RouterContext) {
       release: authed.computer.release.handler(async ({ context, input }) => {
         // Handing back also ends a teaching recording made under this control, saved as a draft.
         const handBack = async () => {
-          const bot = await repos.getBot(context.actor, input.botId);
+          const bot = await getComputerBot(deps, context.actor, input.botId);
           if (bot.computer) {
             await releaseComputerControl(
               deps,

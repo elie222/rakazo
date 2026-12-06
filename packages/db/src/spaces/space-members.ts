@@ -787,7 +787,11 @@ async function departSpace(
             });
           }
           // Their computers go with the bots, so the computer limit counts them for the owner.
-          await tx.computer.updateMany(reassign);
+          // Their own computers for private bots are never handed over: they are deleted after.
+          await tx.computer.updateMany({
+            ...reassign,
+            where: { ...reassign.where, scope: { not: "member" } },
+          });
           // A team computer is found by its person. A departing owner's is the Space's one Team
           // Computer, so it is found by the next owner's key from now on; any other is retired
           // so someone who rejoins starts fresh. The home key, and with it the files, stays.

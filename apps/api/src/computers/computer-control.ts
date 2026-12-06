@@ -14,6 +14,7 @@ import {
   hasComputerRepairConflict,
   holdsUserControl,
   isSandboxGoneError,
+  memberComputerFor,
   releaseComputerControlLease,
   releaseComputerExecutionLease,
   replaceComputer,
@@ -29,7 +30,6 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   createRepos,
   IsolationError,
-  isPrivateBot,
   PrivateChatComputerOffError,
   recordComputerRunEnd,
   spaceIsShared,
@@ -97,36 +97,61 @@ async function liveBotLeaseHolder(
   };
 }
 
+/**
+ * The bot with the computer this person uses with it: on a private bot, their own, which nobody
+ * else reaches. `create` makes it on their first use; until then it is null.
+ */
+export async function getComputerBot(
+  deps: Pick<RouterDeps, "prisma">,
+  actor: Actor,
+  botId: string,
+  options: { create?: boolean } = {},
+) {
+  const bot = await createRepos(deps.prisma).getBot(actor, botId);
+  return memberComputerFor(deps.prisma, bot, actor.userId, options);
+}
+
 export async function computerStatus(
   deps: RouterDeps,
   actor: Actor,
   botId: string,
 ): Promise<ComputerStatus> {
-  const repos = createRepos(deps.prisma);
-  let bot = await repos.getBot(actor, botId);
-  if (isPrivateBot(bot)) throw new PrivateChatComputerOffError();
+  const linked = await createRepos(deps.prisma).getBot(actor, botId);
+  let bot = await memberComputerFor(deps.prisma, linked, actor.userId).catch((error: unknown) => {
+    if (error instanceof PrivateChatComputerOffError) return { ...linked, computer: null };
+    throw error;
+  });
   if (await expireStaleComputerControl(deps, bot.computer)) {
-    bot = await repos.getBot(actor, botId);
+    bot = await getComputerBot(deps, actor, botId);
   }
-  const computer = bot.computer;
+  // A member's computer that their first use has not made yet starts like the bot's own.
+  const computer =
+    bot.computer ??
+    (linked.computer && {
+      kind: linked.computer.kind,
+      state: "stopped",
+      scope: "member",
+      controlHolder: "none",
+      homeRevision: "empty",
+    });
   const [work, shared, repairWork] = await Promise.all([
     resolveComputerWork(deps.prisma, {
       computerId: bot.computer?.id,
       botId,
       botName: bot.name,
     }),
-    spaceIsShared(deps.prisma, actor.spaceId),
-    computer &&
+    computer?.scope !== "member" && spaceIsShared(deps.prisma, actor.spaceId),
+    bot.computer &&
       hasComputerRepairConflict(
         deps.prisma,
-        computer.id,
+        bot.computer.id,
         botId,
-        sandboxKindCapabilities(computer.kind).inPlaceUpdate,
+        sandboxKindCapabilities(bot.computer.kind).inPlaceUpdate,
       ),
   ]);
   const status = toComputerStatus(botId, computer, work, shared, actor.userId);
   const otherBotControls = status.controlHolder === "user" && status.controlBotId !== botId;
-  const revokePending = computer?.controlLeaseId && status.controlHolder !== "user";
+  const revokePending = bot.computer?.controlLeaseId && status.controlHolder !== "user";
   return repairWork || otherBotControls || revokePending
     ? { ...status, repairBlocked: true }
     : status;
@@ -154,8 +179,6 @@ export class ComputerControlEndedError extends ClientError {
     super("CONFLICT", "Computer control ended.");
   }
 }
-
-export { PrivateChatComputerOffError };
 
 class ComputerControlHeldError extends ClientError {
   constructor() {
@@ -232,7 +255,7 @@ export async function answerComputerRequest(
     throw new ORPCError("CONFLICT", { message: "The bot is waiting for someone else" });
   }
   // Hand back before answering, so a failed hand back leaves the request for a retry.
-  const bot = await createRepos(deps.prisma).getBot(actor, botId);
+  const bot = await getComputerBot(deps, actor, botId);
   if (bot.computer) await releaseComputerControl(deps, actor, bot.computer, botId, reason);
   const answered = await deps.events.answerTakeoverRequest({
     spaceId: actor.spaceId,
@@ -295,9 +318,7 @@ export async function runComputerReplace(
   operationId: string,
   expectedComputerId?: string,
 ): Promise<ComputerStatus> {
-  const repos = createRepos(deps.prisma);
-  const bot = await repos.getBot(context.actor, botId);
-  if (isPrivateBot(bot)) throw new PrivateChatComputerOffError();
+  const bot = await getComputerBot(deps, context.actor, botId);
   if (!bot.computer) throw new IsolationError();
   assertComputerRepairTarget(bot.computer.id, expectedComputerId);
   // Stopping, resetting or updating would end someone else's control of the screen.
@@ -460,9 +481,7 @@ export async function takeComputerControl(
       return null;
     return { leaseId, expiresAt: expiresAt.toISOString() };
   };
-  const repos = createRepos(deps.prisma);
-  let bot = await repos.getBot(actor, botId);
-  if (isPrivateBot(bot)) throw new PrivateChatComputerOffError();
+  let bot = await getComputerBot(deps, actor, botId);
   if (!bot.computer?.providerRef || bot.computer.state !== "running") {
     throw new ORPCError("BAD_REQUEST", { message: "computer must be running" });
   }
@@ -472,7 +491,7 @@ export async function takeComputerControl(
     const renewed = await renewHeldControl(bot.computer);
     if (renewed) return renewed;
     // The lease lapsed or was handed back meanwhile: take control afresh.
-    bot = await repos.getBot(actor, botId);
+    bot = await getComputerBot(deps, actor, botId);
     if (!bot.computer) throw new IsolationError();
   }
   // This person's previous screen ends first when moving to another window or another bot.
@@ -481,7 +500,7 @@ export async function takeComputerControl(
   } else if (bot.computer.controlLeaseId) {
     await expireComputerControl(deps, bot.computer.id, bot.computer.controlLeaseId);
   }
-  bot = await repos.getBot(actor, botId);
+  bot = await getComputerBot(deps, actor, botId);
   if (!bot.computer?.providerRef || bot.computer.state !== "running") {
     throw new ORPCError("BAD_REQUEST", { message: "computer must be running" });
   }

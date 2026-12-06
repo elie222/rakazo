@@ -43,6 +43,7 @@ import {
   teamBrowserProfileName,
   withCleanupDeadline,
 } from "../computers/computer-workspace.js";
+import { deleteMemberComputers } from "../computers/member-computers.js";
 import { isSandboxGoneError } from "../computers/sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { BrowserStoppedReleaseError } from "../computers/screens/computer-screens.js";
@@ -397,18 +398,23 @@ export async function archiveBot(
   const currentDedicated = dedicated
     ? await deps.prisma.computer.findUnique({ where: { id: dedicated.id } })
     : null;
-  if (currentDedicated?.providerRef && currentDedicated.state === "running") {
-    const ref = toComputerRef(currentDedicated);
-    await checkpointAndStopComputer(deps, currentDedicated, ref, context);
+  // Each member's own computer for it stops with it too, files kept for a restore.
+  const members = await deps.prisma.computer.findMany({
+    where: { scope: "member", memberBotId: bot.id, state: "running", providerRef: { not: null } },
+  });
+  const running = [
+    ...(currentDedicated?.providerRef && currentDedicated.state === "running"
+      ? [currentDedicated]
+      : []),
+    ...members,
+  ];
+  for (const computer of running) {
+    await checkpointAndStopComputer(deps, computer, toComputerRef(computer), context);
     await deps.prisma.computer.updateMany({
-      where: {
-        id: currentDedicated.id,
-        state: "running",
-        providerRef: currentDedicated.providerRef,
-      },
+      where: { id: computer.id, state: "running", providerRef: computer.providerRef },
       data: { state: "stopped" },
     });
-    await recordComputerRunEnd(deps.prisma, currentDedicated, "stopped");
+    await recordComputerRunEnd(deps.prisma, computer, "stopped");
   }
 }
 
@@ -458,6 +464,8 @@ export async function destroyBot(
     const destroyed = deps.sandbox.destroy(toComputerRef(dedicated), context);
     await (options.strictTeardown ? destroyed : destroyed.catch(() => undefined));
   }
+  if (!(await deleteMemberComputers(deps, { botId: bot.id }, context)) && options.strictTeardown)
+    throw new Error("A member's computer for this bot could not be deleted");
   // Keep the bot deletion transaction from committing if raw transcript cleanup fails.
   await removePiBotSessions(deps.dataDir, bot.userId, bot.id);
   // Deleting the bot deletes its thread, so this waits out snapshot reads holding that row.

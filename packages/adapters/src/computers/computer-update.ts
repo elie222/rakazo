@@ -11,7 +11,7 @@ import type { ComputerUpdate } from "@rakazo/contracts";
 import { ComputerUpdateSchema } from "@rakazo/contracts";
 import { computerUsingRuns, QUEUE_HOLDING_RUN_STATUSES } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { draftRecordingsOfLeaseInTransaction, spaceTakesWork } from "@rakazo/db";
+import { draftRecordingsOfLeaseInTransaction, runsOnComputer, spaceTakesWork } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { announceUnsavedHome, scheduleComputerSleep } from "./computer-idle.js";
 import {
@@ -170,6 +170,18 @@ export async function queueComputerUpdate(
     }
 
     const revokeLeaseId = handback?.leaseId ?? null;
+    // A member's computer is no bot's link: its own runs on the bot are what keep it busy.
+    const memberBusy =
+      computer.scope === "member" &&
+      (await tx.run.findFirst({
+        where: {
+          ...runsOnComputer(computer),
+          status: { in: [...QUEUE_HOLDING_RUN_STATUSES] },
+          ...computerUsingRuns(),
+        },
+        select: { id: true },
+      }));
+    if (memberBusy) throw busy("maintenance_claim_refused", observed);
     const update = await tx.computerUpdate.create({
       data: {
         computerId,
@@ -189,10 +201,14 @@ export async function queueComputerUpdate(
         controlHolder: { not: "user" },
         controlLeaseId: revokeLeaseId,
         executionLeases: { none: { expiresAt: { gt: new Date() } } },
-        bots: {
-          some: { id: botId, archivedAt: null },
-          none: botBusyForComputerRepair(true),
-        },
+        ...(computer.scope === "member"
+          ? { memberBot: { id: botId, archivedAt: null, computerSwitching: false } }
+          : {
+              bots: {
+                some: { id: botId, archivedAt: null },
+                none: botBusyForComputerRepair(true),
+              },
+            }),
       },
       data: { maintenanceId: update.id },
     });

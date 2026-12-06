@@ -6,9 +6,12 @@ import { IsolationError } from "../database/scope.js";
 
 type ThreadClient = Pick<PrismaClient, "thread">;
 
-export const PRIVATE_CHAT_COMPUTER_OFF = "The bot's shared computer is off in private chats.";
+export const PRIVATE_CHAT_COMPUTER_OFF = "This bot's computer is off in private chats.";
 
-/** A private bot's chats each belong to one member, so none of them hands the shared computer over. */
+/**
+ * A member's private chat works only on their own computer, never one others share: a computer on
+ * someone's own machine has no private copy, so it stays off there.
+ */
 export class PrivateChatComputerOffError extends ClientError {
   constructor() {
     super("BAD_REQUEST", PRIVATE_CHAT_COMPUTER_OFF);

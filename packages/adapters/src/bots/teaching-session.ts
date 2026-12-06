@@ -23,6 +23,7 @@ import {
 } from "@rakazo/db";
 import { scheduleComputerSleep } from "../computers/computer-idle.js";
 import { wakeableComputerRef } from "../computers/computer-wake.js";
+import { botForMember } from "../computers/member-computers.js";
 import { releaseComputerControlLease } from "../computers/screens/computer-control.js";
 import { toComputerRef } from "../computers/screens/computer-support.js";
 
@@ -251,10 +252,7 @@ export async function releaseTeachingComputerControlForBot(
   botId: string,
   expectedLeaseId?: string | null,
 ): Promise<void> {
-  const bot = await deps.prisma.bot.findUnique({
-    where: { id: botId },
-    include: { computer: true },
-  });
+  const bot = await botForMember(deps.prisma, botId, actor.userId);
   if (!bot) return;
   await releaseTeachingComputerControl(deps, actor, bot, expectedLeaseId);
 }
@@ -405,10 +403,7 @@ export async function completeTeachingSession(
     reason,
     stopSnapshot,
   );
-  const bot = await deps.prisma.bot.findUnique({
-    where: { id: finalized.botId },
-    include: { thread: true, computer: true },
-  });
+  const bot = await botForMember(deps.prisma, finalized.botId, actor.userId);
   if (!bot) throw new IsolationError();
   await releaseTeachingComputerControlForBot(
     deps,
@@ -434,10 +429,7 @@ export async function expireTaughtSkillTeaching(
     const leaseId = parseRecording(skill.recording).controlLeaseId;
     if (leaseId) await releaseTeachingComputerControlForBot(deps, actor, skill.botId, leaseId);
     if (skill.status === "draft") {
-      const bot = await deps.prisma.bot.findUnique({
-        where: { id: skill.botId },
-        include: { thread: true },
-      });
+      const bot = await botForMember(deps.prisma, skill.botId, actor.userId);
       if (bot) await emitSkillDraftMessages(deps, actor, skill, bot);
     }
     return skill;
@@ -445,10 +437,7 @@ export async function expireTaughtSkillTeaching(
   if (!skill.expiresAt || skill.expiresAt.getTime() > Date.now()) {
     return skill;
   }
-  const bot = await deps.prisma.bot.findUnique({
-    where: { id: skill.botId },
-    include: { thread: true, computer: true },
-  });
+  const bot = await botForMember(deps.prisma, skill.botId, actor.userId);
   if (!bot) return skill;
   const stopSnapshot = bot.computer?.providerRef
     ? await observeStopSnapshot(deps, actor, bot)
@@ -556,10 +545,7 @@ export async function recordTeachingInputEvent(
     if (current.expiresAt && current.expiresAt.getTime() <= Date.now()) {
       return { kind: "expired" as const };
     }
-    const bot = await tx.bot.findUnique({
-      where: { id: botId },
-      include: { computer: true },
-    });
+    const bot = await botForMember(tx, botId, current.userId);
     return { kind: "ready" as const, computer: bot?.computer ?? null };
   });
   if (prepared.kind === "expired") {
