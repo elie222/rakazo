@@ -60,8 +60,11 @@ vi.mock("../../lib/query/rpc", () => ({
 }));
 vi.mock("../../lib/integrations/mcp-connect", () => ({
   MCP_OAUTH_CHANNEL: "test",
-  mcpOAuthRedirectUri: () => "",
+  mcpOAuthRedirectUri: () => "https://app.example.test/mcp/oauth/callback",
   connectMcpOauth: vi.fn(),
+}));
+vi.mock("../../lib/copy-text", () => ({
+  useCopyText: () => [false, vi.fn()] as const,
 }));
 vi.mock("@lingui/react/macro", () => ({
   Plural: () => null,
@@ -1140,6 +1143,40 @@ it.each([
       ),
     );
     expect(mocks.create).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("shows the Redirect URI inside Advanced before a client ID is typed and links known issuers", async () => {
+  const srv = {
+    ...server("gmail"),
+    envKeys: [],
+    fileKeys: [],
+    headerKeys: [],
+    oauthClientId: null,
+    oauthAuthorizationServer: "https://accounts.google.com",
+    oauthRedirectUri: "https://deploy.example.test/mcp/oauth/callback",
+  } as McpServer;
+  mocks.list.mockReset().mockResolvedValue([srv]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay(srv.id)));
+    const advanced = await vi.waitFor(() => {
+      const button = Array.from(host.querySelectorAll("button")).find(
+        (item) => item.textContent === "Advanced",
+      );
+      expect(button).toBeDefined();
+      return button;
+    });
+    await act(async () => advanced?.click());
+    expect(host.querySelector<HTMLInputElement>("#mcp-oauth-client-id")?.value).toBe("");
+    expect(host.querySelector<HTMLInputElement>("#mcp-oauth-redirect-uri")?.value).toBe(
+      "https://deploy.example.test/mcp/oauth/callback",
+    );
+    const link = host.querySelector("a");
+    expect(link?.textContent).toContain("Create Google OAuth client");
   } finally {
     await act(async () => root.unmount());
   }

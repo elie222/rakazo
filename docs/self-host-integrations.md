@@ -73,13 +73,15 @@ lets bots send [saved credentials](./bot-secrets.md) to HTTPS origins on private
 metadata addresses stay blocked. Leave the flag unset on public installs.
 
 Remote MCP servers that use OAuth normally register Rakazo with their provider on the first
-**Connect OAuth**. Some providers only accept a client you create in their console. For those,
-enter the client ID (and secret, for a confidential client) under **Advanced** when adding the
-server, and add the **Redirect URI** shown there (`<your web origin>/mcp/oauth/callback`) to the
-client's allowed redirect URIs. The client is stored encrypted with the server's other
-credentials and survives **Disconnect**; switching to a different client drops the current grant.
-On first use the client is bound to the authorization server the MCP server pointed to, and Rakazo
-refuses to send it anywhere else afterwards. Replacing the client clears the binding.
+**Connect OAuth**. Some providers only accept a client you create in their console. When no
+deployment default client covers the server, plugin and MCP server setup surfaces prompt for the
+client ID (and secret, for a confidential client), show the **Redirect URI**
+(`<your web origin>/mcp/oauth/callback`) to add to the client's allowed redirect URIs, and apply
+required authorization parameters for known issuers. You can also enter or update the client under
+**Advanced** when adding or editing the server. The client is stored encrypted with the server's
+other credentials and survives **Disconnect**; switching to a different client drops the current
+grant. On first use the client is bound to the authorization server the MCP server pointed to, and
+Rakazo refuses to send it anywhere else afterwards. Replacing the client clears the binding.
 
 To avoid entering the same client for every user, an admin adds it once under **Admin → Server
 defaults → MCP OAuth clients**: the authorization server's HTTPS issuer URL, the MCP servers that
