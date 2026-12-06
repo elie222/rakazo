@@ -1,9 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Bot, McpServer, McpTransport } from "@rakazo/contracts";
+import type { Bot, McpOAuthClientSummary, McpServer, McpTransport } from "@rakazo/contracts";
 import {
   deriveMcpSlug,
   mcpHeaderEditValid,
   mcpOAuthClientInput,
+  mcpSavedOAuthClientToCreate,
+  mcpSavedOAuthClientValid,
   mcpServerHeaders,
 } from "@rakazo/core";
 import {
@@ -43,11 +45,14 @@ export type McpServerDraft = {
   secret: string;
   headerName: string;
   headerValue: string;
+  oauthClientRefId: string | null;
   oauthClientId: string;
   oauthClientSecret: string;
   oauthAuthorizationServer: string;
   oauthScope: string;
   oauthParams: string;
+  saveOAuthClient: boolean;
+  oauthClientName: string;
   advancedOpen: boolean;
   command: string;
   args: string;
@@ -84,11 +89,14 @@ export function emptyMcpServerDraft(transport: McpTransport): McpServerDraft {
     secret: "",
     headerName: "Authorization",
     headerValue: "",
+    oauthClientRefId: null,
     oauthClientId: "",
     oauthClientSecret: "",
     oauthAuthorizationServer: "",
     oauthScope: "",
     oauthParams: "",
+    saveOAuthClient: false,
+    oauthClientName: "",
     advancedOpen: false,
     command: "",
     args: "",
@@ -116,8 +124,11 @@ export function mcpServerDraftFor(
     command: server.command ?? "",
     verbatimResults: server.verbatimResults,
     headerName: server.headerKeys[0] ?? "Authorization",
-    oauthClientId: server.oauthClientId ?? "",
-    oauthAuthorizationServer: server.oauthAuthorizationServer ?? "",
+    oauthClientRefId: server.oauthClientRefId ?? null,
+    oauthClientId: server.oauthClientRefId ? "" : (server.oauthClientId ?? ""),
+    oauthAuthorizationServer: server.oauthClientRefId
+      ? ""
+      : (server.oauthAuthorizationServer ?? ""),
     envRows: rows.length > 0 ? rows : draft.envRows,
     advancedOpen: showOAuthClient,
   };
@@ -139,6 +150,15 @@ export function duplicateEnvNames(envRows: EnvRow[]): Set<string> {
   );
 }
 
+/** The environment variables and credential files a local server's rows save. */
+export function mcpEnvInput(envRows: EnvRow[]) {
+  const entries = (file: boolean) =>
+    Object.fromEntries(
+      envRows.filter((row) => row.name && row.file === file).map((row) => [row.name, row.value]),
+    );
+  return { env: entries(false), files: entries(true) };
+}
+
 /** The server config a draft saves, with the header and OAuth client rules mobile shares. */
 export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null) {
   const slug = deriveMcpSlug(draft.name);
@@ -147,6 +167,17 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
     name: draft.headerName,
     value: draft.headerValue,
   });
+  const nextRefId = draft.oauthClientRefId;
+  const personal = !draft.organization && !editing?.organization;
+  const newOAuthClient = personal
+    ? mcpSavedOAuthClientToCreate({
+        ...draft,
+        ...(draft.transport === "stdio"
+          ? { authorizationServer: draft.oauthAuthorizationServer }
+          : {}),
+      })
+    : undefined;
+  const refChanged = (nextRefId ?? null) !== (editing?.oauthClientRefId ?? null);
   const oauthEdit = {
     clientId: draft.oauthClientId,
     clientSecret: draft.oauthClientSecret,
@@ -154,12 +185,6 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
     params: draft.oauthParams,
     stored: editing,
   };
-  const envEntries = (file: boolean) =>
-    Object.fromEntries(
-      draft.envRows
-        .filter((row) => row.name && row.file === file)
-        .map((row) => [row.name, row.value]),
-    );
   return draft.transport === "stdio"
     ? {
         slug,
@@ -167,13 +192,19 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
         transport: draft.transport,
         command: draft.command.trim(),
         args: draft.args.split(/\s+/).filter(Boolean),
-        env: envEntries(false),
-        files: envEntries(true),
+        ...mcpEnvInput(draft.envRows),
         secret: draft.secret || undefined,
-        oauthClient: mcpOAuthClientInput({
-          ...oauthEdit,
-          authorizationServer: draft.oauthAuthorizationServer,
-        }),
+        ...(nextRefId
+          ? { oauthClientRefId: nextRefId }
+          : newOAuthClient
+            ? { newOAuthClient }
+            : {
+                oauthClient: mcpOAuthClientInput({
+                  ...oauthEdit,
+                  authorizationServer: draft.oauthAuthorizationServer,
+                }),
+                ...(refChanged ? { oauthClientRefId: null } : {}),
+              }),
         enabled: true,
         verbatimResults: draft.verbatimResults,
       }
@@ -184,7 +215,14 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
         endpoint: draft.endpoint.trim(),
         headers,
         secret: draft.secret || undefined,
-        oauthClient: mcpOAuthClientInput(oauthEdit),
+        ...(nextRefId
+          ? { oauthClientRefId: nextRefId }
+          : newOAuthClient
+            ? { newOAuthClient }
+            : {
+                oauthClient: mcpOAuthClientInput(oauthEdit),
+                ...(refChanged ? { oauthClientRefId: null } : {}),
+              }),
         enabled: true,
         verbatimResults: draft.verbatimResults,
       };
@@ -200,6 +238,7 @@ export function McpServerForm({
   bots,
   assignmentsReady,
   organizationName,
+  savedClients = [],
   oauthClientIdInput,
   onBack,
   onSave,
@@ -215,23 +254,25 @@ export function McpServerForm({
   assignmentsReady: boolean;
   /** The organization a new server can be added for, when the member may do so. */
   organizationName: string | null;
+  /** Personal saved OAuth clients available for reuse. */
+  savedClients?: McpOAuthClientSummary[];
   oauthClientIdInput: RefObject<HTMLInputElement | null>;
   onBack: () => void;
   onSave: () => void;
 }) {
   const { t } = useLingui();
   const duplicateNames = duplicateEnvNames(draft.envRows);
+  const personal = !draft.organization && !editing?.organization;
+  const availableSavedClients = personal
+    ? draft.transport === "stdio"
+      ? savedClients.filter(
+          (client) => Boolean(client.authorizationServer) || client.id === draft.oauthClientRefId,
+        )
+      : savedClients
+    : [];
 
   function update(patch: Partial<McpServerDraft>) {
     setDraft((current) => ({ ...current, ...patch }));
-  }
-
-  function setEnvRows(change: (rows: EnvRow[]) => EnvRow[]) {
-    setDraft((current) => ({ ...current, envRows: change(current.envRows) }));
-  }
-
-  function updateEnvRow(id: number, patch: Partial<EnvRow>) {
-    setEnvRows((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
   }
 
   return (
@@ -274,7 +315,15 @@ export function McpServerForm({
             <OptionSelect
               id="mcp-owner"
               value={draft.organization ? "organization" : "me"}
-              onValueChange={(owner) => update({ organization: owner === "organization" })}
+              onValueChange={(owner) => {
+                const org = owner === "organization";
+                update({
+                  organization: org,
+                  ...(org
+                    ? { oauthClientRefId: null, saveOAuthClient: false, oauthClientName: "" }
+                    : {}),
+                });
+              }}
               options={[
                 { value: "me", label: t`Just me` },
                 { value: "organization", label: organizationName },
@@ -284,7 +333,15 @@ export function McpServerForm({
         ) : null}
         <Tabs
           value={draft.transport}
-          onValueChange={(value) => update({ transport: value as McpTransport })}
+          onValueChange={(value) => {
+            const transport = value as McpTransport;
+            const selectedClient = draft.oauthClientRefId
+              ? savedClients.find((client) => client.id === draft.oauthClientRefId)
+              : undefined;
+            const dropRef =
+              transport === "stdio" && selectedClient && !selectedClient.authorizationServer;
+            update({ transport, ...(dropRef ? { oauthClientRefId: null } : {}) });
+          }}
         >
           <TabsList className="w-full">
             <TabsTrigger value="streamable_http">HTTP</TabsTrigger>
@@ -356,202 +413,17 @@ export function McpServerForm({
               />
             </Field>
             {draft.transport === "stdio" ? (
-              <Field>
-                <FieldTitle>
-                  <Trans>Environment variables</Trans>
-                </FieldTitle>
-                {draft.envRows.map((row) => (
-                  <Field
-                    key={row.id}
-                    orientation="horizontal"
-                    data-invalid={duplicateNames.has(row.name) || undefined}
-                    className="grid grid-cols-[.7fr_1fr_auto_auto] items-start gap-2"
-                  >
-                    <Input
-                      aria-label={t`Name`}
-                      aria-invalid={duplicateNames.has(row.name) || undefined}
-                      aria-describedby={
-                        duplicateNames.has(row.name) ? `mcp-env-error-${row.id}` : undefined
-                      }
-                      autoComplete="off"
-                      className={row.file ? "col-span-2" : undefined}
-                      value={row.name}
-                      onChange={(e) =>
-                        updateEnvRow(row.id, {
-                          name: envName(e.target.value),
-                        })
-                      }
-                      placeholder="API_KEY"
-                    />
-                    {row.file ? null : (
-                      <Input
-                        aria-label={t`Value`}
-                        type={row.value.includes("{{oauth.") ? "text" : "password"}
-                        autoComplete={row.value.includes("{{oauth.") ? "off" : "new-password"}
-                        value={row.value}
-                        onChange={(e) =>
-                          updateEnvRow(row.id, {
-                            value: e.target.value,
-                          })
-                        }
-                        placeholder={t`Stored encrypted`}
-                      />
-                    )}
-                    <Toggle
-                      variant="outline"
-                      size="sm"
-                      pressed={row.file}
-                      onPressedChange={(file) => updateEnvRow(row.id, { file })}
-                    >
-                      <Trans>File</Trans>
-                    </Toggle>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t`Remove`}
-                      onClick={() =>
-                        setEnvRows((rows) =>
-                          rows.length > 1
-                            ? rows.filter((item) => item.id !== row.id)
-                            : [emptyEnvRow()],
-                        )
-                      }
-                    >
-                      <X />
-                    </Button>
-                    {row.file ? (
-                      <Textarea
-                        aria-label={t`Value`}
-                        autoComplete="off"
-                        spellCheck={false}
-                        className="col-span-full min-h-24 font-mono text-label"
-                        value={row.value}
-                        onChange={(e) =>
-                          updateEnvRow(row.id, {
-                            value: e.target.value,
-                          })
-                        }
-                      />
-                    ) : null}
-                    {duplicateNames.has(row.name) ? (
-                      <FieldError id={`mcp-env-error-${row.id}`} className="col-span-full">
-                        <Trans>Each name can be used once.</Trans>
-                      </FieldError>
-                    ) : null}
-                  </Field>
-                ))}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  className="self-start"
-                  onClick={() => setEnvRows((rows) => [...rows, emptyEnvRow()])}
-                >
-                  <Trans>Add</Trans>
-                </Button>
-                {draft.oauthClientId.trim() ? (
-                  <p className="text-label text-muted-foreground">
-                    <Trans>Use {oauthEnvReference} for the access token.</Trans>
-                  </p>
-                ) : null}
-              </Field>
+              <McpEnvFields draft={draft} setDraft={setDraft} />
             ) : (
-              <div className="grid grid-cols-[.7fr_1fr] gap-2">
-                <Input
-                  aria-label={t`Header name`}
-                  value={draft.headerName}
-                  onChange={(e) => update({ headerName: e.target.value })}
-                />
-                <Input
-                  aria-label={t`Header value`}
-                  type="password"
-                  autoComplete="new-password"
-                  value={draft.headerValue}
-                  onChange={(e) => update({ headerValue: e.target.value })}
-                  placeholder={t`Optional header value`}
-                />
-              </div>
+              <McpHeaderFields draft={draft} update={update} />
             )}
-            <Field>
-              <FieldLabel htmlFor="mcp-oauth-client-id">
-                <Trans>OAuth client ID (optional)</Trans>
-              </FieldLabel>
-              <Input
-                ref={oauthClientIdInput}
-                id="mcp-oauth-client-id"
-                autoComplete="off"
-                value={draft.oauthClientId}
-                onChange={(e) => update({ oauthClientId: e.target.value })}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="mcp-oauth-client-secret">
-                <Trans>OAuth client secret (optional)</Trans>
-              </FieldLabel>
-              <Input
-                id="mcp-oauth-client-secret"
-                type="password"
-                autoComplete="new-password"
-                value={draft.oauthClientSecret}
-                onChange={(e) => update({ oauthClientSecret: e.target.value })}
-                placeholder={t`Stored encrypted`}
-              />
-            </Field>
-            {draft.oauthClientId.trim() ? (
-              <>
-                {draft.transport === "stdio" ? (
-                  <Field>
-                    <FieldLabel htmlFor="mcp-oauth-authorization-server">
-                      <Trans>Authorization server</Trans>
-                    </FieldLabel>
-                    <Input
-                      id="mcp-oauth-authorization-server"
-                      type="url"
-                      autoComplete="off"
-                      value={draft.oauthAuthorizationServer}
-                      onChange={(e) => update({ oauthAuthorizationServer: e.target.value })}
-                      placeholder="https://accounts.google.com"
-                    />
-                  </Field>
-                ) : null}
-                <Field>
-                  <FieldLabel htmlFor="mcp-oauth-scope">
-                    <Trans>Scopes (optional)</Trans>
-                  </FieldLabel>
-                  <Input
-                    id="mcp-oauth-scope"
-                    autoComplete="off"
-                    value={draft.oauthScope}
-                    onChange={(e) => update({ oauthScope: e.target.value })}
-                    placeholder="openid email"
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="mcp-oauth-params">
-                    <Trans>Authorization parameters (optional)</Trans>
-                  </FieldLabel>
-                  <Input
-                    id="mcp-oauth-params"
-                    autoComplete="off"
-                    value={draft.oauthParams}
-                    onChange={(e) => update({ oauthParams: e.target.value })}
-                    placeholder="access_type=offline&prompt=consent"
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="mcp-oauth-redirect-uri">
-                    <Trans>Redirect URI</Trans>
-                  </FieldLabel>
-                  <Input
-                    id="mcp-oauth-redirect-uri"
-                    readOnly
-                    value={mcpOAuthRedirectUri()}
-                    onFocus={(e) => e.target.select()}
-                  />
-                </Field>
-              </>
-            ) : null}
+            <McpOAuthClientFields
+              draft={draft}
+              update={update}
+              personal={personal}
+              savedClients={availableSavedClients}
+              oauthClientIdInput={oauthClientIdInput}
+            />
             <Field orientation="horizontal">
               <Checkbox
                 id="mcp-verbatim-results"
@@ -579,6 +451,7 @@ export function McpServerForm({
         disabled={
           saving ||
           (draft.transport === "stdio" && duplicateNames.size > 0) ||
+          (personal && !mcpSavedOAuthClientValid(draft)) ||
           (editing !== null &&
             !mcpHeaderEditValid(editing.headerKeys, draft.headerName, draft.headerValue))
         }
@@ -597,5 +470,309 @@ export function McpServerForm({
         )}
       </Button>
     </div>
+  );
+}
+
+/** The header a remote server or account sends, e.g. its API key. */
+export function McpHeaderFields({
+  draft,
+  update,
+}: {
+  draft: Pick<McpServerDraft, "headerName" | "headerValue">;
+  update: (patch: Partial<McpServerDraft>) => void;
+}) {
+  const { t } = useLingui();
+  return (
+    <div className="grid grid-cols-[.7fr_1fr] gap-2">
+      <Input
+        aria-label={t`Header name`}
+        value={draft.headerName}
+        onChange={(e) => update({ headerName: e.target.value })}
+      />
+      <Input
+        aria-label={t`Header value`}
+        type="password"
+        autoComplete="new-password"
+        value={draft.headerValue}
+        onChange={(e) => update({ headerValue: e.target.value })}
+        placeholder={t`Optional header value`}
+      />
+    </div>
+  );
+}
+
+/** A local server's environment variables and credential files, whose values are stored encrypted. */
+export function McpEnvFields({
+  draft,
+  setDraft,
+}: {
+  draft: McpServerDraft;
+  setDraft: Dispatch<SetStateAction<McpServerDraft>>;
+}) {
+  const { t } = useLingui();
+  const duplicateNames = duplicateEnvNames(draft.envRows);
+
+  function setEnvRows(change: (rows: EnvRow[]) => EnvRow[]) {
+    setDraft((current) => ({ ...current, envRows: change(current.envRows) }));
+  }
+
+  function updateEnvRow(id: number, patch: Partial<EnvRow>) {
+    setEnvRows((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+  }
+
+  return (
+    <Field>
+      <FieldTitle>
+        <Trans>Environment variables</Trans>
+      </FieldTitle>
+      {draft.envRows.map((row) => (
+        <Field
+          key={row.id}
+          orientation="horizontal"
+          data-invalid={duplicateNames.has(row.name) || undefined}
+          className="grid grid-cols-[.7fr_1fr_auto_auto] items-start gap-2"
+        >
+          <Input
+            aria-label={t`Name`}
+            aria-invalid={duplicateNames.has(row.name) || undefined}
+            aria-describedby={duplicateNames.has(row.name) ? `mcp-env-error-${row.id}` : undefined}
+            autoComplete="off"
+            className={row.file ? "col-span-2" : undefined}
+            value={row.name}
+            onChange={(e) =>
+              updateEnvRow(row.id, {
+                name: envName(e.target.value),
+              })
+            }
+            placeholder="API_KEY"
+          />
+          {row.file ? null : (
+            <Input
+              aria-label={t`Value`}
+              type={row.value.includes("{{oauth.") ? "text" : "password"}
+              autoComplete={row.value.includes("{{oauth.") ? "off" : "new-password"}
+              value={row.value}
+              onChange={(e) =>
+                updateEnvRow(row.id, {
+                  value: e.target.value,
+                })
+              }
+              placeholder={t`Stored encrypted`}
+            />
+          )}
+          <Toggle
+            variant="outline"
+            size="sm"
+            pressed={row.file}
+            onPressedChange={(file) => updateEnvRow(row.id, { file })}
+          >
+            <Trans>File</Trans>
+          </Toggle>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t`Remove`}
+            onClick={() =>
+              setEnvRows((rows) =>
+                rows.length > 1 ? rows.filter((item) => item.id !== row.id) : [emptyEnvRow()],
+              )
+            }
+          >
+            <X />
+          </Button>
+          {row.file ? (
+            <Textarea
+              aria-label={t`Value`}
+              autoComplete="off"
+              spellCheck={false}
+              className="col-span-full min-h-24 font-mono text-label"
+              value={row.value}
+              onChange={(e) =>
+                updateEnvRow(row.id, {
+                  value: e.target.value,
+                })
+              }
+            />
+          ) : null}
+          {duplicateNames.has(row.name) ? (
+            <FieldError id={`mcp-env-error-${row.id}`} className="col-span-full">
+              <Trans>Each name can be used once.</Trans>
+            </FieldError>
+          ) : null}
+        </Field>
+      ))}
+      <Button
+        type="button"
+        variant="outline"
+        size="xs"
+        className="self-start"
+        onClick={() => setEnvRows((rows) => [...rows, emptyEnvRow()])}
+      >
+        <Trans>Add</Trans>
+      </Button>
+      {draft.oauthClientRefId || draft.oauthClientId.trim() ? (
+        <p className="text-label text-muted-foreground">
+          <Trans>Use {oauthEnvReference} for the access token.</Trans>
+        </p>
+      ) : null}
+    </Field>
+  );
+}
+
+/** The OAuth client a server or account signs in with: a saved one, or one typed in. */
+export function McpOAuthClientFields({
+  draft,
+  update,
+  personal,
+  savedClients,
+  oauthClientIdInput,
+}: {
+  draft: McpServerDraft;
+  update: (patch: Partial<McpServerDraft>) => void;
+  personal: boolean;
+  savedClients: McpOAuthClientSummary[];
+  oauthClientIdInput?: RefObject<HTMLInputElement | null>;
+}) {
+  const { t } = useLingui();
+  return (
+    <>
+      {savedClients.length > 0 ? (
+        <Field>
+          <FieldLabel htmlFor="mcp-saved-oauth-client">
+            <Trans>Saved OAuth client</Trans>
+          </FieldLabel>
+          <OptionSelect
+            id="mcp-saved-oauth-client"
+            value={draft.oauthClientRefId ?? ""}
+            onValueChange={(value) =>
+              update({
+                oauthClientRefId: value || null,
+                saveOAuthClient: false,
+                oauthClientName: "",
+              })
+            }
+            options={[
+              { value: "", label: t`Custom` },
+              ...savedClients.map((client) => ({
+                value: client.id,
+                label: client.name,
+              })),
+            ]}
+          />
+        </Field>
+      ) : null}
+      {draft.oauthClientRefId ? null : (
+        <>
+          <Field>
+            <FieldLabel htmlFor="mcp-oauth-client-id">
+              <Trans>OAuth client ID (optional)</Trans>
+            </FieldLabel>
+            <Input
+              ref={oauthClientIdInput}
+              id="mcp-oauth-client-id"
+              autoComplete="off"
+              value={draft.oauthClientId}
+              onChange={(e) => update({ oauthClientId: e.target.value })}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="mcp-oauth-client-secret">
+              <Trans>OAuth client secret (optional)</Trans>
+            </FieldLabel>
+            <Input
+              id="mcp-oauth-client-secret"
+              type="password"
+              autoComplete="new-password"
+              value={draft.oauthClientSecret}
+              onChange={(e) => update({ oauthClientSecret: e.target.value })}
+              placeholder={t`Stored encrypted`}
+            />
+          </Field>
+          {draft.oauthClientId.trim() ? (
+            <>
+              {draft.transport === "stdio" ? (
+                <Field>
+                  <FieldLabel htmlFor="mcp-oauth-authorization-server">
+                    <Trans>Authorization server</Trans>
+                  </FieldLabel>
+                  <Input
+                    id="mcp-oauth-authorization-server"
+                    type="url"
+                    autoComplete="off"
+                    value={draft.oauthAuthorizationServer}
+                    onChange={(e) => update({ oauthAuthorizationServer: e.target.value })}
+                    placeholder="https://accounts.google.com"
+                  />
+                </Field>
+              ) : null}
+              <Field>
+                <FieldLabel htmlFor="mcp-oauth-scope">
+                  <Trans>Scopes (optional)</Trans>
+                </FieldLabel>
+                <Input
+                  id="mcp-oauth-scope"
+                  autoComplete="off"
+                  value={draft.oauthScope}
+                  onChange={(e) => update({ oauthScope: e.target.value })}
+                  placeholder="openid email"
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="mcp-oauth-params">
+                  <Trans>Authorization parameters (optional)</Trans>
+                </FieldLabel>
+                <Input
+                  id="mcp-oauth-params"
+                  autoComplete="off"
+                  value={draft.oauthParams}
+                  onChange={(e) => update({ oauthParams: e.target.value })}
+                  placeholder="access_type=offline&prompt=consent"
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="mcp-oauth-redirect-uri">
+                  <Trans>Redirect URI</Trans>
+                </FieldLabel>
+                <Input
+                  id="mcp-oauth-redirect-uri"
+                  readOnly
+                  value={mcpOAuthRedirectUri()}
+                  onFocus={(e) => e.target.select()}
+                />
+              </Field>
+              {personal ? (
+                <>
+                  <Field orientation="horizontal">
+                    <Checkbox
+                      id="mcp-save-oauth-client"
+                      checked={draft.saveOAuthClient}
+                      onCheckedChange={(checked) => update({ saveOAuthClient: checked === true })}
+                    />
+                    <FieldLabel htmlFor="mcp-save-oauth-client">
+                      <Trans>Save for other servers</Trans>
+                    </FieldLabel>
+                  </Field>
+                  {draft.saveOAuthClient ? (
+                    <Field>
+                      <FieldLabel htmlFor="mcp-oauth-client-name">
+                        <Trans>Credential name</Trans>
+                      </FieldLabel>
+                      <Input
+                        id="mcp-oauth-client-name"
+                        autoComplete="off"
+                        value={draft.oauthClientName}
+                        onChange={(e) => update({ oauthClientName: e.target.value })}
+                        placeholder="e.g. Google (Personal)"
+                      />
+                    </Field>
+                  ) : null}
+                </>
+              ) : null}
+            </>
+          ) : null}
+        </>
+      )}
+    </>
   );
 }

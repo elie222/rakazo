@@ -48,6 +48,7 @@ export const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
   "models.finishOAuth": { type: "credential.created", kind: "model" },
   "models.disconnect": { type: "credential.deleted", kind: "model", fields: ["provider"] },
   "mcp.servers.create": { type: "credential.created", kind: "mcp" },
+  "mcp.servers.addAccount": { type: "credential.created", kind: "mcp" },
   "mcp.servers.createForBots": { type: "credential.created", kind: "mcp" },
   "mcp.servers.connect": { type: "credential.created", kind: "mcp", fields: ["botId"] },
   "mcp.servers.update": { type: "credential.changed", kind: "mcp", fields: ["id"] },
@@ -55,6 +56,17 @@ export const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
   "mcp.servers.remove": { type: "credential.deleted", kind: "mcp", fields: ["id"] },
   "mcp.oauth.complete": { type: "credential.created", kind: "mcp_oauth" },
   "mcp.oauth.disconnect": { type: "credential.deleted", kind: "mcp_oauth", fields: ["serverId"] },
+  "mcp.oauthClients.create": { type: "credential.created", kind: "mcp_oauth_client" },
+  "mcp.oauthClients.update": {
+    type: "credential.changed",
+    kind: "mcp_oauth_client",
+    fields: ["id"],
+  },
+  "mcp.oauthClients.remove": {
+    type: "credential.deleted",
+    kind: "mcp_oauth_client",
+    fields: ["id"],
+  },
   "capabilities.install": { type: "credential.created", kind: "connector", fields: ["kind"] },
   "capabilities.remove": { type: "credential.deleted", kind: "connector", fields: ["id"] },
   "connections.revoke": {

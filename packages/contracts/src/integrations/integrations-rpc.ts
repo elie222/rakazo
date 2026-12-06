@@ -25,7 +25,11 @@ import {
   BotMcpServerSchema,
   McpDefaultOAuthClientInput,
   McpDefaultOAuthClientsSchema,
+  McpOAuthClientCreateInput,
+  McpOAuthClientSummarySchema,
+  McpOAuthClientUpdateInput,
   McpRemoteEndpointSchema,
+  McpServerAccountInput,
   McpServerConfigInput,
   McpServerSchema,
   McpSourcePresetSchema,
@@ -186,6 +190,8 @@ export const integrationsRpc = {
           }),
         )
         .output(z.object({ server: McpServerSchema, signIn: McpOAuthBeginSchema })),
+      /** Adds another account to a personal remote server, with the same bots as it. */
+      addAccount: oc.input(McpServerAccountInput).output(McpServerSchema),
       update: oc
         .input(
           z.union([McpServerEditInput, z.object({ id: Id, secret: z.string().min(1).max(16384) })]),
@@ -204,6 +210,13 @@ export const integrationsRpc = {
       agents: oc
         .input(z.object({ id: Id }).merge(McpServerAccessInput))
         .output(z.object({ server: McpServerSchema, assignments: z.array(BotMcpServerSchema) })),
+    },
+    /** Personal reusable OAuth clients shared across a user's MCP servers. */
+    oauthClients: {
+      list: oc.output(z.array(McpOAuthClientSummarySchema)),
+      create: oc.input(McpOAuthClientCreateInput).output(McpOAuthClientSummarySchema),
+      update: oc.input(McpOAuthClientUpdateInput).output(McpOAuthClientSummarySchema),
+      remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
     },
     /** Admin-only: OAuth clients every user's remote servers can sign in with. */
     defaultClients: {
