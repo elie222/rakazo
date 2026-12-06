@@ -845,9 +845,28 @@ const textStyles: Scenario = {
   ],
 };
 
+const rtlTables: Scenario = {
+  id: "rtl-tables",
+  label: "Right-to-left tables",
+  messages: [
+    user("Show me tables in Persian and English."),
+    say(`English lead-in paragraph.
+
+| منبع | آخرین تاریخ محتوا |
+|---|---|
+| The Hacker News | ۵ دسامبر |
+| CISA KEV | نسخهٔ ۲۰۲۶.۱۲.۰۴ |
+
+| Item | Qty |
+|---|---|
+| Apple | 5 |`),
+  ],
+};
+
 const SCENARIOS: Scenario[] = [
   conversation,
   textStyles,
+  rtlTables,
   questions,
   approvals,
   batchedAppAction,
