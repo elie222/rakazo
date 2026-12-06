@@ -1027,7 +1027,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
           body: "Pokaż raz zadanie na komputerze bota. Zapisze kroki jako umiejętność.",
         },
         memory: {
-          title: "Pamięta",
+          title: "Boty z czasem są coraz mądrzejsze",
           body: "Boty zapamiętują to, czego się uczą, i dzielą się wiedzą z zespołem.",
         },
         triggers: {
@@ -1393,7 +1393,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
           body: "Zeig eine Aufgabe einmal auf seinem Computer. Er speichert die Schritte als Skill.",
         },
         memory: {
-          title: "Merkt sich Dinge",
+          title: "Bots werden mit der Zeit klüger",
           body: "Bots behalten, was sie lernen, und teilen es mit dem Team.",
         },
         triggers: {
@@ -1578,7 +1578,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
           body: "봇의 컴퓨터에서 한 번 보여 주세요. 그 과정을 스킬로 저장해요.",
         },
         memory: {
-          title: "기억해요",
+          title: "봇은 갈수록 똑똑해져요",
           body: "봇은 배운 것을 기억하고 팀과 공유해요.",
         },
         triggers: {
@@ -1760,7 +1760,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
           body: "在它的电脑上演示一次任务，它会把步骤存成技能。",
         },
         memory: {
-          title: "记得住",
+          title: "机器人越用越聪明",
           body: "机器人会记住学到的东西，并与团队共享。",
         },
         triggers: {
@@ -1939,7 +1939,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
           body: "ボットのコンピューターで一度やって見せれば、手順をスキルとして保存します。",
         },
         memory: {
-          title: "覚えている",
+          title: "ボットは使うほど賢くなる",
           body: "ボットは学んだことを覚え、チームと共有します。",
         },
         triggers: {
@@ -2125,7 +2125,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
           body: "Muéstrale una tarea una vez en su computadora. Guarda los pasos como una habilidad.",
         },
         memory: {
-          title: "Recuerda",
+          title: "Los bots son cada vez más listos",
           body: "Los bots guardan lo que aprenden y lo comparten con el equipo.",
         },
         triggers: {
@@ -2311,7 +2311,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
           body: "Montrez-lui une tâche une fois sur son ordinateur. Il enregistre les étapes comme compétence.",
         },
         memory: {
-          title: "Se souvient",
+          title: "Les bots s’améliorent avec le temps",
           body: "Les bots retiennent ce qu’ils apprennent et le partagent avec l’équipe.",
         },
         triggers: {
@@ -2497,7 +2497,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
           body: "Mostre uma tarefa uma vez no computador dele. Ele salva os passos como uma habilidade.",
         },
         memory: {
-          title: "Lembra",
+          title: "Bots cada vez mais espertos",
           body: "Os bots guardam o que aprendem e compartilham com a equipe.",
         },
         triggers: {
@@ -2683,7 +2683,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
           body: "Doe een taak één keer voor op zijn computer. Hij slaat de stappen op als skill.",
         },
         memory: {
-          title: "Onthoudt",
+          title: "Bots worden steeds slimmer",
           body: "Bots bewaren wat ze leren en delen het met het team.",
         },
         triggers: {
@@ -2869,7 +2869,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
           body: "Покажите задачу один раз на его компьютере. Он сохранит шаги как навык.",
         },
         memory: {
-          title: "Помнит",
+          title: "Боты становятся умнее",
           body: "Боты сохраняют то, что узнали, и делятся этим с командой.",
         },
         triggers: {
@@ -3056,7 +3056,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
           body: "Bir görevi kendi bilgisayarında bir kez gösterin. Adımları beceri olarak kaydeder.",
         },
         memory: {
-          title: "Hatırlar",
+          title: "Botlar zamanla daha akıllı olur",
           body: "Botlar öğrendiklerini saklar ve ekiple paylaşır.",
         },
         triggers: {
@@ -3238,7 +3238,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
           body: "מראים לו משימה פעם אחת במחשב שלו. הוא שומר את השלבים כמיומנות.",
         },
         memory: {
-          title: "זוכר",
+          title: "הבוטים נעשים חכמים יותר עם הזמן",
           body: "הבוטים שומרים את מה שהם לומדים ומשתפים את זה עם הצוות.",
         },
         triggers: {
@@ -3423,7 +3423,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
           body: "उसके कंप्यूटर पर एक बार काम करके दिखाएं। वह उन स्टेप्स को स्किल के रूप में सहेज लेता है।",
         },
         memory: {
-          title: "याद रखता है",
+          title: "बॉट्स समय के साथ और समझदार होते हैं",
           body: "बॉट्स जो सीखते हैं उसे याद रखते हैं और टीम के साथ शेयर करते हैं।",
         },
         triggers: {
@@ -3602,7 +3602,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
           body: "在它的電腦上示範一次任務，它會把步驟存成技能。",
         },
         memory: {
-          title: "記得住",
+          title: "機器人越用越聰明",
           body: "機器人會記住學到的東西，並與團隊分享。",
         },
         triggers: {

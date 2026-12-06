@@ -596,10 +596,16 @@ const structuredData = homeStructuredData({
     });
     marquee.addEventListener("keydown", (event) => {
       if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-      const card = marquee.querySelector<HTMLElement>(".testimonial-card");
-      const step = (card?.offsetWidth ?? 280) + 16;
+      const left = marquee.getBoundingClientRect().left;
+      const offsets = [...marquee.querySelectorAll<HTMLElement>(".testimonial-card")].map(
+        (card) => card.getBoundingClientRect().left - left,
+      );
+      const step =
+        event.key === "ArrowRight"
+          ? Math.min(...offsets.filter((delta) => delta > 1))
+          : Math.max(...offsets.filter((delta) => delta < -1));
       event.preventDefault();
-      marquee.scrollLeft += event.key === "ArrowRight" ? step : -step;
+      if (Number.isFinite(step)) marquee.scrollLeft += step;
       offset = normalize(marquee.scrollLeft);
     });
     marquee.addEventListener("focusin", () => {
