@@ -73,7 +73,13 @@ import { desktopBridge } from "../../lib/platform/desktop";
 import { createStoredPreference } from "../../lib/preferences/stored-preference";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
+import { useEventListener } from "../../lib/use-event-listener";
 import { useRedrawAtMidnight } from "../shell/chat/use-redraw-at-midnight";
+import {
+  hasOpenDismissOverlay,
+  isComposingKey,
+  shouldIgnoreDismissEscape,
+} from "../shell/shell-shortcuts";
 
 type ViewMode = "grid" | "list";
 const viewModePreference = createStoredPreference<ViewMode>({
@@ -142,6 +148,21 @@ export function ArtifactsPage() {
   useEffect(() => {
     setMaximized(false);
   }, [artifactId]);
+
+  function dismissOpenArtifact() {
+    if (!artifactId || pendingDelete || hasOpenDismissOverlay(document)) return;
+    if (maximized) {
+      setMaximized(false);
+      return;
+    }
+    navigate("/app/artifacts");
+  }
+
+  useEventListener(artifactId ? document : null, "keydown", (event) => {
+    if (pendingDelete || shouldIgnoreDismissEscape(event)) return;
+    event.preventDefault();
+    dismissOpenArtifact();
+  });
 
   const botsById = useMemo(() => new Map(bots.map((bot) => [bot.id, bot])), [bots]);
 
@@ -330,6 +351,7 @@ export function ArtifactsPage() {
               artifactId={artifactId}
               maximized={maximized}
               onToggleMaximize={() => setMaximized((value) => !value)}
+              onEscape={dismissOpenArtifact}
             />
           </>
         ) : (
@@ -578,7 +600,8 @@ function SearchToggle({
         if (!query.trim()) setOpen(false);
       }}
       onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
+        if (event.key !== "Escape" || isComposingKey(event.nativeEvent)) return;
+        event.preventDefault();
         onQueryChange("");
         setOpen(false);
       }}
@@ -874,10 +897,12 @@ function PreviewPane({
   artifactId,
   maximized,
   onToggleMaximize,
+  onEscape,
 }: {
   artifactId: string;
   maximized: boolean;
   onToggleMaximize: () => void;
+  onEscape: () => void;
 }) {
   const { t } = useLingui();
   const [copied, copy, copyFailed, resetCopy, copyFailedText] = useCopyText();
@@ -1012,7 +1037,7 @@ function PreviewPane({
           <Notice tone="error">{state.message}</Notice>
         ) : (
           <div className="relative h-full overflow-hidden rounded-2xl border border-border">
-            <ArtifactPreview artifact={state.artifact} bytes={state.bytes} />
+            <ArtifactPreview artifact={state.artifact} bytes={state.bytes} onEscape={onEscape} />
             {state.artifact.mimeType === "text/html" ? (
               <div className="absolute bottom-3 end-3 flex items-center gap-1.5 rounded-full bg-black/70 px-2.5 py-1.5 text-caption text-white">
                 <Lock size={12} strokeWidth={2} />
@@ -1028,11 +1053,23 @@ function PreviewPane({
   );
 }
 
-function ArtifactPreview({ artifact, bytes }: { artifact: Artifact; bytes: Uint8Array }) {
+function ArtifactPreview({
+  artifact,
+  bytes,
+  onEscape,
+}: {
+  artifact: Artifact;
+  bytes: Uint8Array;
+  onEscape?: () => void;
+}) {
   switch (artifactPreviewKind(artifact.mimeType)) {
     case "html":
       return (
-        <SandboxedHtmlViewer html={new TextDecoder("utf-8").decode(bytes)} title={artifact.name} />
+        <SandboxedHtmlViewer
+          html={new TextDecoder("utf-8").decode(bytes)}
+          title={artifact.name}
+          onEscape={onEscape}
+        />
       );
     case "markdown":
       return (

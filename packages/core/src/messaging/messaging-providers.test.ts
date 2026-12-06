@@ -4,6 +4,7 @@ import {
   isAvailableChatApp,
   messagingChatApps,
   messagingConnectOptions,
+  messagingLinkUrl,
   messagingProviderLabel,
   messagingProviderName,
   messagingProviderNamed,
@@ -84,5 +85,18 @@ describe("messaging chat apps", () => {
     });
     expect(apps).toMatchObject({ installProviders: [], linkProviders: ["telegram"] });
     expect(apps.otherIdentities).toEqual([{ provider: "slack" }]);
+  });
+});
+
+describe("messagingLinkUrl", () => {
+  it("opens a Telegram bot with the code as its start payload, and nothing else", () => {
+    expect(messagingLinkUrl("telegram", "@RakazoAppBot", "Z9KF-CVBD")).toBe(
+      "https://t.me/RakazoAppBot?start=Z9KFCVBD",
+    );
+    expect(messagingLinkUrl("telegram-work", "@work_bot", "ABCD-2345")).toBe(
+      "https://t.me/work_bot?start=ABCD2345",
+    );
+    expect(messagingLinkUrl("whatsapp", "+15550001111", "ABCD-2345")).toBeNull();
+    expect(messagingLinkUrl("telegram", "RakazoAppBot", "ABCD-2345")).toBeNull();
   });
 });

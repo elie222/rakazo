@@ -93,6 +93,7 @@ const AREAS: Array<[area: string, matches: (name: string) => boolean]> = [
   ["files", (name) => (SPACE_FILE_TOOL_NAMES as readonly string[]).includes(name)],
   ["purchases", (name) => name.includes("purchase") || name === "paid_request"],
   ["email", (name) => name.includes("email")],
+  ["phone calls", (name) => name === "place_call" || name === "read_phone_call"],
 ];
 
 export function isDeferredTool(name: string): boolean {

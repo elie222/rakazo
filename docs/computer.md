@@ -77,14 +77,15 @@ To have a bot react to files changing, use a [routine](./routines.md) that watch
 
 ## Fix a computer
 
-On web and desktop, open the bot's computer. If the screen cannot connect, try **Retry screen**.
+On web and desktop, open the bot's computer. If the screen cannot connect, try **Reconnect**. If the computer failed to start, try
+**Restart computer**.
 If a repair is available, its button appears with the error.
 
 On mobile, open the bot's profile and choose **Edit**, then **Advanced**. A repair action appears
 when the computer is in an error state.
 
-- **Recover computer** rebuilds the computer and restores the last saved workspace. Unsaved work may be lost.
-- **Reset computer** restores the last saved workspace. Unsaved work is lost.
+**Restore last save** puts the computer back to its last saved workspace, rebuilding its system
+where it can. Unsaved work is lost.
 
 ## Use your own computer
 

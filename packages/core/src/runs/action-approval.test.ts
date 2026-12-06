@@ -1206,6 +1206,7 @@ describe("toolResultTaintsRun", () => {
   it("treats outside content as taint, including connector tools and new tools", () => {
     for (const tool of [
       "web_fetch",
+      "schedule_events",
       "web_search",
       "browser_snapshot",
       "computer_observe",

@@ -21,7 +21,7 @@ vi.mock("@rakazo/ui-web", () => ({
   Spinner: () => null,
 }));
 vi.mock("../../../components/computers/ComputerMaintenanceActions", () => ({
-  ComputerMaintenanceActions: () => <button type="button">Recover computer</button>,
+  ComputerMaintenanceActions: () => <button type="button">Restore last save</button>,
 }));
 
 import { ComposerReplyPreview } from "../chat/chat-context";
@@ -1181,5 +1181,5 @@ it("offers Recover for a computer that failed to boot", async () => {
   await act(async () => root.render(<Controls />));
   await act(async () => state.commitComputer({ state: "error", kind: "browser" } as never));
   const buttons = [...container.querySelectorAll("button")].map((button) => button.textContent);
-  expect(buttons).toEqual(["Retry screen", "Recover computer"]);
+  expect(buttons).toEqual(["Restart computer", "Restore last save"]);
 });
