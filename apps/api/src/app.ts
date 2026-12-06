@@ -147,7 +147,7 @@ import { trackInFlightRequests } from "./http/in-flight-requests.js";
 import { mountApiRequestBodyLimits } from "./http/request-body-limit.js";
 import { mountRpcRoute } from "./http/rpc-route.js";
 import { mountScriptAssets } from "./http/script-assets.js";
-import { SYSTEM_CONTEXT_PATHS } from "./http/system-context-routes.js";
+import { mountSystemContextPaths } from "./http/system-context-routes.js";
 import { moveMcpArgsIntoSecrets } from "./integrations/mcp-args-migration.js";
 import {
   isPublicPluginSubmissionPath,
@@ -813,9 +813,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   mountSharedPages(app, { prisma, artifacts }, requestClientIp);
   mountPageAppRoutes(app, { ...routerDeps, sessionActor }, requestClientIp);
   const auditAuthResponse = createAuthResponseAudit();
-  for (const [path, reason] of SYSTEM_CONTEXT_PATHS) {
-    app.use(path, (_c, next) => runAsSystem(reason, next));
-  }
+  mountSystemContextPaths(app);
   mountTextedCodeRoutes(app, routerDeps);
   directory?.mount(app, {
     prisma,
