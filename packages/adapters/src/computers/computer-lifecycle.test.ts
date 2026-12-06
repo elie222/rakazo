@@ -1181,18 +1181,35 @@ describe("computer provisioning", () => {
     }
   });
 
-  it("reclaims a stale suspending Team Computer without requiring zero peer leases", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-team-suspend-reclaim-"));
-    const { row, updateMany, prisma } = createTeamReclaimPrisma({ state: "suspending" });
-    const setTimeoutReal = globalThis.setTimeout;
-    vi.stubGlobal("setTimeout", ((fn: (...args: never[]) => void, _ms?: number, ...args: never[]) =>
-      setTimeoutReal(fn, 0, ...args)) as unknown as typeof setTimeout);
-
+  it("aborts without stopping a non-fresh sandbox when boot heartbeat renewal fails", async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-team-heartbeat-error-"));
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+    });
     try {
-      await provisionComputer(
+      const sandbox = new FakeSandboxProvider();
+      const sharedRef = await sandbox.provision({ botId: "team-1", homePath: dataDir }, context);
+      const { row, updateMany, prisma } = createTeamReclaimPrisma({
+        state: "stopped",
+        providerRef: sharedRef.providerRef,
+        restorePending: false,
+        updatedAt: new Date(Date.now() - 6 * 60_000),
+      });
+      const inProvision = deferred<void>();
+      const releaseProvision = deferred<void>();
+      vi.spyOn(sandbox, "provision").mockImplementation(async () => {
+        inProvision.resolve();
+        await releaseProvision.promise;
+        return { ...sharedRef, fresh: false };
+      });
+      const prepare = vi.spyOn(sandbox, "prepare").mockResolvedValue(undefined);
+      const stop = vi.spyOn(sandbox, "stop").mockResolvedValue(undefined);
+      const destroy = vi.spyOn(sandbox, "destroy").mockResolvedValue(undefined);
+
+      const attempt = provisionComputer(
         {
           prisma,
-          sandbox: new FakeSandboxProvider(),
+          sandbox,
           home: new LocalAgentHomeStore(dataDir),
           jobs: jobQueue(),
           events: {} as ThreadEvents,
@@ -1206,17 +1223,21 @@ describe("computer provisioning", () => {
           screenLeaseId: "run-1:1",
         },
       );
-      expect(row.state).toBe("running");
-      expect(updateMany).toHaveBeenNthCalledWith(
-        1,
-        expect.objectContaining({
-          where: expect.not.objectContaining({
-            executionLeases: expect.anything(),
-          }),
-        }),
-      );
+      await inProvision.promise;
+
+      // Heartbeat fails with a DB error, then the follow-up ownership check also fails.
+      updateMany.mockRejectedValueOnce(new Error("db unavailable"));
+      await vi.advanceTimersByTimeAsync(60_000);
+      updateMany.mockRejectedValueOnce(new Error("db still unavailable"));
+      releaseProvision.resolve();
+
+      await expect(attempt).rejects.toBeInstanceOf(ComputerBusyError);
+      expect(prepare).not.toHaveBeenCalled();
+      expect(stop).not.toHaveBeenCalled();
+      expect(destroy).not.toHaveBeenCalled();
+      expect(row.state).toBe("booting");
     } finally {
-      vi.unstubAllGlobals();
+      vi.useRealTimers();
       await rm(dataDir, { recursive: true, force: true });
     }
   });

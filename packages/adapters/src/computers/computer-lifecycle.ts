@@ -99,6 +99,7 @@ function startBootClaimMonitor(
 ) {
   let currentStamp = initialStamp;
   let lost = false;
+  let uncertain = false;
   let stopped = false;
   let chain: Promise<void> = Promise.resolve();
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -138,9 +139,11 @@ function startBootClaimMonitor(
       });
       if (refreshed.count === 1) {
         currentStamp = nextStamp;
+        uncertain = false;
         return true;
       }
       lost = true;
+      uncertain = false;
       stopped = true;
       if (timer !== undefined) {
         clearInterval(timer);
@@ -151,13 +154,17 @@ function startBootClaimMonitor(
   };
 
   timer = setInterval(() => {
-    refreshStamp(false).catch(onHeartbeatError);
+    refreshStamp(false).catch((heartbeatError) => {
+      uncertain = true;
+      onHeartbeatError(heartbeatError);
+    });
   }, BOOT_CLAIM_HEARTBEAT_MS);
   timer.unref?.();
 
   return {
     stamp: () => currentStamp,
     isLost: () => lost,
+    isUncertain: () => uncertain,
     serialize,
     refresh: () => refreshStamp(true),
     stop,
@@ -526,7 +533,7 @@ export async function provisionComputer(
           state: existing.state,
           updatedAt: existing.state === "booting" ? reclaimStamp! : suspendStamp!,
           ...(existing.state === "suspending" ? previousRef : {}),
-          ...(sharedTeam ? {} : heldByNobodyElse(bootLease)),
+          ...(sharedTeam && existing.state === "booting" ? {} : heldByNobodyElse(bootLease)),
         }
       : {
           state: existing.state,
@@ -562,6 +569,7 @@ export async function provisionComputer(
   let provisioned: ComputerRef | undefined;
   let recoverySpent = false;
   let incomplete = false;
+  let claimUnverified = false;
   // A start that took over an abandoned boot cannot tell how far that boot restored, so it restores.
   const replaces = (ref: ComputerRef) =>
     reclaimStamp !== null ||
@@ -689,6 +697,20 @@ export async function provisionComputer(
     )
       throw new SandboxAllowanceUsedError();
     await markReplacement(ref);
+    if (
+      bootClaim.isLost() ||
+      bootClaim.isUncertain() ||
+      Date.now() - bootClaim.stamp().getTime() >= BOOT_CLAIM_STALE_MS
+    ) {
+      const stillOwned = await bootClaim.refresh().catch((refreshError) => {
+        log.warn("computer.boot_claim_check_failed", { error: refreshError });
+        return false;
+      });
+      if (!stillOwned) {
+        claimUnverified = true;
+        throw busy("boot_claim_lost");
+      }
+    }
     let replacement: boolean;
     try {
       replacement = await setUp(ref);
@@ -823,13 +845,13 @@ export async function provisionComputer(
     await bootClaim.stop();
     // The one automatic recovery was spent or failed, so this machine waits for Recover.
     const damaged = recoverySpent && isSandboxDamagedError(error);
-    let ownsClaim = !bootClaim.isLost();
+    let ownsClaim = !bootClaim.isLost() && !claimUnverified;
     if (
       ownsClaim &&
       provisioned &&
       !provisioned.fresh &&
       (!reconnecting || damaged) &&
-      Date.now() - bootClaim.stamp().getTime() >= BOOT_CLAIM_STALE_MS
+      (bootClaim.isUncertain() || Date.now() - bootClaim.stamp().getTime() >= BOOT_CLAIM_STALE_MS)
     ) {
       ownsClaim = await bootClaim.refresh().catch((refreshError) => {
         log.warn("computer.boot_claim_check_failed", { error: refreshError });
