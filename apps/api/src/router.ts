@@ -211,6 +211,7 @@ export interface RouterDeps {
     computerSignInKey?: string;
     mcpStdioEnabled?: boolean;
     mcpStdioAllowedCommands?: string[];
+    disableSupportPrompt?: boolean;
   };
 }
 
@@ -292,5 +293,6 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
       .digest("hex"),
     mcpStdioEnabled: env.mcpStdioEnabled,
     mcpStdioAllowedCommands: env.mcpStdioAllowedCommands,
+    disableSupportPrompt: env.disableSupportPrompt,
   };
 }
