@@ -213,6 +213,7 @@ function createDeps(
       findMany: vi.fn(async ({ where }: { where: { runId: string } }) =>
         botReplies.filter((reply) => reply.runId === where.runId).map(({ id }) => ({ id })),
       ),
+      findFirst: vi.fn(async () => null),
     },
     routine: {
       findMany: vi.fn(async () =>

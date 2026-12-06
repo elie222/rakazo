@@ -529,6 +529,35 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     await setMode(alice, "shared");
   });
 
+  it("never runs a webhook retry again in the chat a switch moved its creator to", async () => {
+    const deps = { prisma: db, events: createThreadEvents(db), jobs };
+    const idempotencyKey = `retry-${randomBytes(4).toString("hex")}`;
+    const deliver = (threadId: string) =>
+      runAsTenant(actor(alice), () =>
+        deliverWebhookEvent(
+          deps,
+          { bot: { id: botId, spaceId, userId: alice }, threadId },
+          {
+            prompt: "retriedcargo",
+            routines: [],
+            source: "webhook",
+            idempotencyKey,
+            ownerChat: true,
+          },
+        ),
+      );
+    const first = await deliver(sharedThreadId);
+    expect(first).toMatchObject({ ok: true, messageId: expect.any(String) });
+    await system.run.updateMany({ where: { botId }, data: { status: "completed" } });
+    await setMode(alice, "private");
+    const ownChat = (await chatOf(alice))!;
+    const before = await system.message.count({ where: { threadId: ownChat } });
+
+    await expect(deliver(ownChat)).resolves.toEqual({ ok: true, ignored: true });
+    expect(await system.message.count({ where: { threadId: ownChat } })).toBe(before);
+    await setMode(alice, "shared");
+  });
+
   it.each(["webhook", "github", "email"] as const)(
     "excludes private %s routines at lookup and when an in-flight delivery moves to shared",
     async (source) => {
