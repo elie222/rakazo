@@ -1,6 +1,5 @@
 import { ORPCError } from "@orpc/server";
 import type {
-  BillingByokPlan,
   BillingPrice,
   BillingProvider,
   BillingSubscriptionSnapshot,
@@ -14,7 +13,6 @@ import type {
 import {
   BillingCheckoutCompletedError,
   BillingCustomerNotFoundError,
-  BillingNoMonthlyCreditsError,
   BillingPaymentNotCompletedError,
 } from "@rakazo/adapter-kit";
 import {
@@ -26,7 +24,14 @@ import {
   sandboxHoursLeft,
   sandboxKindCapabilities,
 } from "@rakazo/adapters";
-import type { Actor, BillingStatus, ByokInterval, ByokTier } from "@rakazo/contracts";
+import type {
+  Actor,
+  BillingClient,
+  BillingStatus,
+  ByokInterval,
+  ByokPlanQuote,
+  ByokTier,
+} from "@rakazo/contracts";
 import {
   BYOK_TIERS,
   byokTierPriceCents,
@@ -66,6 +71,7 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { applyAccessGrants, grantCreditCode } from "../auth/access-grants.js";
 import type { ScheduleLifecycleEmail } from "../email/lifecycle-email.js";
+import { createByokPlanChanger } from "./byok-plan-changes.js";
 import {
   byokTierOffers,
   byokTrialAvailable,
@@ -81,6 +87,7 @@ import { withCheckoutLease } from "./checkout-lease.js";
 import type { ComputerSizes } from "./computer-usage.js";
 import { createComputerSizes, readComputerUsage } from "./computer-usage.js";
 import type { CreditCode } from "./credit-codes.js";
+import { changeMonthlyCreditAmount } from "./monthly-credits.js";
 import { createPartnerSales } from "./partner-sales.js";
 import { schedulePlanStartEmails } from "./plan-start-emails.js";
 import { createReferrals } from "./referrals.js";
@@ -94,7 +101,6 @@ const PRICE_CACHE_MS = 60 * 60 * 1000;
 export const BILLING_RETURN_PATH = "/api/v1/billing/return";
 
 /** Where checkout was opened; the mobile app's in-app browser closes on the return. */
-export type BillingClient = "mobile" | undefined;
 
 /** Product-side billing: access rules, checkout, and pull-based sync from the provider. */
 export interface BillingService extends ComputerSizes {
@@ -113,7 +119,11 @@ export interface BillingService extends ComputerSizes {
     actor: Actor,
     input: { amountCents: number; monthly: boolean; client?: BillingClient },
   ): Promise<{ url: string }>;
-  setMonthlyCredits(actor: Actor, amountCents: number): Promise<{ ok: true }>;
+  setMonthlyCredits(
+    actor: Actor,
+    amountCents: number,
+    expectedAmountCents?: number,
+  ): Promise<{ ok: true }>;
   checkout(
     actor: Actor,
     client?: BillingClient,
@@ -123,10 +133,15 @@ export interface BillingService extends ComputerSizes {
   portal(actor: Actor, client?: BillingClient): Promise<{ url: string }>;
   /** Ends the organization's trial and bills the first period now. */
   endTrial(actor: Actor): Promise<void>;
-  switchToYearly(actor: Actor): Promise<void>;
+  switchToYearly(actor: Actor, quote?: ByokPlanQuote): Promise<void>;
   /** Moves the own-key plan to another tier at the same interval, billing the difference now. */
-  changeTier(actor: Actor, tier: ByokTier): Promise<void>;
-  renewTrial(actor: Actor, tier: ByokTier, interval: ByokInterval): Promise<void>;
+  changeTier(actor: Actor, tier: ByokTier, quote?: ByokPlanQuote): Promise<void>;
+  renewTrial(
+    actor: Actor,
+    tier: ByokTier,
+    interval: ByokInterval,
+    quote?: ByokPlanQuote,
+  ): Promise<void>;
   /** Re-fetches the customer's subscription and bills the member count if it drifted. */
   sync(customerId: string): Promise<void>;
   /**
@@ -167,7 +182,8 @@ export function createBillingService(deps: {
   const { prisma, provider } = deps;
   const appUrl = `${deps.webOrigin}/app`;
   const returnUrl = `${deps.webOrigin}${BILLING_RETURN_PATH}`;
-  const mobileReturnUrl = `${returnUrl}?client=mobile`;
+  const nativeReturnUrl = (client: BillingClient) =>
+    client ? `${returnUrl}?client=${client}` : null;
   const modelCredits = provider.describe().capabilities.modelCredits === true;
   const referrals = createReferrals(deps);
   const partnerSales = createPartnerSales({ ...deps, program: deps.partnerProgram });
@@ -346,12 +362,27 @@ export function createBillingService(deps: {
     const same = live.subscriptionId === previous.subscriptionId;
     const started = subscriptionStarted(previous, live);
     const outcome = same ? trialOutcome(previous, live) : null;
+    const firstPaidAt = previous.paidAt ? null : live.paidAt;
     const terms = planTerms(live);
-    if (!analytics || !terms || !(started || outcome)) return;
+    if (!analytics || !terms || !(started || outcome || firstPaidAt)) return;
     const owner = await ownerUserId(previous.organizationId);
     if (!owner) return;
     const billing = { ...terms, billingCustomerId: previous.customerId };
     const id = live.subscriptionId;
+    if (firstPaidAt) {
+      const firstPaymentAt = provider.firstPaymentAt
+        ? await bestEffort("first subscription payment date", provider.firstPaymentAt(id))
+        : firstPaidAt;
+      analytics.capture(
+        owner,
+        {
+          name: "subscription_first_paid",
+          ...billing,
+          ...(firstPaymentAt ? {} : { paymentDateEstimated: true }),
+        },
+        { id: previous.organizationId, at: firstPaymentAt ?? firstPaidAt },
+      );
+    }
     if (started)
       analytics.capture(
         owner,
@@ -530,8 +561,8 @@ export function createBillingService(deps: {
             interval,
             tier,
             ...(hold ? { trialDays: days } : {}),
-            successUrl: client === "mobile" ? mobileReturnUrl : returnUrl,
-            cancelUrl: client === "mobile" ? mobileReturnUrl : appUrl,
+            successUrl: nativeReturnUrl(client) ?? returnUrl,
+            cancelUrl: nativeReturnUrl(client) ?? appUrl,
           });
         } catch (error) {
           // No session came out of this attempt, so its hold goes back; a newer payable
@@ -560,63 +591,13 @@ export function createBillingService(deps: {
     }
   }
 
-  /**
-   * Moves the organization's live own-key plan to the plan `target` picks for it, charging the
-   * difference now. Conflicts when there is no such plan or `target` offers no change.
-   */
-  async function changeByokPlan(
-    actor: Actor,
-    target: (from: BillingByokPlan) => BillingByokPlan | null,
-    resume = false,
-  ) {
-    if (!provider.changeByokPlan) throw new ORPCError("NOT_FOUND");
-    const { organizationId } = await managedOrganization(actor);
-    const stored = await billingAccountForOrganization(prisma, organizationId);
-    if (!stored) throw new ORPCError("NOT_FOUND", { message: "No billing account" });
-    // One change at a time, so a second owner's change is decided from the first one's result.
-    await withCheckoutLease(prisma, organizationId, async () => {
-      // Decide from the provider, not a snapshot a missed webhook may have left stale.
-      await sync(stored.customerId);
-      const account = await billingAccountForOrganization(prisma, organizationId);
-      const conflict = () => new ORPCError("CONFLICT", { message: "No own-key plan to change" });
-      const subscribed = subscribedByokPrice(account);
-      if (
-        !account?.subscriptionId ||
-        !subscribed ||
-        account.creditAmountCents ||
-        account.cancelAtPeriodEnd !== resume ||
-        // Paid up: an overdue period must not be credited against the new plan.
-        (resume
-          ? account.status !== "trialing"
-          : account.status !== "active" && account.status !== "trialing")
-      )
-        throw conflict();
-      const from = {
-        tier: subscribed.tier,
-        interval: subscribed.interval,
-        amountCents: subscribed.cents,
-      };
-      const to = target(from);
-      if (!to) throw conflict();
-      // A smaller allowance takes effect at once, so this period's computer use must already fit it;
-      // otherwise an upgrade could buy a period's hours and a downgrade refund almost all of it.
-      const allowanceCents = BYOK_TIERS[to.tier].computerAllowanceCents;
-      if (allowanceCents < BYOK_TIERS[from.tier].computerAllowanceCents && deps.sandbox) {
-        const allowance = await sandboxAllowance({ prisma, sandbox: deps.sandbox }, organizationId);
-        if (allowance && allowance.usedMicros > (allowanceCents * MICROS_PER_DOLLAR) / 100)
-          throw new ORPCError("CONFLICT", {
-            message: "This month's computer use is more than the smaller plan includes",
-          });
-      }
-      const changed = await provider.changeByokPlan!(account.customerId, account.subscriptionId, {
-        from,
-        to,
-        resume,
-      });
-      await sync(account.customerId);
-      if (!changed) throw conflict();
-    });
-  }
+  const changeByokPlan = createByokPlanChanger({
+    prisma,
+    provider,
+    sandbox: deps.sandbox,
+    managedOrganization,
+    sync,
+  });
 
   return {
     modelCreditsEnabled: modelCredits,
@@ -663,8 +644,8 @@ export function createBillingService(deps: {
           provider.createCreditCheckout!({
             customerId,
             ...input,
-            successUrl: client === "mobile" ? mobileReturnUrl : returnUrl,
-            cancelUrl: client === "mobile" ? mobileReturnUrl : `${appUrl}?billing=canceled`,
+            successUrl: nativeReturnUrl(client) ?? returnUrl,
+            cancelUrl: nativeReturnUrl(client) ?? `${appUrl}?billing=canceled`,
           }),
         );
         await prisma.modelCreditAccount.update({
@@ -688,22 +669,18 @@ export function createBillingService(deps: {
       }
     },
 
-    async setMonthlyCredits(actor, amountCents) {
-      if (!modelCredits || !provider.setMonthlyCredits) throw new ORPCError("NOT_FOUND");
-      const { organizationId } = await managedOrganization(actor);
-      const account = await billingAccountForOrganization(prisma, organizationId);
-      if (!account) throw new ORPCError("NOT_FOUND");
+    async setMonthlyCredits(actor, amountCents, expectedAmountCents) {
+      if (!modelCredits) throw new ORPCError("NOT_FOUND");
       try {
-        await provider.setMonthlyCredits(account.customerId, amountCents);
+        await changeMonthlyCreditAmount({ prisma, provider, managedOrganization, sync }, actor, {
+          amountCents,
+          expectedAmountCents,
+        });
       } catch (error) {
         if (error instanceof BillingPaymentNotCompletedError)
           throw new ORPCError("PAYMENT_REQUIRED", { status: 402, message: error.message });
-        if (!(error instanceof BillingNoMonthlyCreditsError)) throw error;
-        // The plan ended after the page loaded; syncing lets the next status offer Subscribe.
-        await sync(account.customerId);
-        throw new ORPCError("CONFLICT", { message: error.message, cause: error });
+        throw error;
       }
-      await sync(account.customerId);
       return { ok: true };
     },
 
@@ -773,6 +750,7 @@ export function createBillingService(deps: {
                 : null,
           balanceUsd: Number(credits.balanceMicros) / MICROS_PER_DOLLAR,
           monthlyAmountCents: account?.creditAmountCents ?? null,
+          ...(isOwner && provider.setMonthlyCredits && { canChangeMonthlyCredits: true as const }),
           creditPurchasesEnabled: deps.managedModelsAvailable ?? true,
           byokPriceCents:
             BYOK_TIERS.standard.monthlyPriceCents &&
@@ -782,9 +760,15 @@ export function createBillingService(deps: {
           byokInterval: free ? "month" : (subscribed?.interval ?? "month"),
           byokAnnualPriceCents: byokTierPriceCents(tier, "year"),
           byokTier: tier,
+          ...(isOwner &&
+            provider.changeByokPlan && {
+              canChangeByokPlan: true as const,
+              canRenewByokTrial: true as const,
+            }),
           ...(offers.length ? { byokTiers: offers } : {}),
           byokFreeUntil: freeUntil?.toISOString() ?? null,
           canManage: isOwner,
+          ...(isOwner && provider.endTrial && { canEndTrial: true as const }),
           trialAvailable:
             BYOK_TIERS.standard.monthlyPriceCents !== null &&
             byokTrialAvailable(account, credits, hadTrial),
@@ -835,6 +819,7 @@ export function createBillingService(deps: {
       return {
         access: hasBillingAccess(status),
         canManage: isOwner,
+        ...(isOwner && provider.endTrial && { canEndTrial: true as const }),
         trialAvailable: !account?.subscribedAt && !hadTrial,
         trialDays: days,
         state: (status ?? "none") as BillingStatus["state"],
@@ -878,8 +863,8 @@ export function createBillingService(deps: {
             customerId,
             seats,
             ...trial,
-            successUrl: client === "mobile" ? mobileReturnUrl : returnUrl,
-            cancelUrl: client === "mobile" ? mobileReturnUrl : appUrl,
+            successUrl: nativeReturnUrl(client) ?? returnUrl,
+            cancelUrl: nativeReturnUrl(client) ?? appUrl,
           }),
         );
       } catch (error) {
@@ -896,7 +881,7 @@ export function createBillingService(deps: {
       return withLiveCustomer(actor, account, (customerId) =>
         provider.createPortal({
           customerId,
-          returnUrl: client === "mobile" ? mobileReturnUrl : appUrl,
+          returnUrl: nativeReturnUrl(client) ?? appUrl,
         }),
       );
     },
@@ -915,16 +900,19 @@ export function createBillingService(deps: {
       await sync(account.customerId);
     },
 
-    async switchToYearly(actor) {
-      await changeByokPlan(actor, yearlyPlan);
+    async switchToYearly(actor, quote) {
+      await changeByokPlan(actor, yearlyPlan, { quote });
     },
 
-    async changeTier(actor, tier) {
-      await changeByokPlan(actor, (from) => planAtTier(from, tier));
+    async changeTier(actor, tier, quote) {
+      await changeByokPlan(actor, (from) => planAtTier(from, tier), { quote });
     },
 
-    async renewTrial(actor, tier, interval) {
-      await changeByokPlan(actor, (from) => renewedPlan(from, tier, interval), true);
+    async renewTrial(actor, tier, interval, quote) {
+      await changeByokPlan(actor, (from) => renewedPlan(from, tier, interval), {
+        resume: true,
+        quote,
+      });
     },
 
     // Each billing event fixes missed seat counts; a failed update fails it, so it is redelivered.

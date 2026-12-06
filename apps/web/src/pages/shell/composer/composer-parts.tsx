@@ -2,13 +2,35 @@ import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core";
 import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
-import { Button } from "@rakazo/ui-web";
+import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@rakazo/ui-web";
 import { ArrowUp, Box, Paperclip, Settings, Square, X } from "lucide-react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import type { PendingAttachment } from "../chat/chat-shared";
 import { MentionOptionIcon, slashActionLabel } from "./composer-mentions";
 import type { useHoldToTalk } from "./hold-to-talk";
 import { HoldToTalkControls } from "./hold-to-talk";
+
+function AttachmentImageThumb({ url, file }: { url: string; file: File }) {
+  const { t } = useLingui();
+  return (
+    <Dialog>
+      <DialogTrigger
+        aria-label={t`Preview ${file.name}`}
+        className="shrink-0 cursor-zoom-in rounded-md focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <img src={url} alt="" className="size-8 rounded-md object-cover" />
+      </DialogTrigger>
+      <DialogContent size="2xl" className="h-auto w-fit min-w-24 p-4 pt-14">
+        <DialogTitle className="sr-only">{file.name}</DialogTitle>
+        <img
+          src={url}
+          alt={file.name}
+          className="max-h-[calc(100dvh-6rem)] max-w-full self-center rounded-md object-contain"
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 /** The files waiting to go with the next message, each with its remove button. */
 export function PendingAttachmentChips({
@@ -28,11 +50,7 @@ export function PendingAttachmentChips({
           className="flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5 text-body-sm text-foreground/75"
         >
           {attachment.previewUrl ? (
-            <img
-              src={attachment.previewUrl}
-              alt={attachment.file.name}
-              className="h-8 w-8 rounded object-cover"
-            />
+            <AttachmentImageThumb url={attachment.previewUrl} file={attachment.file} />
           ) : (
             <Paperclip size={14} strokeWidth={1.8} />
           )}

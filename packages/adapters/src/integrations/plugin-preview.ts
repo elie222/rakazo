@@ -4,7 +4,9 @@ import type { ParsedPlugin } from "./plugin-connectors.js";
 /** Public preview deliberately excludes skill bodies and all header values. */
 export function pluginPreviewDto(plugin: ParsedPlugin): PluginPreview {
   return {
-    format: plugin.format === "agent-skills" ? "agent-plugins" : plugin.format,
+    // Released clients read saved previews with only the original three formats.
+    format:
+      plugin.format === "cursor" || plugin.format === "grok" ? plugin.format : "agent-plugins",
     name: plugin.name,
     version: plugin.version,
     description: plugin.description,

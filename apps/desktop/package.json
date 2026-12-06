@@ -1,7 +1,7 @@
 {
   "name": "@rakazo/desktop",
   "productName": "Rakazo",
-  "version": "0.16.0",
+  "version": "0.20.0",
   "author": {
     "name": "Rakazo"
   },
@@ -148,6 +148,28 @@
       "target": [
         "AppImage"
       ]
+    },
+    "snapcraft": {
+      "base": "core24",
+      "core24": {
+        "useLXD": true,
+        "confinement": "strict",
+        "grade": "stable",
+        "summary": "Your team of AI bots",
+        "description": "Rakazo gives you AI bots that each do a job for you. Use the model you choose, or connect to your own server.",
+        "plugs": [
+          "home",
+          "network",
+          "network-bind",
+          "audio-playback",
+          "audio-record",
+          "password-manager-service",
+          "browser-support"
+        ],
+        "environment": {
+          "RAKAZO_DISABLE_AUTO_UPDATE": "1"
+        }
+      }
     },
     "publish": [
       {

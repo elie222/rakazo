@@ -40,10 +40,11 @@ else if (args[0] === "pr" && args[1] === "view") {
     } else if (endpoint.includes("/status?")) body = { statuses: at(fixture.statuses ?? [[]]) };
     else if (endpoint.includes("/actions/runs?"))
       body = { workflow_runs: at(fixture.workflows ?? [[]]).map((run) => ({ event: "pull_request", ...run })) };
-    else if (endpoint.includes("/issues/")) body = fixture.conversation ?? [];
+    else if (endpoint.includes("/issues/")) body = at(fixture.conversations ?? [fixture.conversation ?? []]);
     else if (endpoint.includes("/reviews?")) body = fixture.reviews ?? [];
     else if (endpoint.includes("/comments?")) body = fixture.inline ?? [];
-    else if (/\/pulls\/\d+$/.test(endpoint)) body = { head: { sha: "abc" }, base: { ref: "main" } };
+    else if (/\/pulls\/\d+$/.test(endpoint))
+      body = { head: { sha: "abc" }, base: { ref: "main" }, labels: fixture.labels?.map((name) => ({ name })) };
     else if (endpoint.endsWith("/branches/main"))
       body = fixture.required ? { protection: { required_status_checks: { contexts: fixture.required } } } : {};
     else process.exit(2);
@@ -87,6 +88,7 @@ function comment({
 function runDigest(
   fixture: {
     conversation?: object[];
+    conversations?: object[][];
     inline?: object[];
     reviews?: object[];
     check?: object;
@@ -96,6 +98,7 @@ function runDigest(
     rateLimited?: number;
     noEtag?: boolean;
     required?: string[];
+    labels?: string[];
     steps?: Record<string, object[]>;
   },
   ...args: string[]
@@ -247,7 +250,7 @@ describe("pr-digest", () => {
           id: 46,
           user: "qodo-code-review[bot]",
           kind: "Bot",
-          body: "\n<h3>Code Review by Qodo</h3>\n\n<br/>\n",
+          body: "\n<h3>Code Review by Qodo</h3>\n\n<!-- https://github.com/example/project/commit/abc0000 -->\n",
         }),
         comment({
           id: 47,
@@ -262,6 +265,7 @@ describe("pr-digest", () => {
           body: "\n<h3>Qodo is busy working</h3>\n\nCheck back in a few minutes.",
         }),
         comment({ id: 48, user: "github-actions[bot]", kind: "Bot", body: "/agentic_review" }),
+        comment({ id: 54, user: "github-actions[bot]", kind: "Bot", body: "@greptileai" }),
         comment({
           id: 51,
           user: "qodo-free-for-open-source-projects[bot]",
@@ -277,7 +281,7 @@ describe("pr-digest", () => {
       ],
     });
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain("(13 noise)");
+    expect(result.stdout).toContain("(14 noise)");
   });
 
   describe("Qodo review comment", () => {
@@ -378,14 +382,99 @@ describe("pr-digest", () => {
       expect(done.stdout).toContain("0 open · 3 answered");
     });
 
-    it("says when Qodo has not reviewed the head yet", () => {
+    it("keeps checks-green PRs pending while Qodo restarts its review", () => {
       const old = sticky([]);
       old.body = old.body.replace("abc0000", "def0000");
       const restarting = sticky([], [], 62);
       restarting.body = "\n<h3>Code Review by Qodo</h3>\n<h3>New Review Started</h3>\n";
       const result = runDigest({ conversation: [old, restarting] });
-      expect(result.status).toBe(0);
+      expect(result.status).toBe(12);
       expect(result.stdout).toContain("qodo reviewed def00000, not the head yet");
+    });
+
+    it("wakes when a checks-green PR gets Qodo's terse clean review of its head", () => {
+      const stale = sticky([]);
+      stale.body = stale.body.replace("abc0000", "def0000");
+      const clean = comment({
+        id: 62,
+        user: "qodo-free-for-open-source-projects[bot]",
+        kind: "Bot",
+        body: "No code issues found.\n<!-- https://github.com/example/project/commit/abc0000 -->",
+      });
+      const result = runDigest(
+        { conversations: [[stale], [stale], [stale, clean]] },
+        "--watch",
+        "1",
+      );
+      expect(result.stdout).toContain("VERDICT green");
+      expect(result.stdout).toContain("qodo reviewed head");
+    });
+
+    it("keeps Qodo's updated head review ahead of a separately posted review of an older commit", () => {
+      const current = { ...sticky([]), updated_at: "2026-01-03T00:00:00Z" };
+      const older = comment({
+        id: 62,
+        user: "qodo-free-for-open-source-projects[bot]",
+        kind: "Bot",
+        updated: "2026-01-02T00:00:00Z",
+        body: "No code issues found.\n<!-- https://github.com/example/project/commit/def0000 -->",
+      });
+      const result = runDigest({ conversation: [current, older] });
+      expect(result.stdout).toContain("qodo reviewed head");
+    });
+
+    it("waits during the handoff after a Qodo blocked notice", () => {
+      const blocked = comment({
+        user: "qodo-free-for-open-source-projects[bot]",
+        kind: "Bot",
+        body: "<!-- qodo:billing-blocked -->\n\nQodo reviews are paused.",
+      });
+      const result = runDigest({ conversation: [blocked] });
+      expect(result.stdout).toContain("VERDICT pending (Qodo review)");
+    });
+
+    it("waits when Qodo restarts after an earlier review of the current commit", () => {
+      const restarting = {
+        ...sticky([], [], 62),
+        updated_at: "2026-01-02T00:00:00Z",
+        body: "<h3>Code Review by Qodo</h3>\n<h3>New Review Started</h3>",
+      };
+      const result = runDigest({ conversation: [sticky([]), restarting] });
+      expect(result.stdout).toContain("VERDICT pending (Qodo review)");
+    });
+
+    it("waits for CodeRabbit after a handoff even when its skipped check is already present", () => {
+      const stale = sticky([]);
+      stale.body = stale.body.replace("abc0000", "def0000");
+      const skipped = {
+        name: "CodeRabbit",
+        status: "completed",
+        conclusion: "skipped",
+        app: { slug: "coderabbitai" },
+      };
+      const passed = { ...skipped, conclusion: "success" };
+      const result = runDigest(
+        { conversation: [stale], labels: ["review:cr"], checks: [skipped, skipped, passed] },
+        "--watch",
+        "1",
+      );
+      expect(result.stdout).toContain("VERDICT green");
+    });
+
+    it("accepts the Greptile summary once it covers the current commit", () => {
+      const summary = (sha: string) =>
+        comment({
+          user: "greptile-apps[bot]",
+          kind: "Bot",
+          body: `<!-- greptile_summary -->\n\n<sub>Reviews (1) · Last reviewed commit: ["Change"](https://github.com/example/project/commit/${sha})</sub>`,
+        });
+      const stale = summary("def");
+      const result = runDigest(
+        { labels: ["review:greptile"], conversations: [[stale], [stale], [summary("abc")]] },
+        "--watch",
+        "1",
+      );
+      expect(result.stdout).toContain("VERDICT green");
     });
 
     it("wakes the watch when an edit adds a finding", () => {
@@ -588,6 +677,33 @@ describe("pr-digest", () => {
       const result = runDigest(
         { required: ["tests"], checks: [[passed, { ...running, name: "image" }]] },
         "--watch",
+        "1",
+      );
+      expect(result.stdout).toContain("VERDICT green");
+    });
+
+    it("waits for the requested Web E2E result even before it registers", () => {
+      const passed = { ...running, name: "tests", status: "completed", conclusion: "success" };
+      const result = runDigest({ required: ["tests"], check: passed }, "--web-e2e", "1");
+      expect(result.stdout).toContain("VERDICT pending (1)");
+    });
+
+    it("waits for Web E2E without waiting for unrelated optional checks", () => {
+      const passed = { ...running, name: "tests", status: "completed", conclusion: "success" };
+      const browser = { ...running, name: "Web E2E / Web E2E" };
+      const other = { ...running, name: "image" };
+      const finished = { ...browser, status: "completed", conclusion: "success" };
+      const result = runDigest(
+        {
+          required: ["tests"],
+          checks: [
+            [passed, browser, other],
+            [passed, browser, other],
+            [passed, finished, other],
+          ],
+        },
+        "--watch",
+        "--web-e2e",
         "1",
       );
       expect(result.stdout).toContain("VERDICT green");

@@ -28,6 +28,9 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   ),
   buttonVariants: (await importOriginal<typeof UiWeb>()).buttonVariants,
   Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  FieldError: (await importOriginal<typeof UiWeb>()).FieldError,
+  SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
+  toast: { error: vi.fn(), success: vi.fn() },
   FieldLabel: ({ children, htmlFor }: { children?: ReactNode; htmlFor?: string }) => (
     <label htmlFor={htmlFor}>{children}</label>
   ),
@@ -138,10 +141,6 @@ vi.mock("../../lib/auth/auth", () => ({
 vi.mock("../../lib/locale/i18n", () => ({
   getActiveUiLocale: () => "en",
   setUiLocale: (locale: string) => Promise.resolve(locale),
-}));
-vi.mock("../../lib/preferences/ui-appearance", () => ({
-  getUiAppearancePreference: () => "system",
-  setUiAppearance: vi.fn(),
 }));
 
 import { authClient } from "../../lib/auth/auth";
