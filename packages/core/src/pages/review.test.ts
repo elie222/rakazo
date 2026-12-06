@@ -1,7 +1,12 @@
-import type { PageReview } from "@rakazo/contracts";
+import type { PageComment, PageReview } from "@rakazo/contracts";
 import { expect, it } from "vitest";
 import { pageReviewSections } from "../computers/artifact-sandbox.js";
-import { pageCommentSubmission, pageReviewContent, pageSectionChoices } from "./review.js";
+import {
+  pageCommentSubmission,
+  pageOpenComments,
+  pageReviewContent,
+  pageSectionChoices,
+} from "./review.js";
 
 it("reuses a lost comment submission only for the same normalized draft and revision", () => {
   const draft = { version: 1, section: "Summary", body: "Clarify the dates." };
@@ -68,4 +73,39 @@ it("offers distinct choices for repeated headings and accepts labels from older 
   ]);
   expect(choices[0]?.value).not.toBe(choices[1]?.value);
   expect(pageReviewSections({ type, sections })).toEqual([{ section: "Timeline" }]);
+});
+
+it("hands the owner only the latest revision's open comments, oldest first", () => {
+  const page: PageReview = {
+    id: "page",
+    title: "Plan",
+    code: "page",
+    images: {},
+    version: 2,
+    currentVersion: 2,
+    owner: true,
+    canRequestRevision: true,
+  };
+  const comment = (id: string, createdAt: string, change: Partial<PageComment> = {}) => ({
+    id,
+    version: 2,
+    section: "Summary",
+    body: id,
+    author: "Reviewer",
+    mine: false,
+    createdAt,
+    resolvedAt: null,
+    revision: null,
+    ...change,
+  });
+  const comments = [
+    comment("newer", "2026-12-02T00:00:00.000Z"),
+    comment("resolved", "2026-12-01T12:00:00.000Z", { resolvedAt: "2026-12-01T13:00:00.000Z" }),
+    comment("earlier revision", "2026-11-30T00:00:00.000Z", { version: 1 }),
+    comment("older", "2026-12-01T00:00:00.000Z"),
+  ];
+  expect(pageOpenComments(page, comments).map(({ id }) => id)).toEqual(["older", "newer"]);
+  expect(pageOpenComments({ ...page, owner: false }, comments)).toEqual([]);
+  expect(pageOpenComments({ ...page, version: 1 }, comments)).toEqual([]);
+  expect(pageOpenComments({ ...page, canRequestRevision: false }, comments)).toEqual([]);
 });

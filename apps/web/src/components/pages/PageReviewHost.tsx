@@ -19,8 +19,15 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { MessageSquare } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { appendComposerDraftText, composerDraftKey } from "../../lib/composer/composer-draft";
 import { usePageStateSaver } from "../../lib/pages/page-state";
-import { useMedia, usePageDocument, useReviewedPageContent } from "../../lib/pages/pages";
+import {
+  PAGE_PARAM,
+  pageAskChat,
+  useMedia,
+  usePageDocument,
+  useReviewedPageContent,
+} from "../../lib/pages/pages";
 import { followStream } from "../../lib/query/follow-stream";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
@@ -58,6 +65,7 @@ export default function PageReviewHost() {
 
 function ReviewPage({ pageId, onClose }: { pageId: string; onClose: () => void }) {
   const { t } = useLingui();
+  const navigate = useNavigate();
   const queries = useSpaceQueries();
   const compact = useMedia("(pointer: coarse)");
   const [revision, setRevision] = useState<{ version: number; anchor: PageSectionAnchor }>();
@@ -91,6 +99,19 @@ function ReviewPage({ pageId, onClose }: { pageId: string; onClose: () => void }
     readerState,
   );
   const stateSaver = usePageStateSaver(pageId, read.queryKey);
+  const detail = useQuery({
+    ...queries.pages.get.queryOptions({ input: { pageId } }),
+    enabled: page?.owner === true,
+  });
+  const chat = detail.data ? pageAskChat(detail.data) : null;
+  // The open page over its chat docks the composer, so the request goes out about this page.
+  const onChat = chat
+    ? (text: string) => {
+        appendComposerDraftText(composerDraftKey(chat), text);
+        const path = "groupId" in chat ? `/app/g/${chat.groupId}` : `/app/${chat.botId}`;
+        void navigate(`${path}?${PAGE_PARAM}=${encodeURIComponent(pageId)}`, { replace: true });
+      }
+    : undefined;
   const publish = useSave({
     save: (requestId: string, rpc) => rpc.pageReviews.publish({ pageId, requestId }),
     stale: [
@@ -147,6 +168,7 @@ function ReviewPage({ pageId, onClose }: { pageId: string; onClose: () => void }
                 setRevision(version !== undefined && anchor ? { version, anchor } : undefined);
               }}
               onDraft={setDraftId}
+              onChat={onChat}
             />
           )
         ) : null
@@ -193,6 +215,7 @@ function ReviewControls({
   sections,
   onVersion,
   onDraft,
+  onChat,
 }: {
   page: PageReview;
   open: boolean;
@@ -200,6 +223,7 @@ function ReviewControls({
   sections: PageSectionAnchor[];
   onVersion: (next?: number, anchor?: PageSectionAnchor) => void;
   onDraft: (id: string) => void;
+  onChat?: (text: string) => void;
 }) {
   const { t } = useLingui();
   return (
@@ -235,6 +259,7 @@ function ReviewControls({
                 setOpen(false);
                 onDraft(id);
               }}
+              onChat={onChat}
             />
           ) : null}
         </PopoverContent>
