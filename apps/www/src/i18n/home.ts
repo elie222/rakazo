@@ -20,7 +20,14 @@ export const HOME_CHANNELS = [
   { id: "telegram", name: "Telegram", selfHosted: false, docsAnchor: "telegram" },
 ] as const;
 
-export const HOME_FEATURE_KINDS = ["apps", "teach", "memory", "triggers", "computer", "call"] as const;
+export const HOME_FEATURE_KINDS = [
+  "apps",
+  "teach",
+  "memory",
+  "triggers",
+  "computer",
+  "call",
+] as const;
 export type HomeFeatureKind = (typeof HOME_FEATURE_KINDS)[number];
 
 export type HomeCopy = {
@@ -54,10 +61,12 @@ export type HomeCopy = {
     copyFailed: string;
     usedBy: string;
   };
+  models: {
+    heading: string;
+  };
   selfHost: {
     heading: string;
     copy: string;
-    worksWith: string;
     mock: { weekdays: string; approval: string; approve: string; deny: string };
     features: Array<{ title: string; body: string }>;
   };
@@ -114,9 +123,6 @@ export type HomeCopy = {
   cta: {
     heading: string;
     copy: string;
-    openSourceValue: string;
-    selfHostValue: string;
-    stats: Array<{ value: "stars" | "license" | "openSource" | "selfHost"; label: string }>;
   };
   footer: {
     navLabel: string;
@@ -984,10 +990,12 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       copyFailed: "Nie udało się skopiować. Spróbuj ponownie.",
       usedBy: "Dołącz do ponad 13 000 profesjonalistów, w tym osób z:",
     },
+    models: {
+      heading: "Works with any model",
+    },
     selfHost: {
       heading: "Na własnym serwerze",
       copy: "Uruchom Rakazo na swoim komputerze i wybierz modele dla swoich botów.",
-      worksWith: "Współpracuje z",
       mock: {
         weekdays: "W dni robocze o 9:00",
         approval: "Wymaga zatwierdzenia",
@@ -1113,14 +1121,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     cta: {
       heading: "Poznaj swojego pierwszego bota",
       copy: "Powierz mu kolejne zadanie.",
-      openSourceValue: "Otwarty kod",
-      selfHostValue: "Własny serwer",
-      stats: [
-        { value: "stars", label: "Gwiazdki na GitHubie" },
-        { value: "license", label: "Licencja" },
-        { value: "openSource", label: "Wszystkie funkcje za darmo" },
-        { value: "selfHost", label: "Twój komputer" },
-      ],
     },
     footer: {
       navLabel: "Stopka",
@@ -1188,10 +1188,12 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       copyFailed: "Copy failed. Try again.",
       usedBy: "Join 13,000+ professionals, including people at:",
     },
+    models: {
+      heading: "Works with any model",
+    },
     selfHost: {
       heading: "Self-hosted",
       copy: "Run Rakazo on your own computer or server, with any model.",
-      worksWith: "Works with",
       mock: {
         weekdays: "Weekdays at 9:00",
         approval: "Approval required",
@@ -1310,14 +1312,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     cta: {
       heading: "Meet your first bot",
       copy: "Hand over your next task.",
-      openSourceValue: "Open source",
-      selfHostValue: "Self-host",
-      stats: [
-        { value: "stars", label: "GitHub stars" },
-        { value: "license", label: "License" },
-        { value: "openSource", label: "Every feature, free" },
-        { value: "selfHost", label: "Your machine" },
-      ],
     },
     footer: {
       navLabel: "Footer",
@@ -1387,10 +1381,12 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       copyFailed: "Kopieren fehlgeschlagen. Erneut versuchen.",
       usedBy: "Schließ dich über 13.000 Profis an, darunter Leute von:",
     },
+    models: {
+      heading: "Works with any model",
+    },
     selfHost: {
       heading: "Self-hosted",
       copy: "Betreibe Rakazo auf deinem eigenen Computer oder Server, mit jedem Modell.",
-      worksWith: "Funktioniert mit",
       mock: {
         weekdays: "Mo–Fr um 9:00",
         approval: "Freigabe erforderlich",
@@ -1519,14 +1515,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     cta: {
       heading: "Triff deinen ersten Bot",
       copy: "Gib deine nächste Aufgabe ab.",
-      openSourceValue: "Open Source",
-      selfHostValue: "Self-host",
-      stats: [
-        { value: "stars", label: "GitHub Stars" },
-        { value: "license", label: "Lizenz" },
-        { value: "openSource", label: "Alle Funktionen, kostenlos" },
-        { value: "selfHost", label: "Deine Maschine" },
-      ],
     },
     footer: {
       navLabel: "Fußzeile",
@@ -1595,10 +1583,12 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       copyFailed: "복사 실패. 다시 시도하세요.",
       usedBy: "13,000명 이상의 전문가와 함께하세요. 다음 회사의 사람들도 사용합니다:",
     },
+    models: {
+      heading: "Works with any model",
+    },
     selfHost: {
       heading: "셀프 호스트",
       copy: "내 컴퓨터나 서버에서 원하는 모델로 Rakazo를 실행하세요.",
-      worksWith: "지원 모델·서비스",
       mock: { weekdays: "평일 9:00", approval: "승인 필요", approve: "승인", deny: "거부" },
       features: [
         { title: "원하는 모델", body: "봇마다 다른 모델을 선택하세요." },
@@ -1716,14 +1706,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     cta: {
       heading: "첫 봇을 만나보세요",
       copy: "다음 할 일을 맡겨 보세요.",
-      openSourceValue: "오픈소스",
-      selfHostValue: "셀프 호스트",
-      stats: [
-        { value: "stars", label: "GitHub 스타" },
-        { value: "license", label: "라이선스" },
-        { value: "openSource", label: "모든 기능 무료" },
-        { value: "selfHost", label: "당신 머신" },
-      ],
     },
     footer: {
       navLabel: "푸터",
@@ -1792,10 +1774,12 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       copyFailed: "复制失败。请重试。",
       usedBy: "加入 13,000+ 位专业人士，其中包括来自以下公司的人：",
     },
+    models: {
+      heading: "Works with any model",
+    },
     selfHost: {
       heading: "自托管",
       copy: "在你自己的电脑或服务器上运行 Rakazo，模型随你选。",
-      worksWith: "支持",
       mock: { weekdays: "工作日 9:00", approval: "需要审批", approve: "批准", deny: "拒绝" },
       features: [
         { title: "自选模型", body: "为每个 Bot 选择不同的模型。" },
@@ -1904,14 +1888,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     cta: {
       heading: "认识你的第一个 Bot",
       copy: "把下一项任务交给 Bot。",
-      openSourceValue: "开源",
-      selfHostValue: "自托管",
-      stats: [
-        { value: "stars", label: "GitHub 星标" },
-        { value: "license", label: "许可证" },
-        { value: "openSource", label: "全部功能，免费使用" },
-        { value: "selfHost", label: "你的机器" },
-      ],
     },
     footer: {
       navLabel: "页脚",
@@ -1981,10 +1957,12 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       copyFailed: "コピーできませんでした。もう一度お試しください。",
       usedBy: "13,000人以上のプロフェッショナルが利用中。利用者の所属先:",
     },
+    models: {
+      heading: "Works with any model",
+    },
     selfHost: {
       heading: "セルフホスト",
       copy: "自分のパソコンやサーバーで、好きなモデルを使って Rakazo を動かせます。",
-      worksWith: "対応サービス",
       mock: { weekdays: "平日 9:00", approval: "承認が必要", approve: "承認", deny: "拒否" },
       features: [
         { title: "好きなモデルで", body: "ボットごとに別のモデルを選べます。" },
@@ -2105,14 +2083,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     cta: {
       heading: "最初のボットを迎えましょう",
       copy: "次のタスクを任せてみましょう。",
-      openSourceValue: "オープンソース",
-      selfHostValue: "セルフホスト",
-      stats: [
-        { value: "stars", label: "GitHub スター" },
-        { value: "license", label: "ライセンス" },
-        { value: "openSource", label: "全機能を無料で" },
-        { value: "selfHost", label: "あなたのマシン" },
-      ],
     },
     footer: {
       navLabel: "フッター",
@@ -2182,10 +2152,12 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       copyFailed: "No se pudo copiar. Inténtalo de nuevo.",
       usedBy: "Únete a más de 13.000 profesionales, incluidas personas de:",
     },
+    models: {
+      heading: "Works with any model",
+    },
     selfHost: {
       heading: "Autoalojado",
       copy: "Ejecuta Rakazo en tu propio ordenador o servidor, con el modelo que quieras.",
-      worksWith: "Funciona con",
       mock: {
         weekdays: "Días laborables a las 9:00",
         approval: "Requiere aprobación",
@@ -2308,14 +2280,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     cta: {
       heading: "Conoce a tu primer bot",
       copy: "Delégale tu próxima tarea.",
-      openSourceValue: "Código abierto",
-      selfHostValue: "Autoalojado",
-      stats: [
-        { value: "stars", label: "Estrellas en GitHub" },
-        { value: "license", label: "Licencia" },
-        { value: "openSource", label: "Todas las funciones, gratis" },
-        { value: "selfHost", label: "Tu máquina" },
-      ],
     },
     footer: {
       navLabel: "Pie de página",
@@ -2385,10 +2349,12 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       copyFailed: "Échec de la copie. Réessayez.",
       usedBy: "Rejoignez plus de 13 000 professionnels, dont des personnes de :",
     },
+    models: {
+      heading: "Works with any model",
+    },
     selfHost: {
       heading: "Auto-hébergé",
       copy: "Exécutez Rakazo sur votre propre ordinateur ou serveur, avec le modèle de votre choix.",
-      worksWith: "Fonctionne avec",
       mock: {
         weekdays: "Jours ouvrés à 9:00",
         approval: "Approbation requise",
@@ -2517,14 +2483,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     cta: {
       heading: "Rencontrez votre premier bot",
       copy: "Confiez-lui votre prochaine tâche.",
-      openSourceValue: "Open source",
-      selfHostValue: "Auto-hébergé",
-      stats: [
-        { value: "stars", label: "Étoiles GitHub" },
-        { value: "license", label: "Licence" },
-        { value: "openSource", label: "Toutes les fonctionnalités, gratuites" },
-        { value: "selfHost", label: "Votre machine" },
-      ],
     },
     footer: {
       navLabel: "Pied de page",
@@ -2594,10 +2552,12 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       copyFailed: "Falha ao copiar. Tente novamente.",
       usedBy: "Junte-se a mais de 13.000 profissionais, incluindo pessoas da:",
     },
+    models: {
+      heading: "Works with any model",
+    },
     selfHost: {
       heading: "Auto-hospedado",
       copy: "Rode o Rakazo no seu computador ou servidor, com o modelo que quiser.",
-      worksWith: "Funciona com",
       mock: {
         weekdays: "Dias úteis às 9:00",
         approval: "Aprovação necessária",
@@ -2723,14 +2683,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     cta: {
       heading: "Conheça seu primeiro bot",
       copy: "Entregue sua próxima tarefa.",
-      openSourceValue: "Código aberto",
-      selfHostValue: "Auto-hospedado",
-      stats: [
-        { value: "stars", label: "Estrelas no GitHub" },
-        { value: "license", label: "Licença" },
-        { value: "openSource", label: "Todos os recursos, grátis" },
-        { value: "selfHost", label: "Sua máquina" },
-      ],
     },
     footer: {
       navLabel: "Rodapé",
@@ -2800,10 +2752,12 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       copyFailed: "Kopiëren mislukt. Probeer het opnieuw.",
       usedBy: "Sluit je aan bij meer dan 13.000 professionals, onder wie mensen van:",
     },
+    models: {
+      heading: "Works with any model",
+    },
     selfHost: {
       heading: "Zelf gehost",
       copy: "Draai Rakazo op je eigen computer of server, met elk model.",
-      worksWith: "Werkt met",
       mock: {
         weekdays: "Werkdagen om 9:00",
         approval: "Goedkeuring vereist",
@@ -2929,14 +2883,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     cta: {
       heading: "Maak kennis met je eerste bot",
       copy: "Draag je volgende taak over.",
-      openSourceValue: "Open source",
-      selfHostValue: "Zelf hosten",
-      stats: [
-        { value: "stars", label: "GitHub-sterren" },
-        { value: "license", label: "Licentie" },
-        { value: "openSource", label: "Alle functies, gratis" },
-        { value: "selfHost", label: "Jouw machine" },
-      ],
     },
     footer: {
       navLabel: "Voettekst",
@@ -3006,10 +2952,12 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       copyFailed: "Не удалось скопировать. Попробуйте ещё раз.",
       usedBy: "Присоединяйтесь к более чем 13 000 профессионалов, включая сотрудников:",
     },
+    models: {
+      heading: "Works with any model",
+    },
     selfHost: {
       heading: "На своём сервере",
       copy: "Запускайте Rakazo на своём компьютере или сервере с любой моделью.",
-      worksWith: "Работает с",
       mock: {
         weekdays: "По будням в 9:00",
         approval: "Требуется одобрение",
@@ -3132,14 +3080,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     cta: {
       heading: "Познакомьтесь с первым ботом",
       copy: "Передайте ему следующую задачу.",
-      openSourceValue: "Открытый код",
-      selfHostValue: "Свой сервер",
-      stats: [
-        { value: "stars", label: "Звёзды на GitHub" },
-        { value: "license", label: "Лицензия" },
-        { value: "openSource", label: "Все функции бесплатно" },
-        { value: "selfHost", label: "Ваш компьютер" },
-      ],
     },
     footer: {
       navLabel: "Нижнее меню",
@@ -3210,10 +3150,12 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       usedBy:
         "Aralarında şu şirketlerden kişilerin de olduğu 13.000'den fazla profesyonele katılın:",
     },
+    models: {
+      heading: "Works with any model",
+    },
     selfHost: {
       heading: "Kendi sunucunuzda",
       copy: "Rakazo'yu kendi bilgisayarınızda veya sunucunuzda, istediğiniz modelle çalıştırın.",
-      worksWith: "Şunlarla çalışır",
       mock: {
         weekdays: "Hafta içi 9:00'da",
         approval: "Onay gerekli",
@@ -3339,14 +3281,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     cta: {
       heading: "İlk botunuzla tanışın",
       copy: "Sıradaki görevinizi devredin.",
-      openSourceValue: "Açık kaynak",
-      selfHostValue: "Kendi sunucunuz",
-      stats: [
-        { value: "stars", label: "GitHub yıldızı" },
-        { value: "license", label: "Lisans" },
-        { value: "openSource", label: "Tüm özellikler ücretsiz" },
-        { value: "selfHost", label: "Sizin makineniz" },
-      ],
     },
     footer: {
       navLabel: "Alt bilgi",
@@ -3415,10 +3349,12 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       copyFailed: "ההעתקה נכשלה. אפשר לנסות שוב.",
       usedBy: "הצטרפו ליותר מ-13,000 אנשי מקצוע, כולל אנשים מ:",
     },
+    models: {
+      heading: "Works with any model",
+    },
     selfHost: {
       heading: "באירוח עצמי",
       copy: "מריצים את Rakazo על המחשב או השרת שלך, עם כל מודל.",
-      worksWith: "עובד עם",
       mock: {
         weekdays: "שני עד שישי ב-9:00",
         approval: "נדרש אישור",
@@ -3538,14 +3474,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     cta: {
       heading: "הכירו את הבוט הראשון שלכם",
       copy: "העבירו לו את המשימה הבאה.",
-      openSourceValue: "קוד פתוח",
-      selfHostValue: "אירוח עצמי",
-      stats: [
-        { value: "stars", label: "כוכבים ב-GitHub" },
-        { value: "license", label: "רישיון" },
-        { value: "openSource", label: "כל הפיצ׳רים, בחינם" },
-        { value: "selfHost", label: "המכונה שלך" },
-      ],
     },
     footer: {
       navLabel: "כותרת תחתונה",
@@ -3614,10 +3542,12 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       copyFailed: "कॉपी नहीं हो सका। फिर से कोशिश करें।",
       usedBy: "13,000+ पेशेवरों से जुड़ें, जिनमें इन कंपनियों के लोग भी हैं:",
     },
+    models: {
+      heading: "Works with any model",
+    },
     selfHost: {
       heading: "सेल्फ़-होस्टेड",
       copy: "Rakazo को अपने कंप्यूटर या सर्वर पर, किसी भी मॉडल के साथ चलाएँ।",
-      worksWith: "इनके साथ काम करता है",
       mock: {
         weekdays: "कार्यदिवस, 9:00 बजे",
         approval: "अनुमोदन ज़रूरी",
@@ -3737,14 +3667,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     cta: {
       heading: "अपने पहले बॉट से मिलें",
       copy: "अपना अगला काम सौंप दें।",
-      openSourceValue: "ओपन सोर्स",
-      selfHostValue: "सेल्फ़-होस्ट",
-      stats: [
-        { value: "stars", label: "GitHub स्टार्स" },
-        { value: "license", label: "लाइसेंस" },
-        { value: "openSource", label: "सभी फ़ीचर, मुफ़्त" },
-        { value: "selfHost", label: "आपकी मशीन" },
-      ],
     },
     footer: {
       navLabel: "फ़ुटर",
@@ -3813,10 +3735,12 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       copyFailed: "複製失敗，請重試。",
       usedBy: "加入 13,000+ 位專業人士，其中包括來自以下公司的人：",
     },
+    models: {
+      heading: "Works with any model",
+    },
     selfHost: {
       heading: "自行託管",
       copy: "在你自己的電腦或伺服器上執行 Rakazo，模型由你選。",
-      worksWith: "支援",
       mock: { weekdays: "工作日 9:00", approval: "需要核准", approve: "核准", deny: "拒絕" },
       features: [
         { title: "自選模型", body: "為每個機器人選擇不同的模型。" },
@@ -3925,14 +3849,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     cta: {
       heading: "認識你的第一個機器人",
       copy: "把下一項任務交給它。",
-      openSourceValue: "開源",
-      selfHostValue: "自行託管",
-      stats: [
-        { value: "stars", label: "GitHub 星號" },
-        { value: "license", label: "授權" },
-        { value: "openSource", label: "全部功能，免費使用" },
-        { value: "selfHost", label: "你的機器" },
-      ],
     },
     footer: {
       navLabel: "頁尾",
