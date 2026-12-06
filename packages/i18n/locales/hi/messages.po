@@ -1863,6 +1863,7 @@ msgstr "ऐप आइकन"
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/AppearancePicker.tsx
 msgid "Appearance"
 msgstr "रूप"
 
@@ -2024,6 +2025,10 @@ msgstr "स्लीप में"
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Assign an MCP server to this bot first"
 msgstr "पहले इस बॉट को एक MCP सर्वर असाइन करें"
+
+#: packages/i18n/src/phone-call.ts
+msgid "Assistant"
+msgstr ""
 
 #: packages/i18n/src/cron.ts
 msgid "at {time}"
@@ -2511,6 +2516,22 @@ msgstr "कॉल करें"
 msgid "Call back"
 msgstr "वापस कॉल करें"
 
+#: packages/i18n/src/phone-call.ts
+msgid "Call ended"
+msgstr ""
+
+#: packages/i18n/src/phone-call.ts
+msgid "Call ended · {minutes} min"
+msgstr ""
+
+#: packages/i18n/src/phone-call.ts
+msgid "Call ended · {total} sec"
+msgstr ""
+
+#: packages/i18n/src/phone-call.ts
+msgid "Call failed"
+msgstr ""
+
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "Call greeting"
 msgstr "कॉल अभिवादन"
@@ -2518,6 +2539,12 @@ msgstr "कॉल अभिवादन"
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "Call sounds"
 msgstr "कॉल ध्वनियाँ"
+
+#. placeholder {0}: block.toLabel
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "Call to {0}"
+msgstr ""
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -2529,6 +2556,7 @@ msgid "Calling you…"
 msgstr "आपको कॉल कर रहा है…"
 
 #: apps/web/src/components/call/CallCard.tsx
+#: packages/i18n/src/phone-call.ts
 msgid "Calling…"
 msgstr "कॉल हो रही है…"
 
@@ -2595,9 +2623,9 @@ msgstr "तस्वीरें नहीं पढ़ सकता"
 #: apps/mobile/app/routines.tsx
 #: apps/mobile/app/server.tsx
 #: apps/mobile/app/space-members.tsx
-#: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/mobile/components/bots/profile-edit-dialog.tsx
 #: apps/mobile/components/cards/AskActions.tsx
+#: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -4181,6 +4209,11 @@ msgstr "बॉट डुप्लिकेट नहीं किया जा �
 msgid "Could not enable tools"
 msgstr "टूल सक्षम नहीं हो सके"
 
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "Could not end the call"
+msgstr ""
+
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/chat-context-menu.tsx
 msgid "Could not export chat"
@@ -4464,6 +4497,8 @@ msgstr "यह फ़ाइल लोड नहीं हो सकी।"
 msgid "Could not load this page."
 msgstr "यह पेज लोड नहीं हो सका।"
 
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "Could not load transcript"
 msgstr "ट्रांसक्रिप्ट लोड नहीं हो सका"
@@ -4898,6 +4933,11 @@ msgstr "रीसेट ईमेल नहीं भेजा जा सका"
 #: apps/web/src/lib/calls/call-session.ts
 msgid "Could not send that"
 msgstr "वह भेजा नहीं जा सका"
+
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "Could not send the message"
+msgstr ""
 
 #: apps/mobile/components/media/audio-attachment.tsx
 #: apps/mobile/components/media/video-attachment.tsx
@@ -5402,7 +5442,7 @@ msgid "Daily check-ins on unfinished work"
 msgstr "अधूरे काम पर रोज़ पूछें"
 
 #: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/AppearancePicker.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "Dark"
 msgstr "डार्क"
@@ -6166,9 +6206,19 @@ msgstr "सक्षम मॉडल्स"
 msgid "Enabled routine \"{name}\""
 msgstr "रूटीन \"{name}\" सक्षम किया गया"
 
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "End call"
+msgstr ""
+
 #: apps/mobile/components/routines/routine-end-date.tsx
 msgid "End date"
 msgstr "समाप्ति तिथि"
+
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "End this call?"
+msgstr ""
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "End user ID"
@@ -6980,7 +7030,9 @@ msgstr "कीबोर्ड छिपाएँ"
 msgid "Hide password"
 msgstr "पासवर्ड छिपाएँ"
 
+#: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Hide transcript"
 msgstr "ट्रांसक्रिप्ट छिपाएँ"
 
@@ -7174,6 +7226,10 @@ msgstr "इम्पोर्ट किया गया"
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Importing…"
 msgstr "इम्पोर्ट हो रहा है…"
+
+#: packages/i18n/src/phone-call.ts
+msgid "In call · {clock}"
+msgstr ""
 
 #: apps/mobile/lib/board/board.ts
 #: apps/web/src/pages/space/ticket-status.ts
@@ -7665,7 +7721,7 @@ msgid "Let bots use this computer"
 msgstr "बॉट्स को यह कंप्यूटर उपयोग करने दें"
 
 #: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/AppearancePicker.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "Light"
 msgstr "लाइट"
@@ -7673,6 +7729,10 @@ msgstr "लाइट"
 #: apps/mobile/components/cards/run-error-sheet.tsx
 msgid "Limit"
 msgstr "सीमा"
+
+#: packages/i18n/src/phone-call.ts
+msgid "Line busy"
+msgstr ""
 
 #: packages/i18n/src/search.ts
 msgid "Link"
@@ -7814,6 +7874,7 @@ msgid "Loading tool permissions…"
 msgstr "टूल अनुमतियाँ लोड हो रही हैं…"
 
 #: apps/mobile/app/meeting-transcript.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "Loading transcript…"
 msgstr "ट्रांसक्रिप्ट लोड हो रहा है…"
@@ -7880,11 +7941,6 @@ msgstr "लॉग आउट"
 #: apps/web/src/components/vault/kinds.tsx
 msgid "Login"
 msgstr "लॉगिन"
-
-#: apps/mobile/components/bots/login-bot-group.tsx
-#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
-msgid "Login bot"
-msgstr "लॉगिन बॉट"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/credential-provider-vault.tsx
@@ -7956,11 +8012,6 @@ msgstr "अपनी प्रोफ़ाइल तस्वीर के ल�
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Make member"
 msgstr "सदस्य बनाएँ"
-
-#: apps/mobile/components/bots/login-bot-group.tsx
-#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
-msgid "Make this a login bot"
-msgstr "इसे लॉगिन बॉट बनाएं"
 
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Manage"
@@ -8254,6 +8305,11 @@ msgstr "{peer} का संदेश"
 #: packages/i18n/src/activity-preview.ts
 msgid "Message from another agent"
 msgstr "दूसरे एजेंट का संदेश"
+
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "Message the AI on the call"
+msgstr ""
 
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/pages/shell/composer/composer.tsx
@@ -8610,11 +8666,6 @@ msgstr "ध्यान देने की ज़रूरत"
 msgid "Needs input"
 msgstr "इनपुट चाहिए"
 
-#: apps/mobile/components/bots/login-bot-group.tsx
-#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
-msgid "Needs its own Private computer in a Space you don't share, and no run in progress."
-msgstr "इसके लिए ऐसे कार्यस्थान में इसका अपना निजी कंप्यूटर चाहिए जिसे आप साझा नहीं करते, और कोई रन जारी नहीं होना चाहिए।"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-catalog.ts
 msgid "Needs sign-in"
@@ -8836,6 +8887,10 @@ msgstr "नहीं"
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
 msgstr "कोई AI सेवा कॉन्फ़िगर नहीं है।"
+
+#: packages/i18n/src/phone-call.ts
+msgid "No answer"
+msgstr ""
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
@@ -9299,10 +9354,9 @@ msgstr "शेड्यूल पर"
 msgid "on day {day} at {time}"
 msgstr "{day} तारीख को {time} पर"
 
-#: apps/mobile/components/bots/login-bot-group.tsx
-#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
-msgid "On since {since}"
-msgstr "{since} से चालू"
+#: packages/i18n/src/phone-call.ts
+msgid "On hold · {clock}"
+msgstr ""
 
 #: packages/i18n/src/cron.ts
 msgid "on the 1st at {time}"
@@ -9395,6 +9449,11 @@ msgstr "खोलें"
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
 msgid "Open {0}"
 msgstr "{0} खोलें"
+
+#: apps/mobile/app/(settings)/messaging.tsx
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Open {app}"
+msgstr ""
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
@@ -10300,6 +10359,10 @@ msgstr "Rakazo को रेट करें"
 msgid "Rated {0} out of 5"
 msgstr "5 में से {0} रेटिंग"
 
+#: packages/i18n/src/phone-call.ts
+msgid "Reached the time limit"
+msgstr ""
+
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 msgid "React"
@@ -10403,6 +10466,7 @@ msgstr "अनुशंसित"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/app/computer.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -10410,6 +10474,7 @@ msgstr "अनुशंसित"
 #: apps/web/src/pages/plugins/connector-detail.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
+#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 msgid "Reconnect"
 msgstr "फिर से कनेक्ट करें"
 
@@ -10451,18 +10516,6 @@ msgstr "रिकॉर्डिंग शुरू हो गई। जार�
 msgid "Recording: {0}"
 msgstr "रिकॉर्डिंग: {0}"
 
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
-msgid "Recover computer"
-msgstr "कंप्यूटर रिकवर करें"
-
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-msgid "Recover computer?"
-msgstr "कंप्यूटर पुनर्प्राप्त करें?"
-
 #. placeholder {0}: update.name
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Recovering {0}’s Computer"
@@ -10477,11 +10530,6 @@ msgstr "{name} का कंप्यूटर रिकवर हो रहा 
 msgid "Recovering Team Computer"
 msgstr "टीम कंप्यूटर रिकवर हो रहा है"
 
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-msgid "Recovering…"
-msgstr "रिकवर हो रहा है…"
-
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Recovery failed"
@@ -10492,9 +10540,7 @@ msgstr "रिकवरी विफल रही"
 msgid "Recovery is unavailable until the previous operation has stopped."
 msgstr "पिछला ऑपरेशन रुकने तक रिकवरी उपलब्ध नहीं है।"
 
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Recovery restores the last saved workspace. Unsaved work may be lost."
 msgstr "रिकवरी आखिरी सहेजे गए कार्यक्षेत्र को बहाल करती है। बिना सहेजा गया काम खो सकता है।"
@@ -10945,8 +10991,6 @@ msgid "Research & writing"
 msgstr "रिसर्च और लेखन"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Reset"
@@ -10955,16 +10999,6 @@ msgstr "रीसेट करें"
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "Reset all"
 msgstr "सब रीसेट करें"
-
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-msgid "Reset computer"
-msgstr "कंप्यूटर रीसेट करें"
-
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-msgid "Reset computer?"
-msgstr "कंप्यूटर रीसेट करें?"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Reset password"
@@ -11001,11 +11035,6 @@ msgstr "{date} को रीसेट होगा।"
 msgid "Resets in {reset}"
 msgstr "{reset} में रीसेट"
 
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-msgid "Resetting…"
-msgstr "रीसेट हो रहा है…"
-
 #: apps/web/src/pages/shell/sidebar/sidebar-layout.tsx
 msgid "Resize bots sidebar"
 msgstr "बॉट्स साइडबार का आकार बदलें"
@@ -11028,16 +11057,22 @@ msgstr "हल हो गया"
 msgid "Responses"
 msgstr "Responses"
 
+#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
+msgid "Restart computer"
+msgstr ""
+
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restart to update"
 msgstr "अपडेट के लिए रीस्टार्ट करें"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
+#: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/inbox/archived-bot-list.ios.tsx
 #: apps/mobile/components/inbox/archived-bot-list.tsx
 #: apps/mobile/components/thread/header/thread-header-right.tsx
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
+#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
 msgid "Restore"
@@ -11057,9 +11092,16 @@ msgid "Restore files from {savedAt}?"
 msgstr "{savedAt} की फ़ाइलें बहाल करें?"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
+#: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-msgid "Restore the last saved workspace. Unsaved work on the computer is lost."
-msgstr "अंतिम सहेजे गए वर्कस्पेस को बहाल करें। कंप्यूटर पर बिना सहेजा काम खो जाएगा।"
+#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+msgid "Restore last save"
+msgstr ""
+
+#: apps/mobile/components/computers/computer-maintenance-actions.tsx
+#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
+msgid "Restore last save?"
+msgstr ""
 
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
@@ -11078,7 +11120,9 @@ msgid "Restoring your workspace"
 msgstr "आपका वर्कस्पेस बहाल हो रहा है"
 
 #: apps/mobile/components/computers/computer-home-versions.tsx
+#: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
+#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "Restoring…"
 msgstr "बहाल हो रहा है…"
 
@@ -11137,11 +11181,6 @@ msgstr "फिर कोशिश करें"
 #: apps/web/src/pages/settings/PeerMessagesOverlay.tsx
 msgid "Retry now"
 msgstr "अभी पुनः प्रयास करें"
-
-#: apps/mobile/app/computer.tsx
-#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
-msgid "Retry screen"
-msgstr "स्क्रीन फिर से लोड करें"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -11729,8 +11768,10 @@ msgid "Self-hosting guide"
 msgstr "सेल्फ़-होस्टिंग गाइड"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
+#: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/mobile/components/composer/thread-composer.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Send"
 msgstr "भेजें"
@@ -12102,7 +12143,9 @@ msgstr "चुने हुए दिखाएँ"
 msgid "Show tool activity"
 msgstr "टूल गतिविधि दिखाएँ"
 
+#: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Show transcript"
 msgstr "ट्रांसक्रिप्ट दिखाएँ"
 
@@ -12834,7 +12877,7 @@ msgid "Switching…"
 msgstr "बदला जा रहा है…"
 
 #: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/AppearancePicker.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "System"
 msgstr "सिस्टम"
@@ -12853,6 +12896,14 @@ msgstr "तालिका"
 #: apps/web/src/pages/shell/computers/computer-overlay.tsx
 msgid "Take control"
 msgstr "नियंत्रण लें"
+
+#: apps/mobile/app/(settings)/messaging.tsx
+msgid "Tap Start within 10 minutes, or send {code} to {address}."
+msgstr ""
+
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Tap Start within 10 minutes, or send <0>{code}</0> to <1>{address}</1>."
+msgstr ""
 
 #: apps/mobile/components/media/inline-image-attachment.tsx
 msgid "Tap to open"
@@ -12980,6 +13031,11 @@ msgstr "बॉट का ब्राउज़र इस स्पेस मे�
 msgid "The browser keeps dropping the microphone. Start dictation again to retry."
 msgstr "ब्राउज़र बार-बार माइक्रोफ़ोन छोड़ रहा है। फिर कोशिश करने के लिए डिक्टेशन दोबारा शुरू करें।"
 
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "The caller needs:"
+msgstr ""
+
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
 msgid "The computer gets the files from the chosen time when it next starts. Its current files stay restorable."
 msgstr "अगली बार शुरू होने पर कंप्यूटर को चुने गए समय की फ़ाइलें मिलेंगी। उसकी मौजूदा फ़ाइलें बाद में भी बहाल की जा सकेंगी।"
@@ -12987,6 +13043,11 @@ msgstr "अगली बार शुरू होने पर कंप्य�
 #: apps/mobile/components/computers/computer-home-versions.tsx
 msgid "The computer gets these files when it next starts. Its current files stay restorable."
 msgstr "अगली बार शुरू होने पर कंप्यूटर को ये फ़ाइलें मिलेंगी। उसकी मौजूदा फ़ाइलें बाद में भी बहाल की जा सकेंगी।"
+
+#: apps/mobile/components/computers/computer-maintenance-actions.tsx
+#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
+msgid "The computer goes back to its last saved workspace. Unsaved work is lost."
+msgstr ""
 
 #: packages/i18n/src/bot-removal.ts
 msgid "The group {names} will be deleted too, including its messages, files, and pages."
@@ -13106,6 +13167,10 @@ msgstr "बिना इस्तेमाल का अंतर आपके �
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "Their own model is cleared. You can pick one again in each bot."
 msgstr "उनका अपना मॉडल हटा दिया गया है। आप हर बॉट में फिर से एक चुन सकते हैं।"
+
+#: packages/i18n/src/phone-call.ts
+msgid "Them"
+msgstr ""
 
 #: apps/web/src/pages/shell/bots/use-agent-import-source.ts
 msgid "These files are too large to import."
@@ -13495,11 +13560,6 @@ msgstr "यह टेम्पलेट अब उपलब्ध नहीं �
 msgid "This template was just updated. Check it again."
 msgstr "यह टेम्पलेट अभी-अभी अपडेट हुआ है। इसे फिर से देखें।"
 
-#: apps/mobile/components/bots/login-bot-group.tsx
-#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
-msgid "This turns off its shell, file-writing, desktop and image tools, and deletes the files on its computer. Credential providers then fill logins on it."
-msgstr "इससे इसके शेल, फ़ाइल-लेखन, डेस्कटॉप और इमेज टूल बंद हो जाते हैं, और इसके कंप्यूटर की फ़ाइलें डिलीट हो जाती हैं। इसके बाद क्रेडेंशियल प्रोवाइडर इस पर लॉगिन भरते हैं।"
-
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This week"
 msgstr "इस सप्ताह"
@@ -13668,6 +13728,7 @@ msgstr "लिप्यंतरण हो रहा है…"
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/components/calls/CallCard.tsx
 #: apps/web/src/components/call/CallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
 msgid "Transcript"
 msgstr "ट्रांसक्रिप्ट"
@@ -14709,6 +14770,7 @@ msgstr "कल"
 #: apps/web/src/pages/shell/chat/message-view.tsx
 #: apps/web/src/pages/shell/composer/chat-composer-area.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
+#: packages/i18n/src/phone-call.ts
 msgid "You"
 msgstr "आप"
 
@@ -14724,6 +14786,10 @@ msgstr "आप यह विंडो बंद कर सकते हैं।
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"
 msgstr "आपने कॉल अस्वीकार की"
+
+#: packages/i18n/src/phone-call.ts
+msgid "You ended the call"
+msgstr ""
 
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
