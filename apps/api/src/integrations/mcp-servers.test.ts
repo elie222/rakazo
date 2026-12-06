@@ -60,14 +60,19 @@ describe("mcpServerDto", () => {
       hasBearerToken: false,
       defaultClient: false,
     };
-    const asMember = mcpServerDto(row, oauth, { spaceId: "space-1", managedOrganizationId: null });
+    const oauthRedirectUri = "https://app.example.test/mcp/oauth/callback";
+    const asMember = mcpServerDto(row, oauth, {
+      spaceId: "space-1",
+      managedOrganizationId: null,
+      oauthRedirectUri,
+    });
     expect(asMember.oauthAuthorizationServer).toBeNull();
     const asManager = mcpServerDto(row, oauth, {
       spaceId: "space-1",
       managedOrganizationId: "org-1",
-      oauthRedirectUri: "https://app.example.test/mcp/oauth/callback",
+      oauthRedirectUri,
     });
     expect(asManager.oauthAuthorizationServer).toBe(oauth.authorizationServer);
-    expect(asManager.oauthRedirectUri).toBe("https://app.example.test/mcp/oauth/callback");
+    expect(asManager.oauthRedirectUri).toBe(oauthRedirectUri);
   });
 });

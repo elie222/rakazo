@@ -1,6 +1,5 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
 import { mcpServerConnection } from "@rakazo/contracts";
 import type { McpServerAccess, RemoteMcpServerEdit } from "@rakazo/core";
 import {
@@ -13,12 +12,11 @@ import {
   sameMcpServerAccess,
 } from "@rakazo/core";
 import { mcpServerStatusLabel } from "@rakazo/i18n/plugin-catalog";
-import { bestEffort } from "@rakazo/logging/best-effort";
-import * as Clipboard from "expo-clipboard";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BotAvatar } from "../../components/bots/bot-avatar";
+import { useCopyConfirmation } from "../../components/integrations/mcp-oauth-client-setup";
 import { ToolPermissions } from "../../components/integrations/tool-permissions";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
@@ -40,8 +38,6 @@ import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { openExternalUrl } from "../../lib/platform/open-url";
 import { formRead, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
-
-const COPY_CONFIRMATION_MS = 1500;
 
 type Draft = RemoteMcpServerEdit & { access: McpServerAccess };
 
@@ -79,12 +75,7 @@ function McpServerScreen({ id }: { id: string }) {
   const [edits, setEdits] = useState<Partial<Draft>>({});
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const autoOpenedAdvanced = useRef(false);
-  const [copiedRedirect, setCopiedRedirect] = useState<object | null>(null);
-  useTimeout(
-    () => setCopiedRedirect(null),
-    copiedRedirect ? COPY_CONFIRMATION_MS : null,
-    copiedRedirect,
-  );
+  const [copiedRedirect, copy] = useCopyConfirmation();
   const [toolsOpen, setToolsOpen] = useState(false);
   const toolCount = manageable && server?.health.status === "ok" ? server.health.toolCount : null;
   // Listing can start a server. Use the server's probe deadline and fetch only on demand.
@@ -214,16 +205,6 @@ function McpServerScreen({ id }: { id: string }) {
   // Only the API knows the web origin its callback is served from; an older one leaves it out.
   const redirectUri = server?.oauthRedirectUri;
   const issuerHint = server ? mcpOAuthIssuerHint(server.oauthAuthorizationServer) : undefined;
-
-  function copyRedirectUri() {
-    if (!redirectUri) return;
-    void bestEffort(
-      "copy redirect URI",
-      Clipboard.setStringAsync(redirectUri).then(() => {
-        setCopiedRedirect({});
-      }),
-    );
-  }
 
   return (
     <ScrollView
@@ -395,7 +376,7 @@ function McpServerScreen({ id }: { id: string }) {
                         size={15}
                       />
                     }
-                    onPress={copyRedirectUri}
+                    onPress={() => copy(redirectUri)}
                   />
                 ) : null}
                 {issuerHint?.helpUrl ? (

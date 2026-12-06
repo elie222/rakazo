@@ -125,7 +125,14 @@ describe("MCP server health", () => {
       prisma,
       secrets: { put: vi.fn(), load: vi.fn() },
       remoteConnectors: { resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }] },
-      mcpOAuth: { summaryFor, summaryForCiphertext: summaryFor },
+      mcpOAuth: {
+        summaryFor,
+        summaryForCiphertext: summaryFor,
+        inspectOAuthRequirements: async () => ({
+          oauthClientRequired: false,
+          authorizationServer: null,
+        }),
+      },
       mcp: { probe },
       env: {
         defaultProvider: "fake",

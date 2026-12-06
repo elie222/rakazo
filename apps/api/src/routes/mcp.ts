@@ -209,7 +209,7 @@ export function mcpRoutes(ctx: RouterContext) {
       | { id: string; secret: string },
     access?: { allBots: boolean; botIds: string[] },
   ) {
-    const viewer = await mcpViewer(deps.prisma, actor, deps.env?.webOrigin);
+    const viewer = await mcpViewer(deps.prisma, actor, deps.env.webOrigin);
     const managed = personalOrManagedOrganizationItemIn(actor, viewer.managedOrganizationId);
     const expectedRevision = "config" in input ? input.expectedRevision : undefined;
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -467,7 +467,7 @@ export function mcpRoutes(ctx: RouterContext) {
       redirectUri?: string;
     },
   ) {
-    const expectedRedirect = new URL("/mcp/oauth/callback", deps.env.webOrigin).toString();
+    const expectedRedirect = mcpOAuthCallbackUri(deps.env.webOrigin);
     // Native clients omit the redirect; the registered web callback is always used.
     if (input.redirectUri && new URL(input.redirectUri).toString() !== expectedRedirect) {
       throw new ClientError(
@@ -520,7 +520,7 @@ export function mcpRoutes(ctx: RouterContext) {
             include: { availableIn: AVAILABILITY_SELECT },
             orderBy: [{ name: "asc" }, { createdAt: "asc" }],
           });
-          const viewer = await mcpViewer(deps.prisma, context.actor, deps.env?.webOrigin);
+          const viewer = await mcpViewer(deps.prisma, context.actor, deps.env.webOrigin);
           const secretIds = rows.flatMap((row) => (row.secretId ? [row.secretId] : []));
           const secrets = secretIds.length
             ? await deps.prisma.secret.findMany({
@@ -596,7 +596,7 @@ export function mcpRoutes(ctx: RouterContext) {
             : mcpServerDto(
                 row,
                 await mcpOAuth.summaryFor(row, actor),
-                await mcpViewer(deps.prisma, actor, deps.env?.webOrigin),
+                await mcpViewer(deps.prisma, actor, deps.env.webOrigin),
               );
           const serverId = row.id;
           const signIn = await beginMcpOAuth(actor, {
@@ -657,11 +657,10 @@ export function mcpRoutes(ctx: RouterContext) {
               }
               const row = await tx.mcpServer.findFirst({ where: scope });
               if (!row) throw new IsolationError();
-              const oauthRedirectUri = mcpOAuthCallbackUri(deps.env?.webOrigin);
               return mcpServerDto(row, oauth, {
                 spaceId: actor.spaceId,
                 managedOrganizationId: organizationId,
-                ...(oauthRedirectUri ? { oauthRedirectUri } : {}),
+                oauthRedirectUri: mcpOAuthCallbackUri(deps.env.webOrigin),
               });
             });
           try {
@@ -736,7 +735,7 @@ export function mcpRoutes(ctx: RouterContext) {
             server: mcpServerDto(
               server,
               oauth,
-              await mcpViewer(deps.prisma, context.actor, deps.env?.webOrigin),
+              await mcpViewer(deps.prisma, context.actor, deps.env.webOrigin),
             ),
             assignments: assignments.map(mcpAssignmentDto),
           };

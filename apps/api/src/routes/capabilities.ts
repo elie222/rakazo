@@ -308,19 +308,17 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           else pluginMarketplace.clearUnreadable(input.source);
           const dto = pluginPreviewDto(preview);
           // A server whose plugin sends its own headers already authenticates without OAuth.
-          const mcpServers = inspectOAuth
-            ? await mapConcurrent(dto.mcpServers, 4, async (server) => {
-                if (server.staticHeaderKeys.length) return server;
-                const inspected = await inspectOAuth(server.endpoint, context.signal);
-                return {
-                  ...server,
-                  ...(inspected.oauthClientRequired ? { oauthClientRequired: true } : {}),
-                  ...(inspected.authorizationServer
-                    ? { oauthAuthorizationServer: inspected.authorizationServer }
-                    : {}),
-                };
-              })
-            : dto.mcpServers;
+          const mcpServers = await mapConcurrent(dto.mcpServers, 4, async (server) => {
+            if (server.staticHeaderKeys.length) return server;
+            const inspected = await inspectOAuth(server.endpoint, context.signal);
+            return {
+              ...server,
+              ...(inspected.oauthClientRequired ? { oauthClientRequired: true } : {}),
+              ...(inspected.authorizationServer
+                ? { oauthAuthorizationServer: inspected.authorizationServer }
+                : {}),
+            };
+          });
           return {
             ...dto,
             mcpServers,

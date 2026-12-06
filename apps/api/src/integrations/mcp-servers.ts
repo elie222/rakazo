@@ -43,12 +43,11 @@ import { legacyMcpArgs } from "./mcp-material.js";
 export type McpViewer = {
   spaceId: string;
   managedOrganizationId: string | null;
-  oauthRedirectUri?: string;
+  oauthRedirectUri: string;
 };
 
-/** The canonical OAuth redirect URI this deployment accepts for MCP sign-ins. */
-export function mcpOAuthCallbackUri(webOrigin: string | undefined): string | undefined {
-  if (!webOrigin || !URL.canParse(webOrigin)) return undefined;
+/** The OAuth redirect URI this deployment accepts for MCP sign-ins. */
+export function mcpOAuthCallbackUri(webOrigin: string): string {
   return new URL("/mcp/oauth/callback", webOrigin).toString();
 }
 
@@ -121,7 +120,7 @@ export function mcpServerDto(
     oauthClientId: oauth.clientId,
     // Only someone who can edit the server needs its issuer, whose query may carry a value.
     oauthAuthorizationServer: manageable ? oauth.authorizationServer : null,
-    ...(viewer.oauthRedirectUri ? { oauthRedirectUri: viewer.oauthRedirectUri } : {}),
+    oauthRedirectUri: viewer.oauthRedirectUri,
     enabled: row.enabled,
     verbatimResults: row.verbatimResults ?? false,
     revision: row.revision,
@@ -308,11 +307,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     }
     try {
       const oauth = options?.oauth ?? (await mcpOAuth.summaryFor(server, actor));
-      if (
-        server.endpoint &&
-        uncredentialedRemote(server, oauth) &&
-        typeof mcpOAuth.inspectOAuthRequirements === "function"
-      ) {
+      if (server.endpoint && uncredentialedRemote(server, oauth)) {
         const inspected = await mcpOAuth.inspectOAuthRequirements(server.endpoint);
         if (inspected.oauthClientRequired) {
           const required: McpServerHealthUpdate = {
@@ -452,7 +447,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     return mcpServerDto(
       await beginMcpProbe(row, actor, oauth),
       oauth,
-      await mcpViewer(deps.prisma, actor, deps.env?.webOrigin),
+      await mcpViewer(deps.prisma, actor, deps.env.webOrigin),
     );
   };
   return {
@@ -469,13 +464,12 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
 export async function mcpViewer(
   prisma: RouterDeps["prisma"],
   actor: Pick<Actor, "spaceId" | "userId">,
-  webOrigin?: string,
+  webOrigin: string,
 ): Promise<McpViewer> {
-  const oauthRedirectUri = mcpOAuthCallbackUri(webOrigin);
   return {
     spaceId: actor.spaceId,
     managedOrganizationId: await managedOrganizationId(prisma, actor),
-    ...(oauthRedirectUri ? { oauthRedirectUri } : {}),
+    oauthRedirectUri: mcpOAuthCallbackUri(webOrigin),
   };
 }
 

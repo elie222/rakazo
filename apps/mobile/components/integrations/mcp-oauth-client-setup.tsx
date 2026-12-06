@@ -37,8 +37,7 @@ export function McpOAuthClientSetup({
   const styles = useThemedStyles(createStyles);
   const [clientId, setClientId] = useState(server.oauthClientId ?? "");
   const [clientSecret, setClientSecret] = useState("");
-  const [copied, setCopied] = useState<object | null>(null);
-  useTimeout(() => setCopied(null), copied ? COPY_CONFIRMATION_MS : null, copied);
+  const [copied, copy] = useCopyConfirmation();
 
   const hint = mcpOAuthIssuerHint(authorizationServer ?? server.oauthAuthorizationServer);
   // Only the API knows the web origin its callback is served from; an older one leaves it out.
@@ -69,23 +68,13 @@ export function McpOAuthClientSetup({
   const canSubmit = Boolean(trimmedId) && !missingSecret && !saveAndSignIn.pending;
   const secretLabel = hint?.requiresClientSecret ? t`Client secret` : t`Client secret (optional)`;
 
-  function copyRedirectUri() {
-    if (!redirectUri) return;
-    void bestEffort(
-      "copy redirect URI",
-      Clipboard.setStringAsync(redirectUri).then(() => {
-        setCopied({});
-      }),
-    );
-  }
-
   return (
     <View style={styles.container}>
       {redirectUri ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={copied ? t`Copied` : t`Copy redirect URI`}
-          onPress={copyRedirectUri}
+          onPress={() => copy(redirectUri)}
           style={styles.redirectRow}
         >
           <View style={styles.grow}>
@@ -178,6 +167,19 @@ export function McpOAuthClientSetup({
       </View>
     </View>
   );
+}
+
+/** Copies text; `copied` stays true for a moment after each copy. */
+export function useCopyConfirmation(): [boolean, (value: string) => void] {
+  // A new object restarts the confirmation.
+  const [copied, setCopied] = useState<object | null>(null);
+  useTimeout(() => setCopied(null), copied ? COPY_CONFIRMATION_MS : null, copied);
+  const copy = (value: string) =>
+    void bestEffort(
+      "copy text",
+      Clipboard.setStringAsync(value).then(() => setCopied({})),
+    );
+  return [Boolean(copied), copy];
 }
 
 function createStyles() {

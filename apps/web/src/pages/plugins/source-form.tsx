@@ -2,9 +2,8 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { IntegrationCatalogSurface, McpSourcePreset } from "@rakazo/contracts";
 import { Button, Field, FieldDescription, FieldLabel, Input, OptionSelect } from "@rakazo/ui-web";
 import { Disclosure } from "@rakazo/ui-web/components/ui/disclosure";
-import { Check, Copy } from "lucide-react";
 import { useState } from "react";
-import { useCopyText } from "../../lib/copy-text";
+import { McpRedirectUriField } from "../../components/integrations/McpOAuthClientSetup";
 import { mcpOAuthRedirectUri } from "../../lib/integrations/mcp-connect";
 import { ViewTitle } from "./parts";
 
@@ -116,7 +115,6 @@ export function SourceFormView({
   onSubmit: () => void;
 }) {
   const { t } = useLingui();
-  const [copiedRedirect, copyRedirect] = useCopyText();
   const {
     sourceKind,
     sourcePreset,
@@ -143,7 +141,6 @@ export function SourceFormView({
   const custom = !sourcePreset;
   // OAuth saves the server before the browser sign-in, so it is not a check of typed credentials.
   const oauth = authType === "oauth";
-  const redirectUri = mcpOAuthRedirectUri();
   const submitLabel = installing ? (
     oauth ? (
       <Trans>Connecting…</Trans>
@@ -288,29 +285,7 @@ export function SourceFormView({
             summaryClassName="w-full flex items-center justify-between px-3 py-2.5 text-body text-foreground"
           >
             <div className="space-y-3 border-t border-border p-3">
-              <Field>
-                <FieldLabel htmlFor="source-oauth-redirect-uri">
-                  <Trans>Redirect URI</Trans>
-                </FieldLabel>
-                <div className="flex items-center gap-1.5">
-                  <Input
-                    id="source-oauth-redirect-uri"
-                    readOnly
-                    value={redirectUri}
-                    onFocus={(event) => event.target.select()}
-                    className="min-w-0 flex-1 font-mono text-label"
-                  />
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="icon"
-                    aria-label={copiedRedirect ? t`Copied` : t`Copy redirect URI`}
-                    onClick={() => copyRedirect(redirectUri)}
-                  >
-                    {copiedRedirect ? <Check /> : <Copy />}
-                  </Button>
-                </div>
-              </Field>
+              <McpRedirectUriField id="source-oauth-redirect-uri" value={mcpOAuthRedirectUri()} />
               <Field>
                 <FieldLabel htmlFor="source-oauth-client-id">
                   <Trans>Client ID</Trans>

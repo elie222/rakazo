@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { McpServer } from "@rakazo/contracts";
+import type { McpOAuthIssuerHint } from "@rakazo/core";
 import { mcpOAuthIssuerHint, remoteMcpServerEdit, remoteMcpServerUpdate } from "@rakazo/core";
 import { Button, Field, FieldLabel, Input } from "@rakazo/ui-web";
 import { ArrowUpRight, Check, Copy } from "lucide-react";
@@ -27,7 +28,6 @@ export function McpOAuthClientSetup({
 }) {
   const { t } = useLingui();
   const baseId = useId();
-  const [copied, copy] = useCopyText();
   const boundSpaceId = useBoundSpaceId();
   const [clientId, setClientId] = useState(server.oauthClientId ?? "");
   const [clientSecret, setClientSecret] = useState("");
@@ -85,42 +85,8 @@ export function McpOAuthClientSetup({
         });
       }}
     >
-      <Field>
-        <FieldLabel htmlFor={`${baseId}-redirect`}>
-          <Trans>Redirect URI</Trans>
-        </FieldLabel>
-        <div className="flex items-center gap-1.5">
-          <Input
-            id={`${baseId}-redirect`}
-            readOnly
-            value={redirectUri}
-            onFocus={(event) => event.target.select()}
-            className="min-w-0 flex-1 font-mono text-label"
-          />
-          <Button
-            type="button"
-            variant="secondary"
-            size="icon"
-            aria-label={copied ? t`Copied` : t`Copy redirect URI`}
-            onClick={() => copy(redirectUri)}
-          >
-            {copied ? <Check /> : <Copy />}
-          </Button>
-        </div>
-      </Field>
-      {hint?.helpUrl ? (
-        <div>
-          <a
-            href={hint.helpUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 text-body-sm text-muted-foreground underline hover:text-foreground"
-          >
-            <Trans>Create {hint.name} OAuth client</Trans>
-            <ArrowUpRight className="size-3.5" aria-hidden="true" />
-          </a>
-        </div>
-      ) : null}
+      <McpRedirectUriField id={`${baseId}-redirect`} value={redirectUri} />
+      <McpOAuthIssuerLink hint={hint} />
       <Field>
         <FieldLabel htmlFor={`${baseId}-client-id`}>
           <Trans>Client ID</Trans>
@@ -177,5 +143,54 @@ export function McpOAuthClientSetup({
         ) : null}
       </div>
     </form>
+  );
+}
+
+/** The deployment's OAuth callback, to paste into a client's allowed redirect URIs. */
+export function McpRedirectUriField({ id, value }: { id: string; value: string }) {
+  const { t } = useLingui();
+  const [copied, copy] = useCopyText();
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>
+        <Trans>Redirect URI</Trans>
+      </FieldLabel>
+      <div className="flex items-center gap-1.5">
+        <Input
+          id={id}
+          readOnly
+          value={value}
+          onFocus={(event) => event.target.select()}
+          className="min-w-0 flex-1 font-mono text-label"
+        />
+        <Button
+          type="button"
+          variant="secondary"
+          size="icon"
+          aria-label={copied ? t`Copied` : t`Copy redirect URI`}
+          onClick={() => copy(value)}
+        >
+          {copied ? <Check /> : <Copy />}
+        </Button>
+      </div>
+    </Field>
+  );
+}
+
+/** A link to create an OAuth client in a known issuer's console. */
+export function McpOAuthIssuerLink({ hint }: { hint: McpOAuthIssuerHint | undefined }) {
+  if (!hint) return null;
+  return (
+    <div>
+      <a
+        href={hint.helpUrl}
+        target="_blank"
+        rel="noreferrer"
+        className="inline-flex items-center gap-1 text-body-sm text-muted-foreground underline hover:text-foreground"
+      >
+        <Trans>Create {hint.name} OAuth client</Trans>
+        <ArrowUpRight className="size-3.5" aria-hidden="true" />
+      </a>
+    </div>
   );
 }
