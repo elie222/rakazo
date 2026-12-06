@@ -1,5 +1,4 @@
 import { useLingui } from "@lingui/react/macro";
-import { useKeepAwake } from "expo-keep-awake";
 import { useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -14,12 +13,6 @@ import {
 } from "../../lib/voice/voice";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
-
-/** Keep auto-lock off during active read-aloud so on-device TTS is not cut short mid-reply. */
-function KeepReadAloudAwake() {
-  useKeepAwake("rakazo-read-aloud");
-  return null;
-}
 
 /**
  * Pause / Resume / Stop for a reply that is being spoken. Rendered only while
@@ -43,7 +36,6 @@ export function VoicePlayerBar({
 
   return (
     <GlassSurface style={[styles.bar, style]} fallbackStyle={styles.barFallback}>
-      {!paused ? <KeepReadAloudAwake /> : null}
       <NativeSymbol ios="waveform" android="pulse-outline" size={16} color={speakerColor} />
       <Text numberOfLines={1} style={[styles.name, { color: speakerColor }]}>
         {playback.speaker?.name || t`Bot`}

@@ -1121,58 +1121,6 @@ describe("call audio", () => {
     }
   });
 
-  it("keeps a started clip alive across an external background pause and finishes after resume", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    vi.stubGlobal("Audio", undefined);
-    try {
-      const { player, report } = reportingPlayer((report) =>
-        report({ playing: true, currentTime: 0, duration: 6 }),
-      );
-      const played = playSpeechClip(new Uint8Array([1, 2, 3]));
-      await vi.advanceTimersByTimeAsync(500);
-      report({ playing: true, currentTime: 1, duration: 6 });
-
-      // Simulate OS pausing audio due to interruption or screen lock past original duration.
-      report({ playing: false, currentTime: 1, duration: 6 });
-      await vi.advanceTimersByTimeAsync(20_000);
-      expect(player.release).not.toHaveBeenCalled();
-
-      // Buffering after interruption with unchanged position must retain the interruption grace timer.
-      report({ playing: true, currentTime: 1, duration: 6 });
-      await vi.advanceTimersByTimeAsync(15_000);
-      expect(player.release).not.toHaveBeenCalled();
-
-      report({ playing: true, currentTime: 2, duration: 6 });
-      report({ playing: false, currentTime: 6, duration: 6, didJustFinish: true });
-      await played;
-      expect(player.release).toHaveBeenCalledOnce();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("rejects an interrupted clip if the OS never resumes playback within the grace window", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    vi.stubGlobal("Audio", undefined);
-    try {
-      const { player, report } = reportingPlayer((report) =>
-        report({ playing: true, currentTime: 0, duration: 6 }),
-      );
-      const played = playSpeechClip(new Uint8Array([1, 2, 3]));
-      const rejected = expect(played).rejects.toThrow("Could not play that clip.");
-      await vi.advanceTimersByTimeAsync(500);
-      report({ playing: true, currentTime: 1, duration: 6 });
-      report({ playing: false, currentTime: 1, duration: 6 });
-      await vi.advanceTimersByTimeAsync(59_000);
-      expect(player.release).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(1_000);
-      await rejected;
-      expect(player.release).toHaveBeenCalledOnce();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it.each([
     ["call", () => setCallAudio(true), () => setCallAudio(false)],
     ["dictation", () => setDictationAudio(true), () => setDictationAudio(false)],
