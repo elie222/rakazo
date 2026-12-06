@@ -170,6 +170,26 @@ describe("botModelState", () => {
     expect(state.savedModelKey("acme@key::fast")).toBe("acme@key::fast");
   });
 
+  it("keeps a checked named pin when it is also the Space default row", () => {
+    const options = {
+      credentials: [
+        { id: "a", provider: "acme", label: "A" },
+        { id: "b", provider: "acme", label: "B" },
+      ] as unknown as ModelCredential[],
+      catalog,
+      me: { ...me, defaultCredentialId: "a" },
+    };
+    const a = "acme@a::fast";
+    const b = "acme@b::fast";
+    const pinned = botModelState({ ...options, modelKey: a });
+    expect(pinned.shownKey).toBe(a);
+    expect(pinned.savedModelKey(a)).toBe("");
+    expect(pinned.pickedModelKey(a)).toBeUndefined();
+    expect(pinned.pickedModelKey(b)).toBe(b);
+    expect(botModelState({ ...options, modelKey: b }).pickedModelKey(a)).toBe("");
+    expect(botModelState({ ...options, modelKey: "" }).pickedModelKey(a)).toBeUndefined();
+  });
+
   it("shows a saved model on a connection that lists it when the usual one does not", () => {
     const state = botModelState({
       credentials: [

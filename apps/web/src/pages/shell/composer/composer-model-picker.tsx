@@ -85,14 +85,13 @@ export function ComposerModelPicker({
   const pendingModel = saveModel.pending ? saveModel.input : undefined;
   const modelPending = pendingModel !== undefined;
   const {
-    selectedModelKey,
     shownKey,
     selectedName,
     selectedMark,
     choices,
     thinkingLevels,
     defaultThinkingLevel,
-    savedModelKey,
+    pickedModelKey,
     savedThinkingLevel,
     nothingConnected,
   } = botModelState({
@@ -157,8 +156,8 @@ export function ComposerModelPicker({
         </>
       }
       onChange={(key) => {
-        const saved = savedModelKey(key);
-        if (saved !== selectedModelKey) saveModel.run(saved);
+        const saved = pickedModelKey(key);
+        if (saved !== undefined) saveModel.run(saved);
       }}
       // A model with thinking levels keeps the panel open, so its level can be set next.
       // With no provider connected there is nothing to switch to, so the list offers a connection.

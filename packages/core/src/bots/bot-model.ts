@@ -131,6 +131,8 @@ export function botModelState({
   const thinkingLevels: ThinkingLevel[] =
     onLevels.length && defaultThinkingLevel === "off" ? ["off", ...onLevels] : onLevels;
 
+  const savedModelKey = (key: string) => (key === defaultModelKey ? "" : key);
+
   return {
     selectedModel,
     selectedModelKey,
@@ -138,7 +140,13 @@ export function botModelState({
     defaultEntry,
     choices,
     /** The model key to save for a pick: "" for the Space default's, so the bot keeps following it. */
-    savedModelKey: (key: string) => (key === defaultModelKey ? "" : key),
+    savedModelKey,
+    /** Re-selecting an explicit pin is a no-op, even if its row is also the Space default. */
+    pickedModelKey: (key: string) => {
+      if (key === selectedModelKey) return;
+      const saved = savedModelKey(key);
+      if (saved !== selectedModelKey) return saved;
+    },
     /** No connected provider offers a model, so a picker should offer to connect one. */
     nothingConnected: connected.length === 0,
     selectedName,
