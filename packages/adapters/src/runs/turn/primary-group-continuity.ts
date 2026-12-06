@@ -4,6 +4,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { readMessageBlocks } from "@rakazo/db";
 
 const MAX_PRIOR_TURNS = 3;
+const MAX_CANDIDATE_RUNS = 12;
 const MAX_MESSAGE_CHARS = 2_000;
 
 function boundedText(
@@ -65,40 +66,38 @@ export async function primaryGroupHistory(
       sourceMessage: { select: { id: true, threadId: true, seq: true, blocks: true } },
     },
     orderBy: [{ sourceMessage: { seq: "desc" } }, { id: "desc" }],
-    take: MAX_PRIOR_TURNS,
+    // Recent completed runs can lack a replayable pair. Search a fixed window, not all history.
+    take: MAX_CANDIDATE_RUNS,
   });
-  if (!priorRuns.length) return [];
-  const replies = await prisma.message.findMany({
-    where: {
-      threadId,
-      botId,
-      role: "bot",
-      clientNonce: null,
-      runId: { in: priorRuns.map(({ id }) => id) },
-      seq: { lt: beforeSeq },
-    },
-    // Use normal visible final replies only, never partial or tool-history payloads.
-    select: { id: true, threadId: true, runId: true, seq: true, blocks: true },
-    orderBy: { seq: "desc" },
-    take: MAX_PRIOR_TURNS,
-  });
-
   const history: AgentRunRequest["history"] = [];
   const seen = new Set<string>();
   for (const { id, sourceMessage } of priorRuns) {
     if (!sourceMessage || seen.has(sourceMessage.id)) continue;
-    const reply = replies.find(
-      (message) => message.runId === id && message.seq > sourceMessage.seq,
-    );
-    if (!reply) continue;
     const prompt = boundedText(sourceMessage, redactions);
+    if (!prompt) continue;
+    // Only the latest canonical reply counts. Multiple replies from one run must not
+    // crowd out replies from other runs, and an invalid final must not revive an old reply.
+    const reply = await prisma.message.findFirst({
+      where: {
+        threadId,
+        botId,
+        role: "bot",
+        clientNonce: null,
+        runId: id,
+        seq: { gt: sourceMessage.seq, lt: beforeSeq },
+      },
+      select: { id: true, threadId: true, seq: true, blocks: true },
+      orderBy: { seq: "desc" },
+    });
+    if (!reply) continue;
     const response = boundedText(reply, redactions);
-    if (!prompt || !response) continue;
+    if (!response) continue;
     seen.add(sourceMessage.id);
     history.unshift(
       { id: sourceMessage.id, role: "user", content: prompt },
       { id: reply.id, role: "assistant", content: response },
     );
+    if (seen.size === MAX_PRIOR_TURNS) break;
   }
   return history;
 }

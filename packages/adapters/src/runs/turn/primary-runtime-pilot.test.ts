@@ -194,19 +194,26 @@ it("loads scoped continuity only after the current owner message is validated", 
   vi.stubEnv("PRIMARY_RUNTIME_PILOT_GROUP_CONTINUITY_BOT_IDS", "");
   const prisma = {
     message: {
-      findFirst: vi.fn().mockResolvedValue({
-        seq: 17,
-        blocks: [{ kind: "text", text: "Current request" }],
-      }),
-      findMany: vi.fn().mockResolvedValue([
-        {
-          id: "old-answer",
-          threadId: "thread",
-          runId: "old-run",
-          seq: 15,
-          blocks: [{ kind: "text", text: "Earlier answer" }],
-        },
-      ]),
+      findFirst: vi.fn(
+        async ({
+          where,
+        }: {
+          where: { runId?: string };
+        }): Promise<{
+          id?: string;
+          threadId?: string;
+          seq: number;
+          blocks: { kind: string; text: string }[];
+        } | null> =>
+          where.runId === "old-run"
+            ? {
+                id: "old-answer",
+                threadId: "thread",
+                seq: 15,
+                blocks: [{ kind: "text", text: "Earlier answer" }],
+              }
+            : { seq: 17, blocks: [{ kind: "text", text: "Current request" }] },
+      ),
     },
     run: {
       findMany: vi.fn().mockResolvedValue([
@@ -262,7 +269,7 @@ it("loads scoped continuity only after the current owner message is validated", 
   prisma.message.findFirst.mockResolvedValueOnce(null);
   await expect(pilotGroupRequest(prisma as never, input)).rejects.toThrow("addressed text");
   expect(prisma.run.findMany).toHaveBeenCalledTimes(1);
-  expect(prisma.message.findMany).toHaveBeenCalledTimes(1);
+  expect(prisma.message.findFirst.mock.calls.filter(([{ where }]) => where.runId)).toHaveLength(1);
 });
 
 it("projects only a genuine first handoff after rechecking the live sender and origin", async () => {
