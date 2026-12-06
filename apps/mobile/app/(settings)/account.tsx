@@ -6,7 +6,7 @@ import { accountDisplay, formatTimeUntil } from "@rakazo/core";
 import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { OrganizationRowMenu } from "../../components/inbox/organization-menu";
@@ -23,8 +23,10 @@ import {
 } from "../../components/settings/settings-group";
 import { SpendingLimitRow, useSpendingStatus } from "../../components/settings/spending-limit-row";
 import { AppMark } from "../../components/ui/app-mark";
-import { rpc } from "../../lib/api/api";
+import { currentApiBase, rpc } from "../../lib/api/api";
 import type { MobileMe } from "../../lib/api/mobile-types";
+import { otherAccounts } from "../../lib/api/server-menu";
+import { parkedAccounts, subscribeParkedAccounts } from "../../lib/api/server-sessions";
 import { errorText } from "../../lib/api/user-error";
 import { signOut } from "../../lib/auth/api-auth";
 import { replaceWithSignIn } from "../../lib/auth/auth-routing";
@@ -58,6 +60,10 @@ export default function Account() {
   const tokens = useMobileTokens();
   const { focus } = useLocalSearchParams<{ focus?: string }>();
   const [me, setMe] = useState<MobileMe | null>(null);
+  const parked = useSyncExternalStore(subscribeParkedAccounts, parkedAccounts);
+  const severalAccounts =
+    otherAccounts(currentApiBase(), me ? { userId: me.userId, email: me.email } : undefined, parked)
+      .length > 0;
   const account = accountDisplay(me ?? {}, t`Your account`);
   const [signingOut, setSigningOut] = useState(false);
   // Held from the tap, so a second tap while the unsent-message check runs starts nothing.
@@ -237,7 +243,7 @@ export default function Account() {
     try {
       // Hang up while the session still exists, so the server records the call's end.
       await endCallBeforeSessionEnd();
-      await signOut();
+      await signOut({ allAccounts: severalAccounts });
       replaceWithSignIn();
     } catch (err) {
       setSignOutError(errorText(err, t`Could not sign out`));
@@ -471,7 +477,7 @@ export default function Account() {
           <NativeActionButton
             disabled={signingOut}
             fill
-            label={t`Sign out`}
+            label={severalAccounts ? t`Sign out of all accounts` : t`Sign out`}
             onPress={() => void handleSignOut()}
             prominence="secondary"
           />

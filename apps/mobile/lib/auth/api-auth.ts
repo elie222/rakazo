@@ -21,7 +21,7 @@ import {
   savePendingSignOut,
   selectedSpaceId,
 } from "../api/api";
-import { clearSpace, revokeServerSession } from "../api/api-server";
+import { clearSpace, revokeParkedSessions, revokeServerSession } from "../api/api-server";
 import { serverHeaders } from "../api/server-headers";
 import { forgetServerSession } from "../api/server-sessions";
 import {
@@ -256,7 +256,8 @@ async function replaceSessionAfterPasswordChange(
   }
   await maybeResume();
 }
-export async function signOut() {
+/** `allAccounts` also signs out of every account parked on this device, on every server. */
+export async function signOut(options: { allAccounts?: boolean } = {}) {
   const apiBase = currentApiBase();
   // A save still running reads as no session, and the clear would delete its token once it lands
   // with no record to revoke it: as in a server switch, the sign-out stops and the user retries.
@@ -297,6 +298,8 @@ export async function signOut() {
   // A switch that rolled back can leave a copy kept for this server, which launch would sign in with.
   if (!(await revokeServerSession(apiBase, revocation.headers)))
     throw new Error(t`Could not clear the local session`);
+  if (options.allAccounts && !(await revokeParkedSessions()))
+    throw new Error(t`Could not sign out of every account`);
 }
 export async function deleteAccount(password?: string, token?: string) {
   // No push unregistration: deleting the user removes the registrations on the server,

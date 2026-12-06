@@ -1,9 +1,14 @@
 import type { MenuAction } from "@expo/ui/community/menu";
+import { ph, t } from "@lingui/core/macro";
+import { MAX_SIGNED_IN_ACCOUNTS } from "@rakazo/contracts";
 import { defaultApiBase, displaySavedServer, usesCustomApiBase } from "./endpoint";
 import type { SavedServer } from "./saved-servers";
+import type { ParkedAccount, SignedInAccount } from "./server-sessions";
 
 export const SERVER_ACTION_PREFIX = "server:";
+export const ACCOUNT_ACTION_PREFIX = "account:";
 export const ADD_SERVER = "add-server";
+export const ADD_ACCOUNT = "add-account";
 
 const defaultServer: SavedServer = { apiBase: defaultApiBase(), headers: {} };
 
@@ -28,30 +33,107 @@ export function serverMenuEntries(
   ];
 }
 
-export function showsServerTitle(current: string, entries: readonly SavedServer[]): boolean {
-  return usesCustomApiBase(current) || entries.some((entry) => entry.apiBase !== current);
+/** Parked accounts besides the one in use; a stale copy of the account in use is not another. */
+export function otherAccounts(
+  current: string,
+  account: SignedInAccount | undefined,
+  parked: readonly ParkedAccount[],
+): ParkedAccount[] {
+  return parked.filter((entry) => entry.apiBase !== current || entry.userId !== account?.userId);
 }
 
+/** The account signed out to make room for another, or none while there is room. */
+export function accountToDropForNew(others: readonly ParkedAccount[]): ParkedAccount | undefined {
+  return others.length + 1 >= MAX_SIGNED_IN_ACCOUNTS ? others.at(-1) : undefined;
+}
+
+export function accountActionId(account: Pick<ParkedAccount, "apiBase" | "userId">): string {
+  return `${ACCOUNT_ACTION_PREFIX}${JSON.stringify([account.apiBase, account.userId])}`;
+}
+
+export function accountFromAction(
+  action: string,
+  parked: readonly ParkedAccount[],
+): ParkedAccount | undefined {
+  try {
+    const [apiBase, userId] = JSON.parse(action.slice(ACCOUNT_ACTION_PREFIX.length)) as unknown[];
+    return parked.find((entry) => entry.apiBase === apiBase && entry.userId === userId);
+  } catch {
+    return undefined;
+  }
+}
+
+/** An account by its email, and by its server too when that is not the default one. */
+export function accountTitle(account: { apiBase: string; email: string }): string {
+  return account.apiBase === defaultServer.apiBase
+    ? account.email
+    : t`${ph({ email: account.email })} on ${ph({ server: displaySavedServer(account.apiBase) })}`;
+}
+
+export function showsServerTitle(
+  current: string,
+  entries: readonly SavedServer[],
+  others: readonly ParkedAccount[] = [],
+): boolean {
+  return (
+    usesCustomApiBase(current) ||
+    entries.some((entry) => entry.apiBase !== current) ||
+    others.length > 0
+  );
+}
+
+/**
+ * The place switches go: with other accounts signed in, the account in use and each other account,
+ * then servers no listed account is on; with none, servers as before.
+ */
 export function serverMenuActions(
   current: string,
   entries: readonly SavedServer[],
   organizationActions: MenuAction[],
-  addTitle: string,
+  titles: { addServer: string; addAccount: string },
+  accounts: { current: SignedInAccount | undefined; others: readonly ParkedAccount[] } = {
+    current: undefined,
+    others: [],
+  },
 ): MenuAction[] {
+  const { others } = accounts;
+  const currentAsAccount = others.length > 0 && accounts.current !== undefined;
+  const listedAccounts: MenuAction[] =
+    others.length > 0
+      ? [
+          ...(accounts.current
+            ? [
+                {
+                  id: `${SERVER_ACTION_PREFIX}${current}`,
+                  title: accountTitle({ apiBase: current, email: accounts.current.email }),
+                  state: "on" as const,
+                },
+              ]
+            : []),
+          ...others.map((account) => ({
+            id: accountActionId(account),
+            title: accountTitle(account),
+            state: "off" as const,
+          })),
+        ]
+      : [];
+  const servers = entries
+    .filter(
+      (entry) =>
+        !(entry.apiBase === current && currentAsAccount) &&
+        !others.some((account) => account.apiBase === entry.apiBase),
+    )
+    .map((entry) => ({
+      id: `${SERVER_ACTION_PREFIX}${entry.apiBase}`,
+      title: displaySavedServer(entry.apiBase),
+      state: entry.apiBase === current ? ("on" as const) : ("off" as const),
+    }));
   return [
-    {
-      id: "servers",
-      title: "",
-      displayInline: true,
-      subactions: entries.map((entry) => ({
-        id: `${SERVER_ACTION_PREFIX}${entry.apiBase}`,
-        title: displaySavedServer(entry.apiBase),
-        state: entry.apiBase === current ? "on" : "off",
-      })),
-    },
+    { id: "servers", title: "", displayInline: true, subactions: [...listedAccounts, ...servers] },
     ...(organizationActions.length > 0
       ? [{ id: "organizations", title: "", displayInline: true, subactions: organizationActions }]
       : []),
-    { id: ADD_SERVER, title: addTitle, image: "plus" },
+    { id: ADD_ACCOUNT, title: titles.addAccount, image: "person.badge.plus" },
+    { id: ADD_SERVER, title: titles.addServer, image: "plus" },
   ];
 }

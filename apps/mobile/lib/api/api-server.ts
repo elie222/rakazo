@@ -36,8 +36,16 @@ import {
 } from "./saved-servers";
 import { API_BASE_STORAGE_KEY as ENDPOINT_KEY } from "./server-config";
 import { loadServerHeaders, saveServerHeaders, serverHeaders } from "./server-headers";
-import type { ServerSession } from "./server-sessions";
-import { forgetServerSession, loadServerSession, saveServerSession } from "./server-sessions";
+import type { ServerSession, SignedInAccount } from "./server-sessions";
+import {
+  currentSessionAccount,
+  forgetServerSession,
+  loadParkedAccounts,
+  loadServerSession,
+  noteSessionAccount,
+  parkedAccounts,
+  saveServerSession,
+} from "./server-sessions";
 import {
   clearSessionToken,
   currentSessionGeneration,
@@ -77,6 +85,7 @@ export async function loadApiBase() {
   }
   await loadServerHeaders(apiBase);
   await loadSavedServers();
+  await loadParkedAccounts();
   setCachedApiBase(apiBase);
   try {
     const storedSpace = (await SecureStore.getItemAsync(SPACE_KEY)) ?? "";
@@ -250,6 +259,8 @@ type ClearedCredentials = {
   pendingSignOut: PendingSignOut | undefined;
   /** The session in use, kept for the previous server so switching back needs no sign-in. */
   parked: boolean;
+  /** The account it was kept as; "" when the session never reported one. */
+  parkedAs: string;
 };
 /**
  * Clears session + space for an endpoint change, keeping the session for the previous server.
@@ -298,10 +309,13 @@ async function clearCredentialsForEndpointChange(
     }
   }
   let parked = false;
+  // Read with the token: a session change after this stops the switch below.
+  const account = currentSessionAccount(previous);
+  const parkedAs = account?.userId ?? "";
   // `restoredToken` is the session the device still has; until the clear, that is the recorded one.
   const failed = async (restoredToken = revokedToken.value) => {
     await settleRolledBack(
-      { previousToken: previousToken.value, pendingSignOut, parked },
+      { previousToken: previousToken.value, pendingSignOut, parked, parkedAs },
       previous,
       restoredToken,
     );
@@ -320,7 +334,7 @@ async function clearCredentialsForEndpointChange(
     organizationSpaces: await loadOrganizationSpaces(),
   };
   if (kept.token) {
-    parked = await parkSession(previous, previousHeaders, kept);
+    parked = await parkSession(previous, previousHeaders, kept, account);
     // Without the kept copy the session would be lost, so the switch cannot proceed.
     if (!parked) {
       return {
@@ -338,7 +352,7 @@ async function clearCredentialsForEndpointChange(
   while (parked && currentSpaceSelectionGeneration() !== keptSelection) {
     keptSelection = currentSpaceSelectionGeneration();
     kept.spaceId = rawSelectedSpaceId();
-    if (!(await saveServerSession(previous, kept))) return failed();
+    if (!(await saveServerSession(previous, kept, account))) return failed();
   }
   // Checked in the same tick as the clear: a session saved after the read has no record.
   if (generation !== currentSessionGeneration()) {
@@ -366,7 +380,7 @@ async function clearCredentialsForEndpointChange(
   // server: the switch must not carry it to the new one, and a restore would overwrite it.
   if (currentSessionGeneration() !== generation + 1) {
     // The sign-in replaced the kept session on that server, so the kept copy is revoked.
-    if (parked) await revokeServerSession(previous, previousHeaders);
+    if (parked) await revokeServerSession(previous, previousHeaders, parkedAs);
     return failed("");
   }
   if (sessionCleared && spaceCleared) {
@@ -376,6 +390,7 @@ async function clearCredentialsForEndpointChange(
       previousSpace: previousSpace.value,
       pendingSignOut,
       parked,
+      parkedAs,
     };
   }
 
@@ -388,14 +403,14 @@ async function clearCredentialsForEndpointChange(
  * kept copy the restore could not store again is adopted on the next launch.
  */
 async function settleRolledBack(
-  cleared: Pick<ClearedCredentials, "previousToken" | "pendingSignOut" | "parked">,
+  cleared: Pick<ClearedCredentials, "previousToken" | "pendingSignOut" | "parked" | "parkedAs">,
   previous: string,
   restoredToken: string,
 ): Promise<void> {
   const record = cleared.pendingSignOut;
   if (record && record.token === restoredToken) await removePendingSignOut(record);
   if (cleared.parked && restoredToken && restoredToken === cleared.previousToken) {
-    await forgetServerSession(previous);
+    await forgetServerSession(previous, cleared.parkedAs);
   }
 }
 /** Rolls back an endpoint change that cleared credentials, settling what it set aside. */
@@ -408,16 +423,17 @@ async function rollBackEndpointChange(
   await settleRolledBack(cleared, previous, restoredToken);
 }
 /**
- * Keeps a server's session for switching back. A different session kept for it before is replaced,
- * so it is revoked: nothing else would ever send it again.
+ * Keeps an account's session for switching back. A different session kept for it before is
+ * replaced, so it is revoked: nothing else would ever send it again.
  */
 async function parkSession(
   apiBase: string,
   headers: Record<string, string>,
   session: ServerSession,
+  account: SignedInAccount | undefined,
 ): Promise<boolean> {
-  const existing = await loadServerSession(apiBase);
-  if (!existing.ok || !(await saveServerSession(apiBase, session))) return false;
+  const existing = await loadServerSession(apiBase, account?.userId);
+  if (!existing.ok || !(await saveServerSession(apiBase, session, account))) return false;
   if (existing.value && existing.value.token !== session.token) {
     await revokeSession(apiBase, headers, existing.value.token);
   }
@@ -437,46 +453,102 @@ async function revokeSession(
   void deliverSignOutRecord(record, recorded);
   return recorded;
 }
-/** Revokes and forgets the session kept for a server the device is not using. */
+/** Revokes and forgets the session kept for an account (or, without one, a server) not in use. */
 export async function revokeServerSession(
   apiBase: string,
   headers: Record<string, string>,
+  userId = "",
 ): Promise<boolean> {
-  const kept = await loadServerSession(apiBase);
+  const kept = await loadServerSession(apiBase, userId);
   if (!kept.ok) return false;
   if (kept.value && !(await revokeSession(apiBase, headers, kept.value.token))) return false;
-  return !kept.value || forgetServerSession(apiBase);
+  // An account listed without a session is still unlisted.
+  return (!kept.value && !userId) || forgetServerSession(apiBase, userId);
+}
+/** The headers a server was saved with; the server in use has its own. */
+function savedHeaders(apiBase: string): Record<string, string> {
+  if (apiBase === currentApiBase()) return serverHeaders(apiBase);
+  return savedServers().find((entry) => entry.apiBase === apiBase)?.headers ?? {};
+}
+/** Revokes every session kept on a server: the one kept per server and each parked account's. */
+async function revokeServerSessions(
+  apiBase: string,
+  headers: Record<string, string>,
+): Promise<boolean> {
+  let revoked = await revokeServerSession(apiBase, headers);
+  for (const account of parkedAccounts().filter((entry) => entry.apiBase === apiBase)) {
+    revoked = (await revokeServerSession(apiBase, headers, account.userId)) && revoked;
+  }
+  return revoked;
+}
+/**
+ * Revokes every session this device keeps besides the one in use, on every server: signing out of
+ * all accounts. False when one could not be; the rest are still revoked.
+ */
+export async function revokeParkedSessions(): Promise<boolean> {
+  let revoked = true;
+  for (const account of [...parkedAccounts()]) {
+    revoked =
+      (await revokeServerSession(account.apiBase, savedHeaders(account.apiBase), account.userId)) &&
+      revoked;
+  }
+  for (const server of [{ apiBase: defaultApiBase(), headers: {} }, ...savedServers()]) {
+    revoked = (await revokeServerSession(server.apiBase, server.headers)) && revoked;
+  }
+  return revoked;
 }
 /**
  * Signs back in to the server a switch moved to with the session kept for it, if any. Runs after
  * the switch committed, so the session is never sent to another server. A session that could only
  * be restored in memory stays kept, for the next launch to adopt.
  */
-async function resumeServerSession(apiBase: string): Promise<void> {
-  const kept = await loadServerSession(apiBase);
+async function resumeServerSession(apiBase: string, userId: string): Promise<void> {
+  const kept = await loadServerSession(apiBase, userId);
   if (!kept.ok || !kept.value) return;
+  const listed = parkedAccounts().find(
+    (entry) => entry.apiBase === apiBase && entry.userId === userId,
+  );
   const restored = await restoreCredentials(kept.value.token, kept.value.spaceId);
+  // Known from the moment it is back, so a switch away before the server reports it parks it as itself.
+  if (listed) {
+    noteSessionAccount(currentSessionGeneration(), apiBase, {
+      userId: listed.userId,
+      email: listed.email,
+    });
+  }
   const organizations = JSON.stringify(kept.value.organizationSpaces);
   if ((await writeStoredValue(ORGANIZATION_SPACES_KEY, organizations)) && restored) {
-    await forgetServerSession(apiBase);
+    await forgetServerSession(apiBase, userId);
   }
 }
 /**
- * Settles the session kept for the server the app opens on, at a switch or at launch after a
- * switch that stopped part way: it becomes the session when there is none, and is revoked when
- * another one replaced it.
+ * Settles a session kept for the server the app opens on, at a switch or at launch after a switch
+ * that stopped part way: it becomes the session when there is none. `account` names the account to
+ * sign back in to; null signs in to none, and undefined picks the session kept per server, else the
+ * account last used there. A per-server session another one replaced is revoked; a parked account
+ * stays parked beside the one in use.
  */
-async function adoptServerSession(apiBase: string): Promise<void> {
-  const kept = await loadServerSession(apiBase);
-  if (!kept.ok || !kept.value) return;
+async function adoptServerSession(apiBase: string, account?: string | null): Promise<void> {
+  if (account === null) return;
+  let userId = account ?? "";
+  let kept = await loadServerSession(apiBase, userId);
+  if (!kept.ok) return;
+  if (!kept.value && account === undefined) {
+    const lastUsed = parkedAccounts().find((entry) => entry.apiBase === apiBase);
+    if (!lastUsed) return;
+    userId = lastUsed.userId;
+    kept = await loadServerSession(apiBase, userId);
+    if (!kept.ok) return;
+  }
+  if (!kept.value) return;
   const stored = await snapshotStoredSessionToken();
   if (!stored.ok) return;
   if (!stored.value) {
-    await resumeServerSession(apiBase);
+    await resumeServerSession(apiBase, userId);
     return;
   }
-  if (stored.value === kept.value.token) await forgetServerSession(apiBase);
-  else await revokeServerSession(apiBase, serverHeaders(apiBase));
+  if (stored.value === kept.value.token) await forgetServerSession(apiBase, userId);
+  else if (!userId) await revokeServerSession(apiBase, serverHeaders(apiBase));
 }
 /**
  * Removes a server from the list and signs out of the session kept for it. False when either could
@@ -484,7 +556,7 @@ async function adoptServerSession(apiBase: string): Promise<void> {
  */
 export async function forgetSavedServer(apiBase: string): Promise<boolean> {
   const headers = savedServers().find((entry) => entry.apiBase === apiBase)?.headers ?? {};
-  if (!(await revokeServerSession(apiBase, headers))) return false;
+  if (!(await revokeServerSessions(apiBase, headers))) return false;
   return removeSavedServer(apiBase);
 }
 /** Returns the restored token, or "" when it is kept only in memory and a restart would lose it. */
@@ -552,9 +624,11 @@ async function recoverSpaceRollback(apiBase: string) {
 function changeEndpoint(
   url: string,
   change: (previous: string, switching: boolean) => Promise<EndpointResult>,
+  switchingAccount = false,
 ): Promise<EndpointResult> {
   return queueEndpointChange(url, async (previous, switching) => {
-    if (!switching) return change(previous, switching);
+    // An account switch on the same server ends the session in use just as a server switch does.
+    if (!switching && !switchingAccount) return change(previous, switching);
     if (hangUpBeforeCredentialsCleared)
       await bestEffort("server switch call hang-up", hangUpBeforeCredentialsCleared());
     return holdSessionReads(() => change(previous, switching));
@@ -566,6 +640,7 @@ async function enterServer(
   previous: string,
   previousHeaders: Record<string, string>,
   entered: string,
+  account?: string | null,
 ): Promise<void> {
   if (cleared?.pendingSignOut) await promotePendingSignOut(cleared.pendingSignOut);
   if (!cleared) return;
@@ -590,17 +665,21 @@ async function enterServer(
   }
   // A quick switch back waits for that, so it cannot undo the registration made on return.
   await endingPush.get(entered);
-  await adoptServerSession(entered);
+  await adoptServerSession(entered, account);
 }
 /** Push registrations still being ended, by server, from switches away. */
 const endingPush = new Map<string, Promise<unknown>>();
+/** `account` is the parked account to sign back in to on the new server; see `adoptServerSession`. */
 export async function saveApiBase(
   input: string,
   headers: Record<string, string> = {},
+  account?: string,
 ): Promise<EndpointResult> {
   const parsed = normalizeApiBase(input);
   if (!parsed.ok) return parsed;
-  if (parsed.url === defaultApiBase() && Object.keys(headers).length === 0) return resetApiBase();
+  if (parsed.url === defaultApiBase() && Object.keys(headers).length === 0) {
+    return resetApiBase(account);
+  }
   return changeEndpoint(parsed.url, async (previous, switching) => {
     const previousHeaders = serverHeaders(previous);
     let cleared: ClearedCredentials | undefined;
@@ -622,12 +701,12 @@ export async function saveApiBase(
     }
     setCachedApiBase(parsed.url);
     await clearStoredValue(SPACE_ROLLBACK_KEY);
-    await enterServer(cleared, previous, previousHeaders, parsed.url);
+    await enterServer(cleared, previous, previousHeaders, parsed.url, account);
     await rememberServers(switching ? previous : undefined, previousHeaders, parsed.url, headers);
     return parsed;
   });
 }
-export async function resetApiBase(): Promise<EndpointResult> {
+export async function resetApiBase(account?: string): Promise<EndpointResult> {
   const url = defaultApiBase();
   return changeEndpoint(url, async (previous, switching) => {
     const previousHeaders = serverHeaders(previous);
@@ -659,7 +738,7 @@ export async function resetApiBase(): Promise<EndpointResult> {
     }
     setCachedApiBase(url);
     await clearStoredValue(SPACE_ROLLBACK_KEY);
-    await enterServer(cleared, previous, previousHeaders, url);
+    await enterServer(cleared, previous, previousHeaders, url, account);
     if (switching) await rememberServers(previous, previousHeaders);
     return { ok: true, url };
   });
@@ -683,8 +762,33 @@ async function rememberServers(
     MAX_SAVED_SERVERS -
     [entered, left].filter((apiBase) => apiBase && apiBase !== defaultApiBase()).length;
   for (const dropped of staying.slice(Math.max(room, 0))) {
-    if (!(await revokeServerSession(dropped.apiBase, dropped.headers))) return;
+    if (!(await revokeServerSessions(dropped.apiBase, dropped.headers))) return;
   }
   if (left) await recordSavedServer(left, leftHeaders, { keepHeaders: true });
   if (entered) await recordSavedServer(entered, enteredHeaders);
+}
+/**
+ * Switches to a parked account, on its own server or another, like a server switch: the session in
+ * use is parked for its account and anything tied to it ends. `userId` null parks the session in
+ * use and signs in to none, so another account can sign in on the same server.
+ */
+export function switchAccount(
+  server: { apiBase: string; headers: Record<string, string> },
+  userId: string | null,
+): Promise<EndpointResult> {
+  if (userId !== null && server.apiBase !== currentApiBase()) {
+    return saveApiBase(server.apiBase, server.headers, userId);
+  }
+  return changeEndpoint(
+    server.apiBase,
+    async (previous) => {
+      if (previous !== server.apiBase) return { ok: false, error: t`Could not switch accounts` };
+      const headers = serverHeaders(previous);
+      const cleared = await clearCredentialsForEndpointChange(previous, headers);
+      if (!cleared.ok) return cleared.result;
+      await enterServer(cleared, previous, headers, previous, userId);
+      return { ok: true, url: previous };
+    },
+    true,
+  );
 }
