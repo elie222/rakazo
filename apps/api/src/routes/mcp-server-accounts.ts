@@ -328,6 +328,17 @@ export async function putAfterMoves(
   }
 }
 
+/** Locks a server and the accounts moving with it in ascending id order, the order saved-client
+ * changes lock linked servers in, so the two can't deadlock. Runs before either is read. */
+export async function lockServerAndMoves(
+  tx: Prisma.TransactionClient,
+  serverId: string,
+  moves: McpAccountMove[] | null,
+) {
+  const ids = [serverId, ...(moves ?? []).map((move) => move.id)].sort();
+  for (const id of ids) await lockMcpOAuthMaterial(tx, id);
+}
+
 /** Moves the prepared accounts in the server's own transaction, or returns null without writing
  * when an account changed, was added or was removed since, so the caller prepares the save
  * again. `null` moves means the address stays. */
@@ -338,7 +349,6 @@ export async function applyMoves(
   moves: McpAccountMove[] | null,
 ): Promise<McpServerRow[] | null> {
   if (!moves) return [];
-  for (const move of moves) await lockMcpOAuthMaterial(tx, move.id);
   const current = await tx.mcpServer.findMany({
     where: { accountOfId: parentId, userId: actor.userId },
     include: { secret: { select: { ciphertext: true } } },

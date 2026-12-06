@@ -2,7 +2,6 @@ import { ORPCError } from "@orpc/server";
 import type { McpServerHealthUpdate } from "@rakazo/adapters";
 import {
   lockMcpOAuthClient,
-  lockMcpOAuthMaterial,
   McpOAuthClientRequiredError,
   persistPreparedSecret,
   recordMcpServerHealth,
@@ -376,7 +375,7 @@ export function mcpRoutes(ctx: RouterContext) {
             await assertNotInOrganization(tx, actor, nextEndpoint, existing.id);
           }
           if (oauthClientRef.nextRefId) await lockMcpOAuthClient(tx, oauthClientRef.nextRefId);
-          await lockMcpOAuthMaterial(tx, input.id);
+          await accounts.lockServerAndMoves(tx, input.id, moves);
           const current = await tx.mcpServer.findFirst({
             where: { id: input.id, ...managed },
           });
