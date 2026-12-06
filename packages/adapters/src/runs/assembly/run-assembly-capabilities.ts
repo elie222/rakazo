@@ -32,6 +32,7 @@ import { teamWorkspaceInstruction } from "../../computers/screens/computer-suppo
 import { grantedPhones } from "../../devices/registry/paired-phones.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
+import { teamChatRunCapabilities } from "../../messaging/team-chat/team-chat-tools.js";
 import { approvedModelCreditOffering } from "../../model-credits/offerings.js";
 import { resolveDeploymentModel } from "../../models/deployment-model.js";
 import {
@@ -783,6 +784,7 @@ export async function selectRunTools(
       historyMyChats: myChatsAllowed,
       ownPromptOnly: ownerComputerRoutine,
       meetingTranscriptsAvailable: parts.meetingTranscriptsAvailable,
+      teamChatCapabilities: await teamChatRunCapabilities(deps, run, conversationThread),
       computerAvailable,
       graphicalToolsAllowed,
       computerScreenshotAllowed:

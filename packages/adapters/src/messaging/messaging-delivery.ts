@@ -50,6 +50,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
+import { isExactNoResponse } from "../runs/assembly/silent-reply.js";
 import { loadRunOrigin } from "../runs/lifecycle/run-origin.js";
 import { isUserProgressClientNonce } from "../runs/lifecycle/user-progress.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -59,6 +60,7 @@ import { attributedReply, splitOutboundBody } from "./messaging-platforms.js";
 import type { TeamChatReply } from "./team-chat/team-chat-delivery.js";
 import { loadTeamChatReply } from "./team-chat/team-chat-delivery.js";
 import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
+import { teamChatBroadcastKeyPrefix } from "./team-chat/team-chat-tools.js";
 
 const SteeringDeliveryProof = z.object({ externalSafe: z.boolean().optional() });
 
@@ -1273,7 +1275,7 @@ export class MessagingDelivery {
       id: string;
       kind: string;
       replyThreadId: string | null;
-      externalConversation: { provider: string; conversationId: string };
+      externalConversation: { id: string; provider: string; conversationId: string };
     };
   }): Promise<OutboundLane | undefined> {
     const message = run.externalMessage;
@@ -1287,9 +1289,27 @@ export class MessagingDelivery {
     const reply =
       run.status === "completed" ? await loadTeamChatReply(this.deps.prisma, run.id) : undefined;
     const ambient = message.kind === "ambient";
+    const { provider } = message.externalConversation;
+    // A run that already broadcast its answer may end without more to say in the thread.
+    const answeredByBroadcast =
+      run.status === "completed" &&
+      !ambient &&
+      isSilentReply(this.teamChatReplyText(reply, run, provider, true)) &&
+      (await this.deps.prisma.messagingOutbound.count({
+        where: {
+          idempotencyKey: {
+            startsWith: teamChatBroadcastKeyPrefix(message.externalConversation.id, run.id),
+          },
+          status: "sent",
+          providerHandle: { not: null },
+        },
+        take: 1,
+      })) > 0;
     const body =
       run.status === "completed"
-        ? this.teamChatReplyText(reply, run, message.externalConversation.provider, ambient)
+        ? answeredByBroadcast
+          ? ""
+          : this.teamChatReplyText(reply, run, provider, ambient)
         : ambient
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
@@ -1689,4 +1709,9 @@ function extractText(
     )
     .join("\n")
     .trim();
+}
+
+/** A reply with nothing to say: empty, or only the no-response sentinel. */
+function isSilentReply(text: string): boolean {
+  return !text || isExactNoResponse(text);
 }

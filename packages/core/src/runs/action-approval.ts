@@ -49,6 +49,7 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "browser_snapshot",
   "cloud_agent_status",
   "computer_observe",
+  "get_team_chat_message_link",
   "list_files",
   "user_computer_list",
   "list_fleet",
