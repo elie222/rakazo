@@ -265,7 +265,7 @@ it("offers Download for an image and saves its cached file", async () => {
 it("does not offer Download for a text artifact", async () => {
   await render();
   const actions = await openActions();
-  expect(actions.map((action) => action.text)).toEqual(["Share", "Delete"]);
+  expect(actions.map((action) => action.text)).toEqual(["Share", "Download link", "Delete"]);
 });
 it("reloads a purged cached file before saving", async () => {
   state.mimeType = "image/png";
@@ -372,7 +372,7 @@ it("keeps the preview after a failed focus refresh without re-downloading it", a
     await flush();
   });
   expect(state.options.title).toBe("a");
-  expect(await openActions()).toHaveLength(2);
+  expect(await openActions()).toHaveLength(3);
   expect(state.getArtifact).toHaveBeenCalledOnce();
 });
 

@@ -52,6 +52,21 @@ web, you can flip through up to five photos on each card. The mobile app shows t
 loads. Photos follow **Load web images automatically**: while it is off, cards show the store's
 letter and a **Show photos** button loads the photos that are waiting.
 
+### Share a file
+
+Open a file under **Artifacts**, choose **Share**, set it to **Anyone with the link** and
+**Copy link**. Anyone with the link can download the newest version of the file without signing in;
+it always downloads, and never opens in the app. Set it back to **Only this space** to turn the
+link off. On mobile, use the link button on the file.
+
+A bot can make the same link for a file in the space, and turn it off again, so it can post the
+link in chat or a linked chat app. In **Ask** mode it asks first, like any action that sends
+something out (see [Approvals](./approvals.md)). Deleting a file, or its space or account, ends its link.
+
+Bots can also open files that other bots or people put in the space: they list them and copy one to
+their own computer, which is how bots pass files to each other. They see the same files the
+**Artifacts** list shows, and never in a chat app conversation with someone outside the space.
+
 When something is left open until a known time ("I'll send the contract on Friday"), the bot may
 set itself a follow-up for then. It stays quiet if the item is already done.
 

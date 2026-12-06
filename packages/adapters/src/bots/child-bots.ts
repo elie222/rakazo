@@ -22,6 +22,7 @@ import {
   computerScopeKey,
   createRepos,
   createThreadMessageInTransaction,
+  deleteArtifactShareSecrets,
   deletePageShareSecrets,
   draftRecordingsOfLeaseInTransaction,
   expireComputerExecutionLeases,
@@ -471,12 +472,18 @@ export async function destroyBot(
         where: { botId: bot.id, groupId: null, spaceId: bot.spaceId },
         select: { storageKey: true },
       });
-      await tx.artifact.deleteMany({
-        where: { botId: bot.id, groupId: null, spaceId: bot.spaceId },
+      const botFiles = { botId: bot.id, groupId: null, spaceId: bot.spaceId };
+      // Their download links end first; the removed secrets leave the store with the pages' below.
+      const fileShareSecrets = await deleteArtifactShareSecrets(tx, {
+        rootArtifact: { is: botFiles },
       });
+      await tx.artifact.deleteMany({ where: botFiles });
       // Like its files, the bot's own pages and their links go with it; group pages stay.
       const botPages = { botId: bot.id, groupId: null, spaceId: bot.spaceId };
-      const pageShareSecrets = await deletePageShareSecrets(tx, botPages);
+      const pageShareSecrets = [
+        ...fileShareSecrets,
+        ...(await deletePageShareSecrets(tx, botPages)),
+      ];
       const pageImageKeys = await pageImageStorageKeys(tx, botPages);
       await tx.page.deleteMany({ where: botPages });
       const groupCleanup = await detachBotFromGroups(tx, bot.id);
@@ -748,8 +755,14 @@ async function detachBotFromGroups(tx: Prisma.TransactionClient, botId: string) 
         select: { storageKey: true },
       })
     : [];
+  // The group's files cascade away with it. Their sealed link tokens do not, so collect them
+  // first and hand them back for the remote store, the same as the group's pages.
+  const dissolvedGroup = { groupId: { in: dissolvedGroupIds } };
+  const fileShareSecrets = dissolvedGroupIds.length
+    ? await deleteArtifactShareSecrets(tx, { rootArtifact: { is: dissolvedGroup } })
+    : [];
   const pageShareSecrets = dissolvedGroupIds.length
-    ? await deletePageShareSecrets(tx, { groupId: { in: dissolvedGroupIds } })
+    ? await deletePageShareSecrets(tx, dissolvedGroup)
     : [];
   const pageImageKeys = dissolvedGroupIds.length
     ? await pageImageStorageKeys(tx, { groupId: { in: dissolvedGroupIds } })
@@ -761,7 +774,7 @@ async function detachBotFromGroups(tx: Prisma.TransactionClient, botId: string) 
     removedGroupIds: dissolvedGroupIds,
     memory,
     artifactKeys: [...groupArtifacts.map((artifact) => artifact.storageKey), ...pageImageKeys],
-    pageShareSecrets,
+    pageShareSecrets: [...fileShareSecrets, ...pageShareSecrets],
     cancelledRuns: cancelledRuns.map((run) => ({
       id: run.id,
       botId: run.botId,

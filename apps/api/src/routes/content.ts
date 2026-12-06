@@ -1,4 +1,9 @@
-import { planLimitsReader, readMemberPlanLimits } from "@rakazo/adapters";
+import {
+  planLimitsReader,
+  readFileShare,
+  readMemberPlanLimits,
+  setFileShare,
+} from "@rakazo/adapters";
 import type { UsageRecord } from "@rakazo/contracts";
 import {
   ACCOUNT_EXPORT_PAGE_PATH,
@@ -101,8 +106,25 @@ export function contentRoutes(ctx: RouterContext) {
         return getSpaceArtifactById(deps, context.actor, input);
       }),
       remove: authed.artifacts.remove.handler(async ({ context, input }) => {
-        return deleteArtifactFamily(deps, context.actor, { familyId: input.artifactId });
+        return deleteArtifactFamily(deps, context.actor, {
+          familyId: input.artifactId,
+        });
       }),
+      share: authed.artifacts.share.handler(async ({ context, input }) => ({
+        shareUrl: await readFileShare(
+          { prisma: deps.prisma, secrets: deps.secrets, webOrigin: deps.env.webOrigin },
+          context.actor,
+          input.artifactId,
+        ),
+      })),
+      setShare: authed.artifacts.setShare.handler(async ({ context, input }) => ({
+        shareUrl: await setFileShare(
+          { prisma: deps.prisma, secrets: deps.secrets, webOrigin: deps.env.webOrigin },
+          context.actor,
+          input,
+          context.signal ?? new AbortController().signal,
+        ),
+      })),
     },
     usage: {
       list: authed.usage.list.handler(async ({ context }) => {

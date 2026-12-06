@@ -5,6 +5,7 @@ import { meetingTranscriptTool } from "../meetings/meeting-chat.tool-definition.
 import { personalCalendarTools } from "../personal-calendar/personal-calendar.tool-definition.js";
 import { computerTools } from "./builtin-computer.tool-definition.js";
 import { conversationTools } from "./builtin-conversation.tool-definition.js";
+import { spaceFileTools } from "./builtin-files.tool-definition.js";
 import { fleetTools } from "./builtin-fleet.tool-definition.js";
 import { memoryTools } from "./builtin-memory.tool-definition.js";
 import { serviceTools } from "./builtin-services.tool-definition.js";
@@ -29,6 +30,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   ...personalCalendarTools,
   phoneAppUsageTool,
   ...fleetTools,
+  ...spaceFileTools,
 ];
 
 export const FIND_TOOL = "find_tool";

@@ -40,6 +40,8 @@ export interface ExecutorDeps {
   now?: () => Date;
   maxUploadSizeBytes?: number;
   maxAttachmentsPerMessage?: number;
+  /** Where the web app is served; public file links are made on it. Absent turns the tools off. */
+  webOrigin?: string;
   contextStrategy?: AgentContextStrategy;
   prisma: PrismaClient;
   events: ThreadEvents;

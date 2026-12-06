@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
-import type { ArtifactStore, MessagingInboundAttachment } from "@rakazo/adapter-kit";
+import type { ArtifactStore, MessagingInboundAttachment, SecretStore } from "@rakazo/adapter-kit";
 import { createAdapterContext } from "@rakazo/adapter-kit";
-import { inboundAttachmentMimeType, inboundAttachmentRefusal } from "@rakazo/adapters";
+import {
+  endFileShare,
+  forgetPageShareSecrets,
+  inboundAttachmentMimeType,
+  inboundAttachmentRefusal,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import {
   ARTIFACT_NAME_MAX_LENGTH,
@@ -26,12 +31,13 @@ import {
   validateAttachmentMimeType,
   withAbort,
 } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { PageShareSecret, PrismaClient } from "@rakazo/db";
 import {
-  HIDDEN_ARTIFACT_MIME_TYPES,
+  deleteArtifactShareSecrets,
   IsolationError,
   isRecordNotFound,
   Prisma,
+  querySpaceFiles,
   withResolvedArtifactVersion,
 } from "@rakazo/db";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
@@ -378,21 +384,6 @@ async function readArtifact(
   };
 }
 
-type ListSpaceRow = {
-  id: string;
-  familyId: string;
-  botId: string | null;
-  groupId: string | null;
-  runId: string | null;
-  name: string;
-  description: string | null;
-  mimeType: string;
-  size: number;
-  version: number;
-  createdAt: Date;
-  versionCount: bigint | number;
-};
-
 export class ArtifactListCursorError extends ClientError {
   constructor() {
     super("BAD_REQUEST", "Invalid artifact cursor");
@@ -467,50 +458,27 @@ export async function listSpaceArtifacts(
 ) {
   const take = Math.min(Math.max(input.limit ?? 30, 1), 60);
   const scopeBotId = input.botId ?? null;
-  const botFilter = scopeBotId ? Prisma.sql`AND "botId" = ${scopeBotId}` : Prisma.empty;
   const madeByBots = input.madeByBots ?? false;
-  const madeByBotsFilter = madeByBots
-    ? Prisma.sql`AND (latest."runId" IS NOT NULL OR latest."meetingSessionId" IS NOT NULL)`
-    : Prisma.empty;
 
   let asOf = new Date();
-  let cursorFilter = Prisma.empty;
+  let after: { createdAt: Date; id: string } | undefined;
   if (input.cursor) {
     // Position is stored on the cursor so a deleted row cannot replay the first page.
     const cursor = decodeArtifactListCursor(input.cursor);
     if (cursor.botId !== scopeBotId || cursor.madeByBots !== madeByBots)
       throw new ArtifactListCursorError();
     asOf = new Date(cursor.asOf);
-    cursorFilter = Prisma.sql`AND (latest."createdAt", latest.id) < (${new Date(cursor.createdAt)}, ${cursor.id})`;
+    after = { createdAt: new Date(cursor.createdAt), id: cursor.id };
   }
 
-  const rows = await deps.prisma.$queryRaw<ListSpaceRow[]>(Prisma.sql`
-    WITH scoped AS (
-      SELECT * FROM "artifacts"
-      WHERE "spaceId" = ${actor.spaceId} ${botFilter}
-        AND "createdAt" <= ${asOf} AND "mimeType" NOT IN (${Prisma.join(HIDDEN_ARTIFACT_MIME_TYPES)})
-    ),
-    latest AS (
-      SELECT DISTINCT ON (COALESCE("rootArtifactId", id))
-        id, "botId", "groupId", "runId", "meetingSessionId", name, description, "mimeType", size, version, "createdAt", "rootArtifactId"
-      FROM scoped
-      ORDER BY COALESCE("rootArtifactId", id), version DESC
-    ),
-    counts AS (
-      SELECT COALESCE("rootArtifactId", id) AS "familyId", COUNT(*)::int AS "versionCount"
-      FROM scoped
-      GROUP BY COALESCE("rootArtifactId", id)
-    )
-    SELECT latest.id, COALESCE(latest."rootArtifactId", latest.id) AS "familyId",
-           latest."botId", latest."groupId", latest."runId", latest.name,
-           latest.description, latest."mimeType", latest.size, latest.version, latest."createdAt",
-           counts."versionCount"
-    FROM latest
-    JOIN counts ON counts."familyId" = COALESCE(latest."rootArtifactId", latest.id)
-    WHERE true ${madeByBotsFilter} ${cursorFilter}
-    ORDER BY latest."createdAt" DESC, latest.id DESC
-    LIMIT ${take + 1}
-  `);
+  const rows = await querySpaceFiles(deps.prisma, {
+    spaceId: actor.spaceId,
+    botId: scopeBotId,
+    madeByBots,
+    asOf,
+    after,
+    take: take + 1,
+  });
 
   const hasMore = rows.length > take;
   const page = hasMore ? rows.slice(0, take) : rows;
@@ -577,7 +545,7 @@ type ArtifactMember = { id: string; storageKey: string; botId: string | null };
 
 // Delete each blob before its row, and the root only while it has no versions.
 export async function deleteArtifactFamily(
-  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore; secrets?: SecretStore },
   actor: Actor,
   input: { familyId: string },
 ) {
@@ -587,6 +555,8 @@ export async function deleteArtifactFamily(
   });
   if (!anchor) throw new IsolationError();
   const rootId = anchor.rootArtifactId ?? anchor.id;
+  // The link ends before any version goes, so it never serves a half-deleted file.
+  if (deps.secrets) await endFileShare({ prisma: deps.prisma, secrets: deps.secrets }, rootId);
 
   for (;;) {
     const members = await deps.prisma.artifact.findMany({
@@ -612,11 +582,12 @@ export async function deleteArtifactFamily(
 }
 
 async function deleteArtifactRootIfChildless(
-  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore; secrets?: SecretStore },
   actor: Actor,
   root: ArtifactMember,
 ): Promise<"deleted" | "gone" | "has-child"> {
   let outcome: "deleted" | "gone" | "has-child" = "gone";
+  let shareSecrets: PageShareSecret[] = [];
   await deps.prisma.$transaction(async (tx) => {
     const locked = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT id FROM "artifacts" WHERE id = ${root.id} FOR UPDATE
@@ -633,6 +604,9 @@ async function deleteArtifactRootIfChildless(
       outcome = "has-child";
       return;
     }
+    if (deps.secrets) {
+      shareSecrets = await deleteArtifactShareSecrets(tx, { rootArtifactId: root.id });
+    }
     await removeArtifactBlob(deps.artifacts, actor, root);
     try {
       await tx.artifact.delete({ where: { id: root.id } });
@@ -645,6 +619,9 @@ async function deleteArtifactRootIfChildless(
     }
     outcome = "deleted";
   });
+  if (deps.secrets && shareSecrets.length > 0) {
+    await forgetPageShareSecrets(deps.secrets, shareSecrets);
+  }
   return outcome;
 }
 

@@ -222,6 +222,7 @@ export async function createMeetingServices(input: {
   prisma: PrismaClient;
   jobs: JobPublisher;
   events: ThreadEvents;
+  secrets?: SecretStore;
   webOrigin: string;
 }) {
   const { prisma, jobs, events } = input;
@@ -231,6 +232,7 @@ export async function createMeetingServices(input: {
     prisma,
     jobs,
     events,
+    secrets: input.secrets,
     provider,
     spaceIds: provider && configuredMeetingSpaces(provider),
     buildJoin: media?.buildJoin,

@@ -8,6 +8,7 @@ import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
 import { READ_MEETING_TRANSCRIPT } from "../meetings/meeting-chat.tool-definition.js";
 import { BUILTIN_AGENT_TOOL_NAMES } from "../runs/tools/run-tool-selection.js";
 import { bridgeToolDefinitions } from "./builtin.tool-definition.js";
+import { SPACE_FILE_TOOL_NAMES } from "./builtin-files.tool-definition.js";
 import type { CatalogEntry } from "./lazy-tool-catalog.js";
 import {
   catalogEntries,
@@ -89,6 +90,7 @@ const AREAS: Array<[area: string, matches: (name: string) => boolean]> = [
       name.startsWith("generate_") || ["render_plot", "show_products", "save_page"].includes(name),
   ],
   ["cloud agents", (name) => name.startsWith("cloud_agent_")],
+  ["files", (name) => (SPACE_FILE_TOOL_NAMES as readonly string[]).includes(name)],
   ["purchases", (name) => name.includes("purchase") || name === "paid_request"],
   ["email", (name) => name.includes("email")],
   ["phone calls", (name) => name === "place_call" || name === "read_phone_call"],

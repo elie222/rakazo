@@ -70,6 +70,9 @@ see everything visible in the screenshot, including sensitive information on the
 If a run starts from an outside request or reads outside content, sharing a screenshot goes
 through approval and is blocked in Never ask mode.
 
+A bot can copy any file listed under **Artifacts** onto its own computer to work on it, including
+files other bots made. See [Share a file](./bots-and-chats.md#share-a-file).
+
 To have a bot react to files changing, use a [routine](./routines.md) that watches a folder.
 
 ## Fix a computer

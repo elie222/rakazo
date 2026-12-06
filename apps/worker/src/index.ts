@@ -217,6 +217,7 @@ async function main() {
     prisma,
     jobs,
     events,
+    secrets,
     webOrigin: env.webOrigin,
   });
   const phoneCalls = await configuredPhoneCalls({ prisma, events, jobs, realtime, notifications });

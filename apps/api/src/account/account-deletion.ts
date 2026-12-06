@@ -12,6 +12,7 @@ import {
   assertOrganizationOwner,
   claimOrganizationForDeletion,
   claimSpacesLeavingWithAccount,
+  deleteArtifactShareSecrets,
   deleteClaimedSpace,
   deleteEmptyOrganization,
   deletePageShareSecrets,
@@ -127,10 +128,17 @@ export async function deleteAccountContent(
     stage = "done";
 
     // Pages in Spaces that stay go now; their links' tokens and pictures leave the stores after.
+    // So do the download links this account made for files that stay there.
     const memberPages = { userId, spaceId: { notIn: spaceIds } };
     const removedPages = await deps.prisma.$transaction(async (tx) => {
       await assertLeaseHeld(tx, lease);
-      const secrets = await deletePageShareSecrets(tx, memberPages);
+      const secrets = [
+        ...(await deletePageShareSecrets(tx, memberPages)),
+        ...(await deleteArtifactShareSecrets(tx, {
+          spaceId: { notIn: spaceIds },
+          secret: { is: { userId } },
+        })),
+      ];
       const images = await tx.pageImage.findMany({
         where: { page: { is: memberPages } },
         select: { spaceId: true, storageKey: true },
