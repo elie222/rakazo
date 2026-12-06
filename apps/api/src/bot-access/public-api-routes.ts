@@ -299,11 +299,7 @@ export async function mountBotAccess(
   },
   oauth: Awaited<ReturnType<typeof prepareMcpAuthorization>>,
 ) {
-  try {
-    await deps.auth.syncApiKeyRateLimit();
-  } catch (error) {
-    getLogger().error("api key rate limit sync failed", error);
-  }
+  await deps.auth.syncApiKeyRateLimit();
   const { encryptionKey, env, ...rest } = deps;
   const access = createBotAccess({
     ...rest,

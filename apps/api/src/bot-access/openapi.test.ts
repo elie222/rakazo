@@ -1,8 +1,8 @@
 import { Hono } from "hono";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BotAccess } from "./bot-access.js";
 import { PUBLIC_API_OPENAPI as document, publicApiOpenApi } from "./openapi.js";
-import { mountPublicApiRoutes } from "./public-api-routes.js";
+import { mountBotAccess, mountPublicApiRoutes } from "./public-api-routes.js";
 
 describe("publicApiOpenApi", () => {
   it("describes the task API with JSON Schema bodies", () => {
@@ -32,5 +32,23 @@ describe("publicApiOpenApi", () => {
     expect(response.status).toBe(200);
     const body = (await response.json()) as { info: { description: string } };
     expect(body.info.description).toContain("Each key may make 180 requests a minute.");
+  });
+
+  it("propagates startup rate-limit sync failure before mounting public routes", async () => {
+    const app = new Hono();
+    const syncApiKeyRateLimit = vi.fn(async () => {
+      throw new Error("db unavailable");
+    });
+    await expect(
+      mountBotAccess(
+        app,
+        {
+          encryptionKey: "0".repeat(64),
+          auth: { syncApiKeyRateLimit },
+        } as never,
+        undefined,
+      ),
+    ).rejects.toThrow("db unavailable");
+    expect((await app.request("/api/v1/openapi.json")).status).toBe(404);
   });
 });
