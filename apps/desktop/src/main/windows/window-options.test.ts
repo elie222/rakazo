@@ -3,6 +3,7 @@ import {
   APP_WINDOW_MIN_HEIGHT,
   APP_WINDOW_MIN_WIDTH,
   appWindowBackground,
+  appWindowCloseAction,
   browserWindowOptions,
   DEFAULT_WARM_WINDOW_TTL_MS,
   developmentIconFile,
@@ -14,6 +15,70 @@ import {
 } from "./window-options.js";
 
 const laptop = { width: 1440, height: 875 };
+
+describe("app window close action", () => {
+  const preferences = [
+    { closeToTray: false, trayAvailable: false },
+    { closeToTray: false, trayAvailable: true },
+    { closeToTray: true, trayAvailable: false },
+    { closeToTray: true, trayAvailable: true },
+  ];
+
+  it.each([
+    { closeToTray: false, trayAvailable: false, action: "close" },
+    { closeToTray: false, trayAvailable: true, action: "close" },
+    { closeToTray: true, trayAvailable: false, action: "close" },
+    { closeToTray: true, trayAvailable: true, action: "hide" },
+  ])(
+    "returns $action on Windows with closeToTray=$closeToTray, trayAvailable=$trayAvailable",
+    ({ closeToTray, trayAvailable, action }) => {
+      for (const warmWindow of [false, true]) {
+        expect(
+          appWindowCloseAction("win32", {
+            quitting: false,
+            closeToTray,
+            trayAvailable,
+            warmWindow,
+          }),
+        ).toBe(action);
+      }
+    },
+  );
+
+  it.each([
+    { warmWindow: false, action: "close" },
+    { warmWindow: true, action: "warm" },
+  ])("returns $action on macOS with warmWindow=$warmWindow", ({ warmWindow, action }) => {
+    for (const preference of preferences) {
+      expect(appWindowCloseAction("darwin", { quitting: false, warmWindow, ...preference })).toBe(
+        action,
+      );
+    }
+  });
+
+  it("always closes on Linux", () => {
+    for (const preference of preferences) {
+      for (const warmWindow of [false, true]) {
+        expect(appWindowCloseAction("linux", { quitting: false, warmWindow, ...preference })).toBe(
+          "close",
+        );
+      }
+    }
+  });
+
+  it.each(["win32", "darwin", "linux"] as const)(
+    "always closes on %s when quitting",
+    (platform) => {
+      for (const preference of preferences) {
+        for (const warmWindow of [false, true]) {
+          expect(
+            appWindowCloseAction(platform, { quitting: true, warmWindow, ...preference }),
+          ).toBe("close");
+        }
+      }
+    },
+  );
+});
 
 describe("desktop window chrome", () => {
   it("uses native traffic lights on macOS", () => {

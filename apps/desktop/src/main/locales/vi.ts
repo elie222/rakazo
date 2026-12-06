@@ -1,4 +1,5 @@
 export const VI_MESSAGES: Record<string, string> = {
+  "Close to tray": "Thu nhỏ vào khay khi đóng",
   "About {name}": "Giới thiệu {name}",
   "Check for Updates…": "Kiểm tra cập nhật…",
   "Computer Access…": "Quyền truy cập máy tính…",

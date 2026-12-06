@@ -1,4 +1,5 @@
 export const TH_MESSAGES: Record<string, string> = {
+  "Close to tray": "ย่อไปยังถาดระบบเมื่อปิด",
   "About {name}": "เกี่ยวกับ {name}",
   "Check for Updates…": "ตรวจสอบการอัปเดต…",
   "Computer Access…": "การเข้าถึงคอมพิวเตอร์…",

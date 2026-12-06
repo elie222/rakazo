@@ -9,6 +9,7 @@ import { app, Menu, nativeImage, Tray } from "electron";
 import { desktop } from "../desktop-state.js";
 import { onDesktopLocaleChange, t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
+import { writeCloseToTray } from "../setup/setup-store.js";
 import { revealSecondInstanceWindow, secondInstanceWindow } from "../windows/second-instance.js";
 import { createBadgeHandler } from "./badge.js";
 
@@ -50,6 +51,13 @@ export function focusDesktopComposer(win: BrowserWindow | null): void {
   ).finally(() => pendingFocus.delete(contents));
 }
 
+let savingTrayPreference: Promise<void> | null = null;
+
+/** The quit path waits for pending preference writes before the updater can exit. */
+export function trayPreferenceSaveSettled(): Promise<void> | null {
+  return savingTrayPreference;
+}
+
 export function registerDesktopTrayQuickAsk(
   reopen: (focusComposer: boolean, afterOpen?: (win: BrowserWindow) => void) => void,
   { platform = process.platform, systemRelease = release() } = {},
@@ -62,6 +70,42 @@ export function registerDesktopTrayQuickAsk(
   let recentBots: DesktopRecentBot[] = [];
   let owner: WebContents | undefined;
   let detachOwner: (() => void) | undefined;
+  let detachLocale: (() => void) | undefined;
+  let savedCloseToTray = desktop.closeToTray;
+  let selection = 0;
+
+  function saveCloseToTray(enabled: boolean) {
+    desktop.closeToTray = enabled;
+    const currentSelection = ++selection;
+    const attempt = (savingTrayPreference ?? Promise.resolve()).then(async () => {
+      try {
+        await writeCloseToTray(app.getPath("userData"), enabled);
+        savedCloseToTray = enabled;
+      } catch (error) {
+        if (selection === currentSelection) {
+          desktop.closeToTray = savedCloseToTray;
+          refreshMenu();
+        }
+        throw error;
+      }
+    });
+    const saving: Promise<void> = bestEffort("save desktop close-to-tray preference", attempt).then(
+      () => {
+        if (savingTrayPreference === saving) savingTrayPreference = null;
+      },
+    );
+    savingTrayPreference = saving;
+  }
+
+  function cleanupTray() {
+    desktop.trayAvailable = false;
+    detachLocale?.();
+    detachLocale = undefined;
+    const currentTray = tray;
+    tray = undefined;
+    clearRecentBots();
+    currentTray?.destroy();
+  }
 
   function reveal(focusComposer: boolean) {
     if (desktop.quitting) return null;
@@ -145,8 +189,25 @@ export function registerDesktopTrayQuickAsk(
           ]
         : []),
       { type: "separator" },
-      { role: "quit", label: t("Quit {name}", { name: app.name }) },
     ];
+    if (platform === "win32") {
+      menu.push(
+        {
+          type: "checkbox",
+          label: t("Close to tray"),
+          checked: desktop.closeToTray,
+          click: (item) => {
+            if (desktop.quitting) {
+              item.checked = desktop.closeToTray;
+              return;
+            }
+            saveCloseToTray(item.checked);
+          },
+        },
+        { type: "separator" },
+      );
+    }
+    menu.push({ role: "quit", label: t("Quit {name}", { name: app.name }) });
     if (isMac && recentBots.length > 0) {
       const menuOwner = owner;
       menu.unshift(
@@ -237,26 +298,28 @@ export function registerDesktopTrayQuickAsk(
     void bestEffort(
       "create desktop tray",
       (async () => {
-        const icons = app.isPackaged
-          ? path.join(process.resourcesPath, "app-icons")
-          : path.join(app.getAppPath(), "assets", "app-icons");
-        const image = nativeImage.createFromPath(
-          path.join(icons, isMac ? "QuickAskTemplate.png" : "default.png"),
-        );
-        if (image.isEmpty()) throw new Error("Desktop tray icon could not be loaded");
-        tray = new Tray(isMac ? image : image.resize({ width: 18, height: 18 }));
-        const detachLocale = onDesktopLocaleChange(() => {
-          void bestEffort("translate desktop tray menu", (async () => refreshMenu())());
-        });
-        app.once("will-quit", () => {
-          detachLocale();
-          tray?.destroy();
-          tray = undefined;
-          clearRecentBots();
-        });
-        tray.setToolTip("Rakazo");
-        if (isMac) updateUnreadTitle();
-        refreshMenu();
+        try {
+          const icons = app.isPackaged
+            ? path.join(process.resourcesPath, "app-icons")
+            : path.join(app.getAppPath(), "assets", "app-icons");
+          const image = nativeImage.createFromPath(
+            path.join(icons, isMac ? "QuickAskTemplate.png" : "default.png"),
+          );
+          if (image.isEmpty()) throw new Error("Desktop tray icon could not be loaded");
+          tray = new Tray(isMac ? image : image.resize({ width: 18, height: 18 }));
+          if (platform === "win32") tray.on("click", () => reveal(false));
+          tray.setToolTip("Rakazo");
+          if (isMac) updateUnreadTitle();
+          refreshMenu();
+          detachLocale = onDesktopLocaleChange(() => {
+            void bestEffort("translate desktop tray menu", (async () => refreshMenu())());
+          });
+          app.once("will-quit", cleanupTray);
+          desktop.trayAvailable = true;
+        } catch (error) {
+          await bestEffort("clean up desktop tray", (async () => cleanupTray())());
+          throw error;
+        }
       })(),
     );
   };

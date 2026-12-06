@@ -221,6 +221,10 @@ export interface RakazoDesktop {
     onOpenBot: (listener: (botId: string) => void) => () => void;
   };
   window: {
+    /** New web builds opt in after loading support for composer cancellation. Absent on older desktops. */
+    closeToTrayReady?: () => Promise<void>;
+    /** Absent on older desktops. Only a Windows close that retains the renderer fires this. */
+    onCloseToTray?: (listener: () => void) => () => void;
     close: () => Promise<void>;
     minimize: () => Promise<void>;
     toggleMaximize: () => Promise<void>;

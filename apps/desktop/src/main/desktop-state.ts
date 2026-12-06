@@ -16,6 +16,8 @@ export const desktop = {
   currentTargetUrl: null,
   setupError: null,
   quitting: false,
+  trayAvailable: false,
+  closeToTray: true,
   warmWindowTimer: undefined,
   // Number of short-lived hidden probe windows currently alive. On Windows/Linux,
   // destroying the last window fires "window-all-closed" -> app.quit(); a probe
@@ -41,6 +43,8 @@ export const desktop = {
   currentTargetUrl: string | null;
   setupError: string | null;
   quitting: boolean;
+  trayAvailable: boolean;
+  closeToTray: boolean;
   warmWindowTimer: NodeJS.Timeout | undefined;
   liveProbeWindows: number;
   /** Created once the app's language is known, so its first message is in it. */
@@ -52,6 +56,8 @@ export const desktop = {
 };
 
 export const appWindowTargets = new WeakMap<BrowserWindow, string>();
+/** Only documents that can cancel composer recording may be retained on Windows close. */
+export const closeToTrayReadyWindows = new WeakSet<BrowserWindow>();
 
 function appTarget(win: BrowserWindow | null): AppTarget | null {
   if (win === null || win.isDestroyed()) return null;

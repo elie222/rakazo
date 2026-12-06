@@ -15,6 +15,7 @@ import { useSpaceEpoch } from "../space-switch";
 import type { RosterSignals } from "../use-browser-notifications";
 import { useShellNavigation } from "../use-shell-navigation";
 import { useOpenSpaceChat } from "../use-space-switch";
+import { useSidebarView } from "./use-sidebar-view";
 import { useSpaceBootstrap, useSpaceRoster } from "./use-space-roster";
 
 const state = vi.hoisted(() => ({
@@ -60,6 +61,7 @@ let server: Record<string, { bots: string[]; groups: string[] }>;
 let root: Root;
 let shell: {
   me: Me | null | undefined;
+  bots: Bot[];
   signals: RosterSignals;
   refreshBots: () => Promise<void>;
   navigate: NavigateFunction;
@@ -71,6 +73,7 @@ let spaceLoads: Array<{ finish: () => void; fail: () => void }>;
 let rosterHeld: Promise<void> | undefined;
 /** The page other than the shell that is on screen. */
 let pageShown: string | undefined;
+let unreadBots: string[];
 
 function bootstrapOf(spaceId: string, botId?: string, groupId?: string) {
   const { bots, groups } = server[spaceId]!;
@@ -79,8 +82,18 @@ function bootstrapOf(spaceId: string, botId?: string, groupId?: string) {
     (id) => groupId && id !== spaceId && server[id]!.groups.includes(groupId),
   );
   return {
-    me: { spaceId, timezone: "UTC" },
-    bots: bots.map((id) => ({ id, spaceId }) as Bot),
+    me: { spaceId, timezone: "UTC", phoneCallsEnabled: false },
+    bots: bots.map(
+      (id) =>
+        ({
+          id,
+          spaceId,
+          name: id,
+          pinned: false,
+          sectionId: null,
+          unread: unreadBots.includes(id),
+        }) as Bot,
+    ),
     groups: groups.map((id) => ({ id, spaceId }) as Group),
     botSections: [],
     archivedBots: [],
@@ -130,6 +143,18 @@ function SpaceShell() {
     redirectKeepingOverlay,
   });
   const openSpaceChatRef = useRef<(spaceId: string, path: string) => void>(() => {});
+  useSidebarView({
+    userId: "user",
+    isMobile: false,
+    bootstrapMe: roster.bootstrapMe,
+    spaces: roster.spaces,
+    bots: roster.bots,
+    groups: roster.groups,
+    botSections: roster.botSections,
+    searchQuery: "",
+    now: Date.now(),
+    openSpaceChat: openSpaceChatRef,
+  });
   const signals = useSpaceBootstrap({
     roster,
     thread,
@@ -159,6 +184,7 @@ function SpaceShell() {
   }, [openSpaceChat]);
   shell = {
     me: roster.bootstrapMe,
+    bots: roster.bots,
     signals,
     refreshBots: roster.refreshBots,
     navigate,
@@ -303,6 +329,7 @@ beforeEach(() => {
   spaceLoads = [];
   rosterHeld = undefined;
   pageShown = undefined;
+  unreadBots = [];
   state.take.mockImplementation(async (botId?: string, groupId?: string) =>
     bootstrapOf(state.space, botId, groupId),
   );
@@ -322,7 +349,31 @@ afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  delete window.rakazoDesktop;
 });
+
+it.each(["win32", "darwin", "linux", undefined])(
+  "refreshes hidden unread badges only for desktop platform=%s when calls are disabled",
+  async (platform) => {
+    const desktop = platform !== undefined;
+    const set = vi.fn(async (_count: number) => true);
+    if (desktop) window.rakazoDesktop = { platform, badge: { set } } as never;
+    await open("/app/home");
+    if (desktop) expect(set).toHaveBeenLastCalledWith(0);
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    unreadBots = ["errands"];
+    await rosterSignal();
+    if (desktop) expect(set).toHaveBeenLastCalledWith(1);
+    else expect(set).not.toHaveBeenCalled();
+    expect(shell.bots.find((bot) => bot.id === "errands")?.unread).toBe(desktop);
+    expect(window.location.pathname).toBe("/app/home");
+    visibility.mockReturnValue("visible");
+    await rosterSignal();
+    expect(shell.bots.find((bot) => bot.id === "errands")?.unread).toBe(true);
+    if (desktop) expect(set.mock.calls.filter(([count]) => count === 1)).toHaveLength(1);
+  },
+);
 
 describe("a roster re-read while the shell opens a chat in another space", () => {
   it.each([

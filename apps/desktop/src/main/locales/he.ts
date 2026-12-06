@@ -1,4 +1,5 @@
 export const HE_MESSAGES: Record<string, string> = {
+  "Close to tray": "מזעור למגש בעת סגירה",
   "About {name}": "אודות {name}",
   "Check for Updates…": "בדיקת עדכונים…",
   "Computer Access…": "גישה למחשב…",

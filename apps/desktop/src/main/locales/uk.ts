@@ -1,4 +1,5 @@
 export const UK_MESSAGES: Record<string, string> = {
+  "Close to tray": "Згортати в трей при закритті",
   "About {name}": "Про {name}",
   "Check for Updates…": "Перевірити оновлення…",
   "Computer Access…": "Доступ до комп'ютера…",

@@ -1,4 +1,5 @@
 export const FR_MESSAGES: Record<string, string> = {
+  "Close to tray": "Réduire dans la zone de notification",
   "About {name}": "À propos de {name}",
   "Check for Updates…": "Rechercher des mises à jour…",
   "Computer Access…": "Accès à l’ordinateur…",

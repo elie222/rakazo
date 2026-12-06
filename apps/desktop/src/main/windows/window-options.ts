@@ -1,6 +1,16 @@
 export const DEFAULT_WARM_WINDOW_TTL_MS = 15 * 60_000;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
+export function appWindowCloseAction(
+  platform: NodeJS.Platform,
+  options: { quitting: boolean; closeToTray: boolean; trayAvailable: boolean; warmWindow: boolean },
+): "hide" | "warm" | "close" {
+  if (options.quitting) return "close";
+  if (platform === "win32" && options.closeToTray && options.trayAvailable) return "hide";
+  if (platform === "darwin" && options.warmWindow) return "warm";
+  return "close";
+}
+
 export function warmWindowTtlMs(value: string | undefined) {
   if (value === undefined || value.trim() === "") return DEFAULT_WARM_WINDOW_TTL_MS;
   const parsed = Number(value);
