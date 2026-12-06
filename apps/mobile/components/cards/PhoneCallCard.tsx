@@ -173,7 +173,8 @@ function PhoneCallTranscript({ block }: { block: PhoneCallBlock }) {
   });
   const { refetch } = transcript;
   useEffect(() => {
-    void refetch({ cancelRefetch: false });
+    // A newer count replaces a read in flight, so the last lines always show.
+    void refetch();
   }, [block.lines, refetch]);
   if (transcript.error) {
     return (

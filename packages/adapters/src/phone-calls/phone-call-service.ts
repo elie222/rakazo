@@ -786,10 +786,18 @@ export class PhoneCallService {
     const call = await runAsSystem("recover a phone call", () =>
       this.deps.prisma.phoneCall.findUnique({
         where: { id: callId },
-        select: { id: true, status: true, externalId: true },
+        select: { id: true, status: true, externalId: true, endReason: true },
       }),
     );
     if (!call || call.status === "ended") return;
+    // The user ended it, but the process hanging up stopped first: finish the hang-up.
+    if (call.endReason === "ended_by_user") {
+      if (call.externalId) {
+        await this.deps.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000));
+      }
+      await this.finish(callId, { reason: "ended_by_user" });
+      return;
+    }
     // A holder still renewing pushed this job forward; one that ran anyway leaves it alone.
     if (await leaseLive(this.deps.prisma, phoneCallLeaseKey(callId))) {
       await this.deps.jobs.enqueue(phoneCallRecoverJob(callId, phoneCallRecoverAt()));

@@ -417,7 +417,9 @@ export function createBackgroundJobHandlers(deps: {
     ),
     // A paused Space still settles a call already on the line.
     "phone_call.recover": async ({ callId }) => {
-      await deps.phoneCalls?.recover(callId);
+      // Fails, so the job is retried, rather than dropping a live call this worker cannot see.
+      if (!deps.phoneCalls) throw new Error("Phone calls are not configured in this process");
+      await deps.phoneCalls.recover(callId);
     },
     "call.expire": asOwner(
       thread,

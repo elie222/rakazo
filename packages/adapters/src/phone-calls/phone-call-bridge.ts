@@ -453,9 +453,14 @@ export class PhoneCallBridge {
       reading = reading.then(() => bestEffort("deliver user lines to a call", readUserLines()));
       return reading;
     };
-    const unsubscribe = await this.deps.realtime?.subscribe(phoneCallTopic(call.id), () => {
-      void deliverUserLines();
-    });
+    const unsubscribe = await this.deps.realtime
+      ?.subscribe(phoneCallTopic(call.id), () => {
+        void deliverUserLines();
+      })
+      .catch(async (error: unknown) => {
+        await bestEffort("close the call agent", session?.close());
+        throw error;
+      });
     await deliverUserLines();
     // A missed signal must not lose the user's reply for the rest of the call.
     const sweep = setInterval(() => void deliverUserLines(), PHONE_CALL_LEASE_MS / 2);

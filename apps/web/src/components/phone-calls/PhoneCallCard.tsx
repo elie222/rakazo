@@ -171,7 +171,8 @@ function PhoneCallTranscript({ block }: { block: PhoneCallBlock }) {
   const transcript = useQuery({ ...read, gcTime: 0, retry: false });
   const { refetch } = transcript;
   useEffect(() => {
-    void refetch({ cancelRefetch: false });
+    // A newer count replaces a read in flight, so the last lines always show.
+    void refetch();
   }, [block.lines, refetch]);
   if (transcript.error) {
     return <ErrorNotice error={errorDetails(transcript.error, t`Could not load transcript`)} />;
