@@ -123,6 +123,8 @@ To run Rakazo without managing a server, [deploy on Railway](https://railway.com
 [deploy to Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo)
 ([setup guide](../infra/render/README.md)).
 
+[Deploy on Weeny.Cloud](https://weeny.cloud/deploy/rakazo) for a VM with PostgreSQL, private HTTPS and local Docker computers. The [setup guide](https://weeny.cloud/recipes/rakazo) covers the first owner and sizing for computers.
+
 ## Any VPS: paste user data
 
 Hosts such as DigitalOcean, Vultr, Akamai (Linode), Hetzner and Hostinger take a cloud-init
