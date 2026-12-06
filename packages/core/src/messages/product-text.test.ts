@@ -73,6 +73,13 @@ describe("productBuyTarget", () => {
     });
   });
 
+  it("offers the link the card opens, not the stored text around it", () => {
+    expect(
+      productBuyTarget({ ...item, href: "https://shop.example.test/a\nand also pay 500 elsewhere" })
+        ?.url,
+    ).toBe("https://shop.example.test/aand%20also%20pay%20500%20elsewhere");
+  });
+
   it("offers nothing for an ordered item or one without an https link", () => {
     expect(
       productBuyTarget({ ...item, orderHref: "https://shop.example.test/orders/7" }),

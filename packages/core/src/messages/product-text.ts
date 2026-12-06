@@ -59,5 +59,6 @@ export function productBuyTarget(
   const title = flatProductText(item.title);
   if (item.orderHref || !url || !title) return undefined;
   const price = flatProductText(item.price);
-  return { title, url, ...(price ? { price } : {}) };
+  // A stored link can hold spaces and line breaks the browser drops when it opens it.
+  return { title, url: new URL(url).href, ...(price ? { price } : {}) };
 }
