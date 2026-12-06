@@ -1,26 +1,20 @@
 import { useLingui } from "@lingui/react/macro";
 import { ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
-import { lazy, Suspense, useState } from "react";
-import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
-import { getUiAppearancePreference, setUiAppearance } from "../../lib/preferences/ui-appearance";
+import { lazy, Suspense } from "react";
+import { uiAppearancePreference } from "../../lib/preferences/ui-appearance";
 import type { AppearanceItem } from "./AppearanceAgentPilot";
 
 const AppearanceAgentPilot = lazy(() => import("./AppearanceAgentPilot"));
 
 export function AppearancePicker() {
   const { t } = useLingui();
-  const [value, setValue] = useState(getUiAppearancePreference);
+  const value = uiAppearancePreference.use();
   const label = t`Appearance`;
   const items: AppearanceItem[] = [
     { value: "system", label: t`System` },
     { value: "light", label: t`Light` },
     { value: "dark", label: t`Dark` },
   ];
-
-  function onValueChange(next: AppearancePreference) {
-    setValue(next);
-    setUiAppearance(next);
-  }
 
   const picker = (
     <ToggleGroup
@@ -29,7 +23,7 @@ export function AppearancePicker() {
       value={[value]}
       onValueChange={([next]) => {
         const item = items.find((item) => item.value === next);
-        if (item) onValueChange(item.value);
+        if (item) uiAppearancePreference.set(item.value);
       }}
       spacing={1}
       variant="segmented"
@@ -51,7 +45,12 @@ export function AppearancePicker() {
 
   return (
     <Suspense fallback={picker}>
-      <AppearanceAgentPilot label={label} value={value} items={items} onValueChange={onValueChange}>
+      <AppearanceAgentPilot
+        label={label}
+        value={value}
+        items={items}
+        onValueChange={uiAppearancePreference.set}
+      >
         {picker}
       </AppearanceAgentPilot>
     </Suspense>

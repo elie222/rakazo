@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { getUiAppearancePreference } from "../../lib/preferences/ui-appearance";
+import { uiAppearancePreference } from "../../lib/preferences/ui-appearance";
 import { AppearancePicker } from "./AppearancePicker";
 
 type SiteTool = {
@@ -36,6 +36,7 @@ afterEach(async () => {
   container.remove();
   Reflect.deleteProperty(document, "modelContext");
   history.replaceState(null, "", "/");
+  uiAppearancePreference.set("system");
   localStorage.clear();
 });
 
@@ -46,7 +47,7 @@ it("registers site tools only when the appearance pilot is enabled", async () =>
   const light = container.querySelector<HTMLButtonElement>('[data-testid="ui-appearance-light"]');
   expect(light).not.toBeNull();
   await act(async () => light?.click());
-  expect(getUiAppearancePreference()).toBe("light");
+  expect(uiAppearancePreference.get()).toBe("light");
 });
 
 it("lets an agent set Appearance and removes the tools when the picker closes", async () => {
@@ -77,7 +78,7 @@ it("lets an agent set Appearance and removes the tools when the picker closes", 
     });
   });
   expect(await change).toMatchObject({ ok: true });
-  expect(getUiAppearancePreference()).toBe("light");
+  expect(uiAppearancePreference.get()).toBe("light");
   expect(document.documentElement.dataset.theme).toBe("light");
   expect(container.querySelector('[aria-pressed="true"]')?.textContent).toBe("Light");
   expect(await snapshot.execute({})).toEqual([expect.objectContaining({ value: "light" })]);
@@ -89,7 +90,11 @@ it("lets an agent set Appearance and removes the tools when the picker closes", 
   ]) {
     expect(await actTool.execute({ steps: [step] })).toMatchObject({ ok: false });
   }
-  expect(getUiAppearancePreference()).toBe("light");
+  expect(uiAppearancePreference.get()).toBe("light");
+
+  await act(async () => uiAppearancePreference.set("dark"));
+  expect(container.querySelector('[aria-pressed="true"]')?.textContent).toBe("Dark");
+  expect(await snapshot.execute({})).toEqual([expect.objectContaining({ value: "dark" })]);
 
   await act(async () => root.render(null));
   expect(tools.size).toBe(0);
