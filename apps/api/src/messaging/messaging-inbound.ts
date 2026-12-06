@@ -1623,7 +1623,7 @@ async function handleChannelEvent(
     // A group never reaches a private bot: its chats are each one member's own.
     if (!(await isSharedBotIdentity(deps.prisma, identity))) continue;
     const thread = await linkedChatThread(deps.prisma, identity);
-    if (!thread) continue;
+    if (!thread || thread.memberUserId) continue;
     const target = {
       spaceId: identity.spaceId,
       userId: identity.userId,
@@ -1645,11 +1645,14 @@ async function handleChannelEvent(
         prompt,
         trigger: "messaging",
         clientNonce: `messaging:${event.provider}:${event.handle}`,
+        // Read again under the bot's lock: a switch to private chats since then keeps it out.
+        claim: (tx) => isLinkedChat(tx, target),
       });
       if (sent.runId) {
         await wakeRun(deps.jobs, sent.runId);
       }
     } catch (error) {
+      if (error instanceof SendClaimLostError) continue;
       droppedWhileDeleting(error);
     }
   }
