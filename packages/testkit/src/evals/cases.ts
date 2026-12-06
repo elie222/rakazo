@@ -43,6 +43,8 @@ export type Step =
   | { fromMember: string; text: string };
 export type Evidence = {
   text: string;
+  /** The final step's chat messages from the subject's run, in order; tool-only ones are empty. */
+  messages?: string[];
   delegation?: {
     helpers: Array<{
       status: string;
