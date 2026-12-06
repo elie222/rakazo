@@ -1860,7 +1860,7 @@ describe("deliverRun to a group", () => {
     expect(bodies(t)).toEqual(["Alice's agent: Public update"]);
   });
 
-  it("posts the question a waiting group run asks, numbered, and keeps approvals in the app", async () => {
+  it("posts the question a waiting group run asks, numbered, and keeps approvals and takeovers in the app", async () => {
     const t = setup({ webOrigin: "https://app.example.test" });
     const actions = [
       { id: "a", label: "Monday" },
@@ -1871,6 +1871,12 @@ describe("deliverRun to a group", () => {
       {
         id: "ask-2",
         blocks: [{ kind: "ask", text: "Sign in?", status: "pending", approvalEffectId: "fx-1" }],
+      },
+      {
+        id: "takeover-1",
+        blocks: [
+          { kind: "computer", state: TAKEOVER_COMPUTER_PENDING_STATE, text: "Sign in to the bank" },
+        ],
       },
     ]);
     t.world.runs[0]!.status = "waiting_input";

@@ -1127,11 +1127,12 @@ export class MessagingDelivery {
     const messages = replies
       .map((message) => ({
         message,
-        // The group sees the question the run waits on, as a 1:1 chat does, but never an approval
-        // or a secret request: even its title can name an account or a command.
+        // The group sees the question the run waits on, as a 1:1 chat does, but never an approval,
+        // a secret or a screen takeover request: even its title or reason can name an account.
         text: extractText(
           storedMessageBlocks(message).filter(
-            (block) => block.kind !== "ask" || isQuestionAskBlock(block),
+            (block) =>
+              block.kind !== "computer" && (block.kind !== "ask" || isQuestionAskBlock(block)),
           ),
           linkedPages,
           { pageLink, asks: !TERMINAL_RUN.includes(run.status), appUrl: this.botAppUrl(run.botId) },
