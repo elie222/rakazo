@@ -93,7 +93,11 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
   },
   MeetingSession: {
     table: "meeting_sessions",
-    fields: { meetingUrl: { hidden: true }, transcript: { hidden: true } },
+    fields: {
+      meetingUrl: { hidden: true },
+      transcript: { hidden: true },
+      attendees: { hidden: true },
+    },
     space: { column: "spaceId" },
     ownerRelation: "user",
   },
