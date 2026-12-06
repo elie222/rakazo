@@ -476,7 +476,7 @@ async function revokeServerSessions(
 ): Promise<boolean> {
   let revoked = await revokeServerSession(apiBase, headers);
   for (const account of parkedAccounts().filter((entry) => entry.apiBase === apiBase)) {
-    revoked = (await revokeServerSession(apiBase, headers, account.userId)) && revoked;
+    revoked = (await revokeServerSession(apiBase, account.headers, account.userId)) && revoked;
   }
   return revoked;
 }
