@@ -905,11 +905,11 @@ it.each([false, true])(
         "Approvals",
         "Vault",
         "Computers",
+        "Spaces",
         "Memory",
         "Voice",
         "Messaging",
         "Labs",
-        "Spaces",
       ];
       expect(titles).toEqual(["tester@example.test", "Usage", ...links]);
       const artifacts = view.button("Artifacts")!;
