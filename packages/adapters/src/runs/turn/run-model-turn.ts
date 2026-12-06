@@ -258,6 +258,7 @@ function modelTurnRequest(
             : new Set([...disabledBuiltinTools, ...COMPUTER_TOOL_NAMES]),
       offeredFleetTools: offeredFleetTools(strategicBuiltins),
       followUpsOffered: followUpsOffered(strategicBuiltins, ownerStartedRun, run.trigger),
+      voiceMessagesOffered: strategicBuiltins.some((tool) => tool.name === "voice_message"),
       backgroundHelpersAllowed: backgroundHelpersAllowed({
         trigger: run.trigger,
       }),

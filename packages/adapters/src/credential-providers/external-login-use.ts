@@ -98,6 +98,7 @@ export const NOT_CODE_CAPABLE_TOOLS: ReadonlySet<string> = new Set([
   "list_files",
   "read_file",
   "attach_file",
+  "voice_message",
   "request_takeover",
   "ask_user",
   "connect_app",

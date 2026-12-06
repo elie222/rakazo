@@ -538,6 +538,7 @@ function fixture({
     agentSkill: { findMany: vi.fn(async () => []) },
     scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
     board: { findUnique: vi.fn(async () => null) },
+    userVoicePreference: { findFirst: vi.fn(async () => null) },
     spaceSettingOverride: {
       findUnique: vi.fn(
         async (query: { where: { spaceId_userId_setting: { setting: string } } }) =>

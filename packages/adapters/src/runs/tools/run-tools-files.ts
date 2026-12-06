@@ -1,8 +1,17 @@
 import path from "node:path";
 import type { ComputerFile } from "@rakazo/adapter-kit";
-import { SandboxFileTooLargeError, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import {
+  SandboxFileTooLargeError,
+  SecretStoreUnavailableError,
+  VoiceAccountError,
+} from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_BYTES, ProductItemSchema, ProductsInputSchema } from "@rakazo/contracts";
+import {
+  AI_CONSENT_REQUIRED,
+  ATTACHMENT_MAX_BYTES,
+  ProductItemSchema,
+  ProductsInputSchema,
+} from "@rakazo/contracts";
 import {
   cloudAgentHttpsUrl,
   containsSecret,
@@ -41,6 +50,13 @@ import {
   readFileFromTool,
   renderPlotFromTool,
 } from "../../tools/workspace-file-tools.js";
+import { MAX_SPEAK_CHARS, VoiceProviderRefusedError } from "../../voice/voice-http.js";
+import {
+  speakVoiceMessage,
+  voiceMessageFileName,
+  voiceMessageRequestedByOwner,
+} from "../../voice/voice-message.js";
+import { VoiceModelConnectionError } from "../../voice/voice-model-connection.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { conversationGroupId } from "../assembly/run-context.js";
 import {
@@ -323,7 +339,6 @@ export const fileTools: ToolHandlers = {
     return call.finish({ shown: message === null ? 0 : checked.data.items.length });
   },
   async attach_file(ctx, call) {
-    const { deps, run, bot } = ctx;
     const screenshot = call.args.screenshot === true;
     let filePath = String(call.args.path ?? "");
     const pathResult = screenshot ? {} : { path: filePath };
@@ -346,59 +361,96 @@ export const fileTools: ToolHandlers = {
         if ("error" in read) return fail(read.error);
         bytes = read.bytes;
       }
-      // Background runs post no message (publishMessage drops attachment blocks).
-      const background = isBackgroundRunTrigger(run.trigger);
-      const lease = runLeaseFor(deps, run.id);
-      let committed: Awaited<ReturnType<typeof persistMessageInTransaction>> | undefined;
-      const saved = await saveWorkspaceFile(
-        ctx,
-        call,
-        filePath,
-        bytes,
-        { botId: bot.id, groupId: await artifactGroupId(ctx) },
-        {
-          name: typeof call.args.name === "string" ? call.args.name : undefined,
-          description:
-            typeof call.args.description === "string" ? call.args.description : undefined,
-        },
-        // Commit the artifact, message and tool result together so a retry cannot post twice.
-        background
-          ? undefined
-          : async (tx, artifact) => {
-              committed = await persistMessageInTransaction(
-                tx,
-                run,
-                "bot",
-                [messageBlockForArtifact(artifact)],
-                run.trigger === "bot_message" ? false : undefined,
-                undefined,
-                false,
-                lease,
-              );
-              if (call.applied && !(await call.persistEffectResult(result(artifact.id), tx))) {
-                throw new AttachmentEffectChangedError();
-              }
-            },
-      );
-      if (committed)
-        await deps.events
-          .notify(run.threadId, committed.eventSeq, committed.firstResponseRunId)
-          .catch((error) => getLogger().error("thread message realtime notification", error));
+      const saved = await postAttachment(ctx, call, filePath, bytes, result, {
+        name: typeof call.args.name === "string" ? call.args.name : undefined,
+        description: typeof call.args.description === "string" ? call.args.description : undefined,
+      });
       await recordComputerAction(ctx, call, "attach_file", filePath);
-      return background ? call.finish(result(saved.artifactId)) : result(saved.artifactId);
+      return saved.resultPersisted
+        ? result(saved.artifactId)
+        : call.finish(result(saved.artifactId));
     } catch (error) {
       ctx.context.signal.throwIfAborted();
-      if (error instanceof AttachmentEffectChangedError && call.applied) {
-        const effect = await deps.prisma.externalEffect.findUnique({
-          where: { id: call.applied.effect.id },
-          select: { status: true, result: true },
-        });
-        const settled = effect && resolveDuplicateEffectGate(effect, call.name);
-        return settled?.action === "return"
-          ? settled.result
-          : uncertainEffectResult(call.name, call.args);
-      }
+      if (error instanceof AttachmentEffectChangedError && call.applied)
+        return settledAttachmentResult(ctx, call);
       return fail(error instanceof Error ? error.message : "could not attach file");
+    }
+  },
+  async voice_message(ctx, call) {
+    const { deps, run, bot, context } = ctx;
+    const text = typeof call.args.text === "string" ? call.args.text.trim() : "";
+    if (!text || text.length > MAX_SPEAK_CHARS)
+      return call.finish({ error: `Text of 1–${MAX_SPEAK_CHARS} characters is required.` });
+    // Selection offers it only on these runs, but dispatch runs any built-in name the model emits.
+    if (
+      isBackgroundRunTrigger(run.trigger) ||
+      !deps.artifacts ||
+      !voiceMessageRequestedByOwner(run.trigger, ctx.source)
+    )
+      return call.finish({ error: "Voice messages are unavailable." });
+    let spoken: Awaited<ReturnType<typeof speakVoiceMessage>>;
+    try {
+      spoken = await speakVoiceMessage(
+        deps,
+        { userId: run.userId, spaceId: run.spaceId },
+        { text, botVoiceId: bot.voiceId },
+        context,
+      );
+    } catch (error) {
+      context.signal.throwIfAborted();
+      // Never the text or the key: only what kind of failure it was.
+      getLogger().warn("voice message synthesis failed", {
+        reason: error instanceof Error ? error.name : "unknown",
+        code: error instanceof VoiceAccountError ? error.code : undefined,
+        ...(error instanceof VoiceProviderRefusedError
+          ? { "provider.status": error.status, "provider.reason": error.reason }
+          : {}),
+      });
+      // A linked connection's other failures read "Try again"; the attempt may already be billed.
+      return call.finish({
+        error:
+          error instanceof VoiceAccountError && !(error instanceof VoiceModelConnectionError)
+            ? error.message
+            : "The voice provider could not speak this. Do not retry automatically.",
+      });
+    }
+    if ("missing" in spoken)
+      return call.finish({
+        error:
+          spoken.missing === "consent"
+            ? AI_CONSENT_REQUIRED
+            : spoken.missing === "voice"
+              ? "No voice is chosen. Settings → Voice sets one."
+              : "No voice provider is connected. Settings → Voice connects one.",
+      });
+    const { clip } = spoken;
+    const limit = deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES;
+    if (clip.bytes.byteLength > limit)
+      return call.finish({
+        error: "That recording is too large to attach. Speak a shorter text, or split it in parts.",
+      });
+    const fileName = voiceMessageFileName(
+      call.applied?.effect.id ?? call.executionId,
+      clip.mimeType,
+    );
+    const result = (artifactId: string) => ({ ok: true, artifactId });
+    try {
+      const saved = await postAttachment(ctx, call, fileName, clip.bytes, result);
+      return saved.resultPersisted
+        ? result(saved.artifactId)
+        : call.finish(result(saved.artifactId));
+    } catch (error) {
+      context.signal.throwIfAborted();
+      if (error instanceof AttachmentEffectChangedError && call.applied)
+        return settledAttachmentResult(ctx, call);
+      getLogger().warn("voice message attachment failed", {
+        provider: spoken.provider,
+        reason: error instanceof Error ? error.name : "unknown",
+      });
+      return call.finish({
+        error:
+          "The recording could not be attached. It was already made, so do not retry automatically.",
+      });
     }
   },
 };
@@ -454,6 +506,69 @@ export function connectorFileReader(ctx: RunContext, call: ToolCall) {
     const name = path.posix.basename(filePath.replace(/\\/g, "/")) || filePath;
     return { name, mimeType: inferAttachmentMimeType(name) ?? "application/octet-stream", content };
   };
+}
+
+/**
+ * Save bytes as an attachment and post it to the run's chat. The artifact, message and tool
+ * result commit together, so a post that fails leaves no artifact the user was never shown and a
+ * retry cannot post twice. Background runs post no message (publishMessage drops attachment
+ * blocks), so their result is not stored yet: resultPersisted is false and the caller finishes.
+ * Throws AttachmentEffectChangedError when another attempt took ownership of the result.
+ */
+async function postAttachment(
+  ctx: RunContext,
+  call: ToolCall,
+  filePath: string,
+  bytes: Uint8Array,
+  result: (artifactId: string) => unknown,
+  meta: { name?: string; description?: string } = {},
+): Promise<{ artifactId: string; resultPersisted: boolean }> {
+  const { deps, run, bot } = ctx;
+  const background = isBackgroundRunTrigger(run.trigger);
+  const lease = runLeaseFor(deps, run.id);
+  let committed: Awaited<ReturnType<typeof persistMessageInTransaction>> | undefined;
+  const saved = await saveWorkspaceFile(
+    ctx,
+    call,
+    filePath,
+    bytes,
+    { botId: bot.id, groupId: await artifactGroupId(ctx) },
+    meta,
+    background
+      ? undefined
+      : async (tx, artifact) => {
+          committed = await persistMessageInTransaction(
+            tx,
+            run,
+            "bot",
+            [messageBlockForArtifact(artifact)],
+            run.trigger === "bot_message" ? false : undefined,
+            undefined,
+            false,
+            lease,
+          );
+          if (call.applied && !(await call.persistEffectResult(result(artifact.id), tx))) {
+            throw new AttachmentEffectChangedError();
+          }
+        },
+  );
+  if (committed)
+    await deps.events
+      .notify(run.threadId, committed.eventSeq, committed.firstResponseRunId)
+      .catch((error) => getLogger().error("thread message realtime notification", error));
+  return { artifactId: saved.artifactId, resultPersisted: !background };
+}
+
+/** What the attempt that took over an attachment's effect settled, or an uncertain result. */
+async function settledAttachmentResult(ctx: RunContext, call: ToolCall) {
+  const effect = await ctx.deps.prisma.externalEffect.findUnique({
+    where: { id: call.applied!.effect.id },
+    select: { status: true, result: true },
+  });
+  const settled = effect && resolveDuplicateEffectGate(effect, call.name);
+  return settled?.action === "return"
+    ? settled.result
+    : uncertainEffectResult(call.name, call.args);
 }
 
 /**
