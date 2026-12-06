@@ -34,35 +34,10 @@ export async function updatePhoneCallCard(
   afterEnd = false,
 ): Promise<PhoneCallBlock | null> {
   const result = await runAsSystem("update a phone call's card", () =>
-    deps.prisma.$transaction(async (tx) => {
-      // Match clearThread: thread first, then messages.
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${call.threadId} FOR UPDATE`;
-      const message = await tx.message.findUnique({
-        where: {
-          threadId_clientNonce: {
-            threadId: call.threadId,
-            clientNonce: phoneCallCardNonce(call.id),
-          },
-        },
-        select: { id: true, blocks: true, botId: true, thread: { select: { spaceId: true } } },
-      });
-      if (!message?.botId) return null;
-      const block = phoneCallBlock(storedMessageBlocks(message));
-      if (!block || (block.status === "ended" && !afterEnd)) return null;
-      const next = change(block);
-      if (!next) return null;
-      const changed = changeMessageBlocks(message, (entry) => (entry === block ? next : entry));
-      if (!changed) return null;
-      await tx.message.update({ where: { id: message.id }, data: { blocks: changed.stored } });
-      const event = await appendEventInTransaction(tx, {
-        spaceId: message.thread.spaceId,
-        threadId: call.threadId,
-        botId: message.botId,
-        type: "thread.message.updated",
-        payload: { messageId: message.id, role: "bot", blocks: changed.blocks },
-      });
-      return { next, seq: event.seq };
-    }, THREAD_LOCK_TRANSACTION_OPTIONS),
+    deps.prisma.$transaction(
+      (tx) => changePhoneCallCard(tx, call, change, afterEnd),
+      THREAD_LOCK_TRANSACTION_OPTIONS,
+    ),
   );
   if (!result) return null;
   await bestEffort(
@@ -74,6 +49,42 @@ export async function updatePhoneCallCard(
 
 /** Room only the user's messages may use, so a long call can still hear from them. */
 const USER_RESERVED_LINES = 50;
+
+/**
+ * `updatePhoneCallCard` inside the caller's transaction. The caller notifies the thread of the
+ * returned event once it commits.
+ */
+export async function changePhoneCallCard(
+  tx: Prisma.TransactionClient,
+  call: { id: string; threadId: string },
+  change: (block: PhoneCallBlock) => PhoneCallBlock | null,
+  afterEnd = false,
+): Promise<{ next: PhoneCallBlock; seq: number } | null> {
+  // Match clearThread: thread first, then messages.
+  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${call.threadId} FOR UPDATE`;
+  const message = await tx.message.findUnique({
+    where: {
+      threadId_clientNonce: { threadId: call.threadId, clientNonce: phoneCallCardNonce(call.id) },
+    },
+    select: { id: true, blocks: true, botId: true, thread: { select: { spaceId: true } } },
+  });
+  if (!message?.botId) return null;
+  const block = phoneCallBlock(storedMessageBlocks(message));
+  if (!block || (block.status === "ended" && !afterEnd)) return null;
+  const next = change(block);
+  if (!next) return null;
+  const changed = changeMessageBlocks(message, (entry) => (entry === block ? next : entry));
+  if (!changed) return null;
+  await tx.message.update({ where: { id: message.id }, data: { blocks: changed.stored } });
+  const event = await appendEventInTransaction(tx, {
+    spaceId: message.thread.spaceId,
+    threadId: call.threadId,
+    botId: message.botId,
+    type: "thread.message.updated",
+    payload: { messageId: message.id, role: "bot", blocks: changed.blocks },
+  });
+  return { next, seq: event.seq };
+}
 
 /**
  * Appends lines to the call's transcript, keeping at most PHONE_CALL_MAX_LINES. Returns its

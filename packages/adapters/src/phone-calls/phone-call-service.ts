@@ -33,6 +33,7 @@ import { phoneCallWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import type { PhoneCallBlock } from "./phone-call-cards.js";
 import {
   appendPhoneCallLines,
+  changePhoneCallCard,
   phoneCallCardNonce,
   updatePhoneCallCard,
 } from "./phone-call-cards.js";
@@ -560,6 +561,13 @@ export class PhoneCallService {
   ): Promise<void> {
     const result = await runAsSystem("finish a phone call", () =>
       this.deps.prisma.$transaction(async (tx) => {
+        // Thread before call, as a thread's deletion takes them, so the two never deadlock.
+        const target = await tx.phoneCall.findUnique({
+          where: { id: callId },
+          select: { threadId: true },
+        });
+        if (!target) return null;
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
         await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
         // Read through the client: toLabel and outcome are sealed content.
         const call = await tx.phoneCall.findUnique({
@@ -600,7 +608,18 @@ export class PhoneCallService {
           },
         });
         await this.deps.jobs.cancelIn(tx, phoneCallRecoverJobKey(callId));
-        if (input.wake === false) return { call, reason, outcome, durationSeconds };
+        // The card ends with the call, so it never shows a live call that is over.
+        const card = await changePhoneCallCard(tx, call, (block) => {
+          const { question: _question, ...rest } = block;
+          return {
+            ...rest,
+            status: "ended",
+            endReason: reason,
+            ...(outcome ? { outcome } : {}),
+            ...(durationSeconds === undefined ? {} : { durationSeconds }),
+          };
+        });
+        if (input.wake === false) return { call, card };
         const clientNonce = `phone-call-wake:${callId}`;
         const task = await tx.task.create({
           data: {
@@ -625,22 +644,16 @@ export class PhoneCallService {
           },
           select: { id: true },
         });
-        return { call, reason, outcome, durationSeconds, wakeId: wake.id };
-      }),
+        return { call, card, wakeId: wake.id };
+      }, THREAD_LOCK_TRANSACTION_OPTIONS),
     );
     if (!result) return;
-    await updatePhoneCallCard(this.deps, result.call, (block) => {
-      const { question: _question, ...rest } = block;
-      return {
-        ...rest,
-        status: "ended",
-        endReason: result.reason,
-        ...(result.outcome ? { outcome: sliceWellFormed(result.outcome, 2000) } : {}),
-        ...(result.durationSeconds === undefined
-          ? {}
-          : { durationSeconds: result.durationSeconds }),
-      };
-    });
+    if (result.card) {
+      await bestEffort(
+        "notify a phone call card change",
+        this.deps.events.notify(result.call.threadId, result.card.seq),
+      );
+    }
     await this.signal(callId);
     if (result.wakeId) await wakeRun(this.deps.jobs, result.wakeId);
   }
