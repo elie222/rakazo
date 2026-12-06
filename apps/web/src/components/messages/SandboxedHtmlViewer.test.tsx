@@ -13,14 +13,19 @@ const shell = readFileSync(
   "utf8",
 );
 
-async function render(html: string, previewScrollTop?: number) {
+async function render(html: string, previewScrollTop?: number, onEscape?: () => void) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   await act(async () => {
     root.render(
-      <SandboxedHtmlViewer title="Notes" html={html} previewScrollTop={previewScrollTop} />,
+      <SandboxedHtmlViewer
+        title="Notes"
+        html={html}
+        previewScrollTop={previewScrollTop}
+        onEscape={onEscape}
+      />,
     );
   });
   const iframe = container.querySelector("iframe");
@@ -237,8 +242,211 @@ it("vouches for one click or key the guard saw, never a forged, stale or inactiv
     dimensions,
     { type: "rakazo-page:height", height: 400 },
   ]);
+
+  // Escape passes up only with the guard's own key and active user activation.
+  posted.length = 0;
+  page({ type: "rakazo-page:escape", key: "forged" });
+  activation.isActive = false;
+  page({ type: "rakazo-page:escape", key });
+  activation.isActive = true;
+  page({ type: "rakazo-page:escape", key });
+  expect(posted).toEqual([{ type: "rakazo-page:escape" }]);
+
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+it("calls onEscape only for an escape message from its focused viewer frame", async () => {
+  const onEscape = vi.fn();
+  const otherButton = document.createElement("button");
+  document.body.append(otherButton);
+  const view = await render("<p>Hello</p>", undefined, onEscape);
+  try {
+    await act(async () => {
+      // Unfocused frame is ignored even from the right source.
+      otherButton.focus();
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: view.iframe.contentWindow,
+          data: { type: "rakazo-page:escape" },
+        }),
+      );
+      // Wrong source is ignored even when the frame is focused.
+      view.iframe.focus();
+      window.dispatchEvent(
+        new MessageEvent("message", { source: window, data: { type: "rakazo-page:escape" } }),
+      );
+    });
+    expect(onEscape).not.toHaveBeenCalled();
+
+    view.iframe.focus();
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: view.iframe.contentWindow,
+          data: { type: "rakazo-page:escape" },
+        }),
+      );
+    });
+    expect(onEscape).toHaveBeenCalledOnce();
+  } finally {
+    otherButton.remove();
+    await view.cleanup();
+  }
+});
+
+it("guard script forwards only trusted, unhandled, non-editable Escape keys", () => {
+  const script = shell.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  if (!script) throw new Error("shell script missing");
+  const preview = { srcdoc: "", contentWindow: {} };
+  const shellParent = { postMessage: vi.fn() };
+  let shellListener: ((event: { source: unknown; data: unknown }) => void) | undefined;
+  new Function("addEventListener", "parent", "window", "document", script)(
+    (_type: string, handler: typeof shellListener) => {
+      shellListener = handler;
+    },
+    shellParent,
+    {},
+    { getElementById: () => preview },
+  );
+  shellListener?.({ source: shellParent, data: "<p>Artifact</p>" });
+  const guardCode = preview.srcdoc.match(/^<script>([\s\S]*?)<\/script>/)?.[1];
+  if (!guardCode) throw new Error("guard script missing");
+  const key = /key = "([^"]+)"/.exec(guardCode)?.[1];
+
+  const posted: unknown[] = [];
+  const bubbleListeners: Array<(event: unknown) => void> = [];
+  const doc = document.implementation.createHTMLDocument("artifact");
+  const fakeScript = doc.createElement("script");
+  doc.body.append(fakeScript);
+  Object.defineProperty(doc, "currentScript", { value: fakeScript, configurable: true });
+  class FakeEvent {
+    readonly isTrusted: boolean;
+    readonly _defaultPrevented: boolean;
+    readonly _target: Element | null;
+    constructor(init: { isTrusted: boolean; defaultPrevented: boolean; target: Element | null }) {
+      this.isTrusted = init.isTrusted;
+      this._defaultPrevented = init.defaultPrevented;
+      this._target = init.target;
+    }
+  }
+  Object.defineProperties(FakeEvent.prototype, {
+    defaultPrevented: {
+      get() {
+        return this._defaultPrevented;
+      },
+    },
+    target: {
+      get() {
+        return this._target;
+      },
+    },
+  });
+  class FakeKeyboardEvent extends FakeEvent {
+    readonly _repeat: boolean;
+    readonly _key: string;
+    readonly _isComposing: boolean;
+    readonly _keyCode: number;
+    constructor(init: {
+      isTrusted?: boolean;
+      defaultPrevented?: boolean;
+      target?: Element | null;
+      repeat?: boolean;
+      key?: string;
+      isComposing?: boolean;
+      keyCode?: number;
+    }) {
+      super({
+        isTrusted: init.isTrusted ?? true,
+        defaultPrevented: init.defaultPrevented ?? false,
+        target: init.target ?? null,
+      });
+      this._repeat = init.repeat ?? false;
+      this._key = init.key ?? "Escape";
+      this._isComposing = init.isComposing ?? false;
+      this._keyCode = init.keyCode ?? 27;
+    }
+  }
+  Object.defineProperties(FakeKeyboardEvent.prototype, {
+    repeat: {
+      get() {
+        return this._repeat;
+      },
+    },
+    key: {
+      get() {
+        return this._key;
+      },
+    },
+    isComposing: {
+      get() {
+        return this._isComposing;
+      },
+    },
+    keyCode: {
+      get() {
+        return this._keyCode;
+      },
+    },
+  });
+  new Function("parent", "document", "addEventListener", "Event", "KeyboardEvent", guardCode)(
+    { postMessage: (message: unknown) => posted.push(message) },
+    doc,
+    (type: string, handler: (event: unknown) => void, capture?: boolean) => {
+      if (type === "keydown" && !capture) bubbleListeners.push(handler);
+    },
+    FakeEvent,
+    FakeKeyboardEvent,
+  );
+  expect(bubbleListeners).toHaveLength(1);
+
+  const fire = (
+    init: {
+      trusted?: boolean;
+      prevent?: boolean;
+      target?: Element;
+      repeat?: boolean;
+      key?: string;
+      isComposing?: boolean;
+      keyCode?: number;
+    } = {},
+  ) => {
+    bubbleListeners[0]!(
+      new FakeKeyboardEvent({
+        isTrusted: init.trusted !== false,
+        defaultPrevented: Boolean(init.prevent),
+        target: init.target ?? null,
+        repeat: init.repeat,
+        key: init.key,
+        isComposing: init.isComposing,
+        keyCode: init.keyCode,
+      }),
+    );
+  };
+
+  // Untrusted, repeat, prevented, composing, editable target, and open native dialog are skipped.
+  fire({ trusted: false });
+  fire({ repeat: true });
+  fire({ prevent: true });
+  fire({ isComposing: true });
+  fire({ keyCode: 229 });
+  fire({ key: "Enter" });
+  fire({ target: doc.createElement("input") });
+  const editable = doc.createElement("div");
+  editable.setAttribute("contenteditable", "true");
+  const editableChild = doc.createElement("span");
+  editable.append(editableChild);
+  fire({ target: editableChild });
+  const openDialog = doc.createElement("dialog");
+  openDialog.setAttribute("open", "");
+  doc.body.append(openDialog);
+  fire({ target: doc.body });
+  expect(posted).toEqual([]);
+
+  // Removing the open dialog lets trusted Escape through with the guard's own key.
+  openDialog.remove();
+  fire({ target: doc.body });
+  expect(posted).toEqual([{ type: "rakazo-page:escape", key }]);
 });
 
 it("lets the shell load the nested srcdoc preview and rejects http(s) navigations", () => {
