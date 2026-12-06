@@ -261,7 +261,10 @@ export function ArtifactsPage() {
   const serverFilterActive = activeBotId !== null || madeByBots;
   const filtersActive = serverFilterActive || clientFilterActive;
   // Nothing to narrow down yet, so the page stays a clean empty state.
-  const showFilters = serverFilterActive || (items !== null && (items.length > 0 || !!nextCursor));
+  const showFilters =
+    serverFilterActive ||
+    selected !== null ||
+    (items !== null && (items.length > 0 || !!nextCursor));
 
   function clearFilters() {
     setSearchQuery("");
@@ -330,7 +333,7 @@ export function ArtifactsPage() {
                 { value: "bots", label: t`Made by bots` },
               ]}
             />
-            {!artifactId && filteredItems?.length ? (
+            {!artifactId && (selected || filteredItems?.length) ? (
               <Button variant="outline" onClick={() => setSelected(selected ? null : new Set())}>
                 {selected ? <Trans>Cancel</Trans> : <Trans>Select</Trans>}
               </Button>

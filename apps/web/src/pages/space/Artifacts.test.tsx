@@ -571,6 +571,8 @@ it("deletes only the selected artifacts the filters show, with one confirmation"
     await act(async () => {
       page.container.querySelector<HTMLButtonElement>('button[aria-label="Search"]')!.click();
     });
+    await act(async () => typeSearch(page.container, "no match"));
+    expect(button("Cancel")).toBeDefined();
     await act(async () => typeSearch(page.container, "chart"));
     expect(button("Delete (0)")?.disabled).toBe(true);
     await act(async () =>
