@@ -59,6 +59,8 @@ import { getLogger, monitoringPseudonymSecret } from "@rakazo/logging";
 import type { CreditCode } from "./billing/credit-codes.js";
 import { parseCreditCodes } from "./billing/credit-codes.js";
 import { MAX_API_KEYS_PER_ACCOUNT } from "./bot-access/api-key-routes.js";
+import type { McpServerGroupConfig } from "./integrations/mcp-groups/mcp-server-groups.js";
+import { mcpServerGroupsFromEnv } from "./integrations/mcp-groups/mcp-server-groups.js";
 import type { DeploymentVoice } from "./voice/deployment-config.js";
 import { deploymentVoiceFromEnv } from "./voice/deployment-config.js";
 
@@ -194,6 +196,8 @@ export interface AppEnv extends MessagingEnvironmentValues {
   mcpStdio: ReturnType<typeof mcpStdioOptionsFromEnv>;
   /** Deployment-owner escape for remote MCP on RFC1918 / Docker-network hosts. */
   mcpAllowPrivateEndpoint: boolean;
+  /** Operator-configured MCP server groups (MCP_SERVER_GROUPS); each signs in once. Holds client secrets. */
+  mcpServerGroups: McpServerGroupConfig[];
   /** Clients registered for every user, keyed by authorization server (MCP_OAUTH_DEFAULT_CLIENTS). */
   mcpOAuthDefaultClients: McpOAuthDefaultClients;
   port: number;
@@ -450,6 +454,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
       .filter(Boolean),
     mcpStdio: mcpStdioOptionsFromEnv(source),
     mcpAllowPrivateEndpoint: source.MCP_ALLOW_PRIVATE_ENDPOINT === "true",
+    mcpServerGroups: mcpServerGroupsFromEnv(source),
     mcpOAuthDefaultClients: parseMcpOAuthDefaultClients(source.MCP_OAUTH_DEFAULT_CLIENTS),
     port: Number(source.API_PORT ?? 3100),
     gitSha: optional(source.GIT_SHA) ?? optional(source.RAKAZO_GIT_SHA),

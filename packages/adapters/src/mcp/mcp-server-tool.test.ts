@@ -122,7 +122,7 @@ describe("removeMcpServerFromTool", () => {
   function fixture(servers: Array<{ id: string; name: string; slug: string; transport: string }>) {
     const tx = {
       message: { findMany: vi.fn(async () => []), update: vi.fn() },
-      mcpServer: { delete: vi.fn() },
+      mcpServer: { delete: vi.fn(), count: vi.fn(async () => 0) },
       secret: { deleteMany: vi.fn() },
     };
     const deps = {

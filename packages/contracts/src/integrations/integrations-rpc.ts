@@ -27,6 +27,7 @@ import {
   McpDefaultOAuthClientsSchema,
   McpRemoteEndpointSchema,
   McpServerConfigInput,
+  McpServerGroupSchema,
   McpServerSchema,
   McpSourcePresetSchema,
 } from "./mcp.js";
@@ -232,6 +233,28 @@ export const integrationsRpc = {
           }),
         )
         .output(z.array(BotMcpServerSchema)),
+    },
+    /** Servers the deployment owner configured together. One sign-in connects every app in a group. */
+    groups: {
+      list: oc.output(z.array(McpServerGroupSchema)),
+      /** Adds the group's servers and starts the one sign-in; `serverId` names the sign-in's window.
+       * `servers` names the apps to add (every app when omitted); the sign-in asks for the scopes of
+       * those apps and of any the person added before. */
+      connect: oc
+        .input(
+          z.object({
+            groupId: z.string().min(1).max(64),
+            servers: z.array(z.string().min(1).max(120)).min(1).max(20).optional(),
+            redirectUri: z.string().url().optional(),
+            client: McpOAuthClientKindSchema,
+            capturesLoopback: McpCapturesLoopbackSchema,
+          }),
+        )
+        .output(z.object({ serverId: Id, signIn: McpOAuthBeginSchema })),
+      /** Removes the one sign-in, and with it every app's access. */
+      disconnect: oc
+        .input(z.object({ groupId: z.string().min(1).max(64) }))
+        .output(z.object({ ok: z.literal(true) })),
     },
     oauth: {
       begin: oc

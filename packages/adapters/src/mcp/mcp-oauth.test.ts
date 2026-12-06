@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthMaterial } from "./mcp-oauth.js";
 import {
   launchArgSecrets,
+  lockMcpOAuthMaterial,
   MCP_LOOPBACK_REDIRECT_URI,
   McpOAuthBroker,
   McpOAuthClientRequiredError,
@@ -14,7 +15,9 @@ import {
   McpOAuthStoreError,
   McpOAuthUnavailableError,
   McpReauthorizationRequiredError,
+  oauthClientKeepsGrant,
   oauthMaterialSecrets,
+  operatorClientAdoption,
   StoredMcpOAuthProvider,
 } from "./mcp-oauth.js";
 import type { McpOAuthDefaultClients } from "./mcp-oauth-default-clients.js";
@@ -864,6 +867,26 @@ describe("MCP OAuth", () => {
     expect(await provider.tokens()).toBeUndefined();
 
     expect(await shared.stored()).toEqual({ headers: { "X-Team": "blue" } });
+    expect(await broker.statusFor(shared.server, shared.context)).toBe("none");
+  });
+
+  it("drops a pending wider scope when the sign-in is disconnected", async () => {
+    const shared = sharedCredentials({
+      pendingScope: true,
+      oauth: {
+        tokens: { access_token: "old-access", token_type: "Bearer" },
+        clientInformation: { client_id: "client-1" },
+      },
+    });
+    const { broker } = await shared.startProcess(
+      vi.fn(async () => new Response(null, { status: 404 })),
+    );
+    expect(await broker.statusFor(shared.server, shared.context)).toBe("reconnect");
+
+    await broker.disconnect({ serverId: "server-1", ...shared.context });
+
+    expect(await shared.stored()).not.toHaveProperty("pendingScope");
+    expect((await shared.stored()).oauth).toBeUndefined();
     expect(await broker.statusFor(shared.server, shared.context)).toBe("none");
   });
 
@@ -4833,5 +4856,142 @@ describe("MCP sign-in on a loopback redirect", () => {
     });
     await expect(server.begin(true)).rejects.toBeInstanceOf(McpOAuthRefusedError);
     expect(server.registrations).toEqual(["refused", "refused"]);
+  });
+});
+
+describe("the lock on an MCP server's credential", () => {
+  const lockedKeys = async (...calls: Array<[string, { userId: string; groupKey?: string }?]>) => {
+    const keys: string[] = [];
+    const tx = {
+      $executeRaw: vi.fn(
+        async (_strings: TemplateStringsArray, _namespace: string, key: string) => {
+          keys.push(key);
+          return 1;
+        },
+      ),
+    };
+    for (const [serverId, group] of calls) await lockMcpOAuthMaterial(tx as never, serverId, group);
+    return keys;
+  };
+
+  it("is shared by the servers of one person's group, which hold one credential", async () => {
+    const [first, second, other] = await lockedKeys(
+      ["server-1", { userId: "user-1", groupKey: "workspace" }],
+      ["server-2", { userId: "user-1", groupKey: "workspace" }],
+      ["server-3", { userId: "user-2", groupKey: "workspace" }],
+    );
+
+    expect(first).toBe(second);
+    expect(other).not.toBe(first);
+  });
+
+  it("stays per server for a server outside any group", async () => {
+    expect(await lockedKeys(["server-1"], ["server-2", { userId: "user-1" }])).toEqual([
+      "server-1",
+      "server-2",
+    ]);
+  });
+});
+
+const wantedClient = {
+  client_id: "operator-client",
+  client_secret: "operator-secret",
+  scope: "mail",
+  authorization_server: "https://auth.example.test/",
+};
+
+describe("operatorClientAdoption", () => {
+  it("leaves a client the person entered, even when the client id matches", () => {
+    expect(
+      operatorClientAdoption(
+        { client_id: "operator-client", scope: "different" },
+        false,
+        wantedClient,
+      ),
+    ).toBe("leave");
+  });
+
+  it("replaces an operator client whose configuration changed, and keeps one that matches", () => {
+    expect(
+      operatorClientAdoption({ ...wantedClient, adopted: true, scope: "old" }, true, wantedClient),
+    ).toBe("replace");
+    expect(operatorClientAdoption({ ...wantedClient, adopted: true }, true, wantedClient)).toBe(
+      "current",
+    );
+  });
+
+  it("adopts when the server has no client and no grant, and leaves a grant obtained another way", () => {
+    expect(operatorClientAdoption(undefined, false, wantedClient)).toBe("replace");
+    expect(operatorClientAdoption(undefined, true, wantedClient)).toBe("leave");
+  });
+});
+
+describe("oauthClientKeepsGrant", () => {
+  it("keeps the grant when only the requested scope changed", () => {
+    expect(oauthClientKeepsGrant({ ...wantedClient, scope: "mail drive" }, wantedClient)).toBe(
+      true,
+    );
+    expect(oauthClientKeepsGrant({ ...wantedClient, client_id: "other" }, wantedClient)).toBe(
+      false,
+    );
+  });
+});
+
+describe("disconnecting an organization server", () => {
+  it("looks the server up where an admin can reach the organization's servers", async () => {
+    const server = {
+      id: "server-1",
+      endpoint: "https://mcp.example.test/mcp",
+      secretId: "secret-current",
+      organizationId: "org-1",
+      groupKey: null,
+      revision: 1,
+    };
+    const findFirst = vi.fn(async (query: { where: { userId?: string; OR?: unknown[] } }) => {
+      void query;
+      return server;
+    });
+    const tx = {
+      $executeRaw: vi.fn(async () => 1),
+      $queryRaw: vi.fn(async () => []),
+      mcpServer: {
+        findFirst,
+        update: vi.fn(async () => ({ ...server, revision: 2 })),
+        updateMany: vi.fn(async () => ({ count: 0 })),
+      },
+      secret: {
+        findFirst: vi.fn(async () => ({ id: "secret-current", ciphertext: "encrypted" })),
+        create: vi.fn(async () => ({})),
+        deleteMany: vi.fn(async () => ({ count: 1 })),
+      },
+    };
+    const prisma = {
+      mcpServer: {
+        findFirst,
+        findMany: vi.fn(async () => []),
+        updateMany: vi.fn(async () => ({ count: 0 })),
+      },
+      secret: {
+        findFirst: vi.fn(async () => ({ id: "secret-current", ciphertext: "encrypted" })),
+      },
+      mcpOAuthSession: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    };
+    const broker = new McpOAuthBroker(
+      prisma as never,
+      {
+        load: vi.fn(() => JSON.stringify({ oauth: { tokens: { access_token: "a" } } })),
+        put: vi.fn(async () => ({ id: "secret-next", ciphertext: "encrypted-next" })),
+      } as never,
+      TEST_NETWORK,
+    );
+
+    await broker.disconnect({ serverId: "server-1", spaceId: "space-1", userId: "admin-1" });
+
+    const where = findFirst.mock.calls[0]?.[0].where;
+    if (!where) throw new Error("disconnect did not look up the server");
+    expect(where.userId).toBeUndefined();
+    expect(where.OR).toEqual(expect.any(Array));
+    expect(tx.mcpServer.update).toHaveBeenCalled();
   });
 });

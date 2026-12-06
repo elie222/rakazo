@@ -344,10 +344,70 @@ export const McpServerSchema = z.object({
   organization: z.boolean().optional(),
   /** The member can change or remove it: their own, or the organization's for its admins. */
   manageable: z.boolean().optional(),
+  /** The operator-configured group that owns this server's sign-in. */
+  groupId: z.string().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
 export type McpServer = z.infer<typeof McpServerSchema>;
+
+/** A set of MCP servers the deployment owner configured, signed in to once. Never carries the client. */
+export const McpServerGroupSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** The apps in the group, by display name. `connected` is whether the person added the app
+   * (an app they skipped, or one the operator added since, is false). */
+  servers: z.array(z.object({ name: z.string(), connected: z.boolean().optional() })),
+  /** The group's logo URL, from its configured icon; null when none is configured. */
+  logo: z.string().nullable(),
+  /** `none` until signed in; `reconnect` when the grant lapsed. Only the apps the person
+   * added count: skipping an app does not ask them to reconnect. */
+  status: z.enum(["none", "connected", "reconnect"]),
+});
+export type McpServerGroup = z.infer<typeof McpServerGroupSchema>;
+
+/**
+ * The apps of a group a connect adds: the ones the person ticked, else every app until one is
+ * connected, then only the connected ones, so an app they skipped is not added unasked.
+ */
+export function pickedMcpGroupApps(
+  group: Pick<McpServerGroup, "servers">,
+  ticked: readonly string[] | undefined,
+): string[] {
+  if (ticked) return [...ticked];
+  const connected = group.servers.filter((server) => server.connected).map((s) => s.name);
+  return connected.length > 0 ? connected : group.servers.map((server) => server.name);
+}
+
+/** Ticking an app keeps the current picks in group order; unticking drops that app. */
+export function toggleMcpGroupApp(
+  group: Pick<McpServerGroup, "servers">,
+  picked: readonly string[],
+  name: string,
+  on: boolean,
+): string[] {
+  return on
+    ? group.servers
+        .map((server) => server.name)
+        .filter((other) => other === name || picked.includes(other))
+    : picked.filter((other) => other !== name);
+}
+
+/** Whether a picked app is not connected yet, which is an add rather than a first connect. */
+export function mcpGroupAdding(
+  group: Pick<McpServerGroup, "servers">,
+  picked: readonly string[],
+): boolean {
+  return group.servers.some((server) => !server.connected && picked.includes(server.name));
+}
+
+/** The `servers` a group connect sends: none (meaning every app) when every app is picked. */
+export function mcpGroupConnectServers(
+  group: Pick<McpServerGroup, "servers">,
+  picked: readonly string[],
+): string[] | undefined {
+  return group.servers.every((server) => picked.includes(server.name)) ? undefined : [...picked];
+}
 
 export type McpServerConnection =
   | "disabled"

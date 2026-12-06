@@ -55,6 +55,7 @@ import type { CreditCode } from "./billing/credit-codes.js";
 import { apiKeysRoutes } from "./bot-access/api-key-routes.js";
 import type { VoiceDeps } from "./calls/voice.js";
 import type { AppEnv } from "./env.js";
+import type { McpServerGroupConfig } from "./integrations/mcp-groups/mcp-server-groups.js";
 import { meetingCalendarRoutes } from "./meetings/calendar/calendar-routes.js";
 import type { createMeetingAnswers } from "./meetings/meeting-answers.js";
 import { meetingRoutes } from "./meetings/meeting-routes.js";
@@ -207,6 +208,8 @@ export interface RouterDeps {
     gitSha?: string;
     integrationsCatalogUrl?: string;
     mcpAllowPrivateEndpoint?: boolean;
+    /** Groups of MCP servers the operator configured; each is signed in to once. */
+    mcpServerGroups?: McpServerGroupConfig[];
     desktopHostChoiceEnabled?: boolean;
     computerSettingsEnabled?: boolean;
     /** The apps this deployment registered with computer providers, so accounts sign in to them. */
@@ -287,6 +290,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     gitSha: env.gitSha,
     integrationsCatalogUrl: env.integrationsCatalogUrl,
     mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
+    mcpServerGroups: env.mcpServerGroups,
     desktopHostChoiceEnabled: Boolean(env.desktopStackToken),
     computerSettingsEnabled: env.computerSettingsEnabled,
     computerSignInClients: computerProviderRegistry.flatMap(

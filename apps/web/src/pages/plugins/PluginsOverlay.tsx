@@ -33,6 +33,7 @@ import {
   Input,
   Spinner,
 } from "@rakazo/ui-web";
+import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, LayoutTemplate, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { IntegrationSetup } from "../../components/integrations/IntegrationSetup";
@@ -43,6 +44,7 @@ import type {
 import { PluginDetail, pluginSelection } from "../../components/integrations/plugin-marketplace";
 import { reachesOtherSpaces, useOwnSpaces } from "../../components/integrations/space-availability";
 import { connectMcpOauth } from "../../lib/integrations/mcp-connect";
+import { useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import { useBoundSpaceId } from "../../lib/query/space-rpc";
 import { errorCode, errorText } from "../../lib/query/user-error";
@@ -52,6 +54,7 @@ import { ConnectorDetail } from "./connector-detail";
 import { DomainSearch, useDomainSearch } from "./domain-search";
 import { GithubImport } from "./github-import";
 import { ManageView } from "./manage-view";
+import { connectedGroupApps, McpServerGroups } from "./mcp-server-groups";
 import type { TileContext } from "./parts";
 import { ViewTitle } from "./parts";
 import { PluginBrowse } from "./plugin-browse";
@@ -161,14 +164,25 @@ export function PluginsOverlay({
 
   const pluginServers = (install: CapabilityInstall | undefined) =>
     install ? mcpServers.filter((server) => server.installId === install.id) : [];
+  const groupList = useQuery(useSpaceQueries().mcp.groups.list.queryOptions()).data ?? [];
+  const groupIds = new Set(groupList.map((group) => group.id));
+  // A group's apps are counted from the group's own sign-in, not each server's last health check.
+  const groupApps = connectedGroupApps(groupList);
   const standaloneServers = mcpServers.filter((server) => !server.installId);
+  const ownServers = standaloneServers.filter(
+    (server) => !(server.groupId && groupIds.has(server.groupId)),
+  );
   const connectedItems = catalog.filter((item) => itemConnected(item));
   // Skills live in their own dialog, so only installs with a connector count as apps here.
   const connectorInstalls = pluginInstalls.filter((install) =>
     installedPluginParts(install.config).includes("connector"),
   );
   const appCount =
-    connectedItems.length + standaloneServers.length + sources.length + connectorInstalls.length;
+    connectedItems.length +
+    ownServers.length +
+    groupApps.length +
+    sources.length +
+    connectorInstalls.length;
   const readyInstalls = connectorInstalls.filter((install) => {
     const servers = pluginServers(install);
     return (
@@ -177,7 +191,8 @@ export function PluginsOverlay({
   });
   const connectedCount =
     connectedItems.length +
-    standaloneServers.filter((server) => mcpServerConnection(server) === "connected").length +
+    ownServers.filter((server) => mcpServerConnection(server) === "connected").length +
+    groupApps.length +
     sources.length +
     readyInstalls.length;
   const connectedMarks = [
@@ -667,23 +682,26 @@ export function PluginsOverlay({
               />
             </div>
           ) : (
-            <PluginBrowse
-              browse={browse}
-              state={state}
-              tileContext={tileContext}
-              onOpenPlugin={openPlugin}
-              publicTerm={publicTerm}
-              onSearchPublic={setPublicTerm}
-              onOpenPreset={(preset) => beginSource("mcp", preset)}
-              onOpenMcp={(server) => {
-                if (addedMcpEndpoints(sources, mcpServers).has(server.source)) {
-                  openAddView("manage");
-                  return;
-                }
-                beginSource("mcp");
-                sourceForm.startFromCatalog("mcp", server.name, server.source, server.auth);
-              }}
-            />
+            <>
+              {!query && !category ? <McpServerGroups /> : null}
+              <PluginBrowse
+                browse={browse}
+                state={state}
+                tileContext={tileContext}
+                onOpenPlugin={openPlugin}
+                publicTerm={publicTerm}
+                onSearchPublic={setPublicTerm}
+                onOpenPreset={(preset) => beginSource("mcp", preset)}
+                onOpenMcp={(server) => {
+                  if (addedMcpEndpoints(sources, mcpServers).has(server.source)) {
+                    openAddView("manage");
+                    return;
+                  }
+                  beginSource("mcp");
+                  sourceForm.startFromCatalog("mcp", server.name, server.source, server.auth);
+                }}
+              />
+            </>
           )}
         </div>
       </DialogContent>

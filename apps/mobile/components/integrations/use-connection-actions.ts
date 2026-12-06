@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Connection, ConnectionCatalogItem } from "@rakazo/contracts";
+import type { Connection, ConnectionCatalogItem, McpServerGroup } from "@rakazo/contracts";
+import { mcpGroupConnectServers } from "@rakazo/contracts";
 import type { CatalogConnectionTarget } from "@rakazo/core";
 import {
   catalogConnectionBegin,
@@ -16,7 +17,8 @@ import { rpc } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { captureSessionScope } from "../../lib/api/verified-scope";
 import { loadLastBotId } from "../../lib/inbox/last-bot";
-import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
+import { disconnectMcpGroup } from "../../lib/integrations/mcp-groups";
+import { signInToMcpGroup, signInToMcpServer } from "../../lib/integrations/mcp-oauth";
 import { queryClient, useSave } from "../../lib/query/query";
 
 type ConnectInput = { item: ConnectionCatalogItem; target: CatalogConnectionTarget };
@@ -39,6 +41,7 @@ export function useConnectionActions({
   setLabelDrafts,
   lastBotId,
   setLastBotId,
+  onGroupConnected,
   closeDetail,
   captureFocus,
 }: {
@@ -50,6 +53,7 @@ export function useConnectionActions({
   setLabelDrafts: Dispatch<SetStateAction<Record<string, string>>>;
   lastBotId: string;
   setLastBotId: (id: string) => void;
+  onGroupConnected: (groupId: string) => void;
   /** Closes the open app, or only `item` when it is still the one open. */
   closeDetail: (item?: ConnectionCatalogItem) => void;
   /** Whether the screen keeps the focus it has now, as the screen counts its visits. */
@@ -207,6 +211,18 @@ export function useConnectionActions({
     stale,
   });
 
+  const connectGroup = useSave({
+    save: ({ group, picked }: { group: McpServerGroup; picked: string[] }, send) =>
+      signInToMcpGroup(send, group.id, mcpGroupConnectServers(group, picked)),
+    stale,
+    onSaved: (_result, { group }) => onGroupConnected(group.id),
+  });
+
+  const disconnectGroup = useSave({
+    save: (group: McpServerGroup, send) => disconnectMcpGroup(group.id, send),
+    stale,
+  });
+
   /** Stops a connection still waiting on the browser, as when the screen loses focus. */
   const stopConnecting = useCallback(() => {
     nextConnect.current = null;
@@ -223,7 +239,11 @@ export function useConnectionActions({
           ? uninstall.input && `uninstall:${catalogItemKey(uninstall.input)}`
           : authorize.pending
             ? `oauth:${authorize.input}`
-            : null;
+            : connectGroup.pending
+              ? `group:${connectGroup.input?.group.id}`
+              : disconnectGroup.pending
+                ? `group:${disconnectGroup.input?.id}`
+                : null;
 
   /** The last account action's failure, worded for what was tried. */
   const failure =
@@ -271,11 +291,23 @@ export function useConnectionActions({
     },
     /** A new attempt, or Retry, is what clears a failed sign-in. */
     authorizeMcp: (serverId: string) => authorize.run(serverId),
+    connectGroup: (group: McpServerGroup, picked: string[]) => connectGroup.run({ group, picked }),
+    disconnectGroup: (group: McpServerGroup) => disconnectGroup.run(group),
     stopConnecting,
     resetFailures,
     pending: pending ?? null,
     failure,
-    mcpFailure: authorize.error ? errorText(authorize.error, t`Could not start MCP OAuth`) : null,
-    resetMcpFailure: authorize.reset,
+    mcpFailure: authorize.error
+      ? errorText(authorize.error, t`Could not start MCP OAuth`)
+      : connectGroup.error
+        ? errorText(connectGroup.error, t`Could not connect`)
+        : disconnectGroup.error
+          ? errorText(disconnectGroup.error, t`Could not disconnect`)
+          : null,
+    resetMcpFailure: () => {
+      authorize.reset();
+      connectGroup.reset();
+      disconnectGroup.reset();
+    },
   };
 }

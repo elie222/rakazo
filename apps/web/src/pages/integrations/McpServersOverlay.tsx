@@ -496,9 +496,11 @@ export function McpServersOverlay({
                 <Ellipsis />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuItem onClick={() => startEditing(server)}>
-                  <Trans>Edit</Trans>
-                </DropdownMenuItem>
+                {server.groupId ? null : (
+                  <DropdownMenuItem onClick={() => startEditing(server)}>
+                    <Trans>Edit</Trans>
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   disabled={testing || server.health.status === "installing"}
                   onClick={() => void testServer(server)}

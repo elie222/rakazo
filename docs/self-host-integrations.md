@@ -116,6 +116,117 @@ loopback addresses desktop apps use, and refuse `<your web origin>/mcp/oauth/cal
 instead and reads the result from its own sign-in window. A browser and the mobile app cannot,
 and show the provider's refusal.
 
+### Server groups (one sign-in for several apps)
+
+Some providers let one OAuth client reach several MCP servers (for example a suite of workspace
+apps). Set `MCP_SERVER_GROUPS` on the API to a JSON list of groups, or `MCP_SERVER_GROUPS_FILE`
+to a file holding it (not both). The worker does not need it. Each group has an `id`, a `name`,
+the `issuer`, the `clientId`, an optional `clientSecret` and `authorizationParams`, and its
+`servers`, each with a `name`, a `url` and `scopes` (a list, or one space-separated string). An
+optional `icon` is an `https` URL to the logo shown in the apps list; without it the row shows the
+group name's first letter.
+Register `<your web origin>/mcp/oauth/callback` as a redirect URI on the client.
+
+People then see the group in the plugins browse view (and in the app's **Integrations**). Each
+app of the group has a checkbox, all ticked at first: one **Connect** adds the ticked apps and
+asks once for the union of their scopes, so someone who only wants Sheets unticks the rest.
+Ticking another app later shows **Add apps**, which signs in again for the wider set of scopes.
+An app someone skipped (or one you add to the group later) does not mark the group as needing a
+reconnect. **Disconnect** removes the sign-in for the whole group. Every server must advertise
+the configured issuer, or connecting is refused. Group servers cannot be edited in **Settings**.
+After you change the scopes or the client, people must disconnect and reconnect.
+
+A server added on its own at one of a group's addresses (for example the Gmail app from the apps
+catalog, at `https://gmailmcp.googleapis.com/mcp/v1`) signs in with that group's client, issuer
+and authorization parameters, asking only for that server's scopes. Providers without dynamic
+client registration, such as Google, then connect a single app directly instead of asking for an
+OAuth client ID. That sign-in is the server's own, separate from the group's; a client someone
+entered for the server themselves is kept.
+
+```json
+[
+  {
+    "id": "google-workspace",
+    "name": "Google Workspace",
+    "issuer": "https://accounts.google.com/",
+    "clientId": "<CLIENT_ID>",
+    "clientSecret": "<CLIENT_SECRET>",
+    "authorizationParams": "access_type=offline&prompt=consent",
+    "servers": [
+      {
+        "name": "Google Drive",
+        "url": "https://drivemcp.googleapis.com/mcp/v1",
+        "scopes": ["https://www.googleapis.com/auth/drive"]
+      },
+      {
+        "name": "Google Sheets",
+        "url": "https://sheetsmcp.googleapis.com/mcp/v1",
+        "scopes": [
+          "https://www.googleapis.com/auth/spreadsheets",
+          "https://www.googleapis.com/auth/drive.readonly"
+        ]
+      },
+      {
+        "name": "Google Docs",
+        "url": "https://docsmcp.googleapis.com/mcp/v1",
+        "scopes": [
+          "https://www.googleapis.com/auth/documents",
+          "https://www.googleapis.com/auth/drive.readonly"
+        ]
+      },
+      {
+        "name": "Google Calendar",
+        "url": "https://calendarmcp.googleapis.com/mcp/v1",
+        "scopes": [
+          "https://www.googleapis.com/auth/calendar.events",
+          "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
+        ]
+      },
+      {
+        "name": "Gmail",
+        "url": "https://gmailmcp.googleapis.com/mcp/v1",
+        "scopes": [
+          "https://www.googleapis.com/auth/gmail.modify",
+          "https://www.googleapis.com/auth/gmail.compose"
+        ]
+      },
+      {
+        "name": "Google Slides",
+        "url": "https://slidesmcp.googleapis.com/mcp/v1",
+        "scopes": [
+          "https://www.googleapis.com/auth/presentations",
+          "https://www.googleapis.com/auth/drive.readonly"
+        ]
+      },
+      {
+        "name": "Google Tasks",
+        "url": "https://tasksmcp.googleapis.com/mcp/v1",
+        "scopes": ["https://www.googleapis.com/auth/tasks"]
+      },
+      {
+        "name": "Google Keep",
+        "url": "https://keepmcp.googleapis.com/mcp/v1",
+        "scopes": ["https://www.googleapis.com/auth/keep"]
+      },
+      {
+        "name": "Google Chat",
+        "url": "https://chatmcp.googleapis.com/mcp/v1",
+        "scopes": [
+          "https://www.googleapis.com/auth/chat.spaces.readonly",
+          "https://www.googleapis.com/auth/chat.messages",
+          "https://www.googleapis.com/auth/chat.memberships.readonly"
+        ]
+      }
+    ]
+  }
+]
+```
+
+In the Google Cloud project that owns the client, enable the API behind each app you list
+(Drive, Sheets, Docs, Calendar, Gmail, Slides, Tasks, Keep and Chat) and its MCP server, and
+add the scopes to the OAuth consent screen; an app whose API is off fails after sign-in. Leave
+out the apps you do not want to offer.
+
 Stdio MCP servers can use OAuth too. They do not authorize themselves (the MCP spec has them
 read credentials from the environment), so Rakazo runs the flow for them. They are off unless
 the API and worker have `MCP_STDIO_ENABLED=true` and the command is listed in

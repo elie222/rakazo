@@ -58,6 +58,22 @@ export async function connectMcpOauth(
   return await signInInPopup(serverId, started, client, spaceId);
 }
 
+/** Signs in to an operator-configured group once, for every app in it or only the `servers`
+ * named (with any added before). */
+export async function connectMcpGroup(
+  groupId: string,
+  servers?: string[],
+): Promise<McpOauthResult> {
+  const { serverId, signIn } = await rpc.mcp.groups.connect({
+    groupId,
+    ...(servers ? { servers } : {}),
+    redirectUri: mcpOAuthRedirectUri(),
+    capturesLoopback: capturesLoopback(),
+  });
+  if (signIn.status !== "authorization_required") return signIn.status;
+  return await signInInPopup(serverId, signIn);
+}
+
 /** Adds a remote MCP server by URL, or reuses the one already added, and signs in to it. The
  * bot gets the server once the sign-in finishes, even when it finishes in this tab instead. */
 export async function connectMcpEndpoint(input: {

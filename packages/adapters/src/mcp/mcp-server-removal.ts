@@ -72,7 +72,11 @@ export async function removeMcpServerInTransaction(
     : await dismissMcpServerApprovals(tx, scope, server.id);
   await tx.mcpServer.delete({ where: { id: server.id } });
   // The credential may sit in the server's home space, not the one removing it.
-  if (server.secretId) {
+  // Group servers share one sign-in, so it stays while another server still uses it.
+  const shared = server.secretId
+    ? await tx.mcpServer.count({ where: { secretId: server.secretId } })
+    : 0;
+  if (server.secretId && shared === 0) {
     await tx.secret.deleteMany({
       where: { id: server.secretId, OR: [{ userId: scope.userId }, organizationItemIn(scope)] },
     });

@@ -54,6 +54,8 @@ import {
 } from "../integrations/mcp-servers.js";
 import { serverAvailability } from "../spaces/name-claims.js";
 import type { RouterContext } from "./context.js";
+import { mcpGroupHelpers } from "./mcp-group-helpers.js";
+import { mcpGroupRoutes } from "./mcp-groups.js";
 import { computerContext } from "./shared.js";
 
 export function mcpRoutes(ctx: RouterContext) {
@@ -120,6 +122,14 @@ export function mcpRoutes(ctx: RouterContext) {
     if (row.runId) await wakeRun(deps.jobs, row.runId);
     return mcpAssignmentDto(row.assignment);
   }
+
+  const { probeGroupMates, resetDisconnectedGroupMates, adoptOperatorClient } =
+    mcpGroupHelpers(ctx);
+  const serverDto = (
+    row: Parameters<typeof mcpServerDto>[0],
+    oauth: Parameters<typeof mcpServerDto>[1],
+    viewer: Parameters<typeof mcpServerDto>[2],
+  ) => mcpServerDto(row, oauth, viewer, deps.env.mcpServerGroups);
 
   /** Leaves the server with `botIds` alone among the member's active bots, reopening the cards
    * of any bot that loses it; returns those cards' events to send once the write commits. */
@@ -217,6 +227,12 @@ export function mcpRoutes(ctx: RouterContext) {
           where: { id: input.id, ...managed },
         });
         if (!existing) throw new IsolationError();
+        // Its sign-in and client belong to the group, so a change here would split them.
+        if (existing.groupKey)
+          throw new ClientError(
+            "CONFLICT",
+            "This server is managed with its group. Disconnect or remove it instead.",
+          );
         if (expectedRevision !== undefined && existing.revision !== expectedRevision) {
           throw new ClientError(
             "CONFLICT",
@@ -453,7 +469,7 @@ export function mcpRoutes(ctx: RouterContext) {
       if (row) {
         for (const event of row.seqs) await deps.events.notify(event.threadId, event.seq);
         const oauth = await mcpOAuth.summaryFor(row.updated, actor);
-        return mcpServerDto(await beginMcpProbe(row.updated, actor, oauth), oauth, viewer);
+        return serverDto(await beginMcpProbe(row.updated, actor, oauth), oauth, viewer);
       }
     }
     throw new ORPCError("CONFLICT", { message: "MCP credentials changed; retry" });
@@ -485,6 +501,7 @@ export function mcpRoutes(ctx: RouterContext) {
       if (status === "none") return { status: "authorization_not_requested" as const };
       throw new OrganizationAdminRequiredError();
     }
+    await adoptOperatorClient(actor, input.serverId);
     try {
       return await mcpOAuth.begin({
         ...input,
@@ -533,7 +550,7 @@ export function mcpRoutes(ctx: RouterContext) {
           const ciphertextById = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
           return Promise.all(
             rows.map(async (row) =>
-              mcpServerDto(
+              serverDto(
                 row,
                 await mcpOAuth.summaryForCiphertext(
                   row.secretId ? ciphertextById.get(row.secretId) : undefined,
@@ -592,7 +609,7 @@ export function mcpRoutes(ctx: RouterContext) {
           );
           const server = created
             ? await announceMcpServer(row, actor)
-            : mcpServerDto(
+            : serverDto(
                 row,
                 await mcpOAuth.summaryFor(row, actor),
                 await mcpViewer(deps.prisma, actor),
@@ -656,7 +673,7 @@ export function mcpRoutes(ctx: RouterContext) {
               }
               const row = await tx.mcpServer.findFirst({ where: scope });
               if (!row) throw new IsolationError();
-              return mcpServerDto(row, oauth, {
+              return serverDto(row, oauth, {
                 spaceId: actor.spaceId,
                 managedOrganizationId: organizationId,
               });
@@ -730,7 +747,7 @@ export function mcpRoutes(ctx: RouterContext) {
           for (const event of seqs) await deps.events.notify(event.threadId, event.seq);
           const oauth = await mcpOAuth.summaryFor(server, context.actor);
           return {
-            server: mcpServerDto(server, oauth, await mcpViewer(deps.prisma, context.actor)),
+            server: serverDto(server, oauth, await mcpViewer(deps.prisma, context.actor)),
             assignments: assignments.map(mcpAssignmentDto),
           };
         }),
@@ -879,6 +896,7 @@ export function mcpRoutes(ctx: RouterContext) {
           return rows.map(mcpAssignmentDto);
         }),
       },
+      groups: mcpGroupRoutes(ctx, beginMcpOAuth),
       oauth: {
         begin: authed.mcp.oauth.begin.handler(async ({ context, input: { card, ...input } }) => {
           if (card)
@@ -912,17 +930,20 @@ export function mcpRoutes(ctx: RouterContext) {
             { status: "unknown", message: null },
             revision,
           );
-          // The account is connected now: check the server so it shows ok/error.
+          // The account is connected now: check the server so it shows ok/error. A group's other
+          // servers run on the same sign-in, so they are checked too.
           void (async () => {
             const server = await deps.prisma.mcpServer.findFirst({
               where: { id: serverId, revision, ...personalOrOrganizationItemIn(context.actor) },
             });
-            if (server)
-              await beginMcpProbe(
-                server,
+            const probe = async (checked: NonNullable<typeof server>) =>
+              beginMcpProbe(
+                checked,
                 context.actor,
-                await mcpOAuth.summaryFor(server, context.actor),
+                await mcpOAuth.summaryFor(checked, context.actor),
               );
+            if (server) await probe(server);
+            await probeGroupMates(context.actor, serverId, probe);
           })().catch((error) => getLogger().error("mcp server probe after oauth failed", error));
           return { ok: true as const };
         }),
@@ -950,6 +971,8 @@ export function mcpRoutes(ctx: RouterContext) {
               { status: "unknown", message: MCP_OAUTH_PENDING_MESSAGE },
               revision,
             );
+          // Disconnecting one server of a group disconnects them all.
+          await resetDisconnectedGroupMates(context.actor, input.serverId);
           return { ok: true as const };
         }),
       },

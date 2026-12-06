@@ -10,6 +10,20 @@ export async function signInToMcpServer(send: SaveSend, serverId: string): Promi
   return finishMcpSignIn(send, await send("mcp/oauth/begin", { serverId, client: "mobile" }));
 }
 
+/** Signs in to an operator-configured group once, for every app in it or only the `servers` named. */
+export async function signInToMcpGroup(
+  send: SaveSend,
+  groupId: string,
+  servers?: string[],
+): Promise<McpSignIn> {
+  const { signIn } = await send("mcp/groups/connect", {
+    groupId,
+    client: "mobile",
+    ...(servers ? { servers } : {}),
+  });
+  return finishMcpSignIn(send, signIn);
+}
+
 /** Runs a sign-in the server started, such as one from connecting a catalog server. */
 export async function finishMcpSignIn(
   send: SaveSend,
