@@ -4,7 +4,6 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport, SseError } from "@modelcontextprotocol/sdk/client/sse.js";
 import type { StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { CallToolResult, ListToolsResult } from "@modelcontextprotocol/sdk/types.js";
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -28,6 +27,8 @@ import {
   isNpxCommand,
   isPackageRunnerCommand,
 } from "./mcp-package-installer.js";
+import { createMcpHttpConnection, DEFAULT_MCP_CLIENT_INFO } from "./mcp-request-mode.js";
+import { MCP_REQUEST_VERSION } from "./mcp-request-protocol.js";
 import { limitMcpResponseBody } from "./mcp-response-limit.js";
 import type { RemoteTransportDependencies, SafeRemoteFetch } from "./remote-mcp.js";
 import {
@@ -256,7 +257,12 @@ export function secureFetch(
       }
     }
     if (!localHttp && url.origin === resourceUrl.origin) {
-      for (const [name, value] of configured) headers.set(name, value);
+      const perRequest =
+        headers.get("mcp-protocol-version") === MCP_REQUEST_VERSION && headers.has("mcp-method");
+      for (const [name, value] of configured) {
+        // The request decorator owns these headers, including the absence of a session ID.
+        if (!perRequest || !RESOURCE_HEADERS.has(name.toLowerCase())) headers.set(name, value);
+      }
     }
     // Buffer the body: a re-wrapped Request body is a stream without a replayable
     // source, and undici fails the whole request when a server answers 401 early
@@ -415,6 +421,7 @@ export class McpSession {
   private remoteFetch?: SafeRemoteFetch;
   private connected = false;
   private connecting?: Promise<void>;
+  private http?: ReturnType<typeof createMcpHttpConnection>;
   /** The session's last tool list, reused until the server's `ttlMs` runs out (for the life
    * of the session when it sends none) or it announces `tools/list_changed`. */
   private toolList?: { result: ListToolsResult; freshUntil: number };
@@ -428,13 +435,28 @@ export class McpSession {
     this.client = this.newClient();
   }
 
-  private newClient(): Client {
-    const client = createMcpClient(
-      { name: this.clientOptions.name ?? "rakazo", version: this.clientOptions.version ?? "0.1.0" },
+  /** Whether tool requests use request mode, which sends no session id for a server to expire. */
+  get requestMode(): boolean {
+    return this.http?.requestMode === true;
+  }
+
+  private get clientInfo() {
+    return {
+      name: this.clientOptions.name ?? DEFAULT_MCP_CLIENT_INFO.name,
+      version: this.clientOptions.version ?? DEFAULT_MCP_CLIENT_INFO.version,
+    };
+  }
+
+  private get sdkOptions() {
+    return (
       this.clientOptions.capabilities ?? {
         capabilities: mcpClientCapabilities(this.clientOptions.elicitation === true),
-      },
+      }
     );
+  }
+
+  private newClient(): Client {
+    const client = createMcpClient(this.clientInfo, this.sdkOptions);
     if (this.clientOptions.elicitation) this.elicitation.install(client);
     client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
       this.toolList = undefined;
@@ -463,21 +485,29 @@ export class McpSession {
     const signal = combineSignals(options.signal, AbortSignal.timeout(options.timeoutMs ?? 15_000));
     const connect = async (kind: McpRemoteTransport): Promise<void> => {
       const requestInit: RequestInit = { headers: options.headerPolicy?.headers };
-      const transport =
+      const http =
         kind === "streamable-http"
-          ? new StreamableHTTPClientTransport(url, {
+          ? createMcpHttpConnection(
+              url,
               fetch,
               requestInit,
-              authProvider: options.authProvider,
-            })
-          : new SSEClientTransport(url, {
-              fetch,
-              requestInit,
-              authProvider: options.authProvider,
-              eventSourceInit: { fetch: fetch as never },
-            });
+              this.clientInfo,
+              this.sdkOptions.capabilities ?? {},
+              options.authProvider,
+            )
+          : undefined;
+      const transport =
+        http?.transport ??
+        new SSEClientTransport(url, {
+          fetch,
+          requestInit,
+          authProvider: options.authProvider,
+          eventSourceInit: { fetch: fetch as never },
+        });
       this.transport = transport;
+      this.http = http;
       await this.client.connect(transport, { signal, timeout: options.timeoutMs ?? 15_000 });
+      await http?.discover(options.signal, signal);
       this.connected = true;
     };
     const requested = options.transport ?? "streamable-http";

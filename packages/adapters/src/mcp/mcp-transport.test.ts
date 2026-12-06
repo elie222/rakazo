@@ -421,8 +421,9 @@ describe("MCP transport seam", () => {
           ...TEST_NETWORK,
           fetch: vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
             const request = new Request(input, init);
-            requests.push(request);
             const message = request.method === "POST" ? await request.json() : undefined;
+            if (message?.method === "server/discover") return new Response(null, { status: 400 });
+            requests.push(request);
             if (message?.method === "initialize") {
               return Response.json(
                 {
