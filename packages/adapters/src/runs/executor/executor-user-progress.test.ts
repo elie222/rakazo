@@ -1301,6 +1301,20 @@ describe("messages mode", () => {
     expect(finalText(finalizeRun)).toBe("");
   });
 
+  it("drops a final text that repeats the last message the person got", async () => {
+    const { finalizeRun, messages } = await runTurn("", false, undefined, [], "fyi", {
+      ...messagesMode,
+      runtime: async function* (request) {
+        yield { type: "tool", name: "message_user", args: {}, executionId: "call-1" };
+        await request.executeTool!("message_user", { message: "The total is 4." }, "call-1");
+        yield { type: "text", text: "The total is 4.\n" };
+        yield { type: "done", text: "" };
+      },
+    });
+    expect(sentTexts(messages)).toEqual(["The total is 4."]);
+    expect(finalText(finalizeRun)).toBe("");
+  });
+
   it("stays silent when the model chose silence", async () => {
     const { finalizeRun } = await runTurn("", false, ["Checking.", "NO_RESPONSE"], [], "fyi", {
       ...messagesMode,

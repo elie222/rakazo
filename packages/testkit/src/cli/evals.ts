@@ -87,6 +87,13 @@ import {
   RECALL_JUDGE_VERSION,
 } from "../evals/suites/recall.js";
 import {
+  loadReplyStyleCases,
+  REPLY_STYLE_EVAL_CASES,
+  REPLY_STYLE_FIXTURE_VERSION,
+  REPLY_STYLE_JUDGE_CALIBRATION,
+  REPLY_STYLE_JUDGE_VERSION,
+} from "../evals/suites/reply-style.js";
+import {
   SILENCE_EVAL_CASES,
   SILENCE_FIXTURE_VERSION,
   SILENCE_JUDGE_CALIBRATION,
@@ -176,8 +183,14 @@ async function main() {
       workingDiffHash: workingDiffHash(),
       readConnection,
     });
-  if (values["cases-file"] && values.suite !== "tool-choice" && values.suite !== "recall")
-    throw new Error("--cases-file adds tool-choice, recall or approval cases only");
+  const caseLoaders: Record<string, (file: string) => EvalCase[]> = {
+    "tool-choice": loadToolChoiceCases,
+    recall: loadRecallCases,
+    "reply-style": loadReplyStyleCases,
+  };
+  const loadCases = caseLoaders[values.suite!];
+  if (values["cases-file"] && !loadCases)
+    throw new Error("--cases-file adds tool-choice, recall, reply-style or approval cases only");
   const replyMode = ReplyModeSchema.safeParse(values["reply-mode"] ?? "chat");
   if (!replyMode.success) throw new Error("Unknown reply mode; use chat or messages");
   const suites: Record<
@@ -251,6 +264,11 @@ async function main() {
       fixtureVersion: TOOL_CHOICE_FIXTURE_VERSION,
       judge: { version: TOOL_CHOICE_JUDGE_VERSION, calibration: TOOL_CHOICE_JUDGE_CALIBRATION },
     },
+    "reply-style": {
+      cases: REPLY_STYLE_EVAL_CASES,
+      fixtureVersion: REPLY_STYLE_FIXTURE_VERSION,
+      judge: { version: REPLY_STYLE_JUDGE_VERSION, calibration: REPLY_STYLE_JUDGE_CALIBRATION },
+    },
     "bot-files": { cases: BOT_FILES_EVAL_CASES, fixtureVersion: BOT_FILES_FIXTURE_VERSION },
     pages: { cases: PAGES_EVAL_CASES, fixtureVersion: PAGES_FIXTURE_VERSION },
     apps: {
@@ -263,9 +281,7 @@ async function main() {
     throw new Error(`Unknown suite; use ${[...Object.keys(suites), "approval"].join(", ")}`);
   const suite = suites[values.suite!]!;
   const suiteJudge = suite.judge;
-  const extraCases = values["cases-file"]
-    ? (values.suite === "recall" ? loadRecallCases : loadToolChoiceCases)(values["cases-file"])
-    : [];
+  const extraCases = values["cases-file"] ? loadCases!(values["cases-file"]) : [];
   const cases = [...suite.cases, ...extraCases];
   const fixtureVersion = extraCases.length
     ? `${suite.fixtureVersion}+${extraCases.length}-local`
