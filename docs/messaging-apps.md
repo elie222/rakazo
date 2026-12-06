@@ -56,8 +56,9 @@ your effective Teams app setup policy. Policy changes can take a few hours; see 
 ## Slack
 
 Choose **Connect** next to Slack and pick the bot that answers in your Slack workspace, then
-**Link DMs** so direct messages reach your bot. A workspace answers as one bot in every channel;
-**Change bot** in its menu moves it to another.
+**Link DMs** so direct messages reach your bot. **Change bot** in the workspace's menu moves it to
+another bot. To have one channel answered by a different bot, open that channel's **Settings** and
+pick its **Bot**. **Change bot** moves only the channels answering as the workspace's current bot.
 
 The bot uses its memory and notes only for your own messages: the Slack account that connected the
 workspace or linked its DMs. It answers anyone else in the workspace, including guests and other

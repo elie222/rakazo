@@ -337,12 +337,23 @@ it("disconnects installations and deletes their secret references before destroy
     botId: "bot-a",
     ciphertext: "remote-reference",
   });
-  f.prisma.messagingInstallation.findMany.mockResolvedValueOnce([f.getInstallation()] as never);
+  const kept = { ...f.getInstallation(), id: "install-b", workspaceId: "T2", botId: "bot-b" };
+  f.prisma.messagingInstallation.findMany.mockResolvedValueOnce([
+    f.getInstallation(),
+    kept,
+  ] as never);
   await f.manager.removeForBot({ id: "bot-a", spaceId: actor.spaceId, userId: actor.userId });
-  expect(f.prisma.messagingInstallation.findMany).toHaveBeenCalledWith({
-    where: { botId: "bot-a", spaceId: actor.spaceId, userId: actor.userId },
-  });
   expect(f.secrets.delete).toHaveBeenCalledWith("remote-reference", stored("install-a"));
+  // A channel of another workspace that answered as the deleted bot keeps its settings.
+  expect(f.prisma.externalConversation.updateMany).toHaveBeenCalledWith({
+    where: {
+      provider: "slack",
+      workspaceId: "T2",
+      botId: "bot-a",
+      externalKey: { startsWith: "install-b:" },
+    },
+    data: { botId: "bot-b" },
+  });
 });
 
 it("keeps a completed reconnect successful when external cleanup needs a retry", async () => {
