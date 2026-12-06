@@ -49,6 +49,7 @@ export function BotContextMenu({
   onArchive,
   onDelete,
   onStop,
+  stopDisabled,
   stopsGroup,
 }: {
   bot: ChatMenuTarget;
@@ -71,6 +72,7 @@ export function BotContextMenu({
   onDelete: () => void;
   /** Stops the open chat's running reply, for one that is stuck; absent while nothing runs. */
   onStop?: () => void;
+  stopDisabled?: boolean;
   stopsGroup?: boolean;
 }) {
   const { t, i18n } = useLingui();
@@ -173,7 +175,7 @@ export function BotContextMenu({
       </ContextMenuItem>
       <ContextMenuSeparator />
       {onStop ? (
-        <ContextMenuItem onClick={onStop}>
+        <ContextMenuItem onClick={onStop} disabled={stopDisabled}>
           <Square />
           {stopsGroup ? t`Stop the bots` : t`Stop the bot`}
         </ContextMenuItem>

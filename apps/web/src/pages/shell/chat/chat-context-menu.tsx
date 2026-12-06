@@ -125,7 +125,8 @@ export function ChatContextMenu({
   openChatSettings: (kind: "bot" | "group", id: string) => void;
   navigate: (path: string) => void;
   /** The open chat while its reply runs, and how to stop it. */
-  runningChat: { id: string | undefined; stop: () => unknown } | null;
+  /** The open chat while its reply runs; `sending` while a message or a stop is on its way. */
+  runningChat: { id: string | undefined; sending: boolean; stopRun: () => unknown } | null;
 }) {
   const { t } = useLingui();
   const chat = bot ?? group;
@@ -231,10 +232,12 @@ export function ChatContextMenu({
         runningChat && runningChat.id === chat.id
           ? () => {
               onClose();
-              void runningChat.stop();
+              void runningChat.stopRun();
             }
           : undefined
       }
+      // A stop or message still on its way would make this one do nothing, so it waits.
+      stopDisabled={runningChat?.sending}
       stopsGroup={target.kind === "group"}
     />
   );

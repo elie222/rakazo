@@ -41,8 +41,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function openMenu(chat: { bot: Bot }, runningChatId: string | null) {
-  const runningChat = runningChatId ? { id: runningChatId, stop: onStopRun } : null;
+async function openMenu(chat: { bot: Bot }, runningChatId: string | null, sending = false) {
+  const runningChat = runningChatId ? { id: runningChatId, sending, stopRun: onStopRun } : null;
   await act(async () => {
     root.render(
       <I18nProvider i18n={i18n}>
@@ -87,6 +87,14 @@ describe("stopping a reply from the chat menu", () => {
     await act(async () => item("Stop the bot")?.click());
     expect(onClose).toHaveBeenCalledOnce();
     expect(onStopRun).toHaveBeenCalledOnce();
+  });
+
+  it("waits while a message is on its way, as a stop then would do nothing", async () => {
+    await openMenu({ bot }, "bot-a", true);
+    const stop = item("Stop the bot");
+    expect(stop?.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => stop?.click());
+    expect(onStopRun).not.toHaveBeenCalled();
   });
 
   it("leaves it out while nothing runs, and on other chats", async () => {
