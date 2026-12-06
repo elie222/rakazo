@@ -38,6 +38,8 @@ const CODES = "/api/v1/texted-codes/codes";
 /** Longer than the server holds `/armed` (25 seconds). */
 const ARMED_TIMEOUT_MS = 40_000;
 const RETRY_MS = 5_000;
+/** Tries to send one text's code, a few seconds apart, well within the card's ten minutes. */
+const DELIVERY_ATTEMPTS = 3;
 const ANSWER_MAX_BYTES = 64 * 1024;
 
 const { positionals, values: options } = parseArgs({
@@ -214,7 +216,21 @@ async function deliver(config: Config, text: Text) {
       : {}),
     flags: { sensitive: read.sensitive },
   };
-  const answer = await signedRequest(config, "POST", CODES, JSON.stringify(delivery));
+  const body = JSON.stringify(delivery);
+  let answer: Awaited<ReturnType<typeof signedRequest>> | undefined;
+  // A lost connection, or a server that is busy or asks the relay to slow down, is tried again;
+  // a signed answer or a refusal is final. A repeat of a code that did arrive is refused as used.
+  for (let attempt = 1; attempt <= DELIVERY_ATTEMPTS; attempt++) {
+    try {
+      answer = await signedRequest(config, "POST", CODES, body);
+      if (answer.status !== 429 && answer.status < 500) break;
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("not signed")) throw error;
+      answer = undefined;
+    }
+    if (attempt < DELIVERY_ATTEMPTS) await sleep(RETRY_MS);
+  }
+  if (!answer) return console.log(`text from ${text.sender}: the server could not be reached`);
   const { status, reason } = answer.json ?? {};
   // One line per text: what happened, never the code.
   console.log(
