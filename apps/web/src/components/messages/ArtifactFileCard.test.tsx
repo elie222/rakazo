@@ -31,13 +31,6 @@ vi.mock("./PdfViewer", () => ({ PdfViewer: () => null }));
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: ReactNode }) => <p>{children}</p>,
 }));
-const htmlViewerMock = vi.hoisted(() => ({ onEscape: undefined as (() => void) | undefined }));
-vi.mock("./SandboxedHtmlViewer", () => ({
-  SandboxedHtmlViewer: ({ onEscape }: { onEscape?: () => void }) => {
-    htmlViewerMock.onEscape = onEscape;
-    return <iframe title="HTML" />;
-  },
-}));
 
 import { ArtifactFileCard } from "./ArtifactFileCard";
 
@@ -519,7 +512,6 @@ it.each(["input", "textarea", "contenteditable"])(
 );
 
 it("closes the HTML preview dialog when Escape comes from the sandboxed viewer", async () => {
-  htmlViewerMock.onEscape = undefined;
   mocks.fetch.mockResolvedValue(new TextEncoder().encode("<p>Hello</p>"));
   await act(async () =>
     root?.render(
@@ -535,8 +527,18 @@ it("closes the HTML preview dialog when Escape comes from the sandboxed viewer",
   await act(async () =>
     container.querySelector<HTMLButtonElement>('button[aria-label="Preview report.html"]')?.click(),
   );
-  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-  expect(htmlViewerMock.onEscape).toBeTypeOf("function");
-  await act(async () => htmlViewerMock.onEscape?.());
+  const dialog = document.querySelector('[role="dialog"]');
+  expect(dialog).not.toBeNull();
+  const iframe = dialog?.querySelector("iframe");
+  expect(iframe).not.toBeNull();
+  iframe?.focus();
+  await act(async () => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: iframe?.contentWindow ?? null,
+        data: { type: "rakazo-page:escape" },
+      }),
+    );
+  });
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 });

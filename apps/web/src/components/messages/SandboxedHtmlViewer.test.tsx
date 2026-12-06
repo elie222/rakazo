@@ -243,14 +243,15 @@ it("vouches for one click or key the guard saw, never a forged, stale or inactiv
     { type: "rakazo-page:height", height: 400 },
   ]);
 
-  // Escape passes up only with the guard's own key and active user activation.
+  // Escape passes up with the guard's own key even after transient user activation expires.
   posted.length = 0;
   page({ type: "rakazo-page:escape", key: "forged" });
+  page({ type: "rakazo-page:escape" });
   activation.isActive = false;
   page({ type: "rakazo-page:escape", key });
   activation.isActive = true;
   page({ type: "rakazo-page:escape", key });
-  expect(posted).toEqual([{ type: "rakazo-page:escape" }]);
+  expect(posted).toEqual([{ type: "rakazo-page:escape" }, { type: "rakazo-page:escape" }]);
 
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -295,9 +296,16 @@ it("calls onEscape only for an escape message from its focused viewer frame", as
   }
 });
 
-it("guard script forwards only trusted, unhandled, non-editable Escape keys", () => {
-  const script = shell.match(/<script>([\s\S]*?)<\/script>/i)?.[1];
-  if (!script) throw new Error("shell script missing");
+function firstInlineScript(html: string): string {
+  const script = new DOMParser()
+    .parseFromString(html, "text/html")
+    .querySelector("script")?.textContent;
+  if (!script) throw new Error("inline script missing");
+  return script;
+}
+
+it("guard script forwards only trusted, unhandled, non-editable Escape keys", async () => {
+  const script = firstInlineScript(shell);
   const preview = { srcdoc: "", contentWindow: {} };
   const shellParent = { postMessage: vi.fn() };
   let shellListener: ((event: { source: unknown; data: unknown }) => void) | undefined;
@@ -310,11 +318,11 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", ()
     { getElementById: () => preview },
   );
   shellListener?.({ source: shellParent, data: "<p>Artifact</p>" });
-  const guardCode = preview.srcdoc.match(/^<script>([\s\S]*?)<\/script>/i)?.[1];
-  if (!guardCode) throw new Error("guard script missing");
+  const guardCode = firstInlineScript(preview.srcdoc);
   const key = /key = "([^"]+)"/.exec(guardCode)?.[1];
 
-  const posted: unknown[] = [];
+  const posted: Array<{ type?: string; key?: string }> = [];
+  const captureListeners: Array<(event: unknown) => void> = [];
   const bubbleListeners: Array<(event: unknown) => void> = [];
   const doc = document.implementation.createHTMLDocument("artifact");
   const fakeScript = doc.createElement("script");
@@ -322,12 +330,15 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", ()
   Object.defineProperty(doc, "currentScript", { value: fakeScript, configurable: true });
   class FakeEvent {
     readonly isTrusted: boolean;
-    readonly _defaultPrevented: boolean;
+    _defaultPrevented: boolean;
     readonly _target: Element | null;
     constructor(init: { isTrusted: boolean; defaultPrevented: boolean; target: Element | null }) {
       this.isTrusted = init.isTrusted;
       this._defaultPrevented = init.defaultPrevented;
       this._target = init.target;
+    }
+    preventDefault() {
+      this._defaultPrevented = true;
     }
   }
   Object.defineProperties(FakeEvent.prototype, {
@@ -389,30 +400,47 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", ()
       },
     },
   });
-  new Function("parent", "document", "addEventListener", "Event", "KeyboardEvent", guardCode)(
-    { postMessage: (message: unknown) => posted.push(message) },
-    doc,
-    (type: string, handler: (event: unknown) => void, capture?: boolean) => {
-      if (type === "keydown" && !capture) bubbleListeners.push(handler);
-    },
-    FakeEvent,
-    FakeKeyboardEvent,
-  );
-  expect(bubbleListeners).toHaveLength(1);
+  let popoverOpen = false;
+  const nativeQuerySelector = Document.prototype.querySelector;
+  const querySpy = vi.spyOn(Document.prototype, "querySelector").mockImplementation(function (
+    this: Document,
+    selector: string,
+  ) {
+    if (selector === ":popover-open") {
+      return popoverOpen ? doc.createElement("div") : null;
+    }
+    return nativeQuerySelector.call(this, selector);
+  });
+  try {
+    new Function("parent", "document", "addEventListener", "Event", "KeyboardEvent", guardCode)(
+      { postMessage: (message: { type?: string; key?: string }) => posted.push(message) },
+      doc,
+      (type: string, handler: (event: unknown) => void, capture?: boolean) => {
+        if (type === "keydown") {
+          (capture ? captureListeners : bubbleListeners).push(handler);
+        }
+      },
+      FakeEvent,
+      FakeKeyboardEvent,
+    );
+    expect(captureListeners).toHaveLength(1);
+    expect(bubbleListeners).toHaveLength(1);
 
-  const fire = (
-    init: {
-      trusted?: boolean;
-      prevent?: boolean;
-      target?: Element;
-      repeat?: boolean;
-      key?: string;
-      isComposing?: boolean;
-      keyCode?: number;
-    } = {},
-  ) => {
-    bubbleListeners[0]!(
-      new FakeKeyboardEvent({
+    const escapePosts = () => posted.filter((message) => message.type === "rakazo-page:escape");
+    const fire = async (
+      init: {
+        trusted?: boolean;
+        prevent?: boolean;
+        preventAfterBubble?: boolean;
+        onPageBubble?: () => void;
+        target?: Element;
+        repeat?: boolean;
+        key?: string;
+        isComposing?: boolean;
+        keyCode?: number;
+      } = {},
+    ) => {
+      const event = new FakeKeyboardEvent({
         isTrusted: init.trusted !== false,
         defaultPrevented: Boolean(init.prevent),
         target: init.target ?? null,
@@ -420,33 +448,58 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", ()
         key: init.key,
         isComposing: init.isComposing,
         keyCode: init.keyCode,
-      }),
-    );
-  };
+      });
+      captureListeners[0]!(event);
+      init.onPageBubble?.();
+      bubbleListeners[0]!(event);
+      if (init.preventAfterBubble) event.preventDefault();
+      await Promise.resolve();
+    };
 
-  // Untrusted, repeat, prevented, composing, editable target, and open native dialog are skipped.
-  fire({ trusted: false });
-  fire({ repeat: true });
-  fire({ prevent: true });
-  fire({ isComposing: true });
-  fire({ keyCode: 229 });
-  fire({ key: "Enter" });
-  fire({ target: doc.createElement("input") });
-  const editable = doc.createElement("div");
-  editable.setAttribute("contenteditable", "true");
-  const editableChild = doc.createElement("span");
-  editable.append(editableChild);
-  fire({ target: editableChild });
-  const openDialog = doc.createElement("dialog");
-  openDialog.setAttribute("open", "");
-  doc.body.append(openDialog);
-  fire({ target: doc.body });
-  expect(posted).toEqual([]);
+    // Untrusted, repeat, prevented (before or after the guard's bubble listener), composing,
+    // editable target, and open overlays are skipped.
+    await fire({ trusted: false });
+    await fire({ repeat: true });
+    await fire({ prevent: true });
+    await fire({ preventAfterBubble: true });
+    await fire({ isComposing: true });
+    await fire({ keyCode: 229 });
+    await fire({ key: "Enter" });
+    await fire({ target: doc.createElement("input") });
+    const editable = doc.createElement("div");
+    editable.setAttribute("contenteditable", "true");
+    const editableChild = doc.createElement("span");
+    editable.append(editableChild);
+    await fire({ target: editableChild });
 
-  // Removing the open dialog lets trusted Escape through with the guard's own key.
-  openDialog.remove();
-  fire({ target: doc.body });
-  expect(posted).toEqual([{ type: "rakazo-page:escape", key }]);
+    const openDialog = doc.createElement("dialog");
+    openDialog.setAttribute("open", "");
+    doc.body.append(openDialog);
+    await fire({ target: doc.body });
+    openDialog.remove();
+
+    // Even if a page's own listener closes its menu before bubbling without preventDefault,
+    // the capture-phase snapshot still absorbs that Escape.
+    const openMenu = doc.createElement("div");
+    openMenu.setAttribute("role", "menu");
+    doc.body.append(openMenu);
+    await fire({ target: doc.body, onPageBubble: () => openMenu.remove() });
+
+    popoverOpen = true;
+    await fire({ target: doc.body });
+    popoverOpen = false;
+    expect(escapePosts()).toEqual([]);
+
+    // Hidden ARIA dialogs/menus do not block Escape.
+    const hiddenMenu = doc.createElement("div");
+    hiddenMenu.setAttribute("role", "menu");
+    hiddenMenu.setAttribute("hidden", "");
+    doc.body.append(hiddenMenu);
+    await fire({ target: doc.body });
+    expect(escapePosts()).toEqual([{ type: "rakazo-page:escape", key }]);
+  } finally {
+    querySpy.mockRestore();
+  }
 });
 
 it("lets the shell load the nested srcdoc preview and rejects http(s) navigations", () => {
