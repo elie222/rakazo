@@ -135,25 +135,15 @@ export function accountSwitching(): BetterAuthPlugin {
         { method: "POST", use: [sessionMiddleware] },
         async (ctx) => {
           const { userId } = (ctx.body ?? {}) as { userId?: unknown };
-          const entry = (await rememberedSessions(ctx)).find(
-            (candidate) => candidate.userId === userId,
-          );
-          const found = entry ? await ctx.context.internalAdapter.findSession(entry.token) : null;
-          if (
-            !entry ||
-            !found ||
-            found.user.id !== entry.userId ||
-            found.session.expiresAt <= new Date()
-          ) {
-            if (entry) forget(ctx, entry.name);
+          const entry = (await liveSessions(ctx)).find((live) => live.userId === userId);
+          if (!entry)
             throw new APIError("UNAUTHORIZED", {
               code: "ACCOUNT_SIGNED_OUT",
               message: "Sign in to this account again",
             });
-          }
           // The account left stays one switch away: its kept cookie may predate its last refresh.
           await remember(ctx, ctx.context.session, true);
-          await setSessionCookie(ctx, found);
+          await setSessionCookie(ctx, entry.found);
           return ctx.json({ success: true });
         },
       ),

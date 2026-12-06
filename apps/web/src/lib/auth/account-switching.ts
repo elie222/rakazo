@@ -2,9 +2,14 @@ import type { SwitchableAccount } from "@rakazo/contracts";
 import { switchableAccountsSchema } from "@rakazo/contracts";
 import { readBoundedJsonResponse } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { endCallBeforeSignOut, sessionChangedUnderPage } from "../calls/call-session";
+import {
+  endCallBeforeSignOut,
+  forgetSignedInUser,
+  sessionChangedUnderPage,
+} from "../calls/call-session";
 import { clearComposerDrafts } from "../composer/composer-draft";
 import { clearSpaceSelection } from "../query/rpc";
+import { cancelSsoFlow } from "./sso-flow";
 
 /** Kept for the sign-in page: it stays open for this signed-in user, who is adding another. */
 const ADDING_ACCOUNT_KEY = "rakazo.addingAccountFrom";
@@ -47,6 +52,8 @@ export async function switchAccount(account: SwitchableAccount, currentUserId: s
     }),
   );
   if (response?.ok) {
+    // Other tabs reload now rather than act as the account left until this page loads.
+    forgetSignedInUser();
     leaveAccount();
     window.location.assign("/app");
   } else if (response?.status === 401) {
@@ -100,6 +107,7 @@ export function isAddingAccount(userId: string): boolean {
 }
 
 export function cancelAddingAccount(): void {
+  cancelSsoFlow();
   try {
     sessionStorage.removeItem(ADDING_ACCOUNT_KEY);
   } catch {
