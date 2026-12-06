@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 const validateBotModelChange = vi.fn(async () => ({ ok: true }));
 vi.mock("@rakazo/adapters", () => ({ validateBotModelChange }));
 
-const { checkedBotModelUpdate } = await import("./bot-model-update");
+const { checkedBotModelUpdate } = await import("./bot-model-update.js");
 
 const actor = { userId: "user-1", spaceId: "space-1" };
 const bot = { modelProvider: null, modelId: null, modelCredentialId: null };
