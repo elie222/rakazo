@@ -32,6 +32,7 @@ import {
   Reply,
   Smile,
   Square,
+  Trash2,
   Volume2,
 } from "lucide-react";
 import { useState } from "react";
@@ -40,6 +41,8 @@ import { isPendingSendMessage } from "../../../lib/composer/pending-send";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useSave } from "../../../lib/query/query";
 
+import type { ClearChatFrom } from "./clear-chat-from-here-dialog";
+import { ClearChatFromHereDialog } from "./clear-chat-from-here-dialog";
 import { useMessagePins } from "./message-pins";
 
 type MessageHoverActionsProps = {
@@ -49,6 +52,7 @@ type MessageHoverActionsProps = {
   speakerName?: string;
   onReply: (message: ThreadMessage) => void;
   onMarkUnread: (message: ThreadMessage) => void;
+  onClearChatFrom?: ClearChatFrom;
   markedUnread?: boolean;
   skipImageTarget?: ArtifactTarget;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
@@ -87,6 +91,7 @@ function MessageActions({
   speakerName,
   onReply,
   onMarkUnread,
+  onClearChatFrom,
   markedUnread = false,
   skipImage,
   onReact,
@@ -107,6 +112,7 @@ function MessageActions({
   const [copiedText, setCopiedText] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
   const [reactionsOpen, setReactionsOpen] = useState(false);
+  const [confirmingClear, setConfirmingClear] = useState(false);
 
   // Streaming progress bubbles keep hover free for selection / stop clicks.
   if (message.id.startsWith("progress:")) return null;
@@ -136,7 +142,7 @@ function MessageActions({
 
   return (
     <MessageHoverMetadata
-      pinned={moreOpen || reactionsOpen || copied || Boolean(speech?.speaking)}
+      pinned={moreOpen || reactionsOpen || confirmingClear || copied || Boolean(speech?.speaking)}
       side={side}
     >
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset brings form styling the rail does not want */}
@@ -247,6 +253,18 @@ function MessageActions({
                 <Trans>Read aloud</Trans>
               </DropdownMenuItem>
             ) : null}
+            {onClearChatFrom && canMarkMessageUnread(message) ? (
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() => {
+                  setMoreOpen(false);
+                  setConfirmingClear(true);
+                }}
+              >
+                <Trash2 size={14} strokeWidth={1.7} />
+                <Trans>Clear chat from here</Trans>
+              </DropdownMenuItem>
+            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
         <span role="status" className="sr-only">
@@ -259,6 +277,13 @@ function MessageActions({
         text={copyFailedText}
         label={t`Copy`}
       />
+      {confirmingClear && onClearChatFrom ? (
+        <ClearChatFromHereDialog
+          message={message}
+          clearChatFrom={onClearChatFrom}
+          onClose={() => setConfirmingClear(false)}
+        />
+      ) : null}
     </MessageHoverMetadata>
   );
 }

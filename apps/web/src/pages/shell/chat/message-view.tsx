@@ -56,6 +56,7 @@ import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
 import { QuoteWells, ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
+import type { ClearChatFrom } from "./clear-chat-from-here-dialog";
 import type { GalleryImage } from "./image-gallery";
 import { MessageImageRow } from "./image-gallery";
 import {
@@ -104,6 +105,7 @@ export const MessageView = memo(function MessageView({
   showToolActivity,
   onReply,
   onMarkUnread,
+  onClearChatFrom,
   markedUnread = false,
   onReact,
 }: {
@@ -161,6 +163,7 @@ export const MessageView = memo(function MessageView({
   showToolActivity: boolean;
   onReply: (message: ThreadMessage) => void;
   onMarkUnread: (message: ThreadMessage) => void;
+  onClearChatFrom?: ClearChatFrom;
   markedUnread?: boolean;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
 }) {
@@ -239,6 +242,7 @@ export const MessageView = memo(function MessageView({
       speakerName={speakerName ?? author?.name}
       onReply={onReply}
       onMarkUnread={onMarkUnread}
+      onClearChatFrom={onClearChatFrom}
       markedUnread={markedUnread}
       skipImageTarget={meId && message.author?.id === meId ? artifactTarget : undefined}
       onReact={onReact}

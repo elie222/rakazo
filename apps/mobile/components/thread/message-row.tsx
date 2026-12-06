@@ -72,6 +72,7 @@ export type MessageRowActions = {
   markUnread: (message: MobileMessage) => void;
   skipImage: (input: { messageId: string; artifactId: string }) => void;
   setPin: (input: { messageId: string; pinned: boolean }) => void;
+  clearFrom: (message: MobileMessage) => void;
   answer: (
     message: MobileMessage,
     answer: string,
@@ -228,6 +229,8 @@ export const MessageRow = memo(function MessageRow({
     const includeSelectMessages = canSelectMessage(message);
     // Any sent message can be marked unread; the next open starts New at the first reply from it.
     const includeUnread = !readOnly && !markedUnread && canMarkMessageUnread(message);
+    // A send not yet stored has no seq to clear from.
+    const includeClear = !readOnly && canMarkMessageUnread(message) && message.seq !== undefined;
     const reply = () => actions.reply(message);
     const quote = () => actions.quote(message);
     const speakMessage = () => actions.speak(message);
@@ -244,6 +247,7 @@ export const MessageRow = memo(function MessageRow({
     };
     const react = (reaction: MessageReaction) => actions.react(message, reaction);
     const markUnread = () => actions.markUnread(message);
+    const clearFrom = () => actions.clearFrom(message);
     // VoiceOver reads the bubble as one element and can't reach a code block's copy button.
     const codeBlocks = message.role === "user" ? [] : markdownCodeBlocks(blockText(message));
     const copyCode = () => {
@@ -298,6 +302,9 @@ export const MessageRow = memo(function MessageRow({
         ? [{ name: "copyCode", text: t`Copy code`, onPress: copyCode }]
         : []),
       ...imageActions,
+      ...(includeClear
+        ? [{ name: "clear", text: t`Clear chat from here`, onPress: clearFrom }]
+        : []),
     ];
     const menu = buildMessageContextMenu({
       labels: {
@@ -309,6 +316,7 @@ export const MessageRow = memo(function MessageRow({
         select: t`Select text`,
         selectMessages: t`Select messages`,
         unread: t`Mark as unread`,
+        clear: t`Clear chat from here`,
       },
       pin: pinAction,
       reactions: MESSAGE_REACTIONS,
@@ -320,9 +328,16 @@ export const MessageRow = memo(function MessageRow({
         select: includeSelect,
         selectMessages: includeSelectMessages,
         unread: includeUnread,
+        clear: includeClear,
       },
     });
-    menu.push(...imageActions.map(({ name, text }) => ({ id: name, title: text })));
+    // Image actions go above the destructive section so Clear chat from here stays last.
+    const destructiveAt = menu.findIndex((entry) => entry.id === "destructive");
+    menu.splice(
+      destructiveAt < 0 ? menu.length : destructiveAt,
+      0,
+      ...imageActions.map(({ name, text }) => ({ id: name, title: text })),
+    );
     const openSheet = (event: GestureResponderEvent) =>
       presentMessageMenu({
         anchor: { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY },
@@ -397,6 +412,19 @@ export const MessageRow = memo(function MessageRow({
                 ]
               : []),
           ],
+          ...(includeClear
+            ? [
+                [
+                  {
+                    name: "clear",
+                    text: t`Clear chat from here`,
+                    icon: "trash-outline" as const,
+                    destructive: true,
+                    onPress: clearFrom,
+                  },
+                ],
+              ]
+            : []),
         ],
       });
     return {
@@ -430,6 +458,7 @@ export const MessageRow = memo(function MessageRow({
         if (id === "selectMessages") selectMessages();
         if (id === "unread") markUnread();
         if (id === pinAction?.name) pinAction.onPress();
+        if (id === "clear") clearFrom();
       },
       actionProps: {
         onLongPress: Platform.OS === "ios" ? undefined : openSheet,

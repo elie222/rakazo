@@ -441,7 +441,7 @@ export function useThreadSync({
           currentBot?.notifyOnFinish ?? false,
           undefined,
         );
-        if (event.type === "thread.cleared") resetHistory();
+        if (event.type === "thread.cleared" || event.type === "thread.rewound") resetHistory();
         if (event.type === "bot.archived") {
           void refreshBots(true).catch(() => undefined);
         } else if (
@@ -451,7 +451,8 @@ export function useThreadSync({
           event.type === "group.created" ||
           event.type === "run.started" ||
           isRunTerminalEvent(event) ||
-          event.type === "thread.cleared"
+          event.type === "thread.cleared" ||
+          event.type === "thread.rewound"
         ) {
           void sidebarRefresh.invalidate().catch(() => undefined);
         }
@@ -564,6 +565,7 @@ export function useThreadSync({
           event.type === "run.started" ||
           event.type === "bot.updated" ||
           event.type === "group.updated" ||
+          event.type === "thread.rewound" ||
           isRunTerminalEvent(event)
         ) {
           void sidebarRefresh.invalidate().catch(() => undefined);
