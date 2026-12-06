@@ -676,6 +676,32 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
   line-height: 1.6;
 }
 
+.security-card__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 18px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.security-card:nth-child(1) { --accent: var(--indigo); --accent-soft: var(--indigo-soft); }
+.security-card:nth-child(2) { --accent: var(--green); --accent-soft: var(--green-soft); }
+.security-card:nth-child(3) { --accent: var(--amber); --accent-soft: var(--amber-soft); }
+
+.security-card__icon svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .roster-card {
   border-radius: 18px;
   padding: 20px;
