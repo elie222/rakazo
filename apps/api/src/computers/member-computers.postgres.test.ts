@@ -21,6 +21,7 @@ import {
 import { MarkdownMemoryStore } from "@rakazo/memory";
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { teachingHoldsChat } from "../bots/taught-skills.js";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { afterSpaceDeparture } from "../spaces/space-departure.js";
@@ -224,6 +225,17 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
     expect((await open(bobs.id, bobs.screenGeneration)).status).toBe(200);
     const linked = await system.computer.findUniqueOrThrow({ where: { id: botComputerId } });
     expect((await open(botComputerId, linked.screenGeneration)).status).toBe(403);
+  });
+
+  it("holds only the teacher's own chat while they teach on their own computer", async () => {
+    const lesson = await system.taughtSkill.create({
+      data: { spaceId, botId, userId: bob, goal: "File expenses", status: "recording" },
+    });
+    const holds = (userId: string) =>
+      runAsTenant(actor(userId), () => teachingHoldsChat(db, actor(userId), botId));
+    expect(await holds(bob)).toBe(true);
+    expect(await holds(carol)).toBe(false);
+    await system.taughtSkill.delete({ where: { id: lesson.id } });
   });
 
   it("works a private chat's run on its member's computer, and a group chat's on the bot's", async () => {

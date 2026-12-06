@@ -435,6 +435,13 @@ async function ensureComputerRecordWithQuota(
     // The new row itself will be referenced by this bot after the link, so
     // the post-transaction set is one more than the remaining live set.
     if (inUse + 1 > limit) throw new ComputerLimitError(limit);
+  } else if (
+    input.mode === "member" &&
+    (await countInUseComputersForUser(tx, input.userId)) > limit
+  ) {
+    // A member's computer stops counting while its bot is archived, so restoring the bot can
+    // leave its member over the limit; it waits until they free one.
+    throw new ComputerLimitError(limit);
   }
   return upsertComputerRecord(tx, input, scopeKey);
 }

@@ -16,7 +16,6 @@ import {
   completeTeachingSession,
   emptyRecording,
   expireTaughtSkillTeaching,
-  getActiveTeachingSession,
   mapTaughtSkill,
   observeStopSnapshot,
   parsePlaybook,
@@ -83,13 +82,33 @@ async function getOwnedSkill(
   return skill;
 }
 
+/**
+ * Whether a lesson holds this person's chat with the bot. A lesson holds the computer it records
+ * on: on a private bot the teacher's own, so only the teacher waits; on a shared bot everyone.
+ */
+export async function teachingHoldsChat(
+  prisma: Pick<PrismaClient, "taughtSkill">,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  botId: string,
+): Promise<boolean> {
+  const active = await prisma.taughtSkill.findFirst({
+    where: {
+      spaceId: actor.spaceId,
+      botId,
+      status: "recording",
+      OR: [{ userId: actor.userId }, { bot: { conversationMode: { not: "private" } } }],
+    },
+    select: { id: true },
+  });
+  return active !== null;
+}
+
 export async function assertTeachingSendAllowed(
   prisma: Pick<PrismaClient, "taughtSkill">,
-  spaceId: string,
+  actor: Pick<Actor, "spaceId" | "userId">,
   botId: string,
 ): Promise<void> {
-  const active = await getActiveTeachingSession(prisma, spaceId, botId);
-  if (active) {
+  if (await teachingHoldsChat(prisma, actor, botId)) {
     throw new ORPCError("CONFLICT", { message: "Stop teaching first" });
   }
 }
