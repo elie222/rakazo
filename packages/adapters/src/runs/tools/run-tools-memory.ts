@@ -16,9 +16,7 @@ import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
 import { argsError } from "../turn/tool-args.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
-
-const PRIVATE_CHAT_SHARED_MEMORY_REFUSAL =
-  "Only a Space owner can change shared memory from a private chat. Save it to this member's private memory instead.";
+import { PRIVATE_CHAT_SHARED_MEMORY_REFUSAL } from "./run-tools-memory.prompt.js";
 
 /** Cross-chat history requires a surviving direct human request in this app thread. */
 export function historyMyChatsAllowed(
