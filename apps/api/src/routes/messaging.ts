@@ -430,6 +430,7 @@ async function messagingIdentityDto(
     id: string;
     provider: string;
     address: string;
+    displayName: string | null;
     botId: string;
     installationId: string | null;
     spaceId: string;
@@ -445,6 +446,7 @@ async function messagingIdentityDto(
     id: identity.id,
     provider: identity.provider,
     address: identity.address,
+    ...(identity.displayName && { displayName: identity.displayName }),
     botId: identity.botId,
     botName: bot?.name ?? "",
     ...(identity.installationId && { workspaceSpaceId: identity.spaceId }),

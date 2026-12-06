@@ -430,7 +430,7 @@ export default function MessagingSettings() {
     <SettingsRow
       key={identity.id}
       title={messagingProviderName(identity.provider)}
-      detail={`${identity.address}, ${identity.botName}`}
+      detail={`${identity.displayName ?? identity.address}, ${identity.botName}`}
       trailing={rowMenu(
         identity.provider,
         movable && bots.length > 1

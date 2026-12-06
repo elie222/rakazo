@@ -246,6 +246,7 @@ export async function redeemMessagingLinkCode(
     code: string;
     provider: string;
     address: string;
+    displayName?: string | null;
     dmThreadId: string | null;
     spaceId?: string;
     installationId?: string;
@@ -280,6 +281,7 @@ export async function redeemMessagingLinkCode(
             spaceId: row.spaceId,
             dmThreadId: request.dmThreadId,
             installationId: request.installationId ?? null,
+            ...(request.displayName && { displayName: request.displayName }),
           },
         });
         identityId = existing.id;
@@ -288,6 +290,7 @@ export async function redeemMessagingLinkCode(
           data: {
             provider: request.provider,
             address: request.address,
+            displayName: request.displayName ?? null,
             dmThreadId: request.dmThreadId,
             installationId: request.installationId,
             userId: row.userId,
