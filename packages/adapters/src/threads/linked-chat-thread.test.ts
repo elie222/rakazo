@@ -27,6 +27,26 @@ describe("isLinkedChat", () => {
     ).resolves.toBe(false);
   });
 
+  it("refuses a member's messages in the shared chat once the bot switches back to shared", async () => {
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ conversationMode: "shared", userId: "alice" }]),
+      thread: {
+        findUnique: vi.fn().mockResolvedValue({
+          botId: "bot-1",
+          memberBotId: null,
+          memberUserId: null,
+          bot: { conversationMode: "shared", userId: "alice" },
+          memberBot: null,
+        }),
+      },
+      spaceMember: { findFirst: vi.fn() },
+    };
+    const target = { threadId: "thread-shared", botId: "bot-1", spaceId: "space-1" };
+
+    await expect(isLinkedChat(tx as never, { ...target, userId: "bob" })).resolves.toBe(false);
+    await expect(isLinkedChat(tx as never, { ...target, userId: "alice" })).resolves.toBe(true);
+  });
+
   it("accepts a non-owner Space member's private chat while the bot is in private mode", async () => {
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([{ conversationMode: "private", userId: "alice" }]),

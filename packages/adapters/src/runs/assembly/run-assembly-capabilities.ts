@@ -456,8 +456,8 @@ export async function resolveRunCapabilities(
         Boolean(people),
       )
     : undefined;
-  const chatUser = parts.records.privateMemberUserId ?? bot.userId;
-  const hasMessagingIdentity = (await deps.messaging?.hasIdentity(bot.id, chatUser)) ?? false;
+  const chatMember = parts.records.privateMemberUserId;
+  const hasMessagingIdentity = (await deps.messaging?.hasIdentity(bot, chatMember)) ?? false;
   const paymentWalletEnabled = deps.paymentWallet
     ? await paymentWalletConnected(
         {

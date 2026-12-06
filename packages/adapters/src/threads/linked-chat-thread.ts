@@ -87,7 +87,8 @@ async function matchesBotChat(
   if (!thread) return false;
   if (thread.botId === target.botId) {
     const bot = lockedBot ?? thread.bot;
-    return !target.privateOnly && Boolean(bot) && !isPrivateBot(bot ?? {});
+    // A shared chat reaches its owner's own events alone: a member's link ends with the switch.
+    return !target.privateOnly && bot?.userId === target.userId && !isPrivateBot(bot);
   }
   const bot = lockedBot ?? thread.memberBot;
   if (

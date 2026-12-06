@@ -312,7 +312,7 @@ export async function redeemMessagingLinkCode(
     installationId?: string;
   },
   confirm?: (tx: Prisma.TransactionClient, redeemed: RedeemedMessagingLink) => Promise<void>,
-): Promise<RedeemedMessagingLink | null> {
+): Promise<RedeemedMessagingLink | "conflict" | null> {
   const row = await prisma.messagingLinkCode.findUnique({ where: { code: request.code } });
   if (
     !row ||
@@ -372,9 +372,9 @@ export async function redeemMessagingLinkCode(
     });
   } catch (error) {
     // A person links one chat app per bot, and (provider, address) can race a
-    // concurrent inbound; either way the code is spent and the sender can
-    // request a fresh one.
-    if (isUniqueViolation(error)) return null;
+    // concurrent inbound. The code was real, so the message was a link attempt
+    // and never a signup; the sender can send it again or request a fresh one.
+    if (isUniqueViolation(error)) return "conflict";
     throw error;
   }
 }

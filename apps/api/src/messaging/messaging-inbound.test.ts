@@ -4514,6 +4514,19 @@ describe("createMessagingInboundHandler linking", () => {
     expect(deps.send).toHaveBeenCalledWith([{ identityId: "mi-linked" }]);
   });
 
+  it("never signs up an open-line sender whose real code could not link", async () => {
+    const deps = createDeps({ identity: null, linkCode: { ...liveCode } });
+    // The person already links another address to that bot.
+    vi.mocked(deps.prisma.messagingIdentity.create).mockRejectedValueOnce(
+      Object.assign(new Error("Unique constraint failed"), { code: "P2002" }),
+    );
+    await createMessagingInboundHandler(deps)({ ...dmEvent, content: "abcd-2345" });
+
+    expect(deps.provision).not.toHaveBeenCalled();
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+    expect(deps.outboundRows).toEqual([]);
+  });
+
   it("links a shared deployment bot to the code owner's account and refuses token reuse", async () => {
     const deps = createDeps({ identity: null, linkCode: { ...liveCode } });
     (deps as unknown as { openSignup: boolean }).openSignup = false;
