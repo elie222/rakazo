@@ -836,6 +836,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["botAvatars/generation"],
       ["botAvatars/createDesigner"],
       ["externalConversations/updatePolicy"],
+      ["externalConversations/botChoices", { externalConversationId: "missing-conversation" }],
       ["externalConversations/asks", { externalConversationId: "missing-conversation" }],
       ["externalConversations/answer"],
       ["agentSecrets/list"],

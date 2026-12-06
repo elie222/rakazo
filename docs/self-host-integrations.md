@@ -342,7 +342,8 @@ reinstall the Slack app after changing scopes. Socket Mode is not used.
 
 In Messaging settings, select **Connect** on the Slack row and pick the bot that answers
 in the workspace from the open space. **Change bot** in the workspace's menu moves it,
-channels and their settings included, to another of your bots in that space. Each Slack workspace
+channels and their settings included, to another of your bots in that space. A channel's own
+**Bot** setting gives that channel a different bot, which **Change bot** then leaves in place. Each Slack workspace
 belongs to one Rakazo space and one installation owner; installing it from another
 space is rejected. To DM that bot, use **Link DMs** and send the code in a DM to the
 Slack app. Teammates in the same space can link their own bots the same way.
