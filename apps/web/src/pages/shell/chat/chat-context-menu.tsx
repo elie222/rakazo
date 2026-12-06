@@ -1,10 +1,13 @@
+import { useLingui } from "@lingui/react/macro";
 import type { Bot, BotSection, Group } from "@rakazo/contracts";
 import { chatSnoozed } from "@rakazo/core";
-import { ContextMenu } from "@rakazo/ui-web";
+import { ContextMenu, toast } from "@rakazo/ui-web";
 import type { ComponentProps, Dispatch, ReactNode, SetStateAction } from "react";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { lazyOverlay } from "../../../components/ErrorBoundary";
+import { downloadArtifactBytes } from "../../../lib/pages/artifact-open";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import { errorText } from "../../../lib/query/user-error";
 import type { ShellDialogsState } from "../shell-dialogs";
 import type { SnoozeChat } from "../sidebar/use-chat-snooze";
 import type { useChatRead } from "./use-chat-read";
@@ -121,6 +124,7 @@ export function ChatContextMenu({
   openChatSettings: (kind: "bot" | "group", id: string) => void;
   navigate: (path: string) => void;
 }) {
+  const { t } = useLingui();
   const chat = bot ?? group;
   if (!chat) return null;
   const target = bot
@@ -186,6 +190,23 @@ export function ChatContextMenu({
           await refreshBots();
           navigate(bot ? `/app/${copy.id}` : `/app/g/${copy.id}`);
         });
+      }}
+      onExportChat={() => {
+        onClose();
+        const toastId = toast.loading(t`Exporting chat…`);
+        rpc.threads
+          .exportMarkdown(bot ? { botId: bot.id } : { groupId: group!.id })
+          .then(({ fileName, markdown }) => {
+            toast.dismiss(toastId);
+            downloadArtifactBytes(
+              fileName,
+              "text/markdown;charset=utf-8",
+              new TextEncoder().encode(markdown),
+            );
+          })
+          .catch((error: unknown) =>
+            toast.error(errorText(error, t`Could not export chat`), { id: toastId }),
+          );
       }}
       onClear={() => {
         dialogs.setClearTarget(target);

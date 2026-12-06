@@ -8,10 +8,12 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { announceToScreenReader } from "../../lib/native/announce";
 import { queryClient } from "../../lib/query/query";
 import { SpaceAvailabilityPicker } from "./space-availability";
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
+vi.mock("../../lib/native/announce", () => ({ announceToScreenReader: vi.fn() }));
 vi.mock("../../lib/api/api", () => ({
   rpc,
   currentApiBase: () => "http://api.test",
@@ -125,9 +127,10 @@ it("labels several spaces as a count in English", async () => {
   expect(container.textContent).toContain("2 spaces");
 });
 
-it("says why a choice was refused", async () => {
+it("says why a choice was refused, out loud too", async () => {
   await render();
   await act(async () => button("Work").click());
   await act(async () => saved.reject(new Error("Name already used in Work")));
-  expect(container.textContent).toContain("Name already used in Work");
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe("Name already used in Work");
+  expect(announceToScreenReader).toHaveBeenCalledExactlyOnceWith("Name already used in Work");
 });

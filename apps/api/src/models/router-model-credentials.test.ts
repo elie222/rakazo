@@ -30,6 +30,7 @@ describe("model credential persistence", () => {
   }) {
     const upsert = vi.fn(async (_args: unknown) => ({ id: "preference" }));
     const finish = vi.fn();
+    const publishSpaceChange = vi.fn(async () => undefined);
     // Connect loads any previous credential on the root client before the write transaction.
     const userModelCredential = {
       findFirst: vi.fn().mockResolvedValue(null),
@@ -68,6 +69,7 @@ describe("model credential persistence", () => {
       oauthLogins: {
         finish,
       },
+      events: { publishSpaceChange },
       env: {
         defaultProvider: "openrouter",
         defaultModel: options?.envDefaultModel ?? "openai/gpt-5.6-luna",
@@ -78,7 +80,7 @@ describe("model credential persistence", () => {
         deploymentModelConfigured: options?.deploymentModelConfigured ?? false,
       },
     } as unknown as RouterDeps;
-    return { upsert, finish, deps, handler: appHandler(deps) };
+    return { upsert, finish, publishSpaceChange, deps, handler: appHandler(deps) };
   }
 
   /** A sign-in whose provider exchange returned `login`: begin hands over the save, and
@@ -242,8 +244,6 @@ describe("model credential persistence", () => {
 
   it("tells the member's apps when a subscription sign-in saves", async () => {
     const setup = persistDeps();
-    const publishSpaceChange = vi.fn(async () => undefined);
-    Object.assign(setup.deps, { events: { publishSpaceChange } });
     await finishSignIn(setup, {
       provider: "anthropic",
       label: "Anthropic",
@@ -254,7 +254,7 @@ describe("model credential persistence", () => {
         expires: Date.now() + 60_000,
       },
     });
-    expect(publishSpaceChange).toHaveBeenCalledWith(
+    expect(setup.publishSpaceChange).toHaveBeenCalledWith(
       accountPreferencesChangesScope(actor.userId),
       "preferences",
     );
@@ -547,7 +547,7 @@ describe("model credential persistence", () => {
   )(
     "rejects a refused $provider replacement ($status) without changing the saved connection",
     async ({ provider, status }) => {
-      const { upsert, deps, handler } = persistDeps();
+      const { upsert, deps, handler, publishSpaceChange } = persistDeps();
       const saved = {
         id: "credential-fixture",
         userId: actor.userId,
@@ -579,6 +579,7 @@ describe("model credential persistence", () => {
         expect(deps.secrets.put).not.toHaveBeenCalled();
         expect(deps.prisma.$transaction).not.toHaveBeenCalled();
         expect(upsert).not.toHaveBeenCalled();
+        expect(publishSpaceChange).not.toHaveBeenCalled();
       } finally {
         vi.unstubAllGlobals();
       }
@@ -604,7 +605,7 @@ describe("model credential persistence", () => {
   ])(
     "saves a $provider key only after its authentication check succeeds",
     async ({ provider, url, headers }) => {
-      const { deps, handler } = persistDeps();
+      const { deps, handler, publishSpaceChange } = persistDeps();
       const fetchImpl = vi.fn<typeof fetch>(async () => Response.json({ data: {} }));
       vi.stubGlobal("fetch", fetchImpl);
       try {
@@ -621,11 +622,55 @@ describe("model credential persistence", () => {
         expect(fetchImpl.mock.invocationCallOrder[0]).toBeLessThan(
           vi.mocked(deps.secrets.put).mock.invocationCallOrder[0]!,
         );
+        expect(publishSpaceChange).toHaveBeenCalledExactlyOnceWith(
+          accountPreferencesChangesScope(actor.userId),
+          "preferences",
+        );
       } finally {
         vi.unstubAllGlobals();
       }
     },
   );
+
+  it("does not signal other clients if saving the API key fails", async () => {
+    const { deps, handler, publishSpaceChange } = persistDeps();
+    vi.mocked(deps.prisma.$transaction).mockRejectedValue(new Error("fixture save failed"));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () => Response.json({ data: {} })),
+    );
+    try {
+      const response = await call(handler, "models/connect", {
+        provider: "google",
+        apiKey: "fixture-key",
+      });
+      expect(response.status).toBe(500);
+      expect(deps.prisma.$transaction).toHaveBeenCalledOnce();
+      expect(publishSpaceChange).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("returns the saved API connection even if its refresh signal fails", async () => {
+    const { handler, publishSpaceChange } = persistDeps();
+    publishSpaceChange.mockRejectedValue(new Error("fixture signal failed"));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () => Response.json({ data: {} })),
+    );
+    try {
+      const response = await call(handler, "models/connect", {
+        provider: "google",
+        apiKey: "fixture-key",
+      });
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({ json: { id: "cred-1" } });
+      expect(publishSpaceChange).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   it("rejects an API key for ChatGPT-subscription Codex before persisting", async () => {
     const { upsert, deps, handler } = persistDeps();

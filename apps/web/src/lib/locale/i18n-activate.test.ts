@@ -57,10 +57,12 @@ describe("activateUiLocale", () => {
       ru: async () => ({ messages: { Settings: "Настройки" } }),
       fr: async () => ({ messages: { Settings: "Paramètres" } }),
       he: async () => ({ messages: { Settings: "הגדרות" } }),
+      it: async () => ({ messages: { Settings: "Impostazioni" } }),
       nl: async () => ({ messages: { Settings: "Instellingen" } }),
       ja: async () => ({ messages: { Settings: "設定" } }),
       pl: async () => ({ messages: { Settings: "Ustawienia" } }),
       th: async () => ({ messages: { Settings: "การตั้งค่า" } }),
+      uk: async () => ({ messages: { Settings: "Налаштування" } }),
       vi: async () => ({ messages: { Settings: "Cài đặt" } }),
     });
 
@@ -109,6 +111,9 @@ describe("activateUiLocale", () => {
       he: async () => {
         throw new Error("he missing");
       },
+      it: async () => {
+        throw new Error("it missing");
+      },
       nl: async () => {
         throw new Error("nl missing");
       },
@@ -121,6 +126,7 @@ describe("activateUiLocale", () => {
       th: async () => {
         throw new Error("th missing");
       },
+      uk: async () => ({ messages: { Settings: "Налаштування" } }),
       vi: async () => {
         throw new Error("vi missing");
       },
@@ -147,10 +153,12 @@ describe("activateUiLocale", () => {
       ru: async () => ({ messages: { Settings: "Настройки" } }),
       fr: async () => ({ messages: { Settings: "Paramètres" } }),
       he: async () => ({ messages: { Settings: "הגדרות" } }),
+      it: async () => ({ messages: { Settings: "Impostazioni" } }),
       nl: async () => ({ messages: { Settings: "Instellingen" } }),
       ja: async () => ({ messages: { Settings: "設定" } }),
       pl: async () => ({ messages: { Settings: "Ustawienia" } }),
       th: async () => ({ messages: { Settings: "การตั้งค่า" } }),
+      uk: async () => ({ messages: { Settings: "Налаштування" } }),
       vi: async () => ({ messages: { Settings: "Cài đặt" } }),
     });
 
@@ -180,10 +188,12 @@ describe("activateUiLocale", () => {
       ru: async () => ({ messages: { Settings: "Настройки" } }),
       fr: async () => ({ messages: { Settings: "Paramètres" } }),
       he: async () => ({ messages: { Settings: "הגדרות" } }),
+      it: async () => ({ messages: { Settings: "Impostazioni" } }),
       nl: async () => ({ messages: { Settings: "Instellingen" } }),
       ja: async () => ({ messages: { Settings: "設定" } }),
       pl: async () => ({ messages: { Settings: "Ustawienia" } }),
       th: async () => ({ messages: { Settings: "การตั้งค่า" } }),
+      uk: async () => ({ messages: { Settings: "Налаштування" } }),
       vi: async () => ({ messages: { Settings: "Cài đặt" } }),
     });
 
@@ -218,10 +228,12 @@ describe("activateUiLocale", () => {
       ru: async () => ({ messages: { Settings: "Настройки" } }),
       fr: async () => ({ messages: { Settings: "Paramètres" } }),
       he: async () => ({ messages: { Settings: "הגדרות" } }),
+      it: async () => ({ messages: { Settings: "Impostazioni" } }),
       nl: async () => ({ messages: { Settings: "Instellingen" } }),
       ja: async () => ({ messages: { Settings: "設定" } }),
       pl: async () => ({ messages: { Settings: "Ustawienia" } }),
       th: async () => ({ messages: { Settings: "การตั้งค่า" } }),
+      uk: async () => ({ messages: { Settings: "Налаштування" } }),
       vi: async () => ({ messages: { Settings: "Cài đặt" } }),
     });
 

@@ -46,6 +46,7 @@ import {
 } from "../../models/model-selection.js";
 import { modelAcceptsImageInput } from "../../models/model-vision.js";
 import { paymentWalletConnected } from "../../payments/payment-wallets.js";
+import { phoneCallToolAccess } from "../../phone-calls/phone-call-tool-access.js";
 import { backOffRoutineAfterAccountError } from "../../routines/routine-backoff.js";
 import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
 import { ROUTINE_MCP_EVENT_NOTE_START } from "../../routines/routine-watch.prompt.js";
@@ -140,6 +141,7 @@ export async function startTurnModel(
         thinkingLevel: pinnedComputerModels.main.thinkingLevel,
         credential: null,
         connectionId: pinnedComputerModels.main.connectionId,
+        fixedPersonalConnection: pinnedComputerModels.main.fixedPersonalConnection,
       }
     : selectConfiguredModel({
         override: modelChoice,
@@ -196,9 +198,8 @@ export async function startTurnModel(
     defaults,
     scripted,
     registerRunSecrets,
-    (pinnedComputerModels?.main.connectionId ?? selected.connectionId)?.startsWith(
-      ORGANIZATION_MODEL_CONNECTION_PREFIX,
-    ),
+    selected.fixedPersonalConnection ||
+      selected.connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX),
   );
   const started = await startRunModel(
     deps,
@@ -208,10 +209,11 @@ export async function startTurnModel(
       id: selectedModelId,
       credential: selected.credential,
       connectionId: selected.connectionId,
+      fixedPersonalConnection: selected.fixedPersonalConnection,
       adminSettings: settings,
       thinkingLevel: selected.thinkingLevel,
     },
-    pinnedComputerModels?.main,
+    pinnedComputerModels,
     backups,
     registerRunSecrets,
   );
@@ -501,6 +503,7 @@ export async function resolveRunCapabilities(
     provider: runModelProvider,
     id: runModelId,
     ...(credential ? { connectionId: credential.id } : {}),
+    fixedPersonalConnection: resolved.fixedPersonalConnection,
     ...resolvedModelRunFields(resolved, thinkingLevel),
   };
   // Saved identities win on resume, including when the setting was cleared meanwhile.
@@ -765,6 +768,7 @@ export async function selectRunTools(
   const builtins = [
     ...selectBuiltinToolsForRun({
       ticketBoardEnabled,
+      ...(await phoneCallToolAccess(deps, run, parts)),
       // A call rings the bot's own person in its own app chat, and only once they set up a voice
       // provider; other members of a shared Space reach it by message for now.
       phoneCallsEnabled:

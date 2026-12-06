@@ -23,6 +23,7 @@ import { ES_MESSAGES } from "./locales/es.js";
 import { FR_MESSAGES } from "./locales/fr.js";
 import { HE_MESSAGES } from "./locales/he.js";
 import { HI_MESSAGES } from "./locales/hi.js";
+import { IT_MESSAGES } from "./locales/it.js";
 import { JA_MESSAGES } from "./locales/ja.js";
 import { KO_MESSAGES } from "./locales/ko.js";
 import { NL_MESSAGES } from "./locales/nl.js";
@@ -30,6 +31,7 @@ import { PL_MESSAGES } from "./locales/pl.js";
 import { PT_BR_MESSAGES } from "./locales/pt-BR.js";
 import { RU_MESSAGES } from "./locales/ru.js";
 import { TR_MESSAGES } from "./locales/tr.js";
+import { UK_MESSAGES } from "./locales/uk.js";
 import { ZH_CN_MESSAGES } from "./locales/zh-CN.js";
 import { ZH_TW_MESSAGES } from "./locales/zh-TW.js";
 
@@ -40,6 +42,7 @@ export const CATALOGS: Readonly<Record<string, Readonly<Record<string, string>>>
   fr: FR_MESSAGES,
   he: HE_MESSAGES,
   hi: HI_MESSAGES,
+  it: IT_MESSAGES,
   ja: JA_MESSAGES,
   ko: KO_MESSAGES,
   nl: NL_MESSAGES,
@@ -47,6 +50,7 @@ export const CATALOGS: Readonly<Record<string, Readonly<Record<string, string>>>
   "pt-BR": PT_BR_MESSAGES,
   ru: RU_MESSAGES,
   tr: TR_MESSAGES,
+  uk: UK_MESSAGES,
   "zh-CN": ZH_CN_MESSAGES,
   "zh-TW": ZH_TW_MESSAGES,
 };

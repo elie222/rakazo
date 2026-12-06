@@ -192,6 +192,12 @@ function PromptAskCard({
     !approvalActions && !block.instructionUpdate && Boolean(askActions?.length);
   const chosenOption =
     answered && displayedAnswer ? resolveAskChoice(displayedAnswer, askActions) : undefined;
+  const optionsClosed = answered || !canAnswer;
+  // An answered question keeps only the chosen option; one closed without a choice (answered in the
+  // chat, expired, no longer answerable) keeps every option, dimmed.
+  const shownOptions = chosenOption
+    ? askActions?.filter((action) => action.id === chosenOption.id)
+    : askActions;
   // Typed replies already have their own message; the question must not repeat them.
   const typedAnswer =
     answered &&
@@ -285,13 +291,14 @@ function PromptAskCard({
       className={cn(
         "w-full min-w-0 px-5 py-4",
         routineUpdate ? "max-w-md" : "max-w-xl",
-        answeredQuestion && "opacity-50 [&_button:disabled]:opacity-100",
+        answeredQuestion && !optionQuestion && "opacity-50 [&_button:disabled]:opacity-100",
       )}
     >
       <div
         className={cn(
           "text-body-lg leading-[1.5] text-foreground",
           routineUpdate && "font-semibold",
+          optionQuestion && optionsClosed && "text-foreground/55",
         )}
       >
         {block.instructionUpdate ? (
@@ -338,15 +345,15 @@ function PromptAskCard({
           </Button>
         </form>
       ) : optionQuestion ? (
-        // Options stay in place once answered: the chosen one is marked, the rest dim.
         <div className="mt-2.5 space-y-0.5">
-          {askActions?.map((action, index) => (
+          {shownOptions?.map((action) => (
             <OptionRow
               key={action.id}
-              letter={askOptionLetter(index)}
+              letter={askOptionLetter(askActions?.indexOf(action) ?? 0)}
               // Only an answered card says which option was chosen; before that they are plain actions.
               selected={answered ? chosenOption?.id === action.id : undefined}
-              disabled={answered || !canAnswer || submitting}
+              dimmed={optionsClosed && !chosenOption}
+              disabled={optionsClosed || submitting}
               onClick={() =>
                 action.id === AGENT_IMPORT_ASK_ACTION_ID
                   ? onOpenAgentImport?.()
@@ -360,10 +367,17 @@ function PromptAskCard({
               ) : (
                 action.label
               )}
+              {chosenOption ? (
+                <span className="sr-only">
+                  <Trans>Your answer</Trans>
+                </span>
+              ) : null}
             </OptionRow>
           ))}
-          {answered ? (
-            <span className="sr-only">{block.expired ? t`Expired` : t`Answered`}</span>
+          {optionsClosed && !chosenOption ? (
+            <span className="sr-only">
+              {block.expired ? t`Expired` : answered ? t`Answered` : t`Dismissed`}
+            </span>
           ) : null}
         </div>
       ) : typedAnswer ? (

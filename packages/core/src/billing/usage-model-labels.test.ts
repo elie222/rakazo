@@ -1,6 +1,6 @@
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { expect, it } from "vitest";
-import { usageModelKey, usageModelLabels } from "./usage-model-labels.js";
+import { usageHistoryBars, usageModelKey, usageModelLabels } from "./usage-model-labels.js";
 
 it("indexes a large history while preserving matching distinct row and filter labels", () => {
   const models = Array.from({ length: 100_000 }, (_, index) => ({
@@ -22,4 +22,17 @@ it("indexes a large history while preserving matching distinct row and filter la
       "100000. Shared model (Alpha AI)",
     );
   });
+});
+
+it("keeps zero usage at the baseline, makes unknown usage full-height, and scales known usage", () => {
+  const points = [0, null, 1, 500, 1000].map((totalTokens) => ({ totalTokens }));
+  const bars = usageHistoryBars(points);
+  expect(bars.map(({ barHeight }) => barHeight)).toEqual([0, 100, 4, 50, 100]);
+  expect(bars.map(({ unknownTokens }) => unknownTokens)).toEqual([
+    false,
+    true,
+    false,
+    false,
+    false,
+  ]);
 });
