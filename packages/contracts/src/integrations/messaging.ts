@@ -5,6 +5,8 @@ export const MessagingLinkedIdentitySchema = z.object({
   id: Id,
   provider: z.string(),
   address: z.string(),
+  /** The sender's name in their chat app, when it reported one; shown instead of the address. */
+  displayName: z.string().optional(),
   botId: Id,
   botName: z.string(),
   /** Workspace DMs can only reach a bot in the Space the app was connected to. */

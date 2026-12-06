@@ -2853,6 +2853,8 @@ model MessagingIdentity {
   id                   String    @id @default(cuid())
   provider             String
   address              String
+  /// The sender's name as their chat app last reported it, shown in place of a raw address.
+  displayName          String?
   dmThreadId           String?
   installationId       String?
   installation         MessagingInstallation? @relation(fields: [installationId], references: [id], onDelete: Cascade)

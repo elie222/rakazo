@@ -594,7 +594,7 @@ export function MessagingSettingsPanel() {
       label={
         <AppLabel
           provider={identity.provider}
-          detail={`${identity.address}, ${identity.botName}`}
+          detail={`${identity.displayName ?? identity.address}, ${identity.botName}`}
         />
       }
       control={rowMenu(
