@@ -15,6 +15,7 @@ import { EMAIL_CODE_LENGTH, EmailCodeInput } from "../../components/account/Emai
 import { PasskeySignIn, usePasskeySignIn } from "../../components/account/PasskeySignIn";
 import { SocialSignInButtons } from "../../components/account/SocialSignInButtons";
 import { WindowChrome } from "../../components/WindowChrome";
+import { cancelAddingAccount } from "../../lib/auth/account-switching";
 import { authClient } from "../../lib/auth/auth";
 import type { AuthCapabilities } from "../../lib/auth/auth-capabilities";
 import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
@@ -37,10 +38,13 @@ export const submitClass = "mt-3 w-full";
 export function AuthPage({
   mode,
   at,
+  addingAccount = false,
 }: {
   mode: AuthMode;
   /** Where the form lives when another screen shows it in place of sign-in's own address. */
   at?: string;
+  /** Someone signed in is adding another account, so the page offers a way back. */
+  addingAccount?: boolean;
 }) {
   const { t } = useLingui();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -511,6 +515,17 @@ export function AuthPage({
           >
             <ChevronLeft />
             <Trans>Back</Trans>
+          </Button>
+        ) : addingAccount ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground hover:text-foreground"
+            onClick={cancelAddingAccount}
+          >
+            <ChevronLeft />
+            <Trans>Cancel</Trans>
           </Button>
         ) : null
       }

@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Bot, Group, NavLink } from "@rakazo/contracts";
+import type { Bot, Group, NavLink, SwitchableAccount } from "@rakazo/contracts";
 import { accountDisplay } from "@rakazo/core";
 import { formatBillingDate } from "@rakazo/i18n/billing";
 import {
@@ -12,12 +12,17 @@ import {
 } from "@rakazo/ui-web";
 import { Search, SlidersHorizontal } from "lucide-react";
 import type { ReactNode, Ref, UIEvent } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PasskeyOffer } from "../../../components/account/PasskeyOffer";
 import { useUsageHint } from "../../../components/billing/PlanUsage";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
 import { CreateOrganizationDialog } from "../../../components/spaces/CreateOrganizationDialog";
 import { InviteDialog } from "../../../components/spaces/InviteDialog";
+import {
+  addAccount,
+  fetchSwitchableAccounts,
+  switchAccount,
+} from "../../../lib/auth/account-switching";
 import { useSignOut } from "../../../lib/auth/sign-out";
 import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-density-pref";
 import { useQueryUserId } from "../../../lib/query/query";
@@ -369,6 +374,17 @@ function ShellSidebarFooter({
       : null;
   const usage = useUsageHint();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [accounts, setAccounts] = useState<SwitchableAccount[] | null>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    let current = true;
+    void fetchSwitchableAccounts().then((found) => {
+      if (current) setAccounts(found);
+    });
+    return () => {
+      current = false;
+    };
+  }, [menuOpen]);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [creatingOrganization, setCreatingOrganization] = useState(false);
   const referral = billing?.referral;
@@ -473,6 +489,19 @@ function ShellSidebarFooter({
           setMenuOpen(false);
           setCreatingOrganization(true);
         }}
+        accounts={accounts}
+        onSwitchAccount={(account) => {
+          setMenuOpen(false);
+          if (userId) void switchAccount(account, userId);
+        }}
+        onAddAccount={
+          userId
+            ? () => {
+                setMenuOpen(false);
+                void addAccount(userId);
+              }
+            : undefined
+        }
       />
       <CreateOrganizationDialog
         open={creatingOrganization}

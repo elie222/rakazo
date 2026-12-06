@@ -108,6 +108,17 @@ export const accountSecuritySchema = z.object({
 });
 export type AccountSecurity = z.infer<typeof accountSecuritySchema>;
 
+/** Other accounts this browser is signed in to, which the account menu can switch to. */
+export const switchableAccountsSchema = z.array(
+  z.object({
+    id: z.string().min(1),
+    name: z.string(),
+    email: z.string(),
+    image: z.string().nullable(),
+  }),
+);
+export type SwitchableAccount = z.infer<typeof switchableAccountsSchema>[number];
+
 /** Only a complete pre-SSO shape may opt into password-only compatibility. */
 export const legacyAuthCapabilitiesSchema = authCapabilitiesSchema
   .omit({ sso: true, passwordAuth: true })
