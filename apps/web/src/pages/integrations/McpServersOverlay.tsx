@@ -150,7 +150,11 @@ export function McpServersOverlay({
   }, [bots, assignmentsQuery.data]);
   // replace() overwrites a bot's whole list, so changes wait for a read of every assignment.
   const assignmentsReady = assignmentsQuery.isSuccess && !assignmentsQuery.isFetching;
-  const loadFailed = serversQuery.isError || botsQuery.isError || assignmentsQuery.isError;
+  const loadFailed =
+    serversQuery.isError ||
+    botsQuery.isError ||
+    assignmentsQuery.isError ||
+    oauthClientsQuery.isError;
   // A change sends the whole list of bots, so the next one waits until this one is shown.
   const agentsSave = useSave({
     save: async (input: AgentAccess & { id: string }, client) => {

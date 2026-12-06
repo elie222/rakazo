@@ -14,7 +14,12 @@ import type {
 } from "@rakazo/contracts";
 import { ClientError, retry } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
-import { IsolationError, serverSecretIn, serverSecretOwner } from "@rakazo/db";
+import {
+  IsolationError,
+  runAsSystem,
+  runAsSystemInTransaction,
+  serverSecretOwner,
+} from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
 import { assertMcpRemoteEndpoint } from "./mcp-servers.js";
@@ -27,6 +32,17 @@ const CONFLICT_RETRY = {
   retryable: (error: unknown) => error instanceof ORPCError && error.code === "CONFLICT",
 };
 const conflictError = () => new ORPCError("CONFLICT", { message: "OAuth client changed; retry" });
+/**
+ * A saved client is the user's across their Spaces, so changing it signs out its servers in every
+ * one of them, including Spaces the caller's tenant context cannot see.
+ */
+const LINKED_SERVERS_REASON = "sign out every server linked to a changed saved OAuth client";
+/** Linked servers are only ever personal, so their secrets are the owner's in any of their Spaces. */
+const linkedServerSecret = (actor: Actor, id: string) => ({
+  id,
+  userId: actor.userId,
+  organizationId: null,
+});
 
 /** Batch-loads saved OAuth client metadata for a list of MCP server rows. */
 export async function loadSavedClientsForServers(
@@ -163,34 +179,37 @@ async function prepareLinkedServerClears(
   /** Written for the same save already; dropped with this call's writes if any of them fails. */
   written: StoredSecret[] = [],
 ): Promise<LinkedServerSnapshot[]> {
-  const servers = await deps.prisma.mcpServer.findMany({
-    where: { oauthClientRefId: clientId, userId: actor.userId },
-    orderBy: { id: "asc" },
-    select: {
-      id: true,
-      revision: true,
-      secretId: true,
-      spaceId: true,
-      allSpaces: true,
-      organizationId: true,
-    },
-  });
-  if (servers.length === 0) return [];
-  const secretIds = servers.flatMap((srv) => (srv.secretId ? [srv.secretId] : []));
-  const secrets = secretIds.length
-    ? await deps.prisma.secret.findMany({
-        where: { id: { in: secretIds }, ...serverSecretIn(actor) },
-        select: { id: true, ciphertext: true },
-      })
-    : [];
-  const secretById = new Map(secrets.map((row) => [row.id, row]));
   // Every read before any write, so a server that cannot be read leaves nothing written.
-  const read = await Promise.all(
-    servers.map(async (srv) => {
-      const secret = srv.secretId ? (secretById.get(srv.secretId) ?? null) : null;
-      return { srv, secret, material: await readSecretJson<OAuthMaterial>(deps, secret) };
-    }),
+  const read = await runAsSystem(LINKED_SERVERS_REASON, async () => {
+    const servers = await deps.prisma.mcpServer.findMany({
+      where: { oauthClientRefId: clientId, userId: actor.userId },
+      orderBy: { id: "asc" },
+      select: {
+        id: true,
+        revision: true,
+        secretId: true,
+        spaceId: true,
+        allSpaces: true,
+        organizationId: true,
+      },
+    });
+    return Promise.all(
+      servers.map(async (srv) => {
+        const secret = srv.secretId
+          ? await deps.prisma.secret.findFirst({
+              where: linkedServerSecret(actor, srv.secretId),
+              select: { id: true, ciphertext: true },
+            })
+          : null;
+        // Read as empty, the server would be written back without the credentials it holds.
+        if (srv.secretId && !secret) throw new Error("A linked MCP server's secret is missing");
+        return { srv, secret, material: await readSecretJson<OAuthMaterial>(deps, secret) };
+      }),
+    );
+  }).catch((error: unknown) =>
+    persistPreparedSecret(deps.prisma, deps.secrets, written, () => Promise.reject(error)),
   );
+  if (read.length === 0) return [];
   const writes = await Promise.allSettled(
     read.map(async ({ srv, secret, material }): Promise<LinkedServerSnapshot> => {
       delete material.oauth;
@@ -227,6 +246,18 @@ async function applyLinkedServerClears(
   linkedServers: readonly LinkedServerSnapshot[],
   unlink: boolean,
 ): Promise<boolean> {
+  return runAsSystemInTransaction(tx, LINKED_SERVERS_REASON, () =>
+    replaceLinkedServerMaterial(tx, actor, clientRefId, linkedServers, unlink),
+  );
+}
+
+async function replaceLinkedServerMaterial(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  clientRefId: string,
+  linkedServers: readonly LinkedServerSnapshot[],
+  unlink: boolean,
+): Promise<boolean> {
   // Locked before the re-read, so a server update that unlinks one meanwhile is seen here.
   for (const srv of linkedServers) await lockMcpOAuthMaterial(tx, srv.id);
   const current = await tx.mcpServer.findMany({
@@ -247,7 +278,7 @@ async function applyLinkedServerClears(
   for (const srv of linkedServers) {
     if (
       srv.secretId &&
-      (await ciphertextOf(tx, { id: srv.secretId, ...serverSecretIn(actor) })) !==
+      (await ciphertextOf(tx, linkedServerSecret(actor, srv.secretId))) !==
         (srv.secret?.ciphertext ?? null)
     )
       return false;
@@ -260,7 +291,10 @@ async function applyLinkedServerClears(
     await tx.secret.create({
       data: {
         id: srv.prepared.id,
-        ...(await serverSecretOwner(tx, srv, actor)),
+        ...(await serverSecretOwner(tx, srv, {
+          userId: actor.userId,
+          spaceId: srv.spaceId ?? actor.spaceId,
+        })),
         kind: "mcp",
         ciphertext: srv.prepared.ciphertext,
       },
@@ -278,7 +312,7 @@ async function applyLinkedServerClears(
       },
     });
     if (srv.secretId)
-      await tx.secret.deleteMany({ where: { id: srv.secretId, ...serverSecretIn(actor) } });
+      await tx.secret.deleteMany({ where: linkedServerSecret(actor, srv.secretId) });
   }
   return true;
 }

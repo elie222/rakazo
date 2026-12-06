@@ -776,18 +776,14 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
       this.material.oauthClient = { ...client, authorization_server: new URL(server).href };
     return information;
   }
+  /** Whether this flow still holds the given client as currently saved. */
+  holdsClient(stored: PreRegisteredClient | undefined): boolean {
+    return sameOAuthClient(this.material.oauthClient, stored);
+  }
   /**
    * Take the binding another flow saved for this same client, so the code exchange checks
    * against it instead of this flow's own (possibly different) choice.
    */
-  /** Whether this flow still holds the given client's current credentials; the issuer
-   * binding is checked separately. */
-  holdsClient(stored: PreRegisteredClient | undefined): boolean {
-    const client = this.material.oauthClient;
-    return (
-      client?.client_id === stored?.client_id && client?.client_secret === stored?.client_secret
-    );
-  }
   adoptClientBinding(stored: PreRegisteredClient | undefined): void {
     const client = this.material.oauthClient;
     const bound = stored?.authorization_server;

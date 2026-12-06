@@ -418,7 +418,14 @@ describe("McpOAuthBroker with saved reusable OAuth clients", () => {
     });
   });
 
-  it("refuses a sign-in whose saved client secret was rotated before the callback", async () => {
+  it.each([
+    ["secret", { client_secret: "new-client-secret" }],
+    ["scope", { client_secret: "old-client-secret", scope: "mail.read" }],
+    [
+      "authorization params",
+      { client_secret: "old-client-secret", authorization_params: "prompt=consent" },
+    ],
+  ])("refuses a sign-in whose saved client %s changed before the callback", async (_, saved) => {
     const h = createSavedClientHarness();
     h.seedSavedClient({
       id: "saved-google",
@@ -442,9 +449,7 @@ describe("McpOAuthBroker with saved reusable OAuth clients", () => {
       redirectUri: "https://app.example.test/mcp/oauth/callback",
     });
     if (began.status !== "authorization_required") throw new Error("expected auth");
-    h.secrets.get("client-secret-saved-google")!.plaintext = JSON.stringify({
-      client_secret: "new-client-secret",
-    });
+    h.secrets.get("client-secret-saved-google")!.plaintext = JSON.stringify(saved);
     await expect(
       broker.complete({
         sessionId: began.sessionId,
