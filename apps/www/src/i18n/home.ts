@@ -1106,7 +1106,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Co obejmuje plan w chmurze?",
           answer:
-            "Komputer w chmurze i miesięczny limit godzin pracy, który rośnie wraz z planem. Jednocześnie może działać do 5 komputerów. Nie ma opłat za przekroczenie limitu.",
+            "Komputer w chmurze i miesięczny limit godzin pracy, który rośnie wraz z planem. Nie ma opłat za przekroczenie limitu.",
         },
       ],
     },
@@ -1303,7 +1303,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "What does the hosted plan include?",
           answer:
-            "A cloud computer and a monthly allowance of computer hours that grows with your plan, with up to 5 computers running at once. There are no overage charges.",
+            "Cloud computers for your bots, with a monthly allowance of computer hours that grows with your plan. There are no overage charges.",
         },
       ],
     },
@@ -1512,7 +1512,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Was ist im gehosteten Plan enthalten?",
           answer:
-            "Ein Cloud-Computer und ein monatliches Kontingent an Computerstunden, das mit deinem Tarif wächst, mit bis zu 5 gleichzeitig laufenden Computern. Es gibt keine Zusatzkosten.",
+            "Ein Cloud-Computer und ein monatliches Kontingent an Computerstunden, das mit deinem Tarif wächst. Es gibt keine Zusatzkosten.",
         },
       ],
     },
@@ -1709,7 +1709,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "호스팅 플랜에는 무엇이 포함되나요?",
           answer:
-            "클라우드 컴퓨터와 플랜에 따라 늘어나는 월 컴퓨터 시간이 포함되며, 컴퓨터는 최대 5대까지 동시에 실행할 수 있습니다. 초과 요금은 없습니다.",
+            "클라우드 컴퓨터와 플랜에 따라 늘어나는 월 컴퓨터 시간이 포함됩니다. 초과 요금은 없습니다.",
         },
       ],
     },
@@ -1896,8 +1896,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           question: "托管套餐包含什么？",
-          answer:
-            "一台云计算机，以及随套餐增加的每月计算机小时，最多同时运行 5 台计算机。没有超额费用。",
+          answer: "一台云计算机，以及随套餐增加的每月计算机小时。没有超额费用。",
         },
       ],
     },
@@ -2098,7 +2097,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "ホスト型プランには何が含まれますか？",
           answer:
-            "クラウドコンピューターと、プランに応じて増える毎月のコンピューター時間が含まれ、同時に 5 台までコンピューターを使えます。超過料金はありません。",
+            "クラウドコンピューターと、プランに応じて増える毎月のコンピューター時間が含まれます。超過料金はありません。",
         },
       ],
     },
@@ -2301,7 +2300,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "¿Qué incluye el plan alojado?",
           answer:
-            "Una computadora en la nube y una asignación mensual de horas de computadora que crece con tu plan, con hasta 5 computadoras funcionando a la vez. No hay cargos por exceso.",
+            "Una computadora en la nube y una asignación mensual de horas de computadora que crece con tu plan. No hay cargos por exceso.",
         },
       ],
     },
@@ -2510,7 +2509,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Que comprend l’offre hébergée ?",
           answer:
-            "Un ordinateur cloud et un forfait mensuel d’heures-ordinateur qui augmente avec votre offre, avec jusqu’à 5 ordinateurs en même temps. Il n’y a aucun frais de dépassement.",
+            "Un ordinateur cloud et un forfait mensuel d’heures-ordinateur qui augmente avec votre offre. Il n’y a aucun frais de dépassement.",
         },
       ],
     },
@@ -2716,7 +2715,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "O que o plano hospedado inclui?",
           answer:
-            "Um computador na nuvem e uma cota mensal de horas de computador que cresce com o seu plano, com até 5 computadores rodando ao mesmo tempo. Não há cobrança por excedente.",
+            "Um computador na nuvem e uma cota mensal de horas de computador que cresce com o seu plano. Não há cobrança por excedente.",
         },
       ],
     },
@@ -2922,7 +2921,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Wat zit er in het gehoste abonnement?",
           answer:
-            "Een cloudcomputer en een maandelijks tegoed aan computeruren dat meegroeit met je abonnement, met tot 5 computers tegelijk. Er zijn geen extra kosten bij overschrijding.",
+            "Een cloudcomputer en een maandelijks tegoed aan computeruren dat meegroeit met je abonnement. Er zijn geen extra kosten bij overschrijding.",
         },
       ],
     },
@@ -3125,7 +3124,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Что входит в облачный тариф?",
           answer:
-            "Облачный компьютер и месячный запас компьютеро-часов, который растёт вместе с тарифом, и до 5 компьютеров одновременно. Платы за превышение нет.",
+            "Облачный компьютер и месячный запас компьютеро-часов, который растёт вместе с тарифом. Платы за превышение нет.",
         },
       ],
     },
@@ -3332,7 +3331,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Barındırılan plana neler dahil?",
           answer:
-            "Bir bulut bilgisayar ve planınızla birlikte artan aylık bilgisayar saati hakkı; aynı anda en fazla 5 bilgisayar çalışabilir. Aşım ücreti yok.",
+            "Bir bulut bilgisayar ve planınızla birlikte artan aylık bilgisayar saati hakkı. Aşım ücreti yok.",
         },
       ],
     },
@@ -3530,8 +3529,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           question: "מה כולל המסלול המנוהל?",
-          answer:
-            "מחשב ענן ומכסה חודשית של שעות מחשב שגדלה עם המסלול שלך, עם עד 5 מחשבים שרצים במקביל. אין חיובים על חריגה.",
+          answer: "מחשב ענן ומכסה חודשית של שעות מחשב שגדלה עם המסלול שלך. אין חיובים על חריגה.",
         },
       ],
     },
@@ -3730,7 +3728,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "होस्टेड प्लान में क्या शामिल है?",
           answer:
-            "एक क्लाउड कंप्यूटर और हर महीने कंप्यूटर-घंटों का कोटा, जो आपके प्लान के साथ बढ़ता है, और एक साथ 5 कंप्यूटर तक चल सकते हैं। कोई ओवरेज शुल्क नहीं है।",
+            "एक क्लाउड कंप्यूटर और हर महीने कंप्यूटर-घंटों का कोटा, जो आपके प्लान के साथ बढ़ता है। कोई ओवरेज शुल्क नहीं है।",
         },
       ],
     },
@@ -3917,8 +3915,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           question: "託管方案包含哪些內容？",
-          answer:
-            "一台雲端電腦，以及隨方案增加的每月電腦小時，最多同時執行 5 台電腦。沒有超額費用。",
+          answer: "一台雲端電腦，以及隨方案增加的每月電腦小時。沒有超額費用。",
         },
       ],
     },
