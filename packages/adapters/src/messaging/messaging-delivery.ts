@@ -39,7 +39,6 @@ import {
   databaseOutage,
   isDatabaseUnavailable,
   isPrivateBot,
-  isSharedBotIdentity,
   JsonColumnMismatchError,
   readJsonColumn,
   readMessageBlocks,
@@ -1199,7 +1198,12 @@ export class MessagingDelivery {
           where: { id: peer.identityId! },
         });
         if (!peerIdentity || (await accountDeactivated(prisma, peerIdentity.userId))) continue;
-        if (!(await isSharedBotIdentity(prisma, peerIdentity))) continue;
+        const peerBot = await prisma.bot.findUnique({
+          where: { id: peerIdentity.botId },
+          select: { name: true, userId: true },
+        });
+        // Group posts reach the bot's owner alone; a member's link reaches only their own chat.
+        if (peerBot?.userId !== peerIdentity.userId) continue;
         if (!(await crossSpaceCommunicationAllowed(prisma, identity.botId, peerIdentity.botId)))
           continue;
         // A private bot takes the post in its linked owner's own chat, as a direct message.
@@ -1210,10 +1214,6 @@ export class MessagingDelivery {
         };
         const firstThread = await linkedChatThread(prisma, linked);
         if (!firstThread) continue;
-        const peerBot = await prisma.bot.findUnique({
-          where: { id: peerIdentity.botId },
-          select: { name: true },
-        });
         const block: MessageBlock = {
           kind: "channel_message",
           provider: identity.provider,
@@ -1225,9 +1225,7 @@ export class MessagingDelivery {
           hop,
         };
         const clientNonce = `messaging-peer:${message.id}:${peerIdentity.botId}`;
-        const mentioned = peerBot?.name
-          ? new RegExp(`@${escapeRegExp(peerBot.name)}\\b`, "i").test(text)
-          : false;
+        const mentioned = new RegExp(`@${escapeRegExp(peerBot.name)}\\b`, "i").test(text);
         const stillLinked = async (tx: Prisma.TransactionClient, threadId: string) => {
           if (!(await isLinkedChat(tx, { ...linked, threadId }))) throw new OwnerChatMovedError();
         };

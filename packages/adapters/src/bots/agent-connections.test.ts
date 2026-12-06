@@ -422,12 +422,16 @@ describe("messageConnectedAgent", () => {
     const refused = { ok: false, error: "that agent is not available" };
 
     const already = createDeps({ connection });
-    const target = await already.prisma.bot.findUnique({ where: { id: "bot-2" } });
-    already.prisma.bot.findUnique.mockResolvedValue({
-      ...target!,
-      conversationMode: "private",
-    } as never);
-    expect(await messageConnectedAgent(already, run, sender, input)).toEqual(refused);
+    const findBot = already.prisma.bot.findUnique.getMockImplementation()!;
+    already.prisma.bot.findUnique.mockImplementation((async (args: { where: { id: string } }) => {
+      const bot = await findBot(args as never);
+      return args.where.id === "bot-2" ? { ...bot!, conversationMode: "private" } : bot;
+    }) as never);
+    // An already private target is refused before anything is read about the connection.
+    expect(await messageConnectedAgent(already, run, sender, input)).toEqual({
+      ok: false,
+      error: "no agent can be reached at that address",
+    });
 
     const switched = createDeps({ connection, targetModeInsideTx: "private" });
     expect(await messageConnectedAgent(switched, run, sender, input)).toEqual(refused);
