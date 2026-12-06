@@ -26,6 +26,7 @@ import {
   switchAccount,
 } from "../../../lib/auth/account-switching";
 import { useSignOut } from "../../../lib/auth/sign-out";
+import { desktopBridge } from "../../../lib/platform/desktop";
 import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-density-pref";
 import { useQueryUserId } from "../../../lib/query/query";
 import { switchOrganization, useOrganizations } from "../../../lib/spaces/organizations";
@@ -378,12 +379,18 @@ function ShellSidebarFooter({
   const [menuOpen, setMenuOpen] = useState(false);
   const [accounts, setAccounts] = useState<SwitchableAccount[] | null>(null);
   const [droppedAccount, setDroppedAccount] = useState<SwitchableAccount | null>(null);
+  const [servers, setServers] = useState<string[]>([]);
   useEffect(() => {
     if (!menuOpen) return;
     let current = true;
     void fetchSwitchableAccounts().then((found) => {
       if (current) setAccounts(found);
     });
+    void desktopBridge()
+      ?.server?.saved?.()
+      .then((found) => {
+        if (current) setServers(found);
+      });
     return () => {
       current = false;
     };
@@ -511,6 +518,11 @@ function ShellSidebarFooter({
               }
             : undefined
         }
+        servers={servers}
+        onSwitchServer={(serverUrl) => {
+          setMenuOpen(false);
+          void desktopBridge()?.server?.switch?.(serverUrl);
+        }}
       />
       {droppedAccount && userId ? (
         <ConfirmDialog
