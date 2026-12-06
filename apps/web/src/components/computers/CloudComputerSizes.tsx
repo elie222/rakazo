@@ -27,7 +27,7 @@ export function CloudComputerSizes({ onUpgrade }: { onUpgrade?: () => void }) {
   const { data, error, isFetching, refetch } = useCloudComputers();
   if (!data && error) {
     return (
-      <div className="px-4 py-3">
+      <div data-slot="settings-row" className="px-4 py-3">
         <Notice tone="error">
           <Trans>Could not load</Trans>
           <Button

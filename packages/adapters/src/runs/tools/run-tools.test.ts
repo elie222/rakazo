@@ -109,6 +109,30 @@ describe("dispatchTool audit outcomes", () => {
     expect(ctx.state.tainted).toBe(true);
   });
 
+  it("restores staged routine decisions when it replays a successful approval receipt", async () => {
+    const base = dispatchContext(false);
+    const ctx = {
+      ...base,
+      run: { ...base.run, trigger: "routine" },
+      tools: {
+        ...base.tools,
+        routineItems: {
+          routineId: "routine-1",
+          userId: "user-1",
+          botId: "bot-1",
+          spaceId: "space-1",
+        },
+      },
+    };
+    vi.mocked(gateToolCall).mockResolvedValueOnce({ result: { staged: 1 }, replayed: true });
+    const items = [{ key: "feed/123", decision: "skipped" }];
+
+    await expect(
+      applyTool(ctx as never, "routine_items", { operation: "record", items }, "call-1"),
+    ).resolves.toEqual({ staged: 1 });
+    expect(ctx.state).toMatchObject({ routineItemNotes: items });
+  });
+
   it("dispatches a connector named delete_bot to its connector instead of local archival", async () => {
     const execute = vi.fn(async function* () {
       yield { type: "result", data: { deleted: "remote-object" } };
