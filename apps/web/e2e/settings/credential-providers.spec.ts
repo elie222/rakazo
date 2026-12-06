@@ -2,6 +2,7 @@ import type { Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import {
   captureScreenshot,
+  chooseOption,
   completeOnboarding,
   openUserSettings,
   signup,
@@ -63,4 +64,60 @@ test("shows a connected credential provider in the vault and offers a login from
   await expect(form.getByTestId("vault-provider-item")).toContainText("Bank");
   await expect(form.getByTestId("vault-provider-site")).toContainText("https://bank.example.test");
   await captureScreenshot(page, testInfo, "vault-provider-login-new");
+});
+
+test("sends a new login to a credential provider and waits for its approval there", async ({
+  page,
+}, testInfo) => {
+  const pending = {
+    requestId: "A".repeat(22),
+    connectionId: "conn-home",
+    title: "shop.example.test",
+    site: "https://shop.example.test",
+    state: "pending",
+    code: "ab3k7qzp",
+    expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+    login: null,
+  };
+  let sent = false;
+  await page.route("**/rpc/credentialProviders/status", answer(status));
+  await page.route("**/rpc/credentialProviders/logins", answer([]));
+  await page.route(
+    "**/rpc/credentialProviders/saveTargets",
+    answer({ providers: [{ connectionId: "conn-home", label: "Home vault" }], bots: [] }),
+  );
+  await page.route("**/rpc/credentialProviders/saves", (route) =>
+    answer(sent ? [pending] : [])(route),
+  );
+  await page.route("**/rpc/credentialProviders/saveStatus", answer(pending));
+  await page.route("**/rpc/credentialProviders/requestSave", (route) => {
+    sent = true;
+    return answer(pending)(route);
+  });
+  await signup(page, `provider-save-${Date.now()}@rakazo.test`, "password12", "Provider Owner");
+  await completeOnboarding(page);
+  const settings = await openUserSettings(page, "vault");
+  const vault = settings.getByTestId("vault");
+  const editor = page.getByTestId("vault-editor");
+
+  await vault.getByTestId("vault-new").click();
+  await page.getByTestId("vault-new-login").click();
+  await chooseOption(editor.getByLabel("Save in", { exact: true }), "Home vault");
+  await editor.getByLabel("Site", { exact: true }).fill("https://shop.example.test");
+  const values = editor.getByTestId("login-field").locator("input:not([aria-label='Label'])");
+  await values.nth(0).fill("alex@example.test");
+  await values.nth(1).fill("fake-password-0001");
+  await expect(editor.getByLabel("Bot", { exact: true })).toBeVisible();
+  await captureScreenshot(page, testInfo, "vault-provider-save-new");
+
+  await editor.getByRole("button", { name: "Send to Home vault", exact: true }).click();
+  const waiting = vault.getByTestId("vault-save-page");
+  await expect(waiting).toHaveAttribute("data-state", "pending");
+  await expect(waiting.getByTestId("vault-save-code")).toHaveText("Request ab3k7qzp");
+  await captureScreenshot(page, testInfo, "vault-provider-save-pending");
+
+  await waiting.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(vault.getByTestId("vault-waiting-save")).toContainText(
+    "Waiting for approval in Home vault",
+  );
 });

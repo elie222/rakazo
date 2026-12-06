@@ -31,7 +31,7 @@ export type ProviderPairing = {
 };
 
 export type PayloadScope = {
-  kind: "catalog" | "fill" | "code";
+  kind: "catalog" | "fill" | "code" | "save";
   connectionId: string;
   itemId: string;
   origin: string;
@@ -181,9 +181,15 @@ export function credentialProviderOriginsFor(
   return [...origins];
 }
 
-/** A provider answer the client could not use. Its message never quotes the answer. */
+/**
+ * A provider answer the client could not use. Its message never quotes the answer. `status` is the
+ * HTTP status of an answer that was not a 200.
+ */
 export class CredentialProviderError extends Error {
-  constructor(readonly reason: "refused" | "unavailable" | "invalid" | "not_allowed") {
+  constructor(
+    readonly reason: "refused" | "unavailable" | "invalid" | "not_allowed",
+    readonly status?: number,
+  ) {
     super(`Credential provider ${reason}`);
     this.name = "CredentialProviderError";
   }
@@ -225,16 +231,24 @@ export async function callCredentialProvider(
   pairing: ProviderPairing,
   request: {
     method: "GET" | "POST";
-    path: "/v1/health" | "/v1/catalog" | "/v1/fill" | "/v1/code";
-    body?: string;
+    path:
+      | "/v1/health"
+      | "/v1/catalog"
+      | "/v1/fill"
+      | "/v1/code"
+      | "/v1/save"
+      | `/v1/save/${string}`;
+    /** A body to seal with this request's own timestamp and nonce is built from them. */
+    body?: string | ((signed: { ts: string; nonce: string }) => string);
     payload?: Omit<PayloadScope, "connectionId" | "nonce">;
   },
   options: { fetch?: typeof fetch; signal?: AbortSignal; now?: () => number } = {},
 ): Promise<string | undefined> {
   const started = performance.now();
-  const body = request.body ?? "";
   const nonce = randomBytes(16).toString("base64url");
   const ts = String((options.now ?? Date.now)());
+  const body =
+    typeof request.body === "function" ? request.body({ ts, nonce }) : (request.body ?? "");
   const headers: Record<string, string> = {
     "x-ecp-connection": pairing.connectionId,
     "x-ecp-ts": ts,
@@ -260,7 +274,7 @@ export async function callCredentialProvider(
     status = response.status;
     const bytes = Buffer.from(await readBodyCapped(response, RESPONSE_MAX_BYTES, signal));
     if (status !== 200) {
-      throw new CredentialProviderError(status === 403 ? "refused" : "unavailable");
+      throw new CredentialProviderError(status === 403 ? "refused" : "unavailable", status);
     }
     const sig = response.headers.get("x-ecp-sig") ?? "";
     if (!sameHex(sig, signProviderResponse(pairing.key, nonce, 200, bytes)))
@@ -290,7 +304,7 @@ export async function callCredentialProvider(
   } finally {
     getLogger().info("credential_provider.request", {
       connectionId: pairing.connectionId,
-      path: request.path,
+      path: request.path.startsWith("/v1/save/") ? "/v1/save/:requestId" : request.path,
       outcome: outcome ?? statusClass(status),
       ms: Math.round(performance.now() - started),
     });

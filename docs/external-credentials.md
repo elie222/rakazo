@@ -45,9 +45,31 @@ serves practice logins from a file.
 - **Vault → New → Login from _provider_**: one catalog item and one of its HTTPS sites, for a
   login under a name of the person's choosing or at another of the item's sites. Its fields are
   the item's; visible ones are marked as seen by the bot.
+- **Vault → New → Login → Save in _provider_**: a new login sent to a provider that saves
+  logins, instead of saved in the vault (see below).
 - **Bot settings → Make this a login bot** (see below).
 
 These changes are recorded as security events.
+
+## Saving a login in the provider
+
+A provider may also take new logins. When it answers the save probe, Vault → New → Login offers
+**Save in** with the vault and each such provider, and **Bot**: any login bot, or one of the
+person's login bots in this Space, for the provider's policy. Sending needs a recent identity
+confirmation, and only the signed-in person sends: no tool, routine or run reaches it.
+
+The values go in one request sealed under a key of their own (see the protocol below) and are not
+kept by Rakazo, not even encrypted. The provider holds the request until its owner approves it on
+the provider's own machine, where it shows the same short code Rakazo shows with the request, or
+until it expires. Rakazo keeps one encrypted account-level row per save, with its title, site,
+bot, code and state, never a value. While someone has the save open, Rakazo checks how it stands
+every few seconds and asks the provider at most every 10 seconds; opening the vault asks about
+its waiting saves within a 3 second wait. A provider that no longer knows a request
+leaves it pending until it would have expired. Once the provider says it is saved, Rakazo reads
+the catalog at once, so the vault gets the login the way it gets every listed item. Ended saves
+are forgotten an hour later, and disconnecting forgets a connection's saves. A person may have 3
+saves waiting and send 10 an hour. The request and how it ended are recorded as
+`credential.created` and `credential.changed` events with `kind: credential_provider_save`.
 
 ## Logins from the provider's catalog
 
@@ -205,13 +227,45 @@ waits at most 10 seconds.
   a 6 to 8 digit code and the Unix millisecond time it stops being valid. The client types nothing
   unless the item, site and request match and the code is still valid.
 
-Test vectors: `packages/adapters/src/credential-providers/ecp1-vectors.json`.
+### Saving a login
+
+Optional: a provider that does not save answers anything but a `200` to these, and Rakazo offers
+no save in it.
+
+- `GET /v1/save`, the probe: payload `kind` `save`, empty item and origin,
+  `{"maxPending","ttlMs","v":1}`.
+- `POST /v1/save` with `{"payload","requestId","userId"}`. `requestId` is 1 to 64 letters, digits,
+  `_` or `-` (Rakazo sends 22). `payload` is `base64url(IV ‖ AES-256-GCM(Ksreq, JSON) ‖ tag)` with
+  a random 12-byte IV, `Ksreq` derived from `K` like `Kenc` but with info `ecp1 save req`, and
+  `AAD = "save-req\n" connectionId "\n/v1/save\n" TS "\n" NONCE "\n" requestId`, with this
+  request's own `X-Ecp-Ts` and `X-Ecp-Nonce`. Its JSON is
+  `{"bot","fields":[{"hidden","label","value"}],"note"?,"origin","otp"?,"title","url"?}`: `bot` is
+  a bot id or `*` for any login bot; 1 to 8 fields, where the first visible one is labelled
+  `username` and the first hidden one `password`, and the others keep their own labels; `otp` is an
+  `otpauth://totp/` URI. The title, labels and values hold no control characters. Rakazo sends it
+  with sorted keys and resends the same bytes. A provider may refuse with a `400` what it cannot
+  store, such as a label it keeps for itself.
+- `GET /v1/save/<requestId>`: the save's status, or a `403` for a request it does not know.
+
+Both answers carry the status as a payload of `kind` `save` with the request id in the item slot
+and an empty origin: `{"requestId","saveId","state","expiresAt"?,"itemId"?,"fields"?,"code"?}`.
+`state` is `pending`, `saved`, `rejected` or `expired`; `saveId` is the 8-character code (`a` to
+`z`, `2` to `7`) the provider shows its owner with the request; `expiresAt` is the Unix millisecond
+time a pending request expires. A saved one adds the new `itemId`, its `fields` (labels and hidden
+flags in the order sent) and `code: true` when the provider makes its codes; the catalog lists the
+item from then on. The same `requestId` with the same JSON answers the existing status; with
+other JSON it is a `409`. A `404` means the provider does not save, a `429` that too many saves are
+waiting. Ask about one save at most every 10 seconds.
+
+Test vectors: `packages/adapters/src/credential-providers/ecp1-vectors.json`, and
+`ecp1-save-vectors.json` beside it for saving.
 
 ## Storage
 
 No table of its own: connections (`credential-provider:<id>`, with the key), catalogs (the items
 the provider last listed, when it last answered and when it was last tried), strict login bot
-records and what each vault was last mirrored from are encrypted account-level rows in `secrets`.
+records, what each vault was last mirrored from and saves sent to a provider are encrypted
+account-level rows in `secrets`.
 A provider login is a `vault_credentials` login whose encrypted value is `{"external":{...}}`: the
 connection, the item id, the field labels, whether the provider makes its codes, and whether it was
 made from the catalog. Reveal shows no fields for it, and the vault editor cannot replace it with

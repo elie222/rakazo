@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { StoredCatalog, StoredConnection } from "@rakazo/adapters";
+import type { StoredCatalog, StoredConnection, StoredSave } from "@rakazo/adapters";
 import {
   CODE_CAPABLE_TOOLS,
   canonicalProviderOrigin,
@@ -12,9 +12,11 @@ import {
   fetchProviderCatalog,
   findProviderLogin,
   forgetConnectionLogins,
+  forgetConnectionSaves,
   isSecretAlreadySaved,
   isUnreadableVaultValue,
   listConnections,
+  listProviderSaves,
   listVaultItems,
   loadAttestation,
   loadCatalog,
@@ -24,8 +26,11 @@ import {
   newVaultItemName,
   pairableUserId,
   providerPairingString,
+  providerSaveNow,
+  providerSaveTargets,
   refreshProviderLogins,
   saveConnection,
+  startProviderSave,
   storeBotSecret,
   strictLoginBotAttested,
 } from "@rakazo/adapters";
@@ -34,6 +39,7 @@ import type {
   CredentialProviderConnection,
   ExternalLoginReference,
   ProviderLogin,
+  ProviderSaveView,
   SettingsScope,
 } from "@rakazo/contracts";
 import {
@@ -73,6 +79,19 @@ function itemSite(urls: string[], site: string): string | undefined {
   return urls.some((url) => URL.canParse(url) && new URL(url).origin === wanted.origin)
     ? wanted.origin
     : undefined;
+}
+
+function saveView(save: StoredSave): ProviderSaveView {
+  return {
+    requestId: save.requestId,
+    connectionId: save.connectionId,
+    title: save.title,
+    site: save.site,
+    state: save.state,
+    code: save.code,
+    expiresAt: save.expiresAt,
+    login: save.login ?? null,
+  };
 }
 
 export function credentialProviderRoutes(ctx: RouterContext) {
@@ -222,6 +241,7 @@ export function credentialProviderRoutes(ctx: RouterContext) {
           catalogKind(input.connectionId),
         ]);
         await forgetConnectionLogins(store, actorScope(actor), input.connectionId);
+        await forgetConnectionSaves(store, actor.userId, input.connectionId);
         await recordSecurityEvent({
           type: "credential.deleted",
           userId: actor.userId,
@@ -367,6 +387,35 @@ export function credentialProviderRoutes(ctx: RouterContext) {
           },
         });
         return { botId: input.botId, attested: true, at };
+      }),
+      saveTargets: authed.credentialProviders.saveTargets.handler(({ context, input }) =>
+        providerSaveTargets(store, vaultScope(context.actor, input?.scope)),
+      ),
+      // Only a signed-in person saves, after confirming it's them: no tool or run reaches this.
+      requestSave: authed.credentialProviders.requestSave.handler(async ({ context, input }) => {
+        await requireIdentityConfirmation(deps.auth, context);
+        const site = canonicalProviderOrigin(
+          URL.canParse(input.site) ? new URL(input.site).origin : "",
+        );
+        if (!site?.startsWith("https://"))
+          throw new ClientError("BAD_REQUEST", "Enter the site as an HTTPS address.");
+        const save = await startProviderSave(store, vaultScope(context.actor, input.scope), {
+          connectionId: input.connectionId,
+          bot: input.bot,
+          site,
+          title: input.title || new URL(site).host.replace(/^www\./, ""),
+          fields: input.fields,
+          ...(input.otp ? { otp: input.otp } : {}),
+        });
+        return saveView(save);
+      }),
+      saveStatus: authed.credentialProviders.saveStatus.handler(async ({ context, input }) =>
+        saveView(await providerSaveNow(store, context.actor.userId, input.requestId)),
+      ),
+      saves: authed.credentialProviders.saves.handler(async ({ context, input }) => {
+        if (!credentialProviderOriginsFor(context.actor.userId).length) return [];
+        const saves = await listProviderSaves(store, vaultScope(context.actor, input?.scope));
+        return saves.map(saveView);
       }),
     },
   };

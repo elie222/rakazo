@@ -332,3 +332,6 @@ export async function saveMirrorMark(
 ): Promise<void> {
   await writeRow(deps, scope, mirrorKind(vaultSpaceId), { mark }, { lease });
 }
+
+/** A provider save's state is one more row of this kind (see provider-save.ts). */
+export { readParsed as readProviderRow, writeRow as writeProviderRow };
