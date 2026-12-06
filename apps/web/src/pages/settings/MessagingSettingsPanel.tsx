@@ -190,9 +190,9 @@ export function MessagingSettingsPanel() {
     })),
   );
   const externalConversations = spaces.flatMap((space) => space.externalConversations);
-  // A workspace answers as a bot in the Space it is connected from.
-  const workspaceBots = spacesQuery.data?.current.bots ?? [];
   const installationStatus = installationsQuery.data ?? NO_INSTALLATIONS;
+  // A workspace answers as one of the user's own bots in the Space it is connected from.
+  const workspaceBots = installationStatus.bots ?? [];
   // A failed refresh is shown even over cached settings.
   const loadFailed = [
     statusQuery,
@@ -425,8 +425,7 @@ export function MessagingSettingsPanel() {
   /** A workspace's actions: link the user's DMs, or move it to another bot in its Space. */
   function installationActions(installation: MessagingInstallationSummary) {
     const linkDms = status?.providers.includes(installation.provider);
-    const choices =
-      spaces.find((space) => space.bots.some((bot) => bot.id === installation.botId))?.bots ?? [];
+    const choices = installation.bots ?? [];
     if (!linkDms && choices.length < 2) return null;
     return (
       <>

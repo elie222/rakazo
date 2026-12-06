@@ -33,7 +33,7 @@ const api = vi.hoisted(() => ({
     // The member's Spaces with their bots, here the one Space whose bots `bots.list` reads.
     list: vi.fn(
       async (): Promise<unknown> => ({
-        current: { bots: await api.bots.list(), externalConversations: [] },
+        current: { externalConversations: [] },
         spaces: [
           { id: "space-1", name: "Home", bots: await api.bots.list(), externalConversations: [] },
         ],
@@ -324,9 +324,13 @@ it("ignores a pending response after expiry", async () => {
   expect(messaging.status).toHaveBeenCalledTimes(calls);
 });
 
-it("connects Slack to the only bot through workspace authorization", async () => {
+it("connects Slack to the user's only bot through workspace authorization", async () => {
   messaging.status.mockResolvedValue({ ...statusWith([]), providers: ["slack"] });
-  messaging.installations.list.mockResolvedValue({ available: true, installations: [] });
+  messaging.installations.list.mockResolvedValue({
+    available: true,
+    installations: [],
+    bots: [{ id: "bot-1", name: "Chief" }],
+  } as never);
   const popup = { opener: window, location: { href: "about:blank" }, close: vi.fn() };
   const open = vi.spyOn(window, "open").mockReturnValue(popup as never);
   messaging.installations.start.mockResolvedValue({ url: "https://slack.example.test/authorize" });
@@ -373,12 +377,15 @@ it("asks which bot a chat app links to when there are several", async () => {
 });
 
 it("connects Slack to the bot the user picks", async () => {
-  api.bots.list.mockResolvedValue([
-    { id: "bot-1", name: "Chief" },
-    { id: "bot-2", name: "Scout" },
-  ]);
   messaging.status.mockResolvedValue({ ...statusWith([]), providers: ["slack"] });
-  messaging.installations.list.mockResolvedValue({ available: true, installations: [] });
+  messaging.installations.list.mockResolvedValue({
+    available: true,
+    installations: [],
+    bots: [
+      { id: "bot-1", name: "Chief" },
+      { id: "bot-2", name: "Scout" },
+    ],
+  } as never);
   const popup = { opener: window, location: { href: "about:blank" }, close: vi.fn() };
   const open = vi.spyOn(window, "open").mockReturnValue(popup as never);
   messaging.installations.start.mockResolvedValue({ url: "https://slack.example.test/authorize" });
@@ -611,9 +618,9 @@ it("lets a member choose which bot their DMs link to in a teammate's workspace",
     { id: "bot-2", name: "Team" },
   ]);
   await renderOverlay();
-  // Its own row beside Connect, each row one bot menu.
+  // Its own row beside Connect, so each row keeps one control.
   const slackRows = [...container.querySelectorAll('[data-testid="messaging-chat-apps"] .px-4')];
-  expect(slackRows.map((row) => row.querySelectorAll(":scope button").length)).toEqual([3, 3]);
+  expect(slackRows.map((row) => row.querySelectorAll(":scope button").length)).toEqual([1, 3]);
   const team = [...slackRows[1]!.querySelectorAll("button")].find((b) => b.textContent === "Team");
   await act(async () => team!.click());
   expect(messaging.link.start).toHaveBeenCalledWith({ botId: "bot-2" });
@@ -727,16 +734,23 @@ it("moves a linked app to another bot with a code instead of unlinking it", asyn
   expect(appRow("Telegram").textContent).toContain("ABCD-2345");
 });
 
-it("moves a connected workspace to another bot in its space", async () => {
+it("moves a connected workspace to another of the user's bots in its space", async () => {
   messaging.status.mockResolvedValue({ ...statusWith([]), providers: ["slack"] });
   messaging.installations.list.mockResolvedValue({
     available: true,
-    installations: [{ id: "install-1", provider: "slack", workspaceName: "Acme", botId: "bot-1" }],
+    installations: [
+      {
+        id: "install-1",
+        provider: "slack",
+        workspaceName: "Acme",
+        botId: "bot-1",
+        bots: [
+          { id: "bot-1", name: "Chief" },
+          { id: "bot-2", name: "Team" },
+        ],
+      },
+    ],
   } as never);
-  api.bots.list.mockResolvedValue([
-    { id: "bot-1", name: "Chief" },
-    { id: "bot-2", name: "Team" },
-  ]);
   await renderOverlay();
   expect(rowButton("Slack", "Change bot", "Acme")).toBeDefined();
   await act(async () => rowButton("Slack", "Team", "Acme").click());

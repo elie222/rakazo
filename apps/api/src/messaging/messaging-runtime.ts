@@ -125,8 +125,22 @@ export async function startMessagingRuntime({
     }
     if (event.installationBotId && !event.isDirect) {
       if (!event.installationId || !event.workspaceId) return;
+      // A channel answers as its own bot: a message read just before its workspace moved to
+      // another bot still reaches the bot the channel moved to.
+      const channel = event.conversationKey
+        ? await prisma.externalConversation.findUnique({
+            where: {
+              provider_workspaceId_externalKey: {
+                provider: "slack",
+                workspaceId: event.workspaceId,
+                externalKey: event.conversationKey,
+              },
+            },
+            select: { botId: true },
+          })
+        : null;
       await handleTeamChatInbound(
-        bridgeFor(event.installationBotId, {
+        bridgeFor(channel?.botId ?? event.installationBotId, {
           id: event.installationId,
           workspaceId: event.workspaceId,
         }),

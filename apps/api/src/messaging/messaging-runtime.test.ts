@@ -10,6 +10,20 @@ const directMessages = vi.hoisted(() => ({
   handOffPending: vi.fn(async () => undefined),
 }));
 
+const teamChatBots = vi.hoisted(() => [] as string[]);
+vi.mock("./team-chat-bridge.js", () => ({
+  TeamChatBridge: class {
+    constructor(readonly deps: { botId: string }) {}
+  },
+}));
+vi.mock("./team-chat-inbound.js", () => ({
+  createTeamChatInboundHandler:
+    () =>
+    async (bridge: { deps: { botId: string } }): Promise<void> => {
+      teamChatBots.push(bridge.deps.botId);
+    },
+}));
+
 vi.mock("./messaging-inbound.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   createMessagingInboundHandler: () =>
@@ -54,6 +68,56 @@ describe("startMessagingRuntime", () => {
     expect(directMessages.prepareHandOff.mock.invocationCallOrder[0]).toBeLessThan(
       directMessages.handOffPending.mock.invocationCallOrder[0]!,
     );
+  });
+});
+
+describe("workspace channel messages", () => {
+  it("reach the bot their channel moved to, even when read as the workspace's old bot", async () => {
+    let receive: ((event: unknown) => Promise<void>) | undefined;
+    const channels = new Map([["install-1:C1", "bot-new"]]);
+    const findUnique = vi.fn(
+      async ({
+        where,
+      }: {
+        where: { provider_workspaceId_externalKey: { externalKey: string } };
+      }) => {
+        const botId = channels.get(where.provider_workspaceId_externalKey.externalKey);
+        return botId ? { botId } : null;
+      },
+    );
+    await startMessagingRuntime({
+      app: new Hono(),
+      prisma: { externalConversation: { findUnique } } as never,
+      events: {} as never,
+      jobs: {} as never,
+      sandbox: {} as never,
+      secrets: {} as never,
+      artifacts: {} as never,
+      env: { maxUploadSizeBytes: 10, messagingOpenSignup: false } as never,
+      messaging: {
+        onInbound: (sink: typeof receive) => {
+          receive = sink;
+        },
+        platforms: () => [],
+        handleWebhook: vi.fn(),
+      } as never,
+      messagingInstallations: undefined,
+      delivery: {} as never,
+      teamChat: {} as never,
+    });
+    const event = (conversationKey: string) => ({
+      type: "message",
+      provider: "slack",
+      isDirect: false,
+      installationId: "install-1",
+      installationBotId: "bot-old",
+      workspaceId: "T1",
+      conversationKey,
+    });
+    await receive!(event("install-1:C1"));
+    // A channel the workspace has not seen yet answers as the workspace's bot.
+    await receive!(event("install-1:C2"));
+    expect(teamChatBots).toEqual(["bot-new", "bot-old"]);
   });
 });
 

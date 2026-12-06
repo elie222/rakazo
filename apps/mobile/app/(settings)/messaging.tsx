@@ -6,6 +6,7 @@ import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type {
   MessagingAgentConnection,
   MessagingChannelMembership,
+  MessagingInstallationSummary,
   MessagingStatus,
 } from "@rakazo/contracts";
 import {
@@ -72,11 +73,11 @@ export default function MessagingSettings() {
   const installations = (loaded && installationsRead.data) || {
     available: false,
     installations: [],
+    bots: [],
   };
   const channels = (loaded && channelsRead.data) || [];
   const connections = (loaded && connectionsRead.data) || [];
   const rooms = (loaded && spacesRead.data?.current.externalConversations) || [];
-  const spaces = (loaded && spacesRead.data?.spaces) || [];
   const readFailure = reads.find((read) => read.error)?.error;
   const loadError = readFailure ? errorText(readFailure) : null;
   const reload = () => {
@@ -320,12 +321,13 @@ export default function MessagingSettings() {
     );
   };
   // A workspace answers as one bot: with a choice, connecting asks which.
-  const pickWorkspaceBot = bots.length > 1;
+  const workspaceBots = installations.bots ?? [];
+  const pickWorkspaceBot = workspaceBots.length > 1;
   const workspaceBotMenu = (key: string, children: ReactElement<ViewProps>) => (
     <MenuPickerMenu
       key={key}
       label={t`Bot`}
-      choices={bots.map((bot) => ({ key: bot.id, label: bot.name }))}
+      choices={workspaceBots.map((bot) => ({ key: bot.id, label: bot.name }))}
       value=""
       disabled={busy || issuingLink}
       onChange={installSlack}
@@ -334,9 +336,8 @@ export default function MessagingSettings() {
     </MenuPickerMenu>
   );
   /** A workspace's actions: link the user's DMs, or move it to another bot in its Space. */
-  const installationActions = (installation: { provider: string; botId: string }) => {
-    const choices =
-      spaces.find((space) => space.bots.some((bot) => bot.id === installation.botId))?.bots ?? [];
+  const installationActions = (installation: MessagingInstallationSummary) => {
+    const choices = installation.bots ?? [];
     return [
       ...(status?.providers.includes(installation.provider)
         ? [{ id: "link-dms", title: t`Link DMs` }]
@@ -566,7 +567,7 @@ export default function MessagingSettings() {
                   fill={false}
                   variant="text"
                   disabled={busy || issuingLink}
-                  onPress={() => installSlack(bots[0]?.id)}
+                  onPress={() => installSlack(workspaceBots[0]?.id)}
                 />
               )
             }
@@ -593,7 +594,7 @@ export default function MessagingSettings() {
               key="add-workspace"
               accessibilityRole="button"
               disabled={busy || issuingLink}
-              onPress={() => installSlack(bots[0]?.id)}
+              onPress={() => installSlack(workspaceBots[0]?.id)}
               title={t`Add workspace`}
             />
           )

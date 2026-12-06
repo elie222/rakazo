@@ -247,11 +247,10 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-/** `label` on `row`; with several rows of that title, on the `nth` one holding it. */
-function button(row: string, label: string, nth = 0) {
-  const found = [...container.querySelectorAll(`[data-row="${row}"] button`)].filter(
+function button(row: string, label: string) {
+  const found = [...container.querySelectorAll(`[data-row="${row}"] button`)].find(
     (candidate) => candidate.textContent === label,
-  )[nth];
+  );
   if (!found) throw new Error(`Missing ${label} on ${row}`);
   return found as HTMLButtonElement;
 }
@@ -363,9 +362,13 @@ it("opens a team conversation's room settings", async () => {
   });
 });
 
-it("connects Slack to the only bot with workspace authorization", async () => {
+it("connects Slack to the user's only bot with workspace authorization", async () => {
   responses["messaging/status"] = { enabled: true, providers: ["slack"], identities: [] };
-  responses["messaging/installations/list"] = { available: true, installations: [] };
+  responses["messaging/installations/list"] = {
+    available: true,
+    installations: [],
+    bots: [{ id: "bot-1", name: "Chief" }],
+  };
   responses["messaging/installations/start"] = { url: "https://slack.example.test/authorize" };
   await act(async () => root.render(<MessagingSettings />));
   expect(container.textContent).not.toContain("Chat with your bot");
@@ -409,18 +412,47 @@ it("links DMs to the bot that answers in the workspace", async () => {
 });
 
 it("connects Slack to the bot the user picks", async () => {
-  responses["bots/list"] = [
-    { id: "bot-1", name: "Chief" },
-    { id: "bot-2", name: "Lead" },
-  ];
   responses["messaging/status"] = { enabled: true, providers: ["slack"], identities: [] };
-  responses["messaging/installations/list"] = { available: true, installations: [] };
+  responses["messaging/installations/list"] = {
+    available: true,
+    installations: [],
+    bots: [
+      { id: "bot-1", name: "Chief" },
+      { id: "bot-2", name: "Lead" },
+    ],
+  };
   responses["messaging/installations/start"] = { url: "https://slack.example.test/authorize" };
   await act(async () => root.render(<MessagingSettings />));
   await press("Slack", "Lead");
   expect(rpc).toHaveBeenCalledWith(
     "messaging/installations/start",
     { botId: "bot-2" },
+    expect.anything(),
+  );
+});
+
+it("moves a connected workspace to another of the user's bots in its space", async () => {
+  responses["messaging/status"] = { enabled: true, providers: [], identities: [] };
+  responses["messaging/installations/list"] = {
+    available: true,
+    installations: [
+      {
+        id: "install-1",
+        provider: "slack",
+        workspaceName: "Acme",
+        botId: "bot-1",
+        bots: [
+          { id: "bot-1", name: "Chief" },
+          { id: "bot-2", name: "Lead" },
+        ],
+      },
+    ],
+  };
+  await act(async () => root.render(<MessagingSettings />));
+  await press("Slack", "Lead");
+  expect(rpc).toHaveBeenCalledWith(
+    "messaging/installations/setBot",
+    { id: "install-1", botId: "bot-2" },
     expect.anything(),
   );
 });
@@ -444,8 +476,7 @@ it("says which app holds a bot that can't be picked", async () => {
   };
   await act(async () => root.render(<MessagingSettings />));
   expect(button("Slack", "Chief, linked to Telegram").disabled).toBe(true);
-  // The second Slack row links DMs; the first connects a workspace.
-  await act(async () => button("Slack", "Team", 1).click());
+  await press("Slack", "Team");
   expect(rpc).toHaveBeenCalledWith("messaging/link/start", { botId: "bot-2" }, expect.anything());
 });
 
@@ -494,7 +525,7 @@ it("keeps a new DM code visible when Slack is already linked in another workspac
     personalLinkAvailable: true,
   };
   await act(async () => root.render(<MessagingSettings />));
-  await act(async () => button("Slack", "Lead", 1).click());
+  await press("Slack", "Lead");
   expect(rpc).toHaveBeenCalledWith("messaging/link/start", { botId: "bot-2" }, expect.anything());
   expect(container.textContent).toContain("ABCD-2345");
 });
@@ -511,7 +542,7 @@ it("lets a member choose which bot their DMs link to in a teammate's workspace",
     personalLinkAvailable: true,
   };
   await act(async () => root.render(<MessagingSettings />));
-  await act(async () => button("Slack", "Lead", 1).click());
+  await press("Slack", "Lead");
   expect(rpc).toHaveBeenCalledWith("messaging/link/start", { botId: "bot-2" }, expect.anything());
 });
 
@@ -734,30 +765,6 @@ it("moves a linked app to another bot with a code instead of unlinking it", asyn
     expect.anything(),
   );
   expect(container.textContent).toContain("ABCD-2345");
-});
-
-it("moves a connected workspace to another bot in its space", async () => {
-  const bots = [
-    { id: "bot-1", name: "Chief" },
-    { id: "bot-2", name: "Lead" },
-  ];
-  responses["bots/list"] = bots;
-  responses["spaces/list"] = {
-    current: { externalConversations: [] },
-    spaces: [{ id: "space-1", name: "Home", bots }],
-  };
-  responses["messaging/status"] = { enabled: true, providers: [], identities: [] };
-  responses["messaging/installations/list"] = {
-    available: true,
-    installations: [{ id: "install-1", provider: "slack", workspaceName: "Acme", botId: "bot-1" }],
-  };
-  await act(async () => root.render(<MessagingSettings />));
-  await press("Slack", "Lead");
-  expect(rpc).toHaveBeenCalledWith(
-    "messaging/installations/setBot",
-    { id: "install-1", botId: "bot-2" },
-    expect.anything(),
-  );
 });
 
 it("unlinks a linked app from its row's menu", async () => {

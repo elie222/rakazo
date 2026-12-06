@@ -19,6 +19,8 @@ import {
 } from "../secrets/secret-cleanup.js";
 import { installationSenderAddress } from "./installed-messaging-surface.js";
 
+type BotChoice = { id: string; name: string };
+
 /** OAuth state is short-lived, single-use and tied to a user, space and bot. */
 export class MessagingInstallations implements MessagingInstallationStore {
   constructor(
@@ -191,10 +193,16 @@ export class MessagingInstallations implements MessagingInstallationStore {
     });
   }
 
-  /** A user's workspaces from every space they belong to: the connection is theirs, not the space's. */
-  async list(actor: Actor): Promise<MessagingInstallationSummary[]> {
-    const rows = await runAsSystem("list a user's messaging workspaces", () =>
-      this.prisma.messagingInstallation.findMany({
+  /**
+   * A user's workspaces from every space they belong to: the connection is theirs, not the space's.
+   * `bots` are the user's own bots in the current space, which a workspace connected here can use;
+   * a shared space also lists teammates' bots, which a workspace never answers as.
+   */
+  async list(
+    actor: Actor,
+  ): Promise<{ installations: MessagingInstallationSummary[]; bots: BotChoice[] }> {
+    return runAsSystem("list a user's messaging workspaces", async () => {
+      const rows = await this.prisma.messagingInstallation.findMany({
         where: {
           provider: this.provider.provider,
           userId: actor.userId,
@@ -204,13 +212,32 @@ export class MessagingInstallations implements MessagingInstallationStore {
           id: true,
           provider: true,
           workspaceName: true,
+          spaceId: true,
           botId: true,
           bot: { select: { name: true } },
         },
         orderBy: { createdAt: "asc" },
-      }),
-    );
-    return rows.map(({ bot, ...row }) => ({ ...row, botName: bot.name }));
+      });
+      const bots = await this.prisma.bot.findMany({
+        where: {
+          userId: actor.userId,
+          archivedAt: null,
+          spaceId: { in: [actor.spaceId, ...rows.map((row) => row.spaceId)] },
+        },
+        select: { id: true, name: true, spaceId: true },
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+      });
+      const botsIn = (spaceId: string) =>
+        bots.filter((bot) => bot.spaceId === spaceId).map(({ id, name }) => ({ id, name }));
+      return {
+        installations: rows.map(({ bot, spaceId, ...row }) => ({
+          ...row,
+          botName: bot.name,
+          bots: botsIn(spaceId),
+        })),
+        bots: botsIn(actor.spaceId),
+      };
+    });
   }
 
   /** A teammate's workspace in this space accepts the user's DM link; their own rows link directly. */

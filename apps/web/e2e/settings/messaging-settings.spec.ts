@@ -272,8 +272,9 @@ test("Slack setup asks which bot answers, then opens workspace authorization", a
     ),
   );
   let personalLinkAvailable = false;
+  let bots: Array<{ id: string; name: string }> = [];
   await page.route("**/rpc/messaging/installations/list", (route) =>
-    route.fulfill(fixture({ available: true, installations: [], personalLinkAvailable })),
+    route.fulfill(fixture({ available: true, installations: [], bots, personalLinkAvailable })),
   );
   await page.route("**/rpc/messaging/channels/list", (route) => route.fulfill(fixture([])));
   await page.route("**/rpc/messaging/connections/list", (route) => route.fulfill(fixture([])));
@@ -308,6 +309,9 @@ test("Slack setup asks which bot answers, then opens workspace authorization", a
     instructions: "",
     notifyOnFinish: false,
   });
+  bots = (await rpc<Array<{ id: string; name: string }>>(page, "bots/list", {})).map(
+    ({ id, name }) => ({ id, name }),
+  );
   await page.reload();
   await page.getByRole("button", { name: new RegExp(name) }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
