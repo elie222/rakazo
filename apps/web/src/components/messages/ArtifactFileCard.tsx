@@ -32,6 +32,7 @@ import { useNearViewport } from "../../lib/use-near-viewport";
 import { BuiCard } from "../ai/primitives";
 import { IconTooltip } from "../IconTooltip";
 import { Notice } from "../Notice";
+import { PlainText } from "./code-preview";
 import { PdfViewer } from "./PdfViewer";
 import { SandboxedHtmlViewer } from "./SandboxedHtmlViewer";
 
@@ -311,7 +312,7 @@ function FilePreview({
             data-file-preview-body
             className="px-8 py-10 font-mono text-body-sm leading-6 whitespace-pre-wrap break-words text-foreground sm:px-12 sm:py-12"
           >
-            {state.text}
+            <PlainText name={name} mimeType={mimeType} text={state.text} />
           </pre>
         ) : state.text !== undefined ? (
           <article
