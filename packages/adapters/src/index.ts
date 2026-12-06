@@ -126,6 +126,7 @@ export * from "./media/media-generation-provider.js";
 export * from "./media/media-model-choices.js";
 export * from "./media/media-usage.js";
 export * from "./media/media-video-poll.js";
+export * from "./meetings/calendar/calendar-accounts.js";
 export * from "./meetings/calendar/calendar-notifications.js";
 export * from "./meetings/calendar/calendar-service.js";
 export * from "./meetings/meeting-provider.js";

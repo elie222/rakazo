@@ -24,11 +24,15 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
+  Field,
+  FieldGroup,
+  FieldLabel,
+  Input,
   SectionHeading,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, ChevronDown, Ellipsis } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ErrorNotice } from "../../../components/ErrorNotice";
 import { connectMeetingCalendar } from "../../../lib/integrations/meeting-calendar-connect";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
@@ -36,7 +40,11 @@ import { errorDetails } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
 
 type Selection = { eventId: string; action: MeetingCalendarAction };
-type Action = Selection | { action: "connect" | "disconnect" };
+type Account = { serverUrl: string; username: string; password: string };
+type Action =
+  | Selection
+  | { action: "connect" | "disconnect" }
+  | ({ action: "connectAccount" } & Account);
 
 export function MeetingCalendar({
   botId,
@@ -71,6 +79,13 @@ export function MeetingCalendar({
             if (connect.current === controller) connect.current = undefined;
           }
         }
+        case "connectAccount":
+          return rpc.meetingCalendar.connectAccount({
+            botId,
+            serverUrl: input.serverUrl,
+            username: input.username,
+            password: input.password,
+          });
         case "disconnect":
           return rpc.meetingCalendar.disconnect({});
         case "skip":
@@ -221,6 +236,11 @@ export function MeetingCalendar({
                 {list.data.disconnecting ? t`Try again` : t`Disconnect calendar`}
               </Button>
             </>
+          ) : list.data.signIn === "password" ? (
+            <CalendarAccountForm
+              pending={save.pending}
+              onConnect={(account) => save.run({ action: "connectAccount", ...account })}
+            />
           ) : (
             <>
               <p className="text-body text-muted-foreground">
@@ -269,5 +289,85 @@ export function MeetingCalendar({
         </AlertDialogContent>
       </AlertDialog>
     </section>
+  );
+}
+
+function CalendarAccountForm({
+  pending,
+  onConnect,
+}: {
+  pending: boolean;
+  onConnect: (account: Account) => void;
+}) {
+  const id = useId();
+  const [serverUrl, setServerUrl] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (pending || !serverUrl.trim() || !username.trim() || !password) return;
+        onConnect({ serverUrl, username, password });
+        setPassword("");
+      }}
+    >
+      <p className="text-body text-muted-foreground">
+        <Trans>
+          Connect a CalDAV calendar with an app password made for Rakazo. Rakazo reads your upcoming
+          meetings, and you choose which ones your bot joins.
+        </Trans>
+      </p>
+      <FieldGroup className="mt-3">
+        <Field>
+          <FieldLabel htmlFor={`${id}-server`}>
+            <Trans>Server address</Trans>
+          </FieldLabel>
+          <Input
+            id={`${id}-server`}
+            type="url"
+            inputMode="url"
+            autoComplete="url"
+            placeholder="https://caldav.example.com"
+            value={serverUrl}
+            onChange={(event) => setServerUrl(event.target.value)}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={`${id}-username`}>
+            <Trans>Username</Trans>
+          </FieldLabel>
+          <Input
+            id={`${id}-username`}
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={`${id}-password`}>
+            <Trans>App password</Trans>
+          </FieldLabel>
+          <Input
+            id={`${id}-password`}
+            type="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+        </Field>
+        <Field orientation="horizontal">
+          <Button
+            type="submit"
+            size="sm"
+            disabled={pending || !serverUrl.trim() || !username.trim() || !password}
+          >
+            <Trans>Connect calendar</Trans>
+          </Button>
+        </Field>
+      </FieldGroup>
+    </form>
   );
 }

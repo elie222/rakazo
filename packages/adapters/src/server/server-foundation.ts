@@ -24,6 +24,7 @@ import { addExperimentTags, createExperiments } from "../analytics/experiments.j
 import { createProductAnalytics } from "../analytics/product-analytics.js";
 import type { ApnsVoipConfig } from "../calls/apns-voip.js";
 import { createApnsActivityProvider, createApnsVoipProvider } from "../calls/apns-voip-config.js";
+import { PrismaMeetingCalendarAccounts } from "../meetings/calendar/calendar-accounts.js";
 import { meetingCalendarScope } from "../meetings/calendar/calendar-notifications.js";
 import { MeetingCalendarService } from "../meetings/calendar/calendar-service.js";
 import { configuredMeetingMedia } from "../meetings/meeting-media-grant.js";
@@ -222,10 +223,15 @@ export async function createMeetingServices(input: {
   prisma: PrismaClient;
   jobs: JobPublisher;
   events: ThreadEvents;
-  webOrigin: string;
+  /** `encryptionKey` seals the accounts of password sign-in calendars. */
+  env: { webOrigin: string; encryptionKey: string };
 }) {
-  const { prisma, jobs, events } = input;
-  const { meeting: provider, calendar: calendarProvider } = await configuredMeetingProviders();
+  const { prisma, jobs, events, env } = input;
+  const accounts = new PrismaMeetingCalendarAccounts(prisma, env.encryptionKey);
+  const { meeting: provider, calendar: calendarProvider } = await configuredMeetingProviders(
+    process.env,
+    accounts,
+  );
   const media = provider && configuredMeetingMedia();
   const meetings = new MeetingService({
     prisma,
@@ -241,7 +247,8 @@ export async function createMeetingServices(input: {
       prisma,
       jobs,
       provider: calendarProvider,
-      webOrigin: input.webOrigin,
+      accounts,
+      webOrigin: env.webOrigin,
       oauthStateKey: resolveMeetingSigningKey(),
       enabled: (spaceId) => meetings.enabled(spaceId),
       buildJoin: media?.buildJoin ?? ((join) => join),
