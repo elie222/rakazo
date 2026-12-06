@@ -20,6 +20,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { ModelAccountError, ModelOutputError, TransientModelError } from "@rakazo/adapter-kit";
 import {
+  isSkillWriteTool,
   MISSING_TOOL_FINAL_RESPONSE_ERROR,
   MODEL_IMAGE_INPUT_ERROR,
   MODEL_OUTPUT_CUT_ERROR,
@@ -102,6 +103,7 @@ import {
   sameModelTarget,
   thinkingLevelFor,
 } from "./pi-runtime-models.js";
+import { SkillNudgeTracker, skillNudgeMessage } from "./pi-runtime-skill-nudge.js";
 import { captureTurnTranscript } from "./pi-runtime-transcript.js";
 import type { PiSessionHandle, PiSessionRecorder } from "./pi-session.js";
 import { PiJsonlSessionRecorder } from "./pi-session.js";
@@ -278,6 +280,7 @@ export class PiAgentRuntime implements AgentRuntime {
         }
         const { models, model, apiKey } = selectedModel;
         const toolDefs = request.tools;
+        const skillToolsAvailable = toolDefs.some((tool) => isSkillWriteTool(tool.name));
         const completionModel = modelForCompletion(model, request.model.maxTokens);
         trackedBudget = toolCallBudgetFor(
           request.runId,
@@ -822,6 +825,7 @@ export class PiAgentRuntime implements AgentRuntime {
             tools,
             pendingToolCallId,
             toolCallCount: host.toolCallBudget.count,
+            skillNudge: nudges.checkpoint(),
             computerMode,
             mainModelConfig: mode === "main" ? activeStreamTarget.config : mainTarget.config,
             provider: activeStreamTarget.model.provider,
@@ -834,7 +838,14 @@ export class PiAgentRuntime implements AgentRuntime {
           if (!request.onCheckpoint) return;
           const checkpoint = turnCheckpointAt(toolCallId);
           await request.onCheckpoint(
-            () => serializeCapturedTurnCheckpoint(checkpoint, toolCallId, finishedCalls),
+            () =>
+              serializeCapturedTurnCheckpoint(
+                // Siblings that finish before the pause can change the counters after the
+                // checkpoint was captured, so read them at serialization time.
+                { ...checkpoint, skillNudge: nudges.checkpoint() },
+                toolCallId,
+                finishedCalls,
+              ),
             executionId,
           );
         };
@@ -852,6 +863,8 @@ export class PiAgentRuntime implements AgentRuntime {
         let streamed = "";
         let currentMessageStreamed = "";
         let toolCalls = 0;
+        // Only a resumed turn inherits counters; a fresh run starts its own interval and cap.
+        const nudges = new SkillNudgeTracker(restored?.skillNudge);
         let toolActivityShowing = false;
         const runningToolSteps = new Map<string, string>();
         let silentToolContinuations = 0;
@@ -880,6 +893,9 @@ export class PiAgentRuntime implements AgentRuntime {
         agent.subscribe(async (event, turnSignal) => {
           if (event.type === "tool_execution_end" && isTerminatingReplyResult(event.result)) {
             terminatedReply = terminatingReplyText(event.result) ?? terminatedReply;
+          }
+          if (event.type === "tool_execution_end") {
+            nudges.ended(event.toolCallId, event.isError, event.result);
           }
           if (
             event.type === "tool_execution_end" &&
@@ -918,6 +934,7 @@ export class PiAgentRuntime implements AgentRuntime {
             // "Operation aborted"; skip activity and counting for calls that will not execute.
             if (turnSignal?.aborted || host.toolCallBudget.exceeded) return;
             toolCalls += 1;
+            nudges.started(event.toolCallId, event.toolName, event.args);
             const step = describeToolActivity(event.toolName, event.args, (name) =>
               toolsByAgentName.get(name),
             );
@@ -1002,6 +1019,25 @@ export class PiAgentRuntime implements AgentRuntime {
                   timestamp: Date.now(),
                 });
               }
+            }
+            // The reminder lands in the next model request, while the work that produced the
+            // procedure is still in context. A skill write restarts the count.
+            if (
+              hasToolResults &&
+              !turnSignal?.aborted &&
+              !joinCutReply &&
+              !request.allowSilentEmpty &&
+              !providerFailureText(event.message) &&
+              !isTurnEndingAfterToolBatch({
+                pausePending: host.pausePending,
+                terminatedReply,
+                toolCallBudgetExceeded: host.toolCallBudget.exceeded,
+              }) &&
+              nudges.take(skillToolsAvailable)
+            ) {
+              // Steering reaches the next request. A follow-up waits until the agent would
+              // stop, which is too late for a run that still has tool work left.
+              agent.steer(skillNudgeMessage());
             }
           }
           if (event.type === "message_end" && event.message.role === "assistant") {
@@ -1155,6 +1191,13 @@ export class PiAgentRuntime implements AgentRuntime {
                 });
                 unresolved.delete(call);
                 toolCalls += 1;
+                nudges.replayed(
+                  call.name,
+                  call.arguments,
+                  result,
+                  result.isError ?? false,
+                  call.id === restored.pendingToolCallId,
+                );
                 await piSession?.appendMessage(
                   withoutSavedToolEvidence(agent.state.messages.at(-1)!),
                 );
@@ -1208,6 +1251,15 @@ export class PiAgentRuntime implements AgentRuntime {
               for (let last = agent.state.messages.at(-1); isHistoryReply(last); ) {
                 agent.state.messages.pop();
                 last = agent.state.messages.at(-1);
+              }
+              // A restored call resolves without a live tool-result turn, so the reminder
+              // has to be queued before the continue that lets the model answer.
+              if (
+                !request.allowSilentEmpty &&
+                !host.toolCallBudget.exceeded &&
+                nudges.take(skillToolsAvailable)
+              ) {
+                agent.steer(skillNudgeMessage());
               }
               toolWorkPendingFinal = true;
               await agent.continue();
