@@ -345,6 +345,47 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   expect(purchase).toEqual({ amountCents: 5000, monthly: false });
 });
 
+test("only the owner can open billing from a canceled plan", async ({ page }, testInfo) => {
+  await signup(page, `billing-portal-${Date.now()}@rakazo.test`, "password12", "Test Owner");
+  await completeOnboarding(page);
+  await page.route("**/api/auth/capabilities", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), billing: true } });
+  });
+  await page.route("**/rpc/me", (route) => enableBilling(route, "me"));
+  await page.route("**/rpc/bootstrap", (route) => enableBilling(route, "bootstrap"));
+  const status = billingStatus({
+    state: "canceled",
+    funding: "byok",
+    hasCustomer: true,
+    byokPriceCents: 1000,
+    trialAvailable: false,
+    creditPurchasesEnabled: true,
+  });
+  await page.route("**/rpc/billing/status", (route) => route.fulfill({ json: { json: status } }));
+  await page.route("**/rpc/billing/portal", (route) =>
+    route.fulfill({ json: { json: { url: new URL("/app?portal-return", page.url()).href } } }),
+  );
+  await page.reload();
+
+  const plans = page.getByRole("heading", { name: "Choose how to use Rakazo" });
+  const manage = page.getByRole("button", { name: "Manage billing", exact: true });
+  await expect(plans).toBeVisible();
+  await expect(manage).toBeVisible();
+  await captureScreenshot(page, testInfo, "billing-paywall-manage-billing");
+  const [portalResponse] = await Promise.all([
+    page.waitForResponse("**/rpc/billing/portal"),
+    manage.click(),
+  ]);
+  expect(portalResponse.ok()).toBe(true);
+  await expect(page).toHaveURL(/\?portal-return$/);
+
+  status.canManage = false;
+  await page.reload();
+  await expect(plans).toBeVisible();
+  await expect(manage).toHaveCount(0);
+});
+
 test("delete an unpaid organization from the plan choice", async ({ page }, testInfo) => {
   await signup(page, `org-paywall-${Date.now()}@rakazo.test`, "password12", "Demo Customer");
   await completeOnboarding(page);
