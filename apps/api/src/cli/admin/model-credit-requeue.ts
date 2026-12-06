@@ -8,25 +8,28 @@ import type { AdminCommand, AdminResult } from "./admin-command.js";
 import { AdminCommandError } from "./admin-command.js";
 
 /**
- * Queues the day-one model credit, due now, for own-key plans that started after a time: for a
- * window in which the job was never queued, such as while the deployment lacked its copy. The
+ * Queues the day-one model credit, due now, for own-key plans that started in a window in which
+ * the job was never queued, such as while the deployment lacked its copy. Plans after the window
+ * already have their job, and requeueing would move it to now. The
  * job checks again when it runs and grants at most once per organization, so a rerun is harmless.
  */
 export const modelCreditRequeueCommand: AdminCommand = {
   path: ["billing", "model-credit-requeue"],
-  usage: "<started-after ISO time> [--dry-run]",
+  usage: "<started-after ISO time> [<started-before ISO time>] [--dry-run]",
   flags: ["dry-run"],
   parse: (args, flags) => {
-    const [startedAfter, ...rest] = args;
+    const [startedAfter, startedBefore, ...rest] = args;
     const since = startedAfter ? new Date(startedAfter) : undefined;
+    const until = startedBefore ? new Date(startedBefore) : undefined;
     if (rest.length || !since || Number.isNaN(since.getTime())) return null;
+    if (until && Number.isNaN(until.getTime())) return null;
     const dryRun = flags["dry-run"] === true;
     return ({ prisma, pool, env }) => {
       if (!emailCopyAvailable("model-credit"))
         throw new AdminCommandError("This deployment has no copy for the model-credit email");
       return requeueModelCredit(
         prisma,
-        since,
+        { since, until },
         dryRun
           ? "dry-run"
           : lifecycleEmailScheduler({
@@ -44,12 +47,12 @@ export const modelCreditRequeueCommand: AdminCommand = {
 
 export async function requeueModelCredit(
   prisma: PrismaClient,
-  since: Date,
+  { since, until }: { since: Date; until?: Date },
   schedule: ScheduleLifecycleEmail | "dry-run",
 ): Promise<AdminResult> {
   const plans = await prisma.billingAccount.findMany({
     where: {
-      subscribedAt: { gte: since },
+      subscribedAt: { gte: since, lt: until },
       byokPriceCents: { not: null },
       creditAmountCents: null,
       organization: { modelConnections: { none: {} } },
@@ -66,7 +69,7 @@ export async function requeueModelCredit(
   }
   const dryRun = schedule === "dry-run";
   return {
-    text: `${dryRun ? "Would queue" : "Queued"} the model credit for ${queued} of ${plans.length} own-key plans started since ${since.toISOString()}.`,
+    text: `${dryRun ? "Would queue" : "Queued"} the model credit for ${queued} of ${plans.length} own-key plans started since ${since.toISOString()}${until ? ` and before ${until.toISOString()}` : ""}.`,
     json: { dryRun, plans: plans.length, queued },
   };
 }

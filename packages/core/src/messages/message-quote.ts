@@ -182,6 +182,8 @@ function replyBlockText(block: MessageBlock): string {
       return block.title;
     case "call_request":
       return block.reason;
+    case "phone_call":
+      return `Call to ${block.toLabel}`;
     case "subagent":
       return block.name || block.task;
     case "child_bot":

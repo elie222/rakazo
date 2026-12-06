@@ -113,7 +113,7 @@ export function mcpServerDto(
     enabled: row.enabled,
     verbatimResults: row.verbatimResults ?? false,
     revision: row.revision,
-    health: mcpServerHealthDto(row),
+    health: mcpServerHealthDto(row, oauth.defaultClient),
     availability: spaceAvailability({
       ...row,
       spaceId: row.spaceId ?? viewer.spaceId,
@@ -267,7 +267,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     ].some((value) => mcpOAuthEnvReferences(value).fields.length > 0);
     return (
       needsGrant ||
-      (oauth.clientId !== null &&
+      ((oauth.clientId !== null || oauth.defaultClient) &&
         !material.secret &&
         Object.keys(material.headers ?? {}).length === 0)
     );

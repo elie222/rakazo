@@ -45,6 +45,7 @@ export const RUN_TRIGGERS = [
   "cloud_agent",
   "purchase",
   "media",
+  "phone_call",
   "created",
   "tickets",
   "helper",

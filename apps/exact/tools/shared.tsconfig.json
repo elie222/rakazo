@@ -23,6 +23,7 @@
     "../../../packages/i18n/src/run-status.ts",
     "../../../packages/i18n/src/activity-preview.ts",
     "../../../packages/i18n/src/routine-event-messages.ts",
+    "../../../packages/i18n/src/avatar-set-request.prompt.ts",
     "../../../packages/i18n/src/import-need.ts",
     "../../../packages/core/src/runs/activity-sections.ts",
     "../../../packages/core/src/runs/activity-filters.ts",

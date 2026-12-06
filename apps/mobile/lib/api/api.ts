@@ -9,6 +9,7 @@ import {
   ensureAiDataConsent,
   isServerUnreachable,
   isUnreachableStatus,
+  MAX_RPC_RESPONSE_BYTES,
   parseRetryAfter,
   readBoundedJsonResponse,
   withAbort,
@@ -45,7 +46,6 @@ export const SPACE_KEY = "rakazo.space_id";
 export const SPACE_ROLLBACK_KEY = "rakazo.space_rollback";
 const RPC_TIMEOUT_MS = 8_000;
 export const MAX_MOBILE_AUTH_RESPONSE_BYTES = 256 * 1024;
-export const MAX_MOBILE_RPC_RESPONSE_BYTES = 16 * 1024 * 1024;
 /** Inbox bootstrap reads safe to replay without a Space header during auth recovery. */
 const SPACE_AUTH_RECOVERY_SAFE_PROCS = new Set(["spaces/list", "me"]);
 let cachedApiBase: string | undefined;
@@ -794,7 +794,7 @@ async function request(
     }
     const parsed: { json?: unknown } = await readBoundedJsonResponse<{ json?: unknown }>(
       res,
-      MAX_MOBILE_RPC_RESPONSE_BYTES,
+      MAX_RPC_RESPONSE_BYTES,
       controller.signal,
     ).catch((error: unknown) => {
       // A proxy, or a server without this procedure, can fail with a body that is not JSON.
