@@ -7,7 +7,7 @@ import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { useCallback } from "react";
 import type { PressableProps } from "react-native";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 import type { MobileBot, MobileBotSection, MobileGroup } from "../../lib/api/mobile-types";
 import type { ResolvedAppearance } from "../../lib/appearance/appearance";
 import { AvatarRow } from "../../lib/bots/avatar-life";
@@ -70,8 +70,8 @@ type HeadingMenu = NativeRowMenu & {
 };
 
 /**
- * A heading's menu: a long press on the heading on iOS, as with the chat rows, and a "…" button
- * on Android, where a menu trigger on an older binary can collapse to zero width.
+ * A heading's menu: a long press on the heading on iOS, as with the chat rows, and a "…" menu on
+ * Android, even for one action. The trigger is sized: an unsized one can collapse to zero width.
  */
 function HeadingWithMenu({
   space,
@@ -114,30 +114,19 @@ function HeadingWithMenu({
   return (
     <View style={row}>
       {children({})}
-      {actions.length === 1 ? (
-        <Pressable
-          accessibilityLabel={menu.actions[0]!.title}
+      <MenuView
+        actions={actions}
+        colorScheme={appearance}
+        onPressAction={({ nativeEvent }) => menu.onAction(nativeEvent.event)}
+      >
+        <View
+          accessibilityLabel={menu.label}
           accessibilityRole="button"
-          onPress={() => menu.onAction(menu.actions[0]!.id)}
           style={styles.spaceActions}
         >
           <NativeSymbol ios="ellipsis" android="ellipsis-horizontal" size={20} />
-        </Pressable>
-      ) : (
-        <MenuView
-          actions={actions}
-          colorScheme={appearance}
-          onPressAction={({ nativeEvent }) => menu.onAction(nativeEvent.event)}
-        >
-          <View
-            accessibilityLabel={menu.label}
-            accessibilityRole="button"
-            style={styles.spaceActions}
-          >
-            <NativeSymbol ios="ellipsis" android="ellipsis-horizontal" size={20} />
-          </View>
-        </MenuView>
-      )}
+        </View>
+      </MenuView>
     </View>
   );
 }

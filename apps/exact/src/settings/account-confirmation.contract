@@ -1,3 +1,5 @@
+use ProviderStart from "../auth/shapes.contract"
+use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Reply from "../shapes.contract"
 use AccountConfirmation from "./shapes.contract"
 use SettingsButton from "../ui/settings.contract"
@@ -11,42 +13,65 @@ component AccountConfirmationForm
     busy: bool
     problem: string
     confirm: action
-    openBrowser: action
+    openWebPage: action
+    signInPlatform: string
     cancel: action
-    codeRequest: action
+    confirmationRequest: action
     clearProblem: action
     testId: string
+  inject
+    accountSessionRevision: number
+  state signInSession = -1
   state proof = ""
   state codeSent = false
-  state codeProblem = ""
+  state confirmationError = ""
   mutation emailed as shape Reply then afterEmail
+  mutation signIn as shape ProviderStart then afterSignIn
+  mutation authBrowser as shape BrowserResult then afterAuthBrowser
   derive proofLabel = confirmation.password ? "Password" : "Code"
   derive canConfirm = not busy and (confirmation.password ? proof != "" : codeSent and proof.trim() != "")
-  derive error = codeProblem != "" ? codeProblem : problem
+  derive error = confirmationError != "" ? confirmationError : problem
   action edit(value: string)
     proof = value
   action submit
     if canConfirm
-      codeProblem = ""
+      confirmationError = ""
       confirm((confirmation.password ? "password" : "code"), proof, confirmation.accountId)
       proof = ""
   action sendCode
     if not busy
       clearProblem()
-      codeProblem = ""
-      codeRequest(true)
+      confirmationError = ""
+      confirmationRequest(true)
       send emailed = requestAccountIdentityCode(confirmation.accountId)
   action afterEmail
     let failure = match emailed { case some(value) => value.error, case none => "" }
-    codeProblem = failure
+    confirmationError = failure
     if failure == ""
       proof = ""
       codeSent = true
-    codeRequest(false)
+    confirmationRequest(false)
   action open
     if not busy
-      codeProblem = ""
-      openBrowser()
+      confirmationError = ""
+      if signInPlatform == ""
+        openWebPage()
+      else
+        clearProblem()
+        signInSession = accountSessionRevision
+        confirmationRequest(true)
+        send signIn = startAccountSettingsSignIn(signInPlatform)
+  action afterSignIn
+    if signInSession == accountSessionRevision
+      let answer = match signIn { case some(value) => value, case none => ProviderStart(url="", error="") }
+      confirmationError = answer.error
+      if answer.url != ""
+        send authBrowser = openBrowser(url=answer.url)
+      else
+        confirmationRequest(false)
+  action afterAuthBrowser
+    if signInSession == accountSessionRevision
+      confirmationRequest(false)
   view
     column gap=8 testId=`${testId}-confirm`
       text "Confirm it’s you" font-weight=600
@@ -61,7 +86,7 @@ component AccountConfirmationForm
           SettingsButton(label=(codeSent ? "Send a new code" : "Email me a code"), kind="secondary", enabled=(not busy),
             press=sendCode, testId=`${testId}-send-code`)
         if confirmation.browser
-          SettingsButton(label="Continue in browser", kind="secondary", enabled=(not busy), press=open, testId=`${testId}-browser`)
+          SettingsButton(label=(signInPlatform == "" ? "Continue in browser" : "Sign in again"), kind="secondary", enabled=(not busy), press=open, testId=`${testId}-browser`)
         SettingsButton(label="Cancel", kind="secondary", enabled=(not busy), press=cancel, testId=`${testId}-cancel`)
       if error != ""
         text error role="alert" color="destructive" font="-exact-footnote" testId=`${testId}-error`

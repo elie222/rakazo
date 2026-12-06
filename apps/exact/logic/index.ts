@@ -57,12 +57,14 @@ import { accountSources } from "./settings/account.ts";
 import { accountExportSources } from "./settings/account-export.ts";
 import { requestAccountIdentityCode } from "./settings/account-identity.ts";
 import { apiKeySources } from "./settings/api-keys.ts";
+import { appIconChoices } from "./settings/app-icons.ts";
 import { approvalSources } from "./settings/approvals.ts";
 import { generalSources } from "./settings/general.ts";
 import { messagingSources } from "./settings/messaging.ts";
 import { messagingRoomSources } from "./settings/messaging-rooms.ts";
 import { settingsSources } from "./settings/settings.ts";
 import { voiceSources } from "./settings/voice.ts";
+import { spaceBotExportSources } from "./spaces/bot-export.ts";
 import { spaceSources } from "./spaces/spaces.ts";
 import { templateSources } from "./templates/templates.ts";
 import { attachmentSources } from "./thread/attachments.ts";
@@ -104,6 +106,7 @@ export const grants = [
   "fs.read doc:/",
   "fs.read app:/data/composer-drafts.json",
   "fs.write app:/data/composer-drafts.json",
+  "fs.write app:/data/composer-drafts.lock",
   "fs.read app:/tmp/audit-exports",
   "fs.write app:/tmp/audit-exports",
   "fs.read app:/data/voice-calls",
@@ -131,6 +134,7 @@ export const grants = [
 installConsoleLogger("exact");
 
 const sources: Sources = {
+  appIconChoices,
   ...sessionSources,
   ...billingSources,
   ...walletSources,
@@ -179,6 +183,7 @@ const sources: Sources = {
   ...calendarSources,
   ...messagingRoomSources,
   ...calendarSignInSources,
+  ...spaceBotExportSources,
   ...spaceSources,
   ...organizationSources,
   ...organizationActivitySources,

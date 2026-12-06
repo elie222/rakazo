@@ -32,7 +32,7 @@ members ThreadPane
   state chatWebhookOpenScope = ""
   mutation cancelledWebhookSignIn as shape Reply
   state chatWebhookVisit = 0
-  derive chatWebhookScope = `${pageReplyScope}:${chatKey}`
+  derive chatWebhookScope = `${accountSpaceScope}:${chatKey}`
   derive chatWebhookOpen = chatWebhook.botId != "" and chatWebhookOpenScope == chatWebhookScope and activeThreadKey == chatKey
   derive webhookResumeMatches = webhookIdentity.space == routineWebhookSpace and webhookIdentity.kind == kind and webhookIdentity.chatId == id and webhookIdentity.botId != "" and activeThreadKey == chatKey
   derive webhookResumeInPlace = chatWebhook.botId == webhookIdentity.botId and chatWebhook.visit == webhookIdentity.visit

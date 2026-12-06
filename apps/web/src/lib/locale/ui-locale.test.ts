@@ -22,6 +22,16 @@ describe("resolveUiLocale", () => {
     ).toBe("pl");
   });
 
+  it("matches a Ukrainian regional tag to the Ukrainian catalog", () => {
+    expect(
+      resolveUiLocale({
+        stored: null,
+        envDefault: null,
+        navigator: { language: "uk-UA", languages: ["uk-UA"] },
+      }),
+    ).toBe("uk");
+  });
+
   it("uses the browser language when available and English otherwise", () => {
     const stored = null;
     const envDefault = null;

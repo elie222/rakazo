@@ -120,8 +120,9 @@ function objectHome(root: string, revision: string | null = null) {
   const records: AgentHomeRecords = {
     load: async () => stored,
     create: async () => stored,
-    advance: async (_homeKey, _storageId, from, to) => {
+    advance: async (_homeKey, _storageId, from, to, publication) => {
       if (stored.revision !== from) return false;
+      await publication?.writeProposal();
       stored.revision = to;
       return true;
     },
