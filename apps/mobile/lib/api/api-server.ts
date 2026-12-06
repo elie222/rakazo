@@ -259,8 +259,8 @@ type ClearedCredentials = {
   pendingSignOut: PendingSignOut | undefined;
   /** The session in use, kept for the previous server so switching back needs no sign-in. */
   parked: boolean;
-  /** The account it was kept as; "" when the session never reported one. */
-  parkedAs: string;
+  /** The account it was kept as; undefined when the session never reported one. */
+  account: SignedInAccount | undefined;
 };
 /**
  * Clears session + space for an endpoint change, keeping the session for the previous server.
@@ -311,11 +311,10 @@ async function clearCredentialsForEndpointChange(
   let parked = false;
   // Read with the token: a session change after this stops the switch below.
   const account = currentSessionAccount(previous);
-  const parkedAs = account?.userId ?? "";
   // `restoredToken` is the session the device still has; until the clear, that is the recorded one.
   const failed = async (restoredToken = revokedToken.value) => {
     await settleRolledBack(
-      { previousToken: previousToken.value, pendingSignOut, parked, parkedAs },
+      { previousToken: previousToken.value, pendingSignOut, parked, account },
       previous,
       restoredToken,
     );
@@ -380,7 +379,7 @@ async function clearCredentialsForEndpointChange(
   // server: the switch must not carry it to the new one, and a restore would overwrite it.
   if (currentSessionGeneration() !== generation + 1) {
     // The sign-in replaced the kept session on that server, so the kept copy is revoked.
-    if (parked) await revokeServerSession(previous, previousHeaders, parkedAs);
+    if (parked) await revokeServerSession(previous, previousHeaders, account?.userId);
     return failed("");
   }
   if (sessionCleared && spaceCleared) {
@@ -390,7 +389,7 @@ async function clearCredentialsForEndpointChange(
       previousSpace: previousSpace.value,
       pendingSignOut,
       parked,
-      parkedAs,
+      account,
     };
   }
 
@@ -403,15 +402,16 @@ async function clearCredentialsForEndpointChange(
  * kept copy the restore could not store again is adopted on the next launch.
  */
 async function settleRolledBack(
-  cleared: Pick<ClearedCredentials, "previousToken" | "pendingSignOut" | "parked" | "parkedAs">,
+  cleared: Pick<ClearedCredentials, "previousToken" | "pendingSignOut" | "parked" | "account">,
   previous: string,
   restoredToken: string,
 ): Promise<void> {
   const record = cleared.pendingSignOut;
   if (record && record.token === restoredToken) await removePendingSignOut(record);
-  if (cleared.parked && restoredToken && restoredToken === cleared.previousToken) {
-    await forgetServerSession(previous, cleared.parkedAs);
-  }
+  if (!restoredToken || restoredToken !== cleared.previousToken) return;
+  // The restored session is the same account, so a switch before `me` answers parks it as itself.
+  if (cleared.account) noteSessionAccount(currentSessionGeneration(), previous, cleared.account);
+  if (cleared.parked) await forgetServerSession(previous, cleared.account?.userId);
 }
 /** Rolls back an endpoint change that cleared credentials, settling what it set aside. */
 async function rollBackEndpointChange(
@@ -466,7 +466,7 @@ export async function revokeServerSession(
   return (!kept.value && !userId) || forgetServerSession(apiBase, userId);
 }
 /** The headers a server was saved with; the server in use has its own. */
-function savedHeaders(apiBase: string): Record<string, string> {
+export function savedHeaders(apiBase: string): Record<string, string> {
   if (apiBase === currentApiBase()) return serverHeaders(apiBase);
   return savedServers().find((entry) => entry.apiBase === apiBase)?.headers ?? {};
 }
@@ -540,7 +540,11 @@ async function adoptServerSession(apiBase: string, account?: string | null): Pro
     kept = await loadServerSession(apiBase, userId);
     if (!kept.ok) return;
   }
-  if (!kept.value) return;
+  if (!kept.value) {
+    // An account listed without a session (the app stopped between the two writes) is unlisted.
+    if (userId) await forgetServerSession(apiBase, userId);
+    return;
+  }
   const stored = await snapshotStoredSessionToken();
   if (!stored.ok) return;
   if (!stored.value) {
@@ -669,79 +673,90 @@ async function enterServer(
 }
 /** Push registrations still being ended, by server, from switches away. */
 const endingPush = new Map<string, Promise<unknown>>();
-/** `account` is the parked account to sign back in to on the new server; see `adoptServerSession`. */
+/**
+ * `account` is the parked account to sign back in to; see `adoptServerSession`. Given one, the
+ * session in use is parked even when the server stays the same.
+ */
 export async function saveApiBase(
   input: string,
   headers: Record<string, string> = {},
-  account?: string,
+  account?: string | null,
 ): Promise<EndpointResult> {
   const parsed = normalizeApiBase(input);
   if (!parsed.ok) return parsed;
   if (parsed.url === defaultApiBase() && Object.keys(headers).length === 0) {
     return resetApiBase(account);
   }
-  return changeEndpoint(parsed.url, async (previous, switching) => {
-    const previousHeaders = serverHeaders(previous);
-    let cleared: ClearedCredentials | undefined;
-    if (switching) {
-      const result = await clearCredentialsForEndpointChange(previous, previousHeaders);
-      if (!result.ok) return result.result;
-      cleared = result;
-    }
-    if (!(await saveServerHeaders(parsed.url, headers))) {
-      await rollBackEndpointChange(cleared, previous);
-      return { ok: false, error: t`Could not save the server URL` };
-    }
-    try {
-      await SecureStore.setItemAsync(ENDPOINT_KEY, parsed.url);
-    } catch {
-      await saveServerHeaders(previous, previousHeaders);
-      await rollBackEndpointChange(cleared, previous);
-      return { ok: false, error: t`Could not save the server URL` };
-    }
-    setCachedApiBase(parsed.url);
-    await clearStoredValue(SPACE_ROLLBACK_KEY);
-    await enterServer(cleared, previous, previousHeaders, parsed.url, account);
-    await rememberServers(switching ? previous : undefined, previousHeaders, parsed.url, headers);
-    return parsed;
-  });
-}
-export async function resetApiBase(account?: string): Promise<EndpointResult> {
-  const url = defaultApiBase();
-  return changeEndpoint(url, async (previous, switching) => {
-    const previousHeaders = serverHeaders(previous);
-    let cleared: ClearedCredentials | undefined;
-    if (switching) {
-      const result = await clearCredentialsForEndpointChange(previous, previousHeaders);
-      if (!result.ok) return result.result;
-      cleared = result;
-    }
-    try {
-      await SecureStore.deleteItemAsync(ENDPOINT_KEY);
-    } catch {
-      if (cleared) {
+  return changeEndpoint(
+    parsed.url,
+    async (previous, switching) => {
+      const previousHeaders = serverHeaders(previous);
+      let cleared: ClearedCredentials | undefined;
+      if (switching || account !== undefined) {
+        const result = await clearCredentialsForEndpointChange(previous, previousHeaders);
+        if (!result.ok) return result.result;
+        cleared = result;
+      }
+      if (!(await saveServerHeaders(parsed.url, headers))) {
         await rollBackEndpointChange(cleared, previous);
+        return { ok: false, error: t`Could not save the server URL` };
+      }
+      try {
+        await SecureStore.setItemAsync(ENDPOINT_KEY, parsed.url);
+      } catch {
+        await saveServerHeaders(previous, previousHeaders);
+        await rollBackEndpointChange(cleared, previous);
+        return { ok: false, error: t`Could not save the server URL` };
+      }
+      setCachedApiBase(parsed.url);
+      await clearStoredValue(SPACE_ROLLBACK_KEY);
+      await enterServer(cleared, previous, previousHeaders, parsed.url, account);
+      await rememberServers(switching ? previous : undefined, previousHeaders, parsed.url, headers);
+      return parsed;
+    },
+    account !== undefined,
+  );
+}
+export async function resetApiBase(account?: string | null): Promise<EndpointResult> {
+  const url = defaultApiBase();
+  return changeEndpoint(
+    url,
+    async (previous, switching) => {
+      const previousHeaders = serverHeaders(previous);
+      let cleared: ClearedCredentials | undefined;
+      if (switching || account !== undefined) {
+        const result = await clearCredentialsForEndpointChange(previous, previousHeaders);
+        if (!result.ok) return result.result;
+        cleared = result;
+      }
+      try {
+        await SecureStore.deleteItemAsync(ENDPOINT_KEY);
+      } catch {
+        if (cleared) {
+          await rollBackEndpointChange(cleared, previous);
+          return { ok: false, error: t`Could not clear the custom server URL` };
+        }
+      }
+      if (!(await saveServerHeaders(url, {}))) {
+        if (await writeStoredValue(ENDPOINT_KEY, previous)) {
+          await rollBackEndpointChange(cleared, previous);
+        } else {
+          // Without the old server URL stored again, the next launch opens the default server, so
+          // this launch follows it too, as a switch that committed: the old session stays kept for
+          // that server and a later sign-in's token is never sent to another server.
+          setCachedApiBase(url);
+          await enterServer(cleared, previous, previousHeaders, url, account);
+        }
         return { ok: false, error: t`Could not clear the custom server URL` };
       }
-    }
-    if (!(await saveServerHeaders(url, {}))) {
-      if (await writeStoredValue(ENDPOINT_KEY, previous)) {
-        await rollBackEndpointChange(cleared, previous);
-      } else {
-        // Without the old server URL stored again, the next launch opens the default server, so
-        // this launch follows it too, as a switch that committed: the old session stays kept for
-        // that server and a later sign-in's token is never sent to another server.
-        setCachedApiBase(url);
-        await enterServer(cleared, previous, previousHeaders, url);
-      }
-      return { ok: false, error: t`Could not clear the custom server URL` };
-    }
-    setCachedApiBase(url);
-    await clearStoredValue(SPACE_ROLLBACK_KEY);
-    await enterServer(cleared, previous, previousHeaders, url, account);
-    if (switching) await rememberServers(previous, previousHeaders);
-    return { ok: true, url };
-  });
+      setCachedApiBase(url);
+      await clearStoredValue(SPACE_ROLLBACK_KEY);
+      await enterServer(cleared, previous, previousHeaders, url, account);
+      if (switching) await rememberServers(previous, previousHeaders);
+      return { ok: true, url };
+    },
+    account !== undefined,
+  );
 }
 /**
  * Lists the server a switch left, so one set up before the list existed can be returned to, and
@@ -776,19 +791,5 @@ export function switchAccount(
   server: { apiBase: string; headers: Record<string, string> },
   userId: string | null,
 ): Promise<EndpointResult> {
-  if (userId !== null && server.apiBase !== currentApiBase()) {
-    return saveApiBase(server.apiBase, server.headers, userId);
-  }
-  return changeEndpoint(
-    server.apiBase,
-    async (previous) => {
-      if (previous !== server.apiBase) return { ok: false, error: t`Could not switch accounts` };
-      const headers = serverHeaders(previous);
-      const cleared = await clearCredentialsForEndpointChange(previous, headers);
-      if (!cleared.ok) return cleared.result;
-      await enterServer(cleared, previous, headers, previous, userId);
-      return { ok: true, url: previous };
-    },
-    true,
-  );
+  return saveApiBase(server.apiBase, server.headers, userId);
 }

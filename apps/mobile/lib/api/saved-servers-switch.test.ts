@@ -10,6 +10,7 @@ import {
   loadApiBase,
   resetApiBase,
   saveApiBase,
+  selectSpace,
   switchAccount,
 } from "./api-server.js";
 import { defaultApiBase } from "./endpoint.js";
@@ -224,6 +225,16 @@ describe("signed-in accounts", () => {
     expect(accounts()).toEqual([]);
   });
 
+  it("leaves no Space of the account parked to restore at the next launch", async () => {
+    signOutCalls();
+    await signInAs("a-token", "a");
+    await selectSpace("space-a");
+
+    await switchAccount(here(), null);
+
+    expect(store.has("rakazo.space_rollback")).toBe(false);
+  });
+
   it("switches between two accounts on one server, parking the one left", async () => {
     const calls = signOutCalls();
     await signInAs("a-token", "a");
@@ -287,6 +298,24 @@ describe("signed-in accounts", () => {
           [`${defaultApiBase()}/api/auth/sign-out`, "Bearer a-token"],
         ].sort(),
       ),
+    );
+  });
+
+  it("signing out signs out an earlier session of the same account kept on the device", async () => {
+    const calls = signOutCalls();
+    await signInAs("a-token", "a");
+    await switchAccount(here(), null);
+    await signInAs("a-again-token", "a");
+
+    await signOut();
+
+    expect(accounts()).toEqual([]);
+    await vi.waitFor(() =>
+      expect(
+        calls()
+          .map(([, auth]) => auth)
+          .sort(),
+      ).toEqual(["Bearer a-again-token", "Bearer a-token"]),
     );
   });
 

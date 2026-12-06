@@ -277,6 +277,8 @@ export default function SignIn() {
 
   async function returnToAccount() {
     if (pending || !returnTo) return;
+    // A session the server rejected keeps its unsent messages until another one starts.
+    if (!(await confirmUnsentSendLoss("account-switch"))) return;
     setPending(true);
     setError(null);
     try {

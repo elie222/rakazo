@@ -23,7 +23,7 @@ import {
 } from "../api/api";
 import { clearSpace, revokeParkedSessions, revokeServerSession } from "../api/api-server";
 import { serverHeaders } from "../api/server-headers";
-import { forgetServerSession } from "../api/server-sessions";
+import { currentSessionAccount, forgetServerSession, parkedAccounts } from "../api/server-sessions";
 import {
   clearSessionToken,
   currentSessionGeneration,
@@ -262,6 +262,14 @@ export async function signOut(options: { allAccounts?: boolean } = {}) {
   // A save still running reads as no session, and the clear would delete its token once it lands
   // with no record to revoke it: as in a server switch, the sign-out stops and the user retries.
   if (sessionSaveInProgress()) throw new Error(t`Could not clear the local session`);
+  // First, so a failure leaves the session in use signed in, and the person can try again.
+  if (options.allAccounts && !(await revokeParkedSessions()))
+    throw new Error(t`Could not sign out of every account`);
+  // A copy kept for this same account, before a later sign-in to it, is signed out with it.
+  const account = currentSessionAccount(apiBase);
+  const keptCopy = parkedAccounts().some(
+    (entry) => entry.apiBase === apiBase && entry.userId === account?.userId,
+  );
   const generation = currentSessionGeneration();
   const tokenSnapshot = await snapshotSessionToken();
   if (!tokenSnapshot.ok) throw new Error(t`Could not clear the local session`);
@@ -298,8 +306,8 @@ export async function signOut(options: { allAccounts?: boolean } = {}) {
   // A switch that rolled back can leave a copy kept for this server, which launch would sign in with.
   if (!(await revokeServerSession(apiBase, revocation.headers)))
     throw new Error(t`Could not clear the local session`);
-  if (options.allAccounts && !(await revokeParkedSessions()))
-    throw new Error(t`Could not sign out of every account`);
+  if (keptCopy && !(await revokeServerSession(apiBase, revocation.headers, account?.userId)))
+    throw new Error(t`Could not clear the local session`);
 }
 export async function deleteAccount(password?: string, token?: string) {
   // No push unregistration: deleting the user removes the registrations on the server,

@@ -5,7 +5,7 @@ import { useNavigation } from "expo-router";
 import { useRef, useState } from "react";
 import { Alert } from "react-native";
 import { currentApiBase } from "../../lib/api/api";
-import { revokeServerSession, switchAccount } from "../../lib/api/api-server";
+import { revokeServerSession, savedHeaders, switchAccount } from "../../lib/api/api-server";
 import { probeApiBase } from "../../lib/api/endpoint";
 import { savedServers } from "../../lib/api/saved-servers";
 import { serverHeaders } from "../../lib/api/server-headers";
@@ -97,18 +97,13 @@ export function useAccountSwitching(
 
   const addAccount = () =>
     run(async (stillCurrent) => {
-      const dropping = accountToDropForNew(otherAccounts(current, account, parkedAccounts()));
-      if (dropping) {
-        if (!(await confirmDrop(dropping, t)) || !stillCurrent()) return;
-        const headers =
-          dropping.apiBase === current
-            ? serverHeaders(current)
-            : (serverMenuTarget(dropping.apiBase, savedServers())?.headers ?? {});
-        if (!(await revokeServerSession(dropping.apiBase, headers, dropping.userId))) {
-          Alert.alert(t`Could not add an account`, t`Try again.`);
-          return;
-        }
+      // Parked without its account, the session would be unlisted, with no way back to it.
+      if (!account) {
+        Alert.alert(t`Could not add an account`, t`Try again.`);
+        return;
       }
+      const dropping = accountToDropForNew(otherAccounts(current, account, parkedAccounts()));
+      if (dropping && (!(await confirmDrop(dropping, t)) || !stillCurrent())) return;
       if (!(await confirmUnsentSendLoss("account-switch")) || !stillCurrent()) return;
       const parked = await switchAccount(
         { apiBase: current, headers: serverHeaders(current) },
@@ -117,6 +112,14 @@ export function useAccountSwitching(
       if (!parked.ok) {
         if (navigation.isFocused()) Alert.alert(t`Could not add an account`, parked.error);
         return;
+      }
+      // Signed out only once nothing can stop the add; a failure leaves one account over the cap.
+      if (dropping) {
+        await revokeServerSession(
+          dropping.apiBase,
+          savedHeaders(dropping.apiBase),
+          dropping.userId,
+        );
       }
       replaceWithSignIn();
     });
