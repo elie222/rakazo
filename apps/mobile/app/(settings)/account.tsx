@@ -245,7 +245,8 @@ export default function Account() {
   ) : null;
 
   async function handleSignOut() {
-    if (signOutStarted.current) return;
+    // Never alongside a switch, which is parking and adopting sessions.
+    if (signOutStarted.current || accountSwitching.switching) return;
     signOutStarted.current = true;
     if (!(await confirmUnsentSendLoss("sign-out"))) {
       signOutStarted.current = false;
