@@ -291,6 +291,7 @@ export function BotSettings({
     selectedModel,
     shownKey,
     choices: modelChoices,
+    spaceDefaultKey,
     thinkingLevels: thinkingOptions,
     defaultThinkingLevel,
     savedModelKey,
@@ -691,6 +692,7 @@ export function BotSettings({
                 containerRef={modelRef}
                 choices={modelChoices}
                 value={shownKey}
+                defaultKey={spaceDefaultKey}
                 onModelChange={(key) => {
                   setModelKey(savedModelKey(key));
                   setThinkingLevel("");

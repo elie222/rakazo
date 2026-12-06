@@ -137,6 +137,8 @@ export function botModelState({
     shownKey,
     defaultEntry,
     choices,
+    /** The Space default's model among `choices`, so a picker can name it as the default. */
+    spaceDefaultKey: defaultModelKey,
     /** The model key to save for a pick: "" for the Space default's, so the bot keeps following it. */
     savedModelKey: (key: string) => (key === defaultModelKey ? "" : key),
     /** No connected provider offers a model, so a picker should offer to connect one. */

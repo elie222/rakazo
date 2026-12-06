@@ -99,6 +99,7 @@ export function ModelRow({
   containerRef,
   choices,
   value,
+  defaultKey,
   onModelChange,
   thinkingOptions,
   thinkingLevel,
@@ -108,6 +109,7 @@ export function ModelRow({
   containerRef: RefObject<HTMLDivElement | null>;
   choices: readonly ChatModelChoice[];
   value: string;
+  defaultKey?: string;
   onModelChange: (key: string) => void;
   thinkingOptions: ThinkingLevel[];
   /** The level in use, the model's default while none is saved. */
@@ -122,6 +124,7 @@ export function ModelRow({
           id={`${ids}-model`}
           choices={choices}
           value={value}
+          defaultKey={defaultKey}
           onChange={onModelChange}
         />
       </div>
