@@ -117,6 +117,13 @@ describe("MCP server group configuration", () => {
       ".servers[0].url",
     ],
     [
+      "a server address ending in a bare hash",
+      group({
+        servers: [{ name: "Files", url: "https://files.example.test/mcp#", scopes: ["read"] }],
+      }),
+      ".servers[0].url",
+    ],
+    [
       "parameters that set the flow's own",
       group({ authorizationParams: "redirect_uri=https://evil.example.test" }),
       ".authorizationParams",
@@ -149,6 +156,28 @@ describe("MCP server group configuration", () => {
     expect(() => parse([fooBar, bar])).toThrow(
       'uses the server slug "acme-foo-bar" more than once',
     );
+  });
+
+  it("does not repeat a query token when the same address is listed twice", () => {
+    const token = "endpoint-token-value";
+    const url = `https://files.example.test/mcp?access_token=${token}`;
+    const text = JSON.stringify([
+      group({
+        servers: [
+          { name: "Files", url, scopes: ["read"] },
+          { name: "Docs", url, scopes: ["read"] },
+        ],
+      }),
+    ]);
+    expect(() => parseMcpServerGroups(text)).toThrow(
+      "MCP_SERVER_GROUPS is invalid at [0].servers[1].url: listed more than once",
+    );
+    try {
+      parseMcpServerGroups(text);
+    } catch (error) {
+      expect(String(error)).not.toContain(token);
+      expect(String(error)).not.toContain(url);
+    }
   });
 
   it("never repeats the client secret in a failure", () => {

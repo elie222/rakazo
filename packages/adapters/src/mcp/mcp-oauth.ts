@@ -2458,7 +2458,11 @@ export class McpOAuthBroker {
           } else if (storedOAuth) applyGrant(nextMaterial.oauth, kept);
           else delete nextMaterial.oauth;
         }
-      } else delete nextMaterial.oauth;
+      } else {
+        delete nextMaterial.oauth;
+        // The grant is gone, so a wider-scope consent that never finished is over too.
+        delete nextMaterial.pendingScope;
+      }
       if (options.raiseGeneration) {
         // Raised from what this attempt re-read, so a disconnect that commits after another
         // one still ends flows that began after the earlier disconnect.

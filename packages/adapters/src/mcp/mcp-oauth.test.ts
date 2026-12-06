@@ -870,6 +870,26 @@ describe("MCP OAuth", () => {
     expect(await broker.statusFor(shared.server, shared.context)).toBe("none");
   });
 
+  it("drops a pending wider scope when the sign-in is disconnected", async () => {
+    const shared = sharedCredentials({
+      pendingScope: true,
+      oauth: {
+        tokens: { access_token: "old-access", token_type: "Bearer" },
+        clientInformation: { client_id: "client-1" },
+      },
+    });
+    const { broker } = await shared.startProcess(
+      vi.fn(async () => new Response(null, { status: 404 })),
+    );
+    expect(await broker.statusFor(shared.server, shared.context)).toBe("reconnect");
+
+    await broker.disconnect({ serverId: "server-1", ...shared.context });
+
+    expect(await shared.stored()).not.toHaveProperty("pendingScope");
+    expect((await shared.stored()).oauth).toBeUndefined();
+    expect(await broker.statusFor(shared.server, shared.context)).toBe("none");
+  });
+
   it("keeps a disconnect when the authorization's tokens land after it", async () => {
     const shared = sharedCredentials({
       oauth: { codeVerifier: "verifier", redirectUri: "http://127.0.0.1:5173/mcp/oauth/callback" },

@@ -21,7 +21,9 @@ const WebUrlSchema = z
         (url.protocol === "https:" || url.protocol === "http:") &&
         !url.username &&
         !url.password &&
-        !url.hash
+        !url.hash &&
+        // `new URL("https://host/mcp#").hash` is empty, but the endpoint contract rejects it.
+        !value.endsWith("#")
       );
     } catch {
       return false;
@@ -168,13 +170,16 @@ export function parseMcpServerGroups(text: string, source = SOURCE): McpServerGr
   const endpoints = new Set<string>();
   // Slugs are unique per person across every group, not only within one.
   const slugs = new Set<string>();
-  return parsed.data.map((group) => {
+  return parsed.data.map((group, groupIndex) => {
     if (ids.has(group.id)) throw new Error(`${source} lists the group "${group.id}" twice`);
     ids.add(group.id);
-    const servers = group.servers.map((server) => {
+    const servers = group.servers.map((server, serverIndex) => {
       const href = new URL(server.url).href;
+      // The address can carry a query token, so the error names the field and not the URL.
       if (endpoints.has(href))
-        throw new Error(`${source} lists the server address ${href} more than once`);
+        throw new Error(
+          `${source} is invalid at [${groupIndex}].servers[${serverIndex}].url: listed more than once`,
+        );
       endpoints.add(href);
       const slug = serverSlug(group.id, server.name);
       if (slugs.has(slug))
