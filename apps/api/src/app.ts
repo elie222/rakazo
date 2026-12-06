@@ -45,6 +45,7 @@ import {
   createRunSandbox,
   createTicketChangeNotifier,
   drainRuns,
+  fetchGitHubRepo,
   GraphileJobPublisher,
   InMemoryJobQueue,
   InMemoryRealtimeFanout,
@@ -97,9 +98,8 @@ import { MarkdownMemoryStore } from "@rakazo/memory";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { finishStalledOrganizationDeletions } from "./account/account-deletion.js";
-import { mountAccountExportRoute } from "./account/account-export.js";
 import { mountAccountImportRoute } from "./account/account-import.js";
-import { mountAuditExportRoute } from "./account/audit-export.js";
+import { mountExportRoutes } from "./account/export-routes.js";
 import { mountAuthCapabilities } from "./auth/auth-capabilities.js";
 import {
   authLibraryLogger,
@@ -152,6 +152,7 @@ import { moveMcpArgsIntoSecrets } from "./integrations/mcp-args-migration.js";
 import {
   isPublicPluginSubmissionPath,
   pluginSubmissionRoutes,
+  withListedServers,
 } from "./integrations/plugin-submissions.js";
 import { mountMeetingCalendarHttp } from "./meetings/calendar/calendar-routes.js";
 import { createMeetingAnswers } from "./meetings/meeting-answers.js";
@@ -694,7 +695,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           },
     analytics,
     experiments,
-    pluginRepoFetcher,
+    pluginRepoFetcher: withListedServers(prisma, pluginRepoFetcher ?? fetchGitHubRepo),
     pluginMarketplaceRead,
     cloudAgent,
     userCloudAgents,
@@ -717,6 +718,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     oauthLogins,
     integrationSettings,
     mcpOAuth,
+    mcpOAuthDefaults: connectors.mcpOAuthDefaults,
     mcp,
     mcpEvents: connectors.mcpEvents,
     connectors: stack.connector,
@@ -866,8 +868,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   }
   mountRpcRoute(app, router, requestSession, env);
   mountBotAccess(app, { ...routerDeps, router, encryptionKey: env.encryptionKey }, mcpAuth);
-  mountAccountExportRoute(app, { prisma, auth, artifacts, home });
-  mountAuditExportRoute(app, { prisma, sessionActor, env });
+  mountExportRoutes(app, { prisma, auth, artifacts, home, sessionActor, env });
   mountVoiceHttpRoutes(app, { prisma, secrets, env }, (c) => sessionActor(c.req.raw), env);
   mountAccountImportRoute(
     app,

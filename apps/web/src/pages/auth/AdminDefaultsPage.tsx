@@ -5,6 +5,7 @@ import { ChevronLeft } from "lucide-react";
 import { Link, Navigate } from "react-router-dom";
 import { ComputerProviderSettings } from "../../components/computers/ComputerProviderSettings";
 import { ErrorNotice } from "../../components/ErrorNotice";
+import { McpDefaultClientsSettings } from "../../components/integrations/McpDefaultClientsSettings";
 import { PageLoading } from "../../components/PageLoading";
 import { WindowChrome } from "../../components/WindowChrome";
 import { useSpaceQueries } from "../../lib/query/query";
@@ -47,7 +48,10 @@ export function AdminDefaultsPage() {
               </Button>
             </ErrorNotice>
           ) : (
-            <DeploymentModelSettings />
+            <>
+              <DeploymentModelSettings />
+              <McpDefaultClientsSettings />
+            </>
           )}
           {me.data?.computerSettingsEnabled ? (
             <section data-testid="deployment-computer-settings">

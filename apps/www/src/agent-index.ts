@@ -8,7 +8,7 @@ import { SITE_URL } from "./site";
 
 const AGENT_INSTRUCTIONS_INTRO = `# Rakazo
 
-> Open source AI teammates with sandboxed browser and shell access. Your keys, your model, your machine.
+> Open source AI bots, each with its own job and a sandboxed browser and shell. Use your own model and computer.
 
 ## Canonical resources
 

@@ -49,6 +49,52 @@ test "A device voice choice belongs to the bot that picked it"
   clock data
   expect text "bot-device-voice" == "fixture-alternate"
 
+test "generating an avatar adds the request to the bot's unsent draft"
+  answer fetch "https://rakazo.test/rpc/botAvatars/generation" with 200 {"json":{"available":true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  type "composer" "Use a mountain theme."
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  scroll "bot-appearance-open"
+  tap "bot-appearance-open"
+  clock settle
+  tap "bot-photo-generate"
+  clock data
+  clock +10
+  clock settle
+  expect text "composer" == "Use a mountain theme.\n\nMake four options for your profile picture, all at once, and show them to me. Base them on what you do. When I pick one, set it as your picture."
+
+test "generating an avatar keeps the draft's quoted message" on web
+  answer fetch "https://rakazo.test/rpc/botAvatars/generation" with 200 {"json":{"available":true}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":1,"olderCursor":null,"run":null,"messages":[{"id":"m1","threadId":"t1","seq":1,"role":"user","createdAt":"2026-01-01T08:59:00.000Z","blocks":[{"kind":"text","text":"Mountain"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "message-m1" dblclick
+  tap "quote-selection"
+  expect text "draft-quote-0" == "Mountain"
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  tap "bot-appearance-open"
+  clock settle
+  tap "bot-photo-generate"
+  clock data
+  clock +10
+  clock settle
+  expect text "draft-quote-0" == "Mountain"
+
 test "A bot can save an avatar color and shape"
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -185,6 +231,56 @@ test "a refused new bot says why, and creating it then closes the sheet"
   expect text "new-bot-error" == "A bot with this name already exists"
   answer fetch "https://rakazo.test/rpc/bots/create" with 200 {"json": {"id": "b9"}}
   tap "new-bot-create"
+  clock data
+  clock settle
+  expect tree missing "new-bot-name"
+
+test "creating a bot in another Space opens its chat"
+  answer fetch "https://rakazo.test/rpc/bots/create" with 200 {"json":{"id":"b9"}} after 1000
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/new"
+  clock data
+  clock settle
+  type "new-bot-space" "s2"
+  type "new-bot-name" "Scout"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s2","name":"Work"},"spaces":[{"id":"s1","name":"Personal","groups":[],"bots":[]},{"id":"s2","name":"Work","groups":[],"bots":[{"id":"b9","name":"Scout","preview":"","unread":false,"status":"idle","color":"#3EC5A8","pinned":false,"parentBotId":null,"runErrorId":null,"updatedAt":"2026-01-01T09:00:00.000Z"}]}]}}
+  tap "new-bot-create"
+  clock +1000
+  clock data
+  clock +10
+  clock data
+  clock +10
+  clock data
+  expect state inbox.spaceId == "s2"
+  expect state inbox.lastChat == "b9"
+  expect tree missing "new-bot-name"
+
+test "refreshing the signed-in profile leaves a new bot creation in progress"
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Avery","email":"ada@rakazo.test","spaceId":"s1"}} after 2000
+  answer fetch "https://rakazo.test/rpc/bots/create" with 200 {"json":{"id":"b9"}} after 6000
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/new"
+  clock data
+  clock +350
+  type "new-bot-name" "Scout"
+  clock +50
+  tap "new-bot-create"
+  clock data
+  expect state session.name == ""
+  clock +2000
+  clock data
+  expect state session.name == "Avery"
+  expect text "new-bot-create" == "Creating…"
+  clock +4400
   clock data
   clock settle
   expect tree missing "new-bot-name"
