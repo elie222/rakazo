@@ -143,6 +143,11 @@ const watchers = new Set<() => void>();
 
 callAutoLanguage.subscribe(() => {
   chosenAutoLanguage = callAutoLanguage.get();
+  // A turn the old choice could not open (no transcription for it) opens with the new one.
+  if (state?.phase === "listening" && !micOpen && chosenAutoLanguage !== autoLanguage) {
+    void openMic();
+    if (micOpen) set({ caption: "" });
+  }
 });
 
 export function subscribe(watcher: () => void): () => void {

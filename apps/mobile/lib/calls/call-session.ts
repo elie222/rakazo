@@ -168,6 +168,16 @@ subscribeSessionGeneration(() => {
 
 subscribeCallAutoLanguage((enabled) => {
   chosenAutoLanguage = enabled;
+  // A turn the old choice could not open (no transcription for it) opens with the new one.
+  if (
+    state?.phase === "listening" &&
+    !opening &&
+    !micOpen &&
+    !state.muted &&
+    enabled !== autoLanguage
+  ) {
+    void listen();
+  }
 });
 
 export function subscribe(watcher: () => void): () => void {

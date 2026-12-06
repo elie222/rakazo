@@ -39,7 +39,7 @@ import {
 import { ensureVoiceConsent, setDictationAudio, speakText } from "../voice/voice";
 import type { VoiceClip } from "../voice/voice-clip";
 import { ExpectedTurnFailure, recordClip } from "../voice/voice-clip";
-import { saveCallAutoLanguage } from "./call-language-preference";
+import { autoLanguageNeedsTranscription, saveCallAutoLanguage } from "./call-language-preference";
 import type { CallDeps, CallEnded, DictationHandlers } from "./call-session";
 import {
   ECHO_GUARD_MS,
@@ -809,6 +809,29 @@ describe("mobile call session", () => {
       expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).not.toHaveProperty("language");
     } finally {
       vi.unstubAllGlobals();
+      await saveCallAutoLanguage(false);
+    }
+  });
+
+  it("listens again when the language choice that stopped the microphone is switched back", async () => {
+    const fake = fakes({ onDevice: true });
+    startCall({ botId: "bot-1", botName: "Ada", transcribe: false }, fake.deps);
+    await flush();
+    expect(fake.signals).toHaveLength(1);
+    try {
+      await saveCallAutoLanguage(true);
+      fake.hear("");
+      await flush();
+      // Automatic detection needs a provider that transcribes, so this turn cannot open.
+      expect(getSnapshot()?.caption).toBe(autoLanguageNeedsTranscription());
+      expect(fake.signals).toHaveLength(1);
+
+      await saveCallAutoLanguage(false);
+      await flush();
+      expect(fake.signals).toHaveLength(2);
+      expect(fake.signals[1]?.aborted).toBe(false);
+      expect(getSnapshot()?.caption).toBe("");
+    } finally {
       await saveCallAutoLanguage(false);
     }
   });

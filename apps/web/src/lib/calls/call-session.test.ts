@@ -167,6 +167,27 @@ describe("call session", () => {
     }
   });
 
+  it("listens again when the language choice that stopped the microphone is switched back", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+    const watcher = vi.mocked(dictation.subscribe).mock.calls.at(-1)?.[0];
+    try {
+      callAutoLanguage.set(true);
+      await heard("");
+      expect(listen).toHaveBeenLastCalledWith(expect.objectContaining({ autoLanguage: true }));
+      // Automatic detection needs a provider that transcribes, so this turn cannot open.
+      const error = "Connect a voice provider that transcribes.";
+      watcher?.({ status: "idle", transcript: "", error });
+      expect(getSnapshot()?.caption).toBe(error);
+
+      callAutoLanguage.set(false);
+      expect(listen).toHaveBeenCalledTimes(3);
+      expect(listen).toHaveBeenLastCalledWith(expect.not.objectContaining({ autoLanguage: true }));
+      expect(getSnapshot()?.caption).toBe("");
+    } finally {
+      callAutoLanguage.set(false);
+    }
+  });
+
   it("keeps recovered active work when an older call refresh finishes late", async () => {
     await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
     const feed = vi.mocked(runThreadSubscription).mock.calls.at(-1)![0];
