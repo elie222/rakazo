@@ -290,7 +290,11 @@ describe("suggesting a team learning from a private chat", () => {
         options.privateMemberUserId === undefined ? "member-1" : options.privateMemberUserId,
       deps: {
         prisma: {
-          memorySuggestion: { findMany: vi.fn(async () => options.pending ?? []), create },
+          $transaction: async (work: (tx: unknown) => unknown) =>
+            work({
+              $queryRaw: vi.fn(async () => []),
+              memorySuggestion: { findMany: vi.fn(async () => options.pending ?? []), create },
+            }),
         },
         events: { publishSpaceChange },
       },

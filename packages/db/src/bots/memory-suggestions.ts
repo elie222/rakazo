@@ -1,6 +1,6 @@
 import type { Actor } from "@rakazo/contracts";
 import { isOwnerRole } from "../billing/billing.js";
-import type { PrismaClient } from "../database/client.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
 import { canManageBotConversationMode } from "./member-threads.js";
 
@@ -24,9 +24,12 @@ const SUGGESTION_SELECT = {
   createdAt: true,
 } as const;
 
-/** Records a suggestion, or returns the member's identical one still waiting for review. */
+/**
+ * Records a suggestion, or returns the member's identical one still waiting for review. Calls
+ * for one member and bot take turns, so two at once cannot both record the same learning.
+ */
 export async function createMemorySuggestion(
-  prisma: Pick<PrismaClient, "memorySuggestion">,
+  prisma: Pick<PrismaClient, "$transaction">,
   input: {
     spaceId: string;
     botId: string;
@@ -36,22 +39,26 @@ export async function createMemorySuggestion(
     sourceThreadId?: string;
   },
 ): Promise<{ suggestion: MemorySuggestionRow; created: boolean }> {
-  const pending = await prisma.memorySuggestion.findMany({
-    where: {
-      spaceId: input.spaceId,
-      botId: input.botId,
-      proposerUserId: input.proposerUserId,
-      status: "pending",
-    },
-    select: SUGGESTION_SELECT,
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`
+      SELECT pg_advisory_xact_lock(hashtextextended(${`memory-suggestion:${input.botId}:${input.proposerUserId}`}, 0))::text AS "lock"`;
+    const pending = await tx.memorySuggestion.findMany({
+      where: {
+        spaceId: input.spaceId,
+        botId: input.botId,
+        proposerUserId: input.proposerUserId,
+        status: "pending",
+      },
+      select: SUGGESTION_SELECT,
+    });
+    const same = pending.find((row) => row.content.trim() === input.content.trim());
+    if (same) return { suggestion: same, created: false };
+    const suggestion = await tx.memorySuggestion.create({
+      data: { ...input, status: "pending" },
+      select: SUGGESTION_SELECT,
+    });
+    return { suggestion, created: true };
   });
-  const same = pending.find((row) => row.content.trim() === input.content.trim());
-  if (same) return { suggestion: same, created: false };
-  const suggestion = await prisma.memorySuggestion.create({
-    data: { ...input, status: "pending" },
-    select: SUGGESTION_SELECT,
-  });
-  return { suggestion, created: true };
 }
 
 /**
@@ -98,14 +105,26 @@ export async function reviewableMemorySuggestion(
   return row;
 }
 
-/** Settles a pending suggestion; false when someone else reviewed it first. */
+/**
+ * Holds a pending suggestion until the transaction ends, so a second reviewer waits and then
+ * finds it settled; false when it is no longer pending.
+ */
+export async function lockPendingMemorySuggestion(
+  tx: Prisma.TransactionClient,
+  id: string,
+): Promise<boolean> {
+  const rows = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM memory_suggestions WHERE id = ${id} AND status = 'pending' FOR UPDATE`;
+  return rows.length > 0;
+}
+
 export async function settleMemorySuggestion(
-  prisma: Pick<PrismaClient, "memorySuggestion">,
+  tx: Prisma.TransactionClient,
   actor: Pick<Actor, "spaceId" | "userId">,
   input: { id: string; status: "approved" | "rejected"; content?: string },
-): Promise<boolean> {
-  const { count } = await prisma.memorySuggestion.updateMany({
-    where: { id: input.id, spaceId: actor.spaceId, status: "pending" },
+): Promise<void> {
+  await tx.memorySuggestion.update({
+    where: { id: input.id, spaceId: actor.spaceId },
     data: {
       status: input.status,
       reviewerUserId: actor.userId,
@@ -113,7 +132,6 @@ export async function settleMemorySuggestion(
       ...(input.content === undefined ? {} : { content: input.content }),
     },
   });
-  return count > 0;
 }
 
 /** Who reviews a bot's suggestions: its creator and the Space's owners who are still members. */

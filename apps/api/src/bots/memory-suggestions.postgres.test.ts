@@ -182,6 +182,24 @@ describe.skipIf(!enabled)("team learnings suggested from private chats (API, Pos
     expect(await botMemoryFor(dan)).not.toContain("sister");
   });
 
+  it("lets only one of two reviewers acting at once settle a suggestion", async () => {
+    const id = await suggestFrom(carol, "Releases freeze on Fridays.");
+    const results = await Promise.allSettled([
+      as(alice).memory.reviewSuggestion({ suggestionId: id, decision: "reject" }),
+      as(bob).memory.reviewSuggestion({ suggestionId: id, decision: "approve" }),
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    const approved = results[1].status === "fulfilled";
+    expect((await botMemoryFor(dan)).includes("Releases freeze on Fridays.")).toBe(approved);
+  });
+
+  it("records one learning when a member's chat suggests it twice at once", async () => {
+    await Promise.all([1, 2].map(() => suggestFrom(dan, "Support answers within a day.")));
+    expect(
+      (await pendingFor(dan)).filter((content) => content === "Support answers within a day."),
+    ).toHaveLength(1);
+  });
+
   it("notifies the bot's reviewers alone, never the proposer or other members", async () => {
     const send = vi.fn(async () => undefined);
     const publishChatAlert = vi.fn(async () => undefined);
