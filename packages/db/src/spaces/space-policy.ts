@@ -35,9 +35,10 @@ export class ModelLockedError extends ClientError {
   }
 }
 
+/** Every refusal to connect a tool, so callers that undo a sign-in handle each the same way. */
 export class ToolNotAllowedError extends ClientError {
-  constructor() {
-    super("FORBIDDEN", "This Space's owner hasn't allowed this tool");
+  constructor(message = "This Space's owner hasn't allowed this tool") {
+    super("FORBIDDEN", message);
     this.name = "ToolNotAllowedError";
   }
 }
@@ -277,7 +278,7 @@ export async function allowConnectedTool(
       metadata: { allowedToolAdded: canonical },
     });
   else if (!(await readSpacePolicy(tx, ref.spaceId)).allowedTools?.includes(canonical))
-    throw new ClientError("BAD_REQUEST", "This Space has reached its tool limit");
+    throw new ToolNotAllowedError("This Space has reached its tool limit");
 }
 
 /**

@@ -526,7 +526,7 @@ describePostgres("Space policies (PostgreSQL)", () => {
         endpoint: "https://mcp.example.test/mcp",
       }),
     ).toMatchObject({
-      status: 400,
+      status: 403,
       json: { message: "This Space has reached its tool limit" },
     });
     await expect(system.mcpServer.count({ where: { spaceId } })).resolves.toBe(0);
