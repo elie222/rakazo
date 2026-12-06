@@ -132,7 +132,7 @@ it("keeps the nested preview opaque and blocks remote images, media and fonts", 
 });
 
 it("renders only string messages from the embedding app", () => {
-  const script = shell.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  const script = shell.match(/<script>([\s\S]*?)<\/script>/i)?.[1];
   if (!script) throw new Error("shell script missing");
   const run = (embedded: boolean) => {
     const preview = { srcdoc: "", contentWindow: { postMessage: vi.fn() } };
@@ -179,7 +179,7 @@ it("renders only string messages from the embedding app", () => {
 });
 
 it("vouches for one click or key the guard saw, never a forged, stale or inactive one", () => {
-  const script = shell.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  const script = shell.match(/<script>([\s\S]*?)<\/script>/i)?.[1];
   if (!script) throw new Error("shell script missing");
   const preview = { srcdoc: "", contentWindow: {} };
   const posted: { type?: string; gesture?: unknown }[] = [];
@@ -296,7 +296,7 @@ it("calls onEscape only for an escape message from its focused viewer frame", as
 });
 
 it("guard script forwards only trusted, unhandled, non-editable Escape keys", () => {
-  const script = shell.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  const script = shell.match(/<script>([\s\S]*?)<\/script>/i)?.[1];
   if (!script) throw new Error("shell script missing");
   const preview = { srcdoc: "", contentWindow: {} };
   const shellParent = { postMessage: vi.fn() };
@@ -310,7 +310,7 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", ()
     { getElementById: () => preview },
   );
   shellListener?.({ source: shellParent, data: "<p>Artifact</p>" });
-  const guardCode = preview.srcdoc.match(/^<script>([\s\S]*?)<\/script>/)?.[1];
+  const guardCode = preview.srcdoc.match(/^<script>([\s\S]*?)<\/script>/i)?.[1];
   if (!guardCode) throw new Error("guard script missing");
   const key = /key = "([^"]+)"/.exec(guardCode)?.[1];
 
