@@ -311,7 +311,8 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
     // Still unfinished after the final check: report it failed.
     settled = await fail();
   // Still running, briefly locked by another check, or a provider error: try again later.
-  if (!settled) await scheduleMediaPoll(deps.jobs, job.id, job.createdAt);
+  // A storage-full video is already failed and its follow-up is queued; another check would miss it.
+  if (!settled && !wakeRunId) await scheduleMediaPoll(deps.jobs, job.id, job.createdAt);
   if (wakeRunId) await wakeRun(deps.jobs, wakeRunId);
 }
 

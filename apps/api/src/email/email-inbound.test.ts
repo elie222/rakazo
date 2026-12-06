@@ -1,6 +1,6 @@
 import type { InboundEmail } from "@rakazo/adapters";
 import { INBOUND_EMAIL_MAX_BYTES } from "@rakazo/adapters";
-import { AttachmentValidationError } from "@rakazo/core";
+import { AttachmentValidationError, StorageFullError } from "@rakazo/core";
 import { SpaceDeletionInProgressError } from "@rakazo/db";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
@@ -686,6 +686,24 @@ describe("inbound email route", () => {
     await post();
 
     expect(sendUserMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the bot a file was not saved because storage is full", async () => {
+    const { post, sendUserMessage } = setup({
+      storeAttachment: async () => {
+        throw new StorageFullError(100, 100);
+      },
+      message: email({
+        attachments: [
+          { name: "invoice.pdf", mimeType: "application/pdf", bytes: new Uint8Array([1]) },
+        ],
+      }),
+    });
+
+    expect((await post()).status).toBe(200);
+    const sent = sendUserMessage.mock.calls[0]?.[0] as { prompt: string };
+    expect(sent.prompt).toContain("[file: invoice.pdf (not saved: storage is full)]");
+    expect(sent.prompt).not.toContain("(unavailable)");
   });
 
   it("fails the request so the relay retries when storage is down", async () => {

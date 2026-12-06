@@ -390,6 +390,8 @@ class AccountImporter implements ArchiveSink {
   private lineParts: string[] = [];
   private lineLength = 0;
   private readonly repos;
+  /** Artifact bytes stored for this import but not inserted yet, so the next file counts them. */
+  private pendingArtifactBytes = 0;
 
   constructor(
     private readonly deps: AccountImportDeps,
@@ -1034,6 +1036,7 @@ class AccountImporter implements ArchiveSink {
       this.actor.userId,
       this.deps.userStorageLimitBytes,
       bytes.byteLength,
+      this.pendingArtifactBytes,
     );
     const stored = await this.deps.artifacts.put(
       { name: record.name, mimeType: record.mimeType, bytes },
@@ -1044,6 +1047,7 @@ class AccountImporter implements ArchiveSink {
       hash: createHash("sha256").update(bytes).digest("hex"),
       size: bytes.byteLength,
     };
+    this.pendingArtifactBytes += bytes.byteLength;
   }
 
   private async stageHomeFile(sourceBotId: string, relativePath: string, bytes: Uint8Array) {
@@ -1116,6 +1120,8 @@ class AccountImporter implements ArchiveSink {
       }
       if (rows.length) await this.deps.prisma.artifact.createMany({ data: rows });
     });
+    // Inserted rows are in the total the next check reads. Files dropped above were not inserted.
+    this.pendingArtifactBytes = 0;
     for (const [homeKey, staging] of space.homes)
       await this.deps.home.commit(homeKey, staging, space.context());
     this.finished.add(space.sourceId);

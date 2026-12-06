@@ -332,12 +332,30 @@ export async function generateMediaFromTool(options: {
     } catch (error) {
       // Storage is full: retrying would bill again for a file that still cannot be saved.
       // Any other failure releases a finished video's claim so a later check can retry it.
+      // A quota failure is settled with its follow-up, or the poller never sees the failed job again.
       const storageFull = error instanceof StorageFullError;
-      if (video && "id" in output)
-        await prisma.externalEffect.updateMany({
-          where: { id: reservation.id, status: "media_polling", result: { equals: fetched } },
-          data: { status: storageFull ? "media_failed" : "media_pending" },
-        });
+      if (video && "id" in output) {
+        const where = {
+          id: reservation.id,
+          status: "media_polling" as const,
+          result: { equals: fetched },
+        };
+        const onSettled = options.onSettled;
+        if (storageFull && onSettled) {
+          await prisma.$transaction(async (tx) => {
+            const updated = await tx.externalEffect.updateMany({
+              where,
+              data: { status: "media_failed" },
+            });
+            if (updated.count) await onSettled(tx, "failed");
+          });
+        } else {
+          await prisma.externalEffect.updateMany({
+            where,
+            data: { status: storageFull ? "media_failed" : "media_pending" },
+          });
+        }
+      }
       if (!video) await failImage(prisma, reservation.id);
       throw error;
     }

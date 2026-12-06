@@ -199,6 +199,28 @@ describe("bot media tools", () => {
       expect.anything(),
     );
   });
+  it("wakes a finished video that storage will not take", async () => {
+    const { options, externalEffect, row, attach } = setup();
+    externalEffect.findFirst.mockResolvedValue(row);
+    const onSettled = vi.fn(async () => undefined);
+    const tx = { externalEffect: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) } };
+    Object.assign(options.prisma, {
+      $transaction: async (work: (client: typeof tx) => Promise<void>) => work(tx),
+    });
+    attach.mockRejectedValue(new StorageFullError(100, 100));
+    expect(
+      await generateMediaFromTool({
+        ...options,
+        name: "generate_video",
+        args: { jobId: row.id },
+        onSettled,
+      }),
+    ).toMatchObject({ error: expect.stringContaining("Storage is full") });
+    expect(onSettled).toHaveBeenCalledWith(tx, "failed");
+    expect(tx.externalEffect.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { status: "media_failed" } }),
+    );
+  });
   it("reports storage full instead of retrying a finished image", async () => {
     const { options, attach, externalEffect } = setup();
     attach.mockRejectedValue(new StorageFullError(100, 100));

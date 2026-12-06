@@ -315,15 +315,19 @@ A person's usage is the size of every file version they own (chat uploads and fi
 make, in all their Spaces) plus the stored size of the saved homes of the bot computers they own.
 Homes count only with object storage (`OBJECT_STORAGE_*`), and a home saved before this setting
 existed counts once it is next saved. Files that bots only keep for their own turns, such as
-screenshots, count too; meeting transcripts and imported accounts are not checked against the limit.
+screenshots, count too. Meeting transcripts are not checked against the limit.
 
-Once a person is at the limit, uploads, files a bot attaches to a chat, and files arriving by chat
-app or email are refused with a message saying storage is full and how much is used. The message
-text of a chat app or email is still delivered, and the file is marked as not saved. Saving a bot
-computer's home is never refused, so a full person can still work, but their homes keep counting.
-The check reads usage before each write, so uploads made at the same moment can overshoot the limit
-by their own size. People see their usage in Settings, under Usage on web and desktop and on the
-settings page of the mobile app, only while a limit is set; deleting files in Artifacts frees space.
+Once a person is at the limit, uploads, files a bot attaches to a chat, files arriving by chat
+app or email, and account imports are refused. An import that would pass the limit is rolled
+back. The refusal says storage is full and how much is used. The message text of a chat app or
+email is still delivered, and the file is marked as not saved because storage is full. Saving a
+bot computer's home is never refused, so a full person can still work, but their homes keep
+counting. The check reads usage before each write, so uploads made at the same moment can
+overshoot the limit by their own size. One import's files cannot: each one counts the files
+that import has already accepted. People see their usage in Settings, under Usage on web and
+desktop and on the settings page of the mobile app, only while a limit is set. That storage
+manager lists files from every Space they still belong to, largest first. Deleting a file there,
+or in Artifacts, frees space.
 
 ## Upload size
 

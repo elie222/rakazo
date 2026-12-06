@@ -52,7 +52,7 @@ export function StorageUsage() {
   );
 }
 
-/** What uses the space in this Space, largest first, with a confirmed delete for each file. */
+/** What uses the person's storage across their Spaces, largest first, with a confirmed delete. */
 function StorageManager() {
   const { t } = useLingui();
   const queries = useSpaceQueries();
@@ -185,7 +185,7 @@ function StorageManager() {
             setToDelete(null);
             remove.reset();
           }}
-          title={<Trans>Delete \"{toDelete.name}\"?</Trans>}
+          title={<Trans>Delete "{toDelete.name}"?</Trans>}
           description={
             toDelete.versions > 1 ? (
               <Trans>This deletes all {toDelete.versions} versions. This can't be undone.</Trans>

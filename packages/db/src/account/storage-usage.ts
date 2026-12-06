@@ -26,16 +26,18 @@ export async function userStorageUsedBytes(
 
 /**
  * Refuses a file that would not fit in the person's limit. The check reads the total before the
- * write, so concurrent uploads can overshoot by their own sizes; that is accepted. No limit,
- * no query.
+ * write, so concurrent uploads can overshoot by their own sizes; that is accepted. `reservedBytes`
+ * is usage this operation has already admitted but not inserted yet (an import's earlier files),
+ * so one operation cannot overshoot by forgetting its own files. No limit, no query.
  */
 export async function assertUserStorageAvailable(
   prisma: Pick<PrismaClient, "artifact" | "computer">,
   userId: string,
   limitBytes: number | undefined,
   addBytes: number,
+  reservedBytes = 0,
 ): Promise<void> {
   if (limitBytes === undefined) return;
-  const used = await userStorageUsedBytes(prisma, userId);
+  const used = (await userStorageUsedBytes(prisma, userId)) + reservedBytes;
   if (!storageHasRoom(used, limitBytes, addBytes)) throw new StorageFullError(used, limitBytes);
 }

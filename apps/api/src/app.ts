@@ -874,16 +874,13 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   await mountBotAccess(app, { ...routerDeps, router, encryptionKey: env.encryptionKey }, mcpAuth);
   mountExportRoutes(app, { prisma, auth, artifacts, home, sessionActor, env });
   mountVoiceHttpRoutes(app, { prisma, secrets, env }, (c) => sessionActor(c.req.raw), env);
-  mountAccountImportRoute(
-    app,
-    {
-      ...spaceDeletionDeps,
-      maxArtifactBytes: env.maxUploadSizeBytes,
-      userStorageLimitBytes: env.userStorageLimitBytes,
-      realtime,
-    },
-    sessionActor,
-  );
+  const accountImport = {
+    ...spaceDeletionDeps,
+    maxArtifactBytes: env.maxUploadSizeBytes,
+    userStorageLimitBytes: env.userStorageLimitBytes,
+    realtime,
+  };
+  mountAccountImportRoute(app, accountImport, sessionActor);
   if (meetingProvider) mountMeetingWebhook(app, meetings);
   meetingMedia?.mount(app);
   if (meetingCalendar) mountMeetingCalendarHttp(app, meetingCalendar, sessionActor);

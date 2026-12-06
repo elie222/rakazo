@@ -1,7 +1,7 @@
 import type { MessagingInboundAttachment } from "@rakazo/adapter-kit";
-import { unavailableFileLine } from "@rakazo/adapters";
+import { storageFullFileLine, unavailableFileLine } from "@rakazo/adapters";
 import { isAttachmentAudioMimeType } from "@rakazo/contracts";
-import { AttachmentValidationError, StorageFullError, sanitizeMessagingLabel } from "@rakazo/core";
+import { AttachmentValidationError, StorageFullError } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 
 type InboundArtifact = { id: string; name: string; mimeType: string; size: number };
@@ -68,7 +68,6 @@ export async function storeInboundAttachments(
   const unavailable: string[] = [];
   const { downloadDeadline, downloadTimeoutMs, attempts } = options;
   for (const [index, attachment] of attachments.entries()) {
-    const name = sanitizeMessagingLabel(attachment.name);
     const label = (reason: UnavailableReason) =>
       unavailableFileLine(attachment.name, options.reasons ? reason : undefined);
     // Past the cap, or with nowhere to keep it, the file is never fetched.
@@ -97,7 +96,7 @@ export async function storeInboundAttachments(
       });
       unavailable.push(
         error instanceof StorageFullError
-          ? `[file: ${name} (not saved: storage is full)]`
+          ? storageFullFileLine(attachment.name)
           : label(
               error instanceof InboundAttachmentUnavailableError ? error.reason : "download failed",
             ),

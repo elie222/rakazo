@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  StorageFullError,
-  storageHasRoom,
-  storageStanding,
-  userStorageLimitFromEnv,
-} from "./user-storage-limit.js";
+import { StorageFullError, storageHasRoom, userStorageLimitFromEnv } from "./user-storage-limit.js";
 
 const GIB = 1024 ** 3;
 
@@ -34,16 +29,6 @@ describe("storage math", () => {
   it("allows a file that fills the limit exactly and refuses one byte more", () => {
     expect(storageHasRoom(14 * GIB, 15 * GIB, GIB)).toBe(true);
     expect(storageHasRoom(14 * GIB, 15 * GIB, GIB + 1)).toBe(false);
-  });
-
-  it("reports what is left and never goes negative", () => {
-    expect(storageStanding(4 * GIB, 15 * GIB).remainingBytes).toBe(11 * GIB);
-    expect(storageStanding(16 * GIB, 15 * GIB).remainingBytes).toBe(0);
-    expect(storageStanding(4 * GIB, undefined)).toEqual({
-      usedBytes: 4 * GIB,
-      limitBytes: null,
-      remainingBytes: null,
-    });
   });
 });
 

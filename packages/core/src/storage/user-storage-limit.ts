@@ -22,15 +22,6 @@ export function userStorageLimitFromEnv(source: {
   return bytes;
 }
 
-/** Where a person stands against the limit; `limitBytes` is absent when there is none. */
-export function storageStanding(usedBytes: number, limitBytes: number | undefined) {
-  return {
-    usedBytes,
-    limitBytes: limitBytes ?? null,
-    remainingBytes: limitBytes === undefined ? null : Math.max(0, limitBytes - usedBytes),
-  };
-}
-
 /** Whether `addBytes` more fit. Going over under concurrent writes is accepted, so this is a snapshot check. */
 export function storageHasRoom(
   usedBytes: number,
