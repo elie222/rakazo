@@ -5,9 +5,10 @@ import { isDeletableMemoryDocument } from "@rakazo/contracts";
 import { fetchFresh } from "@rakazo/core/query";
 import { useLocalSearchParams, usePreventRemove, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput } from "react-native";
+import { ActivityIndicator, Alert, StyleSheet, Text, TextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { NativeActionButton } from "../../components/native/native-action-button";
+import { KeyboardAwareForm } from "../../components/ui/keyboard-aware-form";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useSideInsets } from "../../lib/layout/side-insets";
@@ -188,7 +189,7 @@ export default function MemoryNoteScreen() {
 
   return (
     <SafeAreaView edges={["bottom"]} style={styles.screen}>
-      <ScrollView
+      <KeyboardAwareForm
         style={sideInsets}
         contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="automatic"
@@ -233,7 +234,7 @@ export default function MemoryNoteScreen() {
             prominence="destructive"
           />
         ) : null}
-      </ScrollView>
+      </KeyboardAwareForm>
     </SafeAreaView>
   );
 }

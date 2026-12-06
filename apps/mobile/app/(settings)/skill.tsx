@@ -4,18 +4,11 @@ import { canShareWithOrganization } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-} from "react-native";
+import { ActivityIndicator, Alert, Platform, StyleSheet, Text, TextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { SettingsGroup, SettingsSwitch } from "../../components/settings/settings-group";
+import { KeyboardAwareForm } from "../../components/ui/keyboard-aware-form";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useSideInsets } from "../../lib/layout/side-insets";
@@ -125,7 +118,7 @@ function SkillEditor({ id }: { id?: string }) {
 
   return (
     <SafeAreaView edges={["bottom"]} style={styles.screen}>
-      <ScrollView
+      <KeyboardAwareForm
         style={sideInsets}
         contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="automatic"
@@ -180,7 +173,7 @@ function SkillEditor({ id }: { id?: string }) {
             prominence="destructive"
           />
         ) : null}
-      </ScrollView>
+      </KeyboardAwareForm>
     </SafeAreaView>
   );
 }

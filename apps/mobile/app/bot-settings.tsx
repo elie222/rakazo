@@ -22,9 +22,9 @@ import type { NativeStackNavigationProp } from "expo-router";
 import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import type { Voice } from "expo-speech";
 import type { Dispatch, SetStateAction } from "react";
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import type { ScrollViewInstance } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotContextCards } from "../components/bots/bot-context-cards";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
@@ -41,13 +41,13 @@ import {
   SettingsSwitch,
 } from "../components/settings/settings-group";
 import { GrowingTextInput } from "../components/ui/growing-text-input";
+import { KeyboardAwareForm } from "../components/ui/keyboard-aware-form";
 import type { MenuPickerChoice } from "../components/ui/menu-picker";
 import { MenuPicker, MenuPickerMenu } from "../components/ui/menu-picker";
 import { Chevron } from "../components/ui/row-accessories";
 import type { MobileModel, MobileModelCredential } from "../lib/api/mobile-types";
 import { errorText } from "../lib/api/user-error";
 import { botReadsIn, useBotSetting, useNotifyOnFinish } from "../lib/bots/bot-setting";
-import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import { COMPUTER_LIFECYCLE_TIMEOUT_MS } from "../lib/computers/computer";
 import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
@@ -68,7 +68,6 @@ export default function BotSettingsScreen() {
 }
 
 function BotSettings() {
-  const rootAvoidsKeyboard = useContext(CallKeyboardContext);
   const sideInsets = useSideInsets();
   const tokens = useMobileTokens();
   const { t } = useLingui();
@@ -77,7 +76,7 @@ function BotSettings() {
   const navigation =
     useNavigation<NativeStackNavigationProp<{ "bot-settings": BotSettingsParams }>>();
   const { botId, model: pickedModel, focus } = useLocalSearchParams<BotSettingsParams>();
-  const scrollRef = useRef<ScrollViewInstance>(null);
+  const scrollRef = useRef<KeyboardAwareScrollViewRef>(null);
   const modelY = useRef(0);
   const botQuery = useScreenQuery(formRead(rpcQuery("bots/get", { botId })), {
     enabled: Boolean(botId),
@@ -472,11 +471,10 @@ function BotSettings() {
   return (
     <>
       <Stack.Screen options={glassHeaderOptions(t`Chat settings`)} />
-      <ScrollView
+      <KeyboardAwareForm
         ref={scrollRef}
         style={[{ flex: 1, backgroundColor: tokens.background }, sideInsets]}
         contentContainerStyle={{ padding: 24 }}
-        automaticallyAdjustKeyboardInsets={!rootAvoidsKeyboard}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -795,7 +793,7 @@ function BotSettings() {
             style={{ marginTop: 24 }}
           />
         ) : null}
-      </ScrollView>
+      </KeyboardAwareForm>
       {avatarOpen ? (
         <Modal
           visible={avatarOpen}
