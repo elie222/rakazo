@@ -15,7 +15,7 @@ import {
   GROUP_MEMBER_MIN,
 } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, ClientError, retry } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { Computer, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertCanChangeBot,
   assertCanChangeLockedBot,
@@ -35,7 +35,7 @@ import {
   teamComputerUserId,
   withTransactionRetry,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import {
   checkpointAndStopComputer,
   isTeamBotFolderName,
@@ -398,17 +398,20 @@ export async function archiveBot(
   const currentDedicated = dedicated
     ? await deps.prisma.computer.findUnique({ where: { id: dedicated.id } })
     : null;
-  // Each member's own computer for it stops with it too, files kept for a restore.
+  // Each member's own computer for it stops with it too, files kept for a restore. One that
+  // fails to stop leaves the others stopping.
   const members = await deps.prisma.computer.findMany({
     where: { scope: "member", memberBotId: bot.id, state: "running", providerRef: { not: null } },
   });
-  const running = [
-    ...(currentDedicated?.providerRef && currentDedicated.state === "running"
-      ? [currentDedicated]
-      : []),
-    ...members,
-  ];
-  for (const computer of running) {
+  await Promise.all(
+    members.map((computer) =>
+      bestEffort("stop a member's computer with its archived bot", stopRunning(computer)),
+    ),
+  );
+  if (currentDedicated?.providerRef && currentDedicated.state === "running")
+    await stopRunning(currentDedicated);
+
+  async function stopRunning(computer: Computer) {
     await checkpointAndStopComputer(deps, computer, toComputerRef(computer), context);
     await deps.prisma.computer.updateMany({
       where: { id: computer.id, state: "running", providerRef: computer.providerRef },

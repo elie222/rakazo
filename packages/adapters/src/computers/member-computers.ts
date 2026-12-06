@@ -16,7 +16,7 @@ import {
   recordComputerRunEnd,
   withTransactionRetry,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort } from "@rakazo/logging";
 import { removeAgentHome } from "../storage/home.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import { toComputerRef } from "./screens/computer-support.js";
@@ -139,16 +139,19 @@ export async function tearDownMemberComputer(
 ): Promise<void> {
   await recordComputerRunEnd(deps.prisma, computer, "deleted");
   const { providerRef } = computer;
-  const results = await Promise.allSettled([
+  await Promise.all([
     providerRef &&
-      deps.sandbox
-        .destroy(toComputerRef(computer), context)
-        .then(() => deps.jobs.cancel(machineCleanupJobKey(computer.kind, providerRef))),
-    removeAgentHome(deps.home, computer.homeKey, deps.dataDir),
+      bestEffort(
+        "delete a member computer's machine",
+        deps.sandbox
+          .destroy(toComputerRef(computer), context)
+          .then(() => deps.jobs.cancel(machineCleanupJobKey(computer.kind, providerRef))),
+      ),
+    bestEffort(
+      "delete a member computer's home",
+      removeAgentHome(deps.home, computer.homeKey, deps.dataDir),
+    ),
   ]);
-  for (const result of results)
-    if (result.status === "rejected")
-      getLogger().error("member computer cleanup", result.reason, { "computer.id": computer.id });
 }
 
 /**
