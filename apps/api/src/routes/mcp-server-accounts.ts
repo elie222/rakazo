@@ -56,8 +56,13 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
     if (!parent) throw new IsolationError();
     if (parent.transport === "stdio" || !parent.endpoint || parent.accountOfId)
       throw new ClientError("BAD_REQUEST", "This MCP server cannot have other accounts.");
-    // The account is offered in every Space, so it keeps the parent's bots, and their tool limits,
-    // in each of them.
+    // Kept in the parent's Space, so a Space transfer never splits an account from its server.
+    if (parent.spaceId !== actor.spaceId)
+      throw new ClientError(
+        "BAD_REQUEST",
+        "Add accounts to this MCP server from the Space it was added in.",
+      );
+    // The account keeps the parent's bots and their tool limits.
     const assignments = parent.allBots
       ? null
       : await deps.prisma.botMcpServer.findMany({

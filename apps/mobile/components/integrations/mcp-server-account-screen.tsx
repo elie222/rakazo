@@ -15,6 +15,7 @@ import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { formRead, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
+import { NativeActionButton } from "../native/native-action-button";
 import { SettingsGroup, SettingsInputRow } from "../settings/settings-group";
 import { McpOAuthClientGroup } from "./mcp-oauth-client-group";
 
@@ -42,6 +43,7 @@ export function McpServerAccountScreen({ id }: { id: string }) {
   const oauthClients = useScreenQuery(oauthClientsRead, { onForeground: false });
   const server = servers.data?.find((item) => item.id === id) ?? null;
   const savedClients = oauthClients.data ?? [];
+  const loadFailure = servers.error ?? oauthClients.error;
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const failure = (error: Error) => errorText(error, t`Could not add account`);
   const add = useSave({
@@ -100,10 +102,21 @@ export function McpServerAccountScreen({ id }: { id: string }) {
         personal
         savedClients={savedClients}
       />
-      {add.error ? (
+      {add.error || loadFailure ? (
         <Text accessibilityRole="alert" style={styles.error}>
-          {failure(add.error)}
+          {add.error ? failure(add.error) : errorText(loadFailure, t`Could not load MCP servers`)}
         </Text>
+      ) : null}
+      {loadFailure && !servers.isFetching && !oauthClients.isFetching ? (
+        <NativeActionButton
+          fill={false}
+          label={t`Retry`}
+          onPress={() => {
+            void servers.refetch();
+            void oauthClients.refetch();
+          }}
+          prominence="secondary"
+        />
       ) : null}
     </ScrollView>
   );

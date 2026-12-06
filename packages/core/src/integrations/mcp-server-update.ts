@@ -109,10 +109,15 @@ export function mcpOAuthClientInput(
   return authorizationServer === undefined ? client : { ...client, authorizationServer };
 }
 
-/** Whether the member can add another account to `server`: it needs an address to sign in at and
- * a client of the member's own. An older API leaves `manageable` out for the member's own servers. */
-export function mcpServerTakesAccounts(server: McpServer): boolean {
+/** Whether the member can add another account to `server` from `spaceId`: it needs an address to
+ * sign in at and a client of the member's own, and is added in the server's own Space so the two
+ * move together. An older API leaves `manageable` out for the member's own servers. */
+export function mcpServerTakesAccounts(
+  server: McpServer,
+  spaceId: string | null | undefined,
+): boolean {
   return (
+    server.spaceId === spaceId &&
     server.manageable !== false &&
     !server.organization &&
     !server.accountOfId &&

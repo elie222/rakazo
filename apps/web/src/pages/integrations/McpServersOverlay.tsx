@@ -577,7 +577,7 @@ export function McpServersOverlay({
                 <DropdownMenuItem onClick={() => startEditing(server)}>
                   <Trans>Edit</Trans>
                 </DropdownMenuItem>
-                {mcpServerTakesAccounts(server) ? (
+                {mcpServerTakesAccounts(server, boundSpaceId ?? me?.spaceId) ? (
                   <DropdownMenuItem onClick={() => startAddingAccount(server)}>
                     <Trans>Add account</Trans>
                   </DropdownMenuItem>

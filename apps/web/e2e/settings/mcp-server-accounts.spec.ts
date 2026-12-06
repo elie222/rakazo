@@ -8,10 +8,15 @@ import {
   signup,
 } from "../helpers/helpers";
 
-function gmail(id: string, name: string, accountOfId: string | null = null): McpServer {
+function gmail(
+  spaceId: string,
+  id: string,
+  name: string,
+  accountOfId: string | null = null,
+): McpServer {
   return {
     id,
-    spaceId: "mcp-accounts-workspace",
+    spaceId,
     slug: id,
     name,
     description: "",
@@ -41,10 +46,13 @@ test("lists a server's accounts under it and adds one with a saved OAuth client"
   await signup(page, `mcp-accounts-${Date.now()}@rakazo.test`, "password12", "MCP Accounts");
   await completeOnboarding(page);
 
+  // Accounts are added from the server's own Space, so the listed servers live in this one.
+  const me = await page.request.post("/rpc/me", { data: {} });
+  const { spaceId } = (await me.json()).json as { spaceId: string };
   const servers = [
-    gmail("gmail", "Gmail"),
-    gmail("gmail-work", "Gmail (Work)", "gmail"),
-    gmail("gmail-home", "Gmail (Home)", "gmail"),
+    gmail(spaceId, "gmail", "Gmail"),
+    gmail(spaceId, "gmail-work", "Gmail (Work)", "gmail"),
+    gmail(spaceId, "gmail-home", "Gmail (Home)", "gmail"),
   ];
   const savedClient: McpOAuthClientSummary = {
     id: "client-google-personal",
