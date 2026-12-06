@@ -10,6 +10,7 @@ import type {
   AgentRuntime,
   AgentRuntimeEvent,
 } from "@rakazo/adapter-kit";
+import { MAX_MODEL_MAX_TOKENS } from "@rakazo/contracts";
 import { deadlineSignal, withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { nativeTextRuntime } from "./descriptor.js";
@@ -26,10 +27,11 @@ const running = new Map<string, AbortController>();
 const TURN_TIMEOUT_MS = 90_000;
 
 type Spawn = NonNullable<Options["spawnClaudeCodeProcess"]>;
+type StartProcess = (options: Parameters<Spawn>[0], maxTokens?: number) => ReturnType<Spawn>;
 
 /** The launcher must provide the OS sandbox. There is no fallback to spawning on the host. */
-function isolatedLauncher(launcher: string): Spawn {
-  return (options) => {
+function isolatedLauncher(launcher: string): StartProcess {
+  return (options, maxTokens) => {
     const { cwd, command, env } = options;
     if (!cwd || !isAbsolute(command)) throw new Error("The pinned runtime binary was not found.");
     // Rebuild after the SDK's own environment handling. Do not forward process.env.
@@ -44,6 +46,7 @@ function isolatedLauncher(launcher: string): Spawn {
         PATH: "/usr/bin:/bin",
         ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
         ANTHROPIC_BASE_URL: "https://api.anthropic.com",
+        ...(maxTokens !== undefined ? { CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxTokens) } : {}),
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
         DISABLE_TELEMETRY: "1",
       },
@@ -61,7 +64,10 @@ export function createNativeTextRuntime(
 }
 
 /** Process transport is injected so tests can use the actual SDK against an offline endpoint. */
-export function createTextRuntime(start: Spawn, sessionTurn?: NativeTextSessionTurn): AgentRuntime {
+export function createTextRuntime(
+  start: StartProcess,
+  sessionTurn?: NativeTextSessionTurn,
+): AgentRuntime {
   return {
     describe: () => ({
       id: nativeTextRuntime.id,
@@ -79,7 +85,12 @@ export function createTextRuntime(start: Spawn, sessionTurn?: NativeTextSessionT
       if (!request.model.apiKey) throw new Error("The primary runtime needs its selected API key.");
       if (running.has(request.runId))
         throw new Error("The primary runtime is already executing this run.");
-      const level = request.model.thinkingLevel;
+      const { maxTokens, thinkingLevel: level } = request.model;
+      if (
+        maxTokens !== undefined &&
+        (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > MAX_MODEL_MAX_TOKENS)
+      )
+        throw new Error("Choose a valid maximum output token limit before sending.");
       if (level === "minimal")
         throw new Error("Choose a supported thinking level in bot settings before sending.");
       const controller = new AbortController();
@@ -110,7 +121,7 @@ export function createTextRuntime(start: Spawn, sessionTurn?: NativeTextSessionT
         signal.throwIfAborted();
         let exitedCleanly: Promise<boolean> | undefined;
         const spawnSession: Spawn = (options) => {
-          const child = start(options);
+          const child = start(options, maxTokens);
           exitedCleanly = new Promise((resolve) => {
             child.on("exit", (code, signal) => resolve(code === 0 && signal === null));
             child.on("error", () => resolve(false));
@@ -161,7 +172,7 @@ export function createTextRuntime(start: Spawn, sessionTurn?: NativeTextSessionT
               : {}),
             includePartialMessages: true,
             maxTurns: 1,
-            spawnClaudeCodeProcess: scope ? spawnSession : start,
+            spawnClaudeCodeProcess: scope ? spawnSession : (options) => start(options, maxTokens),
           },
         });
         let init = false;
