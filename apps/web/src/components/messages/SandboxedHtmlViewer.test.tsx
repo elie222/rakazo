@@ -332,13 +332,23 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
     readonly isTrusted: boolean;
     _defaultPrevented: boolean;
     readonly _target: Element | null;
-    constructor(init: { isTrusted: boolean; defaultPrevented: boolean; target: Element | null }) {
+    readonly _path: EventTarget[] | undefined;
+    constructor(init: {
+      isTrusted: boolean;
+      defaultPrevented: boolean;
+      target: Element | null;
+      path?: EventTarget[];
+    }) {
       this.isTrusted = init.isTrusted;
       this._defaultPrevented = init.defaultPrevented;
       this._target = init.target;
+      this._path = init.path;
     }
     preventDefault() {
       this._defaultPrevented = true;
+    }
+    composedPath() {
+      return this._path ?? (this._target ? [this._target] : []);
     }
   }
   Object.defineProperties(FakeEvent.prototype, {
@@ -362,6 +372,7 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
       isTrusted?: boolean;
       defaultPrevented?: boolean;
       target?: Element | null;
+      path?: EventTarget[];
       repeat?: boolean;
       key?: string;
       isComposing?: boolean;
@@ -371,6 +382,7 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
         isTrusted: init.isTrusted ?? true,
         defaultPrevented: init.defaultPrevented ?? false,
         target: init.target ?? null,
+        path: init.path,
       });
       this._repeat = init.repeat ?? false;
       this._key = init.key ?? "Escape";
@@ -422,6 +434,7 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
       "Event",
       "KeyboardEvent",
       "setTimeout",
+      "getComputedStyle",
       guardCode,
     )(
       fakeWindow,
@@ -439,6 +452,10 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
         tasks.push(fn);
         return tasks.length;
       },
+      function (this: unknown, el: Element) {
+        expect(this).toBe(fakeWindow);
+        return window.getComputedStyle(el);
+      },
     );
     expect(captureListeners).toHaveLength(1);
     expect(bubbleListeners).toHaveLength(1);
@@ -451,6 +468,7 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
         preventAfterBubble?: boolean;
         onPageBubble?: () => void;
         target?: Element;
+        path?: EventTarget[];
         repeat?: boolean;
         key?: string;
         isComposing?: boolean;
@@ -461,6 +479,7 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
         isTrusted: init.trusted !== false,
         defaultPrevented: Boolean(init.prevent),
         target: init.target ?? null,
+        path: init.path,
         repeat: init.repeat,
         key: init.key,
         isComposing: init.isComposing,
@@ -511,13 +530,35 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
     popoverOpen = true;
     await fire({ target: doc.body });
     popoverOpen = false;
+
+    // Controls and overlays inside an open shadow root are detected via composedPath.
+    const shadowHost = doc.createElement("div");
+    doc.body.append(shadowHost);
+    const shadowRoot = shadowHost.attachShadow({ mode: "open" });
+    const shadowInput = doc.createElement("input");
+    shadowRoot.append(shadowInput);
+    await fire({ target: shadowHost, path: [shadowInput, shadowRoot, shadowHost, doc.body] });
+
+    const shadowMenu = doc.createElement("div");
+    shadowMenu.setAttribute("role", "menu");
+    const shadowMenuItem = doc.createElement("button");
+    shadowMenu.append(shadowMenuItem);
+    shadowRoot.append(shadowMenu);
+    await fire({
+      target: shadowHost,
+      path: [shadowMenuItem, shadowMenu, shadowRoot, shadowHost, doc.body],
+    });
     expect(escapePosts()).toEqual([]);
 
-    // Hidden ARIA dialogs/menus do not block Escape.
+    // Attribute-hidden and CSS-hidden ARIA dialogs/menus do not block Escape.
     const hiddenMenu = doc.createElement("div");
     hiddenMenu.setAttribute("role", "menu");
     hiddenMenu.setAttribute("hidden", "");
     doc.body.append(hiddenMenu);
+    const cssHiddenDialog = doc.createElement("div");
+    cssHiddenDialog.setAttribute("role", "dialog");
+    cssHiddenDialog.style.display = "none";
+    doc.body.append(cssHiddenDialog);
     await fire({ target: doc.body });
     expect(escapePosts()).toEqual([{ type: "rakazo-page:escape", key }]);
   } finally {
