@@ -1,6 +1,10 @@
 import { createRouterClient } from "@orpc/server";
 import type { SecretStore } from "@rakazo/adapter-kit";
-import { BUILTIN_AGENT_SKILLS, previewPluginInstall } from "@rakazo/adapters";
+import {
+  BUILTIN_AGENT_SKILLS,
+  MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
+  previewPluginInstall,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -502,5 +506,85 @@ describe("plugin RPC boundary", () => {
     ).rejects.toMatchObject({ row: { table: "capability_installs", column: "config" } });
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(prisma.capabilityInstall.update).not.toHaveBeenCalled();
+  });
+
+  it("includes OAuth client requirements in preview and initializes health on install and connector add", async () => {
+    const inspectOAuthRequirements = vi.fn(async () => ({
+      oauthClientRequired: true,
+      authorizationServer: "https://accounts.google.com",
+    }));
+    const { deps, prisma } = setup();
+    const router = createRouter({
+      prisma: deps.prisma,
+      secrets: deps.secrets,
+      pluginRepoFetcher: fetcher,
+      mcpOAuth: { inspectOAuthRequirements } as never,
+      remoteConnectors: { resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }] },
+      env: { webOrigin: "http://localhost:5173", defaultProvider: "fake", defaultModel: "fake" },
+      dataDir: "/tmp/plugin-rpc-test",
+    } as unknown as RouterDeps);
+    const rpc = createRouterClient(router, { context: { actor } });
+
+    const preview = await rpc.capabilities.pluginPreview({ source });
+    expect(preview.mcpServers[0]).toMatchObject({
+      endpoint: "https://tools.example.test/mcp",
+      oauthClientRequired: true,
+      oauthAuthorizationServer: "https://accounts.google.com",
+    });
+
+    const installed = await installPlugin(
+      { ...deps, inspectOAuth: inspectOAuthRequirements },
+      actor,
+      await input(),
+    );
+    expect(prisma.mcpServer.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        healthStatus: "error",
+        healthMessage: MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
+        healthCheckedAt: expect.any(Date),
+      }),
+    });
+    expect(installed.config).toMatchObject({
+      mcpServers: [
+        expect.objectContaining({
+          oauthClientRequired: true,
+          oauthAuthorizationServer: "https://accounts.google.com",
+        }),
+      ],
+    });
+
+    prisma.mcpServer.create.mockClear();
+    const digest = (await input()).pluginDigest;
+    prisma.capabilityInstall.findFirst.mockResolvedValue({
+      id: "install-test",
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      allSpaces: true,
+      availableIn: [],
+      kind: "plugin",
+      source,
+      version: sha,
+      digest,
+      config: { parts: ["skills"] },
+    } as never);
+    const updated = await setPluginParts(
+      { ...deps, inspectOAuth: inspectOAuthRequirements, removeServer: vi.fn() },
+      actor,
+      { id: "install-test", parts: ["skills", "connector"] },
+    );
+    expect(prisma.mcpServer.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        healthStatus: "error",
+        healthMessage: MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
+      }),
+    });
+    expect(updated?.config).toMatchObject({
+      mcpServers: [
+        expect.objectContaining({
+          oauthClientRequired: true,
+          oauthAuthorizationServer: "https://accounts.google.com",
+        }),
+      ],
+    });
   });
 });

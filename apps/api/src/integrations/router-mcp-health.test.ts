@@ -1052,6 +1052,45 @@ describe("MCP server health", () => {
         healthMessage: "HTTP 500",
       });
     });
+
+    it("records needs-client health when probing an uncredentialed remote server that lacks DCR, while open servers probe ok", async () => {
+      const probe = vi.fn(async () => ({ status: "ok" as const, toolCount: 2, tools: [] }));
+      const inspectOAuthRequirements = vi.fn(
+        async (): Promise<{
+          oauthClientRequired: boolean;
+          authorizationServer: string | null;
+        }> => ({
+          oauthClientRequired: true,
+          authorizationServer: "https://accounts.google.com",
+        }),
+      );
+      const h = harness({
+        row: baseRow({
+          transport: "streamable_http",
+          endpoint: "https://mail.example.test/mcp",
+          command: null,
+          secretId: null,
+          headers: {},
+        }),
+        probe,
+      });
+      Object.assign(h.deps, {
+        mcpOAuth: { ...(h.deps.mcpOAuth as object), inspectOAuthRequirements },
+      });
+
+      const tested = await h.clientFor().mcp.servers.test({ id: "server-1" });
+      expect(tested.health.status).toBe("error");
+      expect(tested.health.code).toBe(MCP_OAUTH_CLIENT_REQUIRED);
+      expect(probe).not.toHaveBeenCalled();
+
+      inspectOAuthRequirements.mockResolvedValueOnce({
+        oauthClientRequired: false,
+        authorizationServer: null,
+      });
+      const open = await h.clientFor().mcp.servers.test({ id: "server-1" });
+      expect(open.health.status).toBe("ok");
+      expect(probe).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

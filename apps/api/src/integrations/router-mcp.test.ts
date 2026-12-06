@@ -323,6 +323,7 @@ describe("MCP pre-registered OAuth client", () => {
       oauthClientId: "client-1.apps.example.test",
       oauthStatus: "none",
       hasSecret: true,
+      oauthRedirectUri: "http://127.0.0.1:5173/mcp/oauth/callback",
     });
     expect(JSON.stringify(created)).not.toContain("client-secret");
     expect(server()?.secretId).toBe("secret-1");
@@ -541,6 +542,37 @@ describe("MCP pre-registered OAuth client", () => {
     const checked = await client.mcp.servers.test({ id: created.id });
     expect(checked.hasSecret).toBe(false);
     expect(checked.oauthStatus).toBe("none");
+  });
+
+  it("applies default authorization parameters for a known issuer when saving a remote OAuth client", async () => {
+    const { client, material, server } = harness(true, {
+      oauth: { discoveryState: { authorizationServerUrl: "https://accounts.google.com" } },
+    });
+    Object.assign(server()!, {
+      transport: "streamable_http",
+      endpoint: "http://localhost:3100/mcp",
+      command: null,
+      env: {},
+      files: {},
+    });
+
+    await client.mcp.servers.update({
+      id: "server-1",
+      config: {
+        transport: "streamable_http",
+        slug: "google-drive",
+        name: "Google Drive",
+        endpoint: "http://localhost:3100/mcp",
+        oauthClient: { clientId: "google-client-id", clientSecret: "google-secret" },
+      },
+    });
+    expect(material()).toMatchObject({
+      oauthClient: {
+        client_id: "google-client-id",
+        client_secret: "google-secret",
+        authorization_params: "access_type=offline&prompt=consent",
+      },
+    });
   });
 
   describe("stdio server with host-managed OAuth", () => {

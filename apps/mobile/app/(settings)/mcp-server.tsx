@@ -1,18 +1,22 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import { mcpServerConnection } from "@rakazo/contracts";
 import type { McpServerAccess, RemoteMcpServerEdit } from "@rakazo/core";
 import {
   mcpAdvancedInUse,
   mcpHeaderEditValid,
+  mcpOAuthIssuerHint,
   remoteMcpServerChanged,
   remoteMcpServerEdit,
   remoteMcpServerUpdate,
   sameMcpServerAccess,
 } from "@rakazo/core";
 import { mcpServerStatusLabel } from "@rakazo/i18n/plugin-catalog";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import * as Clipboard from "expo-clipboard";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BotAvatar } from "../../components/bots/bot-avatar";
 import { ToolPermissions } from "../../components/integrations/tool-permissions";
@@ -26,6 +30,7 @@ import {
   SettingsRow,
   SettingsSwitch,
 } from "../../components/settings/settings-group";
+import { currentApiBase } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 
@@ -33,8 +38,11 @@ import { useSideInsets } from "../../lib/layout/side-insets";
 import { announceToScreenReader } from "../../lib/native/announce";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
+import { openExternalUrl } from "../../lib/platform/open-url";
 import { formRead, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
+
+const COPY_CONFIRMATION_MS = 1500;
 
 type Draft = RemoteMcpServerEdit & { access: McpServerAccess };
 
@@ -71,6 +79,13 @@ function McpServerScreen({ id }: { id: string }) {
   };
   const [edits, setEdits] = useState<Partial<Draft>>({});
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const autoOpenedAdvanced = useRef(false);
+  const [copiedRedirect, setCopiedRedirect] = useState<object | null>(null);
+  useTimeout(
+    () => setCopiedRedirect(null),
+    copiedRedirect ? COPY_CONFIRMATION_MS : null,
+    copiedRedirect,
+  );
   const [toolsOpen, setToolsOpen] = useState(false);
   const toolCount = manageable && server?.health.status === "ok" ? server.health.toolCount : null;
   // Listing can start a server. Use the server's probe deadline and fetch only on demand.
@@ -190,6 +205,28 @@ function McpServerScreen({ id }: { id: string }) {
   }
 
   const state = server ? mcpServerConnection(server) : null;
+  useEffect(() => {
+    if (state === "needs_client" && !autoOpenedAdvanced.current) {
+      autoOpenedAdvanced.current = true;
+      setAdvancedOpen(true);
+    }
+  }, [state]);
+
+  const redirectUri = server
+    ? (server.oauthRedirectUri ?? new URL("/mcp/oauth/callback", currentApiBase()).toString())
+    : "";
+  const issuerHint = server ? mcpOAuthIssuerHint(server.oauthAuthorizationServer) : undefined;
+
+  function copyRedirectUri() {
+    if (!redirectUri) return;
+    void bestEffort(
+      "copy redirect URI",
+      Clipboard.setStringAsync(redirectUri).then(() => {
+        setCopiedRedirect({});
+      }),
+    );
+  }
+
   return (
     <ScrollView
       style={[styles.screen, sideInsets]}
@@ -345,6 +382,39 @@ function McpServerScreen({ id }: { id: string }) {
                 />
               </SettingsGroup>
               <SettingsGroup label={t`OAuth client`}>
+                <SettingsRow
+                  key="redirect-uri"
+                  accessibilityRole="button"
+                  accessibilityLabel={copiedRedirect ? t`Copied` : t`Copy redirect URI`}
+                  title={t`Redirect URI`}
+                  detail={redirectUri}
+                  trailing={
+                    <NativeSymbol
+                      ios={copiedRedirect ? "checkmark" : "doc.on.doc"}
+                      android={copiedRedirect ? "checkmark" : "copy-outline"}
+                      color={native.tertiaryLabel}
+                      size={15}
+                    />
+                  }
+                  onPress={copyRedirectUri}
+                />
+                {issuerHint?.helpUrl ? (
+                  <SettingsRow
+                    key="issuer-help"
+                    accessibilityRole="link"
+                    title={t`Create ${ph({ name: issuerHint.name })} OAuth client`}
+                    tinted
+                    trailing={
+                      <NativeSymbol
+                        ios="arrow.up.right"
+                        android="open-outline"
+                        color={native.tertiaryLabel}
+                        size={15}
+                      />
+                    }
+                    onPress={() => void openExternalUrl(issuerHint.helpUrl)}
+                  />
+                ) : null}
                 <SettingsInputRow
                   key="client-id"
                   accessibilityLabel={t`OAuth client ID (optional)`}

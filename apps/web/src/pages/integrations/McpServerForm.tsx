@@ -4,6 +4,7 @@ import {
   deriveMcpSlug,
   mcpHeaderEditValid,
   mcpOAuthClientInput,
+  mcpOAuthIssuerHint,
   mcpServerHeaders,
 } from "@rakazo/core";
 import {
@@ -24,10 +25,11 @@ import {
   Toggle,
 } from "@rakazo/ui-web";
 import { Disclosure } from "@rakazo/ui-web/components/ui/disclosure";
-import { ChevronLeft, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronLeft, Copy, X } from "lucide-react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { AgentAccess } from "../../components/integrations/agent-access";
 import { AgentAccessControl } from "../../components/integrations/agent-access";
+import { useCopyText } from "../../lib/copy-text";
 import { mcpOAuthRedirectUri } from "../../lib/integrations/mcp-connect";
 
 type EnvRow = { id: number; name: string; value: string; file: boolean };
@@ -220,7 +222,12 @@ export function McpServerForm({
   onSave: () => void;
 }) {
   const { t } = useLingui();
+  const [copiedRedirect, copyRedirect] = useCopyText();
   const duplicateNames = duplicateEnvNames(draft.envRows);
+  const redirectUri = editing?.oauthRedirectUri ?? mcpOAuthRedirectUri();
+  const issuerHint = mcpOAuthIssuerHint(
+    editing?.oauthAuthorizationServer ?? draft.oauthAuthorizationServer,
+  );
 
   function update(patch: Partial<McpServerDraft>) {
     setDraft((current) => ({ ...current, ...patch }));
@@ -474,6 +481,42 @@ export function McpServerForm({
               </div>
             )}
             <Field>
+              <FieldLabel htmlFor="mcp-oauth-redirect-uri">
+                <Trans>Redirect URI</Trans>
+              </FieldLabel>
+              <div className="flex items-center gap-1.5">
+                <Input
+                  id="mcp-oauth-redirect-uri"
+                  readOnly
+                  value={redirectUri}
+                  onFocus={(e) => e.target.select()}
+                  className="min-w-0 flex-1 font-mono text-label"
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="icon"
+                  aria-label={copiedRedirect ? t`Copied` : t`Copy redirect URI`}
+                  onClick={() => copyRedirect(redirectUri)}
+                >
+                  {copiedRedirect ? <Check /> : <Copy />}
+                </Button>
+              </div>
+            </Field>
+            {issuerHint?.helpUrl ? (
+              <div>
+                <a
+                  href={issuerHint.helpUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-body-sm text-muted-foreground underline hover:text-foreground"
+                >
+                  <Trans>Create {issuerHint.name} OAuth client</Trans>
+                  <ArrowUpRight className="size-3.5" aria-hidden="true" />
+                </a>
+              </div>
+            ) : null}
+            <Field>
               <FieldLabel htmlFor="mcp-oauth-client-id">
                 <Trans>OAuth client ID (optional)</Trans>
               </FieldLabel>
@@ -537,17 +580,6 @@ export function McpServerForm({
                     value={draft.oauthParams}
                     onChange={(e) => update({ oauthParams: e.target.value })}
                     placeholder="access_type=offline&prompt=consent"
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="mcp-oauth-redirect-uri">
-                    <Trans>Redirect URI</Trans>
-                  </FieldLabel>
-                  <Input
-                    id="mcp-oauth-redirect-uri"
-                    readOnly
-                    value={mcpOAuthRedirectUri()}
-                    onFocus={(e) => e.target.select()}
                   />
                 </Field>
               </>

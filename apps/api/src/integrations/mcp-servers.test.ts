@@ -65,7 +65,9 @@ describe("mcpServerDto", () => {
     const asManager = mcpServerDto(row, oauth, {
       spaceId: "space-1",
       managedOrganizationId: "org-1",
+      oauthRedirectUri: "https://app.example.test/mcp/oauth/callback",
     });
     expect(asManager.oauthAuthorizationServer).toBe(oauth.authorizationServer);
+    expect(asManager.oauthRedirectUri).toBe("https://app.example.test/mcp/oauth/callback");
   });
 });

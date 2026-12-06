@@ -1,0 +1,182 @@
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { McpServer } from "@rakazo/contracts";
+import { mcpOAuthIssuerHint, remoteMcpServerEdit, remoteMcpServerUpdate } from "@rakazo/core";
+import { Button, Field, FieldLabel, Input } from "@rakazo/ui-web";
+import { ArrowUpRight, Check, Copy } from "lucide-react";
+import { useId, useState } from "react";
+import { useCopyText } from "../../lib/copy-text";
+import { connectMcpOauth, mcpOAuthRedirectUri } from "../../lib/integrations/mcp-connect";
+import { useSave } from "../../lib/query/query";
+import type { ErrorDetails } from "../../lib/query/user-error";
+import { errorDetails } from "../../lib/query/user-error";
+import { ErrorNotice } from "../ErrorNotice";
+
+/** Inline setup form for an MCP server whose authorization server requires a pre-registered OAuth client. */
+export function McpOAuthClientSetup({
+  server,
+  authorizationServer,
+  onSaved,
+  onCancel,
+}: {
+  server: McpServer;
+  authorizationServer?: string | null;
+  onSaved: () => Promise<unknown>;
+  onCancel?: () => void;
+}) {
+  const { t } = useLingui();
+  const baseId = useId();
+  const [copied, copy] = useCopyText();
+  const [clientId, setClientId] = useState(server.oauthClientId ?? "");
+  const [clientSecret, setClientSecret] = useState("");
+  const [cancelledNotice, setCancelledNotice] = useState<ErrorDetails | null>(null);
+
+  const hint = mcpOAuthIssuerHint(authorizationServer ?? server.oauthAuthorizationServer);
+  const redirectUri = server.oauthRedirectUri ?? mcpOAuthRedirectUri();
+  const trimmedId = clientId.trim();
+  const keepsStoredSecret = Boolean(server.oauthClientId && trimmedId === server.oauthClientId);
+  const missingSecret = Boolean(hint?.requiresClientSecret && !clientSecret && !keepsStoredSecret);
+
+  const saveAndSignIn = useSave({
+    save: async (
+      input: { clientId: string; clientSecret: string; defaultAuthorizationParams?: string },
+      client,
+    ) => {
+      const edit = remoteMcpServerEdit(server);
+      const keepsStored = Boolean(server.oauthClientId && input.clientId === server.oauthClientId);
+      const config = remoteMcpServerUpdate(server, {
+        ...edit,
+        oauthClientId: input.clientId,
+        oauthClientSecret: input.clientSecret,
+        oauthParams:
+          input.defaultAuthorizationParams && !keepsStored ? input.defaultAuthorizationParams : "",
+      });
+      if (config && config.oauthClient !== undefined) {
+        await client.mcp.servers.update({ id: server.id, config });
+      }
+      return connectMcpOauth(server.id);
+    },
+    onSaved: async (result) => {
+      setCancelledNotice(
+        result === "cancelled" ? errorDetails(t`Sign-in cancelled. Try again.`) : null,
+      );
+      await onSaved();
+    },
+    onFailed: async () => {
+      await onSaved();
+    },
+  });
+
+  const canSubmit = Boolean(trimmedId) && !missingSecret && !saveAndSignIn.pending;
+  const error = saveAndSignIn.error
+    ? errorDetails(saveAndSignIn.error, t`Could not sign in`)
+    : cancelledNotice;
+
+  return (
+    <form
+      data-testid="mcp-oauth-client-setup"
+      className="mt-3 space-y-3 border-t border-border/60 pt-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!canSubmit) return;
+        setCancelledNotice(null);
+        saveAndSignIn.run({
+          clientId: trimmedId,
+          clientSecret,
+          defaultAuthorizationParams: hint?.defaultAuthorizationParams,
+        });
+      }}
+    >
+      <Field>
+        <FieldLabel htmlFor={`${baseId}-redirect`}>
+          <Trans>Redirect URI</Trans>
+        </FieldLabel>
+        <div className="flex items-center gap-1.5">
+          <Input
+            id={`${baseId}-redirect`}
+            readOnly
+            value={redirectUri}
+            onFocus={(event) => event.target.select()}
+            className="min-w-0 flex-1 font-mono text-label"
+          />
+          <Button
+            type="button"
+            variant="secondary"
+            size="icon"
+            aria-label={copied ? t`Copied` : t`Copy redirect URI`}
+            onClick={() => copy(redirectUri)}
+          >
+            {copied ? <Check /> : <Copy />}
+          </Button>
+        </div>
+      </Field>
+      {hint?.helpUrl ? (
+        <div>
+          <a
+            href={hint.helpUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-body-sm text-muted-foreground underline hover:text-foreground"
+          >
+            <Trans>Create {hint.name} OAuth client</Trans>
+            <ArrowUpRight className="size-3.5" aria-hidden="true" />
+          </a>
+        </div>
+      ) : null}
+      <Field>
+        <FieldLabel htmlFor={`${baseId}-client-id`}>
+          <Trans>Client ID</Trans>
+        </FieldLabel>
+        <Input
+          id={`${baseId}-client-id`}
+          autoComplete="off"
+          value={clientId}
+          disabled={saveAndSignIn.pending}
+          onChange={(event) => {
+            saveAndSignIn.reset();
+            setCancelledNotice(null);
+            setClientId(event.target.value);
+          }}
+        />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor={`${baseId}-client-secret`}>
+          {hint?.requiresClientSecret ? (
+            <Trans>Client secret</Trans>
+          ) : (
+            <Trans>Client secret (optional)</Trans>
+          )}
+        </FieldLabel>
+        <Input
+          id={`${baseId}-client-secret`}
+          type="password"
+          autoComplete="new-password"
+          value={clientSecret}
+          disabled={saveAndSignIn.pending}
+          placeholder={keepsStoredSecret ? t`Stored encrypted` : undefined}
+          onChange={(event) => {
+            saveAndSignIn.reset();
+            setCancelledNotice(null);
+            setClientSecret(event.target.value);
+          }}
+        />
+      </Field>
+      {error ? <ErrorNotice error={error} /> : null}
+      <div className="flex items-center gap-2">
+        <Button type="submit" size="sm" disabled={!canSubmit}>
+          {saveAndSignIn.pending ? <Trans>Connecting…</Trans> : <Trans>Save and sign in</Trans>}
+        </Button>
+        {onCancel ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={saveAndSignIn.pending}
+            onClick={onCancel}
+          >
+            <Trans>Cancel</Trans>
+          </Button>
+        ) : null}
+      </div>
+    </form>
+  );
+}

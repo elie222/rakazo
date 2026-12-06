@@ -4835,3 +4835,150 @@ describe("MCP sign-in on a loopback redirect", () => {
     expect(server.registrations).toEqual(["refused", "refused"]);
   });
 });
+
+describe("McpOAuthBroker.inspectOAuthRequirements", () => {
+  const ENDPOINT = "https://mail.example.test/mcp";
+  const ISSUER = "https://accounts.google.com";
+
+  function stubDiscovery(metadata: Record<string, unknown> | null) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = logicalHref(input, init);
+        if (url === "https://mail.example.test/.well-known/oauth-protected-resource/mcp") {
+          return Response.json({
+            resource: ENDPOINT,
+            authorization_servers: [ISSUER],
+          });
+        }
+        if (
+          url === `${ISSUER}/.well-known/oauth-authorization-server` ||
+          url === `${ISSUER}/.well-known/openid-configuration`
+        ) {
+          if (!metadata) return new Response(null, { status: 404 });
+          return Response.json(metadata);
+        }
+        return new Response(null, { status: 404 });
+      }),
+    );
+  }
+
+  function makeBroker(defaultClients?: McpOAuthDefaultClients) {
+    return new McpOAuthBroker(
+      {} as never,
+      {} as never,
+      TEST_NETWORK,
+      false,
+      undefined,
+      fixedMcpOAuthDefaultClients(defaultClients),
+    );
+  }
+
+  it("reports oauthClientRequired when the authorization server lacks registration_endpoint", async () => {
+    stubDiscovery({
+      issuer: ISSUER,
+      authorization_endpoint: `${ISSUER}/authorize`,
+      token_endpoint: `${ISSUER}/token`,
+      response_types_supported: ["code"],
+    });
+    const broker = makeBroker();
+    expect(await broker.inspectOAuthRequirements(ENDPOINT)).toEqual({
+      oauthClientRequired: true,
+      authorizationServer: ISSUER,
+    });
+  });
+
+  it("reports oauthClientRequired when registration auth methods are all unsupported", async () => {
+    stubDiscovery({
+      issuer: ISSUER,
+      authorization_endpoint: `${ISSUER}/authorize`,
+      token_endpoint: `${ISSUER}/token`,
+      registration_endpoint: `${ISSUER}/register`,
+      token_endpoint_auth_methods_supported: ["private_key_jwt"],
+      response_types_supported: ["code"],
+    });
+    const broker = makeBroker();
+    expect(await broker.inspectOAuthRequirements(ENDPOINT)).toEqual({
+      oauthClientRequired: true,
+      authorizationServer: ISSUER,
+    });
+  });
+
+  it("reports oauthClientRequired false when dynamic client registration is supported", async () => {
+    stubDiscovery({
+      issuer: ISSUER,
+      authorization_endpoint: `${ISSUER}/authorize`,
+      token_endpoint: `${ISSUER}/token`,
+      registration_endpoint: `${ISSUER}/register`,
+      token_endpoint_auth_methods_supported: ["none", "client_secret_post"],
+      response_types_supported: ["code"],
+    });
+    const broker = makeBroker();
+    expect(await broker.inspectOAuthRequirements(ENDPOINT)).toEqual({
+      oauthClientRequired: false,
+      authorizationServer: ISSUER,
+    });
+  });
+
+  it("suppresses oauthClientRequired when a deployment default client covers the server", async () => {
+    stubDiscovery({
+      issuer: ISSUER,
+      authorization_endpoint: `${ISSUER}/authorize`,
+      token_endpoint: `${ISSUER}/token`,
+      response_types_supported: ["code"],
+    });
+    const defaults = parseMcpOAuthDefaultClients(
+      JSON.stringify({
+        [ISSUER]: {
+          client_id: "default-client-id",
+          client_secret: "default-client-secret",
+          servers: ["https://mail.example.test"],
+        },
+      }),
+    );
+    const broker = makeBroker(defaults);
+    expect(await broker.inspectOAuthRequirements(ENDPOINT)).toEqual({
+      oauthClientRequired: false,
+      authorizationServer: ISSUER,
+    });
+  });
+
+  it("degrades safely without throwing on network errors or malformed URLs", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("network down");
+      }),
+    );
+    const broker = makeBroker();
+    expect(await broker.inspectOAuthRequirements(ENDPOINT)).toEqual({
+      oauthClientRequired: false,
+      authorizationServer: null,
+    });
+    expect(await broker.inspectOAuthRequirements("not-a-url")).toEqual({
+      oauthClientRequired: false,
+      authorizationServer: null,
+    });
+  });
+
+  it("carries authorizationServer on McpOAuthClientRequiredError and exposes discovered issuer in summary", async () => {
+    const error = await rejectedOAuthBegin(null);
+    expect(error).toBeInstanceOf(McpOAuthClientRequiredError);
+    expect((error as McpOAuthClientRequiredError).authorizationServer).toBe(
+      "https://auth.example.test",
+    );
+    const secrets = {
+      load: vi.fn(async () =>
+        JSON.stringify({
+          oauth: {
+            discoveryState: { authorizationServerUrl: "https://accounts.google.com" },
+          },
+        }),
+      ),
+    };
+    const broker = new McpOAuthBroker({} as never, secrets as never, TEST_NETWORK);
+    const summary = await broker.summaryForCiphertext("cipher", "rec-1", ENDPOINT);
+    expect(summary.authorizationServer).toBe("https://accounts.google.com");
+    expect(summary.status).toBe("reconnect");
+  });
+});
