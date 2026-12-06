@@ -13,6 +13,37 @@ export function accountSlug(parentSlug: string, label: string): string {
   return `${parentSlug.slice(0, 63 - own.length)}-${own}`;
 }
 
+/** The member's approval rules for the parent's tools, in every Space and account-wide, also
+ * cover the account's tools of the same name, so a confirmation they asked for still applies. */
+async function copyToolRules(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  parentSlug: string,
+  slug: string,
+) {
+  const prefix = `mcp__${parentSlug}__`.toLowerCase();
+  const renamed = <T extends { matchValue: string }>(rules: T[]) =>
+    rules
+      .filter((rule) => rule.matchValue.toLowerCase().startsWith(prefix))
+      .map((rule) => ({
+        ...rule,
+        matchValue: `mcp__${slug}__${rule.matchValue.slice(prefix.length)}`,
+      }));
+  const select = { effect: true, matchKind: true, matchValue: true } as const;
+  const [spaceRules, accountRules] = await Promise.all([
+    tx.actionApprovalRule.findMany({
+      where: { createdByUserId: userId, matchKind: "tool" },
+      select: { ...select, spaceId: true, createdByUserId: true },
+    }),
+    tx.userActionApprovalRule.findMany({
+      where: { userId, matchKind: "tool" },
+      select: { ...select, userId: true },
+    }),
+  ]);
+  await tx.actionApprovalRule.createMany({ data: renamed(spaceRules), skipDuplicates: true });
+  await tx.userActionApprovalRule.createMany({ data: renamed(accountRules), skipDuplicates: true });
+}
+
 /** Another account of the member's own remote server: the same address and bots, with its own
  * OAuth client and sign-in. Its name gives its tools names of their own. */
 export function mcpServerAccountRoutes(ctx: RouterContext) {
@@ -63,6 +94,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
             })),
             skipDuplicates: true,
           });
+        await copyToolRules(tx, actor.userId, parent.slug, row.slug);
         return row;
       }),
     ).catch((error: unknown) => {

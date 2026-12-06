@@ -101,6 +101,16 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         where: { serverId: gmail.id },
         data: { allowAllTools: false, allowedTools: ["search"] },
       });
+      // So does a confirmation asked for on one of its tools.
+      await prisma.actionApprovalRule.create({
+        data: {
+          spaceId: actor.spaceId,
+          createdByUserId: actor.userId,
+          effect: "require_approval",
+          matchKind: "tool",
+          matchValue: "mcp__gmail__send_email",
+        },
+      });
 
       const work = await rpc.mcp.servers.addAccount({
         id: gmail.id,
@@ -120,6 +130,10 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       expect(assigned).toMatchObject([
         { botId: botIds[0], allowAllTools: false, allowedTools: ["search"] },
       ]);
+      const rules = await prisma.actionApprovalRule.findMany({
+        where: { createdByUserId: actor.userId, matchValue: "mcp__gmail-work__send_email" },
+      });
+      expect(rules).toMatchObject([{ effect: "require_approval", spaceId: actor.spaceId }]);
       // An account of an account would read as "Gmail (Work) (Home)"; it belongs to the server.
       await expect(rpc.mcp.servers.addAccount({ id: work.id, name: "Home" })).rejects.toThrow(
         "This MCP server cannot have other accounts.",
