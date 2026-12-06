@@ -9,18 +9,23 @@ import { NOT_HTTPS_CODE } from "../bot-secret-destination.js";
 import type { BotSecretScope } from "./vault-access.js";
 import { oneTimeCodeRedactions } from "./vault-redaction.js";
 
-const RunCodeValue = z.object({ origin: z.string(), code: z.string() });
+const RunCodeValue = z.object({
+  origin: z.string(),
+  code: z.string(),
+  /** Read from a text by the person's texted-code relay, not typed by the person. */
+  fromText: z.literal(true).optional(),
+});
 
 /** A code answered in chat, kept with the site it is for until it is typed there. */
-export function encodeRunCode(origin: string, code: string): string {
-  return JSON.stringify({ origin, code });
+export function encodeRunCode(origin: string, code: string, fromText = false): string {
+  return JSON.stringify({ origin, code, ...(fromText && { fromText }) });
 }
 
 /** The run's code row as stored, or nothing when it cannot be read; only the error name is logged. */
 export async function readRunCode(
   secretStore: Pick<SecretStore, "load">,
   row: { id: string; ciphertext: string },
-): Promise<{ origin: string; code: string } | undefined> {
+): Promise<z.infer<typeof RunCodeValue> | undefined> {
   try {
     return RunCodeValue.parse(JSON.parse(await secretStore.load(row.ciphertext, row.id)));
   } catch (error) {
@@ -76,6 +81,8 @@ export async function resolveCodeFill(input: {
   | {
       text: string;
       origin: string;
+      /** The code was read from a text, not typed by the person. */
+      fromText: boolean;
       redactions: string[];
       claim: () => Promise<string | undefined>;
       restore: () => Promise<void>;
@@ -102,6 +109,7 @@ export async function resolveCodeFill(input: {
   return {
     text: held.code,
     origin: held.origin,
+    fromText: held.fromText === true,
     redactions: oneTimeCodeRedactions(held.code),
     claim: async () =>
       (await move(runCodeKind(input.runId), runCodeSpentKind(input.runId)))

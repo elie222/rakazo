@@ -84,12 +84,11 @@ export async function holdComputerForCodeCard(
   >,
   run: { id: string; userId: string },
   origin: string,
-  options: { strictLoginBot: boolean; now?: Date },
+  options: { now?: Date } = {},
 ): Promise<void> {
   const now = options.now ?? new Date();
-  // Only a card a relay may fill keeps the computer: a strict login bot's, in a run the person
-  // started, in a Space of their own, as the delivery gates require.
-  if (!options.strictLoginBot) return;
+  // Only a card a relay may fill keeps the computer: in a run the person started, in a Space of
+  // their own, as the delivery gates require.
   const relay = await tx.textedCodeRelay.findUnique({
     where: { userId: run.userId },
     select: { enabled: true, revokedAt: true },

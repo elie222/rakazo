@@ -40,7 +40,8 @@ type Action =
 
 /**
  * Vault → Texted codes (Labs): the person's relay, a device of theirs that reads the codes texted
- * to them and sends one in when a login bot asks for it. Pairing shows its key once.
+ * to them and sends one in when a bot signing in for them asks for it. Pairing shows its key
+ * once.
  */
 export function TextedCodesSection() {
   const on = useLab("texted_codes");

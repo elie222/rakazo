@@ -18,10 +18,6 @@ them. Pairing shows a string once, for the relay's pair command; pairing again r
 and **Disconnect** removes it with the senders it remembered. Leaving the Labs feature switches the
 relay off.
 
-Codes are typed only for a strict login bot (see
-[Strict login bots](external-credentials.md#strict-login-bots)). Turning texted codes on offers
-**Make this a login bot** in a bot's settings even where no credential provider is set up.
-
 ## When a code is typed
 
 A code card takes a texted code only when all of these hold:
@@ -36,7 +32,6 @@ A code card takes a texted code only when all of these hold:
 - The bot did nothing but sign in between the login and the card: page snapshots and up to three
   presses (clicks or Enter, at most two between the login's pages), and the card at most two
   minutes after the login. No other run used the bot's computer in between.
-- The bot is a strict login bot.
 - The text came after the login and before now, on this server's clock; it was not used before;
   and the card has had no texted code yet. At most 6 codes an hour are typed for a person.
 
@@ -49,9 +44,14 @@ site; **Not now** drops it. A sender remembered for one site is never offered fo
 A text that looks like it could approve a payment or an account change is never typed: the relay
 sends only a notice without the code, the text is spent, and the card waits for the person.
 
-A card that can't take a code says why: another run is using the bot's computer, the bot did more
-than sign in, or the bot is not a login bot. While a card that could take a code waits, the run
-keeps the bot's computer for up to 10 minutes, so another run can't use it in between.
+A card that can't take a code says why: another run is using the bot's computer, or the bot did
+more than sign in. While a card that could take a code waits, the run keeps the bot's computer for
+up to 10 minutes, so another run can't use it in between.
+
+A code from a text, typed on its own or after **Use**, is typed into the page only while nothing
+from outside the code's site has entered the run, by the same rule as a provider login (see
+[When a provider login fills](external-credentials.md#when-a-provider-login-fills)). Otherwise
+nothing is typed and the bot is told to ask the person for the code.
 
 ## Protocol (`tcr1`)
 

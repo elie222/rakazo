@@ -28,7 +28,7 @@ export function LabsSettingsPanel({
     },
     texted_codes: {
       title: t`Texted codes`,
-      description: t`A device of yours sends in the codes texted to you when a login bot signs in`,
+      description: t`A device of yours sends in the codes texted to you when a bot signs in for you`,
     },
   };
 

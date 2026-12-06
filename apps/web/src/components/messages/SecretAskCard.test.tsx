@@ -185,8 +185,10 @@ it("offers a held texted code to the person, who uses it or turns it down", asyn
 });
 
 it("says why no texted code is typed, and where an answered code came from", async () => {
-  await render(async () => undefined, undefined, { ...codeCard, codeNote: "not_login_bot" });
-  expect(container.textContent).toContain("Texted codes are typed only for a login bot.");
+  await render(async () => undefined, undefined, { ...codeCard, codeNote: "adjacency" });
+  expect(container.textContent).toContain(
+    "No texted code here: the bot did more than sign in before asking.",
+  );
   await render(async () => undefined, undefined, {
     ...codeCard,
     status: "answered",

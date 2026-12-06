@@ -52,7 +52,6 @@ export function TextedCodeNote({ note }: { note: TextedCodeCardNote }) {
   const text: Record<TextedCodeCardNote, string> = {
     computer_busy: t`A texted code waits until no other run is using this bot's computer.`,
     adjacency: t`No texted code here: the bot did more than sign in before asking.`,
-    not_login_bot: t`Texted codes are typed only for a login bot.`,
   };
   return (
     <p data-testid="texted-code-note" className="mt-2 text-body-sm text-muted-foreground">

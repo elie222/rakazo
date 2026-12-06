@@ -20,7 +20,7 @@ type Action =
 
 /**
  * Settings → Vault → Texted codes (Labs): the person's relay, a device of theirs that reads the
- * codes texted to them and sends one in when a login bot asks for it.
+ * codes texted to them and sends one in when a bot signing in for them asks for it.
  */
 export function TextedCodesGroup() {
   const me = useScreenQuery(accountRpcQuery("me")).data;

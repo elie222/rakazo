@@ -96,7 +96,7 @@ export async function deliverTextedCode(
   const delivery = TextedCodeDeliverySchema.safeParse(body).data;
   const sender = delivery && senderKey(delivery.senderId);
   if (!delivery || !sender) return refused("invalid");
-  const checked = await checkCard(deps, deps.prisma, relay.userId, delivery.cardId, now, "relay");
+  const checked = await checkCard(deps.prisma, relay.userId, delivery.cardId, now, "relay");
   if ("refused" in checked) {
     const { note } = checked;
     if (note && note.was !== note.now) await noteCard(deps, note.card, note.now);
@@ -283,7 +283,7 @@ async function answerFromText(
   answer: AnswerRunInput,
   check: (tx: Prisma.TransactionClient) => Promise<boolean>,
 ): Promise<boolean> {
-  const inner = createRunSecretWriter(deps.secrets);
+  const inner = createRunSecretWriter(deps.secrets, { fromText: true });
   const writer: RunSecretWriter = {
     withPrepared: (prisma, input, commit) =>
       inner.withPrepared!(prisma, input, (prepared) =>

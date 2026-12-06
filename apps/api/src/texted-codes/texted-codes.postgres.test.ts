@@ -3,13 +3,9 @@ import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { JobPublisher, NotificationMessage, NotificationProvider } from "@rakazo/adapter-kit";
 import {
-  CODE_CAPABLE_TOOLS,
   createRunSecretWriter,
   EncryptedSecretStore,
   InMemoryRealtimeFanout,
-  saveAttestation,
-  strictLoginBotAttested,
-  toolsHash,
 } from "@rakazo/adapters";
 import type { Actor, ChatAlert, MessageBlock } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
@@ -61,7 +57,7 @@ let system: PrismaClient;
 let secretStore: EncryptedSecretStore;
 let sequence = 0;
 
-/** A Private computer this server runs, as a strict login bot needs. */
+/** A computer of the bot's own that this server runs. */
 function dedicatedComputer(owner: Person) {
   return system.computer.create({
     data: {
@@ -72,19 +68,6 @@ function dedicatedComputer(owner: Person) {
       kind: "docker",
       scope: "dedicated",
     },
-  });
-}
-
-/** Makes the bot a strict login bot on its computer, as Settings does. */
-async function attest(owner: Person, botId: string, computerId: string) {
-  const computer = await system.computer.findUniqueOrThrow({ where: { id: computerId } });
-  await saveAttestation({ prisma: system, secretStore }, owner, {
-    botId,
-    computerId,
-    homeRevision: computer.homeRevision,
-    runningSince: null,
-    at: new Date(Date.now() - 3_600_000).toISOString(),
-    toolsHash: toolsHash([...CODE_CAPABLE_TOOLS]),
   });
 }
 
@@ -101,8 +84,6 @@ async function codeCard(
     cardAgoMs?: number;
     consumed?: boolean;
     status?: string;
-    /** A strict login bot by default; false for a bot that is not one. */
-    loginBot?: boolean;
     /** The kinds of steps of the browser_act call that completed the login. */
     loginSteps?: string[];
     /**
@@ -129,11 +110,9 @@ async function codeCard(
       userId: owner.userId,
       name: `Scout ${n}`,
       color: "blue",
-      disabledBuiltinTools: [...CODE_CAPABLE_TOOLS],
       computerId,
     },
   });
-  if (options.loginBot !== false) await attest(owner, bot.id, computerId);
   const thread = await system.thread.create({
     data: {
       spaceId: owner.spaceId,
@@ -635,15 +614,13 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     const ada = await person("ada", []);
     const refused = await rpc(ada.actor, "textedCodes/createPairing");
     expect(refused.status).toBe(403);
-    // Turned on in Labs: it pairs, and a strict login bot can be made without a provider.
+    // Turned on in Labs: it pairs and takes codes.
     expect((await rpc(ada.actor, "preferences/update", { labs: ["texted_codes"] })).status).toBe(
       200,
     );
     const relay = await pair(ada);
     const card = await codeCard(ada);
     expect(await post(relay, card)).toMatchObject({ status: "offered" });
-    const made = await rpc(ada.actor, "credentialProviders/makeLoginBot", { botId: card.bot.id });
-    expect(made.body.code).not.toBe("NOT_FOUND");
     // Left in Labs: the relay is off, its held code is gone, and nothing more is taken.
     expect((await rpc(ada.actor, "preferences/update", { labs: [] })).status).toBe(200);
     expect((await rpc(ada.actor, "textedCodes/get")).body).toMatchObject({ enabled: false });
@@ -653,12 +630,6 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
       status: "refused",
       reason: "disabled",
     });
-    // Without the lab, and with no provider, no login bot is offered.
-    const plain = await codeCard(ada, { loginBot: false });
-    const notOffered = await rpc(ada.actor, "credentialProviders/makeLoginBot", {
-      botId: plain.bot.id,
-    });
-    expect(notOffered.body.code).toBe("NOT_FOUND");
   });
 
   it("holds the relay's ask until a code card opens, when it already has the current cards", async () => {
@@ -761,8 +732,6 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
       await codeCard(ada, { trigger: "bot_message" }),
       // Runs the person did not start themselves wait for later.
       await codeCard(ada, { trigger: "routine" }),
-      // A bot that could read the code back off the page.
-      await codeCard(ada, { loginBot: false }),
       await codeCard(ada, { status: "running" }),
     ];
     const vaultGone = await codeCard(ada);
@@ -830,6 +799,7 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     expect(JSON.parse(await secretStore.load(held.ciphertext, held.id))).toEqual({
       origin: ORIGIN,
       code: result.body.code,
+      fromText: true,
     });
     expect(
       (await system.runLoginFill.findUniqueOrThrow({ where: { id: card.fill!.id } })).consumedAt,
@@ -1331,38 +1301,6 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     }
   }, 120_000);
 
-  it("types a code only for a strict login bot, and says so on the card", async () => {
-    const ada = await person("ada");
-    const relay = await pair(ada);
-    await pairSender(ada, "FINCHBANK");
-    // Not a login bot: the card is not armed, it says why, and a code sent anyway is refused.
-    const plain = await codeCard(ada, { loginBot: false });
-    expect((await armed(relay)).windows).toEqual([]);
-    expect((await ask(plain)).codeNote).toBe("not_login_bot");
-    expect(await post(relay, plain)).toMatchObject({ status: "refused", reason: "not_login_bot" });
-    expect((await ask(plain)).codeOffer).toBeUndefined();
-    // A login bot whose tools changed since it was made one is no longer one.
-    const changed = await codeCard(ada);
-    await system.bot.update({
-      where: { id: changed.bot.id },
-      data: { disabledBuiltinTools: [...CODE_CAPABLE_TOOLS].slice(1) },
-    });
-    expect(await post(relay, changed)).toMatchObject({
-      status: "refused",
-      reason: "not_login_bot",
-    });
-    // Made one again in Settings: the next look clears the note and the code is typed.
-    await system.bot.update({
-      where: { id: plain.bot.id },
-      data: { disabledBuiltinTools: [...CODE_CAPABLE_TOOLS] },
-    });
-    await attest(ada, plain.bot.id, plain.computerId);
-    await system.textedCodeUse.deleteMany({ where: { cardId: plain.message.id } });
-    expect((await armed(relay)).windows.map((window) => window.cardId)).toEqual([plain.message.id]);
-    expect((await ask(plain)).codeNote).toBeUndefined();
-    expect(await post(relay, plain)).toMatchObject({ status: "filled" });
-  });
-
   it("refuses when another run used the bot's computer between the login and the card", async () => {
     /** One tool call by another run of `botId`, by default while the card's login was on the page. */
     const otherRunCall = async (
@@ -1661,13 +1599,7 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
       const paused = await runAsSystem("test pause", () =>
         pauseRunForInput(prisma, {
           // As request_secret pauses for a code card.
-          onPaused: async (tx) =>
-            holdComputerForCodeCard(tx, card.run, ORIGIN, {
-              strictLoginBot: await strictLoginBotAttested(
-                { prisma: system, secretStore },
-                { botId: card.bot.id, userId: card.run.userId, spaceId: card.run.spaceId },
-              ),
-            }),
+          onPaused: (tx) => holdComputerForCodeCard(tx, card.run, ORIGIN),
           spaceId: card.run.spaceId,
           threadId: card.thread.id,
           botId: card.bot.id,
@@ -1711,13 +1643,8 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     // Nor does a card the relay may not fill keep it, so the bot's other runs are not held up.
     const cy = await person("cy");
     await pair(cy);
-    for (const [label, options] of [
-      ["not a login bot", { loginBot: false }],
-      ["started by a routine", { trigger: "routine" }],
-    ] as const) {
-      const unheld = await pauseOnCodeCard(await codeCard(cy, options), label);
-      expect((await unheld()).expiresAt.getTime(), label).toBeLessThan(Date.now());
-    }
+    const unheld = await pauseOnCodeCard(await codeCard(cy, { trigger: "routine" }), "routine");
+    expect((await unheld()).expiresAt.getTime()).toBeLessThan(Date.now());
     const dee = await person("dee");
     await pair(dee);
     await share(dee);

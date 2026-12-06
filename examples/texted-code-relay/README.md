@@ -30,9 +30,8 @@ connected.
 
 ## Send a code
 
-Make a bot a login bot (Bot settings → **Make this a login bot**), save a login for a site that
-texts a code, and ask the bot to sign in. When its code card appears, add the text in a second
-terminal:
+Save a login for a site that texts a code, and ask a bot to sign in. When its code card appears,
+add the text in a second terminal:
 
 ```sh
 node relay.ts text ExampleBank "Your sign-in code is 482913"

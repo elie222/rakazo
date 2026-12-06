@@ -42,7 +42,11 @@ import {
   unchangedVisualLoopToolResult,
   unchangedVisualStreakAfterPageBrowser,
 } from "../../computers/screens/computer-tools.js";
-import { providerCodeFor, providerFillFor } from "../../credential-providers/external-login-use.js";
+import {
+  outsideContentEnteredRun,
+  providerCodeFor,
+  providerFillFor,
+} from "../../credential-providers/external-login-use.js";
 import { purchaseApprovalOf } from "../../payments/purchase-gate.js";
 import {
   resolvePurchaseCardFill,
@@ -68,6 +72,7 @@ import {
 } from "../../secrets/vault/vault-card-use.js";
 import type { ResolvedLoginStep } from "../../texted-codes/login-fill-record.js";
 import { recordLoginFills } from "../../texted-codes/login-fill-record.js";
+import { TEXTED_CODE_OUTSIDE_CONTENT } from "../../texted-codes/texted-code.prompt.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { addRunSecrets, recordVaultUse } from "../assembly/run-context.js";
 import { builtinOffered } from "../assembly/run-instructions.prompt.js";
@@ -440,6 +445,13 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
               if ("error" in resolved) return resolved;
               addRunSecrets(ctx, resolved.redactions);
               const { text, origin, claim, restore } = resolved;
+              // A code from a text is typed as a provider login is filled: only while nothing
+              // from outside the code's site has entered the run.
+              if (
+                resolved.fromText &&
+                (await outsideContentEnteredRun(ctx, [origin], call.executionId))
+              )
+                return { error: TEXTED_CODE_OUTSIDE_CONTENT };
               // A code the person entered for this run was never in the vault: no item, no use.
               return { text, origin, claim, restore };
             },

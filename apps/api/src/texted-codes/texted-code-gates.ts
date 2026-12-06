@@ -1,5 +1,4 @@
 import type { JobPublisher, NotificationProvider, SecretStore } from "@rakazo/adapter-kit";
-import { strictLoginBotAttested } from "@rakazo/adapters";
 import type {
   LabFeature,
   MessageBlock,
@@ -113,7 +112,6 @@ export type Refused = {
  * whose offer the person is using; otherwise the card must have had no texted code yet. Read-only.
  */
 export async function checkCard(
-  deps: Pick<TextedCodeDeps, "prisma" | "secrets">,
   db: Prisma.TransactionClient,
   userId: string,
   cardId: string,
@@ -203,13 +201,6 @@ export async function checkCard(
     now,
   );
   if (adjacency) return noted(adjacency);
-  // A bot that can run code could read a code back off the page, so only a strict login bot,
-  // whose code-capable tools are off on a computer of its own, gets one.
-  const attested = await strictLoginBotAttested(
-    { prisma: deps.prisma, secretStore: deps.secrets },
-    { botId: run.botId, userId: run.userId, spaceId: run.spaceId },
-  );
-  if (!attested) return noted("not_login_bot");
   const used = await db.textedCodeUse.findUnique({ where: { cardId }, select: { id: true } });
   if (mode === "tap" ? !used : used) return { refused: mode === "tap" ? "no_card" : "delivered" };
   return { card: { ...card, createdAt: message.createdAt, origin }, fill };
@@ -220,7 +211,7 @@ export async function checkCard(
  * one person's texted codes are settled one at a time, so the rate and single-use checks hold.
  */
 export async function lockedCheck(
-  deps: Pick<TextedCodeDeps, "prisma" | "secrets" | "env">,
+  deps: Pick<TextedCodeDeps, "env">,
   tx: Prisma.TransactionClient,
   userId: string,
   cardId: string,
@@ -240,7 +231,7 @@ export async function lockedCheck(
     !(await textedCodesOn(deps, tx, userId))
   )
     return { refused: "disabled" };
-  const checked = await checkCard(deps, tx, userId, cardId, now, mode, options.answering);
+  const checked = await checkCard(tx, userId, cardId, now, mode, options.answering);
   if ("refused" in checked) return checked;
   if ((await fillsThisHour(tx, userId, now)) >= FILLS_PER_HOUR) return { refused: "rate" };
   return checked;
@@ -292,7 +283,6 @@ export async function armedWindows(
   const windows: CodeWindow[] = [];
   for (const message of messages) {
     const checked = await checkCard(
-      deps,
       db,
       relay.userId,
       message.id,

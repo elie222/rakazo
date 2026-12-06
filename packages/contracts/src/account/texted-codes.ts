@@ -23,9 +23,8 @@ export type AskCodeOffer = z.infer<typeof AskCodeOffer>;
 /**
  * Why the relay cannot read a text for a pending code card. `computer_busy`: another run used the
  * bot's computer since the login. `adjacency`: the bot did more than sign in before asking.
- * `not_login_bot`: texted codes are typed only for a strict login bot.
  */
-export const TEXTED_CODE_CARD_NOTES = ["computer_busy", "adjacency", "not_login_bot"] as const;
+export const TEXTED_CODE_CARD_NOTES = ["computer_busy", "adjacency"] as const;
 export type TextedCodeCardNote = (typeof TEXTED_CODE_CARD_NOTES)[number];
 
 /** Merged into the ask block of `MessageBlock`. Sealed like the rest of the block. */
@@ -131,7 +130,6 @@ export const TEXTED_CODE_REFUSALS = [
   "sensitive",
   "adjacency",
   "computer_busy",
-  "not_login_bot",
   "invalid",
 ] as const;
 export type TextedCodeRefusal = (typeof TEXTED_CODE_REFUSALS)[number];
