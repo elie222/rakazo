@@ -123,6 +123,17 @@ async function readSecretJson<T extends Record<string, unknown>>(
     : ({} as T);
 }
 
+/** For display only: a stored secret that cannot be opened still counts, so it can be replaced. */
+async function hasClientSecret(
+  deps: Pick<RouterDeps, "secrets">,
+  secret: { id: string; ciphertext: string } | null,
+): Promise<boolean> {
+  return readSecretJson<McpOAuthClientSecretPayload>(deps, secret).then(
+    (payload) => Boolean(payload.client_secret),
+    () => true,
+  );
+}
+
 /** A secret row's ciphertext, or null when there is none; rewritten in place by key rotation. */
 async function ciphertextOf(
   db: Pick<Prisma.TransactionClient, "secret">,
@@ -274,8 +285,7 @@ export async function listMcpOAuthClients(
   return Promise.all(
     rows.map(async (row) => {
       const secret = row.secretId ? (secretById.get(row.secretId) ?? null) : null;
-      const payload = await readSecretJson<McpOAuthClientSecretPayload>(deps, secret);
-      return dtoOf(row, Boolean(payload.client_secret), row._count.mcpServers);
+      return dtoOf(row, await hasClientSecret(deps, secret), row._count.mcpServers);
     }),
   );
 }
@@ -344,7 +354,16 @@ export async function updateMcpOAuthClient(
           select: { id: true, ciphertext: true },
         })
       : null;
-    const existingPayload = await readSecretJson<McpOAuthClientSecretPayload>(deps, existingSecret);
+    // A rename never opens the secret, so one that cannot be read can still be renamed.
+    const touchesCredentials =
+      input.clientId !== undefined ||
+      input.clientSecret !== undefined ||
+      Boolean(input.clearSecret) ||
+      input.scope !== undefined ||
+      input.authorizationParams !== undefined;
+    const existingPayload: McpOAuthClientSecretPayload = touchesCredentials
+      ? await readSecretJson(deps, existingSecret)
+      : {};
 
     const nextClientId = input.clientId ?? existing.clientId;
     const nextPayload = buildPayload({
@@ -428,7 +447,10 @@ export async function updateMcpOAuthClient(
       }),
     );
     if (!updated) throw conflictError();
-    return dtoOf(updated, Boolean(nextPayload.client_secret), updated._count.mcpServers);
+    const hasSecret = touchesCredentials
+      ? Boolean(nextPayload.client_secret)
+      : await hasClientSecret(deps, existingSecret);
+    return dtoOf(updated, hasSecret, updated._count.mcpServers);
   }, CONFLICT_RETRY);
 }
 
