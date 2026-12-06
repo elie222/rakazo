@@ -136,6 +136,7 @@ export async function provisionMessagingIdentity(
       data: {
         provider,
         address,
+        displayName: request.displayName ?? null,
         dmThreadId: request.dmThreadId ?? null,
         userId: user.id,
         spaceId,
