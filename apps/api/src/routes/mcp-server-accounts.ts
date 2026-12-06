@@ -1,4 +1,4 @@
-import { persistPreparedSecret } from "@rakazo/adapters";
+import { mcpToolName, persistPreparedSecret } from "@rakazo/adapters";
 import type { Actor, McpServerAccountInput } from "@rakazo/contracts";
 import { McpServerConfigInput } from "@rakazo/contracts";
 import { ClientError, deriveMcpSlug } from "@rakazo/core";
@@ -21,13 +21,13 @@ async function copyToolRules(
   parentSlug: string,
   slug: string,
 ) {
-  const prefix = `mcp__${parentSlug}__`.toLowerCase();
+  const prefix = mcpToolName(parentSlug, "").toLowerCase();
   const renamed = <T extends { matchValue: string }>(rules: T[]) =>
     rules
       .filter((rule) => rule.matchValue.toLowerCase().startsWith(prefix))
       .map((rule) => ({
         ...rule,
-        matchValue: `mcp__${slug}__${rule.matchValue.slice(prefix.length)}`,
+        matchValue: mcpToolName(slug, rule.matchValue.slice(prefix.length)),
       }));
   const select = { effect: true, matchKind: true, matchValue: true } as const;
   const [spaceRules, accountRules] = await Promise.all([
