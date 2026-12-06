@@ -33,6 +33,18 @@ Supermemory、Honcho 和 Hindsight 可以运行在你自己的网络中。在 **
 
 使用 OAuth 的远程 MCP 服务器通常会在第一次 **Connect OAuth** 时把 Rakazo 注册到提供商。有些提供商只接受在其控制台创建的 client。对这类服务器，在添加时打开 **Advanced**，输入 client ID（以及机密 client 的 secret），并把那里显示的 **Redirect URI**（`<your web origin>/mcp/oauth/callback`）加入 client 的允许回调。client 与服务器的其他凭据一起加密保存，并在 **Disconnect** 后保留；切换到不同 client 会丢弃当前授权。首次使用时，client 会绑定到 MCP 服务器指向的授权服务器，之后 Rakazo 拒绝发送到其他位置。替换 client 会清除绑定。
 
+为避免替每个用户重复输入同一个 client，管理员可在 **Admin → Server defaults → MCP OAuth clients** 中添加一次：填写授权服务器的 HTTPS issuer URL、可以使用该 client 的 MCP 服务器、client ID，以及可选的 secret、scopes 和额外授权参数。secret 与其他部署凭据一样加密保存，之后不再显示。请在该 client 上注册 `<your web origin>/mcp/oauth/callback` 作为回调地址。
+
+只有列出的 MCP 服务器（按源匹配，不支持通配符），且其指向的授权服务器与保存的 issuer 完全一致时，才会使用该 client。任何人都能添加 MCP 服务器，因此没有这份列表时，指向同一授权服务器的服务器也可能用部署者的 client 登录。在服务器上手动填写的 client 优先，授权服务器已经注册的 client 同样优先。部署中的所有用户都能通过它登录，因此请使用专用 client。
+
+在管理员保存之前，API 和 worker 可以从 `MCP_OAUTH_DEFAULT_CLIENTS` 读取同样的 client，它是一个以 issuer URL 为键的 JSON 对象。一旦在 Settings 中保存了任何 client，环境变量中的 client 就不再生效；删除最后一个后恢复使用环境变量。
+
+```bash
+MCP_OAUTH_DEFAULT_CLIENTS='{"https://issuer.example.com":{"client_id":"your-client-id","client_secret":"your-client-secret","servers":["https://mcp.example.com"],"scope":"read write","authorization_params":"access_type=offline"}}'
+```
+
+可能使用默认 client 的服务器会直接发现其授权服务器：Rakazo 不会回退到 MCP 服务器自己提供的元数据，因此 API 和 worker 必须能访问 issuer 的元数据。这样 client secret 只会发给条目键所指的 issuer。
+
 另一些提供商会自行注册 client，但只接受它们已知的回调地址以及桌面应用使用的回环地址，并以 `invalid_redirect_uri` 拒绝 `<your web origin>/mcp/oauth/callback`。请从桌面应用连接这类服务器：它改为在回环地址上登录，并从自己的登录窗口读取结果。浏览器和移动应用无法这样做，会显示提供商的拒绝信息。
 
 Stdio MCP 服务器也可以使用 OAuth。它不能自行授权（MCP 规范要求从环境读取凭据），因此 Rakazo 替它运行流程。只有在 API 和 worker 设置 `MCP_STDIO_ENABLED=true`，且命令列入 `MCP_STDIO_ALLOWED_COMMANDS` 时才启用。stdio 服务器在 API 和 worker 内部运行，拥有它们的访问权限，因此只有管理员（`RAKAZO_ADMIN_EMAILS` 中的已验证账号）能在 **Settings** 或智能体导入中添加或编辑；没有管理员时无人可以添加。机器人永远不能添加 stdio 服务器。所有人仍可添加远程服务器；管理员添加的 stdio 服务器对可用范围内的所有人继续工作。添加服务器时输入 OAuth client、其 **Authorization server**（issuer，例如 `https://accounts.google.com`）和 **Scopes**，然后像远程服务器一样点击 **Connect OAuth**。有些提供商只在额外参数要求下签发 refresh token：Google 请把 **Authorization parameters** 设为 `access_type=offline&prompt=consent`。通过环境变量把授权传给进程：

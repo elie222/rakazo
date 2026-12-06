@@ -136,8 +136,9 @@ export type McpOAuthGrant = {
 async function mcpRequestRetryAfter(
   prisma: PrismaClient,
   { userId, clientId }: Pick<McpOAuthGrant, "userId" | "clientId">,
+  maxRequests: number = API_KEY_RATE_LIMIT.maxRequests,
 ) {
-  const { timeWindow, maxRequests } = API_KEY_RATE_LIMIT;
+  const { timeWindow } = API_KEY_RATE_LIMIT;
   const now = Date.now();
   const windowStart = BigInt(Math.floor(now / timeWindow) * timeWindow);
   const key = `mcp:${createHash("sha256")
@@ -162,6 +163,7 @@ export function mcpOAuthAccess(
   auth: Auth,
   prisma: PrismaClient,
   { resource, issuer }: McpOAuthConfig,
+  maxRequests: number = API_KEY_RATE_LIMIT.maxRequests,
 ) {
   const jwksCacheKey = {};
   const denied = () => new APIError("UNAUTHORIZED", { message: "MCP sign-in required" });
@@ -231,7 +233,7 @@ export function mcpOAuthAccess(
   return {
     authenticate: (request: Request) =>
       runAsSystem("authenticate MCP request", () => verify(request)),
-    requestRetryAfter: (grant: McpOAuthGrant) => mcpRequestRetryAfter(prisma, grant),
+    requestRetryAfter: (grant: McpOAuthGrant) => mcpRequestRetryAfter(prisma, grant, maxRequests),
     challenge: (request: Request, error: unknown) =>
       createResourceServerChallenge(error, resource, { challengeScopes: [MCP_SCOPE], request }),
   };

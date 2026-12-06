@@ -21,6 +21,7 @@ interface TableSpec {
     | "thread"
     | "botEmailMessage"
     | "meetingSession"
+    | "phoneCall"
     | "nativeCalendarRequest"
     | "pageReaderState"
     | "task";
@@ -77,7 +78,33 @@ const TABLES: TableSpec[] = [
       ORDER BY id LIMIT ${limit}`,
     writePlaintext: (id, row) =>
       Prisma.sql`UPDATE meeting_sessions SET "meetingUrl" = ${row.meetingUrl as string | null},
-        transcript = ${row.transcript as string | null} WHERE id = ${id}`,
+        transcript = ${typeof row.transcript === "string" ? row.transcript : null} WHERE id = ${id}`,
+  },
+  {
+    model: "PhoneCall",
+    delegate: "phoneCall",
+    columns: ["toNumber", "toLabel", "goal", "outcome"],
+    json: false,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, jsonb_build_array("toNumber", "toLabel", goal, outcome) AS values,
+        "spaceId", "userId" AS owner
+      FROM phone_calls WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) =>
+      Prisma.sql`UPDATE phone_calls SET "toNumber" = ${row.toNumber as string},
+        "toLabel" = ${row.toLabel as string}, goal = ${row.goal as string},
+        outcome = ${row.outcome as string | null} WHERE id = ${id}`,
+  },
+  {
+    model: "PhoneCall",
+    delegate: "phoneCall",
+    columns: ["facts", "transcript"],
+    json: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, jsonb_build_array(facts, transcript) AS values, "spaceId", "userId" AS owner
+      FROM phone_calls WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) =>
+      Prisma.sql`UPDATE phone_calls SET facts = ${JSON.stringify(row.facts)}::jsonb,
+        transcript = ${JSON.stringify(row.transcript)}::jsonb WHERE id = ${id}`,
   },
   {
     model: "Message",
@@ -437,6 +464,14 @@ export async function contentEncryptionStatus(
     SELECT 'page_reader_states', count(*), count(*) FILTER (WHERE jsonb_array_length("values") > 0
       AND NOT jsonb_exists("values"->0, '$sealed'))
       FROM page_reader_states
+    UNION ALL
+    SELECT 'phone_calls', count(*), count(*) FILTER (WHERE "toNumber" NOT LIKE 'rkz1:%'
+      OR "toLabel" NOT LIKE 'rkz1:%' OR goal NOT LIKE 'rkz1:%' OR outcome NOT LIKE 'rkz1:%'
+      OR (jsonb_typeof(facts) = 'array' AND jsonb_array_length(facts) > 0
+        AND NOT jsonb_exists(facts->0, '$sealed'))
+      OR (jsonb_typeof(transcript) = 'array' AND jsonb_array_length(transcript) > 0
+        AND NOT jsonb_exists(transcript->0, '$sealed')))
+      FROM phone_calls
   `;
     },
     { timeout: 60 * 60_000 },

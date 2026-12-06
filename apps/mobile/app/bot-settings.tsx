@@ -28,7 +28,6 @@ import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controlle
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotContextCards } from "../components/bots/bot-context-cards";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
-import { LoginBotGroup } from "../components/bots/login-bot-group";
 import { ProfileEditDialog } from "../components/bots/profile-edit-dialog";
 import { useComputerHomeVersionRows } from "../components/computers/computer-home-versions";
 import { useComputerMaintenanceRows } from "../components/computers/computer-maintenance-actions";
@@ -668,7 +667,6 @@ function BotSettings() {
                 ) : null}
               </SettingsGroup>
             ) : null}
-            {botId ? <LoginBotGroup botId={botId} /> : null}
             <View style={{ gap: 7 }}>
               <View
                 style={{

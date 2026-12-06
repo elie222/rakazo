@@ -23,6 +23,8 @@ import {
 } from "./integration-settings.js";
 import {
   BotMcpServerSchema,
+  McpDefaultOAuthClientInput,
+  McpDefaultOAuthClientsSchema,
   McpRemoteEndpointSchema,
   McpServerConfigInput,
   McpServerSchema,
@@ -202,6 +204,14 @@ export const integrationsRpc = {
       agents: oc
         .input(z.object({ id: Id }).merge(McpServerAccessInput))
         .output(z.object({ server: McpServerSchema, assignments: z.array(BotMcpServerSchema) })),
+    },
+    /** Admin-only: OAuth clients every user's remote servers can sign in with. */
+    defaultClients: {
+      get: oc.output(McpDefaultOAuthClientsSchema),
+      save: oc.input(McpDefaultOAuthClientInput).output(McpDefaultOAuthClientsSchema),
+      remove: oc
+        .input(z.object({ issuer: z.string().min(1).max(2048) }))
+        .output(McpDefaultOAuthClientsSchema),
     },
     assignments: {
       list: oc.input(botId).output(z.array(BotMcpServerSchema)),

@@ -189,7 +189,11 @@ export function formatMessagingLinkCode(code: string): string {
  * attempt; anything else is an ordinary message. Returns the canonical form.
  */
 export function normalizeMessagingLinkCode(text: string): string | null {
-  const normalized = text.toUpperCase().replace(/[\s-]/g, "");
+  // Telegram deep links deliver the code as "/start <code>".
+  const normalized = text
+    .replace(/^\/start(@\w+)?\s+/i, "")
+    .toUpperCase()
+    .replace(/[\s-]/g, "");
   return /^[A-Z0-9]{8}$/.test(normalized) ? normalized : null;
 }
 
