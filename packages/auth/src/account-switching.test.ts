@@ -130,6 +130,19 @@ describe("account switching", () => {
     expect(await otherAccounts()).toEqual([]);
   });
 
+  it("keeps the other accounts when one changes its password", async () => {
+    const { call, signUp, otherAccounts } = browser();
+    await signUp("first@example.test");
+    await signUp("second@example.test");
+    const changed = await call("/change-password", {
+      currentPassword: "a-long-test-password",
+      newPassword: "another-long-test-password",
+      revokeOtherSessions: true,
+    });
+    expect(changed.status).toBe(200);
+    expect(await otherAccounts()).toEqual(["first@example.test"]);
+  });
+
   it("logs out of every account", async () => {
     const { call, signUp, signedInEmail } = browser();
     const first = (await signUp("first@example.test")).body as { user: { id: string } };

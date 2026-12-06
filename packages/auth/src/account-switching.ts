@@ -182,11 +182,15 @@ export function accountSwitching(): BetterAuthPlugin {
             // Signing in from a signed-out browser starts afresh: accounts left behind when the
             // last session ended (expired, revoked, deleted) are signed out, not offered to whoever
             // signs in next. Adding an account happens from a signed-in page and keeps them.
+            // A route that required a session (changing the password replaces it) was signed in
+            // even though its old session is gone by now.
             const before = await ctx.getSignedCookie(sessionCookie, ctx.context.secret);
-            const wasSignedIn = before
-              ? ((await ctx.context.internalAdapter.findSession(before))?.session.expiresAt ?? 0) >
-                new Date()
-              : false;
+            const wasSignedIn =
+              Boolean(ctx.context.session) ||
+              (before
+                ? ((await ctx.context.internalAdapter.findSession(before))?.session.expiresAt ??
+                    0) > new Date()
+                : false);
             if (!wasSignedIn) await endRemembered(ctx, signedIn.user.id);
             await remember(ctx, signedIn);
           }),
