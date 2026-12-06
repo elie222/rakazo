@@ -148,6 +148,10 @@ export function offersAgentConnectionTools(options: {
 export function selectBuiltinToolsForRun(options: {
   ticketBoardEnabled?: boolean;
   phoneCallsEnabled?: boolean;
+  /** place_call: the owner's own chat, with telephony and a realtime voice connection. */
+  placeCallsEnabled?: boolean;
+  /** read_phone_call: the owner's own chat, including the wake after a call ends. */
+  readPhoneCallsEnabled?: boolean;
   historyRetrievalEnabled?: boolean;
   /** See historyMyChatsAllowed; otherwise search_history offers only this chat. */
   historyMyChats?: boolean;
@@ -279,6 +283,8 @@ export function selectBuiltinToolsForRun(options: {
         !options.messagingChannelRun &&
         !isBackgroundRunTrigger(options.trigger)) ||
         tool.name !== "call_user") &&
+      (options.placeCallsEnabled || tool.name !== "place_call") &&
+      (options.readPhoneCallsEnabled || tool.name !== "read_phone_call") &&
       (options.historyRetrievalEnabled ||
         !["search_history", "read_history"].includes(tool.name)) &&
       (!options.ownPromptOnly || OWN_PROMPT_ONLY_TOOLS.has(tool.name)) &&

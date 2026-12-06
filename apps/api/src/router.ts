@@ -31,6 +31,7 @@ import type {
   MemoryProviderResolver,
   MessagingDelivery,
   MessagingInstallations,
+  PhoneCallService,
   PiOAuthLogins,
   PlanLimitsReader,
   PluginRepoFetcher,
@@ -57,6 +58,7 @@ import type { AppEnv } from "./env.js";
 import { meetingCalendarRoutes } from "./meetings/calendar/calendar-routes.js";
 import type { createMeetingAnswers } from "./meetings/meeting-answers.js";
 import { meetingRoutes } from "./meetings/meeting-routes.js";
+import { phoneCallRoutes } from "./phone-calls/phone-call-routes.js";
 import { accountRoutes } from "./routes/account.js";
 import { availabilityRoutes } from "./routes/availability.js";
 import { boardsRoutes } from "./routes/boards.js";
@@ -91,6 +93,8 @@ export { callMarkerClientNonce } from "./routes/threads.js";
 
 export interface RouterDeps {
   meetings?: MeetingService;
+  /** Calls bots place to phone numbers; absent where telephony is not configured. */
+  phoneCalls?: PhoneCallService;
   meetingCalendar?: MeetingCalendarService;
   meetingAnswers?: ReturnType<typeof createMeetingAnswers>;
   pushTokens: PushTokenStore;
@@ -222,6 +226,7 @@ export function createRouter(deps: RouterDeps) {
     ...accountRoutes(ctx),
     ...apiKeysRoutes(ctx),
     ...meetingRoutes(ctx),
+    ...phoneCallRoutes(ctx),
     ...meetingCalendarRoutes(ctx),
     ...spacesRoutes(ctx),
     ...organizationsRoutes(ctx),
