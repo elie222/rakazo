@@ -218,7 +218,11 @@ export const threadsRpc = {
     answer: oc
       .input(
         threadTarget
-          .safeExtend(answerFields)
+          .safeExtend({
+            ...answerFields,
+            /** The chat a call is in; refused when the bot's chat for this person moved. */
+            expectedThreadId: Id.optional(),
+          })
           .refine(savesLogin, SAVES_LOGIN)
           .refine(answersOrDismisses, ANSWERS_OR_DISMISSES),
       )

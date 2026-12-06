@@ -11,8 +11,10 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
   assertCanChangeBot,
+  ChatMovedError,
   commitBotUpdate,
   createDb,
+  createRepos,
   createThreadEvents,
   createThreadMessageInTransaction,
   removeSpaceMember,
@@ -22,6 +24,7 @@ import { MarkdownMemoryStore } from "@rakazo/memory";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
+import { createRoutineTestRun, routineTestTarget } from "../routines/routines.js";
 import { deliverWebhookEvent, inboundRoutineOwnerWhere } from "../webhooks/webhook-inbound.js";
 import { requireBotThread } from "./bot-thread.js";
 
@@ -383,6 +386,78 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     }
   });
 
+  it("refuses a routine try read before the bot switched chats", async () => {
+    await setMode(alice, "private");
+    const routine = await as(bob).routines.create({
+      botId,
+      name: "Mine",
+      prompt: "Mine only",
+      crons: ["0 9 * * *"],
+    });
+    const target = await runAsTenant(actor(bob), () =>
+      routineTestTarget(db, createRepos(db), actor(bob), routine.id),
+    );
+    expect(target.threadId).toBe(await chatOf(bob));
+    await setMode(alice, "shared");
+    try {
+      await expect(
+        runAsTenant(actor(bob), () =>
+          db.$transaction((tx) =>
+            createRoutineTestRun(tx, actor(bob), target, "Mine only", undefined),
+          ),
+        ),
+      ).rejects.toBeInstanceOf(ChatMovedError);
+      expect(await system.run.count({ where: { routineId: routine.id } })).toBe(0);
+    } finally {
+      await system.routine.delete({ where: { id: routine.id } });
+    }
+  });
+
+  it("moves a shared message routine's delivery read before a switch to the chat that is current", async () => {
+    const routines = [
+      {
+        memberUserId: null,
+        name: "Team",
+        prompt: "Team triage",
+        modelProvider: null,
+        modelId: null,
+        thinkingLevel: null,
+      },
+    ];
+    const deliver = (threadId: string, memberUserId: string | null, key: string) =>
+      deliverWebhookEvent(
+        { prisma: system, events: createThreadEvents(system), jobs },
+        { bot: { id: botId, spaceId, userId: alice }, threadId, memberUserId },
+        { prompt: "Inbound message", routines, source: "messaging", idempotencyKey: key },
+      );
+    const landedIn = async (sent: { messageId?: string }) =>
+      (
+        await system.message.findUniqueOrThrow({
+          where: { id: sent.messageId },
+          select: { threadId: true },
+        })
+      ).threadId;
+    const finishRuns = () =>
+      system.run.updateMany({ where: { botId }, data: { status: "completed" } });
+
+    await setMode(alice, "private");
+    const privateChat = (await chatOf(alice))!;
+    await setMode(alice, "shared");
+    expect(await landedIn(await deliver(privateChat, alice, `to-shared-${suffix}`))).toBe(
+      sharedThreadId,
+    );
+    await finishRuns();
+    await setMode(alice, "private");
+    try {
+      expect(await landedIn(await deliver(sharedThreadId, null, `to-private-${suffix}`))).toBe(
+        privateChat,
+      );
+    } finally {
+      await finishRuns();
+      await setMode(alice, "shared");
+    }
+  });
+
   it("protects shared scratchpad items after switching to private while members keep their own", async () => {
     await setMode(alice, "shared");
     const item = await as(bob).scratchpad.create({ botId, title: "Team" });
@@ -640,7 +715,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     expect(await texts(alice)).toContain("shared kickoff");
   });
 
-  it("refuses a send, call turn or upload from a private chat the bot has since left for shared", async () => {
+  it("refuses a send, call turn, card answer or upload from a private chat the bot has since left for shared", async () => {
     await setMode(alice, "private");
     const privateChat = (await chatOf(bob))!;
     await setMode(alice, "shared");
@@ -650,6 +725,15 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     ).rejects.toMatchObject(moved);
     await expect(
       as(bob).threads.followUp({ botId, text: "said on a call", expectedThreadId: privateChat }),
+    ).rejects.toMatchObject(moved);
+    await expect(
+      as(bob).threads.answer({
+        botId,
+        runId: `run-${suffix}`,
+        messageId: `message-${suffix}`,
+        answer: "yes",
+        expectedThreadId: privateChat,
+      }),
     ).rejects.toMatchObject(moved);
     await expect(
       as(bob).artifacts.create({

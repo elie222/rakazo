@@ -248,38 +248,62 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
         userId: identity.userId,
         botId: identity.botId,
         groupId: null,
-        memberUserId: thread.memberUserId,
         clientNonce: { in: nonces },
       },
-      select: { id: true, name: true, mimeType: true, size: true, clientNonce: true },
+      select: {
+        id: true,
+        name: true,
+        mimeType: true,
+        size: true,
+        clientNonce: true,
+        memberUserId: true,
+      },
     });
     const byNonce = new Map(stored.map((artifact) => [artifact.clientNonce, artifact]));
+    // A file stored before the bot switched chats keeps its first audience, as an upload does.
+    const fits = (artifact: { memberUserId: string | null } | undefined) =>
+      artifact !== undefined && artifact.memberUserId === thread.memberUserId;
     const artifacts = nonces.flatMap((nonce) => {
       const artifact = byNonce.get(nonce);
-      return artifact ? [artifact] : [];
+      return artifact && fits(artifact) ? [artifact] : [];
     });
     const missing = payload.attachments.flatMap((attachment, index) => {
       const nonce = nonces[index];
-      if (nonce && byNonce.has(nonce)) return [];
-      const reason = (nonce && inboundAttachmentRefusal(attachment, maxBytes)) || "not received";
+      const artifact = nonce ? byNonce.get(nonce) : undefined;
+      if (fits(artifact)) return [];
+      const reason = artifact
+        ? "chat changed"
+        : (nonce && inboundAttachmentRefusal(attachment, maxBytes)) || "not received";
       return [unavailableFileLine(attachment.name, reason)];
     });
 
-    // A message routine that took the message delivered it under its own nonce.
-    const routed = await deps.prisma.message.findUnique({
+    // Already landed, from a message routine under its own nonce or from an earlier delivery in
+    // the chat that was current then: a mode switch since moves the chat, not the message. A
+    // delivery here under the message's nonce is the send's own replay.
+    const messageNonce = messagingMessageClientNonce(provider, handle);
+    const landed = await deps.prisma.message.findFirst({
       where: {
-        threadId_clientNonce: {
-          threadId: thread.id,
-          clientNonce: inboundDeliveryClientNonce(
-            "messaging",
-            identity.botId,
-            messagingWakeIdempotencyKey(provider, handle),
-          ),
+        clientNonce: {
+          in: [
+            messageNonce,
+            inboundDeliveryClientNonce(
+              "messaging",
+              identity.botId,
+              messagingWakeIdempotencyKey(provider, handle),
+            ),
+          ],
         },
+        thread: {
+          OR: [
+            { botId: identity.botId },
+            { memberBotId: identity.botId, memberUserId: identity.userId },
+          ],
+        },
+        NOT: { threadId: thread.id, clientNonce: messageNonce },
       },
       select: { id: true },
     });
-    if (!routed) {
+    if (!landed) {
       const quiet = await stoppedSince(deps.prisma, identity.id, payload.receivedAt);
       const body = [text, ...missing].filter(Boolean).join("\n");
       try {
@@ -295,7 +319,7 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
           ],
           prompt: promptTextForAttachments(body, artifacts),
           trigger: "messaging",
-          clientNonce: messagingMessageClientNonce(provider, handle),
+          clientNonce: messageNonce,
           // A stop sent after it: the message joins the chat and starts no turn.
           ...(quiet ? { createRun: false } : {}),
           claim: async (tx) => {

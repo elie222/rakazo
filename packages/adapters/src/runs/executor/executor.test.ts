@@ -2410,6 +2410,7 @@ describe("createRunExecutor", () => {
               thinkingLevel: null,
             })),
           },
+          thread: { findUnique: vi.fn(async () => null) },
           task: { create: taskCreate },
           run: {
             create: runCreate,
@@ -2489,6 +2490,7 @@ describe("createRunExecutor", () => {
               thinkingLevel: null,
             })),
           },
+          thread: { findUnique: vi.fn(async () => null) },
           task: { create: taskCreate },
           run: {
             create: runCreate,
@@ -2573,6 +2575,7 @@ describe("createRunExecutor", () => {
               // The claimed row carries the prompt alongside the model.
               findUnique: vi.fn(async () => ({ prompt: "say hi", ...claimedModel })),
             },
+            thread: { findUnique: vi.fn(async () => null) },
             task: { create: taskCreate },
             run: {
               create: runCreate,
@@ -2781,6 +2784,7 @@ describe("createRunExecutor", () => {
               thinkingLevel: null,
             })),
           },
+          thread: { findUnique: vi.fn(async () => null) },
           task: { create: taskCreate },
           run: {
             create: runCreate,
@@ -2862,6 +2866,7 @@ describe("createRunExecutor", () => {
               thinkingLevel: null,
             })),
           },
+          thread: { findUnique: vi.fn(async () => null) },
           task: { create: taskCreate },
           run: {
             create: runCreate,
@@ -2961,6 +2966,7 @@ description: Prepare standup notes
               thinkingLevel: null,
             })),
           },
+          thread: { findUnique: vi.fn(async () => null) },
           task: { create: taskCreate },
           run: { create: vi.fn(async () => ({ id: "run-1" })) },
         }),
@@ -3035,6 +3041,7 @@ description: Prepare standup notes
               thinkingLevel: null,
             })),
           },
+          thread: { findUnique: vi.fn(async () => null) },
           task: { create: vi.fn(async () => ({ id: "task-1" })) },
           run: { create: vi.fn(async () => ({ id: "run-1", taskId: "task-1" })) },
         }),
@@ -3105,6 +3112,7 @@ description: Prepare standup notes
                 thinkingLevel: null,
               })),
             },
+            thread: { findUnique: vi.fn(async () => null) },
             task: { create: vi.fn(async () => ({ id: "task-1" })) },
             run: { create: vi.fn(async () => ({ id: "run-1", taskId: "task-1" })) },
           });

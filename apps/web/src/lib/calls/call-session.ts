@@ -730,6 +730,7 @@ async function handleTranscript(text: string) {
             messageId: turn.messageId,
             answer: turn.answer,
             clientNonce,
+            expectedThreadId,
           })
         : turn.kind === "follow_up"
           ? rpc.threads.followUp({ botId, text, clientNonce, expectedThreadId })

@@ -3,6 +3,7 @@ import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
 import { isOwnerRole } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
+import { ChatMovedError } from "../threads/messages.js";
 
 type ThreadClient = Pick<PrismaClient, "thread">;
 
@@ -240,6 +241,30 @@ export async function assertBotIdleForModeSwitch(
       "CONFLICT",
       "Wait for this bot to finish before changing who sees its chats.",
     );
+}
+
+/**
+ * Refuses work aimed at a bot's chat that its mode now hides from everyone: the shared chat of a
+ * private bot, or a member's chat of a shared one. Callers have already written or referenced the
+ * thread row, and a mode switch locks every chat of its bot before it changes, so a switch either
+ * waits for this work or is already visible here.
+ */
+export async function assertBotChatOpen(
+  tx: Pick<Prisma.TransactionClient, "thread">,
+  threadId: string,
+): Promise<void> {
+  const thread = await tx.thread.findUnique({
+    where: { id: threadId },
+    select: {
+      bot: { select: { conversationMode: true } },
+      memberBot: { select: { conversationMode: true } },
+    },
+  });
+  if (
+    (thread?.bot && isPrivateBot(thread.bot)) ||
+    (thread?.memberBot && !isPrivateBot(thread.memberBot))
+  )
+    throw new ChatMovedError();
 }
 
 /** The Space's own role decides, as for removing members: an organization role does not. */

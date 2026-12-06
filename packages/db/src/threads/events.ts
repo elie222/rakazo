@@ -19,6 +19,7 @@ import {
   splitToolHistory,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { assertBotChatOpen } from "../bots/member-threads.js";
 import type { RosterChange } from "../bots/roster-changes.js";
 import {
   followRosterChanges,
@@ -627,6 +628,8 @@ export async function sendUserMessage(
         !(await input.claim(tx, { messageId: message.id, runId: run?.id ?? busy?.id ?? null }))
       )
         throw new SendClaimLostError();
+      // After the claim, so a caller's own chat check reports a move first.
+      await assertBotChatOpen(tx, input.threadId);
       const event = await appendEventInTransaction(tx, {
         spaceId: input.spaceId,
         threadId: input.threadId,

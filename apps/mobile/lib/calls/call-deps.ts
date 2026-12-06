@@ -108,7 +108,13 @@ export function productionDeps({
     answer: (botId, ask, clientNonce) =>
       endOnUnauthorized(
         callContext().then(async (requestContext) => {
-          await rpc("threads/answer", { botId, ...ask, clientNonce }, { requestContext });
+          await threadGuard.run((expectedThreadId) =>
+            rpc(
+              "threads/answer",
+              { botId, ...ask, clientNonce, expectedThreadId },
+              { requestContext },
+            ),
+          );
         }),
       ),
     followUp: (botId, text, clientNonce) =>

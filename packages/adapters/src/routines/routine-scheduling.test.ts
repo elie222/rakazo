@@ -75,6 +75,7 @@ function pendingTimerFixture(reuse = true, patch: Record<string, unknown> = {}) 
       create: vi.fn(async () => ({ id: "task-1" })),
       deleteMany: vi.fn(async () => ({ count: 1 })),
     },
+    thread: { findUnique: vi.fn(async () => null) },
   };
   const prisma = {
     user: { findUnique: vi.fn(async () => null) },

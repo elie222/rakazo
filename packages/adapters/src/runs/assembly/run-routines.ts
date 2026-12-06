@@ -17,6 +17,7 @@ import {
 import type { Prisma } from "@rakazo/db";
 import {
   accountDeactivated,
+  assertBotChatOpen,
   isUniqueViolation,
   SpaceDeletionInProgressError,
   spaceTakesWork,
@@ -310,6 +311,8 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         status: "queued",
       },
     });
+    // The bot may have switched chats since its home chat was read; the retried wakeup reads it again.
+    await assertBotChatOpen(tx, thread.id);
     const run = await tx.run.create({
       data: {
         spaceId: routine.spaceId,

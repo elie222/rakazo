@@ -27,7 +27,13 @@ import {
   routineScheduleDelayed,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { IsolationError, isPrivateBot, readJsonColumn, routineActorVisibleWhere } from "@rakazo/db";
+import {
+  assertBotChatOpen,
+  IsolationError,
+  isPrivateBot,
+  readJsonColumn,
+  routineActorVisibleWhere,
+} from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "../routes/context.js";
 
@@ -432,6 +438,8 @@ export async function createRoutineTestRun(
       status: "queued",
     },
   });
+  // The bot may have switched chats since the target was read.
+  await assertBotChatOpen(tx, threadId);
   const currentModel = await tx.routine.findUnique({
     where: { id: routine.id },
     select: { modelProvider: true, modelId: true, thinkingLevel: true },

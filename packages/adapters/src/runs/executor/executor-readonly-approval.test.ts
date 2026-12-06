@@ -828,7 +828,10 @@ function fixture({
         $executeRaw: vi.fn(async () => 0),
         $queryRaw: vi.fn(async () => []),
         space: { findUnique: vi.fn(async () => null), count: vi.fn(async () => 0) },
-        thread: { update: vi.fn(async () => ({ nextMessageSeq: 2, nextEventSeq: 2 })) },
+        thread: {
+          findUnique: vi.fn(async () => null),
+          update: vi.fn(async () => ({ nextMessageSeq: 2, nextEventSeq: 2 })),
+        },
         message: {
           create: vi.fn(async () => inboundMessage),
           update: vi.fn(async () => inboundMessage),
