@@ -1860,6 +1860,38 @@ describe("deliverRun to a group", () => {
     expect(bodies(t)).toEqual(["Alice's agent: Public update"]);
   });
 
+  it("posts the question a waiting group run asks, numbered, and keeps approvals and takeovers in the app", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    const actions = [
+      { id: "a", label: "Monday" },
+      { id: "b", label: "Tuesday" },
+    ];
+    groupRun(t.world, [
+      { id: "ask-1", blocks: [{ kind: "ask", text: "Which day?", status: "pending", actions }] },
+      {
+        id: "ask-2",
+        blocks: [{ kind: "ask", text: "Sign in?", status: "pending", approvalEffectId: "fx-1" }],
+      },
+      {
+        id: "takeover-1",
+        blocks: [
+          { kind: "computer", state: TAKEOVER_COMPUTER_PENDING_STATE, text: "Sign in to the bank" },
+        ],
+      },
+    ]);
+    t.world.runs[0]!.status = "waiting_input";
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual([
+      [
+        "Alice's agent: Which day?",
+        "1. Monday",
+        "2. Tuesday",
+        "Answer in the app: https://app.example.test/app/bot-1",
+      ].join("\n"),
+    ]);
+  });
+
   it("splits a long reply into platform-sized parts that keep the tail", async () => {
     const t = setup();
     linkProvider(t.world, TELEGRAM);

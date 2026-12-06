@@ -70,7 +70,11 @@ import {
   RunHistoryWriteError,
 } from "./messages.js";
 import type { AnswerRunInput, PauseRunForInput, RunSecretWriter } from "./thread-ask.js";
-import { answerRunInput, pauseRunForInput } from "./thread-ask.js";
+import {
+  answerChatAppChoiceInTransaction,
+  answerRunInput,
+  pauseRunForInput,
+} from "./thread-ask.js";
 import { clearThreadReads } from "./thread-reads.js";
 import type { ClaimedSteeringMessage, ClaimSteeringInput } from "./thread-steering.js";
 import {
@@ -507,7 +511,20 @@ export async function sendUserMessage(
         throw new CrossSpaceCommunicationBlockedError();
       }
       const author = await loadMessageAuthor(tx, input.authorUserId);
-      const createRun = input.createRun !== false;
+      // A chat app has no card: a 1:1 text that picks an option of the sender's pending question
+      // answers it. Team chat claims its message and runs in parallel, and a group message carries
+      // its channel block, so neither is a lone text.
+      const [only] = input.blocks;
+      const answeredRunId =
+        input.trigger === "messaging" &&
+        input.createRun !== false &&
+        !input.claim &&
+        !input.allowParallelRun &&
+        input.blocks.length === 1 &&
+        only?.kind === "text"
+          ? await answerChatAppChoiceInTransaction(tx, { ...input, text: only.text }, message)
+          : null;
+      const createRun = input.createRun !== false && !answeredRunId;
       // Include the creation intro. It has no tools, so it must not absorb the message, and a
       // second run would overlap it on a dedicated computer. Pending steering waits for the
       // continuation that starts when the intro finishes.
@@ -626,7 +643,7 @@ export async function sendUserMessage(
         threadId: input.threadId,
         botId: input.botId,
         type: "thread.message.created",
-        runId: run?.id ?? busy?.id,
+        runId: run?.id ?? busy?.id ?? answeredRunId ?? undefined,
         payload: {
           messageId: message.id,
           role: "user",
@@ -637,7 +654,7 @@ export async function sendUserMessage(
           callId: callIdFromClientNonce(message.clientNonce),
         },
       });
-      return { message, task, run, busy, event };
+      return { message, task, run, busy, event, answeredRunId };
     }, THREAD_LOCK_TRANSACTION_OPTIONS);
   const committed = await commit().catch(async (error) => {
     const winner = await replay();
@@ -654,12 +671,13 @@ export async function sendUserMessage(
     // The event is durable; subscribers recover it from their persisted cursor.
     getLogger().error("user message realtime notification", error);
   });
-  if (committed.run) await publishSpaceChange(realtime, input.spaceId, "runs");
+  if (committed.run || committed.answeredRunId)
+    await publishSpaceChange(realtime, input.spaceId, "runs");
   return {
     messageId: committed.message.id,
     seq: committed.message.seq,
     taskId: committed.task?.id ?? null,
-    runId: committed.run?.id ?? committed.busy?.id ?? null,
+    runId: committed.run?.id ?? committed.busy?.id ?? committed.answeredRunId,
   };
 }
 

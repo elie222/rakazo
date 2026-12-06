@@ -83,3 +83,17 @@ export function resolveAskChoice(
   const lower = trimmed.toLowerCase();
   return actions.find((action) => action.label.trim().toLowerCase() === lower);
 }
+
+/**
+ * The option a chat-app reply picks. A bare number is the option at that position in the list
+ * `chatAppAskText` numbered; anything else matches by id or label. A number off the list picks
+ * nothing, so it stays a message of its own.
+ */
+export function resolveChatAppAskChoice(
+  answer: string,
+  actions?: readonly { id: string; label: string }[],
+): { id: string; label: string } | undefined {
+  const trimmed = answer.trim();
+  if (/^\d{1,3}$/.test(trimmed)) return actions?.[Number(trimmed) - 1];
+  return resolveAskChoice(trimmed, actions);
+}
