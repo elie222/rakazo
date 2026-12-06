@@ -4,7 +4,11 @@ import { ConversationModeSchema, Id, ReplyModeSchema, ThinkingLevelSchema } from
 import { TEAM_CHAT_RULES_MAX_LENGTH } from "../threads/external-conversations.js";
 import { BotSettingsValuesSchema } from "../threads/message-blocks.js";
 import { AGENT_SECRET_NAME_PATTERN } from "./agent-secret-name.js";
-import { BotAvatarSetSchema, BotAvatarValueSchema } from "./bot-avatar.js";
+import {
+  BOT_AVATAR_VALUE_MAX_LENGTH,
+  BotAvatarSetSchema,
+  BotAvatarValueSchema,
+} from "./bot-avatar.js";
 import { MemoryScopeSchema } from "./bot-memory.js";
 import { DisabledBuiltinToolsSchema } from "./builtin-tools.js";
 
@@ -43,6 +47,8 @@ export const BotSchema = z.object({
   instructionHistory: z.array(InstructionVersionSchema).optional(),
   color: z.string(),
   avatarSet: BotAvatarSetSchema.optional(),
+  avatarSetPinned: z.boolean().optional(),
+  defaultAvatarSet: BotAvatarSetSchema.optional(),
   notifyOnFinish: z.boolean(),
   pinned: z.boolean(),
   sectionId: Id.nullable(),
@@ -171,6 +177,10 @@ export const UpdateBotInput = z
     selfUpdateInstructions: z.boolean().optional(),
     notifyOnFinish: z.boolean().optional(),
     color: BotAvatarValueSchema.optional(),
+    /** The exact stored value the avatar editor opened, including older encodings. */
+    expectedColor: z.string().max(BOT_AVATAR_VALUE_MAX_LENGTH).optional(),
+    expectedAvatarSet: BotAvatarSetSchema.optional(),
+    followDefaultAvatarSet: z.boolean().optional(),
     avatarSet: BotAvatarSetSchema.optional(),
     pinned: z.boolean().optional(),
     memoryScope: MemoryScopeSchema.nullable().optional(),

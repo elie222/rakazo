@@ -7,7 +7,6 @@
   "apps/web/src/components/call/IncomingCall.tsx": 1,
   "apps/web/src/components/computers/ComputerHomeVersions.tsx": 1,
   "apps/web/src/components/credential-providers/CredentialProvidersSection.tsx": 2,
-  "apps/web/src/components/credential-providers/LoginBotSettings.tsx": 1,
   "apps/web/src/components/credential-providers/ProviderLogins.tsx": 3,
   "apps/web/src/components/integrations/McpServerHealthLine.tsx": 1,
   "apps/web/src/components/integrations/space-availability.tsx": 1,

@@ -51,10 +51,10 @@ export function onboardingRoutes(ctx: RouterContext) {
       firstBot: authed.onboarding.firstBot.handler(async ({ context }) =>
         ensureFirstBot(firstBotDeps, context.actor),
       ),
-      start: authed.onboarding.start.handler(async ({ context, input }) => {
-        await startOnboarding(onboardingDeps, context.actor, input.botId);
-        return { ok: true as const };
-      }),
+      start: authed.onboarding.start.handler(async ({ context, input }) => ({
+        ok: true as const,
+        ...(await startOnboarding(onboardingDeps, context.actor, input.botId)),
+      })),
       promptFocus: authed.onboarding.promptFocus.handler(async ({ context, input }) => {
         await promptFocus(onboardingDeps, context.actor, input.botId);
         return { ok: true as const };

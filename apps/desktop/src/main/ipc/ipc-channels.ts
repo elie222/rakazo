@@ -106,6 +106,7 @@ export const ipcChannels = {
   "desktop.speech.abort": appPage<Desktop["speech"]["abort"]>(undefined),
   "desktop.speech.start": appPage<Desktop["speech"]["start"]>(false),
   "desktop.speech.stop": appPage<Desktop["speech"]["stop"]>(undefined),
+  "desktop.tray.setRecentBots": appPage<Desktop["tray"]["setRecentBots"]>(undefined),
   "desktop.update.check": appPageLive<Desktop["update"]["check"]>(),
   "desktop.update.download": appPageLive<Desktop["update"]["download"]>(),
   "desktop.update.install": appPageLive<Desktop["update"]["install"]>(),

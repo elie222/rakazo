@@ -243,6 +243,24 @@ describe("email languages", () => {
     expect(message.html).toContain('dir="ltr"');
   });
 
+  it("renders configured plugin approval copy without adding it to other review emails", async () => {
+    vi.stubEnv("EMAIL_COPY_DIR", writeEmailCopyDir({ "plugin-approved": true }));
+    const submission = {
+      email: "user@example.test",
+      name: "Example <Plugin>",
+      status: "approved",
+      reason: null,
+      integrationUrl: "https://app.example.test/integrations/example/",
+    } as const;
+    const approved = await pluginSubmissionReviewedEmail(submission);
+    expect(approved.subject).toBe("Test subject Example <Plugin>");
+    expect(approved.html).toContain("Example &lt;Plugin&gt;");
+    expect(approved.text).toContain(`Test prompt ${submission.name} ${submission.integrationUrl}`);
+    const rejected = await pluginSubmissionReviewedEmail({ ...submission, status: "rejected" });
+    const claim = await pluginSubmissionReviewedEmail({ ...submission, claim: true });
+    for (const email of [rejected, claim]) expect(email.text).not.toContain("Test prompt");
+  });
+
   it("lays a right-to-left language out right to left", async () => {
     const message = await signInCodeEmail("user@example.test", "123456", "he");
     expect(message.html).toContain('lang="he"');

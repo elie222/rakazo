@@ -29,6 +29,7 @@ import {
   replyTextWithComments,
   resolveComposerSendPlan,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../../lib/chat/run-error-storage";
@@ -56,6 +57,7 @@ import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { clearActiveThreadRuns, threadRunError } from "../../../lib/query/thread-events";
 import { errorText } from "../../../lib/query/user-error";
+import { takeFocusPrompt } from "../bots/create-bot-in-space";
 import type { PendingAttachment } from "../chat/chat-shared";
 import type { useShellNavigation } from "../use-shell-navigation";
 
@@ -300,17 +302,14 @@ export function useComposerActions({
   }
 
   /** Starts a new bot's onboarding, then offers its focus card unless the user engages first. */
-  async function startFocusPrompt(botId: string, immediate: boolean) {
+  async function startFocusPrompt(botId: string) {
     // Register cancellation before awaiting start so leaving the bot during
     // startup cannot miss the abort and still schedule a late focus card.
     cancelFocusPrompt();
     const controller = new AbortController();
     focusPromptAbortRef.current = controller;
     focusPromptBotIdRef.current = botId;
-    const started = await rpc.onboarding
-      .start({ botId })
-      .then(() => true)
-      .catch(() => false);
+    const started = await bestEffort("start bot onboarding", rpc.onboarding.start({ botId }));
     if (!started || controller.signal.aborted || focusPromptBotIdRef.current !== botId) {
       if (focusPromptAbortRef.current === controller) {
         focusPromptAbortRef.current = null;
@@ -319,7 +318,7 @@ export function useComposerActions({
       return;
     }
     void scheduleFocusPrompt({
-      immediate,
+      immediate: started.firstBot,
       signal: controller.signal,
       shouldSkip: () => sendingRef.current,
       prompt: async () => {
@@ -338,6 +337,10 @@ export function useComposerActions({
     if (focusPromptBotIdRef.current && focusPromptBotIdRef.current !== activeId) {
       cancelFocusPrompt();
     }
+  }, [activeId]);
+
+  useEffect(() => {
+    if (activeId && takeFocusPrompt(activeId)) void startFocusPrompt(activeId);
   }, [activeId]);
 
   useEffect(() => () => cancelFocusPrompt(), []);

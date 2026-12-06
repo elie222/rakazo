@@ -97,6 +97,20 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { column: "spaceId" },
     ownerRelation: "user",
   },
+  /** Who was called, why, what the call agent could say, and everything said. */
+  PhoneCall: {
+    table: "phone_calls",
+    fields: {
+      toNumber: { hidden: true },
+      toLabel: { hidden: true },
+      goal: { hidden: true },
+      outcome: { hidden: true },
+      facts: { plainKeys: NO_PLAINTEXT_KEYS, hidden: true },
+      transcript: { plainKeys: NO_PLAINTEXT_KEYS, hidden: true },
+    },
+    space: { column: "spaceId" },
+    ownerRelation: "user",
+  },
   MemoryDocument: {
     table: "memory_documents",
     fields: { content: {} },

@@ -9,6 +9,7 @@ import {
   signInProviderGroups,
   signInProviders,
 } from "@rakazo/contracts/auth";
+import { parseLabs } from "@rakazo/contracts/labs";
 import { signupRequiresEmailVerification } from "@rakazo/core/signup-policy";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import * as z from "zod";
@@ -25,8 +26,10 @@ import {
   rpc,
   serverBase,
 } from "../api/client.ts";
+import { forgetAvatarPhotos, renewAvatarPhotoSession } from "../bots/avatar-photo.ts";
 import { forgetArtifacts } from "../files/artifacts.ts";
 import { forgetInbox } from "../inbox/inbox.ts";
+import { forgetAuditExports } from "../organizations/activity.ts";
 import { forgetPagePreviews } from "../pages/page-previews.ts";
 import { forgetPictures } from "../thread/attachments.ts";
 import { forgetDrafts } from "../thread/drafts.ts";
@@ -36,12 +39,22 @@ import { detachVoiceCall, forgetVoiceCall } from "../thread/voice-call.ts";
 type Session = Result<"session">;
 type Profile = Pick<
   Session,
-  "name" | "email" | "modelPicker" | "sounds" | "billingEnabled" | "phoneCallsEnabled"
+  | "name"
+  | "email"
+  | "modelPicker"
+  | "sounds"
+  | "billingEnabled"
+  | "labsAvailable"
+  | "walletProvider"
+  | "walletProviderId"
+  | "phoneCallsEnabled"
 >;
 type Me = {
   name: string;
   email: string;
   billingEnabled?: boolean;
+  labsAvailable?: readonly string[];
+  paymentWalletProvider?: { id: string; name: string } | null;
   phoneCallsEnabled?: boolean;
   maxUploadSizeBytes?: number;
   chatPreferences?: { composerModelPicker: boolean | null; notificationSounds?: boolean | null };
@@ -53,6 +66,9 @@ const NO_PROFILE: Profile = {
   modelPicker: false,
   sounds: false,
   billingEnabled: false,
+  labsAvailable: false,
+  walletProvider: "",
+  walletProviderId: "",
   phoneCallsEnabled: false,
 };
 
@@ -67,11 +83,14 @@ const keptProfileSchema = z
     modelPicker: z.boolean(),
     sounds: z.boolean(),
     billingEnabled: z.boolean(),
+    labsAvailable: z.boolean(),
+    walletProvider: z.string(),
+    walletProviderId: z.string(),
     phoneCallsEnabled: z.boolean(),
   })
   .partial();
 
-function keptProfile(store: Store): Profile {
+export function keptProfile(store: Store): Profile {
   try {
     const kept = keptProfileSchema.safeParse(JSON.parse(store.get(KEPT.profile) ?? "{}"));
     return kept.success ? { ...NO_PROFILE, ...kept.data } : NO_PROFILE;
@@ -89,6 +108,9 @@ export function profileOf(me: Me): Profile & { maxUploadSizeBytes?: number } {
     modelPicker: me.chatPreferences?.composerModelPicker === true,
     sounds: me.chatPreferences?.notificationSounds === true,
     billingEnabled: me.billingEnabled === true,
+    labsAvailable: parseLabs(me.labsAvailable).length > 0,
+    walletProvider: me.paymentWalletProvider?.name ?? "",
+    walletProviderId: me.paymentWalletProvider?.id ?? "",
     phoneCallsEnabled: me.phoneCallsEnabled === true,
     maxUploadSizeBytes: me.maxUploadSizeBytes,
   };
@@ -114,14 +136,20 @@ export async function forgetSession(
   store.forget(KEPT.profile);
   store.forget(KEPT.space);
   store.forget(KEPT.chats);
+  store.forget(KEPT.organizationSpaces);
   store.forget(KEPT.providerSignIn);
   store.forget(KEPT.calendarSignIn);
   store.forget(KEPT.mcpSignIns);
+  forgetAvatarPhotos();
   forgetInbox();
   forgetThreads();
   forgetPagePreviews();
   forgetArtifacts();
-  await Promise.all([forgetDrafts(storage, keepIncoming), forgetPictures(storage)]);
+  await Promise.all([
+    forgetDrafts(storage, keepIncoming),
+    forgetPictures(storage),
+    bestEffort("clear temporary organization activity exports", forgetAuditExports(storage)),
+  ]);
 }
 
 function reportAuthFailure(message: string, error: unknown): void {
@@ -202,6 +230,9 @@ const startedSignInSchema = z.object({
   verifier: z.string(),
   vault: vaultVerification.optional(),
   identity: accountVerification.optional(),
+  linking: z.boolean().optional(),
+  linkProvider: z.string().min(1).optional(),
+  returnToAccount: z.boolean().optional(),
   webhook: webhookDestination.optional(),
 });
 type StartedSignIn = z.infer<typeof startedSignInSchema>;
@@ -209,6 +240,9 @@ type AccountVerification = z.infer<typeof accountVerification>;
 type VaultDestination = Pick<z.infer<typeof vaultVerification>, "spaceId" | "item" | "edit">;
 type WebhookDestination = z.infer<typeof webhookDestination>;
 type VerificationDestination = {
+  linking?: boolean;
+  linkProvider?: string;
+  returnToAccount?: boolean;
   vault?: VaultDestination;
   webhook?: WebhookDestination;
   signal?: AbortSignal;
@@ -284,7 +318,7 @@ function signupSurface(platform: string): NonNullable<SignupAttribution["surface
   return "web";
 }
 
-/** The server opens the provider with its state cookie, then returns a bound one-time code. */
+// The provider browser needs the server’s state cookie. Sign-in also returns a bound code.
 async function beginProviderSignIn(
   store: Store,
   base: string,
@@ -294,14 +328,18 @@ async function beginProviderSignIn(
 ): Promise<string> {
   if (verification?.signal?.aborted) return "";
   const attempt = crypto.randomUUID();
-  const { verifier, challenge } = await signInProof();
+  const linking = verification?.linking === true;
+  const { verifier, challenge } = linking ? { verifier: "", challenge: "" } : await signInProof();
   const callback = new URL(EXACT_SIGN_IN_CALLBACK_URL);
   if (verification) callback.hostname = "vault-confirm";
-  callback.search = new URLSearchParams({ attempt, challenge }).toString();
+  callback.search = new URLSearchParams({
+    attempt,
+    ...(challenge ? { challenge } : {}),
+  }).toString();
   const callbackURL = callback.href;
   const { body, headers } = await auth<{ url?: string }>(
     store,
-    "sign-in/social",
+    linking ? "link-social" : "sign-in/social",
     {
       method: "POST",
       body: {
@@ -309,7 +347,7 @@ async function beginProviderSignIn(
         callbackURL,
         errorCallbackURL: callbackURL,
         disableRedirect: true,
-        ...(verification ? { additionalData: { reauthenticate: true } } : {}),
+        ...(verification && !linking ? { additionalData: { reauthenticate: true } } : {}),
       },
     },
     {
@@ -339,6 +377,9 @@ async function beginProviderSignIn(
       server: base,
       verifier,
       identity: verification?.account,
+      linking: linking || undefined,
+      linkProvider: verification?.linkProvider,
+      returnToAccount: verification?.returnToAccount,
       vault: verification?.vault && { ...verification.account, ...verification.vault },
       webhook: verification?.webhook,
     }),
@@ -350,10 +391,10 @@ function sameSession(store: Store, base: string, token: string): boolean {
   return store.get(KEPT.token) === token && serverBase(store) === base;
 }
 
-export const WEBHOOK_PROVIDER_SIGN_IN_UNAVAILABLE =
+export const IDENTITY_SIGN_IN_UNAVAILABLE =
   "Open Rakazo Exact on iPhone or Mac to confirm your identity.";
 
-export function supportsWebhookSignIn(platform: string): boolean {
+export function supportsIdentitySignIn(platform: string): boolean {
   return platform === "ios" || platform === "macos";
 }
 
@@ -370,7 +411,7 @@ async function startIdentitySignIn(
     const { userId: accountId } = await rpc(store, "me", {}, { base, token, space: null });
     const tokenHash = await signInHash(token);
     if (!sameSession(store, base, token)) throw new Refusal("The session changed. Try again.");
-    url = await beginProviderSignIn(store, base, "oidc", platform, {
+    url = await beginProviderSignIn(store, base, destination.linkProvider ?? "oidc", platform, {
       token,
       account: { accountId, tokenHash },
       ...destination,
@@ -430,6 +471,9 @@ export const sessionSources: Pick<
   | "startProviderSignIn"
   | "finishProviderSignIn"
   | "startVaultSignIn"
+  | "startAccountIdentitySignIn"
+  | "startAccountSettingsSignIn"
+  | "startAccountSignInLink"
   | "startRoutineWebhookSignIn"
   | "cancelRoutineWebhookSignIn"
   | "finishVaultSignIn"
@@ -465,6 +509,9 @@ export const sessionSources: Pick<
           now.email !== kept.email ||
           now.modelPicker !== kept.modelPicker ||
           now.billingEnabled !== kept.billingEnabled ||
+          now.labsAvailable !== kept.labsAvailable ||
+          now.walletProvider !== kept.walletProvider ||
+          now.walletProviderId !== kept.walletProviderId ||
           now.phoneCallsEnabled !== kept.phoneCallsEnabled ||
           now.sounds !== kept.sounds,
       };
@@ -547,9 +594,23 @@ export const sessionSources: Pick<
   startVaultSignIn: ([spaceId, item, edit, platform], store) =>
     startIdentitySignIn(store, platform, { vault: { spaceId, item, edit } }),
 
+  startAccountIdentitySignIn: ([platform], store) =>
+    supportsIdentitySignIn(platform)
+      ? startIdentitySignIn(store, platform, {})
+      : { url: "", error: IDENTITY_SIGN_IN_UNAVAILABLE },
+
+  startAccountSettingsSignIn: ([platform], store) =>
+    supportsIdentitySignIn(platform)
+      ? startIdentitySignIn(store, platform, { returnToAccount: true })
+      : { url: "", error: IDENTITY_SIGN_IN_UNAVAILABLE },
+
+  startAccountSignInLink: ([platform, provider], store) =>
+    supportsIdentitySignIn(platform)
+      ? startIdentitySignIn(store, platform, { linking: true, linkProvider: provider || undefined })
+      : { url: "", error: IDENTITY_SIGN_IN_UNAVAILABLE },
+
   startRoutineWebhookSignIn: async ([platform, target], store) => {
-    if (!supportsWebhookSignIn(platform))
-      return { url: "", error: WEBHOOK_PROVIDER_SIGN_IN_UNAVAILABLE };
+    if (!supportsIdentitySignIn(platform)) return { url: "", error: IDENTITY_SIGN_IN_UNAVAILABLE };
     const webhook = webhookDestination.safeParse(target);
     if (!webhook.success) return { url: "", error: "Open the chat and try again." };
     const pending = trackWebhookSignIn(webhook.data);
@@ -574,7 +635,15 @@ export const sessionSources: Pick<
   },
 
   finishVaultSignIn: async ([location], store) => {
-    const none = { spaceId: "", item: "", edit: false, proof: "", webhook: NO_WEBHOOK_DESTINATION };
+    const none = {
+      spaceId: "",
+      item: "",
+      edit: false,
+      proof: "",
+      accountLink: false,
+      returnToAccount: false,
+      webhook: NO_WEBHOOK_DESTINATION,
+    };
     let continued = none;
     let previous: { base: string; token: string } | undefined;
     let pending: ReturnType<typeof trackWebhookSignIn> | undefined;
@@ -583,6 +652,8 @@ export const sessionSources: Pick<
       const started = startedSignIn(store);
       const identity = started?.identity ?? started?.vault;
       if (!started || !identity || params.get("attempt") !== started.attempt) return;
+      if (started.returnToAccount && serverBase(store) === started.server)
+        continued = { ...none, returnToAccount: true };
       pending = started.webhook && trackWebhookSignIn(started.webhook);
       const token = store.get(KEPT.token);
       if (
@@ -601,6 +672,26 @@ export const sessionSources: Pick<
       }
       if (started.webhook) continued = { ...continued, webhook: started.webhook };
       store.forget(KEPT.providerSignIn);
+      if (started.linking) {
+        continued = { ...none, accountLink: true };
+        const failure = params.get("error");
+        if (failure) throw new Refusal(SIGN_IN_ERRORS[failure] ?? "Could not link this sign-in.");
+        const { body } = await auth<AccountSecurity>(
+          store,
+          "account-security",
+          { method: "GET" },
+          { base: started.server, token },
+        );
+        if (!sameSession(store, started.server, token)) {
+          continued = none;
+          return;
+        }
+        const linked = started.linkProvider
+          ? body.linkedProviderIds?.includes(started.linkProvider)
+          : body.ssoLinked;
+        if (!linked) throw new Refusal("Could not link this sign-in. Try again.");
+        return;
+      }
       const fresh = await exchangeProviderCode(store, params, started);
       const request = { base: started.server, token: fresh, space: null };
       try {
@@ -618,6 +709,7 @@ export const sessionSources: Pick<
         }
         pending?.signal.throwIfAborted();
         // This is the same account. Its Space, drafts and local files still belong to it.
+        renewAvatarPhotoSession(started.server, token, fresh);
         store.set(KEPT.token, fresh);
         store.set(KEPT.profile, JSON.stringify(profileOf(me)));
         continued = { ...continued, proof };
@@ -634,7 +726,11 @@ export const sessionSources: Pick<
     }).finally(() => pending?.finish());
     if (pending?.signal.aborted) return { ...none, error: "" };
     if (error && previous && !sameSession(store, previous.base, previous.token))
-      return { ...none, error };
+      return {
+        ...none,
+        returnToAccount: continued.returnToAccount && serverBase(store) === previous.base,
+        error,
+      };
     return { ...continued, error };
   },
 

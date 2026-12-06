@@ -3,7 +3,7 @@
 // and deletes it once nobody else is in it.
 use Reply, InviteSent, SpaceGone from "../shapes.contract"
 use Organization, OrgMember, OrgInvitation from "./shapes.contract"
-use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsInput, SettingsButton, SettingsError from "../ui/settings.contract"
+use ActionRow, SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsInput, SettingsButton, SettingsError from "../ui/settings.contract"
 use PersonRow, RowMenuButton from "../ui/person.contract"
 use TextField from "../ui/fields.contract"
 
@@ -22,6 +22,9 @@ component OrganizationPane
     moved: action
     // Counts the server's signals that the organization may have changed.
     revision: number
+    openModels: action
+    openSharedLogins: action
+    openActivity: action
   resource organization = organization(spaceId) with revision as shape Organization else empty()
   mutation renamed as shape Reply refreshes organization then afterRename
   mutation changed as shape Reply refreshes organization then afterChange
@@ -142,6 +145,14 @@ component OrganizationPane
               first=(i == 0 and organization.members.length == 0), testId=`org-invitation-${v.id}`)
               RowMenuButton(menu="org-invitation-menu", label=`Actions for ${v.email}`, press=aimInvitation(v.id),
                 enabled=(not busy), testId=`org-invitation-menu-${v.id}`)
+        SettingsSection(title="")
+          ActionRow(label="Models", destructive=false, busy=busy, first=true, press=openModels,
+            testId="organization-models")
+          if organization.canManageMembers
+            ActionRow(label="Shared logins", destructive=false, busy=busy, first=false, press=openSharedLogins,
+              testId="organization-shared-logins")
+          ActionRow(label="Activity log", destructive=false, busy=busy, first=false, press=openActivity,
+            testId="organization-activity")
       if status != ""
         text status role="status" color="muted-foreground" font="-exact-footnote" margin="-12px 16px 0"
           testId="organization-status"

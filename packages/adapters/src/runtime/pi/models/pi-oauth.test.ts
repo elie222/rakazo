@@ -1617,33 +1617,41 @@ describe("PiOAuthLogins", () => {
     await logins.cancel(started.loginId, { userId: "u", spaceId: "w" });
   });
 
-  it("releases a pending manual-code prompt when the login is cancelled", async () => {
-    let promptSettled = false;
-    const logins = new PiOAuthLogins<string>(async (_provider, _type, interaction) => {
-      interaction.notify({
-        type: "auth_url",
-        url: "https://claude.ai/oauth/authorize?code=true",
-        instructions: "open",
+  it.each([false, true])(
+    "rejects a pending manual-code prompt after provider cleanup (shared signal: %s)",
+    async (sharedSignal) => {
+      const providerCleanup = vi.fn();
+      const promptRejected = vi.fn();
+      const logins = new PiOAuthLogins<string>(async (_provider, _type, interaction) => {
+        interaction.notify({
+          type: "auth_url",
+          url: "https://claude.ai/oauth/authorize?code=true",
+        });
+        interaction.signal?.addEventListener("abort", providerCleanup, { once: true });
+        await interaction
+          .prompt({
+            type: "manual_code",
+            message: "paste",
+            signal: sharedSignal ? interaction.signal : undefined,
+          })
+          .catch((error: unknown) => {
+            promptRejected(error);
+            throw error;
+          });
+        return oauthCred();
       });
-      try {
-        await interaction.prompt({ type: "manual_code", message: "paste" });
-      } finally {
-        promptSettled = true;
-      }
-      return oauthCred();
-    });
-    const started = await logins.begin({
-      userId: "u",
-      spaceId: "w",
-      provider: "anthropic",
-      persist: keep,
-    });
+      const actor = { userId: "u", spaceId: "w" };
+      const persist = vi.fn(keep);
+      const started = await logins.begin({ ...actor, provider: "anthropic", persist });
 
-    await logins.cancel(started.loginId, { userId: "u", spaceId: "w" });
-    await flushMicrotasks();
+      await logins.cancel(started.loginId, actor);
+      await flushMicrotasks();
 
-    expect(promptSettled).toBe(true);
-  });
+      expect(providerCleanup).toHaveBeenCalledTimes(1);
+      expect(promptRejected).toHaveBeenCalledExactlyOnceWith(new Error("Sign-in cancelled."));
+      expect(persist).not.toHaveBeenCalled();
+    },
+  );
 
   it("honors provider cancellation of a manual-code prompt", async () => {
     const promptAbort = new AbortController();

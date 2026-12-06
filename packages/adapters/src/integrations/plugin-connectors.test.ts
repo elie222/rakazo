@@ -99,6 +99,8 @@ describe("portable plugin parser", () => {
   it.each([
     [".cursor-plugin/plugin.json", "cursor"],
     [".grok-plugin/plugin.json", "grok"],
+    [".claude-plugin/plugin.json", "claude"],
+    [".codex-plugin/plugin.json", "codex"],
   ])("loads legacy %s and http alias", (path, format) => {
     const preview = parse([
       { path, content: JSON.stringify({ name: "example-plugin", skills: "./skills/" }) },
@@ -111,6 +113,69 @@ describe("portable plugin parser", () => {
     ]);
     expect(preview.format).toBe(format);
     expect(preview.mcpServers[0]?.transport).toBe("streamable_http");
+  });
+  it("loads a plugin that ships Claude Code and Codex manifests side by side", () => {
+    const claude = {
+      name: "offer-kit",
+      version: "1.1.1",
+      description: "Offer skills",
+      author: { name: "Example Author" },
+      homepage: "https://example.test/offer-kit",
+      repository: "https://example.test/offer-kit.git",
+      license: "MIT",
+      keywords: ["offer"],
+    };
+    const preview = parsePluginDirectory({
+      files: [
+        { path: ".claude-plugin/plugin.json", content: JSON.stringify(claude) },
+        { path: ".claude-plugin/marketplace.json", content: JSON.stringify({ plugins: [] }) },
+        {
+          path: ".codex-plugin/plugin.json",
+          content: JSON.stringify({ name: "offer-kit-codex", skills: "./skills/" }),
+        },
+        { path: "skills/offer/SKILL.md", content: "---\nname: offer\ndescription: Build\n---\n" },
+        { path: "skills/offer/agents/openai.yaml", content: "interface: {}\n" },
+        {
+          path: "agents/critic.md",
+          content: "---\nname: critic\ndescription: Critiques an offer\n---\n\nFind holes.\n",
+        },
+      ],
+      resolvedSha: SHA,
+    });
+    expect(preview).toMatchObject({
+      format: "claude",
+      name: "offer-kit",
+      version: "1.1.1",
+      author: "Example Author",
+      keywords: ["offer"],
+      skipped: [],
+    });
+    expect(preview.skills.map((s) => s.name)).toEqual(["critic", "offer"]);
+    expect(preview.skills.find((s) => s.name === "offer")?.files).toEqual({
+      "agents/openai.yaml": "interface: {}\n",
+    });
+    // Released clients only know the original three formats.
+    expect(pluginPreviewDto(preview).format).toBe("agent-plugins");
+    const codexOnly = parsePluginDirectory({
+      files: [
+        { path: ".codex-plugin/plugin.json", content: JSON.stringify({ name: "offer-kit" }) },
+        { path: "skills/offer/SKILL.md", content: "---\nname: offer\ndescription: Build\n---\n" },
+      ],
+      resolvedSha: SHA,
+    });
+    expect(codexOnly.format).toBe("codex");
+    expect(pluginPreviewDto(codexOnly).format).toBe("agent-plugins");
+  });
+  it("still refuses a plugin whose only manifest belongs to an unknown app", () => {
+    expect(() =>
+      parsePluginDirectory({
+        files: [
+          { path: ".other-plugin/plugin.json", content: JSON.stringify({ name: "offer-kit" }) },
+          { path: "skills/offer/SKILL.md", content: "---\nname: offer\ndescription: Build\n---\n" },
+        ],
+        resolvedSha: SHA,
+      }),
+    ).toThrow("Unsupported plugin manifest");
   });
   it("loads a manifestless Agent Skills catalog", () => {
     const preview = parsePluginDirectory({
@@ -348,6 +413,17 @@ describe("portable plugin parser", () => {
       classifyPluginFiles(["mcp.json"], JSON.stringify({ mcpServers: { x: { command: "npx" } } })),
     ).toBe("incomplete");
     expect(classifyPluginFiles(["README.md"])).toBe("incomplete");
+    expect(
+      classifyPluginFiles([
+        ".claude-plugin/plugin.json",
+        ".codex-plugin/plugin.json",
+        "skills/a/SKILL.md",
+        "agents/b.md",
+      ]),
+    ).toEqual({ hasConnector: false, skillCount: 2 });
+    expect(classifyPluginFiles([".other-plugin/plugin.json", "skills/a/SKILL.md"])).toBe(
+      "incomplete",
+    );
     const refs = Array.from({ length: 5 }, (_, i) => `skills/a/references/r${i}.md`);
     const big = new Map(refs.map((path) => [path, 90_000] as const));
     expect(classifyPluginFiles(["skills/a/SKILL.md", ...refs], undefined, big)).toEqual({
@@ -715,6 +791,39 @@ describe("GitHub acquisition", () => {
       { name: "one", files: { "references/guide.md": "Root skill reference.\n" } },
     ]);
     expect(read.mock.calls.map(([url]) => url).join(" ")).not.toContain("/nested/");
+  });
+  it("previews a GitHub plugin whose manifest is .claude-plugin/plugin.json", async () => {
+    const documents: Record<string, string> = {
+      ".claude-plugin/plugin.json": JSON.stringify({
+        name: "offer-kit",
+        author: { name: "Example Author" },
+      }),
+      ".codex-plugin/plugin.json": JSON.stringify({ name: "offer-kit", skills: "./skills/" }),
+      "skills/offer/SKILL.md": "---\nname: offer\ndescription: Build an offer\n---\n",
+      "agents/critic.md": "---\nname: critic\ndescription: Critiques an offer\n---\n",
+      "README.md": "# Offer kit\n",
+    };
+    const tree = Object.keys(documents).map((path) => ({
+      path,
+      type: "blob",
+      mode: "100644",
+      size: documents[path]!.length,
+    }));
+    const read = vi.fn(async (url: string) => {
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
+      if (url.includes("/git/trees/")) return JSON.stringify({ tree, truncated: false });
+      const path = url.split(`/${SHA}/`)[1];
+      return documents[path ?? ""] ?? "";
+    });
+    const preview = await previewPluginInstall({
+      source: "https://github.com/example/offer-kit",
+      fetcher: (source, signal) => fetchGitHubRepo(source, signal, read),
+    });
+
+    expect(preview).toMatchObject({ format: "claude", name: "offer-kit", skipped: [] });
+    expect(preview.skills.map((s) => s.name)).toEqual(["critic", "offer"]);
+    expect(read.mock.calls.map(([url]) => url).join(" ")).not.toContain("README.md");
   });
   it("fetches only referenced files once in a skills/name catalog", async () => {
     const tree = [

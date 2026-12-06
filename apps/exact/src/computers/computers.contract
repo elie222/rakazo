@@ -1,14 +1,16 @@
-use Reply from "../shapes.contract"
+use Reply, Session from "../shapes.contract"
 use ComputerSizeView, PairedComputers, PairedComputer from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsError from "../ui/settings.contract"
 use TextButton from "../ui/buttons.contract"
 use NextIcon from "../ui/icons.contract"
 use ComputerSizeSetting from "./size.contract"
+use ComputerProviderScope, ComputerProviderSetting from "./provider.contract"
 
 component ComputersPane
   props
     inset: number
     billing: bool
+    session: Session
     revision: number
     go: action
   resource cloud = computerSize("") with revision as shape ComputerSizeView else empty()
@@ -41,6 +43,7 @@ component ComputersPane
     SettingsPage(inset=inset, testId="computers-pane")
       if cloud.available
         ComputerSizeSetting(cloud=cloud, loading=pending(cloud), billing=billing, go=go, saved=rereadSize)
+      ComputerProviderSetting(scope=ComputerProviderScope(server=session.server, email=session.email), revision=revision)
       if kept.length > 0
         SettingsSection(title=(cloud.available ? "Paired computers" : ""))
           for device, i in kept key=device.id

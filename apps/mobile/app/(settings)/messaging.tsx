@@ -11,6 +11,7 @@ import type {
 import {
   createMessagingLinkGuard,
   messagingChatApps,
+  messagingLinkUrl,
   messagingProviderName,
   messagingRequests,
 } from "@rakazo/core";
@@ -210,8 +211,14 @@ export default function MessagingSettings() {
   });
   const slackInstall = installable.includes("slack");
   const showSlack = installProviders.includes("slack");
-  // A bot answers one chat app at a time.
-  const linkedBots = new Set(identities.map((identity) => identity.botId));
+  // A bot answers one chat app at a time: the server refuses a second link.
+  const linkedBots = new Map(identities.map((identity) => [identity.botId, identity.provider]));
+  /** A bot's name, saying which app holds it when it can't be picked. */
+  const botChoiceLabel = (bot: { id: string; name: string }, currentBotId?: string) => {
+    const linkedTo = linkedBots.get(bot.id);
+    if (!linkedTo || bot.id === currentBotId) return bot.name;
+    return t`${ph({ bot: bot.name })}, linked to ${ph({ app: messagingProviderName(linkedTo) })}`;
+  };
   const identitiesOf = (provider: string) =>
     identities.filter((identity) => identity.provider === provider);
   // A teammate's workspace: DMs link to a bot of the member's own choosing.
@@ -266,7 +273,7 @@ export default function MessagingSettings() {
   };
   /**
    * Issues a code for `provider`. With a choice of bots it asks which first, showing the
-   * ones already linked elsewhere as unavailable.
+   * ones already linked elsewhere as unavailable and to which app.
    */
   const linkAction = (row: string, provider: string, label: string, accessibilityLabel = label) => {
     const first = bots[0];
@@ -291,7 +298,7 @@ export default function MessagingSettings() {
         label={t`Bot`}
         choices={bots.map((bot) => ({
           key: bot.id,
-          label: bot.name,
+          label: botChoiceLabel(bot),
           disabled: linkedBots.has(bot.id),
         }))}
         value=""
@@ -313,15 +320,36 @@ export default function MessagingSettings() {
   const linkCode = (row: string) => {
     if (!link || link.row !== row || Date.parse(link.expiresAt) <= Date.now()) return null;
     const address = status?.addresses?.[link.provider];
-    return (
-      <Text key={`code:${row}`} selectable style={styles.code}>
-        {address
-          ? t`Send ${ph({ code: link.code })} to ${ph({ address })} from ${ph({ app: messagingProviderName(link.provider) })} within 10 minutes.`
-          : t`Send ${ph({ code: link.code })} from ${ph({ app: messagingProviderName(link.provider) })} within 10 minutes.`}
+    const app = messagingProviderName(link.provider);
+    const url = address ? messagingLinkUrl(link.provider, address, link.code) : null;
+    const code = (
+      <Text
+        key={url ? undefined : `code:${row}`}
+        selectable
+        style={[styles.code, url && { paddingHorizontal: 0 }]}
+      >
+        {url && address
+          ? t`Tap Start within 10 minutes, or send ${ph({ code: link.code })} to ${ph({ address })}.`
+          : address
+            ? t`Send ${ph({ code: link.code })} to ${ph({ address })} from ${ph({ app })} within 10 minutes.`
+            : t`Send ${ph({ code: link.code })} from ${ph({ app })} within 10 minutes.`}
         {link.shared
-          ? `\n${t`Everyone in this bot's space can read the chats it gets from ${ph({ app: messagingProviderName(link.provider) })}.`}`
+          ? `\n${t`Everyone in this bot's space can read the chats it gets from ${ph({ app })}.`}`
           : ""}
       </Text>
+    );
+    if (!url) return code;
+    return (
+      <View key={`code:${row}`} style={styles.linkCode}>
+        <NativeActionButton
+          label={t`Open ${app}`}
+          prominence="primary"
+          size="compact"
+          fill={false}
+          onPress={() => void Linking.openURL(url)}
+        />
+        {code}
+      </View>
     );
   };
   /** A connected row's one control: a native menu of its actions, the removing one last. */
@@ -371,7 +399,7 @@ export default function MessagingSettings() {
                 title: t`Change bot`,
                 subactions: bots.map((bot) => ({
                   id: `bot:${bot.id}`,
-                  title: bot.name,
+                  title: botChoiceLabel(bot, identity.botId),
                   attributes: { disabled: linkedBots.has(bot.id) },
                   state: bot.id === identity.botId ? ("on" as const) : undefined,
                 })),
@@ -610,6 +638,7 @@ function createStyles() {
     content: { padding: 16, gap: 16 },
     actions: { flexDirection: "row", alignItems: "center", gap: 8 },
     code: { color: native.label, paddingHorizontal: 16, paddingVertical: 12 },
+    linkCode: { alignItems: "flex-start", paddingHorizontal: 16, paddingTop: 12 },
     link: { color: mobileTokens().link, fontSize: 16, fontWeight: "500" },
     disabled: { opacity: 0.45 },
     menuButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },

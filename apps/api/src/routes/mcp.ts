@@ -36,6 +36,11 @@ import {
   resolveMcpApprovalCards,
   revertConnectedMcpApprovals,
 } from "../integrations/mcp-approval.js";
+import {
+  getMcpDefaultClients,
+  removeMcpDefaultClient,
+  saveMcpDefaultClient,
+} from "../integrations/mcp-default-clients.js";
 import { buildMcpUpdateMaterial, legacyMcpArgs } from "../integrations/mcp-material.js";
 import {
   assertMcpOAuthTemplates,
@@ -57,6 +62,7 @@ export function mcpRoutes(ctx: RouterContext) {
     deps,
     onboardingDeps,
     mcpOAuth,
+    mcpOAuthDefaults,
     mcpAwaitsOAuth,
     probeMcpServer,
     beginMcpProbe,
@@ -504,6 +510,8 @@ export function mcpRoutes(ctx: RouterContext) {
     return (await managedOrganizationId(deps.prisma, actor)) === organizationId;
   }
 
+  const defaultClientDeps = { ...deps, defaults: mcpOAuthDefaults };
+
   return {
     mcp: {
       servers: {
@@ -532,6 +540,7 @@ export function mcpRoutes(ctx: RouterContext) {
                 await mcpOAuth.summaryForCiphertext(
                   row.secretId ? ciphertextById.get(row.secretId) : undefined,
                   row.secretId ?? undefined,
+                  row.endpoint,
                 ),
                 viewer,
               ),
@@ -945,6 +954,17 @@ export function mcpRoutes(ctx: RouterContext) {
             );
           return { ok: true as const };
         }),
+      },
+      defaultClients: {
+        get: authed.mcp.defaultClients.get.handler(({ context }) =>
+          getMcpDefaultClients(defaultClientDeps, context.actor),
+        ),
+        save: authed.mcp.defaultClients.save.handler(({ context, input }) =>
+          saveMcpDefaultClient(defaultClientDeps, context.actor, input),
+        ),
+        remove: authed.mcp.defaultClients.remove.handler(({ context, input }) =>
+          removeMcpDefaultClient(defaultClientDeps, context.actor, input.issuer),
+        ),
       },
     },
   };

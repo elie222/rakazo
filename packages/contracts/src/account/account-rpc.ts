@@ -130,7 +130,9 @@ export const accountRpc = {
      */
     firstBot: oc.output(z.object({ botId: Id.nullable() })),
     /** Seed the first-run greeting into the bot's thread (focus card is separate). */
-    start: oc.input(z.object({ botId: Id })).output(z.object({ ok: z.literal(true) })),
+    start: oc
+      .input(z.object({ botId: Id }))
+      .output(z.object({ ok: z.literal(true), firstBot: z.boolean() })),
     /** Post the focus choice card when the thread is still idle. */
     promptFocus: oc.input(z.object({ botId: Id })).output(z.object({ ok: z.literal(true) })),
     /** Answer the focus choice; posts the app cards. Does not rename the bot. */

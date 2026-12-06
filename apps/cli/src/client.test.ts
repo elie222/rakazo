@@ -26,6 +26,12 @@ describe("readEvents", () => {
       { event: "message", data: "[DONE]" },
     ]);
   });
+
+  it("ends the last event at EOF without a blank line and drops a cut-off line", async () => {
+    const events = [];
+    for await (const event of readEvents(streamOf('data: [DONE]\ndata: {"cho'))) events.push(event);
+    expect(events).toEqual([{ event: "message", data: "[DONE]" }]);
+  });
 });
 
 describe("createClient", () => {
@@ -96,5 +102,14 @@ describe("createClient", () => {
       Response.json({ error: { message: "Invalid API key" } }, { status: 401 }),
     );
     await expect(client.bots()).rejects.toEqual(new ApiError(401, "Invalid API key"));
+  });
+
+  it("falls back to the status text when a proxy answers instead of the API", async () => {
+    const client = createClient(
+      config,
+      async () =>
+        new Response("<html>Bad gateway</html>", { status: 502, statusText: "Bad Gateway" }),
+    );
+    await expect(client.bots()).rejects.toEqual(new ApiError(502, "Bad Gateway"));
   });
 });

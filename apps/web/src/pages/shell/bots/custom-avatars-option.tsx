@@ -1,6 +1,8 @@
+import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
+import { avatarSetRequest } from "@rakazo/i18n/avatar-set-request";
 import { toast } from "@rakazo/ui-web";
 import { ToggleGroupItem } from "@rakazo/ui-web/components/ui/toggle-group";
 import { useQuery } from "@tanstack/react-query";
@@ -32,7 +34,7 @@ function CustomAvatarsItem({ onOpenBot }: { onOpenBot: (bot: Bot) => void }) {
       // Saved here, not on the open, so the request is waiting even if the screen closed meanwhile.
       replaceComposerDraft(
         chatThreadKey(composerDraftKey({ botId: bot.id }), bot.threadId),
-        t`Make a matching set of profile pictures for every other bot in this space. Ask me what style I'd like first. Then make one picture per bot, all at once, and show me the set. Once I'm happy, set each one as that bot's picture. Keep them here so I can swap one later.`,
+        i18n._(avatarSetRequest),
         [],
       );
       return bot;

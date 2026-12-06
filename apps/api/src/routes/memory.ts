@@ -38,13 +38,13 @@ export function memoryRoutes(ctx: RouterContext) {
       deps.events.publishSpaceChange?.(accountPreferencesChangesScope(actor.userId), "memory"),
       scope === "account" ? undefined : deps.events.publishSpaceChange?.(actor.spaceId, "memory"),
     ]);
-  const memoryContext = (actor: Actor, botId?: string) => ({
+  const memoryContext = (actor: Actor, botId?: string, signal?: AbortSignal) => ({
     operationId: "mem",
     traceId: "mem",
     spaceId: actor.spaceId,
     userId: actor.userId,
     ...(botId ? { botId } : {}),
-    signal: new AbortController().signal,
+    signal: signal ?? new AbortController().signal,
   });
 
   async function editableScratchpadItem(
@@ -183,7 +183,7 @@ export function memoryRoutes(ctx: RouterContext) {
               expectedRevision: input.expectedRevision,
             },
             {
-              ...memoryContext(context.actor),
+              ...memoryContext(context.actor, undefined, context.signal),
               manualEdit: true,
             },
           )
@@ -219,7 +219,7 @@ export function memoryRoutes(ctx: RouterContext) {
             path: doc.path,
           },
           {
-            ...memoryContext(context.actor),
+            ...memoryContext(context.actor, undefined, context.signal),
             manualEdit: true,
           },
         );
