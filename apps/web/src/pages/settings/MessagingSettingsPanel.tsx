@@ -32,8 +32,8 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, EllipsisIcon, PlusIcon } from "lucide-react";
-import type { ReactNode } from "react";
-import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
+import type { MouseEventHandler, ReactElement, ReactNode } from "react";
+import { cloneElement, useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 
 import { Notice } from "../../components/Notice";
 import { SettingsCard, SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
@@ -44,7 +44,11 @@ import { useEventListener } from "../../lib/use-event-listener";
 import { ExternalConversationSettings } from "./ExternalConversationSettings";
 
 const LINK_POLL_MS = 3_000;
-const NO_INSTALLATIONS: MessagingInstallationsStatus = { available: false, installations: [] };
+const NO_INSTALLATIONS: MessagingInstallationsStatus = {
+  available: false,
+  installations: [],
+  installBots: [],
+};
 
 function Row({ children, actions }: { children: ReactNode; actions: ReactNode }) {
   return (
@@ -188,6 +192,11 @@ export function MessagingSettingsPanel() {
   );
   const externalConversations = spaces.flatMap((space) => space.externalConversations);
   const installationStatus = installationsQuery.data ?? NO_INSTALLATIONS;
+  /** Another of the owner's bots can take the workspace, also when the current one is archived. */
+  const canChangeBot = (installation: { botId: string; bots: Array<{ id: string }> }) =>
+    installation.bots.some((bot) => bot.id !== installation.botId);
+  // A new workspace answers as one of the member's own bots in this Space.
+  const spaceBots = installationStatus.installBots;
   // A failed refresh is shown even over cached settings.
   const loadFailed = [
     statusQuery,
@@ -330,12 +339,12 @@ export function MessagingSettingsPanel() {
     }
   }
 
-  function installSlack() {
+  function installSlack(botId?: string) {
     const popup = window.open("about:blank", "rakazo-slack-install");
     if (popup) popup.opener = null;
     void act(async () => {
       try {
-        const { url } = await rpc.messaging.installations.start({});
+        const { url } = await rpc.messaging.installations.start({ botId });
         if (popup) popup.location.href = url;
         else window.location.assign(url);
       } catch (error) {
@@ -388,6 +397,33 @@ export function MessagingSettingsPanel() {
               <Trans>Bot</Trans>
             </DropdownMenuLabel>
             {botItems(row, provider)}
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
+
+  /** Connects a Slack workspace, asking which bot it answers as when there is a choice. */
+  function installAction(
+    trigger: ReactElement<{ onClick?: MouseEventHandler; children?: ReactNode }>,
+    label: ReactNode,
+  ) {
+    if (spaceBots.length < 2) {
+      return cloneElement(trigger, { onClick: () => installSlack(spaceBots[0]?.id) }, label);
+    }
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger render={trigger}>{label}</DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-auto min-w-44">
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>
+              <Trans>Bot</Trans>
+            </DropdownMenuLabel>
+            {spaceBots.map((bot) => (
+              <DropdownMenuItem key={bot.id} onClick={() => installSlack(bot.id)}>
+                {bot.name}
+              </DropdownMenuItem>
+            ))}
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -583,19 +619,51 @@ export function MessagingSettingsPanel() {
               }
               control={rowMenu(
                 installation.provider,
-                status?.providers.includes(installation.provider) ? (
-                  <DropdownMenuItem
-                    disabled={issuingLink}
-                    onClick={() =>
-                      void startLink(
-                        `install:${installation.id}`,
-                        installation.provider,
-                        installation.botId,
-                      )
-                    }
-                  >
-                    <Trans>Link DMs</Trans>
-                  </DropdownMenuItem>
+                status?.providers.includes(installation.provider) || canChangeBot(installation) ? (
+                  <>
+                    {status?.providers.includes(installation.provider) ? (
+                      <DropdownMenuItem
+                        disabled={issuingLink}
+                        onClick={() =>
+                          void startLink(
+                            `install:${installation.id}`,
+                            installation.provider,
+                            installation.botId,
+                          )
+                        }
+                      >
+                        <Trans>Link DMs</Trans>
+                      </DropdownMenuItem>
+                    ) : null}
+                    {canChangeBot(installation) ? (
+                      <DropdownMenuSub>
+                        <DropdownMenuSubTrigger>
+                          <Trans>Change bot</Trans>
+                        </DropdownMenuSubTrigger>
+                        <DropdownMenuSubContent>
+                          {installation.bots.map((bot) => (
+                            <DropdownMenuItem
+                              key={bot.id}
+                              onClick={() =>
+                                bot.id !== installation.botId &&
+                                void act(() =>
+                                  rpc.messaging.installations.setBot({
+                                    id: installation.id,
+                                    botId: bot.id,
+                                  }),
+                                )
+                              }
+                            >
+                              {bot.name}
+                              {bot.id === installation.botId ? (
+                                <CheckIcon className="ml-auto" aria-label={t`Current`} />
+                              ) : null}
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuSubContent>
+                      </DropdownMenuSub>
+                    ) : null}
+                  </>
                 ) : null,
                 {
                   label: <Trans>Disconnect</Trans>,
@@ -610,29 +678,25 @@ export function MessagingSettingsPanel() {
           {slackInstall && slackInstallations.length === 0 ? (
             <SettingsRow
               label={<AppLabel provider="slack" />}
-              control={
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  aria-label={connectLabel("slack")}
-                  onClick={installSlack}
-                >
-                  <Trans>Connect</Trans>
-                </Button>
-              }
+              control={installAction(
+                <Button size="sm" variant="secondary" aria-label={connectLabel("slack")} />,
+                <Trans>Connect</Trans>,
+              )}
             />
           ) : null}
           {memberLink ? memberLinkRow : null}
-          {slackInstall && slackInstallations.length ? (
-            <button
-              type="button"
-              onClick={installSlack}
-              className="flex w-full items-center gap-2 px-4 py-3 text-start text-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-              <PlusIcon className="size-4" aria-hidden />
-              <Trans>Add workspace</Trans>
-            </button>
-          ) : null}
+          {slackInstall && slackInstallations.length
+            ? installAction(
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2 px-4 py-3 text-start text-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                />,
+                <>
+                  <PlusIcon className="size-4" aria-hidden />
+                  <Trans>Add workspace</Trans>
+                </>,
+              )
+            : null}
           {linkProviders.map((provider) => {
             const linked = identitiesOf(provider);
             if (linked.length) return linked.map((identity) => identityRow(identity, true));

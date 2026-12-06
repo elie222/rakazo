@@ -21,7 +21,7 @@ import { describe, expect, it, vi } from "vitest";
 import { materializeCurrentTurnFiles } from "../../../../packages/adapters/src/storage/thread-artifacts.js";
 import type { InboundAttachmentStore } from "./inbound-attachments.js";
 import type { MessagingReceipts } from "./messaging-receipts.js";
-import { TeamChatBridge } from "./team-chat-bridge.js";
+import { StaleInstallationBotError, TeamChatBridge } from "./team-chat-bridge.js";
 
 const DEBOUNCE_MS = 10_000;
 
@@ -115,6 +115,8 @@ function setup(
     acknowledge?: Acknowledge;
     workspaceId?: string;
     isAvailable?: () => Promise<boolean>;
+    /** The bot the bridge's connected workspace answers as, which may differ from the bridge's. */
+    installationBotId?: string;
   } = {},
 ) {
   const bot = { id: "bot-1", spaceId: "space-1", userId: "owner-1", archivedAt: null };
@@ -258,6 +260,9 @@ function setup(
     },
     // The conversation's ambient scheduling lock.
     $executeRaw: async () => 0,
+    // The connected workspace's current bot, locked while a channel is created.
+    $queryRaw: async (_strings: TemplateStringsArray, _id: string, botId: string) =>
+      botId === options.installationBotId ? [{ id: "installation-1" }] : [],
   };
   const prisma = {
     ...tables,
@@ -347,6 +352,7 @@ function setup(
     providerId: "slack",
     botId: "bot-1",
     workspaceId: options.workspaceId,
+    installationId: options.installationBotId ? "installation-1" : undefined,
     isAvailable: options.isAvailable,
     acknowledge: options.acknowledge,
   });
@@ -655,6 +661,16 @@ describe("TeamChatBridge.receive", () => {
     );
 
     expect([...other.rows(), ...unavailable.rows()]).toEqual([]);
+  });
+
+  it("creates no channel for a workspace that now answers as another bot", async () => {
+    const moved = setup({ workspaceId: "T-1", installationBotId: "bot-2" });
+    const current = setup({ workspaceId: "T-1", installationBotId: "bot-1" });
+
+    await expect(moved.bridge.receive(inbound())).rejects.toBeInstanceOf(StaleInstallationBotError);
+    await expect(current.bridge.receive(inbound())).resolves.toMatchObject({ botId: "bot-1" });
+
+    expect(moved.rows()).toEqual([]);
   });
 
   it("looks the bot up again after a failed lookup", async () => {

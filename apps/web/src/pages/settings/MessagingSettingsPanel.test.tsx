@@ -10,9 +10,16 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const messaging = vi.hoisted(() => ({
   status: vi.fn(),
   installations: {
-    list: vi.fn(async () => ({ available: false, installations: [] })),
+    list: vi.fn(
+      async (): Promise<{
+        available: boolean;
+        installations: unknown[];
+        installBots: Array<{ id: string; name: string }>;
+      }> => ({ available: false, installations: [], installBots: [] }),
+    ),
     start: vi.fn(),
     remove: vi.fn(),
+    setBot: vi.fn(),
   },
   channels: { list: vi.fn(async () => []), respond: vi.fn(), leave: vi.fn() },
   connections: { list: vi.fn(async () => []), respond: vi.fn(), revoke: vi.fn() },
@@ -138,7 +145,11 @@ async function renderOverlay() {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  messaging.installations.list.mockResolvedValue({ available: false, installations: [] });
+  messaging.installations.list.mockResolvedValue({
+    available: false,
+    installations: [],
+    installBots: [],
+  });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   container = document.createElement("div");
   document.body.append(container);
@@ -240,7 +251,10 @@ it("detects a same-address relink to the selected bot", async () => {
   );
   messaging.installations.list.mockResolvedValue({
     available: true,
-    installations: [{ id: "install-1", provider: "slack", workspaceName: "Home", botId: "bot-1" }],
+    installBots: [{ id: "bot-1", name: "Chief" }],
+    installations: [
+      { id: "install-1", provider: "slack", workspaceName: "Home", botId: "bot-1", bots: [] },
+    ],
   } as never);
   await renderOverlay();
   await act(async () => rowButton("Slack", "Link DMs", "Home").click());
@@ -323,9 +337,13 @@ it("ignores a pending response after expiry", async () => {
   expect(messaging.status).toHaveBeenCalledTimes(calls);
 });
 
-it("connects Slack to the default bot through workspace authorization", async () => {
+it("connects Slack to the only bot through workspace authorization", async () => {
   messaging.status.mockResolvedValue({ ...statusWith([]), providers: ["slack"] });
-  messaging.installations.list.mockResolvedValue({ available: true, installations: [] });
+  messaging.installations.list.mockResolvedValue({
+    available: true,
+    installations: [],
+    installBots: [{ id: "bot-1", name: "Chief" }],
+  });
   const popup = { opener: window, location: { href: "about:blank" }, close: vi.fn() };
   const open = vi.spyOn(window, "open").mockReturnValue(popup as never);
   messaging.installations.start.mockResolvedValue({ url: "https://slack.example.test/authorize" });
@@ -334,7 +352,7 @@ it("connects Slack to the default bot through workspace authorization", async ()
     const buttons = [...container.querySelectorAll("button")];
     expect(buttons.map((button) => button.textContent)).toEqual(["Connect"]);
     await act(async () => rowButton("Slack", "Connect").click());
-    expect(messaging.installations.start).toHaveBeenCalledWith({});
+    expect(messaging.installations.start).toHaveBeenCalledWith({ botId: "bot-1" });
     expect(messaging.link.start).not.toHaveBeenCalled();
     expect(popup.opener).toBeNull();
     expect(popup.location.href).toBe("https://slack.example.test/authorize");
@@ -343,12 +361,91 @@ it("connects Slack to the default bot through workspace authorization", async ()
   }
 });
 
+it("asks which bot a Slack workspace answers as when there are several", async () => {
+  messaging.status.mockResolvedValue({ ...statusWith([]), providers: ["slack"] });
+  messaging.installations.list.mockResolvedValue({
+    available: true,
+    installations: [],
+    installBots: [{ id: "bot-1", name: "Chief" }],
+  });
+  messaging.installations.list.mockResolvedValue({
+    available: true,
+    installations: [],
+    installBots: [
+      { id: "bot-1", name: "Chief" },
+      { id: "bot-2", name: "Team" },
+    ],
+  });
+  const popup = { opener: window, location: { href: "about:blank" }, close: vi.fn() };
+  const open = vi.spyOn(window, "open").mockReturnValue(popup as never);
+  messaging.installations.start.mockResolvedValue({ url: "https://slack.example.test/authorize" });
+  try {
+    await renderOverlay();
+    await act(async () => rowButton("Slack", "Team").click());
+    expect(messaging.installations.start).toHaveBeenCalledWith({ botId: "bot-2" });
+  } finally {
+    open.mockRestore();
+  }
+});
+
+it("connects straight to the member's own bot when teammates have bots in the Space", async () => {
+  messaging.status.mockResolvedValue({ ...statusWith([]), providers: ["slack"] });
+  messaging.installations.list.mockResolvedValue({
+    available: true,
+    installations: [],
+    installBots: [{ id: "bot-2", name: "Team" }],
+  });
+  api.bots.list.mockResolvedValue([
+    { id: "bot-1", name: "Chief" },
+    { id: "bot-2", name: "Team" },
+  ]);
+  const popup = { opener: window, location: { href: "about:blank" }, close: vi.fn() };
+  const open = vi.spyOn(window, "open").mockReturnValue(popup as never);
+  messaging.installations.start.mockResolvedValue({ url: "https://slack.example.test/authorize" });
+  try {
+    await renderOverlay();
+    await act(async () => rowButton("Slack", "Connect").click());
+    expect(messaging.installations.start).toHaveBeenCalledWith({ botId: "bot-2" });
+  } finally {
+    open.mockRestore();
+  }
+});
+
+it("moves a workspace off a bot that is no longer listed in the Space", async () => {
+  messaging.status.mockResolvedValue({ ...statusWith([]), providers: ["slack"] });
+  messaging.installations.list.mockResolvedValue({
+    available: true,
+    installations: [
+      {
+        id: "install-1",
+        provider: "slack",
+        workspaceName: "Home",
+        botId: "bot-archived",
+        botName: "Retired",
+        bots: [{ id: "bot-2", name: "Team" }],
+      },
+    ],
+    installBots: [],
+  });
+  messaging.installations.setBot.mockResolvedValue({ ok: true });
+  await renderOverlay();
+  await act(async () => rowButton("Slack", "Team", "Home, Retired").click());
+  expect(messaging.installations.setBot).toHaveBeenCalledWith({
+    id: "install-1",
+    botId: "bot-2",
+  });
+});
+
 it("lists Slack and code-linked apps as rows with the same Connect action", async () => {
   messaging.status.mockResolvedValue({
     ...statusWith([]),
     providers: ["slack", "telegram", "teams"],
   });
-  messaging.installations.list.mockResolvedValue({ available: true, installations: [] });
+  messaging.installations.list.mockResolvedValue({
+    available: true,
+    installations: [],
+    installBots: [{ id: "bot-1", name: "Chief" }],
+  });
   await renderOverlay();
   for (const app of ["Slack", "Telegram", "Microsoft Teams"]) rowButton(app, "Connect");
   expect(container.textContent).not.toContain("teams");
@@ -411,8 +508,15 @@ it("links DMs to the bot that answers in the workspace", async () => {
   });
   messaging.installations.list.mockResolvedValue({
     available: true,
+    installBots: [{ id: "bot-1", name: "Chief" }],
     installations: [
-      { id: "install-1", provider: "slack", workspaceName: "Example workspace", botId: "bot-2" },
+      {
+        id: "install-1",
+        provider: "slack",
+        workspaceName: "Example workspace",
+        botId: "bot-2",
+        bots: [],
+      },
     ],
   } as never);
   api.bots.list.mockResolvedValue([
@@ -486,6 +590,7 @@ it("keeps an unlink when an older status read lands after it", async () => {
 it("keeps a removed Slack workspace gone when an older read lands after it", async () => {
   const workspace = {
     available: true,
+    installBots: [{ id: "bot-1", name: "Chief" }],
     installations: [
       {
         id: "inst-1",
@@ -493,6 +598,7 @@ it("keeps a removed Slack workspace gone when an older read lands after it", asy
         workspaceName: "Acme HQ",
         botId: "bot-1",
         botName: "Chief",
+        bots: [],
       },
     ],
   };
@@ -504,9 +610,11 @@ it("keeps a removed Slack workspace gone when an older read lands after it", asy
   await reopen();
 
   const answerOlder = deferred<typeof workspace>();
-  messaging.installations.list
-    .mockReturnValueOnce(answerOlder.promise as never)
-    .mockResolvedValue({ available: true, installations: [] });
+  messaging.installations.list.mockReturnValueOnce(answerOlder.promise as never).mockResolvedValue({
+    available: true,
+    installations: [],
+    installBots: [{ id: "bot-1", name: "Chief" }],
+  });
   messaging.installations.remove.mockResolvedValue({ ok: true });
   await renderOverlay();
   const remove = [...container.querySelectorAll("button")].find(
@@ -541,9 +649,22 @@ it("keeps DM linking available for each connected workspace", async () => {
   });
   messaging.installations.list.mockResolvedValue({
     available: true,
+    installBots: [{ id: "bot-1", name: "Chief" }],
     installations: [
-      { id: "install-1", provider: "slack", workspaceName: "First workspace", botId: "bot-1" },
-      { id: "install-2", provider: "slack", workspaceName: "Second workspace", botId: "bot-1" },
+      {
+        id: "install-1",
+        provider: "slack",
+        workspaceName: "First workspace",
+        botId: "bot-1",
+        bots: [],
+      },
+      {
+        id: "install-2",
+        provider: "slack",
+        workspaceName: "Second workspace",
+        botId: "bot-1",
+        bots: [],
+      },
     ],
   } as never);
   await renderOverlay();
@@ -557,6 +678,7 @@ it("lets members link personal DMs without owning the workspace connection", asy
   messaging.installations.list.mockResolvedValue({
     available: true,
     installations: [],
+    installBots: [{ id: "bot-1", name: "Chief" }],
     personalLinkAvailable: true,
   } as never);
   await renderOverlay();
@@ -584,6 +706,10 @@ it("lets a member choose which bot their DMs link to in a teammate's workspace",
   messaging.installations.list.mockResolvedValue({
     available: true,
     installations: [],
+    installBots: [
+      { id: "bot-1", name: "Chief" },
+      { id: "bot-2", name: "Team" },
+    ],
     personalLinkAvailable: true,
   } as never);
   api.bots.list.mockResolvedValue([
@@ -591,9 +717,9 @@ it("lets a member choose which bot their DMs link to in a teammate's workspace",
     { id: "bot-2", name: "Team" },
   ]);
   await renderOverlay();
-  // Its own row beside Connect, so each row keeps one control.
+  // Its own row beside Connect, so each row keeps one control: a bot menu, here of two bots.
   const slackRows = [...container.querySelectorAll('[data-testid="messaging-chat-apps"] .px-4')];
-  expect(slackRows.map((row) => row.querySelectorAll(":scope button").length)).toEqual([1, 3]);
+  expect(slackRows.map((row) => row.querySelectorAll(":scope button").length)).toEqual([3, 3]);
   const team = [...slackRows[1]!.querySelectorAll("button")].find((b) => b.textContent === "Team");
   await act(async () => team!.click());
   expect(messaging.link.start).toHaveBeenCalledWith({ botId: "bot-2" });
@@ -604,6 +730,7 @@ it("keeps a teammate's DM link next to the user's own workspace elsewhere", asyn
   messaging.status.mockResolvedValue({ ...statusWith([]), providers: ["slack"] });
   messaging.installations.list.mockResolvedValue({
     available: true,
+    installBots: [{ id: "bot-1", name: "Chief" }],
     installations: [
       {
         id: "install-1",
@@ -611,6 +738,7 @@ it("keeps a teammate's DM link next to the user's own workspace elsewhere", asyn
         workspaceName: "Home",
         botId: "bot-2",
         botName: "Team",
+        bots: [],
       },
     ],
     personalLinkAvailable: true,
