@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   answerableAskMessageIds,
+  computerRequestsWaitingOnOthers,
   dismissableAskMessageIds,
   resolveAskChoice,
   selectedAskActionLabel,
@@ -183,4 +184,33 @@ it("keeps another member's waiting approval disabled", () => {
   };
   expect(answerableAskMessageIds(snapshot, "owner")).toEqual(new Set(["approval"]));
   expect(answerableAskMessageIds(snapshot, "other")).toEqual(new Set());
+});
+
+describe("computerRequestsWaitingOnOthers", () => {
+  const card = [{ kind: "computer", state: "Needs you" }];
+  const snapshot = {
+    activeRuns: [
+      { id: "mine", status: "waiting_takeover", userId: "me" },
+      { id: "theirs", status: "waiting_takeover", userId: "them" },
+      { id: "unknown", status: "waiting_takeover" },
+      { id: "working", status: "running", userId: "them" },
+    ],
+    messages: [
+      { id: "mine-card", runId: "mine", blocks: card },
+      { id: "their-card", runId: "theirs", blocks: card },
+      { id: "their-text", runId: "theirs", blocks: [{ kind: "text" }] },
+      { id: "unknown-card", runId: "unknown", blocks: card },
+      { id: "working-card", runId: "working", blocks: card },
+      { id: "imported-card", blocks: card },
+    ],
+  };
+
+  it("names only the requests another member was asked to answer", () => {
+    expect([...computerRequestsWaitingOnOthers(snapshot, "me")]).toEqual(["their-card"]);
+  });
+
+  it("names none when the viewer is unknown", () => {
+    expect(computerRequestsWaitingOnOthers(snapshot, undefined).size).toBe(0);
+    expect(computerRequestsWaitingOnOthers(null, "me").size).toBe(0);
+  });
 });

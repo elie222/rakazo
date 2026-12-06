@@ -109,6 +109,8 @@ type MessageRowProps = {
   canAnswer: boolean;
   separateAnswers?: ReadonlySet<MessageBlock>;
   canDismiss: boolean;
+  /** False when this message's computer request waits on another member. */
+  canReleaseComputer?: boolean;
   highlighted: boolean;
   separator: boolean;
   headerAdjacent: boolean;
@@ -155,6 +157,7 @@ export const MessageRow = memo(function MessageRow({
   canAnswer,
   separateAnswers,
   canDismiss,
+  canReleaseComputer,
   highlighted,
   separator,
   headerAdjacent,
@@ -565,6 +568,7 @@ export const MessageRow = memo(function MessageRow({
                   canAnswer={canAnswer}
                   separateAnswers={separateAnswers}
                   canDismiss={canDismiss}
+                  canReleaseComputer={canReleaseComputer}
                   onAnswer={actions.answer}
                   onOpenBot={actions.openBot}
                   onOpenComputer={actions.openComputer}

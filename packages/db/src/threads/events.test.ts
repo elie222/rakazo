@@ -1498,7 +1498,7 @@ describe("pauseRunForTakeover", () => {
       $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
       run: {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
-        findUnique: vi.fn().mockResolvedValue({ status: "waiting_takeover" }),
+        findUnique: vi.fn().mockResolvedValue({ checkpoint: null, userId: "user-1" }),
       },
       attempt: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       computer: { findFirst: vi.fn(), updateMany: vi.fn() },
@@ -1552,10 +1552,12 @@ describe("pauseRunForTakeover", () => {
       expect.objectContaining({
         data: expect.objectContaining({
           type: "computer.takeover.requested",
+          // Clients learn whose answer the request waits on without a run.started event.
           payload: {
             reason: "Sign in",
             takeoverRequested: true,
             retainedControl: true,
+            userId: "user-1",
           },
         }),
       }),
