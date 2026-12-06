@@ -236,10 +236,18 @@ export async function allowConnectedTool(
   if (!(await isSpaceOwner(tx, ref))) throw new ToolNotAllowedError();
   const canonical = canonicalSpaceToolKey(key);
   // Owners connecting at once share the lock, so each adds its key in one statement.
-  await tx.spacePolicy.updateMany({
+  const added = await tx.spacePolicy.updateMany({
     where: { spaceId: ref.spaceId, NOT: { allowedTools: { has: canonical } } },
     data: { allowedTools: { push: canonical } },
   });
+  if (added.count > 0)
+    await recordAuditEvent({
+      action: "space.policy.changed",
+      actor: { type: "user", id: ref.userId },
+      spaceId: ref.spaceId,
+      target: { type: "space", id: ref.spaceId },
+      metadata: { allowedToolAdded: canonical },
+    });
 }
 
 /**
