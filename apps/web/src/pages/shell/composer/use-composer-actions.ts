@@ -22,22 +22,20 @@ import {
   applyThreadSendReceipt,
   attachmentsForThread,
   canRetryRun,
+  chatThreadKey,
   foldPeerReplies,
   inferAttachmentMimeType,
   isImageInputConfirmation,
   newClientId,
   replyTextWithComments,
   resolveComposerSendPlan,
+  shownBotThreadId,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../../lib/chat/run-error-storage";
-import {
-  chatThreadKey,
-  setComposerUnsavedWork,
-  shownBotThreadId,
-} from "../../../lib/composer/composer-draft";
+import { setComposerUnsavedWork } from "../../../lib/composer/composer-draft";
 import { scheduleFocusPrompt } from "../../../lib/composer/focus-prompt";
 import {
   readFileAsBase64,

@@ -1,9 +1,9 @@
+import { chatThreadKey, shownBotThreadId } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   appendComposerDraftText,
   beginComposerDraftSubmission,
-  chatThreadKey,
   clearComposerDrafts,
   composerDraftBindingsKey,
   composerDraftStorageKey,
@@ -13,7 +13,6 @@ import {
   readComposerDraftBindings,
   readComposerRetryNonce,
   settleComposerDraftSubmission,
-  shownBotThreadId,
   subscribeComposerOffer,
   writeComposerDraft,
 } from "./composer-draft.js";

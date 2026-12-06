@@ -198,7 +198,6 @@ it("drops a send whose chat moved between private and shared while it was prepar
     view.sender().composerRef.current?.addReply("for me only");
     await act(async () => view.sender().send());
     expect(view.payloads).toEqual([]);
-    expect(await view.sent()).toMatchObject({ expectedThreadId: "shared-1" });
   } finally {
     await act(async () => view.root.unmount());
   }

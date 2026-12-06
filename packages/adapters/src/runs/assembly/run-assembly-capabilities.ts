@@ -270,7 +270,6 @@ export async function prepareRunComputer(
   const earlierFiles = createEarlierFileQueue();
   const runComputer = lazyRunComputer(
     async () => {
-      // The computer is the Space's: what one member does there, every other member could see.
       if (privateMemberUserId) throw new PrivateChatComputerOffError();
       if (!hold.computerLease) {
         hold.computerLease = await waitForRunComputerLease(
@@ -773,18 +772,6 @@ export async function selectRunTools(
     ...selectBuiltinToolsForRun({
       ticketBoardEnabled,
       ...(await phoneCallToolAccess(deps, run, parts)),
-      // A call rings the bot's own person in its own app chat, or a member in their private chat,
-      // once they set up a voice provider; other members of a shared Space reach it by message.
-      phoneCallsEnabled:
-        deps.phoneCallsEnabled &&
-        (run.userId === bot.userId || privateMemberUserId === run.userId) &&
-        !conversationThread.externalConversationId &&
-        Boolean(
-          await deps.prisma.userVoiceCredential.findFirst({
-            where: { userId: run.userId },
-            select: { id: true },
-          }),
-        ),
       historyRetrievalEnabled: contextStrategy !== "current" && !unknownChannelSourceId,
       historyMyChats: myChatsAllowed,
       ownPromptOnly: ownerComputerRoutine,

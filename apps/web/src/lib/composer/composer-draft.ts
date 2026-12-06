@@ -1,13 +1,9 @@
 import type { ComposerMentionBinding } from "@rakazo/core";
 import {
-  chatThreadKey,
-  composerDraftKey,
   createKeyedListeners,
   legacyBotDraftKey,
   validateComposerMentionBindings,
 } from "@rakazo/core";
-
-export { chatThreadKey, composerDraftKey };
 
 export const COMPOSER_DRAFT_STORAGE_PREFIX = "rakazo.composerDraft.";
 const COMPOSER_BINDINGS_STORAGE_PREFIX = "rakazo.composerBindings.";
@@ -220,11 +216,6 @@ function composerNonceStorageKey(threadKey: string): string {
 }
 
 /**
- * The nonce of a send that ended without its answer, kept beside a draft the
- * user has not touched, so an unchanged retry is recognized as the same
- * message instead of creating a duplicate.
- */
-/**
  * Moves a draft saved under the earlier `bot:<id>` key into `bot:<id>:<threadId>` once,
  * only when the thread-qualified key has nothing yet, so an upgrade keeps unsent words and
  * a later mode switch into another thread never pulls them over.
@@ -249,6 +240,11 @@ function migrateLegacyBotDraft(threadKey: string, storage: DraftStorage): void {
   }
 }
 
+/**
+ * The nonce of a send that ended without its answer, kept beside a draft the
+ * user has not touched, so an unchanged retry is recognized as the same
+ * message instead of creating a duplicate.
+ */
 export function readComposerRetryNonce(
   threadKey: string,
   storage: DraftStorage | null = getLocalStorage(),
@@ -353,19 +349,6 @@ export function writeComposerDraft(
   } catch {
     // Quota or private-mode failures: the draft still lives in memory.
   }
-}
-
-/**
- * The thread a bot chat shows the viewer: the open snapshot once it is this bot's, else the
- * bot's own. A bot that switches between shared and private chats changes it.
- */
-export function shownBotThreadId(
-  botId: string | undefined,
-  snapshot: { botId?: string | null; threadId: string } | null | undefined,
-  botThreadId: string | undefined,
-): string | undefined {
-  if (!botId) return undefined;
-  return snapshot?.botId === botId ? snapshot.threadId : botThreadId;
 }
 
 const composerOffers = createKeyedListeners<string>();

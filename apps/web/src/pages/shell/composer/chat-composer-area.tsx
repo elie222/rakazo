@@ -6,14 +6,10 @@ import type {
   ThreadMessage,
   ThreadSnapshot,
 } from "@rakazo/contracts";
-import { messageAuthorName } from "@rakazo/core";
+import { chatThreadKey, messageAuthorName, shownBotThreadId } from "@rakazo/core";
 import type { ComponentProps } from "react";
 import { useEffect } from "react";
-import {
-  chatThreadKey,
-  forwardComposerOffers,
-  shownBotThreadId,
-} from "../../../lib/composer/composer-draft";
+import { forwardComposerOffers } from "../../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";

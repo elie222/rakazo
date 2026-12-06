@@ -59,30 +59,13 @@ export class MarkdownMemoryStore implements MemoryStore {
     request: MemorySearchRequest,
     context: AdapterContext,
   ): Promise<MemorySearchResult[]> {
-    const shared =
-      request.scope === "member"
-        ? []
-        : await this.prisma.memoryDocument.findMany({
-            where: {
-              spaceId: context.spaceId,
-              ...(request.scope === "all" ? {} : { scope: request.scope }),
-              ...(request.botId ? { botId: request.botId } : {}),
-            },
-          });
-    const own =
-      request.scope === "all" || request.scope === "member"
-        ? await this.prisma.memberMemoryDocument.findMany({
-            where:
-              request.scope === "member"
-                ? memberKey(request, context)
-                : {
-                    spaceId: context.spaceId,
-                    memberUserId: request.memberUserId ?? context.userId,
-                    ...(request.botId ? { botId: request.botId } : {}),
-                  },
-          })
-        : [];
-    const documents = [...own, ...shared];
+    const documents = await this.prisma.memoryDocument.findMany({
+      where: {
+        spaceId: context.spaceId,
+        ...(request.scope === "all" ? {} : { scope: request.scope }),
+        ...(request.botId ? { botId: request.botId } : {}),
+      },
+    });
     const q = request.query.toLowerCase();
     return documents
       .filter((doc) => doc.content.toLowerCase().includes(q) || doc.path.toLowerCase().includes(q))

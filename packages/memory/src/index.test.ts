@@ -12,31 +12,6 @@ const context: AdapterContext = {
 };
 
 describe("memory store contract shape", () => {
-  it("searches the selected member's documents, adding shared documents only for all", async () => {
-    const shared = vi.fn().mockResolvedValue([{ path: "shared.md", content: "team notes" }]);
-    const own = vi.fn().mockResolvedValue([{ path: "private.md", content: "personal notes" }]);
-    const store = new MarkdownMemoryStore({
-      memoryDocument: { findMany: shared },
-      memberMemoryDocument: { findMany: own },
-    } as never);
-    const request = { query: "notes", botId: "bot-1", memberUserId: "member-2" };
-    expect(
-      (await store.search({ ...request, scope: "member" }, context)).map((d) => d.path),
-    ).toEqual(["private.md"]);
-    expect(shared).not.toHaveBeenCalled();
-    expect((await store.search({ ...request, scope: "all" }, context)).map((d) => d.path)).toEqual([
-      "private.md",
-      "shared.md",
-    ]);
-    for (const [query] of own.mock.calls) {
-      expect(query.where).toEqual({
-        spaceId: context.spaceId,
-        botId: request.botId,
-        memberUserId: request.memberUserId,
-      });
-    }
-  });
-
   it("reads the most recently updated documents first", async () => {
     const updatedAt = new Date("2026-08-16T10:00:00.000Z");
     const findMany = vi

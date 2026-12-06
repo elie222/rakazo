@@ -40,8 +40,8 @@ import {
   routineTestRunNonce,
   routineTestTarget,
 } from "../routines/routines.js";
-import { assertShownThread } from "../threads/chat-moved.js";
 import { exportChat } from "../threads/chat-export.js";
+import { assertShownThread } from "../threads/chat-moved.js";
 import { skipThreadImage } from "../threads/thread-images.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {

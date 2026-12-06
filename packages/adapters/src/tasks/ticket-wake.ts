@@ -33,15 +33,13 @@ export async function wakeTicketAssignee(
       select: { id: true, userId: true, thread: { select: { id: true } } },
     });
     if (!bot?.thread) return null;
-    // Shared board assignments run on the shared thread, never with the owner's private chat or memory.
-    const threadId = bot.thread.id;
     const owner = await tx.user.findUnique({ where: { id: bot.userId }, select: { labs: true } });
     if (!hasLab(resolveLabs(owner?.labs, deps.deploymentLabs), "board")) return null;
     const task = await tx.task.create({
       data: {
         spaceId: input.spaceId,
         botId: bot.id,
-        threadId,
+        threadId: bot.thread.id,
         userId: bot.userId,
         prompt: ticketWakePrompt(`${ticket.board.ticketPrefix}-${ticket.number}`),
         status: "queued",
@@ -51,7 +49,7 @@ export async function wakeTicketAssignee(
       data: {
         spaceId: input.spaceId,
         botId: bot.id,
-        threadId,
+        threadId: bot.thread.id,
         userId: bot.userId,
         taskId: task.id,
         trigger: "tickets",

@@ -12,6 +12,7 @@ import {
   newClientId,
   newestPageCards,
   displayName as safeDisplayName,
+  shownBotThreadId,
   workingRoutineName,
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
@@ -231,16 +232,12 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       (inboxBot && "threadId" in inboxBot ? inboxBot.threadId : undefined) ??
       currentBot?.threadId);
   // The bot's thread on screen; switching between its shared and private chats changes it.
-  const shownBotThreadId = groupId
-    ? undefined
-    : snap && snap.botId === botId
-      ? snap.threadId
-      : chatThreadId;
-  const shownBotThreadIdRef = useRef(shownBotThreadId);
-  shownBotThreadIdRef.current = shownBotThreadId;
+  const shownThreadId = groupId ? undefined : shownBotThreadId(botId, snap, chatThreadId);
+  const shownThreadIdRef = useRef(shownThreadId);
+  shownThreadIdRef.current = shownThreadId;
   const draftScope = useMemo(
-    () => composerDraftScope(userId, botId, groupId, shownBotThreadId),
-    [userId, botId, groupId, shownBotThreadId],
+    () => composerDraftScope(userId, botId, groupId, shownThreadId),
+    [userId, botId, groupId, shownThreadId],
   );
   const attachments = useThreadAttachments({ botId, groupId, readOnly, uploadConfig, draftScope });
   const echoed = useMemo(
@@ -464,7 +461,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     displayName,
     mentionBots,
     mentionBotsRef,
-    shownThreadIdRef: shownBotThreadIdRef,
+    shownThreadIdRef,
     activeBotId,
   });
 
@@ -740,7 +737,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             }
           >
             <ThreadComposer
-              key={shownBotThreadId ? `${threadKey}:${shownBotThreadId}` : threadKey}
+              key={shownThreadId ? `${threadKey}:${shownThreadId}` : threadKey}
               ref={composer.composerRef}
               draftScope={draftScope}
               agentSkills={agentSkills}

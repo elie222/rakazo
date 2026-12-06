@@ -773,21 +773,7 @@ describe("run tool selection", () => {
     expect(names("routine", true)).toContain("post_to_group");
   });
 
-  it("offers a member's private chat no way to create a bot for the shared Space", () => {
-    const names = (privateChat: boolean) =>
-      selectBuiltinToolsForRun({
-        graphicalToolsAllowed: false,
-        groupId: null,
-        trigger: "user",
-        semanticMemoryEnabled: false,
-        messagingChannelRun: false,
-        privateChat,
-      }).map((tool) => tool.name);
-    expect(names(false)).toContain("spawn_bot");
-    expect(names(true)).not.toContain("spawn_bot");
-  });
-
-  it("offers a member's private chat no way to post to a group or hand off to a group's bot", () => {
+  it("offers a member's private chat no tool that writes where other members read", () => {
     const names = (privateChat: boolean) =>
       selectBuiltinToolsForRun({
         graphicalToolsAllowed: false,
@@ -796,11 +782,23 @@ describe("run tool selection", () => {
         semanticMemoryEnabled: false,
         messagingChannelRun: false,
         hasGroups: true,
+        ticketBoardEnabled: true,
+        fleetManagement: true,
         privateChat,
       }).map((tool) => tool.name);
-    expect(names(false)).toEqual(expect.arrayContaining(["post_to_group", "handoff_to_bot"]));
-    expect(names(true)).not.toContain("post_to_group");
-    expect(names(true)).not.toContain("handoff_to_bot");
+    const shared = [
+      "spawn_bot",
+      "post_to_group",
+      "handoff_to_bot",
+      "ticket_create",
+      "ticket_comment",
+      "set_child_instructions",
+      "create_child_routine",
+      "create_group",
+    ];
+    expect(names(false)).toEqual(expect.arrayContaining(shared));
+    for (const name of shared) expect(names(true)).not.toContain(name);
+    expect(names(true)).toEqual(expect.arrayContaining(["board_tickets", "remember"]));
   });
 
   it("keeps schedule tools in group chats and offers creation to routines", () => {

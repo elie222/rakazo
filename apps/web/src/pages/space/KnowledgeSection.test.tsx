@@ -690,10 +690,9 @@ it("lets a member edit their private memory but only read a private bot's memory
     expect(container.textContent).toContain("Bot memory");
     await open("projects/shared.md");
     expect(container.querySelector("textarea")?.readOnly).toBe(true);
-    expect(buttons()).toContain("Close");
     expect(buttons()).not.toContain("Save");
     expect(buttons()).not.toContain("Delete");
-    await open("Close");
+    await open("projects/shared.md");
     await open("notes/mine.md");
     expect(container.querySelector("textarea")?.readOnly).toBe(false);
     expect(buttons()).toContain("Save");

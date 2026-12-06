@@ -3,7 +3,7 @@ import type { Actor, RoutineHistory, RoutineRun, RoutineRunCursor } from "@rakaz
 import { ROUTINE_HISTORY_PAGE_SIZE } from "@rakazo/contracts";
 import { runFailureError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { Prisma, routineActorVisibleWhere } from "@rakazo/db";
+import { memberVisibleWhere, Prisma, routineActorVisibleWhere } from "@rakazo/db";
 
 export async function listRoutineRuns(
   prisma: PrismaClient,
@@ -28,6 +28,8 @@ export async function listRoutineRuns(
       routineId,
       botId: routine.botId,
       spaceId: actor.spaceId,
+      // A routine kept across a switch back to shared ran in its owner's private chat meanwhile.
+      thread: memberVisibleWhere(actor.userId),
       ...(before
         ? {
             OR: [

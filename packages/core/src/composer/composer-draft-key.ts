@@ -9,6 +9,19 @@ export function chatThreadKey(chatKey: string, threadId: string | undefined): st
 }
 
 /**
+ * The thread a bot chat shows the viewer: the open snapshot once it is this bot's, else the
+ * bot's own. A bot that switches between shared and private chats changes it.
+ */
+export function shownBotThreadId(
+  botId: string | undefined,
+  snapshot: { botId?: string | null; threadId: string } | null | undefined,
+  botThreadId: string | undefined,
+): string | undefined {
+  if (!botId) return undefined;
+  return snapshot?.botId === botId ? snapshot.threadId : botThreadId;
+}
+
+/**
  * The pre-private-chats key (`bot:<botId>`) for a thread-qualified bot draft key
  * (`bot:<botId>:<threadId>`), or null for group keys and unqualified keys.
  */

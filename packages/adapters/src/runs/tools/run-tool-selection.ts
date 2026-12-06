@@ -145,7 +145,16 @@ export function offersAgentConnectionTools(options: {
   );
 }
 
-const PRIVATE_CHAT_HIDDEN_TOOLS = new Set(["post_to_group", "handoff_to_bot", "spawn_bot"]);
+/** Tools that would carry a private chat's words into a place other members read. */
+const PRIVATE_CHAT_HIDDEN_TOOLS = new Set([
+  "post_to_group",
+  "handoff_to_bot",
+  "spawn_bot",
+  "ticket_create",
+  "ticket_update",
+  "ticket_comment",
+  ...FLEET_WRITE_TOOL_NAMES,
+]);
 
 export function selectBuiltinToolsForRun(options: {
   ticketBoardEnabled?: boolean;

@@ -30,6 +30,7 @@ import {
   legacyTeamHomeKey,
   pageImageStorageKeys,
   recordComputerRunEnd,
+  runAsSystemInTransaction,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   teamComputerUserId,
   withTransactionRetry,
@@ -481,12 +482,12 @@ export async function destroyBot(
               select: { id: true, historyCompactionGeneration: true },
             })
           : null;
-      const botArtifacts = await tx.artifact.findMany({
-        where: { botId: bot.id, groupId: null, spaceId: bot.spaceId },
-        select: { storageKey: true },
-      });
-      await tx.artifact.deleteMany({
-        where: { botId: bot.id, groupId: null, spaceId: bot.spaceId },
+      // Members' private files are hidden from whoever removes the bot, but go with it too.
+      const botArtifacts = await runAsSystemInTransaction(tx, "bot removal files", async () => {
+        const where = { botId: bot.id, groupId: null, spaceId: bot.spaceId };
+        const rows = await tx.artifact.findMany({ where, select: { storageKey: true } });
+        await tx.artifact.deleteMany({ where });
+        return rows;
       });
       // Like its files, the bot's own pages and their links go with it; group pages stay.
       const botPages = { botId: bot.id, groupId: null, spaceId: bot.spaceId };

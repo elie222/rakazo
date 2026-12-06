@@ -14,17 +14,8 @@ export async function linkedChatThread(
     select: { id: true, bot: { select: { conversationMode: true } } },
   });
   if (!shared) return null;
-  const privateBot = isPrivateBot(shared.bot ?? {});
-  return {
-    id: await ownerChatThreadId(prisma, {
-      id: owner.botId,
-      spaceId: owner.spaceId,
-      userId: owner.userId,
-      conversationMode: shared.bot?.conversationMode,
-      thread: shared,
-    }),
-    memberUserId: privateBot ? owner.userId : null,
-  };
+  if (!isPrivateBot(shared.bot ?? {})) return { id: shared.id, memberUserId: null };
+  return { id: await ensureMemberThread(prisma, owner), memberUserId: owner.userId };
 }
 
 /** The chat its owner's own events reach on a bot already read with its mode and shared chat. */
@@ -50,6 +41,8 @@ export class OwnerChatMovedError extends Error {
   }
 }
 
+type ChatTx = Pick<Prisma.TransactionClient, "thread" | "spaceMember" | "$queryRaw">;
+
 type BotChatTarget = {
   threadId: string;
   botId: string;
@@ -63,37 +56,26 @@ type BotChatTarget = {
  * send's transaction so a mode switch or a departure committed meanwhile is seen.
  */
 async function matchesBotChat(
-  tx: Pick<Prisma.TransactionClient, "thread" | "spaceMember"> &
-    Partial<Pick<Prisma.TransactionClient, "$queryRaw">>,
+  tx: ChatTx,
   target: BotChatTarget,
   requireBotOwner: boolean,
 ): Promise<boolean> {
   // Hold the bot row FOR SHARE (after sendUserMessage's thread lock, matching assertBotIdleForModeSwitch's
   // thread -> bot lock order) so a concurrent mode switch cannot commit between check and write.
-  const lockedBot =
-    typeof tx.$queryRaw === "function"
-      ? (
-          await tx.$queryRaw<Array<{ conversationMode: string; userId: string }>>`
-            SELECT "conversationMode", "userId" FROM bots
-            WHERE id = ${target.botId} AND "spaceId" = ${target.spaceId}
-            FOR SHARE`
-        )?.[0]
-      : undefined;
-  const mode = { select: { conversationMode: true, userId: true } } as const;
+  const [bot] = await tx.$queryRaw<Array<{ conversationMode: string; userId: string }>>`
+    SELECT "conversationMode", "userId" FROM bots
+    WHERE id = ${target.botId} AND "spaceId" = ${target.spaceId}
+    FOR SHARE`;
+  if (!bot) return false;
   const thread = await tx.thread.findUnique({
     where: { id: target.threadId },
-    select: { botId: true, memberBotId: true, memberUserId: true, bot: mode, memberBot: mode },
+    select: { botId: true, memberBotId: true, memberUserId: true },
   });
   if (!thread) return false;
-  if (thread.botId === target.botId) {
-    const bot = lockedBot ?? thread.bot;
-    return !target.privateOnly && Boolean(bot) && !isPrivateBot(bot ?? {});
-  }
-  const bot = lockedBot ?? thread.memberBot;
+  if (thread.botId === target.botId) return !target.privateOnly && !isPrivateBot(bot);
   if (
     thread.memberBotId !== target.botId ||
     thread.memberUserId !== target.userId ||
-    !bot ||
     !isPrivateBot(bot) ||
     (requireBotOwner && bot.userId !== target.userId)
   )
@@ -105,11 +87,7 @@ async function matchesBotChat(
   return member !== null;
 }
 
-export async function isOwnerChat(
-  tx: Pick<Prisma.TransactionClient, "thread" | "spaceMember"> &
-    Partial<Pick<Prisma.TransactionClient, "$queryRaw">>,
-  target: BotChatTarget,
-): Promise<boolean> {
+export async function isOwnerChat(tx: ChatTx, target: BotChatTarget): Promise<boolean> {
   return matchesBotChat(tx, target, true);
 }
 
@@ -117,10 +95,6 @@ export async function isOwnerChat(
  * Whether a thread is still the chat a linked messaging sender's messages reach on the bot, read
  * inside the send's transaction so a mode switch committed meanwhile is never bypassed.
  */
-export async function isLinkedChat(
-  tx: Pick<Prisma.TransactionClient, "thread" | "spaceMember"> &
-    Partial<Pick<Prisma.TransactionClient, "$queryRaw">>,
-  target: BotChatTarget,
-): Promise<boolean> {
+export async function isLinkedChat(tx: ChatTx, target: BotChatTarget): Promise<boolean> {
   return matchesBotChat(tx, target, false);
 }

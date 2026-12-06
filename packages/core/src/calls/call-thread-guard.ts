@@ -12,7 +12,6 @@ export function isChatMovedError(error: unknown): boolean {
 export function createCallThreadGuard(options: { threadId?: string; onFeedLost: () => void }) {
   let callThreadId = options.threadId;
   return {
-    threadId: () => callThreadId,
     recordThreadId: (threadId: string) => {
       callThreadId ??= threadId;
     },

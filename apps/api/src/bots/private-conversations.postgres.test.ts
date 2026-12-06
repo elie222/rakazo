@@ -624,6 +624,75 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     ).resolves.toBe(0);
   });
 
+  it("keeps a routine's runs from its creator's private chat out of others' history", async () => {
+    const routine = await system.routine.create({
+      data: {
+        spaceId,
+        botId,
+        threadId: sharedThreadId,
+        userId: alice,
+        name: "Digest",
+        prompt: "Sum up",
+        crons: [],
+      },
+    });
+    await setMode(alice, "private");
+    const aliceChat = (await chatOf(alice))!;
+    const task = await system.task.create({
+      data: {
+        spaceId,
+        userId: alice,
+        botId,
+        threadId: aliceChat,
+        prompt: "Sum up",
+        status: "completed",
+      },
+    });
+    await system.run.create({
+      data: {
+        spaceId,
+        userId: alice,
+        botId,
+        threadId: aliceChat,
+        taskId: task.id,
+        routineId: routine.id,
+        status: "completed",
+        trigger: "routine",
+      },
+    });
+    await setMode(alice, "shared");
+    const runs = async (userId: string) =>
+      (await as(userId).routines.history({ routineId: routine.id })).runs.length;
+    expect(await runs(alice)).toBe(1);
+    expect(await runs(bob)).toBe(0);
+  });
+
+  it("deletes every member's private files with the bot", async () => {
+    const removedBotId = `private-removed-${suffix}`;
+    await system.bot.create({
+      data: { id: removedBotId, spaceId, userId: alice, name: "Temp", color: "#000" },
+    });
+    await system.thread.create({ data: { spaceId, botId: removedBotId, userId: alice } });
+    await setModeOf(alice, removedBotId, "private");
+    const keys = [bob, carol].map((member) => `fake/${suffix}/${member}-temp.pdf`);
+    for (const [index, member] of [bob, carol].entries())
+      await system.artifact.create({
+        data: {
+          spaceId,
+          botId: removedBotId,
+          userId: member,
+          memberUserId: member,
+          name: `${member}-temp.pdf`,
+          mimeType: "application/pdf",
+          size: 1,
+          hash: "fake-hash",
+          storageKey: keys[index]!,
+        },
+      });
+    await as(alice).bots.remove({ botId: removedBotId });
+    expect(await system.artifact.count({ where: { storageKey: { in: keys } } })).toBe(0);
+  });
+
   it("hands none of a removed member's private chat or memory to the owner", async () => {
     await setMode(alice, "private");
     const bobChat = (await chatOf(bob))!;

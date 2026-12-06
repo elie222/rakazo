@@ -174,10 +174,6 @@ function mapBot(
   };
 }
 
-/**
- * A private bot shows each member their own chat: its thread, unread state and runs come from
- * that chat alone, never the shared one or another member's.
- */
 /** A bot's active runs as a viewer may know of them: another member's private chat stays idle. */
 function viewerActiveRuns(userId: string) {
   return {
@@ -186,6 +182,10 @@ function viewerActiveRuns(userId: string) {
   };
 }
 
+/**
+ * A private bot shows each member their own chat: its thread, unread state and runs come from
+ * that chat alone, never the shared one or another member's.
+ */
 function withViewerThread<
   Thread extends { id: string },
   T extends {

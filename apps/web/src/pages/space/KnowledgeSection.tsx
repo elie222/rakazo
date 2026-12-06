@@ -70,7 +70,6 @@ export function KnowledgeSection({
           testId="bot-member-memory"
           label={<Trans>Your private memory</Trans>}
           compact
-          alwaysShown
         />
       ) : null}
       <MemoryDocumentList
@@ -127,7 +126,6 @@ function MemoryDocumentList({
   testId,
   label,
   compact = false,
-  alwaysShown = false,
   readOnly = false,
 }: {
   input: { botId?: string; scope: MemoryScope };
@@ -135,8 +133,6 @@ function MemoryDocumentList({
   label?: ReactNode;
   compact?: boolean;
   readOnly?: boolean;
-  /** Shown while still empty, so its first note can be written by hand. */
-  alwaysShown?: boolean;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
@@ -158,7 +154,7 @@ function MemoryDocumentList({
   const [showAll, setShowAll] = useState(false);
   // Once shown, memory stays visible while the panel is open, even if emptied.
   const [memoryShown, setMemoryShown] = useState(false);
-  const memoryVisible = alwaysShown || memoryShown || docs.some((doc) => !isEmptyBotMemory(doc));
+  const memoryVisible = memoryShown || docs.some((doc) => !isEmptyBotMemory(doc));
   if (memoryVisible && !memoryShown) setMemoryShown(true);
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -317,8 +313,8 @@ function MemoryDocumentList({
                     className={fieldClass}
                     dir="auto"
                   />
-                  <div className="mt-2 flex gap-2">
-                    {readOnly ? null : (
+                  {readOnly ? null : (
+                    <div className="mt-2 flex gap-2">
                       <Button
                         variant="secondary"
                         size="sm"
@@ -328,29 +324,29 @@ function MemoryDocumentList({
                       >
                         <Trans>Save</Trans>
                       </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      type="button"
-                      disabled={busy}
-                      onClick={closeDoc}
-                      size="sm"
-                    >
-                      {readOnly ? <Trans>Close</Trans> : <Trans>Cancel</Trans>}
-                    </Button>
-                    {!readOnly && isDeletableMemoryDocument(doc.path) ? (
                       <Button
                         variant="ghost"
                         type="button"
                         disabled={busy}
-                        onClick={() => remove(doc)}
+                        onClick={closeDoc}
                         size="sm"
-                        className="ml-auto text-destructive"
                       >
-                        {confirmingDelete ? <Trans>Confirm delete</Trans> : <Trans>Delete</Trans>}
+                        <Trans>Cancel</Trans>
                       </Button>
-                    ) : null}
-                  </div>
+                      {isDeletableMemoryDocument(doc.path) ? (
+                        <Button
+                          variant="ghost"
+                          type="button"
+                          disabled={busy}
+                          onClick={() => remove(doc)}
+                          size="sm"
+                          className="ml-auto text-destructive"
+                        >
+                          {confirmingDelete ? <Trans>Confirm delete</Trans> : <Trans>Delete</Trans>}
+                        </Button>
+                      ) : null}
+                    </div>
+                  )}
                 </div>
               ) : null}
             </div>

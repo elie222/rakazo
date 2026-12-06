@@ -27,11 +27,8 @@ export function BotContextCards({
   canEditBotMemory?: boolean;
 }) {
   const { t } = useLingui();
-  const router = useRouter();
   const tokens = useMobileTokens();
   const [allWork, setAllWork] = useState(false);
-  const [allDocs, setAllDocs] = useState(false);
-  const [allMemberDocs, setAllMemberDocs] = useState(false);
   const isPrivate = conversationMode === "private";
   // Read again on return, so an edited or deleted note shows its saved state.
   const workRead = rpcQuery("scratchpad/list", { botId });
@@ -202,70 +199,67 @@ export function BotContextCards({
         </View>
       ) : null}
       {addWork.dialog}
-      {memberDocs.length ? (
-        <View style={{ marginTop: section === "memory" ? 0 : 24 }}>
-          <SettingsGroup label={t`Your private memory`}>
-            {(allMemberDocs ? memberDocs : memberDocs.slice(0, 5)).map((doc) => (
-              <SettingsRow
-                key={doc.id}
-                accessibilityRole="button"
-                title={doc.path}
-                chevron="right"
-                onPress={() =>
-                  router.push({
-                    pathname: "/memory-note",
-                    params: { id: doc.id, botId, scope: "member" },
-                  })
-                }
-              />
-            ))}
-            {!allMemberDocs && memberDocs.length > 5 ? (
-              <SettingsRow
-                key="show-more-member"
-                accessibilityRole="button"
-                title={t`Show more`}
-                dimmed
-                onPress={() => setAllMemberDocs(true)}
-              />
-            ) : null}
-          </SettingsGroup>
-        </View>
-      ) : null}
-      {docs.length ? (
-        <View style={{ marginTop: section === "memory" && !memberDocs.length ? 0 : 24 }}>
-          <SettingsGroup label={isPrivate ? t`Bot memory` : t`Memory`}>
-            {(allDocs ? docs : docs.slice(0, 5)).map((doc) => (
-              <SettingsRow
-                key={doc.id}
-                accessibilityRole="button"
-                title={doc.path}
-                chevron="right"
-                onPress={() =>
-                  router.push({
-                    pathname: "/memory-note",
-                    params: {
-                      id: doc.id,
-                      botId,
-                      ...(isPrivate ? { scope: "bot" } : {}),
-                      ...(isPrivate && !canEditBotMemory ? { readOnly: "1" } : {}),
-                    },
-                  })
-                }
-              />
-            ))}
-            {!allDocs && docs.length > 5 ? (
-              <SettingsRow
-                key="show-more"
-                accessibilityRole="button"
-                title={t`Show more`}
-                dimmed
-                onPress={() => setAllDocs(true)}
-              />
-            ) : null}
-          </SettingsGroup>
-        </View>
-      ) : null}
+      <MemoryGroup
+        label={t`Your private memory`}
+        docs={memberDocs}
+        first={section === "memory"}
+        params={{ botId, scope: "member" }}
+      />
+      <MemoryGroup
+        label={isPrivate ? t`Bot memory` : t`Memory`}
+        docs={docs}
+        first={section === "memory" && !memberDocs.length}
+        params={{
+          botId,
+          ...(isPrivate ? { scope: "bot" } : {}),
+          ...(isPrivate && !canEditBotMemory ? { readOnly: "1" } : {}),
+        }}
+      />
       {error ? <Text style={{ color: tokens.destructive, marginTop: 16 }}>{error}</Text> : null}
     </>
+  );
+}
+
+/** A list of memory notes that opens each one, with the rest behind Show more. */
+function MemoryGroup({
+  label,
+  docs,
+  first,
+  params,
+}: {
+  label: string;
+  docs: ReadonlyArray<{ id: string; path: string }>;
+  first: boolean;
+  params: Record<string, string>;
+}) {
+  const { t } = useLingui();
+  const router = useRouter();
+  const [all, setAll] = useState(false);
+  if (!docs.length) return null;
+  return (
+    <View style={{ marginTop: first ? 0 : 24 }}>
+      <SettingsGroup label={label}>
+        {(all ? docs : docs.slice(0, 5)).map((doc) => (
+          <SettingsRow
+            key={doc.id}
+            accessibilityRole="button"
+            title={doc.path}
+            chevron="right"
+            onPress={() =>
+              router.push({ pathname: "/memory-note", params: { id: doc.id, ...params } })
+            }
+          />
+        ))}
+        {!all && docs.length > 5 ? (
+          <SettingsRow
+            key="show-more"
+            accessibilityRole="button"
+            title={t`Show more`}
+            dimmed
+            onPress={() => setAll(true)}
+          />
+        ) : null}
+      </SettingsGroup>
+    </View>
   );
 }

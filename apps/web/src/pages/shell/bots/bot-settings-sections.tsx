@@ -225,8 +225,8 @@ export function ConversationModeRow({
           title={confirming === "private" ? t`Make chats private?` : t`Make chats shared?`}
           description={
             confirming === "private"
-              ? t`Each member gets their own chat and memory with this bot. Its computer is off in private chats.`
-              : t`Everyone in this Space will share one chat with this bot. Private chats stay private.`
+              ? t`Its computer is off in private chats.`
+              : t`Private chats stay private.`
           }
           confirmLabel={confirming === "private" ? t`Make private` : t`Make shared`}
           onConfirm={() => {
