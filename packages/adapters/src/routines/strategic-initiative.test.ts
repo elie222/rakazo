@@ -236,7 +236,7 @@ describe("reconcileStrategicInitiatives", () => {
                   status: {
                     in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"],
                   },
-                  OR: expect.arrayContaining([{ trigger: { not: "helper" } }]),
+                  OR: expect.arrayContaining([{ trigger: { notIn: ["helper", "created"] } }]),
                 },
               ]),
             },
