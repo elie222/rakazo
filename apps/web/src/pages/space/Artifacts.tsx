@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { Artifact, Bot } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_BYTES, artifactPreviewKind } from "@rakazo/contracts";
+import { ARTIFACT_TOO_LARGE, artifactPreviewKind } from "@rakazo/contracts";
 import type { ArtifactDateFilter } from "@rakazo/core";
 import {
   artifactTypeLabel,
@@ -69,13 +69,14 @@ import {
   decodeArtifactBase64,
   downloadArtifactBytes,
   downloadArtifactContent,
+  downloadsArtifactAsStream,
 } from "../../lib/pages/artifact-open";
 import { selectFilePreviewContents } from "../../lib/pages/file-preview-selection";
 import { useObjectUrl } from "../../lib/pages/use-object-url";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { createStoredPreference } from "../../lib/preferences/stored-preference";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { errorText } from "../../lib/query/user-error";
+import { errorCode, errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
 import { useRedrawAtMidnight } from "../shell/chat/use-redraw-at-midnight";
 import {
@@ -133,7 +134,6 @@ export function ArtifactsPage() {
     () => listing.data?.pages.flatMap((page) => page.items) ?? null,
     [listing.data],
   );
-  const openItem = items?.find((item) => item.id === artifactId);
   const nextCursor = listing.data?.pages.at(-1)?.nextCursor ?? null;
   const loadingMore = listing.isFetchingNextPage;
   const loadError =
@@ -350,22 +350,13 @@ export function ArtifactsPage() {
                 empty={emptyState}
               />
             ) : null}
-            {openItem && openItem.size > ATTACHMENT_MAX_BYTES ? (
-              <LargeArtifactPane
-                key={artifactId}
-                item={openItem}
-                maximized={maximized}
-                onToggleMaximize={() => setMaximized((value) => !value)}
-              />
-            ) : (
-              <PreviewPane
-                key={artifactId}
-                artifactId={artifactId}
-                maximized={maximized}
-                onToggleMaximize={() => setMaximized((value) => !value)}
-                onEscape={dismissOpenArtifact}
-              />
-            )}
+            <PreviewPane
+              key={artifactId}
+              artifactId={artifactId}
+              maximized={maximized}
+              onToggleMaximize={() => setMaximized((value) => !value)}
+              onEscape={dismissOpenArtifact}
+            />
           </>
         ) : (
           <BrowsingPane
@@ -906,64 +897,6 @@ function ArtifactMimeIcon({ mimeType, small }: { mimeType: string; small?: boole
   );
 }
 
-function LargeArtifactPane({
-  item,
-  maximized,
-  onToggleMaximize,
-}: {
-  item: ArtifactSummary;
-  maximized: boolean;
-  onToggleMaximize: () => void;
-}) {
-  const { t } = useLingui();
-  const [downloadError, setDownloadError] = useState<string | null>(null);
-  const target = item.groupId
-    ? { groupId: item.groupId }
-    : item.botId
-      ? { botId: item.botId }
-      : null;
-  return (
-    <section aria-label={item.name} className="flex min-w-0 flex-1 flex-col">
-      <header className="flex items-center gap-3 border-b border-border px-6 py-3">
-        <p className="min-w-0 flex-1 truncate text-body-lg font-semibold">{item.name}</p>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            setDownloadError(null);
-            void downloadArtifactContent(target, item.id, item.name).catch(() => {
-              setDownloadError(t`Could not download ${item.name}. Try again.`);
-            });
-          }}
-        >
-          <Download className="me-1.5" size={15} strokeWidth={1.9} />
-          <Trans>Download</Trans>
-        </Button>
-        <IconTooltip label={maximized ? t`Show list` : t`Maximize`}>
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label={maximized ? t`Show list` : t`Maximize`}
-            onClick={onToggleMaximize}
-            className="text-muted-foreground"
-          >
-            {maximized ? (
-              <Minimize2 size={15} strokeWidth={1.9} />
-            ) : (
-              <Maximize2 size={15} strokeWidth={1.9} />
-            )}
-          </Button>
-        </IconTooltip>
-      </header>
-      {downloadError ? (
-        <Notice tone="error" className="m-5">
-          {downloadError}
-        </Notice>
-      ) : null}
-    </section>
-  );
-}
-
 function PreviewPane({
   artifactId,
   maximized,
@@ -977,6 +910,7 @@ function PreviewPane({
 }) {
   const { t } = useLingui();
   const [copied, copy, copyFailed, resetCopy, copyFailedText] = useCopyText();
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const queries = useSpaceQueries();
   const versionsQuery = useQuery(
     queries.artifacts.listVersions.queryOptions({
@@ -988,20 +922,30 @@ function PreviewPane({
   const selectedVersionId =
     pickedVersionId ??
     (versions ? (versions[0]?.id ?? artifactId) : versionsQuery.isError ? artifactId : null);
+  const selectedVersion = versions?.find((entry) => entry.id === selectedVersionId) ?? null;
+  // A listed size over the JSON limit is downloaded. `get` would only answer with that error.
+  const knownLarge =
+    selectedVersion?.size !== undefined && downloadsArtifactAsStream(selectedVersion.size);
   const artifactQuery = useQuery(
     queries.artifacts.getById.queryOptions({
-      input: selectedVersionId ? { artifactId: selectedVersionId } : skipToken,
+      input:
+        selectedVersionId && !versionsQuery.isPending && !knownLarge
+          ? { artifactId: selectedVersionId }
+          : skipToken,
     }),
   );
   const bytes = useMemo(
     () => (artifactQuery.data ? decodeArtifactBase64(artifactQuery.data.contentBase64) : null),
     [artifactQuery.data],
   );
+  const downloadOnly = knownLarge || errorCode(artifactQuery.error) === ARTIFACT_TOO_LARGE;
   const state:
     | { status: "loading" }
+    | { status: "download" }
     | { status: "ready"; artifact: Artifact; bytes: Uint8Array }
-    | { status: "error"; message: string } =
-    artifactQuery.data && bytes
+    | { status: "error"; message: string } = downloadOnly
+    ? { status: "download" }
+    : artifactQuery.data && bytes
       ? { status: "ready", artifact: artifactQuery.data, bytes }
       : artifactQuery.error
         ? {
@@ -1009,10 +953,12 @@ function PreviewPane({
             message: errorText(artifactQuery.error, t`Could not load this artifact.`),
           }
         : { status: "loading" };
+  const shownName =
+    state.status === "ready" ? state.artifact.name : (selectedVersion?.name ?? null);
 
   return (
     <section
-      aria-label={state.status === "ready" ? state.artifact.name : t`Preview`}
+      aria-label={shownName ?? t`Preview`}
       onKeyDown={(event) =>
         selectFilePreviewContents(
           event,
@@ -1023,9 +969,7 @@ function PreviewPane({
     >
       <header className="flex items-center gap-3 border-b border-border px-6 py-3">
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-body-lg font-semibold">
-            {state.status === "ready" ? state.artifact.name : null}
-          </h2>
+          <h2 className="truncate text-body-lg font-semibold">{shownName}</h2>
           {state.status === "ready" && state.artifact.description ? (
             <p className="truncate text-body-sm text-muted-foreground">
               {state.artifact.description}
@@ -1041,7 +985,10 @@ function PreviewPane({
               value: entry.id,
               label: `v${entry.version} (${formatRelativeTime(entry.createdAt)})`,
             }))}
-            onValueChange={setSelectedVersionId}
+            onValueChange={(versionId) => {
+              setDownloadError(null);
+              setSelectedVersionId(versionId);
+            }}
           />
         ) : null}
         {state.status === "ready" ? (
@@ -1069,12 +1016,26 @@ function PreviewPane({
               text={copyFailedText}
               label={t`Copy ${state.artifact.name}`}
             />
+          </>
+        ) : null}
+        {state.status === "ready" || state.status === "download" ? (
+          <>
             <Button
               variant="outline"
               size="sm"
-              onClick={() =>
-                downloadArtifactBytes(state.artifact.name, state.artifact.mimeType, state.bytes)
-              }
+              onClick={() => {
+                setDownloadError(null);
+                if (state.status === "ready") {
+                  downloadArtifactBytes(state.artifact.name, state.artifact.mimeType, state.bytes);
+                  return;
+                }
+                const name = shownName ?? "download";
+                const id = selectedVersionId;
+                if (!id) return;
+                void downloadArtifactContent(null, id, name).catch(() => {
+                  setDownloadError(t`Could not download ${name}. Try again.`);
+                });
+              }}
             >
               <Download className="me-1.5" size={15} strokeWidth={1.9} />
               <Trans>Download</Trans>
@@ -1099,7 +1060,11 @@ function PreviewPane({
       </header>
 
       <div className="min-h-0 flex-1 p-5">
-        {state.status === "loading" ? (
+        {state.status === "download" ? (
+          downloadError ? (
+            <Notice tone="error">{downloadError}</Notice>
+          ) : null
+        ) : state.status === "loading" ? (
           <div className="grid h-full place-items-center text-body text-muted-foreground/80">
             <Spinner aria-label={t`Loading…`} />
           </div>

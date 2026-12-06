@@ -5,6 +5,7 @@ import { inboundAttachmentMimeType, inboundAttachmentRefusal } from "@rakazo/ada
 import type { Actor } from "@rakazo/contracts";
 import {
   ARTIFACT_NAME_MAX_LENGTH,
+  ARTIFACT_TOO_LARGE,
   ATTACHMENT_MAX_BYTES,
   attachmentMaxCount,
   attachmentSizeLabel,
@@ -442,6 +443,7 @@ async function readArtifact(
     throw new ClientError(
       "BAD_REQUEST",
       "This file is too large to open here. Download it instead.",
+      ARTIFACT_TOO_LARGE,
     );
   const bytes = await deps.artifacts.get(
     row.storageKey,
@@ -653,6 +655,7 @@ export async function listArtifactVersions(
     id: row.id,
     version: row.version,
     name: row.name,
+    size: row.size,
     createdAt: row.createdAt.toISOString(),
   }));
 }

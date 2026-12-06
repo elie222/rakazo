@@ -222,6 +222,23 @@ describe("direct uploads", () => {
     expect([...storage.objects.keys()].some((key) => key.startsWith("artifacts/"))).toBe(false);
   });
 
+  it("counts a file sent again to a finished address toward the open limit", async () => {
+    const storage = signing(new MemoryObjectStorage());
+    const direct = new ObjectArtifactStore(storage, setup().keys).directUpload!;
+    const begun = await direct.begin({ size: 10, mimeType: "video/mp4" }, context());
+    const key = `uploads/space-1/user-1/${begun.uploadId}`;
+    await storage.put(key, body(Buffer.alloc(10)));
+    await direct.finish(begun.uploadId, context(), { maxBytes: 10_000 });
+    // The signed address stays usable for the rest of its hour, so the file can reappear.
+    await storage.put(key, body(Buffer.alloc(10)));
+    for (let index = 0; index < DIRECT_UPLOAD_MAX_OPEN - 1; index += 1) {
+      await direct.begin({ size: 10, mimeType: "video/mp4" }, context());
+    }
+    await expect(direct.begin({ size: 10, mimeType: "video/mp4" }, context())).rejects.toThrow(
+      /unfinished uploads/,
+    );
+  });
+
   it("refuses another upload while too many are unfinished, and drops expired ones", async () => {
     const storage = signing(new MemoryObjectStorage());
     const direct = new ObjectArtifactStore(storage, setup().keys).directUpload!;

@@ -1,4 +1,4 @@
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
+import { getMaxUploadSizeBytes } from "../bootstrap";
 import { rpc, withSpaceHeaders } from "../query/rpc";
 
 export type ArtifactTarget = { botId: string } | { groupId: string };
@@ -43,8 +43,9 @@ export function artifactContentPath(target: ArtifactTarget | null, artifactId: s
   return `/api/artifacts/${encodeURIComponent(artifactId)}/content${query ? `?${query}` : ""}`;
 }
 
-export function downloadsArtifactAsStream(size: number): boolean {
-  return size > ATTACHMENT_MAX_BYTES;
+/** Files the JSON artifact read will refuse are downloaded as a stream instead. */
+export function downloadsArtifactAsStream(size: number, limit = getMaxUploadSizeBytes()): boolean {
+  return size > limit;
 }
 
 export async function fetchArtifactBlob(

@@ -1108,7 +1108,41 @@ describe("opening an artifact", () => {
         actor,
         { artifactId: "video-1", botId: "bot-1" },
       ),
-    ).rejects.toThrow(/too large to open/);
+    ).rejects.toMatchObject({ code: "ARTIFACT_TOO_LARGE" });
     expect(get).not.toHaveBeenCalled();
+  });
+
+  it("tells the page each version's size", async () => {
+    const versions = await listArtifactVersions(
+      {
+        prisma: {
+          artifact: {
+            findFirst: vi.fn(async () => ({ id: "root", rootArtifactId: null })),
+            findMany: vi.fn(async () => [
+              {
+                id: "v2",
+                version: 2,
+                name: "clip.mp4",
+                size: 50_000_000,
+                createdAt: new Date("2026-02-01T00:00:00.000Z"),
+              },
+              {
+                id: "root",
+                version: 1,
+                name: "notes.md",
+                size: 20,
+                createdAt: new Date("2026-01-01T00:00:00.000Z"),
+              },
+            ]),
+          },
+        } as unknown as PrismaClient,
+      },
+      actor,
+      { familyId: "root" },
+    );
+    expect(versions.map((version) => [version.id, version.size])).toEqual([
+      ["v2", 50_000_000],
+      ["root", 20],
+    ]);
   });
 });

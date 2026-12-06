@@ -51,13 +51,17 @@ function isTextPreview(mimeType: string) {
   return kind === "markdown" || kind === "html" || kind === "text";
 }
 
-function isPreviewable(mimeType: string) {
-  return isTextPreview(mimeType) || artifactPreviewKind(mimeType) === "pdf";
+function isPreviewable(mimeType: string, size: number) {
+  // A file the JSON read will refuse cannot be previewed. Offer a download instead.
+  return (
+    !downloadsArtifactAsStream(size) &&
+    (isTextPreview(mimeType) || artifactPreviewKind(mimeType) === "pdf")
+  );
 }
 
 export function ArtifactFileCard(props: ArtifactFileCardProps) {
   const { t } = useLingui();
-  const previewable = isPreviewable(props.mimeType);
+  const previewable = isPreviewable(props.mimeType, props.size);
   const previewButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -364,11 +368,12 @@ function useArtifactPlayback({ target, artifactId, mimeType, size }: ArtifactFil
     current.started = true;
     setState({ status: "loading" });
     try {
-      const blob = downloadsArtifactAsStream(size)
+      const downloaded = downloadsArtifactAsStream(size)
         ? await fetchArtifactBlob(target, artifactId)
-        : new Blob([new Uint8Array(await fetchArtifactBytes(target, artifactId))], {
-            type: mimeType,
-          });
+        : new Blob([new Uint8Array(await fetchArtifactBytes(target, artifactId))]);
+      // The content route labels every body as bytes. Playback needs the file's own type.
+      const blob =
+        downloaded.type === mimeType ? downloaded : downloaded.slice(0, downloaded.size, mimeType);
       if (current.cancelled) return;
       current.url = URL.createObjectURL(blob);
       setState({ status: "ready", src: current.url });

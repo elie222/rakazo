@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { ARTIFACT_TOO_LARGE } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
@@ -14,6 +15,7 @@ const api = vi.hoisted(() => ({
   listVersions: vi.fn(),
   getById: vi.fn(),
   copy: vi.fn(),
+  downloadContent: vi.fn(),
 }));
 vi.mock("../../lib/copy-text", () => ({ useCopyText: () => [false, api.copy] }));
 const rpcClient = vi.hoisted(() => ({ artifacts: api, bootstrap: vi.fn() }));
@@ -27,10 +29,15 @@ vi.mock("../../lib/query/rpc", () => ({
 vi.mock("../../lib/bootstrap", () => ({
   takeInitialBootstrap: vi.fn().mockResolvedValue({ bots: [] }),
 }));
-vi.mock("../../lib/pages/artifact-open", () => ({
-  decodeArtifactBase64: (source: string) => new TextEncoder().encode(atob(source)),
-  downloadArtifactBytes: vi.fn(),
-}));
+vi.mock("../../lib/pages/artifact-open", async () => {
+  const { ATTACHMENT_MAX_BYTES } = await import("@rakazo/contracts");
+  return {
+    decodeArtifactBase64: (source: string) => new TextEncoder().encode(atob(source)),
+    downloadArtifactBytes: vi.fn(),
+    downloadArtifactContent: api.downloadContent,
+    downloadsArtifactAsStream: (size: number) => size > ATTACHMENT_MAX_BYTES,
+  };
+});
 vi.mock("../../lib/locale/relative-time", () => ({ formatRelativeTime: () => "just now" }));
 vi.mock("@lingui/react/macro", () => {
   const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
@@ -146,6 +153,7 @@ function typeSearch(container: HTMLElement, value: string) {
 let queryClient: QueryClient;
 beforeEach(() => {
   uiLocale.current = "en";
+  api.downloadContent.mockReset().mockResolvedValue(undefined);
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
 
@@ -749,6 +757,88 @@ it("closes an HTML artifact when Escape arrives from its focused sandboxed ifram
       ),
     );
     expect(page.container.querySelector('iframe[title="report.html"]')).toBeNull();
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("downloads a large artifact that is not on the loaded page and previews an earlier version", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const large = {
+    ...artifact("clip.mp4", "artifact-new"),
+    mimeType: "video/mp4",
+    size: 11 * 1024 * 1024,
+    version: 2,
+    createdAt: "2026-02-01T00:00:00.000Z",
+  };
+  const small = {
+    ...artifact("notes.md", "artifact-old"),
+    mimeType: "text/markdown",
+    size: 20,
+    version: 1,
+    contentBase64: btoa("# Notes"),
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+  api.listSpace.mockResolvedValue({ items: [], nextCursor: null });
+  api.listVersions.mockResolvedValue([large, small]);
+  api.getById.mockResolvedValue(small);
+  const page = await renderArtifacts("/app/artifacts/artifact-new");
+  try {
+    await act(async () =>
+      vi.waitFor(() => expect(page.container.querySelector("h2")?.textContent).toBe("clip.mp4")),
+    );
+    expect(api.getById).not.toHaveBeenCalled();
+    const download = [...page.container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Download"),
+    );
+    expect(download).toBeTruthy();
+    await act(async () => download?.click());
+    expect(api.downloadContent).toHaveBeenCalledWith(null, "artifact-new", "clip.mp4");
+    const version = page.container.querySelector<HTMLSelectElement>('select[aria-label="Version"]');
+    expect(version).not.toBeNull();
+    await act(async () => {
+      version!.value = "artifact-old";
+      version!.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () =>
+      vi.waitFor(() =>
+        expect(page.container.querySelector("[data-file-preview-body]")?.textContent).toContain(
+          "Notes",
+        ),
+      ),
+    );
+    expect(api.getById.mock.calls[0]?.[0]).toEqual({ artifactId: "artifact-old" });
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("offers a download when an older server refuses a large file without its size", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.listSpace.mockResolvedValue({ items: [], nextCursor: null });
+  api.listVersions.mockResolvedValue([
+    {
+      id: "artifact-1",
+      version: 1,
+      name: "clip.mp4",
+      createdAt: "2026-02-01T00:00:00.000Z",
+    },
+  ]);
+  api.getById.mockRejectedValue({ code: ARTIFACT_TOO_LARGE, message: "too large" });
+  const page = await renderArtifacts("/app/artifacts/artifact-1");
+  try {
+    await act(async () =>
+      vi.waitFor(() => expect(page.container.querySelector("h2")?.textContent).toBe("clip.mp4")),
+    );
+    expect(api.getById.mock.calls[0]?.[0]).toEqual({ artifactId: "artifact-1" });
+    expect(
+      [...page.container.querySelectorAll("button")].some((button) =>
+        button.textContent?.includes("Download"),
+      ),
+    ).toBe(true);
+    expect(page.container.querySelector('[role="alert"], [data-tone="error"]')).toBeNull();
   } finally {
     await page.cleanup();
     vi.unstubAllGlobals();
