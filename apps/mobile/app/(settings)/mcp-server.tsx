@@ -113,6 +113,7 @@ function McpServerScreen({ id }: { id: string }) {
   };
   const remote = server ? server.transport !== "stdio" : false;
   const accounts = (servers.data ?? []).filter((item) => item.accountOfId === id);
+  const accountOfName = servers.data?.find((item) => item.id === server?.accountOfId)?.name;
   const takesAccounts = Boolean(server && mcpServerTakesAccounts(server, selectedSpaceId()));
   const configChanged = Boolean(server && remote && remoteMcpServerChanged(server, draft));
   const accessChanged = !sameMcpServerAccess(draft.access, savedAccess);
@@ -324,18 +325,27 @@ function McpServerScreen({ id }: { id: string }) {
                 value={draft.name}
                 onChangeText={(name) => edit({ name })}
               />
-              <SettingsInputRow
-                key="endpoint"
-                accessibilityLabel={t`Server URL`}
-                placeholder="https://example.com/mcp"
-                // An account signs in at its server's address, which only the server edits.
-                editable={!busy && !server.accountOfId}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="url"
-                value={draft.endpoint}
-                onChangeText={(endpoint) => edit({ endpoint })}
-              />
+              {/* An account signs in at its server's address, which only the server edits. */}
+              {server.accountOfId ? (
+                <SettingsRow
+                  key="endpoint"
+                  accessibilityLabel={t`Server URL`}
+                  title={server.endpoint ?? ""}
+                  detail={accountOfName ? t`Set on ${accountOfName}.` : t`Set on its server.`}
+                />
+              ) : (
+                <SettingsInputRow
+                  key="endpoint"
+                  accessibilityLabel={t`Server URL`}
+                  placeholder="https://example.com/mcp"
+                  editable={!busy}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                  value={draft.endpoint}
+                  onChangeText={(endpoint) => edit({ endpoint })}
+                />
+              )}
               <SettingsInputRow
                 key="token"
                 accessibilityLabel={t`Bearer token`}

@@ -12,6 +12,7 @@ import {
   Button,
   Checkbox,
   Field,
+  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -237,6 +238,7 @@ export function McpServerForm({
   assignmentsReady,
   organizationName,
   savedClients = [],
+  accountOfName,
   oauthClientIdInput,
   onBack,
   onSave,
@@ -254,6 +256,8 @@ export function McpServerForm({
   organizationName: string | null;
   /** Personal saved OAuth clients available for reuse. */
   savedClients?: McpOAuthClientSummary[];
+  /** The name of the server an edited account belongs to, when this Space shows it. */
+  accountOfName?: string;
   oauthClientIdInput: RefObject<HTMLInputElement | null>;
   onBack: () => void;
   onSave: () => void;
@@ -397,9 +401,24 @@ export function McpServerForm({
               autoComplete="off"
               value={draft.endpoint}
               readOnly={account}
+              aria-describedby={account ? "mcp-endpoint-source" : undefined}
+              className={
+                account
+                  ? "border-transparent bg-muted text-muted-foreground dark:bg-muted"
+                  : undefined
+              }
               onChange={(e) => update({ endpoint: e.target.value })}
               placeholder="https://api.mobbin.com/mcp"
             />
+            {account ? (
+              <FieldDescription id="mcp-endpoint-source">
+                {accountOfName ? (
+                  <Trans>Set on {accountOfName}.</Trans>
+                ) : (
+                  <Trans>Set on its server.</Trans>
+                )}
+              </FieldDescription>
+            ) : null}
           </Field>
         )}
         <Disclosure

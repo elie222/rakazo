@@ -93,7 +93,9 @@ test("lists a server's accounts under it and adds one with a saved OAuth client"
   await page.getByRole("button", { name: "Back", exact: true }).first().click();
   await page.getByRole("button", { name: "Actions for Gmail (Work)", exact: true }).click();
   await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
-  await expect(page.getByLabel("Server URL", { exact: true })).toHaveAttribute("readonly", "");
+  const url = page.getByLabel("Server URL", { exact: true });
+  await expect(url).toHaveAttribute("readonly", "");
+  await expect(url).toHaveAccessibleDescription("Set on Gmail.");
   await expect(page.getByRole("tab", { name: "HTTP", exact: true })).toBeHidden();
   await captureScreenshot(page, testInfo, "mcp-server-edit-account");
 });
