@@ -10,7 +10,7 @@ import { ClientError } from "@rakazo/core";
 import { recordAuditEvent } from "../account/audit-events.js";
 import { isOwnerRole } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
-import { runAsSystem } from "../database/row-security.js";
+import { runAsSystemInTransaction } from "../database/row-security.js";
 import { personalOrOrganizationItemIn } from "./organization-items.js";
 import { requireSpaceOwner } from "./space-members.js";
 
@@ -158,6 +158,13 @@ export async function saveSpacePolicy(
     await requireSpaceOwner(tx, ref);
     await lockSpacePolicy(tx, ref.spaceId, true);
     const before = await readSpacePolicy(tx, ref.spaceId);
+    // A server being moved holds these, so it is moved wholly before this allows it or after.
+    await lockAllowedTools(
+      tx,
+      (next.allowedTools ?? []).filter(
+        (key) => !key.startsWith("app:") && !before.allowedTools?.includes(key),
+      ),
+    );
     if (samePolicy(next, NO_SPACE_POLICY)) {
       await tx.spacePolicy.deleteMany({ where: { spaceId: ref.spaceId } });
       return before;
@@ -236,23 +243,36 @@ export async function allowConnectedTool(
 }
 
 /**
+ * Holds tools that a Space allows by id against a policy save that starts allowing them, for the
+ * rest of the transaction. Keys are taken in order, so two holders never wait on each other.
+ */
+async function lockAllowedTools(tx: LockDb, keys: string[]) {
+  for (const key of [...new Set(keys)].sort()) {
+    const lock = `space-policy-tool:${key}`;
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))::text AS "lock"`;
+  }
+}
+
+/**
  * Refuses moving an MCP server to another endpoint, transport or command unless the actor owns
- * every Space that allows it by id: each would keep running it there under that allowance.
+ * every Space that allows it by id: each would keep running it there under that allowance. Run
+ * it in the transaction that moves the server, which it holds against a save that allows it.
  */
 export async function assertMayMoveMcpServer(
-  db: Pick<PrismaClient, "spacePolicy" | "spaceMember">,
+  tx: Pick<PrismaClient, "spacePolicy" | "spaceMember"> & LockDb,
   userId: string,
   server: { id: string; installId: string | null },
 ): Promise<void> {
   const keys = [spaceToolKey("mcp", server.id)];
   if (server.installId) keys.push(spaceToolKey("capability", server.installId));
-  await runAsSystem("Spaces that allow an MCP server being moved", async () => {
-    const allowing = await db.spacePolicy.findMany({
+  await lockAllowedTools(tx, keys);
+  await runAsSystemInTransaction(tx, "Spaces that allow an MCP server being moved", async () => {
+    const allowing = await tx.spacePolicy.findMany({
       where: { restrictTools: true, allowedTools: { hasSome: keys } },
       select: { spaceId: true },
     });
     if (allowing.length === 0) return;
-    const memberships = await db.spaceMember.findMany({
+    const memberships = await tx.spaceMember.findMany({
       where: { userId, spaceId: { in: allowing.map((row) => row.spaceId) } },
       select: { spaceId: true, role: true },
     });

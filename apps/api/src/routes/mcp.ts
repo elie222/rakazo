@@ -295,13 +295,8 @@ export function mcpRoutes(ctx: RouterContext) {
         JSON.stringify(config.args) !==
           JSON.stringify(existingMaterial.args ?? legacyMcpArgs(existing.args));
       // A Space allows a server by its id, so sending it somewhere else is a new tool.
-      if (
-        endpointChanged ||
-        commandChanged ||
-        argsChanged ||
-        config.transport !== existing.transport
-      )
-        await assertMayMoveMcpServer(deps.prisma, actor.userId, existing);
+      const moves =
+        endpointChanged || commandChanged || argsChanged || config.transport !== existing.transport;
       if (endpointChanged && nextEndpoint) {
         await assertMcpRemoteEndpoint(nextEndpoint, deps);
         if (!existing.organizationId)
@@ -350,6 +345,7 @@ export function mcpRoutes(ctx: RouterContext) {
       const clearing = update.action === "store" && Object.keys(update.material).length === 0;
       const row = await persistPreparedSecret(deps.prisma, deps.secrets, stored ?? undefined, () =>
         deps.prisma.$transaction(async (tx) => {
+          if (moves) await assertMayMoveMcpServer(tx, actor.userId, existing);
           // A rename claims a name; availability changes take that lock before the secret,
           // so this takes it first too and the two can never wait on each other.
           if (config.slug !== existing.slug && !existing.organizationId)

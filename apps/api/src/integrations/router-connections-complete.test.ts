@@ -67,6 +67,7 @@ describe("connections.complete", () => {
         },
         $executeRaw: vi.fn(),
         $queryRaw: vi.fn(async () => [{ locked: true }]),
+        spacePolicy: { findUnique: async () => null },
       };
       const prisma = {
         ...client,
@@ -180,6 +181,7 @@ describe("connections.complete", () => {
         const tx = {
           $executeRaw: vi.fn().mockResolvedValue(undefined),
           $queryRaw: vi.fn().mockResolvedValue([{ locked: true }]),
+          spacePolicy: { findUnique: async () => null },
           connection: {
             findFirst: vi
               .fn()
@@ -359,6 +361,7 @@ describe("connections.complete", () => {
     const readsBySpace = new Map<string, number>();
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([{ locked: true }]),
+      spacePolicy: { findUnique: async () => null },
       connection: {
         findFirst: vi.fn(
           async ({ where }: { where: { spaceId?: string; providerRef?: string } }) => {
@@ -474,6 +477,7 @@ describe("connections.complete", () => {
       connection,
       $executeRaw: vi.fn(async () => undefined),
       $queryRaw: vi.fn(async () => [{ locked: true }]),
+      spacePolicy: { findUnique: async () => null },
     };
     const transaction = { open: false };
     const prisma = {

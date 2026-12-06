@@ -13,8 +13,14 @@ import {
   tryLockProviderConnectionScope,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { spaceToolKey } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { IsolationError, ProviderTransactionBusyError, recordSecurityEvent } from "@rakazo/db";
+import {
+  allowConnectedTool,
+  IsolationError,
+  ProviderTransactionBusyError,
+  recordSecurityEvent,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { connectionCreatedEvent } from "../auth/security-audit.js";
 import type { RouterDeps } from "../router.js";
@@ -325,6 +331,8 @@ export async function completeConnection(
             return match;
           }
         }
+        if (current.status !== "connected")
+          await allowConnectedTool(tx, context.actor, spaceToolKey("app", current.provider));
         const updated = await tx.connection.updateMany({
           where: { id: current.id, status: current.status },
           data: {
