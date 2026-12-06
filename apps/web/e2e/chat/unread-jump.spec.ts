@@ -44,7 +44,11 @@ test("a reader opening a chat with unread messages above can jump to the New div
           { botId },
         );
         firstUnreadId = thread.messages.find(
-          (message, index) => index > 0 && message.role === "bot",
+          (message, index) =>
+            index > 0 &&
+            message.role === "bot" &&
+            !message.id.startsWith("progress:") &&
+            !message.id.startsWith("subagent:"),
         )?.id;
         return Boolean(firstUnreadId);
       },
