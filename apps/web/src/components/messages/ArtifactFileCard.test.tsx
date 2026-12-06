@@ -32,6 +32,7 @@ vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: ReactNode }) => <p>{children}</p>,
 }));
 
+import { speechRate } from "../../lib/calls/speech-rate-preference";
 import { ArtifactFileCard } from "./ArtifactFileCard";
 
 let root: ReturnType<typeof createRoot> | undefined;
@@ -133,6 +134,34 @@ it("retains the download control when playback bytes fail to load", async () => 
     "clip",
     "audio/mpeg",
   );
+});
+
+it("plays at the chosen speed and follows later changes without restarting", async () => {
+  speechRate.set(1.25);
+  try {
+    await act(async () => renderClip());
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label^="Play "]')!.click(),
+    );
+    const audio = container.querySelector("audio")!;
+    expect(audio.playbackRate).toBe(1.25);
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Playback speed: 1.25×"]')!.click(),
+    );
+    expect(audio.playbackRate).toBe(1.5);
+    await act(async () => {
+      speechRate.set(2);
+    });
+    audio.playbackRate = 1;
+    audio.dispatchEvent(new Event("loadedmetadata"));
+    expect(audio.playbackRate).toBe(2);
+    expect(container.querySelector("audio")).toBe(audio);
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => {
+      speechRate.set(1);
+    });
+  }
 });
 
 function renderClip(artifactId = "audio-1") {
