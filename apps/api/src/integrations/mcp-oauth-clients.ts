@@ -160,6 +160,8 @@ async function prepareLinkedServerClears(
   actor: Actor,
   clientId: string,
   operation: string,
+  /** Written for the same save already; dropped with this call's writes if any of them fails. */
+  written: StoredSecret[] = [],
 ): Promise<LinkedServerSnapshot[]> {
   const servers = await deps.prisma.mcpServer.findMany({
     where: { oauthClientRefId: clientId, userId: actor.userId },
@@ -182,10 +184,15 @@ async function prepareLinkedServerClears(
       })
     : [];
   const secretById = new Map(secrets.map((row) => [row.id, row]));
-  return Promise.all(
-    servers.map(async (srv): Promise<LinkedServerSnapshot> => {
+  // Every read before any write, so a server that cannot be read leaves nothing written.
+  const read = await Promise.all(
+    servers.map(async (srv) => {
       const secret = srv.secretId ? (secretById.get(srv.secretId) ?? null) : null;
-      const material = await readSecretJson<OAuthMaterial>(deps, secret);
+      return { srv, secret, material: await readSecretJson<OAuthMaterial>(deps, secret) };
+    }),
+  );
+  const writes = await Promise.allSettled(
+    read.map(async ({ srv, secret, material }): Promise<LinkedServerSnapshot> => {
       delete material.oauth;
       delete material.oauthClient;
       material.oauthGeneration = (material.oauthGeneration ?? 0) + 1;
@@ -195,6 +202,17 @@ async function prepareLinkedServerClears(
       );
       return { ...srv, secret, prepared };
     }),
+  );
+  const failed = writes.find((write) => write.status === "rejected");
+  if (!failed)
+    return writes.flatMap((write) => (write.status === "fulfilled" ? [write.value] : []));
+  // The cleanup that follows a refused save drops the copies already written.
+  const orphans = [
+    ...written,
+    ...writes.flatMap((write) => (write.status === "fulfilled" ? [write.value.prepared] : [])),
+  ];
+  return persistPreparedSecret(deps.prisma, deps.secrets, orphans, () =>
+    Promise.reject(failed.reason),
   );
 }
 
@@ -395,7 +413,13 @@ export async function updateMcpOAuthClient(
           )
         : null;
     const linkedServers = credentialsChanged
-      ? await prepareLinkedServerClears(deps, actor, existing.id, "mcp.oauthClients.update")
+      ? await prepareLinkedServerClears(
+          deps,
+          actor,
+          existing.id,
+          "mcp.oauthClients.update",
+          stored ? [stored] : [],
+        )
       : [];
     const prepared = [...(stored ? [stored] : []), ...linkedServers.map((srv) => srv.prepared)];
 
