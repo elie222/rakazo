@@ -12,11 +12,13 @@ import {
   createMessagingLinkGuard,
   isRetryableError,
   messagingChatApps,
+  messagingLinkUrl,
   messagingRequests,
 } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import {
   Button,
+  buttonVariants,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -458,10 +460,27 @@ export function MessagingSettingsPanel() {
     const code = linkRequest.code;
     const app = providerLabel(linkRequest.provider);
     const address = status?.addresses?.[linkRequest.provider];
+    const url = address ? messagingLinkUrl(linkRequest.provider, address, code) : null;
     return (
       <>
+        {url ? (
+          <a
+            className={buttonVariants({ variant: "secondary", className: "mt-2" })}
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <Trans>Open {app}</Trans>
+          </a>
+        ) : null}
         <p className="mt-2 text-body text-foreground/75" data-testid="messaging-link-code">
-          {address ? (
+          {url ? (
+            <Trans>
+              Tap Start within 10 minutes, or send{" "}
+              <span className="font-mono text-foreground">{code}</span> to{" "}
+              <span className="text-foreground">{address}</span>.
+            </Trans>
+          ) : address ? (
             <Trans>
               Send <span className="font-mono text-foreground">{code}</span> to{" "}
               <span className="text-foreground">{address}</span> from {app} within 10 minutes.
