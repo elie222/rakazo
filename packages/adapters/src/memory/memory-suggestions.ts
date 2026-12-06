@@ -2,7 +2,7 @@ import type { MemoryStore } from "@rakazo/adapter-kit";
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import { MEMORY_INDEX_PATH } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, retry } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { reviewableMemorySuggestion, settleMemorySuggestion } from "@rakazo/db";
 import { stampMemoryEntry, userMemoryDate } from "./memory-expiry.js";
@@ -45,30 +45,34 @@ export async function reviewMemorySuggestion(
     signal,
     manualEdit: true,
   };
-  for (let attempt = 1; ; attempt += 1) {
-    const existing = (await deps.memory.read({ ...owner, path: MEMORY_INDEX_PATH }, context))
-      .documents[0];
-    const edit = editMemory(existing?.content ?? "", [
-      { action: "add", content: stampMemoryEntry(content, today) },
-    ]);
-    if ("error" in edit)
-      throw new ClientError("CONFLICT", "This bot's memory is full. Make room, then approve.");
-    try {
-      if (edit.content !== (existing?.content ?? ""))
-        await deps.memory.commit(
-          {
-            ...owner,
-            path: MEMORY_INDEX_PATH,
-            content: edit.content,
-            expectedRevision: existing?.revision ?? 0,
-          },
-          context,
-        );
-      break;
-    } catch (error) {
-      if (!(error instanceof MemoryRevisionConflictError) || attempt >= 3) throw error;
-    }
-  }
+  // A concurrent save changes the revision, so re-read and add the entry again.
+  await retry(
+    async () => {
+      const existing = (await deps.memory.read({ ...owner, path: MEMORY_INDEX_PATH }, context))
+        .documents[0];
+      const edit = editMemory(existing?.content ?? "", [
+        { action: "add", content: stampMemoryEntry(content, today) },
+      ]);
+      if ("error" in edit)
+        throw new ClientError("CONFLICT", "This bot's memory is full. Make room, then approve.");
+      if (edit.content === (existing?.content ?? "")) return;
+      await deps.memory.commit(
+        {
+          ...owner,
+          path: MEMORY_INDEX_PATH,
+          content: edit.content,
+          expectedRevision: existing?.revision ?? 0,
+        },
+        context,
+      );
+    },
+    {
+      attempts: 3,
+      delayMs: 0,
+      retryable: (error) => error instanceof MemoryRevisionConflictError,
+      signal,
+    },
+  );
   // A second reviewer approving the same learning adds nothing new: memory skips repeats.
   if (
     !(await settleMemorySuggestion(deps.prisma, actor, {
