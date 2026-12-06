@@ -28,7 +28,6 @@ export function ChatComposerArea({
   meId,
   memberName,
   recordingSkill,
-  running,
   enterToSend,
   sendColors,
   modelPicker,
@@ -53,7 +52,6 @@ export function ChatComposerArea({
   meId: string | undefined;
   memberName: (botId: string | undefined) => string | undefined;
   recordingSkill: boolean;
-  running: boolean;
   enterToSend: boolean;
   sendColors: ComposerProps["sendColors"];
   /** The model picker's keyboard state, or null when the composer shows no model. */
@@ -108,7 +106,6 @@ export function ChatComposerArea({
           ) : undefined
         }
         activeName={inGroup ? (activeGroup?.name ?? activeSnapshot?.groupName) : active?.name}
-        running={running}
         disabled={recordingSkill}
         pendingAttachments={composer.activePendingAttachments}
         attachmentNotice={composer.attachmentNotice}
@@ -139,7 +136,6 @@ export function ChatComposerArea({
         onAttachmentPick={composer.onAttachmentPick}
         onRemoveAttachment={composer.removeAttachment}
         onSend={composer.sendMessage}
-        onStop={composer.stopRun}
         phoneCallsEnabled={phoneCallsEnabled}
         dictationTranscribe={dictationTranscribe}
         artifactTarget={artifactTarget}

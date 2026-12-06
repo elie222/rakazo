@@ -2,7 +2,7 @@ import type { AgentToolExecutionResult } from "@rakazo/adapter-kit";
 import { ModelOutputError } from "@rakazo/adapter-kit";
 import { FLEET_WRITE_TOOL_NAMES } from "@rakazo/contracts";
 import { APPROVED_ACTION_NOT_RUN_ERROR } from "@rakazo/core";
-import { APPROVAL_EXPIRED_RESULT } from "@rakazo/db";
+import { APPROVAL_EXPIRED_RESULT, SUPERSEDED_APPROVAL_RESULT } from "@rakazo/db";
 import { argumentGiven } from "../bots/update-bot-patch.js";
 
 export type ApprovalPausedToolResult = AgentToolExecutionResult & { terminate: true };
@@ -437,9 +437,12 @@ export type ExternalEffectStore = {
   };
 };
 
-function isExpiredResult(result: unknown): boolean {
+function resultIs(result: unknown, flag: "expired" | "superseded"): boolean {
   return (
-    typeof result === "object" && result !== null && "expired" in result && result.expired === true
+    typeof result === "object" &&
+    result !== null &&
+    flag in result &&
+    Reflect.get(result, flag) === true
   );
 }
 
@@ -453,10 +456,13 @@ export function resolveDuplicateEffectGate(
   if (effect.status === "denied") {
     return {
       action: "return",
-      // An expired card says nobody answered rather than that someone said no.
-      result: isExpiredResult(effect.result)
+      // A card that expired, or that a newer message closed, says nobody answered rather than
+      // that someone said no.
+      result: resultIs(effect.result, "expired")
         ? APPROVAL_EXPIRED_RESULT
-        : { error: DENIED_ACTION_ERROR },
+        : resultIs(effect.result, "superseded")
+          ? SUPERSEDED_APPROVAL_RESULT
+          : { error: DENIED_ACTION_ERROR },
     };
   }
   if (effect.status === "executing") {

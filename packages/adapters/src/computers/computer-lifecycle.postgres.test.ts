@@ -537,6 +537,31 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
     }
   });
 
+  it("reports no repair conflict for a new bot's intro question, which uses no computer", async () => {
+    const { spaceId, botId, threadId, userId } = identity;
+    const task = await prisma.task.create({
+      data: { spaceId, botId, threadId, userId, prompt: "fixture", status: "running" },
+    });
+    try {
+      await prisma.run.create({
+        data: {
+          spaceId,
+          botId,
+          threadId,
+          userId,
+          taskId: task.id,
+          status: "waiting_input",
+          trigger: "created",
+        },
+      });
+      await expect(hasComputerRepairConflict(prisma, computerId, botId, false)).resolves.toBe(
+        false,
+      );
+    } finally {
+      await prisma.task.delete({ where: { id: task.id } });
+    }
+  });
+
   it("updates a computer whose run waits for an answer, but not one whose run is queued", async () => {
     const { spaceId, botId, threadId, userId } = identity;
     const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-waiting-update-"));

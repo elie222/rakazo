@@ -181,6 +181,17 @@ async function waitForTransitions(element: Locator) {
     .toBe(0);
 }
 
+/** The open chat's avatar in the bot list, marked working while its reply runs. */
+export function openChatWorking(page: Page) {
+  return page.locator('[data-sidebar-group] [aria-current="page"] [data-working="true"]');
+}
+
+/** Stops the open chat's running reply from its menu in the bot list. */
+export async function stopOpenChat(page: Page) {
+  await page.locator('[data-sidebar-group] [aria-current="page"]').click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Stop the bot", exact: true }).click();
+}
+
 export async function waitForSidebarTransitions(page: Page) {
   await waitForTransitions(page.locator("aside").first());
 }

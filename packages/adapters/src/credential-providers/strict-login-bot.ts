@@ -5,7 +5,7 @@ import type {
   SandboxProvider,
   SecretStore,
 } from "@rakazo/adapter-kit";
-import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   commitBotUpdate,
@@ -15,6 +15,12 @@ import {
   spaceIsShared,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import {
+  botWorkInProgress,
+  endWaitingRuns,
+  workInProgressThread,
+  workingRunRefusal,
+} from "../bots/bot-waiting-runs.js";
 import { scheduleComputerSleep } from "../computers/computer-idle.js";
 import { provisionComputer } from "../computers/computer-lifecycle.js";
 import { isSandboxGoneError } from "../computers/sandbox/sandbox-errors.js";
@@ -89,23 +95,20 @@ export async function makeStrictLoginBot(
   });
   if (claimed.count !== 1) throw new StrictLoginBotError("The computer is busy. Try again.");
   try {
-    // A run could use the computer while its home is deleted, or run code with the tools it was
-    // offered before they were turned off. A new bot's intro question can do neither: it is
-    // offered only ask_user and update_bot (see selectBuiltinToolsForRun), and its answer starts
-    // it over as a user run that reads the bot's settings then. So it may wait.
-    const active = await deps.prisma.run.findFirst({
-      where: {
-        botId: bot.id,
-        status: { in: [...ACTIVE_RUN_STATUSES] },
-        trigger: { not: "created" },
-      },
-      select: { id: true },
+    // A working run could use the computer while its home is deleted, or run code with the tools
+    // it was offered before they were turned off, so it is stopped first. A run waiting on its
+    // person does neither until it is answered, so this ends it below, as Stop would.
+    const working = await deps.prisma.run.findFirst({
+      where: botWorkInProgress(bot.id),
+      select: workInProgressThread,
     });
-    if (active) throw new StrictLoginBotError("Stop the bot first.");
+    if (working)
+      throw new StrictLoginBotError(workingRunRefusal(working.thread, "make it a login bot"));
     if (hasActiveComputerControl(computer))
       throw new StrictLoginBotError("Release the computer first.");
     // An earlier attestation ends now, so a failure below leaves the bot not strict. The checks
     // above change nothing, so a bot they refuse stays as it was.
+    await endWaitingRuns(deps, actor, bot.id);
     await deleteProviderRows(deps, actor.userId, [strictLoginBotKind(bot.id)]);
     const disabledBuiltinTools = [
       ...new Set([...bot.disabledBuiltinTools, ...CODE_CAPABLE_TOOLS]),

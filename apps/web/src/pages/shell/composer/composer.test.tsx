@@ -79,7 +79,6 @@ function renderComposer(
   composerProps = {
     artifactTarget: { botId: "bot-1" },
     activeName: "Ada",
-    running: false,
     pendingAttachments: [],
     attachmentNotice: null,
     sendError: null,
@@ -95,7 +94,6 @@ function renderComposer(
     onAttachmentPick: () => true,
     onRemoveAttachment: () => {},
     onSend,
-    onStop: async () => {},
     draftKey: "bot:bot-1",
     enterToSend: true,
     mentionTargets: [bob],
@@ -751,24 +749,21 @@ describe("Composer", () => {
     expect(container?.querySelector('[data-testid="mention-chip"]')?.textContent).toBe("@Alice");
   });
 
-  it.each([false, true])(
-    "draws an idle Send button with the primary disabled tokens (running: %s)",
-    (running) => {
-      renderComposer(vi.fn(), { running });
-      const send = container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
-      expect(send?.disabled).toBe(true);
-      expect(send?.className.split(" ")).toEqual(
-        expect.arrayContaining([
-          "bg-primary",
-          "hover:bg-primary-hover",
-          "disabled:bg-primary-disabled",
-          "disabled:text-foreground/30",
-          "disabled:opacity-100",
-        ]),
-      );
-      expect(send?.className).not.toContain("disabled:opacity-50");
-    },
-  );
+  it("draws an idle Send button with the primary disabled tokens", () => {
+    renderComposer(vi.fn());
+    const send = container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
+    expect(send?.disabled).toBe(true);
+    expect(send?.className.split(" ")).toEqual(
+      expect.arrayContaining([
+        "bg-primary",
+        "hover:bg-primary-hover",
+        "disabled:bg-primary-disabled",
+        "disabled:text-foreground/30",
+        "disabled:opacity-100",
+      ]),
+    );
+    expect(send?.className).not.toContain("disabled:opacity-50");
+  });
 
   it("clears the draft once the message is sent", async () => {
     const onSend = vi.fn().mockResolvedValue(true);
@@ -2598,39 +2593,6 @@ it("attaches outside files after a page drag whose source was removed", () => {
   image.remove();
   dispatchDrag(transcript, "drop", fileDrag);
   expect(onAttachmentPick).toHaveBeenCalledExactlyOnceWith(droppedFiles);
-});
-
-it("stops the running reply on Escape, but lets Escape close the mention picker first", () => {
-  const onStop = vi.fn(async () => {});
-  const textarea = renderComposer(async () => true, { onStop });
-  const pressEscape = () =>
-    act(() =>
-      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
-    );
-
-  pressEscape();
-  expect(onStop).not.toHaveBeenCalled();
-
-  rerenderComposer({ running: true });
-  pressEscape();
-  expect(onStop).toHaveBeenCalledTimes(1);
-
-  type(textarea, "@");
-  pressEscape();
-  expect(onStop).toHaveBeenCalledTimes(1);
-
-  type(textarea, "/sum");
-  expect(container?.querySelector('[aria-label="Skill summarize"]')).not.toBeNull();
-  pressEscape();
-  expect(onStop).toHaveBeenCalledTimes(1);
-  expect(container?.querySelector('[aria-label="Skill summarize"]')).toBeNull();
-
-  act(() =>
-    textarea.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", repeat: true, bubbles: true }),
-    ),
-  );
-  expect(onStop).toHaveBeenCalledTimes(1);
 });
 
 it.each([10, -30, window.innerHeight - 10])(

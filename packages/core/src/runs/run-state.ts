@@ -174,11 +174,14 @@ export function helperCardState(block: { status: string; result?: string; progre
   };
 }
 
-/** A helper only holds up computer operations after a worker claimed that computer. */
+/**
+ * A helper only holds up computer operations after a worker claimed that computer. A new bot's
+ * intro question never does: it is offered no computer tools before it is answered.
+ */
 export function computerUsingRuns(now: Date = new Date()) {
   return {
     OR: [
-      { trigger: { not: BACKGROUND_HELPER_TRIGGER } },
+      { trigger: { notIn: [BACKGROUND_HELPER_TRIGGER, "created"] } },
       { computerUseStartedAt: { not: null }, leaseExpiresAt: { gt: now } },
     ],
   };
