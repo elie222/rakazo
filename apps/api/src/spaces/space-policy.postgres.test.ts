@@ -325,6 +325,17 @@ describePostgres("Space policies (PostgreSQL)", () => {
         })
       ).status,
     ).toBe(403);
+    // A skill adds no tool, so limits leave it to members.
+    expect(
+      (
+        await call(member, "capabilities/install", {
+          kind: "skill",
+          name: "Notes",
+          source: "notes",
+          config: {},
+        })
+      ).status,
+    ).toBe(200);
   });
 
   it("leaves a connected tool the Space doesn't allow out of its runs", async () => {

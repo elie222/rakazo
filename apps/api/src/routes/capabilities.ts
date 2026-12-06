@@ -161,7 +161,6 @@ export function capabilitiesRoutes(ctx: RouterContext) {
         return { enabled: true, results };
       }),
       install: authed.capabilities.install.handler(async ({ context, input }) => {
-        await assertToolAllowed(deps.prisma, context.actor);
         if (input.kind === "plugin") {
           return installPlugin(
             {
@@ -178,6 +177,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
         }
         if (input.organization)
           throw new ClientError("BAD_REQUEST", "Only plugins can be shared here.");
+        if (input.kind !== "skill") await assertToolAllowed(deps.prisma, context.actor);
         let source = input.source.trim();
         let config = input.config;
         const credential = input.credential?.trim() || undefined;
@@ -278,7 +278,8 @@ export function capabilitiesRoutes(ctx: RouterContext) {
               version: "1.0.0",
             },
           });
-          await allowConnectedTool(tx, context.actor, [spaceToolKey("capability", install.id)]);
+          if (input.kind !== "skill")
+            await allowConnectedTool(tx, context.actor, [spaceToolKey("capability", install.id)]);
           return install;
         });
         return {

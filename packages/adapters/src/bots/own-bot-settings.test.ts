@@ -148,6 +148,24 @@ describe("readOwnBotSettings", () => {
     expect(settings.models[0]!.ids.length).toBeLessThanOrEqual(15);
   });
 
+  it("reports the model a Space locks, as its runs use it", async () => {
+    const locked = deps();
+    Object.assign(locked.prisma, {
+      spacePolicy: {
+        findUnique: async () => ({
+          modelProvider: "google",
+          modelId: "gemini-3.8-flash",
+          membersCreateBots: true,
+          restrictTools: false,
+          allowedTools: [],
+        }),
+      },
+    });
+    const own = { ...bot, modelProvider: "hosted", modelId: "other" };
+    const settings = await readOwnBotSettings(locked, scope, own);
+    expect(settings.model).toBe("Google: Gemini 3.8 Flash");
+  });
+
   it("lists a custom server's models beside the catalog's, as the model pickers do", async () => {
     const settings = await readOwnBotSettings(deps({ withCustomServer: true }), scope, bot);
     if ("error" in settings) throw new Error(settings.error);

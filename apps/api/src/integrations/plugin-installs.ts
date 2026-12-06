@@ -18,6 +18,7 @@ import {
   allowConnectedTool,
   assertNameFreeWhereAvailable,
   assertOwnsSpacesAllowing,
+  assertToolAllowed,
   isUniqueViolation,
   JsonObject,
   lockOwner,
@@ -353,6 +354,7 @@ export async function installPlugin(
     });
   }
   const servers = parts.includes("connector") ? plugin.mcpServers : [];
+  if (servers.length) await assertToolAllowed(deps.prisma, actor);
   return withPreparedServers(deps, actor, servers, signal, async (prepared) => {
     const source = plugin.source.gitUrl + (plugin.source.subdir ? `#${plugin.source.subdir}` : "");
     const scope = organizationId
@@ -407,7 +409,8 @@ export async function installPlugin(
               } as Prisma.InputJsonValue,
             },
           });
-          await allowConnectedTool(tx, actor, [spaceToolKey("capability", install.id)]);
+          if (servers.length)
+            await allowConnectedTool(tx, actor, [spaceToolKey("capability", install.id)]);
           const placed = { ...install, availableIn: [] };
           if (parts.includes("skills")) await addSkills(tx, placed, plugin);
           await addServers(tx, actor, placed, plugin, prepared);
@@ -487,10 +490,11 @@ export async function setPluginParts(
           });
           if (!install) throw new ORPCError("NOT_FOUND", { message: "Plugin is not installed" });
           // A Space that allows the plugin allows its servers, so new ones need each such owner.
-          if (plugin && added.includes("connector"))
-            await assertOwnsSpacesAllowing(tx, actor.userId, [
-              spaceToolKey("capability", install.id),
-            ]);
+          if (servers.length) {
+            const key = spaceToolKey("capability", install.id);
+            await assertOwnsSpacesAllowing(tx, actor.userId, [key]);
+            await allowConnectedTool(tx, actor, [key]);
+          }
           const owned = { installId: install.id };
           // The plan above was made from an unlocked read; another change since then invalidates it.
           const config = installConfig(install, "reject");

@@ -13,7 +13,7 @@ import {
 import { prepareAllowedThinkingLevels, validateBotModelChange } from "../models/model-selection.js";
 import { OPENAI_COMPATIBLE_VOICE_PROVIDER_ID } from "../providers/voice/openai-compatible/openai-compatible-voice.js";
 import type { FleetPrepareDeps } from "../tools/fleet-tools.js";
-import { botModelLabel } from "../tools/fleet-tools.js";
+import { botModelLabel, modelLabel } from "../tools/fleet-tools.js";
 import { createVoiceProvider } from "../voice/voice-factory.js";
 import { resolveVoiceKey } from "../voice/voice-model-connection.js";
 
@@ -63,8 +63,10 @@ export async function readOwnBotSettings(
   instructionsOffset = 0,
 ) {
   const modelDeps = { prisma: deps.prisma, ...deps.modelChange };
-  const effective =
-    bot.modelProvider && bot.modelId
+  const locked = (await readSpacePolicy(deps.prisma, scope.spaceId)).model;
+  const effective = locked
+    ? { provider: locked.provider, model: locked.modelId }
+    : bot.modelProvider && bot.modelId
       ? { provider: bot.modelProvider, model: bot.modelId }
       : await deps.modelChange.defaultModel();
   const [choices, levels] = await Promise.all([
@@ -116,7 +118,7 @@ export async function readOwnBotSettings(
     avatar: bot.color.startsWith("data:image/") ? "image" : bot.color,
     notifyOnFinish: bot.notifyOnFinish,
     dailyCheckIns: bot.dailyCheckIns,
-    model: botModelLabel(bot, effective),
+    model: locked ? modelLabel(locked.provider, locked.modelId) : botModelLabel(bot, effective),
     thinkingLevel: bot.thinkingLevel ?? "default",
     readAloud: bot.autoSpeak,
     voice: bot.voiceId ?? "default",

@@ -9,7 +9,7 @@ import {
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { AuditEventTx } from "../account/audit-events.js";
-import { recordAuditEvent, recordAuditEventInTransaction } from "../account/audit-events.js";
+import { recordAuditEventInTransaction } from "../account/audit-events.js";
 import { isOwnerRole } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
@@ -162,7 +162,7 @@ export async function saveSpacePolicy(
     allowedTools:
       policy.allowedTools && [...new Set(policy.allowedTools.map(canonicalSpaceToolKey))].sort(),
   };
-  const previous = await prisma.$transaction(async (tx) => {
+  await prisma.$transaction(async (tx) => {
     await requireSpaceOwner(tx, ref);
     await lockSpacePolicy(tx, ref.spaceId, true);
     const before = await readSpacePolicy(tx, ref.spaceId);
@@ -173,26 +173,24 @@ export async function saveSpacePolicy(
         (key) => !key.startsWith("app:") && !before.allowedTools?.includes(key),
       ),
     );
+    if (samePolicy(before, next)) return;
     if (samePolicy(next, NO_SPACE_POLICY)) {
       await tx.spacePolicy.deleteMany({ where: { spaceId: ref.spaceId } });
-      return before;
+    } else {
+      const data = {
+        modelProvider: next.model?.provider ?? null,
+        modelId: next.model?.modelId ?? null,
+        membersCreateBots: next.membersCreateBots,
+        restrictTools: next.allowedTools !== null,
+        allowedTools: next.allowedTools ?? [],
+      };
+      await tx.spacePolicy.upsert({
+        where: { spaceId: ref.spaceId },
+        create: { spaceId: ref.spaceId, ...data },
+        update: data,
+      });
     }
-    const data = {
-      modelProvider: next.model?.provider ?? null,
-      modelId: next.model?.modelId ?? null,
-      membersCreateBots: next.membersCreateBots,
-      restrictTools: next.allowedTools !== null,
-      allowedTools: next.allowedTools ?? [],
-    };
-    await tx.spacePolicy.upsert({
-      where: { spaceId: ref.spaceId },
-      create: { spaceId: ref.spaceId, ...data },
-      update: data,
-    });
-    return before;
-  });
-  if (!samePolicy(previous, next)) {
-    await recordAuditEvent({
+    await recordAuditEventInTransaction(tx, {
       action: "space.policy.changed",
       actor: { type: "user", id: ref.userId },
       spaceId: ref.spaceId,
@@ -205,7 +203,7 @@ export async function saveSpacePolicy(
         allowedToolCount: next.allowedTools?.length ?? null,
       },
     });
-  }
+  });
   return next;
 }
 
