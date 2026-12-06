@@ -54,6 +54,11 @@ export function messagingRoutes(ctx: RouterContext) {
           await deps.messagingInstallations.remove(context.actor, input.id);
           return { ok: true as const };
         }),
+        setBot: authed.messaging.installations.setBot.handler(async ({ context, input }) => {
+          if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
+          await deps.messagingInstallations.setBot(context.actor, input.id, input.botId);
+          return { ok: true as const };
+        }),
       },
       status: authed.messaging.status.handler(async ({ context, input }) => {
         const userId = context.actor.userId;

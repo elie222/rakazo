@@ -800,6 +800,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["messaging/installations/start"],
       ["messaging/installations/complete", { state: "state", code: "code" }],
       ["messaging/installations/remove"],
+      ["messaging/installations/setBot"],
       ["messaging/status"],
       ["messaging/link/start"],
       ["messaging/identities/setBot"],

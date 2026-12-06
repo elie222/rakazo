@@ -232,6 +232,47 @@ export class MessagingInstallations implements MessagingInstallationStore {
     });
   }
 
+  /**
+   * Answers in a workspace as another of the owner's bots in its Space. Its channels move along,
+   * history and settings kept, so the whole workspace keeps talking to one bot.
+   */
+  async setBot(actor: Actor, id: string, botId: string): Promise<void> {
+    await runAsSystem("move a messaging workspace to another bot", async () => {
+      const installation = await this.prisma.messagingInstallation.findFirst({
+        where: {
+          id,
+          userId: actor.userId,
+          space: { memberships: { some: { userId: actor.userId } } },
+        },
+        select: { id: true, provider: true, workspaceId: true, spaceId: true, botId: true },
+      });
+      if (!installation) throw new IsolationError("Workspace not found");
+      const { botId: previousBotId } = installation;
+      if (previousBotId === botId) return;
+      const bot = await this.prisma.bot.findFirst({
+        where: { id: botId, spaceId: installation.spaceId, userId: actor.userId, archivedAt: null },
+        select: { id: true },
+      });
+      if (!bot) throw new IsolationError("Bot not found");
+      await this.prisma.$transaction(async (tx) => {
+        const moved = await tx.messagingInstallation.updateMany({
+          where: { id, userId: actor.userId, botId: previousBotId },
+          data: { botId },
+        });
+        if (moved.count !== 1) throw new Error("Workspace connection changed; try again");
+        await tx.externalConversation.updateMany({
+          where: {
+            provider: installation.provider,
+            workspaceId: installation.workspaceId,
+            botId: previousBotId,
+            externalKey: { startsWith: `${installation.id}:` },
+          },
+          data: { botId },
+        });
+      });
+    });
+  }
+
   async remove(actor: Actor, id: string): Promise<void> {
     await runAsSystem("disconnect a user's messaging workspace", async () => {
       const installation = await this.prisma.messagingInstallation.findFirst({
