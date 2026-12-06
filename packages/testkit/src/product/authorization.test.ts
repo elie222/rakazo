@@ -419,6 +419,14 @@ describeWithDatabase("API authorization and resource isolation", () => {
         { organizationId: "missing-organization", userId: "missing-user" },
       ],
       [
+        "organizations/members/addAllowedDomain",
+        { organizationId: "missing-organization", domain: "example.test" },
+      ],
+      [
+        "organizations/members/removeAllowedDomain",
+        { organizationId: "missing-organization", domain: "example.test" },
+      ],
+      [
         "organizations/invitations/create",
         { organizationId: "missing-organization", email: "nobody@example.test" },
       ],

@@ -13,11 +13,15 @@ import { createPendingSteeringRun } from "../threads/thread-steering.js";
 import type { RunTeardownTarget } from "./groups.js";
 import { snapshotRunTeardownTargets } from "./groups.js";
 import {
+  enforceSpaceInviteDomain,
   invitationEmailAllowance,
+  lockJoinChecks,
+  lockOrganizationMembers,
   normalizeEmail,
   OrganizationAdminRequiredError,
   organizationRole,
   recordInvitationEmail,
+  requireInvitableAddress,
 } from "./organization-members.js";
 import {
   lockSpaceDeletion,
@@ -275,6 +279,17 @@ export async function createSpaceInvite(
   const mail =
     input.email && to ? { ...input.email, to, recipient: input.email.recipientKey(to) } : null;
   const email = await prisma.$transaction(async (tx) => {
+    // An emailed link is checked against the organization's allowed domains, under the lock a
+    // change to them takes, which always comes before a Space's own lock.
+    const organizationId = mail
+      ? (
+          await tx.space.findUnique({
+            where: { id: input.spaceId },
+            select: { organizationId: true },
+          })
+        )?.organizationId
+      : undefined;
+    if (organizationId) await lockOrganizationMembers(tx, organizationId);
     // Serializes concurrent links for one Space, so the cap holds, and checks the owner under
     // the same lock a handover takes.
     await lockSpaceDeletion(tx, input.spaceId);
@@ -295,6 +310,9 @@ export async function createSpaceInvite(
       where: { spaceId: input.spaceId, acceptedAt: null, expiresAt: { gt: new Date() } },
     });
     if (open >= MAX_OPEN_SPACE_INVITES) throw new SpaceInviteLimitError();
+    // Before the daily limits, so an address that cannot join never uses one up. Someone who
+    // already belongs to the organization may be brought into one more of its Spaces.
+    if (mail && organizationId) await requireInvitableAddress(tx, organizationId, mail.to);
     const { send } = mail
       ? await invitationEmailAllowance(tx, { userId: input.userId, ...mail })
       : { send: false };
@@ -336,7 +354,13 @@ type InviteRow = {
   acceptedAt: Date | null;
   acceptedByUserId: string | null;
   createdBy: { name: string };
-  space: { name: string; organizationId: string; isDefault: boolean; deletingAt: Date | null };
+  space: {
+    name: string;
+    organizationId: string;
+    isDefault: boolean;
+    deletingAt: Date | null;
+    organization: { allowedDomains: string[] };
+  };
 };
 
 async function findInvite(
@@ -354,7 +378,13 @@ async function findInvite(
       acceptedByUserId: true,
       createdBy: { select: { name: true } },
       space: {
-        select: { name: true, organizationId: true, isDefault: true, deletingAt: true },
+        select: {
+          name: true,
+          organizationId: true,
+          isDefault: true,
+          deletingAt: true,
+          organization: { select: { allowedDomains: true } },
+        },
       },
     },
   });
@@ -371,11 +401,25 @@ async function findInvite(
   return { invite, alreadyMember };
 }
 
+type SpaceInviteeInput = {
+  token: string;
+  userId: string;
+  /** Whether a domain-limited organization needs the address proven; see InviteeInput. */
+  requireVerifiedEmail: boolean;
+};
+
 export async function previewSpaceInvite(
   prisma: PrismaClient,
-  input: { token: string; userId: string },
+  input: SpaceInviteeInput,
 ): Promise<{ spaceId: string; spaceName: string; inviterName: string; alreadyMember: boolean }> {
   const { invite, alreadyMember } = await findInvite(prisma, input.token, input.userId);
+  if (!alreadyMember)
+    await enforceSpaceInviteDomain(prisma, {
+      organizationId: invite.space.organizationId,
+      allowedDomains: invite.space.organization.allowedDomains,
+      userId: input.userId,
+      requireVerifiedEmail: input.requireVerifiedEmail,
+    });
   return {
     spaceId: invite.spaceId,
     spaceName: invite.space.name,
@@ -391,7 +435,7 @@ export async function previewSpaceInvite(
  */
 export async function acceptSpaceInvite(
   prisma: PrismaClient,
-  input: { token: string; userId: string },
+  input: SpaceInviteeInput,
 ): Promise<{ spaceId: string; organizationId: string; joined: boolean }> {
   return withTransactionRetry(() =>
     prisma.$transaction(
@@ -399,7 +443,20 @@ export async function acceptSpaceInvite(
         const { invite, alreadyMember } = await findInvite(tx, input.token, input.userId);
         const result = { spaceId: invite.spaceId, organizationId: invite.space.organizationId };
         if (alreadyMember) return { ...result, joined: false };
+        await lockOrganizationMembers(tx, invite.space.organizationId);
         await lockSpaceDeletion(tx, invite.spaceId);
+        // Under the lock a change to the allowed domains takes, and before the link is claimed,
+        // so someone refused never uses it up.
+        const allowedDomains = await lockJoinChecks(tx, {
+          organizationId: invite.space.organizationId,
+          userId: input.userId,
+        });
+        await enforceSpaceInviteDomain(tx, {
+          organizationId: invite.space.organizationId,
+          allowedDomains,
+          userId: input.userId,
+          requireVerifiedEmail: input.requireVerifiedEmail,
+        });
         const now = new Date();
         const claimed = await tx.spaceInvite.updateMany({
           where: { id: invite.id, acceptedAt: null, expiresAt: { gt: now } },
