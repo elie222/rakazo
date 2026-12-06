@@ -62,6 +62,7 @@ export * from "./runs/chat-holding-runs.js";
 export * from "./runs/expire-stuck-run.js";
 export * from "./runs/lease-signals.js";
 export * from "./runs/other-members-runs.js";
+export { reserveRunModelDispatch } from "./runs/run-model-dispatch.js";
 export * from "./runs/run-secrets.js";
 export * from "./runs/run-timing.js";
 export * from "./runs/run-turn-checkpoint.js";

@@ -107,6 +107,7 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     organization: string;
     elsewhere: string;
     threadId: string;
+    dispatchedRunId: string;
     secretId: string;
     connectionSecretId: string;
     vaultSpace: string;
@@ -310,7 +311,7 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
         status: "completed",
       },
     });
-    await current.run.create({
+    const dispatched = await current.run.create({
       data: {
         spaceId: seeded.team,
         botId: bot.id,
@@ -321,6 +322,8 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
         trigger: "user",
       },
     });
+    seeded.dispatchedRunId = dispatched.id;
+    await current.runModelDispatch.create({ data: { runId: dispatched.id } });
     const other = await current.bot.create({
       data: { spaceId: seeded.elsewhere, userId: ids.b, name: "Other", color: "red" },
     });
@@ -654,6 +657,15 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     expect(
       await asSystem(destination.prisma).space.count({ where: { id: seeded.elsewhere } }),
     ).toBe(0);
+  });
+
+  it("carries the model dispatch marker with its run", async () => {
+    const prisma = asSystem(destination.prisma);
+    const marker = await prisma.runModelDispatch.findUniqueOrThrow({
+      where: { runId: seeded.dispatchedRunId },
+      include: { run: { select: { spaceId: true } } },
+    });
+    expect(marker.run.spaceId).toBe(seeded.team);
   });
 
   it("opens moved content with Space keys wrapped for the destination", async () => {

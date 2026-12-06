@@ -158,6 +158,10 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   tasks: bySpace,
   task_callbacks: bySpace,
   runs: bySpace,
+  // A spent outbound slot belongs to its run; importing it must not permit a second send.
+  run_model_dispatches: {
+    space: `"runId" IN (SELECT r.id FROM runs r WHERE r."spaceId" = ANY($1))`,
+  },
   attempts: { space: `"runId" IN (SELECT r.id FROM runs r WHERE r."spaceId" = ANY($1))` },
   steering_messages: {
     space: `"messageId" IN (SELECT m.id FROM messages m WHERE m."threadId" IN (${SPACE_THREADS}))`,

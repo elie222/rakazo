@@ -1641,6 +1641,9 @@ model Run {
   // True when these columns are the model the run must keep. A later attempt
   // may record the model it used in the same columns without setting this.
   modelPinned          Boolean           @default(false)
+  // Exact personal connection selected at admission; never resolve a fallback from a null pin.
+  // Keep the identifier after deletion so a disconnected run cannot select another account.
+  modelCredentialId    String?
   groupReplyOptional   Boolean           @default(false)
   promptVersion        String?
   error                String?
@@ -1671,6 +1674,7 @@ model Run {
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
   attempts             Attempt[]
+  modelDispatch        RunModelDispatch?
   effects              ExternalEffect[]
   nativeCalendarRequests NativeCalendarRequest[]
   steeringMessages     SteeringMessage[]
@@ -1716,6 +1720,14 @@ model SteeringMessage {
   @@index([botId, runId, createdAt])
   @@index([runId])
   @@map("steering_messages")
+}
+
+/// A single irreversible outbound model dispatch reservation for an opted-in, pinned text run.
+model RunModelDispatch {
+  runId String @id
+  run   Run    @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@map("run_model_dispatches")
 }
 
 model Attempt {

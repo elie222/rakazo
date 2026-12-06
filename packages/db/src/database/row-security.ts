@@ -151,6 +151,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "AgentImport",
   "Bot",
   "Run",
+  "RunModelDispatch",
   "Task",
   "TaskCallback",
   "Routine",
