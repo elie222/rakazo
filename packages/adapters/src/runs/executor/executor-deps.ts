@@ -40,6 +40,8 @@ export interface ExecutorDeps {
   now?: () => Date;
   maxUploadSizeBytes?: number;
   maxAttachmentsPerMessage?: number;
+  /** Per-person storage limit in bytes (`USER_STORAGE_LIMIT_GB`); unset means none. */
+  userStorageLimitBytes?: number;
   contextStrategy?: AgentContextStrategy;
   prisma: PrismaClient;
   events: ThreadEvents;

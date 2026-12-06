@@ -52,7 +52,11 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["meetings", "list"],
     ["meetings", "transcript"],
   ],
-  artifacts: [["artifacts", "listSpace"]],
+  artifacts: [
+    ["artifacts", "listSpace"],
+    ["usage", "storage"],
+    ["usage", "storageBreakdown"],
+  ],
   messagePins: [["threads", "pins"]],
   board: [
     ["tickets", "list"],

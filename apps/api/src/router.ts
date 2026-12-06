@@ -188,6 +188,8 @@ export interface RouterDeps {
     phoneCallsEnabled?: boolean;
     phoneCallRingSeconds?: number;
     maxUploadSizeBytes?: number;
+    /** Per-person storage limit in bytes; unset means none. */
+    userStorageLimitBytes?: number;
     maxAttachmentsPerMessage?: number;
     maxApiKeysPerAccount?: number;
     apiKeyRequestsPerMinute?: number;
@@ -267,6 +269,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     adminEmails: env.adminEmails,
     creditCodes: env.creditCodes,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
+    userStorageLimitBytes: env.userStorageLimitBytes,
     maxAttachmentsPerMessage: env.maxAttachmentsPerMessage,
     maxApiKeysPerAccount: env.maxApiKeysPerAccount,
     apiKeyRequestsPerMinute: env.apiKeyRequestsPerMinute,

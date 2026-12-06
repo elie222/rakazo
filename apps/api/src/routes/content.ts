@@ -6,13 +6,14 @@ import {
   attachmentMaxBytes,
 } from "@rakazo/contracts";
 import { AttachmentValidationError, ClientError } from "@rakazo/core";
-import { IsolationError, LISTED_ARTIFACT } from "@rakazo/db";
+import { IsolationError, LISTED_ARTIFACT, userStorageUsedBytes } from "@rakazo/db";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import { MEDIA_OPERATION_KINDS, readUsageBreakdown } from "../billing/usage-breakdown.js";
 import { exportBotManifest } from "../bots/bot-export.js";
 import {
   createOwnedArtifact,
   deleteArtifactFamily,
+  deleteWhollyOwnedArtifactFamily,
   getOwnedArtifact,
   getSpaceArtifact,
   getSpaceArtifactById,
@@ -22,6 +23,7 @@ import {
 import { querySpaceSearch } from "../content/search.js";
 import { listSpaceRuns } from "../threads/runs.js";
 import type { RouterContext } from "./context.js";
+import { loadUserStorageBreakdown } from "./storage-breakdown.js";
 
 export function contentRoutes(ctx: RouterContext) {
   const { deps, repos, favicons, groupRepos, authed, refreshExpiredCredential } = ctx;
@@ -64,7 +66,11 @@ export function contentRoutes(ctx: RouterContext) {
         if (!botId) throw new IsolationError();
         try {
           return await createOwnedArtifact(
-            { ...deps, maxUploadSizeBytes: attachmentMaxBytes(deps.env) },
+            {
+              ...deps,
+              maxUploadSizeBytes: attachmentMaxBytes(deps.env),
+              userStorageLimitBytes: deps.env.userStorageLimitBytes,
+            },
             context.actor,
             { ...input, botId },
           );
@@ -139,6 +145,17 @@ export function contentRoutes(ctx: RouterContext) {
           agentId: row.agentId,
           createdAt: row.createdAt.toISOString(),
         }));
+      }),
+      storage: authed.usage.storage.handler(async ({ context }) => ({
+        usedBytes: await userStorageUsedBytes(deps.prisma, context.actor.userId),
+        limitBytes: deps.env.userStorageLimitBytes ?? null,
+      })),
+      storageBreakdown: authed.usage.storageBreakdown.handler(async ({ context }) =>
+        loadUserStorageBreakdown(deps.prisma, context.actor.userId),
+      ),
+      removeStoredFile: authed.usage.removeStoredFile.handler(async ({ context, input }) => {
+        await deleteWhollyOwnedArtifactFamily(deps, context.actor, input.artifactId);
+        return { ok: true as const };
       }),
       limits: authed.usage.limits.handler(({ context }) =>
         readMemberPlanLimits(

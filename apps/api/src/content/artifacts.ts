@@ -28,10 +28,15 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  artifactVersionLockIdentity,
+  assertUserStorageAvailable,
   HIDDEN_ARTIFACT_MIME_TYPES,
   IsolationError,
   isRecordNotFound,
+  lockArtifactVersion,
   Prisma,
+  runAsSystem,
+  runAsTenant,
   withResolvedArtifactVersion,
 } from "@rakazo/db";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
@@ -42,6 +47,7 @@ export async function createOwnedArtifact(
     prisma: PrismaClient;
     artifacts: ArtifactStore;
     maxUploadSizeBytes?: number;
+    userStorageLimitBytes?: number;
   },
   actor: Actor,
   input: {
@@ -82,6 +88,7 @@ export async function storeInboundAttachment(
     maxUploadSizeBytes?: number;
     /** This process's memory for downloads: each reserves its size before it starts. */
     downloadBudget?: DownloadBudget;
+    userStorageLimitBytes?: number;
   },
   owner: ArtifactOwner,
   input: {
@@ -188,7 +195,7 @@ export async function storeInboundAttachment(
 type ArtifactOwner = Pick<Actor, "spaceId" | "userId">;
 
 async function storeOwnedArtifact(
-  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore; userStorageLimitBytes?: number },
   actor: ArtifactOwner,
   input: {
     botId: string;
@@ -204,6 +211,12 @@ async function storeOwnedArtifact(
   const { mimeType, bytes } = input;
   // An Office file keeps its type's own extension (attachmentStoredName).
   input = { ...input, name: attachmentStoredName(input.name, mimeType) };
+  await assertUserStorageAvailable(
+    deps.prisma,
+    actor.userId,
+    deps.userStorageLimitBytes,
+    bytes.byteLength,
+  );
   const context = createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`);
   const stored = await deps.artifacts.put({ name: input.name, mimeType, bytes }, context);
   const hash = createHash("sha256").update(bytes).digest("hex");
@@ -545,6 +558,123 @@ export async function listSpaceArtifacts(
 }
 
 const NOT_STEP_SCREENSHOT = { mimeType: { notIn: STEP_SCREENSHOT_MIME_TYPES } };
+const HIDDEN_MIME_TYPES = new Set<string>(HIDDEN_ARTIFACT_MIME_TYPES);
+
+type OwnedFamilyMember = {
+  id: string;
+  userId: string;
+  mimeType: string;
+  storageKey: string;
+  botId: string | null;
+  groupId: string | null;
+  name: string;
+};
+
+const OWNED_FAMILY_SELECT = {
+  id: true,
+  userId: true,
+  mimeType: true,
+  storageKey: true,
+  botId: true,
+  groupId: true,
+  name: true,
+} as const;
+
+function familyIsWhollyOwned(members: ReadonlyArray<OwnedFamilyMember>, userId: string): boolean {
+  return (
+    members.length > 0 &&
+    members.every((row) => row.userId === userId && !HIDDEN_MIME_TYPES.has(row.mimeType))
+  );
+}
+
+/** Names a same-name publish would lock, including the file the person asked to delete. */
+function versionLockKeys(
+  spaceId: string,
+  members: ReadonlyArray<OwnedFamilyMember>,
+  anchor: { botId: string | null; groupId: string | null; name: string },
+) {
+  const rows = anchor.botId ? [...members, { ...anchor, botId: anchor.botId }] : members;
+  const keys = new Map<
+    string,
+    { spaceId: string; botId: string; groupId: string | null; name: string }
+  >();
+  for (const row of rows) {
+    if (!row.botId) continue;
+    const key = { spaceId, botId: row.botId, groupId: row.groupId, name: row.name };
+    keys.set(artifactVersionLockIdentity(key), key);
+  }
+  return [...keys.values()].sort((a, b) => {
+    const left = artifactVersionLockIdentity(a);
+    const right = artifactVersionLockIdentity(b);
+    return left < right ? -1 : left > right ? 1 : 0;
+  });
+}
+
+/**
+ * Deletes a file family only when every version belongs to the caller and none is a file the
+ * chat keeps for itself. The storage manager calls this from whatever Space Settings opened, so
+ * the family's own Space is checked and used for the delete.
+ */
+export async function deleteWhollyOwnedArtifactFamily(
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  actor: Actor,
+  artifactId: string,
+) {
+  const userId = actor.userId;
+  const anchor = await runAsSystem("find a stored file its owner asked to delete", () =>
+    deps.prisma.artifact.findFirst({
+      where: { id: artifactId, userId },
+      select: {
+        id: true,
+        rootArtifactId: true,
+        spaceId: true,
+        mimeType: true,
+        botId: true,
+        groupId: true,
+        name: true,
+      },
+    }),
+  );
+  if (!anchor || HIDDEN_MIME_TYPES.has(anchor.mimeType)) throw new IsolationError();
+  const rootId = anchor.rootArtifactId ?? anchor.id;
+  const where = {
+    spaceId: anchor.spaceId,
+    OR: [{ id: rootId }, { rootArtifactId: rootId }],
+  };
+  // Hold the family's version locks across the ownership check and the delete. A teammate's
+  // same-name upload waits, and a version that landed first is refused before any blob goes.
+  await runAsTenant({ spaceId: anchor.spaceId, userId }, () =>
+    deps.prisma.$transaction(
+      async (tx) => {
+        const preview = await tx.artifact.findMany({ where, select: OWNED_FAMILY_SELECT });
+        const keys = versionLockKeys(anchor.spaceId, preview, anchor);
+        const locked = new Set<string>();
+        for (const key of keys) {
+          await lockArtifactVersion(tx, key);
+          locked.add(artifactVersionLockIdentity(key));
+        }
+        const members = await tx.artifact.findMany({ where, select: OWNED_FAMILY_SELECT });
+        const unseen = versionLockKeys(anchor.spaceId, members, anchor).some(
+          (key) => !locked.has(artifactVersionLockIdentity(key)),
+        );
+        if (unseen || !familyIsWhollyOwned(members, userId)) throw new IsolationError();
+        const membership = await tx.spaceMember.findFirst({
+          where: { spaceId: anchor.spaceId, userId },
+          select: { userId: true },
+        });
+        if (!membership) throw new IsolationError();
+        const root = members.find((row) => row.id === rootId);
+        if (!root) throw new IsolationError();
+        const owner = { ...actor, spaceId: anchor.spaceId };
+        for (const row of [...members.filter((row) => row.id !== rootId), root]) {
+          await removeArtifactBlob(deps.artifacts, owner, row);
+          await tx.artifact.delete({ where: { id: row.id } });
+        }
+      },
+      { timeout: 60_000 },
+    ),
+  );
+}
 
 export async function listArtifactVersions(
   deps: { prisma: Pick<PrismaClient, "artifact"> },

@@ -7,6 +7,7 @@ import {
   LocalKeyProvider,
   provisionMessagingIdentity,
   runAsSystem,
+  userStorageUsedBytes,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaAgentHomeRecords } from "./home-object-store.js";
@@ -64,6 +65,16 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
     expect(stored?.revision).toBeNull();
     expect(await records.advance(homeKey, stored!.storageId, null, "rev-1")).toBe(true);
     expect(await records.advance(homeKey, stored!.storageId, null, "rev-2")).toBe(false);
+
+    // A save records the stored size; a later advance that has none leaves it alone.
+    expect(
+      await records.advance(homeKey, stored!.storageId, "rev-1", "rev-3", undefined, 1234),
+    ).toBe(true);
+    expect(await records.advance(homeKey, stored!.storageId, "rev-3", "rev-4")).toBe(true);
+    const sized = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    expect(sized.homeStorageBytes).toBe(1234n);
+    expect(await userStorageUsedBytes(db.prisma, identity.userId)).toBe(1234);
+    await records.advance(homeKey, stored!.storageId, "rev-4", "rev-1");
 
     const finished = await system.computer.updateMany({
       where: { id: computer.id, state: "suspending", updatedAt: claimedAt },

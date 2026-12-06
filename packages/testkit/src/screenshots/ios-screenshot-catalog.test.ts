@@ -18,6 +18,8 @@ const UNCOVERED: Record<string, string> = {
   meetings: "the catalog fixtures do not enable a meeting provider",
   "model-settings": "opens only for a model the catalog cannot describe; the fixtures connect none",
   share: "Android only: iOS has no share extension yet",
+  storage:
+    "the catalog fixtures do not set a per-person storage limit, so the screen is not reachable",
   "this-phone": "Android only: iOS has no app usage action yet",
 };
 

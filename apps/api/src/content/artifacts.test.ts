@@ -12,6 +12,7 @@ import {
   ArtifactListCursorError,
   createOwnedArtifact,
   deleteArtifactFamily,
+  deleteWhollyOwnedArtifactFamily,
   getOwnedArtifact,
   getSpaceArtifact,
   getSpaceArtifactById,
@@ -1014,6 +1015,90 @@ describe("a reply's kept screenshot", () => {
       expect(query.where).toMatchObject({
         mimeType: { notIn: expect.arrayContaining(["image/png;profile=step-screenshot"]) },
       });
+  });
+});
+
+describe("deleteWhollyOwnedArtifactFamily", () => {
+  const anchor = {
+    id: "root",
+    rootArtifactId: null,
+    spaceId: "space-file",
+    mimeType: "text/plain",
+    botId: "bot-1",
+    groupId: null,
+    name: "report.pdf",
+  };
+  const owned = {
+    id: "root",
+    userId: actor.userId,
+    mimeType: "text/plain",
+    storageKey: "blob-root",
+    botId: "bot-1",
+    groupId: null,
+    name: "report.pdf",
+  };
+  type Owned = typeof owned;
+
+  function ownedFamily(listings: Owned[][]) {
+    let read = 0;
+    const calls: string[] = [];
+    const findMany = vi.fn(async () => listings[Math.min(read++, listings.length - 1)] ?? []);
+    const deleteRow = vi.fn(async ({ where }: { where: { id: string } }) => {
+      calls.push(`delete:${where.id}`);
+    });
+    const prisma = {
+      artifact: { findFirst: vi.fn(async () => anchor), findMany },
+      $transaction: async (run: (tx: unknown) => Promise<void>) =>
+        run({
+          $queryRaw: vi.fn(async () => []),
+          artifact: { findMany, delete: deleteRow },
+          spaceMember: { findFirst: vi.fn(async () => ({ userId: actor.userId })) },
+        }),
+    };
+    return { calls, prisma: prisma as unknown as PrismaClient };
+  }
+
+  it("deletes the file in its own Space, not the Space Settings was opened from", async () => {
+    const client = ownedFamily([[owned], [owned]]);
+    const remove = vi.fn(async (id: string, context: { spaceId: string }) => {
+      client.calls.push(`remove:${id}`);
+      expect(context.spaceId).toBe("space-file");
+    });
+    await expect(
+      deleteWhollyOwnedArtifactFamily(
+        { prisma: client.prisma, artifacts: { remove } as unknown as ArtifactStore },
+        actor,
+        "root",
+      ),
+    ).resolves.toBeUndefined();
+    expect(client.calls).toEqual(["remove:blob-root", "delete:root"]);
+  });
+
+  it("does not remove a version a teammate added after the delete started", async () => {
+    const client = ownedFamily([
+      [owned],
+      [
+        owned,
+        {
+          ...owned,
+          id: "theirs",
+          userId: "someone-else",
+          storageKey: "blob-theirs",
+        },
+      ],
+    ]);
+    const remove = vi.fn(async (id: string) => {
+      client.calls.push(`remove:${id}`);
+    });
+    await expect(
+      deleteWhollyOwnedArtifactFamily(
+        { prisma: client.prisma, artifacts: { remove } as unknown as ArtifactStore },
+        actor,
+        "root",
+      ),
+    ).rejects.toBeInstanceOf(IsolationError);
+    expect(remove).not.toHaveBeenCalled();
+    expect(client.calls).toEqual([]);
   });
 });
 

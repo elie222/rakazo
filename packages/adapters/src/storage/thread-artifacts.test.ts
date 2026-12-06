@@ -21,6 +21,41 @@ import {
   recentThreadFilesInstruction,
 } from "./thread-artifacts.prompt.js";
 
+describe("attaching a file at the storage limit", () => {
+  const attach = (limit: number | undefined) => {
+    const put = vi.fn().mockResolvedValue({ id: "stored" });
+    const prisma = {
+      artifact: { aggregate: vi.fn().mockResolvedValue({ _sum: { size: 90 } }) },
+      computer: { aggregate: vi.fn().mockResolvedValue({ _sum: { homeStorageBytes: 5n } }) },
+    } as unknown as PrismaClient;
+    const result = attachWorkspaceFileToThread(
+      {
+        prisma,
+        artifacts: { put } as unknown as ArtifactStore,
+        userStorageLimitBytes: limit,
+      },
+      {
+        spaceId: "space",
+        userId: "owner",
+        botId: "bot",
+        runId: "run",
+        filePath: "report.pdf",
+        bytes: new Uint8Array(10),
+        operationId: "op",
+      },
+    );
+    return { result, put };
+  };
+
+  it("tells the bot that storage is full, with the usage, and stores nothing", async () => {
+    const { result, put } = attach(100);
+    await expect(result).rejects.toThrow(
+      "Storage is full: 95 B of 100 B used. Delete files in Artifacts to free space.",
+    );
+    expect(put).not.toHaveBeenCalled();
+  });
+});
+
 describe("current-turn thread files", () => {
   it.each([
     ["reports\\draft.pdf", undefined, "draft.pdf"],
