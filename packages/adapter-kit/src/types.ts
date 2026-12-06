@@ -1366,6 +1366,12 @@ export interface ArtifactPut {
   bytes: Uint8Array;
 }
 
+export interface ArtifactStreamPut {
+  name: string;
+  mimeType: string;
+  bytes: AsyncIterable<Uint8Array>;
+}
+
 export interface NotificationMessage {
   /**
    * Verified sender metadata. `avatar` is a bounded thumbnail at most 96px, base64 encoded;

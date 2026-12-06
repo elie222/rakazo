@@ -7,6 +7,7 @@ import type {
   AdapterContext,
   ArtifactPut,
   ArtifactStore,
+  ArtifactStreamPut,
   NotificationMessage,
   NotificationProvider,
 } from "@rakazo/adapter-kit";
@@ -121,6 +122,62 @@ export class LocalArtifactStore implements ArtifactStore {
       await handle.close();
     }
     return { id, hash: String(artifact.bytes.byteLength) };
+  }
+
+  async putStream(artifact: ArtifactStreamPut, context: AdapterContext) {
+    context.signal.throwIfAborted();
+    const id = randomUUID();
+    const dir = path.join(this.root, "artifacts", context.spaceId);
+    await mkdir(dir, { recursive: true });
+    const key = this.keys?.encryptWrites ? await this.keys.current(context.spaceId) : undefined;
+    const target = path.join(dir, id);
+    const handle = await open(target, CREATE_FLAGS, 0o600);
+    let size = 0;
+    const counted = async function* () {
+      for await (const chunk of artifact.bytes) {
+        context.signal.throwIfAborted();
+        size += chunk.byteLength;
+        yield chunk;
+      }
+    };
+    let ok = false;
+    try {
+      await writeAll(handle, key ? sealArtifact(key, id, counted()) : counted());
+      ok = true;
+    } finally {
+      await handle.close();
+      if (!ok) await rm(target, { force: true });
+    }
+    return { id, hash: String(size) };
+  }
+
+  async *getStream(id: string, context: AdapterContext): AsyncGenerator<Uint8Array> {
+    context.signal.throwIfAborted();
+    const handle = await open(this.file(context.spaceId, id), constants.O_RDONLY | O_NOFOLLOW);
+    try {
+      const sealed = isSealedArtifact(await readHead(handle));
+      context.signal.throwIfAborted();
+      const stream = handle.createReadStream({
+        start: 0,
+        autoClose: false,
+        highWaterMark: BOUNDED_READ_CHUNK,
+        signal: context.signal,
+      });
+      if (!sealed) {
+        for await (const chunk of stream) {
+          context.signal.throwIfAborted();
+          yield chunk as Uint8Array;
+        }
+        return;
+      }
+      if (!this.keys) throw new Error("Artifact is encrypted but no content keys are configured");
+      for await (const part of openArtifact(this.keyIn(context.spaceId), id, stream)) {
+        context.signal.throwIfAborted();
+        yield part;
+      }
+    } finally {
+      await handle.close();
+    }
   }
 
   async get(id: string, context: AdapterContext) {
