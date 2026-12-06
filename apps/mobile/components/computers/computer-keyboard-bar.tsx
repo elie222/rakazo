@@ -1,7 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import * as Clipboard from "expo-clipboard";
+import type { Ref } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { TextInputInstance } from "react-native";
-import { StyleSheet, TextInput, View } from "react-native";
+import { Alert, StyleSheet, TextInput, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type {
@@ -11,6 +13,8 @@ import type {
 import {
   commandsForKeyboardChange,
   computerKeyboardChanges,
+  computerPastePlan,
+  isMultiLineInsert,
 } from "../../lib/computers/computer-keyboard";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
@@ -18,12 +22,25 @@ import { NativeActionButton } from "../native/native-action-button";
 // Some Android keyboards report a Backspace key press just after the change that deleted with it.
 const DELETE_KEY_PRESS_MS = 50;
 
+export type ComputerKeyboardBarHandle = {
+  /** Closes the phone keyboard for good. False when it was not open. */
+  closeKeyboard: () => boolean;
+};
+
 export function ComputerKeyboardBar({
+  ref,
   active,
+  keyboardSession,
+  pasteSupport,
   onCommand,
 }: {
+  ref?: Ref<ComputerKeyboardBarHandle>;
   /** False once the screen is closing; the bar can stay mounted while it animates away. */
   active: boolean;
+  /** Changes with each loaded screen page, which starts out not knowing the keyboard's state. */
+  keyboardSession: string;
+  /** Whether this screen page takes the paste command. Null until the page reports in. */
+  pasteSupport: boolean | null;
   onCommand: (command: ComputerKeyboardCommand) => void;
 }) {
   const { t } = useLingui();
@@ -41,7 +58,7 @@ export function ComputerKeyboardBar({
   const keepOpen = useRef(false);
   const control = useRef(false);
   const [open, setOpen] = useState(false);
-  const [controlLatched, setControlLatched] = useState(false);
+  const [controlHeld, setControlHeld] = useState(false);
 
   // Backgrounding is left to iOS, which keeps the keyboard and brings it back on return. A blur
   // while in the background is never seen by the keyboard tracking, which leaves a gap.
@@ -58,16 +75,29 @@ export function ComputerKeyboardBar({
     inputRef.current?.blur();
   }, [active]);
 
-  function latch(next: boolean) {
-    control.current = next;
-    setControlLatched(next);
+  useImperativeHandle(ref, () => ({
+    closeKeyboard() {
+      if (!keyboardVisible) return false;
+      keepOpen.current = false;
+      inputRef.current?.blur();
+      return true;
+    },
+  }));
+
+  // The view needs the real keyboard state, because a shorter screen can also be split-screen.
+  useEffect(() => {
+    if (active) onCommand({ type: "keyboard", open: keyboardVisible });
+  }, [active, keyboardVisible, keyboardSession]);
+
+  // Ctrl stays held until it is tapped again, like the Keys panel's modifiers on the screen.
+  function toggleControl() {
+    control.current = !control.current;
+    setControlHeld(control.current);
   }
 
   function send(changes: { backspaces: number; text: string }) {
     if (!active) return;
-    const commands = commandsForKeyboardChange(changes, control.current);
-    for (const command of commands) onCommand(command);
-    if (control.current && commands.length > 0) latch(false);
+    for (const command of commandsForKeyboardChange(changes, control.current)) onCommand(command);
   }
 
   function onChangeText(next: string) {
@@ -77,7 +107,39 @@ export function ComputerKeyboardBar({
       deletedAt.current = backspacePressed.current ? null : Date.now();
     }
     backspacePressed.current = false;
+    // A clipboard strip or dictation can insert whole commands. Typed, each line would run.
+    if (isMultiLineInsert(changes.text)) {
+      if (active) pasteText(changes.text, changes.backspaces);
+      return;
+    }
     send(changes);
+  }
+
+  /** `replaced` is what the input method rewrote. It goes only if the text really goes in. */
+  function pasteText(text: string, replaced = 0) {
+    const plan = computerPastePlan(text, pasteSupport === true);
+    if (plan.kind === "refuse") {
+      Alert.alert(t`This text can't be pasted here`);
+      return;
+    }
+    if (replaced > 0) onCommand({ type: "backspace", count: replaced });
+    onCommand(
+      plan.kind === "paste"
+        ? { type: "paste", text: plan.text }
+        : { type: "text", text: plan.text },
+    );
+  }
+
+  async function pasteFromClipboard() {
+    if (!active) return;
+    let text = "";
+    try {
+      text = await Clipboard.getStringAsync();
+    } catch {
+      // A denied read is the same to the person as nothing to paste.
+    }
+    if (text) pasteText(text);
+    else Alert.alert(t`Nothing to paste`);
   }
 
   // An empty field reports no change for Backspace, so its key press is the only signal there.
@@ -124,7 +186,6 @@ export function ComputerKeyboardBar({
   function press(name: ComputerKeyName) {
     if (!active) return;
     onCommand(control.current ? { type: "key", name, control: true } : { type: "key", name });
-    if (control.current) latch(false);
   }
 
   const keys: Array<{ name: ComputerKeyName; label: string; accessibilityLabel: string }> = [
@@ -168,59 +229,79 @@ export function ComputerKeyboardBar({
         accessibilityLabel={t`Computer keyboard`}
         style={styles.input}
       />
-      <NativeActionButton
-        accessibilityLabel={open ? t`Hide keyboard` : t`Show keyboard`}
-        icon={{ ios: "keyboard", android: "keypad-outline" }}
-        size="compact"
-        prominence="secondary"
-        fill
-        selected={open}
-        onPress={toggle}
-        style={styles.toggle}
-      />
-      {keys.slice(0, 2).map((key) => (
+      <View style={styles.actions}>
         <NativeActionButton
-          key={key.name}
-          label={key.label}
-          accessibilityLabel={key.accessibilityLabel}
+          accessibilityLabel={t`Paste`}
+          icon={{ ios: "doc.on.clipboard", android: "clipboard-outline" }}
           size="compact"
           prominence="secondary"
           fill
-          onPress={() => press(key.name)}
+          disabled={pasteSupport === null}
+          onPress={() => void pasteFromClipboard()}
           style={styles.key}
         />
-      ))}
-      <NativeActionButton
-        label="Ctrl"
-        accessibilityLabel={t`Control`}
-        size="compact"
-        prominence="secondary"
-        fill
-        selected={controlLatched}
-        onPress={() => latch(!control.current)}
-        style={styles.key}
-      />
-      {keys.slice(2).map((key) => (
         <NativeActionButton
-          key={key.name}
-          label={key.label}
-          accessibilityLabel={key.accessibilityLabel}
+          accessibilityLabel={open ? t`Hide keyboard` : t`Show keyboard`}
+          icon={{ ios: "keyboard", android: "keypad-outline" }}
           size="compact"
           prominence="secondary"
           fill
-          onPress={() => press(key.name)}
+          selected={open}
+          onPress={toggle}
           style={styles.key}
         />
-      ))}
+        {keys.slice(0, 2).map((key) => (
+          <NativeActionButton
+            key={key.name}
+            label={key.label}
+            accessibilityLabel={key.accessibilityLabel}
+            size="compact"
+            prominence="secondary"
+            fill
+            onPress={() => press(key.name)}
+            style={styles.key}
+          />
+        ))}
+        <NativeActionButton
+          label="Ctrl"
+          accessibilityLabel={t`Control`}
+          size="compact"
+          prominence="secondary"
+          fill
+          selected={controlHeld}
+          onPress={toggleControl}
+          style={styles.key}
+        />
+      </View>
+      <View style={styles.arrows}>
+        {keys.slice(2).map((key) => (
+          <NativeActionButton
+            key={key.name}
+            label={key.label}
+            accessibilityLabel={key.accessibilityLabel}
+            size="compact"
+            prominence="secondary"
+            fill
+            onPress={() => press(key.name)}
+            style={styles.key}
+          />
+        ))}
+      </View>
     </View>
   );
 }
 
+const KEY_SIZE = 44;
+const KEY_GAP = 4;
+// Each group's narrowest width. Together they fit a landscape phone; on a portrait one, they wrap.
+const rowWidth = (controls: number) => controls * KEY_SIZE + (controls - 1) * KEY_GAP;
+
 const styles = StyleSheet.create({
   bar: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
-    gap: 4,
+    gap: KEY_GAP,
     borderTopWidth: 1,
     paddingHorizontal: 8,
     paddingTop: 8,
@@ -233,6 +314,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
   },
-  toggle: { width: 40 },
-  key: { flex: 1, minWidth: 0 },
+  actions: { flexDirection: "row", gap: KEY_GAP, flexGrow: 1, flexBasis: rowWidth(5) },
+  arrows: { flexDirection: "row", gap: KEY_GAP, flexGrow: 1, flexBasis: rowWidth(4) },
+  key: { flexGrow: 1, flexBasis: KEY_SIZE, minWidth: KEY_SIZE, minHeight: KEY_SIZE },
 });

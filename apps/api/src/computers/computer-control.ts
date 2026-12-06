@@ -204,7 +204,8 @@ export async function releaseComputerControl(
 
 /**
  * Answer a bot's request for help on its screen (Done or Skip), ending this person's control
- * first. Only the person it asked answers. Resolves the answered run.
+ * first. Only the person it asked answers. Resolves the answered run. An answer that names a
+ * lease speaks only for that control: once it has ended, the answer changes nothing.
  */
 export async function answerComputerRequest(
   deps: RouterDeps,
@@ -212,6 +213,7 @@ export async function answerComputerRequest(
   botId: string,
   reason: "done" | "skipped",
   runId?: string,
+  expectedLeaseId?: string,
 ): Promise<string | null> {
   // Only an answer this person may give ends control; any other reply, or a refused one, leaves
   // it alone.
@@ -223,7 +225,12 @@ export async function answerComputerRequest(
   }
   // Hand back before answering, so a failed hand back leaves the request for a retry.
   const bot = await createRepos(deps.prisma).getBot(actor, botId);
-  if (bot.computer) await releaseComputerControl(deps, actor, bot.computer, botId, reason);
+  const released = bot.computer
+    ? await releaseComputerControl(deps, actor, bot.computer, botId, reason, expectedLeaseId)
+    : false;
+  // The named control already ended: a late or repeated tap of Done or Skip. That is not an error
+  // to show the person, so it answers nothing and returns quietly.
+  if (expectedLeaseId !== undefined && !released) return null;
   const answered = await deps.events.answerTakeoverRequest({
     spaceId: actor.spaceId,
     botId,

@@ -31,31 +31,6 @@ export function resolveComputerImage(
 
 export const COMPUTER_IMAGE = resolveComputerImage();
 
-/** The files from infra/sandboxes/computer the supervisor sends when it builds the image locally. */
-export const COMPUTER_IMAGE_CONTEXT_FILES = [
-  "Dockerfile",
-  "apt-security.sh",
-  "start.sh",
-  "user-env.sh",
-  "control.py",
-  "xcapture.c",
-  "rakazo-browser",
-  "rakazo-focus-or-launch",
-  "rakazo-page-browser",
-  "page_secrets.py",
-  "install-agent-browser.sh",
-  "rakazo-browser.desktop",
-  "mimeapps.list",
-  "browser-policy.json",
-  "embed.html",
-  "clipboard-bridge.js",
-  "mobile-keyboard.js",
-  "fluxbox.init",
-  "fluxbox.apps",
-  "fluxbox.menu",
-  "rakazo-local-bin.sh",
-] as const;
-
 /**
  * Docker's rule for a name that carries its registry: the first path component has a "." or
  * ":", is "localhost", or has an uppercase letter. The supervisor pulls only such names, never an

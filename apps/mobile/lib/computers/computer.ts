@@ -238,6 +238,22 @@ export function isProxiedScreenPage(url: string): boolean {
   }
 }
 
+/**
+ * Whether a screen URL was issued to drive the desktop: a sealed control capability, or a direct
+ * provider link with input on. One that cannot be read counts, so it is never loaded view-only.
+ */
+export function isControlScreenUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.pathname.startsWith("/novnc/session/control/") ||
+      parsed.searchParams.get("view_only") === "false"
+    );
+  } catch {
+    return true;
+  }
+}
+
 /** Whether a WebView message came from the screen's own page, not a page it navigated to. */
 export function fromScreenPage(
   pageUrl: string | undefined,

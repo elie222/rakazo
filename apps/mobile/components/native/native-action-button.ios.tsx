@@ -49,7 +49,9 @@ export function NativeActionButton({
   // The prominent styles draw a white label, which disappears on the light dark-mode primary.
   const filled = !inactive && effectiveProminence === "primary";
   const ownLabel = stretches || filled || variant !== undefined;
-  const measuredWidth = StyleSheet.flatten(style)?.width;
+  const flatStyle = StyleSheet.flatten(style);
+  const measuredWidth = flatStyle?.width;
+  const compactHeight = typeof flatStyle?.minHeight === "number" ? flatStyle.minHeight : 16;
   const labelModifiers = variant
     ? [
         font({ textStyle: "callout", weight: "medium" }),
@@ -66,7 +68,9 @@ export function NativeActionButton({
         ...(prominence === "destructive" ? [frame({ minHeight: 44 })] : []),
       ]
     : [
-        ...(stretches ? [frame({ maxWidth: Infinity, ...(small ? { minHeight: 16 } : {}) })] : []),
+        ...(stretches
+          ? [frame({ maxWidth: Infinity, ...(small ? { minHeight: compactHeight } : {}) })]
+          : []),
         ...(filled ? [foregroundStyle(tokens.primaryForeground)] : []),
       ];
   // Destructive buttons use the prominent style, which fills with the tint under a white

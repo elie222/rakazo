@@ -2,6 +2,11 @@ import { createHash } from "node:crypto";
 import { isIPv4 } from "node:net";
 import path from "node:path";
 import { browserReadyCommand } from "./browser-ready.js";
+import { CLIPBOARD_WATCHER_PROGRAM } from "./control-clipboard.js";
+import {
+  releaseHeldInputCommand,
+  releaseHeldInputOnOverlapCommand,
+} from "./control-input-release.js";
 import { TERMINAL_SERVER_PROGRAM } from "./terminal-server.js";
 // Each live Chrome needs a private debugger port. This is the TCP address-space
 // boundary, not a product limit on bots or saved browser profiles.
@@ -647,16 +652,156 @@ function revokeTargetCommand(kind: "view" | "control" | "terminal", display: num
   return `mkdir -p ${TARGETS}; : >/tmp/rakazo/${kind}-target-next-${display}; mv /tmp/rakazo/${kind}-target-next-${display} ${TARGETS}/${kind}-${display}`;
 }
 
+const CLIPBOARD_WATCHER = "/tmp/rakazo/rakazo-clipboard.py";
+
+function clipboardWatcherPattern(layout: DesktopLayout) {
+  return quoteLayout(`^([^ ]*/)?python[0-9.]* ${CLIPBOARD_WATCHER} ${layout.display}( |$)`);
+}
+
+// x11vnc types a character the keyboard lacks by putting it on an empty key, and keeps it there.
+// - The display starts with only 19 empty keys, so one session could type 18 new letters, emoji or
+//   signs, and later ones were dropped.
+// - Keys for media and power buttons mean nothing on a remote desktop, so each control session
+//   empties them and the letters earlier sessions added: about 100.
+// - These keys are kept: Chromium reads them by their place on the keyboard whatever they hold.
+//   On the computer image Copy, Paste, Cut, Favorites, Back, Forward, Home, Reload and Search act
+//   as browser commands, and Screen Saver, Stop and Rewind never reach the page.
+// - They get their own symbols back, so x11vnc never puts a letter on them, even one an earlier
+//   session left there.
+const KEYMAP_KEPT_KEYS = "141 143 145 160 164 166 167 174 176 180 181 225";
+// A Unicode keysym, 0x1000000 to 0x110ffff. The control service puts a letter on a key as one.
+// - By its value, in `xmodmap -pk` and `xmodmap -pke`.
+const UNICODE_KEYSYM_VALUE =
+  "^0x10[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$|^0x110[0-9a-f][0-9a-f][0-9a-f][0-9a-f]$";
+// - By its name, in `xmodmap -pke`.
+const UNICODE_KEYSYM_NAME = "/^U[0-9A-Fa-f]+$/";
+// A keysym that types a character, by its value in `xmodmap -pk`:
+// - one below 0xfd00. x11vnc puts a person's letter on a key as the keysym noVNC sends: the old X
+//   keysym for most letters beyond Latin-1 (hebrew_aleph is 0x0ce0), the code point for Latin-1;
+// - or a Unicode keysym.
+const CHARACTER_KEYSYM_VALUE = `/^0x([0-9a-e][0-9a-f]|f[0-9a-c])[0-9a-f][0-9a-f]$|${UNICODE_KEYSYM_VALUE}/`;
+// Prints the xmodmap lines that empty the spare keys. It reads, in order:
+// 1. the keymap now (`xmodmap -pk`);
+// 2. the control service's record of the keys it placed letters on ("<keycode> <keysym>" lines);
+// 3. the last control x11vnc's log;
+// 4. the snapshot (`xmodmap -pke`).
+// A missing record or log reads as empty.
+const KEYMAP_SPARE_KEYS = [
+  `function bare(v) { v = tolower(v); sub(/^0x0*/, "", v); return v }`,
+  `BEGIN { n = split("${KEYMAP_KEPT_KEYS}", k, " "); for (i = 1; i <= n; i++) kept[k[i]] = 1;`,
+  // The keys the control service placed letters on, with each letter.
+  `while ((getline line < ARGV[2]) > 0) if (split(line, f, " ") == 2 && f[1] ~ /^[0-9]+$/) placed[f[1] + 0] = bare(f[2]);`,
+  // x11vnc logs a letter the first time it adds it, with its key and the keysym noVNC sent
+  // (0x01xxxxxx for one with no old X keysym), and once that it reuses an added key.
+  `while ((getline line < ARGV[3]) > 0) { if (match(line, /added missing keysym to X display: [0-9]+ 0x[0-9a-fA-F]+/)) { split(substr(line, RSTART, RLENGTH), f, " "); added[f[7] + 0] = 1; letter[bare(f[8])] = 1 } else if (match(line, /reusing added keycode [0-9]+/)) { split(substr(line, RSTART, RLENGTH), f, " "); added[f[4] + 0] = 1 } }`,
+  `ARGV[2] = ""; ARGV[3] = "" }`,
+  // What each key holds now.
+  `FILENAME == ARGV[1] { if ($1 ~ /^[0-9]+$/) for (i = 2; i < NF; i++) if ($i ~ /^0x/ && $i != "0x0000") { name = $(i + 1); gsub(/[()]/, "", name); held[$1] = held[$1] " " $i "=" name } next }`,
+  // A key is spare when the snapshot shows it with nothing, media keysyms or Unicode keysyms (the
+  // last from a snapshot taken after a letter was placed). A kept key gets its snapshot back.
+  `/^keycode/ { if ($2 in kept) { print; next } media = " "; for (i = 4; i <= NF; i++) { if ($i ~ /^XF86/) media = media $i " "; else if ($i != "NoSymbol" && $i !~ ${UNICODE_KEYSYM_NAME} && $i !~ /${UNICODE_KEYSYM_VALUE}/) next }`,
+  // A spare key is emptied only while everything on it is one of its own media keysyms or a letter
+  // x11vnc or the control service added:
+  // - a layout or keymap the computer sets later can put any character on a key the display
+  //   started without (setxkbmap jp puts backslash and underscore on 97, an ~/.Xmodmap can put
+  //   U2014 there);
+  // - so a character, a Unicode keysym too, counts as added only on a key the record names for it,
+  //   or on a key x11vnc's log names with a letter it logged adding;
+  // - with no such evidence, only the key's own media keysyms are emptied.
+  `if (!($2 in held)) next; m = split(held[$2], h, " "); for (i = 1; i <= m; i++) { split(h[i], p, "="); if (index(media, " " p[2] " ")) continue; if (p[1] !~ ${CHARACTER_KEYSYM_VALUE}) next; v = bare(p[1]); if (!(($2 in placed && placed[$2] == v) || ($2 in added && v in letter))) next } print "keycode " $2 " =" }`,
+].join(" ");
+
+// A new display starts from the layout, before x11vnc or the control service puts a letter on a
+// key, and an earlier display's snapshot no longer describes it. start.sh does the same for :1.
+function keepOriginalKeymapCommand(layout: DesktopLayout) {
+  const original = `/tmp/rakazo/keymap-original-${layout.displayNumber}`;
+  return `if command -v xmodmap >/dev/null 2>&1 && xmodmap -display ${layout.display} -pke >${original}.next 2>/dev/null && mv -f ${original}.next ${original}; then :; else rm -f ${original}.next ${original}; fi`;
+}
+
+/**
+ * Whether the control x11vnc takes the physical key with each PC key press (off, chords or
+ * always), from a file on the computer so a person or a bot can change it there. A missing or
+ * unknown setting is always. A change applies at the next control session.
+ */
+export const PHYSICAL_KEYS_SETTING = "/home/rakazo/.config/rakazo/physical-keys";
+
+export function physicalKeysModeCommand(file = PHYSICAL_KEYS_SETTING) {
+  return [
+    `keys_mode=$(cat ${file} 2>/dev/null || true)`,
+    'case "$keys_mode" in off|chords|always) ;; *) keys_mode=always;; esac',
+  ].join("\n");
+}
+
+// How long a control session waits for the bot to finish typing before it leaves the keys as they
+// are. The control service types one step in about CONTROL_TIMEOUT_SEC (10 s) at most.
+const KEYMAP_LOCK_WAIT_SEC = 12;
+
+function reclaimKeySlotsCommand(layout: DesktopLayout) {
+  const original = `/tmp/rakazo/keymap-original-${layout.displayNumber}`;
+  const now = `/tmp/rakazo/keymap-now-${layout.displayNumber}`;
+  const spare = `/tmp/rakazo/keymap-spare-${layout.displayNumber}`;
+  // control.py holds this lock from reading the keymap to its last key press, so the keys its
+  // letters are on are never emptied under it, and writes its record of them while holding it.
+  const lock = `/tmp/rakazo/keymap-lock-${layout.displayNumber}`;
+  const placed = `/tmp/rakazo/keymap-placed-${layout.displayNumber}`;
+  // The control x11vnc stopped just before; the next one starts a new log.
+  const log = `/tmp/rakazo/x11vnc-control-${layout.displayNumber}.log`;
+  return [
+    "if command -v xmodmap >/dev/null 2>&1; then",
+    // start.sh keeps it as the display comes up. On an image whose start.sh does not, it is kept
+    // from before the first session typed anything.
+    `  [ -s ${original} ] || xmodmap -display ${layout.display} -pke >${original} 2>/dev/null || true`,
+    `  { flock -w ${KEYMAP_LOCK_WAIT_SEC} 7 2>/dev/null && xmodmap -display ${layout.display} -pk >${now} 2>/dev/null && awk ${shellQuote(KEYMAP_SPARE_KEYS)} ${now} ${placed} ${log} ${original} >${spare} 2>/dev/null && xmodmap -display ${layout.display} ${spare} 2>/dev/null; } 7>>${lock} || true`,
+    "fi",
+  ].join("\n");
+}
+
+// The watcher takes only marked text, so it runs only where the embed marks its text. Images
+// without the tools, or whose embed is older, keep the plain VNC clipboard.
+const WATCHER_RUNS =
+  "command -v xclip >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && command -v xdotool >/dev/null 2>&1 && grep -qs REMOTE_PASTE_MARK /usr/share/novnc/clipboard-bridge.js";
+
+// The desktop name that tells the embed this computer reads its marks. clipboard-bridge.js looks
+// for the same name.
+const MARKED_CLIPBOARD_DESKTOP = "rakazo-marked-clipboard";
+
+// Where the watcher runs, a client's text only lands in CUT_BUFFER0 and the watcher alone makes it
+// the clipboard, so x11vnc never claims a selection it would race, and x11vnc stops watching the
+// selections, whose real copies the watcher carries instead. Its desktop name tells the embed to
+// mark what it sends. Without the watcher x11vnc keeps its stock clipboard and its own name.
+const CONTROL_CLIPBOARD_FLAGS = `clipboard_flags=; if ${WATCHER_RUNS}; then clipboard_flags='-nosetclipboard -nosetprimary -noprimary -noclipboard -desktop ${MARKED_CLIPBOARD_DESKTOP}'; fi`;
+
+function startClipboardWatcherCommand(layout: DesktopLayout) {
+  const next = `${CLIPBOARD_WATCHER}.$$`;
+  return [
+    `if ${WATCHER_RUNS} && ! pgrep -f ${clipboardWatcherPattern(layout)} >/dev/null; then`,
+    `  if printf %s ${shellQuote(CLIPBOARD_WATCHER_PROGRAM)} >${next} && mv ${next} ${CLIPBOARD_WATCHER}; then`,
+    `    nohup python3 ${CLIPBOARD_WATCHER} ${layout.display} /tmp/rakazo/x11vnc-control-${layout.displayNumber}.log 8>&- 9>&- </dev/null >/tmp/rakazo/clipboard-${layout.displayNumber}.log 2>&1 &`,
+    "  fi",
+    "fi",
+  ].join("\n");
+}
+
 function stopVncCommand(kind: "view" | "control", layout: DesktopLayout) {
   const socketPrefix = `/tmp/rakazo/sockets/${kind}-${layout.displayNumber}-`;
   const pattern = quoteLayout(`^([^ ]*/)?x11vnc .* -unixsock ${socketPrefix}[^ ]+( |$)`);
   return [
     `pkill -f ${pattern} || true`,
-    "sleep 0.1",
+    // On SIGTERM the control x11vnc releases what its clients hold, locks group 1 and takes the
+    // letters it put on second groups off the keys; give it a second before killing it.
+    `for i in $(seq 1 10); do pgrep -f ${pattern} >/dev/null || break; sleep 0.1; done`,
     `pkill -KILL -f ${pattern} || true`,
     `for i in $(seq 1 10); do pgrep -f ${pattern} >/dev/null || break; sleep 0.1; done`,
     `if pgrep -f ${pattern} >/dev/null; then echo 'computer screen transport failed to stop' >&2; exit 1; fi`,
     `rm -f ${socketPrefix}*`,
+    // Its clipboard owners exit with it, so pasted text ends with the control lease. Whatever its
+    // client still held is released here, once nothing can press it again.
+    ...(kind === "control"
+      ? [
+          `pkill -f ${clipboardWatcherPattern(layout)} || true`,
+          releaseHeldInputCommand(layout.display),
+        ]
+      : []),
   ].join("\n");
 }
 
@@ -812,6 +957,7 @@ function renderEnsureScreenCommand(
           `  nohup Xvfb ${layout.display} -screen 0 1280x800x24 -ac +extension RANDR +render -noreset -nolisten tcp 8>&- 9>&- </dev/null >${log}-xvfb.log 2>&1 &`,
           `  for i in $(seq 1 100); do xdpyinfo -display ${layout.display} >/dev/null 2>&1 && break; sleep 0.1; done`,
           `  if ! xdpyinfo -display ${layout.display} >/dev/null 2>&1; then echo 'computer display did not start' >&2; tail -c 2000 ${log}-xvfb.log >&2 || true; exit ${SCREEN_NOT_READY_EXIT}; fi`,
+          `  ${keepOriginalKeymapCommand(layout)}`,
           `  if [ -f /etc/rakazo/fluxbox/init ]; then cp /etc/rakazo/fluxbox/init ${fluxHome}/.fluxbox/init; else printf "session.screen0.toolbar.visible: false\\n" >${fluxHome}/.fluxbox/init; fi`,
           `  cp /etc/rakazo/fluxbox/apps ${fluxHome}/.fluxbox/apps 2>/dev/null || true`,
           `  printf '\\nsession.menuFile: %s\\n' ${fluxHome}/.fluxbox/menu >>${fluxHome}/.fluxbox/init`,
@@ -901,17 +1047,29 @@ export function interactiveScreenCommand(
   if (!controlToken) throw new Error("interactive screen requires a control token");
   const socket = `/tmp/rakazo/sockets/control-${layout.displayNumber}-${browserKeyForScreen(controlToken)}`;
   const process = quoteLayout(`^([^ ]*/)?x11vnc .* -unixsock ${socket}( |$)`);
+  const leaveHook = quoteLayout(releaseHeldInputCommand(layout.display));
+  const joinHook = quoteLayout(releaseHeldInputOnOverlapCommand(layout.display));
   return [
     "set -eu",
     `if ! { [ -f ${tokenFile} ] && [ "$(cat ${tokenFile})" = ${shellQuote(controlToken)} ] && [ -S ${socket} ] && pgrep -f ${process} >/dev/null; }; then`,
     stopProcesses,
     `mkdir -p ${TARGETS} /tmp/rakazo/sockets`,
-    // A person is typing here: shorter polling and batching show input sooner.
-    `nohup x11vnc -display ${layout.display} -forever -shared -nopw -rfbport 0 -unixsock ${socket} -xkb -ncache 0 -wait 5 -defer 5 8>&- 9>&- </dev/null >/tmp/rakazo/x11vnc-control-${layout.displayNumber}.log 2>&1 &`,
+    reclaimKeySlotsCommand(layout),
+    CONTROL_CLIPBOARD_FLAGS,
+    // A person is typing here: shorter polling and batching show input sooner. The image's x11vnc
+    // waits 20 ms after putting a new letter on a key: Chromium reads keys through a second copy of
+    // the keymap that updates a moment later, and typed the key's earlier letter without the wait.
+    // The physical key comes with each PC key press, so shortcuts work in any PC language. x11vnc
+    // presses only keys the layout started with, puts a letter the key lacks on its second group
+    // for one press, records those so a later x11vnc removes them, and leaves the keys alone while
+    // the bot types.
+    physicalKeysModeCommand(),
+    `X11VNC_PHYSICAL_KEYS="$keys_mode" X11VNC_PHYSICAL_KEYS_SNAPSHOT=/tmp/rakazo/keymap-original-${layout.displayNumber} X11VNC_PHYSICAL_KEYS_RECORD=/tmp/rakazo/keymap-group2-${layout.displayNumber} X11VNC_KEYMAP_LOCK=/tmp/rakazo/keymap-lock-${layout.displayNumber} X11VNC_KEYMAP_SETTLE_MS=20 nohup x11vnc -display ${layout.display} -forever -shared -nopw -rfbport 0 -unixsock ${socket} -xkb -ncache 0 -wait 5 -defer 5 $clipboard_flags -gone ${leaveHook} -afteraccept ${joinHook} 8>&- 9>&- </dev/null >/tmp/rakazo/x11vnc-control-${layout.displayNumber}.log 2>&1 &`,
     `for i in $(seq 1 50); do [ -S ${socket} ] && pgrep -f ${process} >/dev/null && break; sleep 0.1; done`,
     `[ -S ${socket} ] && pgrep -f ${process} >/dev/null || exit 1`,
     `printf %s ${shellQuote(controlToken)} >${tokenFile}`,
     "fi",
+    startClipboardWatcherCommand(layout),
     // Repair missing/empty routes even when the input-capable process is already alive.
     `desired=$(printf '%s: unix_socket:%s\\n' ${shellQuote(controlToken)} ${socket})`,
     `if [ ! -f ${targetFile} ] || [ "$(cat ${targetFile})" != "$desired" ]; then`,

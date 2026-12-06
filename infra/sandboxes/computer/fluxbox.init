@@ -1,4 +1,5 @@
 session.menuFile: /tmp/fluxbox-home/.fluxbox/menu
+session.keyFile: /etc/rakazo/fluxbox/keys
 session.screen0.rootCommand: xsetroot -solid #111113
 session.screen0.toolbar.visible: true
 session.screen0.toolbar.height: 28

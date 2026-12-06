@@ -65,3 +65,6 @@ export function windowChromeKind(desktop?: RakazoDesktop): "none" | "darwin" | "
  * literal, so `w-[${DARWIN_WINDOW_CONTROLS_WIDTH_PX}px]` would not ship.
  */
 export const DARWIN_WINDOW_CONTROLS_WIDTH_PX = 72;
+
+/** Height of the strip that holds those traffic lights at the top of the window. */
+export const DARWIN_TITLE_BAR_HEIGHT_PX = 40;

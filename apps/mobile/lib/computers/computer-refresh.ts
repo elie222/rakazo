@@ -20,6 +20,8 @@ function screenKey(status: ComputerStatus) {
     status.kind,
     status.controlHolder,
     status.controlBotId,
+    // Control can pass between people on one bot, and only the holder's link accepts input.
+    Boolean(status.controlledByOther),
     status.screenAvailable,
     status.screenWidth,
     status.screenHeight,

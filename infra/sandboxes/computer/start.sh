@@ -58,6 +58,15 @@ if [[ "$ready" -ne 1 ]]; then
   exit 1
 fi
 
+# The keymap as the display starts, before x11vnc or the control service puts a letter on a key.
+# Each control session's key reclaim and the control service's typing tell the layout from added
+# keys by it. Written on every start, since a new X server starts from that layout again. Without
+# it a control session takes it later.
+if ! xmodmap -display :1 -pke >/tmp/rakazo/keymap-original-1.next 2>/dev/null \
+  || ! mv -f /tmp/rakazo/keymap-original-1.next /tmp/rakazo/keymap-original-1; then
+  rm -f /tmp/rakazo/keymap-original-1.next /tmp/rakazo/keymap-original-1
+fi
+
 rm -f /tmp/rakazo/session-bus /tmp/rakazo/dbus-session
 # The image sets this; keep a default for runtimes that drop image ENV.
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/tmp/rakazo/session-bus}"
@@ -156,6 +165,34 @@ if [[ ! -f "$NOVNC_ROOT/clipboard-bridge.js" ]]; then
 fi
 if [[ ! -f "$NOVNC_ROOT/mobile-keyboard.js" ]]; then
   echo "noVNC mobile-keyboard.js is missing from the computer image" >&2
+  exit 1
+fi
+if [[ ! -f "$NOVNC_ROOT/remote-view.js" ]]; then
+  echo "noVNC remote-view.js is missing from the computer image" >&2
+  exit 1
+fi
+if [[ ! -f "$NOVNC_ROOT/remote-connection.js" ]]; then
+  echo "noVNC remote-connection.js is missing from the computer image" >&2
+  exit 1
+fi
+if [[ ! -f "$NOVNC_ROOT/remote-gestures.js" ]]; then
+  echo "noVNC remote-gestures.js is missing from the computer image" >&2
+  exit 1
+fi
+if [[ ! -f "$NOVNC_ROOT/remote-gesture-settings.js" ]]; then
+  echo "noVNC remote-gesture-settings.js is missing from the computer image" >&2
+  exit 1
+fi
+if [[ ! -f "$NOVNC_ROOT/remote-trackpad.js" ]]; then
+  echo "noVNC remote-trackpad.js is missing from the computer image" >&2
+  exit 1
+fi
+if [[ ! -f "$NOVNC_ROOT/remote-keys.js" ]]; then
+  echo "noVNC remote-keys.js is missing from the computer image" >&2
+  exit 1
+fi
+if [[ ! -f "$NOVNC_ROOT/remote-dock.js" ]]; then
+  echo "noVNC remote-dock.js is missing from the computer image" >&2
   exit 1
 fi
 # The screen proxy reaches this isolated container through its bridge interface. Started by its

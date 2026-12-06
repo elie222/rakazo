@@ -3,10 +3,13 @@ import {
   COMPUTER_KEYBOARD_READY_MESSAGE,
   commandsForKeyboardChange,
   computerKeyboardChanges,
+  computerKeyboardReadiness,
   computerKeyboardReadyProbe,
   computerKeyboardScript,
+  computerPastePlan,
   createComputerKeyboardBridge,
-  isComputerKeyboardReadyMessage,
+  isMultiLineInsert,
+  NATIVE_COMPUTER_KEYBOARD_BOOT,
 } from "./computer-keyboard";
 
 describe("computer keyboard edits", () => {
@@ -52,26 +55,46 @@ describe("computer keyboard edits", () => {
     ]);
   });
 
-  it("sends Ctrl as a chord on only the next key", () => {
+  it("sends Ctrl as a chord on only one newly typed key", () => {
     expect(commandsForKeyboardChange({ backspaces: 0, text: "c" }, true)).toEqual([
       { type: "char", text: "c", control: true },
     ]);
-    expect(commandsForKeyboardChange({ backspaces: 0, text: "cd" }, true)).toEqual([
-      { type: "char", text: "c", control: true },
-      { type: "text", text: "d" },
+    expect(commandsForKeyboardChange({ backspaces: 0, text: "\n" }, true)).toEqual([
+      { type: "key", name: "Return", control: true },
     ]);
-    expect(commandsForKeyboardChange({ backspaces: 2, text: "e" }, true)).toEqual([
-      { type: "key", name: "Backspace", control: true },
-      { type: "backspace", count: 1 },
-      { type: "text", text: "e" },
+    expect(commandsForKeyboardChange({ backspaces: 0, text: "\r\n" }, true)).toEqual([
+      { type: "key", name: "Return", control: true },
+    ]);
+  });
+
+  it("M01: multi-character input does not use a held Ctrl", () => {
+    expect(commandsForKeyboardChange({ backspaces: 0, text: "cd" }, true)).toEqual([
+      { type: "text", text: "cd" },
     ]);
     expect(commandsForKeyboardChange({ backspaces: 0, text: "\nb" }, true)).toEqual([
-      { type: "key", name: "Return", control: true },
+      { type: "key", name: "Return" },
       { type: "text", text: "b" },
+    ]);
+  });
+
+  it("M01: an autocorrect replacement does not use a held Ctrl", () => {
+    expect(commandsForKeyboardChange({ backspaces: 2, text: "he" }, true)).toEqual([
+      { type: "backspace", count: 2 },
+      { type: "text", text: "he", replacement: true },
+    ]);
+    expect(commandsForKeyboardChange({ backspaces: 1, text: "" }, true)).toEqual([
+      { type: "backspace", count: 1 },
     ]);
     expect(commandsForKeyboardChange({ backspaces: 2, text: "" }, false)).toEqual([
       { type: "backspace", count: 2 },
     ]);
+  });
+
+  it("carries the keyboard's open state to the screen page", () => {
+    const script = computerKeyboardScript({ type: "keyboard", open: true });
+    expect(script).toBe(
+      'window.rakazoComputerKeyboard?.run({"type":"keyboard","open":true});true;',
+    );
   });
 
   it("embeds commands as JSON that cannot break out of the injected call", () => {
@@ -108,12 +131,80 @@ describe("computer keyboard edits", () => {
     expect(script).toContain("window.rakazoComputerKeyboard");
     expect(script).toContain("ReactNativeWebView.postMessage");
     expect(script).not.toContain("<");
-    const literal = script.slice(
-      script.indexOf("postMessage(") + "postMessage(".length,
-      script.indexOf(");return"),
+    const posted: string[] = [];
+    for (const capabilities of [undefined, { paste: true }]) {
+      new Function("window", script)({
+        rakazoComputerKeyboard: { run: () => {}, capabilities },
+        ReactNativeWebView: { postMessage: (message: string) => posted.push(message) },
+      });
+    }
+    expect(posted).toEqual([
+      `${COMPUTER_KEYBOARD_READY_MESSAGE}:1"</script>`,
+      `${COMPUTER_KEYBOARD_READY_MESSAGE}:1"</script>:paste`,
+    ]);
+  });
+
+  it("reads paste support from the ready message", () => {
+    const ready = `${COMPUTER_KEYBOARD_READY_MESSAGE}:4`;
+    expect(computerKeyboardReadiness(ready, "4")).toEqual({ paste: false });
+    expect(computerKeyboardReadiness(`${ready}:paste`, "4")).toEqual({ paste: true });
+    expect(computerKeyboardReadiness(ready, "5")).toBeNull();
+    expect(computerKeyboardReadiness(`${ready}:paste`, "5")).toBeNull();
+    expect(computerKeyboardReadiness("something else", "4")).toBeNull();
+  });
+
+  it("the ready probe reports what the page's bridge can do", () => {
+    const run = (bridge: object) => {
+      const posted: string[] = [];
+      new Function("window", computerKeyboardReadyProbe("4"))({
+        rakazoComputerKeyboard: bridge,
+        ReactNativeWebView: { postMessage: (message: string) => posted.push(message) },
+      });
+      return computerKeyboardReadiness(posted[0] ?? "", "4");
+    };
+    expect(run({ run: () => {}, capabilities: { paste: true } })).toEqual({ paste: true });
+    expect(run({ run: () => {} })).toEqual({ paste: false });
+  });
+
+  it("announces native Paste, so an older page hides its own", () => {
+    expect(NATIVE_COMPUTER_KEYBOARD_BOOT).toContain("window.__rakazoNativeKeys=true");
+    expect(NATIVE_COMPUTER_KEYBOARD_BOOT).toContain("window.__rakazoNativePaste=true");
+  });
+
+  it("sends a paste as one command that keeps its newlines", () => {
+    const script = computerKeyboardScript({ type: "paste", text: "one\ntwo" });
+    expect(script).toBe(
+      'window.rakazoComputerKeyboard?.run({"type":"paste","text":"one\\ntwo"});true;',
     );
-    expect(JSON.parse(literal)).toBe(`${COMPUTER_KEYBOARD_READY_MESSAGE}:1"</script>`);
-    expect(isComputerKeyboardReadyMessage(`${COMPUTER_KEYBOARD_READY_MESSAGE}:4`, "4")).toBe(true);
-    expect(isComputerKeyboardReadyMessage(`${COMPUTER_KEYBOARD_READY_MESSAGE}:4`, "5")).toBe(false);
+  });
+});
+
+describe("computer paste plan", () => {
+  it.each(["hello", "one\ntwo\r\nthree\n", "\n", "café", "שלום", "中文", "😀", "one\nשלום"])(
+    "pastes %j through the remote clipboard as it is",
+    (text) => {
+      expect(computerPastePlan(text, true)).toEqual({ kind: "paste", text });
+    },
+  );
+
+  it.each(["\n", "\r\n", "\r"])("C01: refuses %j on an image without paste support", (text) => {
+    expect(computerPastePlan(text, false)).toEqual({ kind: "refuse" });
+  });
+
+  it("types single-line text on an image without paste support", () => {
+    expect(computerPastePlan("hello", false)).toEqual({ kind: "type", text: "hello" });
+  });
+
+  it("refuses multi-line text on an image without paste support", () => {
+    expect(computerPastePlan("one\ntwo", false)).toEqual({ kind: "refuse" });
+  });
+
+  it("C02: tells a multi-line insert from a lone Return", () => {
+    expect(isMultiLineInsert("one\ntwo")).toBe(true);
+    expect(isMultiLineInsert("one\n")).toBe(true);
+    expect(isMultiLineInsert("\n")).toBe(false);
+    expect(isMultiLineInsert("\r\n")).toBe(false);
+    expect(isMultiLineInsert("\n\n")).toBe(true);
+    expect(isMultiLineInsert("word")).toBe(false);
   });
 });
