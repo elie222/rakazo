@@ -492,8 +492,9 @@ export async function setPluginParts(
           // A Space that allows the plugin allows its servers, so new ones need each such owner.
           if (servers.length) {
             const key = spaceToolKey("capability", install.id);
-            await assertOwnsSpacesAllowing(tx, actor.userId, [key]);
+            // The Space's policy lock comes before the tool's, the order a policy save takes them.
             await allowConnectedTool(tx, actor, [key]);
+            await assertOwnsSpacesAllowing(tx, actor.userId, [key]);
           }
           const owned = { installId: install.id };
           // The plan above was made from an unlocked read; another change since then invalidates it.
