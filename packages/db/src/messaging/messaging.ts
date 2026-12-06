@@ -316,7 +316,7 @@ export async function redeemMessagingLinkCode(
     installationId?: string;
   },
   confirm?: (tx: Prisma.TransactionClient, redeemed: RedeemedMessagingLink) => Promise<void>,
-): Promise<RedeemedMessagingLink | "conflict" | null> {
+): Promise<RedeemedMessagingLink | "refused" | null> {
   const row = await prisma.messagingLinkCode.findUnique({ where: { code: request.code } });
   if (
     !row ||
@@ -328,7 +328,7 @@ export async function redeemMessagingLinkCode(
   try {
     return await prisma.$transaction(async (tx) => {
       // The bot first, as a switch to shared chats takes it before members' codes and links.
-      if (!(await lockLinkableBot(tx, row))) return null;
+      if (!(await lockLinkableBot(tx, row))) return "refused";
       // Single-use: the delete is the claim; a concurrent redemption loses.
       const { count } = await tx.messagingLinkCode.deleteMany({ where: { id: row.id } });
       if (count === 0) return null;
@@ -378,7 +378,7 @@ export async function redeemMessagingLinkCode(
     // A person links one chat app per bot, and (provider, address) can race a
     // concurrent inbound. The code was real, so the message was a link attempt
     // and never a signup; the sender can send it again or request a fresh one.
-    if (isUniqueViolation(error)) return "conflict";
+    if (isUniqueViolation(error)) return "refused";
     throw error;
   }
 }

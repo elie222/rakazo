@@ -1171,7 +1171,7 @@ async function tryRedeemLinkCode(
   );
   if (!redeemed) return false;
   // A real code that could not link now: a link attempt still, never an ordinary message.
-  if (redeemed === "conflict") return true;
+  if (redeemed === "refused") return true;
   await Promise.all([
     deps.delivery.send([{ identityId: redeemed.identityId }]),
     deps.events.publishSpaceChange?.(

@@ -379,9 +379,14 @@ function createDeps(
       fn({
         ...txMock,
         $queryRaw: vi.fn(async (query: TemplateStringsArray) =>
-          // A link code's bot is its issuer's own.
+          // A link code's bot is its issuer's own unless the test names another owner.
           query.join("").includes('"conversationMode"')
-            ? [{ userId: linkCodes[0]?.userId, conversationMode: "shared" }]
+            ? [
+                {
+                  userId: linkCodes[0]?.botOwnerId ?? linkCodes[0]?.userId,
+                  conversationMode: "shared",
+                },
+              ]
             : ["bot-1", "bot-9"].map((id) => ({
                 id,
                 spaceId: id,
@@ -4525,6 +4530,19 @@ describe("createMessagingInboundHandler linking", () => {
     expect(deps.provision).not.toHaveBeenCalled();
     expect(deps.sendUserMessage).not.toHaveBeenCalled();
     expect(deps.outboundRows).toEqual([]);
+  });
+
+  it("never signs up an open-line sender whose code the bot no longer accepts", async () => {
+    // The bot went back to one shared chat, its owner's, after the member's code was issued.
+    const deps = createDeps({
+      identity: null,
+      linkCode: { ...liveCode, botOwnerId: "user-owner" },
+    });
+    await createMessagingInboundHandler(deps)({ ...dmEvent, content: "abcd-2345" });
+
+    expect(deps.createdIdentities).toEqual([]);
+    expect(deps.provision).not.toHaveBeenCalled();
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
   });
 
   it("links a shared deployment bot to the code owner's account and refuses token reuse", async () => {
