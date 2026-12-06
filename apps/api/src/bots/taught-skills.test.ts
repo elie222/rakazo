@@ -56,6 +56,46 @@ it.each([
   expect(enqueue).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["a member", "member", false],
+  ["a Space owner", "owner", true],
+])(
+  "lets %s change a private bot's saved skill only as its setup's editor",
+  async (_, role, allowed) => {
+    const savedSkill = {
+      id: "skill-1",
+      botId: "bot-1",
+      userId: "creator",
+      status: "saved",
+      name: "File expenses",
+      goal: "File expenses",
+      playbook: null,
+    };
+    const update = vi.fn();
+    const remove = vi.fn();
+    const prisma = {
+      taughtSkill: { findFirst: vi.fn(async () => savedSkill), update, delete: remove },
+      bot: { findFirst: vi.fn(async () => ({ userId: "creator", conversationMode: "private" })) },
+      spaceMember: { findUnique: vi.fn(async () => ({ role })) },
+    };
+    const skills = createTaughtSkillsService({ prisma } as unknown as TaughtSkillsDeps);
+    const attempts = [
+      () => skills.updateDraft(actor, "skill-1", { playbook: { steps: [] } as never }),
+      () => skills.save(actor, "skill-1"),
+      () => skills.remove(actor, "skill-1"),
+    ];
+
+    for (const attempt of attempts) {
+      const outcome = attempt();
+      if (allowed) await outcome.catch(() => undefined);
+      else await expect(outcome).rejects.toMatchObject({ code: "FORBIDDEN" });
+    }
+
+    expect(update).toHaveBeenCalledTimes(allowed ? 2 : 0);
+    expect(remove).toHaveBeenCalledTimes(allowed ? 1 : 0);
+  },
+);
+
 it("refuses to start a teaching session on an archived bot before touching its computer", async () => {
   const prisma = {
     bot: {
@@ -140,7 +180,10 @@ it("treats a blank or whitespace-only skill name as no name", async () => {
   const prisma = {
     taughtSkill: { findFirst: vi.fn(async () => skill), update },
     // No bot thread, so there is no draft card or saved event to update.
-    bot: { findUnique: vi.fn(async () => null) },
+    bot: {
+      findUnique: vi.fn(async () => null),
+      findFirst: vi.fn(async () => ({ userId: "user-1", conversationMode: "shared" })),
+    },
   };
   const skills = createTaughtSkillsService({ prisma } as unknown as TaughtSkillsDeps);
 
