@@ -1476,9 +1476,16 @@ describe("computer provisioning", () => {
     { kind: "boat" as const, providerRef: "provider-1", fresh: true, state: "running" },
     // Taking over an abandoned boot: the provider resumes the same machine, which may be part-way.
     { kind: "boat" as const, providerRef: "provider-1", fresh: false, state: "booting" },
+    {
+      kind: "boat" as const,
+      providerRef: "provider-1",
+      fresh: false,
+      state: "booting",
+      team: true,
+    },
   ])(
-    "restores saved files before starting $kind/$providerRef (fresh=$fresh) from $state",
-    async ({ state, ...next }) => {
+    "restores saved files before starting $kind/$providerRef (fresh=$fresh) from $state (team=$team)",
+    async ({ state, team, ...next }) => {
       const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-provision-reconnect-update-"));
       const home = new LocalAgentHomeStore(dataDir);
       const sandbox = new FakeSandboxProvider();
@@ -1491,6 +1498,13 @@ describe("computer provisioning", () => {
       const destroy = vi.spyOn(sandbox, "destroy");
       const stop = vi.spyOn(sandbox, "stop");
       const saved = new TextEncoder().encode("saved work");
+      const bootContext = team
+        ? {
+            ...context,
+            runId: "recovering-run",
+            screenLeaseId: screenLeaseIdForRun(null, "recovering-run", 1),
+          }
+        : context;
       const prisma = transactional({
         computer: {
           findUniqueOrThrow: vi.fn().mockResolvedValue({
@@ -1498,7 +1512,8 @@ describe("computer provisioning", () => {
             homeKey: "bot-1",
             providerRef: "provider-1",
             kind: "boat",
-            scope: "dedicated",
+            scope: team ? "team" : "dedicated",
+            restorePending: team ?? false,
             state,
             controlLeaseId: null,
             updatedAt: new Date("2024-01-01T00:00:00.000Z"),
@@ -1513,12 +1528,12 @@ describe("computer provisioning", () => {
               return { count: 1 };
             }),
         },
-        run: { findFirst: vi.fn().mockResolvedValue(null) },
+        run: { findFirst: vi.fn().mockResolvedValue(team ? { id: "waiting-run" } : null) },
       });
 
       try {
         await home.writeFile("bot-1", "notes/keep.txt", "saved work", context);
-        // A takeover first waits out the abandoned boot.
+        // A dedicated takeover first waits out the abandoned boot.
         vi.useFakeTimers({ toFake: ["setTimeout"] });
         const started = provisionComputer(
           {
@@ -1530,17 +1545,34 @@ describe("computer provisioning", () => {
             dataDir,
           },
           "computer-1",
-          context,
+          bootContext,
         );
         let settled = false;
-        void started.finally(() => {
+        const onSettled = () => {
           settled = true;
-        });
+        };
+        void started.then(onSettled, onSettled);
         while (!settled) {
           await vi.advanceTimersByTimeAsync(250);
           await new Promise((resolve) => setImmediate(resolve));
         }
         await expect(started).resolves.toEqual({ ...ref, startSize: "standard" });
+        if (team) {
+          expect(prisma.computer.updateMany).toHaveBeenNthCalledWith(
+            1,
+            expect.objectContaining({
+              where: expect.objectContaining({
+                restorePending: true,
+                executionLeases: {
+                  none: {
+                    expiresAt: { gt: expect.any(Date) },
+                    NOT: { runId: "recovering-run", fence: 1 },
+                  },
+                },
+              }),
+            }),
+          );
+        }
         const activation = {
           state: "running",
           providerRef: next.providerRef,
@@ -1553,7 +1585,7 @@ describe("computer provisioning", () => {
             runningSizeSince: expect.any(Date),
           }),
         };
-        expect(prepare).toHaveBeenCalledWith(ref, context);
+        expect(prepare).toHaveBeenCalledWith(ref, bootContext);
         expect(await sandbox.readFile(ref, "notes/keep.txt", context)).toEqual(saved);
         expect(prisma.computer.updateMany).toHaveBeenLastCalledWith({
           where: {
@@ -3266,6 +3298,35 @@ describe("computer execution leases", () => {
       ComputerBusyError,
     );
     expect($transaction).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([false, true])("admits only a stale Team boot for recovery (stale=%s)", async (stale) => {
+    const prisma = leasePrisma({ scope: "team" });
+    prisma.findUniqueOrThrow.mockResolvedValue({
+      scope: "team",
+      state: "booting",
+      restorePending: true,
+      updatedAt: stale ? new Date(0) : new Date(),
+    });
+    const acquire = acquireComputerExecutionLease(prisma.client, {
+      computerId: "computer-1",
+      botId: "bot-1",
+      runId: "recovering-run",
+      workerId: "worker-1",
+      runFence: 1,
+    });
+
+    if (stale) {
+      await expect(acquire).resolves.toMatchObject({ runId: "recovering-run", fence: 1 });
+      expect(prisma.queryRaw).toHaveBeenLastCalledWith(
+        expect.arrayContaining([expect.stringContaining("FOR NO KEY UPDATE SKIP LOCKED")]),
+        "computer-1",
+        "booting",
+        new Date(0),
+      );
+    } else {
+      await expect(acquire).rejects.toBeInstanceOf(ComputerBusyError);
+    }
   });
 
   it("acquires a team lease on a stale suspending computer", async () => {
