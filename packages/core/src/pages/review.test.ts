@@ -1,7 +1,12 @@
-import type { PageReview } from "@rakazo/contracts";
+import type { PageComment, PageReview } from "@rakazo/contracts";
 import { expect, it } from "vitest";
 import { pageReviewSections } from "../computers/artifact-sandbox.js";
-import { pageCommentSubmission, pageReviewContent, pageSectionChoices } from "./review.js";
+import {
+  pageCanAskAll,
+  pageCommentSubmission,
+  pageReviewContent,
+  pageSectionChoices,
+} from "./review.js";
 
 it("reuses a lost comment submission only for the same normalized draft and revision", () => {
   const draft = { version: 1, section: "Summary", body: "Clarify the dates." };
@@ -68,4 +73,37 @@ it("offers distinct choices for repeated headings and accepts labels from older 
   ]);
   expect(choices[0]?.value).not.toBe(choices[1]?.value);
   expect(pageReviewSections({ type, sections })).toEqual([{ section: "Timeline" }]);
+});
+
+it("offers one draft for all comments only while two can be asked about and none waits", () => {
+  const page: PageReview = {
+    id: "page",
+    title: "Plan",
+    code: "page",
+    images: {},
+    version: 2,
+    currentVersion: 2,
+    owner: true,
+    canRequestRevision: true,
+  };
+  const comment = (id: string, change: Partial<PageComment> = {}): PageComment => ({
+    id,
+    version: 2,
+    section: "Summary",
+    body: id,
+    author: "Reviewer",
+    mine: false,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    resolvedAt: null,
+    revision: null,
+    ...change,
+  });
+  const failed = { id: "request", status: "failed" as const, resultVersion: null };
+  const open = [comment("a"), comment("b", { revision: failed })];
+  expect(pageCanAskAll(page, open)).toBe(true);
+  expect(pageCanAskAll(page, [comment("a"), comment("old", { version: 1 })])).toBe(false);
+  expect(
+    pageCanAskAll(page, [...open, comment("c", { revision: { ...failed, status: "pending" } })]),
+  ).toBe(false);
+  expect(pageCanAskAll({ ...page, canRequestRevision: false }, open)).toBe(false);
 });

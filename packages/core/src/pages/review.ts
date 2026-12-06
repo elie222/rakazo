@@ -64,6 +64,19 @@ export function pageCommentActions(page: PageReview, comment: PageComment) {
   };
 }
 
+/** One draft for several comments: two or more can be asked about and none is waiting on a draft. */
+export function pageCanAskAll(page: PageReview, comments: readonly PageComment[]) {
+  const waiting = comments.some(
+    ({ version, resolvedAt, revision }) =>
+      version === page.currentVersion &&
+      !resolvedAt &&
+      (revision?.status === "pending" || revision?.status === "ready"),
+  );
+  return (
+    !waiting && comments.filter((comment) => pageCommentActions(page, comment).canAsk).length > 1
+  );
+}
+
 export function pageSectionChoices(sections: readonly PageSectionAnchor[]) {
   const repeated = new Set(
     sections.filter(({ sectionOccurrence }) => (sectionOccurrence ?? 0) > 0).map((s) => s.section),

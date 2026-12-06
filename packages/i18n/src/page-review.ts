@@ -12,7 +12,7 @@ export function pageSharingLabel(visibility?: PageVisibility) {
 }
 
 export function pageRevisionDataDisclosure() {
-  return t`The page and selected comment are sent to draft a revision.`;
+  return t`The page and the comments you ask about are sent to draft a revision.`;
 }
 
 export function pageCommentStatusLabel(comment: PageComment, currentVersion: number) {
