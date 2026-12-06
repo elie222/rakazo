@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import { runAsSystem } from "../database/row-security.js";
-import type { Prisma, PrismaClient, RoutineItemDecision } from "../generated/prisma/client.js";
+import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 
 export const ROUTINE_ITEM_BATCH_SIZE = 50;
 export const ROUTINE_ITEM_PREVIEW_SIZE = 10;
 export const ROUTINE_ITEM_KEY_BYTES = 256;
 
-export type RoutineItemNote = { key: string; decision: RoutineItemDecision };
+export type RoutineItemNote =
+  | { key: string; decision: "skipped" }
+  | { key: string; decision: "reported"; replyExcerpt: string };
 
 export type RoutineItemScope = {
   routineId: string;

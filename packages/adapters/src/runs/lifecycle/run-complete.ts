@@ -135,7 +135,7 @@ export async function completeRun(ctx: RunContext) {
   await ctx.computer.checkpoint.flush();
   ctx.state.terminalCheckpointComplete = true;
 
-  const { blocks: replyBlocks, text, groupSilentEnd, reportedInReply } = await finalReply(ctx);
+  const { blocks: replyBlocks, text, groupSilentEnd } = await finalReply(ctx);
   if (!(await renewRunLease(deps, runId, ctx.workerId, ctx.fence))) return;
   const botMessageOutcome =
     run.trigger === "bot_message"
@@ -192,8 +192,7 @@ export async function completeRun(ctx: RunContext) {
     outcome: "completed",
     blocks: visibleBlocks,
     routineItemNotes: ctx.state.routineItemNotes?.filter(
-      (note) =>
-        !containsSecret(note.key, ctx.secrets) && (note.decision === "skipped" || reportedInReply),
+      ({ key }) => !containsSecret(key, ctx.secrets),
     ),
     markUnread: !groupSilentEnd && marksUnread,
     // Only a reply that holds the whole turn stands for it; earlier messages of this run would
@@ -421,11 +420,7 @@ async function finalReply(ctx: RunContext) {
   ) {
     throw new Error(TOOL_STEPS_WITHOUT_RESPONSE);
   }
-  const reportedInReply =
-    Boolean(silentReply.assembled.trim()) &&
-    !isPlaceholderReply(silentReply.assembled, silentReply.blocks) &&
-    blocks.some((block) => block.kind === "text" && block.text.trim());
-  return { blocks, text, groupSilentEnd, reportedInReply };
+  return { blocks, text, groupSilentEnd };
 }
 
 // Last, and never fatal: the run is already finalized, so a failure here must not reach

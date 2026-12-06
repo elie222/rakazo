@@ -46,6 +46,14 @@ export function emptyRoutineDraft(): RoutineDraft {
   };
 }
 
+export function routineItemTrackingUpdate(
+  draft: RoutineDraft,
+  routine: Pick<Routine, "rememberItems">,
+) {
+  const rememberItems = draft.rememberItems ?? false;
+  return rememberItems === (routine.rememberItems ?? false) ? {} : { rememberItems };
+}
+
 function endsOnDay(routine: Pick<Routine, "endsAt" | "timezone">): string {
   return routine.endsAt ? wallClock(new Date(routine.endsAt), routine.timezone).slice(0, 10) : "";
 }

@@ -931,8 +931,14 @@ async function finalizeRunOnce(
       firstResponse = response.firstResponse;
     }
     if (itemScope && itemNotes) {
-      const posted = replyBlocks.some((block) => block.kind === "text" && block.text.trim());
-      const notes = posted ? itemNotes : itemNotes.filter(({ decision }) => decision === "skipped");
+      const notes = itemNotes.filter(
+        (note) =>
+          note.decision === "skipped" ||
+          (note.replyExcerpt &&
+            replyBlocks.some(
+              (block) => block.kind === "text" && block.text.includes(note.replyExcerpt),
+            )),
+      );
       if (notes.length) await finalizeRoutineItems(tx, itemScope, notes, now);
     }
     const lastEvent = await appendEventInTransaction(tx, {

@@ -12,16 +12,21 @@ export const runRoutineItemsTool: ToolHandler = async (ctx, call) => {
   const parsed = routineItemsArgs.safeParse(call.args);
   if (!parsed.success) return call.finish({ error: "Provide valid routine item keys." });
   const input = parsed.data;
-  const keys = input.operation === "check" ? input.keys : input.items.map(({ key }) => key);
-  if (keys.some((key) => containsSecret(key, ctx.secrets))) {
-    return call.finish({ error: "Use keys without secrets." });
+  const values =
+    input.operation === "check"
+      ? input.keys
+      : input.items.flatMap((note) =>
+          note.decision === "reported" ? [note.key, note.replyExcerpt] : [note.key],
+        );
+  if (values.some((value) => containsSecret(value, ctx.secrets))) {
+    return call.finish({ error: "Use item keys and excerpts without secrets." });
   }
   if (input.operation === "check") {
     const items = await readRoutineItems(
       ctx.deps.prisma,
       scope,
       ctx.deps.now?.() ?? new Date(),
-      keys,
+      input.keys,
     );
     return call.finish({ items });
   }

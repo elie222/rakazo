@@ -93,7 +93,11 @@ describePostgres("routine item decisions", () => {
   }
 
   const skipped = (key: string): RoutineItemNote => ({ key, decision: "skipped" });
-  const reported = (key: string): RoutineItemNote => ({ key, decision: "reported" });
+  const reported = (key: string, replyExcerpt = "The article changed."): RoutineItemNote => ({
+    key,
+    decision: "reported",
+    replyExcerpt,
+  });
   const lookup = (keys?: string[], now = new Date()) =>
     runAsTenant(scope, () => readRoutineItems(db.prisma, scope, now, keys));
 
@@ -117,10 +121,12 @@ describePostgres("routine item decisions", () => {
         ...reporting,
         outcome: "completed",
         blocks: [{ kind: "text", text: "The article changed." }],
-        routineItemNotes: [reported("quiet-skip")],
+        routineItemNotes: [reported("quiet-skip"), reported("omitted", "The other article.")],
       }),
     );
-    expect(await lookup(["quiet-skip"])).toEqual([expect.objectContaining(reported("quiet-skip"))]);
+    expect(await lookup(["quiet-skip", "omitted"])).toEqual([
+      expect.objectContaining({ key: "quiet-skip", decision: "reported" }),
+    ]);
   });
 
   it("refuses a stale fence and keeps a successful decision's original timestamp on retry", async () => {
@@ -184,12 +190,10 @@ describePostgres("routine item decisions", () => {
           ...input,
           outcome: "completed",
           blocks: [{ kind: "text", text: "New article" }],
-          routineItemNotes: [
-            { key: "rollback", decision: "invalid" as RoutineItemNote["decision"] },
-          ],
+          routineItemNotes: [{ key: null as unknown as string, decision: "skipped" }],
         }),
       ),
-    ).rejects.toThrow(/invalid/i);
+    ).rejects.toThrow(/must be of type string/i);
     expect(await lookup(["rollback"])).toEqual([]);
     expect(await system.message.findFirst({ where: { runId: input.runId } })).toBeNull();
     expect(await system.run.findUnique({ where: { id: input.runId } })).toMatchObject({
