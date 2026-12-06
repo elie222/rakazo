@@ -11,6 +11,7 @@ import { createDownloadBudget } from "../messaging/intake/download-budget.js";
 import {
   ArtifactListCursorError,
   createOwnedArtifact,
+  deleteArtifactFamilies,
   deleteArtifactFamily,
   getOwnedArtifact,
   getSpaceArtifact,
@@ -417,6 +418,44 @@ describe("deleteArtifactFamily", () => {
       ),
     ).resolves.toEqual({ ok: true });
     expect(client.calls).toEqual(["remove:blob-root", "delete:root"]);
+  });
+});
+
+describe("deleteArtifactFamilies", () => {
+  it("skips a file that is already gone and deletes the rest", async () => {
+    const rows = new Map([
+      ["a", { id: "a", rootArtifactId: null, storageKey: "blob-a", botId: "bot-1" }],
+      ["b", { id: "b", rootArtifactId: null, storageKey: "blob-b", botId: "bot-1" }],
+    ]);
+    const deleteRow = async ({ where }: { where: { id: string } }) => void rows.delete(where.id);
+    const prisma = {
+      artifact: {
+        findFirst: vi.fn(
+          async ({ where }: { where: { id: string } }) => rows.get(where.id) ?? null,
+        ),
+        findMany: vi.fn(async ({ where }: { where: { OR: Array<{ id?: string }> } }) => {
+          const row = rows.get(where.OR[0]?.id ?? "");
+          return row ? [row] : [];
+        }),
+        delete: vi.fn(deleteRow),
+      },
+      $transaction: vi.fn(async (run: (tx: unknown) => Promise<void>) =>
+        run({
+          $queryRaw: vi.fn(async () => [{ id: "locked" }]),
+          artifact: { findFirst: vi.fn(async () => null), delete: vi.fn(deleteRow) },
+        }),
+      ),
+    } as unknown as PrismaClient;
+    const remove = vi.fn(async (_key: string) => undefined);
+
+    await expect(
+      deleteArtifactFamilies({ prisma, artifacts: { remove } as unknown as ArtifactStore }, actor, {
+        familyIds: ["a", "gone", "b", "a"],
+      }),
+    ).resolves.toEqual({ ok: true });
+
+    expect([...rows.keys()]).toEqual([]);
+    expect(remove.mock.calls.map(([key]) => key)).toEqual(["blob-a", "blob-b"]);
   });
 });
 

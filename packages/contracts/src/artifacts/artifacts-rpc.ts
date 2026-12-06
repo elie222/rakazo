@@ -5,6 +5,7 @@ import { botId } from "../rpc/inputs.js";
 import {
   ARTIFACT_DESCRIPTION_MAX_LENGTH,
   ARTIFACT_NAME_MAX_LENGTH,
+  ARTIFACT_REMOVE_MANY_MAX,
 } from "../threads/attachments.js";
 import { threadTarget } from "../threads/thread-send.js";
 import { ArtifactSchema, ArtifactVersionSchema, ArtifactWithContentSchema } from "./artifacts.js";
@@ -101,6 +102,10 @@ export const artifactsRpc = {
     get: oc.input(threadTarget.and(z.object({ artifactId: Id }))).output(ArtifactWithContentSchema),
     getById: oc.input(z.object({ artifactId: Id })).output(ArtifactWithContentSchema),
     remove: oc.input(z.object({ artifactId: Id })).output(z.object({ ok: z.literal(true) })),
+    /** Deletes each file with all its versions; one already gone is skipped. */
+    removeMany: oc
+      .input(z.object({ artifactIds: z.array(Id).min(1).max(ARTIFACT_REMOVE_MANY_MAX) }))
+      .output(z.object({ ok: z.literal(true) })),
   },
   /** Review pages the caller owns or has been granted access to. */
   pageReviews: {
