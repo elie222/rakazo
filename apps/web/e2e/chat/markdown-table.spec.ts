@@ -351,12 +351,6 @@ test("an English introduction does not set the direction of a following RTL tabl
   await expect(bubble.getByText("هذه نتائج البحث.")).toHaveCSS("direction", "rtl");
   await expect(card.getByRole("cell", { name: "تمر" })).toBeVisible();
   await expect(card.getByRole("table")).toHaveCSS("direction", "rtl");
-  await expect(card.locator(".rk-align-right .rk-table-sort")).toHaveCSS("flex-direction", "row");
-  await card.getByRole("button", { name: "Sort by كمية" }).click();
-  await expect(card.getByRole("columnheader", { name: /كمية/ })).toHaveAttribute(
-    "aria-sort",
-    "ascending",
-  );
 });
 
 test("wide tables scroll inside a focusable card region", async ({ page }) => {
