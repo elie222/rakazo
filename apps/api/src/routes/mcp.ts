@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import type { McpServerHealthUpdate } from "@rakazo/adapters";
 import {
+  lockMcpOAuthClient,
   lockMcpOAuthMaterial,
   McpOAuthClientRequiredError,
   persistPreparedSecret,
@@ -375,6 +376,8 @@ export function mcpRoutes(ctx: RouterContext) {
             await lockOwner(tx, existing.organizationId, "mcp-endpoints");
             await assertNotInOrganization(tx, actor, nextEndpoint, existing.id);
           }
+          // Client before server, as a removal clears it, so the link cannot outlive the client.
+          if (oauthClientRef.nextRefId) await lockMcpOAuthClient(tx, oauthClientRef.nextRefId);
           await lockMcpOAuthMaterial(tx, input.id);
           const current = await tx.mcpServer.findFirst({
             where: { id: input.id, ...managed },

@@ -10,6 +10,7 @@ import {
   assertNoMcpEndpointCredential,
   assertSafeRemoteUrl,
   buildMcpCredentialBlob,
+  lockMcpOAuthClient,
   mcpServerHealthDto,
   mcpStdioRefusal,
   recordMcpServerHealth,
@@ -380,13 +381,6 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     if (organizationId && input.oauthClientRefId) {
       throw new ClientError("BAD_REQUEST", SAVED_CLIENT_PERSONAL_ONLY);
     }
-    if (input.oauthClientRefId) {
-      const savedClient = await tx.mcpOAuthClient.findFirst({
-        where: { id: input.oauthClientRefId, userId: actor.userId },
-        select: { id: true },
-      });
-      if (!savedClient) throw new IsolationError();
-    }
     // An import keeps the agent's own copy; what a member adds by hand uses the organization's.
     if ((organizationId || options.everywhere) && "endpoint" in input)
       await assertNotInOrganization(tx, actor, input.endpoint);
@@ -398,6 +392,15 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
         input.slug,
         userAddedAvailability(actor),
       );
+    if (input.oauthClientRefId) {
+      // After the name lock, as an update takes them; held to commit so a removal waits for it.
+      await lockMcpOAuthClient(tx, input.oauthClientRefId);
+      const savedClient = await tx.mcpOAuthClient.findFirst({
+        where: { id: input.oauthClientRefId, userId: actor.userId },
+        select: { id: true },
+      });
+      if (!savedClient) throw new IsolationError();
+    }
     if (stored) {
       await tx.secret.create({
         data: {
