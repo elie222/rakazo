@@ -37,6 +37,7 @@ describe.skipIf(!enabled)("chat apps on a private bot (API, PostgreSQL)", () => 
   const workspaceId = `T${suffix}`;
   const address = (userId: string) => `${userId}-phone`;
   const workspaceAddress = (userId: string) => `${workspaceId}:${userId}`;
+  const group = `telegram:group-${suffix}`;
   let owner: ReturnType<typeof createDb>;
   let app: ReturnType<typeof createDb>;
   let system: PrismaClient;
@@ -302,7 +303,6 @@ describe.skipIf(!enabled)("chat apps on a private bot (API, PostgreSQL)", () => 
   });
 
   it("keeps group chats out of a private bot", async () => {
-    const group = `telegram:group-${suffix}`;
     await inbound({
       ...directMessage(address(bob), "hello group"),
       isDirect: false,
@@ -318,22 +318,22 @@ describe.skipIf(!enabled)("chat apps on a private bot (API, PostgreSQL)", () => 
       }),
     ).resolves.toBe(0);
     expect(await chatsReachedBy("hello group")).toEqual([]);
+  });
 
-    // Shared again, the next roster asks its owner to let the bot join.
-    await finishTurns();
-    await as(alice).bots.update({ botId, conversationMode: "shared" });
-    await inbound({
-      ...directMessage(address(alice), "hello again"),
-      isDirect: false,
-      threadId: group,
-      channelName: "Friends",
-      participants: [address(bob), address(alice)],
+  it("keeps the owner's agent connections from members who linked a chat app", async () => {
+    const connection = await system.agentConnection.create({
+      data: { requesterBotId: `chatapp-peer-${suffix}`, targetBotId: botId, status: "pending" },
     });
-    await expect(
-      system.messagingOutbound.count({
-        where: { idempotencyKey: { startsWith: `invite:${channel.id}:` } },
-      }),
-    ).resolves.toBe(1);
+    expect(await system.messagingIdentity.count({ where: { botId, userId: bob } })).toBe(1);
+    await expect(as(bob).messaging.connections.list()).resolves.toEqual([]);
+    for (const attempt of [
+      as(bob).messaging.connections.respond({ connectionId: connection.id, accept: true }),
+      as(bob).messaging.connections.revoke({ connectionId: connection.id }),
+    ]) {
+      await expect(attempt).rejects.toMatchObject({ code: "NOT_FOUND" });
+    }
+    expect(await as(alice).messaging.connections.list()).toHaveLength(1);
+    await system.agentConnection.delete({ where: { id: connection.id } });
   });
 
   it("ends a member's links when they leave the Space", async () => {
@@ -359,6 +359,21 @@ describe.skipIf(!enabled)("chat apps on a private bot (API, PostgreSQL)", () => 
     expect(await chatsReachedBy("bob after shared")).toEqual([]);
     await inbound(directMessage(address(alice), "alice after shared"));
     expect(await chatsReachedBy("alice after shared")).toEqual([sharedThreadId]);
+
+    // The group a private bot stayed out of now asks its owner to let the bot join.
+    await inbound({
+      ...directMessage(address(alice), "group after shared"),
+      isDirect: false,
+      threadId: group,
+      channelName: "Friends",
+      participants: [address(bob), address(alice)],
+    });
+    const channel = await system.messagingChannel.findUniqueOrThrow({ where: { threadId: group } });
+    await expect(
+      system.messagingOutbound.count({
+        where: { idempotencyKey: { startsWith: `invite:${channel.id}:` } },
+      }),
+    ).resolves.toBe(1);
   });
 
   it("refuses a member's code redeemed after the bot went back to shared", async () => {

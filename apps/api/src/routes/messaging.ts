@@ -270,9 +270,8 @@ export function messagingRoutes(ctx: RouterContext) {
       },
       connections: {
         list: authed.messaging.connections.list.handler(async ({ context }) => {
-          const identities = await messagingIdentitiesFor(deps.prisma, context.actor.userId);
-          if (identities.length === 0) return [];
-          const botIds = identities.map((identity) => identity.botId);
+          const botIds = await ownLinkedBotIds(deps.prisma, context.actor.userId);
+          if (botIds.length === 0) return [];
           const connections = await deps.prisma.agentConnection.findMany({
             where: {
               OR: [{ requesterBotId: { in: botIds } }, { targetBotId: { in: botIds } }],
@@ -287,9 +286,8 @@ export function messagingRoutes(ctx: RouterContext) {
           );
         }),
         respond: authed.messaging.connections.respond.handler(async ({ context, input }) => {
-          const identities = await messagingIdentitiesFor(deps.prisma, context.actor.userId);
-          const myBotIds = new Set(identities.map((identity) => identity.botId));
-          const connection = identities.length
+          const myBotIds = new Set(await ownLinkedBotIds(deps.prisma, context.actor.userId));
+          const connection = myBotIds.size
             ? await deps.prisma.agentConnection.findFirst({
                 where: {
                   id: input.connectionId,
@@ -357,9 +355,8 @@ export function messagingRoutes(ctx: RouterContext) {
           return messagingConnectionDto(deps.prisma, myBotIds, updated);
         }),
         revoke: authed.messaging.connections.revoke.handler(async ({ context, input }) => {
-          const identities = await messagingIdentitiesFor(deps.prisma, context.actor.userId);
-          const botIds = identities.map((identity) => identity.botId);
-          const connection = identities.length
+          const botIds = await ownLinkedBotIds(deps.prisma, context.actor.userId);
+          const connection = botIds.length
             ? await deps.prisma.agentConnection.findFirst({
                 where: {
                   id: input.connectionId,
@@ -425,6 +422,18 @@ async function messagingIdentitiesFor(
       select: { id: true, botId: true },
     }),
   );
+}
+
+/** An agent connection joins bots, so a member's link to someone else's bot counts for none. */
+async function ownLinkedBotIds(prisma: PrismaClient, userId: string): Promise<string[]> {
+  const identities = await messagingIdentitiesFor(prisma, userId);
+  const bots = await acrossChatIdentities(() =>
+    prisma.bot.findMany({
+      where: { id: { in: identities.map((identity) => identity.botId) }, userId },
+      select: { id: true },
+    }),
+  );
+  return bots.map((bot) => bot.id);
 }
 
 /**
