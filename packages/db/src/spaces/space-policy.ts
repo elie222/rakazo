@@ -241,6 +241,7 @@ export async function assertMcpServerAllowed(
   ref: SpaceRef,
   serverId: string,
 ): Promise<void> {
+  if ((await readSpacePolicy(db, ref.spaceId)).allowedTools === null) return;
   const server = await db.mcpServer.findUnique({
     where: { id: serverId },
     select: { id: true, installId: true },
