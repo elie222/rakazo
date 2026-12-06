@@ -367,3 +367,40 @@ it("switches to another signed-in account or adds one from the account row", asy
   await act(async () => items[2]!.click());
   expect(onAddAccount).toHaveBeenCalled();
 });
+
+it("lists the desktop app's other servers even where accounts cannot be switched", async () => {
+  const onSwitchServer = vi.fn();
+  await act(async () =>
+    root.render(
+      <DesktopUpdatesProvider>
+        <SidebarFooter
+          name="Demo User"
+          initials="DU"
+          email="account@rakazo.test"
+          open
+          onOpenChange={() => {}}
+          onIntegrations={() => {}}
+          onSkills={() => {}}
+          onArtifacts={() => {}}
+          onSettings={() => {}}
+          onLogOut={() => {}}
+          signingOut={false}
+          logOutError={null}
+          servers={["https://rakazo.example.test"]}
+          onSwitchServer={onSwitchServer}
+        />
+      </DesktopUpdatesProvider>,
+    ),
+  );
+  await act(async () =>
+    (document.querySelector('[data-testid="account-menu-header"]') as HTMLElement).click(),
+  );
+  const menus = document.querySelectorAll('[data-slot="popover-content"]');
+  const items = [...menus[menus.length - 1]!.querySelectorAll("button")];
+  expect(items.map((item) => item.textContent)).toEqual([
+    "Demo Useraccount@rakazo.test",
+    "rakazo.example.test",
+  ]);
+  await act(async () => items[1]!.click());
+  expect(onSwitchServer).toHaveBeenCalledWith("https://rakazo.example.test");
+});

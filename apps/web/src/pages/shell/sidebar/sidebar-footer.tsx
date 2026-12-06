@@ -22,6 +22,7 @@ import {
   Plug,
   Plus,
   ScrollText,
+  Server,
   Settings,
   Smartphone,
   SquareKanban,
@@ -65,6 +66,9 @@ type Props = {
   accounts?: SwitchableAccount[] | null;
   onSwitchAccount?: (account: SwitchableAccount) => void;
   onAddAccount?: () => void;
+  /** Origins of the other servers the desktop app has used; empty outside the desktop app. */
+  servers?: string[];
+  onSwitchServer?: (serverUrl: string) => void;
 };
 
 // Marks are 24px wide, overlap by 2px, and need 2px for the outer ring.
@@ -102,6 +106,8 @@ export function SidebarFooter({
   accounts = null,
   onSwitchAccount,
   onAddAccount,
+  servers = [],
+  onSwitchServer,
 }: Props) {
   const { t } = useLingui();
   const update = useSidebarUpdate();
@@ -166,6 +172,8 @@ export function SidebarFooter({
               accounts={accounts}
               onSwitch={onSwitchAccount}
               onAdd={onAddAccount}
+              servers={servers}
+              onSwitchServer={onSwitchServer}
             />
             <OrganizationRow
               organizations={organizations}
@@ -351,8 +359,9 @@ export function SidebarFooter({
 }
 
 /**
- * Who is signed in. Once the server can switch accounts it opens a submenu of the other accounts
- * this browser is signed in to, and adds another; otherwise it only names the account.
+ * Who is signed in. Its submenu lists the other accounts this browser is signed in to, once the
+ * server can switch accounts, and in the desktop app the other servers it has used; with neither
+ * it only names the account.
  */
 function AccountRow({
   name,
@@ -360,14 +369,19 @@ function AccountRow({
   accounts,
   onSwitch,
   onAdd,
+  servers,
+  onSwitchServer,
 }: {
   name: string;
   email?: string;
   accounts: SwitchableAccount[] | null;
   onSwitch?: (account: SwitchableAccount) => void;
   onAdd?: () => void;
+  servers: string[];
+  onSwitchServer?: (serverUrl: string) => void;
 }) {
   const { t } = useLingui();
+  const switchesAccounts = accounts !== null && onAdd !== undefined;
   const identity = (
     <span className="min-w-0 text-start">
       <span className="block truncate text-body font-medium">{name}</span>
@@ -376,7 +390,7 @@ function AccountRow({
       ) : null}
     </span>
   );
-  if (accounts === null || !onAdd) {
+  if (!switchesAccounts && servers.length === 0) {
     return (
       <div
         data-testid="account-menu-header"
@@ -418,7 +432,7 @@ function AccountRow({
             {identity}
             <Check aria-hidden="true" strokeWidth={1.75} />
           </Button>
-          {accounts.map((account) => (
+          {(accounts ?? []).map((account) => (
             <Button
               key={account.id}
               variant="ghost"
@@ -435,16 +449,33 @@ function AccountRow({
               </span>
             </Button>
           ))}
-          <div className="my-1 border-t border-border" />
-          <Button
-            variant="ghost"
-            size="lg"
-            className="w-full justify-start gap-2.5 font-normal"
-            onClick={onAdd}
-          >
-            <Plus className="text-muted-foreground" strokeWidth={1.75} />
-            <Trans>Add another account</Trans>
-          </Button>
+          {servers.length > 0 ? <div className="my-1 border-t border-border" /> : null}
+          {servers.map((server) => (
+            <Button
+              key={server}
+              variant="ghost"
+              size="lg"
+              className="w-full justify-start gap-2.5 font-normal"
+              onClick={() => onSwitchServer?.(server)}
+            >
+              <Server className="text-muted-foreground" strokeWidth={1.75} />
+              <span className="min-w-0 truncate">{new URL(server).host}</span>
+            </Button>
+          ))}
+          {switchesAccounts ? (
+            <>
+              <div className="my-1 border-t border-border" />
+              <Button
+                variant="ghost"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
+                onClick={onAdd}
+              >
+                <Plus className="text-muted-foreground" strokeWidth={1.75} />
+                <Trans>Add another account</Trans>
+              </Button>
+            </>
+          ) : null}
         </PopoverContent>
       </Popover>
       <div className="my-1 border-t border-border" />
