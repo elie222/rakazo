@@ -26,7 +26,7 @@ import {
   workspaceSaveLimits,
 } from "@rakazo/adapters";
 import type { OidcConfig, SocialAuthConfig } from "@rakazo/auth";
-import { oidcAuthorizationParams, socialAuthFromFields } from "@rakazo/auth";
+import { API_KEY_RATE_LIMIT, oidcAuthorizationParams, socialAuthFromFields } from "@rakazo/auth";
 import type { LabFeature, MinimumClientBuilds, NavLink } from "@rakazo/contracts";
 import {
   isPrivateNetworkHost,
@@ -57,6 +57,7 @@ import {
 import { getLogger, monitoringPseudonymSecret } from "@rakazo/logging";
 import type { CreditCode } from "./billing/credit-codes.js";
 import { parseCreditCodes } from "./billing/credit-codes.js";
+import { MAX_API_KEYS_PER_ACCOUNT } from "./bot-access/api-key-routes.js";
 import type { DeploymentVoice } from "./voice/deployment-config.js";
 import { deploymentVoiceFromEnv } from "./voice/deployment-config.js";
 
@@ -123,6 +124,10 @@ export interface AppEnv extends MessagingEnvironmentValues {
   /** What one computer save may copy; the worker reads the same setting. */
   workspaceSaveLimits: WorkspaceExportLimits;
   maxAttachmentsPerMessage: number;
+  /** Maximum API keys one account may hold (MAX_API_KEYS_PER_ACCOUNT, default 50). */
+  maxApiKeysPerAccount: number;
+  /** Requests one API key or MCP OAuth client may make per minute (API_KEY_REQUESTS_PER_MINUTE, default 60). */
+  apiKeyRequestsPerMinute: number;
   /** Bot replies longer than this are read aloud as a summary; unset reads every reply in full. */
   voiceSummaryMinChars: number | undefined;
   sandboxSupervisorUrl: string;
@@ -367,6 +372,16 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     maxUploadSizeBytes: uploadSizeFromEnv(source),
     workspaceSaveLimits: workspaceSaveLimits(source),
     maxAttachmentsPerMessage: attachmentCountFromEnv(source),
+    maxApiKeysPerAccount: positiveIntFromEnv(
+      "MAX_API_KEYS_PER_ACCOUNT",
+      source.MAX_API_KEYS_PER_ACCOUNT,
+      MAX_API_KEYS_PER_ACCOUNT,
+    ),
+    apiKeyRequestsPerMinute: positiveIntFromEnv(
+      "API_KEY_REQUESTS_PER_MINUTE",
+      source.API_KEY_REQUESTS_PER_MINUTE,
+      API_KEY_RATE_LIMIT.maxRequests,
+    ),
     deploymentVoice: deploymentVoiceFromEnv(
       source.DEPLOYMENT_VOICE,
       source.MCP_ALLOW_PRIVATE_ENDPOINT === "true",
@@ -483,6 +498,23 @@ function browserMonitoringFromEnv(source: NodeJS.ProcessEnv): AppEnv["browserMon
     release: optional(source.SENTRY_RELEASE) ?? (sha === "unknown" ? undefined : sha),
     pseudonymSecret: monitoringPseudonymSecret(source),
   };
+}
+
+const MAX_INT4 = 2_147_483_647;
+
+function positiveIntFromEnv(
+  name: string,
+  value: string | undefined,
+  fallback: number,
+  max = MAX_INT4,
+): number {
+  const raw = value?.trim();
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(parsed) || parsed < 1 || parsed > max) {
+    throw new Error(`${name} must be an integer from 1 to ${max}`);
+  }
+  return parsed;
 }
 
 function voiceSummaryMinCharsFromEnv(value: string | undefined): number | undefined {
