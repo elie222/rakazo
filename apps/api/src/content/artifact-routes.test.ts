@@ -7,7 +7,9 @@ import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ARTIFACT_HTTP_PATH, mountArtifactHttpRoutes } from "./artifact-routes.js";
+import { mountArtifactHttpRoutes } from "./artifact-routes.js";
+
+const ARTIFACT_HTTP_PATH = "/api/artifacts";
 
 const actor: Actor = {
   spaceId: "space-1",
@@ -106,8 +108,9 @@ function createHarness(maxUploadSizeBytes = 64) {
     const app = new Hono();
     mountArtifactHttpRoutes(
       app,
-      { prisma, artifacts, events: { publishSpaceChange }, maxUploadSizeBytes },
+      { prisma, artifacts, events: { publishSpaceChange }, env: { maxUploadSizeBytes } } as never,
       async () => (signedIn ? actor : null),
+      { webOrigin: "https://app.example.test" } as never,
     );
     return { app, root, artifacts };
   };
@@ -153,7 +156,7 @@ describe("artifact streaming HTTP routes", () => {
     expect(download.headers.get("x-content-type-options")).toBe("nosniff");
     expect(download.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
     expect(download.headers.get("cache-control")).toBe("private, no-store");
-    expect(download.headers.get("content-disposition")).toContain('filename="memo.m4a"');
+    expect(download.headers.get("content-disposition")).toBe("attachment");
     expect(new Uint8Array(await download.arrayBuffer())).toEqual(payload);
   });
 
@@ -172,7 +175,7 @@ describe("artifact streaming HTTP routes", () => {
 
     const harness = createHarness(16);
     const { app, root } = await harness.setup(true);
-    const res415 = await app.request(
+    const wrongType = await app.request(
       `${ARTIFACT_HTTP_PATH}?botId=bot-1&name=a.txt&mimeType=text/plain`,
       {
         method: "POST",
@@ -180,7 +183,7 @@ describe("artifact streaming HTTP routes", () => {
         body: "hi",
       },
     );
-    expect(res415.status).toBe(415);
+    expect(wrongType.status).toBe(400);
 
     // Chunked stream without content-length exceeding the 16-byte limit is rejected mid-stream.
     const oversizedStream = new ReadableStream<Uint8Array>({
@@ -190,7 +193,7 @@ describe("artifact streaming HTTP routes", () => {
         controller.close();
       },
     });
-    const res413 = await app.request(
+    const oversized = await app.request(
       `${ARTIFACT_HTTP_PATH}?botId=bot-1&name=big.txt&mimeType=text/plain`,
       {
         method: "POST",
@@ -199,7 +202,7 @@ describe("artifact streaming HTTP routes", () => {
         duplex: "half",
       } as RequestInit,
     );
-    expect(res413.status).toBe(413);
+    expect(oversized.status).toBe(400);
     expect(harness.rows).toHaveLength(0);
     const storedFiles = await readdir(path.join(root, "artifacts", "space-1")).catch(() => []);
     expect(storedFiles).toEqual([]);

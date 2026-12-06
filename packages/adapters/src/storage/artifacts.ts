@@ -109,19 +109,8 @@ export class LocalArtifactStore implements ArtifactStore {
     return path.join(this.root, "artifacts", spaceId, id);
   }
 
-  async put(artifact: ArtifactPut, context: AdapterContext) {
-    const id = randomUUID();
-    const dir = path.join(this.root, "artifacts", context.spaceId);
-    await mkdir(dir, { recursive: true });
-    const key = this.keys?.encryptWrites ? await this.keys.current(context.spaceId) : undefined;
-    const handle = await open(path.join(dir, id), CREATE_FLAGS, 0o600);
-    try {
-      if (key) await writeAll(handle, sealArtifact(key, id, once(artifact.bytes)));
-      else await handle.writeFile(artifact.bytes);
-    } finally {
-      await handle.close();
-    }
-    return { id, hash: String(artifact.bytes.byteLength) };
+  put(artifact: ArtifactPut, context: AdapterContext) {
+    return this.putStream({ ...artifact, bytes: once(artifact.bytes) }, context);
   }
 
   async putStream(artifact: ArtifactStreamPut, context: AdapterContext) {

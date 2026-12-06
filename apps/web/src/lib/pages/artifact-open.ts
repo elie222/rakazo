@@ -1,13 +1,6 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { withSpaceHeaders } from "../query/rpc";
 
-async function readHttpError(response: Response, fallback: string): Promise<string> {
-  const body = (await bestEffort("read artifact error response", response.json())) as {
-    error?: unknown;
-  } | null;
-  return typeof body?.error === "string" ? body.error : fallback;
-}
-
 export type ArtifactTarget = { botId: string } | { groupId: string };
 
 export function decodeArtifactBase64(contentBase64: string): Uint8Array {
@@ -19,43 +12,36 @@ export function decodeArtifactBase64(contentBase64: string): Uint8Array {
   return bytes;
 }
 
+/** Sends the file's bytes as the request body, so a large file is never held as base64. */
 export async function uploadArtifactFile(
   target: ArtifactTarget,
   file: Blob,
-  meta: { name: string; mimeType: string; clientNonce?: string; description?: string },
+  meta: { name: string; mimeType: string; clientNonce: string },
 ): Promise<{ id: string }> {
-  const params = new URLSearchParams({
-    ...target,
-    name: meta.name,
-    mimeType: meta.mimeType,
-    ...(meta.clientNonce ? { clientNonce: meta.clientNonce } : {}),
-    ...(meta.description ? { description: meta.description } : {}),
-  });
-  const response = await fetch(`/api/artifacts?${params.toString()}`, {
-    method: "POST",
-    headers: withSpaceHeaders({ "content-type": "application/octet-stream" }),
-    credentials: "include",
-    body: file,
-  });
-  if (!response.ok) {
-    throw new Error(await readHttpError(response, `Upload failed (${response.status})`));
-  }
-  return (await response.json()) as { id: string };
+  const params = new URLSearchParams({ ...target, ...meta });
+  return readArtifactResponse(
+    await fetch(`/api/artifacts?${params}`, {
+      method: "POST",
+      headers: withSpaceHeaders({ "content-type": "application/octet-stream" }),
+      body: file,
+    }),
+  ).then((response) => response.json());
 }
 
 export async function fetchArtifactBlob(target: ArtifactTarget, artifactId: string): Promise<Blob> {
   const params = new URLSearchParams(target);
-  const response = await fetch(
-    `/api/artifacts/${encodeURIComponent(artifactId)}?${params.toString()}`,
-    {
-      headers: withSpaceHeaders(),
-      credentials: "include",
-    },
+  const response = await fetch(`/api/artifacts/${encodeURIComponent(artifactId)}?${params}`, {
+    headers: withSpaceHeaders(),
+  });
+  return (await readArtifactResponse(response)).blob();
+}
+
+async function readArtifactResponse(response: Response): Promise<Response> {
+  if (response.ok) return response;
+  const body = await bestEffort("read artifact error", response.json());
+  throw new Error(
+    typeof body?.error === "string" ? body.error : `Request failed (${response.status})`,
   );
-  if (!response.ok) {
-    throw new Error(await readHttpError(response, `Download failed (${response.status})`));
-  }
-  return response.blob();
 }
 
 export async function fetchArtifactBytes(
@@ -67,7 +53,10 @@ export async function fetchArtifactBytes(
 }
 
 export function downloadArtifactBytes(name: string, mimeType: string, bytes: Uint8Array): void {
-  const blob = new Blob([new Uint8Array(bytes)], { type: mimeType });
+  downloadBlob(name, new Blob([new Uint8Array(bytes)], { type: mimeType }));
+}
+
+function downloadBlob(name: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   downloadArtifactUrl(name, url);
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
@@ -84,11 +73,6 @@ export async function downloadArtifact(
   target: ArtifactTarget,
   artifactId: string,
   name: string,
-  mimeType: string,
 ): Promise<void> {
-  const blob = await fetchArtifactBlob(target, artifactId);
-  const typed = blob.type ? blob : new Blob([blob], { type: mimeType });
-  const url = URL.createObjectURL(typed);
-  downloadArtifactUrl(name, url);
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  downloadBlob(name, await fetchArtifactBlob(target, artifactId));
 }

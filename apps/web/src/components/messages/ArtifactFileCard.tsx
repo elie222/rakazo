@@ -64,7 +64,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
     setDownloadError(null);
     try {
       if (src) downloadArtifactUrl(props.name, src);
-      else await downloadArtifact(props.target, props.artifactId, props.name, props.mimeType);
+      else await downloadArtifact(props.target, props.artifactId, props.name);
     } catch {
       setDownloadError(t`Could not download ${props.name}. Try again.`);
     }
@@ -268,7 +268,7 @@ function FilePreview({
                 setDownloadError(null);
                 try {
                   if (state.status === "ready") downloadArtifactBytes(name, mimeType, state.bytes);
-                  else await downloadArtifact(target, artifactId, name, mimeType);
+                  else await downloadArtifact(target, artifactId, name);
                 } catch {
                   setDownloadError(t`Could not download ${name}. Try again.`);
                 }

@@ -73,64 +73,45 @@ export async function createOwnedArtifact(
   return storeOwnedArtifact(deps, actor, { ...input, mimeType, bytes });
 }
 
-/**
- * Streams uploaded bytes straight to storage while hashing and enforcing the size cap
- * incrementally, avoiding holding base64 + decoded copies in memory.
- */
+/** Streams an upload to storage, hashing and enforcing the size limit as bytes arrive. */
 export async function createOwnedArtifactStream(
-  deps: {
-    prisma: PrismaClient;
-    artifacts: ArtifactStore;
-    maxUploadSizeBytes?: number;
-  },
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore; maxUploadSizeBytes: number },
   actor: Actor,
   input: {
     botId: string;
     groupId?: string;
     name: string;
-    description?: string;
     mimeType: string;
     bytes: AsyncIterable<Uint8Array>;
     clientNonce?: string;
-    signal?: AbortSignal;
+    signal: AbortSignal;
   },
 ) {
   const replayed = await findReplayedArtifact(deps.prisma, actor, input);
   if (replayed) return createdArtifact(replayed);
   const mimeType = resolveOwnedAttachmentMimeType(input.name, input.mimeType);
-  const maxBytes = deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES;
   const storedName = attachmentStoredName(input.name, mimeType);
-  const baseContext = createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`);
-  const context = input.signal ? { ...baseContext, signal: input.signal } : baseContext;
+  const context = {
+    ...createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`),
+    signal: input.signal,
+  };
   let size = 0;
   const hasher = createHash("sha256");
   const bounded = async function* () {
     for await (const chunk of input.bytes) {
-      context.signal.throwIfAborted();
       size += chunk.byteLength;
-      if (size > maxBytes) {
+      if (size > deps.maxUploadSizeBytes)
         throw new AttachmentValidationError(
-          `Attachment exceeds the ${attachmentSizeLabel(maxBytes)} limit`,
+          `Attachment exceeds the ${attachmentSizeLabel(deps.maxUploadSizeBytes)} limit`,
         );
-      }
-      if (chunk.byteLength > 0) {
-        hasher.update(chunk);
-        yield chunk;
-      }
+      hasher.update(chunk);
+      yield chunk;
     }
   };
-  let stored: { id: string; hash: string };
-  if (deps.artifacts.putStream) {
-    stored = await deps.artifacts.putStream(
-      { name: storedName, mimeType, bytes: bounded() },
-      context,
-    );
-  } else {
-    const chunks: Uint8Array[] = [];
-    for await (const chunk of bounded()) chunks.push(chunk);
-    const bytes = new Uint8Array(Buffer.concat(chunks, size));
-    stored = await deps.artifacts.put({ name: storedName, mimeType, bytes }, context);
-  }
+  const stored = await deps.artifacts.putStream(
+    { name: storedName, mimeType, bytes: bounded() },
+    context,
+  );
   if (size === 0) {
     await bestEffort("remove empty uploaded artifact", deps.artifacts.remove(stored.id, context));
     throw new AttachmentValidationError("Attachment content is empty");
@@ -421,44 +402,34 @@ export async function getSpaceArtifact(
   return readArtifact(deps.artifacts, actor, row, input.contextBotId);
 }
 
+/** Opens a file for a person's client, scoped to a bot or a group as `artifacts.get` is. */
 export async function openArtifactStream(
-  deps: {
-    prisma: PrismaClient;
-    artifacts: ArtifactStore;
-  },
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
   actor: Actor,
   input: {
     artifactId: string;
     botId?: string;
     groupId?: string;
-    contextBotId?: string;
-    signal?: AbortSignal;
+    contextBotId: string;
+    signal: AbortSignal;
   },
 ) {
   const row = await deps.prisma.artifact.findFirst({
     where: {
       id: input.artifactId,
       spaceId: actor.spaceId,
-      ...(input.groupId
-        ? { groupId: input.groupId }
-        : input.botId
-          ? { botId: input.botId, groupId: null }
-          : {}),
+      ...(input.groupId ? { groupId: input.groupId } : { botId: input.botId, groupId: null }),
     },
   });
+  // A reply's kept screenshot is for the bot's own later runs, never for a person's client.
   if (!row || isStepScreenshotMimeType(row.mimeType)) throw new IsolationError();
-  const contextBotId = input.contextBotId ?? input.botId ?? row.botId ?? row.groupId ?? row.id;
-  const baseContext = createAdapterContext(actor, contextBotId, `artifact-get:${row.id}`);
-  const context = input.signal ? { ...baseContext, signal: input.signal } : baseContext;
-  const stream: AsyncIterable<Uint8Array> = deps.artifacts.getStream
-    ? deps.artifacts.getStream(row.storageKey, context)
-    : (async function* () {
-        yield await deps.artifacts.get(row.storageKey, context);
-      })();
+  const context = {
+    ...createAdapterContext(actor, input.contextBotId, `artifact-get:${row.id}`),
+    signal: input.signal,
+  };
   return {
     artifact: createdArtifact(row),
-    stream,
-    isDynamicSize: row.storageKey.startsWith("meeting-transcript:"),
+    stream: deps.artifacts.getStream(row.storageKey, context),
   };
 }
 

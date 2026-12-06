@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { captureScreenshot, completeOnboarding, signup } from "../helpers/helpers";
+import {
+  captureScreenshot,
+  completeOnboarding,
+  isAttachmentUpload,
+  signup,
+  uploadedAttachmentText,
+} from "../helpers/helpers";
 
 test("large pasted text can stay inline or use the normal file upload", async ({
   page,
@@ -42,11 +48,11 @@ test("large pasted text can stay inline or use the normal file upload", async ({
   await expect(page.getByRole("button", { name: "Remove pasted-text.txt" })).toBeVisible();
   await captureScreenshot(page, testInfo, "02-pasted-text-attachment");
 
-  const uploaded = page.waitForRequest("**/rpc/artifacts/create");
+  const uploaded = page.waitForResponse((response) => isAttachmentUpload(response.request()));
   await composer.press("Enter");
-  const upload = (await uploaded).postDataJSON().json;
-  expect(upload.name).toBe("pasted-text.txt");
-  expect(Buffer.from(upload.contentBase64, "base64").toString()).toBe(log);
+  const upload = await uploaded;
+  expect(new URL(upload.url()).searchParams.get("name")).toBe("pasted-text.txt");
+  expect(await uploadedAttachmentText(page, upload)).toBe(log);
   await expect(page.getByRole("button", { name: "Remove pasted-text.txt" })).toHaveCount(0);
 
   await paste(log);
