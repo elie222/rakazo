@@ -6,9 +6,10 @@ import type {
   SpaceToolKind,
 } from "@rakazo/contracts";
 import { canonicalPiProviderId, spaceToolKey } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, installedPluginParts } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { isSpaceOwner, readSpacePolicy, runAsSystem, sharingOrganizationId } from "@rakazo/db";
+import { installConfig } from "../integrations/plugin-installs.js";
 
 type Scope = Pick<Actor, "spaceId" | "userId">;
 
@@ -103,8 +104,8 @@ async function spaceTools(prisma: PrismaClient, actor: Scope, allowed: string[] 
           orderBy: { name: "asc" },
         }),
         prisma.capabilityInstall.findMany({
-          where: inSpace,
-          select: { id: true, name: true },
+          where: { ...inSpace, kind: { not: "skill" } },
+          select: { id: true, name: true, kind: true, config: true },
           orderBy: { name: "asc" },
         }),
       ]);
@@ -117,7 +118,15 @@ async function spaceTools(prisma: PrismaClient, actor: Scope, allowed: string[] 
   };
   for (const { provider, displayName } of connections) add("app", provider, displayName);
   for (const server of servers) add("mcp", server.id, server.name);
-  for (const install of installs) add("capability", install.id, install.name);
+  for (const install of installs) {
+    // Skills run whatever the policy says, so only installs that add tools are offered.
+    if (
+      install.kind === "plugin" &&
+      !installedPluginParts(installConfig(install)).includes("connector")
+    )
+      continue;
+    add("capability", install.id, install.name);
+  }
   // An allowed app stays listed after its accounts are gone, so it can still be taken off.
   for (const key of allowed ?? []) {
     if (key.startsWith("app:")) add("app", key.slice(4), key.slice(4));

@@ -7,6 +7,7 @@ import {
   sanitizeIntegrationError,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { spaceToolKey } from "@rakazo/contracts";
 import type { AppPermissionTool } from "@rakazo/core";
 import {
   appToolApprovalKey,
@@ -17,11 +18,13 @@ import {
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
+  allowConnectedTool,
   connectionIn,
   connectionListIn,
   IsolationError,
   managedOrganizationId,
   recordSecurityEvent,
+  ToolNotAllowedError,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { connectionCreatedEvent } from "../auth/security-audit.js";
@@ -94,6 +97,14 @@ async function reconcileConnections(
   const connectedIds: string[] = [];
   const updates = [
     ...sync.connectIds.map((id) => async (tx: Prisma.TransactionClient) => {
+      const row = rows.find((candidate) => candidate.id === id);
+      try {
+        if (row) await allowConnectedTool(tx, owner, [spaceToolKey("app", row.provider)]);
+      } catch (error) {
+        // A blocked app stays pending; completing the sign-in ends it and removes the account.
+        if (error instanceof ToolNotAllowedError) return;
+        throw error;
+      }
       const updated = await tx.connection.updateMany({
         where: { id, spaceId: owner.spaceId, userId: owner.userId, status: "pending" },
         data: { status: "connected" },

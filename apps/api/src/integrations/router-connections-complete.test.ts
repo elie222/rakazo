@@ -961,7 +961,7 @@ describe("connections.complete", () => {
     ]);
   });
 
-  it("records the credential once when the catalog finds the app connected", async () => {
+  async function syncCatalogTwice(policy: unknown) {
     const createdAt = new Date("2026-08-26T00:00:00.000Z");
     const row = {
       id: "conn-1",
@@ -980,7 +980,14 @@ describe("connections.complete", () => {
     };
     const prisma = {
       connection,
-      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({ connection })),
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn({
+          connection,
+          spacePolicy: { findUnique: async () => policy },
+          spaceMember: { findUnique: async () => ({ role: "member" }) },
+          $queryRaw: async () => [],
+        }),
+      ),
     } as unknown as PrismaClient;
     const provider = {
       describe: () => ({ id: "composio" }),
@@ -1025,6 +1032,11 @@ describe("connections.complete", () => {
 
     await client.connections.catalog({ connectorId: "composio" });
     await client.connections.catalog({ connectorId: "composio" });
+    return { row, sink, analytics, createdAt };
+  }
+
+  it("records the credential once when the catalog finds the app connected", async () => {
+    const { sink, analytics, createdAt } = await syncCatalogTwice(null);
 
     const events = sink.events.filter((event) => event.message === "security.event");
     expect(events).toHaveLength(1);
@@ -1035,6 +1047,18 @@ describe("connections.complete", () => {
     expect(analytics.capture.mock.calls).toEqual([
       ["user-1", { name: "tool_connected", app: "gmail" }, { id: "conn-1", at: createdAt }],
     ]);
+  });
+
+  it("leaves a sign-in pending when the Space blocks its app", async () => {
+    const { row, analytics } = await syncCatalogTwice({
+      modelProvider: null,
+      modelId: null,
+      membersCreateBots: true,
+      restrictTools: true,
+      allowedTools: [],
+    });
+    expect(row.status).toBe("pending");
+    expect(analytics.capture).not.toHaveBeenCalled();
   });
 
   it("records nothing while the connection is still pending", async () => {

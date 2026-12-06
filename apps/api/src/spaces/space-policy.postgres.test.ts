@@ -336,6 +336,9 @@ describePostgres("Space policies (PostgreSQL)", () => {
         })
       ).status,
     ).toBe(200);
+    expect((await call(owner, "spacePolicy/get")).json.tools).not.toContainEqual(
+      expect.objectContaining({ kind: "capability" }),
+    );
   });
 
   it("leaves a connected tool the Space doesn't allow out of its runs", async () => {
