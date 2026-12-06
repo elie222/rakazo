@@ -52,11 +52,12 @@ export async function workspaceChannelBot(
   });
   if (!channel) return event.installationBotId;
   if (!channel.bot.archivedAt) return channel.botId;
-  await prisma.externalConversation.updateMany({
+  const moved = await prisma.externalConversation.updateMany({
     where: { ...key, botId: channel.botId },
     data: { botId: event.installationBotId },
   });
-  return event.installationBotId;
+  // Moved meanwhile by a bot change: answer as wherever it went.
+  return moved.count ? event.installationBotId : workspaceChannelBot(prisma, event);
 }
 
 export async function startMessagingRuntime({
