@@ -17,6 +17,7 @@ import {
   ClientError,
   comparePlugins,
   containsSecret,
+  mapConcurrent,
   matchesPluginQuery,
   mcpSourcePresetsFor,
 } from "@rakazo/core";
@@ -48,7 +49,9 @@ import { signalOrganizationCapabilities } from "../spaces/organization-capabilit
 import type { RouterContext } from "./context.js";
 
 export function capabilitiesRoutes(ctx: RouterContext) {
-  const { deps, removeMcpServerInTransaction, authed } = ctx;
+  const { deps, mcpOAuth, removeMcpServerInTransaction, authed } = ctx;
+  const inspectOAuth = (endpoint: string, signal?: AbortSignal) =>
+    mcpOAuth.inspectOAuthRequirements(endpoint, signal);
   const onOrganizationChange = (id: string) =>
     signalOrganizationCapabilities(deps.prisma, deps.events, id);
   const pluginMarketplace = createPluginMarketplace(deps.pluginMarketplaceRead);
@@ -167,6 +170,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
               fetcher: deps.pluginRepoFetcher,
               onOrganizationChange,
               assertEndpoint: (endpoint) => assertMcpRemoteEndpoint(endpoint, deps),
+              inspectOAuth,
             },
             context.actor,
             input,
@@ -302,8 +306,24 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           // Browse lists only plugins that install everything they run; one that turns out partial leaves it.
           if (installsInPart(preview)) pluginMarketplace.markUnreadable(input.source);
           else pluginMarketplace.clearUnreadable(input.source);
+          const dto = pluginPreviewDto(preview);
+          // A server whose plugin sends its own headers already authenticates without OAuth.
+          const mcpServers = inspectOAuth
+            ? await mapConcurrent(dto.mcpServers, 4, async (server) => {
+                if (server.staticHeaderKeys.length) return server;
+                const inspected = await inspectOAuth(server.endpoint, context.signal);
+                return {
+                  ...server,
+                  ...(inspected.oauthClientRequired ? { oauthClientRequired: true } : {}),
+                  ...(inspected.authorizationServer
+                    ? { oauthAuthorizationServer: inspected.authorizationServer }
+                    : {}),
+                };
+              })
+            : dto.mcpServers;
           return {
-            ...pluginPreviewDto(preview),
+            ...dto,
+            mcpServers,
             pinnedSource: `${preview.source.gitUrl}@${preview.resolvedSha}${preview.source.subdir ? `#${preview.source.subdir}` : ""}`,
             installedSource: `${preview.source.gitUrl}${preview.source.subdir ? `#${preview.source.subdir}` : ""}`,
           };
@@ -332,6 +352,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
             fetcher: deps.pluginRepoFetcher,
             onOrganizationChange,
             assertEndpoint: (endpoint) => assertMcpRemoteEndpoint(endpoint, deps),
+            inspectOAuth,
             removeServer: async (tx, server) =>
               notify.push(...(await removeMcpServerInTransaction(tx, context.actor, server))),
           },
