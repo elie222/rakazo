@@ -12,6 +12,7 @@ import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
   crossSpaceCommunicationAllowed,
+  isPrivateBot,
   isUniqueViolation,
   runAsSystem,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -336,9 +337,16 @@ async function deliverToConnectedAgent(
 
   const target = await deps.prisma.bot.findUnique({
     where: { id: targetIdentity.botId },
-    select: { id: true, name: true, archivedAt: true, thread: { select: { id: true } } },
+    select: {
+      id: true,
+      name: true,
+      archivedAt: true,
+      conversationMode: true,
+      thread: { select: { id: true } },
+    },
   });
-  if (!target || target.archivedAt || !target.thread) {
+  // A private bot's shared chat is hidden from every member, so nothing is delivered there.
+  if (!target || target.archivedAt || !target.thread || isPrivateBot(target)) {
     return { ok: false, error: "that agent is not available" };
   }
   const targetThreadId = target.thread.id;
@@ -358,6 +366,10 @@ async function deliverToConnectedAgent(
       for (const threadId of [run.threadId, targetThreadId].sort()) {
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
       }
+      const [mode] = await tx.$queryRaw<Array<{ conversationMode: string }>>`
+        SELECT "conversationMode" FROM bots WHERE id = ${target.id} FOR SHARE`;
+      if (!mode || isPrivateBot(mode))
+        return { ok: false as const, error: "that agent is not available" };
       if (!(await crossSpaceCommunicationAllowed(tx, sender.id, target.id))) {
         return { ok: false as const, error: "no agent can be reached at that address" };
       }

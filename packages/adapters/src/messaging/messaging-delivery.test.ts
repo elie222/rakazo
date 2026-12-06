@@ -1931,6 +1931,37 @@ describe("deliverRun to a group", () => {
     }
   });
 
+  it("gives a private peer bot the post in its linked owner's own chat, never the hidden shared one", async () => {
+    const t = setup();
+    Object.assign(t.world.bots.get("bot-2")!, { conversationMode: "private" });
+    Object.assign(t.world.threads.find((thread) => thread.id === "thread-2")!, {
+      bot: { conversationMode: "private" },
+    });
+    t.world.threads.push({
+      id: "member-2",
+      memberBotId: "bot-2",
+      memberUserId: "user-2",
+      userId: "user-2",
+      nextMessageSeq: 100,
+      nextEventSeq: 100,
+    } as unknown as (typeof t.world.threads)[number]);
+    Object.assign(t.prisma.thread, {
+      findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
+        t.world.threads.filter((thread) => matches(thread, where)).map(copy),
+      ),
+    });
+    Object.assign(t.prisma, {
+      spaceMember: { findFirst: vi.fn(async () => ({ id: "member-row" })) },
+    });
+    groupRun(t.world, [text("m-1", "found it")]);
+    await t.delivery.deliverRun("run-1");
+
+    expect(peerContext(t)).toEqual([]);
+    expect(t.world.messages.filter((message) => message.threadId === "member-2")).toEqual([
+      expect.objectContaining({ role: "user", clientNonce: "messaging-peer:m-1:bot-2" }),
+    ]);
+  });
+
   it("keeps the source transport on peer context", async () => {
     const t = setup();
     groupRun(t.world, [text("m-1", "found it")], { transport: "SMS" });
