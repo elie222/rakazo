@@ -195,6 +195,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   member_memory_revisions: {
     space: `"documentId" IN (SELECT d.id FROM member_memory_documents d WHERE d."spaceId" = ANY($1))`,
   },
+  memory_suggestions: bySpace,
   artifacts: bySpace,
   pages: bySpace,
   page_versions: { space: `"pageId" IN (${SPACE_PAGES})` },

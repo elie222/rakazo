@@ -1,2 +1,2 @@
 export const PRIVATE_CHAT_SHARED_MEMORY_REFUSAL =
-  "Only a Space owner can change shared memory from a private chat. Save it to this member's private memory instead.";
+  "Only a Space owner can change shared memory from a private chat. Save it to this member's private memory instead, or if it is general know-how for the whole team, suggest it with suggest_team_learning.";

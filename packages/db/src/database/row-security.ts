@@ -129,6 +129,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "MemoryRevision",
   "MemberMemoryDocument",
   "MemberMemoryRevision",
+  "MemorySuggestion",
   "Artifact",
   "Secret",
   "BotSecret",

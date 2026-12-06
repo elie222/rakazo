@@ -23,6 +23,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["memory", "providerConfig"],
     ["memory", "list"],
     ["memory", "budget"],
+    ["memory", "suggestions"],
   ],
   preferences: [
     ["apiKeys", "list"],

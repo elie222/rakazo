@@ -270,3 +270,110 @@ describe("remember arguments", () => {
     expect(memory.read).not.toHaveBeenCalled();
   });
 });
+
+describe("suggesting a team learning from a private chat", () => {
+  const suggest = (
+    content: unknown,
+    options: { privateMemberUserId?: string | null; pending?: Array<{ content: string }> } = {},
+  ) => {
+    const create = vi.fn(async ({ data }: { data: { content: string } }) => ({
+      id: "suggestion-1",
+      ...data,
+    }));
+    const publishSpaceChange = vi.fn(async () => undefined);
+    const ctx = {
+      runId: "run-1",
+      bot: { id: "bot-1" },
+      thread: { id: "thread-1" },
+      run: { spaceId: "space-1" },
+      privateMemberUserId:
+        options.privateMemberUserId === undefined ? "member-1" : options.privateMemberUserId,
+      deps: {
+        prisma: {
+          memorySuggestion: { findMany: vi.fn(async () => options.pending ?? []), create },
+        },
+        events: { publishSpaceChange },
+      },
+    };
+    const result = memoryTools.suggest_team_learning!(
+      ctx as never,
+      { args: { content }, finish: (value: unknown) => value } as never,
+    );
+    return { create, publishSpaceChange, result };
+  };
+
+  it("records a pending suggestion from the chat's member and its run", async () => {
+    const { create, publishSpaceChange, result } = suggest("  Deploys go out on Tuesdays. ");
+    expect(await result).toEqual({ ok: true, note: expect.stringContaining("Tell the member") });
+    expect(create).toHaveBeenCalledWith({
+      data: {
+        spaceId: "space-1",
+        botId: "bot-1",
+        proposerUserId: "member-1",
+        content: "Deploys go out on Tuesdays.",
+        sourceRunId: "run-1",
+        sourceThreadId: "thread-1",
+        status: "pending",
+      },
+      select: expect.any(Object),
+    });
+    expect(publishSpaceChange).toHaveBeenCalledWith("space-1", "memory");
+  });
+
+  it("refuses outside a private chat, where remember already reaches the team", async () => {
+    const { create, result } = suggest("Deploys go out on Tuesdays.", {
+      privateMemberUserId: null,
+    });
+    expect(await result).toEqual({ error: expect.stringContaining("only for private chats") });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("does not record the same pending learning twice", async () => {
+    const { create, result } = suggest("Deploys go out on Tuesdays.", {
+      pending: [{ content: "Deploys go out on Tuesdays." }],
+    });
+    expect(await result).toEqual({ ok: true, note: expect.stringContaining("already waiting") });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each([[""], ["   "], [42], ["x".repeat(1_001)]])("refuses content %#", async (content) => {
+    const { create, result } = suggest(content);
+    expect(await result).toEqual({ error: expect.any(String) });
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe("shared memory from a private chat", () => {
+  const remember = (role: "owner" | "member") => {
+    const commit = vi.fn();
+    const ctx = {
+      runId: "run-1",
+      bot: { id: "bot-1" },
+      thread: { id: "thread-1" },
+      run: { spaceId: "space-1", userId: "member-1" },
+      context: {},
+      privateMemberUserId: "member-1",
+      deps: {
+        prisma: {
+          user: { findUnique: vi.fn(async () => null) },
+          spaceMember: { findUnique: vi.fn(async () => ({ role })) },
+        },
+        memory: { read: vi.fn(async () => ({ documents: [] })), commit },
+      },
+    };
+    const result = memoryTools.remember!(
+      ctx as never,
+      {
+        args: { shared: true, operations: [{ action: "add", content: "Team fact." }] },
+        finish: (value: unknown) => value,
+      } as never,
+    );
+    return { commit, result };
+  };
+
+  it("points a member who is not an owner to a suggestion instead of writing", async () => {
+    const { commit, result } = remember("member");
+    expect(await result).toEqual({ error: expect.stringContaining("suggest_team_learning") });
+    expect(commit).not.toHaveBeenCalled();
+  });
+});

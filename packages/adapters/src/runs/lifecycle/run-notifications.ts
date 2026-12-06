@@ -10,8 +10,16 @@ import {
   truncatePlainText,
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { countUnreadInboxChats, membersSnoozing } from "@rakazo/db";
+import {
+  countUnreadInboxChats,
+  ensureMemberThread,
+  isPrivateBot,
+  membersSnoozing,
+  memorySuggestionReviewerIds,
+  runAsSystem,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { memorySuggestionNotice } from "../../memory/memory-suggestions.prompt.js";
 import { notificationIdentity } from "../../notifications/notification-identity.js";
 import { messageBlocksText } from "../assembly/run-replies.prompt.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
@@ -179,6 +187,56 @@ export async function notifyMemberMessage(
     },
     groupId: thread.groupId,
     bot: thread.groupId ? undefined : (thread.bot ?? undefined),
+  });
+}
+
+/**
+ * A private bot's suggestion goes to its creator and the Space's owners alone, each in their own
+ * chat with it; other members never hear of it. Their chats are not the proposer's to read, so
+ * finding or making them bypasses row security.
+ */
+export async function notifyMemorySuggestion(
+  deps: Pick<ExecutorDeps, "prisma" | "events" | "notifications">,
+  input: { spaceId: string; botId: string; proposerUserId: string; content: string },
+) {
+  if (!deps.notifications && !deps.events.publishChatAlert) return;
+  await runAsSystem("notify a private bot's reviewers of a suggestion", async () => {
+    const bot = await deps.prisma.bot.findFirst({
+      where: { id: input.botId, spaceId: input.spaceId },
+      select: {
+        id: true,
+        name: true,
+        color: true,
+        avatarSet: true,
+        userId: true,
+        conversationMode: true,
+      },
+    });
+    if (!bot || !isPrivateBot(bot)) return;
+    const reviewers = await memorySuggestionReviewerIds(deps.prisma, {
+      spaceId: input.spaceId,
+      botCreatorId: bot.userId,
+    });
+    for (const userId of reviewers.filter((id) => id !== input.proposerUserId)) {
+      const threadId = await ensureMemberThread(deps.prisma, {
+        spaceId: input.spaceId,
+        userId,
+        botId: bot.id,
+      });
+      await deliverChatNotice(deps, {
+        spaceId: input.spaceId,
+        recipients: [userId],
+        message: {
+          kind: "completion",
+          title: displayName(bot.name, "Bot"),
+          body: completionNotificationPreview(memorySuggestionNotice(input.content)),
+          botId: bot.id,
+          threadId,
+        },
+        groupId: null,
+        bot,
+      });
+    }
   });
 }
 

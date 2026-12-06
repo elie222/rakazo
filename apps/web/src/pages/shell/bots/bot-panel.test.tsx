@@ -153,6 +153,9 @@ vi.mock("./avatar-studio-popover", () => ({
     </>
   ),
 }));
+vi.mock("./memory-suggestions-section", () => ({
+  MemorySuggestionsSection: () => <h3>Suggestions</h3>,
+}));
 vi.mock("../../space/ScratchpadSection", () => ({ ScratchpadSection: () => <h3>Open work</h3> }));
 vi.mock("../../space/KnowledgeSection", () => ({
   KnowledgeSection: () => <h3>Memory and skills</h3>,
@@ -330,6 +333,13 @@ it("shows the profile and folds the settings away", async () => {
       (node) => node.firstChild?.textContent,
     ),
   ).toEqual(["Model", "Notifications", "Own computer"]);
+});
+
+it("offers suggested learnings only for a bot with private chats", async () => {
+  await render("Billing");
+  expect(container.textContent).not.toContain("Suggestions");
+  await render("Billing", { conversationMode: "private" });
+  expect(container.textContent).toContain("Suggestions");
 });
 
 it("asks once before switching who sees the bot's chats", async () => {

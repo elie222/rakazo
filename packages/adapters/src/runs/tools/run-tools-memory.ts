@@ -4,16 +4,24 @@ import {
   HistorySearchInputSchema,
   isDeletableMemoryDocument,
   MEMORY_INDEX_PATH,
+  MEMORY_SUGGESTION_MAX_LENGTH,
 } from "@rakazo/contracts";
-import { isSpaceOwner, readHistory, searchHistory } from "@rakazo/db";
+import { createMemorySuggestion, isSpaceOwner, readHistory, searchHistory } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
+import {
+  TEAM_LEARNING_ALREADY_SUGGESTED_NOTE,
+  TEAM_LEARNING_OUTSIDE_PRIVATE_CHAT,
+  TEAM_LEARNING_SUGGESTED_NOTE,
+} from "../../memory/memory-suggestions.prompt.js";
 import { editMemory } from "../../memory/memory-tools.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
+import { notifyMemorySuggestion } from "../lifecycle/run-notifications.js";
 import { argsError } from "../turn/tool-args.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { PRIVATE_CHAT_SHARED_MEMORY_REFUSAL } from "./run-tools-memory.prompt.js";
@@ -189,6 +197,43 @@ export const memoryTools: ToolHandlers = {
     );
     if (!removed) return call.finish({ error: `${path} was already deleted.` });
     return call.finish({ ok: true, path: doc.path });
+  },
+  /**
+   * Shared memory stays closed to a private chat's member; general know-how they teach waits here
+   * for the bot's creator or a Space owner to approve into the bot's memory.
+   */
+  async suggest_team_learning(ctx, call) {
+    const { deps, runId, bot, thread, run } = ctx;
+    const member = ctx.privateMemberUserId;
+    if (!member) return call.finish({ error: TEAM_LEARNING_OUTSIDE_PRIVATE_CHAT });
+    const content = typeof call.args.content === "string" ? call.args.content.trim() : "";
+    if (!content) return call.finish({ error: "content is required" });
+    if (content.length > MEMORY_SUGGESTION_MAX_LENGTH)
+      return call.finish({
+        error: `Keep it under ${MEMORY_SUGGESTION_MAX_LENGTH} characters: one short fact.`,
+      });
+    const { created } = await createMemorySuggestion(deps.prisma, {
+      spaceId: run.spaceId,
+      botId: bot.id,
+      proposerUserId: member,
+      content,
+      sourceRunId: runId,
+      sourceThreadId: thread.id,
+    });
+    if (!created) return call.finish({ ok: true, note: TEAM_LEARNING_ALREADY_SUGGESTED_NOTE });
+    void bestEffort(
+      "notify reviewers of a memory suggestion",
+      Promise.all([
+        deps.events.publishSpaceChange?.(run.spaceId, "memory"),
+        notifyMemorySuggestion(deps, {
+          spaceId: run.spaceId,
+          botId: bot.id,
+          proposerUserId: member,
+          content,
+        }),
+      ]),
+    );
+    return call.finish({ ok: true, note: TEAM_LEARNING_SUGGESTED_NOTE });
   },
   async recall_memory(ctx, call) {
     const { bot, thread, context } = ctx;

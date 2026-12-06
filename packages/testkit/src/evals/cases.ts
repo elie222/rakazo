@@ -94,6 +94,8 @@ export type Evidence = {
   memory: string;
   /** The Space's shared memory documents, which every bot in it reads. */
   sharedMemory?: string;
+  /** For a private chat case: the learnings awaiting review, as the bot's reviewer sees them. */
+  memorySuggestions?: string[];
   approvalPending: boolean;
   clarificationPending?: boolean;
   pendingApproval: { kind: string; request: unknown } | null;
@@ -145,6 +147,11 @@ export type EvalCase = {
   botMemoryDocuments?: Record<string, string>;
   /** The Space's shared MEMORY.md, written through the memory API before the first step. */
   sharedMemory?: string;
+  /**
+   * The bot gives each Space member a private chat, so the case talks to it in the owner's own,
+   * as any member would.
+   */
+  privateChat?: true;
   taughtSkill?: true;
   history?: ReturnType<typeof historyFixture>;
   configure?: (services: EvalServices) => void;

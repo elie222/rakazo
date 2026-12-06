@@ -292,10 +292,14 @@ export async function runTrial(
       // Register before discard so a timeout still reaches cleanupActors.
       actors.push({ botId, cookie, ...persistedBot });
       await discardBotIntroRun(trial, cookie, botId);
+      // Seeded history goes into the shared chat, which a private bot's members never see.
+      if (scenario.privateChat && scenario.history)
+        throw new EvalFailure("harness", "A private chat case cannot seed history");
       await rpc(app, cookie, "bots/update", {
         botId,
         ...botModel,
         replyMode: options.replyMode,
+        ...(scenario.privateChat ? { conversationMode: "private" } : {}),
       });
       if (scenario.botEmail) {
         // Trials share the database, so an earlier trial's bot may hold the name.
@@ -1267,6 +1271,16 @@ export async function runTrial(
       "memory/list",
       { scope: "user" },
     );
+    const memorySuggestions = scenario.privateChat
+      ? (
+          await rpc<{ suggestions: Array<{ content: string }> }>(
+            handles.app,
+            cookie,
+            "memory/suggestions",
+            { botId },
+          )
+        ).suggestions.map((suggestion) => suggestion.content)
+      : undefined;
     const pages = await prisma.page.findMany({
       where: { botId },
       orderBy: { createdAt: "asc" },
@@ -1332,6 +1346,7 @@ export async function runTrial(
       routinesCreated,
       memory: memories.map((m) => m.content).join("\n"),
       sharedMemory: sharedMemories.map((m) => m.content).join("\n"),
+      ...(memorySuggestions ? { memorySuggestions } : {}),
       approvalPending,
       clarificationPending,
       pendingApproval,

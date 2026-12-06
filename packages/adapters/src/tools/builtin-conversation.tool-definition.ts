@@ -13,6 +13,10 @@ import {
 } from "@rakazo/contracts";
 import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import { z } from "zod";
+import {
+  SUGGEST_TEAM_LEARNING_CONTENT_DESCRIPTION,
+  SUGGEST_TEAM_LEARNING_DESCRIPTION,
+} from "../memory/memory-suggestions.prompt.js";
 import { messageUserMaxLength } from "../runs/lifecycle/user-progress.js";
 import { allowPrivateHttpSecretOrigins } from "../secrets/bot-secrets.js";
 
@@ -376,6 +380,17 @@ export const conversationTools: ConnectorTool[] = [
         path: { type: "string", description: "Document name, for example team.md." },
       },
       required: ["path"],
+    },
+  },
+  {
+    name: "suggest_team_learning",
+    description: SUGGEST_TEAM_LEARNING_DESCRIPTION,
+    inputSchema: {
+      type: "object",
+      properties: {
+        content: { type: "string", description: SUGGEST_TEAM_LEARNING_CONTENT_DESCRIPTION },
+      },
+      required: ["content"],
     },
   },
 ];

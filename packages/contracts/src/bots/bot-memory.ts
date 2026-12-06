@@ -61,3 +61,31 @@ export const MEMORY_ARCHIVE_PATH = "ARCHIVE.md";
 export function isDeletableMemoryDocument(path: string): boolean {
   return path !== MEMORY_INDEX_PATH;
 }
+
+/** The longest team learning a bot may suggest or a reviewer may approve. */
+export const MEMORY_SUGGESTION_MAX_LENGTH = 1_000;
+
+/** Know-how a private bot suggested from one member's chat, waiting for review. */
+export const MemorySuggestionSchema = z.object({
+  id: Id,
+  botId: Id,
+  content: z.string(),
+  /** The actor's own suggestion, which they see until it is reviewed. */
+  mine: z.boolean(),
+  createdAt: z.string(),
+});
+export type MemorySuggestion = z.infer<typeof MemorySuggestionSchema>;
+
+export const MemorySuggestionListSchema = z.object({
+  /** The bot's creator or a Space owner, who approve or reject what it suggests. */
+  canReview: z.boolean(),
+  suggestions: z.array(MemorySuggestionSchema),
+});
+export type MemorySuggestionList = z.infer<typeof MemorySuggestionListSchema>;
+
+export const ReviewMemorySuggestionInput = z.object({
+  suggestionId: Id,
+  decision: z.enum(["approve", "reject"]),
+  /** The reviewer's edit, approved in place of what the bot wrote. */
+  content: z.string().trim().min(1).max(MEMORY_SUGGESTION_MAX_LENGTH).optional(),
+});
