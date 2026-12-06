@@ -4,6 +4,7 @@ import {
   ReplyQuotesSchema,
   RoutineEventFiltersSchema,
 } from "@rakazo/contracts";
+import { listTicketFields, ticketFieldEntries, toTicketFieldDto } from "../artifacts/board.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import {
   JsonColumnMismatchError,
@@ -487,11 +488,22 @@ async function* spaceRecords(
   const board = await prisma.board.findUnique({ where: { spaceId } });
   if (!board) return;
   yield { type: "board", id: board.id, name: board.name, ticketPrefix: board.ticketPrefix };
+  for (const field of await listTicketFields(prisma, board.id))
+    yield {
+      type: "ticket_field",
+      id: field.id,
+      name: field.name,
+      fieldType: toTicketFieldDto(field).type,
+      required: field.required,
+      choices: field.choices,
+      createdAt: iso(field.createdAt),
+    };
   for (let number = 0; ; ) {
     const tickets = await prisma.ticket.findMany({
       where: { boardId: board.id, spaceId, number: { gt: number } },
       orderBy: { number: "asc" },
       take: PAGE,
+      include: { fieldValues: true },
     });
     for (const ticket of tickets) {
       yield {
@@ -509,6 +521,7 @@ async function* spaceRecords(
         updatedAt: iso(ticket.updatedAt),
         completedAt: isoOrNull(ticket.completedAt),
         archivedAt: isoOrNull(ticket.archivedAt),
+        fields: ticketFieldEntries(ticket.fieldValues),
       };
       for (let cursor: { createdAt: Date; id: string } | null = null; ; ) {
         const comments: Awaited<ReturnType<typeof prisma.ticketComment.findMany>> =

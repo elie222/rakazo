@@ -234,3 +234,30 @@ describe("routine tools on a bot this bot manages", () => {
     expect(deleteMany).not.toHaveBeenCalled();
   });
 });
+
+describe("ticket tools", () => {
+  it("passes custom field values from the call to the board by name", async () => {
+    const board = { id: "board-1", spaceId: "s", ticketPrefix: "RAK" };
+    const ctx = {
+      deps: {
+        prisma: {
+          board: { findUnique: vi.fn(async () => board) },
+          ticketField: { findMany: vi.fn(async () => []) },
+          bot: { findFirst: vi.fn(async () => ({ id: "b" })) },
+        },
+      },
+      run: { spaceId: "s", userId: "u" },
+      bot: { id: "b" },
+    } as unknown as RunContext;
+    const args = { title: "Ship", fields: { Squad: "Core" } };
+    const call = {
+      name: "ticket_create",
+      args,
+      finish: async (r: unknown) => r,
+    } as unknown as ToolCall;
+
+    await expect(taskTools.ticket_create!(ctx, call)).resolves.toEqual({
+      error: "Unknown field Squad. This board has no fields.",
+    });
+  });
+});
