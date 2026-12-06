@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { productLinkHref, productPhotos, productStoreName } from "./product-text.js";
+import {
+  productBuyTarget,
+  productLinkHref,
+  productPhotos,
+  productStoreName,
+  productTextLines,
+} from "./product-text.js";
 
 describe("productStoreName", () => {
   it("names the store as given, else the link's host without www", () => {
@@ -53,5 +59,45 @@ describe("productPhotos", () => {
         ],
       }),
     ).toEqual(["https://images.example.test/b.png"]);
+  });
+});
+
+describe("productBuyTarget", () => {
+  const item = { title: "Trail\nShoe", price: "€89", href: "https://shop.example.test/a?v=42" };
+
+  it("keeps the exact link and price the card shows, on one line", () => {
+    expect(productBuyTarget(item)).toEqual({
+      title: "Trail Shoe",
+      price: "€89",
+      url: "https://shop.example.test/a?v=42",
+    });
+  });
+
+  it("offers nothing for an ordered item or one without an https link", () => {
+    expect(
+      productBuyTarget({ ...item, orderHref: "https://shop.example.test/orders/7" }),
+    ).toBeUndefined();
+    expect(productBuyTarget({ ...item, href: "http://shop.example.test/a" })).toBeUndefined();
+    expect(productBuyTarget({ title: "Shoe" })).toBeUndefined();
+  });
+});
+
+describe("productTextLines", () => {
+  it("names an ordered item's order page", () => {
+    const block = {
+      kind: "products",
+      items: [
+        {
+          title: "Shoe",
+          images: ["https://images.example.test/a.png"],
+          href: "https://shop.example.test/a",
+          orderHref: "https://shop.example.test/orders/7",
+        },
+      ],
+    };
+    expect(productTextLines(block)).toEqual([
+      "Shoe (https://shop.example.test/a) (order: https://shop.example.test/orders/7)",
+    ]);
+    expect(productTextLines(block, { links: false })).toEqual(["Shoe"]);
   });
 });

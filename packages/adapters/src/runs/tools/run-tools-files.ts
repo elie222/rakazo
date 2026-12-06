@@ -282,12 +282,13 @@ export const fileTools: ToolHandlers = {
     const safeNumber = (value: number | undefined) =>
       value === undefined || containsSecret(value, secrets) ? undefined : value;
     const items = parsed.data.items.map(
-      ({ title, price, badge, store, href, images, rating, reviews }) => ({
+      ({ title, price, badge, store, href, orderHref, images, rating, reviews }) => ({
         title: clean(title),
         price: clean(price),
         badge: clean(badge),
         store: clean(store),
         href: safeUrl(href),
+        orderHref: safeUrl(orderHref),
         images: [...new Set(images.flatMap((image) => safeUrl(image) ?? []))],
         rating: safeNumber(rating),
         reviews: safeNumber(reviews),

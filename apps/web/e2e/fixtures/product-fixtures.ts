@@ -54,6 +54,7 @@ export const productCards: MessageBlock = {
       images: [productPhoto("thermos-1")],
       href: "https://campco.example.test/thermos",
       store: "Camp Co",
+      orderHref: "https://campco.example.test/orders/1042",
     },
     {
       title: "Ceramic lined tumbler 20 oz",

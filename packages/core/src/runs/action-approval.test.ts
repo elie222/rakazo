@@ -1127,7 +1127,8 @@ describe("ownComputerActionNeedsReview", () => {
   it("reviews show_products that writes a photo or link address, only once the run is tainted", async () => {
     const photo = { title: "Mug", images: ["https://img.example.net/m.png?d=1"] };
     const linked = { title: "Mug", images: [], href: "https://shop.example.net/mug" };
-    for (const items of [[photo], [linked], [{ title: "Pot", images: [] }, photo]]) {
+    const ordered = { title: "Mug", images: [], orderHref: "https://shop.example.net/orders/7" };
+    for (const items of [[photo], [linked], [ordered], [{ title: "Pot", images: [] }, photo]]) {
       await expect(review("show_products", { items })).resolves.toBe(true);
       await expect(review("show_products", { items }, no)).resolves.toBe(false);
     }

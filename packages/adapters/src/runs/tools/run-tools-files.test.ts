@@ -269,6 +269,24 @@ describe("show_products", () => {
     },
   );
 
+  it("keeps an ordered item's order page, and leaves out one that holds a secret", async () => {
+    const orderHref = "https://shop.example.test/orders/7";
+    await show(
+      [
+        { title: "Mug", orderHref, images },
+        { title: "Kettle", orderHref: `${orderHref}?t=synthetic-secret-value`, images },
+      ],
+      ["synthetic-secret-value"],
+    );
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [
+        { title: "Mug", orderHref, images },
+        { title: "Kettle", images },
+      ],
+    });
+  });
+
   it("keeps a URL with a malformed escape that holds no secret", async () => {
     const href = "https://shop.example.test/100%/mug";
     await show([{ title: "Mug", href, images }], ["synthetic-secret-value"]);

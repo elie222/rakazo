@@ -8,7 +8,8 @@ import {
   useNativeLinkConfirm,
 } from "@rakazo/chat-ui/native";
 import type { ProductItem } from "@rakazo/contracts";
-import { productLinkHref, productPhotos, productStoreName } from "@rakazo/core";
+import { productBuyTarget, productLinkHref, productPhotos, productStoreName } from "@rakazo/core";
+import { productBuyText } from "@rakazo/i18n/product-buy";
 import type { ColorTokens } from "@rakazo/ui-tokens";
 import { darkTokens, fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
@@ -24,7 +25,9 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { offerComposerText } from "../../lib/composer/composer-offer";
 import { useMobileTokens } from "../../lib/native/native";
+import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import type { MessageActionProps } from "./message-bubble";
 
@@ -35,11 +38,21 @@ const CARD_MAX_WIDTH = 280;
 export function ProductsBlockView({
   items,
   actionProps,
+  target,
 }: {
   items: readonly ProductItem[];
   actionProps: MessageActionProps;
+  /** The chat whose composer an item's purchase is offered to. */
+  target: { botId: string } | { groupId: string };
 }) {
   const { t } = useLingui();
+  const readOnly = useThreadReadOnly();
+  const onBuy = readOnly
+    ? undefined
+    : (item: ProductItem) => {
+        const text = productBuyText(item);
+        if (text) offerComposerText("botId" in target ? target.botId : target.groupId, text);
+      };
   const tokens = useMobileTokens();
   const { width: screenWidth } = useWindowDimensions();
   // The bot writes the photo URL, which can carry chat text to its host, so photos follow the
@@ -84,6 +97,7 @@ export function ProductsBlockView({
             tokens={tokens}
             loads={loads}
             onFail={(src) => setFailed((current) => new Set(current).add(src))}
+            onBuy={onBuy}
           />
         ))}
       </ScrollView>
@@ -110,6 +124,7 @@ function ProductCard({
   tokens,
   loads,
   onFail,
+  onBuy,
 }: {
   item: ProductItem;
   width: number;
@@ -117,64 +132,88 @@ function ProductCard({
   tokens: ColorTokens;
   loads: (src: string) => boolean;
   onFail: (src: string) => void;
+  onBuy?: (item: ProductItem) => void;
 }) {
+  const { t } = useLingui();
+  const open = useNativeLinkConfirm();
+  const order = productLinkHref(item.orderHref);
+  const buy = productBuyTarget(item) ? onBuy : undefined;
   // Swiping between a product's photos would fight the swipe between products, so the card shows
   // the first photo that loads.
   const photo = productPhotos(item).find(loads);
   return (
-    <ProductLink
-      href={productLinkHref(item.href)}
-      actionProps={actionProps}
+    <View
       style={[styles.card, { width, backgroundColor: tokens.card, borderColor: tokens.border }]}
     >
-      <View
-        style={[
-          styles.photo,
-          { height: Math.round(width * 0.55) },
-          { backgroundColor: photo ? tokens.faviconPlate : tokens.muted },
-        ]}
-      >
-        {photo ? (
-          <Image
-            key={photo}
-            source={{ uri: photo }}
-            resizeMode="contain"
-            accessibilityIgnoresInvertColors
-            onError={() => onFail(photo)}
-            style={styles.photoImage}
-          />
-        ) : (
-          <StoreMark item={item} size={56} radius={16} tokens={tokens} />
-        )}
-        {item.badge && (
-          <Text numberOfLines={1} style={styles.badge}>
-            {item.badge}
-          </Text>
-        )}
-      </View>
-      <View style={styles.details}>
-        <Text numberOfLines={1} style={[styles.title, { color: tokens.foreground }]}>
-          {item.title}
-        </Text>
-        <ProductMeta item={item} tokens={tokens} />
-        {item.price && (
-          <Text numberOfLines={1} style={[styles.title, { color: tokens.foreground }]}>
-            {item.price}
-          </Text>
-        )}
-        {productStoreName(item) && (
-          <View style={styles.store}>
-            <StoreMark item={item} size={20} radius={6} tokens={tokens} />
-            <Text
-              numberOfLines={1}
-              style={[styles.detail, styles.shrink, { color: tokens.mutedForeground }]}
-            >
-              {productStoreName(item)}
+      <ProductLink href={productLinkHref(item.href)} actionProps={actionProps} style={styles.link}>
+        <View
+          style={[
+            styles.photo,
+            { height: Math.round(width * 0.55) },
+            { backgroundColor: photo ? tokens.faviconPlate : tokens.muted },
+          ]}
+        >
+          {photo ? (
+            <Image
+              key={photo}
+              source={{ uri: photo }}
+              resizeMode="contain"
+              accessibilityIgnoresInvertColors
+              onError={() => onFail(photo)}
+              style={styles.photoImage}
+            />
+          ) : (
+            <StoreMark item={item} size={56} radius={16} tokens={tokens} />
+          )}
+          {item.badge && (
+            <Text numberOfLines={1} style={styles.badge}>
+              {item.badge}
             </Text>
-          </View>
-        )}
-      </View>
-    </ProductLink>
+          )}
+        </View>
+        <View style={styles.details}>
+          <Text numberOfLines={1} style={[styles.title, { color: tokens.foreground }]}>
+            {item.title}
+          </Text>
+          <ProductMeta item={item} tokens={tokens} />
+          {item.price && (
+            <Text numberOfLines={1} style={[styles.title, { color: tokens.foreground }]}>
+              {item.price}
+            </Text>
+          )}
+          {productStoreName(item) && (
+            <View style={styles.store}>
+              <StoreMark item={item} size={20} radius={6} tokens={tokens} />
+              <Text
+                numberOfLines={1}
+                style={[styles.detail, styles.shrink, { color: tokens.mutedForeground }]}
+              >
+                {productStoreName(item)}
+              </Text>
+            </View>
+          )}
+        </View>
+      </ProductLink>
+      {order ? (
+        <NativeActionButton
+          label={t`View order`}
+          prominence="secondary"
+          size="compact"
+          onPress={() => open(order)}
+          style={styles.action}
+        />
+      ) : (
+        buy && (
+          <NativeActionButton
+            label={t`Buy`}
+            prominence="secondary"
+            size="compact"
+            onPress={() => buy(item)}
+            style={styles.action}
+          />
+        )
+      )}
+    </View>
   );
 }
 
@@ -284,6 +323,8 @@ const styles = StyleSheet.create({
   strip: { flexDirection: "row", gap: CARD_GAP },
   showPhotos: { marginTop: 8 },
   card: { borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
+  link: { flexGrow: 1 },
+  action: { alignSelf: "flex-start", marginHorizontal: 16, marginBottom: 16 },
   photo: { alignItems: "center", justifyContent: "center", padding: 12 },
   photoImage: { width: "100%", height: "100%" },
   badge: {
