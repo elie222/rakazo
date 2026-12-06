@@ -229,7 +229,7 @@ describe("making a bot a strict login bot", () => {
         .finally(() => left.push(tables.status("question")));
     };
     expect(await refusal({ botId: "bot-1", group: null })).toBe(
-      "The bot is still working in its chat. Stop it from that chat's menu, then try again. Anything it is only waiting on you for ends on its own when you make it a login bot.",
+      "The bot is still working in its chat. Stop it in that chat, then try again. Anything it is only waiting on you for ends on its own when you make it a login bot.",
     );
     expect(await refusal({ botId: null, group: { name: "Crew" } })).toMatch(
       /^The bot is still working in the group chat “Crew”\. /,

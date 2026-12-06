@@ -13,9 +13,9 @@ import {
 
 /**
  * Runs a bot setting can't change under: work in progress, and a helper waiting on its person,
- * whose card only Stop answers. A new bot's intro question is not one: it is offered only ask_user
- * and update_bot (see selectBuiltinToolsForRun), and its answer starts it over as a user run that
- * reads the bot's settings then.
+ * which only Stop ends, returning its outcome to the chat that started it. A new bot's intro
+ * question is not one: it is offered only ask_user and update_bot (see selectBuiltinToolsForRun),
+ * and its answer starts it over as a user run that reads the bot's settings then.
  */
 export function botWorkInProgress(botId: string): Prisma.RunWhereInput {
   return {
@@ -41,12 +41,12 @@ export function workingRunRefusal(
   thread: { botId: string | null; group: { name: string } | null } | null,
   when: string,
 ) {
-  const where = thread?.group
-    ? `in the group chat “${thread.group.name}”`
+  const working = thread?.group
+    ? `in the group chat “${thread.group.name}”. Stop it in that chat`
     : thread?.botId
-      ? "in its chat"
-      : "on a task of its own";
-  return `The bot is still working ${where}. Stop it from that chat's menu, then try again. Anything it is only waiting on you for ends on its own when you ${when}.`;
+      ? "in its chat. Stop it in that chat"
+      : "on a task of its own. Stop it";
+  return `The bot is still working ${working}, then try again. Anything it is only waiting on you for ends on its own when you ${when}.`;
 }
 
 /**

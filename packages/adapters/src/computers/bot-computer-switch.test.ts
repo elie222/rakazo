@@ -80,7 +80,7 @@ describe("switching a bot's computer", () => {
       ],
     });
     await expect(w.own()).rejects.toThrow(
-      "The bot is still working in the group chat “Crew”. Stop it from that chat's menu, then try again. Anything it is only waiting on you for ends on its own when you switch its computer.",
+      "The bot is still working in the group chat “Crew”. Stop it in that chat, then try again. Anything it is only waiting on you for ends on its own when you switch its computer.",
     );
     expect(w.status("question")).toBe("waiting_input");
     expect(w.deps.repos.setBotComputer).not.toHaveBeenCalled();
