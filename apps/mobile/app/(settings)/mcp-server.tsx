@@ -1,10 +1,12 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { mcpServerConnection } from "@rakazo/contracts";
+import { mcpServerConnection, mcpServerNeedsSignIn } from "@rakazo/contracts";
 import type { McpServerAccess, RemoteMcpServerEdit } from "@rakazo/core";
 import {
   mcpAdvancedInUse,
   mcpHeaderEditValid,
+  mcpSavedOAuthClientValid,
+  mcpServerTakesAccounts,
   remoteMcpServerChanged,
   remoteMcpServerEdit,
   remoteMcpServerUpdate,
@@ -15,6 +17,9 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BotAvatar } from "../../components/bots/bot-avatar";
+import { McpHeaderGroup } from "../../components/integrations/mcp-header-group";
+import { McpOAuthClientGroup } from "../../components/integrations/mcp-oauth-client-group";
+import { McpServerAccountScreen } from "../../components/integrations/mcp-server-account-screen";
 import { ToolPermissions } from "../../components/integrations/tool-permissions";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
@@ -26,9 +31,11 @@ import {
   SettingsRow,
   SettingsSwitch,
 } from "../../components/settings/settings-group";
+import { selectedSpaceId } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 
+import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { announceToScreenReader } from "../../lib/native/announce";
 import { native, useThemedStyles } from "../../lib/native/native";
@@ -40,9 +47,10 @@ type Draft = RemoteMcpServerEdit & { access: McpServerAccess };
 
 /** One MCP server added to the account: its name, URL, token and which bots can use it. */
 export default function McpServerRoute() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, accountOf } = useLocalSearchParams<{ id?: string; accountOf?: string }>();
+  if (accountOf) return <McpServerAccountScreen id={accountOf} />;
   // Another server opened in the same screen starts from its own settings.
-  return <McpServerScreen key={id} id={id} />;
+  return <McpServerScreen key={id} id={id ?? ""} />;
 }
 
 function McpServerScreen({ id }: { id: string }) {
@@ -53,13 +61,17 @@ function McpServerScreen({ id }: { id: string }) {
   const serversRead = formRead(rpcQuery("mcp/servers/list"));
   const botsRead = formRead(rpcQuery("bots/list"));
   const assignmentsRead = formRead(rpcQuery("mcp/assignments/all"));
+  const oauthClientsRead = formRead(rpcQuery("mcp/oauthClients/list"));
   // A new read never replaces the draft, and a foreground read picks up a finished install.
   const servers = useScreenQuery(serversRead);
   const botsQuery = useScreenQuery(botsRead, { onForeground: false });
   const assignments = useScreenQuery(assignmentsRead, { onForeground: false });
+  const oauthClientsQuery = useScreenQuery(oauthClientsRead, { onForeground: false });
   const server = servers.data?.find((item) => item.id === id) ?? null;
+  const savedClients = Array.isArray(oauthClientsQuery.data) ? oauthClientsQuery.data : [];
   // An older API leaves `manageable` out, and every server it lists is the member's own.
   const manageable = server?.manageable !== false;
+  const personal = Boolean(server && !server.organization);
   const bots = (botsQuery.data ?? []).filter((bot) => !bot.archivedAt);
   const savedAccess: McpServerAccess = {
     allBots: server?.allBots ?? false,
@@ -87,16 +99,22 @@ function McpServerScreen({ id }: { id: string }) {
     transport: "streamable_http",
     headerName: "",
     headerValue: "",
+    oauthClientRefId: null,
     oauthClientId: "",
     oauthClientSecret: "",
     oauthScope: "",
     oauthParams: "",
+    saveOAuthClient: false,
+    oauthClientName: "",
     verbatimResults: false,
     ...saved,
     access: savedAccess,
     ...edits,
   };
   const remote = server ? server.transport !== "stdio" : false;
+  const accounts = (servers.data ?? []).filter((item) => item.accountOfId === id);
+  const accountOfName = servers.data?.find((item) => item.id === server?.accountOfId)?.name;
+  const takesAccounts = Boolean(server && mcpServerTakesAccounts(server, selectedSpaceId()));
   const configChanged = Boolean(server && remote && remoteMcpServerChanged(server, draft));
   const accessChanged = !sameMcpServerAccess(draft.access, savedAccess);
 
@@ -111,7 +129,7 @@ function McpServerScreen({ id }: { id: string }) {
       else if (config) await send("mcp/servers/update", { id, config });
       else if (access) await send("mcp/servers/agents", { id, ...access });
     },
-    stale: [serversRead.queryKey, assignmentsRead.queryKey],
+    stale: [serversRead.queryKey, assignmentsRead.queryKey, oauthClientsRead.queryKey],
     onSaved: () => setEdits({}),
     onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
   });
@@ -119,28 +137,35 @@ function McpServerScreen({ id }: { id: string }) {
     save: (_, send) => send("mcp/servers/test", { id }),
     stale: [serversRead.queryKey],
   });
+  const signIn = useSave({
+    save: (_: void, send) => signInToMcpServer(send, id),
+    stale: [serversRead.queryKey],
+  });
   const remove = useSave({
     save: (_, send) => send("mcp/servers/remove", { id }),
     onSaved: () => router.back(),
     closesScreen: true,
   });
-  const busy = save.pending || test.pending || remove.pending;
+  const busy = save.pending || test.pending || signIn.pending || remove.pending;
   // A server deleted elsewhere leaves nothing to show or edit. Only a list that was just read
   // says so: one still being read, or one whose new read failed, may be out of date.
   const gone = servers.isSuccess && !servers.isFetching && !server && !remove.pending;
   useEffect(() => {
     if (gone) router.back();
   }, [gone, router]);
-  const loadFailure = servers.error ?? botsQuery.error ?? assignments.error;
+  const loadFailure =
+    servers.error ?? botsQuery.error ?? assignments.error ?? oauthClientsQuery.error;
   const error = save.error
     ? saveFailure(save.error)
     : test.error
       ? errorText(test.error, t`Could not test MCP server`)
-      : remove.error
-        ? errorText(remove.error, t`Could not delete MCP server`)
-        : loadFailure
-          ? errorText(loadFailure, t`Could not load MCP servers`)
-          : null;
+      : signIn.error
+        ? errorText(signIn.error, t`Could not start MCP OAuth`)
+        : remove.error
+          ? errorText(remove.error, t`Could not delete MCP server`)
+          : loadFailure
+            ? errorText(loadFailure, t`Could not load MCP servers`)
+            : null;
   // Access is saved whole, so it waits for every bot and assignment to load.
   const ready = Boolean(server && botsQuery.data && assignments.data);
   const valid =
@@ -148,7 +173,8 @@ function McpServerScreen({ id }: { id: string }) {
     (!remote ||
       (Boolean(draft.endpoint.trim()) &&
         !!server &&
-        mcpHeaderEditValid(server.headerKeys, draft.headerName, draft.headerValue)));
+        mcpHeaderEditValid(server.headerKeys, draft.headerName, draft.headerValue) &&
+        (!personal || mcpSavedOAuthClientValid(draft))));
 
   useScreenHeader({
     title: server?.name ?? "",
@@ -165,6 +191,7 @@ function McpServerScreen({ id }: { id: string }) {
   function edit(patch: Partial<Draft>) {
     save.reset();
     test.reset();
+    signIn.reset();
     remove.reset();
     setEdits((current) => ({ ...current, ...patch }));
   }
@@ -219,6 +246,16 @@ function McpServerScreen({ id }: { id: string }) {
                 onPress={() => setToolsOpen((open) => !open)}
               />
             ) : null}
+            {manageable && remote && mcpServerNeedsSignIn(server) ? (
+              <SettingsRow
+                key="sign-in"
+                title={server.oauthStatus === "reconnect" ? t`Reconnect` : t`Connect`}
+                tinted
+                // Signing in uses the saved client, so it waits until edits to it are saved.
+                disabled={busy || configChanged}
+                onPress={() => signIn.run()}
+              />
+            ) : null}
             {manageable ? (
               <SettingsRow
                 key="test"
@@ -250,6 +287,29 @@ function McpServerScreen({ id }: { id: string }) {
               />
             )
           ) : null}
+          {takesAccounts ? (
+            <SettingsGroup label={t`Accounts`}>
+              {accounts.map((account) => (
+                <SettingsRow
+                  key={account.id}
+                  title={account.name}
+                  value={mcpServerStatusLabel(mcpServerConnection(account))}
+                  chevron="right"
+                  disabled={busy}
+                  onPress={() =>
+                    router.push({ pathname: "/mcp-server", params: { id: account.id } })
+                  }
+                />
+              ))}
+              <SettingsRow
+                key="add-account"
+                title={t`Add account`}
+                tinted
+                disabled={busy}
+                onPress={() => router.push({ pathname: "/mcp-server", params: { accountOf: id } })}
+              />
+            </SettingsGroup>
+          ) : null}
           {!manageable ? (
             <SettingsGroup label={t`Server`}>
               <SettingsRow key="address" title={server.endpoint ?? server.command ?? server.slug} />
@@ -265,17 +325,27 @@ function McpServerScreen({ id }: { id: string }) {
                 value={draft.name}
                 onChangeText={(name) => edit({ name })}
               />
-              <SettingsInputRow
-                key="endpoint"
-                accessibilityLabel={t`Server URL`}
-                placeholder="https://example.com/mcp"
-                editable={!busy}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="url"
-                value={draft.endpoint}
-                onChangeText={(endpoint) => edit({ endpoint })}
-              />
+              {/* An account signs in at its server's address, which only the server edits. */}
+              {server.accountOfId ? (
+                <SettingsRow
+                  key="endpoint"
+                  accessibilityLabel={t`Server URL`}
+                  title={server.endpoint ?? ""}
+                  detail={accountOfName ? t`Set on ${accountOfName}.` : t`Set on its server.`}
+                />
+              ) : (
+                <SettingsInputRow
+                  key="endpoint"
+                  accessibilityLabel={t`Server URL`}
+                  placeholder="https://example.com/mcp"
+                  editable={!busy}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                  value={draft.endpoint}
+                  onChangeText={(endpoint) => edit({ endpoint })}
+                />
+              )}
               <SettingsInputRow
                 key="token"
                 accessibilityLabel={t`Bearer token`}
@@ -307,92 +377,35 @@ function McpServerScreen({ id }: { id: string }) {
           ) : null}
           {manageable && remote && advancedOpen ? (
             <>
-              <SettingsGroup label={t`Transport`}>
-                <View key="transport" style={styles.segment}>
-                  <NativeSegmentedControl
-                    accessibilityLabel={t`Transport`}
-                    disabled={busy}
-                    value={draft.transport}
-                    onChange={(transport) => edit({ transport })}
-                    options={[
-                      { value: "streamable_http", label: "HTTP" },
-                      { value: "sse", label: "SSE" },
-                    ]}
-                  />
-                </View>
-              </SettingsGroup>
-              <SettingsGroup label={t`Header`}>
-                <SettingsInputRow
-                  key="header-name"
-                  accessibilityLabel={t`Header name`}
-                  placeholder={t`Header name`}
-                  editable={!busy}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  value={draft.headerName}
-                  onChangeText={(headerName) => edit({ headerName })}
-                />
-                <SettingsInputRow
-                  key="header-value"
-                  accessibilityLabel={t`Header value`}
-                  placeholder={server.headerKeys.length ? t`New header value` : t`Header value`}
-                  editable={!busy}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  secureTextEntry
-                  value={draft.headerValue}
-                  onChangeText={(headerValue) => edit({ headerValue })}
-                />
-              </SettingsGroup>
-              <SettingsGroup label={t`OAuth client`}>
-                <SettingsInputRow
-                  key="client-id"
-                  accessibilityLabel={t`OAuth client ID (optional)`}
-                  placeholder={t`OAuth client ID (optional)`}
-                  editable={!busy}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  value={draft.oauthClientId}
-                  onChangeText={(oauthClientId) => edit({ oauthClientId })}
-                />
-                {draft.oauthClientId.trim() ? (
-                  <SettingsInputRow
-                    key="client-secret"
-                    accessibilityLabel={t`OAuth client secret (optional)`}
-                    placeholder={t`OAuth client secret (optional)`}
-                    editable={!busy}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    secureTextEntry
-                    value={draft.oauthClientSecret}
-                    onChangeText={(oauthClientSecret) => edit({ oauthClientSecret })}
-                  />
-                ) : null}
-                {draft.oauthClientId.trim() ? (
-                  <SettingsInputRow
-                    key="scope"
-                    accessibilityLabel={t`Scopes (optional)`}
-                    placeholder={t`Scopes (optional)`}
-                    editable={!busy}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    value={draft.oauthScope}
-                    onChangeText={(oauthScope) => edit({ oauthScope })}
-                  />
-                ) : null}
-                {draft.oauthClientId.trim() ? (
-                  <SettingsInputRow
-                    key="params"
-                    accessibilityLabel={t`Authorization parameters (optional)`}
-                    placeholder={t`Authorization parameters (optional)`}
-                    editable={!busy}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    value={draft.oauthParams}
-                    onChangeText={(oauthParams) => edit({ oauthParams })}
-                  />
-                ) : null}
-              </SettingsGroup>
+              {server.accountOfId ? null : (
+                <SettingsGroup label={t`Transport`}>
+                  <View key="transport" style={styles.segment}>
+                    <NativeSegmentedControl
+                      accessibilityLabel={t`Transport`}
+                      disabled={busy}
+                      value={draft.transport}
+                      onChange={(transport) => edit({ transport })}
+                      options={[
+                        { value: "streamable_http", label: "HTTP" },
+                        { value: "sse", label: "SSE" },
+                      ]}
+                    />
+                  </View>
+                </SettingsGroup>
+              )}
+              <McpHeaderGroup
+                draft={draft}
+                edit={edit}
+                busy={busy}
+                stored={server.headerKeys.length > 0}
+              />
+              <McpOAuthClientGroup
+                draft={draft}
+                edit={edit}
+                busy={busy}
+                personal={personal}
+                savedClients={savedClients}
+              />
               <SettingsGroup>
                 <SettingsSwitch
                   key="verbatim"
@@ -464,6 +477,7 @@ function McpServerScreen({ id }: { id: string }) {
             void servers.refetch();
             void botsQuery.refetch();
             void assignments.refetch();
+            void oauthClientsQuery.refetch();
           }}
           prominence="secondary"
         />

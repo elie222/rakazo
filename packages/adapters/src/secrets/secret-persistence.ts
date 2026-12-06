@@ -115,7 +115,7 @@ const preparedWrite = new AsyncLocalStorage<{ cleanup: Array<() => Promise<void>
 export async function persistPreparedSecret<T>(
   prisma: SecretCleanupDeps["prisma"],
   store: SecretCleanupDeps["secrets"],
-  written: Candidate | undefined,
+  written: Candidate | readonly Candidate[] | undefined,
   commit: () => Promise<T>,
   adopted?: (result: T) => void,
 ): Promise<T> {
@@ -126,8 +126,14 @@ export async function persistPreparedSecret<T>(
     return result;
   } finally {
     for (const cleanup of state.cleanup) await cleanup();
-    if (written)
-      await deleteUnreferenced(prisma, store, cleanupJobs.get(prisma)?.(), [cleanupOf(written)]);
+    const candidates = Array.isArray(written) ? written : written ? [written] : [];
+    if (candidates.length > 0)
+      await deleteUnreferenced(
+        prisma,
+        store,
+        cleanupJobs.get(prisma)?.(),
+        candidates.map(cleanupOf),
+      );
   }
 }
 
