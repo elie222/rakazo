@@ -29,3 +29,7 @@ export function routineRunToolUnavailableReason(name: string): string {
 export function computerUnavailableToolReason(name: string): string {
   return `${name} is not available because no computer is configured for this bot.`;
 }
+
+export function groupTakeoverUnavailableReason(): string {
+  return "request_takeover is not available in this group chat.";
+}

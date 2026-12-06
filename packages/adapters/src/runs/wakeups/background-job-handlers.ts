@@ -39,6 +39,7 @@ import {
 } from "../../computers/computer-idle.js";
 import { performComputerUpdate } from "../../computers/computer-update.js";
 import { retryMachineCleanup } from "../../computers/machine-cleanup.js";
+import { deleteDepartedMemberComputers } from "../../computers/member-computers.js";
 import {
   expireComputerControl,
   scheduleComputerControlExpiry,
@@ -110,6 +111,7 @@ export function createBackgroundJobHandlers(deps: {
   prisma: PrismaClient;
   sandbox: SandboxProvider;
   home: AgentHomeStore;
+  dataDir?: string;
   artifacts: ArtifactStore;
   jobs: JobPublisher & JobQueueOrder;
   events: ThreadEvents;
@@ -307,6 +309,23 @@ export function createBackgroundJobHandlers(deps: {
     "computer.machine-cleanup": async (machine, _execution, attempt) => {
       await retryMachineCleanup(deps, machine, attempt);
     },
+    // The departed member's Space and own id; they belong to it no longer.
+    "computer.member-cleanup": asOwner(
+      async (payload: BackgroundJobPayloads["computer.member-cleanup"]) => payload,
+      async ({ spaceId, userId, computerIds }) => {
+        await deleteDepartedMemberComputers(
+          deps,
+          { spaceId, computerIds },
+          {
+            operationId: `member-computer-cleanup:${spaceId}:${userId}`,
+            traceId: `member-computer-cleanup:${spaceId}:${userId}`,
+            spaceId,
+            userId,
+            signal: new AbortController().signal,
+          },
+        );
+      },
+    ),
     // The previous release's jobs, drained by this one. Jobs under this name can stay queued
     // across releases, so it goes only once none are left.
     "messaging.credential-cleanup": async ({ installationId, ref }) => {

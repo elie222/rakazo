@@ -73,7 +73,9 @@ import {
   BUILTIN_AGENT_TOOL_NAMES,
   offersAgentConnectionTools,
   selectBuiltinToolsForRun,
+  takeoverOffInRun,
   unavailableBuiltinToolReasons,
+  withTakeoverOff,
 } from "../tools/run-tool-selection.js";
 import { historyMyChatsAllowed } from "../tools/run-tools-memory.js";
 import type { UserComputerState } from "../tools/run-tools-user-computer.js";
@@ -564,7 +566,10 @@ export async function resolveRunCapabilities(
     Boolean(computerModel || checkpointModelResolver);
   const graphicalToolsAllowed = graphical && acceptsImages && !heldForTakeover;
   const pageBrowserAllowed = graphical && browser.describe().capabilities.page && !heldForTakeover;
-  const disabledBuiltinTools = disabledBuiltinToolSet(bot.disabledBuiltinTools);
+  const takeoverOff = takeoverOffInRun(bot, conversationThread);
+  const disabledBuiltinTools = disabledBuiltinToolSet(
+    withTakeoverOff(bot.disabledBuiltinTools, takeoverOff),
+  );
   const replyMode = runReplyMode(run.trigger, bot.replyMode, disabledBuiltinTools);
   const emailName = deps.inboundEmailDomain
     ? await deps.prisma.botEmailAddress.findUnique({
@@ -662,6 +667,7 @@ export async function resolveRunCapabilities(
     computerScreenshotAllowed: graphical && !heldForTakeover,
     pageBrowserAllowed,
     disabledBuiltinTools,
+    takeoverOff,
     replyMode,
     emailName,
     botEmail,
@@ -725,6 +731,7 @@ export async function selectRunTools(
     paymentWalletEnabled,
     phoneAppUsage,
     sourceMessage,
+    takeoverOff,
     userComputerScreen,
     userComputerShell,
     voiceCall,
@@ -805,6 +812,7 @@ export async function selectRunTools(
       hasTeammates: teammates.length > 0,
       hasGroups: otherGroups.length > 0,
       privateChat: Boolean(privateMemberUserId),
+      takeoverOff,
       followUpFromUser: sourceMessage?.role === "user",
       userComputer: userComputerShell,
       userComputerScreen,
@@ -888,6 +896,7 @@ export async function selectRunTools(
       trigger: run.trigger,
       disabledBuiltinTools: bot.disabledBuiltinTools,
       computerAvailable,
+      takeoverOff,
     },
     tools,
   );

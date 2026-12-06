@@ -129,18 +129,22 @@ function computerContext(actor: Actor, botId: string, operationId: string): Adap
   };
 }
 
+/**
+ * The bot's live lesson by this teacher, or with a null teacher, one on a computer the bot
+ * shares: a member's lesson on their own computer never holds anyone else's.
+ */
 export async function getActiveTeachingSession(
   prisma: Pick<PrismaClient, "taughtSkill">,
   spaceId: string,
   botId: string,
-  userId?: string,
+  teacher: string | null,
 ) {
   return prisma.taughtSkill.findFirst({
     where: {
       spaceId,
       botId,
       status: "recording",
-      ...(userId ? { userId } : {}),
+      ...(teacher ? { userId: teacher } : { memberUserId: null }),
     },
   });
 }

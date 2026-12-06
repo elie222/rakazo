@@ -763,7 +763,10 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
       data: { spaceId, botId, memberUserId: bob, path: "MEMORY.md", content: "bobmemory" },
     });
     await runAsTenant(actor(alice), () =>
-      removeSpaceMember(db, { spaceId, userId: alice, memberUserId: bob }),
+      removeSpaceMember(
+        { prisma: db, jobs: { enqueueIn: async () => undefined } },
+        { spaceId, userId: alice, memberUserId: bob },
+      ),
     );
     const thread = await system.thread.findUniqueOrThrow({
       where: { id: bobChat },

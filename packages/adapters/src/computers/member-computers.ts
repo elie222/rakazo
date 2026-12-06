@@ -18,6 +18,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { removeAgentHome } from "../storage/home.js";
+import { isSandboxGoneError } from "./sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import { toComputerRef } from "./screens/computer-support.js";
 
@@ -92,7 +93,9 @@ type MemberComputerCleanupDeps = {
 
 /**
  * Deletes member computers in this transaction, with a cleanup job for each one's machine, so
- * nobody reaches them again and their machines go even if the teardown after commit fails.
+ * nobody reaches them again and their machines go even if the teardown after commit fails. For
+ * the bot's removal or its return to one shared chat; a departure uses
+ * deleteDepartedMemberComputers.
  */
 export async function forgetMemberComputers(
   tx: Prisma.TransactionClient,
@@ -113,23 +116,36 @@ export async function forgetMemberComputers(
 }
 
 /**
- * Deletes member computers with their machines and saved homes, when the member leaves, the bot
- * is deleted or it goes back to one shared chat. Usage records stay. A machine the provider
- * fails to delete is left to its cleanup job.
+ * Deletes a departed member's own computers with their machines and saved homes; usage records
+ * stay. Their departure recorded a backup job that does this too, so this runs both right after
+ * it commits and from that job. Nobody reaches these computers once the member is gone, so each
+ * row goes last: a machine or home that fails to delete keeps it for the next try, which rejects.
  */
-export async function deleteMemberComputers(
-  deps: MemberComputerCleanupDeps,
-  owner: { botId: string } | { spaceId: string; userId: string },
+export async function deleteDepartedMemberComputers(
+  deps: Omit<MemberComputerCleanupDeps, "jobs">,
+  departed: { spaceId: string; computerIds: string[] },
   context: AdapterContext,
 ): Promise<void> {
-  const where =
-    "botId" in owner
-      ? { memberBotId: owner.botId }
-      : { spaceId: owner.spaceId, userId: owner.userId };
-  const computers = await withTransactionRetry(() =>
-    deps.prisma.$transaction((tx) => forgetMemberComputers(tx, deps.jobs, where)),
+  const computers = await deps.prisma.computer.findMany({
+    where: { spaceId: departed.spaceId, id: { in: departed.computerIds }, scope: "member" },
+  });
+  const results = await Promise.allSettled(
+    computers.map(async (computer) => {
+      await recordComputerRunEnd(deps.prisma, computer, "deleted");
+      if (computer.providerRef) {
+        await deps.sandbox.destroy(toComputerRef(computer), context).catch((error: unknown) => {
+          if (!isSandboxGoneError(error)) throw error;
+        });
+      }
+      await removeAgentHome(deps.home, computer.homeKey, deps.dataDir);
+      await deps.prisma.computer.deleteMany({ where: { id: computer.id } });
+    }),
   );
-  await Promise.all(computers.map((computer) => tearDownMemberComputer(deps, computer, context)));
+  const failures = results.flatMap((result) =>
+    result.status === "rejected" ? [result.reason as unknown] : [],
+  );
+  if (failures.length)
+    throw new AggregateError(failures, "Could not delete a departed member's computers");
 }
 
 export async function tearDownMemberComputer(

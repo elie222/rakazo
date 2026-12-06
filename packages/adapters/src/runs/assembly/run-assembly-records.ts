@@ -377,7 +377,10 @@ export async function loadRunRecords(
     main,
     settings,
     configuredMemory,
-    savedSkills,
+    // A member's private skills reach only their own private chat.
+    savedSkills: savedSkills.filter(
+      (skill) => !skill.memberUserId || skill.memberUserId === privateMemberUserId,
+    ),
     agentSkills,
     nonOwnerChatRun,
     replaysToolHistory,

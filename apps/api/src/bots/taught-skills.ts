@@ -48,6 +48,7 @@ import {
   isPrivateBot,
   isUniqueViolation,
   storedMessageBlocks,
+  taughtSkillVisibleWhere,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { getComputerBot, takeComputerControl } from "../computers/computer-control.js";
@@ -62,8 +63,9 @@ export interface TaughtSkillsDeps {
 }
 
 /**
- * Taught skills are the space's. A live recording is driven by the member who
- * holds the computer takeover, so only that member feeds it (`recorder`).
+ * Taught skills are the space's, except one taught on a member's own computer, which is theirs
+ * alone. A live recording is driven by the member who holds the computer takeover, so only that
+ * member feeds it (`recorder`).
  */
 async function getOwnedSkill(
   deps: TaughtSkillsDeps,
@@ -75,6 +77,7 @@ async function getOwnedSkill(
     where: {
       id: skillId,
       spaceId: actor.spaceId,
+      ...taughtSkillVisibleWhere(actor.userId),
       ...(options.recorder ? { userId: actor.userId } : {}),
     },
   });
@@ -336,7 +339,7 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
   return {
     async list(actor: Actor, botId: string): Promise<TaughtSkill[]> {
       const rows = await deps.prisma.taughtSkill.findMany({
-        where: { spaceId: actor.spaceId, botId },
+        where: { spaceId: actor.spaceId, botId, ...taughtSkillVisibleWhere(actor.userId) },
         orderBy: { updatedAt: "desc" },
       });
       return rows.map((row) => skillFor(actor, row));
@@ -352,8 +355,10 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
     async start(actor: Actor, botId: string, goal: string): Promise<TaughtSkill> {
       // An archived bot is not found: archiving cancelled its runs and paused its routines.
       let bot = await getComputerBot(deps, actor, botId, { create: true });
+      // Taught on their own computer, so it stays theirs, steps and all, and is their one lesson.
+      const memberUserId = isPrivateBot(bot) ? actor.userId : null;
       const alreadyRecording = await deps.prisma.taughtSkill.findFirst({
-        where: { botId, status: "recording" },
+        where: { botId, status: "recording", memberUserId },
         select: { id: true },
       });
       if (alreadyRecording) {
@@ -377,7 +382,7 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
             throw new ORPCError("CONFLICT", { message: "Could not take control of the computer" });
           }
           const existing = await tx.taughtSkill.findFirst({
-            where: { botId, status: "recording" },
+            where: { botId, status: "recording", memberUserId },
           });
           if (existing) {
             throw new ORPCError("CONFLICT", { message: "A teaching session is already active" });
@@ -387,6 +392,7 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
               spaceId: actor.spaceId,
               botId,
               userId: actor.userId,
+              memberUserId,
               goal,
               status: "recording",
               startedAt,

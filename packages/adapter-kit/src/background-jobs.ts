@@ -164,6 +164,11 @@ const payloadSchemas = {
     machineId: z.string().min(1),
     homeKey: z.string().min(1).optional(),
   }),
+  "computer.member-cleanup": z.object({
+    spaceId: z.string().min(1),
+    userId: z.string().min(1),
+    computerIds: z.array(z.string().min(1)).min(1),
+  }),
   "team_chat.engage": z.object({ externalMessageId: z.string().min(1) }),
   "team_chat.ambient": z.object({ conversationId: z.string().min(1) }),
   "cloud_agent.poll": z.object({ agentId: z.string().min(1) }),
@@ -600,6 +605,28 @@ export function machineCleanupJob(machine: UnreferencedMachine, availableAt: Dat
     payload: machine,
     availableAt,
     replaceKey: machineCleanupJobKey(machine.provider, machine.machineId),
+    maxAttempts: MACHINE_CLEANUP_MAX_ATTEMPTS,
+  };
+}
+
+export function memberComputerCleanupJobKey(spaceId: string, userId: string): string {
+  return `computer.member-cleanup:${JSON.stringify([spaceId, userId])}`;
+}
+
+/**
+ * Deletes a departed member's own computers with private bots, recorded with their departure:
+ * due at `availableAt` as the backup to the cleanup right after it commits, or now after that
+ * cleanup failed.
+ */
+export function memberComputerCleanupJob(
+  payload: BackgroundJobPayloads["computer.member-cleanup"],
+  availableAt?: Date,
+): BackgroundJob {
+  return {
+    name: "computer.member-cleanup",
+    payload,
+    ...(availableAt ? { availableAt } : {}),
+    replaceKey: memberComputerCleanupJobKey(payload.spaceId, payload.userId),
     maxAttempts: MACHINE_CLEANUP_MAX_ATTEMPTS,
   };
 }

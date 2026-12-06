@@ -2,10 +2,14 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createRouterClient } from "@orpc/server";
+import { memberComputerCleanupJob, memberComputerCleanupJobKey } from "@rakazo/adapter-kit";
 import {
+  createBackgroundJobHandlers,
   FakeSandboxProvider,
+  GraphileJobPublisher,
   LocalAgentHomeStore,
   runComputerTarget,
+  taskCatalogFromTool,
   waitForRunComputerLease,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
@@ -44,10 +48,11 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
   const suffix = randomBytes(4).toString("hex");
   const organizationId = `member-pc-org-${suffix}`;
   const spaceId = `member-pc-space-${suffix}`;
-  // Alice owns the Space and made the bot; Bob and Carol are members.
+  // Alice owns the Space and made the bot; Bob, Carol and Dave are members.
   const alice = `member-pc-alice-${suffix}`;
   const bob = `member-pc-bob-${suffix}`;
   const carol = `member-pc-carol-${suffix}`;
+  const dave = `member-pc-dave-${suffix}`;
   const botId = `member-pc-bot-${suffix}`;
   let owner: ReturnType<typeof createDb>;
   let app: ReturnType<typeof createDb>;
@@ -106,6 +111,7 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
       [alice, "owner"],
       [bob, "member"],
       [carol, "member"],
+      [dave, "member"],
     ] as const) {
       await system.user.create({
         data: { id: userId, name: userId, email: `${userId}@rakazo.test`, emailVerified: true },
@@ -145,7 +151,7 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
   afterAll(async () => {
     if (!owner) return;
     await system.space.deleteMany({ where: { id: spaceId } });
-    await system.user.deleteMany({ where: { id: { in: [alice, bob, carol] } } });
+    await system.user.deleteMany({ where: { id: { in: [alice, bob, carol, dave] } } });
     await system.organization.deleteMany({ where: { id: organizationId } });
     await owner.prisma.$disconnect();
     await owner.pool.end();
@@ -241,6 +247,56 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
     expect(await holds(bob)).toBe(true);
     expect(await holds(carol)).toBe(false);
     await system.taughtSkill.delete({ where: { id: lesson.id } });
+  });
+
+  it("keeps a skill a member teaches on their own computer theirs alone, steps and all", async () => {
+    const shared = await system.taughtSkill.create({
+      data: { spaceId, botId, userId: alice, name: "Shared", goal: "Shared", status: "saved" },
+    });
+    const lesson = await as(bob).skills.start({ botId, goal: "File my expenses" });
+    expect(await system.taughtSkill.findUniqueOrThrow({ where: { id: lesson.id } })).toMatchObject({
+      userId: bob,
+      memberUserId: bob,
+    });
+    // Carol teaches on her own computer meanwhile, and neither learns of the other's lesson.
+    const carols = await as(carol).skills.start({ botId, goal: "Book my travel" });
+    expect((await as(bob).skills.list({ botId })).map((skill) => skill.id)).not.toContain(
+      carols.id,
+    );
+    await as(carol).skills.remove({ skillId: carols.id });
+    await as(bob).skills.stop({ skillId: lesson.id });
+    await as(bob).skills.save({ skillId: lesson.id, name: "Expenses" });
+    const listed = async (userId: string) =>
+      (await as(userId).skills.list({ botId })).map((skill) => skill.id).sort();
+    expect(await listed(bob)).toEqual([lesson.id, shared.id].sort());
+    // Not the owner, the bot's creator or another member, not even its steps.
+    for (const other of [alice, carol]) {
+      expect(await listed(other)).toEqual([shared.id]);
+      for (const call of [
+        () => as(other).skills.get({ skillId: lesson.id }),
+        () => as(other).skills.save({ skillId: lesson.id, name: "Mine" }),
+        () => as(other).skills.testRun({ skillId: lesson.id }),
+        () => as(other).skills.remove({ skillId: lesson.id }),
+      ])
+        await expect(call()).rejects.toThrow();
+      // Row security keeps it from a query that forgets the member filter.
+      expect(
+        await runAsTenant(actor(other), () => db.taughtSkill.count({ where: { id: lesson.id } })),
+      ).toBe(0);
+    }
+    // A run reaches it only in Bob's own private chat: not Carol's, nor a group's Bob is in.
+    const catalog = (userId: string, memberUserId: string | null) =>
+      runAsTenant(actor(userId), async () =>
+        (
+          await taskCatalogFromTool({ prisma: db }, { spaceId, botId, userId, memberUserId })
+        ).taughtSkills
+          .map((skill) => skill.id)
+          .sort(),
+      );
+    expect(await catalog(bob, bob)).toEqual([lesson.id, shared.id].sort());
+    expect(await catalog(carol, carol)).toEqual([shared.id]);
+    expect(await catalog(bob, null)).toEqual([shared.id]);
+    await system.taughtSkill.deleteMany({ where: { id: { in: [lesson.id, shared.id] } } });
   });
 
   it("works a private chat's run on its member's computer, and a group chat's on the bot's", async () => {
@@ -353,27 +409,95 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
     await system.task.delete({ where: { id: task.id } });
   });
 
-  it("deletes a member's computer when they leave, never handing it to the owner", async () => {
-    const carols = await memberComputer(carol);
-    expect(carols).not.toBeNull();
-    const departure = await runAsTenant(actor(alice), () =>
-      removeSpaceMember(db, { spaceId, userId: alice, memberUserId: carol }),
+  const backupJob = async (userId: string) => {
+    const [job] = await system.$queryRaw<Array<{ run_at: Date; payload: unknown }>>`
+      SELECT run_at, payload FROM graphile_worker._private_jobs
+      WHERE key = ${memberComputerCleanupJobKey(spaceId, userId)}`;
+    return job;
+  };
+  const remove = (userId: string) =>
+    runAsTenant(actor(alice), () =>
+      removeSpaceMember(
+        // The backup job is written for real, so it commits only with the departure.
+        { prisma: db, jobs: new GraphileJobPublisher(app.pool) },
+        { spaceId, userId: alice, memberUserId: userId },
+      ),
     );
+
+  it("deletes a member's computer when they leave, never handing it to the owner", async () => {
+    const carols = (await memberComputer(carol))!;
+    expect(carols).not.toBeNull();
+    const departure = await remove(carol);
+    expect(departure.memberComputerIds).toEqual([carols.id]);
+    // The departure recorded a backup job for it, due after the cleanup that follows.
+    const backup = await backupJob(carol);
+    expect(backup?.run_at.getTime()).toBeGreaterThan(Date.now() + 5 * 60_000);
+    expect(JSON.stringify(backup?.payload)).toContain(carols.id);
     // While the departure commits, the computer stays Carol's.
     expect(
-      await system.computer.findUnique({ where: { id: carols!.id }, select: { userId: true } }),
+      await system.computer.findUnique({ where: { id: carols.id }, select: { userId: true } }),
     ).toEqual({ userId: carol });
+    jobs.cancel.mockClear();
     await runAsTenant(actor(alice), () =>
       afterSpaceDeparture(deps(), { spaceId, userId: alice }, departure, carol),
     );
-    expect(await system.computer.findUnique({ where: { id: carols!.id } })).toBeNull();
+    expect(await system.computer.findUnique({ where: { id: carols.id } })).toBeNull();
+    expect(jobs.cancel).toHaveBeenCalledWith(memberComputerCleanupJobKey(spaceId, carol));
     expect(await memberComputer(bob)).not.toBeNull();
+    await system.$executeRaw`SELECT graphile_worker.remove_job(${memberComputerCleanupJobKey(spaceId, carol)})`;
+  });
+
+  it("deletes a departed member's computer from the backup job when the cleanup after it fails", async () => {
+    await as(dave).computer.boot({ botId });
+    const daves = (await memberComputer(dave))!;
+    expect(daves.providerRef).toBeTruthy();
+    const departure = await remove(dave);
+    expect(await backupJob(dave)).toBeDefined();
+    const destroy = vi.spyOn(sandbox, "destroy").mockRejectedValueOnce(new Error("provider down"));
+    jobs.enqueue.mockClear();
+    jobs.cancel.mockClear();
+    await runAsTenant(actor(alice), () =>
+      afterSpaceDeparture(deps(), { spaceId, userId: alice }, departure, dave),
+    );
+    // Nobody reaches it, and it waits for the job, now due, instead of being forgotten.
+    expect(await system.computer.findUnique({ where: { id: daves.id } })).not.toBeNull();
+    expect(jobs.cancel).not.toHaveBeenCalled();
+    expect(jobs.enqueue).toHaveBeenCalledWith(
+      memberComputerCleanupJob({ spaceId, userId: dave, computerIds: [daves.id] }),
+    );
+    const handlers = createBackgroundJobHandlers({
+      prisma: db,
+      sandbox,
+      home: new LocalAgentHomeStore(dataDir),
+      dataDir,
+      jobs,
+    } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
+    await handlers["computer.member-cleanup"]({
+      spaceId,
+      userId: dave,
+      computerIds: [daves.id],
+    });
+    expect(await system.computer.findUnique({ where: { id: daves.id } })).toBeNull();
+    expect(destroy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ providerRef: daves.providerRef }),
+      expect.anything(),
+    );
+    destroy.mockRestore();
+    await system.$executeRaw`SELECT graphile_worker.remove_job(${memberComputerCleanupJobKey(spaceId, dave)})`;
   });
 
   it("deletes every member's computer when the bot goes back to one shared chat", async () => {
     const bobs = (await memberComputer(bob))!;
+    const lesson = await system.taughtSkill.create({
+      data: { spaceId, botId, userId: bob, memberUserId: bob, goal: "Mine", status: "saved" },
+    });
+    expect((await as(bob).skills.list({ botId })).map((skill) => skill.id)).toEqual([lesson.id]);
     const destroy = vi.spyOn(sandbox, "destroy");
     await as(alice).bots.update({ botId, conversationMode: "shared" });
+    // Its private skills wait unseen, even by their teacher, rather than reach the shared chat.
+    expect(await as(bob).skills.list({ botId })).toEqual([]);
+    await expect(as(bob).skills.testRun({ skillId: lesson.id })).rejects.toThrow();
+    await system.taughtSkill.delete({ where: { id: lesson.id } });
     expect(await system.computer.count({ where: { scope: "member", memberBotId: botId } })).toBe(0);
     expect(destroy).toHaveBeenCalledWith(
       expect.objectContaining({ providerRef: bobs.providerRef }),

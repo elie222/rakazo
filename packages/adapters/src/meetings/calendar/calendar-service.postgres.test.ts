@@ -589,7 +589,9 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
         prisma.spaceMember.update({ where: { spaceId_userId: first }, data: { role: "owner" } }),
       );
       // Commit the departure without running its normal immediate provider cleanup.
-      await runAsTenant(second, () => leaveSpace(prisma, second));
+      await runAsTenant(second, () =>
+        leaveSpace({ prisma, jobs: { enqueueIn: async () => undefined } }, second),
+      );
       await expect(
         runAsSystem("inspect the departed calendar", () =>
           prisma.meetingCalendarConnection.findUnique({ where: { id: departureConnection.id } }),

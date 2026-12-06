@@ -9,6 +9,7 @@ import {
   isBackgroundRunTrigger,
   isOwnerStartedRun,
 } from "@rakazo/core";
+import { isPrivateBot } from "@rakazo/db";
 import { selectCloudAgentTools } from "../../cloud-agents/cloud-agent-tools-select.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
@@ -34,6 +35,7 @@ import {
   createdRunToolUnavailableReason,
   disabledBuiltinToolUnavailableReason,
   groupMessageBotUnavailableReason,
+  groupTakeoverUnavailableReason,
   routineRunToolUnavailableReason,
 } from "./run-tool-selection.prompt.js";
 import { USER_COMPUTER_SCREEN_TOOLS, USER_COMPUTER_TOOLS } from "./run-tools-user-computer.js";
@@ -202,6 +204,8 @@ export function selectBuiltinToolsForRun(options: {
   hasGroups?: boolean;
   /** A member's private chat, which shares nothing with a group or another group member. */
   privateChat?: boolean;
+  /** No one may take over this run's computer: see takeoverOffInRun. */
+  takeoverOff?: boolean;
   /** A follow-up run whose source message the user wrote. */
   followUpFromUser?: boolean;
   /** The person who started this run has their desktop connected (see userComputerOwner). */
@@ -279,6 +283,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.hasTeammates !== false || tool.name !== "message_bot") &&
       (options.hasGroups === true || tool.name !== "post_to_group") &&
       (!options.privateChat || !PRIVATE_CHAT_HIDDEN_TOOLS.has(tool.name)) &&
+      (!options.takeoverOff || tool.name !== "request_takeover") &&
       (options.ticketBoardEnabled ||
         (tool.name !== "board_tickets" && !tool.name.startsWith("ticket_"))) &&
       (!isBackgroundRunTrigger(options.trigger) || !BACKGROUND_DROPPED_TOOL_NAMES.has(tool.name)) &&
@@ -357,6 +362,7 @@ export function unavailableBuiltinToolReasons(
     trigger: string;
     disabledBuiltinTools?: readonly string[];
     computerAvailable?: boolean;
+    takeoverOff?: boolean;
   },
   offered: readonly { name: string }[],
 ): Record<string, string> {
@@ -369,6 +375,8 @@ export function unavailableBuiltinToolReasons(
       reasons[name] = createdRunToolUnavailableReason(name);
     } else if (disabled.has(name)) {
       reasons[name] = disabledBuiltinToolUnavailableReason(name);
+    } else if (options.takeoverOff && name === "request_takeover") {
+      reasons[name] = groupTakeoverUnavailableReason();
     } else if (options.computerAvailable === false && COMPUTER_TOOL_NAMES.has(name)) {
       reasons[name] = computerUnavailableToolReason(name);
     } else if (options.groupId && name === "message_bot") {
@@ -403,6 +411,26 @@ export const COMPUTER_TOOL_NAMES: ReadonlySet<string> = new Set([
   "render_plot",
   "request_takeover",
 ]);
+
+/**
+ * A private bot's group chats work on its shared computer, which each member's computer routes
+ * never reach, so nobody could answer a takeover there; a member's own computer is never handed
+ * to a group.
+ */
+export function takeoverOffInRun(
+  bot: { conversationMode?: string | null },
+  thread: { groupId: string | null },
+): boolean {
+  return Boolean(thread.groupId) && isPrivateBot(bot);
+}
+
+/** Turned off like a tool the bot turned off, so no instruction points the model at it. */
+export function withTakeoverOff(
+  disabled: readonly string[] | undefined,
+  takeoverOff: boolean,
+): readonly string[] | undefined {
+  return takeoverOff ? [...(disabled ?? []), "request_takeover"] : disabled;
+}
 
 export function filterPageBrowserTools<T extends { name: string }>(
   tools: T[],

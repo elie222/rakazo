@@ -52,6 +52,20 @@ export function memberVisibleWhere(userId: string) {
 }
 
 /**
+ * Taught skills a member may see or a run may use: shared ones, and those this member taught on
+ * their own computer while the bot is private. Back in one shared chat, a private skill waits
+ * unseen. A null member (a shared or group run) sees no private skill.
+ */
+export function taughtSkillVisibleWhere(memberUserId: string | null): Prisma.TaughtSkillWhereInput {
+  return {
+    OR: [
+      { memberUserId: null },
+      ...(memberUserId ? [{ memberUserId, bot: { conversationMode: "private" } }] : []),
+    ],
+  };
+}
+
+/**
  * Creates each member chat that does not exist yet. The insert skips conflicts, so two requests
  * racing for the same member settle on one row.
  */
