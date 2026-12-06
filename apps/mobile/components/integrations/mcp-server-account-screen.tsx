@@ -52,6 +52,8 @@ export function McpServerAccountScreen({ id }: { id: string }) {
               ...(next.oauthParams.trim() ? { authorizationParams: next.oauthParams.trim() } : {}),
             })
           : null;
+      // The client is saved; a retry picks it instead of saving another.
+      if (created) setDraft({ ...next, oauthClientRefId: created.id, saveOAuthClient: false });
       return send("mcp/servers/addAccount", mcpServerAccountInput(id, next, created?.id));
     },
     stale: [serversRead.queryKey, oauthClientsRead.queryKey],

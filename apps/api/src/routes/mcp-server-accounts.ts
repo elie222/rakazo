@@ -6,6 +6,13 @@ import type { Prisma } from "@rakazo/db";
 import { IsolationError, isUniqueViolation, personalOrOrganizationItemIn } from "@rakazo/db";
 import type { RouterContext } from "./context.js";
 
+/** The parent's slug shortened to make room for the label's, so the two never collide: a label
+ * with no Latin letters still derives a slug of its own. */
+export function accountSlug(parentSlug: string, label: string): string {
+  const own = deriveMcpSlug(label).slice(0, 40);
+  return `${parentSlug.slice(0, 63 - own.length)}-${own}`;
+}
+
 /** Another account of the member's own remote server: the same address and bots, with its own
  * OAuth client and sign-in. Its name gives its tools names of their own. */
 export function mcpServerAccountRoutes(ctx: RouterContext) {
@@ -28,7 +35,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
         });
     const name = `${parent.name.slice(0, 117 - input.name.length).trim()} (${input.name})`;
     const config = McpServerConfigInput.parse({
-      slug: deriveMcpSlug(name),
+      slug: accountSlug(parent.slug, input.name),
       name,
       description: parent.description,
       transport: parent.transport,
