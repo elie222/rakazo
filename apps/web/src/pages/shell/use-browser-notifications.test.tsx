@@ -79,7 +79,9 @@ const rpc = {
 
 const noBots: Bot[] = [];
 const bots = [{ id: "bot-b", name: "Scout", notifyOnFinish: true } as Bot];
-const groups: Array<{ id: string; snoozedUntil?: string | null }> = [{ id: "group-g" }];
+const groups: Array<{ id: string; snoozedUntil?: string | null; muted?: boolean }> = [
+  { id: "group-g" },
+];
 const roster = { changed: vi.fn() };
 
 type HarnessProps = { botId?: string; groupId?: string; notificationSounds?: boolean };
@@ -464,6 +466,28 @@ describe("useBrowserNotifications chat alerts", () => {
       ),
     );
     expect(shown().map((row) => row[1])).toContain("Awake again.");
+  });
+
+  it("drops a group alert queued for permission when the group is muted meanwhile", async () => {
+    FakeNotification.permission = "default";
+    visible = false;
+    groups[0] = { id: "group-g", muted: false };
+    await open({ botId: "bot-b" });
+    act(() =>
+      hook.notifyBrowserForEvent(
+        reply("held-group", [{ kind: "text", text: "Ready." }], "thread-g"),
+        "thread-g",
+        4,
+        true,
+        "Scout",
+        true,
+        "group-g",
+      ),
+    );
+    groups[0] = { id: "group-g", muted: true };
+    FakeNotification.permission = "granted";
+    act(() => hook.flushPendingBrowserNotifications());
+    expect(shown()).toEqual([]);
   });
 
   it("drops a reply queued for permission when the chat is snoozed before permission arrives", async () => {

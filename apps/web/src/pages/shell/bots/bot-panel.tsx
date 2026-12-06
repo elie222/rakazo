@@ -286,6 +286,27 @@ export function BotSettings({
     if (voiceId === saved[4]) setVoiceId(next[4]);
     setSavedAdvanced(JSON.stringify(next));
   }, [bot]);
+  // The chat menu mutes and unmutes too, without touching the bot or its updatedAt, so the switch
+  // follows the member's mute whenever it changes, unless they are changing it here.
+  const memberNotify = bot.muted === undefined ? (bot.notifyOnFinish ?? true) : !bot.muted;
+  const memberNotifyRef = useRef(memberNotify);
+  memberNotifyRef.current = memberNotify;
+  /** Follows a mute the chat menu or another device made, unless a save in flight owns the value. */
+  const reconcileMemberNotify = () => {
+    const current = memberNotifyRef.current;
+    const accepted = acceptedAutomatic.current.notifyOnFinish;
+    if (current === accepted) return;
+    setNotifyOnFinish((shown) => (shown === accepted ? current : shown));
+    acceptedAutomatic.current = { ...acceptedAutomatic.current, notifyOnFinish: current };
+  };
+  const reconcileMemberNotifyRef = useRef(reconcileMemberNotify);
+  reconcileMemberNotifyRef.current = reconcileMemberNotify;
+  useEffect(() => {
+    // A save in flight sets the accepted value when it lands; a mute that arrived meanwhile is
+    // applied by that save's completion instead.
+    if (pendingSavesRef.current > 0) return;
+    reconcileMemberNotifyRef.current();
+  }, [memberNotify]);
 
   const {
     selectedModel,
@@ -351,6 +372,21 @@ export function BotSettings({
 
       if (nextName) setName(nextName);
       setDescription(nextDescription);
+      // A mute is the member's own, so the request carries nothing else: a full update would
+      // rewrite the shared bot and refresh every client's roster for a private switch.
+      if (
+        patchOverrides?.notifyOnFinish !== undefined &&
+        Object.keys(patchOverrides).length === 1 &&
+        advancedSnapshot === savedAdvanced &&
+        nextDescription === savedDescriptionRef.current &&
+        nextColor === acceptedAutomatic.current.color &&
+        nextAvatarSet === acceptedAutomatic.current.avatarSet &&
+        (!nextName || nextName === savedNameRef.current.trim())
+      ) {
+        await onSave({ notifyOnFinish: nextNotify });
+        acceptedAutomatic.current = { ...acceptedAutomatic.current, notifyOnFinish: nextNotify };
+        return;
+      }
       const patch = {
         ...(nextName && nextName !== savedNameRef.current.trim() ? { name: nextName } : {}),
         // Keep untouched profile fields off the wire.
@@ -361,7 +397,10 @@ export function BotSettings({
         nextAvatarSet !== acceptedAutomatic.current.avatarSet
           ? { avatarSet: nextAvatarSet }
           : {}),
-        notifyOnFinish: nextNotify,
+        // The member's own mute, which the chat menu also sets: only a change here is sent.
+        ...(nextNotify !== acceptedAutomatic.current.notifyOnFinish
+          ? { notifyOnFinish: nextNotify }
+          : {}),
         computerMode,
         autoSpeak,
         voiceId: voiceId || null,
@@ -458,6 +497,8 @@ export function BotSettings({
       pendingSavesRef.current -= 1;
       if (pendingSavesRef.current === 0) {
         setDisabledBuiltinTools([...persistedDisabledToolsRef.current]);
+        // A mute that arrived while this save ran was skipped; the queue is empty now.
+        if (patchOverrides?.notifyOnFinish === undefined) reconcileMemberNotifyRef.current();
       }
       setSaving(pendingSavesRef.current > 0);
     }

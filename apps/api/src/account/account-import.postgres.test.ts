@@ -70,6 +70,8 @@ function sourceRecords(): AccountExportRecord[] {
       color: "#F5A03C",
       avatarSet: "rakazo",
       notifyOnFinish: true,
+      // The exporter muted this bot, which must survive as caught-up read state.
+      muted: true,
       pinned: false,
       position: 0,
       sectionId: null,
@@ -477,6 +479,18 @@ describePostgres("account import (PostgreSQL)", () => {
     });
     // Imported history reads as caught up: nobody has an unread mark on it.
     await expect(system.threadRead.count({ where: { threadId: thread.id } })).resolves.toBe(0);
+    // A mute the exporter chose is kept, and its read row starts caught up rather than before
+    // the first message.
+    const parentThread = parent.thread!;
+    await expect(
+      system.threadRead.findFirstOrThrow({
+        where: { threadId: parentThread.id, userId },
+      }),
+    ).resolves.toMatchObject({
+      muted: true,
+      unread: false,
+      lastReadSeq: parentThread.nextMessageSeq - 1,
+    });
     const messages = await system.message.findMany({
       where: { threadId: thread.id },
       orderBy: { seq: "asc" },
