@@ -1005,15 +1005,29 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
       expect(result).toMatchObject({ status: "refused", reason: "sensitive" });
       notices.push(result.body);
     }
-    for (const card of cards) {
+    for (const [index, card] of cards.entries()) {
       // Never filled, never offered, never paired: the card waits for the person.
       const untouched = await ask(card);
       expect(untouched.status).toBe("pending");
       expect(untouched.codeOffer).toBeUndefined();
       expect(await offerSecret(ada, card)).toBeNull();
-      // The text is spent, and the card takes no other.
-      expect(await system.textedCodeUse.count({ where: { cardId: card.message.id } })).toBe(1);
-      expect(await post(relay, card)).toMatchObject({ status: "refused", reason: "delivered" });
+      // Only the text is spent: the sign-in text that follows still reaches the card (filled, or
+      // offered while the other card is open too).
+      const { msgRef } = notices[index]!;
+      expect(await system.textedCodeUse.count({ where: { msgRef, cardId: null } })).toBe(1);
+      expect(await system.textedCodeUse.count({ where: { cardId: card.message.id } })).toBe(0);
+      expect(["filled", "offered"]).toContain((await post(relay, card)).status);
+    }
+    // A notice from before the login, or for another host, spends nothing.
+    const late = await codeCard(ada);
+    for (const [reason, overrides] of [
+      ["stale", { messageTime: new Date(Date.now() - 20 * MINUTE).toISOString() }],
+      ["host_mismatch", { method: "origin_bound", boundHost: "other.example.test" }],
+    ] as const) {
+      const result = await post(relay, late, { ...notice, ...overrides });
+      expect(result, reason).toMatchObject({ status: "refused", reason });
+      const spent = await system.textedCodeUse.count({ where: { msgRef: result.body.msgRef } });
+      expect(spent, reason).toBe(0);
     }
     expect(await post(relay, await codeCard(ada), { msgRef: notices[0]!.msgRef })).toMatchObject({
       status: "refused",

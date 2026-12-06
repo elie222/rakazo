@@ -103,27 +103,6 @@ export async function deliverTextedCode(
     return refused(checked.refused, note?.card.runId);
   }
   const { card, fill } = checked;
-  // A text that could approve a payment, a new device or a reset is only ever read by the person:
-  // its code never left their device, and the text is spent so nothing sends it again.
-  if (delivery.flags.sensitive) {
-    try {
-      await deps.prisma.textedCodeUse.create({
-        data: {
-          msgRef: delivery.msgRef,
-          cardId: card.messageId,
-          relayId: relay.id,
-          userId: relay.userId,
-          usedAt: now,
-        },
-      });
-    } catch (error) {
-      if (isUniqueViolation(error)) return refused("used", card.runId);
-      throw error;
-    }
-    return refused("sensitive", card.runId);
-  }
-  const code = delivery.code;
-  if (!code) return refused("invalid", card.runId);
   // The text's time on this server's clock.
   const messageTime = new Date(Date.parse(delivery.messageTime) + skewMs);
   if (messageTime < fill.filledAt || messageTime.getTime() > now.getTime() + MESSAGE_CLOCK_SKEW_MS)
@@ -136,6 +115,22 @@ export async function deliverTextedCode(
     (delivery.boundHost !== host || (delivery.iframeHost ?? host) !== host)
   )
     return refused("host_mismatch", card.runId);
+  // A text that could approve a payment, a new device or a reset is only ever read by the person:
+  // its code never left their device, and the text is spent so nothing sends it again. The card
+  // stays open, for the person or for the sign-in text that follows.
+  if (delivery.flags.sensitive) {
+    try {
+      await deps.prisma.textedCodeUse.create({
+        data: { msgRef: delivery.msgRef, relayId: relay.id, userId: relay.userId, usedAt: now },
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) return refused("used", card.runId);
+      throw error;
+    }
+    return refused("sensitive", card.runId);
+  }
+  const code = delivery.code;
+  if (!code) return refused("invalid", card.runId);
   if ((await fillsThisHour(deps.prisma, relay.userId, now)) >= FILLS_PER_HOUR)
     return refused("rate", card.runId);
   const site = codeSite(card.origin);
@@ -515,11 +510,12 @@ export async function switchOffTextedCodes(
 export async function dropHeldCodes(deps: TextedCodeDeps, userId: string): Promise<number> {
   return runAsSystem("drop a person's held texted codes", async () => {
     const offered = await deps.prisma.textedCodeUse.findMany({
-      where: { userId, filledAt: null },
+      where: { userId, filledAt: null, cardId: { not: null } },
       select: { cardId: true },
     });
     let dropped = 0;
     for (const { cardId } of offered) {
+      if (!cardId) continue;
       const message = await deps.prisma.message.findFirst({
         where: { id: cardId, role: "bot", runId: { not: null } },
         select: { threadId: true, runId: true, thread: { select: { spaceId: true } } },

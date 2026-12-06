@@ -42,7 +42,8 @@ offers it: "Use texts from {sender} for {site}?" **Use** types it and remembers 
 site; **Not now** drops it. A sender remembered for one site is never offered for another.
 
 A text that looks like it could approve a payment or an account change is never typed: the relay
-sends only a notice without the code, the text is spent, and the card waits for the person.
+sends only a notice without the code, and the text is spent. The card stays open, for the person
+or for the sign-in text that follows.
 
 A card that can't take a code says why: another run is using the bot's computer, or the bot did
 more than sign in. While a card that could take a code waits, the run keeps the bot's computer for
