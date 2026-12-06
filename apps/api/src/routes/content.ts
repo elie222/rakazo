@@ -12,6 +12,7 @@ import { MEDIA_OPERATION_KINDS, readUsageBreakdown } from "../billing/usage-brea
 import { exportBotManifest } from "../bots/bot-export.js";
 import {
   createOwnedArtifact,
+  deleteArtifactFamilies,
   deleteArtifactFamily,
   getOwnedArtifact,
   getSpaceArtifact,
@@ -103,6 +104,9 @@ export function contentRoutes(ctx: RouterContext) {
       remove: authed.artifacts.remove.handler(async ({ context, input }) => {
         return deleteArtifactFamily(deps, context.actor, { familyId: input.artifactId });
       }),
+      removeMany: authed.artifacts.removeMany.handler(({ context, input }) =>
+        deleteArtifactFamilies(deps, context.actor, { familyIds: input.artifactIds }),
+      ),
     },
     usage: {
       list: authed.usage.list.handler(async ({ context }) => {

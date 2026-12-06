@@ -1,8 +1,8 @@
 import { t } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { Artifact, Bot } from "@rakazo/contracts";
-import { artifactPreviewKind } from "@rakazo/contracts";
+import { ARTIFACT_REMOVE_MANY_MAX, artifactPreviewKind } from "@rakazo/contracts";
 import type { ArtifactDateFilter } from "@rakazo/core";
 import {
   artifactTypeLabel,
@@ -16,12 +16,15 @@ import {
   BotAvatar,
   Button,
   buttonVariants,
+  Checkbox,
   CopyTextFallback,
+  cn,
   Empty,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
+  Label,
   ListSearchInput,
   OptionSelect,
   Select,
@@ -104,6 +107,9 @@ export function ArtifactsPage() {
   const [madeByBots, setMadeByBots] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ArtifactSummary | null>(null);
+  // Null outside select mode.
+  const [selected, setSelected] = useState<ReadonlySet<string> | null>(null);
+  const [confirmingBulkDelete, setConfirmingBulkDelete] = useState(false);
 
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
@@ -146,6 +152,7 @@ export function ArtifactsPage() {
 
   useEffect(() => {
     setMaximized(false);
+    if (artifactId) setSelected(null);
   }, [artifactId]);
 
   function dismissOpenArtifact() {
@@ -199,17 +206,21 @@ export function ArtifactsPage() {
     void loadMore();
   }, [clientFilterActive, nextCursor, loadingMore, items, filteredItems]);
 
+  // Gone from this list at once, even when reading it again fails.
+  function dropFromListing(ids: ReadonlySet<string>) {
+    return writeSaved(queryClient, listingOptions.queryKey, (current) => ({
+      pages: (current?.pages ?? []).map((page) => ({
+        ...page,
+        items: page.items.filter((item) => !ids.has(item.id)),
+      })),
+      pageParams: current?.pageParams ?? [],
+    }));
+  }
+
   const remove = useSave({
     save: async (artifact: ArtifactSummary, rpc) => {
       await rpc.artifacts.remove({ artifactId: artifact.id });
-      // Gone from this list at once, even when reading it again fails.
-      await writeSaved(queryClient, listingOptions.queryKey, (current) => ({
-        pages: (current?.pages ?? []).map((page) => ({
-          ...page,
-          items: page.items.filter((item) => item.id !== artifact.id),
-        })),
-        pageParams: current?.pageParams ?? [],
-      }));
+      await dropFromListing(new Set([artifact.id]));
     },
     // Listings for other bots may hold it too.
     stale: [queries.artifacts.listSpace.key()],
@@ -218,6 +229,34 @@ export function ArtifactsPage() {
       setPendingDelete(null);
     },
   });
+
+  // Only what is shown can be selected, so a filter change never deletes files out of sight.
+  const selectedShown = selected
+    ? (filteredItems ?? []).filter((item) => selected.has(item.id))
+    : [];
+  const removeMany = useSave({
+    save: async (ids: string[], rpc) => {
+      for (let start = 0; start < ids.length; start += ARTIFACT_REMOVE_MANY_MAX) {
+        const chunk = ids.slice(start, start + ARTIFACT_REMOVE_MANY_MAX);
+        await rpc.artifacts.removeMany({ artifactIds: chunk });
+        await dropFromListing(new Set(chunk));
+      }
+    },
+    stale: [queries.artifacts.listSpace.key()],
+    onSaved: () => {
+      setSelected(null);
+      setConfirmingBulkDelete(false);
+    },
+  });
+
+  function toggleSelected(id: string, checked: boolean) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
 
   const serverFilterActive = activeBotId !== null || madeByBots;
   const filtersActive = serverFilterActive || clientFilterActive;
@@ -291,6 +330,11 @@ export function ArtifactsPage() {
                 { value: "bots", label: t`Made by bots` },
               ]}
             />
+            {!artifactId && filteredItems?.length ? (
+              <Button variant="outline" onClick={() => setSelected(selected ? null : new Set())}>
+                {selected ? <Trans>Cancel</Trans> : <Trans>Select</Trans>}
+              </Button>
+            ) : null}
             {!artifactId ? (
               <ToggleGroup
                 value={[viewMode]}
@@ -324,6 +368,16 @@ export function ArtifactsPage() {
         ) : null}
       </header>
 
+      {selected && !artifactId && filteredItems?.length ? (
+        <SelectionBar
+          shown={filteredItems}
+          selectedCount={selectedShown.length}
+          onSelectAll={(all) =>
+            setSelected(new Set(all ? filteredItems.map((item) => item.id) : []))
+          }
+          onDelete={() => setConfirmingBulkDelete(true)}
+        />
+      ) : null}
       {refreshError ? (
         <p role="alert" className="px-6 py-2 text-body text-destructive">
           {refreshError}
@@ -359,6 +413,8 @@ export function ArtifactsPage() {
             loadError={loadError}
             viewMode={viewMode}
             botsById={botsById}
+            selected={selected}
+            onToggleSelected={toggleSelected}
             onRequestDelete={setPendingDelete}
             nextCursor={nextCursor}
             loadingMore={loadingMore}
@@ -391,6 +447,66 @@ export function ArtifactsPage() {
           confirmLabel={remove.pending ? <Trans>Deleting…</Trans> : <Trans>Delete</Trans>}
         />
       ) : null}
+      {confirmingBulkDelete ? (
+        <ConfirmDialog
+          onCancel={() => {
+            setConfirmingBulkDelete(false);
+            removeMany.reset();
+          }}
+          title={
+            <Plural
+              value={selectedShown.length}
+              one="Delete # artifact?"
+              other="Delete # artifacts?"
+            />
+          }
+          description={<Trans>Every version of each file is deleted. This can't be undone.</Trans>}
+          error={
+            removeMany.error
+              ? errorText(removeMany.error, t`Could not delete these artifacts.`)
+              : null
+          }
+          busy={removeMany.pending}
+          confirmDisabled={selectedShown.length === 0}
+          onConfirm={() => removeMany.run(selectedShown.map((item) => item.id))}
+          confirmLabel={removeMany.pending ? <Trans>Deleting…</Trans> : <Trans>Delete</Trans>}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function SelectionBar({
+  shown,
+  selectedCount,
+  onSelectAll,
+  onDelete,
+}: {
+  shown: ArtifactSummary[];
+  selectedCount: number;
+  onSelectAll: (all: boolean) => void;
+  onDelete: () => void;
+}) {
+  const shownCount = shown.length;
+  return (
+    <div className="flex items-center gap-3 border-b border-border px-6 py-2">
+      <Label className="gap-3 font-normal text-body text-foreground">
+        <Checkbox
+          checked={selectedCount === shownCount}
+          indeterminate={selectedCount > 0 && selectedCount < shownCount}
+          onCheckedChange={onSelectAll}
+        />
+        <Trans>Select all shown ({shownCount})</Trans>
+      </Label>
+      <Button
+        variant="destructive-secondary"
+        className="ms-auto"
+        disabled={selectedCount === 0}
+        onClick={onDelete}
+      >
+        <Trash2 strokeWidth={1.9} />
+        <Trans>Delete ({selectedCount})</Trans>
+      </Button>
     </div>
   );
 }
@@ -400,6 +516,8 @@ function BrowsingPane({
   loadError,
   viewMode,
   botsById,
+  selected,
+  onToggleSelected,
   onRequestDelete,
   nextCursor,
   loadingMore,
@@ -410,6 +528,8 @@ function BrowsingPane({
   loadError: string | null;
   viewMode: ViewMode;
   botsById: Map<string, Bot>;
+  selected: ReadonlySet<string> | null;
+  onToggleSelected: (id: string, checked: boolean) => void;
   onRequestDelete: (artifact: ArtifactSummary) => void;
   nextCursor: string | null;
   loadingMore: boolean;
@@ -424,6 +544,13 @@ function BrowsingPane({
     );
   }
   if (items.length === 0) return empty;
+  const selection = (item: ArtifactSummary) =>
+    selected
+      ? {
+          checked: selected.has(item.id),
+          onCheckedChange: (checked: boolean) => onToggleSelected(item.id, checked),
+        }
+      : undefined;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
       {viewMode === "grid" ? (
@@ -433,6 +560,7 @@ function BrowsingPane({
               key={item.id}
               artifact={item}
               bot={item.botId ? botsById.get(item.botId) : undefined}
+              selection={selection(item)}
               onRequestDelete={onRequestDelete}
             />
           ))}
@@ -444,6 +572,7 @@ function BrowsingPane({
               key={item.id}
               artifact={item}
               bot={item.botId ? botsById.get(item.botId) : undefined}
+              selection={selection(item)}
               onRequestDelete={onRequestDelete}
             />
           ))}
@@ -722,78 +851,152 @@ function IndexPane({
   );
 }
 
-function ArtifactCard({
+type ArtifactSelection = { checked: boolean; onCheckedChange: (checked: boolean) => void };
+
+/** In select mode a file is a checkbox row instead of a link to its preview. */
+function ArtifactTile({
   artifact,
-  bot,
+  selection,
+  className,
+  children,
+}: {
+  artifact: ArtifactSummary;
+  selection: ArtifactSelection | undefined;
+  className: string;
+  children: (checkbox: ReactNode) => ReactNode;
+}) {
+  const { t } = useLingui();
+  if (!selection) {
+    return (
+      <Link to={`/app/artifacts/${artifact.id}`} className={className}>
+        {children(null)}
+      </Link>
+    );
+  }
+  return (
+    <Label
+      className={cn(
+        className,
+        "cursor-pointer items-stretch leading-normal font-normal text-foreground",
+        selection.checked && "bg-accent/60",
+      )}
+    >
+      {children(
+        <Checkbox
+          aria-label={t`Select ${artifact.name}`}
+          checked={selection.checked}
+          onCheckedChange={selection.onCheckedChange}
+        />,
+      )}
+    </Label>
+  );
+}
+
+function DeleteArtifactButton({
+  artifact,
+  className,
   onRequestDelete,
 }: {
   artifact: ArtifactSummary;
-  bot: Bot | undefined;
+  className: string;
   onRequestDelete: (artifact: ArtifactSummary) => void;
 }) {
   const { t } = useLingui();
   return (
+    <IconTooltip label={t`Delete ${artifact.name}`}>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={t`Delete ${artifact.name}`}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          onRequestDelete(artifact);
+        }}
+        className={cn(
+          className,
+          "text-muted-foreground opacity-0 hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100",
+        )}
+      >
+        <Trash2 strokeWidth={1.9} />
+      </Button>
+    </IconTooltip>
+  );
+}
+
+function ArtifactCard({
+  artifact,
+  bot,
+  selection,
+  onRequestDelete,
+}: {
+  artifact: ArtifactSummary;
+  bot: Bot | undefined;
+  selection?: ArtifactSelection;
+  onRequestDelete: (artifact: ArtifactSummary) => void;
+}) {
+  return (
     <div className="group relative">
-      <Link
-        to={`/app/artifacts/${artifact.id}`}
+      <ArtifactTile
+        artifact={artifact}
+        selection={selection}
         className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 text-foreground hover:bg-accent/40"
       >
-        <div className="flex items-start justify-between">
-          <span className="grid h-9 w-9 place-items-center rounded-md bg-accent text-accent-foreground">
-            <ArtifactMimeIcon mimeType={artifact.mimeType} />
-          </span>
-          <div className="flex items-center gap-1.5">
-            {artifact.versionCount > 1 ? (
-              <span className="rounded-md bg-muted px-2 py-1 text-caption font-semibold text-muted-foreground">
-                {`v${artifact.version}`}
+        {(checkbox) => (
+          <>
+            <div className="flex items-start justify-between">
+              <span className="flex items-center gap-3">
+                {checkbox}
+                <span className="grid h-9 w-9 place-items-center rounded-md bg-accent text-accent-foreground">
+                  <ArtifactMimeIcon mimeType={artifact.mimeType} />
+                </span>
               </span>
-            ) : null}
-            <span className="rounded-md bg-muted px-2 py-1 text-caption font-semibold text-muted-foreground">
-              {artifactTypeLabel(artifact.mimeType)}
-            </span>
-          </div>
-        </div>
-        <div className="min-w-0">
-          <div className="truncate text-body-lg font-semibold">{artifact.name}</div>
-          {artifact.description ? (
-            <div className="mt-1 line-clamp-2 text-body-sm leading-relaxed text-muted-foreground">
-              {artifact.description}
+              <div className="flex items-center gap-1.5">
+                {artifact.versionCount > 1 ? (
+                  <span className="rounded-md bg-muted px-2 py-1 text-caption font-semibold text-muted-foreground">
+                    {`v${artifact.version}`}
+                  </span>
+                ) : null}
+                <span className="rounded-md bg-muted px-2 py-1 text-caption font-semibold text-muted-foreground">
+                  {artifactTypeLabel(artifact.mimeType)}
+                </span>
+              </div>
             </div>
-          ) : null}
-        </div>
-        <div className="mt-auto flex items-center gap-2 text-label text-muted-foreground">
-          {bot ? (
-            <>
-              <BotAvatar
-                avatarSet={bot.avatarSet}
-                color={bot.color}
-                identity={bot.id}
-                size={20}
-                status={bot.status}
-              />
-              <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-            </>
-          ) : (
-            <span className="flex-1" />
-          )}
-          <span className="shrink-0">{formatRelativeTime(artifact.createdAt)}</span>
-        </div>
-      </Link>
-      <IconTooltip label={t`Delete ${artifact.name}`}>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t`Delete ${artifact.name}`}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            onRequestDelete(artifact);
-          }}
-          className="absolute bottom-3 end-3 bg-card text-muted-foreground opacity-0 hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100"
-        >
-          <Trash2 strokeWidth={1.9} />
-        </Button>
-      </IconTooltip>
+            <div className="min-w-0">
+              <div className="truncate text-body-lg font-semibold">{artifact.name}</div>
+              {artifact.description ? (
+                <div className="mt-1 line-clamp-2 text-body-sm leading-relaxed text-muted-foreground">
+                  {artifact.description}
+                </div>
+              ) : null}
+            </div>
+            <div className="mt-auto flex items-center gap-2 text-label text-muted-foreground">
+              {bot ? (
+                <>
+                  <BotAvatar
+                    avatarSet={bot.avatarSet}
+                    color={bot.color}
+                    identity={bot.id}
+                    size={20}
+                    status={bot.status}
+                  />
+                  <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+                </>
+              ) : (
+                <span className="flex-1" />
+              )}
+              <span className="shrink-0">{formatRelativeTime(artifact.createdAt)}</span>
+            </div>
+          </>
+        )}
+      </ArtifactTile>
+      {selection ? null : (
+        <DeleteArtifactButton
+          artifact={artifact}
+          onRequestDelete={onRequestDelete}
+          className="absolute bottom-3 end-3 bg-card"
+        />
+      )}
     </div>
   );
 }
@@ -802,64 +1005,76 @@ function ArtifactRow({
   artifact,
   bot,
   active,
+  selection,
   onRequestDelete,
 }: {
   artifact: ArtifactSummary;
   bot: Bot | undefined;
   active?: boolean;
+  selection?: ArtifactSelection;
   onRequestDelete: (artifact: ArtifactSummary) => void;
 }) {
-  const { t } = useLingui();
   return (
     <div className={`group relative ${active ? "bg-accent/60" : "hover:bg-accent/40"}`}>
-      <Link to={`/app/artifacts/${artifact.id}`} className="flex flex-col gap-1 px-4 py-3 pe-10">
-        <div className="flex items-center gap-2">
-          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-[7px] bg-accent text-accent-foreground">
-            <ArtifactMimeIcon mimeType={artifact.mimeType} small />
-          </span>
-          <span className="min-w-0 flex-1 truncate text-body font-medium">{artifact.name}</span>
-          {artifact.versionCount > 1 ? (
-            <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-caption font-semibold text-muted-foreground">
-              {`v${artifact.version}`}
-            </span>
-          ) : null}
-        </div>
-        {artifact.description ? (
-          <div className="ps-8 text-body-sm leading-snug text-muted-foreground">
-            {artifact.description}
-          </div>
-        ) : null}
-        <div className="flex items-center gap-1.5 ps-8 text-label text-muted-foreground">
-          {bot ? (
-            <>
-              <BotAvatar
-                avatarSet={bot.avatarSet}
-                color={bot.color}
-                identity={bot.id}
-                size={14}
-                status={bot.status}
-              />
-              <span className="me-1 max-w-[140px] truncate">{bot.name}</span>
-            </>
-          ) : null}
-          <span>{formatRelativeTime(artifact.createdAt)}</span>
-        </div>
-      </Link>
-      <IconTooltip label={t`Delete ${artifact.name}`}>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t`Delete ${artifact.name}`}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            onRequestDelete(artifact);
-          }}
-          className="absolute inset-y-0 end-2 my-auto text-muted-foreground opacity-0 hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100"
-        >
-          <Trash2 strokeWidth={1.9} />
-        </Button>
-      </IconTooltip>
+      <ArtifactTile
+        artifact={artifact}
+        selection={selection}
+        className="flex flex-col gap-1 px-4 py-3 pe-10"
+      >
+        {(checkbox) => (
+          <>
+            <div className="flex items-center gap-2">
+              {checkbox}
+              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-[7px] bg-accent text-accent-foreground">
+                <ArtifactMimeIcon mimeType={artifact.mimeType} small />
+              </span>
+              <span className="min-w-0 flex-1 truncate text-body font-medium">{artifact.name}</span>
+              {artifact.versionCount > 1 ? (
+                <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-caption font-semibold text-muted-foreground">
+                  {`v${artifact.version}`}
+                </span>
+              ) : null}
+            </div>
+            {artifact.description ? (
+              <div
+                className={cn(
+                  checkbox ? "ps-14" : "ps-8",
+                  "text-body-sm leading-snug text-muted-foreground",
+                )}
+              >
+                {artifact.description}
+              </div>
+            ) : null}
+            <div
+              className={cn(
+                "flex items-center gap-1.5 text-label text-muted-foreground",
+                checkbox ? "ps-14" : "ps-8",
+              )}
+            >
+              {bot ? (
+                <>
+                  <BotAvatar
+                    avatarSet={bot.avatarSet}
+                    color={bot.color}
+                    identity={bot.id}
+                    size={14}
+                    status={bot.status}
+                  />
+                  <span className="me-1 max-w-[140px] truncate">{bot.name}</span>
+                </>
+              ) : null}
+              <span>{formatRelativeTime(artifact.createdAt)}</span>
+            </div>
+          </>
+        )}
+      </ArtifactTile>
+      {selection ? null : (
+        <DeleteArtifactButton
+          artifact={artifact}
+          onRequestDelete={onRequestDelete}
+          className="absolute inset-y-0 end-2 my-auto"
+        />
+      )}
     </div>
   );
 }
