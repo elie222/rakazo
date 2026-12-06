@@ -10,6 +10,7 @@ import {
   routineDraftEndsAt,
   routineEndUpdate,
   routineEventTriggered,
+  routineItemTrackingUpdate,
 } from "@rakazo/core";
 import type { RoutineWebTrigger } from "./routine";
 import { routineWebTriggers } from "./routine";
@@ -97,6 +98,7 @@ function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
     ...(!routineScheduleLocked(routine) && !sameCrons(crons, savedCrons) ? { crons } : {}),
     ...(draft.emailSenders !== routine.emailSenders ? { emailSenders: draft.emailSenders } : {}),
     ...(draft.active !== routine.active ? { active: draft.active } : {}),
+    ...routineItemTrackingUpdate(draft, routine),
     ...(draft.webhookEnabled !== undefined && draft.webhookEnabled !== routine.webhookEnabled
       ? { webhookEnabled: draft.webhookEnabled }
       : {}),
@@ -182,6 +184,7 @@ export function routineSaveRequest(
         crons,
         timezone: zone,
         active: draft.active,
+        rememberItems: draft.rememberItems,
         ...(endsAt ? { endsAt } : {}),
         notify: kept?.notify ?? true,
         ...(draft.emailSenders ? { emailSenders: draft.emailSenders } : {}),

@@ -87,6 +87,22 @@ describe("connector tool with an MCP app", () => {
     ]);
   });
 
+  it("files a helper's widget under the group of the chat it works for", async () => {
+    const { ctx, call } = setup([
+      { type: "result", data: { content: [] } },
+      { type: "app", app },
+    ]);
+    // A helper runs on its own thread, which has no group.
+    (ctx as { fleetRun: unknown }).fleetRun = { groupId: "group-1" };
+
+    await connectorTool(ctx, call);
+
+    expect(storeMcpAppHtml).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ groupId: "group-1" }),
+    );
+  });
+
   it("keeps secrets revealed in the run out of the card", async () => {
     const secret = "sk-live-revealed-value";
     const { ctx, call } = setup(

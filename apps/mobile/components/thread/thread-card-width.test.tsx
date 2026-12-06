@@ -197,6 +197,7 @@ vi.mock("../native/native-action-button", () => ({
 // Cards this file doesn't exercise; each has its own tests.
 vi.mock("./ask-block", () => ({ AskBlock: () => null }));
 vi.mock("../cards/AppConnectCard", () => ({ AppConnectCard: () => null }));
+vi.mock("../cards/PhoneCallCard", () => ({ PhoneCallCard: () => null }));
 vi.mock("./routine-event-row", () => ({ RoutineEventRows: () => null }));
 vi.mock("../media/audio-attachment", () => ({ AudioAttachment: () => null }));
 vi.mock("../cards/ChoiceCard", () => ({ ChoiceCard: () => null }));
@@ -900,8 +901,8 @@ describe("thread cards", () => {
     expect(card?.textContent).toContain("Yes");
     expect(card?.textContent).not.toContain("Answered:");
     const buttons = [...container.querySelectorAll("button")];
-    expect(buttons).toHaveLength(2);
-    expect(buttons.every((button) => button.disabled)).toBe(true);
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]?.disabled).toBe(true);
     expect(buttons[0]?.getAttribute("aria-pressed")).toBe("true");
   });
 

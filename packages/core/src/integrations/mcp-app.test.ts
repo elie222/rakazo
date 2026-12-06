@@ -170,6 +170,11 @@ describe("MCP app host", () => {
         method: "ui/notifications/tool-result",
         params: { content: [], structuredContent: { high: 23 } },
       },
+      {
+        jsonrpc: "2.0",
+        method: "ui/notifications/host-context-changed",
+        params: { theme: "light" },
+      },
     ]);
   });
 

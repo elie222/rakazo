@@ -208,6 +208,7 @@ export const RoutineSchema = z.object({
   notify: z.boolean(),
   /** Runs as a turn in its chat instead of alongside it. Absent on older servers. */
   inChat: z.boolean().default(false),
+  rememberItems: z.boolean().optional(),
   webhookEnabled: z.boolean(),
   githubEnabled: z.boolean(),
   messageProvider: z
@@ -267,6 +268,7 @@ export const CreateRoutineInput = z
     timezone: TimeZoneSchema.default("UTC"),
     notify: z.boolean().default(true),
     inChat: z.boolean().default(false),
+    rememberItems: z.boolean().optional(),
     active: z.boolean().default(false),
     webhookEnabled: z.boolean().default(false),
     githubEnabled: z.boolean().default(false),

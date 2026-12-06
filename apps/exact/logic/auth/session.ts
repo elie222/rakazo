@@ -1,4 +1,5 @@
 import type {
+  AccountSecurity,
   AuthCapabilities,
   SignupAttribution,
   SIGNUP_SURFACE_HEADER as SignupSurfaceHeader,
@@ -8,7 +9,9 @@ import {
   signInProviderGroups,
   signInProviders,
 } from "@rakazo/contracts/auth";
+import { parseLabs } from "@rakazo/contracts/labs";
 import { signupRequiresEmailVerification } from "@rakazo/core/signup-policy";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import * as z from "zod";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import {
@@ -23,8 +26,11 @@ import {
   rpc,
   serverBase,
 } from "../api/client.ts";
+import { forgetAvatarPhotos, renewAvatarPhotoSession } from "../bots/avatar-photo.ts";
 import { forgetArtifacts } from "../files/artifacts.ts";
 import { forgetInbox } from "../inbox/inbox.ts";
+import { forgetAuditExports } from "../organizations/activity.ts";
+import { forgetPagePreviews } from "../pages/page-previews.ts";
 import { forgetPictures } from "../thread/attachments.ts";
 import { forgetDrafts } from "../thread/drafts.ts";
 import { forgetThreads } from "../thread/thread-store.ts";
@@ -33,13 +39,24 @@ import { detachVoiceCall, forgetVoiceCall } from "../thread/voice-call.ts";
 type Session = Result<"session">;
 type Profile = Pick<
   Session,
-  "name" | "email" | "modelPicker" | "sounds" | "billingEnabled" | "phoneCallsEnabled"
+  | "name"
+  | "email"
+  | "modelPicker"
+  | "sounds"
+  | "billingEnabled"
+  | "labsAvailable"
+  | "walletProvider"
+  | "walletProviderId"
+  | "phoneCallsEnabled"
 >;
 type Me = {
   name: string;
   email: string;
   billingEnabled?: boolean;
+  labsAvailable?: readonly string[];
+  paymentWalletProvider?: { id: string; name: string } | null;
   phoneCallsEnabled?: boolean;
+  maxUploadSizeBytes?: number;
   chatPreferences?: { composerModelPicker: boolean | null; notificationSounds?: boolean | null };
 };
 
@@ -49,6 +66,9 @@ const NO_PROFILE: Profile = {
   modelPicker: false,
   sounds: false,
   billingEnabled: false,
+  labsAvailable: false,
+  walletProvider: "",
+  walletProviderId: "",
   phoneCallsEnabled: false,
 };
 
@@ -63,11 +83,14 @@ const keptProfileSchema = z
     modelPicker: z.boolean(),
     sounds: z.boolean(),
     billingEnabled: z.boolean(),
+    labsAvailable: z.boolean(),
+    walletProvider: z.string(),
+    walletProviderId: z.string(),
     phoneCallsEnabled: z.boolean(),
   })
   .partial();
 
-function keptProfile(store: Store): Profile {
+export function keptProfile(store: Store): Profile {
   try {
     const kept = keptProfileSchema.safeParse(JSON.parse(store.get(KEPT.profile) ?? "{}"));
     return kept.success ? { ...NO_PROFILE, ...kept.data } : NO_PROFILE;
@@ -78,14 +101,18 @@ function keptProfile(store: Store): Profile {
 }
 
 /** Who is signed in, and whether they show the model picker in chat, as kept for the next launch. */
-export function profileOf(me: Me): Profile {
+export function profileOf(me: Me): Profile & { maxUploadSizeBytes?: number } {
   return {
     name: me.name,
     email: me.email,
     modelPicker: me.chatPreferences?.composerModelPicker === true,
     sounds: me.chatPreferences?.notificationSounds === true,
     billingEnabled: me.billingEnabled === true,
+    labsAvailable: parseLabs(me.labsAvailable).length > 0,
+    walletProvider: me.paymentWalletProvider?.name ?? "",
+    walletProviderId: me.paymentWalletProvider?.id ?? "",
     phoneCallsEnabled: me.phoneCallsEnabled === true,
+    maxUploadSizeBytes: me.maxUploadSizeBytes,
   };
 }
 
@@ -99,19 +126,30 @@ export async function readProfile(store: Store): Promise<Profile & { userId: str
   return { ...profile, userId: me.userId };
 }
 
-export async function forgetSession(store: Store, storage: Storage): Promise<void> {
+export async function forgetSession(
+  store: Store,
+  storage: Storage,
+  keepIncoming = false,
+): Promise<void> {
   detachVoiceCall();
   store.forget(KEPT.token);
   store.forget(KEPT.profile);
   store.forget(KEPT.space);
   store.forget(KEPT.chats);
+  store.forget(KEPT.organizationSpaces);
   store.forget(KEPT.providerSignIn);
   store.forget(KEPT.calendarSignIn);
+  store.forget(KEPT.mcpSignIns);
+  forgetAvatarPhotos();
   forgetInbox();
   forgetThreads();
+  forgetPagePreviews();
   forgetArtifacts();
-  await forgetPictures(storage);
-  await forgetDrafts(storage);
+  await Promise.all([
+    forgetDrafts(storage, keepIncoming),
+    forgetPictures(storage),
+    bestEffort("clear temporary organization activity exports", forgetAuditExports(storage)),
+  ]);
 }
 
 function reportAuthFailure(message: string, error: unknown): void {
@@ -163,23 +201,77 @@ async function keepSession(
     if (store.get(KEPT.token) !== previous.token || serverBase(store) !== previous.base)
       throw new Refusal("The session changed. Sign in again.");
   }
-  await forgetSession(store, storage);
+  await forgetSession(store, storage, !previous.token);
   if (store.get(KEPT.token)) throw new Refusal("The session changed. Sign in again.");
   store.set(KEPT.server, base);
   store.set(KEPT.token, token);
 }
 
-type StartedSignIn = { attempt: string; server: string; verifier: string };
+const accountVerification = z.object({
+  accountId: z.string(),
+  tokenHash: z.string(),
+});
+const vaultVerification = accountVerification.extend({
+  spaceId: z.string(),
+  item: z.string(),
+  edit: z.boolean(),
+});
+const webhookDestination = z.object({
+  kind: z.enum(["bot", "group"]),
+  chatId: z.string().min(1),
+  botId: z.string().min(1),
+  space: z.string().min(1),
+  visit: z.string().min(1),
+});
+const NO_WEBHOOK_DESTINATION = { kind: "", chatId: "", botId: "", space: "", visit: "" };
+const startedSignInSchema = z.object({
+  attempt: z.string(),
+  server: z.string(),
+  verifier: z.string(),
+  vault: vaultVerification.optional(),
+  identity: accountVerification.optional(),
+  linking: z.boolean().optional(),
+  linkProvider: z.string().min(1).optional(),
+  returnToAccount: z.boolean().optional(),
+  webhook: webhookDestination.optional(),
+});
+type StartedSignIn = z.infer<typeof startedSignInSchema>;
+type AccountVerification = z.infer<typeof accountVerification>;
+type VaultDestination = Pick<z.infer<typeof vaultVerification>, "spaceId" | "item" | "edit">;
+type WebhookDestination = z.infer<typeof webhookDestination>;
+type VerificationDestination = {
+  linking?: boolean;
+  linkProvider?: string;
+  returnToAccount?: boolean;
+  vault?: VaultDestination;
+  webhook?: WebhookDestination;
+  signal?: AbortSignal;
+};
+
+const pendingWebhookSignIns = new Map<string, Set<AbortController>>();
+
+function trackWebhookSignIn(target: WebhookDestination) {
+  const key = JSON.stringify(target);
+  const pending = pendingWebhookSignIns.get(key) ?? new Set<AbortController>();
+  const controller = new AbortController();
+  pending.add(controller);
+  pendingWebhookSignIns.set(key, pending);
+  return {
+    signal: controller.signal,
+    finish() {
+      pending.delete(controller);
+      if (!pending.size) pendingWebhookSignIns.delete(key);
+    },
+  };
+}
 
 /** The provider sign-in this app started, kept so a relaunch during it still finishes it. */
 function startedSignIn(store: Store): StartedSignIn | null {
   try {
-    const kept = JSON.parse(store.get(KEPT.providerSignIn) ?? "null");
-    return typeof kept?.attempt === "string" &&
-      typeof kept?.server === "string" &&
-      typeof kept?.verifier === "string"
-      ? kept
-      : null;
+    const kept = startedSignInSchema.safeParse(
+      JSON.parse(store.get(KEPT.providerSignIn) ?? "null"),
+    );
+    return kept.success ? kept.data : null;
   } catch {
     return null;
   }
@@ -191,11 +283,15 @@ const base64url = (bytes: Uint8Array) =>
     .replace(/\//g, "_")
     .replace(/=+$/, "");
 
+export async function signInHash(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return base64url(new Uint8Array(digest));
+}
+
 /** The secret only this app holds, and the hash of it the server keeps until the return. */
 async function signInProof(): Promise<{ verifier: string; challenge: string }> {
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-  return { verifier, challenge: base64url(new Uint8Array(digest)) };
+  return { verifier, challenge: await signInHash(verifier) };
 }
 
 function parsedUrl(text: string, base?: string): URL | null {
@@ -220,6 +316,127 @@ function signupSurface(platform: string): NonNullable<SignupAttribution["surface
   if (platform === "macos") return "desktop";
   if (platform === "ios" || platform === "android") return platform;
   return "web";
+}
+
+// The provider browser needs the server’s state cookie. Sign-in also returns a bound code.
+async function beginProviderSignIn(
+  store: Store,
+  base: string,
+  provider: string,
+  platform: string,
+  verification?: VerificationDestination & { token: string; account: AccountVerification },
+): Promise<string> {
+  if (verification?.signal?.aborted) return "";
+  const attempt = crypto.randomUUID();
+  const linking = verification?.linking === true;
+  const { verifier, challenge } = linking ? { verifier: "", challenge: "" } : await signInProof();
+  const callback = new URL(EXACT_SIGN_IN_CALLBACK_URL);
+  if (verification) callback.hostname = "vault-confirm";
+  callback.search = new URLSearchParams({
+    attempt,
+    ...(challenge ? { challenge } : {}),
+  }).toString();
+  const callbackURL = callback.href;
+  const { body, headers } = await auth<{ url?: string }>(
+    store,
+    linking ? "link-social" : "sign-in/social",
+    {
+      method: "POST",
+      body: {
+        provider,
+        callbackURL,
+        errorCallbackURL: callbackURL,
+        disableRedirect: true,
+        ...(verification && !linking ? { additionalData: { reauthenticate: true } } : {}),
+      },
+    },
+    {
+      base,
+      token: verification?.token ?? null,
+      headers: {
+        "x-skip-oauth-proxy": "true",
+        [SIGNUP_SURFACE_HEADER]: signupSurface(platform),
+      },
+    },
+  );
+  if (verification?.signal?.aborted) return "";
+  const authorization = parsedUrl(body.url ?? "");
+  if (authorization?.protocol !== "https:" || !authorization.searchParams.get("state"))
+    throw new Refusal("Could not continue.");
+  if (verification && !sameSession(store, base, verification.token))
+    throw new Refusal("The session changed. Try again.");
+  const params = new URLSearchParams({ authorizationURL: authorization.href });
+  const state = headers
+    .get("set-cookie")
+    ?.match(/(?:^|,\s*)(?:__Secure-)?better-auth\.oauth_state=([^;,]*)/)?.[1];
+  if (state) params.set("oauthState", decodeURIComponent(state));
+  store.set(
+    KEPT.providerSignIn,
+    JSON.stringify({
+      attempt,
+      server: base,
+      verifier,
+      identity: verification?.account,
+      linking: linking || undefined,
+      linkProvider: verification?.linkProvider,
+      returnToAccount: verification?.returnToAccount,
+      vault: verification?.vault && { ...verification.account, ...verification.vault },
+      webhook: verification?.webhook,
+    }),
+  );
+  return `${base}/api/auth/expo-authorization-proxy?${params}`;
+}
+
+function sameSession(store: Store, base: string, token: string): boolean {
+  return store.get(KEPT.token) === token && serverBase(store) === base;
+}
+
+export const IDENTITY_SIGN_IN_UNAVAILABLE =
+  "Open Rakazo Exact on iPhone or Mac to confirm your identity.";
+
+export function supportsIdentitySignIn(platform: string): boolean {
+  return platform === "ios" || platform === "macos";
+}
+
+async function startIdentitySignIn(
+  store: Store,
+  platform: string,
+  destination: VerificationDestination,
+) {
+  let url = "";
+  const { error } = await reply(async () => {
+    const base = serverBase(store);
+    const token = store.get(KEPT.token);
+    if (!token) throw new Refusal("Sign in again.");
+    const { userId: accountId } = await rpc(store, "me", {}, { base, token, space: null });
+    const tokenHash = await signInHash(token);
+    if (!sameSession(store, base, token)) throw new Refusal("The session changed. Try again.");
+    url = await beginProviderSignIn(store, base, destination.linkProvider ?? "oidc", platform, {
+      token,
+      account: { accountId, tokenHash },
+      ...destination,
+    });
+  });
+  return { url, error };
+}
+
+async function exchangeProviderCode(
+  store: Store,
+  params: URLSearchParams,
+  started: StartedSignIn,
+): Promise<string> {
+  const failure = params.get("error");
+  if (failure) throw new Refusal(SIGN_IN_ERRORS[failure] ?? "Could not sign in.");
+  const code = params.get("code");
+  if (!code) throw new Refusal("Sign-in did not return a session.");
+  const { body } = await auth<{ token?: string }>(
+    store,
+    "exact-sign-in/exchange",
+    { method: "POST", body: { code, verifier: started.verifier } },
+    { base: started.server, token: null },
+  );
+  if (!body.token) throw new Refusal("The server did not start a session.");
+  return body.token;
 }
 
 export async function capabilities(
@@ -253,6 +470,13 @@ export const sessionSources: Pick<
   | "signInOptions"
   | "startProviderSignIn"
   | "finishProviderSignIn"
+  | "startVaultSignIn"
+  | "startAccountIdentitySignIn"
+  | "startAccountSettingsSignIn"
+  | "startAccountSignInLink"
+  | "startRoutineWebhookSignIn"
+  | "cancelRoutineWebhookSignIn"
+  | "finishVaultSignIn"
   | "sendSignInCode"
   | "signInWithCode"
   | "signIn"
@@ -285,6 +509,9 @@ export const sessionSources: Pick<
           now.email !== kept.email ||
           now.modelPicker !== kept.modelPicker ||
           now.billingEnabled !== kept.billingEnabled ||
+          now.labsAvailable !== kept.labsAvailable ||
+          now.walletProvider !== kept.walletProvider ||
+          now.walletProviderId !== kept.walletProviderId ||
           now.phoneCallsEnabled !== kept.phoneCallsEnabled ||
           now.sounds !== kept.sounds,
       };
@@ -330,44 +557,12 @@ export const sessionSources: Pick<
     }
   },
 
-  // The server starts the provider's sign-in, and its authorization proxy opens it in the browser
-  // with the state cookie the browser lacks. The provider returns to the app's own scheme.
   startProviderSignIn: async ([server, provider, platform], store) => {
     let url = "";
     const { error } = await reply(async () => {
       const base = normalizeServer(server);
       if (!base) throw new Refusal("Enter your server’s address.");
-      // Any app can open the return link, so it carries an attempt only this one knows, and a
-      // code the server exchanges only for the verifier behind this challenge.
-      const attempt = crypto.randomUUID();
-      const { verifier, challenge } = await signInProof();
-      const callbackURL = `${EXACT_SIGN_IN_CALLBACK_URL}?${new URLSearchParams({ attempt, challenge })}`;
-      const { body, headers } = await auth<{ url?: string }>(
-        store,
-        "sign-in/social",
-        {
-          method: "POST",
-          body: { provider, callbackURL, errorCallbackURL: callbackURL, disableRedirect: true },
-        },
-        {
-          base,
-          token: null,
-          headers: {
-            "x-skip-oauth-proxy": "true",
-            [SIGNUP_SURFACE_HEADER]: signupSurface(platform),
-          },
-        },
-      );
-      const authorization = parsedUrl(body.url ?? "");
-      if (authorization?.protocol !== "https:" || !authorization.searchParams.get("state"))
-        throw new Refusal("Could not continue.");
-      const params = new URLSearchParams({ authorizationURL: authorization.href });
-      const state = headers
-        .get("set-cookie")
-        ?.match(/(?:^|,\s*)(?:__Secure-)?better-auth\.oauth_state=([^;,]*)/)?.[1];
-      if (state) params.set("oauthState", decodeURIComponent(state));
-      store.set(KEPT.providerSignIn, JSON.stringify({ attempt, server: base, verifier }));
-      url = `${base}/api/auth/expo-authorization-proxy?${params}`;
+      url = await beginProviderSignIn(store, base, provider, platform);
     });
     return { error, url };
   },
@@ -379,22 +574,165 @@ export const sessionSources: Pick<
       if (failure) throw new Refusal(SIGN_IN_ERRORS[failure] ?? "Could not sign in.");
       const started = startedSignIn(store);
       // A link this app did not start must not spend the attempt of a sign-in still under way.
-      if (!started || params.get("attempt") !== started.attempt)
+      if (
+        !started ||
+        started.identity ||
+        started.vault ||
+        params.get("attempt") !== started.attempt
+      )
         throw new Refusal("Sign-in did not return a session.");
       store.forget(KEPT.providerSignIn);
-      const code = params.get("code");
-      if (!code) throw new Refusal("Sign-in did not return a session.");
-      const base = started.server;
-      const { body } = await auth<{ token?: string }>(
+      await keepSession(
         store,
-        "exact-sign-in/exchange",
-        { method: "POST", body: { code, verifier: started.verifier } },
-        { base, token: null },
+        storage,
+        started.server,
+        await exchangeProviderCode(store, params, started),
       );
-      const token = body.token;
-      await keepSession(store, storage, base, token);
       return true;
     }),
+
+  startVaultSignIn: ([spaceId, item, edit, platform], store) =>
+    startIdentitySignIn(store, platform, { vault: { spaceId, item, edit } }),
+
+  startAccountIdentitySignIn: ([platform], store) =>
+    supportsIdentitySignIn(platform)
+      ? startIdentitySignIn(store, platform, {})
+      : { url: "", error: IDENTITY_SIGN_IN_UNAVAILABLE },
+
+  startAccountSettingsSignIn: ([platform], store) =>
+    supportsIdentitySignIn(platform)
+      ? startIdentitySignIn(store, platform, { returnToAccount: true })
+      : { url: "", error: IDENTITY_SIGN_IN_UNAVAILABLE },
+
+  startAccountSignInLink: ([platform, provider], store) =>
+    supportsIdentitySignIn(platform)
+      ? startIdentitySignIn(store, platform, { linking: true, linkProvider: provider || undefined })
+      : { url: "", error: IDENTITY_SIGN_IN_UNAVAILABLE },
+
+  startRoutineWebhookSignIn: async ([platform, target], store) => {
+    if (!supportsIdentitySignIn(platform)) return { url: "", error: IDENTITY_SIGN_IN_UNAVAILABLE };
+    const webhook = webhookDestination.safeParse(target);
+    if (!webhook.success) return { url: "", error: "Open the chat and try again." };
+    const pending = trackWebhookSignIn(webhook.data);
+    try {
+      return await startIdentitySignIn(store, platform, {
+        webhook: webhook.data,
+        signal: pending.signal,
+      });
+    } finally {
+      pending.finish();
+    }
+  },
+
+  cancelRoutineWebhookSignIn: ([target], store) => {
+    const parsed = webhookDestination.safeParse(target);
+    if (parsed.success) {
+      const key = JSON.stringify(parsed.data);
+      for (const controller of pendingWebhookSignIns.get(key) ?? []) controller.abort();
+      if (JSON.stringify(startedSignIn(store)?.webhook) === key) store.forget(KEPT.providerSignIn);
+    }
+    return { error: "" };
+  },
+
+  finishVaultSignIn: async ([location], store) => {
+    const none = {
+      spaceId: "",
+      item: "",
+      edit: false,
+      proof: "",
+      accountLink: false,
+      returnToAccount: false,
+      webhook: NO_WEBHOOK_DESTINATION,
+    };
+    let continued = none;
+    let previous: { base: string; token: string } | undefined;
+    let pending: ReturnType<typeof trackWebhookSignIn> | undefined;
+    const { error } = await reply(async () => {
+      const params = parsedUrl(location, "app:/")?.searchParams ?? new URLSearchParams();
+      const started = startedSignIn(store);
+      const identity = started?.identity ?? started?.vault;
+      if (!started || !identity || params.get("attempt") !== started.attempt) return;
+      if (started.returnToAccount && serverBase(store) === started.server)
+        continued = { ...none, returnToAccount: true };
+      pending = started.webhook && trackWebhookSignIn(started.webhook);
+      const token = store.get(KEPT.token);
+      if (
+        !token ||
+        identity.tokenHash !== (await signInHash(token)) ||
+        startedSignIn(store)?.attempt !== started.attempt ||
+        !sameSession(store, started.server, token)
+      ) {
+        throw new Refusal("This confirmation has expired. Try again.");
+      }
+      const { accountId } = identity;
+      previous = { base: started.server, token };
+      if (started.vault) {
+        const { spaceId, item, edit } = started.vault;
+        continued = { ...none, spaceId, item, edit };
+      }
+      if (started.webhook) continued = { ...continued, webhook: started.webhook };
+      store.forget(KEPT.providerSignIn);
+      if (started.linking) {
+        continued = { ...none, accountLink: true };
+        const failure = params.get("error");
+        if (failure) throw new Refusal(SIGN_IN_ERRORS[failure] ?? "Could not link this sign-in.");
+        const { body } = await auth<AccountSecurity>(
+          store,
+          "account-security",
+          { method: "GET" },
+          { base: started.server, token },
+        );
+        if (!sameSession(store, started.server, token)) {
+          continued = none;
+          return;
+        }
+        const linked = started.linkProvider
+          ? body.linkedProviderIds?.includes(started.linkProvider)
+          : body.ssoLinked;
+        if (!linked) throw new Refusal("Could not link this sign-in. Try again.");
+        return;
+      }
+      const fresh = await exchangeProviderCode(store, params, started);
+      const request = { base: started.server, token: fresh, space: null };
+      try {
+        const [me, security, proof] = await Promise.all([
+          rpc(store, "me", {}, request),
+          auth<AccountSecurity>(store, "account-security", { method: "GET" }, request),
+          signInHash(fresh),
+        ]);
+        if (
+          me.userId !== accountId ||
+          !security.body.freshOidcAuth ||
+          !sameSession(store, started.server, token)
+        ) {
+          throw new Refusal("Could not confirm your identity. Try again.");
+        }
+        pending?.signal.throwIfAborted();
+        // This is the same account. Its Space, drafts and local files still belong to it.
+        renewAvatarPhotoSession(started.server, token, fresh);
+        store.set(KEPT.token, fresh);
+        store.set(KEPT.profile, JSON.stringify(profileOf(me)));
+        continued = { ...continued, proof };
+      } catch (error) {
+        rethrowBake(error);
+        if (store.get(KEPT.token) !== fresh) {
+          await bestEffort(
+            "discard unused Exact identity confirmation",
+            auth(store, "sign-out", { method: "POST", body: {} }, request),
+          );
+        }
+        throw error;
+      }
+    }).finally(() => pending?.finish());
+    if (pending?.signal.aborted) return { ...none, error: "" };
+    if (error && previous && !sameSession(store, previous.base, previous.token))
+      return {
+        ...none,
+        returnToAccount: continued.returnToAccount && serverBase(store) === previous.base,
+        error,
+      };
+    return { ...continued, error };
+  },
 
   sendSignInCode: ([server, email], store) =>
     reply(async () => {

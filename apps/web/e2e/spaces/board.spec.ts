@@ -69,6 +69,7 @@ test(
     const planner = page.getByRole("option", { name: "Planner", exact: true });
     await expect(planner).toHaveCount(1);
     await planner.click();
+    await captureScreenshot(page, testInfo, "board-ticket-new");
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
 
     await expect(dialog).toBeHidden();

@@ -33,6 +33,8 @@ export type TrialResult = {
   reason: string | null;
   criteria: Criterion[];
   judgment?: Judgment;
+  /** A hash of what the judge was asked, so a stored verdict stands only while the rubric is unchanged. */
+  judgedOn?: string;
   /** What the trial was graded on, so a new rubric can grade it again without running the bot. */
   evidence?: unknown;
   /** What the offline sandbox could not do in the trial; a regrade weighs a failure as the run did. */

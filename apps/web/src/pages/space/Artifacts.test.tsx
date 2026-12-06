@@ -563,3 +563,194 @@ it.each(["text/markdown", "text/plain"])(
     }
   },
 );
+
+it("closes an open artifact on Escape, restoring a maximized preview first", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const file = {
+    ...artifact("notes.md", "artifact-1"),
+    mimeType: "text/markdown",
+    contentBase64: btoa("# Notes"),
+  };
+  api.listSpace.mockResolvedValue({ items: [file], nextCursor: null });
+  api.listVersions.mockResolvedValue([file]);
+  api.getById.mockResolvedValue(file);
+  const page = await renderArtifacts("/app/artifacts/artifact-1");
+  try {
+    await act(async () =>
+      vi.waitFor(() =>
+        expect(page.container.querySelector("[data-file-preview-body]")).not.toBeNull(),
+      ),
+    );
+    const maximize = page.container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Maximize"]',
+    )!;
+    await act(async () => maximize.click());
+    expect(page.container.querySelector('button[aria-label="Show list"]')).not.toBeNull();
+
+    // Holding Escape down (repeat) is ignored.
+    const repeat = new KeyboardEvent("keydown", {
+      key: "Escape",
+      repeat: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => document.dispatchEvent(repeat));
+    expect(repeat.defaultPrevented).toBe(false);
+    expect(page.container.querySelector('button[aria-label="Show list"]')).not.toBeNull();
+
+    // First Escape restores from maximized without leaving the artifact.
+    const first = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => document.dispatchEvent(first));
+    expect(first.defaultPrevented).toBe(true);
+    expect(page.container.querySelector('button[aria-label="Maximize"]')).not.toBeNull();
+    expect(page.container.querySelector("[data-file-preview-body]")).not.toBeNull();
+
+    // Second Escape leaves the open artifact and returns to the list.
+    const second = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => document.dispatchEvent(second));
+    expect(second.defaultPrevented).toBe(true);
+    expect(page.container.querySelector("[data-file-preview-body]")).toBeNull();
+    expect(page.container.textContent).toContain("notes.md");
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps an open artifact when Escape belongs to search, IME composition, delete dialog or a popover", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const file = {
+    ...artifact("notes.md", "artifact-1"),
+    mimeType: "text/markdown",
+    contentBase64: btoa("# Notes"),
+  };
+  api.listSpace.mockResolvedValue({ items: [file], nextCursor: null });
+  api.listVersions.mockResolvedValue([file]);
+  api.getById.mockResolvedValue(file);
+  const page = await renderArtifacts("/app/artifacts/artifact-1");
+  try {
+    await act(async () =>
+      vi.waitFor(() =>
+        expect(page.container.querySelector("[data-file-preview-body]")).not.toBeNull(),
+      ),
+    );
+
+    // Search box Escape closes only the search box.
+    const searchButton = page.container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Search"]',
+    )!;
+    await act(async () => searchButton.click());
+    const searchInput = page.container.querySelector<HTMLInputElement>(
+      'input[aria-label="Search artifacts"]',
+    )!;
+    searchInput.focus();
+    await act(async () =>
+      searchInput.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(page.container.querySelector('input[aria-label="Search artifacts"]')).toBeNull();
+    expect(page.container.querySelector("[data-file-preview-body]")).not.toBeNull();
+
+    // IME composing Escape is ignored.
+    for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+      await act(async () =>
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...init }),
+        ),
+      );
+      expect(page.container.querySelector("[data-file-preview-body]")).not.toBeNull();
+    }
+
+    // Already-handled Escape is ignored.
+    const handled = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    handled.preventDefault();
+    await act(async () => document.dispatchEvent(handled));
+    expect(page.container.querySelector("[data-file-preview-body]")).not.toBeNull();
+
+    // Open popover keeps the artifact open on Escape.
+    const popover = document.createElement("div");
+    popover.setAttribute("data-slot", "popover-content");
+    document.body.append(popover);
+    try {
+      await act(async () =>
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        ),
+      );
+      expect(page.container.querySelector("[data-file-preview-body]")).not.toBeNull();
+    } finally {
+      popover.remove();
+    }
+
+    // Delete confirmation dialog keeps the artifact open on Escape.
+    await askToDelete(page);
+    await act(async () =>
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(page.container.querySelector("[data-file-preview-body]")).not.toBeNull();
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("closes an HTML artifact when Escape arrives from its focused sandboxed iframe", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const file = {
+    ...artifact("report.html", "artifact-html"),
+    mimeType: "text/html",
+    contentBase64: btoa("<p>Report</p>"),
+  };
+  api.listSpace.mockResolvedValue({ items: [file], nextCursor: null });
+  api.listVersions.mockResolvedValue([file]);
+  api.getById.mockResolvedValue(file);
+  const page = await renderArtifacts("/app/artifacts/artifact-html");
+  try {
+    await act(async () =>
+      vi.waitFor(() =>
+        expect(page.container.querySelector('iframe[title="report.html"]')).not.toBeNull(),
+      ),
+    );
+    const iframe = page.container.querySelector<HTMLIFrameElement>('iframe[title="report.html"]')!;
+    // Unfocused iframe escape is ignored.
+    await act(async () =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: iframe.contentWindow,
+          data: { type: "rakazo-page:escape" },
+        }),
+      ),
+    );
+    expect(page.container.querySelector('iframe[title="report.html"]')).not.toBeNull();
+
+    // Focused iframe escape closes the open HTML artifact.
+    iframe.focus();
+    await act(async () =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: iframe.contentWindow,
+          data: { type: "rakazo-page:escape" },
+        }),
+      ),
+    );
+    expect(page.container.querySelector('iframe[title="report.html"]')).toBeNull();
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});

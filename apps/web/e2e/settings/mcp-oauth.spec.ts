@@ -282,6 +282,56 @@ test("adds an MCP server with a pre-registered OAuth client", async ({ page }, t
   await expect(page.getByLabel("OAuth client secret (optional)")).toHaveValue("");
 });
 
+test("prefills the stored OAuth client ID when editing an MCP server", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `mcp-oauth-edit-${Date.now()}@rakazo.test`, "password12", "MCP OAuth");
+  await completeOnboarding(page);
+
+  const clientId = "client-1.apps.example.test";
+  const server: McpServer = {
+    id: "mcp-oauth-edit-server",
+    spaceId: "mcp-oauth-workspace",
+    slug: "notes",
+    name: "Notes MCP",
+    description: "",
+    transport: "streamable_http",
+    endpoint: "https://mcp.notes.test/mcp",
+    command: null,
+    hasArgs: false,
+    envKeys: [],
+    fileKeys: [],
+    headerKeys: [],
+    hasSecret: true,
+    oauthStatus: "none",
+    oauthClientId: clientId,
+    oauthAuthorizationServer: null,
+    enabled: true,
+    verbatimResults: false,
+    revision: 1,
+    health: { status: "unknown", message: null, toolCount: null, checkedAt: null },
+    createdAt: "2026-08-24T00:00:00.000Z",
+    updatedAt: "2026-08-24T00:00:00.000Z",
+  };
+  await page
+    .context()
+    .route("**/rpc/mcp/servers/list", (route) => route.fulfill({ json: { json: [server] } }));
+  await page
+    .context()
+    .route("**/rpc/mcp/assignments/all", (route) => route.fulfill({ json: { json: [] } }));
+
+  await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  await openIntegrationsAdd(page, "Manage MCP servers");
+  const dialog = page.getByRole("dialog", { name: "MCP servers", exact: true });
+  await dialog.getByRole("button", { name: "Actions for Notes MCP", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+  await dialog.getByText("Advanced", { exact: true }).click();
+  const clientIdInput = dialog.getByLabel("OAuth client ID (optional)", { exact: true });
+  await expect(clientIdInput).toHaveValue(clientId);
+  await clientIdInput.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "mcp-oauth-client-edit-prefilled");
+});
+
 test("adds a custom MCP server and signs it in with OAuth", async ({ page }, testInfo) => {
   const stamp = Date.now();
   await signup(page, `mcp-custom-oauth-${stamp}@rakazo.test`, "password12", "MCP OAuth");

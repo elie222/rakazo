@@ -4,6 +4,7 @@ import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import {
   cloudAgentHttpsUrl,
   helperCardState,
+  isPendingTakeoverComputer,
   outgoingDraftPresentation,
 } from "@rakazo/core/thread-cards";
 import type { Result } from "../../app.contract.d.ts";
@@ -30,6 +31,30 @@ export const DISCARD = "deny";
 export { DISMISSED_CHOICE as CLOSE_CHOICE } from "./ask-rows.ts";
 
 const option = (id: string, label: string): Option => ({ id, letter: "", label, chosen: false });
+
+export function computerCardBot(message: LiveThreadMessage, kind: string, id: string): string {
+  return message.botId ?? (kind === "bot" ? id : "");
+}
+
+export function computerRow(
+  block: Extract<MessageBlock, { kind: "computer" }>,
+  botId: string,
+  waiting: boolean,
+  canAnswer: boolean,
+  settled: string | undefined,
+): CardRow {
+  const asked = isPendingTakeoverComputer(block);
+  const pending = asked && waiting && !settled;
+  return {
+    kind: "computer",
+    text: block.text,
+    state: pending ? "pending" : "settled",
+    note: settled ?? (asked && !waiting ? "Closed" : block.state),
+    computerBotId: botId,
+    options:
+      pending && botId && canAnswer ? [option("skipped", "Skip"), option("done", "I’m done")] : [],
+  };
+}
 
 const valueField = (key: string, label: string, kind: string, value: string): Field => ({
   key,

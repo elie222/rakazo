@@ -40,6 +40,11 @@ export function completeSsoCallback(): boolean {
   return true;
 }
 
+/** Stops a desktop sign-in popup still open, so it cannot finish after the page moved on. */
+export function cancelSsoFlow(): void {
+  cancelActiveAttempt?.();
+}
+
 /** Named Electron popups share the app session; normal browsers use Better Auth's redirect. */
 export async function runSsoFlow(
   begin: (disableRedirect: boolean, callbackURL: (url: string) => string) => Promise<SsoResult>,

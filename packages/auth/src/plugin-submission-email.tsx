@@ -1,7 +1,8 @@
 /** @jsxRuntime automatic */
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
-import { Text } from "react-email";
+import { Section, Text } from "react-email";
 import { Button, emailText, FinePrint, message } from "./email.js";
+import { emailCopy, emailCopyAvailable } from "./email-copy/deployment-copy.js";
 
 // Anyone can submit with any address, so the submitter's copy repeats nothing they typed.
 export function pluginSubmissionReceivedEmail(
@@ -46,7 +47,13 @@ export function integrationClaimConfirmEmail(
 
 export function pluginSubmissionAdminEmail(
   to: string,
-  submission: { name: string; source: string | null; claim?: string | null; email: string },
+  submission: {
+    name: string;
+    source: string | null;
+    endpoint?: string | null;
+    claim?: string | null;
+    email: string;
+  },
   reviewUrl: string,
 ): Promise<TransactionalEmail> {
   return message(
@@ -59,7 +66,7 @@ export function pluginSubmissionAdminEmail(
       <Text>
         {submission.name} from {submission.email}
       </Text>
-      <Text>{submission.source ?? submission.claim}</Text>
+      <Text>{submission.source ?? submission.endpoint ?? submission.claim}</Text>
       <Button href={reviewUrl}>Review</Button>
     </>,
   );
@@ -72,12 +79,41 @@ export function pluginSubmissionReviewedEmail(
     status: "approved" | "rejected";
     reason: string | null;
     claim?: boolean;
+    integrationUrl?: string;
   },
   locale = "en",
 ): Promise<TransactionalEmail> {
   const say = emailText(locale);
   const approved = submission.status === "approved";
   const name = submission.name;
+  if (
+    approved &&
+    !submission.claim &&
+    submission.integrationUrl &&
+    emailCopyAvailable("plugin-approved")
+  ) {
+    const copy = emailCopy("plugin-approved", locale);
+    return message(
+      submission.email,
+      locale,
+      copy("subject", { plugin_name: name }),
+      <>
+        <Text>{copy("thanks", { plugin_name: name })}</Text>
+        <Text>{copy("about")}</Text>
+        <Text>{copy("request")}</Text>
+        <Text>{copy("placement")}</Text>
+        <Text>{copy("promptIntro")}</Text>
+        <Section style={{ padding: "0 16px" }}>
+          <Text>
+            {copy("prompt", {
+              plugin_name: name,
+              rakazo_integration_url: submission.integrationUrl,
+            })}
+          </Text>
+        </Section>
+      </>,
+    );
+  }
   return message(
     submission.email,
     locale,

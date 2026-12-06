@@ -67,12 +67,12 @@ const click = (label: string) =>
 
 it("offers Recover for a computer that can update in place", async () => {
   await render(status("bot-settings"));
-  expect(labels()).toEqual(["Recover computer"]);
+  expect(labels()).toEqual(["Restore last save"]);
 });
 
 it("offers Reset for a computer that cannot update in place", async () => {
   await render(status("bot-settings", { canUpdate: false }));
-  expect(labels()).toEqual(["Reset computer"]);
+  expect(labels()).toEqual(["Restore last save"]);
 });
 
 it("offers nothing while the computer is booting", async () => {
@@ -92,7 +92,7 @@ it("recovers once, holding the controls until the computer is read again", async
   computer.recover.mockReturnValueOnce(recovered.promise);
   const onChanged = vi.fn(async () => {});
   await render(status("bot-settings"), onChanged);
-  await click("Recover computer");
+  await click("Restore last save");
   await act(async () => {
     const confirm = [...host.querySelectorAll("button")].find((b) => b.textContent === "Confirm");
     confirm?.click();
@@ -110,7 +110,7 @@ it("recovers once, holding the controls until the computer is read again", async
 it("opens the progress of the recovery it starts", async () => {
   computer.recover.mockResolvedValueOnce(recovery);
   await render(status("bot-settings"));
-  await click("Recover computer");
+  await click("Restore last save");
   await click("Confirm");
   expect(computerUpdates.getSnapshot()).toMatchObject({
     updates: [recovery],
@@ -121,7 +121,7 @@ it("opens the progress of the recovery it starts", async () => {
 it("keeps the confirmation open with the reason when the reset fails", async () => {
   computer.reset.mockRejectedValueOnce(new Error("Computer is busy"));
   await render(status("bot-settings", { canUpdate: false }));
-  await click("Reset computer");
+  await click("Restore last save");
   await click("Confirm");
   expect(host.querySelector('[role="alert"]')?.textContent).toBe("Computer is busy");
   expect(host.querySelector<HTMLButtonElement>('[data-testid="confirm"] button')?.disabled).toBe(
