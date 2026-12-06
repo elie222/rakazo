@@ -311,18 +311,21 @@ export async function prepareMoves(
 
 /** The server's own material, written once its accounts' moves are prepared; when this write
  * fails, their copies go with it. */
-export function putAfterMoves(
+export async function putAfterMoves(
   deps: Pick<RouterDeps, "prisma" | "secrets">,
   actor: Actor,
   moves: McpAccountMove[] | null,
   material: McpSecretMaterial,
 ) {
-  const moved = (moves ?? []).flatMap((move) => move.stored ?? []);
-  return deps.secrets
-    .put(JSON.stringify(material), computerContext(actor, "mcp", "mcp.update"))
-    .catch((error: unknown) =>
-      persistPreparedSecret(deps.prisma, deps.secrets, moved, () => Promise.reject(error)),
+  try {
+    return await deps.secrets.put(
+      JSON.stringify(material),
+      computerContext(actor, "mcp", "mcp.update"),
     );
+  } catch (error) {
+    const moved = (moves ?? []).flatMap((move) => move.stored ?? []);
+    return persistPreparedSecret(deps.prisma, deps.secrets, moved, () => Promise.reject(error));
+  }
 }
 
 /** Moves the prepared accounts in the server's own transaction, or returns null without writing
