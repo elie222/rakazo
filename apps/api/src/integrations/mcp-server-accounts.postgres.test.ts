@@ -96,6 +96,11 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         },
         botIds: [botIds[0]!],
       });
+      // A bot kept to some of the server's tools stays kept to them on the new account.
+      await prisma.botMcpServer.updateMany({
+        where: { serverId: gmail.id },
+        data: { allowAllTools: false, allowedTools: ["search"] },
+      });
 
       const work = await rpc.mcp.servers.addAccount({
         id: gmail.id,
@@ -112,7 +117,9 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         allBots: false,
       });
       const assigned = await prisma.botMcpServer.findMany({ where: { serverId: work.id } });
-      expect(assigned.map((row) => row.botId)).toEqual([botIds[0]]);
+      expect(assigned).toMatchObject([
+        { botId: botIds[0], allowAllTools: false, allowedTools: ["search"] },
+      ]);
       // An account of an account would read as "Gmail (Work) (Home)"; it belongs to the server.
       await expect(rpc.mcp.servers.addAccount({ id: work.id, name: "Home" })).rejects.toThrow(
         "This MCP server cannot have other accounts.",

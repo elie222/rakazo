@@ -2,6 +2,7 @@ import { persistPreparedSecret } from "@rakazo/adapters";
 import type { Actor, McpServerAccountInput } from "@rakazo/contracts";
 import { McpServerConfigInput } from "@rakazo/contracts";
 import { ClientError, deriveMcpSlug } from "@rakazo/core";
+import type { Prisma } from "@rakazo/db";
 import { IsolationError, isUniqueViolation, personalOrOrganizationItemIn } from "@rakazo/db";
 import type { RouterContext } from "./context.js";
 
@@ -11,21 +12,20 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
   const { deps, authed, prepareMcpServer, insertMcpServer, announceMcpServer } = ctx;
 
   async function addAccount(actor: Actor, input: McpServerAccountInput) {
-    const owner = { spaceId: actor.spaceId, userId: actor.userId };
     const parent = await deps.prisma.mcpServer.findFirst({
       where: { id: input.id, ...personalOrOrganizationItemIn(actor), userId: actor.userId },
     });
     if (!parent) throw new IsolationError();
     if (parent.transport === "stdio" || !parent.endpoint || parent.accountOfId)
       throw new ClientError("BAD_REQUEST", "This MCP server cannot have other accounts.");
-    const botIds = parent.allBots
+    // The account is offered in every Space, so it keeps the parent's bots, and their tool limits,
+    // in each of them.
+    const assignments = parent.allBots
       ? null
-      : (
-          await deps.prisma.botMcpServer.findMany({
-            where: { ...owner, serverId: parent.id, bot: { archivedAt: null } },
-            select: { botId: true },
-          })
-        ).map((row) => row.botId);
+      : await deps.prisma.botMcpServer.findMany({
+          where: { userId: actor.userId, serverId: parent.id, bot: { archivedAt: null } },
+          select: { spaceId: true, botId: true, allowAllTools: true, allowedTools: true },
+        });
     const name = `${parent.name.slice(0, 117 - input.name.length).trim()} (${input.name})`;
     const config = McpServerConfigInput.parse({
       slug: deriveMcpSlug(name),
@@ -43,12 +43,17 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
       deps.prisma.$transaction(async (tx) => {
         const row = await insertMcpServer(tx, actor, config, stored, {
           everywhere: true,
-          allBots: botIds === null,
+          allBots: assignments === null,
           accountOfId: parent.id,
         });
-        if (botIds?.length)
+        if (assignments?.length)
           await tx.botMcpServer.createMany({
-            data: botIds.map((botId) => ({ ...owner, botId, serverId: row.id })),
+            data: assignments.map((assignment) => ({
+              ...assignment,
+              allowedTools: assignment.allowedTools as Prisma.InputJsonValue,
+              userId: actor.userId,
+              serverId: row.id,
+            })),
             skipDuplicates: true,
           });
         return row;
