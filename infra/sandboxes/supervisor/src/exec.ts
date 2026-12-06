@@ -106,6 +106,8 @@ async function execContainerCommand(
       }
       output = demuxDockerStream(Buffer.concat(chunks));
     }
+    // A destroyed stream can end without an error.
+    signal?.throwIfAborted();
   } catch (error) {
     signal?.throwIfAborted();
     throw error;
