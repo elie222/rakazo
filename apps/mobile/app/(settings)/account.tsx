@@ -374,36 +374,6 @@ export default function Account() {
               leading={icon({ ios: "dollarsign.circle", android: "cash-outline" })}
             />
           ) : null}
-          {[
-            {
-              title: t`Memory`,
-              href: "/memory",
-              icon: { ios: "brain", android: { material: "brain" } },
-            } as const,
-            {
-              title: t`Voice`,
-              href: "/voice",
-              icon: { ios: "speaker.wave.2", android: "volume-high-outline" },
-            } as const,
-            ...(messagingEnabled
-              ? [
-                  {
-                    title: t`Messaging`,
-                    href: "/messaging",
-                    icon: { ios: "message", android: "chatbubble-outline" },
-                  } as const,
-                ]
-              : []),
-            ...(parseLabs(me?.labsAvailable).length
-              ? [
-                  {
-                    title: t`Labs`,
-                    href: "/labs",
-                    icon: { ios: "flask", android: "flask-outline" },
-                  } as const,
-                ]
-              : []),
-          ].map(settingsLink)}
         </SettingsGroup>
 
         <SettingsGroup>
@@ -431,14 +401,50 @@ export default function Account() {
             href: "/spaces",
             icon: { ios: "square.stack", android: "layers-outline" },
           })}
-          {me?.billingEnabled
-            ? settingsLink({
-                title: t`Billing`,
-                href: "/billing",
-                icon: { ios: "creditcard", android: "card-outline" },
-              })
-            : null}
         </SettingsGroup>
+
+        <SettingsGroup>
+          {[
+            {
+              title: t`Memory`,
+              href: "/memory",
+              icon: { ios: "brain", android: { material: "brain" } },
+            } as const,
+            {
+              title: t`Voice`,
+              href: "/voice",
+              icon: { ios: "speaker.wave.2", android: "volume-high-outline" },
+            } as const,
+            ...(messagingEnabled
+              ? [
+                  {
+                    title: t`Messaging`,
+                    href: "/messaging",
+                    icon: { ios: "message", android: "chatbubble-outline" },
+                  } as const,
+                ]
+              : []),
+          ].map(settingsLink)}
+        </SettingsGroup>
+
+        {me?.billingEnabled || parseLabs(me?.labsAvailable).length ? (
+          <SettingsGroup>
+            {me?.billingEnabled
+              ? settingsLink({
+                  title: t`Billing`,
+                  href: "/billing",
+                  icon: { ios: "creditcard", android: "card-outline" },
+                })
+              : null}
+            {parseLabs(me?.labsAvailable).length
+              ? settingsLink({
+                  title: t`Labs`,
+                  href: "/labs",
+                  icon: { ios: "flask", android: "flask-outline" },
+                })
+              : null}
+          </SettingsGroup>
+        ) : null}
 
         {writeReviewUrl() || selfHosted() ? (
           <SettingsGroup>
