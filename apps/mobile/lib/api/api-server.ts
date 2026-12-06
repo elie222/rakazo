@@ -355,7 +355,7 @@ async function clearCredentialsForEndpointChange(
   while (parked && currentSpaceSelectionGeneration() !== keptSelection) {
     keptSelection = currentSpaceSelectionGeneration();
     kept.spaceId = rawSelectedSpaceId();
-    if (!(await saveServerSession(previous, kept, account))) return failed();
+    if (!(await saveServerSession(previous, previousHeaders, kept, account))) return failed();
   }
   // Checked in the same tick as the clear: a session saved after the read has no record.
   if (generation !== currentSessionGeneration()) {
@@ -437,7 +437,7 @@ async function parkSession(
   account: SignedInAccount | undefined,
 ): Promise<boolean> {
   const existing = await loadServerSession(apiBase, account?.userId);
-  if (!existing.ok || !(await saveServerSession(apiBase, session, account))) return false;
+  if (!existing.ok || !(await saveServerSession(apiBase, headers, session, account))) return false;
   if (existing.value && existing.value.token !== session.token) {
     await revokeSession(apiBase, headers, existing.value.token);
   }
@@ -469,11 +469,6 @@ export async function revokeServerSession(
   // An account listed without a session is still unlisted.
   return (!kept.value && !userId) || forgetServerSession(apiBase, userId);
 }
-/** The headers a server was saved with; the server in use has its own. */
-export function savedHeaders(apiBase: string): Record<string, string> {
-  if (apiBase === currentApiBase()) return serverHeaders(apiBase);
-  return savedServers().find((entry) => entry.apiBase === apiBase)?.headers ?? {};
-}
 /** Revokes every session kept on a server: the one kept per server and each parked account's. */
 async function revokeServerSessions(
   apiBase: string,
@@ -493,8 +488,7 @@ export async function revokeParkedSessions(): Promise<boolean> {
   let revoked = true;
   for (const account of [...parkedAccounts()]) {
     revoked =
-      (await revokeServerSession(account.apiBase, savedHeaders(account.apiBase), account.userId)) &&
-      revoked;
+      (await revokeServerSession(account.apiBase, account.headers, account.userId)) && revoked;
   }
   for (const server of [{ apiBase: defaultApiBase(), headers: {} }, ...savedServers()]) {
     revoked = (await revokeServerSession(server.apiBase, server.headers)) && revoked;
@@ -513,10 +507,13 @@ async function resumeServerSession(apiBase: string, userId: string): Promise<voi
   const listed = parkedAccounts().find(
     (entry) => entry.apiBase === apiBase && entry.userId === userId,
   );
-  const restored = await restoreCredentials(kept.value.token, kept.value.spaceId);
+  const restoring = restoreCredentials(kept.value.token, kept.value.spaceId);
+  // The restore starts a new session generation before it first waits; a later save starts another.
+  const generation = currentSessionGeneration();
+  const restored = await restoring;
   // Known from the moment it is back, so a switch away before the server reports it parks it as itself.
   if (listed) {
-    noteSessionAccount(currentSessionGeneration(), apiBase, {
+    noteSessionAccount(generation, apiBase, {
       userId: listed.userId,
       email: listed.email,
     });
@@ -782,15 +779,16 @@ async function rememberServers(
   entered?: string,
   enteredHeaders: Record<string, string> = {},
 ): Promise<void> {
-  // A server pushed off the list can no longer be switched back to, so its kept session is revoked
-  // first: once the shorter list is saved, nothing would find that session again.
+  // A server pushed off the list can no longer be switched back to, so the session kept per server
+  // is revoked first: once the shorter list is saved, nothing would find it again. Parked accounts
+  // keep their server's headers and stay listed on their own.
   const top = new Set([entered, left]);
   const staying = savedServers().filter((entry) => !top.has(entry.apiBase));
   const room =
     MAX_SAVED_SERVERS -
     [entered, left].filter((apiBase) => apiBase && apiBase !== defaultApiBase()).length;
   for (const dropped of staying.slice(Math.max(room, 0))) {
-    if (!(await revokeServerSessions(dropped.apiBase, dropped.headers))) return;
+    if (!(await revokeServerSession(dropped.apiBase, dropped.headers))) return;
   }
   if (left) await recordSavedServer(left, leftHeaders, { keepHeaders: true });
   if (entered) await recordSavedServer(entered, enteredHeaders);

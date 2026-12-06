@@ -104,7 +104,11 @@ export function serverMenuActions(
   entries: readonly SavedServer[],
   organizationActions: MenuAction[],
   titles: { addServer: string; addAccount: string },
-  accounts: { current: SignedInAccount | undefined; others: readonly ParkedAccount[] } = {
+  accounts: {
+    current: SignedInAccount | undefined;
+    others: readonly ParkedAccount[];
+    hasPerServerSession?: (apiBase: string) => boolean;
+  } = {
     current: undefined,
     others: [],
   },
@@ -130,7 +134,9 @@ export function serverMenuActions(
     .filter(
       (entry) =>
         !(entry.apiBase === current && currentAsAccount) &&
-        !others.some((account) => account.apiBase === entry.apiBase),
+        // A session kept per server beside parked accounts is reached only through its server row.
+        (!others.some((account) => account.apiBase === entry.apiBase) ||
+          accounts.hasPerServerSession?.(entry.apiBase)),
     )
     .map((entry) => ({
       id: `${SERVER_ACTION_PREFIX}${entry.apiBase}`,

@@ -15,6 +15,7 @@ import {
   serverMenuTarget,
 } from "../../lib/api/server-menu";
 import type { ParkedAccount, SignedInAccount } from "../../lib/api/server-sessions";
+import { hasPerServerSession } from "../../lib/api/server-sessions";
 import {
   organizationSwitchActions,
   otherOrganizationHasUnread,
@@ -84,7 +85,7 @@ export function ServerTitleMenu({
         serverMenuEntries(current, servers),
         organizationSwitchActions(organizations),
         { addServer: t`Add server…`, addAccount: t`Add account…` },
-        { current: account, others },
+        { current: account, others, hasPerServerSession },
       )}
       onAction={(action) => {
         if (!canAct()) return;

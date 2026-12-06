@@ -1,3 +1,4 @@
+import { parseServerHeaders } from "@rakazo/contracts";
 import * as SecureStore from "expo-secure-store";
 import { currentSessionGeneration } from "./session";
 
@@ -16,8 +17,15 @@ export type ServerSession = {
 /** Who a session belongs to, as the server last reported it. */
 export type SignedInAccount = { userId: string; email: string };
 
-/** An account parked on this device, listed so it can be switched back to. */
-export type ParkedAccount = SignedInAccount & { apiBase: string; leftAt: number };
+/**
+ * An account parked on this device, listed so it can be switched back to, with the headers its
+ * server needs: the saved-server list may no longer hold that server.
+ */
+export type ParkedAccount = SignedInAccount & {
+  apiBase: string;
+  headers: Record<string, string>;
+  leftAt: number;
+};
 
 const PARKED_ACCOUNTS_KEY = "rakazo.parked_accounts";
 
@@ -85,6 +93,7 @@ export async function loadServerSession(
  */
 export function saveServerSession(
   apiBase: string,
+  headers: Record<string, string>,
   session: ServerSession,
   account?: SignedInAccount,
 ): Promise<boolean> {
@@ -93,7 +102,7 @@ export function saveServerSession(
     const listed =
       !account ||
       (await writeParkedAccounts((current) => [
-        { ...account, apiBase, leftAt: Date.now() },
+        { ...account, apiBase, headers, leftAt: Date.now() },
         ...current.filter((entry) => entry.apiBase !== apiBase || entry.userId !== userId),
       ]));
     if (!listed) return false;
@@ -102,6 +111,7 @@ export function saveServerSession(
         storageKey(apiBase, userId),
         JSON.stringify({ apiBase, ...(userId ? { userId } : {}), ...session }),
       );
+      if (!userId) notePerServerSession(apiBase, true);
       return true;
     } catch {
       return false;
@@ -122,6 +132,7 @@ export function forgetServerSession(apiBase: string, userId = ""): Promise<boole
         return false;
       }
     }
+    if (!userId) notePerServerSession(apiBase, false);
     return (
       !userId ||
       writeParkedAccounts((current) =>
@@ -132,6 +143,8 @@ export function forgetServerSession(apiBase: string, userId = ""): Promise<boole
 }
 
 let parked: ParkedAccount[] = [];
+/** Servers known to keep a session per server, beside any parked accounts there. */
+const perServer = new Set<string>();
 /** False until the list has been read, and while it could not be: an unread list is not an empty one. */
 let readable = false;
 let writes: Promise<unknown> = Promise.resolve();
@@ -140,6 +153,18 @@ const listeners = new Set<() => void>();
 /** Accounts parked on this device, most recently left first; empty until `loadParkedAccounts`. */
 export function parkedAccounts(): ParkedAccount[] {
   return parked;
+}
+
+/** Whether `apiBase` keeps a session per server, which only its server row can switch to. */
+export function hasPerServerSession(apiBase: string): boolean {
+  return perServer.has(apiBase);
+}
+
+function notePerServerSession(apiBase: string, kept: boolean): void {
+  if (perServer.has(apiBase) === kept) return;
+  if (kept) perServer.add(apiBase);
+  else perServer.delete(apiBase);
+  for (const listener of listeners) listener();
 }
 
 /** Fires when the parked accounts or the account of the session in use change. */
@@ -165,7 +190,13 @@ function parseParkedAccounts(stored: string | null): ParkedAccount[] {
           typeof item.email === "string" &&
           typeof item.leftAt === "number",
       )
-      .map(({ apiBase, userId, email, leftAt }) => ({ apiBase, userId, email, leftAt }))
+      .map(({ apiBase, userId, email, headers, leftAt }) => ({
+        apiBase,
+        userId,
+        email,
+        headers: parseServerHeaders(headers) ?? {},
+        leftAt,
+      }))
       .sort((left, right) => right.leftAt - left.leftAt);
   } catch {
     return [];
@@ -176,6 +207,11 @@ async function readParkedAccounts(): Promise<void> {
   try {
     parked = parseParkedAccounts(await SecureStore.getItemAsync(PARKED_ACCOUNTS_KEY));
     readable = true;
+    // Only a server with a parked account hides its row, so only those are checked.
+    for (const apiBase of new Set(parked.map((entry) => entry.apiBase))) {
+      const kept = await loadServerSession(apiBase);
+      if (kept.ok && kept.value) perServer.add(apiBase);
+    }
   } catch {
     // Nothing is listed, and nothing is written over what could not be read.
     readable = false;

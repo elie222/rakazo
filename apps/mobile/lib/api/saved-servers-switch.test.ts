@@ -355,6 +355,21 @@ describe("signed-in accounts", () => {
     );
   });
 
+  it("keeps an account parked, with its server's headers, once its server falls off the list", async () => {
+    const calls = signOutCalls();
+    await saveApiBase(ONE, ACCESS);
+    await signInAs("c-token", "c");
+    for (const index of [2, 3, 4, 5, 6]) await saveApiBase(`https://s${index}.example.test`, {});
+    expect(listed()).not.toContain(ONE);
+
+    expect(parkedAccounts()).toMatchObject([{ apiBase: ONE, userId: "c", headers: ACCESS }]);
+    await expect(loadServerSession(ONE, "c")).resolves.toMatchObject({
+      ok: true,
+      value: { token: "c-token" },
+    });
+    expect(calls()).toEqual([]);
+  });
+
   it("removing a server signs out of every account parked on it", async () => {
     const calls = signOutCalls();
     await saveApiBase(ONE, ACCESS);

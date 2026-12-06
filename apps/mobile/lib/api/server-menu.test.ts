@@ -58,9 +58,25 @@ describe("server menu", () => {
 
   const me = { userId: "u1", email: "me@example.com" };
   const parked: ParkedAccount[] = [
-    { apiBase: defaultApiBase(), userId: "u2", email: "work@example.com", leftAt: 2 },
-    { apiBase: "https://rakazo.example.com", userId: "u3", email: "home@example.com", leftAt: 1 },
+    { apiBase: defaultApiBase(), userId: "u2", email: "work@example.com", headers: {}, leftAt: 2 },
+    {
+      apiBase: "https://rakazo.example.com",
+      userId: "u3",
+      email: "home@example.com",
+      headers: {},
+      leftAt: 1,
+    },
   ];
+
+  it("keeps a server row for a session kept per server beside an account parked there", () => {
+    const current = defaultApiBase();
+    const actions = serverMenuActions(current, serverMenuEntries(current, saved), [], titles, {
+      current: me,
+      others: otherAccounts(current, me, parked),
+      hasPerServerSession: (apiBase) => apiBase === "https://rakazo.example.com",
+    });
+    expect(actions[0]?.subactions?.map((a) => a.title)).toContain("rakazo.example.com");
+  });
 
   it("lists signed-in accounts in place of their servers, with the server when not the default", () => {
     const current = defaultApiBase();
@@ -82,7 +98,7 @@ describe("server menu", () => {
   });
 
   it("does not count a parked copy of the account in use as another account", () => {
-    const stale = { ...me, apiBase: defaultApiBase(), leftAt: 3 };
+    const stale = { ...me, apiBase: defaultApiBase(), headers: {}, leftAt: 3 };
     expect(otherAccounts(defaultApiBase(), me, [stale, ...parked])).toEqual(parked);
   });
 
@@ -91,6 +107,7 @@ describe("server menu", () => {
       apiBase: defaultApiBase(),
       userId: `u${index}`,
       email: `${index}@example.com`,
+      headers: {},
       leftAt: 9 - index,
     }));
     expect(accountToDropForNew(many.slice(0, 8))).toBeUndefined();

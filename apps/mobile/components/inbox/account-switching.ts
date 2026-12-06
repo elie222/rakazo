@@ -5,7 +5,7 @@ import { useNavigation } from "expo-router";
 import { useRef, useState } from "react";
 import { Alert } from "react-native";
 import { currentApiBase } from "../../lib/api/api";
-import { revokeServerSession, savedHeaders, switchAccount } from "../../lib/api/api-server";
+import { revokeServerSession, switchAccount } from "../../lib/api/api-server";
 import { probeApiBase } from "../../lib/api/endpoint";
 import { savedServers } from "../../lib/api/saved-servers";
 import { serverHeaders } from "../../lib/api/server-headers";
@@ -77,13 +77,11 @@ export function useAccountSwitching(
     run(async (stillCurrent) => {
       const listed = () => stillCurrent() && parkedAccounts().includes(target);
       const sameServer = target.apiBase === current;
-      // A server missing from the list (its write failed) is tried without headers; the probe
-      // reports a server that needs them.
       const server = sameServer
         ? { apiBase: current, headers: serverHeaders(current) }
         : (serverMenuTarget(target.apiBase, savedServers()) ?? {
             apiBase: target.apiBase,
-            headers: {},
+            headers: target.headers,
           });
       if (!sameServer) {
         const probed = await probeApiBase(server.apiBase, fetch, server.headers);
@@ -119,11 +117,7 @@ export function useAccountSwitching(
       }
       // Signed out only once nothing can stop the add; a failure leaves one account over the cap.
       if (dropping) {
-        await revokeServerSession(
-          dropping.apiBase,
-          savedHeaders(dropping.apiBase),
-          dropping.userId,
-        );
+        await revokeServerSession(dropping.apiBase, dropping.headers, dropping.userId);
       }
       replaceWithSignIn();
     });
