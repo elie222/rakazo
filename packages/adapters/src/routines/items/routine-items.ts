@@ -1,10 +1,14 @@
-import { containsSecret } from "@rakazo/core";
+import { containsSecret, isRecord } from "@rakazo/core";
 import { ROUTINE_ITEM_BATCH_SIZE, readRoutineItems } from "@rakazo/db";
+import type { RunContext } from "../../runs/assembly/run-context.js";
 import { isSubagentToolExecution } from "../../runs/lifecycle/run-effects.js";
-import type { ToolHandler } from "../../runs/tools/run-tool-gate.js";
+import type { ToolCall } from "../../runs/tools/run-tool-gate.js";
 import { routineItemsArgs } from "./routine-items.tool-definition.js";
 
-export const runRoutineItemsTool: ToolHandler = async (ctx, call) => {
+export async function runRoutineItemsTool(
+  ctx: RunContext,
+  call: Pick<ToolCall, "executionId" | "args" | "finish">,
+) {
   const scope = ctx.tools.routineItems;
   if (!scope || isSubagentToolExecution(call.executionId)) {
     return call.finish({ error: "Item tracking is unavailable in this run." });
@@ -37,4 +41,20 @@ export const runRoutineItemsTool: ToolHandler = async (ctx, call) => {
   }
   ctx.state.routineItemNotes = [...pending.values()];
   return call.finish({ staged: input.items.length });
-};
+}
+
+/** A replayed approval receipt records success, but the staging belongs to this attempt. */
+export function replayRoutineItemResult(
+  ctx: RunContext,
+  args: Record<string, unknown>,
+  executionId: string,
+  result: unknown,
+): Promise<unknown> {
+  if (args.operation !== "record" || !isRecord(result) || typeof result.staged !== "number")
+    return Promise.resolve(result);
+  return runRoutineItemsTool(ctx, {
+    args,
+    executionId,
+    finish: (outcome) => Promise.resolve(outcome),
+  });
+}
