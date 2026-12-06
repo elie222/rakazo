@@ -56,6 +56,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "recall_memory",
   "reflect_memory",
   "schedule_list",
+  "schedule_events",
   "scratchpad_list",
   "board_tickets",
   "ticket_get",
