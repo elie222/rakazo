@@ -233,6 +233,35 @@ const structuredData = homeStructuredData({
         </div>
       </section>
 
+      <section id="features" class="section">
+        <div class="section-intro">
+          <h2 class="section-heading">{copy.features.heading}</h2>
+        </div>
+        <div class="card-grid-3 capability-grid">
+          {
+            HOME_FEATURE_KINDS.map((kind) => (
+              <article class="feature-card">
+                <CapabilityIllustration kind={kind} labels={copy.features.mock} />
+                <h3>{copy.features.items[kind].title}</h3>
+                <p>{copy.features.items[kind].body}</p>
+              </article>
+            ))
+          }
+        </div>
+      </section>
+
+      <section class="models" aria-labelledby="models-heading">
+        <h2 id="models-heading" class="models__heading">{copy.models.heading}</h2>
+        <ul class="models__list">
+          {HOME_MODEL_PROVIDERS.map((name) => (
+            <li class="model-logo" style={PROVIDER_COLORS[name] && `--brand: ${PROVIDER_COLORS[name]}`}>
+              <Fragment set:html={PROVIDER_LOGOS[name]} />
+              {name}
+            </li>
+          ))}
+        </ul>
+      </section>
+
       <section id="channels" class="section channels">
         <div class="channels__intro">
           <h2 class="section-heading">{copy.channels.heading}</h2>
@@ -268,35 +297,6 @@ const structuredData = homeStructuredData({
             </div>
           </div>
         </div>
-      </section>
-
-      <section id="features" class="section">
-        <div class="section-intro">
-          <h2 class="section-heading">{copy.features.heading}</h2>
-        </div>
-        <div class="card-grid-3 capability-grid">
-          {
-            HOME_FEATURE_KINDS.map((kind) => (
-              <article class="feature-card">
-                <CapabilityIllustration kind={kind} labels={copy.features.mock} />
-                <h3>{copy.features.items[kind].title}</h3>
-                <p>{copy.features.items[kind].body}</p>
-              </article>
-            ))
-          }
-        </div>
-      </section>
-
-      <section class="models" aria-labelledby="models-heading">
-        <h2 id="models-heading" class="models__heading">{copy.models.heading}</h2>
-        <ul class="models__list">
-          {HOME_MODEL_PROVIDERS.map((name) => (
-            <li class="model-logo" style={PROVIDER_COLORS[name] && `--brand: ${PROVIDER_COLORS[name]}`}>
-              <Fragment set:html={PROVIDER_LOGOS[name]} />
-              {name}
-            </li>
-          ))}
-        </ul>
       </section>
 
       <section id="security" class="section split">
