@@ -941,10 +941,11 @@ it("leaves a pinned window before caching on unmount and drops loadOlder when pi
   });
   const pinned = { botId: "bot-1", messageId: "m50", threadId: "thread-1", newerCursor: 51 };
   const updateSnapshot = vi.fn();
+  const messages = vi.fn(() => heldOlder.promise);
   input.rpc = {
     threads: {
       get: input.rpc.threads.get,
-      messages: vi.fn(() => heldOlder.promise),
+      messages,
     },
   } as never;
   input.thread = {
@@ -964,21 +965,40 @@ it("leaves a pinned window before caching on unmount and drops loadOlder when pi
   const root = createRoot(document.createElement("div"));
   await act(async () => root.render(createElement(Probe)));
 
-  // Simulate opening a pinned window after mount, starting loadOlder, then leaving before it resolves.
+  // Simulate opening a pinned window after mount and starting loadOlder while loadNewer updates the pin object.
   input.thread.pinnedAroundRef.current = pinned;
   input.thread.newerCursorRef.current = 51;
   let pendingLoad!: Promise<void>;
   act(() => {
     pendingLoad = controls.loadOlder();
   });
-  input.thread.pinnedAroundRef.current = null;
+  input.thread.pinnedAroundRef.current = { ...pinned, newerCursor: 100 };
   await act(async () => {
     heldOlder.resolve({ threadId: "thread-1", messages: [msg(1)], olderCursor: null });
+    await pendingLoad;
+  });
+  expect(updateSnapshot).toHaveBeenCalledTimes(1);
+
+  // Starting loadOlder and then leaving the pinned window (changing olderCursor) drops the stale page.
+  updateSnapshot.mockClear();
+  const heldStale = deferred<{
+    threadId: string;
+    messages: unknown[];
+    olderCursor: number | null;
+  }>();
+  messages.mockReturnValueOnce(heldStale.promise);
+  act(() => {
+    pendingLoad = controls.loadOlder();
+  });
+  input.thread.snapshotRef.current = { ...gappedSnapshot, olderCursor: 150 };
+  await act(async () => {
+    heldStale.resolve({ threadId: "thread-1", messages: [msg(1)], olderCursor: null });
     await pendingLoad;
   });
   expect(updateSnapshot).not.toHaveBeenCalled();
 
   // Leaving the chat caches only the contiguous live tail (via leaveThreadWindow), never the gap.
+  input.thread.snapshotRef.current = gappedSnapshot;
   vi.mocked(queryClient.setQueryData).mockClear();
   act(() => root.unmount());
   expect(queryClient.setQueryData).toHaveBeenCalledTimes(1);

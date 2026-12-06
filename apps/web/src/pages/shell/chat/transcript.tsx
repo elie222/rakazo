@@ -436,13 +436,14 @@ export const Transcript = memo(function Transcript({
     const element = scrollRef.current;
     if (
       element &&
+      newerCursor == null &&
       !jumpScrolling.current &&
       !isHeld(element, heldAt.current) &&
       transcriptIsNearEnd(element)
     ) {
       following.current = true;
     }
-  }, [scrollRef]);
+  }, [scrollRef, newerCursor]);
 
   // Keyboard and assistive-tech selections never reach a mouseup, so the pill
   // lifecycle listens on selectionchange; the mouse flag keeps it hidden while
@@ -604,7 +605,7 @@ export const Transcript = memo(function Transcript({
       setAtEnd(false);
       element.scrollTo({ top: replyTop, behavior: "auto" });
       heldAt.current = element.scrollTop;
-    } else if (following.current) {
+    } else if (following.current && newerCursor == null) {
       snapToEnd();
       // A finished reply that fit leaves later messages to follow to the end as before.
       if (replyRow && !running) messagesBeforeReply.current = null;
@@ -613,7 +614,7 @@ export const Transcript = memo(function Transcript({
     else if (element) {
       setAtEnd(transcriptIsNearEnd(element) && !isHeld(element, heldAt.current));
     }
-  }, [messages, running, showTail, scrollRef, snapToEnd]);
+  }, [messages, running, showTail, newerCursor, scrollRef, snapToEnd]);
 
   const localUnreadJumpNonce = useRef(0);
   const scrollToLocalUnread = useCallback(
@@ -713,6 +714,7 @@ export const Transcript = memo(function Transcript({
               if (wheelRetryArmed.current) {
                 wheelRetryArmed.current = false;
                 onRetryNewer?.();
+                loadNewerNearEnd();
               }
               return;
             }

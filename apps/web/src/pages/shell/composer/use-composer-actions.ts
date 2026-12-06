@@ -512,7 +512,7 @@ export function useComposerActions({
       setSending(true);
       setSendError(null);
       clearReadBoundary();
-      onShowLatest?.();
+      if (newerCursor != null) onShowLatest?.();
       setSentCount((count) => count + 1);
       const pendingText = replyTextWithComments(
         sentQuotes.map((quote) => quote.comment),

@@ -323,6 +323,7 @@ it("opens a cross-page unread window, probes past hidden/own runs, loads newer p
       cursor?: number;
     } | null,
   };
+  let expandedHistoryExternal!: { current: string | null };
   let newerCursor: number | null = null;
 
   function UnreadHarness() {
@@ -331,6 +332,8 @@ it("opens a cross-page unread window, probes past hidden/own runs, loads newer p
     const activeGroupId = useRef<string | undefined>(undefined);
     const snapshotRef = useRef<typeof latestSnap | null>(latestSnap);
     snapshotRefExternal = snapshotRef;
+    const expandedHistoryThread = useRef<string | null>(null);
+    expandedHistoryExternal = expandedHistoryThread;
     const thread = {
       snapshot: snapshotRef.current,
       snapshotRef,
@@ -346,7 +349,7 @@ it("opens a cross-page unread window, probes past hidden/own runs, loads newer p
       setRoutines: () => undefined,
       routinesBotId: null,
       setRoutinesBotId: () => undefined,
-      expandedHistoryThread: useRef<string | null>(null),
+      expandedHistoryThread,
       historyEpoch: useRef(0),
       messageScroll: useRef<HTMLDivElement>(null),
       pinnedAroundRef: useRef(null),
@@ -412,4 +415,9 @@ it("opens a cross-page unread window, probes past hidden/own runs, loads newer p
   act(() => api.showLatest());
   expect(newerCursor).toBeNull();
   expect(committed.current?.messages.map((m) => m.id)).toEqual(["m150", "m151", "m152"]);
+
+  // Calling showLatest when no pinned window is open preserves expandedHistoryThread.
+  expandedHistoryExternal.current = "thread-a";
+  act(() => api.showLatest());
+  expect(expandedHistoryExternal.current).toBe("thread-a");
 });

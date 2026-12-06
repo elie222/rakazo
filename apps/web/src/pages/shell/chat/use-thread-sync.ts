@@ -353,11 +353,9 @@ export function useThreadSync({
     const anchorTop = anchorRow?.offsetTop ?? null;
     const previousHeight = scrollElement?.scrollHeight ?? 0;
     const epoch = historyEpoch.current;
-    const pinned = pinnedAroundRef.current;
     const before = snapshot.olderCursor;
     const stillCurrent = () =>
       epoch === historyEpoch.current &&
-      pinnedAroundRef.current === pinned &&
       activeBotId.current === targetBotId &&
       activeGroupId.current === targetGroupId;
     setLoadingOlder(true);
@@ -366,10 +364,18 @@ export function useThreadSync({
         ...(targetGroupId ? { groupId: targetGroupId } : { botId: targetBotId! }),
         before,
       });
-      if (!stillCurrent()) return;
+      if (
+        !stillCurrent() ||
+        snapshotRef.current?.threadId !== snapshot.threadId ||
+        snapshotRef.current?.olderCursor !== before
+      ) {
+        return;
+      }
       expandedHistoryThread.current = page.threadId;
       updateSnapshot((prev) =>
-        prev?.olderCursor === before ? prependThreadMessagePage(prev, page) : prev,
+        prev?.threadId === snapshot.threadId && prev.olderCursor === before
+          ? prependThreadMessagePage(prev, page)
+          : prev,
       );
       window.requestAnimationFrame(() => {
         const element = messageScroll.current;

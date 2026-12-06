@@ -863,18 +863,65 @@ it("waits for showTail to expand before checking unread visibility on long chats
   expect(container.querySelector('[data-testid="jump-to-unread"]')).not.toBeNull();
 });
 
-it("gates downward wheel retries behind scrollend so trackpad momentum does not spam loadNewer", () => {
+it("gates downward wheel retries behind scrollend and triggers loadNewer at the scroll boundary", () => {
   const msgs = history();
   const onRetryNewer = vi.fn();
-  render({ ...baseProps(msgs), newerCursor: 50, onRetryNewer });
+  const onLoadNewer = vi.fn();
+  render({ ...baseProps(msgs), newerCursor: 50, onRetryNewer, onLoadNewer });
   const transcriptEl = container.querySelector('[data-testid="transcript"]')!;
+  Object.defineProperty(transcriptEl, "clientHeight", { configurable: true, value: 600 });
+  Object.defineProperty(transcriptEl, "scrollHeight", { configurable: true, value: 1200 });
+  Object.defineProperty(transcriptEl, "scrollTop", { configurable: true, value: 600 });
+  onLoadNewer.mockClear();
   act(() => {
     transcriptEl.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true }));
     transcriptEl.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true }));
     transcriptEl.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true }));
   });
   expect(onRetryNewer).toHaveBeenCalledTimes(1);
+  expect(onLoadNewer).toHaveBeenCalledTimes(1);
   act(() => transcriptEl.dispatchEvent(new Event("scrollend")));
   act(() => transcriptEl.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true })));
   expect(onRetryNewer).toHaveBeenCalledTimes(2);
+  expect(onLoadNewer).toHaveBeenCalledTimes(2);
+});
+
+it("does not dismiss the unread visit when a jump places the unread divider below the viewport", () => {
+  const msgs = history();
+  render({ ...baseProps(msgs), unreadAfterSeq: msgs[0]!.seq, unreadVisit: 5 });
+  const transcriptEl = container.querySelector('[data-testid="transcript"]')!;
+  const divider = container.querySelector('[data-testid="unread-divider"]')!;
+  setRect(transcriptEl, { top: 0, bottom: 600 });
+  Object.defineProperty(transcriptEl, "clientHeight", { configurable: true, value: 600 });
+  // Search jump scrolled above the unread divider so it sits below the viewport (top > bottom).
+  setRect(divider, { top: 900, bottom: 930 });
+  act(() => transcriptEl.dispatchEvent(new Event("scroll")));
+  expect(container.querySelector('[data-testid="jump-to-unread"]')).toBeNull();
+
+  // Returning to the latest messages puts the divider above the viewport -> pill still appears.
+  setRect(divider, { top: -200, bottom: -170 });
+  act(() => transcriptEl.dispatchEvent(new Event("scroll")));
+  expect(container.querySelector('[data-testid="jump-to-unread"]')).not.toBeNull();
+});
+
+it("keeps tail-following off after mouseup or scrollend near the bottom of a pinned window", () => {
+  const msgs = history();
+  render({ ...baseProps(msgs), newerCursor: 50 });
+  const transcriptEl = container.querySelector('[data-testid="transcript"]')!;
+  Object.defineProperty(transcriptEl, "clientHeight", { configurable: true, value: 600 });
+  Object.defineProperty(transcriptEl, "scrollHeight", { configurable: true, value: 1200 });
+  Object.defineProperty(transcriptEl, "scrollTop", { configurable: true, value: 600 });
+  const scrollTo = vi.mocked(HTMLElement.prototype.scrollTo);
+  scrollTo.mockClear();
+
+  act(() => {
+    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    transcriptEl.dispatchEvent(new Event("scrollend"));
+  });
+  // Next forward page arrives while pinned -> must not snapToEnd.
+  render({
+    ...baseProps([...msgs, textMessage("forward-1", "bot", "Forward page message")]),
+    newerCursor: 51,
+  });
+  expect(scrollTo).not.toHaveBeenCalled();
 });

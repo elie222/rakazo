@@ -442,13 +442,14 @@ export function useMessageJump({
   /** Leaves an older pinned window and restores the live latest messages. */
   const showLatest = useCallback(() => {
     const pinned = pinnedAroundRef.current;
+    if (!pinned) return;
     const currentSnap = snapshotRef?.current ?? snapshot;
     pinnedAroundRef.current = null;
     expandedHistoryThread.current = null;
     newerLoadFailedRef.current = false;
     setNewerCursor?.(null);
     jumpGeneration.current += 1;
-    if (currentSnap && pinned && pinned.newerCursor !== null) {
+    if (currentSnap && pinned.newerCursor !== null) {
       commitSnapshot(leaveThreadWindow(currentSnap, pinned.newerCursor));
     }
   }, [

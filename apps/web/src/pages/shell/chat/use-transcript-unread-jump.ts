@@ -85,9 +85,11 @@ export function useTranscriptUnreadJump({
     const anchorRect = anchor.getBoundingClientRect();
     if (anchorRect.top < topEdge - 1) {
       setUnreadAbove(true);
-    } else {
+    } else if (anchorRect.top <= containerRect.bottom) {
       setUnreadAbove(false);
       setDismissedVisit(unreadVisit);
+    } else {
+      setUnreadAbove(false);
     }
   }, [showingCached, newerCursor, unreadTarget.kind, showTail, scrollRef, unreadVisit]);
 
