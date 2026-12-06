@@ -2201,7 +2201,9 @@ it("loads authorized connection context for discovery, creation validation and c
   rules.length = 0;
   policy = { membersCreateBots: true, restrictTools: true, allowedTools: ["app:slack"] };
   await checkRoutineWatch(deps, routine).catch(() => undefined);
-  expect(discoverTools.mock.lastCall?.[0]).toMatchObject({ connectedConnections: [] });
+  expect(vi.mocked(deps.connector!.discoverTools).mock.lastCall?.[0]).toMatchObject({
+    connectedConnections: [],
+  });
 });
 
 describe("overlapping tracked identities", () => {
