@@ -32,6 +32,7 @@ import {
   IsolationError,
   PrivateChatComputerOffError,
   recordComputerRunEnd,
+  runsOnComputer,
   spaceIsShared,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -136,7 +137,7 @@ export async function computerStatus(
     });
   const [work, shared, repairWork] = await Promise.all([
     resolveComputerWork(deps.prisma, {
-      computerId: bot.computer?.id,
+      computer: bot.computer,
       botId,
       botName: bot.name,
     }),
@@ -248,14 +249,14 @@ export async function answerComputerRequest(
 ): Promise<string | null> {
   // Only an answer this person may give ends control; any other reply, or a refused one, leaves
   // it alone.
-  const waiting = await waitingTakeoverRun(deps, actor.spaceId, botId, runId);
+  const bot = await getComputerBot(deps, actor, botId);
+  const waiting = await waitingTakeoverRun(deps, actor.spaceId, botId, bot.computer, runId);
   if (!waiting) return null;
   // Anyone in the Space can take the screen, so holding it never answers for someone else.
   if (waiting.userId !== actor.userId) {
     throw new ORPCError("CONFLICT", { message: "The bot is waiting for someone else" });
   }
   // Hand back before answering, so a failed hand back leaves the request for a retry.
-  const bot = await getComputerBot(deps, actor, botId);
   if (bot.computer) await releaseComputerControl(deps, actor, bot.computer, botId, reason);
   const answered = await deps.events.answerTakeoverRequest({
     spaceId: actor.spaceId,
@@ -288,15 +289,26 @@ export async function renewComputerControl(
   return renewed.count === 1;
 }
 
-/** The run of this bot that asked a person for help on its screen and still waits. */
+/**
+ * The run of this bot that asked a person for help on this computer and still waits. Each member
+ * of a private bot has their own computer, so each may have a run waiting.
+ */
 export async function waitingTakeoverRun(
   deps: RouterDeps,
   spaceId: string,
   botId: string,
+  computer: Parameters<typeof runsOnComputer>[0] | null,
   runId?: string,
 ) {
+  if (!computer) return null;
   return deps.prisma.run.findFirst({
-    where: { spaceId, botId, status: "waiting_takeover", ...(runId ? { id: runId } : {}) },
+    where: {
+      spaceId,
+      botId,
+      status: "waiting_takeover",
+      AND: [runsOnComputer(computer)],
+      ...(runId ? { id: runId } : {}),
+    },
     orderBy: { createdAt: "desc" },
     select: { id: true, userId: true },
   });

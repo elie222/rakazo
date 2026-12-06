@@ -27,15 +27,14 @@ export async function threadSnapshot(
   if (target.kind === "bot") {
     // A private bot's chat is the viewer's own, and so is the computer it works on.
     const privateBot = isPrivateBot(target.bot);
-    const computerId = !privateBot
-      ? target.bot.computer?.id
-      : viewerId &&
-        (
-          await deps.prisma.computer.findUnique({
+    const viewedComputer = !privateBot
+      ? target.bot.computer
+      : viewerId
+        ? await deps.prisma.computer.findUnique({
             where: { scopeKey: memberComputerScopeKey(target.botId, viewerId) },
-            select: { id: true },
           })
-        )?.id;
+        : null;
+    const computerId = viewedComputer?.id;
     const core = await deps.prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR SHARE`;
@@ -86,7 +85,7 @@ export async function threadSnapshot(
             !privateBot && spaceIsShared(tx, target.bot.spaceId),
             computerId ? tx.computer.findUnique({ where: { id: computerId } }) : null,
             resolveComputerWork(tx, {
-              computerId,
+              computer: viewedComputer,
               botId: target.botId,
               botName: target.bot.name,
             }),

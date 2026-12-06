@@ -816,7 +816,9 @@ export function computerRoutes(ctx: RouterContext) {
         // A card shows the screen only while its run waits, before and after the capture.
         const stillWaiting = async () =>
           !input.runId ||
-          Boolean(await waitingTakeoverRun(deps, context.actor.spaceId, bot.id, input.runId));
+          Boolean(
+            await waitingTakeoverRun(deps, context.actor.spaceId, bot.id, computer, input.runId),
+          );
         if (!(await stillWaiting())) return { image: null };
         const observation = await deps.sandbox
           .observe(

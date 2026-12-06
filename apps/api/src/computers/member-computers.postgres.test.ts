@@ -269,6 +269,30 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
     expect(await system.run.count({ where: runsOnComputer((await memberComputer(carol))!) })).toBe(
       0,
     );
+    // Each member's run waiting on their own computer asks only them.
+    await system.run.update({
+      where: { id: bobsRun.id },
+      data: { status: "waiting_takeover", userId: bob },
+    });
+    const carolChat = await system.thread.findUniqueOrThrow({
+      where: { memberBotId_memberUserId: { memberBotId: botId, memberUserId: carol } },
+    });
+    const carolsRun = await system.run.create({
+      data: {
+        spaceId,
+        botId,
+        threadId: carolChat.id,
+        taskId: task.id,
+        userId: carol,
+        status: "waiting_takeover",
+        trigger: "chat",
+      },
+    });
+    const asks = async (userId: string) =>
+      (await as(userId).computer.status({ botId })).takeoverRequested;
+    expect(await asks(bob)).toBe(true);
+    expect(await asks(carol)).toBe(true);
+    await system.run.delete({ where: { id: carolsRun.id } });
     await system.run.delete({ where: { id: bobsRun.id } });
     const shared = await system.thread.findUniqueOrThrow({ where: { botId } });
     expect(
