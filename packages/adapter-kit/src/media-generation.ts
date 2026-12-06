@@ -1,6 +1,12 @@
 import type { AdapterContext } from "./types.js";
 
-export type MediaGenerationInput = { prompt: string };
+/** A picture handed to the model to start from. */
+export type MediaSourceImage = { bytes: Uint8Array; mimeType: string };
+export type MediaGenerationInput = {
+  prompt: string;
+  /** Pictures to edit, the first being the one to change; only for a provider with `imageEdits`. */
+  images?: readonly MediaSourceImage[];
+};
 export type GeneratedMedia = {
   bytes: Uint8Array;
   mimeType: "image/png" | "image/jpeg" | "image/webp" | "video/mp4";
@@ -13,7 +19,13 @@ export type MediaVideoJob =
   | { id: string; status: "failed" };
 export interface MediaGenerationProvider {
   readonly id: string;
-  readonly capabilities: { images: boolean; video: boolean; offline: boolean };
+  readonly capabilities: {
+    images: boolean;
+    video: boolean;
+    offline: boolean;
+    /** Takes `images` to edit as well as a prompt. */
+    imageEdits?: boolean;
+  };
   /**
    * The most one image and one video clip, as this provider requests them, cost in micro-dollars.
    * Checked against the organization's media balance before submitting, and charged when the

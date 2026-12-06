@@ -18,6 +18,7 @@ import {
   getSpaceArtifactById,
   listArtifactVersions,
   listSpaceArtifacts,
+  markUpArtifact,
 } from "../content/artifacts.js";
 import { querySpaceSearch } from "../content/search.js";
 import { listSpaceRuns } from "../threads/runs.js";
@@ -96,6 +97,13 @@ export function contentRoutes(ctx: RouterContext) {
           if (error instanceof IsolationError) throw error;
           throw error;
         }
+      }),
+      markUp: authed.artifacts.markUp.handler(async ({ context, input }) => {
+        const botId = input.botId
+          ? (await repos.getBot(context.actor, input.botId)).id
+          : (await groupRepos.getGroupTarget(context.actor, input.groupId!)).members[0]?.bot.id;
+        if (!botId) throw new IsolationError();
+        return markUpArtifact(deps, context.actor, { ...input, botId });
       }),
       getById: authed.artifacts.getById.handler(async ({ context, input }) => {
         return getSpaceArtifactById(deps, context.actor, input);

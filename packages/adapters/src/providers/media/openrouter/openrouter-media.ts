@@ -12,6 +12,7 @@ import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import {
   checkMediaModelId,
+  imageDataUrl,
   mediaBaseUrl,
   mediaHttpError,
   requestImagesApiImage,
@@ -57,7 +58,8 @@ const videoJob = z.object({
 type PendingJob = Exclude<MediaVideoJob, { status: "completed" }>;
 
 /**
- * Images through `POST /images` (the Images API shape) and four-second videos through the
+ * Images through `POST /images` (the Images API shape, with any pictures to edit as its input
+ * references) and four-second videos through the
  * asynchronous `POST /videos` job API, downloaded from the job's own content endpoint.
  */
 export class OpenRouterMediaGenerationProvider implements MediaGenerationProvider {
@@ -85,6 +87,7 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
       images: Boolean(options.imageModel),
       video: Boolean(options.videoModel),
       offline: false,
+      imageEdits: Boolean(options.imageModel),
     };
     this.prices = {
       imageMicros: IMAGE_MICROS.get(options.imageModel ?? "") ?? UNKNOWN_MODEL_PRICES.imageMicros,
@@ -103,8 +106,18 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
         ...this.options,
         endpoint: `${this.baseUrl}/images`,
         model,
-        ...input,
-        extraBody: this.routing(),
+        prompt: input.prompt,
+        extraBody: {
+          ...this.routing(),
+          ...(input.images?.length
+            ? {
+                input_references: input.images.map((image) => ({
+                  type: "image_url",
+                  image_url: { url: imageDataUrl(image) },
+                })),
+              }
+            : {}),
+        },
         costMicros: (usage) => (usage.cost === undefined ? undefined : costMicros(usage.cost)),
       },
       context,

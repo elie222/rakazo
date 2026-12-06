@@ -51,7 +51,14 @@ export const computerTools: ConnectorTool[] = [
       "Generate one image from a prompt and attach it to chat. Uses the deployment media model and may incur charges. Do not retry failed submissions automatically.",
     inputSchema: {
       type: "object",
-      properties: { prompt: { type: "string", minLength: 1, maxLength: 4000 } },
+      properties: {
+        prompt: { type: "string", minLength: 1, maxLength: 4000 },
+        use_attached_images: {
+          type: "boolean",
+          description:
+            "Edit the pictures attached to this message instead of starting blank: the first is the picture to change, and a marked copy after it numbers the places the user's notes refer to. Describe the whole change in prompt.",
+        },
+      },
       required: ["prompt"],
     },
     readOnly: false,

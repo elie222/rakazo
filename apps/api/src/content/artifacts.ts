@@ -1,8 +1,12 @@
 import { createHash } from "node:crypto";
 import type { ArtifactStore, MessagingInboundAttachment } from "@rakazo/adapter-kit";
 import { createAdapterContext } from "@rakazo/adapter-kit";
-import { inboundAttachmentMimeType, inboundAttachmentRefusal } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
+import {
+  inboundAttachmentMimeType,
+  inboundAttachmentRefusal,
+  renderImageMarkup,
+} from "@rakazo/adapters";
+import type { Actor, ImageMark } from "@rakazo/contracts";
 import {
   ARTIFACT_NAME_MAX_LENGTH,
   ATTACHMENT_MAX_BYTES,
@@ -10,6 +14,7 @@ import {
   attachmentSizeLabel,
   isAttachmentArchiveMimeType,
   isAttachmentAudioMimeType,
+  isAttachmentImageMimeType,
   isStepScreenshotMimeType,
   STEP_SCREENSHOT_MIME_TYPES,
 } from "@rakazo/contracts";
@@ -120,6 +125,56 @@ export async function createOwnedArtifactStream(
     { storageKey: stored.id, size, hash: hasher.digest("hex") },
     context,
   );
+}
+
+const MARKED_EXTENSIONS = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
+
+/**
+ * A copy of a picture in this chat with the marks drawn on it, stored as a file of its own so the
+ * original stays as it was. A retry with the same nonce returns the copy it made.
+ */
+export async function markUpArtifact(
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  actor: Actor,
+  input: {
+    botId: string;
+    groupId?: string;
+    artifactId: string;
+    marks: ImageMark[];
+    clientNonce: string;
+  },
+) {
+  const replayed = await findReplayedArtifact(deps.prisma, actor, input);
+  if (replayed) return createdArtifact(replayed);
+  const original = await deps.prisma.artifact.findFirst({
+    where: {
+      id: input.artifactId,
+      spaceId: actor.spaceId,
+      ...(input.groupId ? { groupId: input.groupId } : { botId: input.botId, groupId: null }),
+    },
+  });
+  if (!original || isStepScreenshotMimeType(original.mimeType)) throw new IsolationError();
+  if (!isAttachmentImageMimeType(original.mimeType))
+    throw new ClientError("BAD_REQUEST", "Only a picture can be marked up.");
+  const bytes = await deps.artifacts.get(
+    original.storageKey,
+    createAdapterContext(actor, input.botId, `artifact-get:${original.id}`),
+  );
+  const marked = await renderImageMarkup(bytes, input.marks).catch(() => {
+    throw new ClientError("BAD_REQUEST", "This picture can't be marked up.");
+  });
+  const extension = MARKED_EXTENSIONS[marked.mimeType];
+  const stem = original.name.replace(/\.[^.]+$/, "") || "picture";
+  const suffix = `-marked.${extension}`;
+  return storeOwnedArtifact(deps, actor, {
+    botId: input.botId,
+    groupId: input.groupId,
+    name: `${stem.slice(0, ARTIFACT_NAME_MAX_LENGTH - suffix.length)}${suffix}`,
+    mimeType: marked.mimeType,
+    bytes: marked.bytes,
+    clientNonce: input.clientNonce,
+    standalone: true,
+  });
 }
 
 /** Pauses after the first and second failed download tries; the last repeats. */

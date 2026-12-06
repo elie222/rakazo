@@ -1,8 +1,13 @@
 import path from "node:path";
-import type { ComputerFile } from "@rakazo/adapter-kit";
+import type { ComputerFile, MediaSourceImage } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_BYTES, ProductItemSchema, ProductsInputSchema } from "@rakazo/contracts";
+import {
+  ATTACHMENT_MAX_BYTES,
+  isAttachmentImageMimeType,
+  ProductItemSchema,
+  ProductsInputSchema,
+} from "@rakazo/contracts";
 import {
   cloudAgentHttpsUrl,
   containsSecret,
@@ -17,15 +22,18 @@ import {
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Artifact, Prisma } from "@rakazo/db";
+import { storedMessageBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import {
   resolveDuplicateEffectGate,
   uncertainEffectResult,
 } from "../../approvals/approval-effect.js";
+import { attachedImageArtifactIds } from "../../bots/bot-avatar.js";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import {
   generateMediaFromTool,
+  IMAGE_EDITS_UNAVAILABLE,
   MEDIA_JOB_KIND,
   MEDIA_UNAVAILABLE,
   VIDEO_JOB_UNAVAILABLE,
@@ -121,6 +129,34 @@ function settledArtifactId(result: unknown): string | undefined {
   return typeof result.artifactId === "string" ? result.artifactId : undefined;
 }
 
+/** A picture to change and up to three that show the change are enough for any edit. */
+const SOURCE_IMAGES_MAX = 4;
+
+/** The pictures attached to the message this run answers, in the order they were attached. */
+async function attachedSourceImages(ctx: RunContext): Promise<MediaSourceImage[]> {
+  const { deps, run, thread, context } = ctx;
+  if (!run.sourceMessageId || !deps.artifacts) return [];
+  const message = await deps.prisma.message.findUnique({
+    where: { id: run.sourceMessageId },
+    select: { id: true, blocks: true, threadId: true },
+  });
+  if (message?.threadId !== thread.id) return [];
+  const images: MediaSourceImage[] = [];
+  for (const id of attachedImageArtifactIds(storedMessageBlocks(message))) {
+    if (images.length === SOURCE_IMAGES_MAX) break;
+    const row = await deps.prisma.artifact.findFirst({
+      where: { id, spaceId: run.spaceId },
+      select: { mimeType: true, storageKey: true },
+    });
+    if (!row || !isAttachmentImageMimeType(row.mimeType)) continue;
+    images.push({
+      bytes: await deps.artifacts.get(row.storageKey, context),
+      mimeType: row.mimeType,
+    });
+  }
+  return images;
+}
+
 /** Generate an image or video, or with recoverOnly, only resume a job an earlier attempt started. */
 export async function callMediaTool(ctx: RunContext, call: ToolCall, recoverOnly = false) {
   const { deps, run, thread, context } = ctx;
@@ -149,11 +185,19 @@ export async function callMediaTool(ctx: RunContext, call: ToolCall, recoverOnly
   }
   if (!source) return { error: MEDIA_UNAVAILABLE };
   const mediaGeneration = source.provider;
+  // A recovery submits nothing, so it reads no pictures.
+  let images: MediaSourceImage[] | undefined;
+  if (name === "generate_image" && args.use_attached_images === true && !recoverOnly) {
+    if (!mediaGeneration.capabilities.imageEdits) return { error: IMAGE_EDITS_UNAVAILABLE };
+    images = await attachedSourceImages(ctx);
+    if (!images.length) return { error: "No picture is attached to this message." };
+  }
   const result = await generateMediaFromTool({
     name,
     args,
     executionId: applied?.effect.id ?? executionId,
     recoverOnly,
+    images,
     provider: mediaGeneration,
     source: source.record,
     prisma: deps.prisma,

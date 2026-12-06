@@ -17,6 +17,7 @@ import {
   getSpaceArtifactById,
   listArtifactVersions,
   listSpaceArtifacts,
+  markUpArtifact,
   resolveGroupSendAttachments,
   resolveSendAttachments,
   storeInboundAttachment,
@@ -417,6 +418,56 @@ describe("deleteArtifactFamily", () => {
       ),
     ).resolves.toEqual({ ok: true });
     expect(client.calls).toEqual(["remove:blob-root", "delete:root"]);
+  });
+});
+
+describe("markUpArtifact", () => {
+  const original = {
+    id: "photo",
+    name: "beach photo.png",
+    mimeType: "image/png",
+    storageKey: "blob-photo",
+  };
+  function setup(row: object | null) {
+    const reachedStorage = new Error("reached storage");
+    const findFirst = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(row);
+    // A white 1x1 PNG.
+    const get = vi.fn(async () =>
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC",
+        "base64",
+      ),
+    );
+    const put = vi.fn().mockRejectedValue(reachedStorage);
+    const deps = {
+      prisma: { artifact: { findFirst } } as unknown as PrismaClient,
+      artifacts: { get, put } as unknown as ArtifactStore,
+    };
+    const markUp = () =>
+      markUpArtifact(deps, actor, {
+        botId: "bot-1",
+        artifactId: "photo",
+        marks: [{ kind: "pin", at: [0.5, 0.5] }],
+        clientNonce: "nonce",
+      });
+    return { markUp, findFirst, put, reachedStorage };
+  }
+  it("stores a marked copy beside the picture in this chat, which stays as it was", async () => {
+    const { markUp, findFirst, put, reachedStorage } = setup(original);
+    await expect(markUp()).rejects.toBe(reachedStorage);
+    expect(findFirst).toHaveBeenLastCalledWith({
+      where: { id: "photo", spaceId: "space-1", botId: "bot-1", groupId: null },
+    });
+    expect(put).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "beach photo-marked.png", mimeType: "image/png" }),
+      expect.anything(),
+    );
+  });
+  it("refuses a file that is not a picture, or one from another chat", async () => {
+    const notes = setup({ ...original, mimeType: "application/pdf" });
+    await expect(notes.markUp()).rejects.toThrow("Only a picture can be marked up.");
+    expect(notes.put).not.toHaveBeenCalled();
+    await expect(setup(null).markUp()).rejects.toBeInstanceOf(IsolationError);
   });
 });
 

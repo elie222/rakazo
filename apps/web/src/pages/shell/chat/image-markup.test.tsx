@@ -1,0 +1,119 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createQueryRoot as createRoot } from "../../../lib/query/query-root.test-support";
+
+const markUp = vi.hoisted(() => vi.fn());
+const send = vi.hoisted(() => vi.fn());
+
+vi.mock("../../../lib/query/rpc", () => {
+  const rpc = { artifacts: { markUp }, threads: { send } };
+  return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };
+});
+vi.mock("@lingui/react/macro", () => ({
+  useLingui: () => ({
+    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
+  }),
+}));
+
+import { ImageMarkup } from "./image-markup";
+
+let container: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+const onSent = vi.fn();
+const onCancel = vi.fn();
+
+beforeEach(async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <ImageMarkup
+        image={{ artifactId: "photo", name: "photo.jpg", target: { botId: "bot" } }}
+        src="blob:photo"
+        onCancel={onCancel}
+        onSent={onSent}
+      />,
+    ),
+  );
+  const overlay = container.querySelector("svg")!;
+  // The picture is shown 200 by 100 pixels at the page's top left corner.
+  overlay.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, width: 200, height: 100, right: 200, bottom: 100 }) as DOMRect;
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  markUp.mockReset();
+  send.mockReset();
+  onSent.mockReset();
+  vi.unstubAllGlobals();
+});
+
+function pointer(type: string, x: number, y: number) {
+  const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 });
+  return act(async () => {
+    container.querySelector("svg")!.dispatchEvent(event);
+  });
+}
+const button = (label: string) =>
+  [...container.querySelectorAll("button")].find(
+    (element) => element.textContent === label || element.getAttribute("aria-label") === label,
+  )!;
+async function type(label: string, value: string) {
+  const field = container.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+it("sends the picture and a marked copy, with each note under its mark's number", async () => {
+  markUp.mockResolvedValue({ id: "marked" });
+  send.mockResolvedValue({ taskId: "task" });
+  await pointer("pointerdown", 20, 10);
+  await pointer("pointermove", 60, 30);
+  await pointer("pointermove", 100, 50);
+  await pointer("pointerup", 100, 50);
+  await act(async () => button("Box").click());
+  await pointer("pointerdown", 120, 20);
+  await pointer("pointermove", 180, 80);
+  await pointer("pointerup", 180, 80);
+  await act(async () => button("Pin").click());
+  await pointer("pointerdown", 50, 90);
+  await pointer("pointerup", 50, 90);
+  await act(async () => button("Undo").click());
+  expect(container.querySelector('[aria-label="Note 3"]')).toBeNull();
+  expect(button("Send").disabled).toBe(true);
+  await type("Note 2", "make it blue");
+  await act(async () => button("Send").click());
+
+  expect(markUp).toHaveBeenCalledWith(
+    expect.objectContaining({
+      botId: "bot",
+      artifactId: "photo",
+      marks: [
+        {
+          kind: "stroke",
+          points: [
+            [0.1, 0.1],
+            [0.3, 0.3],
+            [0.5, 0.5],
+          ],
+        },
+        { kind: "box", from: [0.6, 0.2], to: [0.9, 0.8] },
+      ],
+    }),
+  );
+  expect(send).toHaveBeenCalledWith(
+    expect.objectContaining({
+      botId: "bot",
+      artifactIds: ["photo", "marked"],
+      text: "2. make it blue",
+    }),
+  );
+  expect(onSent).toHaveBeenCalled();
+});
