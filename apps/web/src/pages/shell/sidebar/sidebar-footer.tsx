@@ -406,7 +406,11 @@ function AccountRow({
         <PopoverTrigger
           openOnHover
           delay={100}
-          aria-label={t`Switch accounts, signed in as ${email ?? name}`}
+          aria-label={
+            switchesAccounts
+              ? t`Switch accounts, signed in as ${email ?? name}`
+              : t`Switch servers, signed in as ${email ?? name}`
+          }
           data-testid="account-menu-header"
           render={
             <Button
