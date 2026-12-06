@@ -134,6 +134,7 @@ describe("the example relay reading a text", () => {
       "Your sign-in code is 482913. Do not transfer this code to anyone.",
       "482913 is your verification code. Never share this code with anyone.",
       "Login code 482913. Don't forward the code.",
+      "Do not share this code. Do not transfer this code to anyone. Login code 482913",
     ])
       expect(readText(text), text).toEqual({ method: "generic", code: "482913", sensitive: false });
   });
@@ -147,6 +148,7 @@ describe("the example relay reading a text", () => {
     for (const text of [
       "Code 482913 approves a transfer to a new payee. Do not share this code.",
       "Do not share this code; it approves your transfer: 482913",
+      "Never share this code. Do not transfer this code. Approve the payment with 482913",
     ])
       expect(readText(text)?.sensitive, text).toBe(true);
   });

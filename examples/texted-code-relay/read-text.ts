@@ -7,15 +7,28 @@ const CODE_WORDS = /\b(code|passcode|otp|verification|verify|one[- ]time|pin|log
 const CODE = /(?<![0-9A-Za-z.,$€£])([0-9]{4,8})(?![0-9A-Za-z]|[.,][0-9])/g;
 /** A text that could approve money moving or an account change is never typed by a bot. */
 const SENSITIVE =
-  /\b(pay(ment)?|transfer|transaction|withdraw(al)?|purchase|charge|approve|authori[sz]e|reset|new device|change (your )?(password|email|phone|number))\b/i;
+  /\b(pay(ment)?|transfer|transaction|withdraw(al)?|purchase|charge|approve|authori[sz]e|reset|new device|change (your )?(password|email|phone|number))\b/gi;
 
 /** "Do not share this code with anyone" and the like. */
 const KEEP_IT_TO_YOURSELF =
   /\b(?:do not|don't|never)\s+(?:share|transfer|forward|give|send|disclose|tell)\s+(?:this|the|your)\s+(?:code|one[- ]time code|otp|passcode|pin)(?:\s+(?:with|to)\s+(?:anyone|anybody|others|other people|someone))?\b/gi;
 
+/**
+ * Whether a word of SENSITIVE stands outside every warning to keep the code to yourself: such a
+ * warning mentions a transfer but approves nothing. The text is only searched, never changed.
+ */
+function isSensitive(text: string) {
+  const warnings = [...text.matchAll(KEEP_IT_TO_YOURSELF)].map(
+    (match) => [match.index, match.index + match[0].length] as const,
+  );
+  return [...text.matchAll(SENSITIVE)].some(
+    (match) =>
+      !warnings.some(([from, to]) => match.index >= from && match.index + match[0].length <= to),
+  );
+}
+
 export function readText(text: string) {
-  // A sign-in text's warning not to pass its code on mentions a transfer but approves nothing.
-  const sensitive = SENSITIVE.test(text.replace(KEEP_IT_TO_YOURSELF, ""));
+  const sensitive = isSensitive(text);
   const bound = ORIGIN_BOUND.exec(text);
   if (bound)
     return {
