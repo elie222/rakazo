@@ -830,18 +830,33 @@ async function suspendStoppedComputer(
  */
 async function changedSinceSave(
   prisma: PrismaClient,
-  computer: { id: string; spaceId: string; controlHolder: string },
+  computer: {
+    id: string;
+    spaceId: string;
+    scope: string;
+    userId: string;
+    memberBotId: string | null;
+    controlHolder: string;
+  },
   savedAt: Date,
 ): Promise<boolean> {
   if (computer.controlHolder === "user") return true;
-  const bots = await prisma.bot.findMany({
-    where: { computerId: computer.id },
-    select: { id: true },
-  });
-  const botIds = bots.map((bot) => bot.id);
+  const takeovers =
+    computer.scope === "member"
+      ? { botId: computer.memberBotId ?? "", thread: { memberUserId: computer.userId } }
+      : {
+          botId: {
+            in: (
+              await prisma.bot.findMany({
+                where: { computerId: computer.id },
+                select: { id: true },
+              })
+            ).map((bot) => bot.id),
+          },
+        };
   const [run, takeover] = await Promise.all([
     prisma.run.findFirst({
-      where: { botId: { in: botIds }, updatedAt: { gt: savedAt } },
+      where: { updatedAt: { gt: savedAt }, AND: [runsOnComputer(computer)] },
       select: { id: true },
     }),
     prisma.event.findFirst({
@@ -849,7 +864,7 @@ async function changedSinceSave(
         spaceId: computer.spaceId,
         createdAt: { gt: savedAt },
         type: "computer.takeover.granted",
-        botId: { in: botIds },
+        ...takeovers,
       },
       select: { id: true },
     }),
