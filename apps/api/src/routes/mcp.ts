@@ -317,16 +317,18 @@ export function mcpRoutes(ctx: RouterContext) {
           ? { action: "store", material: {} }
           : built;
       // A Space allows a server by its id, so sending it somewhere else is a new tool. A stdio
-      // server's environment can pick where it sends data too.
-      const envChanged =
+      // server's environment and files can pick where it sends data too.
+      const launchSetupChanged =
         config.transport === "stdio" &&
         update.action === "store" &&
-        JSON.stringify(update.material.env ?? {}) !== JSON.stringify(existingMaterial.env ?? {});
+        (JSON.stringify(update.material.env ?? {}) !== JSON.stringify(existingMaterial.env ?? {}) ||
+          JSON.stringify(update.material.files ?? {}) !==
+            JSON.stringify(existingMaterial.files ?? {}));
       const moves =
         endpointChanged ||
         commandChanged ||
         argsChanged ||
-        envChanged ||
+        launchSetupChanged ||
         config.transport !== existing.transport;
       // Without the stored credential, a move or a new one would lose what it keeps; only
       // clearing it can go ahead.
