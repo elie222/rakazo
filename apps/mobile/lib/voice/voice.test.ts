@@ -1441,6 +1441,16 @@ describe("on-device speech", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("speaks in the read-aloud audio mode so a screen lock does not cut it off", async () => {
+    vi.mocked(Speech.speak).mockImplementation((_text, options) => options?.onDone?.());
+
+    await expect(speakWithDeviceVoice("Hello")).resolves.toBe(true);
+
+    expect(setAudioModeAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ shouldPlayInBackground: true }),
+    );
+  });
+
   it("resolves false on empty text without calling the OS engine", async () => {
     await expect(speakWithDeviceVoice("   ")).resolves.toBe(false);
     expect(Speech.speak).not.toHaveBeenCalled();

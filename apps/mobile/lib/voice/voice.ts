@@ -161,6 +161,14 @@ function changeAudioMode(change: () => Promise<void>): Promise<void> {
   return next;
 }
 
+/** iOS on-device speech shares this session too, so both read-aloud paths set it before playing. */
+function enterReadAloudAudio(): Promise<void> {
+  return changeAudioMode(async () => {
+    await activateAudio();
+    if (!onCall) await setAudioModeAsync(READ_ALOUD_AUDIO);
+  });
+}
+
 async function activateAudio(): Promise<void> {
   if (!audioDisabled) return;
   await setIsAudioActiveAsync(true);
@@ -566,6 +574,7 @@ async function speakOnDevice(
   const voice = botId ? await voiceForBot(botId).catch(() => undefined) : undefined;
   if (!isCurrentDeviceSpeechSession(session) || !isCurrentSpeech(mine)) return true;
   await Speech.stop();
+  await enterReadAloudAudio();
   if (!isCurrentDeviceSpeechSession(session) || !isCurrentSpeech(mine)) return true;
 
   // Android's TextToSpeech engine has no pause/resume, only stop; iOS's does.
@@ -840,10 +849,7 @@ const CLIP_START_MS = 3_000;
 
 async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): Promise<void> {
   if (session?.isStopped) return;
-  await changeAudioMode(async () => {
-    await activateAudio();
-    if (!onCall) await setAudioModeAsync(READ_ALOUD_AUDIO);
-  });
+  await enterReadAloudAudio();
   const file = new File(
     Paths.cache,
     `rakazo-voice-${Date.now()}.${speechClipType(bytes).extension}`,
