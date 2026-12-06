@@ -310,7 +310,11 @@ export class McpEventClient {
       );
     }
     const sentTokens = new Set<string>();
-    const secretValues = () => [...oauthMaterialSecrets(material), ...sentTokens];
+    const secretValues = () => [
+      ...oauthMaterialSecrets(material),
+      ...this.oauth.defaultClientSecrets(),
+      ...sentTokens,
+    ];
     const fetch = secureFetch(
       endpoint,
       {

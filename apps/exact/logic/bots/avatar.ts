@@ -23,8 +23,11 @@ import {
   seededLogoAvatarColor,
   shippedBotAvatarShapePath,
 } from "@rakazo/core/avatar-art";
+import { avatarSetRequest } from "@rakazo/i18n/avatar-set-request";
 import type { Result, Sources } from "../../app.contract.d.ts";
-import { reply, rpc } from "../api/client.ts";
+import { KEPT, reply, rpc, serverBase } from "../api/client.ts";
+import { keepNewBotDraft } from "../thread/drafts.ts";
+import { avatarRequest } from "./avatar-request.prompt.ts";
 
 type BotAvatar = Result<"newBotLook">["avatar"];
 
@@ -103,7 +106,11 @@ function avatarValue(color: string, shape: number): string {
 
 export const avatarSources: Pick<
   Sources,
-  "botAppearanceChoices" | "botAppearancePreview" | "saveBotAppearance"
+  | "botAppearanceChoices"
+  | "botAppearancePreview"
+  | "botAvatarRequest"
+  | "createAvatarDesigner"
+  | "saveBotAppearance"
 > = {
   botAppearanceChoices: ([id, value, avatarSet]) => {
     const selected = botAvatar(id, value, avatarSet);
@@ -131,6 +138,28 @@ export const avatarSources: Pick<
       })),
     ],
   }),
+  botAvatarRequest: async ([spaceId], store) => {
+    const { available } = await rpc(store, "botAvatars/generation", undefined, {
+      space: spaceId || undefined,
+    });
+    return available ? avatarRequest : "";
+  },
+  createAvatarDesigner: async ([space, retryId], store, storage) => {
+    let id = "";
+    const { error } = await reply(async () => {
+      const base = serverBase(store);
+      const token = store.get(KEPT.token);
+      if (!space || !token) return;
+      const createdId =
+        retryId ||
+        (await rpc(store, "botAvatars/createDesigner", undefined, { base, token, space })).id;
+      const isCurrent = () => store.get(KEPT.token) === token && serverBase(store) === base;
+      if (!isCurrent()) return;
+      id = createdId;
+      await keepNewBotDraft(storage, id, avatarSetRequest.message, isCurrent);
+    });
+    return { id, error };
+  },
   saveBotAppearance: (
     [id, spaceId, expectedColor, expectedSet, color, shape, changedSet, followDefault, photo],
     store,
