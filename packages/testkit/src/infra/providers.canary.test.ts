@@ -20,6 +20,7 @@ const liveE2b = Boolean(process.env.VERIFY_PROVIDERS && process.env.E2B_API_KEY)
 const liveBoat = Boolean(process.env.VERIFY_PROVIDERS && process.env.BOAT_API_KEY);
 const liveBoxd = Boolean(process.env.VERIFY_PROVIDERS && process.env.BOXD_API_KEY);
 const liveInstabox = Boolean(process.env.VERIFY_PROVIDERS && process.env.INSTABOX_API_KEY);
+const liveFloo = Boolean(process.env.VERIFY_PROVIDERS && process.env.FLOO_API_KEY);
 const liveCreateos = Boolean(process.env.VERIFY_PROVIDERS && process.env.CREATEOS_SANDBOX_API_KEY);
 const liveExe = Boolean(process.env.VERIFY_PROVIDERS && process.env.EXE_SANDBOX_KEY);
 const livePi = Boolean(process.env.VERIFY_PROVIDERS && process.env.OPENROUTER_API_KEY);
@@ -29,6 +30,7 @@ const describeE2b = liveE2b ? describe : describe.skip;
 const describeBoat = liveBoat ? describe : describe.skip;
 const describeBoxd = liveBoxd ? describe : describe.skip;
 const describeInstabox = liveInstabox ? describe : describe.skip;
+const describeFloo = liveFloo ? describe : describe.skip;
 const describeCreateos = liveCreateos ? describe : describe.skip;
 const describeExe = liveExe ? describe : describe.skip;
 const describePi = livePi ? describe : describe.skip;
@@ -161,6 +163,244 @@ describeBoxd("live boxd canary", () => {
       await sandbox.destroy(computer, ctx);
     }
   }, 600_000);
+});
+
+describeFloo("live floo canary", () => {
+  it("provisions a desktop, serves its screen through a tunnel, keeps a file and a running process across stop/resume, and destroys it", async () => {
+    const sandbox = await createSandboxProvider("floo", {
+      flooApiKey: process.env.FLOO_API_KEY,
+      flooOrgId: process.env.FLOO_ORG_ID,
+      flooComputerCpu: Number(process.env.FLOO_COMPUTER_CPU) || undefined,
+      flooComputerMemoryMib: Number(process.env.FLOO_COMPUTER_MEMORY_MIB) || undefined,
+    });
+    const ctx = {
+      operationId: "floo-canary",
+      traceId: "floo-canary",
+      spaceId: "floo-canary",
+      userId: "floo-canary",
+      signal: new AbortController().signal,
+    };
+    const run = async (argv: string[]) => {
+      let stdout = "";
+      for await (const event of sandbox.execute(computer, { argv }, ctx)) {
+        if (event.type === "stdout") stdout += event.data;
+        if (event.type === "exit") expect(event.code).toBe(0);
+      }
+      return stdout;
+    };
+    const request = { botId: "floo-canary", homePath: "/home/rakazo" };
+    let computer = await sandbox.provision(request, ctx);
+    try {
+      await sandbox.prepare(computer, ctx);
+      expect(await run(["id", "-u"])).toBe("1000\n");
+      await sandbox.writeFile(
+        computer,
+        { path: "canary.txt", content: new TextEncoder().encode("preserved") },
+        ctx,
+      );
+      await run(["bash", "-c", "nohup sleep 600 >/dev/null 2>&1 & echo $! > canary.pid"]);
+      expect((await sandbox.observe(computer, ctx)).image.byteLength).toBeGreaterThan(0);
+      const screen = await sandbox.connectScreen(computer, { view: "stream" }, ctx);
+      expect((await fetch(screen.url!)).status).toBe(200);
+
+      await sandbox.stop(computer, ctx);
+      computer = await sandbox.provision(
+        { ...request, providerKind: computer.kind, providerRef: computer.providerRef },
+        ctx,
+      );
+      expect(computer).toMatchObject({ fresh: false });
+      await sandbox.prepare(computer, ctx);
+      expect(new TextDecoder().decode(await sandbox.readFile(computer, "canary.txt", ctx))).toBe(
+        "preserved",
+      );
+      // A pause keeps memory, so the process is still running after the resume.
+      expect(await run(["bash", "-c", "kill -0 $(cat canary.pid) && echo alive"])).toContain(
+        "alive",
+      );
+    } finally {
+      await sandbox.destroy(computer, ctx);
+    }
+  }, 900_000);
+});
+
+describeFloo("live floo computer replacement canary", () => {
+  // A page whose title says whether this browser profile holds its sign-in cookie; one click
+  // anywhere on it signs in.
+  const SITE = [
+    "import http.server",
+    "class H(http.server.BaseHTTPRequestHandler):",
+    "    def do_GET(self):",
+    "        user = 'alice' if 'session=alice' in (self.headers.get('Cookie') or '') else None",
+    "        title = f'signed-in:{user}' if user else 'signed-out'",
+    "        body = f'<title>{title}</title><form method=post><button style=\"position:fixed;inset:0\">Sign in</button></form>'",
+    "        self.send_response(200); self.send_header('Content-Type', 'text/html'); self.end_headers(); self.wfile.write(body.encode())",
+    "    def do_POST(self):",
+    "        self.send_response(303); self.send_header('Location', '/')",
+    "        self.send_header('Set-Cookie', 'session=alice; Max-Age=86400; Path=/'); self.end_headers()",
+    "http.server.ThreadingHTTPServer(('127.0.0.1', 8099), H).serve_forever()",
+  ].join("\n");
+  const URL_ = "http://127.0.0.1:8099/";
+
+  it("keeps files and the bot's browser sign-in across a pause and a replacement, gives another bot its own profile, and closes a released control link", async () => {
+    const sandbox = await createSandboxProvider("floo", {
+      flooApiKey: process.env.FLOO_API_KEY,
+      flooOrgId: process.env.FLOO_ORG_ID,
+      flooComputerCpu: Number(process.env.FLOO_COMPUTER_CPU) || undefined,
+      flooComputerMemoryMib: Number(process.env.FLOO_COMPUTER_MEMORY_MIB) || undefined,
+    });
+    const base = {
+      operationId: "floo-replace-canary",
+      traceId: "floo-replace-canary",
+      spaceId: "floo-replace-canary",
+      userId: "floo-replace-canary",
+      signal: new AbortController().signal,
+    };
+    const botA = { ...base, botId: "floo-canary-a" };
+    const botB = { ...base, botId: "floo-canary-b" };
+    const run = async (argv: string[], ctx = botA) => {
+      let stdout = "";
+      let code = -1;
+      for await (const event of sandbox.execute(computer, { argv }, ctx)) {
+        if (event.type === "stdout") stdout += event.data;
+        if (event.type === "exit") code = event.code;
+      }
+      return { stdout, code };
+    };
+    const serve = () =>
+      run(["bash", "-c", 'nohup python3 -c "$0" >/tmp/site.log 2>&1 & sleep 1', SITE]);
+    // The titles of every page any bot's Chrome has open, read over its debugging ports.
+    const titles = async () =>
+      (
+        await run([
+          "bash",
+          "-c",
+          "for p in $(seq 9221 9300); do curl -s --max-time 1 127.0.0.1:$p/json 2>/dev/null; done",
+        ])
+      ).stdout;
+    const openSite = (ctx: typeof botA) =>
+      sandbox.act(
+        computer,
+        {
+          actions: [
+            { kind: "launch", application: "browser", uri: URL_ },
+            { kind: "wait", ms: 4_000 },
+          ],
+          observe: false,
+        },
+        ctx,
+      );
+
+    const request = { botId: botA.botId, homePath: "/home/rakazo" };
+    let computer = await sandbox.provision(request, botA);
+    const first = computer.providerRef;
+    try {
+      await sandbox.prepare(computer, botA);
+      await serve();
+      await openSite(botA);
+      expect(await titles()).toContain("signed-out");
+      await sandbox.act(
+        computer,
+        {
+          actions: [
+            { kind: "pointer", type: "click", x: 640, y: 400 },
+            { kind: "wait", ms: 3_000 },
+          ],
+          observe: false,
+        },
+        botA,
+      );
+      expect(await titles()).toContain("signed-in:alice");
+      await sandbox.writeFile(
+        computer,
+        { path: "notes/kept.txt", content: new TextEncoder().encode("kept") },
+        botA,
+      );
+
+      // A pause keeps the running browser and its sign-in.
+      await sandbox.stop(computer, botA);
+      computer = await sandbox.provision(
+        { ...request, providerKind: computer.kind, providerRef: computer.providerRef },
+        botA,
+      );
+      expect(computer).toMatchObject({ fresh: false, providerRef: first });
+      await sandbox.prepare(computer, botA);
+      expect(await titles()).toContain("signed-in:alice");
+
+      // A replacement: the checkpoint is exported, the sandbox destroyed, a new one restored.
+      const saved = [];
+      for await (const file of sandbox.exportWorkspace(computer, botA)) {
+        if ("content" in file) {
+          saved.push(file);
+          continue;
+        }
+        const chunks: Uint8Array[] = [];
+        for await (const chunk of file.body) chunks.push(chunk);
+        saved.push({
+          path: file.path,
+          executable: file.executable,
+          content: Buffer.concat(chunks),
+        });
+      }
+      expect(saved.map((file) => file.path)).toContain("notes/kept.txt");
+      await sandbox.destroy(computer, botA);
+      computer = await sandbox.provision(request, botA);
+      expect(computer.fresh).toBe(true);
+      expect(computer.providerRef).not.toBe(first);
+      await sandbox.prepare(computer, botA);
+      await sandbox.importWorkspace(
+        computer,
+        (async function* () {
+          yield* saved;
+        })(),
+        botA,
+      );
+      expect(
+        new TextDecoder().decode(await sandbox.readFile(computer, "notes/kept.txt", botA)),
+      ).toBe("kept");
+      await serve();
+      await openSite(botA);
+      expect(await titles()).toContain("signed-in:alice");
+
+      // Another bot on the same computer has its own browser profile.
+      await openSite(botB);
+      expect(await titles()).toMatch(/signed-out/);
+
+      // A control link stops working once control is given back and the screen is released.
+      const controlToken = "floo-canary-control-1";
+      const control = await sandbox.connectScreen(
+        computer,
+        { view: "stream", interactive: true, controlToken },
+        botA,
+      );
+      const socketUrl = (screen: string) => {
+        const page = new URL(screen);
+        const socket = new URL(page.searchParams.get("path")!, page);
+        socket.protocol = "wss:";
+        return socket.toString();
+      };
+      const opens = (url: string) =>
+        new Promise<boolean>((resolve) => {
+          const socket = new WebSocket(url, ["binary"]);
+          const timer = setTimeout(() => resolve(false), 10_000);
+          socket.onopen = () => {
+            clearTimeout(timer);
+            socket.close();
+            resolve(true);
+          };
+          socket.onerror = () => {
+            clearTimeout(timer);
+            resolve(false);
+          };
+        });
+      const controlSocket = socketUrl(control.url!);
+      expect(await opens(controlSocket)).toBe(true);
+      await sandbox.setScreenControl?.(computer, false, botA, controlToken);
+      await sandbox.releaseScreen?.(computer, botA);
+      expect(await opens(controlSocket)).toBe(false);
+    } finally {
+      await sandbox.destroy(computer, botA);
+    }
+  }, 1_200_000);
 });
 
 describeInstabox("live instabox canary", () => {
