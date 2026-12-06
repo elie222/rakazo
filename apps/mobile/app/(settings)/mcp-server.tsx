@@ -5,6 +5,7 @@ import type { McpServerAccess, RemoteMcpServerEdit } from "@rakazo/core";
 import {
   mcpAdvancedInUse,
   mcpHeaderEditValid,
+  mcpOAuthIssuerHint,
   remoteMcpServerChanged,
   remoteMcpServerEdit,
   remoteMcpServerUpdate,
@@ -12,9 +13,10 @@ import {
 } from "@rakazo/core";
 import { mcpServerStatusLabel } from "@rakazo/i18n/plugin-catalog";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BotAvatar } from "../../components/bots/bot-avatar";
+import { useCopyOAuthRedirectUri } from "../../components/integrations/mcp-oauth-client-setup";
 import { ToolPermissions } from "../../components/integrations/tool-permissions";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
@@ -33,6 +35,7 @@ import { useSideInsets } from "../../lib/layout/side-insets";
 import { announceToScreenReader } from "../../lib/native/announce";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
+import { openExternalUrl } from "../../lib/platform/open-url";
 import { formRead, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 
@@ -72,6 +75,18 @@ function McpServerScreen({ id }: { id: string }) {
   const [edits, setEdits] = useState<Partial<Draft>>({});
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const state = server ? mcpServerConnection(server) : null;
+  const autoOpenedAdvanced = useRef(false);
+  useEffect(() => {
+    if (server && manageable && state === "needs_client" && !autoOpenedAdvanced.current) {
+      autoOpenedAdvanced.current = true;
+      setAdvancedOpen(true);
+    }
+  }, [server, manageable, state]);
+  const { copied: redirectCopied, copy: copyRedirectUri } = useCopyOAuthRedirectUri(
+    server?.oauthRedirectUri,
+  );
+  const oauthHint = mcpOAuthIssuerHint(server?.oauthAuthorizationServer);
   const toolCount = manageable && server?.health.status === "ok" ? server.health.toolCount : null;
   // Listing can start a server. Use the server's probe deadline and fetch only on demand.
   const toolsRead = rpcQuery("mcp/servers/tools", { id }, undefined, { timeoutMs: null });
@@ -189,7 +204,6 @@ function McpServerScreen({ id }: { id: string }) {
     ]);
   }
 
-  const state = server ? mcpServerConnection(server) : null;
   return (
     <ScrollView
       style={[styles.screen, sideInsets]}
@@ -345,6 +359,28 @@ function McpServerScreen({ id }: { id: string }) {
                 />
               </SettingsGroup>
               <SettingsGroup label={t`OAuth client`}>
+                {server.oauthRedirectUri ? (
+                  <SettingsRow
+                    key="redirect-uri"
+                    title={t`Redirect URI`}
+                    value={server.oauthRedirectUri}
+                    trailing={
+                      <Text style={styles.copyLabel}>{redirectCopied ? t`Copied` : t`Copy`}</Text>
+                    }
+                    accessibilityLabel={
+                      redirectCopied ? t`Copied Redirect URI` : t`Copy Redirect URI`
+                    }
+                    onPress={copyRedirectUri}
+                  />
+                ) : null}
+                {oauthHint ? (
+                  <SettingsRow
+                    key="oauth-help"
+                    title={t`Create ${ph({ name: oauthHint.name })} OAuth client`}
+                    chevron="right"
+                    onPress={() => void openExternalUrl(oauthHint.helpUrl)}
+                  />
+                ) : null}
                 <SettingsInputRow
                   key="client-id"
                   accessibilityLabel={t`OAuth client ID (optional)`}
@@ -486,6 +522,7 @@ function createStyles() {
     screen: { flex: 1, backgroundColor: native.groupedPage },
     content: { padding: 16, gap: 20 },
     segment: { paddingHorizontal: 16, paddingVertical: 10 },
+    copyLabel: { color: native.secondaryLabel, fontSize: 15 },
     error: { color: mobileTokens().destructive, fontSize: 13 },
   });
 }

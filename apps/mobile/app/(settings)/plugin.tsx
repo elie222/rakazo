@@ -1,16 +1,25 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { McpServer, PluginPart } from "@rakazo/contracts";
-import { mcpServerConnection, mcpServerNeedsSignIn, PluginPreviewSchema } from "@rakazo/contracts";
+import {
+  MCP_OAUTH_CLIENT_REQUIRED,
+  mcpServerConnection,
+  mcpServerNeedsSignIn,
+  PluginPreviewSchema,
+} from "@rakazo/contracts";
 import {
   canShareWithOrganization,
   catalogItemKey,
   connectCatalogItem,
   connectionSharingOrganization,
+  errorCode,
   installedPluginParts,
   isCatalogItemConnected,
   pluginInstallIsReadOnly,
   pluginInstallScope,
+  remoteMcpServerChanged,
+  remoteMcpServerEdit,
+  remoteMcpServerUpdate,
   selectPluginInstall,
 } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
@@ -33,6 +42,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { McpOAuthClientSetup } from "../../components/integrations/mcp-oauth-client-setup";
 import { PluginIcon } from "../../components/integrations/plugin-icon";
 import { SkillSymbol } from "../../components/integrations/skill-symbol";
 import { NativeActionButton } from "../../components/native/native-action-button";
@@ -85,6 +95,7 @@ function PluginScreen() {
   );
   const [allSkills, setAllSkills] = useState(false);
   const [noAuth, setNoAuth] = useState(new Set<string>());
+  const [clientSetupIds, setClientSetupIds] = useState(new Set<string>());
 
   useFocusEffect(
     useCallback(() => {
@@ -233,12 +244,58 @@ function PluginScreen() {
       t`Could not connect`,
     );
 
+  const openClientSetup = (serverId: string) =>
+    setClientSetupIds((current) => new Set([...current, serverId]));
+  const closeClientSetup = (serverId: string) =>
+    setClientSetupIds((current) => {
+      if (!current.has(serverId)) return current;
+      const next = new Set(current);
+      next.delete(serverId);
+      return next;
+    });
+
   const signIn = (server: McpServer) =>
     run(
       server.id,
       async (send) => {
-        if ((await signInToMcpServer(send, server.id)) === "authorization_not_requested")
+        let result: Awaited<ReturnType<typeof signInToMcpServer>>;
+        try {
+          result = await signInToMcpServer(send, server.id);
+        } catch (err) {
+          if (errorCode(err) === MCP_OAUTH_CLIENT_REQUIRED && server.manageable !== false) {
+            openClientSetup(server.id);
+            return;
+          }
+          throw err;
+        }
+        if (result === "authorization_not_requested")
           setNoAuth((current) => new Set([...current, server.id]));
+      },
+      t`Could not sign in`,
+    );
+
+  const saveClientAndSignIn = (
+    server: McpServer,
+    input: { clientId: string; clientSecret: string },
+  ) =>
+    run(
+      server.id,
+      async (send) => {
+        const edit = {
+          ...remoteMcpServerEdit(server),
+          oauthClientId: input.clientId,
+          oauthClientSecret: input.clientSecret,
+        };
+        const config = remoteMcpServerUpdate(server, edit);
+        if (config && remoteMcpServerChanged(server, edit)) {
+          await send("mcp/servers/update", { id: server.id, config });
+          openClientSetup(server.id);
+        }
+        const result = await signInToMcpServer(send, server.id);
+        if (result === "cancelled") throw new Error(t`Sign-in cancelled. Try again.`);
+        if (result === "authorization_not_requested")
+          setNoAuth((current) => new Set([...current, server.id]));
+        closeClientSetup(server.id);
       },
       t`Could not sign in`,
     );
@@ -428,57 +485,92 @@ function PluginScreen() {
                   {managedConnected ? <ConnectedMark label={t`Connected`} /> : null}
                 </View>
               ) : servers.length ? (
-                servers.map((server, index) => (
-                  <View
-                    key={server.id}
-                    accessibilityLabel={server.name}
-                    style={[styles.item, index > 0 && styles.divider]}
-                  >
-                    <View style={styles.itemRow}>
-                      <ConnectorSymbol />
-                      <View style={styles.grow}>
-                        <Text numberOfLines={1} style={styles.title}>
-                          {server.name.startsWith(prefix)
-                            ? server.name.slice(prefix.length)
-                            : server.name}
-                        </Text>
-                        <Text numberOfLines={1} style={styles.secondary}>
-                          {server.endpoint}
-                        </Text>
+                servers.map((server, index) => {
+                  const connection = mcpServerConnection(server);
+                  const canManage = server.manageable !== false;
+                  const setupOpen =
+                    canManage && (connection === "needs_client" || clientSetupIds.has(server.id));
+                  const authorizationServer =
+                    server.oauthAuthorizationServer ??
+                    detail?.mcpServers.find((entry) => entry.endpoint === server.endpoint)
+                      ?.oauthAuthorizationServer;
+                  return (
+                    <View
+                      key={server.id}
+                      accessibilityLabel={server.name}
+                      style={[styles.item, index > 0 && styles.divider]}
+                    >
+                      <View style={styles.itemRow}>
+                        <ConnectorSymbol />
+                        <View style={styles.grow}>
+                          <Text numberOfLines={1} style={styles.title}>
+                            {server.name.startsWith(prefix)
+                              ? server.name.slice(prefix.length)
+                              : server.name}
+                          </Text>
+                          <Text numberOfLines={1} style={styles.secondary}>
+                            {server.endpoint}
+                          </Text>
+                        </View>
+                        {connection === "connected" ? <ConnectedMark label={t`Connected`} /> : null}
                       </View>
-                      {mcpServerConnection(server) === "connected" ? (
-                        <ConnectedMark label={t`Connected`} />
-                      ) : null}
-                    </View>
-                    <View style={styles.itemActions}>
-                      {server.manageable === false ||
-                      !mcpServerNeedsSignIn(server) ||
-                      noAuth.has(server.id) ? null : (
-                        <NativeActionButton
-                          busy={pending === server.id}
-                          disabled={busy}
-                          fill={false}
-                          label={server.oauthStatus === "reconnect" ? t`Reconnect` : t`Sign in`}
-                          onPress={() => void signIn(server)}
-                          prominence="secondary"
+                      <View style={styles.itemActions}>
+                        {!canManage || setupOpen || noAuth.has(server.id) ? null : (
+                          <>
+                            {connection !== "connected" && server.oauthClientId ? (
+                              <NativeActionButton
+                                disabled={busy}
+                                fill={false}
+                                label={t`OAuth client`}
+                                onPress={() => openClientSetup(server.id)}
+                                prominence="secondary"
+                              />
+                            ) : null}
+                            {mcpServerNeedsSignIn(server) ? (
+                              <NativeActionButton
+                                busy={pending === server.id}
+                                disabled={busy}
+                                fill={false}
+                                label={
+                                  server.oauthStatus === "reconnect" ? t`Reconnect` : t`Sign in`
+                                }
+                                onPress={() => void signIn(server)}
+                                prominence="secondary"
+                              />
+                            ) : null}
+                          </>
+                        )}
+                        {botId && !server.organization ? (
+                          assigned.has(server.id) ? (
+                            <Text style={styles.secondary}>{t`In this bot`}</Text>
+                          ) : (
+                            <NativeActionButton
+                              disabled={busy}
+                              fill={false}
+                              label={t`Use in this bot`}
+                              onPress={() => void enable(server)}
+                              prominence="secondary"
+                            />
+                          )
+                        ) : null}
+                      </View>
+                      {setupOpen ? (
+                        <McpOAuthClientSetup
+                          oauthClientId={server.oauthClientId}
+                          oauthAuthorizationServer={authorizationServer}
+                          oauthRedirectUri={server.oauthRedirectUri}
+                          busy={busy}
+                          onSubmit={(input) => void saveClientAndSignIn(server, input)}
+                          onCancel={
+                            connection === "needs_client"
+                              ? undefined
+                              : () => closeClientSetup(server.id)
+                          }
                         />
-                      )}
-                      {botId && !server.organization ? (
-                        assigned.has(server.id) ? (
-                          <Text style={styles.secondary}>{t`In this bot`}</Text>
-                        ) : (
-                          <NativeActionButton
-                            disabled={busy}
-                            fill={false}
-                            label={t`Use in this bot`}
-                            onPress={() => void enable(server)}
-                            prominence="secondary"
-                          />
-                        )
                       ) : null}
                     </View>
-                  </View>
-                ))
+                  );
+                })
               ) : (
                 detail?.mcpServers.map((server, index) => (
                   <View

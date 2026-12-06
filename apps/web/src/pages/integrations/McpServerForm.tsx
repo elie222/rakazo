@@ -28,6 +28,10 @@ import { ChevronLeft, X } from "lucide-react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { AgentAccess } from "../../components/integrations/agent-access";
 import { AgentAccessControl } from "../../components/integrations/agent-access";
+import {
+  McpOAuthIssuerHelpLink,
+  McpOAuthRedirectUriField,
+} from "../../components/integrations/McpOAuthClientSetup";
 import { mcpOAuthRedirectUri } from "../../lib/integrations/mcp-connect";
 
 type EnvRow = { id: number; name: string; value: string; file: boolean };
@@ -473,6 +477,15 @@ export function McpServerForm({
                 />
               </div>
             )}
+            <McpOAuthRedirectUriField
+              id="mcp-oauth-redirect-uri"
+              value={editing?.oauthRedirectUri ?? mcpOAuthRedirectUri()}
+            />
+            <McpOAuthIssuerHelpLink
+              authorizationServer={
+                draft.oauthAuthorizationServer || editing?.oauthAuthorizationServer
+              }
+            />
             <Field>
               <FieldLabel htmlFor="mcp-oauth-client-id">
                 <Trans>OAuth client ID (optional)</Trans>
@@ -537,17 +550,6 @@ export function McpServerForm({
                     value={draft.oauthParams}
                     onChange={(e) => update({ oauthParams: e.target.value })}
                     placeholder="access_type=offline&prompt=consent"
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="mcp-oauth-redirect-uri">
-                    <Trans>Redirect URI</Trans>
-                  </FieldLabel>
-                  <Input
-                    id="mcp-oauth-redirect-uri"
-                    readOnly
-                    value={mcpOAuthRedirectUri()}
-                    onFocus={(e) => e.target.select()}
                   />
                 </Field>
               </>

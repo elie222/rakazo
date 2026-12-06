@@ -73,10 +73,12 @@ lets bots send [saved credentials](./bot-secrets.md) to HTTPS origins on private
 metadata addresses stay blocked. Leave the flag unset on public installs.
 
 Remote MCP servers that use OAuth normally register Rakazo with their provider on the first
-**Connect OAuth**. Some providers only accept a client you create in their console. For those,
-enter the client ID (and secret, for a confidential client) under **Advanced** when adding the
-server, and add the **Redirect URI** shown there (`<your web origin>/mcp/oauth/callback`) to the
-client's allowed redirect URIs. The client is stored encrypted with the server's other
+**Connect OAuth**. Some providers only accept a client you create in their console. When an
+installed plugin or server requires pre-registered credentials, Rakazo shows an inline credential
+form with the **Redirect URI** (`<your web origin>/mcp/oauth/callback`) and a setup link when the
+authorization server is known. For manual server setup, enter the client ID (and secret, for a
+confidential client) under **Advanced**, where the **Redirect URI** is also shown, and add that
+URI to the client's allowed redirect URIs. The client is stored encrypted with the server's other
 credentials and survives **Disconnect**; switching to a different client drops the current grant.
 On first use the client is bound to the authorization server the MCP server pointed to, and Rakazo
 refuses to send it anywhere else afterwards. Replacing the client clears the binding.

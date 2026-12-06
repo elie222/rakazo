@@ -10,7 +10,7 @@ import {
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { MCP_OAUTH_REDIRECT_MISMATCH, McpServerConfigInput } from "@rakazo/contracts";
-import { ClientError, customMcpServerInput } from "@rakazo/core";
+import { ClientError, customMcpServerInput, mcpOAuthIssuerHint } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
@@ -49,6 +49,7 @@ import {
   assertNotInOrganization,
   MCP_OAUTH_PENDING_MESSAGE,
   mcpAssignmentDto,
+  mcpOAuthRedirectUriFor,
   mcpServerDto,
   mcpViewer,
 } from "../integrations/mcp-servers.js";
@@ -208,7 +209,7 @@ export function mcpRoutes(ctx: RouterContext) {
       | { id: string; secret: string },
     access?: { allBots: boolean; botIds: string[] },
   ) {
-    const viewer = await mcpViewer(deps.prisma, actor);
+    const viewer = await mcpViewer(deps.prisma, actor, deps.env.webOrigin);
     const managed = personalOrManagedOrganizationItemIn(actor, viewer.managedOrganizationId);
     const expectedRevision = "config" in input ? input.expectedRevision : undefined;
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -295,7 +296,32 @@ export function mcpRoutes(ctx: RouterContext) {
         await assertMcpStdioAdmin(actor, deps);
       }
       existingMaterial.args ??= legacyMcpArgs(existing.args);
-      const built = buildMcpUpdateMaterial(existingMaterial, config, {
+      const storedOAuthClient = existingMaterial.oauthClient as
+        | { client_id?: string; authorization_server?: string; authorization_params?: string }
+        | undefined;
+      const storedDiscovery = (
+        existingMaterial.oauth as
+          | { discoveryState?: { authorizationServerUrl?: string } }
+          | undefined
+      )?.discoveryState;
+      const knownIssuer = endpointChanged
+        ? undefined
+        : (storedOAuthClient?.authorization_server ?? storedDiscovery?.authorizationServerUrl);
+      const defaultParams = mcpOAuthIssuerHint(knownIssuer)?.defaultAuthorizationParams;
+      const effectiveConfig =
+        "oauthClient" in config &&
+        config.transport !== "stdio" &&
+        config.oauthClient &&
+        config.oauthClient.authorizationParams === undefined &&
+        defaultParams &&
+        (storedOAuthClient?.client_id !== config.oauthClient.clientId ||
+          !storedOAuthClient?.authorization_params)
+          ? {
+              ...config,
+              oauthClient: { ...config.oauthClient, authorizationParams: defaultParams },
+            }
+          : config;
+      const built = buildMcpUpdateMaterial(existingMaterial, effectiveConfig, {
         clearOAuth: endpointChanged,
         endpointChanged,
         commandChanged: existing.command !== ("command" in config ? config.command : null),
@@ -519,7 +545,7 @@ export function mcpRoutes(ctx: RouterContext) {
             include: { availableIn: AVAILABILITY_SELECT },
             orderBy: [{ name: "asc" }, { createdAt: "asc" }],
           });
-          const viewer = await mcpViewer(deps.prisma, context.actor);
+          const viewer = await mcpViewer(deps.prisma, context.actor, deps.env.webOrigin);
           const secretIds = rows.flatMap((row) => (row.secretId ? [row.secretId] : []));
           const secrets = secretIds.length
             ? await deps.prisma.secret.findMany({
@@ -595,7 +621,7 @@ export function mcpRoutes(ctx: RouterContext) {
             : mcpServerDto(
                 row,
                 await mcpOAuth.summaryFor(row, actor),
-                await mcpViewer(deps.prisma, actor),
+                await mcpViewer(deps.prisma, actor, deps.env.webOrigin),
               );
           const serverId = row.id;
           const signIn = await beginMcpOAuth(actor, {
@@ -636,7 +662,7 @@ export function mcpRoutes(ctx: RouterContext) {
           } else if (await mcpAwaitsOAuth(server, actor, oauth)) {
             healthUpdate = { status: "unknown", message: MCP_OAUTH_PENDING_MESSAGE };
           } else {
-            healthUpdate = await probeMcpServer(server, actor, { recordHealth: false });
+            healthUpdate = await probeMcpServer(server, actor, { recordHealth: false, oauth });
           }
           const observedAt = new Date();
           // Management access may have changed during the probe. Hold it through the write.
@@ -659,6 +685,7 @@ export function mcpRoutes(ctx: RouterContext) {
               return mcpServerDto(row, oauth, {
                 spaceId: actor.spaceId,
                 managedOrganizationId: organizationId,
+                oauthRedirectUri: mcpOAuthRedirectUriFor(deps.env.webOrigin),
               });
             });
           try {
@@ -730,7 +757,11 @@ export function mcpRoutes(ctx: RouterContext) {
           for (const event of seqs) await deps.events.notify(event.threadId, event.seq);
           const oauth = await mcpOAuth.summaryFor(server, context.actor);
           return {
-            server: mcpServerDto(server, oauth, await mcpViewer(deps.prisma, context.actor)),
+            server: mcpServerDto(
+              server,
+              oauth,
+              await mcpViewer(deps.prisma, context.actor, deps.env.webOrigin),
+            ),
             assignments: assignments.map(mcpAssignmentDto),
           };
         }),

@@ -352,7 +352,7 @@ describe("MCP server health", () => {
       const h = harness();
       h.updateMany.mockRejectedValueOnce(new Error("connection reset"));
 
-      const tested = await h.client.mcp.servers.test({ id: "server-1" });
+      const tested = await h.clientFor().mcp.servers.test({ id: "server-1" });
 
       expect(tested).toMatchObject({ id: "server-1", manageable: true });
     });
@@ -1051,6 +1051,134 @@ describe("MCP server health", () => {
         healthStatus: "error",
         healthMessage: "HTTP 500",
       });
+    });
+
+    it("records MCP_DYNAMIC_REGISTRATION_UNSUPPORTED on probe when inspectOAuthRequirements flags a missing registration client", async () => {
+      const h = harness({
+        row: baseRow({
+          transport: "streamable_http",
+          endpoint: "https://tracker.example.test/mcp",
+          command: null,
+          args: [],
+        }),
+        oauth: {
+          status: "none",
+          clientId: null,
+          authorizationServer: null,
+          credential: false,
+          hasBearerToken: false,
+          defaultClient: false,
+        },
+      });
+      const inspectOAuthRequirements = vi.fn(async () => ({
+        oauthClientRequired: true,
+        authorizationServer: "https://accounts.google.com",
+      }));
+      Object.assign(h.deps, {
+        mcpOAuth: { ...(h.deps.mcpOAuth as object), inspectOAuthRequirements },
+      });
+
+      const tested = await h.clientFor().mcp.servers.test({ id: "server-1" });
+
+      expect(inspectOAuthRequirements).toHaveBeenCalledWith("https://tracker.example.test/mcp");
+      expect(h.probe).not.toHaveBeenCalled();
+      expect(tested.health).toMatchObject({
+        status: "error",
+        message: MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
+      });
+      expect(h.row()).toMatchObject({
+        healthStatus: "error",
+        healthMessage: MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
+      });
+    });
+
+    it("falls through to normal probe and keeps ok when inspectOAuthRequirements does not require a client", async () => {
+      const h = harness({
+        row: baseRow({
+          transport: "streamable_http",
+          endpoint: "https://tracker.example.test/mcp",
+          command: null,
+          args: [],
+        }),
+        oauth: {
+          status: "none",
+          clientId: null,
+          authorizationServer: null,
+          credential: false,
+          hasBearerToken: false,
+          defaultClient: false,
+        },
+      });
+      const inspectOAuthRequirements = vi.fn(async () => ({
+        oauthClientRequired: false,
+        authorizationServer: null,
+      }));
+      Object.assign(h.deps, {
+        mcpOAuth: { ...(h.deps.mcpOAuth as object), inspectOAuthRequirements },
+      });
+
+      const tested = await h.clientFor().mcp.servers.test({ id: "server-1" });
+
+      expect(h.probe).toHaveBeenCalledTimes(1);
+      expect(tested.health.status).toBe("ok");
+    });
+
+    it("includes oauthRedirectUri on server DTOs and applies known-issuer defaultAuthorizationParams on update", async () => {
+      const h = harness({ row: null });
+      const created = await h.client.mcp.servers.create({
+        transport: "streamable_http",
+        slug: "docs",
+        name: "Docs",
+        endpoint: "https://mcp.example.test/mcp",
+      });
+      expect(created.oauthRedirectUri).toBe("http://127.0.0.1:5173/mcp/oauth/callback");
+
+      const secretRow = { id: "sec-1", ciphertext: "enc-1" };
+      const prisma = h.deps.prisma as unknown as {
+        secret: {
+          findFirst: ReturnType<typeof vi.fn>;
+          findMany: ReturnType<typeof vi.fn>;
+          create: ReturnType<typeof vi.fn>;
+        };
+        mcpServer: { findMany: ReturnType<typeof vi.fn> };
+      };
+      const row = h.row() as Row;
+      Object.assign(row, { secretId: "sec-1", secret: secretRow });
+      prisma.mcpServer.findMany.mockResolvedValue([row]);
+      prisma.secret.findFirst.mockResolvedValue(secretRow);
+      prisma.secret.findMany = vi.fn(async () => [secretRow]);
+      (h.deps.secrets.load as ReturnType<typeof vi.fn>).mockResolvedValue(
+        JSON.stringify({
+          oauth: { discoveryState: { authorizationServerUrl: "https://accounts.google.com" } },
+        }),
+      );
+      (h.deps.secrets.put as ReturnType<typeof vi.fn>).mockResolvedValue({
+        id: "sec-2",
+        ciphertext: "enc-2",
+      });
+
+      await h.client.mcp.servers.update({
+        id: "server-1",
+        config: {
+          slug: "docs",
+          name: "Docs",
+          transport: "streamable_http",
+          endpoint: "https://mcp.example.test/mcp",
+          oauthClient: { clientId: "google-client-id" },
+        },
+      });
+
+      const savedPlaintext = (h.deps.secrets.put as ReturnType<typeof vi.fn>).mock
+        .calls[0]?.[0] as string;
+      expect(JSON.parse(savedPlaintext)).toMatchObject({
+        oauthClient: {
+          client_id: "google-client-id",
+          authorization_params: "access_type=offline&prompt=consent",
+        },
+      });
+
+      const listed = await h.client.mcp.servers.list();
+      expect(listed[0]?.oauthRedirectUri).toBe("http://127.0.0.1:5173/mcp/oauth/callback");
     });
   });
 });

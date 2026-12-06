@@ -2,6 +2,7 @@
 
 import type { McpServer } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import { mcpOAuthIssuerHint } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement, ReactNode } from "react";
@@ -60,7 +61,7 @@ vi.mock("../../lib/query/rpc", () => ({
 }));
 vi.mock("../../lib/integrations/mcp-connect", () => ({
   MCP_OAUTH_CHANNEL: "test",
-  mcpOAuthRedirectUri: () => "",
+  mcpOAuthRedirectUri: () => "https://rakazo.test/mcp/oauth/callback",
   connectMcpOauth: vi.fn(),
 }));
 vi.mock("@lingui/react/macro", () => ({
@@ -94,6 +95,7 @@ vi.mock("@rakazo/ui-web", async () => {
       "DropdownMenuContent",
       "DropdownMenuSeparator",
       "Field",
+      "FieldDescription",
       "FieldError",
       "FieldGroup",
       "FieldLabel",
@@ -218,6 +220,7 @@ vi.mock("@rakazo/ui-web", async () => {
         }),
     ],
     ["toast", { success: vi.fn(), error: vi.fn() }],
+    ["useCopyText", () => [false, vi.fn(), false]],
   ]);
 });
 
@@ -1140,6 +1143,58 @@ it.each([
       ),
     );
     expect(mocks.create).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("shows Redirect URI in Advanced immediately without requiring an OAuth client ID", async () => {
+  mocks.list.mockReset().mockResolvedValue([]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const button = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === label);
+  try {
+    await act(async () => root.render(overlay()));
+    await vi.waitFor(() => expect(button("Advanced")).toBeDefined());
+    await act(async () => button("Advanced")?.click());
+    const redirectInput = host.querySelector<HTMLInputElement>("#mcp-oauth-redirect-uri");
+    expect(redirectInput?.value).toBe("https://rakazo.test/mcp/oauth/callback");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("shows issuer help link in Advanced when editing a server with a known authorization server", async () => {
+  mocks.list.mockReset().mockResolvedValue([
+    {
+      ...oauthServer("Mail"),
+      slug: "mail",
+      description: "",
+      command: null,
+      hasArgs: false,
+      envKeys: [],
+      fileKeys: [],
+      headerKeys: [],
+      hasSecret: false,
+      oauthClientId: null,
+      oauthAuthorizationServer: "https://accounts.google.com",
+    },
+  ]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const button = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === label);
+  try {
+    await act(async () => root.render(overlay("Mail")));
+    await vi.waitFor(() => expect(button("Advanced")).toBeDefined());
+    await act(async () => button("Advanced")?.click());
+    const helpLink = Array.from(host.querySelectorAll("a")).find((link) =>
+      link.textContent?.includes("Create Google OAuth client"),
+    );
+    expect(helpLink?.getAttribute("href")).toBe(
+      mcpOAuthIssuerHint("https://accounts.google.com")?.helpUrl,
+    );
   } finally {
     await act(async () => root.unmount());
   }

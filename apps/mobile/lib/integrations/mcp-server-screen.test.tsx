@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
 import { i18n } from "@lingui/core";
+import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import { mcpOAuthIssuerHint } from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -14,7 +16,11 @@ import { formRead, queryClient, rpcQuery } from "../query/query";
 
 const back = vi.fn();
 const alert = vi.hoisted(() => vi.fn());
+const clipboardCopy = vi.hoisted(() => vi.fn(async (_text: string) => true));
+const openUrl = vi.hoisted(() => vi.fn(async (_url: string) => true));
 const navigation = vi.hoisted(() => ({ options: {} as Record<string, unknown> }));
+vi.mock("expo-clipboard", () => ({ setStringAsync: (text: string) => clipboardCopy(text) }));
+vi.mock("../platform/open-url", () => ({ openExternalUrl: (url: string) => openUrl(url) }));
 vi.mock("../api/api", () => ({
   rpc: vi.fn(),
   currentApiBase: () => "https://app.example.test",
@@ -195,6 +201,8 @@ beforeEach(() => {
   i18n.activate("en");
   queryClient.clear();
   server = remote;
+  clipboardCopy.mockReset().mockResolvedValue(true);
+  openUrl.mockReset().mockResolvedValue(true);
   vi.mocked(rpc).mockImplementation((async (path: string) => {
     if (path === "mcp/servers/list") return [server];
     if (path === "bots/list")
@@ -531,4 +539,42 @@ it("offers no bot choice for an organization's server its admin manages", async 
   await render();
   expect(container.textContent).toContain("Advanced");
   expect(container.textContent).not.toContain("All bots");
+});
+
+it("auto-opens Advanced on needs_client, shows Redirect URI without client ID, and copies on tap", async () => {
+  server = {
+    ...remote,
+    headerKeys: [],
+    oauthClientId: null,
+    oauthRedirectUri: "https://app.example.test/mcp/oauth/callback",
+    health: {
+      status: "error",
+      message: "No DCR",
+      code: MCP_OAUTH_CLIENT_REQUIRED,
+      toolCount: null,
+      checkedAt: null,
+    },
+  };
+  await render();
+
+  const redirectButton = [...container.querySelectorAll("button")].find((item) =>
+    item.textContent?.startsWith("Redirect URI:"),
+  );
+  expect(redirectButton?.textContent).toContain("https://app.example.test/mcp/oauth/callback");
+  await act(async () => redirectButton?.click());
+  expect(clipboardCopy).toHaveBeenCalledWith("https://app.example.test/mcp/oauth/callback");
+});
+
+it("shows known issuer setup row under OAuth client and opens external help URL", async () => {
+  server = {
+    ...remote,
+    headerKeys: [],
+    oauthAuthorizationServer: "https://accounts.google.com",
+    oauthRedirectUri: "https://app.example.test/mcp/oauth/callback",
+  };
+  await render();
+  await tap("Advanced");
+  await tap("Create Google OAuth client");
+
+  expect(openUrl).toHaveBeenCalledWith(mcpOAuthIssuerHint("https://accounts.google.com")?.helpUrl);
 });

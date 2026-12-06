@@ -52,6 +52,11 @@ export function capabilitiesRoutes(ctx: RouterContext) {
   const onOrganizationChange = (id: string) =>
     signalOrganizationCapabilities(deps.prisma, deps.events, id);
   const pluginMarketplace = createPluginMarketplace(deps.pluginMarketplaceRead);
+  const mcpOAuthBroker = deps.mcpOAuth;
+  const inspectOAuth = mcpOAuthBroker?.inspectOAuthRequirements
+    ? (endpoint: string, signal?: AbortSignal) =>
+        mcpOAuthBroker.inspectOAuthRequirements(endpoint, signal)
+    : undefined;
   /** Removes an install and, for a plugin, the servers, secrets and skills it added. */
   const removeInstall = async (actor: Actor, id: string) => {
     const notify: Array<{ threadId: string; seq: number }> = [];
@@ -167,6 +172,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
               fetcher: deps.pluginRepoFetcher,
               onOrganizationChange,
               assertEndpoint: (endpoint) => assertMcpRemoteEndpoint(endpoint, deps),
+              inspectOAuth,
             },
             context.actor,
             input,
@@ -299,11 +305,27 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           for (const server of preview.mcpServers) {
             await assertMcpRemoteEndpoint(server.endpoint, deps);
           }
+          const dto = pluginPreviewDto(preview);
+          const mcpServers = inspectOAuth
+            ? await Promise.all(
+                dto.mcpServers.map(async (server) => {
+                  const oauth = await inspectOAuth(server.endpoint, context.signal);
+                  return {
+                    ...server,
+                    ...(oauth.oauthClientRequired ? { oauthClientRequired: true } : {}),
+                    ...(oauth.authorizationServer
+                      ? { oauthAuthorizationServer: oauth.authorizationServer }
+                      : {}),
+                  };
+                }),
+              )
+            : dto.mcpServers;
           // Browse lists only plugins that install everything they run; one that turns out partial leaves it.
           if (installsInPart(preview)) pluginMarketplace.markUnreadable(input.source);
           else pluginMarketplace.clearUnreadable(input.source);
           return {
-            ...pluginPreviewDto(preview),
+            ...dto,
+            mcpServers,
             pinnedSource: `${preview.source.gitUrl}@${preview.resolvedSha}${preview.source.subdir ? `#${preview.source.subdir}` : ""}`,
             installedSource: `${preview.source.gitUrl}${preview.source.subdir ? `#${preview.source.subdir}` : ""}`,
           };
@@ -332,6 +354,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
             fetcher: deps.pluginRepoFetcher,
             onOrganizationChange,
             assertEndpoint: (endpoint) => assertMcpRemoteEndpoint(endpoint, deps),
+            inspectOAuth,
             removeServer: async (tx, server) =>
               notify.push(...(await removeMcpServerInTransaction(tx, context.actor, server))),
           },

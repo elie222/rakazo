@@ -76,6 +76,7 @@ export * from "./integrations/integration-catalog.js";
 export * from "./integrations/mcp.js";
 export * from "./integrations/mcp-app.js";
 export { mcpAppLogo } from "./integrations/mcp-app-logos.js";
+export * from "./integrations/mcp-oauth-issuers.js";
 export * from "./integrations/mcp-server-update.js";
 export * from "./integrations/plugin-catalog.js";
 export * from "./integrations/vault.js";

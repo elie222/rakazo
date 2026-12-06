@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 import type { CapabilityInstall, McpServer } from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import { mcpOAuthIssuerHint } from "@rakazo/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -13,6 +16,7 @@ const api = vi.hoisted(() => ({
   preview: vi.fn(),
   install: vi.fn(),
   parts: vi.fn(),
+  update: vi.fn(),
   approve: vi.fn(),
   connect: vi.fn(),
   skills: vi.fn(),
@@ -27,14 +31,23 @@ vi.mock("./space-availability", () => ({
   useOwnSpaces: () => [],
 }));
 
-vi.mock("../../lib/query/rpc", () => ({
-  rpc: {
+vi.mock("../../lib/query/rpc", () => {
+  const client = {
     capabilities: { pluginPreview: api.preview, install: api.install, pluginParts: api.parts },
-    mcp: { assignments: { approve: api.approve } },
+    mcp: { servers: { update: api.update }, assignments: { approve: api.approve } },
     agentSkills: { list: api.skills, get: api.skill },
-  },
+  };
+  return {
+    rpc: client,
+    rpcForSpace: () => client,
+    createSpaceRpc: () => client,
+    selectedSpaceId: () => null,
+  };
+});
+vi.mock("../../lib/integrations/mcp-connect", () => ({
+  connectMcpOauth: api.connect,
+  mcpOAuthRedirectUri: () => "https://rakazo.test/mcp/oauth/callback",
 }));
-vi.mock("../../lib/integrations/mcp-connect", () => ({ connectMcpOauth: api.connect }));
 vi.mock("@rakazo/chat-ui/web", () => ({
   useLinkFavicon: (site: string) => {
     api.favicon(site);
@@ -57,12 +70,19 @@ vi.mock("@rakazo/ui-web", () => {
   );
   return {
     Disclosure: Container,
+    Field: Container,
+    FieldLabel: ({ children, htmlFor }: { children?: ReactNode; htmlFor?: string }) => (
+      <label htmlFor={htmlFor}>{children}</label>
+    ),
+    FieldDescription: Container,
+    Input: (props: ComponentProps<"input">) => <input {...props} />,
     Spinner: () => <span role="status" />,
     Button: ({
       variant: _variant,
       size: _size,
       ...props
     }: ComponentProps<"button"> & { variant?: string; size?: string }) => <button {...props} />,
+    useCopyText: () => [false, vi.fn(), false],
   };
 });
 
@@ -121,6 +141,7 @@ const server = {
 const ok = { status: "ok", message: null, toolCount: 1, checkedAt: null } as const;
 const failed = { status: "error", message: "HTTP 500", toolCount: null, checkedAt: null } as const;
 
+let client: QueryClient;
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 const onChanged = vi.fn();
@@ -132,6 +153,18 @@ function button(name: string) {
   if (!found) throw new Error(`Missing button ${name}`);
   return found;
 }
+function typeInput(placeholderOrLabel: string, value: string) {
+  const label = [...container.querySelectorAll("label")].find((node) =>
+    node.textContent?.includes(placeholderOrLabel),
+  );
+  const forId = label?.getAttribute("for");
+  const input = (
+    forId ? document.getElementById(forId) : container.querySelector("input")
+  ) as HTMLInputElement | null;
+  if (!input) throw new Error(`Missing input for ${placeholderOrLabel}`);
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
 const click = (name: string) =>
   act(async () => {
     button(name).click();
@@ -141,19 +174,21 @@ async function render(
 ) {
   await act(async () =>
     root.render(
-      <PluginDetail
-        selection={{
-          source: props.pasted ?? source,
-          installedSource: props.pasted ?? source,
-          name: "Notes",
-        }}
-        installs={props.install ? [props.install] : []}
-        servers={props.servers ?? []}
-        assigned={new Set()}
-        activeBotId="bot-1"
-        onBack={onBack}
-        onChanged={onChanged}
-      />,
+      <QueryClientProvider client={client}>
+        <PluginDetail
+          selection={{
+            source: props.pasted ?? source,
+            installedSource: props.pasted ?? source,
+            name: "Notes",
+          }}
+          installs={props.install ? [props.install] : []}
+          servers={props.servers ?? []}
+          assigned={new Set()}
+          activeBotId="bot-1"
+          onBack={onBack}
+          onChanged={onChanged}
+        />
+      </QueryClientProvider>,
     ),
   );
 }
@@ -161,7 +196,9 @@ async function render(
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.resetAllMocks();
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   api.preview.mockResolvedValue(preview);
+  api.update.mockResolvedValue({});
   onChanged.mockResolvedValue(undefined);
   container = document.createElement("div");
   document.body.append(container);
@@ -557,5 +594,116 @@ describe("integration fallback icons", () => {
     const initials = [...container.querySelectorAll(".place-items-center")];
     expect(initials).toHaveLength(2);
     for (const initial of initials) expect(initial.getAttribute("aria-hidden")).toBe("true");
+  });
+});
+
+describe("plugin detail inline OAuth client setup", () => {
+  const remoteBase = {
+    ...server,
+    slug: "notes-mcp",
+    description: "",
+    transport: "streamable_http" as const,
+    headerKeys: [] as string[],
+    oauthClientId: null,
+    verbatimResults: false,
+  } as McpServer;
+
+  const googleInstall = {
+    ...install,
+    config: {
+      ...preview,
+      mcpServers: [
+        {
+          ...preview.mcpServers[0],
+          oauthClientRequired: true,
+          oauthAuthorizationServer: "https://accounts.google.com",
+        },
+      ],
+    },
+  } as CapabilityInstall;
+
+  it("renders inline OAuth client setup on needs_client and saves credentials before signing in", async () => {
+    const needsClient = {
+      ...remoteBase,
+      health: {
+        status: "error",
+        message: "No DCR",
+        code: MCP_OAUTH_CLIENT_REQUIRED,
+        toolCount: null,
+        checkedAt: null,
+      },
+    } as McpServer;
+    api.connect.mockResolvedValue("connected");
+    await render({ install: googleInstall, servers: [needsClient] });
+
+    const redirectInput = container.querySelector("input[readonly]") as HTMLInputElement | null;
+    expect(redirectInput?.value).toBe("https://rakazo.test/mcp/oauth/callback");
+    const helpLink = Array.from(container.querySelectorAll("a")).find((node) =>
+      node.textContent?.includes("Create Google OAuth client"),
+    );
+    expect(helpLink?.getAttribute("href")).toBe(
+      mcpOAuthIssuerHint("https://accounts.google.com")?.helpUrl,
+    );
+
+    await act(async () => {
+      typeInput("OAuth client ID", "google-client-1");
+      typeInput("OAuth client secret", "google-secret-1");
+    });
+    await click("Save and sign in");
+
+    expect(api.update).toHaveBeenCalledWith({
+      id: needsClient.id,
+      config: expect.objectContaining({
+        oauthClient: { clientId: "google-client-1", clientSecret: "google-secret-1" },
+      }),
+    });
+    await vi.waitFor(() => expect(api.connect).toHaveBeenCalledWith(needsClient.id, undefined));
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("hides inline OAuth client setup when server is not manageable", async () => {
+    const needsClient = {
+      ...remoteBase,
+      manageable: false,
+      health: {
+        status: "error",
+        message: "No DCR",
+        code: MCP_OAUTH_CLIENT_REQUIRED,
+        toolCount: null,
+        checkedAt: null,
+      },
+    } as McpServer;
+    await render({ install: googleInstall, servers: [needsClient] });
+
+    expect(container.textContent).not.toContain("Save and sign in");
+    expect(container.querySelector("input[readonly]")).toBeNull();
+  });
+
+  it("opens inline setup without an error banner when Sign in returns MCP_OAUTH_CLIENT_REQUIRED", async () => {
+    api.connect.mockRejectedValueOnce(
+      Object.assign(new Error("Dynamic registration unsupported"), {
+        code: MCP_OAUTH_CLIENT_REQUIRED,
+      }),
+    );
+    await render({ install: googleInstall, servers: [remoteBase] });
+
+    await click("Sign in");
+
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.textContent).toContain("Save and sign in");
+  });
+
+  it("offers an OAuth client button to edit saved credentials before connected", async () => {
+    const configured = {
+      ...remoteBase,
+      oauthClientId: "saved-client-id",
+    } as McpServer;
+    await render({ install: googleInstall, servers: [configured] });
+
+    expect(container.textContent).not.toContain("Save and sign in");
+    await click("OAuth client");
+    expect(container.textContent).toContain("Save and sign in");
+    await click("Cancel");
+    expect(container.textContent).not.toContain("Save and sign in");
   });
 });

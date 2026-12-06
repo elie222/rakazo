@@ -17,6 +17,7 @@ import {
   installedPluginParts,
   installedPluginSelection,
   managedAppFor,
+  mcpOAuthClientInput,
   organizationOfSpace,
 } from "@rakazo/core";
 import {
@@ -285,8 +286,17 @@ export function PluginsOverlay({
   }
 
   async function installSource() {
-    const { sourceKind, sourcePreset, sourceName, sourceUrl, credential, authType, authName } =
-      sourceForm;
+    const {
+      sourceKind,
+      sourcePreset,
+      sourceName,
+      sourceUrl,
+      credential,
+      authType,
+      authName,
+      oauthClientId,
+      oauthClientSecret,
+    } = sourceForm;
     if (!sourceKind) return;
     const name =
       sourceName.trim() ||
@@ -300,7 +310,16 @@ export function PluginsOverlay({
     try {
       // OAuth is the MCP server itself signing in, so it is saved first and then authorized.
       if (sourceKind === "mcp" && authType === "oauth") {
-        const server = await rpc.mcp.servers.create(customMcpServerInput(name, sourceUrl));
+        const oauthClient = mcpOAuthClientInput({
+          clientId: oauthClientId,
+          clientSecret: oauthClientSecret,
+          scope: "",
+          params: "",
+        });
+        const server = await rpc.mcp.servers.create({
+          ...customMcpServerInput(name, sourceUrl),
+          ...(oauthClient ? { oauthClient } : {}),
+        });
         savedForOauth = true;
         if (action !== sourceAction.current) {
           await refresh().catch(() => undefined);
@@ -308,6 +327,9 @@ export function PluginsOverlay({
         }
         setPending(null);
         sourceForm.setCredential("");
+        sourceForm.setOauthClientId("");
+        sourceForm.setOauthClientSecret("");
+        sourceForm.setOauthClientOpen(false);
         sourceForm.setSourceKind(null);
         setView("manage");
         await refresh().catch(() => undefined);

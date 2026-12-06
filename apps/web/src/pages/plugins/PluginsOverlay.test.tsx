@@ -16,7 +16,7 @@ const api = vi.hoisted(() => ({
     tools: vi.fn(),
   },
   capabilities: { list: vi.fn(), catalogSearch: vi.fn(), sourcePresets: vi.fn() },
-  mcp: { servers: { list: vi.fn() }, assignments: { list: vi.fn() } },
+  mcp: { servers: { list: vi.fn(), create: vi.fn() }, assignments: { list: vi.fn() } },
   marketplace: { catalog: vi.fn() },
 }));
 
@@ -26,7 +26,10 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => api,
   selectedSpaceId: () => null,
 }));
-vi.mock("../../lib/integrations/mcp-connect", () => ({ connectMcpOauth: vi.fn() }));
+vi.mock("../../lib/integrations/mcp-connect", () => ({
+  connectMcpOauth: vi.fn(async () => "connected"),
+  mcpOAuthRedirectUri: () => "https://rakazo.test/mcp/oauth/callback",
+}));
 vi.mock("../../components/integrations/space-availability", () => ({
   AvailabilityControl: () => null,
   AvailabilityLabel: () => null,
@@ -52,7 +55,6 @@ vi.mock("@rakazo/ui-web", async () => {
       "DialogContent",
       "DialogHeader",
       "DialogTitle",
-      "Disclosure",
       "DropdownMenu",
       "DropdownMenuContent",
       "DropdownMenuSeparator",
@@ -60,10 +62,54 @@ vi.mock("@rakazo/ui-web", async () => {
       "Field",
       "FieldDescription",
       "FieldLabel",
-      "OptionSelect",
       "SectionHeading",
       "Spinner",
     ].map((name) => [name, container]),
+    [
+      "Disclosure",
+      ({
+        open,
+        onOpenChange,
+        summary,
+        children,
+      }: {
+        open?: boolean;
+        onOpenChange?: (open: boolean) => void;
+        summary?: ReactNode;
+        children?: ReactNode;
+      }) =>
+        createElement(
+          "div",
+          null,
+          createElement(
+            "button",
+            { type: "button", onClick: () => onOpenChange?.(!open) },
+            summary,
+          ),
+          open ? children : null,
+        ),
+    ],
+    [
+      "OptionSelect",
+      ({
+        options = [],
+        onValueChange,
+      }: {
+        options?: Array<{ value: string; label: string }>;
+        onValueChange?: (value: string) => void;
+      }) =>
+        createElement(
+          "div",
+          null,
+          options.map((option) =>
+            createElement(
+              "button",
+              { key: option.value, type: "button", onClick: () => onValueChange?.(option.value) },
+              option.label,
+            ),
+          ),
+        ),
+    ],
     [
       "DropdownMenuItem",
       ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) =>
@@ -98,20 +144,25 @@ vi.mock("@rakazo/ui-web", async () => {
     [
       "Input",
       (props: {
+        id?: string;
         value?: string;
         disabled?: boolean;
+        readOnly?: boolean;
         placeholder?: string;
         onChange?: () => void;
         "aria-label"?: string;
       }) =>
         createElement("input", {
+          id: props.id,
           value: props.value,
           disabled: props.disabled,
+          readOnly: props.readOnly,
           placeholder: props.placeholder,
           onChange: props.onChange,
           "aria-label": props["aria-label"],
         }),
     ],
+    ["useCopyText", () => [false, vi.fn(), false]],
   ]);
 });
 
@@ -156,6 +207,7 @@ beforeEach(() => {
         : { enabled: false, results: [] },
     );
   api.mcp.servers.list.mockReset().mockResolvedValue([]);
+  api.mcp.servers.create.mockReset().mockResolvedValue({ id: "srv-created" });
   api.mcp.assignments.list.mockReset().mockResolvedValue([]);
   api.marketplace.catalog.mockReset().mockResolvedValue({ entries: [], unavailableRegistries: [] });
   host = document.createElement("div");
@@ -469,4 +521,45 @@ it("leaves no empty action row above a form that has no header actions", async (
   const close = host.querySelector('button[aria-label="Close integrations"]')!;
   expect(close.parentElement!.querySelector(":scope > div:empty")).toBeNull();
   expect(host.querySelector('button[aria-label="Add custom"]')).toBeNull();
+});
+
+it("lets custom MCP OAuth setup include pre-registered client credentials and Redirect URI", async () => {
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <PluginsOverlay onClose={() => {}} />
+      </QueryClientProvider>,
+    ),
+  );
+  await vi.waitFor(() => expect(searchBox().disabled).toBe(false));
+  const mcpItem = [...host.querySelectorAll('[role="menuitem"]')].find(
+    (item) => item.textContent === "MCP server",
+  )!;
+  await act(async () => (mcpItem as HTMLElement).click());
+  const buttonNamed = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find((button) => button.textContent === label);
+
+  await type(host.querySelector<HTMLInputElement>("#source-name")!, "Docs");
+  await type(host.querySelector<HTMLInputElement>("#source-url")!, "https://docs.example.test/mcp");
+  await act(async () => buttonNamed("OAuth")?.click());
+  await act(async () => buttonNamed("OAuth client (optional)")?.click());
+
+  expect(host.querySelector<HTMLInputElement>("#source-oauth-redirect-uri")?.value).toBe(
+    "https://rakazo.test/mcp/oauth/callback",
+  );
+  await type(host.querySelector<HTMLInputElement>("#source-oauth-client-id")!, "google-client-1");
+  await type(
+    host.querySelector<HTMLInputElement>("#source-oauth-client-secret")!,
+    "google-secret-1",
+  );
+  await act(async () => buttonNamed("Save and sign in")?.click());
+
+  expect(api.mcp.servers.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      name: "Docs",
+      transport: "streamable_http",
+      endpoint: "https://docs.example.test/mcp",
+      oauthClient: { clientId: "google-client-1", clientSecret: "google-secret-1" },
+    }),
+  );
 });

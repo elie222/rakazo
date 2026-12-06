@@ -29,6 +29,8 @@ export const PluginPreviewMcpServerSchema = z.object({
   transport: z.enum(["streamable_http", "sse"]),
   endpoint: z.string(),
   staticHeaderKeys: z.array(z.string()),
+  oauthClientRequired: z.boolean().optional(),
+  oauthAuthorizationServer: z.string().url().optional(),
 });
 export const PluginPreviewSkippedSchema = z.object({
   kind: z.enum([

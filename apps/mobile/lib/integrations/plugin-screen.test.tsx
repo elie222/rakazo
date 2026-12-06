@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import { mcpOAuthIssuerHint } from "@rakazo/core";
 import { flush } from "@rakazo/core/test-async";
 import type { ReactElement, ReactNode } from "react";
 import { act, useEffect } from "react";
@@ -24,6 +26,18 @@ const state = vi.hoisted(() => ({
   botId: "",
   focused: true,
   header: undefined as undefined | (() => ReactElement<{ label: string; onPress: () => void }>),
+  copy: vi.fn(async (_text: string) => true),
+  openUrl: vi.fn(async (_url: string) => true),
+  signIn: vi.fn(async (..._args: unknown[]) => "connected" as string),
+}));
+vi.mock("expo-clipboard", () => ({
+  setStringAsync: (text: string) => state.copy(text),
+}));
+vi.mock("../platform/open-url", () => ({
+  openExternalUrl: (url: string) => state.openUrl(url),
+}));
+vi.mock("./mcp-oauth", () => ({
+  signInToMcpServer: (...args: unknown[]) => state.signIn(...args),
 }));
 vi.mock("../api/api", () => ({
   currentApiBase: () => "https://app.example.test",
@@ -101,6 +115,24 @@ vi.mock("react-native", () => {
     ScrollView: View,
     Pressable: View,
     Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
+    TextInput: ({
+      accessibilityLabel,
+      placeholder,
+      value,
+      onChangeText,
+    }: {
+      accessibilityLabel?: string;
+      placeholder?: string;
+      value?: string;
+      onChangeText?: (text: string) => void;
+    }) => (
+      <input
+        aria-label={accessibilityLabel}
+        placeholder={placeholder}
+        value={value ?? ""}
+        onChange={(event) => onChangeText?.(event.target.value)}
+      />
+    ),
     ActivityIndicator: () => <span role="status" />,
     StyleSheet: { create: (styles: unknown) => styles },
     Alert: { alert: vi.fn() },
@@ -152,6 +184,9 @@ beforeEach(() => {
   state.botId = "";
   state.focused = true;
   state.header = undefined;
+  state.copy.mockReset().mockResolvedValue(true);
+  state.openUrl.mockReset().mockResolvedValue(true);
+  state.signIn.mockReset().mockResolvedValue("connected");
   answers = {
     "capabilities/list": async () => [],
     "mcp/servers/list": async () => [],
@@ -293,4 +328,109 @@ it("clears a failed connect when Retry reads the preview again", async () => {
   answers["capabilities/pluginPreview"] = async () => preview;
   await press("Retry");
   expect(container.textContent).not.toContain("Could not connect");
+});
+
+const googlePreview = {
+  ...preview,
+  mcpServers: [
+    {
+      ...preview.mcpServers[0],
+      oauthClientRequired: true,
+      oauthAuthorizationServer: "https://accounts.google.com",
+    },
+  ],
+};
+const googleInstall = { ...install, config: googlePreview };
+const googleRemoteServer = {
+  ...server,
+  slug: "notes",
+  description: "",
+  transport: "streamable_http" as const,
+  command: null,
+  hasArgs: false,
+  envKeys: [] as string[],
+  fileKeys: [] as string[],
+  headerKeys: [] as string[],
+  hasSecret: false,
+  oauthStatus: "none" as const,
+  oauthClientId: null,
+  oauthRedirectUri: "https://app.example.test/mcp/oauth/callback",
+  verbatimResults: false,
+};
+
+async function typeField(label: string, text: string) {
+  const input = container.querySelector(`input[aria-label="${label}"]`) as HTMLInputElement | null;
+  expect(input).not.toBeNull();
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, text);
+    input!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+it("renders inline OAuth client setup on needs_client and saves before signing in", async () => {
+  const needsClient = {
+    ...googleRemoteServer,
+    health: { status: "error", code: MCP_OAUTH_CLIENT_REQUIRED, message: "No DCR" },
+  };
+  answers["capabilities/list"] = async () => [googleInstall];
+  answers["mcp/servers/list"] = async () => [needsClient];
+  answers["mcp/servers/update"] = async () => ({});
+  await render();
+
+  expect(container.textContent).toContain("https://app.example.test/mcp/oauth/callback");
+  await press("Copy");
+  expect(state.copy).toHaveBeenCalledWith("https://app.example.test/mcp/oauth/callback");
+
+  await press("Create Google OAuth client");
+  expect(state.openUrl).toHaveBeenCalledWith(
+    mcpOAuthIssuerHint("https://accounts.google.com")?.helpUrl,
+  );
+
+  await typeField("OAuth client ID", "google-client-1");
+  await typeField("OAuth client secret", "google-secret-1");
+  await press("Save and sign in");
+
+  expect(state.rpc).toHaveBeenCalledWith(
+    "mcp/servers/update",
+    expect.objectContaining({
+      id: "server-1",
+      config: expect.objectContaining({
+        oauthClient: { clientId: "google-client-1", clientSecret: "google-secret-1" },
+      }),
+    }),
+    pinned,
+  );
+  expect(state.signIn).toHaveBeenCalledWith(expect.any(Function), "server-1");
+});
+
+it("hides inline OAuth client setup when server is not manageable", async () => {
+  const unmanageable = {
+    ...googleRemoteServer,
+    manageable: false,
+    health: { status: "error", code: MCP_OAUTH_CLIENT_REQUIRED, message: "No DCR" },
+  };
+  answers["capabilities/list"] = async () => [googleInstall];
+  answers["mcp/servers/list"] = async () => [unmanageable];
+  await render();
+
+  expect(container.textContent).not.toContain("Save and sign in");
+});
+
+it("opens inline OAuth client setup without an error banner when Sign in hits MCP_OAUTH_CLIENT_REQUIRED", async () => {
+  answers["capabilities/list"] = async () => [googleInstall];
+  answers["mcp/servers/list"] = async () => [
+    { ...googleRemoteServer, health: { status: "unknown" } },
+  ];
+  state.signIn.mockRejectedValueOnce(
+    Object.assign(new Error("Dynamic client registration unsupported"), {
+      code: MCP_OAUTH_CLIENT_REQUIRED,
+    }),
+  );
+  await render();
+
+  await press("Sign in");
+
+  expect(container.textContent).toContain("Save and sign in");
+  expect(container.textContent).not.toContain("Could not sign in");
+  expect(container.textContent).not.toContain("Needs an OAuth client ID");
 });

@@ -4835,3 +4835,287 @@ describe("MCP sign-in on a loopback redirect", () => {
     expect(server.registrations).toEqual(["refused", "refused"]);
   });
 });
+
+describe("OAuth client requirements discovery and defaults", () => {
+  function createInspectBroker(defaultClients?: McpOAuthDefaultClients) {
+    const prisma = {
+      mcpServer: { findFirst: vi.fn(), update: vi.fn() },
+      secret: { findFirst: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
+      mcpOAuthSession: {
+        count: vi.fn(async () => 0),
+        create: vi.fn(),
+        findUnique: vi.fn(),
+        deleteMany: vi.fn(),
+      },
+      $transaction: vi.fn(),
+    };
+    const secrets = {
+      load: vi.fn(),
+      put: vi.fn(),
+    };
+    return new McpOAuthBroker(
+      prisma as never,
+      secrets as never,
+      TEST_NETWORK,
+      false,
+      undefined,
+      fixedMcpOAuthDefaultClients(defaultClients),
+    );
+  }
+
+  function stubDiscovery(options: {
+    authServer: string;
+    asMetadata?: Record<string, unknown> | null;
+    prmStatus?: number;
+  }) {
+    const authOrigin = new URL(options.authServer).origin;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        const href =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        const url = new URL(href);
+        if (url.href === "https://mcp.example.test/mcp") {
+          return new Response(null, {
+            status: 401,
+            headers: {
+              "WWW-Authenticate":
+                'Bearer resource_metadata="https://mcp.example.test/.well-known/oauth-protected-resource/mcp"',
+            },
+          });
+        }
+        if (url.pathname.startsWith("/.well-known/oauth-protected-resource")) {
+          if (options.prmStatus && options.prmStatus >= 400) {
+            return new Response(null, { status: options.prmStatus });
+          }
+          return Response.json({
+            resource: "https://mcp.example.test/mcp",
+            authorization_servers: [options.authServer],
+          });
+        }
+        if (
+          url.origin === authOrigin &&
+          (url.pathname.startsWith("/.well-known/oauth-authorization-server") ||
+            url.pathname.startsWith("/.well-known/openid-configuration"))
+        ) {
+          if (!options.asMetadata) return new Response(null, { status: 404 });
+          return Response.json({
+            issuer: options.authServer,
+            authorization_endpoint: `${authOrigin}/authorize`,
+            token_endpoint: `${authOrigin}/token`,
+            response_types_supported: ["code"],
+            ...options.asMetadata,
+          });
+        }
+        return new Response(null, { status: 404 });
+      }),
+    );
+  }
+
+  it("flags OAuth client required when authorization server omits registration_endpoint", async () => {
+    stubDiscovery({
+      authServer: "https://accounts.google.com",
+      asMetadata: { token_endpoint_auth_methods_supported: ["client_secret_post"] },
+    });
+    const broker = createInspectBroker();
+
+    await expect(broker.inspectOAuthRequirements("https://mcp.example.test/mcp")).resolves.toEqual({
+      oauthClientRequired: true,
+      authorizationServer: "https://accounts.google.com",
+    });
+  });
+
+  it("flags OAuth client required when only unsupported token auth methods are advertised", async () => {
+    stubDiscovery({
+      authServer: "https://auth.example.test",
+      asMetadata: {
+        registration_endpoint: "https://auth.example.test/register",
+        token_endpoint_auth_methods_supported: ["private_key_jwt"],
+      },
+    });
+    const broker = createInspectBroker();
+
+    await expect(broker.inspectOAuthRequirements("https://mcp.example.test/mcp")).resolves.toEqual({
+      oauthClientRequired: true,
+      authorizationServer: "https://auth.example.test",
+    });
+  });
+
+  it("does not require a manual client when dynamic registration is supported", async () => {
+    stubDiscovery({
+      authServer: "https://auth.example.test",
+      asMetadata: {
+        registration_endpoint: "https://auth.example.test/register",
+        token_endpoint_auth_methods_supported: ["client_secret_post"],
+      },
+    });
+    const broker = createInspectBroker();
+
+    await expect(broker.inspectOAuthRequirements("https://mcp.example.test/mcp")).resolves.toEqual({
+      oauthClientRequired: false,
+      authorizationServer: "https://auth.example.test",
+    });
+  });
+
+  it("suppresses client requirement only when a deployment default client covers the server", async () => {
+    stubDiscovery({
+      authServer: "https://accounts.google.com",
+      asMetadata: { token_endpoint_auth_methods_supported: ["client_secret_post"] },
+    });
+    const matching = parseMcpOAuthDefaultClients(
+      JSON.stringify({
+        "https://accounts.google.com": {
+          client_id: "default-google",
+          servers: ["https://mcp.example.test"],
+        },
+      }),
+    );
+    await expect(
+      createInspectBroker(matching).inspectOAuthRequirements("https://mcp.example.test/mcp"),
+    ).resolves.toEqual({
+      oauthClientRequired: false,
+      authorizationServer: "https://accounts.google.com",
+    });
+
+    const otherServer = parseMcpOAuthDefaultClients(
+      JSON.stringify({
+        "https://accounts.google.com": {
+          client_id: "default-google",
+          servers: ["https://other.example.test"],
+        },
+      }),
+    );
+    await expect(
+      createInspectBroker(otherServer).inspectOAuthRequirements("https://mcp.example.test/mcp"),
+    ).resolves.toEqual({
+      oauthClientRequired: true,
+      authorizationServer: "https://accounts.google.com",
+    });
+  });
+
+  it("degrades safely when protected resource metadata is absent or network fails", async () => {
+    stubDiscovery({ authServer: "https://accounts.google.com", prmStatus: 404 });
+    const broker = createInspectBroker();
+    await expect(broker.inspectOAuthRequirements("https://mcp.example.test/mcp")).resolves.toEqual({
+      oauthClientRequired: false,
+      authorizationServer: null,
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("offline");
+      }),
+    );
+    await expect(broker.inspectOAuthRequirements("https://mcp.example.test/mcp")).resolves.toEqual({
+      oauthClientRequired: false,
+      authorizationServer: null,
+    });
+  });
+
+  it("attaches authorizationServer to McpOAuthClientRequiredError and summaryFor", async () => {
+    stubDiscovery({
+      authServer: "https://accounts.google.com",
+      asMetadata: { token_endpoint_auth_methods_supported: ["client_secret_post"] },
+    });
+    let secretRow: { id: string; ciphertext: string } | null = null;
+    let savedMaterial = "{}";
+    const row = {
+      id: "server-1",
+      spaceId: "workspace-1",
+      endpoint: "https://mcp.example.test/mcp",
+      revision: 1,
+      secretId: null as string | null,
+    };
+    const tables = {
+      mcpServer: {
+        findFirst: vi.fn(async () => ({ ...row })),
+        update: vi.fn(async ({ data }: { data: { secretId?: string | null } }) => {
+          row.secretId = data.secretId ?? null;
+          return { ...row };
+        }),
+      },
+      mcpServerSpace: { count: vi.fn(async () => 0) },
+      secret: {
+        findFirst: vi.fn(async () => secretRow),
+        create: vi.fn(async ({ data }: { data: { id: string; ciphertext: string } }) => {
+          secretRow = { id: data.id, ciphertext: data.ciphertext };
+          return secretRow;
+        }),
+        count: vi.fn(async () => 1),
+        deleteMany: vi.fn(async () => ({ count: 1 })),
+      },
+    };
+    const prisma = {
+      ...tables,
+      mcpOAuthSession: {
+        count: vi.fn(async () => 0),
+        create: vi.fn(),
+        findUnique: vi.fn(),
+        deleteMany: vi.fn(),
+      },
+      $executeRaw: vi.fn(async () => 1),
+      $queryRaw: vi.fn(async () => []),
+      $transaction: vi.fn(async (run: (tx: typeof prisma) => Promise<unknown>) => run(prisma)),
+    };
+    const broker = new McpOAuthBroker(
+      prisma as never,
+      {
+        load: vi.fn(async () => savedMaterial),
+        put: vi.fn(async (plain: string) => {
+          savedMaterial = plain;
+          return { id: "sec-2", ciphertext: "enc-2" };
+        }),
+      } as never,
+      TEST_NETWORK,
+    );
+
+    const err = await broker
+      .begin({
+        serverId: "server-1",
+        spaceId: "workspace-1",
+        userId: "user-1",
+        redirectUri: "https://app.example.test/mcp/oauth/callback",
+      })
+      .catch((caught: unknown) => caught);
+    expect(err).toBeInstanceOf(McpOAuthClientRequiredError);
+    expect((err as McpOAuthClientRequiredError).authorizationServer).toBe(
+      "https://accounts.google.com",
+    );
+
+    const summary = await broker.summaryFor(row as never, {
+      spaceId: "workspace-1",
+      userId: "user-1",
+    });
+    expect(summary.authorizationServer).toBe("https://accounts.google.com");
+  });
+
+  it("applies issuer default authorization params when a custom client omits them", () => {
+    const urls: URL[] = [];
+    const withDefault = new StoredMcpOAuthProvider(
+      "server-1",
+      {
+        oauthClient: { client_id: "google-client" },
+        oauth: { discoveryState: { authorizationServerUrl: "https://accounts.google.com" } },
+      },
+      async () => undefined,
+      { onAuthorization: (url) => urls.push(url) },
+    );
+    withDefault.redirectToAuthorization(new URL("https://accounts.google.com/o/oauth2/v2/auth"));
+    expect(urls[0]?.searchParams.get("access_type")).toBe("offline");
+    expect(urls[0]?.searchParams.get("prompt")).toBe("consent");
+
+    const withExplicit = new StoredMcpOAuthProvider(
+      "server-1",
+      {
+        oauthClient: { client_id: "google-client", authorization_params: "prompt=select_account" },
+        oauth: { discoveryState: { authorizationServerUrl: "https://accounts.google.com" } },
+      },
+      async () => undefined,
+      { onAuthorization: (url) => urls.push(url) },
+    );
+    withExplicit.redirectToAuthorization(new URL("https://accounts.google.com/o/oauth2/v2/auth"));
+    expect(urls[1]?.searchParams.get("prompt")).toBe("select_account");
+    expect(urls[1]?.searchParams.get("access_type")).toBeNull();
+  });
+});

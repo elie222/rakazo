@@ -332,6 +332,8 @@ export const McpServerSchema = z.object({
   oauthClientId: z.string().nullable(),
   /** The authorization server that client is bound to, once it is. */
   oauthAuthorizationServer: z.string().nullable().optional(),
+  /** The callback URL a pre-registered OAuth client for this deployment must allow. */
+  oauthRedirectUri: z.string().url().optional(),
   health: McpServerHealthSchema,
   enabled: z.boolean(),
   /** Keep this server's tool results whole instead of cutting them to fit context. */

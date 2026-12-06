@@ -6,6 +6,7 @@ import type {
 } from "@modelcontextprotocol/sdk/client/auth.js";
 import {
   auth,
+  discoverAuthorizationServerMetadata,
   discoverOAuthProtectedResourceMetadata,
   refreshAuthorization,
 } from "@modelcontextprotocol/sdk/client/auth.js";
@@ -28,7 +29,13 @@ import {
   mcpOAuthStatePrefix,
   parseMcpOAuthAuthorizationParams,
 } from "@rakazo/contracts";
-import { ClientError, readBoundedResponseBytes } from "@rakazo/core";
+import {
+  anySignal,
+  ClientError,
+  deadlineSignal,
+  mcpOAuthIssuerHint,
+  readBoundedResponseBytes,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   personalOrOrganizationItemIn,
@@ -466,7 +473,10 @@ export class McpOAuthServerMismatchError extends ClientError {
 /** The authorization server cannot register a client, so the user must enter one. */
 export class McpOAuthClientRequiredError extends ClientError {
   /** @param revision The server revision the attempt used. */
-  constructor(readonly revision: number) {
+  constructor(
+    readonly revision: number,
+    readonly authorizationServer?: string,
+  ) {
     super("BAD_REQUEST", MCP_DYNAMIC_REGISTRATION_UNSUPPORTED, MCP_OAUTH_CLIENT_REQUIRED);
     this.name = "McpOAuthClientRequiredError";
   }
@@ -895,7 +905,11 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
         cause: error,
       });
     }
-    const extra = (this.material.oauthClient ?? this.deploymentClient())?.authorization_params;
+    const extra = this.material.oauthClient
+      ? (this.material.oauthClient.authorization_params ??
+        mcpOAuthIssuerHint(this.material.oauth?.discoveryState?.authorizationServerUrl)
+          ?.defaultAuthorizationParams)
+      : this.deploymentClient()?.authorization_params;
     if (extra) {
       for (const [key, value] of Object.entries(parseMcpOAuthAuthorizationParams(extra)))
         if (!authorizationUrl.searchParams.has(key)) authorizationUrl.searchParams.set(key, value);
@@ -996,6 +1010,7 @@ type Pending = {
 
 const PENDING_TTL_MS = 10 * 60_000;
 const MAX_PENDING_SESSIONS = 100;
+const INSPECT_TIMEOUT_MS = 5_000;
 
 /**
  * Where a sign-in is sent back when the authorization server registers only loopback
@@ -1356,6 +1371,12 @@ export type McpOAuthSummary = {
   defaultClient: boolean;
 };
 
+/** Protocol-level OAuth discovery result for a remote MCP endpoint. */
+export type McpOAuthRequirements = {
+  oauthClientRequired: boolean;
+  authorizationServer: string | null;
+};
+
 /** Whether the material holds anything beyond OAuth bookkeeping. */
 function hasCredential(material: OAuthMaterial): boolean {
   return Boolean(
@@ -1378,7 +1399,10 @@ function summarize(
   return {
     status,
     clientId: material.oauthClient?.client_id ?? null,
-    authorizationServer: material.oauthClient?.authorization_server ?? null,
+    authorizationServer:
+      material.oauthClient?.authorization_server ??
+      material.oauth?.discoveryState?.authorizationServerUrl ??
+      null,
     credential: hasCredential(material),
     hasBearerToken: Boolean(material.secret),
     defaultClient: defaultClientApplies(defaults, material, endpoint),
@@ -1402,6 +1426,87 @@ export class McpOAuthBroker {
   /** Secrets that sit outside any user's credential and must still never be shown. */
   defaultClientSecrets(): string[] {
     return this.defaultClients.secrets();
+  }
+
+  /**
+   * Discovers a remote MCP endpoint's advertised OAuth authorization server without
+   * throwing, so plugin previews and installs can detect servers that lack dynamic
+   * client registration (RFC 7591) unless a deployment default client already covers them.
+   */
+  async inspectOAuthRequirements(
+    endpoint: string,
+    signal?: AbortSignal,
+  ): Promise<McpOAuthRequirements> {
+    const unknown: McpOAuthRequirements = {
+      oauthClientRequired: false,
+      authorizationServer: null,
+    };
+    if (!URL.canParse(endpoint)) return unknown;
+    const serverUrl = new URL(endpoint);
+    if (serverUrl.protocol !== "https:" && serverUrl.protocol !== "http:") return unknown;
+    const combined = deadlineSignal(INSPECT_TIMEOUT_MS, signal);
+    if (combined.aborted) return unknown;
+    try {
+      const defaults = await this.defaultClients.load();
+      const atIssuerOnly = defaultListsServer(defaults, endpoint);
+      const networkFetch = oauthFetch(
+        endpoint,
+        this.network,
+        {},
+        this.allowPrivateEndpoint,
+        this.defaultClientSecrets(),
+        atIssuerOnly,
+      );
+      try {
+        const fetchWithTimeout: typeof fetch = (input, init) => {
+          const requestSignal =
+            init?.signal ?? (input instanceof Request ? input.signal : undefined);
+          return networkFetch.fetch(input, {
+            ...init,
+            signal: requestSignal ? anySignal([combined, requestSignal]) : combined,
+          });
+        };
+        const resourceMetadata = await discoverOAuthProtectedResourceMetadata(
+          serverUrl,
+          undefined,
+          fetchWithTimeout,
+        );
+        const authorizationServer = resourceMetadata.authorization_servers?.[0];
+        if (!authorizationServer || !URL.canParse(authorizationServer)) return unknown;
+        const authUrl = new URL(authorizationServer);
+        if (authUrl.protocol !== "https:" && authUrl.protocol !== "http:") return unknown;
+        const metadata = await discoverAuthorizationServerMetadata(authorizationServer, {
+          fetchFn: fetchWithTimeout,
+        });
+        if (!metadata) return { oauthClientRequired: false, authorizationServer };
+        const covered = defaultClientApplies(
+          defaults,
+          {
+            oauth: {
+              discoveryState: {
+                authorizationServerUrl: authorizationServer,
+                authorizationServerMetadata: metadata,
+              },
+            },
+          },
+          endpoint,
+        );
+        if (covered) return { oauthClientRequired: false, authorizationServer };
+        const advertised = metadata.token_endpoint_auth_methods_supported;
+        const hasSupportedAuthMethod =
+          !Array.isArray(advertised) ||
+          advertised.length === 0 ||
+          REGISTRATION_AUTH_METHODS.some((method) => advertised.includes(method));
+        return {
+          oauthClientRequired: !metadata.registration_endpoint || !hasSupportedAuthMethod,
+          authorizationServer,
+        };
+      } finally {
+        await bestEffort("close MCP OAuth inspect fetch", networkFetch.close());
+      }
+    } catch {
+      return unknown;
+    }
   }
 
   async statusFor(server: ServerRef, context: ActorRef): Promise<McpOAuthSummary["status"]> {
@@ -1537,7 +1642,10 @@ export class McpOAuthBroker {
           !networkFetch.refusedRedirect() &&
           refusedRegistration(networkFetch.failedRequest(), provider.discoveryState()))
       )
-        throw new McpOAuthClientRequiredError(server.revision);
+        throw new McpOAuthClientRequiredError(
+          server.revision,
+          provider.discoveryState()?.authorizationServerUrl,
+        );
       // A client entered by hand was registered with its own redirect; only a registration
       // this attempt made can be made again with another one.
       retryOnLoopback =

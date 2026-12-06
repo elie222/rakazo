@@ -10,6 +10,7 @@ import {
   assertNoMcpEndpointCredential,
   assertSafeRemoteUrl,
   buildMcpCredentialBlob,
+  MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
   mcpServerHealthDto,
   mcpStdioRefusal,
   recordMcpServerHealth,
@@ -39,7 +40,17 @@ import type { McpSecretMaterial } from "./mcp-material.js";
 import { legacyMcpArgs } from "./mcp-material.js";
 
 /** Who is looking: their Space, and the organization they manage there, if any. */
-export type McpViewer = { spaceId: string; managedOrganizationId: string | null };
+export type McpViewer = {
+  spaceId: string;
+  managedOrganizationId: string | null;
+  oauthRedirectUri?: string;
+};
+
+export function mcpOAuthRedirectUriFor(webOrigin: string | undefined): string | undefined {
+  return webOrigin && URL.canParse(webOrigin)
+    ? new URL("/mcp/oauth/callback", webOrigin).toString()
+    : undefined;
+}
 
 export function mcpServerDto(
   row: {
@@ -110,6 +121,7 @@ export function mcpServerDto(
     oauthClientId: oauth.clientId,
     // Only someone who can edit the server needs its issuer, whose query may carry a value.
     oauthAuthorizationServer: manageable ? oauth.authorizationServer : null,
+    ...(viewer.oauthRedirectUri ? { oauthRedirectUri: viewer.oauthRedirectUri } : {}),
     enabled: row.enabled,
     verbatimResults: row.verbatimResults ?? false,
     revision: row.revision,
@@ -275,10 +287,30 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
   const probeMcpServer = async (
     server: McpServerRow,
     actor: Actor,
-    options?: { recordHealth?: boolean },
+    options?: { recordHealth?: boolean; oauth?: McpOAuthSummary },
   ): Promise<McpServerProbe> => {
     if (!deps.mcp) {
       return { status: "error", message: "This server cannot be checked from here." };
+    }
+    if (
+      server.transport !== "stdio" &&
+      server.endpoint &&
+      deps.mcpOAuth?.inspectOAuthRequirements
+    ) {
+      const oauth = options?.oauth ?? (await mcpOAuth.summaryFor(server, actor));
+      if (!oauth.credential && !oauth.defaultClient) {
+        const inspected = await deps.mcpOAuth.inspectOAuthRequirements(server.endpoint);
+        if (inspected.oauthClientRequired) {
+          const required: McpServerHealthUpdate = {
+            status: "error",
+            message: MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
+          };
+          if (options?.recordHealth !== false) {
+            await recordMcpServerHealth(deps.prisma, server.id, required, server.revision);
+          }
+          return required;
+        }
+      }
     }
     try {
       return await deps.mcp.probe(server, {
@@ -323,7 +355,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     };
     if (await mcpAwaitsOAuth(row, actor, oauth)) return shown("unknown", MCP_OAUTH_PENDING_MESSAGE);
     const display = row.transport === "stdio" ? await shown("installing", null) : row;
-    void probeMcpServer(row, actor);
+    void probeMcpServer(row, actor, { oauth });
     return display;
   };
   const prepareMcpServer = async (actor: Actor, input: McpServerConfigInput) => {
@@ -408,7 +440,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     return mcpServerDto(
       await beginMcpProbe(row, actor, oauth),
       oauth,
-      await mcpViewer(deps.prisma, actor),
+      await mcpViewer(deps.prisma, actor, deps.env.webOrigin),
     );
   };
   return {
@@ -425,10 +457,13 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
 export async function mcpViewer(
   prisma: RouterDeps["prisma"],
   actor: Pick<Actor, "spaceId" | "userId">,
+  webOrigin?: string,
 ): Promise<McpViewer> {
+  const oauthRedirectUri = mcpOAuthRedirectUriFor(webOrigin);
   return {
     spaceId: actor.spaceId,
     managedOrganizationId: await managedOrganizationId(prisma, actor),
+    ...(oauthRedirectUri ? { oauthRedirectUri } : {}),
   };
 }
 
