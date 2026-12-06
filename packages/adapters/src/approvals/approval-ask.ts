@@ -591,16 +591,27 @@ function outgoingDraftForApproval(
   return undefined;
 }
 
+function draftKeys(
+  descriptor: NonNullable<ConnectorTool["outgoingDraft"]>,
+  args: Record<string, unknown>,
+): OutgoingDraft["keys"] {
+  if (descriptor.kind === "post") {
+    // A new post has no reply key at all, so editing it can never add one.
+    const { replyTo, ...keys } = descriptor.keys;
+    return replyTo && Object.hasOwn(args, replyTo) ? { ...keys, replyTo } : keys;
+  }
+  return descriptor.recipientAlias && !Object.hasOwn(args, descriptor.keys.to)
+    ? { ...descriptor.keys, to: descriptor.recipientAlias }
+    : descriptor.keys;
+}
+
 function previewOutgoingDraft(
   descriptor: NonNullable<ConnectorTool["outgoingDraft"]>,
   args: Record<string, unknown>,
   secrets: string[],
 ) {
-  const { kind, source, defaults = {}, recipientAlias } = descriptor;
-  const keys =
-    recipientAlias && !Object.hasOwn(args, descriptor.keys.to)
-      ? { ...descriptor.keys, to: recipientAlias }
-      : descriptor.keys;
+  const { kind, source, defaults = {} } = descriptor;
+  const keys = draftKeys(descriptor, args);
   const editable = new Set(Object.values(keys));
   // Attachments, extra recipients, formatting and other options stay on the full approval card.
   if (
@@ -612,9 +623,10 @@ function previewOutgoingDraft(
     return undefined;
   const values = {
     kind,
-    to: args[keys.to],
+    ...(keys.to ? { to: args[keys.to] } : {}),
     body: kind === "email" && !Object.hasOwn(args, keys.body) ? "" : args[keys.body],
     ...(keys.subject ? { subject: args[keys.subject] } : {}),
+    ...(keys.replyTo ? { replyTo: args[keys.replyTo] } : {}),
   };
   // A redacted preview must never stand in for the exact message the person reviews.
   if (

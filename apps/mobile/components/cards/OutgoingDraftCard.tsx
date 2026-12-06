@@ -51,18 +51,23 @@ export function OutgoingDraftCard({
   const body = [typeScale.body, { color: tokens.foreground }];
   const subjectStyle = [typeScale.headline, { color: tokens.foreground }];
   const editable = Boolean(open && !answer.pending);
+  const isPost = shown.kind === "post";
 
   return (
     <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border }]}>
       <View style={styles.content}>
         <View style={styles.header}>
           <NativeSymbol
-            ios={isEmail ? "envelope" : "bubble.left"}
-            android={isEmail ? "mail-outline" : "chatbubble-outline"}
+            ios={isEmail ? "envelope" : isPost ? "globe" : "bubble.left"}
+            android={isEmail ? "mail-outline" : isPost ? "globe-outline" : "chatbubble-outline"}
             size={16}
             color={tokens.mutedForeground}
           />
-          <Text style={caption}>{t`${draft.source} draft`}</Text>
+          <Text style={caption}>
+            {shown.kind === "post" && shown.replyTo
+              ? t`${draft.source} reply`
+              : t`${draft.source} draft`}
+          </Text>
         </View>
         {open && block.detail ? (
           <Text
@@ -86,24 +91,26 @@ export function OutgoingDraftCard({
             <Text style={subjectStyle}>{shown.subject}</Text>
           ) : null
         ) : null}
-        <View style={[styles.recipient, { borderBottomColor: tokens.border }]}>
-          <Text style={caption}>{toLabel}</Text>
-          {open ? (
-            <TextInput
-              accessibilityLabel={toLabel}
-              keyboardType={isEmail ? "email-address" : "default"}
-              autoCapitalize="none"
-              autoCorrect={false}
-              multiline
-              value={values.to}
-              onChangeText={(to) => setValues({ ...values, to })}
-              style={[styles.input, styles.recipientValue, ...body]}
-              editable={editable}
-            />
-          ) : (
-            <Text style={[styles.recipientValue, ...body]}>{shown.to}</Text>
-          )}
-        </View>
+        {shown.kind === "post" || values.kind === "post" ? null : (
+          <View style={[styles.recipient, { borderBottomColor: tokens.border }]}>
+            <Text style={caption}>{toLabel}</Text>
+            {open ? (
+              <TextInput
+                accessibilityLabel={toLabel}
+                keyboardType={isEmail ? "email-address" : "default"}
+                autoCapitalize="none"
+                autoCorrect={false}
+                multiline
+                value={values.to}
+                onChangeText={(to) => setValues({ ...values, to })}
+                style={[styles.input, styles.recipientValue, ...body]}
+                editable={editable}
+              />
+            ) : (
+              <Text style={[styles.recipientValue, ...body]}>{shown.to}</Text>
+            )}
+          </View>
+        )}
         {open ? (
           <TextInput
             accessibilityLabel={t`Message`}
@@ -131,7 +138,7 @@ export function OutgoingDraftCard({
               onPress={() => answer.run({ runId, answer: "deny" })}
             />
             <NativeActionButton
-              label={t`Send`}
+              label={isPost ? t`Post` : t`Send`}
               busy={answer.pending && answer.input?.answer !== "deny"}
               disabled={answer.pending || !OutgoingDraftValues.safeParse(values).success}
               onPress={() => answer.run({ runId, answer: outgoingDraftAnswer(values) })}

@@ -38,7 +38,14 @@ type Card = {
 
 /** The draft as the card's fields hold it: to, then subject (an email's), then the message. */
 function editedDraft(block: Extract<MessageBlock, { kind: "ask" }>, values: readonly string[]) {
-  const kind = block.outgoingDraft?.values.kind;
+  const stored = block.outgoingDraft?.values;
+  if (stored?.kind === "post") {
+    // A post's only field is its text; the post it answers stays as reviewed.
+    const parsed = OutgoingDraftValues.safeParse({ ...stored, body: values[0] ?? "" });
+    if (!parsed.success) throw new Refusal("Add a message.");
+    return parsed.data;
+  }
+  const kind = stored?.kind;
   const [to = "", ...rest] = values.map((value) => value.trim());
   const parsed = OutgoingDraftValues.safeParse(
     kind === "email"

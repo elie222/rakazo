@@ -12,6 +12,7 @@ import type { ResolvedAppearance } from "../../src/lib/preferences/ui-appearance
 import { applyResolvedAppearance } from "../../src/lib/preferences/ui-appearance";
 import { queryClient } from "../../src/lib/query/query";
 import "../../src/styles.css";
+import { emailDraftAsk, postDraftAsk } from "./draft-fixtures";
 import { productCards } from "./product-fixtures";
 import { BOT, FixtureTranscript } from "./thread-fixture";
 
@@ -218,35 +219,16 @@ const batchedAppAction: Scenario = {
     ]),
   ],
 };
+const postDraft: Scenario = {
+  id: "post-draft",
+  label: "Post draft",
+  messages: [bot([postDraftAsk], { runId: "post-run" })],
+};
 const approvals: Scenario = {
   id: "approvals",
   label: "Approvals",
   messages: [
-    bot(
-      [
-        {
-          kind: "ask",
-          text: "Gmail",
-          approvalEffectId: "draft-effect",
-          status: "pending",
-          actions: [
-            { id: "allow", label: "Send" },
-            { id: "deny", label: "Discard" },
-          ],
-          outgoingDraft: {
-            source: "Gmail",
-            keys: { to: "recipient_email", subject: "subject", body: "body" },
-            values: {
-              kind: "email",
-              to: "sam@example.test",
-              subject: "Friday handoff",
-              body: "Hi Sam,\n\nThe report is ready for review. Could you take a look before Friday?\n\nThanks!",
-            },
-          },
-        },
-      ],
-      { runId: "draft-run" },
-    ),
+    bot([emailDraftAsk], { runId: "draft-run" }),
     // A tool's server asking mid-call; its text is the server's, so markdown stays literal.
     bot([
       {
@@ -850,6 +832,7 @@ const SCENARIOS: Scenario[] = [
   textStyles,
   questions,
   approvals,
+  postDraft,
   batchedAppAction,
   secrets,
   working,

@@ -14,6 +14,11 @@ const outgoingDrafts: Readonly<Record<string, OutgoingDraftDescriptor>> = {
     source: "Slack",
     keys: { to: "channel", body: "text" },
   },
+  TWITTER_CREATION_OF_A_POST: {
+    kind: "post",
+    source: "X",
+    keys: { body: "text", replyTo: "reply_in_reply_to_tweet_id" },
+  },
 };
 
 const COMPOSIO_BATCH: ToolBatch = {

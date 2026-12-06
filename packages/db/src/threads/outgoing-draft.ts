@@ -21,12 +21,12 @@ const BoundRequest = z.tuple([
 ]);
 
 function fieldValues(draft: OutgoingDraft, values: OutgoingDraftValues) {
+  const { keys } = draft;
   return {
-    [draft.keys.to]: values.to,
-    [draft.keys.body]: values.body,
-    ...(draft.keys.subject && values.kind === "email"
-      ? { [draft.keys.subject]: values.subject }
-      : {}),
+    ...(keys.to && values.kind !== "post" ? { [keys.to]: values.to } : {}),
+    [keys.body]: values.body,
+    ...(keys.subject && values.kind === "email" ? { [keys.subject]: values.subject } : {}),
+    ...(keys.replyTo && values.kind === "post" ? { [keys.replyTo]: values.replyTo } : {}),
   };
 }
 
@@ -41,9 +41,15 @@ export function editOutgoingDraft(
   } catch {
     return undefined;
   }
-  const parsed = DraftAnswer.safeParse(decoded);
-  if (!parsed.success || parsed.data.outgoingDraft.kind !== draft.values.kind) return undefined;
-  const values = parsed.data.outgoingDraft;
+  const values = DraftAnswer.safeParse(decoded).data?.outgoingDraft;
+  if (!values || values.kind !== draft.values.kind) return undefined;
+  // The card edits a post's words, never which post it answers.
+  if (
+    values.kind === "post" &&
+    draft.values.kind === "post" &&
+    values.replyTo !== draft.values.replyTo
+  )
+    return undefined;
   const fields = fieldValues(draft, draft.values);
   const edited = fieldValues(draft, values);
   const edit = (args: Record<string, unknown>): Record<string, unknown> | undefined => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { composioOutgoingDraft } from "../providers/integration/composio/composio-batch.js";
 import {
   approvalActionName,
   approvalDetailLength,
@@ -156,6 +157,26 @@ describe("buildApprovalAskBlock", () => {
         options,
       ),
     ).not.toHaveProperty("outgoingDraft");
+  });
+
+  it("drafts a public post or reply with no recipient and keeps other post options on the full card", () => {
+    const options = {
+      outgoingDraft: composioOutgoingDraft("TWITTER_CREATION_OF_A_POST"),
+      allowOutgoingDraft: true,
+    };
+    const post = (args: Record<string, unknown>) =>
+      buildApprovalAskBlock("effect", "TWITTER_CREATION_OF_A_POST", args, [], options);
+    expect(post({ text: "Launch day" })).toMatchObject({
+      outgoingDraft: { keys: { body: "text" }, values: { kind: "post", body: "Launch day" } },
+    });
+    expect(post({ text: "Launch day" })).not.toHaveProperty("outgoingDraft.keys.replyTo");
+    expect(post({ text: "Thanks", reply_in_reply_to_tweet_id: "190" })).toMatchObject({
+      outgoingDraft: { values: { kind: "post", replyTo: "190", body: "Thanks" } },
+    });
+    expect(post({ text: "Look", quote_tweet_id: "190" })).not.toHaveProperty("outgoingDraft");
+    expect(post({ text: "Look", reply_in_reply_to_tweet_id: null })).not.toHaveProperty(
+      "outgoingDraft",
+    );
   });
 
   it("offers no Always allow on an approval that asks every time", () => {

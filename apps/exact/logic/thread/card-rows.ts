@@ -66,7 +66,7 @@ const valueField = (key: string, label: string, kind: string, value: string): Fi
   description: "",
 });
 
-/** An email or message the bot drafted, which the person edits, sends or discards. */
+/** An email, message or public post the bot drafted, which the person edits, sends or discards. */
 export function draftRow(block: AskBlock, canAnswer: boolean): CardRow | null {
   const draft = block.outgoingDraft;
   if (!draft) return null;
@@ -74,7 +74,8 @@ export function draftRow(block: AskBlock, canAnswer: boolean): CardRow | null {
   const open = status === "pending";
   return {
     kind: "draft",
-    text: `${draft.source} draft`,
+    text:
+      shown.kind === "post" && shown.replyTo ? `${draft.source} reply` : `${draft.source} draft`,
     detail: open ? (block.detail ?? "") : "",
     state: open ? "open" : status,
     note: open
@@ -87,7 +88,9 @@ export function draftRow(block: AskBlock, canAnswer: boolean): CardRow | null {
             ? "Approved"
             : "No longer active",
     fields: [
-      valueField("to", "To", shown.kind === "email" ? "email" : "text", shown.to),
+      ...(shown.kind === "post"
+        ? []
+        : [valueField("to", "To", shown.kind === "email" ? "email" : "text", shown.to)]),
       ...(shown.kind === "email" ? [valueField("subject", "Subject", "text", shown.subject)] : []),
       valueField("body", "Message", "body", shown.body),
     ],
