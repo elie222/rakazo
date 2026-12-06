@@ -9,6 +9,7 @@ import {
   createDb,
   createThreadEvents,
   createThreadMessageInTransaction,
+  redeemMessagingLinkCode,
   removeSpaceMember,
   runAsSystem,
   runAsTenant,
@@ -326,20 +327,58 @@ describe.skipIf(!enabled)("chat apps on a private bot (API, PostgreSQL)", () => 
     });
     expect(await system.messagingIdentity.count({ where: { botId, userId: bob } })).toBe(1);
     await expect(as(bob).messaging.connections.list()).resolves.toEqual([]);
-    for (const attempt of [
+    await expect(
       as(bob).messaging.connections.respond({ connectionId: connection.id, accept: true }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
       as(bob).messaging.connections.revoke({ connectionId: connection.id }),
-    ]) {
-      await expect(attempt).rejects.toMatchObject({ code: "NOT_FOUND" });
-    }
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(await as(alice).messaging.connections.list()).toHaveLength(1);
     await system.agentConnection.delete({ where: { id: connection.id } });
   });
 
-  it("ends a member's links when they leave the Space", async () => {
-    await runAsTenant(actor(alice), () =>
-      removeSpaceMember(db, { spaceId, userId: alice, memberUserId: carol }),
+  it("ends a member's links when they leave the Space, one made as they go too", async () => {
+    // Carol links again while her removal runs: the link commits first, then the removal ends it.
+    const linked = await system.messagingIdentity.findFirstOrThrow({
+      where: { botId, userId: carol },
+    });
+    await system.messagingIdentity.delete({ where: { id: linked.id } });
+    const issued = await as(carol).messaging.link.start({ botId });
+    let removal: Promise<unknown> | undefined;
+    let removalWaited = false;
+    const redeemed = await redeemMessagingLinkCode(
+      system,
+      {
+        code: issued.code.replace("-", ""),
+        provider: linked.provider,
+        address: linked.address,
+        dmThreadId: linked.dmThreadId,
+        installationId: linked.installationId ?? undefined,
+      },
+      async (tx) => {
+        if (removal) return;
+        const [{ pid }] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
+        let settled = false;
+        removal = runAsTenant(actor(alice), () =>
+          removeSpaceMember(db, { spaceId, userId: alice, memberUserId: carol }),
+        ).finally(() => {
+          settled = true;
+        });
+        await vi.waitFor(
+          async () => {
+            const waiting = await system.$queryRaw<unknown[]>`
+              SELECT pid FROM pg_stat_activity
+              WHERE wait_event_type = 'Lock' AND pg_blocking_pids(pid) @> ARRAY[${pid}::int]`;
+            removalWaited ||= waiting.length > 0;
+            if (!settled && !removalWaited) throw new Error("removal not waiting yet");
+          },
+          { timeout: 10_000 },
+        );
+      },
     );
+    expect(redeemed).toMatchObject({ userId: carol, botId });
+    await removal;
+    expect(removalWaited).toBe(true);
     expect(await identityOf("slack", workspaceAddress(carol))).toBeNull();
     await inbound(directMessage(workspaceAddress(carol), "carol after leaving", true));
     expect(await chatsReachedBy("carol after leaving")).toEqual([]);
