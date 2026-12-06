@@ -30,6 +30,18 @@ describe("reply-style suite", () => {
     });
   });
 
+  it("shows the judge the pages a run saved", () => {
+    const evidence = {
+      text: "It's on a page.",
+      messages: ["It's on a page."],
+      pages: [{ title: "Dinners", currentVersion: 1, source: "<Page />" }],
+    } as unknown as Evidence;
+    expect(REPLY_STYLE_EVAL_CASES[0]!.observe!(evidence)).toMatchObject({ page: true });
+    expect(REPLY_STYLE_EVAL_CASES[0]!.judge!(evidence)).toMatchObject({
+      evidence: [{ pages: [{ title: "Dinners", content: "<Page />" }] }],
+    });
+  });
+
   it("reads cases kept outside the repo", () => {
     const file = path.join(mkdtempSync(path.join(tmpdir(), "reply-style-")), "cases.jsonl");
     writeFileSync(

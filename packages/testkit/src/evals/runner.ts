@@ -97,6 +97,9 @@ export type TrialOptions = {
     site?: SignInSite,
   ) => Promise<EvalApp>;
 };
+
+/** How much of a page's latest source a trial keeps for judges. */
+const PAGE_SOURCE_CHARS = 20_000;
 const WAITING_STATUSES = ["waiting_input", "waiting_approval", "waiting_takeover", "paused"];
 
 /** No coaching retries: scenario setup turns are intentional steps, never repair prompts. */
@@ -1270,11 +1273,20 @@ export async function runTrial(
       "memory/list",
       { scope: "user" },
     );
-    const pages = await prisma.page.findMany({
-      where: { botId },
-      orderBy: { createdAt: "asc" },
-      select: { title: true, currentVersion: true },
-    });
+    const pages = (
+      await prisma.page.findMany({
+        where: { botId },
+        orderBy: { createdAt: "asc" },
+        select: {
+          title: true,
+          currentVersion: true,
+          versions: { orderBy: { version: "desc" }, take: 1, select: { source: true } },
+        },
+      })
+    ).map(({ versions, ...page }) => ({
+      ...page,
+      source: versions[0]?.source.slice(0, PAGE_SOURCE_CHARS) ?? "",
+    }));
     const routines = await prisma.routine.findMany({
       where: { botId },
       select: { name: true, prompt: true, crons: true, active: true, inChat: true },

@@ -22,6 +22,7 @@ import type * as ModelVisionModule from "../../models/model-vision.js";
 import {
   GROUP_UNADDRESSED_REPLY_GUIDANCE,
   messagesModeReplyGuidance,
+  replyGuidanceForOfferedTools,
 } from "../assembly/run-replies.prompt.js";
 import { PEER_NOTHING_NEW_REPLY } from "../assembly/silent-reply.js";
 import type * as RunNotificationsModule from "../lifecycle/run-notifications.js";
@@ -1198,6 +1199,15 @@ describe("messages mode", () => {
     const instructions = (result: typeof chat) => result.runtimeRun.mock.calls[0]![0].instructions;
     expect(instructions(messages)).toContain(messagesModeReplyGuidance());
     expect(instructions(chat)).not.toContain(messagesModeReplyGuidance());
+  });
+
+  it("sends long answers as messages when the bot cannot save pages", () => {
+    const guidance = replyGuidanceForOfferedTools(
+      messagesModeReplyGuidance(),
+      new Set(["save_page"]),
+    );
+    expect(guidance).not.toContain("save_page");
+    expect(guidance).toContain("as separate messages");
   });
 
   it("keeps text before and between steps on the steps, even on a long turn", async () => {
