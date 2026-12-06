@@ -2572,6 +2572,7 @@ describe("archiveBot", () => {
       const updateAttempt = vi.fn().mockResolvedValue({ count: 1 });
       const clearCheckpoints = vi.fn().mockResolvedValue({ count: 1 });
       const tx = {
+        $queryRaw: vi.fn().mockResolvedValue([]),
         run: {
           updateMany: updateRuns,
           updateManyAndReturn: updateRuns,
@@ -2719,7 +2720,8 @@ describe("archiveBot", () => {
       where: { id: "bot-1" },
       data: { archivedAt: expect.any(Date), pinned: false },
     });
-    expect(groupCleanup.$queryRaw).not.toHaveBeenCalled();
+    const sql = groupCleanup.$queryRaw.mock.calls.map(([strings]) => String(strings)).join(" ");
+    expect(sql).not.toContain("chat_group");
     expect(groupCleanup.chatGroup.deleteMany).not.toHaveBeenCalled();
     expect(groupCleanup.chatGroupMember.deleteMany).not.toHaveBeenCalled();
     // The archived bot's cancelled run never reads a waiting one-time answer.

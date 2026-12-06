@@ -30,6 +30,7 @@ import {
   legacyTeamHomeKey,
   pageImageStorageKeys,
   recordComputerRunEnd,
+  runAsSystem,
   runAsSystemInTransaction,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   teamComputerUserId,
@@ -339,22 +340,27 @@ export async function archiveBot(
       },
       select: { id: true, taskId: true, userId: true, spaceId: true },
     }),
-    deps.prisma.routine.findMany({
-      where: { botId: bot.id, active: true },
-      select: { id: true },
-    }),
+    // Members' private routines are hidden from whoever archives the bot, but stop with it too.
+    runAsSystem("bot archive routines", () =>
+      deps.prisma.routine.findMany({
+        where: { botId: bot.id, active: true },
+        select: { id: true },
+      }),
+    ),
   ]);
   const now = new Date();
   const cancelledRuns = await deps.prisma.$transaction(async (tx) => {
     const cancelled = await cancelRunsInTransaction(tx, activeRuns, now);
-    // The routines that were on are marked, so restoring the bot turns the same ones back on.
-    await tx.routine.updateMany({
-      where: { botId: bot.id, active: true },
-      data: { resumeOnRestore: true },
-    });
-    await tx.routine.updateMany({
-      where: { botId: bot.id },
-      data: { active: false, nextRunAt: null },
+    await runAsSystemInTransaction(tx, "bot archive routines", async () => {
+      // The routines that were on are marked, so restoring the bot turns the same ones back on.
+      await tx.routine.updateMany({
+        where: { botId: bot.id, active: true },
+        data: { resumeOnRestore: true },
+      });
+      await tx.routine.updateMany({
+        where: { botId: bot.id },
+        data: { active: false, nextRunAt: null },
+      });
     });
     // The asking run keeps its computer lease until it ends, so its heartbeat does not abort it.
     await expireComputerExecutionLeases(tx, {
@@ -439,7 +445,10 @@ export async function destroyBot(
       where: { botId: bot.id, status: { in: [...ACTIVE_RUN_STATUSES] } },
       select: { id: true },
     }),
-    deps.prisma.routine.findMany({ where: { botId: bot.id }, select: { id: true } }),
+    // Members' private routines are hidden from whoever removes the bot; their wakeups go too.
+    runAsSystem("bot removal routines", () =>
+      deps.prisma.routine.findMany({ where: { botId: bot.id }, select: { id: true } }),
+    ),
   ]);
   const runIds = activeRuns.map((run) => run.id);
   await deps.prisma.run.updateMany({
