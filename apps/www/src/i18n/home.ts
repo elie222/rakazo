@@ -22,11 +22,11 @@ export const HOME_CHANNELS = [
 
 export const HOME_FEATURE_KINDS = [
   "apps",
-  "teach",
+  "computer",
   "memory",
   "triggers",
-  "computer",
   "call",
+  "teach",
 ] as const;
 export type HomeFeatureKind = (typeof HOME_FEATURE_KINDS)[number];
 
@@ -75,6 +75,7 @@ export type HomeCopy = {
     web: string;
     desktop: string;
     mobile: string;
+    openWeb: string;
   };
   roster: {
     heading: string;
@@ -1016,6 +1017,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "Przeglądarka",
       desktop: "Komputer",
       mobile: "Telefon",
+      openWeb: "Open web app",
     },
     roster: {
       heading: "Przydziel każdemu botowi zadanie",
@@ -1211,6 +1213,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "Web",
       desktop: "Desktop",
       mobile: "Mobile",
+      openWeb: "Open web app",
     },
     roster: {
       heading: "Give each bot a job",
@@ -1237,7 +1240,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
           body: "Show a task once on its computer. It saves the steps as a skill.",
         },
         memory: {
-          title: "Remembers",
+          title: "Bots get smarter over time",
           body: "Bots keep what they learn and share it with the team.",
         },
         triggers: {
@@ -1410,6 +1413,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "Web",
       desktop: "Desktop",
       mobile: "Mobil",
+      openWeb: "Open web app",
     },
     roster: {
       heading: "Gib jedem Bot eine Aufgabe",
@@ -1601,6 +1605,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "웹",
       desktop: "데스크톱",
       mobile: "모바일",
+      openWeb: "Open web app",
     },
     roster: {
       heading: "봇마다 역할을 주세요",
@@ -1792,6 +1797,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "网页版",
       desktop: "桌面端",
       mobile: "移动端",
+      openWeb: "Open web app",
     },
     roster: {
       heading: "给每个 Bot 分配工作",
@@ -1978,6 +1984,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "Web",
       desktop: "デスクトップ",
       mobile: "モバイル",
+      openWeb: "Open web app",
     },
     roster: {
       heading: "ボットごとに仕事を任せましょう",
@@ -2175,6 +2182,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "Web",
       desktop: "Escritorio",
       mobile: "Móvil",
+      openWeb: "Open web app",
     },
     roster: {
       heading: "Dale un trabajo a cada bot",
@@ -2378,6 +2386,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "Web",
       desktop: "Ordinateur",
       mobile: "Mobile",
+      openWeb: "Open web app",
     },
     roster: {
       heading: "Confiez une mission à chaque bot",
@@ -2578,6 +2587,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "Web",
       desktop: "Desktop",
       mobile: "Celular",
+      openWeb: "Open web app",
     },
     roster: {
       heading: "Dê um trabalho a cada bot",
@@ -2778,6 +2788,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "Web",
       desktop: "Desktop",
       mobile: "Mobiel",
+      openWeb: "Open web app",
     },
     roster: {
       heading: "Geef elke bot een taak",
@@ -2975,6 +2986,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "Веб",
       desktop: "Компьютер",
       mobile: "Телефон",
+      openWeb: "Open web app",
     },
     roster: {
       heading: "Дайте каждому боту работу",
@@ -3176,6 +3188,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "Web",
       desktop: "Masaüstü",
       mobile: "Mobil",
+      openWeb: "Open web app",
     },
     roster: {
       heading: "Her bota bir iş verin",
@@ -3372,6 +3385,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "ווב",
       desktop: "דסקטופ",
       mobile: "מובייל",
+      openWeb: "Open web app",
     },
     roster: {
       heading: "לכל בוט תפקיד משלו",
@@ -3565,6 +3579,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "वेब",
       desktop: "डेस्कटॉप",
       mobile: "मोबाइल",
+      openWeb: "Open web app",
     },
     roster: {
       heading: "हर बॉट को एक काम दें",
@@ -3753,6 +3768,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "網頁版",
       desktop: "桌面版",
       mobile: "行動版",
+      openWeb: "Open web app",
     },
     roster: {
       heading: "為每個機器人分配工作",

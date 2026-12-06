@@ -1037,7 +1037,7 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
 .platforms {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 460px);
-  align-items: center;
+  align-items: start;
   gap: 56px;
 }
 
@@ -1102,6 +1102,17 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
   background: var(--surface-soft);
 }
 
+.platform-row__download {
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .platform-row__badges img {
   width: auto;
   height: 40px;
@@ -1110,12 +1121,6 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
 .platforms__stage {
   display: grid;
   place-items: center;
-  padding: 44px 24px;
-  border-radius: var(--radius-frame);
-  background:
-    radial-gradient(circle at 18% 16%, var(--amber-soft), transparent 55%),
-    radial-gradient(circle at 86% 88%, var(--indigo-soft), transparent 60%),
-    var(--surface-soft);
 }
 
 #open-source {
