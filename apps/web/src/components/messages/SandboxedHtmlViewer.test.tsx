@@ -412,7 +412,19 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
     return nativeQuerySelector.call(this, selector);
   });
   try {
-    new Function("parent", "document", "addEventListener", "Event", "KeyboardEvent", guardCode)(
+    const tasks: Array<() => void> = [];
+    const fakeWindow = {};
+    new Function(
+      "window",
+      "parent",
+      "document",
+      "addEventListener",
+      "Event",
+      "KeyboardEvent",
+      "setTimeout",
+      guardCode,
+    )(
+      fakeWindow,
       { postMessage: (message: { type?: string; key?: string }) => posted.push(message) },
       doc,
       (type: string, handler: (event: unknown) => void, capture?: boolean) => {
@@ -422,6 +434,11 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
       },
       FakeEvent,
       FakeKeyboardEvent,
+      function (this: unknown, fn: () => void) {
+        expect(this).toBe(fakeWindow);
+        tasks.push(fn);
+        return tasks.length;
+      },
     );
     expect(captureListeners).toHaveLength(1);
     expect(bubbleListeners).toHaveLength(1);
@@ -449,11 +466,17 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
         isComposing: init.isComposing,
         keyCode: init.keyCode,
       });
+      // Browser-dispatched native events run a microtask checkpoint after every listener callback;
+      // flushing microtasks between listeners verifies macrotask deferral stays intact across phases.
       captureListeners[0]!(event);
+      await Promise.resolve();
       init.onPageBubble?.();
+      await Promise.resolve();
       bubbleListeners[0]!(event);
+      await Promise.resolve();
       if (init.preventAfterBubble) event.preventDefault();
       await Promise.resolve();
+      while (tasks.length > 0) tasks.shift()!();
     };
 
     // Untrusted, repeat, prevented (before or after the guard's bubble listener), composing,
