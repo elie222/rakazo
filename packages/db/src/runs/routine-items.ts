@@ -167,16 +167,22 @@ export async function finalizeRoutineItems(
   await tx.routineItem.createMany({ data, skipDuplicates: true });
 }
 
+const ROUTINE_ITEM_PRUNE_BATCH_SIZE = 500;
+
 export function pruneRoutineItems(db: PrismaClient, now: Date) {
-  return runAsSystem(
-    "prune routine items",
-    () =>
-      db.$executeRaw`
-      DELETE FROM routine_items
-      WHERE id IN (
-        SELECT id FROM routine_items WHERE "decidedAt" <= ${cutoff(now)}
-        ORDER BY "decidedAt", id LIMIT 500 FOR UPDATE SKIP LOCKED
-      )
-    `,
-  );
+  const expiresAt = cutoff(now);
+  return runAsSystem("prune routine items", async () => {
+    let total = 0;
+    for (;;) {
+      const removed = await db.$executeRaw`
+        DELETE FROM routine_items
+        WHERE id IN (
+          SELECT id FROM routine_items WHERE "decidedAt" <= ${expiresAt}
+          ORDER BY "decidedAt", id LIMIT ${ROUTINE_ITEM_PRUNE_BATCH_SIZE} FOR UPDATE SKIP LOCKED
+        )
+      `;
+      total += removed;
+      if (removed < ROUTINE_ITEM_PRUNE_BATCH_SIZE) return total;
+    }
+  });
 }

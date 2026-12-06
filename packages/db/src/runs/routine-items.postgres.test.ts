@@ -247,6 +247,30 @@ describePostgres("routine item decisions", () => {
     expect(await lookup([note.key])).toEqual(before);
   });
 
+  it("prunes more than one batch of expired decisions and preserves live ones", async () => {
+    const { routineId, userId, spaceId } = scope;
+    const now = new Date();
+    const expired = new Date(now.getTime() - 31 * 24 * 60 * 60 * 1000);
+    const decisions = Array.from({ length: 501 }, (_, index) => ({
+      id: `${routineId}-prune-${index}`,
+      routineId,
+      spaceId,
+      userId,
+      itemKey: `old-${index}`,
+      decision: "skipped" as const,
+      decidedAt: expired,
+    }));
+    const liveId = `${routineId}-prune-live`;
+    await system.routineItem.createMany({
+      data: [...decisions, { ...decisions[0]!, id: liveId, itemKey: "live", decidedAt: now }],
+    });
+
+    await pruneRoutineItems(db.prisma, now);
+
+    expect(await system.routineItem.count({ where: { routineId, decidedAt: expired } })).toBe(0);
+    expect(await system.routineItem.findUnique({ where: { id: liveId } })).toBeTruthy();
+  });
+
   it("forgets decisions when a routine changes owners", async () => {
     const input = await start();
     await runAsTenant(scope, () =>
