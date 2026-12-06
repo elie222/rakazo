@@ -26,14 +26,9 @@ type ReplyStyleScenario = {
   computerFiles?: Array<{ path: string; content: string }>;
 };
 
-const PAGE_CHARS = 20_000;
-
-/** Pages the run saved, as their title and latest source, cut to what a judge needs. */
+/** Pages the run saved, as their title and latest source. */
 export function savedPages(e: Pick<Evidence, "pages">): Array<{ title: string; content: string }> {
-  return (e.pages ?? []).map((page) => ({
-    title: page.title,
-    content: (page.versions?.[0]?.source ?? "").slice(0, PAGE_CHARS),
-  }));
+  return (e.pages ?? []).map((page) => ({ title: page.title, content: page.source ?? "" }));
 }
 
 /** What the person saw: the run's non-empty chat messages, in order. */
