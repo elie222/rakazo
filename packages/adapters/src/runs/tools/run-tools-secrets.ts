@@ -61,7 +61,6 @@ export const secretTools: ToolHandlers = {
       refreshProviderLogins(
         { prisma: deps.prisma, secretStore: deps.secretStore, events: deps.events },
         { userId: run.userId, spaceId: run.spaceId },
-        { botId: ctx.bot.id },
       ),
     );
     return listBotSecrets(deps.prisma, deps.secretStore, run);

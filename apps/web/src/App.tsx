@@ -5,9 +5,10 @@ import { LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/web";
 import {
   ACCOUNT_EXPORT_PAGE_PATH,
   ACCOUNT_IMPORT_PAGE_PATH,
+  API_KEYS_PAGE_PATH,
   BOT_MCP_CONSENT_PATH,
   COMPUTER_SIGN_IN_CALLBACK_PATH,
-  mobileMcpOAuthReturnUrl,
+  mcpOAuthAppReturnUrl,
   PAGE_WEB_APP_SPACE_PARAM,
 } from "@rakazo/contracts";
 import { analyticsScreen } from "@rakazo/core";
@@ -60,6 +61,9 @@ import { ShellPage } from "./pages/Shell";
 import { ComputerSignInCallbackPage } from "./pages/settings/ComputerSignInCallback";
 import { AppRailLayout } from "./pages/shell/app-rail";
 
+const AccountApiKeysPage = lazyComponent(() =>
+  import("./pages/settings/AccountApiKeysPage").then((module) => module.default),
+);
 const AccountDataPage = lazyComponent(() =>
   import("./pages/settings/AccountDataPage").then((module) => module.default),
 );
@@ -297,6 +301,19 @@ function SessionApp() {
                   }
                 />
               ))}
+              <Route
+                path={API_KEYS_PAGE_PATH}
+                element={
+                  user ? (
+                    <AccountApiKeysPage email={user.email} />
+                  ) : (
+                    <Navigate
+                      to={`/sign-in?next=${encodeURIComponent(API_KEYS_PAGE_PATH)}`}
+                      replace
+                    />
+                  )
+                }
+              />
               <Route path="/p/:slugToken" element={<SharedPagePage />} />
               {[
                 "/page/:pageId",
@@ -353,8 +370,8 @@ function SessionApp() {
               <Route
                 path={MCP_OAUTH_CALLBACK_PATH}
                 element={
-                  // A sign-in the mobile app started goes back to the app, signed in here or not.
-                  user || mobileMcpOAuthReturnUrl(new URLSearchParams(search)) ? (
+                  // A native sign-in returns to the app without needing a web session.
+                  user || mcpOAuthAppReturnUrl(new URLSearchParams(search)) ? (
                     <McpOAuthCallbackPage />
                   ) : (
                     <Navigate

@@ -1,5 +1,6 @@
 import type { Messages } from "@lingui/core";
 import { i18n } from "@lingui/core";
+import { compileMessage } from "@lingui/message-utils/compileMessage";
 import { messages as de } from "@rakazo/i18n/locales/de/messages.po";
 import { messages as en } from "@rakazo/i18n/locales/en/messages.po";
 import { messages as es } from "@rakazo/i18n/locales/es/messages.po";
@@ -14,6 +15,7 @@ import { messages as ptBR } from "@rakazo/i18n/locales/pt-BR/messages.po";
 import { messages as ru } from "@rakazo/i18n/locales/ru/messages.po";
 import { messages as th } from "@rakazo/i18n/locales/th/messages.po";
 import { messages as tr } from "@rakazo/i18n/locales/tr/messages.po";
+import { messages as uk } from "@rakazo/i18n/locales/uk/messages.po";
 import { messages as vi } from "@rakazo/i18n/locales/vi/messages.po";
 import { messages as zhCN } from "@rakazo/i18n/locales/zh-CN/messages.po";
 import { messages as zhTW } from "@rakazo/i18n/locales/zh-TW/messages.po";
@@ -40,10 +42,15 @@ const catalogs: Record<UiLocale, Messages> = {
   "pt-BR": ptBR,
   tr,
   th,
+  uk,
   vi,
 };
 
 installPluralRules();
+// Lingui compiles messages at runtime only outside production. Release builds need it too: a
+// string the catalogs do not list yet falls back to its English source, which would otherwise show
+// its placeholders ("{used} of {limit} used") instead of the values.
+i18n.setMessagesCompiler(compileMessage);
 i18n.load(catalogs);
 i18n.activate("en");
 

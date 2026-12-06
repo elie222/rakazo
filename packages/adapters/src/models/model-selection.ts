@@ -526,7 +526,11 @@ export function withLiveModelSettings(
     const secretId =
       auth.secretIdByModel[entry.provider]?.[entry.id] ?? auth.secretIdByProvider[entry.provider];
     const settings = secretId ? auth.modelSettingsBySecretId?.[secretId]?.[entry.id] : undefined;
-    const described = liveCatalogEntry(entry.provider, entry.id, settings);
+    const described = liveCatalogEntry(entry.provider, entry.id, {
+      ...settings,
+      images: settings?.images ?? entry.images,
+      reasoning: settings?.reasoning ?? entry.reasoning,
+    });
     return described
       ? {
           ...entry,

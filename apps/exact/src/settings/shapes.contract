@@ -77,6 +77,10 @@ shape Security
   loaded: bool
   password: bool
   deleteWith: string
+  deleteSignIn: bool
+  ssoLinkName: string
+  providerLinksAvailable: bool
+  excludedLinkProviders: string[]
 
 shape Passkey
   id: string
@@ -88,6 +92,38 @@ shape Passkeys
 
 shape TrustedSites
   sites: string[]
+
+shape AccountKey
+  id: string
+  name: string
+  prefix: string
+  usage: string
+
+shape AccountKeys
+  sessionRevision: number
+  available: bool
+  nameLimit: number
+  items: AccountKey[]
+
+shape AccountConfirmation
+  accountId: string
+  password: bool
+  emailCode: bool
+  browser: bool
+
+shape KeyCreation
+  key: string
+  confirm: AccountConfirmation
+  error: string
+
+shape AccountExport
+  url: string
+  confirm: AccountConfirmation
+  error: string
+
+shape ApiKeysPage
+  url: string
+  error: string
 
 shape McpClients
   items: Choice[]

@@ -6,6 +6,8 @@ import type { ConnectionOptions } from "node:tls";
 import type {
   AdapterContext,
   ComputerRef,
+  PageBrowserCommand,
+  PageBrowserResult,
   UnreferencedMachine,
   UnreferencedMachineRecords,
 } from "@rakazo/adapter-kit";
@@ -231,6 +233,20 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
 
   async destroy(computer: ComputerRef, _context: AdapterContext): Promise<void> {
     await this.removeOwned(instanceName(computer), computer.botId);
+  }
+
+  /**
+   * The page tools on the computer's Chrome, through the image's `rakazo-page-browser` helper.
+   * The Incus exec websocket carries the request on stdin, so `browser_act` fills a saved login
+   * without the value reaching argv. This also tells the run the page tools exist: the tool
+   * selection offers them only when a provider implements `pageBrowser`.
+   */
+  async pageBrowser(
+    computer: ComputerRef,
+    request: PageBrowserCommand,
+    context: AdapterContext,
+  ): Promise<PageBrowserResult> {
+    return this.desktops.pageBrowser(computer, request, context);
   }
 
   async deleteMachine(machine: UnreferencedMachine, signal: AbortSignal): Promise<void> {

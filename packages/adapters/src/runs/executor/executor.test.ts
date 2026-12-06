@@ -1,5 +1,5 @@
 import { normalizeContext } from "@earendil-works/pi-ai";
-import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
+import { routineWakeupJob, WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isOwnerStartedRun, ONCE_ROUTINE_CRON } from "@rakazo/core";
@@ -1411,17 +1411,23 @@ function pinnedRoutineRunPrisma(modelId: string, trigger = "routine") {
 async function continuePinnedRoutineRun(
   plaintext: string,
   modelId: string,
-  options: { trigger?: string; executor?: Record<string, unknown> } = {},
+  options: {
+    trigger?: string;
+    executor?: Record<string, unknown>;
+    prisma?: (base: ReturnType<typeof pinnedRoutineRunPrisma>) => Record<string, unknown>;
+  } = {},
 ) {
   const runtimeRun = vi.fn();
   const enqueue = vi.fn(async () => undefined);
   const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));
   const append = vi.fn(async () => undefined);
-  const { spaceMember, ...runPrisma } = pinnedRoutineRunPrisma(modelId, options.trigger);
+  const base = pinnedRoutineRunPrisma(modelId, options.trigger);
+  const { spaceMember, ...runPrisma } = base;
   const prisma: Record<string, unknown> = {
     ...runPrisma,
     ...compatiblePrismaParts("space-model", plaintext),
     spaceMember,
+    ...options.prisma?.(base),
   };
   prisma.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma));
   const executor = compatibleExecutor(prisma, plaintext, {
@@ -1543,7 +1549,7 @@ describe("userTurnInstructions", () => {
   const stableMiddle = [
     "A bot and a subagent are different. Never use both for the same request.",
     "create_space proposes a new privacy boundary inside the current organization. Use it when the user asks to create a space or separate data between teams or projects. Never claim the space exists before the tool succeeds.",
-    "spawn_bot creates a lasting regular bot (own chat, computer, memory) that appears in the user's bot list. If the user asked to create a bot, call spawn_bot once and stop. Do not run_subagent to demo it.",
+    "spawn_bot creates a lasting regular bot (own chat, computer, memory) that appears in the user's bot list. If the user asked to create a bot, call spawn_bot once and stop. Do not run_subagent to demo it. When the user asks you to set up a team, give each area of the work its own bot with spawn_bot and put that area's jobs in its prompt, instead of scheduling them on yourself.",
     'update_bot reads and changes your own settings: name (chat header and list label), description (the one-line public summary teammates see), private instructions (how you do your job), avatar, notifyOnFinish, dailyCheckIns (switch it off when the user asks you to stop checking in), model, thinkingLevel (how hard you reason; a standing request to think harder, or to answer faster, is a request to change it), readAloud, voice, replyMode, team chat listening and rules, memoryScope, and disableTools to turn built-in tools off. With bot_id it changes the name, description, color, picture (artifact_id), notifications and those settings of another bot in this space, plus its computer; set_child_instructions and set_child_bot_model change its instructions and model, and list_fleet with its bot_id reads its settings. Call update_bot with no fields to read your own, for example when asked which model you run. Change a setting only when the user asks for that change; a standing rule for how you work ("from now on", "always") is a request to add it to your instructions, not just to follow it now. When you have no instructions yet and your job becomes clear, set your name, description and instructions yourself. Never claim a change without the tool. Pass color for a hex or encoded shape, artifact_id for an image in this space, or use_attached_image when they attached a picture on this message.',
     "run_subagent delegates work independently and returns immediately. Use it for work another agent can complete. Its result comes back later; end your turn when nothing else needs doing, and remain available for new user messages. Wait for the needed results before giving a final answer, combine related results, and honor newer instructions or cancellation. Subagents can act under the applicable permissions and request approval in this chat.",
   ];
@@ -4160,6 +4166,99 @@ description: Prepare standup notes
     );
     expect(runtimeRun).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it("backs off a routine when its bot's chosen key disappears despite a usable backup", async () => {
+    const modelId = "gemini-4-hydrogen";
+    const provider = "google";
+    const chosen = {
+      id: "chosen",
+      userId: "user-1",
+      provider,
+      secretId: "secret-chosen",
+      userPreferences: [],
+    };
+    const backup = { ...chosen, id: "backup", secretId: "secret-backup" };
+    const plaintext = serializeModelSecret({ kind: "api_key", key: "fixture-backup-key" });
+    const read = vi.fn(async ({ where }: { where: { id: string } }) =>
+      where.id === backup.secretId ? { id: backup.secretId, ciphertext: plaintext } : null,
+    );
+    const updateRoutine = vi.fn(async () => undefined);
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    vi.stubEnv("PI_DEFAULT_PROVIDER", provider);
+    vi.stubEnv("PI_DEFAULT_MODEL", modelId);
+    vi.stubEnv("MODEL_CREDIT_OFFERINGS", undefined);
+    try {
+      const { finalizeRun, runtimeRun, enqueue } = await continuePinnedRoutineRun(
+        plaintext,
+        modelId,
+        {
+          executor: { billingEnabled: false, deploymentModelKey: "fixture-deployment-key" },
+          prisma: (base) => ({
+            run: {
+              ...base.run,
+              findUnique: async () => ({
+                ...(await base.run.findUnique()),
+                modelPinned: false,
+              }),
+              findMany: async () => [],
+            },
+            bot: {
+              findUniqueOrThrow: async (args: { select?: { computerId?: boolean } }) => ({
+                ...(await base.bot.findUniqueOrThrow(args)),
+                modelProvider: provider,
+                modelId,
+                modelCredentialId: chosen.id,
+              }),
+            },
+            userModelCredential: {
+              findFirst: async ({ where }: { where: { id: string } }) =>
+                [chosen, backup].find(({ id }) => id === where.id) ?? null,
+            },
+            userModelRoleChoice: {
+              findMany: async () => [
+                {
+                  provider,
+                  modelId,
+                  credentialId: backup.id,
+                  position: 1,
+                  thinkingLevel: null,
+                },
+              ],
+            },
+            aiDataDecline: { findMany: async () => [] },
+            routine: {
+              findUnique: async () => ({
+                active: true,
+                userId: "user-1",
+                spaceId: "ws-1",
+                crons: ["* * * * *"],
+                timezone: "UTC",
+                watch: null,
+                nextRunAt: new Date("2026-01-01T00:01:00Z"),
+                accountFailures: 0,
+              }),
+              update: updateRoutine,
+            },
+            secret: { ...base.secret, findFirst: read },
+          }),
+        },
+      );
+      expect(finalizeRun).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "failed", error: "Connect that model provider again." }),
+      );
+      expect(read.mock.calls.map(([input]) => input.where.id)).toEqual([chosen.secretId]);
+      expect(runtimeRun).not.toHaveBeenCalled();
+      const nextRunAt = new Date("2026-01-01T00:06:00Z");
+      expect(updateRoutine).toHaveBeenCalledWith({
+        where: { id: "routine-1" },
+        data: { accountFailures: 1, nextRunAt },
+      });
+      expect(enqueue).toHaveBeenCalledExactlyOnceWith(routineWakeupJob("routine-1", nextRunAt));
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
   });
 
   it("names the routine when its run starts", async () => {

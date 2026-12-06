@@ -13,40 +13,15 @@ import {
   withSandboxedArtifactCsp,
 } from "@rakazo/core/page-viewer";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
-import { ApiError, KEPT, reply, rethrowBake, rpc, serverBase } from "../api/client.ts";
+import { ApiError, KEPT, reply, rethrowBake, rpc } from "../api/client.ts";
+import { viewerRuntime } from "../api/viewer-runtime.ts";
 import { keepMadeFile } from "../thread/attachments.ts";
 import { NO_ACTION, readPageAction } from "./page-actions.ts";
+import { scrollablePagePreview } from "./page-preview-shell.ts";
 import { isGone } from "./pages.ts";
 
-const RUNTIME_TIMEOUT_MS = 15_000;
 const ERROR_TITLE = "This page couldn't be shown.";
-
-let runtime: { url: string; text: string; etag: string | null } | null = null;
-
-/**
- * The page runtime from the person's own server, inlined into each page since the page may load
- * nothing. It is asked for each time with the last copy's tag, so a page never runs on a kit older
- * than the server that checked it.
- */
-async function pageRuntime(store: Store): Promise<string> {
-  const url = `${serverBase(store)}${PAGE_RUNTIME_PATH}`;
-  const kept = runtime?.url === url ? runtime : null;
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      headers: kept?.etag ? { "if-none-match": kept.etag } : {},
-      exactTimeout: RUNTIME_TIMEOUT_MS,
-    });
-  } catch (error) {
-    rethrowBake(error);
-    throw new ApiError("Can’t reach the server.", 0, "UNREACHABLE");
-  }
-  if (response.status === 304 && kept) return kept.text;
-  if (!response.ok) throw new ApiError(ERROR_TITLE, response.status, "");
-  const text = await response.text();
-  runtime = { url, text, etag: response.headers.get("etag") };
-  return text;
-}
+const { read: pageRuntime } = viewerRuntime(PAGE_RUNTIME_PATH, ERROR_TITLE);
 
 async function pageImages(
   store: Store,
@@ -64,23 +39,26 @@ async function pageImages(
           { pageId, version, imageId },
           { space },
         );
-        return [name, image.src] as const;
+        return { name, src: image.src, retry: false };
       } catch (error) {
         rethrowBake(error);
-        return [name, ""] as const;
+        return { name, src: "", retry: !(error instanceof ApiError && error.status === 404) };
       }
     }),
   );
-  return Object.fromEntries(read.filter(([, src]) => src));
+  return {
+    sources: Object.fromEntries(read.filter(({ src }) => src).map(({ name, src }) => [name, src])),
+    retry: read.some(({ retry }) => retry),
+  };
 }
 
 let drawn = 0;
 
 /**
  * A page as one document in a file, for a sandboxed frame: each drawing is a new file, so the
- * frame loads it afresh. "" when the session ended while it was made.
+ * frame loads it afresh. The file path is empty when the session ended while it was made.
  */
-async function drawPage(
+export async function drawPage(
   store: Store,
   storage: Storage,
   page: { pageId: string; code: string; images: PageImages; version: number },
@@ -92,23 +70,28 @@ async function drawPage(
     chat?: boolean;
     ask?: boolean;
     confirmActions?: boolean;
+    preview?: boolean;
+    scrollPreview?: boolean;
     space?: string | null;
   },
-): Promise<string> {
+) {
   drawn += 1;
-  return keepMadeFile(storage, `page-${page.pageId}`, `${drawn}.html`, async () => {
+  let retry = false;
+  const file = await keepMadeFile(storage, `page-${page.pageId}`, `${drawn}.html`, async () => {
     const [kit, images] = await Promise.all([
       pageRuntime(store),
       pageImages(store, page.pageId, page.version, page.images, options.space),
     ]);
-    return withSandboxedArtifactCsp(
+    retry = images.retry;
+    const document = withSandboxedArtifactCsp(
       pageViewerDocument({
         runtime: kit,
         code: page.code,
-        images,
+        images: images.sources,
         theme: theme === "dark" ? "dark" : "light",
         errorTitle: ERROR_TITLE,
-        touch: true,
+        touch: !options.preview,
+        scrollPreview: options.scrollPreview,
         reply: options.chat,
         ask: options.ask,
         confirmActions: options.confirmActions,
@@ -118,7 +101,9 @@ async function drawPage(
         state: options.state,
       }),
     );
+    return options.scrollPreview ? scrollablePagePreview(document) : document;
   });
+  return { file, retry };
 }
 
 function problemText(error: unknown): string {
@@ -188,7 +173,7 @@ export const pageViewSources: Pick<
       const chatId = page.groupId ?? page.botId ?? "";
       const chatKind = page.groupId ? "group" : "bot";
       const ask = Boolean(chatId) && page.abilities?.includes("ask") === true;
-      const file = await drawPage(store, storage, { ...page, pageId }, theme, {
+      const { file } = await drawPage(store, storage, { ...page, pageId }, theme, {
         state: page.readerState,
         chat: Boolean(chatId),
         ask,
@@ -264,7 +249,7 @@ export const pageViewSources: Pick<
         draftId && page.owner
           ? await rpc(store, "pageReviews/draft", { pageId, requestId: draftId })
           : page;
-      const file = await drawPage(
+      const { file } = await drawPage(
         store,
         storage,
         { pageId, code: content.code, images: content.images, version: page.version },

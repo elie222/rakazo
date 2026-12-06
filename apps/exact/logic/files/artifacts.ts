@@ -40,11 +40,13 @@ function calendarDay(at: number, utcOffset: number): CalendarDay {
 const DATE_FILTERS: readonly string[] = ["all", "today", "week", "month"];
 
 function item(file: Summary): Item {
+  const preview = artifactPreviewKind(file.mimeType);
   return {
     id: file.id,
     name: file.name,
     description: file.description ?? "",
     type: artifactTypeLabel(file.mimeType),
+    media: preview === "image" || preview === "video",
     version: file.version,
     versions: file.versionCount,
     bot: file.botId ? chatName(file.botId) : "",

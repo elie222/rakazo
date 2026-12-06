@@ -45,7 +45,7 @@ ${home.selfHost.worksWith}: ${HOME_MODEL_PROVIDERS.join(", ")}.
 
 ${home.openSource.copy}
 
-[${home.openSource.cloudTitle}](${APP_URL}): ${home.openSource.cloudBadge}.
+[${home.openSource.cloudTitle}](${APP_URL})
 
 ## FAQ
 

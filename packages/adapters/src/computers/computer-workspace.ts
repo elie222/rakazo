@@ -16,8 +16,10 @@ import type { ComputerMode } from "@rakazo/contracts";
 import { browserProfilePathForScreen } from "@rakazo/core/node/desktop-runtime";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
+import { assertLeaseHeld, LeaseHeldError, withLease } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { createStagingDirectory, LocalAgentHomeStore } from "../storage/home.js";
+import { ObjectAgentHomeStore } from "../storage/home-object-store.js";
 import {
   shouldSkipPortableWorkspaceFile,
   WORKSPACE_SAVE_LIMITS,
@@ -490,6 +492,8 @@ async function freeDisk(directory: string) {
   return Number(disk.bavail) * Number(disk.bsize) - SAVE_DISK_RESERVE_BYTES;
 }
 
+const TEAM_HOME_SAVE_INTERVAL_MS = 30 * 60_000;
+
 /** Remote exports quiesce browsers, so a run must not checkpoint while peers are driving them. */
 export async function checkpointRunComputerWorkspace(
   deps: { home: AgentHomeStore; sandbox: SandboxProvider; prisma: PrismaClient },
@@ -497,12 +501,59 @@ export async function checkpointRunComputerWorkspace(
   computer: ComputerRef,
   context: AdapterContext,
 ): Promise<string | undefined> {
-  if (
-    computerRecord.scope !== "team" ||
-    sandboxKindCapabilities(computer.kind).serverHomeMount === "always" ||
-    (await homeIsMounted(deps.home, deps.sandbox, computer, context))
-  ) {
+  if (computerRecord.scope !== "team")
     return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
+  const { home, prisma } = deps;
+  const { id, homeKey } = computerRecord;
+  if (
+    home instanceof LocalAgentHomeStore &&
+    (await homeIsMounted(home, deps.sandbox, computer, context))
+  ) {
+    // Mounted homes already contain the live files. Rate-limit backups from runs, including
+    // runs finishing together. The idle stop still saves before stopping the computer.
+    return withLease(
+      prisma,
+      `team-home-checkpoint:${id}`,
+      { ttlMs: 60_000, signal: context.signal },
+      async (lease) => {
+        const saved = await prisma.computer.findUnique({
+          where: { id },
+          select: {
+            homeRevisionAt: true,
+            state: true,
+            restorePending: true,
+            screenGeneration: true,
+          },
+        });
+        if (saved?.state !== "running" || saved.restorePending) return undefined;
+        const at = new Date();
+        if (
+          saved.homeRevisionAt &&
+          at.getTime() - saved.homeRevisionAt.getTime() < TEAM_HOME_SAVE_INTERVAL_MS
+        )
+          return undefined;
+        const { screenGeneration } = saved;
+        if (home instanceof ObjectAgentHomeStore)
+          return home.revise(homeKey, { lease, at, screenGeneration });
+        // Acquire the local write slot before opening the fenced transaction.
+        return home.withRevisionWrite(homeKey, (revision, writeMarker) => {
+          lease.signal.throwIfAborted();
+          return prisma.$transaction(async (tx) => {
+            await assertLeaseHeld(tx, lease);
+            const updated = await tx.computer.updateMany({
+              where: { id, state: "running", screenGeneration },
+              data: { homeRevision: revision, homeRevisionAt: at },
+            });
+            if (updated.count !== 1) return undefined;
+            lease.signal.throwIfAborted();
+            return writeMarker();
+          });
+        });
+      },
+    ).catch((error: unknown) => {
+      if (error instanceof LeaseHeldError) return undefined;
+      throw error;
+    });
   }
   const now = new Date();
   const ownLease = context.screenLeaseId ? parseScreenLeaseId(context.screenLeaseId) : undefined;
