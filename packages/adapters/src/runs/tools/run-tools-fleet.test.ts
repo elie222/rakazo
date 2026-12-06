@@ -1,6 +1,5 @@
 import { createSpaceForMember, recordAuditEvent, SpaceLimitError } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { updateChildBot } from "../../bots/child-bot-settings.js";
 import { archiveSpawnedBot } from "../../bots/child-bots.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import { fleetTools } from "./run-tools-fleet.js";
@@ -45,10 +44,6 @@ function fakeRun() {
 vi.mock("../../bots/child-bots.js", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   archiveSpawnedBot: vi.fn(),
-}));
-vi.mock("../../bots/child-bot-settings.js", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  updateChildBot: vi.fn(async () => ({ ok: true })),
 }));
 vi.mock("../assembly/run-messages.js", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -142,7 +137,6 @@ describe("archive_bot", () => {
 
 describe("update_bot", () => {
   function update(options: { userId: string; role: string; conversationMode: string }) {
-    vi.mocked(updateChildBot).mockClear();
     const ctx = {
       deps: { prisma: { spaceMember: { findUnique: async () => ({ role: options.role }) } } },
       run: { id: "run-1", userId: options.userId, spaceId: "space-1", botId: "bot-1" },
@@ -162,7 +156,7 @@ describe("update_bot", () => {
       ctx as never,
       {
         name: "update_bot",
-        args: { bot_id: "peer-1", name: "Renamed" },
+        args: { bot_id: "peer-1", instructions: "Be brief." },
         executionId: "call-1",
         finish: async (value: unknown) => value,
       } as never,
@@ -175,7 +169,6 @@ describe("update_bot", () => {
     ).resolves.toEqual({
       error: "Only this bot's creator or a Space owner can change this bot's settings.",
     });
-    expect(updateChildBot).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -183,12 +176,8 @@ describe("update_bot", () => {
     ["a Space owner", "owner-1", "owner", "private"],
     ["any member, for a shared bot", "member-1", "member", "shared"],
   ])("lets %s through to the target bot's own check", async (_, userId, role, conversationMode) => {
-    await expect(update({ userId, role, conversationMode })).resolves.toEqual({ ok: true });
-    expect(updateChildBot).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ spaceId: "space-1", userId }),
-      expect.objectContaining({ bot_id: "peer-1" }),
-      expect.anything(),
-    );
+    await expect(update({ userId, role, conversationMode })).resolves.toEqual({
+      error: "Change another bot's instructions with set_child_instructions.",
+    });
   });
 });

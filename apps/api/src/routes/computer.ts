@@ -378,7 +378,7 @@ export function computerRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       dismissDiskWarning: authed.computer.dismissDiskWarning.handler(async ({ context, input }) => {
-        const computer = (await repos.getBot(context.actor, input.botId)).computer;
+        const computer = (await computerBot(context.actor, input.botId)).computer;
         const percent = computer ? diskUsedPercent(computer) : null;
         if (computer && percent !== null) {
           await deps.prisma.computer.updateMany({
@@ -389,7 +389,7 @@ export function computerRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       homeVersions: authed.computer.homeVersions.handler(async ({ context, input }) => {
-        const computer = (await repos.getBot(context.actor, input.botId)).computer;
+        const computer = (await computerBot(context.actor, input.botId)).computer;
         if (!computer) return [];
         const store = versionedHomeStore(deps.home, computer.kind);
         if (!store) return [];

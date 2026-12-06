@@ -104,6 +104,7 @@ export async function computerStatus(
 ): Promise<ComputerStatus> {
   const repos = createRepos(deps.prisma);
   let bot = await repos.getBot(actor, botId);
+  if (isPrivateBot(bot)) throw new PrivateChatComputerOffError();
   if (await expireStaleComputerControl(deps, bot.computer)) {
     bot = await repos.getBot(actor, botId);
   }

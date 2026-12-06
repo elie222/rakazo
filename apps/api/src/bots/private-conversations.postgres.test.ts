@@ -531,6 +531,40 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     },
   );
 
+  it("shows nobody a private bot's shared computer, from its chats or its status", async () => {
+    const computerBotId = `private-computer-bot-${suffix}`;
+    const computer = await system.computer.create({
+      data: {
+        spaceId,
+        userId: alice,
+        scopeKey: `private-computer-${suffix}`,
+        homeKey: `private-computer-${suffix}`,
+        kind: "fake",
+        state: "running",
+      },
+    });
+    await system.bot.create({
+      data: {
+        id: computerBotId,
+        spaceId,
+        userId: alice,
+        name: "Driver",
+        color: "#000",
+        computerId: computer.id,
+        conversationMode: "private",
+      },
+    });
+    await system.thread.create({ data: { spaceId, botId: computerBotId, userId: alice } });
+    for (const userId of [alice, bob]) {
+      const { computer: status } = await as(userId).threads.get({ botId: computerBotId });
+      expect(status).toMatchObject({ state: "stopped", screenAvailable: false });
+      expect(status?.computerId).toBeUndefined();
+      await expect(as(userId).computer.status({ botId: computerBotId })).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+      });
+    }
+  });
+
   it("finds a member's own chat with a private bot, as an app connection does", async () => {
     await setMode(alice, "private");
     try {
