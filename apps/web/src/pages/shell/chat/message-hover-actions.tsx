@@ -243,10 +243,12 @@ function MessageActions({
               <Copy size={14} strokeWidth={1.7} />
               <Trans>Copy</Trans>
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={copyMessageId}>
-              <Hash size={14} strokeWidth={1.7} />
-              <Trans>Copy id</Trans>
-            </DropdownMenuItem>
+            {canMarkMessageUnread(message) ? (
+              <DropdownMenuItem onClick={copyMessageId}>
+                <Hash size={14} strokeWidth={1.7} />
+                <Trans>Copy id</Trans>
+              </DropdownMenuItem>
+            ) : null}
             {speech && !speech.speaking ? (
               <DropdownMenuItem
                 disabled={speech.disabled}
