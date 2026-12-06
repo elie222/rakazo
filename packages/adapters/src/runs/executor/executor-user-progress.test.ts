@@ -1313,6 +1313,18 @@ describe("messages mode", () => {
     });
     expect(sentTexts(messages)).toEqual(["The total is 4."]);
     expect(finalText(finalizeRun)).toBe("");
+
+    const asked = await runTurn("", false, undefined, [], "fyi", {
+      ...messagesMode,
+      runtime: async function* (request) {
+        yield { type: "tool", name: "message_user", args: {}, executionId: "call-1" };
+        await request.executeTool!("message_user", { message: "The total is 4." }, "call-1");
+        yield { type: "steered", fromRunUser: true };
+        yield { type: "text", text: "The total is 4." };
+        yield { type: "done", text: "" };
+      },
+    });
+    expect(finalText(asked.finalizeRun)).toBe("The total is 4.");
   });
 
   it("stays silent when the model chose silence", async () => {

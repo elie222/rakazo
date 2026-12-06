@@ -356,8 +356,13 @@ async function finalReply(ctx: RunContext) {
     reply.assembled = reply.lastDiscardedMidTurnNarration;
     reply.currentTextSegment = reply.assembled;
   }
-  // A messages-mode reply that only repeats the person's latest message from this run adds nothing.
-  if (ctx.replyMode === "messages" && reply.assembled.trim() === reply.midTurnUserTexts.at(-1)) {
+  // A messages-mode reply that only repeats the person's latest message from this run adds nothing,
+  // unless it answers a message they sent since.
+  if (
+    ctx.replyMode === "messages" &&
+    !reply.steeringReplyPending &&
+    reply.assembled.trim() === reply.midTurnUserTexts.at(-1)
+  ) {
     reply.assembled = "";
     reply.currentTextSegment = "";
     reply.messageSegments = reply.messageSegments.filter((block) => block.kind !== "text");
