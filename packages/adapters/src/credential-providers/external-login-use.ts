@@ -157,6 +157,7 @@ export const NOT_CODE_CAPABLE_TOOLS: ReadonlySet<string> = new Set([
   "ticket_update",
   "ticket_comment",
   "schedule_create",
+  "schedule_events",
   "schedule_list",
   "schedule_update",
   "schedule_cancel",

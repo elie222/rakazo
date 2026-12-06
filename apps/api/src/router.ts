@@ -189,6 +189,8 @@ export interface RouterDeps {
     phoneCallRingSeconds?: number;
     maxUploadSizeBytes?: number;
     maxAttachmentsPerMessage?: number;
+    maxApiKeysPerAccount?: number;
+    apiKeyRequestsPerMinute?: number;
     agentRuntime: string;
     teamChatJudgeProvider?: string;
     teamChatJudgeModel?: string;
@@ -266,6 +268,8 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     creditCodes: env.creditCodes,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
     maxAttachmentsPerMessage: env.maxAttachmentsPerMessage,
+    maxApiKeysPerAccount: env.maxApiKeysPerAccount,
+    apiKeyRequestsPerMinute: env.apiKeyRequestsPerMinute,
     agentRuntime: env.agentRuntime,
     defaultProvider: env.defaultProvider,
     defaultModel: env.defaultModel,
