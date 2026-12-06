@@ -53,6 +53,7 @@ export function useLatestRowActions(current: MessageRowActions): MessageRowActio
       markUnread: (message) => rowActionsRef.current.markUnread(message),
       setPin: (pin) => rowActionsRef.current.setPin(pin),
       skipImage: (input) => rowActionsRef.current.skipImage(input),
+      clearFrom: (message) => rowActionsRef.current.clearFrom(message),
       answer: (message, answer, fields, dismiss, remember) =>
         rowActionsRef.current.answer(message, answer, fields, dismiss, remember),
       openBot: (id, name) => rowActionsRef.current.openBot(id, name),

@@ -60,6 +60,7 @@ import { useEventListener } from "../../../lib/use-event-listener";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { isEditableTarget } from "../shell-shortcuts";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
+import type { ClearChatFrom } from "./clear-chat-from-here-dialog";
 import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
 import { MessageReactionChips } from "./message-reaction-chips";
@@ -102,6 +103,7 @@ export const Transcript = memo(function Transcript({
   onAnswer,
   onReply,
   onMarkUnread,
+  onClearChatFrom,
   markedUnreadMessageId,
   onQuote,
   onQuoteShortcutChange,
@@ -156,6 +158,7 @@ export const Transcript = memo(function Transcript({
   ) => Promise<void>;
   onReply: (message: ThreadMessage) => void;
   onMarkUnread: (message: ThreadMessage) => void;
+  onClearChatFrom?: ClearChatFrom;
   markedUnreadMessageId?: string;
   onQuote: (message: ThreadMessage, quote: string) => void;
   onQuoteShortcutChange?: (handler: (() => boolean) | null) => void;
@@ -824,6 +827,7 @@ export const Transcript = memo(function Transcript({
                         showToolActivity={showToolActivity}
                         onReply={onReply}
                         onMarkUnread={onMarkUnread}
+                        onClearChatFrom={onClearChatFrom}
                         onReact={onReact}
                       />
                     </div>

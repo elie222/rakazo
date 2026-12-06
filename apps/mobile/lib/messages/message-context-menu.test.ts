@@ -11,6 +11,7 @@ const labels = {
   select: "Select text",
   selectMessages: "Select messages",
   unread: "Mark as unread",
+  clear: "Clear chat from here",
 };
 
 const reactions = ["👍", "👎", "❤️", "😂", "🎉", "😮"] as const;
@@ -111,6 +112,28 @@ describe("message context menu", () => {
         }),
       ),
     ).not.toContain("selectMessages");
+  });
+
+  it("ends with Clear chat from here in its own destructive section, only when asked", () => {
+    const menu = buildMessageContextMenu({
+      labels,
+      reactions,
+      include: { quote: true, react: false, speak: false, select: false, clear: true },
+    });
+    expect(menu.map((entry) => entry.id)).toEqual(["reply", "copy", "secondary", "destructive"]);
+    expect(menu.at(-1)).toMatchObject({
+      displayInline: true,
+      subactions: [{ id: "clear", title: "Clear chat from here", destructive: true }],
+    });
+    expect(
+      ids(
+        buildMessageContextMenu({
+          labels,
+          reactions,
+          include: { quote: true, react: false, speak: false, select: false },
+        }),
+      ),
+    ).not.toContain("clear");
   });
 
   it("reads a reaction id back out of a menu event", () => {

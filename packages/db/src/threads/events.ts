@@ -78,6 +78,8 @@ import {
 import type { AnswerRunInput, PauseRunForInput, RunSecretWriter } from "./thread-ask.js";
 import { answerRunInput, pauseRunForInput } from "./thread-ask.js";
 import { clearThreadReads } from "./thread-reads.js";
+import type { RewindThreadInput, RewindThreadResult } from "./thread-rewind.js";
+import { rewindThread } from "./thread-rewind.js";
 import type { ClaimedSteeringMessage, ClaimSteeringInput } from "./thread-steering.js";
 import {
   claimSteering,
@@ -145,6 +147,7 @@ export interface ThreadEvents {
   append(input: AppendEventInput): Promise<ProductEvent>;
   claimSteering(input: ClaimSteeringInput): Promise<ClaimedSteeringMessage[]>;
   clearThread(input: ClearThreadInput): Promise<ClearThreadResult>;
+  rewindThread(input: RewindThreadInput): Promise<RewindThreadResult>;
   answerTakeoverRequest(input: AnswerTakeoverRequestInput): Promise<boolean>;
   draftRecordingsOfLease(input: { spaceId: string; leaseId: string }): Promise<string[]>;
   finalizeRun(input: FinalizeRunInput): Promise<FinalizeRunResult | false>;
@@ -292,6 +295,7 @@ export function createThreadEvents(
     append: (input) => appendEvent(prisma, input, realtime, options.analytics),
     claimSteering: (input) => claimSteering(prisma, input),
     clearThread: (input) => clearThread(prisma, input, realtime),
+    rewindThread: (input) => rewindThread(prisma, input, realtime),
     answerTakeoverRequest: (input) => answerTakeoverRequest(prisma, input, realtime),
     draftRecordingsOfLease: (input) => draftRecordingsOfLease(prisma, input, realtime),
     releaseUserControl: (input) => releaseUserControl(prisma, input, realtime),

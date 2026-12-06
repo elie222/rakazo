@@ -9,6 +9,7 @@ export const messageMenuSymbols = [
   "unread",
   "pin",
   "unpin",
+  "clear",
 ] as const;
 
 export type MessageMenuSymbol = (typeof messageMenuSymbols)[number];
@@ -17,6 +18,7 @@ export type MessageMenuEntry = {
   id: string;
   title: string;
   symbol?: MessageMenuSymbol;
+  destructive?: boolean;
   displayInline?: boolean;
   subactions?: MessageMenuEntry[];
 };
@@ -48,6 +50,7 @@ export function buildMessageContextMenu({
     select: boolean;
     selectMessages?: boolean;
     unread?: boolean;
+    clear?: boolean;
   };
 }): MessageMenuEntry[] {
   const secondary: MessageMenuEntry[] = [
@@ -79,6 +82,16 @@ export function buildMessageContextMenu({
             title: "",
             displayInline: true,
             subactions: secondary,
+          },
+        ]
+      : []),
+    ...(include.clear
+      ? [
+          {
+            id: "destructive",
+            title: "",
+            displayInline: true,
+            subactions: [{ ...entry("clear", labels.clear), destructive: true }],
           },
         ]
       : []),

@@ -213,6 +213,10 @@ export const threadsRpc = {
       )
       .output(z.object({ ok: z.literal(true) })),
     clear: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
+    /** Deletes the message and every later one; refused while a reply is in progress. */
+    rewind: oc
+      .input(threadTarget.safeExtend({ messageId: Id }))
+      .output(z.object({ ok: z.literal(true) })),
     answer: oc
       .input(
         threadTarget

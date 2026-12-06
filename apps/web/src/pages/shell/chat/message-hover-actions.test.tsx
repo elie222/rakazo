@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 
+import { ORPCError } from "@orpc/client";
 import type { MessageReaction, ThreadMessage } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createQueryRoot } from "../../../lib/query/query-root.test-support";
+import type { ClearChatFrom } from "./clear-chat-from-here-dialog";
 import { MessageHoverActions } from "./message-hover-actions";
 
 vi.mock("@lingui/react/macro", () => ({
@@ -211,4 +214,46 @@ it.each([undefined, "Ada"])("omits a missing time from the action label for %s",
   expect(container.querySelector('[role="group"]')?.getAttribute("aria-label")).toBe(
     speakerName ? "Message actions, Ada" : "Message actions",
   );
+});
+
+it("clears the chat from the message once confirmed, and says why the server refused", async () => {
+  const clearChatFrom = vi
+    .fn<ClearChatFrom>()
+    .mockRejectedValueOnce(new ORPCError("CONFLICT", { message: "Wait for the reply to finish." }))
+    .mockResolvedValueOnce({ ok: true });
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const queryRoot = createQueryRoot(host);
+  act(() =>
+    queryRoot.render(
+      <MessageHoverActions
+        message={message}
+        side="start"
+        onReply={vi.fn()}
+        onMarkUnread={vi.fn()}
+        onClearChatFrom={clearChatFrom}
+        onReact={vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<void>>()}
+      />,
+    ),
+  );
+  await click(host.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
+  await click(menuItem("Clear chat from here"));
+  const confirm = () =>
+    [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(
+      (button) => button.textContent === "Clear",
+    );
+
+  await click(confirm());
+  await vi.waitFor(() =>
+    expect(document.querySelector('[role="alertdialog"] [role="alert"]')?.textContent).toBe(
+      "Wait for the reply to finish.",
+    ),
+  );
+  await click(confirm());
+
+  await vi.waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
+  expect(clearChatFrom).toHaveBeenCalledTimes(2);
+  expect(clearChatFrom.mock.calls[1]?.[0]).toBe(message);
+  act(() => queryRoot.unmount());
+  host.remove();
 });

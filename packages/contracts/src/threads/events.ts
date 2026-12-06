@@ -4,6 +4,8 @@ import { Id } from "../ids.js";
 export const ProductEventType = z.enum([
   "thread.message.created",
   "thread.cleared",
+  /** Messages from `payload.fromSeq` on were deleted; the chat goes on from the one before. */
+  "thread.rewound",
   "thread.message.updated",
   "thread.message.reaction",
   "thread.progress",
