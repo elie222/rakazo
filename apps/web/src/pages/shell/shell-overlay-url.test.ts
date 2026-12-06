@@ -38,6 +38,7 @@ describe("readShellOverlay", () => {
     expect(read("?integrations")).toEqual({ kind: "integrations" });
     expect(read("?mcp=")).toEqual({ kind: "mcp" });
     expect(read("?mcp=srv_1")).toEqual({ kind: "mcp", serverId: "srv_1" });
+    expect(read("?mcp&mcpAdd")).toEqual({ kind: "mcp", adding: true });
   });
 
   it("opens Messaging settings from the old messaging link", () => {
@@ -56,6 +57,7 @@ describe("withShellOverlay", () => {
   it("replaces the open overlay instead of stacking another", () => {
     expect(write("?integrations&routine=r_1", { kind: "mcp" })).toBe("?routine=r_1&mcp");
     expect(write("", { kind: "mcp", serverId: "srv_1" })).toBe("?mcp=srv_1");
+    expect(write("", { kind: "mcp", adding: true })).toBe("?mcp&mcpAdd");
     expect(write("?settings=models&space=sp_1", { kind: "integrations" })).toBe("?integrations");
   });
 

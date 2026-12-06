@@ -28,7 +28,7 @@ export type ShellOverlay =
   | { kind: "skills" }
   | { kind: "templates" }
   | { kind: "import" }
-  | { kind: "mcp"; serverId?: string }
+  | { kind: "mcp"; serverId?: string; adding?: boolean }
   | null;
 
 const OVERLAY_KEYS = [
@@ -39,6 +39,7 @@ const OVERLAY_KEYS = [
   "templates",
   "import",
   "mcp",
+  "mcpAdd",
   "messaging",
 ] as const;
 
@@ -61,7 +62,8 @@ export function readShellOverlay(params: URLSearchParams): ShellOverlay {
   if (params.has("import")) return { kind: "import" };
   if (params.has("mcp")) {
     const serverId = params.get("mcp");
-    return serverId ? { kind: "mcp", serverId } : { kind: "mcp" };
+    if (serverId) return { kind: "mcp", serverId };
+    return params.has("mcpAdd") ? { kind: "mcp", adding: true } : { kind: "mcp" };
   }
   // Links from before Messaging moved into settings.
   if (params.has("messaging")) return { kind: "settings", section: "messaging", spaceId: null };
@@ -77,6 +79,7 @@ export function withShellOverlay(params: URLSearchParams, overlay: ShellOverlay)
     if (overlay.spaceId) next.set("space", overlay.spaceId);
   } else if (overlay?.kind === "mcp") {
     next.set("mcp", overlay.serverId ?? "");
+    if (overlay.adding && !overlay.serverId) next.set("mcpAdd", "");
   } else if (overlay) {
     next.set(overlay.kind, "");
   }

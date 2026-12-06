@@ -230,12 +230,13 @@ beforeEach(() => {
   organizations.current = { organizations: [], activeOrganizationId: null };
 });
 
-function overlay(editServerId?: string, stdioEnabled = true) {
+function overlay(editServerId?: string, stdioEnabled = true, startAdding = false) {
   return (
     <QueryClientProvider client={client}>
       <McpServersOverlay
         editServerId={editServerId}
         stdioEnabled={stdioEnabled}
+        startAdding={startAdding}
         onClose={() => {}}
       />
     </QueryClientProvider>
@@ -1143,4 +1144,21 @@ it.each([
   } finally {
     await act(async () => root.unmount());
   }
+});
+
+it("opens straight to the add form when asked to, and to the list otherwise", async () => {
+  mocks.list.mockReset().mockResolvedValue([server("docs")]);
+  const open = async (startAdding: boolean) => {
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () => root.render(overlay(undefined, true, startAdding)));
+    await vi.waitFor(() =>
+      expect(host.querySelector('#mcp-name, [data-testid="mcp-server"]')).not.toBeNull(),
+    );
+    const form = host.querySelector("#mcp-name") !== null;
+    await act(async () => root.unmount());
+    return form;
+  };
+  expect(await open(true)).toBe(true);
+  expect(await open(false)).toBe(false);
 });
