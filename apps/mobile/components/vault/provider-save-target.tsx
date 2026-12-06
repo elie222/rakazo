@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ProviderSaveTargets, ProviderSaveTo } from "@rakazo/contracts";
-import { ANY_LOGIN_BOT } from "@rakazo/contracts";
+import { ANY_BOT } from "@rakazo/contracts";
 import { SettingsGroup } from "../settings/settings-group";
 import { MenuPicker } from "../ui/menu-picker";
 
@@ -36,9 +36,7 @@ export function ProviderSaveTarget({
         onChange={(connectionId) => {
           const provider = targets.providers.find((entry) => entry.connectionId === connectionId);
           onChange(
-            provider
-              ? { connectionId, label: provider.label, bot: value?.bot ?? ANY_LOGIN_BOT }
-              : null,
+            provider ? { connectionId, label: provider.label, bot: value?.bot ?? ANY_BOT } : null,
           );
         }}
       />
@@ -50,7 +48,7 @@ export function ProviderSaveTarget({
           disabled={disabled}
           value={value.bot}
           choices={[
-            { key: ANY_LOGIN_BOT, label: t`Any login bot` },
+            { key: ANY_BOT, label: t`Any bot` },
             ...targets.bots.map((bot) => ({ key: bot.botId, label: bot.name })),
           ]}
           onChange={(bot) => onChange({ ...value, bot })}

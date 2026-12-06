@@ -53,8 +53,8 @@ These changes are recorded as security events.
 ## Saving a login in the provider
 
 A provider may also take new logins. When it answers the save probe, Vault → New → Login offers
-**Save in** with the vault and each such provider, and **Bot**: any login bot, or one of the
-person's login bots in this Space, for the provider's policy. Sending needs a recent identity
+**Save in** with the vault and each such provider, and **Bot**: any bot, or one of the person's
+bots in this Space, for the provider's policy. Sending needs a recent identity
 confirmation, and only the signed-in person sends: no tool, routine or run reaches it.
 
 The values go in one request sealed under a key of their own (see the protocol below) and are not
@@ -207,7 +207,7 @@ no save in it.
   `AAD = "save-req\n" connectionId "\n/v1/save\n" TS "\n" NONCE "\n" requestId`, with this
   request's own `X-Ecp-Ts` and `X-Ecp-Nonce`. Its JSON is
   `{"bot","fields":[{"hidden","label","value"}],"note"?,"origin","otp"?,"title","url"?}`: `bot` is
-  a bot id or `*` for any login bot; 1 to 8 fields, where the first visible one is labelled
+  a bot id or `*` for any bot; 1 to 8 fields, where the first visible one is labelled
   `username` and the first hidden one `password`, and the others keep their own labels; `otp` is an
   `otpauth://totp/` URI. The title, labels and values hold no control characters. Rakazo sends it
   with sorted keys and resends the same bytes. A provider may refuse with a `400` what it cannot

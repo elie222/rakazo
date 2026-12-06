@@ -5,7 +5,7 @@ import type {
   ProviderSaveView,
   SettingsScope,
 } from "@rakazo/contracts";
-import { ANY_LOGIN_BOT } from "@rakazo/contracts";
+import { ANY_BOT } from "@rakazo/contracts";
 import { providerSaveSiteLine } from "@rakazo/core";
 import { providerSaveText, providerSaveWaitingText } from "@rakazo/i18n/vault";
 import { Button, Field, FieldGroup, FieldLabel, OptionSelect } from "@rakazo/ui-web";
@@ -67,9 +67,7 @@ export function ProviderSaveTarget({
           onValueChange={(connectionId) => {
             const provider = targets.providers.find((entry) => entry.connectionId === connectionId);
             onChange(
-              provider
-                ? { connectionId, label: provider.label, bot: value?.bot ?? ANY_LOGIN_BOT }
-                : null,
+              provider ? { connectionId, label: provider.label, bot: value?.bot ?? ANY_BOT } : null,
             );
           }}
         />
@@ -85,7 +83,7 @@ export function ProviderSaveTarget({
             disabled={disabled}
             value={value.bot}
             options={[
-              { value: ANY_LOGIN_BOT, label: t`Any login bot` },
+              { value: ANY_BOT, label: t`Any bot` },
               ...targets.bots.map((bot) => ({ value: bot.botId, label: bot.name })),
             ]}
             onValueChange={(bot) => onChange({ ...value, bot })}

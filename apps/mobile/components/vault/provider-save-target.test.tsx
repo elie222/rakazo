@@ -134,14 +134,14 @@ it("sends a new login to the chosen provider instead of saving it", async () => 
         onSave,
         saveTargets: {
           providers: [{ connectionId: "conn-a", label: "Example provider" }],
-          bots: [{ botId: "bot-1", name: "Login bot" }],
+          bots: [{ botId: "bot-1", name: "Example bot" }],
         },
         sendToProvider: send,
       }),
     ),
   );
   await act(async () => button("Save in: Example provider")?.click());
-  await act(async () => button("Bot: Login bot")?.click());
+  await act(async () => button("Bot: Example bot")?.click());
   await type("Site", "https://example.test");
   await type("Username", "alex@example.test");
   await type("Password", "CANARY-mobile-0001");

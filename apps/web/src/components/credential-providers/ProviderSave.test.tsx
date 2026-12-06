@@ -201,7 +201,7 @@ beforeEach(() => {
   credentialProviders.logins.mockReset().mockResolvedValue([]);
   credentialProviders.saveTargets.mockReset().mockResolvedValue({
     providers: [{ connectionId: "conn-a", label: "Example provider" }],
-    bots: [{ botId: "bot-1", name: "Login bot" }],
+    bots: [{ botId: "bot-1", name: "Example bot" }],
   });
   credentialProviders.saves.mockReset().mockResolvedValue([]);
   credentialProviders.requestSave.mockReset().mockResolvedValue(pending());
@@ -249,7 +249,7 @@ describe("saving a login to a provider", () => {
     await click("vault-new");
     await click("vault-new-login");
     await choose(find("vault-save-in-select")!, "Example provider");
-    await choose(find("vault-save-bot")!, "Login bot");
+    await choose(find("vault-save-bot")!, "Example bot");
     await type(find("vault-editor-site") as HTMLInputElement, "https://example.test");
     await type(labelled("Username")!, "alex@example.test");
     await type(labelled("Password")!, "CANARY-web-0001");

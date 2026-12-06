@@ -16,7 +16,7 @@ import {
 export type ProviderSaveField = { label: string; value: string; hidden: boolean };
 
 export type ProviderSaveRequest = {
-  /** A bot id, or `*` for any login bot. */
+  /** A bot id, or `*` for any bot. */
   bot: string;
   fields: ProviderSaveField[];
   origin: string;

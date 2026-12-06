@@ -15,10 +15,10 @@ import { ProviderConnectionId } from "./external-credentials.js";
 export const ProviderSaveState = z.enum(["pending", "saved", "rejected", "expired"]);
 export type ProviderSaveState = z.infer<typeof ProviderSaveState>;
 
-export const ANY_LOGIN_BOT = "*";
+export const ANY_BOT = "*";
 
-/** A strict login bot's id, or `*` for any login bot. */
-export const ProviderSaveBot = z.union([Id, z.literal(ANY_LOGIN_BOT)]);
+/** One of the person's bots in the Space, or `*` for any bot. */
+export const ProviderSaveBot = z.union([Id, z.literal(ANY_BOT)]);
 
 /** Where a new login goes when it isn't the vault: a provider, and which bot may use it. */
 export type ProviderSaveTo = { connectionId: string; label: string; bot: string };
@@ -67,7 +67,7 @@ export type ProviderSaveInput = z.infer<typeof ProviderSaveInput>;
 
 /** `requestSave` needs a recent identity confirmation on this session, as pairing does. */
 export const providerSaveContract = {
-  /** Paired providers that save, and the login bots a saved login may be offered to. */
+  /** Paired providers that save, and the bots a saved login may be offered to. */
   saveTargets: oc.input(settingsScopeInput.optional()).output(ProviderSaveTargets),
   requestSave: oc.input(ProviderSaveInput).output(ProviderSaveView),
   saveStatus: oc

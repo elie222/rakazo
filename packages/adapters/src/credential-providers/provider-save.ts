@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { ProviderSaveState, SettingsScope } from "@rakazo/contracts";
 import {
-  ANY_LOGIN_BOT,
+  ANY_BOT,
   authenticatorKey,
   ProviderSaveState as ProviderSaveStateSchema,
 } from "@rakazo/contracts";
@@ -25,7 +25,6 @@ import {
   credentialProviderOriginsFor,
   ProviderUnreachableError,
 } from "./external-credentials.js";
-import { strictLoginBotAttested } from "./external-login-use.js";
 import type { ProviderSyncDeps } from "./provider-logins-sync.js";
 import {
   fetchProviderCatalog,
@@ -110,7 +109,7 @@ async function allowedConnections(deps: ProviderSyncDeps, userId: string) {
   );
 }
 
-/** Paired, allowed providers that save, and the person's strict login bots in this Space. */
+/** Paired, allowed providers that save, and the person's bots in this Space. */
 export async function providerSaveTargets(deps: ProviderSyncDeps, owner: SaveOwner) {
   const connections = await allowedConnections(deps, owner.userId);
   if (!connections.length) return { providers: [], bots: [] };
@@ -131,16 +130,11 @@ export async function providerSaveTargets(deps: ProviderSyncDeps, owner: SaveOwn
     select: { id: true, name: true },
     orderBy: { createdAt: "asc" },
   });
-  const strict = await Promise.all(
-    bots.map((bot) => strictLoginBotAttested(deps, { ...owner, botId: bot.id })),
-  );
   return {
     providers: connections
       .filter((_, index) => saving[index])
       .map((connection) => ({ connectionId: connection.id, label: connection.label })),
-    bots: bots
-      .filter((_, index) => strict[index])
-      .map((bot) => ({ botId: bot.id, name: bot.name })),
+    bots: bots.map((bot) => ({ botId: bot.id, name: bot.name })),
   };
 }
 
@@ -284,10 +278,12 @@ export async function startProviderSave(
   if (!connection || !pairing)
     throw new ProviderSaveRefusedError("NOT_FOUND", "Pair this provider first.");
   if (
-    start.bot !== ANY_LOGIN_BOT &&
-    !(await strictLoginBotAttested(deps, { ...owner, botId: start.bot }))
+    start.bot !== ANY_BOT &&
+    !(await deps.prisma.bot.count({
+      where: { id: start.bot, userId: owner.userId, spaceId: owner.spaceId, archivedAt: null },
+    }))
   )
-    throw new ProviderSaveRefusedError("BAD_REQUEST", "Pick one of your login bots.");
+    throw new ProviderSaveRefusedError("BAD_REQUEST", "Pick one of your bots in this Space.");
   const request = {
     bot: start.bot,
     fields: providerSaveFields(start.fields),

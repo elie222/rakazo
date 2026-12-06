@@ -48,7 +48,8 @@ async function setup(options: { confirmed?: boolean; saving?: boolean } = {}) {
   };
   prisma.bot = {
     ...(prisma.bot as object),
-    findMany: vi.fn(async () => (db.state.bot ? [{ id: db.state.bot.id, name: "Login bot" }] : [])),
+    findMany: vi.fn(async () => [{ id: "bot-1", name: "Example bot" }]),
+    count: vi.fn(async ({ where }: { where: { id: string } }) => (where.id === "bot-1" ? 1 : 0)),
   };
   const events = { publishSpaceChange: vi.fn(async () => undefined) };
   const client = createRouterClient(
@@ -341,12 +342,27 @@ describe("saving a login to a provider", () => {
     await expect(send()).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
   });
 
-  it("lets only a strict login bot be named", async () => {
+  it("lets only one of the person's bots in this Space be named", async () => {
     const { client, connectionId, gateway } = await setup();
+    expect((await client.credentialProviders.saveTargets()).bots).toEqual([
+      { botId: "bot-1", name: "Example bot" },
+    ]);
     await expect(
-      client.credentialProviders.requestSave({ connectionId, bot: "bot-1", site: SITE, fields }),
+      client.credentialProviders.requestSave({
+        connectionId,
+        bot: "bot-other",
+        site: SITE,
+        fields,
+      }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(gateway.control.saves.size).toBe(0);
+    await client.credentialProviders.requestSave({
+      connectionId,
+      bot: "bot-1",
+      site: SITE,
+      fields,
+    });
+    expect(gateway.control.saves.size).toBe(1);
   });
 
   it("sends no title or value with control characters, which the provider shows its owner", async () => {

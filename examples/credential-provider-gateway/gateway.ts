@@ -600,7 +600,7 @@ function describeSave(save: Save): string {
   const request = parseSaveRequest(save.plaintext);
   if (!request) return `${save.saveId}  (unreadable)`;
   const username = request.fields.find((field) => !field.hidden)?.value ?? "";
-  const bot = request.bot === "*" ? "any login bot" : `bot ${request.bot}`;
+  const bot = request.bot === "*" ? "any bot" : `bot ${request.bot}`;
   const code = request.otp ? ", with an authenticator key" : "";
   return `${save.saveId}  ${request.title} at ${request.origin} as ${username}, for ${bot}${code}`;
 }
