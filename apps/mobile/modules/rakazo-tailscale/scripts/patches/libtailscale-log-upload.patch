@@ -1,0 +1,74 @@
+diff --git a/log_upload.go b/log_upload.go
+new file mode 100644
+index 0000000..5e71113
+--- /dev/null
++++ b/log_upload.go
+@@ -0,0 +1,29 @@
++// Copyright (c) Tailscale Inc & AUTHORS
++// SPDX-License-Identifier: BSD-3-Clause
++
++package main
++
++import "C"
++
++import (
++	"tailscale.com/envknob"
++	"tailscale.com/logtail"
++)
++
++//export TsnetSetLogUpload
++func TsnetSetLogUpload(enabled C.int) {
++	if enabled != 0 {
++		envknob.Setenv("TS_NO_LOGS_NO_SUPPORT", "")
++		return
++	}
++	envknob.Setenv("TS_NO_LOGS_NO_SUPPORT", "true")
++	// Running servers keep their uploader until they close, and closing flushes it: mute them
++	// now so nothing more is sent.
++	servers.mu.Lock()
++	defer servers.mu.Unlock()
++	for _, s := range servers.m {
++		if lg, ok := s.s.LogtailWriter().(*logtail.Logger); ok {
++			lg.SetEnabled(false)
++		}
++	}
++}
+diff --git a/tailscale.c b/tailscale.c
+index 420d67e..3913efa 100644
+--- a/tailscale.c
++++ b/tailscale.c
+@@ -19,6 +19,7 @@ extern int TsnetSetAuthKey(int sd, char* str);
+ extern int TsnetSetControlURL(int sd, char* str);
+ extern int TsnetSetEphemeral(int sd, int ephemeral);
+ extern int TsnetSetLogFD(int sd, int fd);
++extern void TsnetSetLogUpload(int enabled);
+ extern int TsnetGetIps(int sd, char *buf, size_t buflen);
+ extern int TsnetGetRemoteAddr(int listener, int conn, char *buf, size_t buflen);
+ extern int TsnetListen(int sd, char* net, char* addr, int* listenerOut);
+@@ -81,6 +82,9 @@ int tailscale_set_ephemeral(tailscale sd, int ephemeral) {
+ int tailscale_set_logfd(tailscale sd, int fd) {
+ 	return TsnetSetLogFD(sd, fd);
+ }
++void tailscale_set_log_upload(int enabled) {
++	TsnetSetLogUpload(enabled);
++}
+ 
+ int tailscale_loopback(tailscale sd, char* addr_out, size_t addrlen, char* proxy_cred_out, char* local_api_cred_out) {
+ 	return TsnetLoopback(sd, addr_out, addrlen, proxy_cred_out, local_api_cred_out);
+diff --git a/tailscale.h b/tailscale.h
+index 9bc8e7c..97e4e7f 100644
+--- a/tailscale.h
++++ b/tailscale.h
+@@ -75,6 +75,12 @@ extern int tailscale_set_ephemeral(tailscale sd, int ephemeral);
+ // Returns zero on success or -1 on error, call tailscale_errmsg for details.
+ extern int tailscale_set_logfd(tailscale sd, int fd);
+ 
++// tailscale_set_log_upload turns uploading diagnostic logs to Tailscale (logtail) on or off
++// for every tailscale instance started after the call. Off is Tailscale's
++// "no logs, no support" mode, and also stops uploads from running instances.
++// Uploads are on by default.
++extern void tailscale_set_log_upload(int enabled);
++
+ // A tailscale_conn is a connection to an address on the tailnet.
+ //
+ // It is a pipe(2) on which you can use read(2), write(2), and close(2).

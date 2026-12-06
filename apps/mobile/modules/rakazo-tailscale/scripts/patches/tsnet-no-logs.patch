@@ -1,0 +1,11 @@
+--- a/tsnet/tsnet.go
++++ b/tsnet/tsnet.go
+@@ -1098,7 +1098,7 @@
+ }
+ 
+ func (s *Server) startLogger(closePool *closeOnErrorPool, health *health.Tracker, tsLogf logger.Logf) error {
+-	if testenv.InTest() {
++	if testenv.InTest() || envknob.NoLogsNoSupport() {
+ 		return nil
+ 	}
+ 	cfgPath := filepath.Join(s.rootPath, "tailscaled.log.conf")

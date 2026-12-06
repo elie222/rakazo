@@ -61,7 +61,9 @@ its own device and serves the web app there; leave `RAKAZO_WEB_BIND` at `127.0.0
 HTTPS request can take a few seconds while the certificate is issued.
 
 On the phone, turn on Tailscale, tap **Use a custom server** and enter your `WEB_ORIGIN`, with no
-port or path.
+port or path. On iOS 17 or later the app can join your tailnet itself instead: turn on **Connect with
+Tailscale** on that screen (or in Settings > General) and sign in. It doesn't need the Tailscale app
+and leaves the phone's VPN slot free for another VPN.
 
 If Tailscale already runs on the host, `tailscale serve --bg 5173` does the same without the
 profile; use the host's name (`<machine>.<tailnet>.ts.net`) in the settings above, and your

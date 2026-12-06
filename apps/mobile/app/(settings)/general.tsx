@@ -16,6 +16,7 @@ import {
   SettingsSwitch,
   useStackedSettings,
 } from "../../components/settings/settings-group";
+import { TailscaleSettings } from "../../components/settings/tailscale-settings";
 import { currentApiBase, selectedSpaceId } from "../../lib/api/api";
 import type { MobileMe } from "../../lib/api/mobile-types";
 import { useLiveStream } from "../../lib/api/roster-signals";
@@ -359,6 +360,8 @@ export default function General() {
             {soundSwitch}
           </SettingsGroup>
         ) : null}
+
+        <TailscaleSettings />
 
         <SettingsGroup>
           <SettingsSwitch

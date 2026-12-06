@@ -5,6 +5,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { queryClient } from "../query/query";
+import { noteTailnetRouteChanged } from "../tailscale/tailnet-route";
 import { useLiveStream, useRosterSignals, useSpaceChanges } from "./roster-signals";
 
 const streams = vi.hoisted(
@@ -304,6 +305,21 @@ describe("useRosterSignals", () => {
     expect(streams).toHaveLength(4);
     await act(() => vi.advanceTimersByTimeAsync(1_000));
     expect(streams).toHaveLength(4);
+  });
+
+  it("reconnects at once when built-in Tailscale connects, and reads on the opening signal", async () => {
+    const read = vi.fn();
+    await act(async () => root.render(<Harness enabled onChange={read} />));
+    const offline = new TypeError("Network request failed");
+    await act(async () => streams[0]!.fail(offline));
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(streams).toHaveLength(1);
+
+    await act(async () => noteTailnetRouteChanged());
+    expect(streams).toHaveLength(2);
+    read.mockClear();
+    await act(async () => streams[1]!.signal());
+    expect(read).toHaveBeenCalledOnce();
   });
 
   it("keeps the server's Retry-After when the session changes during the wait", async () => {

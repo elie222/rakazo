@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+internal import RakazoTailscale
 import Security
 import UIKit
 import UniformTypeIdentifiers
@@ -373,8 +374,11 @@ private final class RejectRedirects: NSObject, URLSessionTaskDelegate {
 }
 
 struct RakazoSession {
-  private static let transport = URLSession(
-    configuration: .ephemeral, delegate: RejectRedirects(), delegateQueue: nil)
+  private static let transport: URLSession = {
+    let configuration = URLSessionConfiguration.ephemeral
+    RakazoTailscaleRouting.apply(to: configuration)
+    return URLSession(configuration: configuration, delegate: RejectRedirects(), delegateQueue: nil)
+  }()
 
   let apiBase: String
   let token: String
@@ -465,6 +469,7 @@ struct RakazoSession {
     request.setValue("text/event-stream", forHTTPHeaderField: "accept")
     let config = URLSessionConfiguration.ephemeral
     config.timeoutIntervalForResource = timeout
+    RakazoTailscaleRouting.apply(to: config)
     let stream = URLSession(configuration: config, delegate: RejectRedirects(), delegateQueue: nil)
     defer { stream.invalidateAndCancel() }
     do {
