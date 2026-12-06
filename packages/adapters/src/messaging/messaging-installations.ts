@@ -7,7 +7,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { MessagingInstallRefusedError } from "@rakazo/adapter-kit";
 import type { Actor, MessagingInstallationSummary } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import { IsolationError, isUniqueViolation, runAsSystem } from "@rakazo/db";
 import { credentialDigest } from "../secrets/credential-digest.js";
 import type { SecretCleanup, SecretCleanupDeps } from "../secrets/secret-cleanup.js";
@@ -110,11 +110,10 @@ export class MessagingInstallations implements MessagingInstallationStore {
         provider_workspaceId: { provider: session.provider, workspaceId: external.workspaceId },
       };
       const existing = await this.prisma.messagingInstallation.findUnique({ where });
+      // The owner reconnecting from the same space may pick another bot: the workspace moves to it.
       if (
         existing &&
-        (existing.spaceId !== session.spaceId ||
-          existing.userId !== session.userId ||
-          existing.botId !== session.botId)
+        (existing.spaceId !== session.spaceId || existing.userId !== session.userId)
       ) {
         throw new MessagingInstallRefusedError("Workspace is already connected");
       }
@@ -140,6 +139,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
           : undefined;
       try {
         if (existing) {
+          const previousBotId = existing.botId;
           await this.prisma.$transaction(async (tx) => {
             // Compare owner and previous ciphertext: disconnect/reinstall must not be undone.
             const updated = await tx.messagingInstallation.updateMany({
@@ -147,17 +147,19 @@ export class MessagingInstallations implements MessagingInstallationStore {
                 id,
                 spaceId: session.spaceId,
                 userId: session.userId,
-                botId: session.botId,
+                botId: previousBotId,
                 ciphertext: previousCiphertext,
               },
               data: {
                 ciphertext: sealed.ciphertext,
                 workspaceName: external.workspaceName,
                 ownerAddress,
+                botId: session.botId,
               },
             });
             if (updated.count !== 1)
               throw new MessagingInstallRefusedError("Workspace connection changed; try again");
+            await moveChannels(tx, existing, previousBotId, session.botId);
             await savedSecretIn(this.cleanup, tx, sealed.ciphertext);
             if (replaced) await recordSecretCleanup(this.cleanup, tx, replaced);
           });
@@ -287,15 +289,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
           data: { botId },
         });
         if (moved.count !== 1) throw new Error("Workspace connection changed; try again");
-        await tx.externalConversation.updateMany({
-          where: {
-            provider: installation.provider,
-            workspaceId: installation.workspaceId,
-            botId: previousBotId,
-            externalKey: { startsWith: `${installation.id}:` },
-          },
-          data: { botId },
-        });
+        await moveChannels(tx, installation, previousBotId, botId);
       });
     });
   }
@@ -408,6 +402,25 @@ export class MessagingInstallations implements MessagingInstallationStore {
     ]);
     return bot && member ? row : null;
   }
+}
+
+/** A workspace's channels answer as the bot it answers as, history and settings kept. */
+async function moveChannels(
+  tx: Prisma.TransactionClient,
+  installation: { id: string; provider: string; workspaceId: string },
+  from: string,
+  botId: string,
+): Promise<void> {
+  if (from === botId) return;
+  await tx.externalConversation.updateMany({
+    where: {
+      provider: installation.provider,
+      workspaceId: installation.workspaceId,
+      botId: from,
+      externalKey: { startsWith: `${installation.id}:` },
+    },
+    data: { botId },
+  });
 }
 
 function credential(installationId: string, ref: string): SecretCleanup {

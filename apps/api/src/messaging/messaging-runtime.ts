@@ -31,6 +31,29 @@ import { prefersTeamChatSurface } from "./team-chat-startup.js";
  * send, and `stop` also hands direct messages still settling to their backup jobs and ends
  * receipts.
  */
+/**
+ * The bot a workspace channel message goes to. A channel answers as its own bot, so a message
+ * read just before its workspace moved to another bot still reaches the bot the channel moved to.
+ */
+export async function workspaceChannelBot(
+  prisma: Pick<PrismaClient, "externalConversation">,
+  event: { workspaceId: string; installationBotId: string; conversationKey?: string },
+): Promise<string> {
+  const channel = event.conversationKey
+    ? await prisma.externalConversation.findUnique({
+        where: {
+          provider_workspaceId_externalKey: {
+            provider: "slack",
+            workspaceId: event.workspaceId,
+            externalKey: event.conversationKey,
+          },
+        },
+        select: { botId: true },
+      })
+    : null;
+  return channel?.botId ?? event.installationBotId;
+}
+
 export async function startMessagingRuntime({
   app,
   prisma,
@@ -125,25 +148,18 @@ export async function startMessagingRuntime({
     }
     if (event.installationBotId && !event.isDirect) {
       if (!event.installationId || !event.workspaceId) return;
-      // A channel answers as its own bot: a message read just before its workspace moved to
-      // another bot still reaches the bot the channel moved to.
-      const channel = event.conversationKey
-        ? await prisma.externalConversation.findUnique({
-            where: {
-              provider_workspaceId_externalKey: {
-                provider: "slack",
-                workspaceId: event.workspaceId,
-                externalKey: event.conversationKey,
-              },
-            },
-            select: { botId: true },
-          })
-        : null;
       await handleTeamChatInbound(
-        bridgeFor(channel?.botId ?? event.installationBotId, {
-          id: event.installationId,
-          workspaceId: event.workspaceId,
-        }),
+        bridgeFor(
+          await workspaceChannelBot(prisma, {
+            workspaceId: event.workspaceId,
+            installationBotId: event.installationBotId,
+            conversationKey: event.conversationKey,
+          }),
+          {
+            id: event.installationId,
+            workspaceId: event.workspaceId,
+          },
+        ),
         event,
       );
       return;

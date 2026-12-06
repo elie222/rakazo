@@ -231,6 +231,30 @@ it("moves a workspace and its channels to another of the owner's bots in its spa
     data: { botId: "bot-b" },
   });
 });
+it("moves a reconnected workspace to the bot its owner picked", async () => {
+  const f = fixture();
+  const state = await begin(f);
+  f.setInstallation({
+    id: "installation-a",
+    provider: "slack",
+    workspaceId: "T1",
+    spaceId: "space-a",
+    userId: "user-a",
+    botId: "bot-old",
+    ciphertext: "old-secret",
+  });
+  await f.manager.complete(actor, state, "code");
+  expect(f.getInstallation()).toMatchObject({ botId: "bot-a", ciphertext: "sealed-token" });
+  expect(f.prisma.externalConversation.updateMany).toHaveBeenCalledWith({
+    where: {
+      provider: "slack",
+      workspaceId: "T1",
+      botId: "bot-old",
+      externalKey: { startsWith: "installation-a:" },
+    },
+    data: { botId: "bot-a" },
+  });
+});
 it("disconnects only the user's own installation, from any of their spaces", async () => {
   const f = fixture();
   f.setInstallation({

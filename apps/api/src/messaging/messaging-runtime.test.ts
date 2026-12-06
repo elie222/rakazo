@@ -3,25 +3,15 @@ import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import type { InboundAttachmentStore } from "./inbound-attachments.js";
 import { DOWNLOAD_BUDGET_FILES } from "./intake/limits.js";
-import { createInboundAttachmentStores, startMessagingRuntime } from "./messaging-runtime.js";
+import {
+  createInboundAttachmentStores,
+  startMessagingRuntime,
+  workspaceChannelBot,
+} from "./messaging-runtime.js";
 
 const directMessages = vi.hoisted(() => ({
   prepareHandOff: vi.fn(async () => undefined),
   handOffPending: vi.fn(async () => undefined),
-}));
-
-const teamChatBots = vi.hoisted(() => [] as string[]);
-vi.mock("./team-chat-bridge.js", () => ({
-  TeamChatBridge: class {
-    constructor(readonly deps: { botId: string }) {}
-  },
-}));
-vi.mock("./team-chat-inbound.js", () => ({
-  createTeamChatInboundHandler:
-    () =>
-    async (bridge: { deps: { botId: string } }): Promise<void> => {
-      teamChatBots.push(bridge.deps.botId);
-    },
 }));
 
 vi.mock("./messaging-inbound.js", async (importOriginal) => ({
@@ -71,53 +61,29 @@ describe("startMessagingRuntime", () => {
   });
 });
 
-describe("workspace channel messages", () => {
-  it("reach the bot their channel moved to, even when read as the workspace's old bot", async () => {
-    let receive: ((event: unknown) => Promise<void>) | undefined;
+describe("workspaceChannelBot", () => {
+  it("follows the bot a channel moved to, even when read as the workspace's old bot", async () => {
     const channels = new Map([["install-1:C1", "bot-new"]]);
-    const findUnique = vi.fn(
-      async ({
-        where,
-      }: {
-        where: { provider_workspaceId_externalKey: { externalKey: string } };
-      }) => {
-        const botId = channels.get(where.provider_workspaceId_externalKey.externalKey);
-        return botId ? { botId } : null;
-      },
-    );
-    await startMessagingRuntime({
-      app: new Hono(),
-      prisma: { externalConversation: { findUnique } } as never,
-      events: {} as never,
-      jobs: {} as never,
-      sandbox: {} as never,
-      secrets: {} as never,
-      artifacts: {} as never,
-      env: { maxUploadSizeBytes: 10, messagingOpenSignup: false } as never,
-      messaging: {
-        onInbound: (sink: typeof receive) => {
-          receive = sink;
+    const prisma = {
+      externalConversation: {
+        findUnique: async ({
+          where,
+        }: {
+          where: { provider_workspaceId_externalKey: { externalKey: string } };
+        }) => {
+          const botId = channels.get(where.provider_workspaceId_externalKey.externalKey);
+          return botId ? { botId } : null;
         },
-        platforms: () => [],
-        handleWebhook: vi.fn(),
-      } as never,
-      messagingInstallations: undefined,
-      delivery: {} as never,
-      teamChat: {} as never,
-    });
+      },
+    };
     const event = (conversationKey: string) => ({
-      type: "message",
-      provider: "slack",
-      isDirect: false,
-      installationId: "install-1",
-      installationBotId: "bot-old",
       workspaceId: "T1",
+      installationBotId: "bot-old",
       conversationKey,
     });
-    await receive!(event("install-1:C1"));
+    expect(await workspaceChannelBot(prisma as never, event("install-1:C1"))).toBe("bot-new");
     // A channel the workspace has not seen yet answers as the workspace's bot.
-    await receive!(event("install-1:C2"));
-    expect(teamChatBots).toEqual(["bot-new", "bot-old"]);
+    expect(await workspaceChannelBot(prisma as never, event("install-1:C2"))).toBe("bot-old");
   });
 });
 
