@@ -256,6 +256,67 @@ it("reads the group snapshot when a retry is queued", async () => {
   act(() => root.unmount());
 });
 
+const reply = {
+  id: "event-2",
+  type: "thread.message.created",
+  threadId: "thread-1",
+  spaceId: "space-1",
+  botId: "bot-1",
+  seq: 2,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  payload: { role: "bot" },
+} as ProductEvent;
+
+async function renderShowing(cursor: number, inGroup = false) {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const shown = { threadId: "thread-1", cursor, messages: [], run: null };
+  const get = vi.fn(async () => ({ ...shown, cursor: 2 }) as unknown as ThreadSnapshot);
+  const input = syncInput({
+    inGroup,
+    get,
+    commitSnapshot: (next) => {
+      input.thread.snapshotRef.current = next;
+    },
+  });
+  input.thread.snapshotRef.current = shown as unknown as ThreadSnapshot;
+  function Probe() {
+    useThreadSync(input);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Probe)));
+  const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
+  return { input, root, subscription };
+}
+
+it.each([false, true])(
+  "holds a reply's notification until a refresh shows it (group: %s)",
+  async (inGroup) => {
+    const { input, root, subscription } = await renderShowing(1, inGroup);
+    subscription.onEvent(reply, { threadId: "thread-1", cursor: 1 });
+    expect(input.notifyBrowserForEvent).not.toHaveBeenCalled();
+    await act(() => subscription.refresh());
+    expect(input.notifyBrowserForEvent).toHaveBeenCalledOnce();
+    act(() => root.unmount());
+  },
+);
+
+it("notifies a held reply once the stream applies it", async () => {
+  const { input, root, subscription } = await renderShowing(1);
+  subscription.onEvent(reply, { threadId: "thread-1", cursor: 1 });
+  expect(input.notifyBrowserForEvent).not.toHaveBeenCalled();
+  act(() => subscription.applyEvent(reply));
+  expect(input.notifyBrowserForEvent).toHaveBeenCalledOnce();
+  act(() => root.unmount());
+});
+
+it("notifies at once for a reply the chat already shows", async () => {
+  const { input, root, subscription } = await renderShowing(2);
+  subscription.onEvent(reply, { threadId: "thread-1", cursor: 1 });
+  expect(input.notifyBrowserForEvent).toHaveBeenCalledOnce();
+  act(() => root.unmount());
+});
+
 it.each([false, true])(
   "refreshes a group computer unless this tab initiated it: %s",
   async (own) => {
