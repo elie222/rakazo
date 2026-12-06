@@ -241,8 +241,11 @@ it("offers to buy a linked item, and opens an ordered item's order instead", () 
   const buy = [...linked!.querySelectorAll("button")].find((b) => b.textContent === "Buy");
   act(() => buy!.click());
   expect(onBuy).toHaveBeenCalledWith(tumbler);
+  // A row holds several, so each names its product to a screen reader.
+  expect(buy!.getAttribute("aria-label")).toBe(`Buy ${tumbler.title}`);
   expect(ordered!.textContent).not.toContain("Buy");
   const order = [...ordered!.querySelectorAll("a")].find((a) => a.textContent === "View order");
   expect(order?.getAttribute("href")).toBe(orderHref);
+  expect(order?.getAttribute("aria-label")).toBe("View order for Metro mug");
   expect(unlinked!.textContent).not.toContain("Buy");
 });

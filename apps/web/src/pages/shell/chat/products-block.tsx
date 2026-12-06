@@ -165,6 +165,7 @@ function ProductCard({
   onBuy?: (item: ProductItem) => void;
 }) {
   const { t } = useLingui();
+  const { title } = item;
   const order = productLinkHref(item.orderHref);
   const buy = productBuyTarget(item) ? onBuy : undefined;
   const track = useRef<HTMLDivElement>(null);
@@ -246,6 +247,8 @@ function ProductCard({
             href={order}
             target="_blank"
             rel="noopener noreferrer"
+            // A row of cards holds several, so each names its product.
+            aria-label={t`View order for ${title}`}
             className={buttonVariants({ variant: "outline", size: "sm" })}
           >
             {t`View order`}
@@ -254,7 +257,13 @@ function ProductCard({
       ) : (
         buy && (
           <div className="px-4 pb-4">
-            <Button type="button" variant="outline" size="sm" onClick={() => buy(item)}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={t`Buy ${title}`}
+              onClick={() => buy(item)}
+            >
               {t`Buy`}
             </Button>
           </div>

@@ -1,4 +1,4 @@
-import { plural } from "@lingui/core/macro";
+import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import {
   markRemoteImageLoaded,
@@ -197,6 +197,8 @@ function ProductCard({
       {order ? (
         <NativeActionButton
           label={t`View order`}
+          // A row of cards holds several, so each names its product.
+          accessibilityLabel={t`View order for ${ph({ title: item.title })}`}
           prominence="secondary"
           size="compact"
           onPress={() => open(order)}
@@ -206,6 +208,7 @@ function ProductCard({
         buy && (
           <NativeActionButton
             label={t`Buy`}
+            accessibilityLabel={t`Buy ${ph({ title: item.title })}`}
             prominence="secondary"
             size="compact"
             onPress={() => buy(item)}
