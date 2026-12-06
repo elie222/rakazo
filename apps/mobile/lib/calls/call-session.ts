@@ -33,6 +33,7 @@ import { ExpectedTurnFailure } from "../voice/voice-clip";
 import { MAX_TURN_FAILURES, productionDeps } from "./call-deps";
 import {
   autoLanguageNeedsTranscription,
+  callAutoLanguageChoices,
   subscribeCallAutoLanguage,
 } from "./call-language-preference";
 import type { CallCue } from "./call-sounds";
@@ -227,6 +228,8 @@ export function startCall(
     botAvatarSet?: BotAvatarSet;
     transcribe?: boolean;
     autoLanguage?: boolean;
+    /** `callAutoLanguageChoices()` before `autoLanguage` was read: a choice saved since wins. */
+    autoLanguageChoices?: number;
     /** Spoken as the call connects, before the caller's first turn. */
     greeting?: string;
     answered?: { callId: string };
@@ -243,7 +246,10 @@ export function startCall(
   callSessionGeneration = currentSessionGeneration();
   callId = call.answered?.callId ?? newClientId();
   autoLanguage = call.autoLanguage === true;
-  chosenAutoLanguage = autoLanguage;
+  // Every saved choice reaches chosenAutoLanguage, even with no call under way, so one saved
+  // after the caller read `autoLanguage` stands.
+  const choices = callAutoLanguageChoices();
+  if ((call.autoLanguageChoices ?? choices) === choices) chosenAutoLanguage = autoLanguage;
   deps = { ...ownDeps(call.requestContext), ...overrides };
   switchBot = call.switchBot;
   callRunId = null;

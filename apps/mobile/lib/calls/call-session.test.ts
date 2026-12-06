@@ -39,7 +39,11 @@ import {
 import { ensureVoiceConsent, setDictationAudio, speakText } from "../voice/voice";
 import type { VoiceClip } from "../voice/voice-clip";
 import { ExpectedTurnFailure, recordClip } from "../voice/voice-clip";
-import { autoLanguageNeedsTranscription, saveCallAutoLanguage } from "./call-language-preference";
+import {
+  autoLanguageNeedsTranscription,
+  callAutoLanguageChoices,
+  saveCallAutoLanguage,
+} from "./call-language-preference";
 import type { CallDeps, CallEnded, DictationHandlers } from "./call-session";
 import {
   ECHO_GUARD_MS,
@@ -809,6 +813,30 @@ describe("mobile call session", () => {
       expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).not.toHaveProperty("language");
     } finally {
       vi.unstubAllGlobals();
+      await saveCallAutoLanguage(false);
+    }
+  });
+
+  it("starts in the language mode chosen while the call was being set up", async () => {
+    const fake = fakes({ onDevice: true });
+    const choices = callAutoLanguageChoices();
+    try {
+      // The caller read "off", then switched it on before the call started.
+      await saveCallAutoLanguage(true);
+      startCall(
+        {
+          botId: "bot-1",
+          botName: "Ada",
+          transcribe: true,
+          autoLanguage: false,
+          autoLanguageChoices: choices,
+        },
+        fake.deps,
+      );
+      await flush();
+      // Automatic detection records for the provider instead of using device recognition.
+      expect(fake.recordings).toHaveLength(1);
+    } finally {
       await saveCallAutoLanguage(false);
     }
   });

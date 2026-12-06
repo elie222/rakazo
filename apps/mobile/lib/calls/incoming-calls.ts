@@ -23,7 +23,11 @@ import {
   registerSessionDiskCache,
 } from "../api/session";
 import { registerCallPushToken } from "../notifications/push";
-import { autoLanguageNeedsTranscription, loadCallAutoLanguage } from "./call-language-preference";
+import {
+  autoLanguageNeedsTranscription,
+  callAutoLanguageChoices,
+  loadCallAutoLanguage,
+} from "./call-language-preference";
 import { endCall, getSnapshot, startCall, subscribe as subscribeCall } from "./call-session";
 
 type Ringing = NonNullable<ReturnType<typeof ringingCall>>;
@@ -286,6 +290,7 @@ export async function respondToMobileCall(call: IncomingBotCall, action: "answer
         ),
       );
     else {
+      const autoLanguageChoices = callAutoLanguageChoices();
       const autoLanguage = await loadCallAutoLanguage();
       const voiceForAutomaticLanguage = autoLanguage
         ? await rpc("voice/status", {}, { requestContext: context })
@@ -318,6 +323,7 @@ export async function respondToMobileCall(call: IncomingBotCall, action: "answer
         botAvatarSet: call.avatarSet,
         transcribe: voice.transcribe,
         autoLanguage,
+        autoLanguageChoices,
         greeting: result.opening,
         answered: { callId: target.callId },
         session: generation,

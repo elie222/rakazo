@@ -19,6 +19,7 @@ import { errorText } from "../api/user-error";
 import { findSwitchTarget, ringOnArrival, takeRingOnArrival } from "../calls/bot-switch";
 import {
   autoLanguageNeedsTranscription,
+  callAutoLanguageChoices,
   loadCallAutoLanguage,
 } from "../calls/call-language-preference";
 import {
@@ -225,6 +226,7 @@ export function useThreadVoiceCall({
       setupSession === currentSessionGeneration() &&
       selectedSpaceId() === spaceId;
     try {
+      const autoLanguageChoices = callAutoLanguageChoices();
       const autoLanguage = await loadCallAutoLanguage();
       if (!stillHere()) return;
       const [plan, callerName, greet] = await Promise.all([
@@ -279,6 +281,7 @@ export function useThreadVoiceCall({
         botAvatarSet: mentionBots.find((bot) => bot.id === targetBotId)?.avatarSet,
         transcribe: plan.transcribe,
         autoLanguage,
+        autoLanguageChoices,
         greeting: greet ? callGreeting(botName, callerName, switchedHere) : undefined,
         session: setupSession,
         requestContext,

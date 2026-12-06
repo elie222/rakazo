@@ -8,12 +8,19 @@ export async function loadCallAutoLanguage(): Promise<boolean> {
 }
 
 const listeners = new Set<(enabled: boolean) => void>();
+let choices = 0;
+
+/** Counts the saved choices, so a call set up from an earlier read can tell it is stale. */
+export function callAutoLanguageChoices(): number {
+  return choices;
+}
 
 export async function saveCallAutoLanguage(enabled: boolean): Promise<void> {
   const { key, serialize } = callAutoLanguagePreference;
   const value = serialize(enabled);
   if (value !== null) await SecureStore.setItemAsync(key, value);
   else await SecureStore.deleteItemAsync(key);
+  choices += 1;
   for (const listener of listeners) listener(enabled);
 }
 
