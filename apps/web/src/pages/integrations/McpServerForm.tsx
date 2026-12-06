@@ -520,21 +520,7 @@ export function McpServerForm({
                 ) : null}
               </Field>
             ) : (
-              <div className="grid grid-cols-[.7fr_1fr] gap-2">
-                <Input
-                  aria-label={t`Header name`}
-                  value={draft.headerName}
-                  onChange={(e) => update({ headerName: e.target.value })}
-                />
-                <Input
-                  aria-label={t`Header value`}
-                  type="password"
-                  autoComplete="new-password"
-                  value={draft.headerValue}
-                  onChange={(e) => update({ headerValue: e.target.value })}
-                  placeholder={t`Optional header value`}
-                />
-              </div>
+              <McpHeaderFields draft={draft} update={update} />
             )}
             <McpOAuthClientFields
               draft={draft}
@@ -588,6 +574,34 @@ export function McpServerForm({
           <Trans>Add server</Trans>
         )}
       </Button>
+    </div>
+  );
+}
+
+/** The header a remote server or account sends, e.g. its API key. */
+export function McpHeaderFields({
+  draft,
+  update,
+}: {
+  draft: Pick<McpServerDraft, "headerName" | "headerValue">;
+  update: (patch: Partial<McpServerDraft>) => void;
+}) {
+  const { t } = useLingui();
+  return (
+    <div className="grid grid-cols-[.7fr_1fr] gap-2">
+      <Input
+        aria-label={t`Header name`}
+        value={draft.headerName}
+        onChange={(e) => update({ headerName: e.target.value })}
+      />
+      <Input
+        aria-label={t`Header value`}
+        type="password"
+        autoComplete="new-password"
+        value={draft.headerValue}
+        onChange={(e) => update({ headerValue: e.target.value })}
+        placeholder={t`Optional header value`}
+      />
     </div>
   );
 }

@@ -1,13 +1,22 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { McpOAuthClientSummary, McpServer } from "@rakazo/contracts";
 import { mcpSavedOAuthClientValid } from "@rakazo/core";
-import { Button, Field, FieldGroup, FieldLabel, Input, SectionHeading } from "@rakazo/ui-web";
+import {
+  Button,
+  Field,
+  FieldGroup,
+  FieldLabel,
+  FieldTitle,
+  Input,
+  SectionHeading,
+} from "@rakazo/ui-web";
 import { ChevronLeft } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import type { McpServerDraft } from "./McpServerForm";
-import { McpOAuthClientFields } from "./McpServerForm";
+import { McpHeaderFields, McpOAuthClientFields } from "./McpServerForm";
 
-/** Another account of `server`: a name that tells it apart and the OAuth client it signs in with. */
+/** Another account of `server`: a name that tells it apart, its own header and the OAuth client it
+ * signs in with. */
 export function McpServerAccountForm({
   server,
   draft,
@@ -60,6 +69,12 @@ export function McpServerAccountForm({
             onChange={(e) => update({ name: e.target.value })}
             placeholder={t`e.g. Work`}
           />
+        </Field>
+        <Field>
+          <FieldTitle>
+            <Trans>Header</Trans>
+          </FieldTitle>
+          <McpHeaderFields draft={draft} update={update} />
         </Field>
         <McpOAuthClientFields draft={draft} update={update} personal savedClients={savedClients} />
       </FieldGroup>

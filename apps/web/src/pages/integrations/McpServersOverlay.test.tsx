@@ -278,7 +278,8 @@ function oauthServer(id: string) {
     oauthStatus: "connected",
     health: { status: "ok" },
     enabled: true,
-  } as McpServer;
+    headerKeys: [],
+  } as unknown as McpServer;
 }
 
 it("disconnecting also empties the server's own sign-in browser", async () => {
@@ -1331,7 +1332,7 @@ it("manages saved OAuth clients: rename and delete with linked server count conf
   }
 });
 
-it("lists a server's accounts under it and adds one with a saved OAuth client", async () => {
+it("lists a server's accounts under it and adds one with its own header and a saved OAuth client", async () => {
   oauthClientMocks.list.mockResolvedValue([
     {
       id: "client-work",
@@ -1344,7 +1345,7 @@ it("lists a server's accounts under it and adds one with a saved OAuth client", 
       updatedAt: "2026-11-01T00:00:00.000Z",
     },
   ]);
-  const personal = { ...oauthServer("gmail"), name: "Gmail" };
+  const personal = { ...oauthServer("gmail"), name: "Gmail", headerKeys: ["X-Api-Key"] };
   const home = { ...oauthServer("gmail-home"), name: "Gmail (Home)", accountOfId: "gmail" };
   mocks.list
     .mockReset()
@@ -1363,20 +1364,24 @@ it("lists a server's accounts under it and adds one with a saved OAuth client", 
     expect(names).toEqual(["Gmail", "Gmail (Home)", "Docs"]);
 
     await act(async () => button("Add account")?.click());
-    const input = host.querySelector<HTMLInputElement>("#mcp-account-name")!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
-        input,
-        "Work",
-      );
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    const type = async (input: HTMLInputElement, value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input,
+          value,
+        );
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await type(host.querySelector<HTMLInputElement>("#mcp-account-name")!, "Work");
+    // The header name follows the server's; the value is the account's own.
+    await type(host.querySelector<HTMLInputElement>('[aria-label="Header value"]')!, "work-key");
     await act(async () => button("Google (Work)")?.click());
     await act(async () => button("Add account")?.click());
     await vi.waitFor(() =>
       expect(mocks.addAccount).toHaveBeenCalledWith({
         id: "gmail",
         name: "Work",
+        headers: { "X-Api-Key": "work-key" },
         oauthClientRefId: "client-work",
       }),
     );

@@ -357,12 +357,16 @@ export const McpServerAccountInput = z
     id: Id,
     /** What tells this account apart, e.g. "Work". */
     name: z.string().trim().min(1).max(60),
+    /** The account's own headers, e.g. its API key; the parent's are never copied. */
+    headers: McpHeadersSchema.default({}),
     oauthClient: McpOAuthClientInput,
     oauthClientRefId: Id.nullable().optional(),
+    newOAuthClient: McpNewOAuthClientInput,
   })
   .refine(
-    (value) => !(value.oauthClient && value.oauthClientRefId),
-    "Cannot specify both an inline OAuth client and a saved OAuth client",
+    (value) =>
+      [value.oauthClient, value.oauthClientRefId, value.newOAuthClient].filter(Boolean).length <= 1,
+    "Choose one OAuth client: inline, saved, or a new one to save",
   );
 export type McpServerAccountInput = z.infer<typeof McpServerAccountInput>;
 

@@ -16,7 +16,7 @@ import {
   recordMcpServerHealth,
   removeMcpServerInTransaction,
 } from "@rakazo/adapters";
-import type { Actor, McpServer, McpServerConfigInput } from "@rakazo/contracts";
+import type { Actor, McpServer, McpServerConfigInput, SpaceAvailability } from "@rakazo/contracts";
 import {
   ConnectionSetupError,
   MCP_SERVER_IN_ORGANIZATION,
@@ -379,9 +379,17 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
       allBots?: boolean;
       organizationId?: string;
       accountOfId?: string;
+      /** Where an account is available: its parent's Spaces, in place of `everywhere`. */
+      availability?: SpaceAvailability;
     } = {},
   ) => {
     const { organizationId } = options;
+    const availability = organizationId
+      ? null
+      : (options.availability ?? (options.everywhere ? userAddedAvailability(actor) : null));
+    const sharedSecret = Boolean(
+      availability && (availability.allSpaces || availability.spaceIds.length > 1),
+    );
     // Only a settings save creates the client, then passes its id here.
     if (input.newOAuthClient)
       throw new ClientError("BAD_REQUEST", "Save the OAuth client before adding this server.");
@@ -389,16 +397,10 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
       throw new ClientError("BAD_REQUEST", SAVED_CLIENT_PERSONAL_ONLY);
     }
     // An import keeps the agent's own copy; what a member adds by hand uses the organization's.
-    if ((organizationId || options.everywhere) && "endpoint" in input)
+    if ((organizationId || availability) && "endpoint" in input)
       await assertNotInOrganization(tx, actor, input.endpoint);
-    if (options.everywhere && !organizationId)
-      await assertNameFreeWhereAvailable(
-        tx,
-        "mcpServer",
-        actor,
-        input.slug,
-        userAddedAvailability(actor),
-      );
+    if (availability)
+      await assertNameFreeWhereAvailable(tx, "mcpServer", actor, input.slug, availability);
     if (input.oauthClientRefId) {
       // After the name lock, as an update takes them; held to commit so a removal waits for it.
       await lockMcpOAuthClient(tx, input.oauthClientRefId);
@@ -414,20 +416,20 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
           id: stored.id,
           ...(organizationId
             ? { organizationId, userId: null, spaceId: null }
-            : { userId: actor.userId, spaceId: options.everywhere ? null : actor.spaceId }),
+            : { userId: actor.userId, spaceId: sharedSecret ? null : actor.spaceId }),
           kind: "mcp",
           ciphertext: stored.ciphertext,
         },
       });
     }
-    return tx.mcpServer.create({
+    const row = await tx.mcpServer.create({
       data: {
         ...(organizationId
           ? { organizationId, spaceId: null, userId: null, allSpaces: false, allBots: true }
           : {
               spaceId: actor.spaceId,
               userId: actor.userId,
-              allSpaces: options.everywhere ?? false,
+              allSpaces: availability?.allSpaces ?? false,
               allBots: options.allBots ?? options.everywhere ?? false,
             }),
         slug: input.slug,
@@ -453,6 +455,12 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
         verbatimResults: input.verbatimResults,
       },
     });
+    const further = (availability?.spaceIds ?? []).filter((spaceId) => spaceId !== actor.spaceId);
+    if (further.length)
+      await tx.mcpServerSpace.createMany({
+        data: further.map((spaceId) => ({ serverId: row.id, spaceId, userId: actor.userId })),
+      });
+    return row;
   };
   const announceMcpServer = async (row: McpServerRow, actor: Actor) => {
     const oauth = await mcpOAuth.summaryFor(row, actor);

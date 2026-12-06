@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import type { BotMcpServer, McpOAuthClientCreateInput, McpServer } from "@rakazo/contracts";
+import type { BotMcpServer, McpServer } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import {
   connectionSharingOrganization,
@@ -314,42 +314,27 @@ export function McpServersOverlay({
     }
   }
 
-  /** Saves the client typed into the draft for other servers, returning its ID. */
-  async function saveOAuthClient(input: McpOAuthClientCreateInput) {
-    const savedClient = await rpc.mcp.oauthClients.create(input);
-    // A retry after a refused save reuses this client instead of saving another.
-    setDraft((current) => ({
-      ...current,
-      oauthClientRefId: savedClient.id,
-      saveOAuthClient: false,
-      oauthClientName: "",
-    }));
-    return savedClient.id;
-  }
-
   function startAddingAccount(server: McpServer) {
     resetForm();
     clearError();
+    // The account sends its own value, under the header name its server uses.
+    if (server.headerKeys[0])
+      setDraft((current) => ({ ...current, headerName: server.headerKeys[0]! }));
     setAccountOf(server);
   }
 
   async function saveAccount(server: McpServer) {
     clearError();
-    const newClient = mcpSavedOAuthClientToCreate(draft);
-    if (newClient && !newClient.name) {
+    if (!mcpSavedOAuthClientValid(draft)) {
       setError(errorDetails(t`Add a name for this OAuth client.`));
       return;
     }
     setSaving(true);
-    let createdClientRefId: string | undefined;
     try {
-      if (newClient) createdClientRefId = await saveOAuthClient(newClient);
-      await rpc.mcp.servers.addAccount(mcpServerAccountInput(server.id, draft, createdClientRefId));
+      await rpc.mcp.servers.addAccount(mcpServerAccountInput(server.id, draft));
       await refresh();
       resetForm();
     } catch (err) {
-      if (createdClientRefId)
-        void queryClient.invalidateQueries({ queryKey: oauthClientsOptions.queryKey });
       setError(errorDetails(err, t`Could not add account`));
     } finally {
       setSaving(false);

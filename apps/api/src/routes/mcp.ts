@@ -369,15 +369,13 @@ export function mcpRoutes(ctx: RouterContext) {
       const written = [stored, newClient?.stored].filter((secret) => secret != null);
       const row = await persistPreparedSecret(deps.prisma, deps.secrets, written, () =>
         deps.prisma.$transaction(async (tx) => {
-          // A rename claims a name; availability changes take that lock before the secret,
-          // so this takes it first too and the two can never wait on each other.
+          // Names, saved client, then server: the order availability changes and removals take.
           if (config.slug !== existing.slug && !existing.organizationId)
             await lockOwner(tx, actor.userId, "names:mcpServer");
           if (existing.organizationId && endpointChanged && nextEndpoint) {
             await lockOwner(tx, existing.organizationId, "mcp-endpoints");
             await assertNotInOrganization(tx, actor, nextEndpoint, existing.id);
           }
-          // Client before server, as a removal clears it, so the link cannot outlive the client.
           if (oauthClientRef.nextRefId) await lockMcpOAuthClient(tx, oauthClientRef.nextRefId);
           await lockMcpOAuthMaterial(tx, input.id);
           const current = await tx.mcpServer.findFirst({

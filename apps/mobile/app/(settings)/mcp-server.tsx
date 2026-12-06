@@ -5,7 +5,6 @@ import type { McpServerAccess, RemoteMcpServerEdit } from "@rakazo/core";
 import {
   mcpAdvancedInUse,
   mcpHeaderEditValid,
-  mcpSavedOAuthClientToCreate,
   mcpSavedOAuthClientValid,
   mcpServerTakesAccounts,
   remoteMcpServerChanged,
@@ -18,6 +17,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BotAvatar } from "../../components/bots/bot-avatar";
+import { McpHeaderGroup } from "../../components/integrations/mcp-header-group";
 import { McpOAuthClientGroup } from "../../components/integrations/mcp-oauth-client-group";
 import { McpServerAccountScreen } from "../../components/integrations/mcp-server-account-screen";
 import { ToolPermissions } from "../../components/integrations/tool-permissions";
@@ -380,29 +380,12 @@ function McpServerScreen({ id }: { id: string }) {
                   />
                 </View>
               </SettingsGroup>
-              <SettingsGroup label={t`Header`}>
-                <SettingsInputRow
-                  key="header-name"
-                  accessibilityLabel={t`Header name`}
-                  placeholder={t`Header name`}
-                  editable={!busy}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  value={draft.headerName}
-                  onChangeText={(headerName) => edit({ headerName })}
-                />
-                <SettingsInputRow
-                  key="header-value"
-                  accessibilityLabel={t`Header value`}
-                  placeholder={server.headerKeys.length ? t`New header value` : t`Header value`}
-                  editable={!busy}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  secureTextEntry
-                  value={draft.headerValue}
-                  onChangeText={(headerValue) => edit({ headerValue })}
-                />
-              </SettingsGroup>
+              <McpHeaderGroup
+                draft={draft}
+                edit={edit}
+                busy={busy}
+                stored={server.headerKeys.length > 0}
+              />
               <McpOAuthClientGroup
                 draft={draft}
                 edit={edit}

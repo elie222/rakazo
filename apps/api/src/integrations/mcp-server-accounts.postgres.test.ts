@@ -143,4 +143,43 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       const [left] = await rpc.mcp.servers.list();
       expect(left).toMatchObject({ id: work.id, accountOfId: null });
     }));
+
+  it("keeps an account where its server is, with its own header and a client saved with it", () =>
+    runAsTenant(actor, async () => {
+      const rpc = client();
+      const crm = await rpc.mcp.servers.create({
+        slug: "crm",
+        name: "CRM",
+        transport: "streamable_http",
+        endpoint: "https://crm.example.test/mcp",
+        headers: { "X-Api-Key": "parent-key" },
+      });
+      // Limited to the Space it was added in.
+      const parent = await prisma.mcpServer.update({
+        where: { id: crm.id },
+        data: { allSpaces: false },
+      });
+      await prisma.secret.update({
+        where: { id: parent.secretId! },
+        data: { spaceId: actor.spaceId },
+      });
+
+      const sales = await rpc.mcp.servers.addAccount({
+        id: crm.id,
+        name: "Sales",
+        headers: { "X-Api-Key": "sales-key" },
+        newOAuthClient: { name: "Sales client", clientId: "sales-client" },
+      });
+      expect(sales).toMatchObject({ accountOfId: crm.id, headerKeys: ["X-Api-Key"] });
+      const row = await prisma.mcpServer.findUniqueOrThrow({
+        where: { id: sales.id },
+        include: { availableIn: true, oauthClientRef: true, secret: true },
+      });
+      expect(row).toMatchObject({
+        allSpaces: false,
+        availableIn: [],
+        oauthClientRef: { name: "Sales client", clientId: "sales-client" },
+        secret: { spaceId: actor.spaceId },
+      });
+    }));
 });

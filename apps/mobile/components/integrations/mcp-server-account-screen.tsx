@@ -1,9 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import {
-  mcpSavedOAuthClientToCreate,
-  mcpSavedOAuthClientValid,
-  mcpServerAccountInput,
-} from "@rakazo/core";
+import { mcpSavedOAuthClientValid, mcpServerAccountInput } from "@rakazo/core";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text } from "react-native";
@@ -17,10 +13,13 @@ import { formRead, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeActionButton } from "../native/native-action-button";
 import { SettingsGroup, SettingsInputRow } from "../settings/settings-group";
+import { McpHeaderGroup } from "./mcp-header-group";
 import { McpOAuthClientGroup } from "./mcp-oauth-client-group";
 
 const emptyDraft = {
   name: "",
+  headerName: "",
+  headerValue: "",
   oauthClientRefId: null as string | null,
   oauthClientId: "",
   oauthClientSecret: "",
@@ -31,7 +30,8 @@ const emptyDraft = {
 };
 type Draft = typeof emptyDraft;
 
-/** Adds another account to a remote MCP server: its name and the OAuth client it signs in with. */
+/** Adds another account to a remote MCP server: its name, its own header and the OAuth client it
+ * signs in with. */
 export function McpServerAccountScreen({ id }: { id: string }) {
   const router = useRouter();
   const sideInsets = useSideInsets();
@@ -43,17 +43,17 @@ export function McpServerAccountScreen({ id }: { id: string }) {
   const oauthClients = useScreenQuery(oauthClientsRead, { onForeground: false });
   const server = servers.data?.find((item) => item.id === id) ?? null;
   const savedClients = oauthClients.data ?? [];
+  const parentHeader = server?.headerKeys[0] ?? "";
   const loadFailure = servers.error ?? oauthClients.error;
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const failure = (error: Error) => errorText(error, t`Could not add account`);
   const add = useSave({
-    save: async (next: Draft, send) => {
-      const newClient = mcpSavedOAuthClientToCreate(next);
-      const created = newClient ? await send("mcp/oauthClients/create", newClient) : null;
-      // The client is saved; a retry picks it instead of saving another.
-      if (created) setDraft({ ...next, oauthClientRefId: created.id, saveOAuthClient: false });
-      return send("mcp/servers/addAccount", mcpServerAccountInput(id, next, created?.id));
-    },
+    save: (next: Draft, send) =>
+      send(
+        "mcp/servers/addAccount",
+        // A header typed without a name goes under the one the server sends.
+        mcpServerAccountInput(id, { ...next, headerName: next.headerName || parentHeader }),
+      ),
     stale: [serversRead.queryKey, oauthClientsRead.queryKey],
     // The account's own screen is where it signs in.
     onSaved: (account) => router.replace({ pathname: "/mcp-server", params: { id: account.id } }),
@@ -95,6 +95,13 @@ export function McpServerAccountScreen({ id }: { id: string }) {
           onChangeText={(name) => edit({ name })}
         />
       </SettingsGroup>
+      <McpHeaderGroup
+        draft={draft}
+        edit={edit}
+        busy={add.pending}
+        stored={false}
+        namePlaceholder={parentHeader || undefined}
+      />
       <McpOAuthClientGroup
         draft={draft}
         edit={edit}

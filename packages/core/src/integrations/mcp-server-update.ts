@@ -125,33 +125,34 @@ export function mcpServerTakesAccounts(
   );
 }
 
-/** Adds another account to `serverId` with the saved client chosen, or the one typed in. */
+/** Adds another account to `serverId` with its own header and the saved client chosen, the one
+ * typed in, or that one saved for reuse in the same request. */
 export function mcpServerAccountInput(
   serverId: string,
-  draft: {
-    name: string;
-    oauthClientRefId: string | null;
-    oauthClientId: string;
-    oauthClientSecret: string;
-    oauthScope: string;
-    oauthParams: string;
-  },
-  createdClientRefId?: string,
+  draft: McpSavedOAuthClientDraft & { name: string; headerName: string; headerValue: string },
 ): McpServerAccountInput {
-  const oauthClientRefId = createdClientRefId ?? draft.oauthClientRefId;
+  const headers = mcpServerHeaders({
+    storedKeys: [],
+    name: draft.headerName,
+    value: draft.headerValue,
+  });
+  const newOAuthClient = mcpSavedOAuthClientToCreate(draft);
   return {
     id: serverId,
     name: draft.name.trim(),
-    ...(oauthClientRefId
-      ? { oauthClientRefId }
-      : {
-          oauthClient: mcpOAuthClientInput({
-            clientId: draft.oauthClientId,
-            clientSecret: draft.oauthClientSecret,
-            scope: draft.oauthScope,
-            params: draft.oauthParams,
+    headers,
+    ...(draft.oauthClientRefId
+      ? { oauthClientRefId: draft.oauthClientRefId }
+      : newOAuthClient
+        ? { newOAuthClient }
+        : {
+            oauthClient: mcpOAuthClientInput({
+              clientId: draft.oauthClientId,
+              clientSecret: draft.oauthClientSecret,
+              scope: draft.oauthScope,
+              params: draft.oauthParams,
+            }),
           }),
-        }),
   };
 }
 
