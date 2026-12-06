@@ -416,6 +416,9 @@ describePostgres("Space policies (PostgreSQL)", () => {
     await call(owner, "spacePolicy/save", { ...strict, allowedTools: [] });
     await expect(serversFor()).resolves.toEqual([]);
     await expect(installsFor()).resolves.toEqual([]);
+    // Checking a blocked server would contact it, so the member can't do that either.
+    for (const procedure of ["mcp/servers/test", "mcp/servers/tools"])
+      expect((await call(member, procedure, { id: allowed.id })).status).toBe(403);
   });
 
   it("allows what an owner connects while tools are limited, and keeps members from moving it", async () => {

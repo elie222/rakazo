@@ -318,8 +318,7 @@ export function mcpRoutes(ctx: RouterContext) {
         malformedSecret && endpointChanged && built.action === "keep"
           ? { action: "store", material: {} }
           : built;
-      // A Space allows a server by its id, so sending it somewhere else is a new tool. A stdio
-      // server's environment and files can pick where it sends data too.
+      // Sending an allowed server elsewhere, stdio env and files included, makes it a new tool.
       const launchSetupChanged =
         config.transport === "stdio" &&
         update.action === "store" &&
@@ -655,6 +654,7 @@ export function mcpRoutes(ctx: RouterContext) {
             where: scopeFor(await managedOrganizationId(deps.prisma, actor)),
           });
           if (!server) throw new IsolationError();
+          await assertMcpServerAllowed(deps.prisma, actor, server.id);
           const oauth = await mcpOAuth.summaryFor(server, actor);
           let healthUpdate: McpServerHealthUpdate;
           if (!deps.mcp) {
@@ -712,6 +712,7 @@ export function mcpRoutes(ctx: RouterContext) {
             },
           });
           if (!server) throw new ClientError("NOT_FOUND", "Resource not found");
+          await assertMcpServerAllowed(deps.prisma, actor, server.id);
           if (await mcpAwaitsOAuth(server, actor, await mcpOAuth.summaryFor(server, actor))) {
             throw new ClientError("CONFLICT", MCP_OAUTH_PENDING_MESSAGE);
           }
