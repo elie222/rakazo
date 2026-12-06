@@ -1,8 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createOrganizationWithDefaultSpace } from "../account/bootstrap-user.js";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
-import { asSystem, runAsSystem, runAsTenant } from "../database/row-security.js";
-import { provisionMessagingIdentity } from "../messaging/messaging.js";
+import { asSystem, runAsTenant } from "../database/row-security.js";
 import { finalizeRun } from "../threads/events.js";
 import type { RoutineItemNote, RoutineItemScope } from "./routine-items.js";
 import { pruneRoutineItems, readRoutineItems } from "./routine-items.js";
@@ -16,20 +17,34 @@ describePostgres("routine item decisions", () => {
   let system: PrismaClient;
   let threadId: string;
   let scope: RoutineItemScope;
-  const address = `+1555${Math.floor(Math.random() * 9_000_000 + 1_000_000)}`;
+  const userId = randomUUID();
+  const spaceId = randomUUID();
 
   beforeAll(async () => {
     db = createDb(databaseUrl!);
     system = asSystem(db.prisma);
-    const {
-      spaceId,
+    await system.user.create({
+      data: { id: userId, name: "Routine owner", email: `${userId}@example.com` },
+    });
+    await createOrganizationWithDefaultSpace(system, {
+      orgId: spaceId,
       userId,
-      botId,
-      threadId: thread,
-    } = await runAsSystem("test fixture", () =>
-      provisionMessagingIdentity(db.prisma, { provider: "sendblue", address }),
-    );
-    threadId = thread;
+      name: "Routine item tests",
+      slug: spaceId,
+    });
+    const bot = await system.bot.create({
+      data: {
+        spaceId,
+        userId,
+        name: "Digest",
+        color: "#112233",
+        thread: { create: { spaceId, userId } },
+      },
+      include: { thread: true },
+    });
+    if (!bot.thread) throw new Error("Fixture thread missing");
+    const botId = bot.id;
+    threadId = bot.thread.id;
     const routine = await system.routine.create({
       data: {
         spaceId,
@@ -46,10 +61,9 @@ describePostgres("routine item decisions", () => {
 
   afterAll(async () => {
     try {
-      if (scope) {
-        await system.messagingIdentity.deleteMany({ where: { provider: "sendblue", address } });
-        await system.organization.deleteMany({ where: { id: scope.spaceId } });
-        await system.user.deleteMany({ where: { id: scope.userId } });
+      if (system) {
+        await system.organization.deleteMany({ where: { id: spaceId } });
+        await system.user.deleteMany({ where: { id: userId } });
       }
     } finally {
       await db?.prisma.$disconnect();

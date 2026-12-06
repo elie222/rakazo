@@ -1,5 +1,5 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { ROUTINE_ITEM_BATCH_SIZE, ROUTINE_ITEM_KEY_BYTES } from "@rakazo/db";
+import { CIPHERTEXT_PREFIX, ROUTINE_ITEM_BATCH_SIZE, ROUTINE_ITEM_KEY_BYTES } from "@rakazo/db";
 import { z } from "zod";
 import { isExactNoResponse, isPlaceholderText } from "../../runs/assembly/silent-reply.js";
 
@@ -10,6 +10,7 @@ const itemKey = z
   .min(1)
   .max(ROUTINE_ITEM_KEY_BYTES)
   .regex(/^[A-Za-z0-9][A-Za-z0-9._~:/%+@#=-]*$/)
+  .refine((key) => !key.startsWith(CIPHERTEXT_PREFIX))
   .refine((key) => {
     if (key.includes("://")) {
       const url = URL.parse(key);
@@ -55,7 +56,7 @@ export const routineItemsArgs = z.discriminatedUnion("operation", [
 export const routineItemsTool: ConnectorTool = {
   name: ROUTINE_ITEMS_TOOL,
   description:
-    "Check stable item IDs against this routine's last 30 days, or record decisions for this run. For each reported item, put a short, distinctive excerpt for that item in replyExcerpt and include it verbatim in your final chat reply. Use skipped for items you deliberately omit. Only a completed run saves the decisions. Use source IDs or canonical URLs without credentials, queries or fragments. Never use secrets or free text as keys.",
+    "Check exact item IDs before treating them as new, even if they are missing from the preview. Use stable IDs and include the version when a change is news. Respect prior 30-day decisions unless asked to reconsider them. A lookup error does not mean an item is new. For each reported item, put a short, distinctive excerpt for that item in replyExcerpt and include it verbatim in your final chat reply. Use skipped for items you deliberately omit. Only a completed run saves the decisions. Use source IDs or canonical URLs without credentials, queries or fragments. Never use secrets or free text as keys.",
   inputSchema: z.toJSONSchema(routineItemsArgs, { io: "input" }),
   // Staging is local to the attempt. The winning run commit applies it with the reply.
   readOnly: true,
