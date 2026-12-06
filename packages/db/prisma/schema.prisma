@@ -1979,7 +1979,8 @@ model Routine {
   accountFailures Int      @default(0)
   /// When failing runs last paused it; only runs after this count toward the next pause.
   failurePausedAt DateTime?
-  /// Off because failing runs paused it. A database trigger clears it when the routine is turned on.
+  /// Off because failing runs paused it: a database trigger sets it when a pause writes
+  /// failurePausedAt and clears it when the routine is turned back on.
   failurePaused  Boolean   @default(false)
   resumeOnRestore Boolean  @default(false)
   createdAt      DateTime  @default(now())
