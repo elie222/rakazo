@@ -13,6 +13,7 @@ import type {
   McpServerConfigInput,
 } from "@rakazo/contracts";
 import { ClientError, retry } from "@rakazo/core";
+import type { Prisma } from "@rakazo/db";
 import { IsolationError, serverSecretIn, serverSecretOwner } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
@@ -74,7 +75,7 @@ export async function resolveUpdatedOAuthClientRef(
   return { nextRefId, refChanged, savedClientAuthServer: savedClient.authorizationServer };
 }
 
-type PreparedSecret = { id: string; ciphertext: string };
+type StoredSecret = { id: string; ciphertext: string };
 
 type LinkedServerSnapshot = {
   id: string;
@@ -83,9 +84,8 @@ type LinkedServerSnapshot = {
   spaceId: string | null;
   allSpaces: boolean;
   organizationId: string | null;
-  secret: { id: string; ciphertext: string } | null;
-  prepared: PreparedSecret | null;
-  clearing: boolean;
+  secret: StoredSecret | null;
+  prepared: StoredSecret;
 };
 
 function dtoOf(
@@ -116,15 +116,19 @@ async function readSecretJson<T extends Record<string, unknown>>(
   deps: Pick<RouterDeps, "secrets">,
   secret: { id: string; ciphertext: string } | null,
 ): Promise<T> {
-  if (!secret) return {} as T;
-  try {
-    const parsed = JSON.parse(await deps.secrets.load(secret.ciphertext, secret.id));
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as T)
-      : ({} as T);
-  } catch {
-    return {} as T;
-  }
+  // A store that cannot open the secret fails the call: read as empty, it would be written back
+  // without the credentials it holds.
+  return secret
+    ? (JSON.parse(await deps.secrets.load(secret.ciphertext, secret.id)) as T)
+    : ({} as T);
+}
+
+/** A secret row's ciphertext, or null when there is none; rewritten in place by key rotation. */
+async function ciphertextOf(
+  db: Pick<Prisma.TransactionClient, "secret">,
+  where: Prisma.SecretWhereInput,
+): Promise<string | null> {
+  return (await db.secret.findFirst({ where, select: { ciphertext: true } }))?.ciphertext ?? null;
 }
 
 function buildPayload(input: {
@@ -178,9 +182,76 @@ async function prepareLinkedServerClears(
         JSON.stringify(material),
         computerContext(actor, "mcp", operation),
       );
-      return { ...srv, secret, prepared, clearing: false };
+      return { ...srv, secret, prepared };
     }),
   );
+}
+
+/**
+ * Replaces each linked server's material with its prepared copy, once every server is locked and
+ * still as snapshotted. False when any changed, so the caller retries from a fresh snapshot.
+ */
+async function applyLinkedServerClears(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  clientRefId: string,
+  linkedServers: readonly LinkedServerSnapshot[],
+  unlink: boolean,
+): Promise<boolean> {
+  // Locked before the re-read, so a server update that unlinks one meanwhile is seen here.
+  for (const srv of linkedServers) await lockMcpOAuthMaterial(tx, srv.id);
+  const current = await tx.mcpServer.findMany({
+    where: { oauthClientRefId: clientRefId, userId: actor.userId },
+    orderBy: { id: "asc" },
+    select: { id: true, revision: true, secretId: true },
+  });
+  if (
+    current.length !== linkedServers.length ||
+    current.some(
+      (srv, index) =>
+        srv.id !== linkedServers[index]!.id ||
+        srv.revision !== linkedServers[index]!.revision ||
+        srv.secretId !== linkedServers[index]!.secretId,
+    )
+  )
+    return false;
+  for (const srv of linkedServers) {
+    if (
+      srv.secretId &&
+      (await ciphertextOf(tx, { id: srv.secretId, ...serverSecretIn(actor) })) !==
+        (srv.secret?.ciphertext ?? null)
+    )
+      return false;
+  }
+  if (linkedServers.length === 0) return true;
+  await tx.mcpOAuthSession.deleteMany({
+    where: { serverId: { in: linkedServers.map((srv) => srv.id) }, userId: actor.userId },
+  });
+  for (const srv of linkedServers) {
+    await tx.secret.create({
+      data: {
+        id: srv.prepared.id,
+        ...(await serverSecretOwner(tx, srv, actor)),
+        kind: "mcp",
+        ciphertext: srv.prepared.ciphertext,
+      },
+    });
+    await tx.mcpServer.update({
+      where: { id: srv.id },
+      data: {
+        ...(unlink ? { oauthClientRefId: null } : {}),
+        secretId: srv.prepared.id,
+        revision: { increment: 1 },
+        healthStatus: "unknown",
+        healthMessage: null,
+        healthToolCount: null,
+        healthCheckedAt: null,
+      },
+    });
+    if (srv.secretId)
+      await tx.secret.deleteMany({ where: { id: srv.secretId, ...serverSecretIn(actor) } });
+  }
+  return true;
 }
 
 export async function listMcpOAuthClients(
@@ -264,195 +335,96 @@ export async function updateMcpOAuthClient(
   return retry(async () => {
     const existing = await deps.prisma.mcpOAuthClient.findFirst({
       where: { id: input.id, userId: actor.userId },
-      include: { _count: { select: { mcpServers: true } } },
     });
     if (!existing) throw new IsolationError();
+    const ownSecret = { userId: actor.userId, spaceId: null };
     const existingSecret = existing.secretId
       ? await deps.prisma.secret.findFirst({
-          where: { id: existing.secretId, userId: actor.userId, spaceId: null },
+          where: { id: existing.secretId, ...ownSecret },
           select: { id: true, ciphertext: true },
         })
       : null;
     const existingPayload = await readSecretJson<McpOAuthClientSecretPayload>(deps, existingSecret);
 
-    const nextName = input.name ?? existing.name;
     const nextClientId = input.clientId ?? existing.clientId;
-    const clientIdChanged = nextClientId !== existing.clientId;
-    const nextClientSecret = input.clearSecret
-      ? undefined
-      : input.clientSecret !== undefined
-        ? input.clientSecret
-        : existingPayload.client_secret;
-    const nextScope = input.scope !== undefined ? input.scope || undefined : existingPayload.scope;
-    const nextAuthorizationParams =
-      input.authorizationParams !== undefined
-        ? input.authorizationParams || undefined
-        : existingPayload.authorization_params;
-    const credentialsChanged =
-      clientIdChanged ||
-      nextClientSecret !== existingPayload.client_secret ||
-      nextScope !== existingPayload.scope ||
-      nextAuthorizationParams !== existingPayload.authorization_params;
-
-    // Renaming only keeps linked servers' OAuth tokens and revisions intact.
-    if (!credentialsChanged) {
-      const updated = await deps.prisma.$transaction(async (tx) => {
-        await lockMcpOAuthClient(tx, existing.id);
-        const current = await tx.mcpOAuthClient.findFirst({
-          where: { id: existing.id, userId: actor.userId },
-          select: { id: true, clientId: true, secretId: true, authorizationServer: true },
-        });
-        if (!current) throw new IsolationError();
-        if (
-          current.clientId !== existing.clientId ||
-          current.secretId !== existing.secretId ||
-          current.authorizationServer !== existing.authorizationServer
-        )
-          return null;
-        return tx.mcpOAuthClient.update({
-          where: { id: existing.id },
-          data: { name: nextName },
-          include: { _count: { select: { mcpServers: true } } },
-        });
-      });
-      if (!updated) throw conflictError();
-      return dtoOf(updated, Boolean(existingPayload.client_secret), updated._count.mcpServers);
-    }
-
     const nextPayload = buildPayload({
-      clientSecret: nextClientSecret,
-      scope: nextScope,
-      authorizationParams: nextAuthorizationParams,
+      clientSecret: input.clearSecret
+        ? undefined
+        : (input.clientSecret ?? existingPayload.client_secret),
+      scope: input.scope !== undefined ? input.scope : existingPayload.scope,
+      authorizationParams:
+        input.authorizationParams !== undefined
+          ? input.authorizationParams
+          : existingPayload.authorization_params,
     });
-    const nextAuthorizationServer = clientIdChanged ? null : existing.authorizationServer;
-    const storedClientSecret =
-      Object.keys(nextPayload).length > 0
+    // Tokens belong to the client that obtained them, so new credentials sign linked servers out.
+    const credentialsChanged =
+      nextClientId !== existing.clientId ||
+      JSON.stringify(nextPayload) !==
+        JSON.stringify(
+          buildPayload({
+            clientSecret: existingPayload.client_secret,
+            scope: existingPayload.scope,
+            authorizationParams: existingPayload.authorization_params,
+          }),
+        );
+    const stored =
+      credentialsChanged && Object.keys(nextPayload).length > 0
         ? await deps.secrets.put(
             JSON.stringify(nextPayload),
             computerContext(actor, "mcp", "mcp.oauthClients.update"),
           )
         : null;
-    const linkedServers = await prepareLinkedServerClears(
-      deps,
-      actor,
-      existing.id,
-      "mcp.oauthClients.update",
-    );
-    const preparedSecrets = [
-      ...(storedClientSecret ? [storedClientSecret] : []),
-      ...linkedServers.flatMap((srv) => (srv.prepared ? [srv.prepared] : [])),
-    ];
+    const linkedServers = credentialsChanged
+      ? await prepareLinkedServerClears(deps, actor, existing.id, "mcp.oauthClients.update")
+      : [];
+    const prepared = [...(stored ? [stored] : []), ...linkedServers.map((srv) => srv.prepared)];
 
-    const updated = await persistPreparedSecret(deps.prisma, deps.secrets, preparedSecrets, () =>
+    const updated = await persistPreparedSecret(deps.prisma, deps.secrets, prepared, () =>
       deps.prisma.$transaction(async (tx) => {
         await lockMcpOAuthClient(tx, existing.id);
         const current = await tx.mcpOAuthClient.findFirst({
           where: { id: existing.id, userId: actor.userId },
-          select: { id: true, clientId: true, secretId: true, authorizationServer: true },
+          select: { clientId: true, secretId: true },
         });
         if (!current) throw new IsolationError();
         if (
           current.clientId !== existing.clientId ||
           current.secretId !== existing.secretId ||
-          current.authorizationServer !== existing.authorizationServer
+          (current.secretId &&
+            (await ciphertextOf(tx, { id: current.secretId, ...ownSecret })) !==
+              existingSecret?.ciphertext)
         )
           return null;
-        if (current.secretId) {
-          const currentSecret = await tx.secret.findFirst({
-            where: { id: current.secretId, userId: actor.userId, spaceId: null },
-            select: { ciphertext: true },
-          });
-          if (currentSecret?.ciphertext !== existingSecret?.ciphertext) return null;
-        }
-        const currentLinked = await tx.mcpServer.findMany({
-          where: { oauthClientRefId: existing.id, userId: actor.userId },
-          orderBy: { id: "asc" },
-          select: { id: true, revision: true, secretId: true },
-        });
         if (
-          currentLinked.length !== linkedServers.length ||
-          currentLinked.some(
-            (srv, index) =>
-              srv.id !== linkedServers[index]?.id ||
-              srv.revision !== linkedServers[index]?.revision ||
-              srv.secretId !== linkedServers[index]?.secretId,
-          )
+          credentialsChanged &&
+          !(await applyLinkedServerClears(tx, actor, existing.id, linkedServers, false))
         )
           return null;
-        for (const srv of linkedServers) {
-          await lockMcpOAuthMaterial(tx, srv.id);
-          if (srv.secretId) {
-            const currentSrvSecret = await tx.secret.findFirst({
-              where: { id: srv.secretId, ...serverSecretIn(actor) },
-              select: { ciphertext: true },
-            });
-            if (currentSrvSecret?.ciphertext !== srv.secret?.ciphertext) return null;
-          }
-        }
-        if (linkedServers.length > 0) {
-          await tx.mcpOAuthSession.deleteMany({
-            where: {
-              serverId: { in: linkedServers.map((srv) => srv.id) },
-              userId: actor.userId,
-            },
-          });
-        }
-        if (storedClientSecret) {
+        if (stored)
           await tx.secret.create({
             data: {
-              id: storedClientSecret.id,
+              id: stored.id,
               userId: actor.userId,
               spaceId: null,
               organizationId: null,
               kind: MCP_OAUTH_CLIENT_SECRET_KIND,
-              ciphertext: storedClientSecret.ciphertext,
+              ciphertext: stored.ciphertext,
             },
           });
-        }
-        const nextRow = await tx.mcpOAuthClient.update({
+        const row = await tx.mcpOAuthClient.update({
           where: { id: existing.id },
           data: {
-            name: nextName,
-            clientId: nextClientId,
-            authorizationServer: nextAuthorizationServer,
-            secretId: storedClientSecret?.id ?? null,
+            name: input.name ?? existing.name,
+            ...(credentialsChanged ? { clientId: nextClientId, secretId: stored?.id ?? null } : {}),
           },
           include: { _count: { select: { mcpServers: true } } },
         });
-        if (existing.secretId) {
+        if (credentialsChanged && existing.secretId)
           await tx.secret.deleteMany({
             where: { id: existing.secretId, userId: actor.userId, spaceId: null },
           });
-        }
-        for (const srv of linkedServers) {
-          if (srv.prepared) {
-            await tx.secret.create({
-              data: {
-                id: srv.prepared.id,
-                ...(await serverSecretOwner(tx, srv, actor)),
-                kind: "mcp",
-                ciphertext: srv.prepared.ciphertext,
-              },
-            });
-          }
-          await tx.mcpServer.update({
-            where: { id: srv.id },
-            data: {
-              secretId: srv.prepared?.id ?? null,
-              revision: { increment: 1 },
-              healthStatus: "unknown",
-              healthMessage: null,
-              healthToolCount: null,
-              healthCheckedAt: null,
-            },
-          });
-          if (srv.secretId) {
-            await tx.secret.deleteMany({
-              where: { id: srv.secretId, ...serverSecretIn(actor) },
-            });
-          }
-        }
-        return nextRow;
+        return row;
       }),
     );
     if (!updated) throw conflictError();
@@ -477,84 +449,23 @@ export async function removeMcpOAuthClient(
       existing.id,
       "mcp.oauthClients.remove",
     );
-    const preparedSecrets = linkedServers.flatMap((srv) => (srv.prepared ? [srv.prepared] : []));
-    const removed = await persistPreparedSecret(deps.prisma, deps.secrets, preparedSecrets, () =>
+    const prepared = linkedServers.map((srv) => srv.prepared);
+    const removed = await persistPreparedSecret(deps.prisma, deps.secrets, prepared, () =>
       deps.prisma.$transaction(async (tx) => {
         await lockMcpOAuthClient(tx, existing.id);
         const current = await tx.mcpOAuthClient.findFirst({
           where: { id: existing.id, userId: actor.userId },
-          select: { id: true, secretId: true },
+          select: { secretId: true },
         });
         if (!current) throw new IsolationError();
         if (current.secretId !== existing.secretId) return false;
-        const currentLinked = await tx.mcpServer.findMany({
-          where: { oauthClientRefId: existing.id, userId: actor.userId },
-          orderBy: { id: "asc" },
-          select: { id: true, revision: true, secretId: true },
-        });
-        if (
-          currentLinked.length !== linkedServers.length ||
-          currentLinked.some(
-            (srv, index) =>
-              srv.id !== linkedServers[index]?.id ||
-              srv.revision !== linkedServers[index]?.revision ||
-              srv.secretId !== linkedServers[index]?.secretId,
-          )
-        )
+        if (!(await applyLinkedServerClears(tx, actor, existing.id, linkedServers, true)))
           return false;
-        for (const srv of linkedServers) {
-          await lockMcpOAuthMaterial(tx, srv.id);
-          if (srv.secretId) {
-            const currentSrvSecret = await tx.secret.findFirst({
-              where: { id: srv.secretId, ...serverSecretIn(actor) },
-              select: { ciphertext: true },
-            });
-            if (currentSrvSecret?.ciphertext !== srv.secret?.ciphertext) return false;
-          }
-        }
-        if (linkedServers.length > 0) {
-          await tx.mcpOAuthSession.deleteMany({
-            where: {
-              serverId: { in: linkedServers.map((srv) => srv.id) },
-              userId: actor.userId,
-            },
-          });
-        }
-        for (const srv of linkedServers) {
-          if (srv.prepared) {
-            await tx.secret.create({
-              data: {
-                id: srv.prepared.id,
-                ...(await serverSecretOwner(tx, srv, actor)),
-                kind: "mcp",
-                ciphertext: srv.prepared.ciphertext,
-              },
-            });
-          }
-          await tx.mcpServer.update({
-            where: { id: srv.id },
-            data: {
-              oauthClientRefId: null,
-              secretId: srv.prepared?.id ?? null,
-              revision: { increment: 1 },
-              healthStatus: "unknown",
-              healthMessage: null,
-              healthToolCount: null,
-              healthCheckedAt: null,
-            },
-          });
-          if (srv.secretId) {
-            await tx.secret.deleteMany({
-              where: { id: srv.secretId, ...serverSecretIn(actor) },
-            });
-          }
-        }
         await tx.mcpOAuthClient.delete({ where: { id: existing.id } });
-        if (current.secretId) {
+        if (current.secretId)
           await tx.secret.deleteMany({
             where: { id: current.secretId, userId: actor.userId, spaceId: null },
           });
-        }
         return true;
       }),
     );

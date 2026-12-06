@@ -44,6 +44,7 @@ import { buildMcpUpdateMaterial, legacyMcpArgs } from "../integrations/mcp-mater
 import {
   createMcpOAuthClient,
   listMcpOAuthClients,
+  loadSavedClientsForServers,
   removeMcpOAuthClient,
   resolveUpdatedOAuthClientRef,
   updateMcpOAuthClient,
@@ -76,7 +77,6 @@ export function mcpRoutes(ctx: RouterContext) {
     prepareMcpServer,
     insertMcpServer,
     announceMcpServer,
-    listMcpServers,
     authed,
   } = ctx;
   /** Gives the bot the server, closing any card that asked for it. */
@@ -185,12 +185,6 @@ export function mcpRoutes(ctx: RouterContext) {
       ? await managedOrganizationId(deps.prisma, actor)
       : undefined;
     if (organizationId === null) throw new OrganizationAdminRequiredError();
-    if (organizationId && config.oauthClientRefId) {
-      throw new ClientError(
-        "BAD_REQUEST",
-        "Saved OAuth clients can only be used with personal MCP servers.",
-      );
-    }
     const stored = await prepareMcpServer(actor, config);
     // A refused save drops the credential stored for it.
     const row = await persistPreparedSecret(deps.prisma, deps.secrets, stored ?? undefined, () =>
@@ -559,7 +553,42 @@ export function mcpRoutes(ctx: RouterContext) {
   return {
     mcp: {
       servers: {
-        list: authed.mcp.servers.list.handler(({ context }) => listMcpServers(context.actor)),
+        list: authed.mcp.servers.list.handler(async ({ context }) => {
+          const rows = await deps.prisma.mcpServer.findMany({
+            where: personalOrOrganizationItemIn(context.actor),
+            include: { availableIn: AVAILABILITY_SELECT },
+            orderBy: [{ name: "asc" }, { createdAt: "asc" }],
+          });
+          const viewer = await mcpViewer(deps.prisma, context.actor);
+          const secretIds = rows.flatMap((row) => (row.secretId ? [row.secretId] : []));
+          const [secrets, savedClients] = await Promise.all([
+            secretIds.length
+              ? deps.prisma.secret.findMany({
+                  where: {
+                    id: { in: secretIds },
+                    ...serverSecretIn(context.actor),
+                  },
+                  select: { id: true, ciphertext: true },
+                })
+              : [],
+            loadSavedClientsForServers(deps.prisma, context.actor.userId, rows),
+          ]);
+          const ciphertextById = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
+          return Promise.all(
+            rows.map(async (row) =>
+              mcpServerDto(
+                row,
+                await mcpOAuth.summaryForCiphertext(
+                  row.secretId ? ciphertextById.get(row.secretId) : undefined,
+                  row.secretId ?? undefined,
+                  row.endpoint,
+                  row.oauthClientRefId ? (savedClients.get(row.oauthClientRefId) ?? null) : null,
+                ),
+                viewer,
+              ),
+            ),
+          );
+        }),
         create: authed.mcp.servers.create.handler(({ context, input }) =>
           createMcpServer(context.actor, input),
         ),

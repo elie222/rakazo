@@ -174,7 +174,6 @@ export function McpSavedOAuthClients({
                   <Plural value={client.serverCount} one="# server" other="# servers" />
                 </span>
               </div>
-              <p className="truncate text-label text-muted-foreground">{client.clientId}</p>
               {client.authorizationServer ? (
                 <p className="truncate text-label text-muted-foreground">
                   {client.authorizationServer}

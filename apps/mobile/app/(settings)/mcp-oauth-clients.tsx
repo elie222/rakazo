@@ -195,7 +195,7 @@ export default function McpOAuthClientsScreen() {
             <SettingsRow
               key={client.id}
               title={client.name}
-              detail={client.authorizationServer ?? client.clientId}
+              detail={client.authorizationServer ?? undefined}
               value={
                 client.serverCount === 1
                   ? t`1 server`

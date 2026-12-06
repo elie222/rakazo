@@ -129,6 +129,13 @@ function McpServerScreen({ id }: { id: string }) {
           ...(next.oauthParams.trim() ? { authorizationParams: next.oauthParams.trim() } : {}),
         });
         createdClientRefId = created.id;
+        // A retry after a refused server save reuses this client instead of saving another.
+        setEdits((current) => ({
+          ...current,
+          oauthClientRefId: created.id,
+          saveOAuthClient: false,
+          oauthClientName: "",
+        }));
       }
       const config = configChanged ? remoteMcpServerUpdate(server, next, createdClientRefId) : null;
       const access = accessChanged ? next.access : undefined;
@@ -157,7 +164,8 @@ function McpServerScreen({ id }: { id: string }) {
   useEffect(() => {
     if (gone) router.back();
   }, [gone, router]);
-  const loadFailure = servers.error ?? botsQuery.error ?? assignments.error;
+  const loadFailure =
+    servers.error ?? botsQuery.error ?? assignments.error ?? oauthClientsQuery.error;
   const error = save.error
     ? saveFailure(save.error)
     : test.error
@@ -544,6 +552,7 @@ function McpServerScreen({ id }: { id: string }) {
             void servers.refetch();
             void botsQuery.refetch();
             void assignments.refetch();
+            void oauthClientsQuery.refetch();
           }}
           prominence="secondary"
         />

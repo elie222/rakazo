@@ -1312,7 +1312,6 @@ it("manages saved OAuth clients: rename and delete with linked server count conf
     await vi.waitFor(() => expect(button("Saved OAuth clients")).toBeDefined());
     await act(async () => button("Saved OAuth clients")?.click());
     expect(host.textContent).toContain("Google (Personal)");
-    expect(host.textContent).toContain("cid-1");
 
     // Rename
     await act(async () => button("Edit")?.click());

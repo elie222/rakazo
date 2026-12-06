@@ -351,13 +351,13 @@ describe("MCP saved OAuth clients API", () => {
     expect(JSON.parse(afterRotateSecret.plaintext).oauth).toBeUndefined();
     expect(JSON.parse(afterRotateSecret.plaintext).oauthGeneration).toBe(1);
 
-    // Changing clientId also clears the issuer binding.
+    // A new client ID keeps the issuer, which a stdio server cannot rediscover.
     const changedId = await h.client.mcp.oauthClients.update({
       id: created.id,
       clientId: "cid-google-2",
     });
     expect(changedId.clientId).toBe("cid-google-2");
-    expect(changedId.authorizationServer).toBeNull();
+    expect(changedId.authorizationServer).toBe("https://accounts.google.example.test/");
     expect(h.servers.get(server.id)!.revision).toBe(3);
 
     // Remove detaches server, bumps revision, and removes the client and its secret.

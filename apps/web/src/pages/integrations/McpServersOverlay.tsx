@@ -282,6 +282,13 @@ export function McpServersOverlay({
             : {}),
         });
         createdClientRefId = savedClient.id;
+        // A retry after a refused server save reuses this client instead of saving another.
+        setDraft((current) => ({
+          ...current,
+          oauthClientRefId: savedClient.id,
+          saveOAuthClient: false,
+          oauthClientName: "",
+        }));
       }
       const config = mcpServerConfig(draft, editing, createdClientRefId);
       if (editing) {
