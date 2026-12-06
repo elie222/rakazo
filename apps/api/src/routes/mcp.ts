@@ -351,18 +351,16 @@ export function mcpRoutes(ctx: RouterContext) {
           Boolean(update.material.oauthClient || linksSavedClient),
         );
       }
-      const newClient =
-        "newOAuthClient" in config && config.newOAuthClient
-          ? await prepareMcpOAuthClient(deps, actor, config.newOAuthClient)
-          : undefined;
+      const draft = "newOAuthClient" in config ? config.newOAuthClient : undefined;
+      const newClient = draft && (await prepareMcpOAuthClient(deps, actor, draft));
       const moves = await accounts.prepareMoves(deps, actor, existing, config, endpointChanged);
       const stored =
         update.action === "store" && Object.keys(update.material).length > 0
           ? await accounts.putAfterMoves(deps, actor, moves, update.material)
           : null;
       const clearing = update.action === "store" && Object.keys(update.material).length === 0;
-      // A refused or retried save drops what it stored, a new saved client's and moves' included.
-      const written = [stored, newClient?.stored, ...(moves ?? []).map((move) => move.stored)].flatMap(
+      // A refused or retried save drops what it stored: a new saved client's and moved accounts' too.
+      const written = [stored, newClient?.stored, ...(moves ?? []).map((m) => m.stored)].flatMap(
         (secret) => secret ?? [],
       );
       const row = await persistPreparedSecret(deps.prisma, deps.secrets, written, () =>
