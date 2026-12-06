@@ -30,6 +30,7 @@ import { PL_MESSAGES } from "./locales/pl.js";
 import { PT_BR_MESSAGES } from "./locales/pt-BR.js";
 import { RU_MESSAGES } from "./locales/ru.js";
 import { TR_MESSAGES } from "./locales/tr.js";
+import { UK_MESSAGES } from "./locales/uk.js";
 import { ZH_CN_MESSAGES } from "./locales/zh-CN.js";
 import { ZH_TW_MESSAGES } from "./locales/zh-TW.js";
 
@@ -47,6 +48,7 @@ export const CATALOGS: Readonly<Record<string, Readonly<Record<string, string>>>
   "pt-BR": PT_BR_MESSAGES,
   ru: RU_MESSAGES,
   tr: TR_MESSAGES,
+  uk: UK_MESSAGES,
   "zh-CN": ZH_CN_MESSAGES,
   "zh-TW": ZH_TW_MESSAGES,
 };

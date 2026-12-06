@@ -25,6 +25,7 @@ import type {
   McpConnector,
   McpEventClient,
   McpOAuthBroker,
+  McpOAuthDefaultClientSettings,
   MeetingCalendarService,
   MeetingService,
   MemoryProviderResolver,
@@ -144,6 +145,8 @@ export interface RouterDeps {
   ) => void;
   integrationSettings?: IntegrationProviderSettings;
   mcpOAuth?: McpOAuthBroker;
+  /** The default OAuth clients `mcpOAuth` reads, which admins edit. */
+  mcpOAuthDefaults?: McpOAuthDefaultClientSettings;
   /** Probes MCP server health; without it servers are never probed from here. */
   mcp?: Pick<McpConnector, "probe">;
   mcpEvents?: Pick<McpEventClient, "servers" | "types" | "validate">;

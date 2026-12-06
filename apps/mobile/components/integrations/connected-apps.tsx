@@ -131,7 +131,7 @@ export function SavedServerRow({
         onPress={() => router.push({ pathname: "/mcp-server", params: { id: server.id } })}
         style={({ pressed }) => [styles.rowLink, pressed && styles.dimmed]}
       >
-        <ConnectorIcon name={server.name} size={LOGO_SIZE} />
+        <ConnectorIcon name={server.name} logo={server.logo} size={LOGO_SIZE} />
         <View style={styles.grow}>
           <Text numberOfLines={1} style={styles.title}>
             {server.name}

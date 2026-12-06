@@ -60,6 +60,7 @@ describe("mcpServerDto", () => {
       authorizationServer: "https://issuer.example.test/?x=placeholder",
       credential: true,
       hasBearerToken: false,
+      defaultClient: false,
     };
     const asMember = mcpServerDto(row, oauth, { spaceId: "space-1", managedOrganizationId: null });
     expect(asMember.oauthAuthorizationServer).toBeNull();

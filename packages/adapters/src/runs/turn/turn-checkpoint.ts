@@ -14,6 +14,7 @@ export interface ComputerModeSelection {
   provider: string;
   id: string;
   connectionId?: string;
+  fixedPersonalConnection?: true;
   auth: "oauth" | "api-key";
   thinkingLevel?: AgentRunModel["thinkingLevel"];
 }

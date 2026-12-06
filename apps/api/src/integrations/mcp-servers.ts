@@ -22,7 +22,7 @@ import {
   MCP_SERVER_IN_ORGANIZATION,
   mcpOAuthEnvReferences,
 } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, mcpAppLogo } from "@rakazo/core";
 import type { McpServer as McpServerRow, Prisma } from "@rakazo/db";
 import {
   assertNameFreeWhereAvailable,
@@ -82,6 +82,7 @@ export function mcpServerDto(
     authorizationServer: null,
     credential: true,
     hasBearerToken: false,
+    defaultClient: false,
   },
   viewer?: McpViewer,
   /** The operator's groups: a lone server at one of their addresses signs in with its client. */
@@ -103,6 +104,7 @@ export function mcpServerDto(
     description: row.description,
     transport: row.transport as McpServer["transport"],
     endpoint: row.endpoint,
+    logo: mcpAppLogo(row.endpoint),
     command: row.command,
     hasArgs: row.hasArgs || legacyMcpArgs(row.args).length > 0,
     envKeys,
@@ -125,7 +127,7 @@ export function mcpServerDto(
     enabled: row.enabled,
     verbatimResults: row.verbatimResults ?? false,
     revision: row.revision,
-    health: operatorClientHealth(mcpServerHealthDto(row), row, groups),
+    health: operatorClientHealth(mcpServerHealthDto(row, oauth.defaultClient), row, groups),
     availability: spaceAvailability({
       ...row,
       spaceId: row.spaceId ?? viewer?.spaceId ?? "",
@@ -294,7 +296,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     ].some((value) => mcpOAuthEnvReferences(value).fields.length > 0);
     return (
       needsGrant ||
-      (oauth.clientId !== null &&
+      ((oauth.clientId !== null || oauth.defaultClient) &&
         !material.secret &&
         Object.keys(material.headers ?? {}).length === 0)
     );

@@ -130,3 +130,9 @@ shape SearchHits
   query: string
   hits: SearchHit[]
   error: string
+
+fn chatWithFallback(chats: Chat[], id: string, name: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name=name, preview="", unread=false, working=false, avatar=BotAvatar(frame="", eyes=[], path="", color="", eye="page", tilt=0, offset=0, photo="", photoUrl=""), bubble="", initial="", at=0, faces=[], more="", memberIds=[], canAddMember=false, pinned=false, sectionId="", wake=0, woke=false) }
+
+fn chatOf(chats: Chat[], id: string): Chat = chatWithFallback(chats, id, "")
+
+fn routedChat(inbox: Inbox, id: string): Chat = chatWithFallback(inbox.chats, id, match first(inbox.bots.filter(b => b.id == id)) { case some(b) => b.name, case none => "" })
