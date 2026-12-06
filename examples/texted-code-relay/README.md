@@ -54,7 +54,7 @@ node relay.ts text ExampleBank "Your code is 482913
 ```
 
 A text that mentions a payment, a transfer or an account change sends only a notice: the card
-waits for you.
+waits for you. A warning not to share or transfer the code doesn't count.
 
 ## What a real relay adds
 

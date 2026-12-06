@@ -8,6 +8,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
+import { readText } from "./read-text.ts";
 
 type Config = {
   server: string;
@@ -85,34 +86,6 @@ function windowsDigest(windows: readonly Pick<Window, "cardId">[]): string {
       .sort()
       .join("\n"),
   );
-}
-
-// Reading a text. A real relay reads the phone's messages; the rules are the same.
-
-/** The WebOTP format's last line: `@host #code`, or `@top #code @frame` for an embedded page. */
-const ORIGIN_BOUND = /(?:^|\n)@([a-z0-9.-]+) #([0-9]{4,8})(?: @([a-z0-9.-]+))?\s*$/i;
-const CODE_WORDS = /\b(code|passcode|otp|verification|verify|one[- ]time|pin|login|sign[- ]in)\b/i;
-const CODE = /(?<![0-9A-Za-z.,$€£])([0-9]{4,8})(?![0-9A-Za-z.,])/g;
-/** A text that could approve money moving or an account change is never typed by a bot. */
-const SENSITIVE =
-  /\b(pay(ment)?|transfer|transaction|withdraw(al)?|purchase|charge|approve|authori[sz]e|reset|new device|change (your )?(password|email|phone|number))\b/i;
-
-function readText(text: string) {
-  const sensitive = SENSITIVE.test(text);
-  const bound = ORIGIN_BOUND.exec(text);
-  if (bound)
-    return {
-      method: "origin_bound" as const,
-      code: bound[2]!,
-      boundHost: bound[1]!.toLowerCase(),
-      ...(bound[3] ? { iframeHost: bound[3].toLowerCase() } : {}),
-      sensitive,
-    };
-  if (!CODE_WORDS.test(text)) return undefined;
-  const codes = [...text.matchAll(CODE)].map((match) => match[1]!);
-  // Two different numbers could be a code and an amount: a person reads that one.
-  if (new Set(codes).size !== 1) return undefined;
-  return { method: "generic" as const, code: codes[0]!, sensitive };
 }
 
 /** The open card a text is for: the one on its host, else the newest one it fits in time. */
