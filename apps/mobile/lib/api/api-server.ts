@@ -96,7 +96,9 @@ export async function loadApiBase() {
   } catch {
     // Keep any in-memory selection when SecureStore is temporarily unavailable.
   }
-  await adoptServerSession(apiBase);
+  // Only a session kept per server: a parked account waits to be picked, so a relaunch after
+  // signing out never opens another account.
+  await adoptServerSession(apiBase, "");
   // A revocation left pending by an earlier sign-out or server switch retries on this launch.
   void flushPendingSignOut(true);
   return currentApiBase();
@@ -500,7 +502,8 @@ export async function revokeParkedSessions(): Promise<boolean> {
 /**
  * Signs back in to the server a switch moved to with the session kept for it, if any. Runs after
  * the switch committed, so the session is never sent to another server. A session that could only
- * be restored in memory stays kept, for the next launch to adopt.
+ * be restored in memory stays kept: per server for the next launch to adopt, an account's for
+ * sign-in to offer.
  */
 async function resumeServerSession(apiBase: string, userId: string): Promise<void> {
   const kept = await loadServerSession(apiBase, userId);
@@ -524,9 +527,9 @@ async function resumeServerSession(apiBase: string, userId: string): Promise<voi
 /**
  * Settles a session kept for the server the app opens on, at a switch or at launch after a switch
  * that stopped part way: it becomes the session when there is none. `account` names the account to
- * sign back in to; null signs in to none, and undefined picks the session kept per server, else the
- * account last used there. A per-server session another one replaced is revoked; a parked account
- * stays parked beside the one in use.
+ * sign back in to; null signs in to none, "" only the session kept per server, and undefined
+ * (a switch to the server) that session, else the account last used there. A per-server session
+ * another one replaced is revoked; a parked account stays parked beside the one in use.
  */
 async function adoptServerSession(apiBase: string, account?: string | null): Promise<void> {
   if (account === null) return;

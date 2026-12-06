@@ -314,6 +314,7 @@ export async function deleteAccount(password?: string, token?: string) {
   // and unregistering first would silently end this device's notifications and calls
   // whenever the deletion is refused (wrong password, throttling, server error).
   const apiBase = currentApiBase();
+  const account = currentSessionAccount(apiBase);
   const { response, body, invalidJson } = await fetchMobileJson<unknown>(
     `${apiBase}/api/auth/delete-user`,
     {
@@ -335,6 +336,8 @@ export async function deleteAccount(password?: string, token?: string) {
   await clearSessionToken();
   await clearSpace();
   await forgetServerSession(apiBase);
+  // A copy kept from an earlier sign-in to the deleted user is dead too.
+  if (account) await forgetServerSession(apiBase, account.userId);
 }
 export async function fetchAccountSecurity(): Promise<AccountSecurity> {
   const { response, body } = await fetchMobileJson<unknown>(

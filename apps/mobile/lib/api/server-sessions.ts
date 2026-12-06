@@ -78,41 +78,57 @@ export async function loadServerSession(
   }
 }
 
-/** Keeps a session; an account's session is listed before it is stored, so none is kept unlisted. */
-export async function saveServerSession(
+/**
+ * Keeps a session; an account's session is listed before it is stored, so none is kept unlisted.
+ * A failed store leaves it listed: an earlier session may still be stored there, and an account
+ * listed without one is unlisted when it is entered or signed out of.
+ */
+export function saveServerSession(
   apiBase: string,
   session: ServerSession,
   account?: SignedInAccount,
 ): Promise<boolean> {
   const userId = account?.userId ?? "";
-  if (account && !(await listParkedAccount({ ...account, apiBase, leftAt: Date.now() }))) {
-    return false;
-  }
-  try {
-    await SecureStore.setItemAsync(
-      storageKey(apiBase, userId),
-      JSON.stringify({ apiBase, ...(userId ? { userId } : {}), ...session }),
-    );
-    return true;
-  } catch {
-    if (account) await unlistParkedAccount(apiBase, userId);
-    return false;
-  }
-}
-
-/** Removes a kept session; an account stays listed until its session is gone. */
-export async function forgetServerSession(apiBase: string, userId = ""): Promise<boolean> {
-  const key = storageKey(apiBase, userId);
-  try {
-    await SecureStore.deleteItemAsync(key);
-  } catch {
+  return enqueue(async () => {
+    const listed =
+      !account ||
+      (await writeParkedAccounts((current) => [
+        { ...account, apiBase, leftAt: Date.now() },
+        ...current.filter((entry) => entry.apiBase !== apiBase || entry.userId !== userId),
+      ]));
+    if (!listed) return false;
     try {
-      await SecureStore.setItemAsync(key, "");
+      await SecureStore.setItemAsync(
+        storageKey(apiBase, userId),
+        JSON.stringify({ apiBase, ...(userId ? { userId } : {}), ...session }),
+      );
+      return true;
     } catch {
       return false;
     }
-  }
-  return !userId || unlistParkedAccount(apiBase, userId);
+  });
+}
+
+/** Removes a kept session; an account stays listed until its session is gone. */
+export function forgetServerSession(apiBase: string, userId = ""): Promise<boolean> {
+  const key = storageKey(apiBase, userId);
+  return enqueue(async () => {
+    try {
+      await SecureStore.deleteItemAsync(key);
+    } catch {
+      try {
+        await SecureStore.setItemAsync(key, "");
+      } catch {
+        return false;
+      }
+    }
+    return (
+      !userId ||
+      writeParkedAccounts((current) =>
+        current.filter((entry) => entry.apiBase !== apiBase || entry.userId !== userId),
+      )
+    );
+  });
 }
 
 let parked: ParkedAccount[] = [];
@@ -168,7 +184,10 @@ async function readParkedAccounts(): Promise<void> {
   for (const listener of listeners) listener();
 }
 
-/** Runs one task at a time, so a read never publishes a list older than a write that landed. */
+/**
+ * Runs one task at a time: a read never publishes a list older than a write that landed, and a
+ * session and its list entry change together.
+ */
 function enqueue<T>(task: () => Promise<T>): Promise<T> {
   const result = writes.then(task);
   writes = result.then(
@@ -182,38 +201,22 @@ export function loadParkedAccounts(): Promise<void> {
   return enqueue(readParkedAccounts);
 }
 
-function changeParkedAccounts(
+/** Changes the list; only from a task `enqueue` runs. */
+async function writeParkedAccounts(
   update: (current: ParkedAccount[]) => ParkedAccount[],
 ): Promise<boolean> {
-  return enqueue(async () => {
-    if (!readable) await readParkedAccounts();
-    if (!readable) return false;
-    const next = update(parked);
-    try {
-      if (next.length === 0) await SecureStore.deleteItemAsync(PARKED_ACCOUNTS_KEY);
-      else await SecureStore.setItemAsync(PARKED_ACCOUNTS_KEY, JSON.stringify(next));
-    } catch {
-      return false;
-    }
-    parked = next;
-    for (const listener of listeners) listener();
-    return true;
-  });
-}
-
-function listParkedAccount(account: ParkedAccount): Promise<boolean> {
-  return changeParkedAccounts((current) => [
-    account,
-    ...current.filter(
-      (entry) => entry.apiBase !== account.apiBase || entry.userId !== account.userId,
-    ),
-  ]);
-}
-
-function unlistParkedAccount(apiBase: string, userId: string): Promise<boolean> {
-  return changeParkedAccounts((current) =>
-    current.filter((entry) => entry.apiBase !== apiBase || entry.userId !== userId),
-  );
+  if (!readable) await readParkedAccounts();
+  if (!readable) return false;
+  const next = update(parked);
+  try {
+    if (next.length === 0) await SecureStore.deleteItemAsync(PARKED_ACCOUNTS_KEY);
+    else await SecureStore.setItemAsync(PARKED_ACCOUNTS_KEY, JSON.stringify(next));
+  } catch {
+    return false;
+  }
+  parked = next;
+  for (const listener of listeners) listener();
+  return true;
 }
 
 /** The account the session in use belongs to, as its last `me` answer reported it. */

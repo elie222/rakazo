@@ -3,7 +3,7 @@ vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
 import * as SecureStore from "expo-secure-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { signOut } from "../auth/api-auth.js";
+import { deleteAccount, signOut } from "../auth/api-auth.js";
 import { currentApiBase } from "./api.js";
 import {
   forgetSavedServer,
@@ -277,6 +277,34 @@ describe("signed-in accounts", () => {
 
     expect(await loadSessionToken()).toBe("b-token");
     expect(accounts()).toEqual([[defaultApiBase(), "a"]]);
+  });
+
+  it("opens no parked account at the launch after signing out", async () => {
+    signOutCalls();
+    await signInAs("a-token", "a");
+    await switchAccount(here(), null);
+    await signInAs("b-token", "b");
+    await signOut();
+
+    await loadApiBase();
+
+    expect(await loadSessionToken()).toBe("");
+    expect(accounts()).toEqual([[defaultApiBase(), "a"]]);
+  });
+
+  it("deleting an account forgets a copy kept from an earlier sign-in to it", async () => {
+    signOutCalls();
+    await signInAs("a-token", "a");
+    await switchAccount(here(), null);
+    await signInAs("a-again-token", "a");
+
+    await deleteAccount("password");
+
+    expect(accounts()).toEqual([]);
+    await expect(loadServerSession(defaultApiBase(), "a")).resolves.toEqual({
+      ok: true,
+      value: null,
+    });
   });
 
   it("signing out of all accounts revokes every parked session", async () => {
