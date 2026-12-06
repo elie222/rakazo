@@ -1303,7 +1303,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "What does the hosted plan include?",
           answer:
-            "Every bot gets its own cloud computer, with a monthly allowance of computer hours that grows with your plan. There are no overage charges.",
+            "Cloud computers for your bots, with a monthly allowance of computer hours that grows with your plan. There are no overage charges.",
         },
       ],
     },
