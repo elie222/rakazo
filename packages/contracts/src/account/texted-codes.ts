@@ -60,13 +60,17 @@ export const TextedCodesStatusSchema = z.object({
 });
 export type TextedCodesStatus = z.infer<typeof TextedCodesStatusSchema>;
 
-/** Why a Use tap could not type the held code, for the card to say so. */
+/**
+ * Why a Use tap could not type the held code, for the card to say so. Only `rate` keeps the offer,
+ * which a later tap may use; every other reason drops it.
+ */
 export const TEXTED_CODE_OFFER_CONFLICTS = [
   "stale",
   "taken",
   "not_waiting",
   "disabled",
   "gate",
+  "rate",
 ] as const;
 export type TextedCodeOfferConflict = (typeof TEXTED_CODE_OFFER_CONFLICTS)[number];
 

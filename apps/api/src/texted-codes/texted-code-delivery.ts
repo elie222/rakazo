@@ -394,7 +394,7 @@ async function afterFill(deps: TextedCodeDeps, userId: string, runId: string, no
 
 /** How a refused gate reads on the card. */
 function offerConflict(refusal: TextedCodeRefusal): TextedCodeOfferConflict {
-  if (refusal === "stale" || refusal === "disabled") return refusal;
+  if (refusal === "stale" || refusal === "disabled" || refusal === "rate") return refusal;
   if (refusal === "not_waiting" || refusal === "no_card") return "not_waiting";
   if (refusal === "delivered" || refusal === "used") return "taken";
   return "gate";
@@ -422,7 +422,8 @@ export async function answerCodeOffer(
   if (!held || held.cardId !== input.messageId) return "not_waiting";
   if (!input.use) return (await dismissOffer(deps, actor, input)) || "not_waiting";
   let remembered = false;
-  let conflict: TextedCodeOfferConflict = "taken";
+  // Set by the answer's check, which runs inside the answer below.
+  let conflict = "taken" as TextedCodeOfferConflict;
   const answered = await answerFromText(
     deps,
     {
@@ -465,7 +466,11 @@ export async function answerCodeOffer(
       return true;
     },
   );
-  if (!answered) return conflict;
+  if (!answered) {
+    // An offer no later tap could use leaves the card, which waits for the person as before.
+    if (conflict !== "rate") await dismissOffer(deps, actor, input);
+    return conflict;
+  }
   await afterFill(deps, actor.userId, input.runId, now);
   await recordSecurityEvent({
     type: "texted_code.filled",

@@ -967,7 +967,33 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     });
     expect(used.status).toBe(409);
     expect(used.body.code).toBe("texted_code_gate");
+    // No later tap could use it: the offer and its code go, and the card waits for the person.
     expect((await ask(card)).status).toBe("pending");
+    expect((await ask(card)).codeOffer).toBeUndefined();
+    expect(await offerSecret(ada, card)).toBeNull();
+
+    // At the hourly cap the offer stays, for a tap once the hour has moved on.
+    const cy = await person("cy");
+    const cyRelay = await pair(cy);
+    const capped = await codeCard(cy);
+    expect(await post(cyRelay, capped)).toMatchObject({ status: "offered" });
+    await system.textedCodeUse.createMany({
+      data: Array.from({ length: 6 }, () => ({
+        msgRef: randomBytes(32).toString("hex"),
+        relayId: cyRelay.relayId,
+        userId: cy.userId,
+        filledAt: new Date(),
+      })),
+    });
+    const tapped = await rpc(cy.actor, "textedCodes/answerOffer", {
+      botId: capped.bot.id,
+      runId: capped.run.id,
+      messageId: capped.message.id,
+      use: true,
+    });
+    expect(tapped.body.code).toBe("texted_code_rate");
+    expect((await ask(capped)).codeOffer).toBeDefined();
+    expect(await offerSecret(cy, capped)).not.toBeNull();
 
     const bea = await person("bea");
     const beaRelay = await pair(bea);
