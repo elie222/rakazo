@@ -69,7 +69,7 @@ msgstr "{0, plural, one {# Space} other {# Spaces}}"
 #. placeholder {0}: ticked.length
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "{0, plural, one {Export # bot} other {Export # bots}}"
-msgstr ""
+msgstr "{0, plural, one {# Bot exportieren} other {# Bots exportieren}}"
 
 #. placeholder {0}: picked.length
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
@@ -1282,7 +1282,7 @@ msgstr "Kalendertermin hinzufügen?"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Add client"
-msgstr ""
+msgstr "Client hinzufügen"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -2960,7 +2960,7 @@ msgstr "MCP-Server auswählen"
 
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "Choose at most {max} bots at a time."
-msgstr ""
+msgstr "Wähle höchstens {max} Bots auf einmal."
 
 #: apps/web/src/pages/shell/bots/use-agent-import-source.ts
 msgid "Choose at most {max} exports at a time."
@@ -3075,11 +3075,11 @@ msgstr "Wird geleert…"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Client ID"
-msgstr ""
+msgstr "Client-ID"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Client secret (optional)"
-msgstr ""
+msgstr "Client-Secret (optional)"
 
 #: apps/mobile/app/new-group.tsx
 #: apps/mobile/app/page.tsx
@@ -4184,7 +4184,7 @@ msgstr "Tools konnten nicht aktiviert werden"
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/chat-context-menu.tsx
 msgid "Could not export chat"
-msgstr ""
+msgstr "Chat konnte nicht exportiert werden"
 
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
@@ -4376,7 +4376,7 @@ msgstr "Modelleinstellungen konnten nicht geladen werden"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not load OAuth clients"
-msgstr ""
+msgstr "OAuth-Clients konnten nicht geladen werden"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -4655,7 +4655,7 @@ msgstr "Quelle konnte nicht entfernt werden"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not remove the client"
-msgstr ""
+msgstr "Client konnte nicht entfernt werden"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "Could not remove the credential"
@@ -4849,7 +4849,7 @@ msgstr "Stimme konnte nicht gespeichert werden"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not save the client"
-msgstr ""
+msgstr "Client konnte nicht gespeichert werden"
 
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -6085,7 +6085,7 @@ msgstr "Avatar bearbeiten"
 #. placeholder {0}: host(client.issuer)
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Edit client for {0}"
-msgstr ""
+msgstr "Client für {0} bearbeiten"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -6424,12 +6424,12 @@ msgstr "Kontodaten exportieren"
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 #: apps/web/src/pages/settings/SpaceSettingsPanel.tsx
 msgid "Export bots"
-msgstr ""
+msgstr "Bots exportieren"
 
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 msgid "Export chat"
-msgstr ""
+msgstr "Chat exportieren"
 
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 msgid "Export data"
@@ -6442,7 +6442,7 @@ msgstr "Exportiere die Liste dieser Woche aus dem CRM und lege sie im freigegebe
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/chat-context-menu.tsx
 msgid "Exporting chat…"
-msgstr ""
+msgstr "Chat wird exportiert…"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -6839,7 +6839,7 @@ msgstr "Gruppen-Updates"
 
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "Groups"
-msgstr ""
+msgstr "Gruppen"
 
 #: packages/i18n/src/bot-removal.ts
 msgid "Groups left with fewer than two bots are deleted too, including their messages, files, and pages."
@@ -8080,7 +8080,7 @@ msgstr "MCP-Ereignisse"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "MCP OAuth clients"
-msgstr ""
+msgstr "MCP-OAuth-Clients"
 
 #: apps/mobile/components/integrations/use-custom-source-form.ts
 #: apps/web/src/pages/plugins/add-menu.tsx
@@ -8095,7 +8095,7 @@ msgstr "MCP-Server"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "MCP servers that use it"
-msgstr ""
+msgstr "MCP-Server, die ihn nutzen"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: packages/i18n/src/thinking-level.ts
@@ -10713,7 +10713,7 @@ msgstr "Änderungsauslöser entfernen"
 #. placeholder {0}: host(client.issuer)
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Remove client for {0}"
-msgstr ""
+msgstr "Client für {0} entfernen"
 
 #: apps/mobile/components/routines/routine-email-trigger.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
@@ -13081,7 +13081,7 @@ msgstr "Auf dem Server ist ein Problem aufgetreten. Versuche es gleich noch einm
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "The server's environment sets these clients until you add one here."
-msgstr ""
+msgstr "Die Serverumgebung legt diese Clients fest, bis du hier einen hinzufügst."
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
@@ -13603,7 +13603,7 @@ msgstr "Morgen"
 
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "Too large to export: {tooLarge}."
-msgstr ""
+msgstr "Zu groß zum Exportieren: {tooLarge}."
 
 #: apps/mobile/lib/api/user-error.ts
 msgid "Too many attempts. Try again in a few minutes."
@@ -14899,7 +14899,7 @@ msgstr "Dein Abonnement oder API-Schlüssel"
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Your team of AI bots"
-msgstr ""
+msgstr "Dein Team aus KI-Bots"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx

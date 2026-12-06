@@ -69,7 +69,7 @@ msgstr "{0, plural, other {#個のスペース}}"
 #. placeholder {0}: ticked.length
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "{0, plural, one {Export # bot} other {Export # bots}}"
-msgstr ""
+msgstr "{0, plural, other {#個のボットをエクスポート}}"
 
 #. placeholder {0}: picked.length
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
@@ -1282,7 +1282,7 @@ msgstr "カレンダーの予定を追加しますか？"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Add client"
-msgstr ""
+msgstr "クライアントを追加"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -2960,7 +2960,7 @@ msgstr "MCPサーバーを選択"
 
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "Choose at most {max} bots at a time."
-msgstr ""
+msgstr "一度に選択できるボットは最大{max}個です。"
 
 #: apps/web/src/pages/shell/bots/use-agent-import-source.ts
 msgid "Choose at most {max} exports at a time."
@@ -3075,11 +3075,11 @@ msgstr "クリア中…"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Client ID"
-msgstr ""
+msgstr "クライアントID"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Client secret (optional)"
-msgstr ""
+msgstr "クライアントシークレット（任意）"
 
 #: apps/mobile/app/new-group.tsx
 #: apps/mobile/app/page.tsx
@@ -4184,7 +4184,7 @@ msgstr "ツールを有効にできませんでした"
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/chat-context-menu.tsx
 msgid "Could not export chat"
-msgstr ""
+msgstr "チャットをエクスポートできませんでした"
 
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
@@ -4376,7 +4376,7 @@ msgstr "モデル設定を読み込めませんでした"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not load OAuth clients"
-msgstr ""
+msgstr "OAuthクライアントを読み込めませんでした"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -4655,7 +4655,7 @@ msgstr "ソースを削除できませんでした"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not remove the client"
-msgstr ""
+msgstr "クライアントを削除できませんでした"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "Could not remove the credential"
@@ -4849,7 +4849,7 @@ msgstr "そのボイスを保存できませんでした"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not save the client"
-msgstr ""
+msgstr "クライアントを保存できませんでした"
 
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -6085,7 +6085,7 @@ msgstr "アバターを編集"
 #. placeholder {0}: host(client.issuer)
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Edit client for {0}"
-msgstr ""
+msgstr "{0}のクライアントを編集"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -6424,12 +6424,12 @@ msgstr "アカウントデータをエクスポート"
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 #: apps/web/src/pages/settings/SpaceSettingsPanel.tsx
 msgid "Export bots"
-msgstr ""
+msgstr "ボットをエクスポート"
 
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 msgid "Export chat"
-msgstr ""
+msgstr "チャットをエクスポート"
 
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 msgid "Export data"
@@ -6442,7 +6442,7 @@ msgstr "今週のリストをCRMからエクスポートして共有フォルダ
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/chat-context-menu.tsx
 msgid "Exporting chat…"
-msgstr ""
+msgstr "チャットをエクスポート中…"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -6839,7 +6839,7 @@ msgstr "更新をまとめる"
 
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "Groups"
-msgstr ""
+msgstr "グループ"
 
 #: packages/i18n/src/bot-removal.ts
 msgid "Groups left with fewer than two bots are deleted too, including their messages, files, and pages."
@@ -8080,7 +8080,7 @@ msgstr "MCPイベント"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "MCP OAuth clients"
-msgstr ""
+msgstr "MCP OAuthクライアント"
 
 #: apps/mobile/components/integrations/use-custom-source-form.ts
 #: apps/web/src/pages/plugins/add-menu.tsx
@@ -8095,7 +8095,7 @@ msgstr "MCPサーバー"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "MCP servers that use it"
-msgstr ""
+msgstr "このクライアントを使うMCPサーバー"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: packages/i18n/src/thinking-level.ts
@@ -10713,7 +10713,7 @@ msgstr "変更トリガーを削除"
 #. placeholder {0}: host(client.issuer)
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Remove client for {0}"
-msgstr ""
+msgstr "{0}のクライアントを削除"
 
 #: apps/mobile/components/routines/routine-email-trigger.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
@@ -13081,7 +13081,7 @@ msgstr "サーバーで問題が発生しました。しばらくしてからも
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "The server's environment sets these clients until you add one here."
-msgstr ""
+msgstr "ここでクライアントを追加するまでは、サーバーの環境設定のクライアントが使われます。"
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
@@ -13603,7 +13603,7 @@ msgstr "明日"
 
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "Too large to export: {tooLarge}."
-msgstr ""
+msgstr "サイズが大きすぎてエクスポートできません: {tooLarge}。"
 
 #: apps/mobile/lib/api/user-error.ts
 msgid "Too many attempts. Try again in a few minutes."
@@ -14899,7 +14899,7 @@ msgstr "自分のサブスクリプションまたはAPIキー"
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Your team of AI bots"
-msgstr ""
+msgstr "あなたのAIボットチーム"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx

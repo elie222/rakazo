@@ -70,7 +70,7 @@ msgstr "{0, plural, other {# 個空間}}"
 #. placeholder {0}: ticked.length
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "{0, plural, one {Export # bot} other {Export # bots}}"
-msgstr ""
+msgstr "{0, plural, other {匯出 # 個機器人}}"
 
 #. placeholder {0}: picked.length
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
@@ -1283,7 +1283,7 @@ msgstr "要新增日曆活動嗎？"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Add client"
-msgstr ""
+msgstr "新增用戶端"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -2961,7 +2961,7 @@ msgstr "選擇 MCP 伺服器"
 
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "Choose at most {max} bots at a time."
-msgstr ""
+msgstr "一次最多選擇 {max} 個機器人。"
 
 #: apps/web/src/pages/shell/bots/use-agent-import-source.ts
 msgid "Choose at most {max} exports at a time."
@@ -3076,11 +3076,11 @@ msgstr "正在清空…"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Client ID"
-msgstr ""
+msgstr "用戶端 ID"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Client secret (optional)"
-msgstr ""
+msgstr "用戶端密鑰（選填）"
 
 #: apps/mobile/app/new-group.tsx
 #: apps/mobile/app/page.tsx
@@ -4185,7 +4185,7 @@ msgstr "無法啟用工具"
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/chat-context-menu.tsx
 msgid "Could not export chat"
-msgstr ""
+msgstr "無法匯出聊天"
 
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
@@ -4377,7 +4377,7 @@ msgstr "無法載入模型設定"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not load OAuth clients"
-msgstr ""
+msgstr "無法載入 OAuth 用戶端"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -4656,7 +4656,7 @@ msgstr "無法移除此來源"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not remove the client"
-msgstr ""
+msgstr "無法移除用戶端"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "Could not remove the credential"
@@ -4850,7 +4850,7 @@ msgstr "無法儲存該語音"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not save the client"
-msgstr ""
+msgstr "無法儲存用戶端"
 
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -6086,7 +6086,7 @@ msgstr "編輯頭像"
 #. placeholder {0}: host(client.issuer)
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Edit client for {0}"
-msgstr ""
+msgstr "編輯 {0} 的用戶端"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -6425,12 +6425,12 @@ msgstr "匯出帳號資料"
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 #: apps/web/src/pages/settings/SpaceSettingsPanel.tsx
 msgid "Export bots"
-msgstr ""
+msgstr "匯出機器人"
 
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 msgid "Export chat"
-msgstr ""
+msgstr "匯出聊天"
 
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 msgid "Export data"
@@ -6443,7 +6443,7 @@ msgstr "從 CRM 匯出本週名單並放到共享資料夾"
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/chat-context-menu.tsx
 msgid "Exporting chat…"
-msgstr ""
+msgstr "正在匯出聊天…"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -6840,7 +6840,7 @@ msgstr "群組更新"
 
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "Groups"
-msgstr ""
+msgstr "群組"
 
 #: packages/i18n/src/bot-removal.ts
 msgid "Groups left with fewer than two bots are deleted too, including their messages, files, and pages."
@@ -8081,7 +8081,7 @@ msgstr "MCP 事件"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "MCP OAuth clients"
-msgstr ""
+msgstr "MCP OAuth 用戶端"
 
 #: apps/mobile/components/integrations/use-custom-source-form.ts
 #: apps/web/src/pages/plugins/add-menu.tsx
@@ -8096,7 +8096,7 @@ msgstr "MCP 伺服器"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "MCP servers that use it"
-msgstr ""
+msgstr "使用它的 MCP 伺服器"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: packages/i18n/src/thinking-level.ts
@@ -10714,7 +10714,7 @@ msgstr "移除變化觸發器"
 #. placeholder {0}: host(client.issuer)
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Remove client for {0}"
-msgstr ""
+msgstr "移除 {0} 的用戶端"
 
 #: apps/mobile/components/routines/routine-email-trigger.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
@@ -13082,7 +13082,7 @@ msgstr "伺服器出現問題。請稍後重試。"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "The server's environment sets these clients until you add one here."
-msgstr ""
+msgstr "在你於此處新增用戶端之前，這些用戶端由伺服器的環境設定。"
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
@@ -13604,7 +13604,7 @@ msgstr "明天"
 
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "Too large to export: {tooLarge}."
-msgstr ""
+msgstr "過大，無法匯出：{tooLarge}。"
 
 #: apps/mobile/lib/api/user-error.ts
 msgid "Too many attempts. Try again in a few minutes."
@@ -14900,7 +14900,7 @@ msgstr "你的訂閱或 API 金鑰"
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Your team of AI bots"
-msgstr ""
+msgstr "你的 AI 機器人團隊"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx

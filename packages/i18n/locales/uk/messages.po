@@ -350,7 +350,7 @@ msgstr "отримано безплатних місяців: {count}"
 #. js-lingui-explicit-id
 #: packages/i18n/src/billing.ts
 msgid "/RQB8K"
-msgstr "/RQB8K"
+msgstr "{count} місяців"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/cards/ask-receipt.tsx
@@ -1277,7 +1277,7 @@ msgstr "Додати подію в календар?"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Add client"
-msgstr ""
+msgstr "Додати клієнт"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -3070,11 +3070,11 @@ msgstr "Очищаємо…"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Client ID"
-msgstr ""
+msgstr "ID клієнта"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Client secret (optional)"
-msgstr ""
+msgstr "Секрет клієнта (необов'язково)"
 
 #: apps/mobile/app/new-group.tsx
 #: apps/mobile/app/page.tsx
@@ -4179,7 +4179,7 @@ msgstr "Не вдалося ввімкнути інструменти"
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/chat-context-menu.tsx
 msgid "Could not export chat"
-msgstr ""
+msgstr "Не вдалося експортувати чат"
 
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
@@ -4371,7 +4371,7 @@ msgstr "Не вдалося завантажити налаштування мо
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not load OAuth clients"
-msgstr ""
+msgstr "Не вдалося завантажити клієнти OAuth"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -4650,7 +4650,7 @@ msgstr "Не вдалося вилучити джерело"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not remove the client"
-msgstr ""
+msgstr "Не вдалося вилучити клієнт"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "Could not remove the credential"
@@ -4844,7 +4844,7 @@ msgstr "Не вдалося зберегти цей голос"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not save the client"
-msgstr ""
+msgstr "Не вдалося зберегти клієнт"
 
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -6080,7 +6080,7 @@ msgstr "Редагувати аватар"
 #. placeholder {0}: host(client.issuer)
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Edit client for {0}"
-msgstr ""
+msgstr "Редагувати клієнт для {0}"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -6424,7 +6424,7 @@ msgstr "Експортувати ботів"
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 msgid "Export chat"
-msgstr ""
+msgstr "Експортувати чат"
 
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 msgid "Export data"
@@ -6437,7 +6437,7 @@ msgstr "Експортуйте список цього тижня з CRM і по
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/chat-context-menu.tsx
 msgid "Exporting chat…"
-msgstr ""
+msgstr "Експорт чату…"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -8075,7 +8075,7 @@ msgstr "Події MCP"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "MCP OAuth clients"
-msgstr ""
+msgstr "Клієнти OAuth для MCP"
 
 #: apps/mobile/components/integrations/use-custom-source-form.ts
 #: apps/web/src/pages/plugins/add-menu.tsx
@@ -8090,7 +8090,7 @@ msgstr "Сервери MCP"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "MCP servers that use it"
-msgstr ""
+msgstr "Сервери MCP, які його використовують"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: packages/i18n/src/thinking-level.ts
@@ -10708,7 +10708,7 @@ msgstr "Вилучити тригер зміни"
 #. placeholder {0}: host(client.issuer)
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Remove client for {0}"
-msgstr ""
+msgstr "Вилучити клієнт для {0}"
 
 #: apps/mobile/components/routines/routine-email-trigger.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
@@ -13076,7 +13076,7 @@ msgstr "Із сервером виникла проблема. Спробуйт�
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "The server's environment sets these clients until you add one here."
-msgstr ""
+msgstr "Ці клієнти задає середовище сервера, доки ви не додасте клієнт тут."
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
@@ -13720,7 +13720,7 @@ msgstr "Пробний період"
 #. js-lingui-explicit-id
 #: packages/i18n/src/billing.ts
 msgid "Nlt+k3"
-msgstr "Nlt+k3"
+msgstr "Пробний період закінчується {day}"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -14894,7 +14894,7 @@ msgstr "Ваша підписка або ключ API"
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Your team of AI bots"
-msgstr ""
+msgstr "Ваша команда AI-ботів"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx

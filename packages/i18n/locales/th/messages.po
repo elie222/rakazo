@@ -63,7 +63,7 @@ msgstr "{0, plural, other {# สเปซ}}"
 #. placeholder {0}: ticked.length
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "{0, plural, one {Export # bot} other {Export # bots}}"
-msgstr ""
+msgstr "{0, plural, other {ส่งออกบอท # ตัว}}"
 
 #. placeholder {0}: picked.length
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
@@ -1276,7 +1276,7 @@ msgstr "เพิ่มกิจกรรมในปฏิทินไหม"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Add client"
-msgstr ""
+msgstr "เพิ่มไคลเอนต์"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -2954,7 +2954,7 @@ msgstr "เลือกเซิร์ฟเวอร์ MCP"
 
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "Choose at most {max} bots at a time."
-msgstr ""
+msgstr "เลือกบอทได้ครั้งละไม่เกิน {max} ตัว"
 
 #: apps/web/src/pages/shell/bots/use-agent-import-source.ts
 msgid "Choose at most {max} exports at a time."
@@ -3069,11 +3069,11 @@ msgstr "กำลังล้าง…"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Client ID"
-msgstr ""
+msgstr "Client ID"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Client secret (optional)"
-msgstr ""
+msgstr "Client secret (ไม่บังคับ)"
 
 #: apps/mobile/app/new-group.tsx
 #: apps/mobile/app/page.tsx
@@ -4178,7 +4178,7 @@ msgstr "เปิดใช้เครื่องมือไม่สำเร
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/chat-context-menu.tsx
 msgid "Could not export chat"
-msgstr ""
+msgstr "ส่งออกแชทไม่สำเร็จ"
 
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
@@ -4370,7 +4370,7 @@ msgstr "โหลดการตั้งค่าโมเดลไม่สำ
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not load OAuth clients"
-msgstr ""
+msgstr "โหลดไคลเอนต์ OAuth ไม่สำเร็จ"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -4649,7 +4649,7 @@ msgstr "นำแหล่งข้อมูลออกไม่สำเร็
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not remove the client"
-msgstr ""
+msgstr "นำไคลเอนต์ออกไม่สำเร็จ"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "Could not remove the credential"
@@ -4843,7 +4843,7 @@ msgstr "บันทึกเสียงนั้นไม่สำเร็จ
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not save the client"
-msgstr ""
+msgstr "บันทึกไคลเอนต์ไม่สำเร็จ"
 
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -6079,7 +6079,7 @@ msgstr "แก้ไขอวตาร"
 #. placeholder {0}: host(client.issuer)
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Edit client for {0}"
-msgstr ""
+msgstr "แก้ไขไคลเอนต์สำหรับ {0}"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -6418,12 +6418,12 @@ msgstr "ส่งออกข้อมูลบัญชี"
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 #: apps/web/src/pages/settings/SpaceSettingsPanel.tsx
 msgid "Export bots"
-msgstr ""
+msgstr "ส่งออกบอท"
 
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 msgid "Export chat"
-msgstr ""
+msgstr "ส่งออกแชท"
 
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 msgid "Export data"
@@ -6436,7 +6436,7 @@ msgstr "ส่งออกรายการของสัปดาห์นี
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/chat-context-menu.tsx
 msgid "Exporting chat…"
-msgstr ""
+msgstr "กำลังส่งออกแชท…"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -6833,7 +6833,7 @@ msgstr "รวมการอัปเดต"
 
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "Groups"
-msgstr ""
+msgstr "กลุ่ม"
 
 #: packages/i18n/src/bot-removal.ts
 msgid "Groups left with fewer than two bots are deleted too, including their messages, files, and pages."
@@ -8074,7 +8074,7 @@ msgstr "เหตุการณ์ MCP"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "MCP OAuth clients"
-msgstr ""
+msgstr "ไคลเอนต์ OAuth ของ MCP"
 
 #: apps/mobile/components/integrations/use-custom-source-form.ts
 #: apps/web/src/pages/plugins/add-menu.tsx
@@ -8089,7 +8089,7 @@ msgstr "เซิร์ฟเวอร์ MCP"
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "MCP servers that use it"
-msgstr ""
+msgstr "เซิร์ฟเวอร์ MCP ที่ใช้ไคลเอนต์นี้"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: packages/i18n/src/thinking-level.ts
@@ -10707,7 +10707,7 @@ msgstr "นำทริกเกอร์การเปลี่ยนแปล
 #. placeholder {0}: host(client.issuer)
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Remove client for {0}"
-msgstr ""
+msgstr "นำไคลเอนต์สำหรับ {0} ออก"
 
 #: apps/mobile/components/routines/routine-email-trigger.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
@@ -13075,7 +13075,7 @@ msgstr "เซิร์ฟเวอร์เกิดปัญหา ลอง�
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "The server's environment sets these clients until you add one here."
-msgstr ""
+msgstr "สภาพแวดล้อมของเซิร์ฟเวอร์จะกำหนดไคลเอนต์เหล่านี้จนกว่าคุณจะเพิ่มไคลเอนต์ที่นี่"
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
@@ -13597,7 +13597,7 @@ msgstr "พรุ่งนี้"
 
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "Too large to export: {tooLarge}."
-msgstr ""
+msgstr "ใหญ่เกินกว่าจะส่งออกได้: {tooLarge}"
 
 #: apps/mobile/lib/api/user-error.ts
 msgid "Too many attempts. Try again in a few minutes."
@@ -14893,7 +14893,7 @@ msgstr "การสมัครใช้งานหรือ API key ของ
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Your team of AI bots"
-msgstr ""
+msgstr "ทีมบอท AI ของคุณ"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
