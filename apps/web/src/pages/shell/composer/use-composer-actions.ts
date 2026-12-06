@@ -556,6 +556,7 @@ export function useComposerActions({
       ) {
         const send = {
           threadKey: originThreadKey!,
+          ...(groupTarget ? {} : { threadId: expectedThreadId }),
           clientNonce,
           text: pendingText,
           afterSeq: newestMessageSeq(activeSnapshot?.messages ?? []),
