@@ -145,6 +145,8 @@ model User {
   signupSurvey                SignupSurvey?
   computerRuns                ComputerRun[]
   devices                     UserDevice[]
+  phoneLines                  PhoneLine[]
+  phoneCalls                  PhoneCall[]
 
   @@unique([email])
   @@map("user")
@@ -1029,6 +1031,8 @@ model Space {
   agentSkillSpaces            AgentSkillSpace[]
   mcpServerSpaces             McpServerSpace[]
   capabilityInstallSpaces     CapabilityInstallSpace[]
+  phoneLines                  PhoneLine[]
+  phoneCalls                  PhoneCall[]
 
   @@unique([id, organizationId])
   @@index([organizationId, createdAt])
@@ -1373,6 +1377,7 @@ model Bot {
   externalConversations ExternalConversation[]
   emailAddress      BotEmailAddress?
   emailMessages     BotEmailMessage[]
+  phoneCalls        PhoneCall[]
 
   @@unique([spaceId, spawnKey])
   @@index([spaceId, userId, archivedAt, pinned, updatedAt])
@@ -1479,6 +1484,7 @@ model Thread {
   tasks                       Task[]
   runs                        Run[]
   routines                    Routine[]
+  phoneCalls                  PhoneCall[]
 
   @@index([spaceId])
   @@index([spaceId, userId])
@@ -3536,6 +3542,70 @@ model MeetingSession {
   @@unique([provider, externalId])
   @@index([spaceId, scheduledFor])
   @@map("meeting_sessions")
+}
+
+/// A phone number the deployment bought for one user's outgoing calls, on first approved call.
+model PhoneLine {
+  id         String      @id @default(cuid())
+  spaceId    String
+  space      Space       @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider   String
+  externalId String
+  /// E.164.
+  number     String
+  createdAt  DateTime    @default(now())
+  calls      PhoneCall[]
+
+  @@unique([provider, externalId])
+  @@unique([userId, provider])
+  @@index([spaceId])
+  @@map("phone_lines")
+}
+
+/// A call a bot placed to a business for its user. The process carrying its audio holds the
+/// lease `phone-call:<id>`; a `phone_call.recover` job backs that up.
+model PhoneCall {
+  id              String    @id
+  spaceId         String
+  space           Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  botId           String
+  bot             Bot       @relation(fields: [botId], references: [id], onDelete: Cascade)
+  threadId        String
+  thread          Thread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  /// The run that placed it, whose approved request it carries out.
+  runId           String
+  /// Null once the line is gone, e.g. with the Space it was bought in.
+  lineId          String?
+  line            PhoneLine? @relation(fields: [lineId], references: [id], onDelete: SetNull)
+  provider        String
+  externalId      String?
+  toNumber        String
+  toLabel         String
+  goal            String    @db.Text
+  /// Approved facts the call agent may say, as `{label, value}` pairs.
+  facts           Json      @default("[]")
+  language        String?
+  status          String
+  endReason       String?
+  outcome         String?   @db.Text
+  /// `PhoneCallLine` entries.
+  transcript      Json      @default("[]")
+  /// SHA-256 of the secret the call's media stream presents.
+  streamTokenHash String
+  maxSeconds      Int
+  connectedAt     DateTime?
+  endedAt         DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@unique([provider, externalId])
+  @@index([userId, createdAt])
+  @@index([threadId])
+  @@index([status])
+  @@map("phone_calls")
 }
 
 /// Meetings a deleted bot already used, so deleting it does not give the Space its allowance back.
