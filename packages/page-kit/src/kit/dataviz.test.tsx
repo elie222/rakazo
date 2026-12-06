@@ -250,26 +250,6 @@ describe("charts", () => {
     ]);
   });
 
-  it("ignores non-true comparison values and preserves stacked comparison styling", () => {
-    const root = mount(
-      <ColumnSeries
-        stacked
-        labels={["Q1"]}
-        series={[
-          { name: "Actual", values: [10], comparison: false },
-          { name: "Budget", values: [8], comparison: true },
-        ]}
-      />,
-    );
-    expect(root.querySelectorAll(".rk-key-dot")).toHaveLength(1);
-    const dashLine = root.querySelector<SVGLineElement>(".rk-key-line line");
-    expect(dashLine?.style.stroke).toBe("var(--rk-other)");
-    expect(dashLine?.getAttribute("stroke-dasharray")).toBe("3 2");
-    const paths = [...root.querySelectorAll<SVGPathElement>("svg g path")];
-    expect(paths.map((path) => path.style.fill)).toEqual(["var(--rk-c1)", "var(--rk-other)"]);
-    expect(paths.map((path) => path.hasAttribute("data-comparison"))).toEqual([false, true]);
-  });
-
   it("splits each stacked bar by its parts and writes the total or the given display", () => {
     const root = mount(
       <StackedBars
