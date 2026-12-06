@@ -1289,9 +1289,10 @@ export class MessagingDelivery {
               });
             if (event) await events.notify(peerThreadId, event.seq);
           } catch (error) {
-            if (!(error instanceof OwnerChatMovedError)) throw error;
-            const moved = allowRetry ? await linkedChatThread(prisma, linked) : null;
-            if (moved && moved.id !== peerThreadId) await deliver(moved.id, false);
+            // Moved again during the retry: fail so the job delivers it once the chat settles.
+            if (!(error instanceof OwnerChatMovedError) || !allowRetry) throw error;
+            const moved = await linkedChatThread(prisma, linked);
+            if (moved) await deliver(moved.id, false);
           }
         };
         await deliver(firstThread.id, true);
