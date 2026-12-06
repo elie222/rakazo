@@ -350,7 +350,7 @@ msgstr "отримано безплатних місяців: {count}"
 #. js-lingui-explicit-id
 #: packages/i18n/src/billing.ts
 msgid "/RQB8K"
-msgstr "{count} місяців"
+msgstr "{count} міс."
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/cards/ask-receipt.tsx
