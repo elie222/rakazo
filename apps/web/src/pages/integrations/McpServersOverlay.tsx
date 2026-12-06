@@ -358,12 +358,8 @@ export function McpServersOverlay({
       await refresh();
       resetForm();
     } catch (err) {
-      if (createdClientRefId) {
-        // The client is saved; a retry picks it instead of saving another.
-        const oauthClientRefId = createdClientRefId;
-        setDraft((current) => ({ ...current, oauthClientRefId, saveOAuthClient: false }));
+      if (createdClientRefId)
         void queryClient.invalidateQueries({ queryKey: oauthClientsOptions.queryKey });
-      }
       setError(errorDetails(err, t`Could not add account`));
     } finally {
       setSaving(false);
