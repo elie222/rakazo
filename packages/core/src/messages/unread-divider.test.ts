@@ -8,8 +8,10 @@ import {
   canMarkMessageUnread,
   createChatQueues,
   createSerialQueue,
+  resolveUnreadWindow,
   settleReadBoundary,
   unreadDividerMessageId,
+  unreadJumpTarget,
   voiceChatHoldsMessage,
 } from "./unread-divider.js";
 
@@ -369,5 +371,259 @@ describe("settleReadBoundary properties", () => {
       ),
       { seed: 42, numRuns: 200 },
     );
+  });
+});
+
+describe("unreadJumpTarget", () => {
+  it("points at the first unread message on the current page, including seq 0 when readUpToSeq is -1", () => {
+    expect(unreadJumpTarget(thread, 0, null)).toEqual({ kind: "message", messageId: "m3" });
+    expect(unreadJumpTarget(thread, -1, null)).toEqual({ kind: "message", messageId: "m0" });
+    expect(unreadJumpTarget(thread, 4, null)).toEqual({ kind: "none" });
+    expect(unreadJumpTarget(thread, null, 10)).toEqual({ kind: "none" });
+  });
+
+  it("points at an unloaded older page with a non-negative seq when olderCursor > readUpToSeq + 1", () => {
+    const latestPage = thread.slice(3);
+    expect(unreadJumpTarget(latestPage, 0, 3)).toEqual({ kind: "older-page", seq: 1 });
+    expect(unreadJumpTarget(latestPage, -1, 3)).toEqual({ kind: "older-page", seq: 0 });
+    expect(unreadJumpTarget(latestPage, 2, 3)).toEqual({ kind: "message", messageId: "m3" });
+  });
+
+  it("skips the viewer's own messages in a shared chat", () => {
+    const shared = [
+      { id: "m0", role: "bot", seq: 0 },
+      { id: "m1", role: "user", seq: 1, author: { id: "me", name: "Ada" } },
+      { id: "m2", role: "user", seq: 2, author: { id: "them", name: "Bea" } },
+    ];
+    expect(unreadJumpTarget(shared, 0, null, "me")).toEqual({ kind: "message", messageId: "m2" });
+    expect(unreadJumpTarget(shared, 0, null, "them")).toEqual({
+      kind: "message",
+      messageId: "m1",
+    });
+  });
+});
+
+describe("resolveUnreadWindow", () => {
+  type TestMsg = { id: string; role: "bot" | "user"; seq: number; hidden?: boolean };
+  const msg = (seq: number, role: "bot" | "user" = "bot", hidden = false): TestMsg => ({
+    id: `m${seq}`,
+    role,
+    seq,
+    hidden,
+  });
+  const latest = (seqs: number[]) => ({
+    threadId: "t1",
+    messages: seqs.map((seq) => msg(seq)),
+    olderCursor: seqs[0] ?? null,
+  });
+
+  it("opens around readUpToSeq + 1 in one fetch when the first unread message is in-page", async () => {
+    const fetchAround = vi.fn(async (_seq: number) => ({
+      threadId: "t1",
+      messages: [msg(8), msg(9, "user"), msg(10, "user"), msg(11, "bot"), msg(12, "bot")],
+      olderCursor: 8,
+      coveredThroughSeq: 12,
+    }));
+    const result = await resolveUnreadWindow({
+      latest: latest([50, 51, 52]),
+      readUpToSeq: 9,
+      fetchAround,
+      visibleMessages: (messages) => messages.filter((m) => !m.hidden),
+    });
+    expect(fetchAround).toHaveBeenCalledWith(10);
+    expect(result.messageId).toBe("m11");
+    expect(result.window?.newerCursor).toBe(12);
+    expect(result.window?.snapshot.olderCursor).toBe(8);
+  });
+
+  it("probes forward across hidden/own runs while preserving olderCursor <= readUpToSeq + 1", async () => {
+    const fetchAround = vi
+      .fn()
+      .mockResolvedValueOnce({
+        threadId: "t1",
+        messages: [msg(5), msg(10, "user"), msg(11, "bot", true), msg(12, "bot", true)],
+        olderCursor: 5,
+        coveredThroughSeq: 15,
+      })
+      .mockResolvedValueOnce({
+        threadId: "t1",
+        messages: [msg(16, "bot", true), msg(17, "bot", false)],
+        olderCursor: 16,
+        coveredThroughSeq: 20,
+      });
+    const result = await resolveUnreadWindow({
+      latest: latest([50, 51]),
+      readUpToSeq: 9,
+      fetchAround,
+      visibleMessages: (messages) => messages.filter((m) => !m.hidden),
+    });
+    expect(fetchAround.mock.calls.map(([seq]) => seq)).toEqual([10, 16]);
+    expect(result.messageId).toBe("m17");
+    expect(result.window?.snapshot.olderCursor).toBe(5);
+    expect(result.window?.newerCursor).toBe(17);
+  });
+
+  it("falls back to the first visible own message after readUpToSeq when none is unread", async () => {
+    const fetchAround = vi.fn(async () => ({
+      threadId: "t1",
+      messages: [msg(5), msg(10, "user"), msg(11, "user")],
+      olderCursor: 5,
+      coveredThroughSeq: 11,
+    }));
+    const result = await resolveUnreadWindow({
+      latest: {
+        threadId: "t1",
+        messages: [msg(10, "user"), msg(11, "user")],
+        olderCursor: 5,
+      },
+      readUpToSeq: 9,
+      fetchAround,
+      visibleMessages: (messages) => messages.filter((m) => !m.hidden),
+    });
+    expect(result.messageId).toBe("m10");
+    expect(result.window?.newerCursor).toBeNull();
+  });
+
+  it("returns null gracefully when no visible message exists after readUpToSeq", async () => {
+    const fetchAround = vi.fn(async () => ({
+      threadId: "t1",
+      messages: [msg(5), msg(10, "bot", true)],
+      olderCursor: 5,
+      coveredThroughSeq: 10,
+    }));
+    const result = await resolveUnreadWindow({
+      latest: {
+        threadId: "t1",
+        messages: [msg(5), msg(10, "bot", true)],
+        olderCursor: null,
+      },
+      readUpToSeq: 9,
+      fetchAround,
+      visibleMessages: (messages) => messages.filter((m) => !m.hidden),
+    });
+    expect(result).toEqual({ window: null, messageId: null });
+  });
+
+  it("clamps readUpToSeq = -1 to probe seq 0 and handles empty seq gaps", async () => {
+    const fetchAround = vi
+      .fn()
+      .mockResolvedValueOnce({
+        threadId: "t1",
+        messages: [],
+        olderCursor: null,
+        coveredThroughSeq: 10,
+      })
+      .mockResolvedValueOnce({
+        threadId: "t1",
+        messages: [msg(11, "bot")],
+        olderCursor: null,
+        coveredThroughSeq: 15,
+      });
+    const result = await resolveUnreadWindow({
+      latest: latest([50, 51]),
+      readUpToSeq: -1,
+      fetchAround,
+      visibleMessages: (messages) => messages,
+    });
+    expect(fetchAround.mock.calls.map(([seq]) => seq)).toEqual([0, 11]);
+    expect(result.messageId).toBe("m11");
+  });
+
+  it("returns null instead of corrupting olderCursor when an empty gap exhausts maxProbes before latest", async () => {
+    const fetchAround = vi.fn(async (seq: number) => ({
+      threadId: "t1",
+      messages: [],
+      olderCursor: seq > 5 ? seq - 5 : null,
+      coveredThroughSeq: seq + 10,
+    }));
+    const result = await resolveUnreadWindow({
+      latest: latest([150, 151]),
+      readUpToSeq: 10,
+      fetchAround,
+      visibleMessages: (messages) => messages,
+      maxProbes: 2,
+    });
+    expect(result).toEqual({ window: null, messageId: null });
+  });
+
+  it("clamps olderCursor to initialProbe when an empty gap reaches latest or lands on a later non-empty page", async () => {
+    const reachedLatest = await resolveUnreadWindow({
+      latest: latest([150, 151]),
+      readUpToSeq: 10,
+      fetchAround: vi.fn(async () => ({
+        threadId: "t1",
+        messages: [],
+        olderCursor: null,
+        coveredThroughSeq: 155,
+      })),
+      visibleMessages: (messages) => messages,
+    });
+    expect(reachedLatest.messageId).toBe("m150");
+    expect(reachedLatest.window?.snapshot.olderCursor).toBe(11);
+    expect(
+      unreadDividerMessageId(
+        reachedLatest.window!.snapshot.messages,
+        10,
+        reachedLatest.window!.snapshot.olderCursor,
+      ),
+    ).toBe("m150");
+
+    const skippedEmpty = await resolveUnreadWindow({
+      latest: latest([150, 151]),
+      readUpToSeq: 19,
+      fetchAround: vi
+        .fn()
+        .mockResolvedValueOnce({
+          threadId: "t1",
+          messages: [],
+          olderCursor: 10,
+          coveredThroughSeq: 30,
+        })
+        .mockResolvedValueOnce({
+          threadId: "t1",
+          messages: [msg(41, "bot")],
+          olderCursor: 21,
+          coveredThroughSeq: 45,
+        }),
+      visibleMessages: (messages) => messages,
+    });
+    expect(skippedEmpty.messageId).toBe("m41");
+    expect(skippedEmpty.window?.snapshot.olderCursor).toBe(20);
+    expect(
+      unreadDividerMessageId(
+        skippedEmpty.window!.snapshot.messages,
+        19,
+        skippedEmpty.window!.snapshot.olderCursor,
+      ),
+    ).toBe("m41");
+
+    const neverReadSkippedEmpty = await resolveUnreadWindow({
+      latest: latest([150, 151]),
+      readUpToSeq: -1,
+      fetchAround: vi
+        .fn()
+        .mockResolvedValueOnce({
+          threadId: "t1",
+          messages: [],
+          olderCursor: null,
+          coveredThroughSeq: 30,
+        })
+        .mockResolvedValueOnce({
+          threadId: "t1",
+          messages: [msg(41, "bot")],
+          olderCursor: 21,
+          coveredThroughSeq: 45,
+        }),
+      visibleMessages: (messages) => messages,
+    });
+    expect(neverReadSkippedEmpty.messageId).toBe("m41");
+    expect(neverReadSkippedEmpty.window?.snapshot.olderCursor).toBeNull();
+    expect(
+      unreadDividerMessageId(
+        neverReadSkippedEmpty.window!.snapshot.messages,
+        -1,
+        neverReadSkippedEmpty.window!.snapshot.olderCursor,
+      ),
+    ).toBeNull();
   });
 });

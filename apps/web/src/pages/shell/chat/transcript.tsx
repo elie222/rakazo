@@ -24,6 +24,7 @@ import {
   unreadDividerMessageId,
   voiceChatHoldsMessage,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { Button, Spinner } from "@rakazo/ui-web";
 import { ArrowDown } from "lucide-react";
@@ -59,13 +60,15 @@ import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { isEditableTarget } from "../shell-shortcuts";
-import { TimeSeparator, UnreadDivider } from "./chat-context";
+import { TimeSeparator, UnreadDivider, UnreadJumpButton } from "./chat-context";
 import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
+import type { TranscriptScrollRequest, UnreadJumpOutcome } from "./use-message-jump";
 import { useReplyAnnouncement } from "./use-reply-announcement";
+import { highlightMessageRow, useTranscriptUnreadJump } from "./use-transcript-unread-jump";
 
 /** Bubbles stop at a readable line length instead of stretching with wide windows. */
 export function bubbleFrameWidth(role: ThreadMessage["role"]) {
@@ -88,8 +91,12 @@ export const Transcript = memo(function Transcript({
   meId,
   showToolActivity,
   olderCursor,
+  newerCursor = null,
+  showingCached = false,
   unreadAfterSeq,
+  unreadVisit = 0,
   loadingOlder,
+  loadingNewer = false,
   answerableAskIds,
   dismissableAskIds,
   running,
@@ -98,6 +105,10 @@ export const Transcript = memo(function Transcript({
   userBubble,
   onCallBack,
   onLoadOlder,
+  onLoadNewer,
+  onRetryNewer,
+  onShowLatest,
+  onJumpToUnread,
   onOpenBot,
   onAnswer,
   onReply,
@@ -124,7 +135,7 @@ export const Transcript = memo(function Transcript({
   rpc,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
-  scrollRequest: { messageId: string; nonce: number } | null;
+  scrollRequest: TranscriptScrollRequest | null;
   onScrollRequestHandled: () => void;
   /** Changes when you send: the view moves to the end and follows the reply. */
   followRequest: number;
@@ -133,9 +144,15 @@ export const Transcript = memo(function Transcript({
   meId?: string;
   showToolActivity: boolean;
   olderCursor: number | null;
+  /** Newest seq loaded contiguously in an older jumped window; null on the live tail. */
+  newerCursor?: number | null;
+  showingCached?: boolean;
   /** The seq read up to when this chat opened; null when nothing was unread. */
   unreadAfterSeq: number | null;
+  /** Increments on each open of a chat so unread pill dismissal stays scoped to one visit. */
+  unreadVisit?: number;
   loadingOlder: boolean;
+  loadingNewer?: boolean;
   answerableAskIds: Set<string>;
   dismissableAskIds: Set<string>;
   running: boolean;
@@ -146,6 +163,10 @@ export const Transcript = memo(function Transcript({
   /** Calls the bot back from a missed call in the transcript. */
   onCallBack?: () => void;
   onLoadOlder: () => void | Promise<void>;
+  onLoadNewer?: () => void | Promise<void>;
+  onRetryNewer?: () => void;
+  onShowLatest?: () => void;
+  onJumpToUnread?: () => Promise<UnreadJumpOutcome>;
   onOpenBot: (botId: string) => void;
   onAnswer: (
     message: ThreadMessage,
@@ -196,6 +217,7 @@ export const Transcript = memo(function Transcript({
   // Where the chat stood when an upward wheel started over a Page preview, until we know which
   // of the two it scrolled.
   const previewWheelTop = useRef<number | null>(null);
+  const wheelRetryArmed = useRef(true);
   // The fallback that ends a smooth jump to the latest message when no scroll reaches the end.
   const [autoScrollFallback, setAutoScrollFallback] = useState<{ ms: number } | null>(null);
   const jumpButtonRef = useRef<HTMLButtonElement>(null);
@@ -471,20 +493,22 @@ export const Transcript = memo(function Transcript({
   const jumpToLatest = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
+    const leavingWindow = newerCursor != null;
+    if (leavingWindow) onShowLatest?.();
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     previewWheelTop.current = null;
     following.current = true;
     messagesBeforeReply.current = null;
     heldAt.current = null;
-    autoScrolling.current = !reducedMotion;
+    autoScrolling.current = !reducedMotion && !leavingWindow;
     setAtEnd(true);
     element.scrollTo({
       top: element.scrollHeight,
-      behavior: reducedMotion ? "auto" : "smooth",
+      behavior: reducedMotion || leavingWindow ? "auto" : "smooth",
     });
     // Fallback only: onScroll clears autoScrolling once near-end is reached.
-    setAutoScrollFallback({ ms: reducedMotion ? 0 : 2_000 });
-  }, [scrollRef]);
+    setAutoScrollFallback({ ms: reducedMotion || leavingWindow ? 0 : 2_000 });
+  }, [scrollRef, newerCursor, onShowLatest]);
   useTimeout(
     () => {
       autoScrolling.current = false;
@@ -500,6 +524,23 @@ export const Transcript = memo(function Transcript({
     setJumpScroll(null);
   }, []);
   useTimeout(endJumpScroll, jumpScroll === null ? null : 2_000, jumpScroll);
+  const scrollToRow = useCallback(
+    (anchor: Element, row: Element | null, block: ScrollLogicalPosition, nonce: number) => {
+      previewWheelTop.current = null;
+      following.current = false;
+      messagesBeforeReply.current = null;
+      heldAt.current = null;
+      autoScrolling.current = false;
+      jumpScrolling.current = true;
+      setJumpScroll(nonce);
+      // Streaming layout updates can interrupt a smooth jump before it reaches the row.
+      anchor.scrollIntoView({ behavior: "auto", block });
+      highlightMessageRow(row ?? anchor);
+      const element = scrollRef.current;
+      if (element) setAtEnd(transcriptIsNearEnd(element));
+    },
+    [scrollRef],
+  );
   // A jump scroll must win over follow-the-tail: unfollow inside the commit
   // that mounts the row so a live commit cannot cancel the animation, keep
   // retrying while the pinned window is still rendering, and suppress the
@@ -509,32 +550,28 @@ export const Transcript = memo(function Transcript({
   useLayoutEffect(() => {
     if (!scrollRequest || scrolledJump.current === scrollRequest.nonce) return;
     const element = scrollRef.current;
-    const row = element?.querySelector(
-      `[data-message-id="${CSS.escape(exchanges.lineOf.get(scrollRequest.messageId) ?? scrollRequest.messageId)}"]`,
-    );
+    const targetId = exchanges.lineOf.get(scrollRequest.messageId) ?? scrollRequest.messageId;
+    const row = element?.querySelector(`[data-message-id="${CSS.escape(targetId)}"]`);
     if (!element || !row) return;
     scrolledJump.current = scrollRequest.nonce;
-    previewWheelTop.current = null;
-    following.current = false;
-    messagesBeforeReply.current = null;
-    autoScrolling.current = false;
-    jumpScrolling.current = true;
-    setJumpScroll(scrollRequest.nonce);
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    // Streaming layout updates can interrupt a smooth jump before it reaches the row.
-    row.scrollIntoView({ behavior: "auto", block: "center" });
-    row.animate(
-      reducedMotion
-        ? [{ backgroundColor: "var(--muted)" }, { backgroundColor: "var(--muted)" }]
-        : [
-            { backgroundColor: "transparent" },
-            { backgroundColor: "var(--muted)" },
-            { backgroundColor: "transparent" },
-          ],
-      { duration: 1200 },
-    );
+    const block = scrollRequest.align ?? "center";
+    const unreadAnchor = block === "start" ? element.querySelector("[data-unread-target]") : null;
+    const anchor =
+      unreadAnchor &&
+      (unreadDividerId === targetId || unreadAnchor === row || unreadAnchor.contains(row))
+        ? unreadAnchor
+        : row;
+    scrollToRow(anchor, row, block, scrollRequest.nonce);
     onScrollRequestHandled();
-  }, [messages, scrollRequest, scrollRef, onScrollRequestHandled, exchanges.lineOf]);
+  }, [
+    messages,
+    scrollRequest,
+    scrollRef,
+    onScrollRequestHandled,
+    exchanges.lineOf,
+    unreadDividerId,
+    scrollToRow,
+  ]);
 
   const followedRequest = useRef(followRequest);
   useLayoutEffect(() => {
@@ -578,12 +615,50 @@ export const Transcript = memo(function Transcript({
     }
   }, [messages, running, showTail, scrollRef, snapToEnd]);
 
+  const localUnreadJumpNonce = useRef(0);
+  const scrollToLocalUnread = useCallback(
+    (anchor: HTMLElement, row: HTMLElement | null) => {
+      localUnreadJumpNonce.current -= 1;
+      scrollToRow(anchor, row, "start", localUnreadJumpNonce.current);
+    },
+    [scrollToRow],
+  );
+  const unreadJump = useTranscriptUnreadJump({
+    scrollRef,
+    shownMessages,
+    unreadAfterSeq,
+    olderCursor,
+    newerCursor,
+    showingCached,
+    meId,
+    unreadVisit,
+    showTail,
+    lineOf: exchanges.lineOf,
+    onJumpToUnread,
+    onScrollToLocalTarget: scrollToLocalUnread,
+  });
+
+  const loadNewerNearEnd = useCallback(() => {
+    if (newerCursor == null || !onLoadNewer || loadingNewer || jumpScrolling.current) return;
+    const element = scrollRef.current;
+    if (
+      element &&
+      element.clientHeight > 0 &&
+      element.scrollHeight - element.scrollTop - element.clientHeight < element.clientHeight
+    ) {
+      void bestEffort("load newer thread messages", Promise.resolve(onLoadNewer()));
+    }
+  }, [newerCursor, onLoadNewer, loadingNewer, scrollRef]);
+
+  useLayoutEffect(loadNewerNearEnd, [loadNewerNearEnd, messages, jumpScroll]);
+
+  const isAtLiveEnd = atEnd && newerCursor == null;
   useLayoutEffect(() => {
     const button = jumpButtonRef.current;
-    if (atEnd && button && document.activeElement === button) {
+    if (isAtLiveEnd && button && document.activeElement === button) {
       button.blur();
     }
-  }, [atEnd]);
+  }, [isAtLiveEnd]);
 
   const loadOlder = useCallback(() => {
     const wasFollowing = following.current;
@@ -609,6 +684,8 @@ export const Transcript = memo(function Transcript({
     following.current = false;
     messagesBeforeReply.current = null;
     heldAt.current = null;
+    wheelRetryArmed.current = true;
+    onRetryNewer?.();
   }
 
   return (
@@ -626,12 +703,19 @@ export const Transcript = memo(function Transcript({
           onTouchStart={(event) => pauseFollowing(event.currentTarget.scrollTop)}
           onScrollEnd={() => {
             previewWheelTop.current = null;
+            wheelRetryArmed.current = true;
             followIfNearEnd();
             if (jumpScrolling.current) endJumpScroll();
           }}
           onWheel={(event) => {
             previewWheelTop.current = null;
-            if (event.deltaY >= 0) return;
+            if (event.deltaY >= 0) {
+              if (wheelRetryArmed.current) {
+                wheelRetryArmed.current = false;
+                onRetryNewer?.();
+              }
+              return;
+            }
             const top = event.currentTarget.scrollTop;
             if (event.target instanceof Element && event.target.closest(PAGE_PREVIEW_SCROLL)) {
               // The preview may take this wheel, and a passive wheel event can arrive after the
@@ -665,11 +749,13 @@ export const Transcript = memo(function Transcript({
             const nearEnd = transcriptIsNearEnd(event.currentTarget);
             const held = isHeld(event.currentTarget, heldAt.current);
             setAtEnd(nearEnd && !held);
+            unreadJump.checkUnreadVisibility();
+            loadNewerNearEnd();
             // A jump scroll owns the viewport until its animation settles; its
             // own near-end crossings must not re-arm tail-following.
             if (jumpScrolling.current || held) return;
             if (nearEnd) {
-              if (scrolledDown) following.current = true;
+              if (scrolledDown && newerCursor == null) following.current = true;
               if (autoScrolling.current) {
                 autoScrolling.current = false;
                 setAutoScrollFallback(null);
@@ -703,16 +789,22 @@ export const Transcript = memo(function Transcript({
           ) : null}
           {shownItems.map((item) => {
             if (item.kind === "voiceChat") {
+              const hasDivider = voiceChatHoldsMessage(item, unreadDividerId);
+              const isFallbackTarget =
+                !hasDivider &&
+                unreadDividerId === null &&
+                voiceChatHoldsMessage(item, unreadJump.unreadTargetMessageId);
               return (
-                <div key={item.key}>
+                <div key={item.key} data-unread-target={isFallbackTarget ? "" : undefined}>
                   {item.messages[0] && separatorIds.has(item.messages[0].id) ? (
                     <TimeSeparator
                       createdAt={item.messages[0].createdAt}
                       locale={i18n.locale || "en"}
                     />
                   ) : null}
-                  {voiceChatHoldsMessage(item, unreadDividerId) ? (
+                  {hasDivider ? (
                     <UnreadDivider
+                      unreadTarget
                       afterSeparator={Boolean(
                         item.messages[0] && separatorIds.has(item.messages[0].id),
                       )}
@@ -729,16 +821,22 @@ export const Transcript = memo(function Transcript({
             const message = item.message;
             const peerReceipt = isPeerReceiptBlocks(message.blocks);
             const messageReactions = reactionView.reactions.get(message.id);
+            const isDivider = message.id === unreadDividerId;
+            const isFallbackTarget =
+              !isDivider &&
+              unreadDividerId === null &&
+              message.id === unreadJump.unreadTargetMessageId;
             return (
               <Fragment key={message.id}>
                 {separatorIds.has(message.id) ? (
                   <TimeSeparator createdAt={message.createdAt} locale={i18n.locale || "en"} />
                 ) : null}
-                {message.id === unreadDividerId ? (
-                  <UnreadDivider afterSeparator={separatorIds.has(message.id)} />
+                {isDivider ? (
+                  <UnreadDivider unreadTarget afterSeparator={separatorIds.has(message.id)} />
                 ) : null}
                 <div
                   data-message-id={message.id}
+                  data-unread-target={isFallbackTarget ? "" : undefined}
                   className={peerReceipt ? "relative" : "group/message relative hover:z-[1]"}
                 >
                   <div
@@ -837,11 +935,17 @@ export const Transcript = memo(function Transcript({
               </Fragment>
             );
           })}
-          {running &&
+          {newerCursor == null &&
+          running &&
           !messages.some(
             (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
           ) ? (
             <ActiveBotGlyph bots={workingBots} label={workingLabel} />
+          ) : null}
+          {newerCursor != null && loadingNewer ? (
+            <div className="flex justify-center py-3">
+              <Spinner aria-label={t`Loading…`} />
+            </div>
           ) : null}
         </div>
       </ImageGalleryProvider>
@@ -849,16 +953,22 @@ export const Transcript = memo(function Transcript({
         {announcement}
       </span>
       {quoteDraft ? <QuoteSelectionButton range={quoteDraft.range} onQuote={applyQuote} /> : null}
+      {unreadJump.showUnreadPill ? (
+        <UnreadJumpButton
+          loading={unreadJump.jumpingToUnread}
+          onClick={() => void unreadJump.handleJumpToUnread()}
+        />
+      ) : null}
       <Button
         ref={jumpButtonRef}
         variant="floating"
         size="icon-lg"
         aria-label={t`Jump to latest`}
-        aria-hidden={atEnd}
-        tabIndex={atEnd ? -1 : 0}
+        aria-hidden={isAtLiveEnd}
+        tabIndex={isAtLiveEnd ? -1 : 0}
         onClick={jumpToLatest}
         className={`absolute bottom-11 left-1/2 z-20 -translate-x-1/2 shadow-md transition-[opacity,transform,background-color] duration-200 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none ${
-          atEnd ? "pointer-events-none translate-y-2 opacity-0" : "translate-y-0 opacity-100"
+          isAtLiveEnd ? "pointer-events-none translate-y-2 opacity-0" : "translate-y-0 opacity-100"
         }`}
       >
         <ArrowDown strokeWidth={1.8} className="size-[17px]" />
@@ -886,9 +996,3 @@ function firstReplyRow(
 function isHeld(element: HTMLElement, heldAt: number | null): boolean {
   return heldAt !== null && Math.abs(element.scrollTop - heldAt) < 1;
 }
-
-/**
- * Floating Quote action anchored to the selection's bounding rect. Measures
- * itself after mount so it can flip below the selection when there is no room
- * above and stay clamped inside the viewport; re-anchors on scroll/resize.
- */

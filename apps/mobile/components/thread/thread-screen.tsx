@@ -12,6 +12,7 @@ import {
   newClientId,
   newestPageCards,
   displayName as safeDisplayName,
+  unreadJumpTarget,
   workingRoutineName,
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
@@ -33,6 +34,7 @@ import { useCallSession } from "../../lib/calls/call-session";
 import { composerDraftScope } from "../../lib/composer/composer-draft";
 import { useComposerModel } from "../../lib/composer/composer-model";
 import { useUiLocale } from "../../lib/i18n/i18n";
+import { PILL_GAP } from "../../lib/inbox/offscreen-unreads";
 import { readableGutters } from "../../lib/layout/adaptive-layout";
 import { useContentBottomInset } from "../../lib/layout/content-bottom-inset";
 import { useSplitView } from "../../lib/layout/split-view";
@@ -187,7 +189,15 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     markUnreadFrom,
     markReadIfVisible,
   } = useThreadRead({ botId, groupId, focused, readOnly });
-  const markCaughtUp = () => setReadBoundary({ visit: readVisit.current.visit, seq: null });
+  const [unreadDismissedVisit, setUnreadDismissedVisit] = useState<number | null>(null);
+  const [jumpingUnreadVisit, setJumpingUnreadVisit] = useState<number | null>(null);
+  const jumpingUnreadRef = useRef<number | null>(null);
+  const currentVisit = readVisit.current.visit;
+  const readSeq = readBoundary?.visit === currentVisit ? readBoundary.seq : null;
+  const markCaughtUp = () => {
+    setReadBoundary({ visit: readVisit.current.visit, seq: null });
+    setUnreadDismissedVisit(readVisit.current.visit);
+  };
   const artifactTarget: MobileArtifactTarget | undefined = groupId
     ? { groupId }
     : botId
@@ -360,7 +370,14 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     speakFinishedReplyRef,
   });
 
-  const { isCurrentTarget, refresh, applyMessageJump, showLatest } = useThreadSync({
+  const {
+    isCurrentTarget,
+    refresh,
+    applyMessageJump,
+    jumpToLoadedMessage,
+    applyUnreadJump,
+    showLatest,
+  } = useThreadSync({
     history,
     scroll,
     botId,
@@ -550,7 +567,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     layout: scroll.layoutJumpRow,
   });
 
-  const { liveItems, renderMessageRow, renderItem } = useThreadRows({
+  const { liveItems, unreadDividerId, renderMessageRow, renderItem } = useThreadRows({
     snap,
     userId,
     transcript,
@@ -567,7 +584,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     currentBotStatus,
     userBubble,
     columnWidth,
-    readSeq: readBoundary?.visit === readVisit.current.visit ? readBoundary.seq : null,
+    readSeq,
     markedUnreadMessageId,
     highlightedMessageId: scroll.highlightedMessageId,
     selectedIds: selection.ids,
@@ -640,6 +657,92 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     />
   );
 
+  const unreadTarget = useMemo(
+    () =>
+      unreadDismissedVisit === currentVisit || showingSaved
+        ? ({ kind: "none" } as const)
+        : unreadJumpTarget(visibleMessages, readSeq, snap?.olderCursor ?? null, userId),
+    [
+      unreadDismissedVisit,
+      currentVisit,
+      showingSaved,
+      visibleMessages,
+      readSeq,
+      snap?.olderCursor,
+      userId,
+    ],
+  );
+  const dismissUnreadJump = useCallback(() => {
+    setUnreadDismissedVisit(readVisit.current.visit);
+  }, [readVisit]);
+  const jumpingToUnread = jumpingUnreadVisit === currentVisit;
+  const unreadPillTop =
+    (headerHeight > 0 ? headerHeight - THREAD_HEADER_PILL_BOTTOM_INSET : 0) + PILL_GAP;
+  const jumpToUnread = useCallback(() => {
+    const visit = readVisit.current.visit;
+    if (unreadTarget.kind === "none" || jumpingUnreadRef.current === visit) return;
+    if (unreadTarget.kind === "message") {
+      setUnreadDismissedVisit(visit);
+      const jumped = jumpToLoadedMessage({ botId, groupId, messageId: unreadTarget.messageId });
+      if (!jumped) {
+        void bestEffort(
+          "jump to unread message",
+          applyMessageJump({ botId, groupId, messageId: unreadTarget.messageId }),
+        );
+      }
+      return;
+    }
+    if (readSeq === null) return;
+    jumpingUnreadRef.current = visit;
+    setJumpingUnreadVisit(visit);
+    void applyUnreadJump({ botId, groupId, readSeq, meId: userId })
+      .then((outcome) => {
+        if (outcome !== "aborted" && readVisit.current.visit === visit) {
+          setUnreadDismissedVisit(visit);
+        }
+      })
+      .catch((err) => {
+        if (readVisit.current.visit === visit) setError(errorText(err, t`Could not open message`));
+      })
+      .finally(() => {
+        if (jumpingUnreadRef.current === visit) jumpingUnreadRef.current = null;
+        setJumpingUnreadVisit((current) => (current === visit ? null : current));
+      });
+  }, [
+    unreadTarget,
+    readVisit,
+    jumpToLoadedMessage,
+    applyMessageJump,
+    applyUnreadJump,
+    botId,
+    groupId,
+    readSeq,
+    userId,
+    setError,
+    t,
+  ]);
+  const unreadJump = useMemo(
+    () => ({
+      target: unreadTarget,
+      dividerMessageId: unreadDividerId,
+      top: unreadPillTop,
+      loading: jumpingToUnread,
+      ready: readOnly || bottomInset > 0,
+      onPress: jumpToUnread,
+      onSeen: dismissUnreadJump,
+    }),
+    [
+      unreadTarget,
+      unreadDividerId,
+      unreadPillTop,
+      jumpingToUnread,
+      readOnly,
+      bottomInset,
+      jumpToUnread,
+      dismissUnreadJump,
+    ],
+  );
+
   return (
     <Animated.View style={[{ flex: 1 }, androidKeyboardPadding]}>
       <Stack.Screen options={headerOptions} />
@@ -675,6 +778,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               workingFooter={workingFooter}
               loadingNewer={paging.loadingNewer}
               showLatest={showLatest}
+              unreadJump={unreadJump}
             />
           </NewestPageCards.Provider>
           {headerHeight > 0 ? (

@@ -1,16 +1,45 @@
-import type { Bot, ComputerStatus, Routine } from "@rakazo/contracts";
-import { foldPeerReplies, jumpTargetId, searchHitThreadTarget } from "@rakazo/core";
+import { useLingui } from "@lingui/react/macro";
+import type {
+  Bot,
+  ComputerStatus,
+  Routine,
+  ThreadMessage,
+  ThreadSnapshot,
+} from "@rakazo/contracts";
+import {
+  advanceThreadWindowPage,
+  foldPeerReplies,
+  jumpTargetId,
+  leaveThreadWindow,
+  mergeLiveTailIntoWindow,
+  nextThreadWindowProbe,
+  openThreadWindow,
+  resolveUnreadWindow,
+  searchHitThreadTarget,
+} from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import { toast } from "@rakazo/ui-web";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SetURLSearchParams } from "react-router-dom";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { queryClient } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import { errorText } from "../../../lib/query/user-error";
 import type { Panel } from "../right-panel-state";
 import type { ThreadState } from "./use-thread-state";
+import { projectVisibleWebMessages } from "./use-transcript-view";
 
 type JumpTarget = { botId?: string; groupId?: string; messageId: string };
+
+export type UnreadJumpOutcome = "landed" | "empty" | "aborted";
+
+export type TranscriptScrollRequest = {
+  messageId: string;
+  nonce: number;
+  align?: "start" | "center";
+};
 
 /**
  * Opening a chat at a message: search hits and deep links (`?m=`, `?routine=`), reply quotes,
@@ -33,6 +62,7 @@ export function useMessageJump({
   setPanelState,
   editRoutine,
   resetRoutineTarget,
+  unread,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: SpaceQueries;
@@ -50,9 +80,13 @@ export function useMessageJump({
   setPanelState: Dispatch<SetStateAction<Panel>>;
   editRoutine: (routine: Routine) => void;
   resetRoutineTarget: () => void;
+  unread?: { afterSeq: number | null; meId?: string; showToolActivity: boolean };
 }) {
+  const { t } = useLingui();
   const {
     snapshot,
+    snapshotRef,
+    setNewerCursor,
     commitSnapshot,
     routines,
     setRoutines,
@@ -64,10 +98,10 @@ export function useMessageJump({
     pinnedAroundRef,
   } = thread;
   const jumpGeneration = useRef(0);
-  const [scrollRequest, setScrollRequest] = useState<{
-    messageId: string;
-    nonce: number;
-  } | null>(null);
+  const loadingNewerRef = useRef(false);
+  const newerLoadFailedRef = useRef(false);
+  const [loadingNewer, setLoadingNewer] = useState(false);
+  const [scrollRequest, setScrollRequest] = useState<TranscriptScrollRequest | null>(null);
   const clearScrollRequest = useCallback(() => setScrollRequest(null), []);
   const initiallyScrolledThread = useRef<string | null>(null);
   const searchParamsRef = useRef(searchParams);
@@ -120,22 +154,23 @@ export function useMessageJump({
     const targetInPage =
       pageTranscript.markerOf.has(messageId) ||
       pageTranscript.messages.some((message) => message.id === messageId);
+    const opened = targetInPage
+      ? mergeLiveTailIntoWindow(openThreadWindow(snap, page), snapshotRef?.current ?? null)
+      : null;
     expandedHistoryThread.current = targetInPage ? page.threadId : null;
-    pinnedAroundRef.current = targetInPage
+    pinnedAroundRef.current = opened
       ? {
           ...threadTarget,
           messageId,
           threadId: page.threadId,
-          messages: page.messages,
-          olderCursor: page.olderCursor,
+          newerCursor: opened.newerCursor,
+          coveredThroughSeq: page.coveredThroughSeq ?? undefined,
         }
       : null;
+    newerLoadFailedRef.current = false;
+    setNewerCursor?.(opened ? opened.newerCursor : null);
     if (targetInPage) initiallyScrolledThread.current = page.threadId;
-    commitSnapshot({
-      ...snap,
-      messages: targetInPage ? page.messages : snap.messages,
-      olderCursor: targetInPage ? page.olderCursor : snap.olderCursor,
-    });
+    commitSnapshot(opened?.snapshot ?? snap);
     if (threadTarget.botId) {
       commitComputer(snap.computer ?? null);
       // Don't block parent-scroll on routines metadata; a list failure must not abort the jump.
@@ -177,7 +212,8 @@ export function useMessageJump({
   useEffect(() => {
     resetRoutineTarget();
     setPanelState((current) => (current === "routine" ? null : current));
-  }, [active?.id]);
+    newerLoadFailedRef.current = false;
+  }, [active?.id, groupId]);
 
   useEffect(() => {
     const messageId = searchParams.get("m");
@@ -244,14 +280,218 @@ export function useMessageJump({
       setScrollRequest({ messageId, nonce: jumpGeneration.current });
       return;
     }
-    const groupId = activeGroupId.current;
-    if (groupId) {
-      void jumpToMessageRef.current({ groupId, messageId }).catch(() => undefined);
+    const targetGroupId = activeGroupId.current;
+    if (targetGroupId) {
+      void bestEffort(
+        "jump to replied group message",
+        jumpToMessageRef.current({ groupId: targetGroupId, messageId }),
+      );
       return;
     }
-    const botId = activeBotId.current;
-    if (botId) void jumpToMessageRef.current({ botId, messageId }).catch(() => undefined);
+    const targetBotId = activeBotId.current;
+    if (targetBotId) {
+      void bestEffort(
+        "jump to replied message",
+        jumpToMessageRef.current({ botId: targetBotId, messageId }),
+      );
+    }
   }, []);
 
-  return { scrollRequest, clearScrollRequest, jumpToReplyMessage };
+  /** Opens the page around the first unread message after `readSeq` (with forward probe). */
+  const jumpToUnread = useCallback(
+    async (
+      readSeq: number,
+      options: { meId?: string; showToolActivity: boolean },
+    ): Promise<UnreadJumpOutcome> => {
+      const targetGroupId = activeGroupId.current;
+      const targetBotId = targetGroupId ? undefined : activeBotId.current;
+      if (!targetGroupId && !targetBotId) return "aborted";
+      const threadTarget = targetGroupId ? { groupId: targetGroupId } : { botId: targetBotId! };
+      const epoch = historyEpoch.current;
+      jumpGeneration.current += 1;
+      const jumpId = jumpGeneration.current;
+      const stillCurrent = () =>
+        epoch === historyEpoch.current &&
+        jumpId === jumpGeneration.current &&
+        (!targetGroupId || activeGroupId.current === targetGroupId) &&
+        (!targetBotId || activeBotId.current === targetBotId);
+      const snap = await rpc.threads.get(threadTarget);
+      if (!stillCurrent()) return "aborted";
+      const resolved = await resolveUnreadWindow({
+        latest: snap,
+        readUpToSeq: readSeq,
+        meId: options.meId,
+        visibleMessages: (messages) =>
+          projectVisibleWebMessages(messages, options.showToolActivity),
+        fetchAround: async (seq) => {
+          if (!stillCurrent()) return null;
+          const page = await rpc.threads.messages({ ...threadTarget, around: { seq } });
+          return stillCurrent() ? page : null;
+        },
+      });
+      if (!stillCurrent()) return "aborted";
+      if (!resolved.window || !resolved.messageId) return "empty";
+      const merged = mergeLiveTailIntoWindow(resolved.window, snapshotRef?.current ?? null);
+      const next = merged.snapshot;
+      const pageTranscript = foldPeerReplies(next.messages, { includePeerReceipts: true });
+      const messageId = jumpTargetId(pageTranscript, resolved.messageId);
+      expandedHistoryThread.current = next.threadId;
+      pinnedAroundRef.current = {
+        ...threadTarget,
+        messageId,
+        threadId: next.threadId,
+        newerCursor: merged.newerCursor,
+        coveredThroughSeq: resolved.coveredThroughSeq,
+        probeSeq: resolved.probeSeq,
+      };
+      newerLoadFailedRef.current = false;
+      setNewerCursor?.(merged.newerCursor);
+      initiallyScrolledThread.current = next.threadId;
+      commitSnapshot(next);
+      setScrollRequest({ messageId, nonce: jumpId, align: "start" });
+      return "landed";
+    },
+    [
+      rpc,
+      historyEpoch,
+      activeGroupId,
+      activeBotId,
+      expandedHistoryThread,
+      pinnedAroundRef,
+      snapshotRef,
+      setNewerCursor,
+      commitSnapshot,
+    ],
+  );
+
+  /** Loads the next newer page while viewing an older pinned window until it reaches live. */
+  const loadNewer = useCallback(async () => {
+    const pinned = pinnedAroundRef.current;
+    const currentSnap = snapshotRef?.current ?? snapshot;
+    if (
+      pinned?.newerCursor == null ||
+      !currentSnap ||
+      loadingNewerRef.current ||
+      newerLoadFailedRef.current
+    ) {
+      return;
+    }
+    const threadTarget = pinned.groupId ? { groupId: pinned.groupId } : { botId: pinned.botId! };
+    const epoch = historyEpoch.current;
+    const probe = nextThreadWindowProbe(
+      pinned.newerCursor,
+      pinned.coveredThroughSeq,
+      pinned.probeSeq,
+    );
+    loadingNewerRef.current = true;
+    setLoadingNewer(true);
+    let visibleUnchanged = false;
+    try {
+      const page = await rpc.threads.messages({ ...threadTarget, around: { seq: probe } });
+      const latestSnap = snapshotRef?.current;
+      if (epoch !== historyEpoch.current || pinnedAroundRef.current !== pinned || !latestSnap) {
+        return;
+      }
+      const step = advanceThreadWindowPage<ThreadMessage, ThreadSnapshot>({
+        snapshot: latestSnap,
+        newerCursor: pinned.newerCursor,
+        probe,
+        page,
+        carriedCoverage: pinned.coveredThroughSeq,
+      });
+      if (step.stalled) newerLoadFailedRef.current = true;
+      visibleUnchanged = step.visibleUnchanged;
+      pinnedAroundRef.current = {
+        ...pinned,
+        newerCursor: step.newerCursor,
+        coveredThroughSeq: step.coverage,
+        probeSeq: step.probe,
+      };
+      setNewerCursor?.(step.newerCursor);
+      commitSnapshot(step.snapshot);
+    } catch (error) {
+      if (epoch !== historyEpoch.current || pinnedAroundRef.current !== pinned) return;
+      newerLoadFailedRef.current = true;
+      toast.error(errorText(error, t`Could not load newer messages`));
+    } finally {
+      loadingNewerRef.current = false;
+      setLoadingNewer(false);
+      if (
+        visibleUnchanged &&
+        pinnedAroundRef.current?.newerCursor != null &&
+        !newerLoadFailedRef.current
+      ) {
+        void bestEffort("load next newer thread page", loadNewer());
+      }
+    }
+  }, [
+    rpc,
+    historyEpoch,
+    pinnedAroundRef,
+    snapshotRef,
+    snapshot,
+    setNewerCursor,
+    commitSnapshot,
+    t,
+  ]);
+
+  const retryNewer = useCallback(() => {
+    newerLoadFailedRef.current = false;
+  }, []);
+
+  /** Leaves an older pinned window and restores the live latest messages. */
+  const showLatest = useCallback(() => {
+    const pinned = pinnedAroundRef.current;
+    const currentSnap = snapshotRef?.current ?? snapshot;
+    pinnedAroundRef.current = null;
+    expandedHistoryThread.current = null;
+    newerLoadFailedRef.current = false;
+    setNewerCursor?.(null);
+    jumpGeneration.current += 1;
+    if (currentSnap && pinned && pinned.newerCursor !== null) {
+      commitSnapshot(leaveThreadWindow(currentSnap, pinned.newerCursor));
+    }
+  }, [
+    pinnedAroundRef,
+    expandedHistoryThread,
+    snapshotRef,
+    snapshot,
+    setNewerCursor,
+    commitSnapshot,
+  ]);
+
+  const unreadAfterSeq = unread?.afterSeq ?? null;
+  const unreadMeId = unread?.meId;
+  const unreadShowToolActivity = unread?.showToolActivity ?? false;
+  const onJumpToUnread = useCallback(
+    (): Promise<UnreadJumpOutcome> =>
+      unreadAfterSeq === null
+        ? Promise.resolve("aborted")
+        : jumpToUnread(unreadAfterSeq, {
+            meId: unreadMeId,
+            showToolActivity: unreadShowToolActivity,
+          }),
+    [unreadAfterSeq, jumpToUnread, unreadMeId, unreadShowToolActivity],
+  );
+
+  return {
+    scrollRequest,
+    clearScrollRequest,
+    jumpToReplyMessage,
+    jumpToUnread,
+    loadNewer,
+    loadingNewer,
+    showLatest,
+    transcriptProps: {
+      scrollRef: messageScroll,
+      scrollRequest,
+      onScrollRequestHandled: clearScrollRequest,
+      onJumpToMessage: jumpToReplyMessage,
+      onJumpToUnread,
+      loadingNewer,
+      onLoadNewer: loadNewer,
+      onRetryNewer: retryNewer,
+      onShowLatest: showLatest,
+    },
+  };
 }

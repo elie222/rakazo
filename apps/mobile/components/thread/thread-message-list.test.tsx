@@ -38,6 +38,27 @@ vi.mock("react-native", async () => {
 
 vi.mock("@rakazo/core", () => ({
   threadWindowMessages: (messages: unknown[]) => messages,
+  voiceChatHoldsMessage: (group: { messages: readonly { id: string }[] }, id: string | null) =>
+    id !== null && group.messages.some((message) => message.id === id),
+}));
+
+vi.mock("./thread-unread-pill", () => ({
+  ThreadUnreadJumpPill: ({
+    top,
+    loading,
+    onPress,
+  }: {
+    top: number;
+    loading?: boolean;
+    onPress: () => void;
+  }) =>
+    createElement("button", {
+      type: "button",
+      "data-unread-pill": "1",
+      "data-top": String(top),
+      "data-loading": loading ? "1" : "0",
+      onClick: onPress,
+    }),
 }));
 
 vi.mock("./thread-scroll-surface", () => ({
@@ -151,5 +172,368 @@ it("swaps the live list's side padding for Android's mirrored inverted list only
   );
   const pinned = flatten(native.scroll?.contentContainerStyle);
   expect(pinned).toMatchObject({ paddingStart: 60, paddingEnd: 28 });
+  await act(async () => root.unmount());
+});
+
+it("shows the unread jump pill for older-page targets and hides it on pinned pages", async () => {
+  const onPress = vi.fn();
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      createElement(
+        ThreadMessageList,
+        listProps({
+          unreadJump: {
+            target: { kind: "older-page", seq: 11 },
+            top: 78,
+            loading: false,
+            onPress,
+            onSeen: vi.fn(),
+          },
+        }),
+      ),
+    ),
+  );
+  const pill = container.querySelector("[data-unread-pill]");
+  expect(pill?.getAttribute("data-top")).toBe("78");
+
+  await act(async () =>
+    root.render(
+      createElement(
+        ThreadMessageList,
+        listProps({
+          showPinnedPage: true,
+          unreadJump: {
+            target: { kind: "older-page", seq: 11 },
+            top: 78,
+            loading: false,
+            onPress,
+            onSeen: vi.fn(),
+          },
+        }),
+      ),
+    ),
+  );
+  expect(container.querySelector("[data-unread-pill]")).toBeNull();
+  await act(async () => root.unmount());
+});
+
+it("invalidates stale target cell layout when unread target arrives and waits while ready=false", async () => {
+  const onSeen = vi.fn();
+  const item = {
+    kind: "message" as const,
+    message: {
+      id: "m1",
+      seq: 1,
+      role: "bot" as const,
+      blocks: [{ kind: "text" as const, text: "hi" }],
+    },
+  };
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      createElement(
+        ThreadMessageList,
+        listProps({
+          liveItems: [item],
+          unreadJump: {
+            target: { kind: "none" },
+            top: 78,
+            loading: false,
+            ready: false,
+            onPress: vi.fn(),
+            onSeen,
+          },
+        }),
+      ),
+    ),
+  );
+  const Cell = native.flat?.CellRendererComponent as (props: Record<string, unknown>) => ReactNode;
+  const onLayoutList = native.flat?.onLayout as (e: unknown) => void;
+  act(() => onLayoutList({ nativeEvent: { layout: { height: 800 } } }));
+
+  // Cell measures pre-divider height (590 -> 690 <= 720) while target is none and ready is false.
+  let cellOnLayout!: (e: unknown) => void;
+  const onFocusCapture = vi.fn();
+  const cellElement = Cell({
+    cellKey: "m1",
+    onFocusCapture,
+    onLayout: undefined,
+    style: {},
+    children: null,
+  }) as { props: { onLayout: (e: unknown) => void; onFocusCapture: unknown } };
+  expect(cellElement.props.onFocusCapture).toBe(onFocusCapture);
+  cellOnLayout = cellElement.props.onLayout;
+  act(() => cellOnLayout({ nativeEvent: { layout: { y: 100, height: 590 } } }));
+
+  // Unread target arrives for m1 while ready=false -> must not dismiss using stale layout.
+  await act(async () =>
+    root.render(
+      createElement(
+        ThreadMessageList,
+        listProps({
+          liveItems: [item],
+          unreadJump: {
+            target: { kind: "message", messageId: "m1" },
+            dividerMessageId: "m1",
+            top: 78,
+            loading: false,
+            ready: false,
+            onPress: vi.fn(),
+            onSeen,
+          },
+        }),
+      ),
+    ),
+  );
+  expect(onSeen).not.toHaveBeenCalled();
+
+  // Ready becomes true, still waiting for fresh post-divider layout (stale layout was invalidated).
+  await act(async () =>
+    root.render(
+      createElement(
+        ThreadMessageList,
+        listProps({
+          liveItems: [item],
+          unreadJump: {
+            target: { kind: "message", messageId: "m1" },
+            dividerMessageId: "m1",
+            top: 78,
+            loading: false,
+            ready: true,
+            onPress: vi.fn(),
+            onSeen,
+          },
+        }),
+      ),
+    ),
+  );
+  expect(onSeen).not.toHaveBeenCalled();
+
+  // Fresh post-divider layout pushes top past visibleTopY (800 - 80 = 720) -> pill shows!
+  act(() => cellOnLayout({ nativeEvent: { layout: { y: 100, height: 640 } } }));
+  expect(container.querySelector("[data-unread-pill]")).not.toBeNull();
+  expect(onSeen).not.toHaveBeenCalled();
+  await act(async () => root.unmount());
+});
+
+it("keeps cached target layout when readSeq=-1 (hasDivider=false) so pill shows without a second onLayout", async () => {
+  const onSeen = vi.fn();
+  const item = {
+    kind: "message" as const,
+    message: {
+      id: "m0",
+      seq: 0,
+      role: "bot" as const,
+      blocks: [{ kind: "text" as const, text: "very tall unread message" }],
+    },
+  };
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      createElement(
+        ThreadMessageList,
+        listProps({
+          liveItems: [item],
+          unreadJump: {
+            target: { kind: "none" },
+            dividerMessageId: null,
+            top: 78,
+            loading: false,
+            ready: true,
+            onPress: vi.fn(),
+            onSeen,
+          },
+        }),
+      ),
+    ),
+  );
+  const Cell = native.flat?.CellRendererComponent as (props: Record<string, unknown>) => ReactNode;
+  const onLayoutList = native.flat?.onLayout as (e: unknown) => void;
+  act(() => onLayoutList({ nativeEvent: { layout: { height: 800 } } }));
+  const cellElement = Cell({
+    cellKey: "m0",
+    onLayout: undefined,
+    style: {},
+    children: null,
+  }) as { props: { onLayout: (e: unknown) => void } };
+  // Tall message (y=112, height=1200 -> top=1312 > visibleTopY 720) lays out while readSeq=null.
+  act(() => cellElement.props.onLayout({ nativeEvent: { layout: { y: 112, height: 1200 } } }));
+
+  // markRead resolves with readSeq=-1 (hasDivider=false); RN never re-fires onLayout for m0.
+  await act(async () =>
+    root.render(
+      createElement(
+        ThreadMessageList,
+        listProps({
+          liveItems: [item],
+          unreadJump: {
+            target: { kind: "message", messageId: "m0" },
+            dividerMessageId: null,
+            top: 78,
+            loading: false,
+            ready: true,
+            onPress: vi.fn(),
+            onSeen,
+          },
+        }),
+      ),
+    ),
+  );
+  expect(container.querySelector("[data-unread-pill]")).not.toBeNull();
+  expect(onSeen).not.toHaveBeenCalled();
+  await act(async () => root.unmount());
+});
+
+it("keeps cached target layout when another message updates and rebuilds liveItems wrappers", async () => {
+  const onSeen = vi.fn();
+  const targetMessage = {
+    id: "m1",
+    seq: 1,
+    role: "bot" as const,
+    blocks: [{ kind: "text" as const, text: "unread message" }],
+  };
+  const streamingMessage = (text: string) => ({
+    id: "m2",
+    seq: 2,
+    role: "bot" as const,
+    blocks: [{ kind: "text" as const, text }],
+  });
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      createElement(
+        ThreadMessageList,
+        listProps({
+          liveItems: [
+            { kind: "message" as const, message: streamingMessage("a") },
+            { kind: "message" as const, message: targetMessage },
+          ],
+          unreadJump: {
+            target: { kind: "message", messageId: "m1" },
+            dividerMessageId: "m1",
+            top: 78,
+            loading: false,
+            ready: true,
+            onPress: vi.fn(),
+            onSeen,
+          },
+        }),
+      ),
+    ),
+  );
+  const Cell = native.flat?.CellRendererComponent as (props: Record<string, unknown>) => ReactNode;
+  const onLayoutList = native.flat?.onLayout as (e: unknown) => void;
+  const onScrollList = native.flat?.onScroll as (e: unknown) => void;
+  act(() => onLayoutList({ nativeEvent: { layout: { height: 800 } } }));
+  const cellElement = Cell({
+    cellKey: "m1",
+    onLayout: undefined,
+    style: {},
+    children: null,
+  }) as { props: { onLayout: (e: unknown) => void } };
+  act(() => cellElement.props.onLayout({ nativeEvent: { layout: { y: 800, height: 200 } } }));
+  expect(container.querySelector("[data-unread-pill]")).not.toBeNull();
+
+  // Streaming tick on m2 allocates a new wrapper object around the same targetMessage.
+  await act(async () =>
+    root.render(
+      createElement(
+        ThreadMessageList,
+        listProps({
+          liveItems: [
+            { kind: "message" as const, message: streamingMessage("ab") },
+            { kind: "message" as const, message: targetMessage },
+          ],
+          unreadJump: {
+            target: { kind: "message", messageId: "m1" },
+            dividerMessageId: "m1",
+            top: 78,
+            loading: false,
+            ready: true,
+            onPress: vi.fn(),
+            onSeen,
+          },
+        }),
+      ),
+    ),
+  );
+  // Scrolling up to m1 (top=1000 <= 300 + 800 - 80 = 1020) dismisses without a second onLayout.
+  act(() =>
+    onScrollList({
+      nativeEvent: { contentOffset: { y: 300 }, layoutMeasurement: { height: 800 } },
+    }),
+  );
+  expect(onSeen).toHaveBeenCalledTimes(1);
+  expect(container.querySelector("[data-unread-pill]")).toBeNull();
+  await act(async () => root.unmount());
+});
+
+it("keeps cached post-divider layout when divider mounted while showingSaved (target=none)", async () => {
+  const onSeen = vi.fn();
+  const item = {
+    kind: "message" as const,
+    message: {
+      id: "m1",
+      seq: 1,
+      role: "bot" as const,
+      blocks: [{ kind: "text" as const, text: "tall unread with divider" }],
+    },
+  };
+  const root = createRoot(container);
+  // markRead beat threads/get while showingSaved=true: target is none, dividerMessageId is already m1.
+  await act(async () =>
+    root.render(
+      createElement(
+        ThreadMessageList,
+        listProps({
+          liveItems: [item],
+          unreadJump: {
+            target: { kind: "none" },
+            dividerMessageId: "m1",
+            top: 78,
+            loading: false,
+            ready: true,
+            onPress: vi.fn(),
+            onSeen,
+          },
+        }),
+      ),
+    ),
+  );
+  const Cell = native.flat?.CellRendererComponent as (props: Record<string, unknown>) => ReactNode;
+  const onLayoutList = native.flat?.onLayout as (e: unknown) => void;
+  act(() => onLayoutList({ nativeEvent: { layout: { height: 800 } } }));
+  const cellElement = Cell({
+    cellKey: "m1",
+    onLayout: undefined,
+    style: {},
+    children: null,
+  }) as { props: { onLayout: (e: unknown) => void } };
+  // Post-divider frame measured while target is still none (top=900 > visibleTopY 720).
+  act(() => cellElement.props.onLayout({ nativeEvent: { layout: { y: 100, height: 800 } } }));
+
+  // threads/get settles with the same messages (showingSaved=false -> target arrives, divider unchanged).
+  await act(async () =>
+    root.render(
+      createElement(
+        ThreadMessageList,
+        listProps({
+          liveItems: [item],
+          unreadJump: {
+            target: { kind: "message", messageId: "m1" },
+            dividerMessageId: "m1",
+            top: 78,
+            loading: false,
+            ready: true,
+            onPress: vi.fn(),
+            onSeen,
+          },
+        }),
+      ),
+    ),
+  );
+  expect(container.querySelector("[data-unread-pill]")).not.toBeNull();
+  expect(onSeen).not.toHaveBeenCalled();
   await act(async () => root.unmount());
 });

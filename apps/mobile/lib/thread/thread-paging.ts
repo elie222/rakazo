@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { appendNewerThreadPage, forwardProbeAfterPage, threadWindowMessages } from "@rakazo/core";
+import { advanceThreadWindowPage, nextThreadWindowProbe, threadWindowMessages } from "@rakazo/core";
 import { useState } from "react";
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { rpc } from "../api/api";
@@ -72,7 +72,11 @@ export function useThreadPaging({
     loadingNewerContent.current = true;
     setLoadingNewer(true);
     const epoch = historyEpoch.current;
-    const probe = pinned.probeSeq ?? pinned.newerCursor + 1;
+    const probe = nextThreadWindowProbe(
+      pinned.newerCursor,
+      pinned.coveredThroughSeq,
+      pinned.probeSeq,
+    );
     let visibleUnchanged = false;
     try {
       // Pages come back centered on the seq, so the one after the cursor overlaps what is loaded.
@@ -82,37 +86,23 @@ export function useThreadPaging({
       });
       if (epoch !== historyEpoch.current || pinnedAroundRef.current !== pinned || !snapRef.current)
         return;
-      const visibleBefore = threadWindowMessages(
-        snapRef.current.messages,
-        pinned.newerCursor,
-      ).length;
-      const reported = page.coveredThroughSeq ?? null;
-      const carried =
-        reported == null ? undefined : Math.max(pinned.coveredThroughSeq ?? reported, reported);
-      const next = appendNewerThreadPage<MobileMessage, MobileSnapshot>(
-        snapRef.current,
-        pinned.newerCursor,
-        page,
-        reported == null ? null : carried,
-      );
-      const step = forwardProbeAfterPage({
-        probe,
+      const step = advanceThreadWindowPage<MobileMessage, MobileSnapshot>({
+        snapshot: snapRef.current,
         newerCursor: pinned.newerCursor,
-        nextCursor: next.newerCursor,
-        reportedCoverage: reported,
+        probe,
+        page,
         carriedCoverage: pinned.coveredThroughSeq,
       });
       if (step.stalled) newerLoadFailed.current = true;
-      visibleUnchanged =
-        threadWindowMessages(next.snapshot.messages, next.newerCursor).length === visibleBefore;
+      visibleUnchanged = step.visibleUnchanged;
       pinnedAroundRef.current = {
         ...pinned,
-        newerCursor: next.newerCursor,
+        newerCursor: step.newerCursor,
         coveredThroughSeq: step.coverage,
         probeSeq: step.probe,
       };
-      commitSnap(next.snapshot);
-      if (next.newerCursor == null) {
+      commitSnap(step.snapshot);
+      if (step.newerCursor == null) {
         joinPinnedAfterLayout.current = pinnedScrollMetrics.current.content;
       }
     } catch (err) {

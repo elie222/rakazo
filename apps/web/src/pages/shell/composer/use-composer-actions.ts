@@ -82,6 +82,7 @@ export function useComposerActions({
   botsRef,
   bootstrapMe,
   activeSnapshot,
+  newerCursor = null,
   navigate,
   refreshBots,
   refreshThreadRef,
@@ -91,6 +92,7 @@ export function useComposerActions({
   computerRef,
   commitComputer,
   clearReadBoundary,
+  onShowLatest,
   flushPendingBrowserNotifications,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
@@ -104,6 +106,7 @@ export function useComposerActions({
   botsRef: RefObject<Bot[]>;
   bootstrapMe: Me | null | undefined;
   activeSnapshot: ThreadSnapshot | null;
+  newerCursor?: number | null;
   navigate: ReturnType<typeof useShellNavigation>["navigate"];
   refreshBots: () => Promise<void>;
   refreshThreadRef: ThreadRefresh;
@@ -113,6 +116,7 @@ export function useComposerActions({
   computerRef: RefObject<ComputerStatus | null>;
   commitComputer: (next: ComputerStatus | null) => void;
   clearReadBoundary: () => void;
+  onShowLatest?: () => void;
   flushPendingBrowserNotifications: () => void;
 }) {
   const { t, i18n } = useLingui();
@@ -140,11 +144,11 @@ export function useComposerActions({
   // The open chat's transcript with its unconfirmed text sends shown last, or null with none.
   const meId = bootstrapMe?.userId;
   const pendingTranscript = useMemo(() => {
-    if (!pendingSends.length || !activeSnapshot) return null;
+    if (newerCursor !== null || !pendingSends.length || !activeSnapshot) return null;
     const { messages, threadId } = activeSnapshot;
     const shown = withPendingSends(messages, pendingSends, activeThreadKey, threadId, meId);
     return shown === messages ? null : foldPeerReplies(shown, { includePeerReceipts: true });
-  }, [activeSnapshot, activeThreadKey, meId, pendingSends]);
+  }, [activeSnapshot, activeThreadKey, meId, newerCursor, pendingSends]);
   const [sentCount, setSentCount] = useState(0);
   useEffect(() => {
     setComposerUnsavedWork({ sending, attachments: pendingAttachments.length > 0 });
@@ -508,6 +512,7 @@ export function useComposerActions({
       setSending(true);
       setSendError(null);
       clearReadBoundary();
+      onShowLatest?.();
       setSentCount((count) => count + 1);
       const pendingText = replyTextWithComments(
         sentQuotes.map((quote) => quote.comment),

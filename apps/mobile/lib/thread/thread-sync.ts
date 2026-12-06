@@ -25,7 +25,12 @@ import type { ThreadListScroll } from "./scroll/thread-list-scroll";
 import type { ThreadHistory } from "./thread-history";
 import { useThreadLiveSubscription } from "./thread-live";
 import type { ThreadJump } from "./thread-window";
-import { applyThreadMessageJump, showLatestThread } from "./thread-window";
+import {
+  applyThreadMessageJump,
+  applyThreadUnreadJump,
+  jumpToLoadedThreadMessage,
+  showLatestThread,
+} from "./thread-window";
 
 /**
  * Keeps the chat's snapshot current: the saved copy until live data arrives, refreshes, the live
@@ -199,6 +204,19 @@ export function useThreadSync({
     return applyThreadMessageJump(threadJump, target);
   }
 
+  function jumpToLoadedMessage(target: { botId?: string; groupId?: string; messageId: string }) {
+    return jumpToLoadedThreadMessage(threadJump, target);
+  }
+
+  function applyUnreadJump(target: {
+    botId?: string;
+    groupId?: string;
+    readSeq: number;
+    meId?: string;
+  }) {
+    return applyThreadUnreadJump(threadJump, target);
+  }
+
   function showLatest() {
     showLatestThread(threadJump);
   }
@@ -339,5 +357,12 @@ export function useThreadSync({
     );
   }, [botId, groupId, messageId, sessionEpoch]);
 
-  return { isCurrentTarget, refresh, applyMessageJump, showLatest };
+  return {
+    isCurrentTarget,
+    refresh,
+    applyMessageJump,
+    jumpToLoadedMessage,
+    applyUnreadJump,
+    showLatest,
+  };
 }

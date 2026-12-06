@@ -1,5 +1,5 @@
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
-import { Pressable, StyleSheet, Text } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text } from "react-native";
 import type { JumpDirection } from "../../lib/inbox/offscreen-unreads";
 import { useMobileTokens } from "../../lib/native/native";
 import { GlassSurface } from "../native/glass-surface";
@@ -12,11 +12,15 @@ export function UnreadJumpPill({
   direction,
   label,
   accessibilityLabel,
+  loading = false,
+  disabled = false,
   onPress,
 }: {
   direction: JumpDirection;
   label: string;
   accessibilityLabel: string;
+  loading?: boolean;
+  disabled?: boolean;
   onPress: () => void;
 }) {
   const tokens = useMobileTokens();
@@ -26,8 +30,9 @@ export function UnreadJumpPill({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      disabled={disabled || loading}
       onPress={onPress}
-      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+      style={({ pressed }) => ({ opacity: pressed || disabled || loading ? 0.7 : 1 })}
     >
       <GlassSurface
         tint={tokens.unread}
@@ -38,13 +43,17 @@ export function UnreadJumpPill({
         }}
       >
         <Text style={[styles.label, { color: onFill }]}>{label}</Text>
-        <NativeSymbol
-          ios={direction === "above" ? "chevron.up" : "chevron.down"}
-          android={direction === "above" ? "chevron-up" : "chevron-down"}
-          size={16}
-          weight="semibold"
-          color={onFill}
-        />
+        {loading ? (
+          <ActivityIndicator size="small" color={onFill} />
+        ) : (
+          <NativeSymbol
+            ios={direction === "above" ? "chevron.up" : "chevron.down"}
+            android={direction === "above" ? "chevron-up" : "chevron-down"}
+            size={16}
+            weight="semibold"
+            color={onFill}
+          />
+        )}
       </GlassSurface>
     </Pressable>
   );

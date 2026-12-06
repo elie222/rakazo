@@ -399,7 +399,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   useRailSpaceSwitch(openSpaceChat);
 
   const view = useTranscriptView({
-    snapshot,
+    thread,
     inGroup,
     groupId,
     active,
@@ -445,7 +445,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     ready: shellReady,
   });
 
-  const { scrollRequest, clearScrollRequest, jumpToReplyMessage } = useMessageJump({
+  const jump = useMessageJump({
     rpc,
     queries,
     thread,
@@ -462,6 +462,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     setPanelState: rightPanel.setPanelState,
     editRoutine,
     resetRoutineTarget,
+    unread: { afterSeq: read.unreadAfterSeq, meId: userId, showToolActivity },
   });
   const computerControls = useComputerControls({
     rpc,
@@ -491,6 +492,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     botsRef,
     bootstrapMe,
     activeSnapshot,
+    newerCursor: thread.newerCursor,
     navigate,
     refreshBots,
     refreshThreadRef,
@@ -500,6 +502,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     computerRef: computerState.computerRef,
     commitComputer,
     clearReadBoundary: read.clearReadBoundary,
+    onShowLatest: jump.showLatest,
     flushPendingBrowserNotifications,
   });
   const { sending, sendError, stopRun } = composer;
@@ -739,7 +742,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
 
       <ChatColumn
         pinTarget={groupId ? { groupId } : active ? { botId: active.id } : undefined}
-        onJumpToMessage={jumpToReplyMessage}
+        onJumpToMessage={jump.jumpToReplyMessage}
         drawerOpen={mobileSidebarOpen}
         covered={panelCoversChat}
         findOpen={findOpen}
@@ -806,14 +809,11 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           <Transcript
             key={activeSnapshot?.threadId}
             meId={userId}
-            scrollRef={thread.messageScroll}
-            scrollRequest={scrollRequest}
-            onScrollRequestHandled={clearScrollRequest}
+            {...jump.transcriptProps}
             {...view.transcriptProps}
             {...composer.transcriptProps}
-            markedUnreadMessageId={read.markedUnreadMessageId}
+            {...read.transcriptProps}
             showToolActivity={showToolActivity}
-            unreadAfterSeq={read.unreadAfterSeq}
             loadingOlder={loadingOlder}
             userBubble={userBubble}
             onCallBack={
@@ -829,7 +829,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             onQuote={quoteMessage}
             onQuoteShortcutChange={registerQuoteShortcut}
             onReact={composer.reactToMessage}
-            onJumpToMessage={jumpToReplyMessage}
             onOpenPeerMessages={openPeerMessages}
             onRefresh={refreshActiveThread}
             onBotChanged={refreshBots}

@@ -109,6 +109,135 @@ export function forwardProbeAfterPage(input: {
   return { probe: nextProbe, coverage, stalled: false };
 }
 
+/** Next seq to probe when paging forward from a pinned window, respecting trailing coverage. */
+export function nextThreadWindowProbe(
+  newerCursor: number,
+  coveredThroughSeq?: number,
+  probeSeq?: number,
+): number {
+  return probeSeq ?? Math.max(newerCursor, coveredThroughSeq ?? newerCursor) + 1;
+}
+
+/** Merges one forward `around` page into a pinned window and computes the next forward probe. */
+export function advanceThreadWindowPage<
+  TMessage extends MessageIdentity,
+  TSnapshot extends ThreadHistory<TMessage>,
+>(input: {
+  snapshot: TSnapshot;
+  newerCursor: number;
+  probe: number;
+  page: ThreadHistory<TMessage> & { coveredThroughSeq?: number | null };
+  carriedCoverage?: number;
+}): {
+  snapshot: TSnapshot;
+  newerCursor: number | null;
+  coverage?: number;
+  probe?: number;
+  stalled: boolean;
+  visibleUnchanged: boolean;
+} {
+  const visibleBefore = threadWindowMessages(input.snapshot.messages, input.newerCursor).length;
+  const reported = input.page.coveredThroughSeq ?? null;
+  const carried =
+    reported == null ? undefined : Math.max(input.carriedCoverage ?? reported, reported);
+  const next = appendNewerThreadPage<TMessage, TSnapshot>(
+    input.snapshot,
+    input.newerCursor,
+    input.page,
+    reported == null ? null : carried,
+  );
+  const step = forwardProbeAfterPage({
+    probe: input.probe,
+    newerCursor: input.newerCursor,
+    nextCursor: next.newerCursor,
+    reportedCoverage: reported,
+    carriedCoverage: input.carriedCoverage,
+  });
+  return {
+    snapshot: next.snapshot,
+    newerCursor: next.newerCursor,
+    coverage: step.coverage,
+    probe: step.probe,
+    stalled: step.stalled,
+    visibleUnchanged:
+      threadWindowMessages(next.snapshot.messages, next.newerCursor).length === visibleBefore,
+  };
+}
+
+/**
+ * Merges live updates that arrived while a jump's fetches were in flight into an opened window,
+ * preserving the window's `olderCursor`, opened page messages, and `newerCursor`.
+ */
+export function mergeLiveTailIntoWindow<
+  TMessage extends MessageIdentity,
+  TSnapshot extends ThreadHistory<TMessage> & { cursor?: number },
+>(window: ThreadWindow<TSnapshot>, live: TSnapshot | null): ThreadWindow<TSnapshot> {
+  if (!live || live.threadId !== window.snapshot.threadId) return window;
+  const skippedImageIds = mergeSkippedImageIds(
+    window.snapshot.skippedImageIds,
+    live.skippedImageIds,
+  );
+  const liveIsNewer =
+    typeof live.cursor === "number" &&
+    typeof window.snapshot.cursor === "number" &&
+    live.cursor > window.snapshot.cursor;
+  if (!liveIsNewer) {
+    if (!skippedImageIds || skippedImageIds === window.snapshot.skippedImageIds) return window;
+    const base = { ...window.snapshot, skippedImageIds };
+    return {
+      snapshot: { ...base, messages: applyImageSkips(base, window.snapshot.messages) },
+      newerCursor: window.newerCursor,
+    };
+  }
+  const windowIds = new Set(window.snapshot.messages.map((message) => message.id));
+  const tailStart =
+    window.newerCursor !== null
+      ? oldestSeq(
+          window.snapshot.messages.filter(
+            (message) =>
+              isDurableMessage(message) &&
+              typeof message.seq === "number" &&
+              message.seq > window.newerCursor!,
+          ),
+        )
+      : newestSeq(window.snapshot.messages);
+  // Keep durable rows from the opened window; take live tail updates and live progress from `live`.
+  const windowDurable = window.snapshot.messages.filter(isDurableMessage);
+  const liveTail = live.messages.filter(
+    (message) =>
+      !isDurableMessage(message) ||
+      windowIds.has(message.id) ||
+      (typeof message.seq === "number" && (tailStart === null || message.seq >= tailStart)),
+  );
+  const mergedBase: TSnapshot = {
+    ...live,
+    ...(skippedImageIds ? { skippedImageIds } : {}),
+    olderCursor: window.snapshot.olderCursor,
+  };
+  const messages = applyImageSkips(mergedBase, mergeMessagesBySeq(windowDurable, liveTail));
+  return {
+    snapshot: { ...mergedBase, messages },
+    newerCursor: window.newerCursor,
+  };
+}
+
+function mergeSkippedImageIds(
+  first?: Record<string, readonly string[]>,
+  second?: Record<string, readonly string[]>,
+): Record<string, readonly string[]> | undefined {
+  if (!first) return second;
+  if (!second) return first;
+  let merged: Record<string, readonly string[]> | null = null;
+  for (const [id, ids] of Object.entries(second)) {
+    const existing = Object.hasOwn(first, id) ? (first[id] ?? []) : [];
+    const combined = [...new Set([...existing, ...ids])];
+    if (combined.length === existing.length) continue;
+    merged ??= { ...first };
+    merged[id] = combined;
+  }
+  return merged ?? first;
+}
+
 /** Add the next around page. `coveredThroughSeq` is the highest seq that page read. */
 export function appendNewerThreadPage<
   TMessage extends MessageIdentity,

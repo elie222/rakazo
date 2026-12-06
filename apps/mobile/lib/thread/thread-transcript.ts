@@ -13,6 +13,25 @@ import {
   hasVisibleMessagePresentation,
 } from "../messages/message-presentation";
 
+/** Projects stored messages to the visible rows drawn on mobile (folding peer replies, mentions and reactions). */
+export function projectVisibleMobileMessages(messages: readonly MobileMessage[]): MobileMessage[] {
+  const peerTranscript = foldPeerReplies(messages, { includePeerReceipts: true });
+  const mentionView = projectBotMentions(
+    peerTranscript.messages.filter(
+      (message) =>
+        hasVisibleMessagePresentation(message.blocks) || Boolean(message.replyQuotes?.length),
+    ),
+  );
+  const reactionView = projectMessageReactions(mentionView.visibleMessages);
+  const exchanges = peerExchangeLines({
+    ...peerTranscript,
+    messages: reactionView.visibleMessages,
+  });
+  return reactionView.visibleMessages.filter(
+    (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
+  );
+}
+
 /**
  * What the chat draws from its messages: peer replies folded under their marker until expanded,
  * mentions and reactions folded into the message they belong to, and choices the user dismissed

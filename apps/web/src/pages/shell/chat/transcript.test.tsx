@@ -674,3 +674,207 @@ it("announces the first reply in a thread that opened empty", () => {
   render(baseProps([{ ...textMessage("m1", "bot", "Hello there"), botId: "bot" }]));
   expect(liveRegion()).toBe("Atlas: Hello there");
 });
+
+function setRect(element: Element, rect: { top: number; bottom: number; height?: number }) {
+  const height = rect.height ?? rect.bottom - rect.top;
+  Object.defineProperty(element, "getBoundingClientRect", {
+    configurable: true,
+    value: () => ({
+      top: rect.top,
+      bottom: rect.bottom,
+      height,
+      left: 0,
+      right: 600,
+      width: 600,
+      x: 0,
+      y: rect.top,
+      toJSON: () => ({}),
+    }),
+  });
+}
+
+it("shows the unread jump pill only when the divider is off-screen above, jumps to start, and dismisses once seen", () => {
+  const msgs = history();
+  const props = { ...baseProps(msgs), unreadAfterSeq: msgs[0]!.seq, unreadVisit: 1 };
+  render(props);
+  const transcriptEl = container.querySelector('[data-testid="transcript"]')!;
+  const divider = container.querySelector('[data-testid="unread-divider"]')!;
+  setRect(transcriptEl, { top: 0, bottom: 600 });
+  Object.defineProperty(transcriptEl, "clientHeight", { configurable: true, value: 600 });
+  setRect(divider, { top: -200, bottom: -170 });
+
+  // Scroll event re-measures the off-screen divider and shows the pill.
+  act(() => transcriptEl.dispatchEvent(new Event("scroll")));
+  const pill = container.querySelector<HTMLButtonElement>('[data-testid="jump-to-unread"]');
+  expect(pill?.textContent).toContain("New messages");
+  expect(pill?.getAttribute("aria-label")).toBe("Jump to new messages");
+
+  // Clicking the pill scrolls the unread divider to the top and hides the pill.
+  const scrollIntoView = vi.spyOn(divider, "scrollIntoView");
+  act(() => pill?.click());
+  expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "auto", block: "start" });
+  expect(container.querySelector('[data-testid="jump-to-unread"]')).toBeNull();
+
+  // Scrolling down afterwards does not re-show the pill during the same visit.
+  setRect(divider, { top: -300, bottom: -270 });
+  act(() => transcriptEl.dispatchEvent(new Event("scroll")));
+  expect(container.querySelector('[data-testid="jump-to-unread"]')).toBeNull();
+});
+
+it("measures the first message row when unreadAfterSeq is -1 (no divider rendered) and dismisses once its top enters view", () => {
+  const first: ThreadMessage = {
+    id: "m0",
+    threadId: "thread",
+    seq: 0,
+    role: "bot",
+    createdAt: at(1),
+    blocks: [{ kind: "text", text: "Very long first unread message" }],
+  };
+  render({ ...baseProps([first]), unreadAfterSeq: -1, unreadVisit: 1 });
+  expect(container.querySelector('[data-testid="unread-divider"]')).toBeNull();
+  const transcriptEl = container.querySelector('[data-testid="transcript"]')!;
+  const row = container.querySelector('[data-message-id="m0"]')!;
+  expect(row.hasAttribute("data-unread-target")).toBe(true);
+  setRect(transcriptEl, { top: 0, bottom: 600 });
+  Object.defineProperty(transcriptEl, "clientHeight", { configurable: true, value: 600 });
+  // Tall message whose bottom is visible (+500) while its top is above the viewport (-400).
+  setRect(row, { top: -400, bottom: 500 });
+  act(() => transcriptEl.dispatchEvent(new Event("scroll")));
+  expect(container.querySelector('[data-testid="jump-to-unread"]')).not.toBeNull();
+
+  // Once the top enters the viewport, the pill auto-dismisses.
+  setRect(row, { top: 20, bottom: 920 });
+  act(() => transcriptEl.dispatchEvent(new Event("scroll")));
+  expect(container.querySelector('[data-testid="jump-to-unread"]')).toBeNull();
+});
+
+it("shows the unread jump pill immediately for unloaded older pages, keeps it on abort, and dismisses on land", async () => {
+  const msgs = history().map((m, i) => ({ ...m, seq: 150 + i }));
+  const onJumpToUnread = vi
+    .fn<() => Promise<"landed" | "empty" | "aborted">>()
+    .mockResolvedValueOnce("aborted")
+    .mockResolvedValueOnce("landed");
+  render({
+    ...baseProps(msgs),
+    olderCursor: 150,
+    unreadAfterSeq: 10,
+    unreadVisit: 2,
+    onJumpToUnread,
+  });
+  const pill = container.querySelector<HTMLButtonElement>('[data-testid="jump-to-unread"]');
+  expect(pill).not.toBeNull();
+  await act(async () => {
+    pill?.click();
+  });
+  expect(container.querySelector('[data-testid="jump-to-unread"]')).not.toBeNull();
+
+  await act(async () => {
+    container.querySelector<HTMLButtonElement>('[data-testid="jump-to-unread"]')?.click();
+  });
+  expect(onJumpToUnread).toHaveBeenCalledTimes(2);
+  expect(container.querySelector('[data-testid="jump-to-unread"]')).toBeNull();
+});
+
+it("does not prematurely auto-dismiss against a stale cached snapshot", () => {
+  const msgs = history();
+  render({
+    ...baseProps(msgs),
+    unreadAfterSeq: msgs[0]!.seq,
+    unreadVisit: 3,
+    showingCached: true,
+  });
+  const transcriptEl = container.querySelector('[data-testid="transcript"]')!;
+  const divider = container.querySelector('[data-testid="unread-divider"]')!;
+  setRect(transcriptEl, { top: 0, bottom: 600 });
+  Object.defineProperty(transcriptEl, "clientHeight", { configurable: true, value: 600 });
+  // Even though divider is in view on the stale cache, showingCached skips dismissal.
+  setRect(divider, { top: 100, bottom: 130 });
+  act(() => transcriptEl.dispatchEvent(new Event("scroll")));
+  expect(container.querySelector('[data-testid="jump-to-unread"]')).toBeNull();
+
+  // Live snapshot arrives and pushes divider off-screen above -> pill still appears!
+  setRect(divider, { top: -200, bottom: -170 });
+  render({
+    ...baseProps(msgs),
+    unreadAfterSeq: msgs[0]!.seq,
+    unreadVisit: 3,
+    showingCached: false,
+  });
+  expect(container.querySelector('[data-testid="jump-to-unread"]')).not.toBeNull();
+});
+
+it("loads newer pages on a short pinned window as soon as jump scrolling ends", () => {
+  const msgs = history();
+  const onLoadNewer = vi.fn();
+  const onShowLatest = vi.fn();
+  const props = {
+    ...baseProps(msgs),
+    newerCursor: 50,
+    scrollRequest: { messageId: msgs[1]!.id, nonce: 7, align: "start" as const },
+    onLoadNewer,
+    onShowLatest,
+  };
+  render(props);
+  const transcriptEl = container.querySelector('[data-testid="transcript"]')!;
+  Object.defineProperty(transcriptEl, "clientHeight", { configurable: true, value: 600 });
+  Object.defineProperty(transcriptEl, "scrollHeight", { configurable: true, value: 400 });
+  Object.defineProperty(transcriptEl, "scrollTop", { configurable: true, value: 0 });
+  // While jumpScrolling is active, loadNewer waits; scrollend ends jumpScroll and triggers it.
+  expect(onLoadNewer).not.toHaveBeenCalled();
+  act(() => transcriptEl.dispatchEvent(new Event("scrollend")));
+  expect(onLoadNewer).toHaveBeenCalledTimes(1);
+
+  const latestButton = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Jump to latest"]',
+  );
+  expect(latestButton?.getAttribute("aria-hidden")).toBe("false");
+  act(() => latestButton?.click());
+  expect(onShowLatest).toHaveBeenCalledTimes(1);
+});
+
+it("waits for showTail to expand before checking unread visibility on long chats", () => {
+  const msgs = Array.from({ length: 25 }, (_, i) =>
+    textMessage(`long-${i}`, i % 2 === 0 ? "user" : "bot", `Message ${i}`),
+  );
+  const origGetRect = HTMLElement.prototype.getBoundingClientRect;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    if (this.dataset.testid === "transcript") {
+      return { top: 0, bottom: 600, left: 0, right: 400, width: 400, height: 600 } as DOMRect;
+    }
+    if (this.dataset.testid === "unread-divider") {
+      return { top: -300, bottom: -270, left: 0, right: 400, width: 400, height: 30 } as DOMRect;
+    }
+    return origGetRect.call(this);
+  });
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.dataset?.testid === "transcript" ? 600 : 0;
+  });
+  render({
+    ...baseProps(msgs),
+    unreadAfterSeq: msgs[0]!.seq,
+    unreadVisit: 4,
+  });
+  // After showTail expands (>20 rows -> full history), the off-screen divider at index 1 shows the pill.
+  expect(container.querySelector('[data-testid="unread-divider"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="jump-to-unread"]')).not.toBeNull();
+});
+
+it("gates downward wheel retries behind scrollend so trackpad momentum does not spam loadNewer", () => {
+  const msgs = history();
+  const onRetryNewer = vi.fn();
+  render({ ...baseProps(msgs), newerCursor: 50, onRetryNewer });
+  const transcriptEl = container.querySelector('[data-testid="transcript"]')!;
+  act(() => {
+    transcriptEl.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true }));
+    transcriptEl.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true }));
+    transcriptEl.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true }));
+  });
+  expect(onRetryNewer).toHaveBeenCalledTimes(1);
+  act(() => transcriptEl.dispatchEvent(new Event("scrollend")));
+  act(() => transcriptEl.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true })));
+  expect(onRetryNewer).toHaveBeenCalledTimes(2);
+});

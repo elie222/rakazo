@@ -13,6 +13,7 @@ import {
   isRunTerminalEvent,
   isRunWorking,
   isThreadSnapshotEvent,
+  leaveThreadWindow,
   messageUnreadFor,
   needsThreadSnapshotAfterEvent,
   reconcileRefreshedThread,
@@ -121,6 +122,8 @@ export function useThreadSync({
     historyEpoch,
     messageScroll,
     pinnedAroundRef,
+    newerCursorRef,
+    setNewerCursor,
     resetHistory,
   } = thread;
   const {
@@ -343,7 +346,6 @@ export function useThreadSync({
       loadingOlder
     )
       return;
-    pinnedAroundRef.current = null;
     const scrollElement = messageScroll.current;
     // Hold the first visible row steady: a plain height delta would also count
     // content appended at the bottom while the older page was loading.
@@ -351,9 +353,11 @@ export function useThreadSync({
     const anchorTop = anchorRow?.offsetTop ?? null;
     const previousHeight = scrollElement?.scrollHeight ?? 0;
     const epoch = historyEpoch.current;
+    const pinned = pinnedAroundRef.current;
     const before = snapshot.olderCursor;
     const stillCurrent = () =>
       epoch === historyEpoch.current &&
+      pinnedAroundRef.current === pinned &&
       activeBotId.current === targetBotId &&
       activeGroupId.current === targetGroupId;
     setLoadingOlder(true);
@@ -364,7 +368,9 @@ export function useThreadSync({
       });
       if (!stillCurrent()) return;
       expandedHistoryThread.current = page.threadId;
-      updateSnapshot((prev) => prependThreadMessagePage(prev, page));
+      updateSnapshot((prev) =>
+        prev?.olderCursor === before ? prependThreadMessagePage(prev, page) : prev,
+      );
       window.requestAnimationFrame(() => {
         const element = messageScroll.current;
         // The saved row and height belong to this history and this particular viewport.
@@ -382,8 +388,9 @@ export function useThreadSync({
   useEffect(() => {
     if (!active) return;
     const pendingJump = searchParamsRef.current.get("m");
-    if (!pendingJump) {
+    if (!pendingJump || pinnedAroundRef.current?.botId !== active.id) {
       pinnedAroundRef.current = null;
+      setNewerCursor?.(null);
     }
     showCachedComputer(active.id);
     expandedHistoryThread.current = null;
@@ -400,7 +407,7 @@ export function useThreadSync({
         activeThreadRuns(cachedThread).some((run) => isRunWorking(run.status)) ===
           isRunWorking(active.threadStatus))
     )
-      commitSnapshot(cachedThread);
+      commitSnapshot(cachedThread, { cached: true });
     const sidebarRefresh = createRefreshCoalescer(() => refreshBots());
     const snapshotRefresh = createRefreshCoalescer(() => refreshThread(active.id));
     const abort = new AbortController();
@@ -495,21 +502,30 @@ export function useThreadSync({
       abort.abort();
       webLogoAvatarActivity.resetSource(avatarSource);
       const left = snapshotRef.current;
-      if (left?.botId === active.id && !left.groupId) queryClient.setQueryData(threadKey, left);
+      const windowCursor = newerCursorRef?.current ?? null;
+      if (left?.botId === active.id && !left.groupId) {
+        queryClient.setQueryData(
+          threadKey,
+          windowCursor !== null ? leaveThreadWindow(left, windowCursor) : left,
+        );
+      }
     };
   }, [active?.id, markBotReadIfVisible, notifyBrowserForEvent, meId]);
 
   useEffect(() => {
     if (!groupId || !activeGroup) return;
     const pendingJump = searchParamsRef.current.get("m");
-    if (!pendingJump) {
+    if (!pendingJump || pinnedAroundRef.current?.groupId !== groupId) {
       pinnedAroundRef.current = null;
       expandedHistoryThread.current = null;
+      setNewerCursor?.(null);
     }
     historyEpoch.current += 1;
     const threadKey = cachedThreadKey({ groupId });
     const cachedThread = pendingJump ? undefined : queryClient.getQueryData(threadKey);
-    if (cachedThread && snapshotRef.current?.groupId !== groupId) commitSnapshot(cachedThread);
+    if (cachedThread && snapshotRef.current?.groupId !== groupId) {
+      commitSnapshot(cachedThread, { cached: true });
+    }
     const sidebarRefresh = createRefreshCoalescer(() => refreshBots());
     const snapshotRefresh = createRefreshCoalescer(() => refreshGroupThread(groupId));
     const abort = new AbortController();
@@ -586,7 +602,13 @@ export function useThreadSync({
       abort.abort();
       webLogoAvatarActivity.resetSource(avatarSource);
       const left = snapshotRef.current;
-      if (left?.groupId === groupId) queryClient.setQueryData(threadKey, left);
+      const windowCursor = newerCursorRef?.current ?? null;
+      if (left?.groupId === groupId) {
+        queryClient.setQueryData(
+          threadKey,
+          windowCursor !== null ? leaveThreadWindow(left, windowCursor) : left,
+        );
+      }
     };
   }, [activeGroup?.id, groupId, notifyBrowserForEvent, markGroupReadOnReply, meId]);
 

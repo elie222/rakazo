@@ -3,6 +3,8 @@ import {
   appendNewerThreadPage,
   forwardProbeAfterPage,
   leaveThreadWindow,
+  mergeLiveTailIntoWindow,
+  nextThreadWindowProbe,
   openThreadWindow,
   prependThreadHistoryPage,
   threadWindowMessages,
@@ -168,5 +170,36 @@ describe("thread windows", () => {
       ids(range(100, 200)),
     );
     expect(leaveThreadWindow(left, null)).toBe(left);
+  });
+
+  it("merges newer live tail updates and image skips into an opened window without breaking cursors", () => {
+    const opened = openThreadWindow(
+      {
+        ...latest(),
+        cursor: 299,
+        skippedImageIds: undefined as Record<string, readonly string[]> | undefined,
+      },
+      page(25, 124),
+    );
+    const live = {
+      ...latest(),
+      cursor: 301,
+      messages: [...range(200, 301)],
+      skippedImageIds: { m25: ["img-1"] },
+    };
+    const merged = mergeLiveTailIntoWindow(opened, live);
+    expect(merged.newerCursor).toBe(124);
+    expect(merged.snapshot.olderCursor).toBe(25);
+    expect(merged.snapshot.cursor).toBe(301);
+    expect(merged.snapshot.skippedImageIds).toEqual({ m25: ["img-1"] });
+    expect(ids(leaveThreadWindow(merged.snapshot, merged.newerCursor).messages)).toEqual(
+      ids(range(200, 301)),
+    );
+  });
+
+  it("advances nextThreadWindowProbe past trailing coveredThroughSeq when probeSeq is unset", () => {
+    expect(nextThreadWindowProbe(20, 45)).toBe(46);
+    expect(nextThreadWindowProbe(20, 15)).toBe(21);
+    expect(nextThreadWindowProbe(20, 45, 50)).toBe(50);
   });
 });

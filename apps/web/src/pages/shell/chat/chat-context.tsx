@@ -7,8 +7,8 @@ import {
   replyLabel,
   replyLineLabel,
 } from "@rakazo/core";
-import { cn } from "@rakazo/ui-web";
-import { X } from "lucide-react";
+import { Button, cn, Spinner } from "@rakazo/ui-web";
+import { ChevronUp, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
@@ -59,11 +59,18 @@ export function TimeSeparator({ createdAt, locale }: { createdAt: string; locale
 }
 
 /** Marks where the messages the user hadn't seen yet begin. */
-export function UnreadDivider({ afterSeparator = false }: { afterSeparator?: boolean }) {
+export function UnreadDivider({
+  afterSeparator = false,
+  unreadTarget = false,
+}: {
+  afterSeparator?: boolean;
+  unreadTarget?: boolean;
+}) {
   const { t } = useLingui();
   return (
     <div
       data-testid="unread-divider"
+      data-unread-target={unreadTarget ? "" : undefined}
       className={`flex select-none items-center gap-2.5 pb-2 ${afterSeparator ? "pt-0" : "pt-3.5"}`}
     >
       <span aria-hidden="true" className="h-px flex-1 bg-unread opacity-50" />
@@ -73,6 +80,34 @@ export function UnreadDivider({ afterSeparator = false }: { afterSeparator?: boo
       </span>
       <span aria-hidden="true" className="h-px flex-1 bg-unread opacity-50" />
     </div>
+  );
+}
+
+/** Floating pill below the chat header that jumps up to the first unread message. */
+export function UnreadJumpButton({ loading, onClick }: { loading: boolean; onClick: () => void }) {
+  const { t } = useLingui();
+  return (
+    <Button
+      variant="floating"
+      size="sm"
+      data-testid="jump-to-unread"
+      aria-label={t`Jump to new messages`}
+      disabled={loading}
+      onClick={onClick}
+      className="absolute top-(--chat-top-clearance) left-1/2 z-20 -translate-x-1/2 shadow-md transition-colors duration-150 motion-reduce:transition-none"
+    >
+      {loading ? (
+        <Spinner data-icon="inline-start" aria-hidden="true" />
+      ) : (
+        <ChevronUp
+          data-icon="inline-start"
+          strokeWidth={2}
+          className="text-unread"
+          aria-hidden="true"
+        />
+      )}
+      {t`New messages`}
+    </Button>
   );
 }
 

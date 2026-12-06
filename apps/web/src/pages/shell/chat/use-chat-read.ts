@@ -242,6 +242,8 @@ export function useChatRead({
       : undefined;
   const unreadAfterSeq = readBoundary?.visit === readVisit.current.visit ? readBoundary.seq : null;
 
+  const unreadVisit = readVisit.current.visit;
+
   return {
     clearReadBoundary,
     markBotRead,
@@ -252,6 +254,12 @@ export function useChatRead({
     toggleGroupUnread,
     markedUnreadMessageId,
     unreadAfterSeq,
+    unreadVisit,
+    transcriptProps: {
+      markedUnreadMessageId,
+      unreadAfterSeq,
+      unreadVisit,
+    },
   };
 }
 

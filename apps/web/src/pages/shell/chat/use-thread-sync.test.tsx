@@ -910,3 +910,81 @@ it.each([false, true])(
     act(() => root.unmount());
   },
 );
+
+it("leaves a pinned window before caching on unmount and drops loadOlder when pinnedAround changes mid-flight", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const msg = (seq: number) => ({
+    id: `m${seq}`,
+    threadId: "thread-1",
+    seq,
+    role: "bot" as const,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    blocks: [{ kind: "text" as const, text: `msg-${seq}` }],
+  });
+  const gappedSnapshot = {
+    threadId: "thread-1",
+    botId: "bot-1",
+    cursor: 200,
+    olderCursor: 50,
+    run: null,
+    messages: [msg(50), msg(51), msg(150), msg(151)],
+  } as unknown as ThreadSnapshot;
+  const heldOlder = deferred<{
+    threadId: string;
+    messages: unknown[];
+    olderCursor: number | null;
+  }>();
+  const input = syncInput({
+    inGroup: false,
+    get: () => new Promise<ThreadSnapshot>(() => {}),
+    commitSnapshot: vi.fn(),
+  });
+  const pinned = { botId: "bot-1", messageId: "m50", threadId: "thread-1", newerCursor: 51 };
+  const updateSnapshot = vi.fn();
+  input.rpc = {
+    threads: {
+      get: input.rpc.threads.get,
+      messages: vi.fn(() => heldOlder.promise),
+    },
+  } as never;
+  input.thread = {
+    ...input.thread,
+    snapshot: gappedSnapshot,
+    snapshotRef: ref(gappedSnapshot),
+    newerCursorRef: ref<number | null>(51),
+    setNewerCursor: vi.fn(),
+    pinnedAroundRef: ref(pinned),
+    updateSnapshot,
+  };
+  let controls!: ReturnType<typeof useThreadSync>;
+  function Probe() {
+    controls = useThreadSync(input);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Probe)));
+
+  // Simulate opening a pinned window after mount, starting loadOlder, then leaving before it resolves.
+  input.thread.pinnedAroundRef.current = pinned;
+  input.thread.newerCursorRef.current = 51;
+  let pendingLoad!: Promise<void>;
+  act(() => {
+    pendingLoad = controls.loadOlder();
+  });
+  input.thread.pinnedAroundRef.current = null;
+  await act(async () => {
+    heldOlder.resolve({ threadId: "thread-1", messages: [msg(1)], olderCursor: null });
+    await pendingLoad;
+  });
+  expect(updateSnapshot).not.toHaveBeenCalled();
+
+  // Leaving the chat caches only the contiguous live tail (via leaveThreadWindow), never the gap.
+  vi.mocked(queryClient.setQueryData).mockClear();
+  act(() => root.unmount());
+  expect(queryClient.setQueryData).toHaveBeenCalledTimes(1);
+  const cached = vi.mocked(queryClient.setQueryData).mock.calls[0]?.[1] as
+    | ThreadSnapshot
+    | undefined;
+  expect(cached?.messages.map((m) => m.id)).toEqual(["m150", "m151"]);
+  expect(cached?.olderCursor).toBe(150);
+});

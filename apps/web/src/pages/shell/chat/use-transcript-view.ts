@@ -1,4 +1,4 @@
-import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
+import type { Bot, Group, ThreadMessage } from "@rakazo/contracts";
 import {
   activeThreadRuns,
   answerableAskMessageIds,
@@ -6,17 +6,43 @@ import {
   foldPeerReplies,
   isActive,
   isRunWorking,
+  peerExchangeLines,
+  projectBotMentions,
+  projectMessageReactions,
+  threadWindowMessages,
   workingRoutineName,
 } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { useCallback, useMemo } from "react";
+import { messageHasVisibleBlocks } from "../../../lib/chat/tool-activity-view";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
+import { projectPageCards } from "../../../lib/pages/page-cards";
 import { FALLBACK_BOT_COLOR } from "./chat-shared";
 import { resolveTranscriptMemberName as groupTranscriptMemberName } from "./transcript-member-name";
+import type { ThreadState } from "./use-thread-state";
+
+/** Projects stored messages to the visible rows drawn on web (matching Transcript's pipeline). */
+export function projectVisibleWebMessages(
+  messages: readonly ThreadMessage[],
+  showToolActivity: boolean,
+): ThreadMessage[] {
+  const peerTranscript = foldPeerReplies(messages, { includePeerReceipts: true });
+  const mentionView = projectBotMentions(peerTranscript.messages);
+  const pageView = projectPageCards(mentionView.visibleMessages);
+  const reactionView = projectMessageReactions(pageView.visibleMessages);
+  const visibleReceipts = reactionView.visibleMessages.filter(
+    (message) =>
+      messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes),
+  );
+  const exchanges = peerExchangeLines({ ...peerTranscript, messages: visibleReceipts });
+  return visibleReceipts.filter(
+    (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
+  );
+}
 
 /** What the open chat's transcript shows: its snapshot, the runs working in it, and who is who. */
 export function useTranscriptView({
-  snapshot,
+  thread,
   inGroup,
   groupId,
   active,
@@ -25,7 +51,7 @@ export function useTranscriptView({
   archivedBots,
   meId,
 }: {
-  snapshot: ThreadSnapshot | null;
+  thread: Pick<ThreadState, "snapshot" | "newerCursor" | "showingCached">;
   inGroup: boolean;
   groupId: string | undefined;
   active: Bot | undefined;
@@ -34,6 +60,7 @@ export function useTranscriptView({
   archivedBots: Bot[];
   meId: string | undefined;
 }) {
+  const { snapshot, newerCursor, showingCached } = thread;
   const activeSnapshot = inGroup
     ? snapshot?.groupId === groupId
       ? snapshot
@@ -51,9 +78,13 @@ export function useTranscriptView({
     [activeSnapshot, meId],
   );
   const workingRuns = currentRuns.filter((run) => isRunWorking(run.status));
+  const windowedMessages = useMemo(
+    () => threadWindowMessages(activeSnapshot?.messages ?? [], newerCursor),
+    [activeSnapshot?.messages, newerCursor],
+  );
   const transcript = useMemo(
-    () => foldPeerReplies(activeSnapshot?.messages ?? [], { includePeerReceipts: true }),
-    [activeSnapshot?.messages],
+    () => foldPeerReplies(windowedMessages, { includePeerReceipts: true }),
+    [windowedMessages],
   );
   const artifactTarget = useMemo<ArtifactTarget>(
     () => (inGroup ? { groupId: groupId ?? "" } : { botId: active?.id ?? "" }),
@@ -100,6 +131,8 @@ export function useTranscriptView({
       transcript,
       artifactTarget,
       olderCursor: activeSnapshot?.olderCursor ?? null,
+      newerCursor,
+      showingCached,
       answerableAskIds,
       dismissableAskIds,
       running: workingRuns.length > 0,

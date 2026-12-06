@@ -301,5 +301,5 @@ export function useThreadRows({
     ],
   );
 
-  return { liveItems, renderMessageRow, renderItem };
+  return { liveItems, unreadDividerId, renderMessageRow, renderItem };
 }

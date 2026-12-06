@@ -1,20 +1,28 @@
-import type { Routine, TaughtSkill, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
+import type { Routine, TaughtSkill, ThreadSnapshot } from "@rakazo/contracts";
 import { withLiveStreamingProgress } from "@rakazo/core";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export type PinnedAround = {
   botId?: string;
   groupId?: string;
   messageId: string;
   threadId: string;
-  messages: ThreadMessage[];
-  olderCursor: number | null;
+  newerCursor: number | null;
+  coveredThroughSeq?: number;
+  probeSeq?: number;
 };
 
 /** The open chat's snapshot, the bot data loaded with it, and where its loaded history stands. */
 export function useThreadState(streamResponses: boolean) {
   const [snapshot, setSnapshot] = useState<ThreadSnapshot | null>(null);
   const snapshotRef = useRef<ThreadSnapshot | null>(null);
+  const [showingCached, setShowingCached] = useState(false);
+  const [newerCursor, setNewerCursorState] = useState<number | null>(null);
+  const newerCursorRef = useRef<number | null>(null);
+  const setNewerCursor = useCallback((next: number | null) => {
+    newerCursorRef.current = next;
+    setNewerCursorState(next);
+  }, []);
   const streamResponsesRef = useRef(streamResponses);
   streamResponsesRef.current = streamResponses;
   const [routines, setRoutines] = useState<Routine[]>([]);
@@ -27,8 +35,9 @@ export function useThreadState(streamResponses: boolean) {
   const messageScroll = useRef<HTMLDivElement>(null);
   const pinnedAroundRef = useRef<PinnedAround | null>(null);
 
-  function commitSnapshot(next: ThreadSnapshot | null) {
+  function commitSnapshot(next: ThreadSnapshot | null, options?: { cached?: boolean }) {
     snapshotRef.current = next;
+    setShowingCached(options?.cached === true);
     setSnapshot(withLiveStreamingProgress(next, streamResponsesRef.current));
   }
 
@@ -44,6 +53,8 @@ export function useThreadState(streamResponses: boolean) {
   function resetHistory() {
     expandedHistoryThread.current = null;
     pinnedAroundRef.current = null;
+    setNewerCursor(null);
+    setShowingCached(false);
     historyEpoch.current += 1;
   }
 
@@ -58,6 +69,10 @@ export function useThreadState(streamResponses: boolean) {
   return {
     snapshot,
     snapshotRef,
+    showingCached,
+    newerCursor,
+    newerCursorRef,
+    setNewerCursor,
     commitSnapshot,
     updateSnapshot,
     routines,
