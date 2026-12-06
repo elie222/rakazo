@@ -100,16 +100,27 @@ final class TailnetNode {
   }
 
   /// Calls `onChange` for each change the device announces (its state, a login URL) until the task
-  /// is cancelled or the device closes. LocalAPI's IPN bus is the only change feed the C API offers.
+  /// is cancelled. LocalAPI's IPN bus is the only change feed the C API offers. A feed that ends
+  /// (iOS can drop a suspended app's connections) is opened again, with `onChange` in between for
+  /// what it missed.
   func watchChanges(_ onChange: @escaping @Sendable () -> Void) -> Task<Void, Never> {
     let request = try? localAPIRequest("watch-ipn-bus?mask=8192") // ipn.NotifyNoNetMap
     return Task {
       guard let request else { return }
-      let session = Self.localAPISession(streaming: true)
-      defer { session.invalidateAndCancel() }
-      guard let stream = try? await session.bytes(for: request) else { return }
-      // Ends without an error to report: cancelled, or the device closed.
-      try? await Self.forEachLine(stream.0, onChange)
+      var delay: UInt64 = 1
+      while !Task.isCancelled {
+        let opened = Date()
+        let session = Self.localAPISession(streaming: true)
+        if let stream = try? await session.bytes(for: request) {
+          try? await Self.forEachLine(stream.0, onChange)
+        }
+        session.invalidateAndCancel()
+        if Task.isCancelled { return }
+        onChange()
+        // A feed that failed at once waits longer each time, up to 30 seconds.
+        delay = Date().timeIntervalSince(opened) > 10 ? 1 : min(delay * 2, 30)
+        try? await Task.sleep(nanoseconds: delay * NSEC_PER_SEC)
+      }
     }
   }
 
