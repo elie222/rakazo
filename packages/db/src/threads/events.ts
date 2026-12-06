@@ -39,7 +39,11 @@ import { contentEncryptionOf, loadSpaceContentKeys } from "../encryption/content
 import { cancelRunsInTransaction, conversationRunsWhere } from "../runs/cancel-runs.js";
 import { HOLDS_CHAT } from "../runs/chat-holding-runs.js";
 import type { RoutineItemNote } from "../runs/routine-items.js";
-import { finalizeRoutineItems, lockRoutineItemScope } from "../runs/routine-items.js";
+import {
+  finalizeRoutineItems,
+  lockRoutineItemScope,
+  prepareRoutineItemCommit,
+} from "../runs/routine-items.js";
 import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
 import { isRunResponse, readRunTimingFields } from "../runs/run-timing.js";
 import { RUN_TURN_CHECKPOINT_KIND } from "../runs/run-turn-checkpoint.js";
@@ -829,9 +833,13 @@ async function finalizeRunOnce(
   firstResponse: boolean;
 } | null> {
   await loadSpaceContentKeys(prisma, input.spaceId);
+  const routineItems = await prepareRoutineItemCommit(
+    prisma,
+    input.spaceId,
+    input.outcome === "completed" ? input.routineItemNotes : undefined,
+  );
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    const itemNotes = input.outcome === "completed" ? input.routineItemNotes : undefined;
-    const itemScope = itemNotes?.length ? await lockRoutineItemScope(tx, input.runId) : undefined;
+    const itemScope = routineItems ? await lockRoutineItemScope(tx, input.runId) : undefined;
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
     let writableRun: { startedAt: Date | null; userId: string } | undefined;
     try {
@@ -930,17 +938,8 @@ async function finalizeRunOnce(
       });
       firstResponse = response.firstResponse;
     }
-    if (itemScope && itemNotes) {
-      const notes = itemNotes.filter(
-        (note) =>
-          note.decision === "skipped" ||
-          (note.replyExcerpt &&
-            replyBlocks.some(
-              (block) => block.kind === "text" && block.text.includes(note.replyExcerpt),
-            )),
-      );
-      if (notes.length) await finalizeRoutineItems(tx, itemScope, notes, now);
-    }
+    if (itemScope && routineItems)
+      await finalizeRoutineItems(tx, itemScope, routineItems, replyBlocks, now);
     const lastEvent = await appendEventInTransaction(tx, {
       spaceId: input.spaceId,
       threadId: input.threadId,

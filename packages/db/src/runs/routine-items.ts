@@ -1,4 +1,6 @@
 import { createHmac, hkdfSync } from "node:crypto";
+import type { MessageBlock } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging";
 import { runAsSystem } from "../database/row-security.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
@@ -22,12 +24,16 @@ const cutoff = (now: Date) => new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
 const itemId = (indexKey: Uint8Array, routineId: string, key: string) =>
   createHmac("sha256", indexKey).update(routineId).update("\0").update(key).digest("hex");
 
-async function routineItemIndexKey(db: Prisma.TransactionClient, spaceId: string) {
+async function routineItemIndexKey(db: PrismaClient, spaceId: string, create = false) {
   const ring = contentEncryptionOf(db)?.ring;
   if (!ring) throw new Error("Routine item index requires the Space key ring");
   // The first Space key stays through rotation. The index must keep matching when
   // a newer key encrypts the item text, including during Space transfers.
-  const [original] = await ring.all(spaceId);
+  let [original] = await ring.all(spaceId);
+  if (!original && create) {
+    await ring.current(spaceId);
+    [original] = await ring.all(spaceId);
+  }
   if (!original) return undefined;
   return Buffer.from(hkdfSync("sha256", original.key, "", "rakazo/routine-items/v1", 32));
 }
@@ -66,6 +72,22 @@ export async function readRoutineItems(
   }));
 }
 
+type PreparedRoutineItems = { indexKey: Uint8Array; notes: readonly RoutineItemNote[] };
+
+/** A key-provider outage should not prevent the routine from saving its reply. */
+export async function prepareRoutineItemCommit(
+  db: PrismaClient,
+  spaceId: string,
+  notes: readonly RoutineItemNote[] | undefined,
+): Promise<PreparedRoutineItems | undefined> {
+  if (!notes?.length) return;
+  const indexKey = await bestEffort(
+    "load routine item index key",
+    routineItemIndexKey(db, spaceId, true),
+  );
+  if (indexKey) return { indexKey, notes };
+}
+
 /** Take the routine before the thread, in the same order as the routine scheduler. */
 export async function lockRoutineItemScope(tx: Prisma.TransactionClient, runId: string) {
   const run = await tx.run.findUnique({
@@ -102,14 +124,20 @@ export async function lockRoutineItemScope(tx: Prisma.TransactionClient, runId: 
 export async function finalizeRoutineItems(
   tx: Prisma.TransactionClient,
   { routineId, spaceId, userId }: RoutineItemScope,
-  notes: readonly RoutineItemNote[],
+  prepared: PreparedRoutineItems,
+  replyBlocks: readonly MessageBlock[],
   now: Date,
 ) {
-  const ring = contentEncryptionOf(tx)?.ring;
-  // Key creation also works when the operator has disabled new content encryption.
-  await ring?.current(spaceId);
-  const indexKey = await routineItemIndexKey(tx, spaceId);
-  if (!indexKey) throw new Error("Routine item index key is missing");
+  const { indexKey } = prepared;
+  const notes = prepared.notes.filter(
+    (note) =>
+      note.decision === "skipped" ||
+      (note.replyExcerpt &&
+        replyBlocks.some(
+          (block) => block.kind === "text" && block.text.includes(note.replyExcerpt),
+        )),
+  );
+  if (!notes.length) return;
   const data = notes.map(({ key, decision }) => ({
     id: itemId(indexKey, routineId, key),
     routineId,

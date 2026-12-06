@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsSystem, runAsTenant } from "../database/row-security.js";
@@ -180,6 +180,31 @@ describePostgres("routine item decisions", () => {
     expect(await lookup([omitted.key], expiry)).toEqual([]);
     await pruneRoutineItems(db.prisma, expiry);
     expect(await lookup([omitted.key])).toEqual([]);
+  });
+
+  it("saves the reply when the routine item index key cannot be loaded", async () => {
+    const input = await start();
+    const withoutContentEncryption = createDb(databaseUrl!, { encryptContent: false });
+    vi.spyOn(withoutContentEncryption.contentKeys, "all").mockRejectedValueOnce(
+      new Error("Key provider unavailable"),
+    );
+    try {
+      await runAsTenant(scope, () =>
+        finalizeRun(withoutContentEncryption.prisma, {
+          ...input,
+          outcome: "completed",
+          blocks: [{ kind: "text", text: "The article changed." }],
+          routineItemNotes: [reported("missing-index-key")],
+        }),
+      );
+      expect(await system.message.findFirst({ where: { runId: input.runId } })).toMatchObject({
+        blocks: [{ kind: "text", text: "The article changed." }],
+      });
+      expect(await lookup(["missing-index-key"])).toEqual([]);
+    } finally {
+      await withoutContentEncryption.prisma.$disconnect();
+      await withoutContentEncryption.pool.end();
+    }
   });
 
   it("rolls back the reply and decisions together if finalization does not commit", async () => {
