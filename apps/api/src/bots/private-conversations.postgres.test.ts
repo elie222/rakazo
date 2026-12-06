@@ -355,6 +355,34 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     expect(await sharedEvents()).toBe(before);
   });
 
+  it("runs a routine from the shared days now in the caller's own chat once the bot is private", async () => {
+    const routine = await system.routine.create({
+      data: {
+        spaceId,
+        botId,
+        userId: alice,
+        threadId: sharedThreadId,
+        name: "Older",
+        prompt: "Check in",
+        crons: [],
+      },
+    });
+    await setMode(alice, "private");
+    try {
+      const { runId } = await as(alice).routines.testRun({ routineId: routine.id });
+      const run = await system.run.findUniqueOrThrow({ where: { id: runId } });
+      expect(run.threadId).toBe(await chatOf(alice));
+      expect(run.threadId).not.toBe(sharedThreadId);
+    } finally {
+      await system.run.updateMany({
+        where: { routineId: routine.id },
+        data: { status: "cancelled" },
+      });
+      await setMode(alice, "shared");
+      await system.routine.delete({ where: { id: routine.id } });
+    }
+  });
+
   it("protects shared scratchpad items after switching to private while members keep their own", async () => {
     await setMode(alice, "shared");
     const item = await as(bob).scratchpad.create({ botId, title: "Team" });

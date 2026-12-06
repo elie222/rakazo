@@ -356,7 +356,7 @@ export async function routineTestTarget(
   // A private routine runs only in its member's own chat with a private bot.
   if (routine.memberUserId && !isPrivateBot(bot)) throw new IsolationError();
   if (!bot.thread) throw new IsolationError();
-  return { routine, botId: bot.id, threadId: bot.thread.id };
+  return { routine, botId: bot.id, threadId: bot.thread.id, privateBot: isPrivateBot(bot) };
 }
 
 /**
@@ -370,7 +370,12 @@ export async function routineRunNowTarget(
   routineId: string,
 ) {
   const target = await routineTestTarget(prisma, repos, actor, routineId);
-  const groupThreadId = await routineGroupThreadId(prisma, target.routine, target.botId);
+  const groupThreadId = await routineGroupThreadId(
+    prisma,
+    target.routine,
+    target.botId,
+    target.privateBot,
+  );
   return groupThreadId ? { ...target, threadId: groupThreadId } : target;
 }
 
