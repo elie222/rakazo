@@ -580,6 +580,13 @@ it("deletes only the selected artifacts the filters show, with one confirmation"
         .querySelector<HTMLInputElement>("label:has(> input:not([aria-label])) input")!
         .click(),
     );
+    // The file the search hid stays selected.
+    await act(async () => typeSearch(page.container, ""));
+    expect(button("Delete (3)")).toBeDefined();
+    await act(async () => {
+      page.container.querySelector<HTMLButtonElement>('button[aria-label="Search"]')?.click();
+    });
+    await act(async () => typeSearch(page.container, "chart"));
     await act(async () => button("Delete (2)")!.click());
     const dialog = page.container.querySelector('[role="alertdialog"]');
     expect(dialog?.textContent).toContain("Delete 2 artifacts?");

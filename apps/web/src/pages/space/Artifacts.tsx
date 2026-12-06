@@ -375,9 +375,15 @@ export function ArtifactsPage() {
         <SelectionBar
           shown={filteredItems}
           selectedCount={selectedShown.length}
-          onSelectAll={(all) =>
-            setSelected(new Set(all ? filteredItems.map((item) => item.id) : []))
-          }
+          onSelectAll={(all) => {
+            // Files a filter hides keep their checkbox state.
+            const next = new Set(selected);
+            for (const item of filteredItems) {
+              if (all) next.add(item.id);
+              else next.delete(item.id);
+            }
+            setSelected(next);
+          }}
           onDelete={() => setConfirmingBulkDelete(true)}
         />
       ) : null}
