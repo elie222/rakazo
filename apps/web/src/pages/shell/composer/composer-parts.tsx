@@ -10,6 +10,29 @@ import { MentionOptionIcon, slashActionLabel } from "./composer-mentions";
 import type { useHoldToTalk } from "./hold-to-talk";
 import { HoldToTalkControls } from "./hold-to-talk";
 
+/**
+ * Grid placement for the composer bar. Expanded, the field takes the top row; one line, it sits
+ * between attach and the actions. A narrow pane (container `composer`) can't fit the model picker
+ * beside the field, so with a picker it takes the two-row layout too.
+ */
+export function composerGrid(expanded: boolean, docked: boolean, hasModelPicker: boolean) {
+  if (expanded)
+    return {
+      bar: "grid-cols-[auto_minmax(0,1fr)_minmax(0,max-content)] gap-2 pb-[9px] pt-3",
+      secondRow: "row-start-2",
+      field: "col-span-3 row-start-1 px-1.5",
+    };
+  const padding = docked ? "gap-x-3 py-[5px] ps-2 pe-2" : "gap-x-3.5 py-[9px]";
+  const bar = `grid-cols-[auto_minmax(min(8rem,25%),1fr)_minmax(0,max-content)] ${padding}`;
+  if (!hasModelPicker) return { bar, secondRow: "", field: "col-start-2" };
+  return {
+    bar: `${bar} @max-[22rem]/composer:grid-cols-[auto_minmax(0,1fr)_minmax(0,max-content)] @max-[22rem]/composer:gap-x-2 @max-[22rem]/composer:gap-y-2 @max-[22rem]/composer:pt-3`,
+    secondRow: "@max-[22rem]/composer:row-start-2",
+    field:
+      "col-start-2 @max-[22rem]/composer:col-span-3 @max-[22rem]/composer:col-start-1 @max-[22rem]/composer:row-start-1 @max-[22rem]/composer:px-1.5",
+  };
+}
+
 function AttachmentImageThumb({ url, file }: { url: string; file: File }) {
   const { t } = useLingui();
   return (
@@ -226,7 +249,7 @@ export function SlashPicker({
 /** Hold-to-talk, Send, and while a reply runs, Stop. */
 export function ComposerActions({
   actionsRef,
-  expanded,
+  secondRow,
   talk,
   running,
   showTalk,
@@ -239,7 +262,8 @@ export function ComposerActions({
   onStop,
 }: {
   actionsRef: RefObject<HTMLDivElement | null>;
-  expanded: boolean;
+  /** `composerGrid(...).secondRow`. */
+  secondRow: string;
   talk: ReturnType<typeof useHoldToTalk>;
   running: boolean;
   /** Hold-to-talk shows beside Send while the draft is empty. */
@@ -266,9 +290,7 @@ export function ComposerActions({
   return (
     <div
       ref={actionsRef}
-      className={`col-start-3 flex min-w-0 max-w-full items-center gap-2 justify-self-end ${
-        expanded ? "row-start-2" : modelPicker ? "@max-[22rem]/composer:row-start-2" : ""
-      }`}
+      className={`col-start-3 flex min-w-0 max-w-full items-center gap-2 justify-self-end ${secondRow}`}
     >
       {talk.recording?.locked ? null : modelPicker}
       {talk.recording?.locked ? (

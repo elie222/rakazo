@@ -57,6 +57,7 @@ import { ComposerError } from "./composer-error";
 import { ComposerChip, ComposerMentionHighlights } from "./composer-mentions";
 import {
   ComposerActions,
+  composerGrid,
   MentionPicker,
   PendingAttachmentChips,
   SlashPicker,
@@ -354,6 +355,7 @@ const ComposerBody = memo(function Composer({
     composerFieldRef,
     expanded,
   } = useComposerLayout(draft, selectedSkill !== null);
+  const grid = composerGrid(expanded, docked, Boolean(modelPicker));
   // Cmd/Ctrl+D in the message field dictates hands-free, like a keyboard press on the mic button,
   // and sends once pressed again. The field hides while recording, so the key is heard window-wide.
   const dictateKey = useRef({ talk, available: false });
@@ -752,17 +754,7 @@ const ComposerBody = memo(function Composer({
         }}
         className={`grid content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 transition-colors focus-within:border-input [&_button:disabled]:pointer-events-auto ${
           docked ? "bg-card" : "bg-background dark:bg-card"
-        } ${
-          expanded
-            ? "grid-cols-[auto_minmax(0,1fr)_minmax(0,max-content)] gap-x-2 gap-y-2 pb-[9px] pt-3"
-            : docked
-              ? "gap-x-3 py-[5px] ps-2 pe-2"
-              : "gap-x-3.5 py-[9px]"
-        } ${expanded ? "" : "grid-cols-[auto_minmax(min(8rem,25%),1fr)_minmax(0,max-content)]"} ${
-          !expanded && modelPicker
-            ? "@max-[22rem]/composer:grid-cols-[auto_minmax(0,1fr)_minmax(0,max-content)] @max-[22rem]/composer:gap-x-2 @max-[22rem]/composer:gap-y-2 @max-[22rem]/composer:pt-3"
-            : ""
-        }`}
+        } ${grid.bar}`}
       >
         <input
           ref={fileInputRef}
@@ -780,7 +772,7 @@ const ComposerBody = memo(function Composer({
           disabled={disabled}
           onClick={() => fileInputRef.current?.click()}
           className={`col-start-1 shrink-0 rounded-full border border-border bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground ${
-            expanded ? "row-start-2" : modelPicker ? "@max-[22rem]/composer:row-start-2" : ""
+            grid.secondRow
           }`}
         >
           <Plus size={16} strokeWidth={2} />
@@ -788,13 +780,7 @@ const ComposerBody = memo(function Composer({
         <div
           ref={composerFieldRef}
           data-testid="composer-field"
-          className={`flex min-w-0 flex-wrap items-end gap-1.5 ${
-            expanded
-              ? "col-span-3 row-start-1 px-1.5"
-              : modelPicker
-                ? "col-start-2 @max-[22rem]/composer:col-span-3 @max-[22rem]/composer:col-start-1 @max-[22rem]/composer:row-start-1 @max-[22rem]/composer:px-1.5"
-                : "col-start-2"
-          }`}
+          className={`flex min-w-0 flex-wrap items-end gap-1.5 ${grid.field}`}
         >
           {selectedSkill ? (
             <ComposerChip
@@ -958,7 +944,7 @@ const ComposerBody = memo(function Composer({
         </div>
         <ComposerActions
           actionsRef={composerActionsRef}
-          expanded={expanded}
+          secondRow={grid.secondRow}
           talk={talk}
           running={running}
           showTalk={Boolean(phoneCallsEnabled) && draft.trim().length === 0}
