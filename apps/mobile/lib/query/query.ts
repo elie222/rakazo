@@ -56,7 +56,7 @@ function scopedRpcQuery<P extends RpcPath>(
   input: RpcInput<P> | undefined,
   space: RpcReadMeta["space"],
   spaceId?: string,
-  timeoutMs?: number,
+  timeoutMs?: number | null,
 ) {
   type T = RpcOutput<P>;
   const scope = scopeKey();
@@ -91,7 +91,7 @@ export function rpcQuery<P extends RpcPath>(
   proc: P,
   input?: RpcInput<P>,
   spaceId?: string,
-  options?: { timeoutMs?: number },
+  options?: { timeoutMs?: number | null },
 ) {
   const space = { id: spaceId ?? selectedSpaceId() ?? null };
   return scopedRpcQuery(() => spaceScope(spaceId), proc, input, space, spaceId, options?.timeoutMs);

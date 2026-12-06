@@ -34,6 +34,7 @@ function searchRow(hit: SearchHit): Hit {
     preview: searchHitRowPreview(hit),
     chatKind: hit.groupId ? "group" : "bot",
     chatId: hit.groupId ?? hit.botId ?? "",
+    spaceId: "",
     // A conversation result is the chat itself, which opens at its newest message.
     messageId: hit.kind === "conversation" ? "" : (hit.messageId ?? ""),
     routineId: hit.routineId ?? "",

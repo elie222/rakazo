@@ -26,6 +26,8 @@ import {
   kickModelCredentialRefresh,
   listAvailablePiCatalog,
   McpOAuthBroker,
+  McpOAuthDefaultClientSettings,
+  memberHoldsUnspentCreditGrant,
   modelCredentialAuthKindsForSpace,
   modelCreditOfferings,
   modelProviderAllowed,
@@ -128,6 +130,8 @@ export function createRouterContext(deps: RouterDeps) {
     jobs: deps.jobs,
   };
   const mcpOAuth = deps.mcpOAuth ?? new McpOAuthBroker(deps.prisma, deps.secrets);
+  const mcpOAuthDefaults =
+    deps.mcpOAuthDefaults ?? new McpOAuthDefaultClientSettings(deps.prisma, deps.secrets);
   const {
     mcpAwaitsOAuth,
     probeMcpServer,
@@ -337,6 +341,9 @@ export function createRouterContext(deps: RouterDeps) {
           ? deploymentModelRole(role, {
               settings,
               deployment: { provider: deps.env.defaultProvider, model: deps.env.defaultModel },
+              unspentCreditGrant:
+                deps.billing?.modelCreditsEnabled === true &&
+                (await memberHoldsUnspentCreditGrant(deps.prisma, actor)),
             }).primary
           : null,
       };
@@ -672,6 +679,7 @@ export function createRouterContext(deps: RouterDeps) {
     repos,
     onboardingDeps,
     mcpOAuth,
+    mcpOAuthDefaults,
     mcpAwaitsOAuth,
     probeMcpServer,
     beginMcpProbe,

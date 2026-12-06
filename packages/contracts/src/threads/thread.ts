@@ -14,6 +14,8 @@ export const ChatAlertSchema = z.object({
   botId: Id,
   threadId: Id,
   groupId: Id.optional(),
+  /** Set when the thread is a team-chat conversation's, which opens on its own page. */
+  externalConversationId: Id.optional(),
 });
 export type ChatAlert = z.infer<typeof ChatAlertSchema>;
 
@@ -52,6 +54,7 @@ export type ThreadMessagePage = z.infer<typeof ThreadMessagePageSchema>;
 
 export const ThreadSnapshotSchema = z.object({
   threadId: Id,
+  spaceId: Id.optional(),
   cursor: z.number().int().min(-1),
   messages: z.array(ThreadMessageSchema),
   olderCursor: z.number().int().nonnegative().nullable(),

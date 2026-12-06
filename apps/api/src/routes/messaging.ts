@@ -12,6 +12,14 @@ import {
 } from "@rakazo/db";
 import type { RouterContext } from "./context.js";
 
+function ownedMessagingBots(userId: string) {
+  return {
+    userId,
+    archivedAt: null,
+    space: { memberships: { some: { userId } } },
+  };
+}
+
 export function messagingRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
   return {
@@ -20,11 +28,11 @@ export function messagingRoutes(ctx: RouterContext) {
         list: authed.messaging.installations.list.handler(async ({ context }) => {
           if (!deps.messagingInstallations)
             return { available: false, installations: [], personalLinkAvailable: false };
-          const [installations, personalLinkAvailable] = await Promise.all([
+          const [{ installations, bots }, personalLinkAvailable] = await Promise.all([
             deps.messagingInstallations.list(context.actor),
             deps.messagingInstallations.canLinkPersonalMessages(context.actor),
           ]);
-          return { available: true, installations, personalLinkAvailable };
+          return { available: true, installations, bots, personalLinkAvailable };
         }),
         start: authed.messaging.installations.start.handler(async ({ context, input }) => {
           if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
@@ -46,14 +54,30 @@ export function messagingRoutes(ctx: RouterContext) {
           await deps.messagingInstallations.remove(context.actor, input.id);
           return { ok: true as const };
         }),
+        setBot: authed.messaging.installations.setBot.handler(async ({ context, input }) => {
+          if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
+          await deps.messagingInstallations.setBot(context.actor, input.id, input.botId);
+          return { ok: true as const };
+        }),
       },
-      status: authed.messaging.status.handler(async ({ context }) => {
+      status: authed.messaging.status.handler(async ({ context, input }) => {
+        const userId = context.actor.userId;
         const identities = await acrossChatIdentities(() =>
           deps.prisma.messagingIdentity.findMany({
-            where: { userId: context.actor.userId },
+            where: { userId },
             orderBy: { createdAt: "asc" },
           }),
         );
+        const bots = input?.includeLinkableBots
+          ? await runAsSystem("list a person's bots available to messaging", () =>
+              deps.prisma.bot.findMany({
+                where: ownedMessagingBots(userId),
+                select: { id: true, name: true, spaceId: true, space: { select: { name: true } } },
+                orderBy: [{ name: "asc" }, { id: "asc" }],
+              }),
+            )
+          : undefined;
+        const linked = new Set(identities.map((identity) => identity.botId));
         return {
           enabled: deps.messaging?.enabled ?? false,
           providers: deps.messaging?.providers ?? [],
@@ -65,6 +89,17 @@ export function messagingRoutes(ctx: RouterContext) {
           identities: await Promise.all(
             identities.map((identity) => messagingIdentityDto(deps.prisma, identity)),
           ),
+          ...(bots && {
+            linkableBots: bots
+              .filter(({ id }) => !linked.has(id))
+              .map(({ id, name, spaceId, space }) => ({
+                id,
+                name,
+                spaceId,
+                spaceName: space.name,
+              })),
+            hasWorkspaceBot: bots.some(({ spaceId }) => spaceId === context.actor.spaceId),
+          }),
         };
       }),
       link: {
@@ -74,9 +109,7 @@ export function messagingRoutes(ctx: RouterContext) {
             deps.prisma.bot.findFirst({
               where: {
                 id: input.botId,
-                userId: context.actor.userId,
-                archivedAt: null,
-                space: { memberships: { some: { userId: context.actor.userId } } },
+                ...ownedMessagingBots(context.actor.userId),
               },
               select: { id: true, spaceId: true },
             }),
@@ -393,7 +426,15 @@ function acrossChatIdentities<T>(fn: () => Promise<T>): Promise<T> {
 
 async function messagingIdentityDto(
   prisma: PrismaClient,
-  identity: { id: string; provider: string; address: string; botId: string },
+  identity: {
+    id: string;
+    provider: string;
+    address: string;
+    displayName: string | null;
+    botId: string;
+    installationId: string | null;
+    spaceId: string;
+  },
 ) {
   const bot = await acrossChatIdentities(() =>
     prisma.bot.findUnique({
@@ -405,8 +446,10 @@ async function messagingIdentityDto(
     id: identity.id,
     provider: identity.provider,
     address: identity.address,
+    ...(identity.displayName && { displayName: identity.displayName }),
     botId: identity.botId,
     botName: bot?.name ?? "",
+    ...(identity.installationId && { workspaceSpaceId: identity.spaceId }),
   };
 }
 

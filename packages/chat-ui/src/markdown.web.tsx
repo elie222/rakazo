@@ -948,7 +948,9 @@ export const ChatMarkdown = memo(function ChatMarkdown({
 export type { ChatMarkdownProps, LinkFavicons } from "./markdown";
 export {
   LinkFaviconsContext,
+  markRemoteImageLoaded,
   RemoteImagesContext,
+  remoteImageRenders,
   useLinkFavicon,
 } from "./markdown";
 export type { MarkdownCopy } from "./markdown-copy";

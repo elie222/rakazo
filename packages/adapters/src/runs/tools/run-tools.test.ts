@@ -88,6 +88,16 @@ describe("dispatchTool audit outcomes", () => {
       expect(audited).toEqual([]);
     },
   );
+  it("refuses a computer tool before approval or execution when no computer is configured", async () => {
+    const ctx = { ...dispatchContext(false), computer: { available: false } };
+    vi.mocked(gateToolCall).mockClear();
+    const result = await applyTool(ctx as never, "shell", { command: "pwd" }, "call-1");
+    expect(result).toEqual({
+      error: "shell is not available because no computer is configured for this bot.",
+    });
+    expect(gateToolCall).not.toHaveBeenCalled();
+    expect(audited).toEqual([]);
+  });
   it("marks a replayed outside tool result before handing it to the model", async () => {
     const ctx = dispatchContext(false);
     vi.mocked(gateToolCall).mockResolvedValueOnce({
@@ -97,6 +107,30 @@ describe("dispatchTool audit outcomes", () => {
     await applyTool(ctx as never, "web_search", { query: "example" }, "call-1");
 
     expect(ctx.state.tainted).toBe(true);
+  });
+
+  it("restores staged routine decisions when it replays a successful approval receipt", async () => {
+    const base = dispatchContext(false);
+    const ctx = {
+      ...base,
+      run: { ...base.run, trigger: "routine" },
+      tools: {
+        ...base.tools,
+        routineItems: {
+          routineId: "routine-1",
+          userId: "user-1",
+          botId: "bot-1",
+          spaceId: "space-1",
+        },
+      },
+    };
+    vi.mocked(gateToolCall).mockResolvedValueOnce({ result: { staged: 1 }, replayed: true });
+    const items = [{ key: "feed/123", decision: "skipped" }];
+
+    await expect(
+      applyTool(ctx as never, "routine_items", { operation: "record", items }, "call-1"),
+    ).resolves.toEqual({ staged: 1 });
+    expect(ctx.state).toMatchObject({ routineItemNotes: items });
   });
 
   it("dispatches a connector named delete_bot to its connector instead of local archival", async () => {

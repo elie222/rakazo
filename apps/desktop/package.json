@@ -1,7 +1,7 @@
 {
   "name": "@rakazo/desktop",
   "productName": "Rakazo",
-  "version": "0.18.0",
+  "version": "0.20.0",
   "author": {
     "name": "Rakazo"
   },
@@ -155,8 +155,8 @@
         "useLXD": true,
         "confinement": "strict",
         "grade": "stable",
-        "summary": "Persistent AI teammates that do real work",
-        "description": "Rakazo gives you AI teammates that keep working across your chats, bots and Library. Bring your own keys and model, or connect to your own server.",
+        "summary": "Your team of AI bots",
+        "description": "Rakazo gives you AI bots that each do a job for you. Use the model you choose, or connect to your own server.",
         "plugs": [
           "home",
           "network",

@@ -1,4 +1,4 @@
-import { BOT_MESSAGE_MAX_HOPS } from "@rakazo/core";
+import { BOT_MESSAGE_MAX_HOPS, BOT_MESSAGE_MAX_LENGTH } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { RunHistoryWriteError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -7,8 +7,10 @@ import {
   currentBotMessageHop,
   loadBotMessageContext,
   messageBot,
+  peerUpdateEndsQuietly,
   reportBotMessageWait,
   returnBotMessageOutcome,
+  returnDelegatedReplyQuietly,
 } from "./bot-messages.js";
 
 const run = {
@@ -25,6 +27,8 @@ function deps(
   options: {
     bots?: unknown[];
     hopBlocks?: unknown[];
+    /** Blocks of the message the waking delivery replies to. */
+    replyToBlocks?: unknown[];
     senderRunning?: boolean;
     alreadyDelivered?: unknown;
     targetArchived?: boolean;
@@ -42,8 +46,14 @@ function deps(
     .mockImplementation(async (args: { where?: { threadId_clientNonce?: unknown } }) =>
       args?.where?.threadId_clientNonce
         ? (options.alreadyDelivered ?? null)
-        : { blocks: options.hopBlocks ?? [] },
+        : {
+            blocks: options.hopBlocks ?? [],
+            ...(options.replyToBlocks
+              ? { replyTo: { id: "message-request", blocks: options.replyToBlocks } }
+              : {}),
+          },
     );
+  const messageFindMany = vi.fn().mockResolvedValue([]);
   const tx = {
     $queryRaw: vi.fn().mockResolvedValue([{ id: "thread" }]),
     $executeRaw: vi.fn().mockResolvedValue(0),
@@ -66,6 +76,7 @@ function deps(
     task: { create: vi.fn().mockResolvedValue({ id: "task-1" }) },
     message: {
       findUnique: messageFindUnique,
+      findMany: messageFindMany,
       create: vi.fn().mockResolvedValue({ id: "message-1", seq: 1 }),
       update: vi.fn().mockResolvedValue({}),
     },
@@ -89,8 +100,9 @@ function deps(
           ],
         ),
     },
-    message: { findUnique: messageFindUnique, findMany: vi.fn().mockResolvedValue([]) },
+    message: { findUnique: messageFindUnique, findMany: messageFindMany },
     run: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    steeringMessage: { count: vi.fn().mockResolvedValue(0) },
     $transaction: vi.fn(async (fn: (client: unknown) => unknown) => {
       transactionAttempts += 1;
       if (options.transactionConflictOnce && transactionAttempts === 1) {
@@ -461,6 +473,237 @@ describe("messaging another bot", () => {
     );
   });
 
+  it("has the requester relay a result for its own request, and keeps an unasked update quiet", async () => {
+    const source = {
+      kind: "bot_message_received",
+      fromBotId: "bot-target",
+      fromBotName: "Analyst",
+      text: "please finish",
+      hop: 1,
+      intent: "request",
+      returnToMessageId: "message-request",
+    };
+    const prompt = (harness: ReturnType<typeof deps>) =>
+      (harness.tx.task.create.mock.calls.at(-1)![0] as { data: { prompt: string } }).data.prompt;
+    const answered = deps({ hopBlocks: [source] });
+    await messageBot(answered.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+      bot_id: "bot-target",
+      message: "finished",
+      intent: "result",
+    });
+    expect(prompt(answered)).toContain("Relay it to the user now");
+    const unasked = deps();
+    await messageBot(unasked.deps, run, sender, {
+      bot_id: "bot-target",
+      message: "finished",
+      intent: "result",
+    });
+    expect(prompt(unasked)).toContain("you did not ask for, so it ends quietly");
+    const fresh = deps();
+    await messageBot(fresh.deps, run, sender, { bot_id: "bot-target", message: "check this" });
+    expect(prompt(fresh)).toContain("The user may not see your written reply.");
+  });
+
+  it("has the requester relay a result a later run sends for its open request", async () => {
+    const prompt = (harness: ReturnType<typeof deps>) =>
+      (harness.tx.task.create.mock.calls.at(-1)![0] as { data: { prompt: string } }).data.prompt;
+    const openRequest = {
+      id: "message-request",
+      blocks: [
+        {
+          kind: "bot_message_sent",
+          toBotId: "bot-sender",
+          toBotName: "Researcher",
+          text: "build it",
+          intent: "request",
+        },
+      ],
+    };
+    const startedReply = {
+      id: "message-started",
+      blocks: [
+        {
+          kind: "bot_message_received",
+          fromBotId: "bot-sender",
+          fromBotName: "Researcher",
+          text: "starting",
+          intent: "status",
+        },
+      ],
+    };
+    // The result comes from a later run, such as a routine, without a link to the request.
+    const later = deps();
+    vi.mocked(later.deps.prisma.message.findMany).mockResolvedValue([
+      startedReply,
+      openRequest,
+    ] as never);
+    await messageBot(later.deps, run, sender, {
+      bot_id: "bot-target",
+      message: "built",
+      intent: "result",
+    });
+    expect(prompt(later)).toContain("Relay it to the user now");
+    // Once a result answered the request, the next unasked one ends quiet again.
+    const answered = deps();
+    vi.mocked(answered.deps.prisma.message.findMany).mockResolvedValue([
+      { id: "message-result", blocks: [{ ...startedReply.blocks[0], intent: "result" }] },
+      openRequest,
+    ] as never);
+    await messageBot(answered.deps, run, sender, {
+      bot_id: "bot-target",
+      message: "built again",
+      intent: "result",
+    });
+    expect(prompt(answered)).toContain("you did not ask for, so it ends quietly");
+  });
+
+  it("links a result sent in reply to an update to the still-open request", async () => {
+    const harness = deps({
+      hopBlocks: [
+        {
+          kind: "bot_message_received",
+          fromBotId: "bot-target",
+          fromBotName: "Coordinator",
+          text: "Please keep me posted.",
+          intent: "status",
+          returnToMessageId: "interim-update",
+        },
+      ],
+    });
+    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue([
+      {
+        id: "original-request",
+        blocks: [
+          {
+            kind: "bot_message_sent",
+            toBotId: "bot-sender",
+            toBotName: "Researcher",
+            text: "Find the appointment date.",
+            intent: "request",
+          },
+        ],
+      },
+    ] as never);
+
+    await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+      bot_id: "bot-target",
+      message: "The appointment is on Friday.",
+      intent: "result",
+    });
+
+    expect(harness.tx.message.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ replyToMessageId: "original-request" }),
+      }),
+    );
+    expect(harness.tx.task.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          prompt: expect.stringContaining("Relay it to the user now"),
+        }),
+      }),
+    );
+  });
+
+  it("keeps an unlinked result visible when older requests cannot be ruled out", async () => {
+    const harness = deps();
+    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue(
+      Array.from({ length: 101 }, (_, i) => ({
+        id: `receipt-${i}`,
+        blocks: [
+          {
+            kind: "bot_message_received",
+            fromBotId: "bot-sender",
+            fromBotName: "Researcher",
+            text: "Still working",
+            intent: "status",
+          },
+        ],
+      })) as never,
+    );
+    await messageBot(harness.deps, run, sender, {
+      bot_id: "bot-target",
+      message: "The report is ready.",
+      intent: "result",
+    });
+    expect(harness.tx.task.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          prompt: expect.stringContaining("Relay it to the user now"),
+        }),
+      }),
+    );
+  });
+
+  it("keeps a newer request open when a result explicitly answered an older one", async () => {
+    const harness = deps();
+    const request = (id: string) => ({
+      id,
+      blocks: [
+        {
+          kind: "bot_message_sent",
+          toBotId: "bot-sender",
+          toBotName: "Researcher",
+          text: id,
+          intent: "request",
+        },
+      ],
+    });
+    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue([
+      {
+        id: "old-result",
+        replyToMessageId: "old-request",
+        blocks: [
+          {
+            kind: "bot_message_received",
+            fromBotId: "bot-sender",
+            fromBotName: "Researcher",
+            text: "old answer",
+            intent: "result",
+          },
+        ],
+      },
+      request("new-request"),
+      request("old-request"),
+    ] as never);
+
+    await messageBot(harness.deps, run, sender, {
+      bot_id: "bot-target",
+      message: "new answer",
+      intent: "result",
+    });
+
+    expect(harness.tx.message.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ replyToMessageId: "new-request" }),
+      }),
+    );
+  });
+
+  it("answers a follow-up request to the target's result quietly, as a fresh one", async () => {
+    const prompt = (harness: ReturnType<typeof deps>) =>
+      (harness.tx.task.create.mock.calls.at(-1)![0] as { data: { prompt: string } }).data.prompt;
+    const harness = deps({
+      hopBlocks: [
+        {
+          kind: "bot_message_received",
+          fromBotId: "bot-target",
+          fromBotName: "Analyst",
+          text: "Round one done.",
+          hop: 1,
+          intent: "result",
+          returnToMessageId: "message-result",
+        },
+      ],
+    });
+    await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+      bot_id: "bot-target",
+      message: "Now do round two.",
+      intent: "request",
+    });
+    expect(prompt(harness)).toContain("The user may not see your written reply.");
+  });
+
   it("does not inherit a request reply link when messaging another bot", async () => {
     const harness = deps({
       bots: [
@@ -684,11 +927,101 @@ describe("hop lookup", () => {
             ],
           },
         }),
+        findMany: vi.fn().mockResolvedValue([]),
       },
     } as unknown as PrismaClient;
 
     await expect(loadBotMessageContext(prisma, "message-source")).resolves.toMatchObject({
       repliesToRequest: false,
+      repliesToOwnRequest: false,
+    });
+  });
+
+  it("counts a later result as the answer to the bot's open request", async () => {
+    const received = (intent: string) => ({
+      kind: "bot_message_received",
+      fromBotId: "requester",
+      fromBotName: "Requester",
+      text: "done",
+      intent,
+    });
+    const sentRequest = {
+      id: "message-request",
+      blocks: [
+        {
+          kind: "bot_message_sent",
+          toBotId: "requester",
+          toBotName: "Requester",
+          text: "do it",
+          intent: "request",
+        },
+      ],
+    };
+    const context = (earlier: unknown[], linkedToUpdate = false) =>
+      loadBotMessageContext(
+        {
+          message: {
+            findUnique: vi.fn().mockResolvedValue({
+              blocks: [received("result")],
+              threadId: "thread-1",
+              seq: 5,
+              replyTo: linkedToUpdate
+                ? {
+                    id: "interim-update",
+                    blocks: [{ ...sentRequest.blocks[0], intent: "status" }],
+                  }
+                : null,
+            }),
+            findMany: vi.fn().mockResolvedValue(earlier),
+          },
+        } as unknown as PrismaClient,
+        "message-source",
+      );
+    await expect(
+      context([{ id: "message-status", blocks: [received("status")] }, sentRequest]),
+    ).resolves.toMatchObject({ repliesToRequest: true, repliesToOwnRequest: false });
+    await expect(
+      context([{ id: "message-result", blocks: [received("result")] }, sentRequest]),
+    ).resolves.toMatchObject({ repliesToRequest: false });
+    await expect(context([])).resolves.toMatchObject({ repliesToRequest: false });
+    await expect(context([sentRequest], true)).resolves.toMatchObject({
+      repliesToRequest: true,
+      repliesToOwnRequest: false,
+    });
+  });
+
+  it("does not count a link to the bot's own result as a reply to its request", async () => {
+    const prisma = {
+      message: {
+        findUnique: vi.fn().mockResolvedValue({
+          blocks: [
+            {
+              kind: "bot_message_received",
+              fromBotId: "requester",
+              fromBotName: "Requester",
+              text: "again",
+              intent: "request",
+            },
+          ],
+          replyTo: {
+            id: "message-result",
+            blocks: [
+              {
+                kind: "bot_message_sent",
+                toBotId: "requester",
+                toBotName: "Requester",
+                text: "42",
+                intent: "result",
+              },
+            ],
+          },
+        }),
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+    } as unknown as PrismaClient;
+    await expect(loadBotMessageContext(prisma, "message-source")).resolves.toMatchObject({
+      repliesToRequest: false,
+      repliesToOwnRequest: false,
     });
   });
 
@@ -731,6 +1064,8 @@ describe("hop lookup", () => {
 
     await expect(loadBotMessageContext(prisma, "message-source")).resolves.toMatchObject({
       repliesToRequest: expected,
+      // Any intent that links to the bot's own request replies to it.
+      repliesToOwnRequest: true,
     });
   });
 });
@@ -818,7 +1153,343 @@ describe("hardening", () => {
   });
 });
 
+describe("quiet delegated replies", () => {
+  const request = (intent: string) => ({
+    hopBlocks: [
+      {
+        kind: "bot_message_received",
+        fromBotId: "bot-target",
+        fromBotName: "Coordinator",
+        text: "research this",
+        hop: 1,
+        intent,
+        returnToMessageId: "message-request",
+      },
+    ],
+  });
+  const delegated = { ...run, sourceMessageId: "message-source" };
+  const answer = (harness: ReturnType<typeof deps>, text = "The answer is 42.") =>
+    returnDelegatedReplyQuietly(harness.deps as never, delegated, sender, text);
+
+  it("delivers a request's answer while the run is going, under the automatic return's key", async () => {
+    const harness = deps(request("request"));
+    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue([
+      {
+        id: "message-status",
+        blocks: [
+          {
+            kind: "bot_message_sent",
+            toBotId: "bot-target",
+            toBotName: "Coordinator",
+            text: "still looking",
+            intent: "status",
+          },
+        ],
+      },
+    ] as never);
+    await expect(answer(harness)).resolves.toBe("sent");
+    expect(harness.tx.run.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ status: "running" }) }),
+    );
+    expect(harness.tx.message.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ clientNonce: "bot-message:auto-outcome:run-1" }),
+      }),
+    );
+    expect(harness.tx.message.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ clientNonce: "bot-quiet-reply:run-1" }),
+      }),
+    );
+    expect(harness.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the answer in the chat once the run asked the user something", async () => {
+    const harness = deps(request("request"));
+    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue([
+      { id: "message-ask", blocks: [{ kind: "ask", text: "Which repo?" }] },
+    ] as never);
+    await expect(answer(harness)).resolves.toBe("skipped");
+    expect(harness.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("keeps the answer in the chat after the run already sent the requester a result", async () => {
+    const harness = deps(request("request"));
+    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue([
+      {
+        id: "message-result",
+        blocks: [
+          {
+            kind: "bot_message_sent",
+            toBotId: "bot-target",
+            toBotName: "Coordinator",
+            text: "Here it is.",
+            intent: "result",
+          },
+        ],
+      },
+    ] as never);
+    await expect(answer(harness)).resolves.toBe("skipped");
+    expect(harness.enqueue).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["The answer is 42.", "sent"],
+    ["The revised answer is 43.", "skipped"],
+  ] as const)(
+    "keeps retrying a previously returned answer idempotent (%s)",
+    async (text, outcome) => {
+      const harness = deps({ ...request("request"), alreadyDelivered: { id: "delivered" } });
+      vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue([
+        {
+          id: "message-result",
+          clientNonce: "bot-quiet-reply:run-1",
+          blocks: [
+            {
+              kind: "bot_message_sent",
+              toBotId: "bot-target",
+              toBotName: "Coordinator",
+              text: "The answer is 42.",
+              intent: "result",
+            },
+          ],
+        },
+      ] as never);
+
+      await expect(answer(harness, text)).resolves.toBe(outcome);
+      expect(harness.tx.message.create).not.toHaveBeenCalled();
+      expect(harness.enqueue).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps the answer in the chat when the user wrote to the bot while it worked", async () => {
+    const harness = deps(request("request"));
+    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue([
+      { id: "held-message", role: "user", blocks: [{ kind: "text", text: "Another question" }] },
+    ] as never);
+    await expect(answer(harness)).resolves.toBe("skipped");
+  });
+
+  it("leaves a connected agent's answer alone because there is no local return link", async () => {
+    const harness = deps({
+      hopBlocks: [{ ...request("request").hopBlocks[0], returnToMessageId: undefined }],
+    });
+    await expect(answer(harness)).resolves.toBe("skipped");
+    expect(harness.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("keeps the answer in the chat when no active requester takes it", async () => {
+    const harness = deps({ ...request("request"), requesterArchived: true });
+    await expect(answer(harness)).resolves.toBe("undelivered");
+  });
+
+  it("keeps an answer too long to deliver whole in the chat", async () => {
+    const harness = deps(request("request"));
+    await expect(answer(harness, "x".repeat(BOT_MESSAGE_MAX_LENGTH + 1))).resolves.toBe(
+      "undelivered",
+    );
+    expect(harness.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("keeps the answer in the chat when the delivery fails", async () => {
+    const harness = deps({ ...request("request"), senderRunning: false });
+    await expect(answer(harness)).resolves.toBe("undelivered");
+  });
+
+  it("answers a fresh question quietly too", async () => {
+    const harness = deps(request("question"));
+    await expect(answer(harness)).resolves.toBe("sent");
+    expect(harness.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the answer to a request or question that replies to the bot's own request", async () => {
+    for (const intent of ["request", "question"]) {
+      const harness = deps({
+        ...request(intent),
+        replyToBlocks: [
+          {
+            kind: "bot_message_sent",
+            toBotId: "bot-target",
+            toBotName: "Coordinator",
+            text: "draft the post",
+            intent: "request",
+          },
+        ],
+      });
+      await expect(answer(harness)).resolves.toBe("skipped");
+      expect(harness.enqueue).not.toHaveBeenCalled();
+    }
+  });
+
+  it("answers a follow-up request to the bot's own result quietly, round after round", async () => {
+    for (const intent of ["request", "question"]) {
+      const harness = deps({
+        ...request(intent),
+        replyToBlocks: [
+          {
+            kind: "bot_message_sent",
+            toBotId: "bot-target",
+            toBotName: "Coordinator",
+            text: "Round one: the answer is 42.",
+            intent: "result",
+          },
+        ],
+      });
+      await expect(answer(harness, "Round two: still 42.")).resolves.toBe("sent");
+      expect(harness.enqueue).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("keeps answers to updates in the chat", async () => {
+    for (const intent of ["fyi", "status", "result"]) {
+      const harness = deps(request(intent));
+      await expect(answer(harness)).resolves.toBe("skipped");
+      expect(harness.enqueue).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe("quiet teammate updates", () => {
+  const update = (intent: string, replyToIntent?: string) => ({
+    hopBlocks: [
+      {
+        kind: "bot_message_received",
+        fromBotId: "bot-target",
+        fromBotName: "Coordinator",
+        text: "deploy done",
+        hop: 1,
+        intent,
+        returnToMessageId: "message-request",
+      },
+    ],
+    ...(replyToIntent
+      ? {
+          replyToBlocks: [
+            {
+              kind: "bot_message_sent",
+              toBotId: "bot-target",
+              toBotName: "Coordinator",
+              text: "deploy it",
+              intent: replyToIntent,
+            },
+          ],
+        }
+      : {}),
+  });
+  const delegated = { ...run, sourceMessageId: "message-source" };
+
+  it("ends a status, FYI or result nobody asked for quietly", async () => {
+    for (const intent of ["fyi", "status", "result"]) {
+      const harness = deps(update(intent));
+      await expect(peerUpdateEndsQuietly(harness.deps.prisma, delegated)).resolves.toBe(true);
+    }
+  });
+
+  it("ends a follow-up to the bot's own answer quietly", async () => {
+    const harness = deps(update("status", "result"));
+    await expect(peerUpdateEndsQuietly(harness.deps.prisma, delegated)).resolves.toBe(true);
+  });
+
+  it("shows a result or status for the bot's own request or question", async () => {
+    for (const asked of ["request", "question"]) {
+      for (const intent of ["result", "status"]) {
+        const harness = deps(update(intent, asked));
+        await expect(peerUpdateEndsQuietly(harness.deps.prisma, delegated)).resolves.toBe(false);
+      }
+    }
+  });
+
+  it("shows the turn once it asked the user something or the user wrote to the bot", async () => {
+    const asked = deps(update("fyi"));
+    vi.mocked(asked.deps.prisma.message.findMany).mockResolvedValue([
+      { id: "message-ask", blocks: [{ kind: "ask", text: "Roll back?" }] },
+    ] as never);
+    await expect(peerUpdateEndsQuietly(asked.deps.prisma, delegated)).resolves.toBe(false);
+    const steered = deps(update("fyi"));
+    vi.mocked(steered.deps.prisma.steeringMessage.count).mockResolvedValue(1);
+    await expect(peerUpdateEndsQuietly(steered.deps.prisma, delegated)).resolves.toBe(false);
+  });
+
+  it("keeps a turn a request started out of the update path", async () => {
+    const harness = deps(update("request"));
+    await expect(peerUpdateEndsQuietly(harness.deps.prisma, delegated)).resolves.toBe(false);
+  });
+});
+
 describe("automatic outcome return", () => {
+  it("still tells the requester of a failure after its result went out", async () => {
+    const harness = deps({
+      hopBlocks: [
+        {
+          kind: "bot_message_received",
+          fromBotId: "bot-target",
+          fromBotName: "Coordinator",
+          text: "research this",
+          hop: 1,
+          intent: "request",
+          returnToMessageId: "message-request",
+        },
+      ],
+    });
+    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue([
+      {
+        id: "message-result",
+        blocks: [
+          {
+            kind: "bot_message_sent",
+            toBotId: "bot-target",
+            toBotName: "Coordinator",
+            text: "42",
+            intent: "result",
+          },
+        ],
+      },
+    ] as never);
+    const delegated = { ...run, sourceMessageId: "message-source" };
+    await expect(
+      returnBotMessageOutcome(harness.deps, delegated, sender, "Could not complete", "status"),
+    ).resolves.toBe(true);
+    expect(harness.enqueue).not.toHaveBeenCalled();
+    await expect(
+      returnBotMessageOutcome(harness.deps, delegated, sender, "Could not complete", "status", {
+        forceUnread: true,
+        failed: true,
+      }),
+    ).resolves.toBe(true);
+    expect(harness.tx.message.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          clientNonce: "bot-message:auto-outcome-after-result:run-1",
+        }),
+      }),
+    );
+    expect(harness.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it("returns the requester’s answer quietly even at the hop limit", async () => {
+    const harness = deps({
+      hopBlocks: [
+        {
+          kind: "bot_message_received",
+          fromBotId: "bot-target",
+          fromBotName: "Coordinator",
+          text: "research this",
+          hop: BOT_MESSAGE_MAX_HOPS,
+          intent: "request",
+          returnToMessageId: "message-request",
+        },
+      ],
+    });
+    const delegated = { ...run, sourceMessageId: "message-source" };
+    await expect(
+      returnDelegatedReplyQuietly(harness.deps as never, delegated, sender, "42"),
+    ).resolves.toBe("sent");
+    expect(harness.tx.run.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ status: "running" }) }),
+    );
+    expect(harness.enqueue).toHaveBeenCalledOnce();
+  });
+
   it("routes a delegated run's final text back to its coordinator", async () => {
     const harness = deps({
       hopBlocks: [

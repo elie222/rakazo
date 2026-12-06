@@ -219,7 +219,12 @@ export function modelsRoutes(ctx: RouterContext) {
         const deployment = await deploymentDefault(context.actor, role);
         const settings = await updateModelRole(
           deps.prisma,
-          { userId: context.actor.userId, spaceId: context.actor.spaceId, scope },
+          {
+            userId: context.actor.userId,
+            spaceId: context.actor.spaceId,
+            scope,
+            requireActiveOverride: input.requireActiveOverride,
+          },
           role,
           { primary, backups },
         );
@@ -230,6 +235,29 @@ export function modelsRoutes(ctx: RouterContext) {
             "preferences",
           );
         return withImageInput(context.actor, role, { ...settings, ...deployment }, reads);
+      }),
+      replaceFallback: authed.models.replaceFallback.handler(async ({ context, input }) => {
+        const { actor } = context;
+        if (input.expectedUserId && input.expectedUserId !== actor.userId)
+          throw new ORPCError("FORBIDDEN");
+        const { role, scope, key, choice } = input;
+        await validateRoleChoices(actor, role, [choice]);
+        await updateModelRole(
+          deps.prisma,
+          {
+            userId: actor.userId,
+            spaceId: actor.spaceId,
+            scope,
+            requireActiveOverride: input.requireActiveOverride,
+          },
+          role,
+          { replaceFallback: { key, choice } },
+        );
+        await deps.events?.publishSpaceChange?.(
+          accountPreferencesChangesScope(actor.userId),
+          "preferences",
+        );
+        return { ok: true as const };
       }),
       media: authed.models.media.handler(async ({ context, input }) => {
         if (input.expectedUserId && input.expectedUserId !== context.actor.userId)
@@ -244,7 +272,12 @@ export function modelsRoutes(ctx: RouterContext) {
         const { role, credentialId, modelId, scope } = input;
         await setMediaModel(
           deps.prisma,
-          { userId: actor.userId, spaceId: actor.spaceId, scope },
+          {
+            userId: actor.userId,
+            spaceId: actor.spaceId,
+            scope,
+            requireActiveOverride: input.requireActiveOverride,
+          },
           role,
           { credentialId, modelId },
         );
@@ -283,6 +316,10 @@ export function modelsRoutes(ctx: RouterContext) {
           "main",
           { backups },
         );
+        await deps.events?.publishSpaceChange?.(
+          accountPreferencesChangesScope(context.actor.userId),
+          "preferences",
+        );
         return { ok: true as const };
       }),
       connect: authed.models.connect.handler(async ({ context, input }) => {
@@ -293,6 +330,13 @@ export function modelsRoutes(ctx: RouterContext) {
         try {
           const saved = await connectModelCredential(context.actor, input, context.signal);
           record(input.provider, { name: "model_connected" });
+          await bestEffort(
+            "signal a saved model connection",
+            deps.events?.publishSpaceChange?.(
+              accountPreferencesChangesScope(context.actor.userId),
+              "preferences",
+            ),
+          );
           return saved;
         } catch (error) {
           record(input.provider, { name: "model_connect_failed", error });
@@ -651,12 +695,20 @@ export function modelsRoutes(ctx: RouterContext) {
         }).catch((error: unknown) => {
           throw secretStoreOutage(error);
         });
+        await deps.events?.publishSpaceChange?.(
+          accountPreferencesChangesScope(context.actor.userId),
+          "preferences",
+        );
         return { ok: true as const };
       }),
       saveModelSettings: authed.models.saveModelSettings.handler(async ({ context, input }) => {
         await saveConnectionModelSettings(deps, context.actor, input).catch((error: unknown) => {
           throw secretStoreOutage(error);
         });
+        await deps.events?.publishSpaceChange?.(
+          accountPreferencesChangesScope(context.actor.userId),
+          "preferences",
+        );
         return { ok: true as const };
       }),
       rename: authed.models.rename.handler(async ({ context, input }) => {
@@ -666,6 +718,10 @@ export function modelsRoutes(ctx: RouterContext) {
         });
         if (renamed.count === 0)
           throw new ORPCError("NOT_FOUND", { message: "Connection not found" });
+        await deps.events?.publishSpaceChange?.(
+          accountPreferencesChangesScope(context.actor.userId),
+          "preferences",
+        );
         return { ok: true as const };
       }),
       disconnectPreview: authed.models.disconnectPreview.handler(async ({ context, input }) =>
@@ -729,6 +785,10 @@ export function modelsRoutes(ctx: RouterContext) {
         );
         (deps.providerCatalog ?? providerCatalogCache).invalidate(
           canonicalPiProviderId(input.provider),
+        );
+        await deps.events?.publishSpaceChange?.(
+          accountPreferencesChangesScope(context.actor.userId),
+          "preferences",
         );
         return { ok: true as const };
       }),

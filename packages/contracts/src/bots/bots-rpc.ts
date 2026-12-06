@@ -56,6 +56,8 @@ import {
   ScratchpadItemTitle,
 } from "./scratchpad.js";
 
+const memoryConnectionVersion = z.string().regex(/^[a-f0-9]{64}$/);
+
 export const botsRpc = {
   bots: {
     list: oc.output(z.array(ListedBotSchema)),
@@ -170,11 +172,17 @@ export const botsRpc = {
           settings: z.record(z.string(), z.string()),
           credentials: z.record(z.string(), z.string()),
           defaultMemoryScope: MemoryScopeSchema.default("isolated"),
+          expectedEmpty: z.literal(true).optional(),
         }),
       )
       .output(SpaceMemoryConfigSchema),
     setDefaultScope: oc
-      .input(settingsScopeInput.extend({ defaultMemoryScope: MemoryScopeSchema }))
+      .input(
+        settingsScopeInput.extend({
+          defaultMemoryScope: MemoryScopeSchema,
+          expectedConnection: memoryConnectionVersion.optional(),
+        }),
+      )
       .output(SpaceMemoryConfigSchema),
     /** Change a connected provider's settings; credentials left out keep the stored ones. */
     updateProvider: oc
@@ -182,11 +190,16 @@ export const botsRpc = {
         settingsScopeInput.extend({
           settings: z.record(z.string(), z.string()),
           credentials: z.record(z.string(), z.string()).default({}),
+          expectedConnection: memoryConnectionVersion.optional(),
         }),
       )
       .output(SpaceMemoryConfigSchema),
     disconnectProvider: oc
-      .input(settingsScopeInput.optional())
+      .input(
+        settingsScopeInput
+          .extend({ expectedConnection: memoryConnectionVersion.optional() })
+          .optional(),
+      )
       .output(z.object({ ok: z.literal(true) })),
   },
   scratchpad: {
@@ -233,6 +246,12 @@ export const botsRpc = {
       .output(z.object({ ok: z.literal(true), removed: z.boolean() })),
   },
   credentialProviders: credentialProvidersContract,
+  botAvatars: {
+    /** Whether the member's bots can make images. */
+    generation: oc.output(z.object({ available: z.boolean() })),
+    /** Creates a bot, with no intro, that the person asks for a matching picture for every bot in the space. */
+    createDesigner: oc.output(BotSchema),
+  },
   /** The vault this Space uses, for apps that predate it. The bot only checks access. */
   botSecrets: {
     list: oc.input(z.object({ botId: Id })).output(z.array(BotSecretMetadata)),

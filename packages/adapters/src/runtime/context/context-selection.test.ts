@@ -10,6 +10,7 @@ import {
   selectContext,
   shortenToolResultText,
 } from "./context-selection.js";
+import { toolResultRecoveryNotice } from "./tool-result-recovery.prompt.js";
 
 const budget = {
   contextWindow: 2000,
@@ -346,6 +347,28 @@ describe("bounded context selection", () => {
     expect(selected.messages[2]).toMatchObject({ toolCallId: "call" });
     expect(selected.estimatedInputTokens).toBeLessThan(budget.contextWindow - budget.outputReserve);
     expect(JSON.stringify(selected.messages[2]!.content)).toContain("Tool result truncated");
+  });
+  it("uses recovery when protected routing fields cannot fit the model context", () => {
+    const notice = toolResultRecoveryNotice("fixture-id");
+    const result = {
+      role: "toolResult",
+      toolCallId: "call",
+      content: JSON.stringify({
+        items: Array.from({ length: 800 }, (_, index) => ({ id: `fixture-ticket-${index}` })),
+      }),
+    };
+    const selected = selectContext(
+      [
+        user("Read the tickets"),
+        {
+          role: "assistant",
+          content: [{ type: "toolCall", id: "call", name: "list_tickets", arguments: {} }],
+        },
+        result,
+      ],
+      { budget, strategy: "retrieval", toolResultRecoveryNotice: () => notice },
+    );
+    expect(selected.messages.at(-1)).toMatchObject({ content: [{ type: "text", text: notice }] });
   });
   it("keeps read and unread markers distinct when protected results exceed the budget", () => {
     const call = (id: string) => ({

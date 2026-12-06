@@ -13,6 +13,7 @@ import type {
   NotificationProvider,
   PaidServiceProvider,
   PaymentWalletProvider,
+  ProductAnalytics,
   RealtimeFanout,
   SandboxProvider,
   SecretStore,
@@ -26,10 +27,11 @@ import type {
   UserCloudAgents,
 } from "../../cloud-agents/cloud-agent-factory.js";
 import type { UserDeviceGateway } from "../../computers/host/user-device-protocol.js";
+import type { McpEventClient } from "../../mcp/events/event-client.js";
 import type { RemoteTransportDependencies } from "../../mcp/remote-mcp.js";
 import type { MemoryProviderResolver } from "../../memory/memory-provider-factory.js";
 import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
-import type { RoutineMcpEvents } from "../../routines/routine-mcp-watch.js";
+import type { PhoneCallService } from "../../phone-calls/phone-call-service.js";
 import type { CodexLiveCatalog } from "../../runtime/pi/models/pi-codex-catalog.js";
 import type { TicketChangeNotifier } from "../../tasks/ticket-changes.js";
 
@@ -48,7 +50,10 @@ export interface ExecutorDeps {
   home: AgentHomeStore;
   artifacts?: ArtifactStore;
   connector?: ConnectorProvider;
-  mcpEvents?: RoutineMcpEvents;
+  mcpEvents?: Pick<
+    McpEventClient,
+    "poll" | "stillAuthorized" | "servers" | "types" | "schema" | "validate"
+  >;
   connectors?: {
     managed(id: string): ManagedConnectorProvider | undefined;
     managedProviders?(): ManagedConnectorProvider[];
@@ -56,6 +61,8 @@ export interface ExecutorDeps {
   secrets: string[];
   secretStore: SecretStore;
   billingEnabled?: boolean;
+  /** Measures when a run first spends an own-key plan's credit grant. */
+  analytics?: ProductAnalytics;
   deploymentModelKey?: string;
   /** The deployment default model can run; see resolveDeploymentModel. */
   deploymentModelConfigured?: boolean;
@@ -67,6 +74,8 @@ export interface ExecutorDeps {
   /** Labs features this deployment turns on for every account. */
   deploymentLabs?: readonly LabFeature[];
   phoneCallsEnabled?: boolean;
+  /** Calls a bot places to phone numbers; absent where telephony is not configured. */
+  phoneCalls?: PhoneCallService;
   /** The domain bot email addresses are on; absent when this server receives no email. */
   inboundEmailDomain?: string;
   /** Sends a bot's email from its own address; absent when this server sends no email. */

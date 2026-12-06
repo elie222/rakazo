@@ -54,7 +54,9 @@ function handlers(overrides: Partial<BackgroundJobHandlers> = {}): BackgroundJob
     "skill.teaching-expire": vi.fn(async () => undefined),
     "run.forget-secrets": vi.fn(async () => undefined),
     "approval.expire": vi.fn(async () => undefined),
+    "device.invocation-expire": vi.fn(async () => undefined),
     "call.expire": vi.fn(async () => undefined),
+    "phone_call.recover": vi.fn(async () => undefined),
     "history.compact": vi.fn(async () => undefined),
     "memory.retain-turn": vi.fn(async () => undefined),
     "memory.purge-history": vi.fn(async () => undefined),
@@ -458,7 +460,7 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     const host = new GraphileJobWorkerHost(testPool(), { concurrency: 4, pollInterval: 25 });
     const userId = `lifecycle-user-${Date.now()}`;
     const payload = {
-      kind: "model-connection",
+      kind: "model-credit",
       organizationId: "lifecycle-organization",
       userId,
       message: { subject: "Subject", text: "Text" },
@@ -1231,7 +1233,7 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     }
   });
 
-  it("logs a job that asks for a later try as a failed try, with what it waits for", async () => {
+  it("logs a job that asks for a later try as deferred, with what it waits for", async () => {
     const publisher = new GraphileJobPublisher(testPool());
     const host = new GraphileJobWorkerHost(testPool(), { concurrency: 1, pollInterval: 25 });
     const cleanup = {
@@ -1257,13 +1259,12 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
       await waitFor(async () =>
         expect(await jobState(key)).toMatchObject({ attempts: 1, locked_at: null }),
       );
-      // The same record every job's retry-later gets: an error with its cause, never a quiet one.
       const completed = sink.events.filter((event) => event.message === "job.completed");
       expect(completed).toEqual([
         expect.objectContaining({
-          level: "error",
+          level: "warn",
           "job.type": "connection.cleanup",
-          "job.outcome": "error",
+          "job.outcome": "deferred",
           error: expect.objectContaining({
             cause: expect.objectContaining({ message: "still connecting" }),
           }),

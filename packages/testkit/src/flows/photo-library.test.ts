@@ -23,6 +23,7 @@ const library: World["library"] = {
   searches: [],
   viewed: [],
   downloaded: [],
+  shown: [],
 };
 
 const say = (from: "user" | "bot", text: string): TranscriptEntry => ({ from, text, at: "" });

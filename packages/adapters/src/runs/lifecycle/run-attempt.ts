@@ -14,6 +14,7 @@ import {
   retryWhileDatabaseUnavailable,
   settleReleasedTakeoverCards,
   spacePaused,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort, enrichLogContext, getLogger } from "@rakazo/logging";
 import type { ComputerExecutionLease } from "../../computers/computer-lifecycle.js";
@@ -65,7 +66,11 @@ export async function findContinuableRun(
   if (deps.stoppingSignal?.aborted || deps.shutdownSignal?.aborted) return;
   const run = await deps.prisma.run.findUnique({
     where: { id: runId },
-    include: { routine: { select: { name: true, inChat: true } } },
+    include: {
+      routine: {
+        select: { name: true, inChat: true, rememberItems: true, computerPromptHash: true },
+      },
+    },
   });
   if (!run) return;
   // Logs and security events raised by this run's tools name its account and space.
@@ -438,6 +443,7 @@ async function cancelRunOfFormerMember(
   });
   if (member) return false;
   const cancelled = await deps.prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
     const current = await tx.run.findUnique({
       where: { id: run.id },
       select: {
@@ -462,7 +468,7 @@ async function cancelRunOfFormerMember(
     // Remaining members' messages waited behind this run; give them their own.
     const continuationId = await createPendingSteeringRun(tx, run);
     return { seq: event.seq, continuationId };
-  });
+  }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (!cancelled) return true;
   await deps.events.notify(run.threadId, cancelled.seq);
   if (cancelled.continuationId) await wakeRun(deps.jobs, cancelled.continuationId);

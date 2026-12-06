@@ -17,7 +17,9 @@ vi.mock("@lingui/react/macro", () => {
     Trans: ({ children }: { children: ReactNode }) => children,
   };
 });
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
+  toast,
   Button: ({ size: _size, ...props }: ComponentProps<"button"> & { size?: string }) => (
     <button {...props} />
   ),
@@ -207,5 +209,5 @@ it("says why the settings were not saved", async () => {
   await render();
   await choose("Model", "Large");
   await act(async () => host.querySelector("form")?.requestSubmit());
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Could not save model settings");
+  expect(toast.error).toHaveBeenCalledWith("Could not save model settings");
 });

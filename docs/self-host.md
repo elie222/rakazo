@@ -253,13 +253,25 @@ node dist/cli/admin.js space resume <space-id>
 
 `space pause` freezes a Space, for example while its database is copied elsewhere. Its runs in
 progress are cancelled. No new run starts from any trigger, its routines and queued jobs wait,
-and its members and API keys get a "This space is paused" error. Chat messages, emails and
-webhooks sent to it are accepted and dropped, so nothing replays when it resumes. Its computers
+and its members and API keys get a "This space is paused" error. Chat messages and webhooks
+sent to it are accepted and dropped, so nothing replays when it resumes. Email to its bots is
+refused as a temporary failure instead, so the sender's mail server keeps it and delivers it once
+the Space resumes, or reaches its new server after a move. Its computers
 are left as they are. `space status` reports whether runs are still active; run `space pause`
 again if any are. A stopped run's worker can finish its current step for a few minutes, so when
 `status` names a time, wait until then before copying. `space resume` restores it as it was:
 waiting jobs run, and routines that came due while it was paused run once. Both are recorded in
 the audit log.
+
+### Deleting a computer
+
+```sh
+node dist/cli/admin.js computer delete <computer-id> --confirm
+```
+
+`computer delete` permanently removes a cloud computer no bot uses: its sandbox at the provider,
+its saved files and its row. Its usage history stays. It refuses while a bot is still on the
+computer. Omit `--confirm` to preview it.
 
 ### Account deletion and billing
 

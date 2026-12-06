@@ -11,6 +11,7 @@ shape RoleRow
   detail: string
   connectionId: string
   modelRef: string
+  replacements: Choice[]
 
 // One purpose's list: the first row runs, the rest take over in order. `primaryKey` is the model
 // chosen to run first, "" while none is and `empty` names what runs instead, before the fallbacks. `options` replace a row, `fallbacks` are the ones not listed yet.
@@ -22,6 +23,7 @@ shape RoleList
   empty: string
   emptyDetail: string
   primaryKey: string
+  sharedPrimary: bool
   rows: RoleRow[]
   options: Choice[]
   fallbacks: Choice[]
@@ -51,6 +53,8 @@ shape ConnectionRow
 // provider Add provider offers.
 shape ModelsData
   loaded: bool
+  customized: bool
+  organizationUnknown: bool
   first: bool
   roles: RoleList[]
   media: MediaPick[]
@@ -71,7 +75,7 @@ shape RoutingField
   label: string
 
 // A connection's own form. `providerKey` names the provider (and a hosted preset) it connects.
-// `compatible` is an OpenAI-compatible server, `preset` one of its hosted services.
+// `compatible` is an OpenAI-compatible server. `presetUrls` lists its hosted services.
 shape ConnectionForm
   loaded: bool
   error: string
@@ -79,10 +83,15 @@ shape ConnectionForm
   providerKey: string
   credentialId: string
   compatible: bool
-  preset: bool
+  presetUrls: string[]
   baseUrl: string
+  apiProtocol: string
+  protocols: Choice[]
   acceptsKey: bool
   hasKey: bool
+  headerNames: string[]
+  enabledModelIds: string[]
+  enabledModelLimit: number
   signIn: bool
   signInLabel: string
   setupLabel: string
@@ -103,7 +112,22 @@ shape ConnectionForm
   models: Choice[]
   ownModels: Choice[]
 
-// The models a compatible server lists, for the address and key they were asked with.
+shape ModelEndpointPolicy
+  preset: bool
+  savedKey: bool
+  savedAddress: bool
+
+shape ModelHeaderInput
+  name: string
+  value: string
+
+shape ModelHeaderValidation
+  revision: number
+  ready: bool
+  row: number
+  error: string
+
+// The models a compatible server lists, keyed by the form edit that asked.
 shape Probe
   asked: string
   models: string[]

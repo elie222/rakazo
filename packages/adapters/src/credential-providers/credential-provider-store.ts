@@ -11,8 +11,8 @@ import { decodeBase64Url } from "./external-credentials.js";
 
 /**
  * Credential provider state, kept as account-level secret rows (no Space) so it needs no table of
- * its own: each person's connections, the items each provider offers, the bots attested as strict
- * login bots, and what each of the person's vaults was last mirrored from. Every row is encrypted.
+ * its own: each person's connections, the items each provider offers, and what each of the person's
+ * vaults was last mirrored from. Every row is encrypted.
  */
 
 /** The lease a read or mirror holds: what it saves lands only while it still holds it. */
@@ -25,7 +25,6 @@ export type ProviderStoreDeps = {
 
 export const connectionKind = (id: string) => `credential-provider:${id}`;
 export const catalogKind = (id: string) => `credential-provider-catalog:${id}`;
-export const strictLoginBotKind = (botId: string) => `strict-login-bot:${botId}`;
 /** A vault's mirror mark: the account vault's is under "", a Space's under the Space's id. */
 export const mirrorKind = (spaceId: string | null) => `credential-provider-mirror:${spaceId ?? ""}`;
 
@@ -50,18 +49,6 @@ const StoredCatalog = z.object({
   items: z.array(CatalogItemSchema),
 });
 export type StoredCatalog = z.infer<typeof StoredCatalog>;
-
-const StoredAttestation = z.object({
-  botId: z.string(),
-  computerId: z.string(),
-  homeRevision: z.string(),
-  runningSince: z.string().nullable(),
-  at: z.string(),
-  /** When the home was deleted; a home saved before then is not the emptied one. */
-  emptiedAt: z.string().optional(),
-  toolsHash: z.string(),
-});
-export type StoredAttestation = z.infer<typeof StoredAttestation>;
 
 async function readRow(
   deps: ProviderStoreDeps,
@@ -294,22 +281,6 @@ export async function saveCatalogFailure(
     },
     { lease },
   );
-}
-
-export function loadAttestation(
-  deps: ProviderStoreDeps,
-  userId: string,
-  botId: string,
-): Promise<StoredAttestation | undefined> {
-  return readParsed(deps, userId, strictLoginBotKind(botId), StoredAttestation);
-}
-
-export async function saveAttestation(
-  deps: ProviderStoreDeps,
-  scope: { userId: string; spaceId: string },
-  attestation: StoredAttestation,
-): Promise<void> {
-  await writeRow(deps, scope, strictLoginBotKind(attestation.botId), attestation);
 }
 
 const StoredMirror = z.object({ mark: z.string() });

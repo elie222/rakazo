@@ -12,7 +12,10 @@ const LAST_UNCHECKED = "20261115120000_billing_byok_price";
 // wait for the next deploy behind the deferred marker.
 // `COLUMN` is optional in `ALTER TABLE … DROP`; dropping a constraint is fine.
 const DROP =
-  /\bDROP\s+TABLE\b|^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?\S+\s+DROP\s+(?!CONSTRAINT\b)|,\s*DROP\s+(?!CONSTRAINT\b)/i;
+  /\bDROP\s+(?:TABLE|TYPE|(?:MATERIALIZED\s+)?VIEW)\b|^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?\S+\s+DROP\s+(?!CONSTRAINT\b)|,\s*DROP\s+(?!CONSTRAINT\b)/i;
+// This repository writes DDL through `DO $$ ... EXECUTE format('ALTER TABLE ...') $$`, where the
+// statement starts with `DO`, so the patterns above never see the DDL inside the literal.
+const DYNAMIC_DDL = /EXECUTE\s+(?:format\(\s*)?'\s*((?:[^']|'')*)'/gi;
 // No marker makes a rename safe: one of the two releases always reads the missing name.
 // Renaming a constraint is fine.
 const RENAME = /^ALTER\s+TABLE\b.*\bRENAME\s+(?!CONSTRAINT\b)/i;
@@ -25,7 +28,16 @@ function unsafeStatements(sql: string): string[] {
     .replace(/--[^\n]*/g, "")
     .split(";")
     .map((statement) => statement.trim().replace(/\s+/g, " "))
-    .filter((statement) => RENAME.test(statement) || (!deferred && DROP.test(statement)));
+    .filter((statement) => {
+      // A literal inside a comment, a NOTICE or a COMMENT ON is text, not DDL the deploy runs.
+      const code = statement.replace(/'(?:[^']|'')*'/g, "''");
+      if (RENAME.test(code)) return true;
+      if (deferred) return false;
+      return (
+        DROP.test(code) ||
+        [...statement.matchAll(DYNAMIC_DDL)].some((match) => DROP.test(match[1] ?? ""))
+      );
+    });
 }
 
 describe("migration safety", () => {
@@ -50,6 +62,12 @@ describe("migration safety", () => {
       ALTER TABLE "bots" DROP "label";
       ALTER TABLE "bots" DROP /* cleanup */ COLUMN "notes";
       DROP TABLE IF EXISTS "old";
+      DROP TYPE "old_status";
+      DROP VIEW "old_dashboard";
+      DROP MATERIALIZED VIEW "old_totals";
+      DO $$ BEGIN EXECUTE 'DROP TYPE "old_kind"'; END $$;
+      DO $$ BEGIN EXECUTE format('
+        ALTER TABLE %I DROP COLUMN %I', 'bots', 'title'); END $$;
       ALTER TABLE "bots" RENAME COLUMN "a" TO "b";
       ALTER TABLE "bots" RENAME TO "agents";
       ALTER TABLE "bots" DROP CONSTRAINT "bots_pkey";
@@ -58,12 +76,21 @@ describe("migration safety", () => {
       ALTER TABLE "bots" ALTER COLUMN "name" DROP NOT NULL, DROP CONSTRAINT "c";
       DROP INDEX "bots_name_idx";
       ALTER INDEX "a_idx" RENAME TO "b_idx";
+      DROP FUNCTION IF EXISTS "helper"();
+      DO $$ BEGIN EXECUTE format('DROP POLICY %I ON %I', 'a_policy', 'a_table'); END $$;
+      COMMENT ON TABLE "bots" IS 'DROP TYPE "old_status"';
+      DO $$ BEGIN RAISE NOTICE 'DROP VIEW "old"'; END $$;
     `;
     expect(unsafeStatements(sql)).toEqual([
       'ALTER TABLE "bots" DROP COLUMN "title"',
       'ALTER TABLE "bots" DROP "label"',
       'ALTER TABLE "bots" DROP COLUMN "notes"',
       'DROP TABLE IF EXISTS "old"',
+      'DROP TYPE "old_status"',
+      'DROP VIEW "old_dashboard"',
+      'DROP MATERIALIZED VIEW "old_totals"',
+      `DO $$ BEGIN EXECUTE 'DROP TYPE "old_kind"'`,
+      "DO $$ BEGIN EXECUTE format(' ALTER TABLE %I DROP COLUMN %I', 'bots', 'title')",
       'ALTER TABLE "bots" RENAME COLUMN "a" TO "b"',
       'ALTER TABLE "bots" RENAME TO "agents"',
     ]);

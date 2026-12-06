@@ -85,6 +85,138 @@ function setStdoutPressure(paused: boolean, stdout: PassThrough, socket: ExecSoc
   socket?.resume();
 }
 
+// client-node's handleStandardInput sends every stdin chunk and never reads
+// bufferedAmount, so a slow exec socket queues the unread stream in this process.
+// 4 MiB covers a burst of 256 KiB tar chunks and stays far under the worker limit.
+// Resume at half so a socket that is still flushing is not toggled on every chunk.
+const STDIN_HIGH_WATER_BYTES = 4 * 1024 * 1024;
+const STDIN_LOW_WATER_BYTES = STDIN_HIGH_WATER_BYTES / 2;
+const STDIN_PRESSURE_POLL_MS = 10;
+
+function socketBufferedAmount(socket: ExecSocket): number {
+  const amount = socket.bufferedAmount;
+  return typeof amount === "number" && Number.isFinite(amount) && amount > 0 ? amount : 0;
+}
+
+function isStdinChunk(chunk: unknown): chunk is string | Uint8Array {
+  return typeof chunk === "string" || chunk instanceof Uint8Array;
+}
+
+/**
+ * Writes `source` into `sink` only while the exec socket has room. `sink` is the stream passed
+ * to client-node, which frames each chunk and, when that stream ends, sends the v5 CloseStream
+ * instead of closing the socket. Pausing `source` stops the producer; abort, timeout and failure
+ * destroy it so a paused import does not wait out the bulk-transfer deadline.
+ */
+function pumpExecStdin(
+  source: Readable,
+  sink: PassThrough,
+  socket: ExecSocket,
+  done: () => boolean,
+  fail: (error: unknown) => void,
+): () => void {
+  let stopped = false;
+  let poll: ReturnType<typeof setTimeout> | undefined;
+
+  const clearPoll = () => {
+    if (poll === undefined) return;
+    clearTimeout(poll);
+    poll = undefined;
+  };
+
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    clearPoll();
+    source.off("data", onData);
+    source.off("end", onEnd);
+    source.off("error", onError);
+    sink.off("drain", onSinkDrain);
+  };
+
+  const watchSocket = () => {
+    if (poll !== undefined || stopped) return;
+    const check = () => {
+      poll = undefined;
+      if (stopped || done() || source.destroyed) {
+        stop();
+        return;
+      }
+      if (socketBufferedAmount(socket) > STDIN_LOW_WATER_BYTES) {
+        poll = setTimeout(check, STDIN_PRESSURE_POLL_MS);
+        poll.unref();
+        return;
+      }
+      if (source.isPaused()) source.resume();
+    };
+    poll = setTimeout(check, STDIN_PRESSURE_POLL_MS);
+    poll.unref();
+  };
+
+  const onSinkDrain = () => {
+    if (stopped || done() || source.destroyed) return;
+    if (socketBufferedAmount(socket) > STDIN_LOW_WATER_BYTES) {
+      watchSocket();
+      return;
+    }
+    if (source.isPaused()) source.resume();
+  };
+
+  const writeChunk = (chunk: string | Uint8Array) => {
+    if (stopped || sink.destroyed || sink.writableEnded) return;
+    let accepted = true;
+    try {
+      accepted = sink.write(chunk);
+    } catch (error) {
+      stop();
+      if (!done()) fail(error);
+      return;
+    }
+    if (!accepted) {
+      source.pause();
+      sink.once("drain", onSinkDrain);
+      return;
+    }
+    if (socketBufferedAmount(socket) >= STDIN_HIGH_WATER_BYTES) {
+      source.pause();
+      watchSocket();
+    }
+  };
+
+  const onData = (chunk: unknown) => {
+    if (stopped || done()) {
+      stop();
+      return;
+    }
+    if (!isStdinChunk(chunk)) {
+      stop();
+      fail(new Error("Kubernetes exec stdin chunk is not bytes"));
+      return;
+    }
+    writeChunk(chunk);
+  };
+
+  const onEnd = () => {
+    if (stopped) return;
+    stopped = true;
+    clearPoll();
+    source.off("data", onData);
+    source.off("end", onEnd);
+    source.off("error", onError);
+    sink.off("drain", onSinkDrain);
+    if (!sink.destroyed && !sink.writableEnded) sink.end();
+  };
+
+  const onError = () => {
+    stop();
+  };
+
+  source.on("data", onData);
+  source.on("end", onEnd);
+  source.on("error", onError);
+  return stop;
+}
+
 /** Resolves once `stream` has emitted the bytes it already accepted, or has been destroyed. */
 function whenStreamRead(stream: PassThrough): Promise<void> {
   if (stream.readableEnded || stream.destroyed) return Promise.resolve();
@@ -526,6 +658,11 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     // A failing input stream (for example a workspace iterator that throws)
     // would otherwise leave the exec waiting for input until the timeout.
     stdin?.on("error", fail);
+    // Own the stream client-node reads. Its handler is attached inside exec() and sends every
+    // chunk immediately, so the caller's stream is pumped only while the socket has room.
+    const stdinSink = stdin ? new PassThrough() : undefined;
+    stdinSink?.on("error", fail);
+    let releaseStdin: (() => void) | undefined;
     try {
       if (!channel.done) {
         const connecting = this.clients().then((clients) =>
@@ -536,7 +673,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
             command,
             stdout,
             stderr ?? null,
-            stdin ?? null,
+            stdinSink ?? null,
             tty,
             (status) => finishWhenFlushed(exitCode(status), true),
           ),
@@ -551,8 +688,21 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
               }
               // Frames can arrive before `exec` resolves. Catch up if they already filled the queue.
               if (channel.stdoutPaused) connected.pause();
-              connected.onclose = () => finishWhenFlushed(1, false);
+              connected.onclose = (event) => {
+                if (channel.done || terminalCode !== undefined) return;
+                if (stderr && !stderr.destroyed && !stderr.writableEnded) {
+                  const code = event?.code === undefined ? "" : ` (close code ${event.code})`;
+                  const reason = event?.reason ? `: ${event.reason}` : "";
+                  stderr.write(
+                    `Kubernetes exec connection closed before the command reported a status${code}${reason}\n`,
+                  );
+                }
+                finishWhenFlushed(1, false);
+              };
               connected.onerror = (event) => fail(execSocketError(event));
+              if (stdin && stdinSink) {
+                releaseStdin = pumpExecStdin(stdin, stdinSink, connected, () => channel.done, fail);
+              }
             },
             (event) => fail(execSocketError(event)),
           ),
@@ -576,9 +726,11 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
         throw failure;
       }
     } finally {
+      releaseStdin?.();
       channel.close();
       socket?.close();
       stdin?.destroy();
+      if (stdinSink && !stdinSink.destroyed) stdinSink.destroy();
       stdout.destroy();
       stderr?.destroy();
     }
