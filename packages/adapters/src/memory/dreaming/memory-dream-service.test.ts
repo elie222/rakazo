@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MemoryDreamServiceDeps } from "./index.js";
 import {
+  maybeEnqueueBotMemoryDream,
   reconcileMemoryDreams,
   resolveDreamModel,
   runBotMemoryDream,
@@ -1447,5 +1448,50 @@ describe("reconcileMemoryDreams", () => {
       }),
     ).toEqual({ botJobsQueued: 0, sharedJobsQueued: 0 });
     expect(enqueueInc).not.toHaveBeenCalled();
+  });
+
+  it("enqueues immediate post-run bot dreaming when gate passes and skips disabled bots", async () => {
+    const enqueue = vi.fn(async () => undefined);
+    const queued = await maybeEnqueueBotMemoryDream(
+      {
+        prisma: buildDreamPrisma({ messages: makeMessages(12) }).prisma,
+        jobs: { enqueue } as unknown as JobPublisher,
+        billingEnabled: false,
+        now: NIGHT_NOW,
+      },
+      {
+        id: "bot-1",
+        spaceId: "space-1",
+        userId: "user-1",
+        disabledBuiltinTools: [],
+        thread: { id: "thread-1", nextMessageSeq: 12 },
+      },
+    );
+    expect(queued).toBe(true);
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "memory.dream",
+        payload: { spaceId: "space-1", scope: "bot", botId: "bot-1", triggerReason: "nightly" },
+      }),
+    );
+
+    const disabledEnqueue = vi.fn(async () => undefined);
+    expect(
+      await maybeEnqueueBotMemoryDream(
+        {
+          prisma: buildDreamPrisma().prisma,
+          jobs: { enqueue: disabledEnqueue } as unknown as JobPublisher,
+          now: NIGHT_NOW,
+        },
+        {
+          id: "bot-1",
+          spaceId: "space-1",
+          userId: "user-1",
+          disabledBuiltinTools: ["remember"],
+          thread: { id: "thread-1", nextMessageSeq: 12 },
+        },
+      ),
+    ).toBe(false);
+    expect(disabledEnqueue).not.toHaveBeenCalled();
   });
 });

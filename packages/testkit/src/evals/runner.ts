@@ -308,6 +308,7 @@ export async function runTrial(
         botId,
         ...botModel,
         replyMode: options.replyMode,
+        memoryReview: false,
       });
       if (scenario.botEmail) {
         // Trials share the database, so an earlier trial's bot may hold the name.

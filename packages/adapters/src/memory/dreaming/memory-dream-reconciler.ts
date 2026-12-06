@@ -42,6 +42,192 @@ function countNonWaitingPrefix(
   return firstWaitingIdx >= 0 ? firstWaitingIdx : messages.length;
 }
 
+type BotDreamCandidate = {
+  id: string;
+  spaceId: string;
+  userId: string;
+  disabledBuiltinTools: string[];
+  thread: { id: string; nextMessageSeq: number } | null;
+};
+
+async function evaluateAndEnqueueBotDream(
+  deps: { prisma: PrismaClient; jobs: JobPublisher; billingEnabled?: boolean },
+  bot: BotDreamCandidate,
+  context: { now: Date; endedBefore: string; maxL1Bytes: number; timezone: string | null },
+): Promise<boolean> {
+  if (!bot.thread) return false;
+  const membership = await deps.prisma.spaceMember.findUnique({
+    where: { spaceId_userId: { spaceId: bot.spaceId, userId: bot.userId } },
+    select: { id: true },
+  });
+  if (!membership) return false;
+  if (
+    deps.billingEnabled &&
+    !(await memberHasModelAccess(deps.prisma, { spaceId: bot.spaceId, userId: bot.userId }))
+  ) {
+    return false;
+  }
+
+  const { recentRuns, lastEffectiveRun } = await loadRecentAndEffectiveRuns(deps.prisma, {
+    spaceId: bot.spaceId,
+    scope: "bot",
+    botId: bot.id,
+  });
+  const backoffUntil = computeFailureBackoffUntil(recentRuns);
+  if (backoffUntil && context.now.getTime() < backoffUntil.getTime()) return false;
+
+  const isColdStart = lastEffectiveRun?.cursorToSeq == null;
+  const cursorFromSeq = lastEffectiveRun?.cursorToSeq ?? -1;
+  let newMessageCount = 0;
+  if (isColdStart) {
+    const recentMessages = (
+      await deps.prisma.message.findMany({
+        where: {
+          threadId: bot.thread.id,
+          createdAt: { gte: computeColdStartCutoff(context.now) },
+        },
+        orderBy: { seq: "desc" },
+        take: DREAM_MAX_MESSAGES_PER_RUN,
+        select: messageWaitingSelect(bot.id),
+      })
+    ).reverse();
+    newMessageCount = countNonWaitingPrefix(recentMessages);
+  } else if (bot.thread.nextMessageSeq - 1 > cursorFromSeq) {
+    const incrementalMessages = await deps.prisma.message.findMany({
+      where: {
+        threadId: bot.thread.id,
+        seq: { gt: cursorFromSeq },
+      },
+      orderBy: { seq: "asc" },
+      take: DREAM_MIN_NEW_MESSAGES,
+      select: messageWaitingSelect(bot.id),
+    });
+    newMessageCount = countNonWaitingPrefix(incrementalMessages);
+  }
+
+  const expiredEntry = await deps.prisma.memoryEntry.findFirst({
+    where: {
+      spaceId: bot.spaceId,
+      scope: "bot",
+      botId: bot.id,
+      supersededById: null,
+      tier: { not: "archived" },
+      expiresAt: { not: null, lt: context.endedBefore },
+    },
+    select: { id: true },
+  });
+  const hasExpiredCandidate = Boolean(expiredEntry);
+
+  if (newMessageCount === 0 && !hasExpiredCandidate) return false;
+
+  const elapsedMs = lastEffectiveRun
+    ? context.now.getTime() - lastEffectiveRun.createdAt.getTime()
+    : Infinity;
+  const timezone = validTimezoneOrUtc(context.timezone ?? "UTC");
+  const l1UsedBytes =
+    newMessageCount >= 1 && elapsedMs >= DREAM_EMERGENCY_COOLDOWN_MS
+      ? await loadL1UsedBytes(deps.prisma, {
+          spaceId: bot.spaceId,
+          scope: "bot",
+          botId: bot.id,
+        })
+      : 0;
+
+  const [hotspotEntry, endsWhenEntry] =
+    newMessageCount >= 1 && newMessageCount < DREAM_MIN_NEW_MESSAGES
+      ? await Promise.all([
+          deps.prisma.memoryEntry.findFirst({
+            where: {
+              spaceId: bot.spaceId,
+              scope: "bot",
+              botId: bot.id,
+              supersededById: null,
+              tier: "cold",
+              OR: [
+                { hitCount: { gte: PROMOTE_MIN_HITS } },
+                { importance: { gte: IMPORTANCE_VALUES.critical } },
+              ],
+            },
+            select: { id: true },
+          }),
+          deps.prisma.memoryEntry.findFirst({
+            where: {
+              spaceId: bot.spaceId,
+              scope: "bot",
+              botId: bot.id,
+              supersededById: null,
+              tier: { not: "archived" },
+              endsWhen: { not: null },
+            },
+            select: { id: true },
+          }),
+        ])
+      : [null, null];
+
+  const decision = evaluateBotDreamGate({
+    now: context.now,
+    timezone,
+    archived: false,
+    memoryReview: true,
+    disabledBuiltinTools: bot.disabledBuiltinTools,
+    spacePausedOrDeleted: false,
+    hasThread: true,
+    hasModelAccess: true,
+    recentRuns,
+    lastEffectiveRunAt: lastEffectiveRun?.createdAt ?? null,
+    newMessageCount,
+    l1UsedBytes,
+    l1MaxBytes: context.maxL1Bytes,
+    hasHotspotCandidate: Boolean(hotspotEntry),
+    hasEndsWhenCandidate: Boolean(endsWhenEntry),
+    hasExpiredCandidate,
+  });
+
+  if (decision.action !== "run" && decision.action !== "expiry_only") return false;
+  await deps.jobs.enqueue(
+    memoryDreamJob({
+      spaceId: bot.spaceId,
+      scope: "bot",
+      botId: bot.id,
+      triggerReason: decision.action === "run" ? decision.triggerReason : "nightly",
+    }),
+  );
+  return true;
+}
+
+/**
+ * Evaluates a single bot right after a completed run and immediately enqueues `memory.dream`
+ * if the night-window, emergency-capacity, or expiry gate passes, keeping the hourly sweep as backup.
+ */
+export async function maybeEnqueueBotMemoryDream(
+  deps: {
+    prisma: PrismaClient;
+    jobs: JobPublisher;
+    billingEnabled?: boolean;
+    now?: Date;
+  },
+  bot: BotDreamCandidate,
+): Promise<boolean> {
+  if (!bot.thread || bot.disabledBuiltinTools.includes("remember")) return false;
+  const now = deps.now ?? new Date();
+  const endedBefore = latestEndedDate(now);
+  const maxL1Bytes = botMemoryMaxBytes();
+  return runAsSystem("evaluate post-run memory dreaming", async () => {
+    const [owner, billingEnabled] = await Promise.all([
+      deps.prisma.user.findUnique({
+        where: { id: bot.userId },
+        select: { timezone: true },
+      }),
+      modelCreditBillingEnabled({ prisma: deps.prisma, billingEnabled: deps.billingEnabled }),
+    ]);
+    return evaluateAndEnqueueBotDream(
+      { prisma: deps.prisma, jobs: deps.jobs, billingEnabled },
+      bot,
+      { now, endedBefore, maxL1Bytes, timezone: owner?.timezone ?? null },
+    );
+  });
+}
+
 export interface ReconcileMemoryDreamsDeps {
   prisma: PrismaClient;
   jobs: JobPublisher;
@@ -219,145 +405,13 @@ export async function reconcileMemoryDreams(
       );
 
       for (const bot of bots) {
-        if (!bot.thread) continue;
-        const membership = await deps.prisma.spaceMember.findUnique({
-          where: { spaceId_userId: { spaceId: bot.spaceId, userId: bot.userId } },
-          select: { id: true },
-        });
-        if (!membership) continue;
-        if (
-          deps.billingEnabled &&
-          !(await memberHasModelAccess(deps.prisma, { spaceId: bot.spaceId, userId: bot.userId }))
-        ) {
-          continue;
-        }
-
-        const { recentRuns, lastEffectiveRun } = await loadRecentAndEffectiveRuns(deps.prisma, {
-          spaceId: bot.spaceId,
-          scope: "bot",
-          botId: bot.id,
-        });
-        const backoffUntil = computeFailureBackoffUntil(recentRuns);
-        if (backoffUntil && now.getTime() < backoffUntil.getTime()) continue;
-
-        const isColdStart = lastEffectiveRun?.cursorToSeq == null;
-        const cursorFromSeq = lastEffectiveRun?.cursorToSeq ?? -1;
-        let newMessageCount = 0;
-        if (isColdStart) {
-          const recentMessages = (
-            await deps.prisma.message.findMany({
-              where: {
-                threadId: bot.thread.id,
-                createdAt: { gte: computeColdStartCutoff(now) },
-              },
-              orderBy: { seq: "desc" },
-              take: DREAM_MAX_MESSAGES_PER_RUN,
-              select: messageWaitingSelect(bot.id),
-            })
-          ).reverse();
-          newMessageCount = countNonWaitingPrefix(recentMessages);
-        } else if (bot.thread.nextMessageSeq - 1 > cursorFromSeq) {
-          const incrementalMessages = await deps.prisma.message.findMany({
-            where: {
-              threadId: bot.thread.id,
-              seq: { gt: cursorFromSeq },
-            },
-            orderBy: { seq: "asc" },
-            take: DREAM_MIN_NEW_MESSAGES,
-            select: messageWaitingSelect(bot.id),
-          });
-          newMessageCount = countNonWaitingPrefix(incrementalMessages);
-        }
-
-        const expiredEntry = await deps.prisma.memoryEntry.findFirst({
-          where: {
-            spaceId: bot.spaceId,
-            scope: "bot",
-            botId: bot.id,
-            supersededById: null,
-            tier: { not: "archived" },
-            expiresAt: { not: null, lt: endedBefore },
-          },
-          select: { id: true },
-        });
-        const hasExpiredCandidate = Boolean(expiredEntry);
-
-        if (newMessageCount === 0 && !hasExpiredCandidate) continue;
-
-        const elapsedMs = lastEffectiveRun
-          ? now.getTime() - lastEffectiveRun.createdAt.getTime()
-          : Infinity;
-        const timezone = validTimezoneOrUtc(timezones.get(bot.userId) ?? "UTC");
-        const l1UsedBytes =
-          newMessageCount >= 1 && elapsedMs >= DREAM_EMERGENCY_COOLDOWN_MS
-            ? await loadL1UsedBytes(deps.prisma, {
-                spaceId: bot.spaceId,
-                scope: "bot",
-                botId: bot.id,
-              })
-            : 0;
-
-        const [hotspotEntry, endsWhenEntry] =
-          newMessageCount >= 1 && newMessageCount < DREAM_MIN_NEW_MESSAGES
-            ? await Promise.all([
-                deps.prisma.memoryEntry.findFirst({
-                  where: {
-                    spaceId: bot.spaceId,
-                    scope: "bot",
-                    botId: bot.id,
-                    supersededById: null,
-                    tier: "cold",
-                    OR: [
-                      { hitCount: { gte: PROMOTE_MIN_HITS } },
-                      { importance: { gte: IMPORTANCE_VALUES.critical } },
-                    ],
-                  },
-                  select: { id: true },
-                }),
-                deps.prisma.memoryEntry.findFirst({
-                  where: {
-                    spaceId: bot.spaceId,
-                    scope: "bot",
-                    botId: bot.id,
-                    supersededById: null,
-                    tier: { not: "archived" },
-                    endsWhen: { not: null },
-                  },
-                  select: { id: true },
-                }),
-              ])
-            : [null, null];
-
-        const decision = evaluateBotDreamGate({
+        const queued = await evaluateAndEnqueueBotDream(deps, bot, {
           now,
-          timezone,
-          archived: false,
-          memoryReview: true,
-          disabledBuiltinTools: bot.disabledBuiltinTools,
-          spacePausedOrDeleted: false,
-          hasThread: true,
-          hasModelAccess: true,
-          recentRuns,
-          lastEffectiveRunAt: lastEffectiveRun?.createdAt ?? null,
-          newMessageCount,
-          l1UsedBytes,
-          l1MaxBytes: maxL1Bytes,
-          hasHotspotCandidate: Boolean(hotspotEntry),
-          hasEndsWhenCandidate: Boolean(endsWhenEntry),
-          hasExpiredCandidate,
+          endedBefore,
+          maxL1Bytes,
+          timezone: timezones.get(bot.userId) ?? null,
         });
-
-        if (decision.action === "run" || decision.action === "expiry_only") {
-          await deps.jobs.enqueue(
-            memoryDreamJob({
-              spaceId: bot.spaceId,
-              scope: "bot",
-              botId: bot.id,
-              triggerReason: decision.action === "run" ? decision.triggerReason : "nightly",
-            }),
-          );
-          botJobsQueued += 1;
-        }
+        if (queued) botJobsQueued += 1;
       }
     }
 

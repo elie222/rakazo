@@ -218,3 +218,20 @@ it("compares legacy reports that both omit suite", () => {
   expect(status, stderr).toBe(0);
   expect(stdout).toContain("Regressions (passed -> failed):");
 });
+
+it("compares reports when autoDreamOnAdvanceDays differs for dreaming A/B runs", () => {
+  const { stdout, stderr, status } = compareReports(
+    {
+      ...candidate,
+      autoDreamOnAdvanceDays: true,
+      workflowTotals: { modelCalls: 7, costUsd: 0.015 },
+    },
+    {
+      ...baseline,
+      autoDreamOnAdvanceDays: false,
+      workflowTotals: { modelCalls: 7, costUsd: 0.01 },
+    },
+  );
+  expect(status, stderr).toBe(0);
+  expect(stdout).toContain("Workflow cost (USD): 0.01 -> 0.015");
+});

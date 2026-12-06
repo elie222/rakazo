@@ -21,6 +21,7 @@ import {
   answeredSteeringMessageIds,
   retainsConversationTurn,
 } from "../../memory/conversation-memory.js";
+import { maybeEnqueueBotMemoryDream } from "../../memory/dreaming/index.js";
 import {
   peerUpdateEndsQuietly,
   returnBotMessageOutcome,
@@ -247,7 +248,10 @@ export async function completeRun(ctx: RunContext) {
     });
   }
   await enqueueConversationRetention(ctx, answeredMessageIds);
-  await enqueueHistoryCompaction(ctx);
+  const nextMessageSeq = await enqueueHistoryCompaction(ctx);
+  if (!completed.continuationRunId && nextMessageSeq !== undefined) {
+    await enqueueMemoryDream(ctx, nextMessageSeq);
+  }
 }
 
 /**
@@ -423,7 +427,7 @@ async function finalReply(ctx: RunContext) {
 // Last, and never fatal: the run is already finalized, so a failure here must not reach
 // the failure path, where a second finalizeRun would match no rows and silently
 // skip the completion notification.
-async function enqueueHistoryCompaction(ctx: RunContext) {
+async function enqueueHistoryCompaction(ctx: RunContext): Promise<number | undefined> {
   const { deps, run, thread } = ctx;
   try {
     const updatedThread = await deps.prisma.thread.findUniqueOrThrow({
@@ -444,7 +448,34 @@ async function enqueueHistoryCompaction(ctx: RunContext) {
     ) {
       await deps.jobs.enqueue(historyCompactJob(thread.id, run.userId));
     }
+    return updatedThread.nextMessageSeq;
   } catch (error) {
     getLogger().error("history.compact enqueue failed", error);
+    return undefined;
+  }
+}
+
+async function enqueueMemoryDream(ctx: RunContext, nextMessageSeq: number) {
+  const { deps, bot, thread } = ctx;
+  if (
+    bot.memoryReview === false ||
+    bot.disabledBuiltinTools?.includes("remember") ||
+    !deps.prisma?.memoryDreamRun
+  ) {
+    return;
+  }
+  try {
+    await maybeEnqueueBotMemoryDream(
+      { prisma: deps.prisma, jobs: deps.jobs },
+      {
+        id: bot.id,
+        spaceId: bot.spaceId,
+        userId: bot.userId,
+        disabledBuiltinTools: bot.disabledBuiltinTools,
+        thread: { id: thread.id, nextMessageSeq },
+      },
+    );
+  } catch (error) {
+    getLogger().error("memory.dream enqueue failed", error);
   }
 }

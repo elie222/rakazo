@@ -1,13 +1,8 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import { describe, expect, it } from "vitest";
 import type { DreamRunEvidence, Evidence } from "../../cases.js";
 import { advancesClock, EMPTY_SETTINGS, runsDreaming } from "../../cases.js";
 import { caseFingerprint, dreamPromptDigest } from "../../fingerprint.js";
-import { emptyTrial } from "../../report.js";
 import {
   CATCHUP_BROKER_REF,
   CORRECTED_STAGING_PORT,
@@ -477,8 +472,8 @@ describe("memory-dreaming outcome grading", () => {
   });
 });
 
-describe("dreaming fingerprint isolation and report comparison", () => {
-  it("isolates store fingerprints by autoDreamOnAdvanceDays and dreaming prompt digest while keeping compare compatible", () => {
+describe("dreaming fingerprint isolation", () => {
+  it("isolates store fingerprints by autoDreamOnAdvanceDays and dreaming prompt digest", () => {
     const promptDigest = dreamPromptDigest();
     expect(promptDigest).toMatch(/^[0-9a-f]{64}$/);
 
@@ -502,56 +497,5 @@ describe("dreaming fingerprint isolation and report comparison", () => {
       dreamPromptHash: promptDigest,
     });
     expect(fpNoDream).not.toBe(fpWithDream);
-
-    const dir = mkdtempSync(path.join(tmpdir(), "dream-compare-"));
-    try {
-      const makeReport = (
-        autoDreamOnAdvanceDays: boolean,
-        modelCalls: number,
-        costUsd: number,
-        status: "failed" | "passed",
-      ) => ({
-        version: 2,
-        kind: "real-model-product-eval",
-        suite: "memory-long",
-        fixtureVersion: "memory-long-v1",
-        caseFixtureVersions: { "long-rare-critical-survival": "memory-long-v1" },
-        autoDreamOnAdvanceDays,
-        controls: { trials: 1, timeoutMs: 180_000, maxToolCalls: 30 },
-        strategies: ["current"],
-        model: "m",
-        provider: "openai",
-        replyMode: "chat",
-        modelLimits: { contextWindow: null, maxOutputTokens: null },
-        executionOrder: "fixed",
-        promptOrder: "stable",
-        historyPreparation: null,
-        cacheCapabilities: null,
-        assistedRetries: false,
-        spendCapUsd: 5,
-        pricing: null,
-        judge: null,
-        workflowTotals: { modelCalls, costUsd },
-        trials: [{ ...emptyTrial("long-rare-critical-survival", 1), strategy: "current", status }],
-      });
-      const beforePath = path.join(dir, "v1.json");
-      const afterPath = path.join(dir, "v2.json");
-      writeFileSync(beforePath, JSON.stringify(makeReport(false, 2, 0.01, "failed")));
-      writeFileSync(afterPath, JSON.stringify(makeReport(true, 4, 0.015, "passed")));
-      const stdout = execFileSync(
-        process.execPath,
-        [
-          "--import",
-          import.meta.resolve("tsx"),
-          path.resolve(import.meta.dirname, "../../compare.ts"),
-          beforePath,
-          afterPath,
-        ],
-        { encoding: "utf8", timeout: 20_000 },
-      );
-      expect(stdout).toContain("Workflow cost (USD): 0.01 -> 0.015");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
 });
