@@ -23,6 +23,7 @@ import {
 import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
+  assertToolAllowed,
   itemSecretIn,
   managedOrganizationId,
   OrganizationAdminRequiredError,
@@ -159,6 +160,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
         return { enabled: true, results };
       }),
       install: authed.capabilities.install.handler(async ({ context, input }) => {
+        await assertToolAllowed(deps.prisma, context.actor);
         if (input.kind === "plugin") {
           return installPlugin(
             {

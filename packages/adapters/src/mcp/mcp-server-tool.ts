@@ -2,7 +2,13 @@ import type { McpTransport, MessageBlock } from "@rakazo/contracts";
 import { McpRemoteEndpointSchema, McpTransportSchema } from "@rakazo/contracts";
 import { deriveMcpSlug } from "@rakazo/core";
 import type { McpServer } from "@rakazo/db";
-import { availableInSpace, isUniqueViolation, organizationServerAt } from "@rakazo/db";
+import {
+  assertToolAllowed,
+  availableInSpace,
+  isUniqueViolation,
+  organizationServerAt,
+  ToolNotAllowedError,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { toStringRecord } from "../memory/memory-provider-factory.js";
 import { persistMessageInTransaction, runLeaseFor } from "../runs/assembly/run-messages.js";
@@ -160,6 +166,12 @@ export async function addMcpServerFromTool(
     return {
       error: "Secret storage is not available in this deployment.",
     };
+  }
+  try {
+    await assertToolAllowed(deps.prisma, run);
+  } catch (error) {
+    if (error instanceof ToolNotAllowedError) return { error: error.message };
+    throw error;
   }
   const shared = await organizationServerAt(deps.prisma, run, parsed.endpoint);
   if (shared)

@@ -1,0 +1,304 @@
+import { randomUUID } from "node:crypto";
+import { onError } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
+import type { Actor } from "@rakazo/contracts";
+import type { PrismaClient } from "@rakazo/db";
+import {
+  allowedCapabilityInstallWhere,
+  allowedMcpServerWhere,
+  asSystem,
+  availableInSpace,
+  commitBotUpdate,
+  createDb,
+  createThreadEvents,
+  installAuditEventStore,
+  ModelLockedError,
+  personalOrOrganizationItemIn,
+  runAsTenant,
+} from "@rakazo/db";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { RouterDeps } from "../router.js";
+import { createRouter } from "../router.js";
+import { handleRpcError } from "../rpc-errors.js";
+
+const describePostgres =
+  process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
+
+describePostgres("Space policies (PostgreSQL)", () => {
+  let db: ReturnType<typeof createDb>;
+  let prisma: PrismaClient;
+  let system: PrismaClient;
+  let handler: RPCHandler<Record<string, unknown>>;
+  const users: string[] = [];
+  const organizations: string[] = [];
+
+  async function user(name: string): Promise<string> {
+    const id = `policy-${name}-${randomUUID()}`;
+    users.push(id);
+    await system.user.create({
+      data: { id, name, email: `${id}@example.test`, emailVerified: true },
+    });
+    return id;
+  }
+
+  /** A Space its owner shares with one member, as an invite leaves it. */
+  async function team() {
+    const owner = await user("owner");
+    const member = await user("member");
+    const organizationId = randomUUID();
+    organizations.push(organizationId);
+    const createdAt = new Date();
+    await system.organization.create({
+      data: { id: organizationId, name: "Team", slug: organizationId, createdAt },
+    });
+    await system.member.createMany({
+      data: [
+        { id: randomUUID(), organizationId, userId: owner, role: "owner", createdAt },
+        { id: randomUUID(), organizationId, userId: member, role: "member", createdAt },
+      ],
+    });
+    const spaceId = randomUUID();
+    await system.space.create({
+      data: { id: spaceId, organizationId, name: "Team", createdByUserId: owner },
+    });
+    await system.spaceMember.createMany({
+      data: [
+        { id: randomUUID(), spaceId, organizationId, userId: owner, role: "owner", createdAt },
+        { id: randomUUID(), spaceId, organizationId, userId: member, role: "member", createdAt },
+      ],
+    });
+    const actor = (userId: string): Actor => ({
+      userId,
+      spaceId,
+      email: `${userId}@example.test`,
+      isDeploymentOwner: false,
+    });
+    return { spaceId, owner: actor(owner), member: actor(member) };
+  }
+
+  async function call(actor: Actor, path: string, input?: unknown) {
+    const { response } = await handler.handle(
+      new Request(`http://127.0.0.1/rpc/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: input }),
+      }),
+      { prefix: "/rpc", context: { actor } },
+    );
+    const body = (await response!.json()) as { json: Record<string, unknown> };
+    return { status: response!.status, json: body.json };
+  }
+
+  const strict = {
+    model: { provider: "fake", modelId: "fake-locked" },
+    membersCreateBots: false,
+    allowedTools: ["app:github"],
+  };
+
+  beforeAll(async () => {
+    db = createDb(process.env.DATABASE_URL!);
+    prisma = db.prisma;
+    system = asSystem(prisma);
+    installAuditEventStore(prisma);
+    const deps = {
+      prisma,
+      billing: { syncSeats: vi.fn(async () => undefined) },
+      jobs: { cancel: vi.fn(async () => undefined), enqueue: vi.fn(async () => undefined) },
+      events: { ...createThreadEvents(prisma), notify: vi.fn(async () => undefined) },
+      env: {
+        agentRuntime: "scripted",
+        defaultProvider: "fake",
+        defaultModel: "fake-model",
+        webOrigin: "https://app.example.test",
+        screenProxySecret: "fake-test-secret",
+        sandboxProvider: "fake",
+      },
+      dataDir: "/tmp/rakazo-space-policy-test",
+    } as unknown as RouterDeps;
+    handler = new RPCHandler(createRouter(deps), {
+      clientInterceptors: [
+        onError((error, { path, signal }) => handleRpcError(error, path, signal)),
+      ],
+    });
+  });
+
+  afterAll(async () => {
+    if (!prisma) return;
+    await system.organization.deleteMany({ where: { id: { in: organizations } } });
+    await system.user.deleteMany({ where: { id: { in: users } } });
+    await prisma.$disconnect();
+    await db.pool.end();
+  });
+
+  it("lets only an owner change the policy, which everyone in the Space reads", async () => {
+    const { spaceId, owner, member } = await team();
+    expect((await call(member, "spacePolicy/get")).json).toEqual({
+      model: null,
+      membersCreateBots: true,
+      allowedTools: null,
+      canEdit: false,
+    });
+
+    expect((await call(member, "spacePolicy/save", strict)).status).toBe(403);
+    await expect(system.spacePolicy.findUnique({ where: { spaceId } })).resolves.toBeNull();
+
+    const saved = await call(owner, "spacePolicy/save", strict);
+    expect(saved).toMatchObject({ status: 200, json: { ...strict, canEdit: true } });
+    expect((await call(member, "spacePolicy/get")).json).toEqual({ ...strict, canEdit: false });
+    // The owner may allow a tool that is no longer connected, and still sees it to remove it.
+    expect(saved.json.tools).toEqual([{ key: "app:github", kind: "app", name: "github" }]);
+
+    const events = await system.auditEvent.findMany({
+      where: { spaceId, action: "space.policy.changed" },
+    });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      actorId: owner.userId,
+      metadata: {
+        modelProvider: "fake",
+        modelId: "fake-locked",
+        membersCreateBots: false,
+        toolsRestricted: true,
+        allowedToolCount: 1,
+      },
+    });
+
+    // Saving no limits removes the policy, and saving the same one again records nothing.
+    const cleared = { model: null, membersCreateBots: true, allowedTools: null };
+    expect((await call(owner, "spacePolicy/save", cleared)).status).toBe(200);
+    expect((await call(owner, "spacePolicy/save", cleared)).status).toBe(200);
+    await expect(system.spacePolicy.findUnique({ where: { spaceId } })).resolves.toBeNull();
+    await expect(
+      system.auditEvent.count({ where: { spaceId, action: "space.policy.changed" } }),
+    ).resolves.toBe(2);
+  });
+
+  it("keeps creating bots to owners, and runs every bot the locked model", async () => {
+    const { spaceId, owner, member } = await team();
+    await call(owner, "spacePolicy/save", strict);
+
+    expect((await call(member, "bots/create", { name: "Helper" })).status).toBe(403);
+    const created = await call(owner, "bots/create", {
+      name: "Planner",
+      modelProvider: "fake",
+      modelId: "fake-other",
+    });
+    expect(created.status).toBe(200);
+    // The bot follows the Space's default once the lock is lifted.
+    await expect(
+      system.bot.findUniqueOrThrow({
+        where: { id: created.json.id as string },
+        select: { modelProvider: true, modelId: true },
+      }),
+    ).resolves.toEqual({ modelProvider: null, modelId: null });
+
+    const bot = await system.bot.create({
+      data: { userId: member.userId, spaceId, name: "Older", color: "#000000" },
+    });
+    // Every settings path writes a bot's model through here, owners' included.
+    const write = (data: { modelProvider: string; modelId: string }) =>
+      commitBotUpdate({
+        prisma: system,
+        notify: async () => undefined,
+        spaceId,
+        threadId: randomUUID(),
+        botId: bot.id,
+        emitBotUpdated: false,
+        data,
+      });
+    await expect(write({ modelProvider: "fake", modelId: "fake-other" })).rejects.toBeInstanceOf(
+      ModelLockedError,
+    );
+  });
+
+  it("refuses members a tool the Space doesn't allow before connecting anything", async () => {
+    const { owner, member } = await team();
+    await call(owner, "spacePolicy/save", strict);
+
+    const app = (provider: string) =>
+      call(member, "connections/begin", { provider, displayName: provider });
+    expect((await app("slack")).status).toBe(403);
+    expect(
+      (
+        await call(member, "mcp/servers/create", {
+          slug: "notes",
+          name: "Notes",
+          transport: "streamable_http",
+          endpoint: "https://mcp.example.test/mcp",
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await call(member, "capabilities/install", {
+          kind: "api",
+          name: "Notes",
+          source: "https://api.example.test",
+          config: {
+            auth: { type: "none" },
+            operations: [{ id: "list_notes", method: "GET", path: "/notes" }],
+          },
+        })
+      ).status,
+    ).toBe(403);
+  });
+
+  it("leaves a connected tool the Space doesn't allow out of its runs", async () => {
+    const { spaceId, owner, member } = await team();
+    const scope = { spaceId, userId: member.userId };
+    const server = (slug: string) =>
+      system.mcpServer.create({
+        data: { ...scope, slug, name: slug, transport: "streamable_http", endpoint: "https://x" },
+      });
+    const allowed = await server("allowed");
+    await server("other");
+    const install = (name: string) =>
+      system.capabilityInstall.create({
+        data: {
+          ...scope,
+          kind: "api",
+          name,
+          source: `https://${name}.example.test`,
+          allSpaces: true,
+        },
+      });
+    const allowedInstall = await install("kept");
+    await install("dropped");
+    const serversFor = () =>
+      runAsTenant(scope, async () =>
+        prisma.mcpServer.findMany({
+          where: {
+            ...personalOrOrganizationItemIn(scope),
+            AND: [await allowedMcpServerWhere(prisma, spaceId)],
+          },
+          select: { slug: true },
+          orderBy: { slug: "asc" },
+        }),
+      );
+    const installsFor = () =>
+      runAsTenant(scope, async () =>
+        prisma.capabilityInstall.findMany({
+          where: {
+            ...availableInSpace(scope),
+            AND: [await allowedCapabilityInstallWhere(prisma, spaceId)],
+          },
+          select: { name: true },
+          orderBy: { name: "asc" },
+        }),
+      );
+
+    await expect(serversFor()).resolves.toEqual([{ slug: "allowed" }, { slug: "other" }]);
+    await expect(installsFor()).resolves.toEqual([{ name: "dropped" }, { name: "kept" }]);
+
+    await call(owner, "spacePolicy/save", {
+      ...strict,
+      allowedTools: [`mcp:${allowed.id}`, `capability:${allowedInstall.id}`],
+    });
+    await expect(serversFor()).resolves.toEqual([{ slug: "allowed" }]);
+    await expect(installsFor()).resolves.toEqual([{ name: "kept" }]);
+
+    await call(owner, "spacePolicy/save", { ...strict, allowedTools: [] });
+    await expect(serversFor()).resolves.toEqual([]);
+    await expect(installsFor()).resolves.toEqual([]);
+  });
+});

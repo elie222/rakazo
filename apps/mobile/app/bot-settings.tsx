@@ -6,6 +6,7 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
   hasLab,
+  memberLimits,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import {
@@ -207,6 +208,15 @@ function BotSettings() {
     savedModelKey,
     savedThinkingLevel,
   } = modelState;
+
+  const lockedModel = memberLimits(useScreenQuery(rpcQuery("spacePolicy/get")).data).model;
+  const lockedModelLabel = lockedModel
+    ? (catalog
+        .map(localizeModelEntry)
+        .find(
+          (entry) => entry.provider === lockedModel.provider && entry.id === lockedModel.modelId,
+        )?.label ?? lockedModel.modelId)
+    : undefined;
 
   const thinkingChoices: MenuPickerChoice[] = thinkingOptions.map((level) => ({
     key: level,
@@ -565,23 +575,35 @@ function BotSettings() {
               <BotContextCards key={`${botId}-memory`} botId={botId} section="memory" />
             ) : null}
             <SettingsGroup label={t`Model`} footer={modelMetaError ?? undefined}>
-              <MenuPicker
-                choices={modelChoices}
-                label={t`Model`}
-                showLabel={false}
-                onChange={selectModel}
-                onPress={
-                  modelChoices.length > MODEL_SEARCH_THRESHOLD
-                    ? () =>
-                        router.push({
-                          pathname: "/bot-model",
-                          params: { botId, value: shownKey },
-                        })
-                    : undefined
-                }
-                value={shownKey}
-              />
-              {thinkingOptions.length ? (
+              {lockedModelLabel ? (
+                // The Space runs every bot on this model.
+                <MenuPicker
+                  choices={[{ key: "locked", label: lockedModelLabel }]}
+                  label={t`Model`}
+                  showLabel={false}
+                  onChange={() => undefined}
+                  value="locked"
+                  disabled
+                />
+              ) : (
+                <MenuPicker
+                  choices={modelChoices}
+                  label={t`Model`}
+                  showLabel={false}
+                  onChange={selectModel}
+                  onPress={
+                    modelChoices.length > MODEL_SEARCH_THRESHOLD
+                      ? () =>
+                          router.push({
+                            pathname: "/bot-model",
+                            params: { botId, value: shownKey },
+                          })
+                      : undefined
+                  }
+                  value={shownKey}
+                />
+              )}
+              {thinkingOptions.length && !lockedModelLabel ? (
                 <MenuPicker
                   choices={thinkingChoices}
                   label={t`Thinking`}

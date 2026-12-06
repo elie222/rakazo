@@ -184,6 +184,7 @@ async function runInSpace(space: Space, options: RunOptions = {}) {
       })),
     },
     chatGroup: { findMany: vi.fn(async () => []) },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => options.taughtSkills ?? []) },
     agentSkill: { findMany: vi.fn(async (_args: unknown) => []) },
     scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },

@@ -15,6 +15,7 @@ import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
   assertNameFreeWhereAvailable,
+  assertToolAllowed,
   availableInSpace,
   IsolationError,
   isUniqueViolation,
@@ -173,6 +174,7 @@ export function mcpRoutes(ctx: RouterContext) {
     owner: { botIds?: string[]; organization?: boolean } = {},
   ) {
     const { botIds } = owner;
+    await assertToolAllowed(deps.prisma, actor);
     const organizationId = owner.organization
       ? await managedOrganizationId(deps.prisma, actor)
       : undefined;
@@ -556,6 +558,7 @@ export function mcpRoutes(ctx: RouterContext) {
         ),
         connect: authed.mcp.servers.connect.handler(async ({ context, input }) => {
           const { actor } = context;
+          await assertToolAllowed(deps.prisma, actor);
           const config = McpServerConfigInput.parse(
             customMcpServerInput(input.name, input.endpoint),
           );

@@ -26,6 +26,7 @@ import {
   runAsTenant,
   SPACE_DELETION_CLAIM_TIMEOUT_MS,
   SpaceNotFoundError,
+  saveSpacePolicy,
   setSpaceSettingOverride,
   spaceSettingOverrides,
 } from "@rakazo/db";
@@ -37,6 +38,7 @@ import type { RouterDeps } from "../router.js";
 import { listRoutinesDto } from "../routines/routines.js";
 import { deleteSpaceWithContent } from "../spaces/space-deletion.js";
 import { afterSpaceDeparture } from "../spaces/space-departure.js";
+import { spacePolicyView } from "../spaces/space-policy.js";
 import { threadSnapshot } from "../threads/thread-snapshot.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
 import type { RouterContext } from "./context.js";
@@ -80,6 +82,15 @@ export function spacesRoutes(ctx: RouterContext) {
           "preferences",
         );
         return updated;
+      }),
+    },
+    spacePolicy: {
+      get: authed.spacePolicy.get.handler(({ context }) =>
+        spacePolicyView(deps.prisma, context.actor),
+      ),
+      save: authed.spacePolicy.save.handler(async ({ context, input }) => {
+        await saveSpacePolicy(deps.prisma, context.actor, input);
+        return spacePolicyView(deps.prisma, context.actor);
       }),
     },
     spaces: {

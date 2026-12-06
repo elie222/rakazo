@@ -1,6 +1,7 @@
 import { displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
+import { refuseLockedModelChange } from "../spaces/space-policy.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { writeBotInstructions } from "./bot-instructions.js";
 
@@ -48,6 +49,8 @@ export async function commitBotUpdate(
   },
   appendEvent: AppendEvent = appendEventInTransaction,
 ): Promise<{ id: string; name: string; description: string } | null> {
+  if (options.data.modelProvider != null || options.data.modelId != null)
+    await refuseLockedModelChange(options.prisma, options.spaceId, options.botId, options.data);
   if (options.data.modelProvider !== undefined && options.data.modelCredentialId === undefined) {
     const current = await options.prisma.bot.findUnique({
       where: { id: options.botId },

@@ -3,7 +3,7 @@ import { VoiceAccountError } from "@rakazo/adapter-kit";
 import type { Actor, BotSettingsValues, VoiceInfo } from "@rakazo/contracts";
 import { ThinkingLevelSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { findDefaultVoiceCredential } from "@rakazo/db";
+import { findDefaultVoiceCredential, ModelLockedError, readSpacePolicy } from "@rakazo/db";
 import {
   connectedModelChoices,
   echoedQuery,
@@ -271,6 +271,9 @@ export async function prepareOwnBotSettings(
   let provider = bot.modelProvider;
   let modelId = bot.modelId;
   if (model) {
+    if ((await readSpacePolicy(deps.prisma, scope.spaceId)).model) {
+      return { error: new ModelLockedError().message };
+    }
     const chosen = await resolveModelChoice(modelDeps, scope, {
       model,
       preferredProvider: bot.modelProvider ?? (await deps.modelChange.defaultModel()).provider,

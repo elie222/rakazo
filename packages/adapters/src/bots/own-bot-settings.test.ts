@@ -59,6 +59,7 @@ function deps({ withCustomServer = false, manyServers = 0 } = {}): FleetPrepareD
     });
   const credentials = [credential, ...(withCustomServer ? [customServer] : []), ...servers];
   const prisma = {
+    spacePolicy: { findUnique: async () => null },
     userModelCredential: { findMany: vi.fn(async () => credentials) },
     userModelPreference: { findMany: vi.fn(async () => []) },
     secret: {
@@ -428,7 +429,10 @@ it("update_bot persists a daily check-in opt-out and returns the saved value", a
   const update = vi.fn(async ({ data }) => ({ id: "bot-1", ...bot, ...data }));
   const append = vi.fn();
   const result = await updateOwnBotFromTool(
-    { prisma: { bot: { update } }, events: { append } } as never,
+    {
+      prisma: { spacePolicy: { findUnique: async () => null }, bot: { update } },
+      events: { append },
+    } as never,
     { id: "run-1", userId: "user-1", spaceId: "space-1", sourceMessageId: null },
     "thread-1",
     { id: "bot-1", name: "Scout" },

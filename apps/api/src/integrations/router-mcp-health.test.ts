@@ -80,6 +80,7 @@ describe("MCP server health", () => {
         return current === value;
       });
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
       space: {
         findUnique: async () => (options.organizationRole ? { organizationId: "org-1" } : null),
       },
@@ -1066,6 +1067,7 @@ describe("private API connectors", () => {
       createdAt: new Date(0),
     }));
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
       space: { findUnique: async () => null },
       capabilityInstall: { create },
       $transaction: vi.fn(async (run: (tx: unknown) => Promise<unknown>) => run(prisma)),

@@ -132,6 +132,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   space_setting_overrides: bySpace,
   notification_preferences: bySpace,
   space_memory_configs: bySpace,
+  space_policies: bySpace,
 
   // Bots, chats and work
   bots: bySpace,

@@ -112,7 +112,8 @@ export async function startTurnModel(
 ) {
   const { deps, run, runId, workerId, fence, attempt, secrets: runSecrets } = hold;
   const { pinnedComputerFailure, pinnedComputerModels } = parts.saved;
-  const { bot, main, modelChoice, overrideCredential, settings } = parts.records;
+  const { bot, main, modelChoice, modelLocked, overrideCredential, settings } = parts.records;
+  const pinned = run.modelPinned || modelLocked;
   const runDeployment = deps.deploymentModelConfigured ? resolveDeploymentModel() : null;
   const defaults = {
     settings,
@@ -124,7 +125,7 @@ export async function startTurnModel(
   const runtimeFallback = runtimeFallbackModel(deps.runtime);
   const pinError =
     !pinnedComputerModels &&
-    run.modelPinned &&
+    pinned &&
     !(
       (await modelCreditBillingEnabled(deps)) &&
       (modelChoice.modelProvider === runDeployment?.provider ||
@@ -184,7 +185,7 @@ export async function startTurnModel(
   }
   if (
     !pinnedComputerModels &&
-    run.modelPinned &&
+    pinned &&
     (selected.provider !== modelChoice.modelProvider || selected.id !== modelChoice.modelId)
   ) {
     await failRunBeforeModel(PINNED_PROVIDER_NOT_CONNECTED, true);
@@ -194,11 +195,12 @@ export async function startTurnModel(
   const registerRunSecrets = (values: string[]) => runSecrets.push(...values);
   const backups = runModelBackups(
     deps,
-    run,
+    { ...run, modelPinned: pinned },
     defaults,
     scripted,
     registerRunSecrets,
-    selected.fixedPersonalConnection ||
+    modelLocked ||
+      selected.fixedPersonalConnection ||
       selected.connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX),
   );
   const started = await startRunModel(

@@ -210,6 +210,7 @@ describe("GraphQL nullable inputs", () => {
         config: prepared.config,
       };
       const prisma = {
+        spacePolicy: { findUnique: async () => null },
         capabilityInstall: {
           findMany: vi.fn().mockResolvedValue([install]),
           findFirst: vi.fn().mockResolvedValue(install),

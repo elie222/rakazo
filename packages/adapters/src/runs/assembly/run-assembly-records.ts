@@ -1,5 +1,5 @@
 import type { SemanticMemoryProvider } from "@rakazo/adapter-kit";
-import { hasLab, resolveLabs } from "@rakazo/contracts";
+import { hasLab, resolveLabs, spaceToolAllowed, spaceToolKey } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isMessagingChannelRun, messagingChannelId } from "@rakazo/core";
 import {
   connectionListIn,
@@ -8,6 +8,7 @@ import {
   loadRunHistoryMessages,
   loadRunTurnState,
   readMessageBlocks,
+  readSpacePolicy,
   teamChatRunFromOwner,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -335,8 +336,21 @@ export async function loadRunRecords(
   const agentEnvironmentInstruction = formatAgentEnvironmentInstruction(
     initialBotCommandEnvironment,
   );
-  // modelPinned distinguishes the captured choice from an attempt's recorded model.
-  const modelChoice = runModelChoice(run, bot);
+  const policy = await readSpacePolicy(deps.prisma, run.spaceId);
+  // modelPinned distinguishes the captured choice from an attempt's recorded model. A model the
+  // Space locks wins over both, keeping the bot's thinking level only when it is the same model.
+  const ownChoice = runModelChoice(run, bot);
+  const modelChoice = policy.model
+    ? {
+        modelProvider: policy.model.provider,
+        modelId: policy.model.modelId,
+        thinkingLevel:
+          ownChoice.modelProvider === policy.model.provider &&
+          ownChoice.modelId === policy.model.modelId
+            ? ownChoice.thinkingLevel
+            : null,
+      }
+    : ownChoice;
   const hasModelOverride = Boolean(modelChoice.modelProvider && modelChoice.modelId);
   const overrideCredential =
     !pinnedComputerModels && hasModelOverride && modelChoice.modelProvider
@@ -364,7 +378,9 @@ export async function loadRunRecords(
     messages,
     peerMessage,
     task,
-    storedConnections,
+    storedConnections: storedConnections.filter((row) =>
+      spaceToolAllowed(policy.allowedTools, [spaceToolKey("app", row.provider)]),
+    ),
     main,
     settings,
     configuredMemory,
@@ -376,6 +392,7 @@ export async function loadRunRecords(
     historySearchBeforeSeq,
     agentEnvironmentInstruction,
     modelChoice,
+    modelLocked: Boolean(policy.model),
     overrideCredential,
   };
 }

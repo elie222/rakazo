@@ -1,7 +1,7 @@
 import type { AdapterContext, ConnectorTool } from "@rakazo/adapter-kit";
 import { CloudAgentRequestRejected } from "@rakazo/adapter-kit";
 import type { McpServer, PrismaClient } from "@rakazo/db";
-import { personalOrOrganizationItemIn } from "@rakazo/db";
+import { allowedMcpServerWhere, personalOrOrganizationItemIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type {
   CloudAgentActor,
@@ -52,17 +52,20 @@ export class T3CodeConnections implements UserCloudAgents {
       where: {
         ...usable(actor),
         secretId: { not: null },
-        // The same per-agent access the server's own tools follow.
-        ...(botIds && {
-          AND: [
-            {
-              OR: [
-                { allBots: true },
-                { assignments: { some: { botId: { in: botIds }, spaceId: actor.spaceId } } },
-              ],
-            },
-          ],
-        }),
+        AND: [
+          await allowedMcpServerWhere(this.prisma, actor.spaceId),
+          // The same per-agent access the server's own tools follow.
+          ...(botIds
+            ? [
+                {
+                  OR: [
+                    { allBots: true },
+                    { assignments: { some: { botId: { in: botIds }, spaceId: actor.spaceId } } },
+                  ],
+                },
+              ]
+            : []),
+        ],
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
