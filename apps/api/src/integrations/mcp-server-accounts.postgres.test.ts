@@ -297,4 +297,69 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         prepareMoves({ prisma, secrets: unreadable }, actor, existing, next, true),
       ).rejects.toThrow("Secret store unavailable");
     }));
+  it("leaves no account copy behind when another account's write fails", () =>
+    runAsTenant(actor, async () => {
+      const rpc = client();
+      const config = {
+        slug: "notes",
+        name: "Notes",
+        transport: "streamable_http" as const,
+        endpoint: "https://notes.example.test/mcp",
+        headers: {},
+      };
+      const notes = await rpc.mcp.servers.create(config);
+      for (const name of ["Work", "Home"]) {
+        const account = await rpc.mcp.servers.addAccount({ id: notes.id, name });
+        // A client bound to its authorization server follows the account to the new address.
+        const stored = await secrets.put(
+          JSON.stringify({
+            oauthClient: { client_id: name, authorization_server: "https://auth.example.test/" },
+          }),
+          {
+            operationId: "test",
+            traceId: "test",
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            signal: new AbortController().signal,
+          },
+        );
+        await prisma.secret.create({
+          data: { id: stored.id, userId: actor.userId, kind: "mcp", ciphertext: stored.ciphertext },
+        });
+        await prisma.mcpServer.update({ where: { id: account.id }, data: { secretId: stored.id } });
+      }
+      const existing = await prisma.mcpServer.findUniqueOrThrow({ where: { id: notes.id } });
+      const written: string[] = [];
+      const deleted: string[] = [];
+      let puts = 0;
+      const failing = {
+        load: secrets.load.bind(secrets),
+        isRemote: () => true,
+        put: async (...args: Parameters<typeof secrets.put>) => {
+          if (++puts === 2) throw new Error("Secret store unavailable");
+          const stored = await secrets.put(...args);
+          written.push(stored.ciphertext);
+          return stored;
+        },
+        delete: async (ref: string) => {
+          deleted.push(ref);
+        },
+      } as unknown as RouterDeps["secrets"];
+      await expect(
+        prepareMoves(
+          { prisma, secrets: failing },
+          actor,
+          existing,
+          {
+            ...config,
+            description: "",
+            enabled: true,
+            endpoint: "https://pages.example.test/mcp",
+          },
+          true,
+        ),
+      ).rejects.toThrow("Secret store unavailable");
+      expect(written).toHaveLength(1);
+      expect(deleted).toEqual(written);
+    }));
 });

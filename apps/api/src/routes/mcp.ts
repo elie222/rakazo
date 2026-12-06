@@ -67,7 +67,6 @@ import {
 import { serverAvailability } from "../spaces/name-claims.js";
 import type { RouterContext } from "./context.js";
 import * as accounts from "./mcp-server-accounts.js";
-import { computerContext } from "./shared.js";
 
 export function mcpRoutes(ctx: RouterContext) {
   const {
@@ -360,10 +359,7 @@ export function mcpRoutes(ctx: RouterContext) {
       const moves = await accounts.prepareMoves(deps, actor, existing, config, endpointChanged);
       const stored =
         update.action === "store" && Object.keys(update.material).length > 0
-          ? await deps.secrets.put(
-              JSON.stringify(update.material),
-              computerContext(actor, "mcp", "mcp.update"),
-            )
+          ? await accounts.putAfterMoves(deps, actor, moves, update.material)
           : null;
       const clearing = update.action === "store" && Object.keys(update.material).length === 0;
       // A refused or retried save drops what it stored, a new saved client's and moves' included.

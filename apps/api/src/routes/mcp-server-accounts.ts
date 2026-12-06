@@ -221,7 +221,8 @@ export async function prepareMoves(
     endpoint: config.endpoint,
     endpointChanged: Boolean(endpointChanged),
   };
-  return Promise.all(
+  // Every read before any write, so an account that cannot be read leaves nothing written.
+  const read = await Promise.all(
     accounts.map(async (account) => {
       let material: McpSecretMaterial | null = account.secret ? null : {};
       // A failed load fails the save, so a retry can still move what the account keeps.
@@ -257,6 +258,11 @@ export async function prepareMoves(
               },
               { clearOAuth: next.endpointChanged, endpointChanged: next.endpointChanged },
             );
+      return { account, built, storedHeaders };
+    }),
+  );
+  const writes = await Promise.allSettled(
+    read.map(async ({ account, built, storedHeaders }): Promise<McpAccountMove> => {
       const store = built.action === "store";
       const stored =
         store && Object.keys(built.material).length > 0
@@ -291,6 +297,32 @@ export async function prepareMoves(
       };
     }),
   );
+  const failed = writes.find((write) => write.status === "rejected");
+  if (!failed)
+    return writes.flatMap((write) => (write.status === "fulfilled" ? [write.value] : []));
+  // The cleanup that follows a refused save drops the copies already written.
+  const orphans = writes.flatMap((write) =>
+    write.status === "fulfilled" && write.value.stored ? [write.value.stored] : [],
+  );
+  return persistPreparedSecret(deps.prisma, deps.secrets, orphans, () =>
+    Promise.reject(failed.reason),
+  );
+}
+
+/** The server's own material, written once its accounts' moves are prepared; when this write
+ * fails, their copies go with it. */
+export function putAfterMoves(
+  deps: Pick<RouterDeps, "prisma" | "secrets">,
+  actor: Actor,
+  moves: McpAccountMove[] | null,
+  material: McpSecretMaterial,
+) {
+  const moved = (moves ?? []).flatMap((move) => move.stored ?? []);
+  return deps.secrets
+    .put(JSON.stringify(material), computerContext(actor, "mcp", "mcp.update"))
+    .catch((error: unknown) =>
+      persistPreparedSecret(deps.prisma, deps.secrets, moved, () => Promise.reject(error)),
+    );
 }
 
 /** Moves the prepared accounts in the server's own transaction, or returns null without writing
