@@ -80,18 +80,11 @@ export async function withResolvedArtifactVersion<T>(
   attempt: (db: Prisma.TransactionClient, version: ArtifactVersionWrite) => Promise<T>,
   options?: { timeout?: number },
 ): Promise<T> {
-  const lockPrefix = artifactVersionLockPrefix(params);
-  const name = storedArtifactName(params.name);
   let lastError: unknown;
   for (let i = 0; i < MAX_VERSION_ALLOCATION_ATTEMPTS; i++) {
     try {
       return await prisma.$transaction(async (tx) => {
-        // Same database `lower()` case fold as the lookup, so matching names serialize on one lock.
-        await tx.$queryRaw(Prisma.sql`
-          SELECT pg_advisory_xact_lock(
-            hashtextextended(${lockPrefix} || lower(${name}), 0)
-          )::text AS "lock"
-        `);
+        await lockArtifactVersionName(tx, params);
         const version = await resolveNextArtifactVersion(tx, params);
         return await attempt(tx, version);
       }, options);
@@ -101,6 +94,24 @@ export async function withResolvedArtifactVersion<T>(
     }
   }
   throw lastError;
+}
+
+/**
+ * Holds, until the transaction ends, the lock same-name publishes queue on. A family's deletion
+ * takes it too, so a publish of that name waits for the deletion and starts a new family.
+ */
+export async function lockArtifactVersionName(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  params: { spaceId: string; botId: string; groupId?: string | null; name: string },
+): Promise<void> {
+  const lockPrefix = artifactVersionLockPrefix(params);
+  const name = storedArtifactName(params.name);
+  // Same database `lower()` case fold as the lookup, so matching names serialize on one lock.
+  await tx.$queryRaw(Prisma.sql`
+    SELECT pg_advisory_xact_lock(
+      hashtextextended(${lockPrefix} || lower(${name}), 0)
+    )::text AS "lock"
+  `);
 }
 
 // Prefix before the database-folded name, keeping the lock identity aligned with the lookup.

@@ -14,6 +14,7 @@ export const dockerComputer: ComputerProviderDefinition = {
     storedHomeIsBackup: true,
     offersHostComputer: true,
     homeDeletionLeavesNothing: true,
+    sleepStopsMachine: true,
   },
   // Production without a supervisor token cannot run Docker computers; boot as none instead of exiting.
   unavailable: (source) =>
