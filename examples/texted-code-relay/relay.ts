@@ -41,6 +41,8 @@ const ARMED_TIMEOUT_MS = 40_000;
 const RETRY_MS = 5_000;
 /** Tries to send one text's code, a few seconds apart, well within the card's ten minutes. */
 const DELIVERY_ATTEMPTS = 3;
+/** A card takes a code for ten minutes, so a text older than that fits none that opens later. */
+const UNMATCHED_MS = 10 * 60_000;
 const ANSWER_MAX_BYTES = 64 * 1024;
 
 const { positionals, values: options } = parseArgs({
@@ -144,8 +146,10 @@ async function signedRequest(
 }
 
 let windows: Window[] = [];
+/** Texts with a code that no open card fitted yet, tried again whenever the cards change. */
+let unmatched: Text[] = [];
 
-async function watchCards(config: Config): Promise<never> {
+async function watchCards(config: Config, onChange: () => void): Promise<never> {
   for (;;) {
     try {
       const target = `${ARMED}?known=${windowsDigest(windows)}`;
@@ -159,9 +163,12 @@ async function watchCards(config: Config): Promise<never> {
       if (answer.status === 401) throw new Error("The server refused this relay: pair it again.");
       if (answer.status !== 200) throw new Error(`The server answered ${answer.status}.`);
       const next = (answer.json?.enabled ? answer.json.windows : []) as Window[];
-      if (windowsDigest(next) !== windowsDigest(windows))
-        console.log(`open code cards: ${next.length}`);
+      const changed = windowsDigest(next) !== windowsDigest(windows);
       windows = next;
+      if (changed) {
+        console.log(`open code cards: ${next.length}`);
+        onChange();
+      }
     } catch (error) {
       if (error instanceof Error && error.message.includes("pair it again")) throw error;
       console.error(`asking for code cards failed: ${String(error)}`);
@@ -174,7 +181,11 @@ async function deliver(config: Config, text: Text) {
   const read = readText(text.text);
   if (!read) return console.log(`text from ${text.sender}: no code`);
   const card = cardFor(windows, text, read);
-  if (!card) return console.log(`text from ${text.sender}: no open code card for it`);
+  if (!card) {
+    // The site may text the code before the bot's card opens, or before the relay has the cards.
+    unmatched.push(text);
+    return console.log(`text from ${text.sender}: no open code card for it yet`);
+  }
   const refKey = Buffer.from(config.refKey, "base64url");
   const delivery: Delivery = {
     cardId: card.cardId,
@@ -211,15 +222,19 @@ async function deliver(config: Config, text: Text) {
   );
 }
 
-/** Each text added to the inbox from now on, in order. */
-function followInbox(onText: (text: Text) => Promise<void>) {
+/** The inbox holds whole texts, codes included, so only its owner may read it, however made. */
+function privateInbox() {
   if (!existsSync(options.inbox)) writeFileSync(options.inbox, "", { mode: 0o600 });
+  chmodSync(options.inbox, 0o600);
+}
+
+/** Each text added to the inbox from now on, in order. */
+function followInbox(onText: (text: Text) => void) {
+  privateInbox();
   let done = readFileSync(options.inbox, "utf8").split("\n").length - 1;
-  let queue = Promise.resolve();
   const readNew = () => {
     const lines = readFileSync(options.inbox, "utf8").split("\n").slice(0, -1);
-    for (const line of lines.slice(done))
-      queue = queue.then(() => onText(JSON.parse(line) as Text)).catch(console.error);
+    for (const line of lines.slice(done)) onText(JSON.parse(line) as Text);
     done = lines.length;
   };
   watch(options.inbox, readNew);
@@ -265,14 +280,24 @@ function addText() {
   const [, sender, ...words] = positionals;
   if (!sender || !words.length) throw new Error("Usage: node relay.ts text <sender> <message>");
   const text: Text = { sender, text: words.join(" "), at: new Date().toISOString() };
-  appendFileSync(options.inbox, `${JSON.stringify(text)}\n`, { mode: 0o600 });
+  privateInbox();
+  appendFileSync(options.inbox, `${JSON.stringify(text)}\n`);
 }
 
 async function serve() {
   const config = readConfig();
-  followInbox((text) => deliver(config, text));
+  // One text at a time, new ones and those tried again alike.
+  let queue = Promise.resolve();
+  const handle = (text: Text) => {
+    queue = queue.then(() => deliver(config, text)).catch(console.error);
+  };
+  followInbox(handle);
   console.log(`Reading texts added to ${options.inbox}.`);
-  await watchCards(config);
+  await watchCards(config, () => {
+    const again = unmatched.filter((text) => Date.now() - Date.parse(text.at) < UNMATCHED_MS);
+    unmatched = [];
+    for (const text of again) handle(text);
+  });
 }
 
 const commands: Record<string, () => unknown> = { pair, serve, text: addText };

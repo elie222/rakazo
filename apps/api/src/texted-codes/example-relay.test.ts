@@ -1,0 +1,153 @@
+import { spawn } from "node:child_process";
+import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { once } from "node:events";
+import { appendFileSync, chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import type { ServerResponse } from "node:http";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { deferred } from "@rakazo/core/test-async";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+// The example relay in examples/texted-code-relay, which runs on its own outside the workspace.
+const example = fileURLToPath(new URL("../../../../examples/texted-code-relay/", import.meta.url));
+const { readText } = (await import(path.join(example, "read-text.ts"))) as {
+  readText: (text: string) => { code: string; sensitive: boolean } | undefined;
+};
+
+const cleanups: Array<() => unknown> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+function scratch() {
+  const dir = mkdtempSync(path.join(tmpdir(), "texted-code-relay-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  return { config: path.join(dir, "relay.json"), inbox: path.join(dir, "inbox.jsonl") };
+}
+
+function relay(args: string[]) {
+  const child = spawn(process.execPath, [path.join(example, "relay.ts"), ...args]);
+  cleanups.push(() => child.kill());
+  let output = "";
+  child.stdout.on("data", (chunk: Buffer) => {
+    output += chunk.toString();
+  });
+  return { child, output: () => output };
+}
+
+describe.skipIf(process.platform === "win32")("the example relay's inbox", () => {
+  it("keeps an inbox someone else could read to its owner alone", async () => {
+    const { inbox } = scratch();
+    writeFileSync(inbox, "");
+    chmodSync(inbox, 0o644);
+    const { child } = relay(["text", "--inbox", inbox, "ExampleBank", "Your code is 482913"]);
+    expect((await once(child, "exit"))[0]).toBe(0);
+    expect(statSync(inbox).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe("the example relay serving", () => {
+  it("delivers a text that came before it had the open cards", async () => {
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const relayId = "relay-test";
+    const asked = deferred();
+    const delivered = deferred<Record<string, unknown>>();
+    let releaseCards: (() => void) | undefined;
+    const answer = (res: ServerResponse, nonce: string, json: Record<string, unknown>) => {
+      const body = JSON.stringify({ relayId, ...json });
+      const digest = createHash("sha256").update(body).digest("hex");
+      const signature = sign(null, Buffer.from(`tcr1 res\n${nonce}\n${digest}`), privateKey);
+      res.writeHead(200, {
+        "content-type": "application/json",
+        "x-tcr-sig": signature.toString("base64url"),
+      });
+      res.end(body);
+    };
+    const server = createServer((req, res) => {
+      const nonce = String(req.headers["x-tcr-nonce"]);
+      let body = "";
+      req.on("data", (chunk: Buffer) => {
+        body += chunk.toString();
+      });
+      req.on("end", () => {
+        if (req.url?.startsWith("/api/v1/texted-codes/codes")) {
+          delivered.resolve(JSON.parse(body));
+          return answer(res, nonce, { status: "filled" });
+        }
+        // The first ask for the cards is answered once the test lets it; later ones are held.
+        if (releaseCards) return;
+        releaseCards = () =>
+          answer(res, nonce, {
+            enabled: true,
+            windows: [
+              {
+                cardId: "card-1",
+                origin: "https://login.example.test",
+                since: new Date(Date.now() - 60_000).toISOString(),
+                until: new Date(Date.now() + 600_000).toISOString(),
+              },
+            ],
+          });
+        asked.resolve();
+      });
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    cleanups.push(() => {
+      server.closeAllConnections();
+      server.close();
+    });
+    const { config, inbox } = scratch();
+    writeFileSync(
+      config,
+      JSON.stringify({
+        server: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        relayId,
+        requestKey: randomBytes(32).toString("base64url"),
+        serverKey: publicKey
+          .export({ format: "der", type: "spki" })
+          .subarray(12)
+          .toString("base64url"),
+        refKey: randomBytes(32).toString("base64url"),
+      }),
+    );
+    const { output } = relay(["serve", "--config", config, "--inbox", inbox]);
+    await asked.promise;
+    const text = {
+      sender: "ExampleBank",
+      text: "Your sign-in code is 482913",
+      at: new Date().toISOString(),
+    };
+    appendFileSync(inbox, `${JSON.stringify(text)}\n`);
+    await vi.waitFor(() => expect(output()).toContain("no open code card"), { timeout: 10_000 });
+    releaseCards?.();
+    expect(await delivered.promise).toMatchObject({ cardId: "card-1", code: "482913" });
+  }, 20_000);
+});
+
+describe("the example relay reading a text", () => {
+  it("does not take a warning to keep the code to yourself for a transfer", () => {
+    for (const text of [
+      "Your sign-in code is 482913. Do not transfer this code to anyone.",
+      "482913 is your verification code. Never share this code with anyone.",
+      "Login code 482913. Don't forward the code.",
+    ])
+      expect(readText(text), text).toEqual({ method: "generic", code: "482913", sensitive: false });
+  });
+
+  it("reads a code at the end of a sentence, but not one inside an amount", () => {
+    expect(readText("Your code is 482913.")?.code).toBe("482913");
+    expect(readText("Your code is 4829.13")).toBeUndefined();
+  });
+
+  it("still holds back a code for a transfer, warning or not", () => {
+    for (const text of [
+      "Code 482913 approves a transfer to a new payee. Do not share this code.",
+      "Do not share this code; it approves your transfer: 482913",
+    ])
+      expect(readText(text)?.sensitive, text).toBe(true);
+  });
+});
