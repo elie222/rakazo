@@ -218,6 +218,66 @@ describe("remembering in another private memory document", () => {
   });
 });
 
+describe("remembering with a private bot outside a private chat", () => {
+  const remember = (input: { userId: string; role?: string; shared?: boolean }) => {
+    const memory = {
+      read: vi.fn(async () => ({ documents: [] })),
+      commit: vi.fn(async () => ({})),
+    };
+    const findUnique = vi.fn(async () => (input.role ? { role: input.role } : null));
+    const ctx = {
+      runId: "run-1",
+      run: { spaceId: "space-1", userId: input.userId },
+      bot: { id: "bot-1", userId: "creator", conversationMode: "private" },
+      thread: { id: "group-thread" },
+      privateMemberUserId: null,
+      context: {},
+      deps: {
+        memory,
+        now: () => new Date("2026-03-05T12:00:00Z"),
+        prisma: { user: { findUnique: async () => null }, spaceMember: { findUnique } },
+      },
+    };
+    const result = memoryTools.remember!(
+      ctx as never,
+      {
+        args: {
+          ...(input.shared ? { shared: true } : {}),
+          operations: [{ action: "add", content: "Standup is at 9." }],
+        },
+        finish: (value: unknown) => value,
+      } as never,
+    );
+    return { memory, result };
+  };
+
+  it("refuses the bot's memory to a member who cannot edit it", async () => {
+    const { memory, result } = remember({ userId: "member", role: "member" });
+    await expect(result).resolves.toEqual({
+      error: "Only this bot's creator or a Space owner can change its memory. Nothing was saved.",
+    });
+    expect(memory.commit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { userId: "creator", role: undefined },
+    { userId: "owner", role: "owner" },
+  ])("saves to the bot's memory for $userId", async (input) => {
+    const { memory, result } = remember(input);
+    await expect(result).resolves.toEqual({ ok: true });
+    expect(memory.commit).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: "bot", botId: "bot-1" }),
+      {},
+    );
+  });
+
+  it("still lets a member save to the Space's shared memory", async () => {
+    const { memory, result } = remember({ userId: "member", role: "member", shared: true });
+    await expect(result).resolves.toEqual({ ok: true });
+    expect(memory.commit).toHaveBeenCalledWith(expect.objectContaining({ scope: "user" }), {});
+  });
+});
+
 describe("remember arguments", () => {
   const issues = (operation: Record<string, unknown>) =>
     RememberInputSchema.safeParse({ operations: [operation] }).error?.issues.map((issue) => ({

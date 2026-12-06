@@ -5,7 +5,13 @@ import {
   isDeletableMemoryDocument,
   MEMORY_INDEX_PATH,
 } from "@rakazo/contracts";
-import { isSpaceOwner, readHistory, searchHistory } from "@rakazo/db";
+import {
+  canManageBotConversationMode,
+  isPrivateBot,
+  isSpaceOwner,
+  readHistory,
+  searchHistory,
+} from "@rakazo/db";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
@@ -16,7 +22,10 @@ import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
 import { argsError } from "../turn/tool-args.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
-import { PRIVATE_CHAT_SHARED_MEMORY_REFUSAL } from "./run-tools-memory.prompt.js";
+import {
+  PRIVATE_BOT_MEMORY_REFUSAL,
+  PRIVATE_CHAT_SHARED_MEMORY_REFUSAL,
+} from "./run-tools-memory.prompt.js";
 
 /** Cross-chat history requires a surviving direct human request in this app thread. */
 export function historyMyChatsAllowed(
@@ -109,13 +118,26 @@ export const memoryTools: ToolHandlers = {
     const { args } = call;
     const parsed = RememberInputSchema.safeParse(args);
     if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
+    const member = ctx.privateMemberUserId;
+    // A private bot's own memory reaches every member's private chat, so from a group or a
+    // channel only the people who may edit it in its settings save there.
+    if (
+      !parsed.data.shared &&
+      !member &&
+      isPrivateBot(bot) &&
+      !(await canManageBotConversationMode(
+        deps.prisma,
+        { spaceId: run.spaceId, userId: run.userId },
+        bot,
+      ))
+    )
+      return call.finish({ error: PRIVATE_BOT_MEMORY_REFUSAL });
     const today = await userMemoryDate(deps.prisma, run.userId, deps.now?.() ?? new Date());
     const operations = parsed.data.operations.map((operation) =>
       operation.action !== "remove" && operation.content?.trim()
         ? { ...operation, content: stampMemoryEntry(operation.content, today, operation.until) }
         : operation,
     );
-    const member = ctx.privateMemberUserId;
     // In a private chat, shared memory reaches every member: only a Space owner writes it there.
     if (
       parsed.data.shared &&

@@ -737,27 +737,22 @@ export function conversationGroupId(ctx: Pick<RunContext, "fleetRun" | "thread">
   return ctx.fleetRun ? ctx.fleetRun.groupId : ctx.thread.groupId;
 }
 
-/** The pages and files a bot reaches in a chat: its own, and its group's when the chat has one. */
+/**
+ * The pages and files a bot reaches in a chat: its own, and its group's when the chat has one.
+ * One made in a member's private chat is reached only from that private chat.
+ */
 export function chatResourceScope(owner: {
   spaceId: string;
   userId: string;
   botId: string;
   groupId: string | null;
+  memberUserId: string | null;
 }) {
-  const { spaceId, userId, botId, groupId } = owner;
-  return { spaceId, userId, OR: groupId ? [{ botId }, { groupId }] : [{ botId }] };
-}
-
-/**
- * The pages a bot reaches in a chat, as `chatResourceScope`, leaving out pages made in another
- * member's private chat: a page from a private chat is reached only from that chat.
- */
-export function chatPageScope(
-  owner: Parameters<typeof chatResourceScope>[0] & { memberUserId: string | null },
-) {
-  const member = owner.memberUserId;
+  const { spaceId, userId, botId, groupId, memberUserId } = owner;
   return {
-    ...chatResourceScope(owner),
-    AND: [{ OR: [{ memberUserId: null }, ...(member ? [{ memberUserId: member }] : [])] }],
+    spaceId,
+    userId,
+    OR: groupId ? [{ botId }, { groupId }] : [{ botId }],
+    AND: [{ OR: [{ memberUserId: null }, ...(memberUserId ? [{ memberUserId }] : [])] }],
   };
 }
