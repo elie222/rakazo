@@ -50,13 +50,8 @@ import type { RouterContext } from "./context.js";
 
 export function capabilitiesRoutes(ctx: RouterContext) {
   const { deps, mcpOAuth, removeMcpServerInTransaction, authed } = ctx;
-  // Offline unit tests stub pluginRepoFetcher without stubbing live MCP endpoints.
-  const inspectOAuth =
-    (!deps.pluginRepoFetcher || deps.mcpOAuth || deps.remoteConnectors?.fetch) &&
-    typeof mcpOAuth.inspectOAuthRequirements === "function"
-      ? (endpoint: string, signal?: AbortSignal) =>
-          mcpOAuth.inspectOAuthRequirements(endpoint, signal)
-      : undefined;
+  const inspectOAuth = (endpoint: string, signal?: AbortSignal) =>
+    mcpOAuth.inspectOAuthRequirements(endpoint, signal);
   const onOrganizationChange = (id: string) =>
     signalOrganizationCapabilities(deps.prisma, deps.events, id);
   const pluginMarketplace = createPluginMarketplace(deps.pluginMarketplaceRead);

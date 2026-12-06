@@ -3516,32 +3516,38 @@ describe("MCP OAuth", () => {
       expect(url.searchParams.get("client_id")).toBe("registered-client");
     });
 
-    it("adds a known issuer's default parameters the client's own leave out", async () => {
-      nonRegisteringAuthServer(() => undefined, {
-        challenge: false,
-        issuer: "https://accounts.google.com",
-      });
-      const { broker } = brokerWithMaterial({
-        oauthClient: {
-          ...oauthClient,
-          authorization_server: "https://accounts.google.com/",
-          authorization_params: "prompt=select_account",
-        },
-      });
+    it.each([
+      ["sets none", undefined, { access_type: "offline", prompt: "consent" }],
+      ["sets its own", "prompt=select_account", { access_type: null, prompt: "select_account" }],
+    ])(
+      "uses a known issuer's default parameters only when a client %s",
+      async (_, params, expected) => {
+        nonRegisteringAuthServer(() => undefined, {
+          challenge: false,
+          issuer: "https://accounts.google.com",
+        });
+        const { broker } = brokerWithMaterial({
+          oauthClient: {
+            ...oauthClient,
+            authorization_server: "https://accounts.google.com/",
+            ...(params ? { authorization_params: params } : {}),
+          },
+        });
 
-      const started = await broker.begin({
-        serverId: "server-1",
-        spaceId: "workspace-1",
-        userId: "user-1",
-        redirectUri: "https://app.example.test/mcp/oauth/callback",
-      });
+        const started = await broker.begin({
+          serverId: "server-1",
+          spaceId: "workspace-1",
+          userId: "user-1",
+          redirectUri: "https://app.example.test/mcp/oauth/callback",
+        });
 
-      const url = new URL(
-        started.status === "authorization_required" ? started.authorizationUrl : "",
-      );
-      expect(url.searchParams.get("access_type")).toBe("offline");
-      expect(url.searchParams.get("prompt")).toBe("select_account");
-    });
+        const url = new URL(
+          started.status === "authorization_required" ? started.authorizationUrl : "",
+        );
+        expect(url.searchParams.get("access_type")).toBe(expected.access_type);
+        expect(url.searchParams.get("prompt")).toBe(expected.prompt);
+      },
+    );
 
     it.each([
       ["the issued link is refused", { scope: "x".repeat(MAX_AUTHORIZATION_URL_LENGTH) }],

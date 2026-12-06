@@ -3,6 +3,7 @@ import type { SecretStore } from "@rakazo/adapter-kit";
 import {
   BUILTIN_AGENT_SKILLS,
   MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
+  McpOAuthBroker,
   previewPluginInstall,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
@@ -346,6 +347,13 @@ describe("plugin RPC boundary", () => {
       prisma: deps.prisma,
       secrets: deps.secrets,
       pluginRepoFetcher,
+      // Plugin servers are not reachable offline.
+      mcpOAuth: Object.assign(new McpOAuthBroker(deps.prisma, deps.secrets), {
+        inspectOAuthRequirements: async () => ({
+          oauthClientRequired: false,
+          authorizationServer: null,
+        }),
+      }),
       remoteConnectors: { resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }] },
       env: { webOrigin: "http://localhost:5173", defaultProvider: "fake", defaultModel: "fake" },
       dataDir: "/tmp/plugin-rpc-test",

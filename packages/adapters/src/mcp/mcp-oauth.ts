@@ -899,18 +899,17 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
         cause: error,
       });
     }
-    // A known issuer's defaults (e.g. the parameters that return a refresh token) fill only what
-    // the client's own parameters leave out.
-    const discovery = this.material.oauth?.discoveryState;
-    for (const extra of [
-      (this.material.oauthClient ?? this.deploymentClient())?.authorization_params,
-      mcpOAuthIssuerHint(discovery?.authorizationServerUrl)?.defaultAuthorizationParams,
-    ]) {
-      if (!extra) continue;
+    const discovery = this.material.oauthClient ? this.material.oauth?.discoveryState : undefined;
+    // A client entered without parameters gets its issuer's defaults (e.g. the ones that return
+    // a refresh token); configured parameters, a deployment client's included, are used as set.
+    const extra =
+      (this.material.oauthClient ?? this.deploymentClient())?.authorization_params ||
+      mcpOAuthIssuerHint(discovery?.authorizationServerUrl)?.defaultAuthorizationParams;
+    if (extra) {
       for (const [key, value] of Object.entries(parseMcpOAuthAuthorizationParams(extra)))
         if (!authorizationUrl.searchParams.has(key)) authorizationUrl.searchParams.set(key, value);
     }
-    requestOfflineAccess(authorizationUrl, discovery);
+    requestOfflineAccess(authorizationUrl, this.material.oauth?.discoveryState);
     // Configured parameters are added after validation; keep the final URL within bounds too.
     if (authorizationUrl.href.length > MAX_AUTHORIZATION_URL_LENGTH)
       throw new McpOAuthRefusedError(
