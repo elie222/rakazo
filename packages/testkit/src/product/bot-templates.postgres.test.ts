@@ -364,6 +364,91 @@ describeIntegration("bot templates", () => {
     expect(await listed()).toEqual([]);
   });
 
+  it("refuses to share a bot without instructions as the sender's mistake", async () => {
+    const cookie = await signup(app, `template-empty-${stamp}@rakazo.test`);
+    const bot = await db.bot.create({
+      data: { ...(await ownerOf(cookie)), name: "Blank bot", color: "gray" },
+    });
+    const sharing = await rpc<BotTemplateSharing>(app, cookie, "bots/templateSharing", {
+      botId: bot.id,
+    });
+    expect(sharing.draft.instructions).toBe("");
+    const sent = await raw(app, cookie, "bots/shareTemplate", {
+      botId: bot.id,
+      summary: "Nothing yet.",
+      sample: "Hello.",
+    });
+    expect(sent.status).toBe(422);
+    expect(await db.botTemplateShare.count({ where: { botId: bot.id } })).toBe(0);
+  });
+
+  it("keeps one request per bot and one decision per request when sent at once", async () => {
+    const cookie = await signup(app, `template-race-${stamp}@rakazo.test`);
+    const bot = await db.bot.create({
+      data: { ...(await ownerOf(cookie)), name: "Race bot", color: "gray", instructions: "Hi." },
+    });
+    const share = { botId: bot.id, summary: "Says hi.", sample: "Hi." };
+    const sent = await Promise.all(
+      Array.from({ length: 8 }, () => raw(app, cookie, "bots/shareTemplate", share)),
+    );
+    expect(sent.every((res) => res.status === 200)).toBe(true);
+    const pending = await db.botTemplateShare.findMany({
+      where: { botId: bot.id, status: "pending" },
+    });
+    expect(pending).toHaveLength(1);
+
+    const admin = await adminCookie();
+    const reviews = await Promise.all(
+      [0, 1].map(() =>
+        raw(app, admin, "bots/reviewTemplateShare", { id: pending[0]!.id, decision: "approve" }),
+      ),
+    );
+    expect(reviews.map((res) => res.status).sort()).toEqual([200, 409]);
+    expect(await db.botTemplateShare.count({ where: { botId: bot.id } })).toBe(1);
+  });
+
+  it("lists a bot shared again after it stopped under a new id, not an old version", async () => {
+    const cookie = await signup(app, `template-again-${stamp}@rakazo.test`);
+    const bot = await db.bot.create({
+      data: { ...(await ownerOf(cookie)), name: "Again bot", color: "gray", instructions: "One." },
+    });
+    const share = { botId: bot.id, summary: "Again.", sample: "Again." };
+    const admin = await adminCookie();
+    const approve = async () => {
+      const sent = await rpc<BotTemplateShare>(app, cookie, "bots/shareTemplate", share);
+      await rpc(app, admin, "bots/reviewTemplateShare", { id: sent.id, decision: "approve" });
+      const rows = await db.botTemplateShare.findMany({ where: { botId: bot.id } });
+      return rows[0]!;
+    };
+    const first = await approve();
+    await rpc(app, cookie, "bots/unshareTemplate", { botId: bot.id });
+    await db.bot.update({ where: { id: bot.id }, data: { instructions: "Two." } });
+    const second = await approve();
+    expect(second.templateId).not.toBe(first.templateId);
+    // A preview of the version taken down cannot create the new content.
+    const viewer = await signup(app, `template-again-viewer-${stamp}@rakazo.test`);
+    const stale = await raw(app, viewer, "bots/createFromTemplate", {
+      templateId: first.templateId,
+      version: first.version,
+    });
+    expect(stale.status).toBe(404);
+  });
+
+  /** The admin signs up in the first sharing test, or here when run alone. */
+  async function adminCookie() {
+    if (!(await db.user.findUnique({ where: { email: adminEmail } }))) {
+      await signup(app, adminEmail);
+    }
+    await db.user.update({ where: { email: adminEmail }, data: { emailVerified: true } });
+    const response = await app.request("/api/auth/sign-in/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://127.0.0.1:5173" },
+      body: JSON.stringify({ email: adminEmail, password: "test-password-123" }),
+    });
+    expect(response.status).toBeLessThan(400);
+    return sessionCookieHeader(response);
+  }
+
   async function ownerOf(cookie: string) {
     const me = await rpc<{ userId: string; spaceId: string }>(app, cookie, "me");
     return { spaceId: me.spaceId, userId: me.userId };

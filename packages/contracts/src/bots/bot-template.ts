@@ -99,7 +99,10 @@ export type BotTemplateShare = z.infer<typeof BotTemplateShareSchema>;
 
 /** A bot's sharing: what it would share now, its latest request, and whether a version is listed. */
 export const BotTemplateSharingSchema = z.object({
-  draft: BotTemplateContentSchema.omit({ summary: true, sample: true, apps: true }),
+  // A bot can have no instructions yet; sharing it is refused until it does.
+  draft: BotTemplateContentSchema.omit({ summary: true, sample: true, apps: true }).extend({
+    instructions: z.string().max(BOT_INSTRUCTIONS_MAX_LENGTH),
+  }),
   latest: BotTemplateShareSchema.nullable(),
   listed: z.boolean(),
 });

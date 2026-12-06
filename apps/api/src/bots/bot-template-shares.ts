@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type {
   Actor,
   BotTemplate,
@@ -30,9 +30,12 @@ const ROUTINE = BotTemplateSchema.shape.routines.element;
 const MAX_SKILLS = 5;
 const MAX_ROUTINES = 5;
 
-/** One listing per shared bot; hashed so any bot id makes a valid template id. */
-export function sharedTemplateId(botId: string): string {
-  return `${SHARED_BOT_TEMPLATE_PREFIX}${createHash("sha256").update(botId).digest("hex").slice(0, 24)}`;
+/**
+ * A shared bot's listing id, kept by every version while one is listed. A bot listed again after
+ * it stopped sharing gets a new one, so its versions never start over under an id people saw.
+ */
+function newSharedTemplateId(): string {
+  return `${SHARED_BOT_TEMPLATE_PREFIX}${randomBytes(12).toString("hex")}`;
 }
 
 async function ownBot(prisma: PrismaClient, actor: Actor, botId: string) {
@@ -195,6 +198,13 @@ export async function shareBotTemplate(
     throw new ClientError("CONFLICT", "This server has no admins to review shared bots.");
   }
   const draft = await botTemplateDraft(deps.prisma, actor, input.botId);
+  if (!draft.instructions.trim()) {
+    throw new ClientError(
+      "UNPROCESSABLE_CONTENT",
+      "Give this bot instructions before sharing it.",
+      "template_no_instructions",
+    );
+  }
   const template = BotTemplateContentSchema.parse({
     ...draft,
     summary: input.summary,
@@ -203,12 +213,19 @@ export async function shareBotTemplate(
   });
   assertNothingPersonal(template);
   const row = await deps.prisma.$transaction(async (tx) => {
+    // One request at a time per bot, so sending twice leaves one waiting.
+    await tx.$executeRaw`SELECT id FROM bots WHERE id = ${input.botId} FOR UPDATE`;
     await tx.botTemplateShare.deleteMany({
       where: { botId: input.botId, status: { in: ["pending", "rejected"] } },
     });
+    // Read after the delete, which waits for a review in progress, so it sees that approval.
+    const listed = await tx.botTemplateShare.findFirst({
+      where: { botId: input.botId, status: "approved" },
+      select: { templateId: true },
+    });
     return tx.botTemplateShare.create({
       data: {
-        templateId: sharedTemplateId(input.botId),
+        templateId: listed?.templateId ?? newSharedTemplateId(),
         botId: input.botId,
         userId: actor.userId,
         template,
@@ -244,6 +261,8 @@ export async function reviewBotTemplateShare(
   input: ReviewBotTemplateShare,
 ): Promise<BotTemplateShare> {
   const row = await prisma.$transaction(async (tx) => {
+    // Held until the decision commits, so a second review or a new request waits for it.
+    await tx.$executeRaw`SELECT id FROM bot_template_shares WHERE id = ${input.id} FOR UPDATE`;
     const share = await tx.botTemplateShare.findUnique({ where: { id: input.id } });
     if (!share) throw new ClientError("NOT_FOUND", "That request was withdrawn.");
     if (share.status !== "pending") {
