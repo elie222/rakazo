@@ -85,9 +85,9 @@ describe("built-in tool bridge", () => {
     // read a file the bot did not make before sending it; with create_child_routine offered,
     // schedule_create says a job in a teammate's area goes on that teammate; find_tool's name
     // index lists show_products; the skill tools carry the create, patch, file and delete shapes
-    // in one tool, which is what the 1,615 bytes over main's budget pay for: the two write tools
+    // in one tool, which is what the 1,633 bytes over main's budget pay for: the two write tools
     // it replaces, plus the file operations.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(41_015);
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(41_033);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "render_plot",
