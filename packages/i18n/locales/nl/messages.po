@@ -1863,6 +1863,7 @@ msgstr "App-icoon"
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/AppearancePicker.tsx
 msgid "Appearance"
 msgstr "Weergave"
 
@@ -2024,6 +2025,10 @@ msgstr "Slaapt"
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Assign an MCP server to this bot first"
 msgstr "Wijs eerst een MCP-server toe aan deze bot"
+
+#: packages/i18n/src/phone-call.ts
+msgid "Assistant"
+msgstr ""
 
 #: packages/i18n/src/cron.ts
 msgid "at {time}"
@@ -2511,6 +2516,22 @@ msgstr "Bellen"
 msgid "Call back"
 msgstr "Terugbellen"
 
+#: packages/i18n/src/phone-call.ts
+msgid "Call ended"
+msgstr ""
+
+#: packages/i18n/src/phone-call.ts
+msgid "Call ended · {minutes} min"
+msgstr ""
+
+#: packages/i18n/src/phone-call.ts
+msgid "Call ended · {total} sec"
+msgstr ""
+
+#: packages/i18n/src/phone-call.ts
+msgid "Call failed"
+msgstr ""
+
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "Call greeting"
 msgstr "Begroeting bij gesprek"
@@ -2518,6 +2539,12 @@ msgstr "Begroeting bij gesprek"
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "Call sounds"
 msgstr "Gespreksgeluiden"
+
+#. placeholder {0}: block.toLabel
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "Call to {0}"
+msgstr ""
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -2529,6 +2556,7 @@ msgid "Calling you…"
 msgstr "Belt je…"
 
 #: apps/web/src/components/call/CallCard.tsx
+#: packages/i18n/src/phone-call.ts
 msgid "Calling…"
 msgstr "Belt…"
 
@@ -2595,9 +2623,9 @@ msgstr "Kan afbeeldingen niet lezen"
 #: apps/mobile/app/routines.tsx
 #: apps/mobile/app/server.tsx
 #: apps/mobile/app/space-members.tsx
-#: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/mobile/components/bots/profile-edit-dialog.tsx
 #: apps/mobile/components/cards/AskActions.tsx
+#: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
@@ -4181,6 +4209,11 @@ msgstr "Bot dupliceren mislukt"
 msgid "Could not enable tools"
 msgstr "Tools inschakelen mislukt"
 
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "Could not end the call"
+msgstr ""
+
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/chat-context-menu.tsx
 msgid "Could not export chat"
@@ -4464,6 +4497,8 @@ msgstr "Dit bestand laden mislukt."
 msgid "Could not load this page."
 msgstr "Deze pagina laden mislukt."
 
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "Could not load transcript"
 msgstr "Transcript laden mislukt"
@@ -4898,6 +4933,11 @@ msgstr "Herstellingsmail versturen mislukt"
 #: apps/web/src/lib/calls/call-session.ts
 msgid "Could not send that"
 msgstr "Versturen mislukt"
+
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "Could not send the message"
+msgstr ""
 
 #: apps/mobile/components/media/audio-attachment.tsx
 #: apps/mobile/components/media/video-attachment.tsx
@@ -5402,7 +5442,7 @@ msgid "Daily check-ins on unfinished work"
 msgstr "Dagelijks navragen over onafgemaakt werk"
 
 #: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/AppearancePicker.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "Dark"
 msgstr "Donker"
@@ -6166,9 +6206,19 @@ msgstr "Ingeschakelde modellen"
 msgid "Enabled routine \"{name}\""
 msgstr "Routine \"{name}\" ingeschakeld"
 
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "End call"
+msgstr ""
+
 #: apps/mobile/components/routines/routine-end-date.tsx
 msgid "End date"
 msgstr "Einddatum"
+
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "End this call?"
+msgstr ""
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "End user ID"
@@ -6980,7 +7030,9 @@ msgstr "Toetsenbord verbergen"
 msgid "Hide password"
 msgstr "Wachtwoord verbergen"
 
+#: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Hide transcript"
 msgstr "Transcript verbergen"
 
@@ -7174,6 +7226,10 @@ msgstr "Geïmporteerd"
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Importing…"
 msgstr "Importeren…"
+
+#: packages/i18n/src/phone-call.ts
+msgid "In call · {clock}"
+msgstr ""
 
 #: apps/mobile/lib/board/board.ts
 #: apps/web/src/pages/space/ticket-status.ts
@@ -7665,7 +7721,7 @@ msgid "Let bots use this computer"
 msgstr "Bots deze computer laten gebruiken"
 
 #: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/AppearancePicker.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "Light"
 msgstr "Licht"
@@ -7673,6 +7729,10 @@ msgstr "Licht"
 #: apps/mobile/components/cards/run-error-sheet.tsx
 msgid "Limit"
 msgstr "Limiet"
+
+#: packages/i18n/src/phone-call.ts
+msgid "Line busy"
+msgstr ""
 
 #: packages/i18n/src/search.ts
 msgid "Link"
@@ -7814,6 +7874,7 @@ msgid "Loading tool permissions…"
 msgstr "Toolmachtigingen laden…"
 
 #: apps/mobile/app/meeting-transcript.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "Loading transcript…"
 msgstr "Transcript laden…"
@@ -7880,11 +7941,6 @@ msgstr "Uitloggen"
 #: apps/web/src/components/vault/kinds.tsx
 msgid "Login"
 msgstr "Login"
-
-#: apps/mobile/components/bots/login-bot-group.tsx
-#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
-msgid "Login bot"
-msgstr "Loginbot"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/credential-provider-vault.tsx
@@ -7956,11 +8012,6 @@ msgstr "Maak in één keer vier opties voor je profielfoto en laat ze aan me zie
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Make member"
 msgstr "Lid maken"
-
-#: apps/mobile/components/bots/login-bot-group.tsx
-#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
-msgid "Make this a login bot"
-msgstr "Maak hier een loginbot van"
 
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Manage"
@@ -8254,6 +8305,11 @@ msgstr "Bericht van {peer}"
 #: packages/i18n/src/activity-preview.ts
 msgid "Message from another agent"
 msgstr "Bericht van een andere agent"
+
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "Message the AI on the call"
+msgstr ""
 
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/pages/shell/composer/composer.tsx
@@ -8610,11 +8666,6 @@ msgstr "Heeft aandacht nodig"
 msgid "Needs input"
 msgstr "Invoer nodig"
 
-#: apps/mobile/components/bots/login-bot-group.tsx
-#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
-msgid "Needs its own Private computer in a Space you don't share, and no run in progress."
-msgstr "Heeft een eigen privécomputer nodig in een Space die je niet deelt, en geen lopende run."
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-catalog.ts
 msgid "Needs sign-in"
@@ -8836,6 +8887,10 @@ msgstr "Nee"
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
 msgstr "Geen AI-diensten geconfigureerd."
+
+#: packages/i18n/src/phone-call.ts
+msgid "No answer"
+msgstr ""
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
@@ -9299,10 +9354,9 @@ msgstr "Op een schema"
 msgid "on day {day} at {time}"
 msgstr "op dag {day} om {time}"
 
-#: apps/mobile/components/bots/login-bot-group.tsx
-#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
-msgid "On since {since}"
-msgstr "Aan sinds {since}"
+#: packages/i18n/src/phone-call.ts
+msgid "On hold · {clock}"
+msgstr ""
 
 #: packages/i18n/src/cron.ts
 msgid "on the 1st at {time}"
@@ -9395,6 +9449,11 @@ msgstr "Openen"
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
 msgid "Open {0}"
 msgstr "{0} openen"
+
+#: apps/mobile/app/(settings)/messaging.tsx
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Open {app}"
+msgstr ""
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
@@ -10300,6 +10359,10 @@ msgstr "Rakazo beoordelen"
 msgid "Rated {0} out of 5"
 msgstr "Beoordeeld met {0} van 5"
 
+#: packages/i18n/src/phone-call.ts
+msgid "Reached the time limit"
+msgstr ""
+
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 msgid "React"
@@ -10403,6 +10466,7 @@ msgstr "Aanbevolen"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/app/computer.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -10410,6 +10474,7 @@ msgstr "Aanbevolen"
 #: apps/web/src/pages/plugins/connector-detail.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
+#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 msgid "Reconnect"
 msgstr "Opnieuw verbinden"
 
@@ -10451,18 +10516,6 @@ msgstr "Opname gestart. Vernieuw het scherm om verder te gaan."
 msgid "Recording: {0}"
 msgstr "Opname: {0}"
 
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
-msgid "Recover computer"
-msgstr "Computer herstellen"
-
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-msgid "Recover computer?"
-msgstr "Computer herstellen?"
-
 #. placeholder {0}: update.name
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Recovering {0}’s Computer"
@@ -10477,11 +10530,6 @@ msgstr "De computer van {name} herstellen"
 msgid "Recovering Team Computer"
 msgstr "Teamcomputer herstellen"
 
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-msgid "Recovering…"
-msgstr "Bezig met herstellen…"
-
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Recovery failed"
@@ -10492,9 +10540,7 @@ msgstr "Herstel mislukt"
 msgid "Recovery is unavailable until the previous operation has stopped."
 msgstr "Herstel is niet beschikbaar tot de vorige bewerking is gestopt."
 
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Recovery restores the last saved workspace. Unsaved work may be lost."
 msgstr "Herstel zet de laatst opgeslagen werkruimte terug. Niet-opgeslagen werk kan verloren gaan."
@@ -10945,8 +10991,6 @@ msgid "Research & writing"
 msgstr "Onderzoek & schrijven"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Reset"
@@ -10955,16 +10999,6 @@ msgstr "Opnieuw instellen"
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "Reset all"
 msgstr "Alles opnieuw instellen"
-
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-msgid "Reset computer"
-msgstr "Computer opnieuw instellen"
-
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-msgid "Reset computer?"
-msgstr "Computer opnieuw instellen?"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Reset password"
@@ -11001,11 +11035,6 @@ msgstr "Wordt gereset op {date}."
 msgid "Resets in {reset}"
 msgstr "Wordt gereset over {reset}"
 
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-msgid "Resetting…"
-msgstr "Bezig met opnieuw instellen…"
-
 #: apps/web/src/pages/shell/sidebar/sidebar-layout.tsx
 msgid "Resize bots sidebar"
 msgstr "Formaat van botzijbalk wijzigen"
@@ -11028,16 +11057,22 @@ msgstr "Opgelost"
 msgid "Responses"
 msgstr "Responses"
 
+#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
+msgid "Restart computer"
+msgstr ""
+
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restart to update"
 msgstr "Herstarten om bij te werken"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
+#: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/inbox/archived-bot-list.ios.tsx
 #: apps/mobile/components/inbox/archived-bot-list.tsx
 #: apps/mobile/components/thread/header/thread-header-right.tsx
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
+#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
 msgid "Restore"
@@ -11057,9 +11092,16 @@ msgid "Restore files from {savedAt}?"
 msgstr "Bestanden van {savedAt} herstellen?"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
+#: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-msgid "Restore the last saved workspace. Unsaved work on the computer is lost."
-msgstr "Zet de laatst opgeslagen werkruimte terug. Niet-opgeslagen werk op de computer gaat verloren."
+#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+msgid "Restore last save"
+msgstr ""
+
+#: apps/mobile/components/computers/computer-maintenance-actions.tsx
+#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
+msgid "Restore last save?"
+msgstr ""
 
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
@@ -11078,7 +11120,9 @@ msgid "Restoring your workspace"
 msgstr "Je werkruimte herstellen"
 
 #: apps/mobile/components/computers/computer-home-versions.tsx
+#: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
+#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "Restoring…"
 msgstr "Bezig met herstellen…"
 
@@ -11137,11 +11181,6 @@ msgstr "Opnieuw proberen"
 #: apps/web/src/pages/settings/PeerMessagesOverlay.tsx
 msgid "Retry now"
 msgstr "Nu opnieuw proberen"
-
-#: apps/mobile/app/computer.tsx
-#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
-msgid "Retry screen"
-msgstr "Scherm opnieuw proberen"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -11729,8 +11768,10 @@ msgid "Self-hosting guide"
 msgstr "Handleiding voor self-hosten"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
+#: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/mobile/components/composer/thread-composer.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Send"
 msgstr "Verzenden"
@@ -12102,7 +12143,9 @@ msgstr "Selectie tonen"
 msgid "Show tool activity"
 msgstr "Toolactiviteit tonen"
 
+#: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Show transcript"
 msgstr "Transcript tonen"
 
@@ -12834,7 +12877,7 @@ msgid "Switching…"
 msgstr "Bezig met wisselen…"
 
 #: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/AppearancePicker.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "System"
 msgstr "Systeem"
@@ -12853,6 +12896,14 @@ msgstr "Tabel"
 #: apps/web/src/pages/shell/computers/computer-overlay.tsx
 msgid "Take control"
 msgstr "Controle overnemen"
+
+#: apps/mobile/app/(settings)/messaging.tsx
+msgid "Tap Start within 10 minutes, or send {code} to {address}."
+msgstr ""
+
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Tap Start within 10 minutes, or send <0>{code}</0> to <1>{address}</1>."
+msgstr ""
 
 #: apps/mobile/components/media/inline-image-attachment.tsx
 msgid "Tap to open"
@@ -12980,6 +13031,11 @@ msgstr "De browser van de bot blijft ingelogd voor iedereen in deze space"
 msgid "The browser keeps dropping the microphone. Start dictation again to retry."
 msgstr "De browser verliest steeds de microfoon. Start het dicteren opnieuw om het nog eens te proberen."
 
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "The caller needs:"
+msgstr ""
+
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
 msgid "The computer gets the files from the chosen time when it next starts. Its current files stay restorable."
 msgstr "De computer krijgt bij de volgende start de bestanden van het gekozen tijdstip. Zijn huidige bestanden blijven herstelbaar."
@@ -12987,6 +13043,11 @@ msgstr "De computer krijgt bij de volgende start de bestanden van het gekozen ti
 #: apps/mobile/components/computers/computer-home-versions.tsx
 msgid "The computer gets these files when it next starts. Its current files stay restorable."
 msgstr "De computer krijgt deze bestanden bij de volgende start. Zijn huidige bestanden blijven herstelbaar."
+
+#: apps/mobile/components/computers/computer-maintenance-actions.tsx
+#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
+msgid "The computer goes back to its last saved workspace. Unsaved work is lost."
+msgstr ""
 
 #: packages/i18n/src/bot-removal.ts
 msgid "The group {names} will be deleted too, including its messages, files, and pages."
@@ -13106,6 +13167,10 @@ msgstr "Het ongebruikte verschil wordt verrekend met je volgende factuur."
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "Their own model is cleared. You can pick one again in each bot."
 msgstr "Hun eigen model wordt gewist. Je kunt in elke bot opnieuw een model kiezen."
+
+#: packages/i18n/src/phone-call.ts
+msgid "Them"
+msgstr ""
 
 #: apps/web/src/pages/shell/bots/use-agent-import-source.ts
 msgid "These files are too large to import."
@@ -13495,11 +13560,6 @@ msgstr "Dit sjabloon is niet meer beschikbaar."
 msgid "This template was just updated. Check it again."
 msgstr "Dit sjabloon is net bijgewerkt. Bekijk het opnieuw."
 
-#: apps/mobile/components/bots/login-bot-group.tsx
-#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
-msgid "This turns off its shell, file-writing, desktop and image tools, and deletes the files on its computer. Credential providers then fill logins on it."
-msgstr "Hiermee worden de shell-, bestandsschrijf-, desktop- en afbeeldingstools uitgeschakeld en de bestanden op de computer verwijderd. Aanbieders van inloggegevens vullen daarna logins in op die computer."
-
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This week"
 msgstr "Deze week"
@@ -13668,6 +13728,7 @@ msgstr "Bezig met transcriberen…"
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/components/calls/CallCard.tsx
 #: apps/web/src/components/call/CallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
 msgid "Transcript"
 msgstr "Transcript"
@@ -14709,6 +14770,7 @@ msgstr "Gisteren"
 #: apps/web/src/pages/shell/chat/message-view.tsx
 #: apps/web/src/pages/shell/composer/chat-composer-area.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
+#: packages/i18n/src/phone-call.ts
 msgid "You"
 msgstr "Jij"
 
@@ -14724,6 +14786,10 @@ msgstr "Je kunt dit venster sluiten."
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"
 msgstr "Je hebt geweigerd"
+
+#: packages/i18n/src/phone-call.ts
+msgid "You ended the call"
+msgstr ""
 
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
