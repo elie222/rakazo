@@ -68,7 +68,14 @@ final class TailscaleController: @unchecked Sendable {
     guard Self.isSupported else { return describe() }
     enabled = true
     return try await onQueue {
-      if self.node == nil { try self.startNodeOrThrow() }
+      if self.node == nil {
+        do { try self.startNodeOrThrow() } catch {
+          // The switch shows off again, so the device mustn't start by itself later.
+          self.enabled = false
+          self.emit()
+          throw error
+        }
+      }
       self.refresh()
       return self.describe()
     }
