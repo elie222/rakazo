@@ -28,11 +28,11 @@ export function messagingRoutes(ctx: RouterContext) {
         list: authed.messaging.installations.list.handler(async ({ context }) => {
           if (!deps.messagingInstallations)
             return { available: false, installations: [], personalLinkAvailable: false };
-          const [installations, personalLinkAvailable] = await Promise.all([
+          const [{ installations, bots }, personalLinkAvailable] = await Promise.all([
             deps.messagingInstallations.list(context.actor),
             deps.messagingInstallations.canLinkPersonalMessages(context.actor),
           ]);
-          return { available: true, installations, personalLinkAvailable };
+          return { available: true, installations, bots, personalLinkAvailable };
         }),
         start: authed.messaging.installations.start.handler(async ({ context, input }) => {
           if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
@@ -52,6 +52,11 @@ export function messagingRoutes(ctx: RouterContext) {
         remove: authed.messaging.installations.remove.handler(async ({ context, input }) => {
           if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
           await deps.messagingInstallations.remove(context.actor, input.id);
+          return { ok: true as const };
+        }),
+        setBot: authed.messaging.installations.setBot.handler(async ({ context, input }) => {
+          if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
+          await deps.messagingInstallations.setBot(context.actor, input.id, input.botId);
           return { ok: true as const };
         }),
       },
