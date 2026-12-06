@@ -1,6 +1,6 @@
 import type { PageComment } from "@rakazo/contracts";
 import { expect, it } from "vitest";
-import { pageCommentStatusLabel } from "./page-review.js";
+import { pageCommentStatusLabel, pageCommentsChatText } from "./page-review.js";
 
 it("shows a published result only when its revision number is available", () => {
   const comment: PageComment = {
@@ -21,4 +21,15 @@ it("shows a published result only when its revision number is available", () => 
       2,
     ),
   ).toBe("Published in revision 2");
+});
+
+it("keeps a multi-line comment inside its own bullet", () => {
+  expect(
+    pageCommentsChatText([
+      { section: "Overview", body: "Shorter intro" },
+      { section: "Budget", body: "Add totals\nand a currency" },
+    ]),
+  ).toBe(
+    "Revise this page for these comments:\n- Overview: Shorter intro\n- Budget: Add totals\n  and a currency",
+  );
 });

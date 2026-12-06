@@ -5,7 +5,7 @@ import type { PageReviewSections } from "@rakazo/core";
 import { pageReviewContent, pageReviewSections, pageStateRequest } from "@rakazo/core";
 import { unavailablePageReviewText } from "@rakazo/i18n/page-review";
 import { queryOptions } from "@tanstack/react-query";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { SandboxedHtmlPreview } from "../components/media/sandboxed-html-preview";
@@ -18,8 +18,8 @@ import { PageLoadFailure } from "../lib/pages/page-load-failure";
 import { PageReviewComments } from "../lib/pages/page-review-comments";
 import { usePageReviewSignals } from "../lib/pages/page-review-reads";
 import { usePageStateSaver } from "../lib/pages/page-state";
-import { pageDocument, pageMessage } from "../lib/pages/pages";
-import { targetRpcQuery, useSave } from "../lib/query/query";
+import { offerPageReply, pageChat, pageDocument, pageMessage } from "../lib/pages/pages";
+import { rpcQuery, targetRpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../lib/query/settings-target";
 
@@ -30,6 +30,7 @@ export default function PageReviewScreen() {
 
 function Review({ pageId }: { pageId: string }) {
   const { t } = useLingui();
+  const router = useRouter();
   const tokens = useMobileTokens();
   const theme = useResolvedAppearance();
   const [revision, setRevision] = useState<{ version: number; anchor: PageSectionAnchor }>();
@@ -85,6 +86,17 @@ function Review({ pageId }: { pageId: string }) {
     { enabled: shown !== undefined },
   );
   usePageReviewSignals();
+  const detail = useScreenQuery(rpcQuery("pages/get", { pageId }), {
+    enabled: page?.owner === true,
+  });
+  const chat = detail.data ? pageChat(detail.data) : null;
+  const onChat =
+    chat && detail.data
+      ? (text: string) => {
+          offerPageReply(chat.threadKey, { text, page: { id: pageId, title: detail.data.title } });
+          router.dismissTo({ pathname: chat.pathname, params: { [chat.key]: chat.threadKey } });
+        }
+      : undefined;
   const publish = useSave({
     target: ACCOUNT_SETTINGS,
     save: (requestId: string, send) => send("pageReviews/publish", { pageId, requestId }),
@@ -217,6 +229,7 @@ function Review({ pageId }: { pageId: string }) {
             setDraftId(id);
             setShowComments(false);
           }}
+          onChat={onChat}
         />
       ) : null}
     </View>

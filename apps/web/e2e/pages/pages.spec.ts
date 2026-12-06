@@ -1549,6 +1549,8 @@ test("specific people review a version and lose access when removed", async ({
     await page.getByRole("button", { name: "Review page" }).click();
     await page.getByRole("button", { name: "Comments", exact: true }).click();
     await expect(page.getByText("Add the rollout date.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Revise all in chat" })).toBeVisible();
+    await captureScreenshot(page, testInfo, "page-review-revise-in-chat");
     await page.getByRole("button", { name: "Comment actions" }).click();
     await page.getByRole("menuitem", { name: "Resolve", exact: true }).click();
     await expect(reviewer.getByText("Resolved", { exact: true })).toBeVisible();
