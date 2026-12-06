@@ -1229,9 +1229,14 @@ export class MessagingDelivery {
         const stillLinked = async (tx: Prisma.TransactionClient, threadId: string) => {
           if (!(await isLinkedChat(tx, { ...linked, threadId }))) throw new OwnerChatMovedError();
         };
-        const deliver = async (peerThreadId: string, allowRetry: boolean): Promise<void> => {
+        const deliver = async (
+          peerThread: { id: string; memberUserId: string | null },
+          allowRetry: boolean,
+        ): Promise<void> => {
+          const peerThreadId = peerThread.id;
           try {
-            if (mentioned && !botMessageHopExhausted(hop)) {
+            // A private chat's answer stays in the app, never the group, so a mention is context.
+            if (mentioned && !peerThread.memberUserId && !botMessageHopExhausted(hop)) {
               const sent = await events
                 .sendUserMessage({
                   spaceId: peerIdentity.spaceId,
@@ -1294,10 +1299,10 @@ export class MessagingDelivery {
           } catch (error) {
             if (!(error instanceof OwnerChatMovedError)) throw error;
             const moved = allowRetry ? await linkedChatThread(prisma, linked) : null;
-            if (moved && moved.id !== peerThreadId) await deliver(moved.id, false);
+            if (moved && moved.id !== peerThreadId) await deliver(moved, false);
           }
         };
-        await deliver(firstThread.id, true);
+        await deliver(firstThread, true);
       }
     }
   }
