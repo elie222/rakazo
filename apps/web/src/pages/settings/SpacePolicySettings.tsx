@@ -1,11 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SpacePolicy } from "@rakazo/contracts";
-import {
-  chatModelChoices,
-  connectedModelChoices,
-  modelOptionKey,
-  parseModelOptionKey,
-} from "@rakazo/core";
+import { modelOptionKey, parseModelOptionKey, spaceModelChoices } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { Switch } from "@rakazo/ui-web";
@@ -28,7 +23,6 @@ export function SpacePolicySettings({ spaceId }: { spaceId: string }) {
   const members = useQuery(
     spaceQueries(userId, spaceId).spaces.members.list.queryOptions({ input: { spaceId } }),
   ).data?.members;
-  const credentials = useQuery(queries.models.credentials.queryOptions()).data ?? [];
   const catalog = useQuery(queries.models.list.queryOptions()).data ?? [];
   const me = useQuery(queries.me.queryOptions()).data;
   const save = useSave({
@@ -49,17 +43,11 @@ export function SpacePolicySettings({ spaceId }: { spaceId: string }) {
   };
   const change = (patch: Partial<SpacePolicy>) => save.run({ ...policy, ...patch });
   const modelKey = view.model ? modelOptionKey(view.model.provider, view.model.modelId) : "";
-  const choices = chatModelChoices(
-    connectedModelChoices(credentials, catalog.map(localizeModelEntry)),
+  const { choices, first: firstModel } = spaceModelChoices(
+    catalog.map(localizeModelEntry),
     modelKey,
+    me && { provider: me.defaultProvider, modelId: me.defaultModel },
   );
-  // Locking starts on the model bots already use by default.
-  const firstModel =
-    me?.defaultProvider && me.defaultModel
-      ? { provider: me.defaultProvider, modelId: me.defaultModel }
-      : choices[0]?.provider && choices[0].modelId
-        ? { provider: choices[0].provider, modelId: choices[0].modelId }
-        : null;
   const allowed = new Set(view.allowedTools ?? []);
   const disabled = save.pending;
 

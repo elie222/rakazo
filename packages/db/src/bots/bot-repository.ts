@@ -28,7 +28,12 @@ import type { Prisma, PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
 import { BotSectionNameConflictError, IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
-import { BotCreationLockedError, isSpaceOwner, readSpacePolicy } from "../spaces/space-policy.js";
+import {
+  BotCreationLockedError,
+  isSpaceOwner,
+  lockSpacePolicy,
+  readSpacePolicy,
+} from "../spaces/space-policy.js";
 import { lockSpaceForContentCreation } from "../spaces/spaces.js";
 import { createThreadMessageInTransaction } from "../threads/messages.js";
 import { withNewestThreadMessages } from "../threads/preview-messages.js";
@@ -538,6 +543,7 @@ export function createRepos(
             spaceId: actor.spaceId,
             userId: actor.userId,
           });
+          await lockSpacePolicy(tx, actor.spaceId);
           const policy = await readSpacePolicy(tx, actor.spaceId);
           if (!policy.membersCreateBots && !(await isSpaceOwner(tx, actor))) {
             throw new BotCreationLockedError();

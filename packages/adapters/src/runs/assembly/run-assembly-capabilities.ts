@@ -112,7 +112,8 @@ export async function startTurnModel(
 ) {
   const { deps, run, runId, workerId, fence, attempt, secrets: runSecrets } = hold;
   const { pinnedComputerFailure, pinnedComputerModels } = parts.saved;
-  const { bot, main, modelChoice, modelLocked, overrideCredential, settings } = parts.records;
+  const { bot, main, modelChoice, modelLocked, lockedTurnError, overrideCredential, settings } =
+    parts.records;
   const runDeployment = deps.deploymentModelConfigured ? resolveDeploymentModel() : null;
   const defaults = {
     settings,
@@ -174,8 +175,8 @@ export async function startTurnModel(
       });
     }
   };
-  if (pinnedComputerFailure) {
-    await failRunBeforeModel(pinnedComputerFailure, true);
+  if (pinnedComputerFailure || lockedTurnError) {
+    await failRunBeforeModel((pinnedComputerFailure ?? lockedTurnError)!, !lockedTurnError);
     return;
   }
   if (pinError) {

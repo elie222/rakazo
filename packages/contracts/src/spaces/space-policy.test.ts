@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   allowedSpaceToolIds,
+  canonicalSpaceToolKey,
   memberLimits,
   NO_SPACE_POLICY,
   SpacePolicySchema,
@@ -12,6 +13,8 @@ describe("space tool keys", () => {
   it("names an app by its slug in any case, and other tools by their exact id", () => {
     expect(spaceToolKey("app", " GitHub ")).toBe("app:github");
     expect(spaceToolKey("mcp", "Server-1")).toBe("mcp:Server-1");
+    expect(canonicalSpaceToolKey("app:GitHub")).toBe("app:github");
+    expect(canonicalSpaceToolKey("mcp:Server-1")).toBe("mcp:Server-1");
   });
 
   it("allows every tool without a list, and only listed ones with one", () => {

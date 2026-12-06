@@ -44,6 +44,12 @@ export function spaceToolKey(kind: SpaceToolKind, id: string): string {
   return `${kind}:${kind === "app" ? id.trim().toLowerCase() : id}`;
 }
 
+/** A saved key in the form `spaceToolKey` builds, so an app matches whatever case it was sent in. */
+export function canonicalSpaceToolKey(key: string): string {
+  const kind = SpaceToolKindSchema.parse(key.slice(0, key.indexOf(":")));
+  return spaceToolKey(kind, key.slice(kind.length + 1));
+}
+
 /** Whether a tool known by any of `keys` may be used; every tool may when nothing is listed. */
 export function spaceToolAllowed(allowedTools: readonly string[] | null, keys: string[]): boolean {
   return !allowedTools || keys.some((key) => allowedTools.includes(key));

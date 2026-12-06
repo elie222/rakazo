@@ -262,6 +262,7 @@ describe("connections.begin", () => {
     };
     const prisma = {
       connection: root,
+      spacePolicy: { findUnique: async () => null },
       $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(tx)),
     } as unknown as PrismaClient;
     const begin = vi.fn(async () => ({ state, authorizationUrl }));
@@ -292,7 +293,11 @@ describe("connections.begin", () => {
     const managed = vi.fn(() => undefined);
     const begin = (deps: object, connectorId?: string) =>
       beginConnection(
-        { connectors: { defaultConnectorId: "first-connector", managed }, ...deps } as never,
+        {
+          prisma: { spacePolicy: { findUnique: async () => null } },
+          connectors: { defaultConnectorId: "first-connector", managed },
+          ...deps,
+        } as never,
         { actor: { spaceId: "workspace-1", userId: "user-1" } as Actor },
         { connectorId, provider: "gmail", displayName: "Gmail" },
       );

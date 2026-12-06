@@ -1,13 +1,21 @@
 import type { SpacePolicy } from "@rakazo/contracts";
-import { allowedSpaceToolIds, NO_SPACE_POLICY, spaceToolAllowed } from "@rakazo/contracts";
+import {
+  allowedSpaceToolIds,
+  canonicalSpaceToolKey,
+  NO_SPACE_POLICY,
+  spaceToolAllowed,
+  spaceToolKey,
+} from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { recordAuditEvent } from "../account/audit-events.js";
 import { isOwnerRole } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
+import { personalOrOrganizationItemIn } from "./organization-items.js";
 import { requireSpaceOwner } from "./space-members.js";
 
 type SpaceRef = { spaceId: string; userId: string };
 type PolicyDb = Pick<PrismaClient, "spacePolicy">;
+type LockDb = Pick<PrismaClient, "$queryRaw">;
 type MemberDb = Pick<PrismaClient, "spacePolicy" | "spaceMember">;
 
 export class BotCreationLockedError extends ClientError {
@@ -45,6 +53,17 @@ export async function readSpacePolicy(db: PolicyDb, spaceId: string): Promise<Sp
   };
 }
 
+/**
+ * Holds the Space's policy for the rest of the transaction: a write it limits shares the lock,
+ * so it checks and commits either wholly before a policy save or wholly after it.
+ */
+export async function lockSpacePolicy(tx: LockDb, spaceId: string, change = false) {
+  const key = `space-policy:${spaceId}`;
+  await (change
+    ? tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text AS "lock"`
+    : tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${key}, 0))::text AS "lock"`);
+}
+
 /** The MCP servers runs in the Space may use, for an `AND`; everything when it allows every tool. */
 export async function allowedMcpServerWhere(
   db: PolicyDb,
@@ -60,6 +79,28 @@ export async function allowedMcpServerWhere(
   };
 }
 
+/** The MCP servers a member's agents can use in this Space, as its policy allows. */
+export async function usableMcpServerIn(
+  db: PolicyDb,
+  scope: SpaceRef,
+): Promise<Prisma.McpServerWhereInput> {
+  return {
+    enabled: true,
+    ...personalOrOrganizationItemIn(scope),
+    AND: [await allowedMcpServerWhere(db, scope.spaceId)],
+  };
+}
+
+/** The app connections the Space's policy lets its runs use. */
+export async function allowedConnections<Row extends { provider: string }>(
+  db: PolicyDb,
+  spaceId: string,
+  rows: Row[],
+): Promise<Row[]> {
+  const { allowedTools } = await readSpacePolicy(db, spaceId);
+  return rows.filter((row) => spaceToolAllowed(allowedTools, [spaceToolKey("app", row.provider)]));
+}
+
 /** The installed capabilities runs in the Space may use, for an `AND`. */
 export async function allowedCapabilityInstallWhere(
   db: PolicyDb,
@@ -69,15 +110,19 @@ export async function allowedCapabilityInstallWhere(
   return allowed ? { id: { in: allowedSpaceToolIds(allowed, "capability") } } : {};
 }
 
-/** Refuses moving a bot off the model its Space runs every bot on; clearing it is fine. */
+/**
+ * Refuses moving a bot off the model its Space runs every bot on; clearing it is fine. Run it in
+ * the transaction that writes the bot, which it holds against a policy save.
+ */
 export async function refuseLockedModelChange(
-  db: Pick<PrismaClient, "spacePolicy" | "bot">,
+  tx: Pick<PrismaClient, "spacePolicy" | "bot" | "$queryRaw">,
   spaceId: string,
   botId: string,
   data: { modelProvider?: unknown; modelId?: unknown },
 ): Promise<void> {
-  if (!(await readSpacePolicy(db, spaceId)).model) return;
-  const bot = await db.bot.findUnique({
+  await lockSpacePolicy(tx, spaceId);
+  if (!(await readSpacePolicy(tx, spaceId)).model) return;
+  const bot = await tx.bot.findUnique({
     where: { id: botId },
     select: { modelProvider: true, modelId: true },
   });
@@ -105,10 +150,12 @@ export async function saveSpacePolicy(
 ): Promise<SpacePolicy> {
   const next: SpacePolicy = {
     ...policy,
-    allowedTools: policy.allowedTools && [...new Set(policy.allowedTools)].sort(),
+    allowedTools:
+      policy.allowedTools && [...new Set(policy.allowedTools.map(canonicalSpaceToolKey))].sort(),
   };
   const previous = await prisma.$transaction(async (tx) => {
     await requireSpaceOwner(tx, ref);
+    await lockSpacePolicy(tx, ref.spaceId, true);
     const before = await readSpacePolicy(tx, ref.spaceId);
     if (samePolicy(next, NO_SPACE_POLICY)) {
       await tx.spacePolicy.deleteMany({ where: { spaceId: ref.spaceId } });

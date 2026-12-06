@@ -5,7 +5,6 @@ import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   allowedCapabilityInstallWhere,
-  allowedMcpServerWhere,
   asSystem,
   availableInSpace,
   commitBotUpdate,
@@ -13,8 +12,8 @@ import {
   createThreadEvents,
   installAuditEventStore,
   ModelLockedError,
-  personalOrOrganizationItemIn,
   runAsTenant,
+  usableMcpServerIn,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
@@ -42,7 +41,7 @@ describePostgres("Space policies (PostgreSQL)", () => {
   }
 
   /** A Space its owner shares with one member, as an invite leaves it. */
-  async function team() {
+  async function team(memberRole = "member") {
     const owner = await user("owner");
     const member = await user("member");
     const organizationId = randomUUID();
@@ -54,12 +53,12 @@ describePostgres("Space policies (PostgreSQL)", () => {
     await system.member.createMany({
       data: [
         { id: randomUUID(), organizationId, userId: owner, role: "owner", createdAt },
-        { id: randomUUID(), organizationId, userId: member, role: "member", createdAt },
+        { id: randomUUID(), organizationId, userId: member, role: memberRole, createdAt },
       ],
     });
     const spaceId = randomUUID();
     await system.space.create({
-      data: { id: spaceId, organizationId, name: "Team", createdByUserId: owner },
+      data: { id: spaceId, organizationId, name: "Team", createdByUserId: owner, isDefault: true },
     });
     await system.spaceMember.createMany({
       data: [
@@ -89,11 +88,17 @@ describePostgres("Space policies (PostgreSQL)", () => {
     return { status: response!.status, json: body.json };
   }
 
-  const strict = {
-    model: { provider: "fake", modelId: "fake-locked" },
-    membersCreateBots: false,
-    allowedTools: ["app:github"],
-  };
+  const strict = { model: null, membersCreateBots: false, allowedTools: ["app:github"] };
+  const locked = { provider: "fake", modelId: "fake-locked" };
+
+  /** A lock on a model this deployment can't run for members, which saving now refuses. */
+  function lockModel(spaceId: string) {
+    return system.spacePolicy.upsert({
+      where: { spaceId },
+      create: { spaceId, modelProvider: locked.provider, modelId: locked.modelId },
+      update: { modelProvider: locked.provider, modelId: locked.modelId },
+    });
+  }
 
   beforeAll(async () => {
     db = createDb(process.env.DATABASE_URL!);
@@ -155,8 +160,8 @@ describePostgres("Space policies (PostgreSQL)", () => {
     expect(events[0]).toMatchObject({
       actorId: owner.userId,
       metadata: {
-        modelProvider: "fake",
-        modelId: "fake-locked",
+        modelProvider: null,
+        modelId: null,
         membersCreateBots: false,
         toolsRestricted: true,
         allowedToolCount: 1,
@@ -173,9 +178,30 @@ describePostgres("Space policies (PostgreSQL)", () => {
     ).resolves.toBe(2);
   });
 
+  it("locks only a model every member can run, and matches apps in any case", async () => {
+    const { spaceId, owner } = await team();
+    // Only the owner's own connection could run it, so members' runs would fail.
+    const refused = await call(owner, "spacePolicy/save", { ...strict, model: locked });
+    expect(refused).toMatchObject({
+      status: 400,
+      json: { message: "Choose a model everyone in this Space can use" },
+    });
+    await expect(system.spacePolicy.findUnique({ where: { spaceId } })).resolves.toBeNull();
+
+    // A model locked before stays locked while other limits change.
+    await lockModel(spaceId);
+    const saved = await call(owner, "spacePolicy/save", {
+      ...strict,
+      model: locked,
+      allowedTools: ["app:GitHub", "app:github"],
+    });
+    expect(saved.json).toMatchObject({ model: locked, allowedTools: ["app:github"] });
+  });
+
   it("keeps creating bots to owners, and runs every bot the locked model", async () => {
     const { spaceId, owner, member } = await team();
     await call(owner, "spacePolicy/save", strict);
+    await lockModel(spaceId);
 
     expect((await call(member, "bots/create", { name: "Helper" })).status).toBe(403);
     const created = await call(owner, "bots/create", {
@@ -212,12 +238,22 @@ describePostgres("Space policies (PostgreSQL)", () => {
   });
 
   it("refuses members a tool the Space doesn't allow before connecting anything", async () => {
-    const { owner, member } = await team();
+    // An organization admin shares apps with every Space, this one included.
+    const { owner, member } = await team("admin");
     await call(owner, "spacePolicy/save", strict);
 
     const app = (provider: string) =>
       call(member, "connections/begin", { provider, displayName: provider });
     expect((await app("slack")).status).toBe(403);
+    expect(
+      await call(member, "connections/beginForOrganization", {
+        provider: "slack",
+        displayName: "Slack",
+      }),
+    ).toMatchObject({
+      status: 403,
+      json: { message: "This Space's owner hasn't allowed this tool" },
+    });
     expect(
       (
         await call(member, "mcp/servers/create", {
@@ -264,13 +300,11 @@ describePostgres("Space policies (PostgreSQL)", () => {
       });
     const allowedInstall = await install("kept");
     await install("dropped");
+    // Tool listing, event watches, tool calls and cloud agents all read servers through this.
     const serversFor = () =>
       runAsTenant(scope, async () =>
         prisma.mcpServer.findMany({
-          where: {
-            ...personalOrOrganizationItemIn(scope),
-            AND: [await allowedMcpServerWhere(prisma, spaceId)],
-          },
+          where: await usableMcpServerIn(prisma, scope),
           select: { slug: true },
           orderBy: { slug: "asc" },
         }),
@@ -289,6 +323,26 @@ describePostgres("Space policies (PostgreSQL)", () => {
 
     await expect(serversFor()).resolves.toEqual([{ slug: "allowed" }, { slug: "other" }]);
     await expect(installsFor()).resolves.toEqual([{ name: "dropped" }, { name: "kept" }]);
+    await system.connection.create({
+      data: {
+        ...scope,
+        connectorId: "fake",
+        provider: "Notion",
+        displayName: "Notion",
+        status: "connected",
+      },
+    });
+    // The owner can keep every member's tools when limiting starts, without having them.
+    const offered = (await call(owner, "spacePolicy/get")).json.tools as Array<{ key: string }>;
+    expect(offered.map((tool) => tool.key).sort()).toEqual(
+      [
+        "app:notion",
+        `mcp:${allowed.id}`,
+        `mcp:${(await system.mcpServer.findFirstOrThrow({ where: { ...scope, slug: "other" } })).id}`,
+        `capability:${allowedInstall.id}`,
+        `capability:${(await system.capabilityInstall.findFirstOrThrow({ where: { ...scope, name: "dropped" } })).id}`,
+      ].sort(),
+    );
 
     await call(owner, "spacePolicy/save", {
       ...strict,

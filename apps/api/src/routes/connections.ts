@@ -7,7 +7,6 @@ import {
   sanitizeIntegrationError,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { spaceToolKey } from "@rakazo/contracts";
 import type { AppPermissionTool } from "@rakazo/core";
 import {
   appToolApprovalKey,
@@ -18,7 +17,6 @@ import {
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
-  assertToolAllowed,
   connectionIn,
   connectionListIn,
   IsolationError,
@@ -291,10 +289,9 @@ export function connectionsRoutes(ctx: RouterContext) {
           return chatApp ? { ...connection, chatApp: true } : connection;
         });
       }),
-      begin: authed.connections.begin.handler(async ({ context, input }) => {
-        await assertToolAllowed(deps.prisma, context.actor, [spaceToolKey("app", input.provider)]);
-        return beginConnection(deps, context, input);
-      }),
+      begin: authed.connections.begin.handler(({ context, input }) =>
+        beginConnection(deps, context, input),
+      ),
       beginForOrganization: authed.connections.beginForOrganization.handler(
         async ({ context, input }) => {
           const organizationId = await requireConnectionOrganization(deps.prisma, context.actor);

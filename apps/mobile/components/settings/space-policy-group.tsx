@@ -1,11 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SpacePolicy } from "@rakazo/contracts";
-import {
-  chatModelChoices,
-  connectedModelChoices,
-  modelOptionKey,
-  parseModelOptionKey,
-} from "@rakazo/core";
+import { modelOptionKey, parseModelOptionKey, spaceModelChoices } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { useQuery } from "@tanstack/react-query";
 import { errorText } from "../../lib/api/user-error";
@@ -25,10 +20,6 @@ export function SpacePolicyGroup({ spaceId, target }: { spaceId: string; target:
   const view = useQuery(read, queryClient).data;
   const members = useQuery(rpcQuery("spaces/members/list", { spaceId }, spaceId), queryClient).data
     ?.members;
-  const credentials = useQuery(
-    rpcQuery("models/credentials", undefined, spaceId),
-    queryClient,
-  ).data;
   const catalog = useQuery(rpcQuery("models/list", undefined, spaceId), queryClient).data;
   const me = useQuery(rpcQuery("me", undefined, spaceId), queryClient).data;
   const save = useSave({
@@ -49,18 +40,11 @@ export function SpacePolicyGroup({ spaceId, target }: { spaceId: string; target:
   };
   const change = (patch: Partial<SpacePolicy>) => save.run({ ...policy, ...patch });
   const modelKey = view.model ? modelOptionKey(view.model.provider, view.model.modelId) : "";
-  const choices = chatModelChoices(
-    connectedModelChoices(credentials ?? [], (catalog ?? []).map(localizeModelEntry)),
+  const { choices, first: firstModel } = spaceModelChoices(
+    (catalog ?? []).map(localizeModelEntry),
     modelKey,
+    me && { provider: me.defaultProvider, modelId: me.defaultModel },
   );
-  // Locking starts on the model bots already use by default.
-  const firstChoice = choices[0];
-  const firstModel =
-    me?.defaultProvider && me.defaultModel
-      ? { provider: me.defaultProvider, modelId: me.defaultModel }
-      : firstChoice?.provider && firstChoice.modelId
-        ? { provider: firstChoice.provider, modelId: firstChoice.modelId }
-        : null;
   const allowed = new Set(view.allowedTools ?? []);
   const disabled = save.pending;
 

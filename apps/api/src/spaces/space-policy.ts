@@ -1,14 +1,23 @@
-import type { Actor, SpacePolicyView, SpaceToolKind } from "@rakazo/contracts";
-import { spaceToolKey } from "@rakazo/contracts";
+import type {
+  Actor,
+  ModelCatalogEntry,
+  SpacePolicy,
+  SpacePolicyView,
+  SpaceToolKind,
+} from "@rakazo/contracts";
+import { canonicalPiProviderId, spaceToolKey } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  connectionListIn,
-  isSpaceOwner,
-  personalOrOrganizationItemIn,
-  readSpacePolicy,
-} from "@rakazo/db";
+import { isSpaceOwner, readSpacePolicy, runAsSystem, sharingOrganizationId } from "@rakazo/db";
 
 type Scope = Pick<Actor, "spaceId" | "userId">;
+
+export class ModelNotLockableError extends ClientError {
+  constructor() {
+    super("BAD_REQUEST", "Choose a model everyone in this Space can use");
+    this.name = "ModelNotLockableError";
+  }
+}
 
 /** The Space's policy as this member sees it; an owner also gets the tools they could allow. */
 export async function spacePolicyView(
@@ -23,33 +32,84 @@ export async function spacePolicyView(
   return {
     ...policy,
     canEdit: true,
-    tools: await allowableTools(prisma, actor, policy.allowedTools),
+    tools: await spaceTools(prisma, actor, policy.allowedTools),
   };
 }
 
-/** The owner's connected apps, MCP servers and installed capabilities, then other allowed apps. */
-async function allowableTools(prisma: PrismaClient, actor: Scope, allowed: string[] | null) {
-  const [connections, servers, installs] = await Promise.all([
-    connectionListIn(prisma, actor).then((where) =>
-      prisma.connection.findMany({
-        where: { ...where, status: "connected" },
-        select: { provider: true, displayName: true },
-        // An app's first account carries its plain name; later ones are numbered.
-        orderBy: { createdAt: "asc" },
-      }),
-    ),
-    // A capability's servers are allowed with it.
-    prisma.mcpServer.findMany({
-      where: { ...personalOrOrganizationItemIn(actor), installId: null },
-      select: { id: true, name: true },
-      orderBy: { name: "asc" },
-    }),
-    prisma.capabilityInstall.findMany({
-      where: personalOrOrganizationItemIn(actor),
-      select: { id: true, name: true },
-      orderBy: { name: "asc" },
-    }),
-  ]);
+/**
+ * The policy with a newly locked model checked against the models the deployment runs for any
+ * member, so no member's run needs a connection of their own. A model already locked stays.
+ */
+export async function lockableSpacePolicy(
+  prisma: PrismaClient,
+  actor: Scope,
+  policy: SpacePolicy,
+  catalog: () => Promise<ModelCatalogEntry[]>,
+): Promise<SpacePolicy> {
+  const { model } = policy;
+  // Saving refuses anyone else, so only an owner's choice is worth checking.
+  if (!model || !(await isSpaceOwner(prisma, actor))) return policy;
+  const current = (await readSpacePolicy(prisma, actor.spaceId)).model;
+  if (current?.provider === model.provider && current.modelId === model.modelId) return policy;
+  const entry = (await catalog()).find(
+    (entry) =>
+      entry.managed &&
+      !entry.placeholder &&
+      entry.provider === canonicalPiProviderId(model.provider) &&
+      entry.id === model.modelId,
+  );
+  if (!entry) throw new ModelNotLockableError();
+  return { ...policy, model: { provider: entry.provider, modelId: entry.id } };
+}
+
+/**
+ * Every tool in use in the Space, any member's, then other allowed apps. Other members' apps
+ * are read only for their name, so limiting tools starts without dropping one already in use.
+ */
+async function spaceTools(prisma: PrismaClient, actor: Scope, allowed: string[] | null) {
+  const { spaceId } = actor;
+  const organizationId = await sharingOrganizationId(prisma, actor);
+  const [connections, servers, installs] = await runAsSystem(
+    "list the tools in use in a Space for its owner's policy",
+    async () => {
+      const userId = {
+        in: (
+          await prisma.spaceMember.findMany({ where: { spaceId }, select: { userId: true } })
+        ).map((member) => member.userId),
+      };
+      const inSpace = {
+        OR: [
+          {
+            userId,
+            OR: [{ spaceId }, { allSpaces: true }, { availableIn: { some: { spaceId } } }],
+          },
+          ...(organizationId ? [{ organizationId }] : []),
+        ],
+      };
+      return Promise.all([
+        prisma.connection.findMany({
+          where: {
+            status: "connected",
+            OR: [{ spaceId }, ...(organizationId ? [{ organizationId }] : [])],
+          },
+          select: { provider: true, displayName: true },
+          // An app's first account carries its plain name; later ones are numbered.
+          orderBy: { createdAt: "asc" },
+        }),
+        // A capability's servers are allowed with it.
+        prisma.mcpServer.findMany({
+          where: { ...inSpace, installId: null },
+          select: { id: true, name: true },
+          orderBy: { name: "asc" },
+        }),
+        prisma.capabilityInstall.findMany({
+          where: inSpace,
+          select: { id: true, name: true },
+          orderBy: { name: "asc" },
+        }),
+      ]);
+    },
+  );
   const tools = new Map<string, { key: string; kind: SpaceToolKind; name: string }>();
   const add = (kind: SpaceToolKind, id: string, name: string) => {
     const key = spaceToolKey(kind, id);

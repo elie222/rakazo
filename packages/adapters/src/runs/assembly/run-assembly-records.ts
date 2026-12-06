@@ -7,6 +7,7 @@ import {
   expireRunToolQuestions,
   loadRunHistoryMessages,
   loadRunTurnState,
+  ModelLockedError,
   readMessageBlocks,
   readSpacePolicy,
   teamChatRunFromOwner,
@@ -393,6 +394,14 @@ export async function loadRunRecords(
     agentEnvironmentInstruction,
     modelChoice,
     modelLocked: Boolean(policy.model),
+    // A saved turn can't switch models midway, so a lock set since it started ends it.
+    lockedTurnError:
+      policy.model &&
+      pinnedComputerModels &&
+      (pinnedComputerModels.main.provider !== policy.model.provider ||
+        pinnedComputerModels.main.id !== policy.model.modelId)
+        ? new ModelLockedError().message
+        : undefined,
     overrideCredential,
   };
 }

@@ -49,8 +49,11 @@ export async function commitBotUpdate(
   },
   appendEvent: AppendEvent = appendEventInTransaction,
 ): Promise<{ id: string; name: string; description: string } | null> {
-  if (options.data.modelProvider != null || options.data.modelId != null)
-    await refuseLockedModelChange(options.prisma, options.spaceId, options.botId, options.data);
+  const setsModel = options.data.modelProvider != null || options.data.modelId != null;
+  const refuseLockedModel = (tx: Prisma.TransactionClient) =>
+    setsModel
+      ? refuseLockedModelChange(tx, options.spaceId, options.botId, options.data)
+      : undefined;
   if (options.data.modelProvider !== undefined && options.data.modelCredentialId === undefined) {
     const current = await options.prisma.bot.findUnique({
       where: { id: options.botId },
@@ -83,10 +86,16 @@ export async function commitBotUpdate(
     options.data.instructions === undefined &&
     !options.instructionRestore
   ) {
-    return options.prisma.bot.update({
-      where,
-      data: options.data,
-      select: { id: true, name: true, description: true },
+    const write = (db: Pick<PrismaClient, "bot">) =>
+      db.bot.update({
+        where,
+        data: options.data,
+        select: { id: true, name: true, description: true },
+      });
+    if (!setsModel) return write(options.prisma);
+    return options.prisma.$transaction(async (tx) => {
+      await refuseLockedModel(tx);
+      return write(tx);
     });
   }
 
@@ -102,6 +111,7 @@ export async function commitBotUpdate(
     }
     // Event appends also lock the thread; all writers take it before the bot row.
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${options.threadId} FOR UPDATE`;
+    await refuseLockedModel(tx);
     if (typeof instructions === "string" || options.instructionRestore) {
       await writeBotInstructions(tx, {
         botId: options.botId,

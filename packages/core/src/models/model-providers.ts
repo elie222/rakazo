@@ -446,6 +446,30 @@ export function connectedModelChoices(
   ];
 }
 
+/**
+ * The models a Space's owner can run every bot on: those the deployment serves for any member, so
+ * no member's run needs a connection of their own. Locking starts on the owner's default if listed.
+ */
+export function spaceModelChoices(
+  catalog: readonly CatalogModelRef[],
+  lockedKey: string,
+  preferred: { provider?: string | null; modelId?: string | null } | undefined,
+) {
+  const choices = chatModelChoices(connectedModelChoices([], catalog), lockedKey);
+  const preferredKey =
+    preferred?.provider && preferred.modelId
+      ? modelOptionKey(preferred.provider, preferred.modelId)
+      : null;
+  const first = choices.find((choice) => choice.key === preferredKey) ?? choices[0];
+  return {
+    choices,
+    first:
+      first?.provider && first.modelId
+        ? { provider: first.provider, modelId: first.modelId }
+        : null,
+  };
+}
+
 export type ChatModelChoice = {
   credentialId?: string;
   preserveModelOrder?: boolean;

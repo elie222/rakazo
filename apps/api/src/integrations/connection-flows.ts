@@ -26,10 +26,12 @@ import {
   settleRevokedHostedSignIn,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { spaceToolKey } from "@rakazo/contracts";
 import { ClientError, connectionLabelFrom, matchFeaturedConnectorId } from "@rakazo/core";
 import { normalizedHttpUrl } from "@rakazo/core/egress";
 import type { Prisma } from "@rakazo/db";
 import {
+  assertToolAllowed,
   IsolationError,
   lockOrganizationSpaces,
   ProviderTransactionBusyError,
@@ -214,6 +216,8 @@ export async function beginConnection(
   organizationId?: string,
   reconnecting?: ReconnectingConnection,
 ) {
+  // Every connect and reconnect, a member's own or an organization's, starts here.
+  await assertToolAllowed(deps.prisma, context.actor, [spaceToolKey("app", request.provider)]);
   const owner = connectionFlowOwner(context.actor, organizationId);
   const owned = connectionOwnerWhere(owner);
   const input = {
