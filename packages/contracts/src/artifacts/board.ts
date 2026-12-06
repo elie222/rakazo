@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { Id } from "../ids.js";
+import { hasNoNulByte, Id, NO_NUL_MESSAGE } from "../ids.js";
 
 export const TICKET_STATUSES = ["todo", "doing", "review", "blocked", "done", "closed"] as const;
 export const TicketStatusSchema = z.enum(TICKET_STATUSES);
@@ -88,6 +88,122 @@ export const TicketCommentSchema = z.object({
 });
 export type TicketComment = z.infer<typeof TicketCommentSchema>;
 
+export const TICKET_FIELD_TYPES = ["text", "number", "date"] as const;
+export const TicketFieldTypeSchema = z.enum(TICKET_FIELD_TYPES);
+export type TicketFieldType = z.infer<typeof TicketFieldTypeSchema>;
+
+export const TICKET_FIELDS_MAX = 20;
+export const TICKET_FIELD_NAME_MAX_LENGTH = 60;
+export const TICKET_FIELD_CHOICES_MAX = 50;
+export const TICKET_FIELD_CHOICE_MAX_LENGTH = 100;
+export const TICKET_FIELD_TEXT_MAX_LENGTH = 500;
+
+/** Dates travel as `YYYY-MM-DD` strings. */
+export const TicketFieldValueSchema = z.union([
+  z.string().max(TICKET_FIELD_TEXT_MAX_LENGTH).refine(hasNoNulByte, NO_NUL_MESSAGE),
+  z.number(),
+]);
+export type TicketFieldValue = z.infer<typeof TicketFieldValueSchema>;
+
+const TicketFieldNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(TICKET_FIELD_NAME_MAX_LENGTH)
+  .refine(hasNoNulByte, NO_NUL_MESSAGE);
+
+const TicketFieldChoicesSchema = z
+  .array(z.string().trim().min(1).max(TICKET_FIELD_CHOICE_MAX_LENGTH).refine(hasNoNulByte))
+  .max(TICKET_FIELD_CHOICES_MAX)
+  .refine((choices) => new Set(choices).size === choices.length, {
+    message: "Choices must be unique",
+  });
+
+export const TicketFieldSchema = z.object({
+  id: Id,
+  boardId: Id,
+  name: z.string(),
+  type: TicketFieldTypeSchema,
+  required: z.boolean(),
+  /** Empty for a number or date field and for free text. */
+  choices: z.array(z.string()),
+});
+export type TicketField = z.infer<typeof TicketFieldSchema>;
+
+export const CreateTicketFieldInput = z
+  .object({
+    name: TicketFieldNameSchema,
+    type: TicketFieldTypeSchema,
+    required: z.boolean().default(false),
+    choices: TicketFieldChoicesSchema.optional(),
+    /** Written to every ticket without a value, and needed only when some ticket lacks one. */
+    defaultValue: TicketFieldValueSchema.optional(),
+  })
+  .refine((value) => value.type === "text" || !value.choices?.length, {
+    message: "Only a text field has choices",
+    path: ["choices"],
+  });
+export type CreateTicketFieldInput = z.infer<typeof CreateTicketFieldInput>;
+
+export const UpdateTicketFieldInput = z.object({
+  id: Id,
+  name: TicketFieldNameSchema.optional(),
+  required: z.boolean().optional(),
+  /** Replaces the list; empty makes the field free text. */
+  choices: TicketFieldChoicesSchema.optional(),
+  defaultValue: TicketFieldValueSchema.optional(),
+});
+export type UpdateTicketFieldInput = z.infer<typeof UpdateTicketFieldInput>;
+
+export const RemoveTicketFieldInput = z.object({ id: Id });
+export type RemoveTicketFieldInput = z.infer<typeof RemoveTicketFieldInput>;
+
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function isCalendarDay(value: string): boolean {
+  const match = ISO_DAY.exec(value);
+  if (!match) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  if (year < 1) return false;
+  // setUTCFullYear keeps years 1 to 99 as written, where Date.UTC reads them as 19xx.
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+}
+
+/**
+ * Checks a raw value against its field and returns it in the form that is stored: text trimmed,
+ * a number or a calendar date as given. The server applies this to every write, and clients use
+ * it to reject a value before sending.
+ */
+export function parseTicketFieldValue(
+  field: Pick<TicketField, "name" | "type"> & { choices: readonly string[] },
+  value: unknown,
+): { value: TicketFieldValue } | { error: string } {
+  switch (field.type) {
+    case "number":
+      return typeof value === "number" && Number.isFinite(value)
+        ? { value }
+        : { error: `${field.name} must be a number.` };
+    case "date":
+      return typeof value === "string" && isCalendarDay(value)
+        ? { value }
+        : { error: `${field.name} must be a date as YYYY-MM-DD.` };
+    case "text": {
+      const text = typeof value === "string" ? value.trim() : "";
+      if (!text || text.length > TICKET_FIELD_TEXT_MAX_LENGTH || !hasNoNulByte(text))
+        return {
+          error: `${field.name} must be text of 1 to ${TICKET_FIELD_TEXT_MAX_LENGTH} characters.`,
+        };
+      if (field.choices.length && !field.choices.includes(text))
+        return { error: `${field.name} must be one of ${field.choices.join(", ")}.` };
+      return { value: text };
+    }
+  }
+}
+
 export const TicketSchema = z.object({
   id: Id,
   boardId: Id,
@@ -106,6 +222,8 @@ export const TicketSchema = z.object({
   completedAt: z.string().nullable(),
   /** Older servers omit this field and cannot archive tickets. */
   archivedAt: z.string().nullable().optional(),
+  /** Only the fields that have a value, by field id. Older servers omit it. */
+  fields: z.record(z.string(), TicketFieldValueSchema).default({}),
 });
 export type Ticket = z.infer<typeof TicketSchema>;
 
@@ -123,7 +241,11 @@ export const ListTicketsInput = z.object({
 });
 export type ListTicketsInput = z.infer<typeof ListTicketsInput>;
 
-export const ListTicketsOutput = z.object({ tickets: z.array(TicketSchema) });
+export const ListTicketsOutput = z.object({
+  tickets: z.array(TicketSchema),
+  /** The board's fields in the order they were created. Older servers omit it. */
+  fields: z.array(TicketFieldSchema).default([]),
+});
 export type ListTicketsOutput = z.infer<typeof ListTicketsOutput>;
 
 export const GetTicketInput = z
@@ -142,6 +264,8 @@ export const CreateTicketInput = z.object({
   description: z.string().max(TICKET_DESCRIPTION_MAX_LENGTH).optional(),
   priority: TicketPrioritySchema.default(DEFAULT_TICKET_PRIORITY),
   assigneeBotId: Id,
+  /** A value for every required field, by field id. */
+  fields: z.record(z.string(), TicketFieldValueSchema).optional(),
 });
 export type CreateTicketInput = z.infer<typeof CreateTicketInput>;
 
@@ -153,6 +277,8 @@ export const UpdateTicketInput = z.object({
   status: TicketStatusSchema.optional(),
   archived: z.boolean().optional(),
   assigneeBotId: Id.optional(),
+  /** Only the listed fields change; null clears an optional field. */
+  fields: z.record(z.string(), TicketFieldValueSchema.nullable()).optional(),
 });
 export type UpdateTicketInput = z.infer<typeof UpdateTicketInput>;
 
