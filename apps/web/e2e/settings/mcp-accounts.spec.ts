@@ -88,4 +88,12 @@ test("lists a server's accounts under it and adds one with a saved OAuth client"
   await chooseOption(page.getByLabel("Saved OAuth client", { exact: true }), "Google (Personal)");
   await expect(page.getByLabel("OAuth client ID (optional)")).toBeHidden();
   await captureScreenshot(page, testInfo, "mcp-server-add-account");
+
+  // An account signs in at its server's address, so its own form can't change it.
+  await page.getByRole("button", { name: "Back", exact: true }).first().click();
+  await page.getByRole("button", { name: "Actions for Gmail (Work)", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+  await expect(page.getByLabel("Server URL", { exact: true })).toHaveAttribute("readonly", "");
+  await expect(page.getByRole("tab", { name: "HTTP", exact: true })).toBeHidden();
+  await captureScreenshot(page, testInfo, "mcp-server-edit-account");
 });
