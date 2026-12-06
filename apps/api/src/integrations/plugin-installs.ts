@@ -10,10 +10,12 @@ import {
   previewPluginInstall,
 } from "@rakazo/adapters";
 import type { Actor, CapabilityInstall, PluginPart } from "@rakazo/contracts";
+import { spaceToolKey } from "@rakazo/contracts";
 import { ClientError, installedPluginParts } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
+  allowConnectedTool,
   assertNameFreeWhereAvailable,
   isUniqueViolation,
   JsonObject,
@@ -404,6 +406,7 @@ export async function installPlugin(
               } as Prisma.InputJsonValue,
             },
           });
+          await allowConnectedTool(tx, actor, spaceToolKey("capability", install.id));
           const placed = { ...install, availableIn: [] };
           if (parts.includes("skills")) await addSkills(tx, placed, plugin);
           await addServers(tx, actor, placed, plugin, prepared);

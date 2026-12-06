@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SpacePolicy } from "@rakazo/contracts";
-import { modelOptionKey, parseModelOptionKey, spaceModelChoices } from "@rakazo/core";
+import { parseModelOptionKey, spacePolicySettings } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { Switch } from "@rakazo/ui-web";
@@ -32,23 +32,14 @@ export function SpacePolicySettings({ spaceId }: { spaceId: string }) {
     },
     failed: t`Something went wrong. Try again.`,
   });
-  if (!view?.canEdit) return null;
-  const limited = view.model || !view.membersCreateBots || view.allowedTools;
-  if (!limited && (members?.length ?? 0) < 2) return null;
-
-  const policy: SpacePolicy = {
-    model: view.model,
-    membersCreateBots: view.membersCreateBots,
-    allowedTools: view.allowedTools,
-  };
-  const change = (patch: Partial<SpacePolicy>) => save.run({ ...policy, ...patch });
-  const modelKey = view.model ? modelOptionKey(view.model.provider, view.model.modelId) : "";
-  const { choices, first: firstModel } = spaceModelChoices(
+  const settings = spacePolicySettings(
+    view,
+    members?.length ?? 0,
     catalog.map(localizeModelEntry),
-    modelKey,
     me && { provider: me.defaultProvider, modelId: me.defaultModel },
   );
-  const allowed = new Set(view.allowedTools ?? []);
+  if (!settings) return null;
+  const { policy, modelKey, firstModel } = settings;
   const disabled = save.pending;
 
   return (
@@ -56,20 +47,24 @@ export function SpacePolicySettings({ spaceId }: { spaceId: string }) {
       <SettingsSwitchRow
         label={t`Same model for every bot`}
         data-testid="space-policy-model"
-        checked={Boolean(view.model)}
-        disabled={disabled || (!view.model && !firstModel)}
-        onCheckedChange={(on) => change({ model: on ? firstModel : null })}
+        checked={Boolean(policy.model)}
+        disabled={disabled || (!policy.model && !firstModel)}
+        onCheckedChange={(on) => save.run(settings.change({ model: on ? firstModel : null }))}
       >
-        {view.model ? (
+        {policy.model ? (
           <div className="pt-3">
             <ChatModelPicker
-              choices={choices}
+              choices={settings.modelChoices}
               value={modelKey}
               disabled={disabled}
               onChange={(key) => {
                 const picked = parseModelOptionKey(key);
                 if (picked)
-                  change({ model: { provider: picked.provider, modelId: picked.modelId } });
+                  save.run(
+                    settings.change({
+                      model: { provider: picked.provider, modelId: picked.modelId },
+                    }),
+                  );
               }}
             />
           </div>
@@ -78,23 +73,20 @@ export function SpacePolicySettings({ spaceId }: { spaceId: string }) {
       <SettingsSwitchRow
         label={t`Members can create bots`}
         data-testid="space-policy-bots"
-        checked={view.membersCreateBots}
+        checked={policy.membersCreateBots}
         disabled={disabled}
-        onCheckedChange={(on) => change({ membersCreateBots: on })}
+        onCheckedChange={(on) => save.run(settings.change({ membersCreateBots: on }))}
       />
       <SettingsSwitchRow
         label={t`Limit tools`}
         data-testid="space-policy-tools"
-        checked={view.allowedTools !== null}
+        checked={policy.allowedTools !== null}
         disabled={disabled}
-        // Limiting starts from what is connected now, so nothing in use stops at once.
-        onCheckedChange={(on) =>
-          change({ allowedTools: on ? (view.tools ?? []).map((tool) => tool.key) : null })
-        }
+        onCheckedChange={(on) => save.run(settings.limitTools(on))}
       >
-        {view.allowedTools !== null && view.tools?.length ? (
+        {policy.allowedTools !== null && settings.tools.length ? (
           <ul className="mt-3 divide-y divide-border rounded-lg border border-border">
-            {view.tools.map((tool) => (
+            {settings.tools.map((tool) => (
               <li
                 key={tool.key}
                 className="flex min-h-10 items-center justify-between gap-3 px-3 text-body"
@@ -102,15 +94,9 @@ export function SpacePolicySettings({ spaceId }: { spaceId: string }) {
                 <span className="min-w-0 truncate">{tool.name}</span>
                 <Switch
                   aria-label={tool.name}
-                  checked={allowed.has(tool.key)}
+                  checked={settings.toolAllowed(tool.key)}
                   disabled={disabled}
-                  onCheckedChange={(on) =>
-                    change({
-                      allowedTools: on
-                        ? [...allowed, tool.key]
-                        : [...allowed].filter((key) => key !== tool.key),
-                    })
-                  }
+                  onCheckedChange={(on) => save.run(settings.allowTool(tool.key, on))}
                 />
               </li>
             ))}

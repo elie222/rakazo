@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
+import { EncryptedSecretStore, McpOAuthBroker } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -105,8 +106,14 @@ describePostgres("Space policies (PostgreSQL)", () => {
     prisma = db.prisma;
     system = asSystem(prisma);
     installAuditEventStore(prisma);
+    const secrets = new EncryptedSecretStore("fake-space-policy-test-encryption-key");
     const deps = {
       prisma,
+      secrets,
+      mcpOAuth: new McpOAuthBroker(prisma, secrets),
+      remoteConnectors: {
+        resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
+      },
       billing: { syncSeats: vi.fn(async () => undefined) },
       jobs: { cancel: vi.fn(async () => undefined), enqueue: vi.fn(async () => undefined) },
       events: { ...createThreadEvents(prisma), notify: vi.fn(async () => undefined) },
@@ -354,5 +361,62 @@ describePostgres("Space policies (PostgreSQL)", () => {
     await call(owner, "spacePolicy/save", { ...strict, allowedTools: [] });
     await expect(serversFor()).resolves.toEqual([]);
     await expect(installsFor()).resolves.toEqual([]);
+  });
+
+  it("allows what an owner connects while tools are limited, and keeps members from moving it", async () => {
+    const { spaceId, owner, member } = await team();
+    await call(owner, "spacePolicy/save", strict);
+    const remote = (name: string, endpoint: string) => ({
+      slug: name.toLowerCase(),
+      name,
+      transport: "streamable_http",
+      endpoint,
+    });
+
+    // The owner's own server reaches their bots, and the owner sees it among the allowed tools.
+    const created = await call(
+      owner,
+      "mcp/servers/create",
+      remote("Notes", "https://mcp.example.test/mcp"),
+    );
+    expect(created.status).toBe(200);
+    const notes = `mcp:${created.json.id as string}`;
+    const allowedNow = async () => (await call(member, "spacePolicy/get")).json.allowedTools;
+    await expect(allowedNow()).resolves.toEqual(["app:github", notes].sort());
+    const installed = await call(owner, "capabilities/install", {
+      kind: "api",
+      name: "Notes API",
+      source: "https://api.example.test",
+      config: {
+        auth: { type: "none" },
+        operations: [{ id: "list_notes", method: "GET", path: "/notes" }],
+      },
+    });
+    expect(installed.status).toBe(200);
+    const notesApi = `capability:${installed.json.id as string}`;
+    await expect(allowedNow()).resolves.toEqual(["app:github", notesApi, notes].sort());
+
+    const server = await system.mcpServer.create({
+      data: {
+        spaceId,
+        userId: member.userId,
+        ...remote("Docs", "https://docs.example.test/mcp"),
+        enabled: true,
+      },
+    });
+    await call(owner, "spacePolicy/save", {
+      ...strict,
+      allowedTools: [...strict.allowedTools, notes, notesApi, `mcp:${server.id}`],
+    });
+    const update = (config: ReturnType<typeof remote>) =>
+      call(member, "mcp/servers/update", { id: server.id, config });
+    // The Space allows the server by its id, so pointing it elsewhere would be a new tool.
+    expect(await update(remote("Docs", "https://elsewhere.example.test/mcp"))).toMatchObject({
+      status: 403,
+      json: { message: "This Space's owner hasn't allowed this tool" },
+    });
+    // Renaming it leaves it where it was.
+    const renamed = { ...remote("Docs", "https://docs.example.test/mcp"), name: "Team docs" };
+    expect((await update(renamed)).status).toBe(200);
   });
 });

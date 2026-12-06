@@ -9,11 +9,12 @@ import {
   writeMcpServerHealth,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { MCP_OAUTH_REDIRECT_MISMATCH, McpServerConfigInput } from "@rakazo/contracts";
+import { MCP_OAUTH_REDIRECT_MISMATCH, McpServerConfigInput, spaceToolKey } from "@rakazo/contracts";
 import { ClientError, customMcpServerInput } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
+  allowConnectedTool,
   assertNameFreeWhereAvailable,
   assertToolAllowed,
   availableInSpace,
@@ -189,6 +190,7 @@ export function mcpRoutes(ctx: RouterContext) {
           allBots: !botIds,
           ...(organizationId ? { organizationId } : {}),
         });
+        await allowConnectedTool(tx, actor, spaceToolKey("mcp", row.id));
         // A new server has no assignments, so choosing reopens no cards.
         if (botIds) await chooseMcpServerBots(tx, actor, row.id, botIds);
         return row;
@@ -285,6 +287,20 @@ export function mcpRoutes(ctx: RouterContext) {
         URL.canParse(nextEndpoint)
           ? new URL(existing.endpoint).href !== new URL(nextEndpoint).href
           : existing.endpoint !== nextEndpoint;
+      const commandChanged = existing.command !== ("command" in config ? config.command : null);
+      const argsChanged =
+        config.transport === "stdio" &&
+        Boolean(config.args?.length) &&
+        JSON.stringify(config.args) !==
+          JSON.stringify(existingMaterial.args ?? legacyMcpArgs(existing.args));
+      // A Space allows a server by its id, so sending it somewhere else is a new tool.
+      if (
+        endpointChanged ||
+        commandChanged ||
+        argsChanged ||
+        config.transport !== existing.transport
+      )
+        await assertToolAllowed(deps.prisma, actor);
       if (endpointChanged && nextEndpoint) {
         await assertMcpRemoteEndpoint(nextEndpoint, deps);
         if (!existing.organizationId)
@@ -300,7 +316,7 @@ export function mcpRoutes(ctx: RouterContext) {
       const built = buildMcpUpdateMaterial(existingMaterial, config, {
         clearOAuth: endpointChanged,
         endpointChanged,
-        commandChanged: existing.command !== ("command" in config ? config.command : null),
+        commandChanged,
       });
       // A malformed credential must not stay attached to a new endpoint.
       const update: typeof built =
@@ -586,11 +602,11 @@ export function mcpRoutes(ctx: RouterContext) {
                 const existing = rows.find(
                   (row) => URL.canParse(row.endpoint!) && new URL(row.endpoint!).href === endpoint,
                 );
-                if (existing) return { row: existing, created: false };
-                return {
-                  row: await insertMcpServer(tx, actor, config, stored, { everywhere: true }),
-                  created: true,
-                };
+                const row =
+                  existing ??
+                  (await insertMcpServer(tx, actor, config, stored, { everywhere: true }));
+                await allowConnectedTool(tx, actor, spaceToolKey("mcp", row.id));
+                return { row, created: !existing };
               }),
           );
           const server = created

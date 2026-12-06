@@ -31,6 +31,7 @@ import { ClientError, connectionLabelFrom, matchFeaturedConnectorId } from "@rak
 import { normalizedHttpUrl } from "@rakazo/core/egress";
 import type { Prisma } from "@rakazo/db";
 import {
+  allowConnectedTool,
   assertToolAllowed,
   IsolationError,
   lockOrganizationSpaces,
@@ -501,6 +502,7 @@ export async function beginConnection(
           },
         });
         if (updated.count > 0) {
+          await allowConnectedTool(tx, context.actor, spaceToolKey("app", input.provider));
           if (replaced)
             await deps.jobs.enqueueIn(tx, connectionCleanupJob(replaced, cleanupBackupAt()));
           return true;

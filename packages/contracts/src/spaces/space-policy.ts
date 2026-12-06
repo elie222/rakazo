@@ -25,7 +25,10 @@ export const SpacePolicySchema = z.object({
 export type SpacePolicy = z.infer<typeof SpacePolicySchema>;
 
 export const SpacePolicyViewSchema = SpacePolicySchema.extend({
-  /** Whether this member owns the Space, which lets them change the policy and exempts them. */
+  /**
+   * Whether this member owns the Space, which lets them change the policy. A tool they connect
+   * while tools are limited joins the allowed ones.
+   */
   canEdit: z.boolean(),
   /** For an owner, the tools they can see, plus any already allowed. */
   tools: z

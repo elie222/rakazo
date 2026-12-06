@@ -211,3 +211,23 @@ export async function assertToolAllowed(
   if (spaceToolAllowed(allowedTools, keys)) return;
   if (!(await isSpaceOwner(db, ref))) throw new ToolNotAllowedError();
 }
+
+/**
+ * Allows a tool a Space owner connects while the Space limits tools, so their own bots get it,
+ * and refuses anyone else. Run it in the transaction that records the connection.
+ */
+export async function allowConnectedTool(
+  tx: MemberDb & LockDb,
+  ref: SpaceRef,
+  key: string,
+): Promise<void> {
+  if (!(await readSpacePolicy(tx, ref.spaceId)).allowedTools) return;
+  await lockSpacePolicy(tx, ref.spaceId, true);
+  const { allowedTools } = await readSpacePolicy(tx, ref.spaceId);
+  if (spaceToolAllowed(allowedTools, [key])) return;
+  if (!(await isSpaceOwner(tx, ref))) throw new ToolNotAllowedError();
+  await tx.spacePolicy.update({
+    where: { spaceId: ref.spaceId },
+    data: { allowedTools: [...(allowedTools ?? []), canonicalSpaceToolKey(key)].sort() },
+  });
+}

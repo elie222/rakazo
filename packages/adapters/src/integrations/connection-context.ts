@@ -1,5 +1,7 @@
 import type { AdapterContext, ManagedConnectorProvider } from "@rakazo/adapter-kit";
+import { spaceToolAllowed, spaceToolKey } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { readSpacePolicy } from "@rakazo/db";
 import type { PluginConnectionRow } from "../providers/integration/composio/composio-connector.js";
 import {
   personalComposioConnections,
@@ -60,6 +62,20 @@ export function connectedContext(
         ...(row.organizationId ? { organizationId: row.organizationId } : {}),
       })),
     connectedProviders: personalComposioConnections(rows).map((row) => row.provider),
+  };
+}
+
+/** The context with only the app connections its Space allows now, read again for each call. */
+export async function withAllowedConnections<
+  C extends Pick<AdapterContext, "spaceId" | "connectedConnections" | "connectedProviders">,
+>(prisma: Pick<PrismaClient, "spacePolicy">, context: C): Promise<C> {
+  const { allowedTools } = await readSpacePolicy(prisma, context.spaceId);
+  if (!allowedTools) return context;
+  const allowed = (app: string) => spaceToolAllowed(allowedTools, [spaceToolKey("app", app)]);
+  return {
+    ...context,
+    connectedConnections: context.connectedConnections?.filter((row) => allowed(row.externalId)),
+    connectedProviders: context.connectedProviders?.filter(allowed),
   };
 }
 

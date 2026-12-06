@@ -12,7 +12,7 @@ import {
   verifyMcpInstall,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { ConnectionSetupError } from "@rakazo/contracts";
+import { ConnectionSetupError, spaceToolKey } from "@rakazo/contracts";
 import {
   ClientError,
   comparePlugins,
@@ -23,6 +23,7 @@ import {
 import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
+  allowConnectedTool,
   assertToolAllowed,
   itemSecretIn,
   managedOrganizationId,
@@ -263,7 +264,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
               },
             });
           }
-          return tx.capabilityInstall.create({
+          const install = await tx.capabilityInstall.create({
             data: {
               spaceId: context.actor.spaceId,
               userId: context.actor.userId,
@@ -277,6 +278,8 @@ export function capabilitiesRoutes(ctx: RouterContext) {
               version: "1.0.0",
             },
           });
+          await allowConnectedTool(tx, context.actor, spaceToolKey("capability", install.id));
+          return install;
         });
         return {
           id: row.id,
