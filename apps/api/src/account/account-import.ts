@@ -331,6 +331,8 @@ class SpaceImport {
   readonly artifacts = new Map<string, PendingArtifact>();
   readonly parentLinks: Array<{ botId: string; parentBotId: string }> = [];
   readonly privateBots: string[] = [];
+  /** The exporter's private chats and memory with a bot someone else made, which stay behind. */
+  readonly leftOut = new Set<string>();
   readonly homes = new Map<string, string>();
   readonly receivedArtifacts = new Set<string>();
   readonly receivedHomeFiles = new Set<string>();
@@ -666,6 +668,28 @@ class AccountImporter implements ArchiveSink {
           space.threadSeqs.set(thread.id, -1);
           return;
         }
+        if (record.memberBotId) {
+          if (space.ids.has(record.id) || space.leftOut.has(record.id)) throw unreadable();
+          const memberBotId = space.bots.get(record.memberBotId)?.id;
+          if (!memberBotId) {
+            space.leftOut.add(record.id);
+            return;
+          }
+          const thread = await prisma.thread.create({
+            data: {
+              spaceId,
+              userId,
+              memberBotId,
+              memberUserId: userId,
+              historyCompactedUpToSeq: record.historyCompactedUpToSeq,
+              historyCompactionSummary: record.historyCompactionSummary,
+              createdAt: new Date(record.createdAt),
+            },
+          });
+          space.ids.set(record.id, thread.id);
+          space.threadSeqs.set(thread.id, -1);
+          return;
+        }
         const threadId = record.botId
           ? space.bots.get(record.botId)?.threadId
           : record.groupId
@@ -686,6 +710,7 @@ class AccountImporter implements ArchiveSink {
         return;
       }
       case "message": {
+        if (space.leftOut.has(record.threadId)) return;
         newId();
         // Blocks may name records later in the file (artifacts), so messages wait for every id.
         space.messages ??= createWriteStream(space.messagesPath);
@@ -777,6 +802,42 @@ class AccountImporter implements ArchiveSink {
           data: {
             id: newId(),
             documentId,
+            revision: record.revision,
+            content: record.content,
+            sourceThreadId: space.optional(record.sourceThreadId),
+            createdAt: new Date(record.createdAt),
+          },
+        });
+        return;
+      }
+      case "member_memory_document": {
+        const botId = space.bots.get(record.botId)?.id;
+        if (!botId) {
+          if (space.ids.has(record.id) || space.leftOut.has(record.id)) throw unreadable();
+          space.leftOut.add(record.id);
+          return;
+        }
+        await prisma.memberMemoryDocument.create({
+          data: {
+            id: newId(),
+            spaceId,
+            botId,
+            memberUserId: userId,
+            path: record.path,
+            content: record.content,
+            revision: record.revision,
+            createdAt: new Date(record.createdAt),
+            updatedAt: new Date(record.updatedAt),
+          },
+        });
+        return;
+      }
+      case "member_memory_revision": {
+        if (space.leftOut.has(record.documentId)) return;
+        await prisma.memberMemoryRevision.create({
+          data: {
+            id: newId(),
+            documentId: space.mapped(record.documentId),
             revision: record.revision,
             content: record.content,
             sourceThreadId: space.optional(record.sourceThreadId),
