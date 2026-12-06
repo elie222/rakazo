@@ -70,6 +70,19 @@ export function accountTitle(account: { apiBase: string; email: string }): strin
     : t`${ph({ email: account.email })} on ${ph({ server: displaySavedServer(account.apiBase) })}`;
 }
 
+/** The other signed-in accounts, each switching to itself. */
+export function accountSwitchActions(others: readonly ParkedAccount[]): MenuAction[] {
+  return others.map((account) => ({
+    id: accountActionId(account),
+    title: accountTitle(account),
+    state: "off" as const,
+  }));
+}
+
+export function addAccountAction(title: string): MenuAction {
+  return { id: ADD_ACCOUNT, title, image: "person.badge.plus" };
+}
+
 export function showsServerTitle(
   current: string,
   entries: readonly SavedServer[],
@@ -110,11 +123,7 @@ export function serverMenuActions(
                 },
               ]
             : []),
-          ...others.map((account) => ({
-            id: accountActionId(account),
-            title: accountTitle(account),
-            state: "off" as const,
-          })),
+          ...accountSwitchActions(others),
         ]
       : [];
   const servers = entries
@@ -133,7 +142,7 @@ export function serverMenuActions(
     ...(organizationActions.length > 0
       ? [{ id: "organizations", title: "", displayInline: true, subactions: organizationActions }]
       : []),
-    { id: ADD_ACCOUNT, title: titles.addAccount, image: "person.badge.plus" },
+    addAccountAction(titles.addAccount),
     { id: ADD_SERVER, title: titles.addServer, image: "plus" },
   ];
 }

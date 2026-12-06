@@ -9,6 +9,7 @@ import type { ComponentProps } from "react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useAccountSwitching } from "../../components/inbox/account-switching";
 import { OrganizationRowMenu } from "../../components/inbox/organization-menu";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
@@ -23,10 +24,15 @@ import {
 } from "../../components/settings/settings-group";
 import { SpendingLimitRow, useSpendingStatus } from "../../components/settings/spending-limit-row";
 import { AppMark } from "../../components/ui/app-mark";
+import { RowMenu } from "../../components/ui/row-menu";
 import { currentApiBase, rpc } from "../../lib/api/api";
 import type { MobileMe } from "../../lib/api/mobile-types";
-import { otherAccounts } from "../../lib/api/server-menu";
-import { parkedAccounts, subscribeParkedAccounts } from "../../lib/api/server-sessions";
+import { accountSwitchActions, addAccountAction, otherAccounts } from "../../lib/api/server-menu";
+import {
+  currentSessionAccount,
+  parkedAccounts,
+  subscribeParkedAccounts,
+} from "../../lib/api/server-sessions";
 import { errorText } from "../../lib/api/user-error";
 import { signOut } from "../../lib/auth/api-auth";
 import { replaceWithSignIn } from "../../lib/auth/auth-routing";
@@ -47,6 +53,8 @@ import { isSettingsLink, openFromSettingsSheet } from "../../lib/settings/settin
 import { activeOrganization, useOrganizations } from "../../lib/spaces/organizations";
 import { confirmUnsentSendLoss } from "../../lib/thread/send/unsent-send-warning";
 
+const ACCOUNT_SETTINGS_ACTION = "account-settings";
+
 type Icon = Pick<ComponentProps<typeof NativeSymbol>, "ios" | "android">;
 type SettingsLink = { title: string; href: Href; icon: Icon };
 
@@ -61,9 +69,14 @@ export default function Account() {
   const { focus } = useLocalSearchParams<{ focus?: string }>();
   const [me, setMe] = useState<MobileMe | null>(null);
   const parked = useSyncExternalStore(subscribeParkedAccounts, parkedAccounts);
-  const severalAccounts =
-    otherAccounts(currentApiBase(), me ? { userId: me.userId, email: me.email } : undefined, parked)
-      .length > 0;
+  const current = currentApiBase();
+  const signedIn = useSyncExternalStore(subscribeParkedAccounts, () =>
+    currentSessionAccount(current),
+  );
+  const others = otherAccounts(current, signedIn, parked);
+  const severalAccounts = others.length > 0;
+  // A switch lands in the other account's inbox; this page showed the previous one.
+  const accountSwitching = useAccountSwitching(current, signedIn, () => router.dismissTo("/"));
   const account = accountDisplay(me ?? {}, t`Your account`);
   const [signingOut, setSigningOut] = useState(false);
   // Held from the tap, so a second tap while the unsent-message check runs starts nothing.
@@ -303,16 +316,39 @@ export default function Account() {
           </>
         ) : null}
         <SettingsGroup>
-          <SettingsRow
+          <RowMenu
             key="profile"
-            accessibilityRole="button"
-            chevron="right"
-            detail={me?.email && account.label !== me.email ? me.email : undefined}
-            disabled={signingOut}
-            prominent
-            title={account.label}
-            onPress={() => router.push("/profile")}
-          />
+            actions={[
+              { id: ACCOUNT_SETTINGS_ACTION, title: t`Account settings`, image: "gearshape" },
+              ...(others.length > 0
+                ? [
+                    {
+                      id: "accounts",
+                      title: "",
+                      displayInline: true,
+                      subactions: accountSwitchActions(others),
+                    },
+                  ]
+                : []),
+              addAccountAction(t`Add account…`),
+            ]}
+            onAction={(action) => {
+              if (signOutStarted.current || !accountSwitching.canAct()) return;
+              if (action === ACCOUNT_SETTINGS_ACTION) router.push("/profile");
+              else accountSwitching.onAccountAction(action);
+            }}
+          >
+            <SettingsRow
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel={t`${ph({ name: account.label })}: account settings, switch or add accounts`}
+              chevron="down"
+              detail={me?.email && account.label !== me.email ? me.email : undefined}
+              dimmed={accountSwitching.switching}
+              prominent
+              title={account.label}
+            />
+          </RowMenu>
           {focus !== "usage" ? usageBlock : null}
           {focus !== "usage" ? creditsRow : null}
         </SettingsGroup>
