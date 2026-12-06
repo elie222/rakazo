@@ -1,6 +1,7 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import type {
   BotSecretDestination,
+  CodeCardAnswer,
   LoginFieldInput,
   MessageBlock,
   OneTimeCodeTarget,
@@ -30,6 +31,7 @@ import {
 import { urlSite } from "@rakazo/core/egress";
 import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import { recordSecurityEvent } from "../account/security-events.js";
+import { answeredCodeCard } from "../account/texted-codes.js";
 import {
   currentBatchStandingApproval,
   saveApprovalRule,
@@ -45,7 +47,7 @@ import {
 } from "../database/json-column.js";
 import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
-import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
+import { deleteRunSecretsInTransaction, runCodeOfferKind } from "../runs/run-secrets.js";
 import {
   RUN_TURN_CHECKPOINT_KIND,
   retireIntroTurnCheckpoint,
@@ -185,7 +187,7 @@ export interface RunSecretWriter {
     spaceId: string;
     plaintext: string;
     tx: Prisma.TransactionClient;
-  }): Promise<void>;
+  }): Promise<CodeCardAnswer | undefined>;
 }
 
 /**
@@ -324,6 +326,7 @@ async function commitAnswerRunInput(
   } | null = null;
   let editedInstructions: string | undefined;
   let editedDraft: ReturnType<typeof editOutgoingDraft>;
+  let codeAnswer: CodeCardAnswer | undefined;
   let approvalAnswer = input.answer;
   if (approvalAsk && pendingAsk.instructionUpdate && input.answer.startsWith("{")) {
     try {
@@ -514,8 +517,9 @@ async function commitAnswerRunInput(
       }
     }
   } else if (dismissed) {
-    // Nothing is stored. The bot's request_secret call returns the dismissal, and the resumed
-    // run is told why.
+    // Nothing is stored, and a texted code held for the card goes with it. The bot's
+    // request_secret call returns the dismissal, and the resumed run is told why.
+    await tx.secret.deleteMany({ where: { kind: runCodeOfferKind(input.runId) } });
     await tx.externalEffect.updateMany({
       where: secretRequest,
       data: { status: "completed", result: DISMISSED_SECRET_RESULT },
@@ -526,7 +530,7 @@ async function commitAnswerRunInput(
       select: { id: true },
     });
   } else if (secretAsk) {
-    await runSecretWriter!.store({
+    codeAnswer = await runSecretWriter!.store({
       botId: run.botId,
       credential: pendingAsk.credential,
       oneTimeCode: pendingAsk.oneTimeCode,
@@ -571,7 +575,7 @@ async function commitAnswerRunInput(
   const edited = changeMessageBlocks(message, (block) =>
     block === pendingAskEntry
       ? {
-          ...block,
+          ...(block.kind === "ask" ? answeredCodeCard(block, codeAnswer) : block),
           status: "answered" as const,
           answer: recordedAnswer,
           ...(!secretAsk && input.answerMessageId

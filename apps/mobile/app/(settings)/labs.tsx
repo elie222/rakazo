@@ -27,6 +27,10 @@ export default function Labs() {
       title: t`Brief updates`,
       detail: t`A bot setting that keeps its working out of chat apart from short updates`,
     },
+    texted_codes: {
+      title: t`Texted codes`,
+      detail: t`A device of yours sends in the codes texted to you when a login bot signs in`,
+    },
   };
   const meRead = accountRpcQuery("me");
   const me = useScreenQuery(meRead).data;

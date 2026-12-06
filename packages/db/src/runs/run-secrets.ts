@@ -17,6 +17,11 @@ export function runCodeKind(runId: string): string {
   return `run-code:${runId}`;
 }
 
+/** A texted code a code card offers the run's user, held until they use it or turn it down. */
+export function runCodeOfferKind(runId: string): string {
+  return `run-code-offer:${runId}`;
+}
+
 /**
  * A code the page took. It is never typed again, and stays only so the run keeps hiding it from
  * what the model reads.
@@ -44,6 +49,7 @@ function runSecretsWhere(runs: ReadonlyArray<{ id: string; userId: string; space
       { userId: run.userId, spaceId: run.spaceId, kind: runSecretKind(run.id) },
       { userId: run.userId, spaceId: run.spaceId, kind: runCodeKind(run.id) },
       { userId: run.userId, spaceId: run.spaceId, kind: runCodeSpentKind(run.id) },
+      { userId: run.userId, spaceId: run.spaceId, kind: runCodeOfferKind(run.id) },
       {
         userId: run.userId,
         spaceId: run.spaceId,

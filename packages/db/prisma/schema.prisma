@@ -131,6 +131,8 @@ model User {
   spaceInvites                SpaceInvite[]                @relation("SpaceInviteCreator")
   botSecrets BotSecret[]
   vaultCredentials VaultCredential[]
+  textedCodeRelay  TextedCodeRelay?
+  textedCodeSenders TextedCodeSender[]
   agentSecrets               AgentSecret[]
   createdTickets              Ticket[]                     @relation("TicketCreatorUser")
   ticketComments              TicketComment[]              @relation("TicketCommentAuthorUser")
@@ -1681,6 +1683,8 @@ model Run {
   nativeCalendarRequests NativeCalendarRequest[]
   steeringMessages     SteeringMessage[]
   externalMessage      ExternalMessage?
+  loginFills           RunLoginFill[]
+  browserActs          RunBrowserAct[]
 
   @@unique([spaceId, clientNonce])
   @@index([status, wakeAt])
@@ -3010,6 +3014,117 @@ model VaultCredential {
   @@index([spaceId])
   // Unique index vault_credentials_userId_spaceId_name_key (NULLS NOT DISTINCT) is created in SQL.
   @@map("vault_credentials")
+}
+
+/// A program on the person's own device that reads their texts and sends in the code a login
+/// texted, for that person's own code cards. One per account; pairing again replaces it.
+model TextedCodeRelay {
+  id          String    @id
+  userId      String    @unique
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The relay's request key and this server's answer key, in the secret store.
+  keySecretId String
+  enabled     Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  lastSeenAt  DateTime?
+  lastFillAt  DateTime?
+  revokedAt   DateTime?
+
+  @@map("texted_code_relays")
+}
+
+/// A sender whose texted codes are typed into this site's code cards without asking first.
+model TextedCodeSender {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Short codes as digits, alphanumeric sender names upper-cased.
+  sender    String
+  /// The registrable domain of the card's site.
+  site      String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, sender, site])
+  @@map("texted_code_senders")
+}
+
+/// A texted code that reached a card: each text and each card takes one. Kept for a day.
+model TextedCodeUse {
+  id       String    @id @default(cuid())
+  /// The relay's keyed digest of the text, so the text itself is never known here.
+  msgRef   String    @unique
+  /// The code card's message.
+  cardId   String    @unique
+  relayId  String
+  userId   String
+  usedAt   DateTime  @default(now())
+  /// When the code was typed into the card, by the relay or by the person's tap.
+  filledAt DateTime?
+
+  @@index([userId, filledAt])
+  @@index([usedAt])
+  @@map("texted_code_uses")
+}
+
+/// A relay request's nonce, refused if it comes again before it expires.
+model TextedCodeNonce {
+  relayId   String
+  nonce     String
+  expiresAt DateTime
+
+  @@id([relayId, nonce])
+  @@index([expiresAt])
+  @@map("texted_code_nonces")
+}
+
+/// A saved login the page browser typed in a run, written only while the run's user has a
+/// texted-code relay on. One texted code for the same site may follow a complete fill.
+model RunLoginFill {
+  id                String    @id @default(cuid())
+  runId             String
+  run               Run       @relation(fields: [runId], references: [id], onDelete: Cascade)
+  userId            String
+  spaceId           String
+  vaultCredentialId String
+  /// The exact origin the login was typed on.
+  origin            String
+  /// Taken before the page was asked to type, so a text the same call sets off is never earlier.
+  filledAt          DateTime  @default(now())
+  /// The login's fields this call typed, by label.
+  fields            String[]  @default([])
+  /// Every field of the login is typed: in this call, or with this run's earlier fills of it on
+  /// the same origin within five minutes.
+  complete          Boolean   @default(false)
+  /// When a texted code was typed after this fill.
+  consumedAt        DateTime?
+  /// The browser_act call that typed it, as its agent.tool.called event names it.
+  executionId       String
+  /// The calls of this run's earlier fills this one completes, in order.
+  combinedFrom      String[]  @default([])
+  /// The computer the run's bot was on when the login was typed.
+  computerId        String?
+
+  @@index([userId, filledAt])
+  @@index([runId])
+  @@map("run_login_fills")
+}
+
+/// The kind of each step one browser_act call asked for, kept while a login typed in its run may
+/// let a texted code follow, so the code card can be checked to come straight after the login.
+model RunBrowserAct {
+  id          String   @id @default(cuid())
+  runId       String
+  run         Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  userId      String
+  spaceId     String
+  executionId String
+  kinds       String[]
+  computerId  String?
+  at          DateTime @default(now())
+
+  @@unique([runId, executionId])
+  @@index([computerId, at])
+  @@map("run_browser_acts")
 }
 
 /// A bot its owner chose for a vault item. `spaceId` is the bot's Space, also for an item in the

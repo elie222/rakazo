@@ -66,6 +66,8 @@ import {
   vaultCardUseOf,
   vaultLoginUseOf,
 } from "../../secrets/vault/vault-card-use.js";
+import type { ResolvedLoginStep } from "../../texted-codes/login-fill-record.js";
+import { recordLoginFills } from "../../texted-codes/login-fill-record.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { addRunSecrets, recordVaultUse } from "../assembly/run-context.js";
 import { builtinOffered } from "../assembly/run-instructions.prompt.js";
@@ -285,7 +287,8 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
     // A call that presses an approved purchase spends it: a card it types leaves no pass for the next one.
     const paying = purchaseApprovalOf(args.purchaseApproval);
     // The sites of the saved logins this call fills, and the one each was sent for.
-    const loginFills: { origin: string; sites: string[]; index: number }[] = [];
+    const loginFills: (ResolvedLoginStep & { sites: string[] })[] = [];
+    const filledAt = new Date();
     const result = tool
       ? redactBrowserResult(
           await tool(pageUrlTrackingBrowser, await ctx.computer.get("tool", name), context, args, {
@@ -483,6 +486,16 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
       Object.assign(result as object, {
         note: "The page moved to another of this login's sites. Call browser_act again to fill it there.",
       });
+    if (!tool) {
+      const { executionId } = call;
+      await recordLoginFills(
+        deps.prisma,
+        run,
+        { actions: args.actions, executionId, filledAt },
+        loginFills,
+        result,
+      );
+    }
     // A snapshot saves the PDF its tab shows, which is a new file on the computer.
     if ((result as { downloads?: unknown } | null)?.downloads) ctx.computer.checkpoint.markDirty();
     ctx.state.screen.unchangedVisualStreak = unchangedVisualStreakAfterPageBrowser(

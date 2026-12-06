@@ -26,6 +26,10 @@ export function LabsSettingsPanel({
       title: t`Brief updates`,
       description: t`A bot setting that keeps its working out of chat apart from short updates`,
     },
+    texted_codes: {
+      title: t`Texted codes`,
+      description: t`A device of yours sends in the codes texted to you when a login bot signs in`,
+    },
   };
 
   return (

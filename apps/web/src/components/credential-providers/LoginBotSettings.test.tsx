@@ -32,6 +32,7 @@ vi.mock("@lingui/react/macro", () => {
   };
 });
 
+import { setLabs } from "../../lib/bootstrap";
 import { LoginBotSettings } from "./LoginBotSettings";
 
 let container: HTMLDivElement;
@@ -82,6 +83,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  setLabs([]);
   await act(async () => root.unmount());
   queryClient.clear();
   container.remove();
@@ -98,6 +100,20 @@ describe("LoginBotSettings", () => {
     await render();
     expect(find("login-bot")).toBeNull();
     expect(credentialProviders.loginBot).not.toHaveBeenCalled();
+  });
+
+  it("is offered where Texted codes are on in Labs, with no provider", async () => {
+    credentialProviders.status.mockResolvedValue({
+      available: false,
+      origins: [],
+      connections: [],
+    });
+    setLabs(["texted_codes"]);
+    await render();
+    await click(find("login-bot-make"));
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+      "Texted codes are then typed for it.",
+    );
   });
 
   it("makes the bot a login bot only after a confirmation that says what it turns off", async () => {
