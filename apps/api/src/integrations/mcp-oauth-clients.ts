@@ -415,7 +415,7 @@ export async function updateMcpOAuthClient(
         const row = await tx.mcpOAuthClient.update({
           where: { id: existing.id },
           data: {
-            name: input.name ?? existing.name,
+            ...(input.name !== undefined ? { name: input.name } : {}),
             ...(credentialsChanged ? { clientId: nextClientId, secretId: stored?.id ?? null } : {}),
           },
           include: { _count: { select: { mcpServers: true } } },

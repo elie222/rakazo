@@ -618,23 +618,27 @@ export function McpServersOverlay({
             </DialogTitle>
           )}
           <div className="flex items-center gap-1">
+            {/* Also beside the form an empty server list opens, so saved clients stay reachable. */}
+            {savedClients.length > 0 &&
+            !toolsServer &&
+            !clientsOpen &&
+            !saving &&
+            !adding &&
+            editing === null ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setClientsOpen(true)}
+              >
+                <Trans>Saved OAuth clients</Trans>
+              </Button>
+            ) : null}
             {formOpen || toolsServer || clientsOpen ? null : (
-              <>
-                {savedClients.length > 0 ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setClientsOpen(true)}
-                  >
-                    <Trans>Saved OAuth clients</Trans>
-                  </Button>
-                ) : null}
-                <Button type="button" size="sm" onClick={() => setAdding(true)}>
-                  <Plus />
-                  <Trans>Add server</Trans>
-                </Button>
-              </>
+              <Button type="button" size="sm" onClick={() => setAdding(true)}>
+                <Plus />
+                <Trans>Add server</Trans>
+              </Button>
             )}
             <DialogClose
               render={<Button variant="ghost" size="icon-sm" aria-label={t`Close MCP servers`} />}

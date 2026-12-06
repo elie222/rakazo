@@ -2477,15 +2477,10 @@ export class McpOAuthBroker {
     recordId: string,
     signal?: AbortSignal,
   ): Promise<McpOAuthClientSecretPayload> {
-    try {
-      const value = JSON.parse(
-        await this.secrets.load(ciphertext, signal ? { recordId, signal } : recordId),
-      );
-      return value && typeof value === "object" ? (value as McpOAuthClientSecretPayload) : {};
-    } catch (error) {
-      if (error instanceof SecretStoreUnavailableError) throw error;
-      return {};
-    }
+    // Unreadable, a saved client would sign in as a public client and leave its secret unredacted.
+    return JSON.parse(
+      await this.secrets.load(ciphertext, signal ? { recordId, signal } : recordId),
+    ) as McpOAuthClientSecretPayload;
   }
 
   private async read(ciphertext: string, recordId: string): Promise<OAuthSessionMaterial> {
