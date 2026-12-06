@@ -70,6 +70,15 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
   bots recall together with their own; Isolated bots never see it. Bots can forget a memory by id,
   but only one in a domain they can recall from, not the rest of your Mnemoverse account. A fact over 10,000 characters is not saved.
   Summaries of long chats stay in Rakazo.
+- **Mnemosyne**: your own server only; enter its MCP endpoint and, when it needs one, a bearer token.
+  Each bot keeps its own bank; with the Shared scope, bots also share one bank for the Space.
+  Bots can forget a memory by id, but only in a bank they write to. To let bots read banks another
+  app keeps on the same server, list them under **Recall from banks**; bots read those only through
+  explicit recall and never write to them. Names beginning with `rakazo-` are reserved. A server
+  on this machine or a private network needs `MCP_ALLOW_PRIVATE_ENDPOINT=true` on the API and
+  worker, and one outside this machine needs HTTPS. Banks organize memories but do not protect them: anyone with the
+  token can read every bank, so give each Space its own server or token when that matters.
+  Summaries of long chats stay in Rakazo.
 
 To change a connected provider's settings, choose **Edit**. You only need to enter the key again
 when you change where it connects or what it can read.
