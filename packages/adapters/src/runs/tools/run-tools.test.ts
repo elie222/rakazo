@@ -88,6 +88,16 @@ describe("dispatchTool audit outcomes", () => {
       expect(audited).toEqual([]);
     },
   );
+  it.each(["ticket_create", "post_to_group", "set_child_instructions"])(
+    "refuses %s in a private chat before approval or execution, whatever the runtime emits",
+    async (name) => {
+      const ctx = { ...dispatchContext(false), privateMemberUserId: "user-1" };
+      vi.mocked(gateToolCall).mockClear();
+      const result = await applyTool(ctx as never, name, {}, "call-1");
+      expect(result).toEqual({ error: `${name} is not available in a private chat.` });
+      expect(gateToolCall).not.toHaveBeenCalled();
+    },
+  );
   it("refuses a computer tool before approval or execution when no computer is configured", async () => {
     const ctx = { ...dispatchContext(false), computer: { available: false } };
     vi.mocked(gateToolCall).mockClear();

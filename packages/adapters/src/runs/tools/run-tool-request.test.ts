@@ -117,19 +117,6 @@ describe("prepareToolRequest: after the bot archived itself", () => {
   });
 });
 
-describe("prepareToolRequest: a member's private chat", () => {
-  it("refuses a tool it is never offered there, whatever name the runtime emits", async () => {
-    const { ctx, request } = ownBotUpdateCall();
-    Object.assign(ctx, { privateMemberUserId: "user-1" });
-    for (const name of ["ticket_create", "post_to_group", "set_child_instructions"]) {
-      await expect(
-        prepareToolRequest(ctx as never, { ...request(), name, args: {} }),
-      ).resolves.toEqual({ error: `${name} is not available in a private chat.` });
-    }
-    await expect(prepareToolRequest(ctx as never, request())).resolves.toBeUndefined();
-  });
-});
-
 describe("prepareToolRequest: screen attachments", () => {
   const takeScreenshot = (): ToolRequest => ({
     ...ownBotUpdateCall().request(),

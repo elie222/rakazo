@@ -30,6 +30,7 @@ import {
   BUILTIN_AGENT_TOOL_NAMES,
   COMPUTER_TOOL_NAMES,
   PAGE_BROWSER_TOOL_NAMES,
+  PRIVATE_CHAT_HIDDEN_TOOLS,
   SUBAGENT_HIDDEN_TOOLS,
 } from "./run-tool-selection.js";
 import { computerUnavailableToolReason } from "./run-tool-selection.prompt.js";
@@ -279,6 +280,12 @@ async function dispatchTool(
         "helper_tool_unavailable",
         `${name} is not available to a subagent. Say in your result what the parent should do.`,
       ),
+    );
+  }
+  // Offered nowhere in a private chat. A catalog call cannot reach these local handlers either.
+  if (ctx.privateMemberUserId && PRIVATE_CHAT_HIDDEN_TOOLS.has(name)) {
+    return refuse(
+      refusal("private_chat_tool_unavailable", `${name} is not available in a private chat.`),
     );
   }
   if (Object.hasOwn(memoryTools, name) && !ctx.tools.offered.some((tool) => tool.name === name)) {
