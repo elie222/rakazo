@@ -34,11 +34,14 @@ export async function checkedBotModelUpdate(
     model: locked?.modelId ?? model,
     thinkingLevel: input.thinkingLevel,
     credentialId: locked ? null : modelCredentialId,
-    current: {
-      provider: existing.modelProvider,
-      model: existing.modelId,
-      credentialId: existing.modelCredentialId,
-    },
+    // The Space already runs its locked model, so only a level is checked, never the model.
+    current: locked
+      ? { provider: locked.provider, model: locked.modelId, credentialId: null }
+      : {
+          provider: existing.modelProvider,
+          model: existing.modelId,
+          credentialId: existing.modelCredentialId,
+        },
   });
   if (!modelChange.ok) throw new ORPCError("BAD_REQUEST", { message: modelChange.error });
   return { provider, model };

@@ -290,7 +290,9 @@ export async function prepareOwnBotSettings(
       provider,
       model: modelId,
       thinkingLevel,
-      current: { provider: bot.modelProvider, model: bot.modelId },
+      current: locked
+        ? { provider: locked.provider, model: locked.modelId }
+        : { provider: bot.modelProvider, model: bot.modelId },
     });
   let validated = await validate(level || bot.thinkingLevel);
   // A new model keeps the current thinking level when it supports it, else uses its default.
