@@ -25,7 +25,7 @@
       [
         "expo-audio",
         {
-          "enableBackgroundPlayback": true,
+          "enableBackgroundPlayback": false,
           "microphonePermission": "Rakazo uses the microphone for voice calls with your bots."
         }
       ],
