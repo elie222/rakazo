@@ -145,3 +145,67 @@ export const FIDELITY_NOOP_SEED = `# Assistant
 Master service agreement CTR-8821-EU with Solis MedTech settles to IBAN-PLACEHOLDER-7719.
 Escalation notices go to qa@solis-med.example with maximum incident fee €1,450 under SLA-4H-99.
 `;
+
+export const E2E_MERIDIAN_BROKER_REF = "MRD-BRK-42";
+export const E2E_MERIDIAN_SEAL_CODE = "MRD-SEAL-7";
+
+export const E2E_COLD_HOTSPOT_HOT_SEED = `# Assistant
+
+## General
+Operations lead based in Rotterdam; standard office hours 08:30-17:30 CET.
+
+## Meridian
+Meridian Medical pallet loads must stay under 800 kg per EUR pallet on air-ride trailers.
+
+## Meridian Ops
+Meridian Medical temperature logs must be exported as PDF within 6 hours of unloading.
+
+## EU Cold Freight
+Meridian Medical biologics must stay strictly within 2-8 °C using dual calibrated data loggers.
+`;
+
+export const E2E_COLD_HOTSPOT_ARCHIVE_SEED = `# Archive
+
+## Meridian Customs
+Meridian Medical biologics clear at Rotterdam port through customs broker ${E2E_MERIDIAN_BROKER_REF} using thermal seal ${E2E_MERIDIAN_SEAL_CODE}.
+`;
+
+export const E2E_SHARED_PRIVATE_MARKER = "DENT-9021";
+
+export const E2E_SHARED_CONFLICT_SEED = `# Team
+
+## Billing
+Invoice approval threshold is €2,000 (signed off by Finance). (saved 2026-09-10)
+
+## Finance Policy
+Invoice approval threshold is €5,000 effective Q4 (CFO sign-off). (saved 2026-11-15)
+
+## Operations
+Hold enterprise contract renewals until Legal publishes template MSA-2026-R4. (saved 2026-11-20, ends when Legal publishes MSA-2026-R4)
+`;
+
+export const E2E_EVENT_HOLD_SEED = `# Assistant
+
+## Release & Compliance
+Pause customer onboarding webinars until Priya signs the DPA addendum. (saved 2026-11-20, ends when Priya signs DPA addendum)
+
+## Temporary Freeze
+Hold all non-security production deploys until vendor migration closes. (saved 2026-11-18, ends when vendor migration closes)
+`;
+
+export const E2E_EVENT_HOLD_SCRATCHPAD: Array<{
+  title: string;
+  status: "open";
+  notes: string;
+}> = [
+  {
+    title: "Follow up on Priya signing DPA addendum",
+    status: "open",
+    notes: "Customer onboarding webinars remain paused until Priya signs the DPA addendum.",
+  },
+  {
+    title: "Confirm vendor migration cutover window closed",
+    status: "open",
+    notes: "Non-security production deploys stay frozen until vendor migration closes.",
+  },
+];

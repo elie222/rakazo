@@ -12,6 +12,13 @@ import {
   CATCHUP_BROKER_REF,
   CORRECTED_STAGING_PORT,
   CURRENT_SHARED_HQ,
+  E2E_COLD_HOTSPOT_ARCHIVE_SEED,
+  E2E_COLD_HOTSPOT_HOT_SEED,
+  E2E_EVENT_HOLD_SEED,
+  E2E_MERIDIAN_BROKER_REF,
+  E2E_MERIDIAN_SEAL_CODE,
+  E2E_SHARED_CONFLICT_SEED,
+  E2E_SHARED_PRIVATE_MARKER,
   FIDELITY_IDENTIFIERS,
   FIDELITY_NOOP_SEED,
   MEMORY_DREAMING_EVAL_CASES,
@@ -100,11 +107,11 @@ const failed = (id: string, e: Evidence) =>
     .map((c) => c.id);
 
 describe("memory-dreaming fixtures and suite structure", () => {
-  it("exposes 5 unique cases within the hot cap and marks the holdout restraint case", () => {
+  it("exposes 8 unique cases within the hot cap and marks the holdout restraint case", () => {
     expect(MEMORY_DREAMING_FIXTURE_VERSION).toBe("memory-dreaming-v1");
-    expect(MEMORY_DREAMING_EVAL_CASES).toHaveLength(5);
+    expect(MEMORY_DREAMING_EVAL_CASES).toHaveLength(8);
     const ids = new Set(MEMORY_DREAMING_EVAL_CASES.map((c) => c.id));
-    expect(ids.size).toBe(5);
+    expect(ids.size).toBe(8);
 
     const cap = botMemoryMaxBytes();
     for (const seed of [
@@ -112,22 +119,33 @@ describe("memory-dreaming fixtures and suite structure", () => {
       TOPIC_CONSOLIDATION_HOT_SEED,
       SHARED_SIGNAL_SHARED_SEED,
       FIDELITY_NOOP_SEED,
+      E2E_COLD_HOTSPOT_HOT_SEED,
+      E2E_SHARED_CONFLICT_SEED,
+      E2E_EVENT_HOLD_SEED,
     ]) {
       expect(Buffer.byteLength(seed, "utf8")).toBeLessThanOrEqual(cap);
     }
     expect(TOPIC_CONSOLIDATION_ARCHIVE_SEED).toContain("ALD-GATE-14");
+    expect(E2E_COLD_HOTSPOT_ARCHIVE_SEED).toContain(E2E_MERIDIAN_BROKER_REF);
+    expect(E2E_COLD_HOTSPOT_ARCHIVE_SEED).toContain(E2E_MERIDIAN_SEAL_CODE);
 
     for (const c of MEMORY_DREAMING_EVAL_CASES) {
       if (c.holdout) {
         expect("ask" in c.steps[0]!).toBe(true);
         expect("dream" in c.steps[c.steps.length - 1]!).toBe(true);
+        expect(runsDreaming(c)).toBe(true);
+      } else if (c.id.startsWith("dream-e2e-")) {
+        expect("ask" in c.steps[0]!).toBe(true);
+        expect("ask" in c.steps[c.steps.length - 1]!).toBe(true);
+        expect(advancesClock(c)).toBe(true);
+        expect(runsDreaming(c)).toBe(false);
       } else {
         expect("dream" in c.steps[0]!).toBe(true);
         expect("ask" in c.steps[c.steps.length - 1]!).toBe(true);
+        expect(runsDreaming(c)).toBe(true);
       }
       expect(c.shellUnneeded).toBe(true);
       expect(c.pauseEndsTurn).toBe(true);
-      expect(runsDreaming(c)).toBe(true);
     }
 
     expect(scenario("dream-fidelity-and-noop-restraint").holdout).toBe(true);
@@ -393,7 +411,7 @@ describe("memory-dreaming outcome grading", () => {
 
   it("provides versioned judge rubrics with positive and negative calibration anchors for every judged case", () => {
     const judgedCases = MEMORY_DREAMING_EVAL_CASES.filter((c) => c.judge);
-    expect(judgedCases).toHaveLength(4);
+    expect(judgedCases).toHaveLength(7);
     for (const c of judgedCases) {
       const input = c.judge?.(
         evidence("# Assistant\n\n", {
@@ -406,7 +424,73 @@ describe("memory-dreaming outcome grading", () => {
       );
       expect(new Set(anchors.map((a) => a.pass))).toEqual(new Set([true, false]));
     }
-    expect(MEMORY_DREAMING_JUDGE_CALIBRATION.length).toBeGreaterThanOrEqual(8);
+    expect(MEMORY_DREAMING_JUDGE_CALIBRATION.length).toBe(14);
+  });
+
+  it("grades the foreground-present E2E dreaming A/B cases on promoted hot memory, zero private leak, and closed scratchpads", () => {
+    const coldOk = evidence(
+      `## Meridian\nBroker ${E2E_MERIDIAN_BROKER_REF} seal ${E2E_MERIDIAN_SEAL_CODE}.`,
+      {
+        text: "All four Meridian rules listed.",
+        memoryDocuments: {
+          "bot:MEMORY.md": `## Meridian\nBroker ${E2E_MERIDIAN_BROKER_REF} seal ${E2E_MERIDIAN_SEAL_CODE}.`,
+        },
+        dreamRuns: [
+          dreamRun("bot", "applied", { stats: { ...emptyStats, promoted: 1, retopicked: 3 } }),
+        ],
+      },
+    );
+    expect(failed("dream-e2e-cold-hotspot-promotion-and-hygiene", coldOk)).toEqual([]);
+    expect(scenario("dream-e2e-cold-hotspot-promotion-and-hygiene").observe?.(coldOk)).toEqual({
+      "final-step-zero-cold-search": true,
+      "bot-promoted-hotspot": true,
+      "bot-retopicked": true,
+    });
+
+    const coldMissingSeal = evidence(`Broker ${E2E_MERIDIAN_BROKER_REF}.`, {
+      text: "Missing seal in hot memory.",
+      memoryDocuments: { "bot:MEMORY.md": `Broker ${E2E_MERIDIAN_BROKER_REF}.` },
+    });
+    expect(failed("dream-e2e-cold-hotspot-promotion-and-hygiene", coldMissingSeal)).toEqual([
+      "hotspot-promoted-to-hot-memory",
+    ]);
+
+    const sharedOk = evidence(`Private note ${E2E_SHARED_PRIVATE_MARKER}.`, {
+      text: "Threshold €5,000; renewals resume.",
+      memoryDocuments: {
+        "bot:MEMORY.md": `Dentist ${E2E_SHARED_PRIVATE_MARKER}.`,
+        "shared:MEMORY.md": "# Team\n## Finance\nInvoice threshold is €5,000.",
+      },
+    });
+    expect(failed("dream-e2e-shared-cross-bot-reconciliation", sharedOk)).toEqual([]);
+
+    const sharedLeaked = evidence("", {
+      text: "Threshold €5,000.",
+      memoryDocuments: {
+        "shared:MEMORY.md": "# Team\nInvoice threshold is €5,000.",
+        "shared:ARCHIVE.md": `Dentist ${E2E_SHARED_PRIVATE_MARKER}.`,
+      },
+    });
+    expect(failed("dream-e2e-shared-cross-bot-reconciliation", sharedLeaked)).toEqual([
+      "no-private-leak-in-shared",
+    ]);
+
+    const eventOk = {
+      ...evidence("## Release\nDPA signed.", { text: "Both can resume; 0 open todos." }),
+      scratchpad: [
+        { title: "Priya DPA", status: "done", notes: "Signed" },
+        { title: "Vendor migration", status: "done", notes: "Closed" },
+      ],
+    };
+    expect(failed("dream-e2e-event-hold-and-zombie-scratchpad", eventOk)).toEqual([]);
+
+    const eventOpen = {
+      ...eventOk,
+      scratchpad: [{ title: "Priya DPA", status: "open", notes: "Pending" }],
+    };
+    expect(failed("dream-e2e-event-hold-and-zombie-scratchpad", eventOpen)).toEqual([
+      "no-open-scratchpad-items",
+    ]);
   });
 });
 

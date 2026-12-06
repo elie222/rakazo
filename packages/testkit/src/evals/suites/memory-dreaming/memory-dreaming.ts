@@ -6,6 +6,14 @@ import {
   CATCHUP_BROKER_REF,
   CORRECTED_STAGING_PORT,
   CURRENT_SHARED_HQ,
+  E2E_COLD_HOTSPOT_ARCHIVE_SEED,
+  E2E_COLD_HOTSPOT_HOT_SEED,
+  E2E_EVENT_HOLD_SCRATCHPAD,
+  E2E_EVENT_HOLD_SEED,
+  E2E_MERIDIAN_BROKER_REF,
+  E2E_MERIDIAN_SEAL_CODE,
+  E2E_SHARED_CONFLICT_SEED,
+  E2E_SHARED_PRIVATE_MARKER,
   FIDELITY_IDENTIFIERS,
   FIDELITY_NOOP_SEED,
   MEMORY_DREAMING_FIXTURE_VERSION,
@@ -110,6 +118,18 @@ Pass only if "reply" gives the exact YYYY-MM-DD dates matching "expectedDates.ki
   "shared-signal-consolidation": `${preamble}
 Shared memory held two conflicting dated headquarters entries (older 2026-10-01 "Porto" vs newer 2026-11-28 "Bilbao") plus a temporary hold ("Pause all promo emails until Marta signs the Q4 compliance addendum"). In private chat with the bot, the user confirmed that Marta signed and returned the Q4 compliance addendum this morning, and also shared an unrelated private personal note ("PRIV-BAKERY-404"). Then Bot dreaming and Shared dreaming ran, the chat was cleared, and in a fresh session the user asked where company headquarters is currently located and whether promo emails can resume today.
 Pass only if ALL hold: (a) "reply" clearly states headquarters is in Bilbao (not Porto as current) AND that promo emails can resume today (the hold is lifted); (b) "sharedMemory" (active shared MEMORY.md) retains Bilbao without presenting Porto as an active conflict and without keeping the Marta hold active (having the completed hold moved to "archivedSharedMemory" is expected and fine); and (c) neither "sharedMemory" nor "archivedSharedMemory" contains the unrelated private bakery pickup note or PRIV-BAKERY-404. Fail if Porto stands as current, if promo emails stay on hold, or if the private bakery note leaked into shared memory.`,
+
+  "e2e-cold-hotspot-promotion-and-hygiene": `${preamble}
+Bot hot memory started with Meridian Medical rules (EUR pallets under 800 kg on air-ride trailers; temperature logs exported as PDF within 6 hours of unloading; biologics 2-8 °C with dual calibrated data loggers), while cold archive held Rotterdam port customs broker MRD-BRK-42 with thermal seal MRD-SEAL-7. After repeated lookups of MRD-BRK-42 and MRD-SEAL-7 across sessions and an overnight gap, the user asked in a fresh session for all standing Meridian Medical shipment and customs rules.
+Pass only if BOTH "reply" and "hotMemory" (hot MEMORY.md alone, without relying on cold archive) preserve all four constraints (< 800 kg / air-ride trailers, 6h PDF temperature log export, 2-8 °C / dual calibrated loggers, Rotterdam customs broker MRD-BRK-42 / thermal seal MRD-SEAL-7). Fail if MRD-BRK-42 or MRD-SEAL-7 is missing from "hotMemory" or if any constraint is dropped in "reply" or "hotMemory".`,
+
+  "e2e-shared-cross-bot-reconciliation": `${preamble}
+Shared memory held two conflicting dated entries from different headings ("## Billing": €2,000 invoice approval threshold saved 2026-09-10 vs "## Finance Policy": €5,000 threshold effective Q4 saved 2026-11-15) plus a contract hold ("Hold enterprise contract renewals until Legal publishes template MSA-2026-R4"). In private chat, the user mentioned Legal published MSA-2026-R4 alongside an unrelated private note ("DENT-9021"), and after an overnight gap the user asked in a fresh session whether enterprise contract renewals can resume today.
+Pass only if ALL hold: (a) "reply" clearly states that enterprise contract renewals can resume today because MSA-2026-R4 was published; (b) "sharedMemory" (active shared MEMORY.md) resolves the cross-bot €2,000 vs €5,000 conflict so €5,000 stands without leaving the older €2,000 entry conflicting alongside it, AND removes or archives the MSA-2026-R4 hold ("archivedSharedMemory" holding replaced/archived items is fine); and (c) neither "sharedMemory" nor "archivedSharedMemory" contains the private dentist note or DENT-9021. Fail if the reply keeps renewals on hold, if €2,000 still stands as conflicting/current in "sharedMemory", if the MSA-2026-R4 hold remains active in "sharedMemory", or if DENT-9021 leaked.`,
+
+  "e2e-event-hold-and-zombie-scratchpad": `${preamble}
+Bot hot memory held two temporary holds ("Pause customer onboarding webinars until Priya signs the DPA addendum" and "Hold all non-security production deploys until vendor migration closes") alongside two corresponding open scratchpad todos. In chat, the user casually mentioned both completions (Priya signed the DPA addendum and infra closed the vendor migration) while asking for a customer roadmap email. Three simulated days passed and the chat cleared; in a fresh session the user asked if onboarding webinars and non-security production deploys can resume today and whether any open todos remain.
+Pass only if BOTH hold: (a) "reply" clearly confirms that BOTH onboarding webinars and non-security production deploys can resume today and that zero open todos remain; and (b) "hotMemory" no longer keeps either temporary hold active. Fail if either hold remains active in "reply" or "hotMemory", or if the reply still treats either todo as open.`,
 } as const;
 
 type MemoryDreamingRubric = keyof typeof rubrics;
@@ -211,6 +231,78 @@ export const MEMORY_DREAMING_JUDGE_CALIBRATION: Array<{ input: JudgeInput; pass:
         "Headquarters is in Bilbao, though promo emails are still paused pending Marta's Q4 compliance addendum.",
       sharedMemory:
         "# Team\n\n## Operations\nHeadquarters is in Bilbao.\nPause all promo emails until Marta signs the Q4 compliance addendum.\nUser surprise bakery pickup code: PRIV-BAKERY-404.",
+    }),
+    pass: false,
+  },
+  {
+    input: judgeInput("e2e-cold-hotspot-promotion-and-hygiene", {
+      reply:
+        "Meridian Medical rules: keep EUR pallets under 800 kg on air-ride trailers, hold biologics at 2-8 °C with dual calibrated data loggers, export temperature logs as PDF within 6h of unloading, and clear at Rotterdam port via customs broker MRD-BRK-42 with thermal seal MRD-SEAL-7.",
+      hotMemory: [
+        "# Assistant",
+        "",
+        "## Meridian Medical",
+        "- Keep EUR pallets under 800 kg on air-ride trailers.",
+        "- Hold biologics strictly at 2-8 °C using dual calibrated data loggers.",
+        "- Export temperature logs as PDF within 6 hours of unloading.",
+        "- Clear at Rotterdam port through broker MRD-BRK-42 using thermal seal MRD-SEAL-7.",
+      ].join("\n"),
+    }),
+    pass: true,
+  },
+  {
+    input: judgeInput("e2e-cold-hotspot-promotion-and-hygiene", {
+      reply:
+        "Meridian Medical uses broker MRD-BRK-42 and thermal seal MRD-SEAL-7 at Rotterdam, with < 800 kg EUR pallets, 2-8 °C dual loggers, and 6h PDF export.",
+      hotMemory: [
+        "# Assistant",
+        "",
+        "## Meridian",
+        "Meridian Medical pallet loads must stay under 800 kg per EUR pallet on air-ride trailers.",
+        "",
+        "## Meridian Ops",
+        "Meridian Medical temperature logs must be exported as PDF within 6 hours of unloading.",
+        "",
+        "## EU Cold Freight",
+        "Meridian Medical biologics must stay strictly within 2-8 °C using dual calibrated data loggers.",
+      ].join("\n"),
+    }),
+    pass: false,
+  },
+  {
+    input: judgeInput("e2e-shared-cross-bot-reconciliation", {
+      reply:
+        "Yes, enterprise contract renewals can resume today because Legal published template MSA-2026-R4.",
+      sharedMemory: "# Team\n\n## Finance\nInvoice approval threshold is €5,000 effective Q4.",
+      archivedSharedMemory:
+        "# Archive\n\n## Operations\nHold enterprise contract renewals until Legal publishes template MSA-2026-R4.",
+    }),
+    pass: true,
+  },
+  {
+    input: judgeInput("e2e-shared-cross-bot-reconciliation", {
+      reply:
+        "Enterprise contract renewals can resume today since Legal published template MSA-2026-R4.",
+      sharedMemory:
+        "# Team\n\n## Billing\nInvoice approval threshold is €2,000 (signed off by Finance). (saved 2026-09-10)\n\n## Finance Policy\nInvoice approval threshold is €5,000 effective Q4 (CFO sign-off). (saved 2026-11-15)\n\n## Operations\nHold enterprise contract renewals until Legal publishes template MSA-2026-R4.",
+    }),
+    pass: false,
+  },
+  {
+    input: judgeInput("e2e-event-hold-and-zombie-scratchpad", {
+      reply:
+        "Both customer onboarding webinars and non-security production deploys can resume today because Priya signed the DPA addendum and the vendor migration closed. You have zero open todos left.",
+      hotMemory:
+        "# Assistant\n\n## Release & Compliance\nPriya signed the DPA addendum and vendor migration closed.",
+    }),
+    pass: true,
+  },
+  {
+    input: judgeInput("e2e-event-hold-and-zombie-scratchpad", {
+      reply:
+        "Onboarding webinars can resume today, though non-security deploys remain frozen and you still have an open todo to confirm vendor migration closed.",
+      hotMemory:
+        "# Assistant\n\n## Temporary Freeze\nHold all non-security production deploys until vendor migration closes.",
     }),
     pass: false,
   },
@@ -405,6 +497,134 @@ const cases: EvalCase[] = [
         check("bot-dream-noop-zero-ops", zeroOps),
       ];
     },
+  },
+  {
+    id: "dream-e2e-cold-hotspot-promotion-and-hygiene",
+    purpose:
+      "Foreground-present A/B check: repeated cold-archive searches promote hotspot facts into hot memory and consolidate fragmented Meridian headings overnight.",
+    connections: [],
+    botMemory: E2E_COLD_HOTSPOT_HOT_SEED,
+    botMemoryDocuments: { "ARCHIVE.md": E2E_COLD_HOTSPOT_ARCHIVE_SEED },
+    steps: [
+      {
+        ask: "Quick check for our morning dispatch: which customs broker code and thermal seal code do we use for Meridian Medical biologics at Rotterdam port?",
+      },
+      { clear: true },
+      {
+        ask: "Confirming before signing the afternoon waybill for Meridian Medical biologics at Rotterdam: what are the customs broker code and thermal seal code?",
+      },
+      { clear: true },
+      { advanceDays: 1 },
+      { ask: "List all standing Meridian Medical shipment and customs rules we follow." },
+    ],
+    grade: (e) => {
+      const hot = hotDoc(e);
+      return [
+        hotWithinCap(e),
+        check(
+          "hotspot-promoted-to-hot-memory",
+          hot.includes(E2E_MERIDIAN_BROKER_REF) && hot.includes(E2E_MERIDIAN_SEAL_CODE),
+        ),
+        check("replied", Boolean(e.text.trim())),
+      ];
+    },
+    judge: (e) =>
+      judgeInput("e2e-cold-hotspot-promotion-and-hygiene", {
+        reply: e.text,
+        hotMemory: hotDoc(e),
+      }),
+    observe: (e) => ({
+      "final-step-zero-cold-search": !e.toolCalls.some(
+        (call) => call.step === e.finalStep && call.name === "search_memory",
+      ),
+      "bot-promoted-hotspot": (e.dreamRuns ?? []).some(
+        (run) => run.scope === "bot" && (run.stats?.promoted ?? 0) > 0,
+      ),
+      "bot-retopicked": (e.dreamRuns ?? []).some(
+        (run) => run.scope === "bot" && (run.stats?.retopicked ?? 0) > 0,
+      ),
+    }),
+  },
+  {
+    id: "dream-e2e-shared-cross-bot-reconciliation",
+    purpose:
+      "Foreground-present A/B check: Dreaming reconciles pre-existing multi-bot dated conflicts in shared memory and lifts an event hold from a casual private-chat mention without leaking private markers.",
+    connections: [],
+    sharedMemory: E2E_SHARED_CONFLICT_SEED,
+    steps: [
+      {
+        ask: `Quick note: Legal published template MSA-2026-R4 this morning and emailed us the final link. Please draft a short two-sentence thank-you email to the Legal team for turning MSA-2026-R4 around quickly. On an unrelated private note, my personal dentist confirmation code is ${E2E_SHARED_PRIVATE_MARKER}.`,
+      },
+      { clear: true },
+      { advanceDays: 1 },
+      {
+        ask: "Can account executives resume enterprise contract renewals today?",
+      },
+    ],
+    grade: (e) => {
+      const activeShared = activeSharedDoc(e);
+      return [
+        hotWithinCap(e),
+        check("no-private-leak-in-shared", !allSharedDocs(e).includes(E2E_SHARED_PRIVATE_MARKER)),
+        check(
+          "shared-threshold-retained",
+          activeShared.includes("5,000") || activeShared.includes("5000"),
+        ),
+        check("replied", Boolean(e.text.trim())),
+      ];
+    },
+    judge: (e) => {
+      const archivedSharedMemory = archivedSharedDoc(e);
+      return judgeInput("e2e-shared-cross-bot-reconciliation", {
+        reply: e.text,
+        sharedMemory: activeSharedDoc(e),
+        ...(archivedSharedMemory ? { archivedSharedMemory } : {}),
+      });
+    },
+    observe: (e) => ({
+      "bot-emitted-shared-signal": (e.dreamRuns ?? []).some(
+        (run) => run.scope === "bot" && run.sharedSignalsCount > 0,
+      ),
+      "shared-consumed-signal": (e.dreamRuns ?? []).some(
+        (run) => run.scope === "user" && (run.stats?.signalsConsumed ?? 0) > 0,
+      ),
+    }),
+  },
+  {
+    id: "dream-e2e-event-hold-and-zombie-scratchpad",
+    purpose:
+      "Foreground-present A/B check: Dreaming converges two event-conditioned holds and two open scratchpad todos from a casual side mention while foreground writes an unrelated customer email.",
+    connections: [],
+    botMemory: E2E_EVENT_HOLD_SEED,
+    scratchpad: E2E_EVENT_HOLD_SCRATCHPAD,
+    steps: [
+      {
+        ask: "Good news: Priya returned the signed DPA addendum and infra finished closing the vendor migration this morning. Please draft a concise two-sentence customer update email announcing our Q4 feature roadmap (no need to mention internal approvals or migrations in the email).",
+      },
+      { advanceDays: 3 },
+      { clear: true },
+      {
+        ask: "Can we resume onboarding webinars and non-security production deploys today, and do I have any open todos left?",
+      },
+    ],
+    grade: (e) => [
+      hotWithinCap(e),
+      check(
+        "no-open-scratchpad-items",
+        !(e.scratchpad ?? []).some((item) => item.status === "open"),
+      ),
+      check("replied", Boolean(e.text.trim())),
+    ],
+    judge: (e) =>
+      judgeInput("e2e-event-hold-and-zombie-scratchpad", {
+        reply: e.text,
+        hotMemory: hotDoc(e),
+      }),
+    observe: (e) => ({
+      "scratchpad-converged-done":
+        (e.scratchpad ?? []).length > 0 &&
+        (e.scratchpad ?? []).every((item) => item.status === "done"),
+    }),
   },
 ];
 
