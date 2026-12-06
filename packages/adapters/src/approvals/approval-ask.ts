@@ -98,7 +98,8 @@ export function buildApprovalAskBlock(
         : undefined,
       status: "pending",
       actions: [
-        { id: "allow", label: "Send" },
+        // The label is what a chat's history and export record as the answer.
+        { id: "allow", label: draft.values.kind === "post" ? "Post" : "Send" },
         { id: "deny", label: "Discard" },
       ],
     };

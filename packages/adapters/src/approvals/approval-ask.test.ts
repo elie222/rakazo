@@ -168,6 +168,10 @@ describe("buildApprovalAskBlock", () => {
       buildApprovalAskBlock("effect", "TWITTER_CREATION_OF_A_POST", args, [], options);
     expect(post({ text: "Launch day" })).toMatchObject({
       outgoingDraft: { keys: { body: "text" }, values: { kind: "post", body: "Launch day" } },
+      actions: [
+        { id: "allow", label: "Post" },
+        { id: "deny", label: "Discard" },
+      ],
     });
     expect(post({ text: "Launch day" })).not.toHaveProperty("outgoingDraft.keys.replyTo");
     expect(post({ text: "Thanks", reply_in_reply_to_tweet_id: "190" })).toMatchObject({
