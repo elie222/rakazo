@@ -367,6 +367,7 @@ function AccountRow({
   onSwitch?: (account: SwitchableAccount) => void;
   onAdd?: () => void;
 }) {
+  const { t } = useLingui();
   const identity = (
     <span className="min-w-0 text-start">
       <span className="block truncate text-body font-medium">{name}</span>
@@ -391,6 +392,7 @@ function AccountRow({
         <PopoverTrigger
           openOnHover
           delay={100}
+          aria-label={t`Switch accounts, signed in as ${email ?? name}`}
           data-testid="account-menu-header"
           render={
             <Button
