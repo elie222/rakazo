@@ -279,7 +279,7 @@ export async function allowConnectedTool(
       metadata: { allowedToolAdded: canonical },
     });
   else if (!(await readSpacePolicy(tx, ref.spaceId)).allowedTools?.includes(canonical))
-    throw new ClientError("BAD_REQUEST", "This Space allows as many tools as it can");
+    throw new ClientError("BAD_REQUEST", "This Space has reached its tool limit");
 }
 
 /**

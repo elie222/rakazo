@@ -513,7 +513,7 @@ describePostgres("Space policies (PostgreSQL)", () => {
       }),
     ).toMatchObject({
       status: 400,
-      json: { message: "This Space allows as many tools as it can" },
+      json: { message: "This Space has reached its tool limit" },
     });
     await expect(system.mcpServer.count({ where: { spaceId } })).resolves.toBe(0);
     expect((await call(owner, "spacePolicy/get")).status).toBe(200);
