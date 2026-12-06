@@ -1,7 +1,7 @@
 import type { AgentHomeStore, SandboxProvider } from "@rakazo/adapter-kit";
 import { createAdapterContext } from "@rakazo/adapter-kit";
 import type { Actor, Bot, ComputerMode } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, ClientError, computerUsingRuns } from "@rakazo/core";
+import { ClientError, computerUsingRuns } from "@rakazo/core";
 import type { createRepos, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   expireComputerExecutionLeases,
@@ -10,6 +10,12 @@ import {
   isRecordNotFound,
   recordComputerRunEnd,
 } from "@rakazo/db";
+import {
+  botWorkInProgress,
+  endWaitingRuns,
+  workInProgressThread,
+  workingRunRefusal,
+} from "../bots/bot-waiting-runs.js";
 import { toComputerRef } from "./computer-lifecycle.js";
 import { checkpointAndStopComputer } from "./computer-workspace.js";
 import { endTeachingWithLease } from "./screens/computer-control.js";
@@ -18,14 +24,15 @@ export type BotComputerSwitchDeps = {
   prisma: PrismaClient;
   home: AgentHomeStore;
   sandbox: SandboxProvider;
-  events: Pick<ThreadEvents, "draftRecordingsOfLease">;
+  events: Pick<ThreadEvents, "draftRecordingsOfLease" | "notify" | "publishSpaceChange">;
   repos: Pick<ReturnType<typeof createRepos>, "getBot" | "setBotComputer">;
 };
 
 /**
  * Moves a bot between the Space's team computer and its own. Leaving its own computer saves and
  * stops it first, so nothing it was doing is lost; a bot that is working or being driven by a
- * person is refused instead.
+ * person is refused instead. A run only waiting on its person is ended, as Stop would: it may
+ * hold the old computer for a card, or go on from a page that is not on the new one.
  */
 export async function switchBotComputer(
   deps: BotComputerSwitchDeps,
@@ -49,14 +56,19 @@ export async function switchBotComputer(
   if (claimed.count !== 1)
     throw new ClientError("CONFLICT", "The computer is busy; try again in a moment.");
   try {
-    const active = await deps.prisma.run.findFirst({
-      where: { botId: bot.id, status: { in: [...ACTIVE_RUN_STATUSES] }, ...computerUsingRuns() },
-      select: { id: true },
+    const working = await deps.prisma.run.findFirst({
+      where: { AND: [botWorkInProgress(bot.id), computerUsingRuns()] },
+      select: workInProgressThread,
     });
-    if (active) throw new ClientError("BAD_REQUEST", "Stop the bot first");
+    if (working)
+      throw new ClientError(
+        "BAD_REQUEST",
+        workingRunRefusal(working.thread, "switch its computer"),
+      );
     if (bot.computer.controlBotId === bot.id && hasActiveComputerControl(bot.computer)) {
       throw new ClientError("BAD_REQUEST", "Release the computer first");
     }
+    await endWaitingRuns(deps, actor.spaceId, bot.id);
     if (bot.computer.scope === "dedicated" && bot.computer.providerRef) {
       const context = createAdapterContext(actor, bot.id, "computer.switch");
       const ref = toComputerRef(bot.computer);

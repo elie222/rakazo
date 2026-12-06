@@ -2,8 +2,9 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import type * as DbModule from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { FakeRun } from "../bots/bot-waiting-runs.test-support.js";
+import { addRunTables } from "../bots/bot-waiting-runs.test-support.js";
 import type * as ComputerLifecycleModule from "../computers/computer-lifecycle.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
 import { LocalAgentHomeStore } from "../storage/home.js";
@@ -16,20 +17,6 @@ const started = vi.hoisted(() => ({
   fail: false,
   at: new Date("2026-11-06T12:00:00.000Z"),
 }));
-// The runs a login bot's making ends, and the events it tells their chats with.
-const ended = vi.hoisted(() => ({ runs: [] as { id: string }[], events: [] as unknown[] }));
-vi.mock("@rakazo/db", async (importOriginal) => ({
-  ...(await importOriginal<typeof DbModule>()),
-  cancelRunsInTransaction: vi.fn(async (_tx: unknown, runs: { id: string }[]) => {
-    ended.runs.push(...runs);
-    return runs;
-  }),
-  appendEventInTransaction: vi.fn(async (_tx: unknown, event: unknown) => {
-    ended.events.push(event);
-    return { seq: ended.events.length };
-  }),
-}));
-
 vi.mock("../computers/computer-lifecycle.js", async (importOriginal) => ({
   ...(await importOriginal<typeof ComputerLifecycleModule>()),
   provisionComputer: vi.fn(async () => {
@@ -50,8 +37,6 @@ const roots: string[] = [];
 afterEach(async () => {
   started.calls = 0;
   started.fail = false;
-  ended.runs.length = 0;
-  ended.events.length = 0;
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 
@@ -186,18 +171,23 @@ describe("making a bot a strict login bot", () => {
 
   it("ends the bot's runs waiting on its person, leaves a new bot's intro question, and goes ahead", async () => {
     const w = await setup();
-    const runs = [
-      { id: "intro", trigger: "created", status: "waiting_input", threadId: "thread-1" },
-      { id: "question", trigger: "user", status: "waiting_input", threadId: "thread-1" },
-      { id: "group-card", trigger: "user", status: "waiting_input", threadId: "thread-2" },
-    ];
-    const pick = ({ where }: { where: { status: { in: string[] }; trigger?: { not: string } } }) =>
-      runs.filter(
-        (run) => where.status.in.includes(run.status) && run.trigger !== where.trigger?.not,
-      );
-    const table = (w.deps.prisma as unknown as { run: Record<string, unknown> }).run;
-    table.findFirst = async (query: Parameters<typeof pick>[0]) => pick(query)[0] ?? null;
-    table.findMany = async (query: Parameters<typeof pick>[0]) => pick(query);
+    const run = (id: string, fields: Partial<FakeRun>): FakeRun => ({
+      id,
+      botId: "bot-1",
+      spaceId: "space-1",
+      status: "waiting_input",
+      trigger: "user",
+      threadId: "thread-1",
+      ...fields,
+    });
+    const tables = addRunTables(w.deps.prisma as never, {
+      runs: [
+        run("intro", { trigger: "created" }),
+        run("question", {}),
+        run("group-card", { threadId: "thread-2" }),
+      ],
+      steering: [{ id: "steer-1", runId: "group-card" }],
+    });
     await expect(
       makeStrictLoginBot(
         w.deps as never,
@@ -206,26 +196,37 @@ describe("making a bot a strict login bot", () => {
         context,
       ),
     ).resolves.toMatchObject({ at: expect.any(String) });
-    expect(ended.runs.map((run) => run.id)).toEqual(["question", "group-card"]);
-    expect(ended.events).toEqual([
+    expect(["intro", "question", "group-card"].map(tables.status)).toEqual([
+      "waiting_input",
+      "cancelled",
+      "cancelled",
+    ]);
+    expect(tables.steering()).toEqual([]);
+    expect(tables.events).toEqual([
       expect.objectContaining({ type: "run.cancelled", runId: "question", threadId: "thread-1" }),
       expect.objectContaining({ type: "run.cancelled", runId: "group-card", threadId: "thread-2" }),
     ]);
-    expect(w.deps.events.notify).toHaveBeenCalledWith("thread-2", 2);
+    expect(w.deps.events.notify).toHaveBeenCalledWith("thread-2", 1);
   });
 
   it("refuses work in progress, naming the chat to stop it in", async () => {
-    const refusal = async (thread: unknown) => {
+    const left: Array<string | undefined> = [];
+    const refusal = async (thread: FakeRun["thread"]) => {
       const w = await setup();
-      (w.deps.prisma as unknown as { run: { findFirst: unknown } }).run.findFirst = async () => ({
-        thread,
+      const tables = addRunTables(w.deps.prisma as never, {
+        runs: [
+          { id: "working", botId: "bot-1", spaceId: "space-1", status: "running" },
+          { id: "question", botId: "bot-1", spaceId: "space-1", status: "waiting_input" },
+        ].map((run) => ({ trigger: "user", threadId: "thread-1", thread, ...run })),
       });
       return makeStrictLoginBot(
         w.deps as never,
         { userId: "user_a", spaceId: "space-1" },
         "bot-1",
         context,
-      ).catch((error: Error) => error.message);
+      )
+        .catch((error: Error) => error.message)
+        .finally(() => left.push(tables.status("question")));
     };
     expect(await refusal({ botId: "bot-1", group: null })).toBe(
       "The bot is still working in its chat. Stop it from that chat's menu, then try again. Anything it is only waiting on you for ends on its own when you make it a login bot.",
@@ -233,7 +234,7 @@ describe("making a bot a strict login bot", () => {
     expect(await refusal({ botId: null, group: { name: "Crew" } })).toMatch(
       /^The bot is still working in the group chat “Crew”\. /,
     );
-    expect(ended.runs).toEqual([]);
+    expect(new Set(left)).toEqual(new Set(["waiting_input"]));
   });
 
   it("keeps an earlier attestation when it refuses a busy bot", async () => {
