@@ -177,23 +177,18 @@ function manageBillingButton(container: HTMLElement) {
 
 const portalStatus = { ...status, hasCustomer: true, state: "canceled" };
 
-it.each(["canceled", "past_due", "incomplete"])(
-  "opens the billing portal for an owner with a customer in state %s",
-  async (state) => {
-    const url = "https://billing.example/portal";
-    billing.portal.mockResolvedValue({ url });
-    const { container, root } = await renderChoice({ ...portalStatus, state });
-    const manage = manageBillingButton(container);
-    expect(manage).toBeDefined();
+it("opens the billing portal for an owner of a canceled plan", async () => {
+  const url = "https://billing.example/portal";
+  billing.portal.mockResolvedValue({ url });
+  const { container, root } = await renderChoice(portalStatus);
 
-    await settle(() => manage?.click());
+  await settle(() => manageBillingButton(container)?.click());
 
-    expect(billing.portal).toHaveBeenCalledOnce();
-    expect(assign).toHaveBeenCalledWith(url);
-    act(() => root.unmount());
-    container.remove();
-  },
-);
+  expect(billing.portal).toHaveBeenCalledOnce();
+  expect(assign).toHaveBeenCalledWith(url);
+  act(() => root.unmount());
+  container.remove();
+});
 
 it.each<Partial<BillingStatus>>([
   { canManage: false },

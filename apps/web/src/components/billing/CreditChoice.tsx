@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { BillingStatus, ByokInterval, ByokTier } from "@rakazo/contracts";
 import {
+  billingPortalOffered,
   DEFAULT_MONTHLY_CREDIT_AMOUNT,
   ModelCreditAmountSchema,
   SELF_HOST_URL,
@@ -128,10 +129,6 @@ export function CreditChoice({
   const interval = annualCents ? chosenInterval : "month";
   const credit = formatBillingAmount(amount, "usd", i18n.locale);
   const [pending, setPending] = useState(false);
-  const canOpenPortal =
-    status.canManage &&
-    status.hasCustomer &&
-    (status.state === "canceled" || status.state === "past_due" || status.state === "incomplete");
   const { logOut, signingOut } = useSignOut("/sign-in", toast.error);
   // A choice that answers after the plans were closed must not leave the app.
   const closed = useRef(false);
@@ -309,7 +306,7 @@ export function CreditChoice({
           }
         />
       </div>
-      {canOpenPortal ? (
+      {billingPortalOffered(status) ? (
         <Button
           className="self-center"
           variant="ghost"
