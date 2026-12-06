@@ -17,10 +17,17 @@ export const HOME_CHANNELS = [
   { id: "teams", name: "Microsoft Teams", selfHosted: false, docsAnchor: "microsoft-teams" },
   { id: "imessage", name: "iMessage & SMS", selfHosted: true, docsAnchor: "imessage-and-sms" },
   { id: "whatsapp", name: "WhatsApp", selfHosted: true, docsAnchor: "whatsapp" },
-  { id: "telegram", name: "Telegram", selfHosted: true, docsAnchor: "telegram" },
+  { id: "telegram", name: "Telegram", selfHosted: false, docsAnchor: "telegram" },
 ] as const;
 
-export const HOME_FEATURE_KINDS = ["apps", "teach", "memory", "triggers", "team", "call"] as const;
+export const HOME_FEATURE_KINDS = [
+  "triggers",
+  "computer",
+  "call",
+  "memory",
+  "teach",
+  "apps",
+] as const;
 export type HomeFeatureKind = (typeof HOME_FEATURE_KINDS)[number];
 
 export type HomeCopy = {
@@ -87,7 +94,12 @@ export type HomeCopy = {
       triggers: [string, string, string];
       recording: string;
       skillSaved: string;
+      signedIn: string;
     };
+  };
+  security: {
+    heading: string;
+    items: Array<{ title: string; body: string }>;
   };
   testimonials: {
     heading: string;
@@ -1011,7 +1023,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     channels: {
       heading: "Pisz do nich z dowolnego miejsca",
-      copy: "Wspomnij bota na Slacku lub napisz do niego z telefonu.",
+      copy: "Wspomnij bota na Slacku lub napisz do niego w Teams, jak do każdego członka zespołu. Zadaj pytanie albo zleć mu pracę.",
       mock: {
         ask: "do kogo trzeba się dziś odezwać?",
         reply: "Trzech potencjalnych klientów nie odpowiedziało w tym tygodniu. Szkice są w wątku.",
@@ -1020,29 +1032,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "Rozmowa i działanie",
       items: {
+        triggers: {
+          title: "Boty przejmują inicjatywę",
+          body: "Startują według harmonogramu lub gdy coś się zmieni, przekazują sobie zadania i odzywają się, gdy Cię potrzebują.",
+        },
+        computer: {
+          title: "Każdy bot ma komputer",
+          body: "Zaloguj go raz, a będzie korzystał z Twoich stron tak jak Ty.",
+        },
         call: {
-          title: "Połączenia i spotkania",
-          body: "Bot dzwoni do Ciebie w aplikacji i dołącza do Zoom lub Google Meet, by sporządzić transkrypcję.",
+          title: "Zaproś bota na spotkanie",
+          body: "Dołącza do Zoom, Google Meet lub Teams i zapisuje transkrypcję. Zapytaj go, co ustalono.",
+        },
+        memory: {
+          title: "Boty z czasem są coraz mądrzejsze",
+          body: "Pamiętają, czego się nauczyły, i dzielą się tym z zespołem.",
+        },
+        teach: {
+          title: "Pokaż botowi, jak to zrobić",
+          body: "Wykonaj zadanie raz na jego komputerze, a zapisze kroki jako umiejętność.",
         },
         apps: {
           title: "Pracuje w Twoich aplikacjach",
           body: "Połącz Gmail, GitHub, Notion i dowolny serwer MCP.",
-        },
-        memory: {
-          title: "Pamięta",
-          body: "Boty zapamiętują to, czego się uczą, i dzielą się wiedzą z zespołem.",
-        },
-        triggers: {
-          title: "Sam zaczyna pracę",
-          body: "Uruchamia go harmonogram, webhook, zdarzenie na GitHubie lub obserwowana zmiana.",
-        },
-        team: {
-          title: "Przekazuje zadania",
-          body: "Boty zlecają sobie pracę i współpracują w grupach.",
-        },
-        teach: {
-          title: "Uczy się, obserwując",
-          body: "Pokaż raz zadanie na komputerze bota. Zapisze kroki jako umiejętność.",
         },
       },
       mock: {
@@ -1052,7 +1064,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["W dni robocze o 9:00", "Nowe zgłoszenie na GitHubie", "Webhook"],
         recording: "Nagrywanie",
         skillSaved: "Zapisano jako umiejętność",
+        signedIn: "Zalogowano",
       },
+    },
+    security: {
+      heading: "Masz wszystko pod kontrolą",
+      items: [
+        {
+          title: "Własna przeglądarka",
+          body: "Boty pracują we własnej przeglądarce na osobnym komputerze i pytają, zanim użyją Twojego.",
+        },
+        {
+          title: "Hasła pozostają ukryte",
+          body: "Zapisane hasła i numery kart są wpisywane bez pokazywania ich AI.",
+        },
+        {
+          title: "Zatwierdzasz to, co ważne",
+          body: "Wybierz, które działania czekają na Twoją zgodę, np. wysłanie e-maila lub płatność.",
+        },
+      ],
     },
     testimonials: {
       heading: "Opinie użytkowników",
@@ -1076,7 +1106,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Co obejmuje plan w chmurze?",
           answer:
-            "Komputer w chmurze i miesięczny limit godzin pracy, który rośnie wraz z planem. Jednocześnie może działać do 5 komputerów. Nie ma opłat za przekroczenie limitu.",
+            "Komputer w chmurze i miesięczny limit godzin pracy, który rośnie wraz z planem. Nie ma opłat za przekroczenie limitu.",
         },
       ],
     },
@@ -1194,7 +1224,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     channels: {
       heading: "Message them anywhere",
-      copy: "Mention a bot in Slack or text it from your phone.",
+      copy: "Mention a bot in Slack or message it in Teams, like any teammate. Ask it questions or hand it work.",
       mock: {
         ask: "who needs a follow-up today?",
         reply: "Three leads went quiet this week. Drafts are in the thread.",
@@ -1203,29 +1233,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "More than chat",
       items: {
+        triggers: {
+          title: "Bots take initiative",
+          body: "They start on a schedule or when something changes, hand work to each other, and check in when they need you.",
+        },
+        computer: {
+          title: "Every bot has a computer",
+          body: "Sign it in once and it uses your sites the way you would.",
+        },
         call: {
-          title: "Calls and meetings",
-          body: "Your bot can call you in the app and join Zoom or Google Meet for a transcript.",
+          title: "Invite a bot to your meetings",
+          body: "It joins Zoom, Google Meet or Teams and keeps a transcript. Ask it what was decided.",
+        },
+        memory: {
+          title: "Bots get smarter over time",
+          body: "They remember what they learn and share it with the team.",
+        },
+        teach: {
+          title: "Show a bot how it's done",
+          body: "Do a task once on its computer and it saves the steps as a skill.",
         },
         apps: {
           title: "Works in your apps",
           body: "Connect Gmail, GitHub, Notion, and any MCP server.",
-        },
-        memory: {
-          title: "Remembers",
-          body: "Bots keep what they learn and share it with the team.",
-        },
-        triggers: {
-          title: "Wakes up on its own",
-          body: "On a schedule, a webhook, a GitHub event, or a change it watches.",
-        },
-        team: {
-          title: "Hands off work",
-          body: "Bots delegate to each other and work together in groups.",
-        },
-        teach: {
-          title: "Learns by watching",
-          body: "Show a task once on its computer. It saves the steps as a skill.",
         },
       },
       mock: {
@@ -1235,7 +1265,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["Weekdays at 9:00", "New GitHub issue", "Webhook"],
         recording: "Recording",
         skillSaved: "Saved as a skill",
+        signedIn: "Signed in",
       },
+    },
+    security: {
+      heading: "You stay in control",
+      items: [
+        {
+          title: "Its own browser",
+          body: "Bots work in their own browser on a separate computer, and ask before using yours.",
+        },
+        {
+          title: "Passwords stay hidden",
+          body: "Saved passwords and card numbers are typed in without being shown to the AI.",
+        },
+        {
+          title: "You approve what matters",
+          body: "Choose which actions wait for your OK, like sending an email or paying.",
+        },
+      ],
     },
     testimonials: {
       heading: "People love it",
@@ -1255,7 +1303,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "What does the hosted plan include?",
           answer:
-            "A cloud computer and a monthly allowance of computer hours that grows with your plan, with up to 5 computers running at once. There are no overage charges.",
+            "Cloud computers for your bots, with a monthly allowance of computer hours that grows with your plan. There are no overage charges.",
         },
       ],
     },
@@ -1381,7 +1429,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     channels: {
       heading: "Schreib ihnen überall",
-      copy: "Erwähne einen Bot in Slack oder schreib ihm vom Handy.",
+      copy: "Erwähne einen Bot in Slack oder schreib ihm in Teams, wie jedem Teammitglied. Stell Fragen oder gib ihm Arbeit.",
       mock: {
         ask: "wer braucht heute ein Follow-up?",
         reply: "Drei Leads sind diese Woche still geworden. Die Entwürfe sind im Thread.",
@@ -1390,29 +1438,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "Mehr als Chat",
       items: {
+        triggers: {
+          title: "Bots ergreifen die Initiative",
+          body: "Sie starten nach Zeitplan oder wenn sich etwas ändert, geben sich Arbeit ab und melden sich, wenn sie dich brauchen.",
+        },
+        computer: {
+          title: "Jeder Bot hat einen Computer",
+          body: "Melde ihn einmal an, und er nutzt deine Websites so wie du.",
+        },
         call: {
-          title: "Anrufe und Meetings",
-          body: "Dein Bot ruft dich in der App an und erstellt Transkripte für Zoom- oder Google-Meet-Termine.",
+          title: "Lade Bots in Meetings ein",
+          body: "Er nimmt an Zoom, Google Meet oder Teams teil und erstellt ein Transkript. Frag ihn, was beschlossen wurde.",
+        },
+        memory: {
+          title: "Bots werden mit der Zeit klüger",
+          body: "Sie merken sich, was sie lernen, und teilen es mit dem Team.",
+        },
+        teach: {
+          title: "Zeig einem Bot, wie es geht",
+          body: "Erledige eine Aufgabe einmal auf seinem Computer. Er speichert die Schritte als Skill.",
         },
         apps: {
           title: "Arbeitet in deinen Apps",
           body: "Verbinde Gmail, GitHub, Notion und jeden MCP-Server.",
-        },
-        memory: {
-          title: "Merkt sich Dinge",
-          body: "Bots behalten, was sie lernen, und teilen es mit dem Team.",
-        },
-        triggers: {
-          title: "Wird von selbst aktiv",
-          body: "Nach Zeitplan, per Webhook, bei GitHub-Events oder wenn sich etwas ändert.",
-        },
-        team: {
-          title: "Gibt Arbeit ab",
-          body: "Bots delegieren untereinander und arbeiten in Gruppen zusammen.",
-        },
-        teach: {
-          title: "Lernt durch Zuschauen",
-          body: "Zeig eine Aufgabe einmal auf seinem Computer. Er speichert die Schritte als Skill.",
         },
       },
       mock: {
@@ -1422,7 +1470,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["Mo–Fr um 9:00", "Neues GitHub-Issue", "Webhook"],
         recording: "Aufnahme",
         skillSaved: "Als Skill gespeichert",
+        signedIn: "Angemeldet",
       },
+    },
+    security: {
+      heading: "Du behältst die Kontrolle",
+      items: [
+        {
+          title: "Eigener Browser",
+          body: "Bots arbeiten in ihrem eigenen Browser auf einem separaten Computer und fragen, bevor sie deinen nutzen.",
+        },
+        {
+          title: "Passwörter bleiben verborgen",
+          body: "Gespeicherte Passwörter und Kartennummern werden eingetippt, ohne sie der KI zu zeigen.",
+        },
+        {
+          title: "Du gibst Wichtiges frei",
+          body: "Wähle, welche Aktionen auf dein OK warten, etwa eine E-Mail senden oder bezahlen.",
+        },
+      ],
     },
     testimonials: {
       heading: "Die Leute lieben es",
@@ -1446,7 +1512,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Was ist im gehosteten Plan enthalten?",
           answer:
-            "Ein Cloud-Computer und ein monatliches Kontingent an Computerstunden, das mit deinem Tarif wächst, mit bis zu 5 gleichzeitig laufenden Computern. Es gibt keine Zusatzkosten.",
+            "Ein Cloud-Computer und ein monatliches Kontingent an Computerstunden, das mit deinem Tarif wächst. Es gibt keine Zusatzkosten.",
         },
       ],
     },
@@ -1560,7 +1626,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     channels: {
       heading: "어디서든 메시지하세요",
-      copy: "Slack에서 봇을 멘션하거나 휴대폰으로 문자를 보내세요.",
+      copy: "팀원에게 하듯 Slack에서 봇을 멘션하거나 Teams로 메시지를 보내세요. 질문하거나 일을 맡기세요.",
       mock: {
         ask: "오늘 팔로업할 사람이 누구야?",
         reply: "이번 주에 연락이 끊긴 리드가 세 명 있어요. 초안은 스레드에 있어요.",
@@ -1569,23 +1635,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "채팅 그 이상",
       items: {
+        triggers: {
+          title: "봇이 먼저 나서요",
+          body: "일정에 맞춰 또는 변화가 생기면 시작하고, 서로 일을 넘기며, 내가 필요할 때 먼저 물어봐요.",
+        },
+        computer: {
+          title: "봇마다 컴퓨터가 있어요",
+          body: "한 번 로그인해 두면 내가 쓰듯이 사이트를 사용해요.",
+        },
         call: {
-          title: "통화와 회의",
-          body: "봇이 앱에서 전화하거나 Zoom 또는 Google Meet에 참여해 회의록을 작성해요.",
+          title: "회의에 봇을 초대하세요",
+          body: "Zoom, Google Meet, Teams에 참여해 회의록을 남겨요. 무엇이 결정됐는지 물어보세요.",
+        },
+        memory: {
+          title: "봇은 갈수록 똑똑해져요",
+          body: "배운 것을 기억하고 팀과 공유해요.",
+        },
+        teach: {
+          title: "봇에게 방법을 보여 주세요",
+          body: "봇의 컴퓨터에서 한 번 해 보이면 그 과정을 스킬로 저장해요.",
         },
         apps: {
           title: "쓰던 앱에서 일해요",
           body: "Gmail, GitHub, Notion, 그리고 모든 MCP 서버를 연결하세요.",
-        },
-        memory: { title: "기억해요", body: "봇은 배운 것을 기억하고 팀과 공유해요." },
-        triggers: {
-          title: "스스로 깨어나요",
-          body: "일정, 웹훅, GitHub 이벤트, 또는 지켜보던 변화에 맞춰 움직여요.",
-        },
-        team: { title: "일을 넘겨요", body: "봇끼리 일을 맡기고 그룹으로 함께 일해요." },
-        teach: {
-          title: "보고 배워요",
-          body: "봇의 컴퓨터에서 한 번 보여 주세요. 그 과정을 스킬로 저장해요.",
         },
       },
       mock: {
@@ -1595,7 +1667,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["평일 9:00", "새 GitHub 이슈", "웹훅"],
         recording: "녹화 중",
         skillSaved: "스킬로 저장됨",
+        signedIn: "로그인됨",
       },
+    },
+    security: {
+      heading: "통제권은 언제나 내게",
+      items: [
+        {
+          title: "전용 브라우저",
+          body: "봇은 별도 컴퓨터에서 자기 브라우저로 일하고, 내 컴퓨터를 쓰기 전에는 먼저 물어봐요.",
+        },
+        {
+          title: "비밀번호는 숨겨져요",
+          body: "저장된 비밀번호와 카드 번호는 AI에게 보여 주지 않고 입력돼요.",
+        },
+        {
+          title: "중요한 건 내가 승인",
+          body: "이메일 전송이나 결제처럼 내 확인을 기다릴 작업을 정하세요.",
+        },
+      ],
     },
     testimonials: {
       heading: "다들 좋아해요",
@@ -1619,7 +1709,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "호스팅 플랜에는 무엇이 포함되나요?",
           answer:
-            "클라우드 컴퓨터와 플랜에 따라 늘어나는 월 컴퓨터 시간이 포함되며, 컴퓨터는 최대 5대까지 동시에 실행할 수 있습니다. 초과 요금은 없습니다.",
+            "클라우드 컴퓨터와 플랜에 따라 늘어나는 월 컴퓨터 시간이 포함됩니다. 초과 요금은 없습니다.",
         },
       ],
     },
@@ -1733,24 +1823,36 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     channels: {
       heading: "随时随地发消息",
-      copy: "在 Slack 里 @ 一个机器人，或用手机给它发短信。",
+      copy: "像对待同事一样，在 Slack 里 @ 机器人，或在 Teams 里给它发消息。向它提问，或把工作交给它。",
       mock: { ask: "今天该跟进谁？", reply: "本周有三个潜在客户没回音了。草稿已放在线程里。" },
     },
     features: {
       heading: "不止聊天",
       items: {
+        triggers: {
+          title: "机器人主动出击",
+          body: "按计划或在情况变化时开始工作，互相分派任务，需要你时会来找你。",
+        },
+        computer: {
+          title: "每个机器人都有一台电脑",
+          body: "登录一次，它就能像你一样使用你的网站。",
+        },
         call: {
-          title: "通话和会议",
-          body: "机器人可以在应用里给你打电话，也能加入 Zoom 或 Google Meet 并生成文字记录。",
+          title: "邀请机器人参加会议",
+          body: "它会加入 Zoom、Google Meet 或 Teams 并保存转录。会后问它做了哪些决定。",
+        },
+        memory: {
+          title: "机器人越用越聪明",
+          body: "它们记住学到的东西，并与团队共享。",
+        },
+        teach: {
+          title: "演示给机器人看",
+          body: "在它的电脑上做一遍任务，它会把步骤存成技能。",
         },
         apps: {
           title: "在你的应用里工作",
           body: "连接 Gmail、GitHub、Notion 以及任何 MCP 服务器。",
         },
-        memory: { title: "记得住", body: "机器人会记住学到的东西，并与团队共享。" },
-        triggers: { title: "自己醒来", body: "按计划、Webhook、GitHub 事件，或它关注的变化触发。" },
-        team: { title: "把工作交出去", body: "机器人之间互相委派，也能在群组里协作。" },
-        teach: { title: "看一遍就会", body: "在它的电脑上演示一次任务，它会把步骤存成技能。" },
       },
       mock: {
         calling: "呼叫中…",
@@ -1759,7 +1861,19 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["工作日 9:00", "新的 GitHub issue", "Webhook"],
         recording: "录制中",
         skillSaved: "已存为技能",
+        signedIn: "已登录",
       },
+    },
+    security: {
+      heading: "一切由你掌控",
+      items: [
+        {
+          title: "独立的浏览器",
+          body: "机器人在独立电脑上用自己的浏览器工作，使用你的电脑前会先问你。",
+        },
+        { title: "密码不会外露", body: "保存的密码和卡号会直接填入，不会展示给 AI。" },
+        { title: "重要操作由你批准", body: "选择哪些操作需要等你同意，比如发送邮件或付款。" },
+      ],
     },
     testimonials: {
       heading: "大家都爱它",
@@ -1782,8 +1896,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           question: "托管套餐包含什么？",
-          answer:
-            "一台云计算机，以及随套餐增加的每月计算机小时，最多同时运行 5 台计算机。没有超额费用。",
+          answer: "一台云计算机，以及随套餐增加的每月计算机小时。没有超额费用。",
         },
       ],
     },
@@ -1901,7 +2014,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     channels: {
       heading: "どこからでもメッセージ",
-      copy: "Slack でボットをメンション。スマホからテキストも送れます。",
+      copy: "チームメイトと同じように、Slack でボットをメンションしたり Teams でメッセージを送ったり。質問も仕事の依頼もできます。",
       mock: {
         ask: "今日フォローすべき相手は？",
         reply: "今週返信が止まったリードが3件あります。下書きはスレッドにあります。",
@@ -1910,23 +2023,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "チャットだけじゃない",
       items: {
+        triggers: {
+          title: "ボットが自分から動く",
+          body: "スケジュールや変化をきっかけに動き出し、仕事を任せ合い、あなたが必要なときは声をかけます。",
+        },
+        computer: {
+          title: "ボットごとにコンピューター",
+          body: "一度サインインすれば、あなたと同じようにサイトを使います。",
+        },
         call: {
-          title: "通話と会議",
-          body: "ボットはアプリから電話をかけ、Zoom や Google Meet に参加して文字起こしもできます。",
+          title: "会議にボットを招待",
+          body: "Zoom、Google Meet、Teams に参加して文字起こしを残します。何が決まったかを後で聞けます。",
+        },
+        memory: {
+          title: "ボットは使うほど賢くなる",
+          body: "学んだことを覚えて、チームと共有します。",
+        },
+        teach: {
+          title: "ボットにやり方を見せる",
+          body: "ボットのコンピューターで一度やって見せれば、手順をスキルとして保存します。",
         },
         apps: {
           title: "いつものアプリで",
           body: "Gmail、GitHub、Notion、あらゆる MCP サーバーとつなげます。",
-        },
-        memory: { title: "覚えている", body: "ボットは学んだことを覚え、チームと共有します。" },
-        triggers: {
-          title: "自分で動き出す",
-          body: "スケジュール、Webhook、GitHub のイベント、見張っている変化をきっかけに動きます。",
-        },
-        team: { title: "仕事を任せ合う", body: "ボット同士で仕事を任せ、グループで協力します。" },
-        teach: {
-          title: "見て覚える",
-          body: "ボットのコンピューターで一度やって見せれば、手順をスキルとして保存します。",
         },
       },
       mock: {
@@ -1936,7 +2055,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["平日 9:00", "新しい GitHub issue", "Webhook"],
         recording: "録画中",
         skillSaved: "スキルとして保存",
+        signedIn: "サインイン済み",
       },
+    },
+    security: {
+      heading: "主導権はあなたに",
+      items: [
+        {
+          title: "専用のブラウザー",
+          body: "ボットは別のコンピューターで専用のブラウザーを使い、あなたのコンピューターを使う前には確認します。",
+        },
+        {
+          title: "パスワードは見せない",
+          body: "保存したパスワードやカード番号は、AI に見せずに入力されます。",
+        },
+        {
+          title: "大事なことはあなたが承認",
+          body: "メール送信や支払いなど、あなたの OK を待つ操作を選べます。",
+        },
+      ],
     },
     testimonials: {
       heading: "多くの人に愛用されています",
@@ -1960,7 +2097,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "ホスト型プランには何が含まれますか？",
           answer:
-            "クラウドコンピューターと、プランに応じて増える毎月のコンピューター時間が含まれ、同時に 5 台までコンピューターを使えます。超過料金はありません。",
+            "クラウドコンピューターと、プランに応じて増える毎月のコンピューター時間が含まれます。超過料金はありません。",
         },
       ],
     },
@@ -2080,7 +2217,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     channels: {
       heading: "Escríbeles desde cualquier lugar",
-      copy: "Menciona a un bot en Slack o escríbele desde tu teléfono.",
+      copy: "Menciona a un bot en Slack o escríbele en Teams, como a cualquier compañero. Hazle preguntas o encárgale trabajo.",
       mock: {
         ask: "¿quién necesita un seguimiento hoy?",
         reply: "Tres leads dejaron de responder esta semana. Los borradores están en el hilo.",
@@ -2089,29 +2226,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "Más que un chat",
       items: {
+        triggers: {
+          title: "Los bots toman la iniciativa",
+          body: "Empiezan según un horario o cuando algo cambia, se pasan tareas entre ellos y te avisan cuando te necesitan.",
+        },
+        computer: {
+          title: "Cada bot tiene una computadora",
+          body: "Inicia sesión una vez y usará tus sitios como lo harías tú.",
+        },
         call: {
-          title: "Llamadas y reuniones",
-          body: "Tu bot puede llamarte en la app y unirse a Zoom o Google Meet para transcribir la reunión.",
+          title: "Invita a un bot a tus reuniones",
+          body: "Se une a Zoom, Google Meet o Teams y guarda una transcripción. Pregúntale qué se decidió.",
+        },
+        memory: {
+          title: "Los bots son cada vez más listos",
+          body: "Recuerdan lo que aprenden y lo comparten con el equipo.",
+        },
+        teach: {
+          title: "Enséñale a un bot cómo se hace",
+          body: "Haz una tarea una vez en su computadora y guardará los pasos como una habilidad.",
         },
         apps: {
           title: "Trabaja en tus apps",
           body: "Conecta Gmail, GitHub, Notion y cualquier servidor MCP.",
-        },
-        memory: {
-          title: "Recuerda",
-          body: "Los bots guardan lo que aprenden y lo comparten con el equipo.",
-        },
-        triggers: {
-          title: "Se activa solo",
-          body: "Según un horario, un webhook, un evento de GitHub o un cambio que vigila.",
-        },
-        team: {
-          title: "Reparte el trabajo",
-          body: "Los bots se delegan tareas entre sí y trabajan juntos en grupos.",
-        },
-        teach: {
-          title: "Aprende observando",
-          body: "Muéstrale una tarea una vez en su computadora. Guarda los pasos como una habilidad.",
         },
       },
       mock: {
@@ -2121,7 +2258,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["Días laborables a las 9:00", "Nuevo issue de GitHub", "Webhook"],
         recording: "Grabando",
         skillSaved: "Guardado como habilidad",
+        signedIn: "Sesión iniciada",
       },
+    },
+    security: {
+      heading: "Tú tienes el control",
+      items: [
+        {
+          title: "Su propio navegador",
+          body: "Los bots trabajan en su propio navegador en una computadora aparte y te preguntan antes de usar la tuya.",
+        },
+        {
+          title: "Contraseñas ocultas",
+          body: "Las contraseñas y números de tarjeta guardados se escriben sin mostrárselos a la IA.",
+        },
+        {
+          title: "Tú apruebas lo importante",
+          body: "Elige qué acciones esperan tu visto bueno, como enviar un correo o pagar.",
+        },
+      ],
     },
     testimonials: {
       heading: "A la gente le encanta",
@@ -2145,7 +2300,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "¿Qué incluye el plan alojado?",
           answer:
-            "Una computadora en la nube y una asignación mensual de horas de computadora que crece con tu plan, con hasta 5 computadoras funcionando a la vez. No hay cargos por exceso.",
+            "Una computadora en la nube y una asignación mensual de horas de computadora que crece con tu plan. No hay cargos por exceso.",
         },
       ],
     },
@@ -2271,7 +2426,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     channels: {
       heading: "Écrivez-leur partout",
-      copy: "Mentionnez un bot dans Slack ou envoyez-lui un SMS depuis votre téléphone.",
+      copy: "Mentionnez un bot dans Slack ou écrivez-lui dans Teams, comme à n’importe quel collègue. Posez-lui des questions ou confiez-lui du travail.",
       mock: {
         ask: "qui a besoin d’une relance aujourd’hui ?",
         reply: "Trois prospects ne répondent plus cette semaine. Les brouillons sont dans le fil.",
@@ -2280,29 +2435,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "Plus qu’un chat",
       items: {
+        triggers: {
+          title: "Les bots prennent l’initiative",
+          body: "Ils démarrent selon un planning ou quand quelque chose change, se passent le relais et vous sollicitent quand il le faut.",
+        },
+        computer: {
+          title: "Chaque bot dispose d’un ordinateur",
+          body: "Connectez-le une fois et il utilise vos sites comme vous le feriez.",
+        },
         call: {
-          title: "Appels et réunions",
-          body: "Votre bot peut vous appeler dans l’app et rejoindre Zoom ou Google Meet pour transcrire la réunion.",
+          title: "Invitez un bot à vos réunions",
+          body: "Il rejoint Zoom, Google Meet ou Teams et garde une transcription. Demandez-lui ce qui a été décidé.",
+        },
+        memory: {
+          title: "Les bots s’améliorent avec le temps",
+          body: "Ils retiennent ce qu’ils apprennent et le partagent avec l’équipe.",
+        },
+        teach: {
+          title: "Montrez à un bot comment faire",
+          body: "Faites une tâche une fois sur son ordinateur et il enregistre les étapes comme compétence.",
         },
         apps: {
           title: "Travaille dans vos apps",
           body: "Connectez Gmail, GitHub, Notion et n’importe quel serveur MCP.",
-        },
-        memory: {
-          title: "Se souvient",
-          body: "Les bots retiennent ce qu’ils apprennent et le partagent avec l’équipe.",
-        },
-        triggers: {
-          title: "Se lance tout seul",
-          body: "Selon un planning, un webhook, un événement GitHub ou un changement qu’il surveille.",
-        },
-        team: {
-          title: "Passe le relais",
-          body: "Les bots se délèguent des tâches et travaillent ensemble en groupes.",
-        },
-        teach: {
-          title: "Apprend en observant",
-          body: "Montrez-lui une tâche une fois sur son ordinateur. Il enregistre les étapes comme compétence.",
         },
       },
       mock: {
@@ -2312,7 +2467,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["Jours ouvrés à 9:00", "Nouvelle issue GitHub", "Webhook"],
         recording: "Enregistrement",
         skillSaved: "Enregistré comme compétence",
+        signedIn: "Connecté",
       },
+    },
+    security: {
+      heading: "Vous gardez le contrôle",
+      items: [
+        {
+          title: "Son propre navigateur",
+          body: "Les bots travaillent dans leur propre navigateur sur un ordinateur séparé et vous demandent avant d’utiliser le vôtre.",
+        },
+        {
+          title: "Mots de passe cachés",
+          body: "Les mots de passe et numéros de carte enregistrés sont saisis sans être montrés à l’IA.",
+        },
+        {
+          title: "Vous approuvez l’essentiel",
+          body: "Choisissez les actions qui attendent votre accord, comme envoyer un e-mail ou payer.",
+        },
+      ],
     },
     testimonials: {
       heading: "Ils l’adorent",
@@ -2336,7 +2509,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Que comprend l’offre hébergée ?",
           answer:
-            "Un ordinateur cloud et un forfait mensuel d’heures-ordinateur qui augmente avec votre offre, avec jusqu’à 5 ordinateurs en même temps. Il n’y a aucun frais de dépassement.",
+            "Un ordinateur cloud et un forfait mensuel d’heures-ordinateur qui augmente avec votre offre. Il n’y a aucun frais de dépassement.",
         },
       ],
     },
@@ -2459,7 +2632,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     channels: {
       heading: "Fale com eles em qualquer lugar",
-      copy: "Mencione um bot no Slack ou mande uma mensagem pelo celular.",
+      copy: "Mencione um bot no Slack ou mande mensagem no Teams, como para qualquer colega. Faça perguntas ou passe trabalho para ele.",
       mock: {
         ask: "quem precisa de um follow-up hoje?",
         reply: "Três leads sumiram esta semana. Os rascunhos estão na conversa.",
@@ -2468,29 +2641,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "Mais que um chat",
       items: {
+        triggers: {
+          title: "Os bots tomam a iniciativa",
+          body: "Começam por agendamento ou quando algo muda, passam tarefas entre si e chamam você quando precisam.",
+        },
+        computer: {
+          title: "Cada bot tem um computador",
+          body: "Faça login uma vez e ele usa seus sites como você usaria.",
+        },
         call: {
-          title: "Chamadas e reuniões",
-          body: "Seu bot pode ligar pelo app e entrar no Zoom ou no Google Meet para transcrever a reunião.",
+          title: "Convide um bot para suas reuniões",
+          body: "Ele entra no Zoom, Google Meet ou Teams e guarda a transcrição. Pergunte o que foi decidido.",
+        },
+        memory: {
+          title: "Bots cada vez mais espertos",
+          body: "Eles lembram o que aprendem e compartilham com a equipe.",
+        },
+        teach: {
+          title: "Mostre a um bot como se faz",
+          body: "Faça uma tarefa uma vez no computador dele e ele salva os passos como uma habilidade.",
         },
         apps: {
           title: "Funciona nos seus apps",
           body: "Conecte Gmail, GitHub, Notion e qualquer servidor MCP.",
-        },
-        memory: {
-          title: "Lembra",
-          body: "Os bots guardam o que aprendem e compartilham com a equipe.",
-        },
-        triggers: {
-          title: "Entra em ação sozinho",
-          body: "Por agendamento, webhook, evento do GitHub ou uma mudança que ele monitora.",
-        },
-        team: {
-          title: "Divide o trabalho",
-          body: "Os bots delegam tarefas entre si e trabalham juntos em grupos.",
-        },
-        teach: {
-          title: "Aprende observando",
-          body: "Mostre uma tarefa uma vez no computador dele. Ele salva os passos como uma habilidade.",
         },
       },
       mock: {
@@ -2500,7 +2673,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["Dias úteis às 9:00", "Nova issue no GitHub", "Webhook"],
         recording: "Gravando",
         skillSaved: "Salvo como habilidade",
+        signedIn: "Conectado",
       },
+    },
+    security: {
+      heading: "Você no controle",
+      items: [
+        {
+          title: "Navegador próprio",
+          body: "Os bots trabalham no próprio navegador em um computador separado e pedem antes de usar o seu.",
+        },
+        {
+          title: "Senhas ficam ocultas",
+          body: "Senhas e números de cartão salvos são digitados sem serem mostrados à IA.",
+        },
+        {
+          title: "Você aprova o que importa",
+          body: "Escolha quais ações esperam seu OK, como enviar um e-mail ou pagar.",
+        },
+      ],
     },
     testimonials: {
       heading: "As pessoas adoram",
@@ -2524,7 +2715,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "O que o plano hospedado inclui?",
           answer:
-            "Um computador na nuvem e uma cota mensal de horas de computador que cresce com o seu plano, com até 5 computadores rodando ao mesmo tempo. Não há cobrança por excedente.",
+            "Um computador na nuvem e uma cota mensal de horas de computador que cresce com o seu plano. Não há cobrança por excedente.",
         },
       ],
     },
@@ -2647,7 +2838,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     channels: {
       heading: "Stuur ze overal een bericht",
-      copy: "Noem een bot in Slack of stuur hem een bericht vanaf je telefoon.",
+      copy: "Noem een bot in Slack of stuur hem een bericht in Teams, net als elke collega. Stel vragen of geef hem werk.",
       mock: {
         ask: "wie heeft vandaag een follow-up nodig?",
         reply: "Drie leads zijn deze week stil geworden. De concepten staan in de thread.",
@@ -2656,26 +2847,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "Meer dan chat",
       items: {
+        triggers: {
+          title: "Bots nemen het initiatief",
+          body: "Ze starten volgens schema of als er iets verandert, geven elkaar werk door en melden zich als ze je nodig hebben.",
+        },
+        computer: {
+          title: "Elke bot heeft een computer",
+          body: "Log hem één keer in en hij gebruikt je sites zoals jij dat zou doen.",
+        },
         call: {
-          title: "Gesprekken en vergaderingen",
-          body: "Je bot kan je in de app bellen en deelnemen aan Zoom of Google Meet voor een transcript.",
+          title: "Nodig een bot uit voor je meetings",
+          body: "Hij neemt deel aan Zoom, Google Meet of Teams en bewaart een transcript. Vraag wat er besloten is.",
+        },
+        memory: {
+          title: "Bots worden steeds slimmer",
+          body: "Ze onthouden wat ze leren en delen het met het team.",
+        },
+        teach: {
+          title: "Laat een bot zien hoe het moet",
+          body: "Doe een taak één keer voor op zijn computer en hij slaat de stappen op als skill.",
         },
         apps: {
           title: "Werkt in je apps",
           body: "Koppel Gmail, GitHub, Notion en elke MCP-server.",
-        },
-        memory: { title: "Onthoudt", body: "Bots bewaren wat ze leren en delen het met het team." },
-        triggers: {
-          title: "Komt zelf in actie",
-          body: "Volgens schema, via een webhook, bij een GitHub-event of bij een wijziging die hij in de gaten houdt.",
-        },
-        team: {
-          title: "Draagt werk over",
-          body: "Bots delegeren aan elkaar en werken samen in groepen.",
-        },
-        teach: {
-          title: "Leert door te kijken",
-          body: "Doe een taak één keer voor op zijn computer. Hij slaat de stappen op als skill.",
         },
       },
       mock: {
@@ -2685,7 +2879,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["Werkdagen om 9:00", "Nieuw GitHub-issue", "Webhook"],
         recording: "Opname",
         skillSaved: "Opgeslagen als skill",
+        signedIn: "Ingelogd",
       },
+    },
+    security: {
+      heading: "Jij houdt de controle",
+      items: [
+        {
+          title: "Eigen browser",
+          body: "Bots werken in hun eigen browser op een aparte computer en vragen het voordat ze de jouwe gebruiken.",
+        },
+        {
+          title: "Wachtwoorden blijven verborgen",
+          body: "Opgeslagen wachtwoorden en kaartnummers worden ingevuld zonder ze aan de AI te tonen.",
+        },
+        {
+          title: "Jij keurt goed wat telt",
+          body: "Kies welke acties op jouw akkoord wachten, zoals een e-mail sturen of betalen.",
+        },
+      ],
     },
     testimonials: {
       heading: "Mensen zijn er dol op",
@@ -2709,7 +2921,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Wat zit er in het gehoste abonnement?",
           answer:
-            "Een cloudcomputer en een maandelijks tegoed aan computeruren dat meegroeit met je abonnement, met tot 5 computers tegelijk. Er zijn geen extra kosten bij overschrijding.",
+            "Een cloudcomputer en een maandelijks tegoed aan computeruren dat meegroeit met je abonnement. Er zijn geen extra kosten bij overschrijding.",
         },
       ],
     },
@@ -2829,7 +3041,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     channels: {
       heading: "Пишите им где угодно",
-      copy: "Упомяните бота в Slack или напишите ему с телефона.",
+      copy: "Упомяните бота в Slack или напишите ему в Teams, как любому коллеге. Задайте вопрос или поручите работу.",
       mock: {
         ask: "кому сегодня нужно напомнить о себе?",
         reply: "Три лида замолчали на этой неделе. Черновики в треде.",
@@ -2838,29 +3050,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "Больше, чем чат",
       items: {
+        triggers: {
+          title: "Боты проявляют инициативу",
+          body: "Начинают по расписанию или когда что-то меняется, передают работу друг другу и обращаются к вам, когда нужно.",
+        },
+        computer: {
+          title: "У каждого бота есть компьютер",
+          body: "Войдите один раз, и бот будет пользоваться вашими сайтами так же, как вы.",
+        },
         call: {
-          title: "Звонки и встречи",
-          body: "Бот может позвонить вам в приложении и расшифровать встречу в Zoom или Google Meet.",
+          title: "Пригласите бота на встречу",
+          body: "Он подключится к Zoom, Google Meet или Teams и сохранит расшифровку. Спросите его, что решили.",
+        },
+        memory: {
+          title: "Боты становятся умнее",
+          body: "Они запоминают то, чему научились, и делятся этим с командой.",
+        },
+        teach: {
+          title: "Покажите боту, как это делается",
+          body: "Выполните задачу один раз на его компьютере, и он сохранит шаги как навык.",
         },
         apps: {
           title: "Работает в ваших приложениях",
           body: "Подключите Gmail, GitHub, Notion и любой MCP-сервер.",
-        },
-        memory: {
-          title: "Помнит",
-          body: "Боты сохраняют то, что узнали, и делятся этим с командой.",
-        },
-        triggers: {
-          title: "Запускается сам",
-          body: "По расписанию, по вебхуку, по событию GitHub или при изменении, за которым он следит.",
-        },
-        team: {
-          title: "Передаёт работу",
-          body: "Боты поручают задачи друг другу и работают вместе в группах.",
-        },
-        teach: {
-          title: "Учится, наблюдая",
-          body: "Покажите задачу один раз на его компьютере. Он сохранит шаги как навык.",
         },
       },
       mock: {
@@ -2870,7 +3082,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["По будням в 9:00", "Новый issue в GitHub", "Вебхук"],
         recording: "Запись",
         skillSaved: "Сохранено как навык",
+        signedIn: "Вход выполнен",
       },
+    },
+    security: {
+      heading: "Всё под вашим контролем",
+      items: [
+        {
+          title: "Свой браузер",
+          body: "Боты работают в своём браузере на отдельном компьютере и спрашивают, прежде чем использовать ваш.",
+        },
+        {
+          title: "Пароли скрыты",
+          body: "Сохранённые пароли и номера карт вводятся без показа ИИ.",
+        },
+        {
+          title: "Важное одобряете вы",
+          body: "Выберите, какие действия ждут вашего согласия, например отправка письма или оплата.",
+        },
+      ],
     },
     testimonials: {
       heading: "Людям нравится",
@@ -2894,7 +3124,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Что входит в облачный тариф?",
           answer:
-            "Облачный компьютер и месячный запас компьютеро-часов, который растёт вместе с тарифом, и до 5 компьютеров одновременно. Платы за превышение нет.",
+            "Облачный компьютер и месячный запас компьютеро-часов, который растёт вместе с тарифом. Платы за превышение нет.",
         },
       ],
     },
@@ -3018,7 +3248,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     channels: {
       heading: "Onlara her yerden yazın",
-      copy: "Slack'te bir botu etiketleyin veya telefonunuzdan mesaj atın.",
+      copy: "Herhangi bir ekip arkadaşınız gibi Slack'te bir botu etiketleyin veya Teams'te ona yazın. Soru sorun ya da iş verin.",
       mock: {
         ask: "bugün kimin takibe ihtiyacı var?",
         reply: "Bu hafta üç potansiyel müşteriden ses çıkmadı. Taslaklar başlıkta.",
@@ -3027,26 +3257,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "Sohbetten fazlası",
       items: {
+        triggers: {
+          title: "Botlar inisiyatif alır",
+          body: "Bir zamanlamayla ya da bir şey değiştiğinde başlar, işi birbirine devreder ve size ihtiyaç duyduklarında haber verirler.",
+        },
+        computer: {
+          title: "Her botun bir bilgisayarı var",
+          body: "Bir kez oturum açın, sitelerinizi sizin gibi kullansın.",
+        },
         call: {
-          title: "Aramalar ve toplantılar",
-          body: "Botunuz sizi uygulamada arayabilir ve Zoom veya Google Meet toplantılarını yazıya dökebilir.",
+          title: "Toplantılarınıza bir bot davet edin",
+          body: "Zoom, Google Meet veya Teams'e katılır ve transkript tutar. Ne karar verildiğini ona sorun.",
+        },
+        memory: {
+          title: "Botlar zamanla daha akıllı olur",
+          body: "Öğrendiklerini hatırlar ve ekiple paylaşırlar.",
+        },
+        teach: {
+          title: "Bir bota nasıl yapıldığını gösterin",
+          body: "Bir görevi onun bilgisayarında bir kez yapın, adımları beceri olarak kaydetsin.",
         },
         apps: {
           title: "Uygulamalarınızda çalışır",
           body: "Gmail, GitHub, Notion ve herhangi bir MCP sunucusunu bağlayın.",
-        },
-        memory: { title: "Hatırlar", body: "Botlar öğrendiklerini saklar ve ekiple paylaşır." },
-        triggers: {
-          title: "Kendiliğinden devreye girer",
-          body: "Bir zamanlamayla, bir webhook ile, bir GitHub olayıyla veya izlediği bir değişiklikle.",
-        },
-        team: {
-          title: "İşi devreder",
-          body: "Botlar birbirine görev verir ve gruplar halinde birlikte çalışır.",
-        },
-        teach: {
-          title: "İzleyerek öğrenir",
-          body: "Bir görevi kendi bilgisayarında bir kez gösterin. Adımları beceri olarak kaydeder.",
         },
       },
       mock: {
@@ -3056,7 +3289,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["Hafta içi 9:00'da", "Yeni GitHub issue'su", "Webhook"],
         recording: "Kaydediliyor",
         skillSaved: "Beceri olarak kaydedildi",
+        signedIn: "Oturum açıldı",
       },
+    },
+    security: {
+      heading: "Kontrol sizde",
+      items: [
+        {
+          title: "Kendi tarayıcısı",
+          body: "Botlar ayrı bir bilgisayarda kendi tarayıcılarıyla çalışır ve sizinkini kullanmadan önce sorar.",
+        },
+        {
+          title: "Şifreler gizli kalır",
+          body: "Kayıtlı şifreler ve kart numaraları yapay zekâya gösterilmeden girilir.",
+        },
+        {
+          title: "Önemli olanı siz onaylarsınız",
+          body: "E-posta göndermek veya ödeme yapmak gibi hangi işlemlerin onayınızı bekleyeceğini seçin.",
+        },
+      ],
     },
     testimonials: {
       heading: "Kullanıcılar bayılıyor",
@@ -3080,7 +3331,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Barındırılan plana neler dahil?",
           answer:
-            "Bir bulut bilgisayar ve planınızla birlikte artan aylık bilgisayar saati hakkı; aynı anda en fazla 5 bilgisayar çalışabilir. Aşım ücreti yok.",
+            "Bir bulut bilgisayar ve planınızla birlikte artan aylık bilgisayar saati hakkı. Aşım ücreti yok.",
         },
       ],
     },
@@ -3199,32 +3450,35 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     channels: {
       heading: "שולחים להם הודעה מכל מקום",
-      copy: "מתייגים בוט ב-Slack או שולחים לו הודעה מהטלפון.",
+      copy: "מתייגים בוט ב-Slack או כותבים לו ב-Teams, כמו לכל חבר צוות. שואלים אותו שאלות או מעבירים לו עבודה.",
       mock: { ask: "למי צריך לחזור היום?", reply: "שלושה לידים השתתקו השבוע. הטיוטות בשרשור." },
     },
     features: {
       heading: "יותר מצ'אט",
       items: {
+        triggers: {
+          title: "הבוטים לוקחים יוזמה",
+          body: "הם מתחילים לפי לוח זמנים או כשמשהו משתנה, מעבירים עבודה זה לזה ופונים אליך כשהם צריכים אותך.",
+        },
+        computer: {
+          title: "לכל בוט יש מחשב",
+          body: "מחברים אותו פעם אחת, והוא משתמש באתרים שלך כמו שאתה היית משתמש.",
+        },
         call: {
-          title: "שיחות ופגישות",
-          body: "הבוט יכול להתקשר אליך באפליקציה ולהצטרף לפגישות ב-Zoom או ב-Google Meet כדי לתמלל אותן.",
+          title: "מזמינים בוט לפגישות",
+          body: "הוא מצטרף ל-Zoom, ל-Google Meet או ל-Teams ושומר תמלול. אפשר לשאול אותו מה הוחלט.",
+        },
+        memory: {
+          title: "הבוטים נעשים חכמים יותר עם הזמן",
+          body: "הם זוכרים מה שלמדו ומשתפים את זה עם הצוות.",
+        },
+        teach: {
+          title: "מראים לבוט איך עושים את זה",
+          body: "מבצעים משימה פעם אחת במחשב שלו, והוא שומר את השלבים כמיומנות.",
         },
         apps: {
           title: "עובד באפליקציות שלך",
           body: "אפשר לחבר את Gmail, GitHub, Notion וכל שרת MCP.",
-        },
-        memory: { title: "זוכר", body: "הבוטים שומרים את מה שהם לומדים ומשתפים את זה עם הצוות." },
-        triggers: {
-          title: "מתעורר מעצמו",
-          body: "לפי לוח זמנים, דרך Webhook, באירוע GitHub או כשמשהו שהוא עוקב אחריו משתנה.",
-        },
-        team: {
-          title: "מעביר עבודה הלאה",
-          body: "הבוטים מאצילים משימות זה לזה ועובדים יחד בקבוצות.",
-        },
-        teach: {
-          title: "לומד מצפייה",
-          body: "מראים לו משימה פעם אחת במחשב שלו. הוא שומר את השלבים כמיומנות.",
         },
       },
       mock: {
@@ -3234,7 +3488,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["שני עד שישי ב-9:00", "Issue חדש ב-GitHub", "Webhook"],
         recording: "מקליט",
         skillSaved: "נשמר כמיומנות",
+        signedIn: "מחובר",
       },
+    },
+    security: {
+      heading: "השליטה בידיים שלך",
+      items: [
+        {
+          title: "דפדפן משלו",
+          body: "הבוטים עובדים בדפדפן משלהם במחשב נפרד, ושואלים לפני שהם משתמשים במחשב שלך.",
+        },
+        {
+          title: "הסיסמאות נשארות מוסתרות",
+          body: "סיסמאות ומספרי כרטיס שמורים מוקלדים בלי להציג אותם ל-AI.",
+        },
+        {
+          title: "מה שחשוב מחכה לאישור שלך",
+          body: "בוחרים אילו פעולות מחכות לאישור שלך, כמו שליחת מייל או תשלום.",
+        },
+      ],
     },
     testimonials: {
       heading: "אנשים אוהבים את זה",
@@ -3257,8 +3529,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           question: "מה כולל המסלול המנוהל?",
-          answer:
-            "מחשב ענן ומכסה חודשית של שעות מחשב שגדלה עם המסלול שלך, עם עד 5 מחשבים שרצים במקביל. אין חיובים על חריגה.",
+          answer: "מחשב ענן ומכסה חודשית של שעות מחשב שגדלה עם המסלול שלך. אין חיובים על חריגה.",
         },
       ],
     },
@@ -3377,7 +3648,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     channels: {
       heading: "कहीं से भी मैसेज करें",
-      copy: "Slack में किसी बॉट को मेंशन करें या अपने फ़ोन से उसे मैसेज भेजें।",
+      copy: "किसी भी टीम साथी की तरह Slack में बॉट को मेंशन करें या Teams में उसे मैसेज भेजें। सवाल पूछें या काम सौंपें।",
       mock: {
         ask: "आज किसे फ़ॉलो-अप चाहिए?",
         reply: "इस हफ़्ते तीन लीड्स ने जवाब देना बंद कर दिया। ड्राफ़्ट थ्रेड में हैं।",
@@ -3386,29 +3657,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "चैट से कहीं ज़्यादा",
       items: {
+        triggers: {
+          title: "बॉट्स खुद पहल करते हैं",
+          body: "वे शेड्यूल पर या किसी बदलाव पर शुरू होते हैं, एक-दूसरे को काम सौंपते हैं, और ज़रूरत पड़ने पर आपसे पूछते हैं।",
+        },
+        computer: {
+          title: "हर बॉट के पास एक कंप्यूटर है",
+          body: "एक बार साइन इन कराएं, फिर वह आपकी साइट्स वैसे ही इस्तेमाल करेगा जैसे आप करते हैं।",
+        },
         call: {
-          title: "कॉल और मीटिंग",
-          body: "आपका बॉट ऐप में आपको कॉल कर सकता है और Zoom या Google Meet की मीटिंग का लिखित रिकॉर्ड बना सकता है।",
+          title: "बॉट को अपनी मीटिंग्स में बुलाएं",
+          body: "वह Zoom, Google Meet या Teams में शामिल होकर ट्रांसक्रिप्ट रखता है। पूछें कि क्या तय हुआ।",
+        },
+        memory: {
+          title: "बॉट्स समय के साथ और समझदार होते हैं",
+          body: "वे जो सीखते हैं उसे याद रखते हैं और टीम के साथ साझा करते हैं।",
+        },
+        teach: {
+          title: "बॉट को दिखाएं कि काम कैसे होता है",
+          body: "उसके कंप्यूटर पर एक बार काम करके दिखाएं, वह स्टेप्स को स्किल के रूप में सहेज लेता है।",
         },
         apps: {
           title: "आपके ऐप्स में काम करता है",
           body: "Gmail, GitHub, Notion और किसी भी MCP सर्वर से कनेक्ट करें।",
-        },
-        memory: {
-          title: "याद रखता है",
-          body: "बॉट्स जो सीखते हैं उसे याद रखते हैं और टीम के साथ शेयर करते हैं।",
-        },
-        triggers: {
-          title: "अपने आप जाग जाता है",
-          body: "शेड्यूल पर, Webhook से, GitHub इवेंट पर, या जिस चीज़ पर वह नज़र रखता है उसमें बदलाव होने पर।",
-        },
-        team: {
-          title: "काम आगे सौंपता है",
-          body: "बॉट्स एक-दूसरे को काम सौंपते हैं और समूहों में साथ काम करते हैं।",
-        },
-        teach: {
-          title: "देखकर सीखता है",
-          body: "उसके कंप्यूटर पर एक बार काम करके दिखाएं। वह उन स्टेप्स को स्किल के रूप में सहेज लेता है।",
         },
       },
       mock: {
@@ -3418,7 +3689,22 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["कार्यदिवस, 9:00 बजे", "नया GitHub issue", "Webhook"],
         recording: "रिकॉर्डिंग",
         skillSaved: "स्किल के रूप में सहेजा गया",
+        signedIn: "साइन इन है",
       },
+    },
+    security: {
+      heading: "कंट्रोल आपके हाथ में",
+      items: [
+        {
+          title: "अपना ब्राउज़र",
+          body: "बॉट्स अलग कंप्यूटर पर अपने ब्राउज़र में काम करते हैं, और आपका कंप्यूटर इस्तेमाल करने से पहले पूछते हैं।",
+        },
+        { title: "पासवर्ड छिपे रहते हैं", body: "सहेजे गए पासवर्ड और कार्ड नंबर AI को दिखाए बिना भरे जाते हैं।" },
+        {
+          title: "ज़रूरी काम आप मंज़ूर करें",
+          body: "चुनें कि कौन-से काम आपकी मंज़ूरी का इंतज़ार करें, जैसे ईमेल भेजना या भुगतान करना।",
+        },
+      ],
     },
     testimonials: {
       heading: "लोगों को यह पसंद है",
@@ -3442,7 +3728,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "होस्टेड प्लान में क्या शामिल है?",
           answer:
-            "एक क्लाउड कंप्यूटर और हर महीने कंप्यूटर-घंटों का कोटा, जो आपके प्लान के साथ बढ़ता है, और एक साथ 5 कंप्यूटर तक चल सकते हैं। कोई ओवरेज शुल्क नहीं है।",
+            "एक क्लाउड कंप्यूटर और हर महीने कंप्यूटर-घंटों का कोटा, जो आपके प्लान के साथ बढ़ता है। कोई ओवरेज शुल्क नहीं है।",
         },
       ],
     },
@@ -3556,24 +3842,36 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     channels: {
       heading: "隨處傳訊息",
-      copy: "在 Slack 中提及機器人，或用手機傳訊息給它。",
+      copy: "像對待同事一樣，在 Slack 中提及機器人，或在 Teams 傳訊息給它。向它提問，或把工作交給它。",
       mock: { ask: "今天該跟進誰？", reply: "這週有三個潛在客戶沒有回音。草稿已放在討論串裡。" },
     },
     features: {
       heading: "不只是聊天",
       items: {
+        triggers: {
+          title: "機器人主動出擊",
+          body: "依排程或在情況變化時開始工作，彼此分派任務，需要你時會來找你。",
+        },
+        computer: {
+          title: "每個機器人都有一台電腦",
+          body: "登入一次，它就能像你一樣使用你的網站。",
+        },
         call: {
-          title: "通話和會議",
-          body: "機器人可以在 App 裡打電話給你，也能加入 Zoom 或 Google Meet 並產生逐字稿。",
+          title: "邀請機器人參加會議",
+          body: "它會加入 Zoom、Google Meet 或 Teams 並保存逐字稿。會後問它做了哪些決定。",
+        },
+        memory: {
+          title: "機器人越用越聰明",
+          body: "它們記住學到的東西，並與團隊分享。",
+        },
+        teach: {
+          title: "示範給機器人看",
+          body: "在它的電腦上做一次任務，它會把步驟存成技能。",
         },
         apps: {
           title: "在你的 App 裡工作",
           body: "連接 Gmail、GitHub、Notion 和任何 MCP 伺服器。",
         },
-        memory: { title: "記得住", body: "機器人會記住學到的東西，並與團隊分享。" },
-        triggers: { title: "自動啟動", body: "依排程、Webhook、GitHub 事件，或它關注的變化觸發。" },
-        team: { title: "分派工作", body: "機器人彼此委派工作，也能在群組中協作。" },
-        teach: { title: "看一次就會", body: "在它的電腦上示範一次任務，它會把步驟存成技能。" },
       },
       mock: {
         calling: "撥號中…",
@@ -3582,7 +3880,19 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["工作日 9:00", "新的 GitHub issue", "Webhook"],
         recording: "錄製中",
         skillSaved: "已存成技能",
+        signedIn: "已登入",
       },
+    },
+    security: {
+      heading: "一切由你掌控",
+      items: [
+        {
+          title: "獨立的瀏覽器",
+          body: "機器人在獨立電腦上用自己的瀏覽器工作，使用你的電腦前會先詢問你。",
+        },
+        { title: "密碼不會外露", body: "儲存的密碼和卡號會直接填入，不會顯示給 AI。" },
+        { title: "重要動作由你核准", body: "選擇哪些動作要等你同意，例如寄出郵件或付款。" },
+      ],
     },
     testimonials: {
       heading: "大家都愛用",
@@ -3605,8 +3915,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           question: "託管方案包含哪些內容？",
-          answer:
-            "一台雲端電腦，以及隨方案增加的每月電腦小時，最多同時執行 5 台電腦。沒有超額費用。",
+          answer: "一台雲端電腦，以及隨方案增加的每月電腦小時。沒有超額費用。",
         },
       ],
     },

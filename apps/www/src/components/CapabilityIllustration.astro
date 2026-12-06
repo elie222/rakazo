@@ -47,11 +47,11 @@ const APP_LOGOS = [gmailLogo, githubLogo, notionLogo, slackLogo, linearLogo, goo
       <div class="art-row"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5" /><circle cx="6" cy="18" r="2.5" /><circle cx="18" cy="12" r="2.5" /><path d="M6 8.5v7M8.5 6H12a3.5 3.5 0 0 1 3.5 3.5" /></svg>{labels.triggers[1]}</div>
       <div class="art-row"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" /></svg>{labels.triggers[2]}</div>
     </div>
-  ) : kind === "team" ? (
-    <div class="art-team">
-      <img src="/brand/job-bots/sales-outbound.webp" alt="" width="52" height="52" loading="lazy" />
-      <span class="art-team__line"><i /></span>
-      <img src="/brand/job-bots/talent-scout.webp" alt="" width="52" height="52" loading="lazy" />
+  ) : kind === "computer" ? (
+    <div class="art-window art-browser">
+      <div class="art-browser__bar"><i /><i /><i /><span /></div>
+      <div class="art-browser__page"><span /></div>
+      <div class="art-row"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>{labels.signedIn}</div>
     </div>
   ) : (
     <div class="art-window art-teach">
@@ -83,7 +83,7 @@ const APP_LOGOS = [gmailLogo, githubLogo, notionLogo, slackLogo, linearLogo, goo
   .capability-art--apps { --accent: var(--blue); --accent-soft: var(--blue-soft-2); }
   .capability-art--memory { --accent: var(--violet); --accent-soft: var(--violet-soft); }
   .capability-art--triggers { --accent: var(--amber); --accent-soft: var(--amber-soft); }
-  .capability-art--team { --accent: var(--rose); --accent-soft: var(--rose-soft); }
+  .capability-art--computer { --accent: var(--rose); --accent-soft: var(--rose-soft); }
   .capability-art--teach { --accent: var(--coral); --accent-soft: var(--coral-soft); }
   svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -149,19 +149,11 @@ const APP_LOGOS = [gmailLogo, githubLogo, notionLogo, slackLogo, linearLogo, goo
   .art-apps__tile :global(svg) { width: 22px; height: 22px; }
   .art-apps__mcp { color: var(--accent); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; }
 
-  .art-team { display: flex; align-items: center; }
-  .art-team img { width: 52px; height: 52px; border-radius: 50%; background: var(--surface); box-shadow: var(--shadow-soft); }
-  .art-team__line { position: relative; width: 72px; height: 2px; margin: 0 8px; background: var(--line-2); }
-  .art-team__line i {
-    position: absolute;
-    top: -3px;
-    left: 50%;
-    width: 8px;
-    height: 8px;
-    margin-left: -4px;
-    border-radius: 50%;
-    background: var(--accent);
-  }
+  .art-browser__bar { display: flex; align-items: center; gap: 5px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+  .art-browser__bar i { width: 7px; height: 7px; border-radius: 50%; background: var(--line-2); }
+  .art-browser__bar span { flex: 1; height: 14px; margin-left: 6px; border-radius: 999px; background: var(--surface-soft); border: 1px solid var(--line); }
+  .art-browser__page { padding: 10px 0 4px; }
+  .art-browser__page span { height: 8px; border-radius: 4px; background: var(--surface-soft); }
 
   .art-teach__rec { display: inline-flex; align-items: center; gap: 7px; color: var(--muted-2); font-size: 11px; }
   .art-teach__rec i { width: 8px; height: 8px; border-radius: 50%; background: var(--coral); box-shadow: 0 0 0 3px var(--coral-soft); }
