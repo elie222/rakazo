@@ -649,7 +649,7 @@ const ComposerBody = memo(function Composer({
     <fieldset
       ref={setFieldset}
       aria-label={t`Message composer`}
-      className={`relative z-30 m-0 min-w-0 border-0 ${docked ? "p-0" : "px-3 pb-4 pt-0 md:px-[max(1.5rem,calc((100%_-_60rem)/2))] md:pb-6"} [&>*]:pointer-events-auto ${fileDragActive ? "pointer-events-auto" : "pointer-events-none"}`}
+      className={`@container/composer relative z-30 m-0 min-w-0 border-0 ${docked ? "p-0" : "px-3 pb-4 pt-0 md:px-[max(1.5rem,calc((100%_-_60rem)/2))] md:pb-6"} [&>*]:pointer-events-auto ${fileDragActive ? "pointer-events-auto" : "pointer-events-none"}`}
     >
       {fileDropOverlay}
       <div role="status" data-testid="composer-announcement" className="sr-only">
@@ -750,14 +750,18 @@ const ComposerBody = memo(function Composer({
           event.preventDefault();
           textareaRef.current?.focus({ preventScroll: true });
         }}
-        className={`grid grid-cols-[auto_minmax(0,1fr)_auto] content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 transition-colors focus-within:border-input [&_button:disabled]:pointer-events-auto ${
+        className={`grid content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 transition-colors focus-within:border-input [&_button:disabled]:pointer-events-auto ${
           docked ? "bg-card" : "bg-background dark:bg-card"
         } ${
           expanded
-            ? "gap-x-2 gap-y-2 pb-[9px] pt-3"
+            ? "grid-cols-[auto_minmax(0,1fr)_minmax(0,max-content)] gap-x-2 gap-y-2 pb-[9px] pt-3"
             : docked
               ? "gap-x-3 py-[5px] ps-2 pe-2"
               : "gap-x-3.5 py-[9px]"
+        } ${expanded ? "" : "grid-cols-[auto_minmax(min(8rem,25%),1fr)_minmax(0,max-content)]"} ${
+          !expanded && modelPicker
+            ? "@max-[22rem]/composer:grid-cols-[auto_minmax(0,1fr)_minmax(0,max-content)] @max-[22rem]/composer:gap-x-2 @max-[22rem]/composer:gap-y-2 @max-[22rem]/composer:pt-3"
+            : ""
         }`}
       >
         <input
@@ -776,7 +780,7 @@ const ComposerBody = memo(function Composer({
           disabled={disabled}
           onClick={() => fileInputRef.current?.click()}
           className={`col-start-1 shrink-0 rounded-full border border-border bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground ${
-            expanded ? "row-start-2" : ""
+            expanded ? "row-start-2" : modelPicker ? "@max-[22rem]/composer:row-start-2" : ""
           }`}
         >
           <Plus size={16} strokeWidth={2} />
@@ -785,7 +789,11 @@ const ComposerBody = memo(function Composer({
           ref={composerFieldRef}
           data-testid="composer-field"
           className={`flex min-w-0 flex-wrap items-end gap-1.5 ${
-            expanded ? "col-span-3 row-start-1 px-1.5" : "col-start-2"
+            expanded
+              ? "col-span-3 row-start-1 px-1.5"
+              : modelPicker
+                ? "col-start-2 @max-[22rem]/composer:col-span-3 @max-[22rem]/composer:col-start-1 @max-[22rem]/composer:row-start-1 @max-[22rem]/composer:px-1.5"
+                : "col-start-2"
           }`}
         >
           {selectedSkill ? (
@@ -800,7 +808,7 @@ const ComposerBody = memo(function Composer({
             />
           ) : null}
           <HoldToTalkStrip talk={talk} />
-          <div className="relative min-w-[8rem] flex-1" hidden={talk.recording !== null}>
+          <div className="relative min-w-[min(8rem,100%)] flex-1" hidden={talk.recording !== null}>
             <textarea
               ref={textareaRef}
               onScroll={onTextareaScroll}

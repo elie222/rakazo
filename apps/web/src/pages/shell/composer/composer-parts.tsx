@@ -266,8 +266,8 @@ export function ComposerActions({
   return (
     <div
       ref={actionsRef}
-      className={`col-start-3 flex shrink-0 items-center gap-2 justify-self-end ${
-        expanded ? "row-start-2" : ""
+      className={`col-start-3 flex min-w-0 max-w-full items-center gap-2 justify-self-end ${
+        expanded ? "row-start-2" : modelPicker ? "@max-[22rem]/composer:row-start-2" : ""
       }`}
     >
       {talk.recording?.locked ? null : modelPicker}
