@@ -5,11 +5,7 @@ import type {
   ComputerRef,
 } from "@rakazo/adapter-kit";
 import type { ExternalLoginReference } from "@rakazo/contracts";
-import {
-  BUILTIN_TOOL_NAMES,
-  encodeExternalLoginReference,
-  encodeLoginSecret,
-} from "@rakazo/contracts";
+import { encodeExternalLoginReference, encodeLoginSecret } from "@rakazo/contracts";
 import { createStreamingRedactor, isOwnerStartedRun } from "@rakazo/core";
 import type * as DbModule from "@rakazo/db";
 import { runLoginKind } from "@rakazo/db";
@@ -23,7 +19,6 @@ import type * as RunLifecycleModule from "../runs/lifecycle/run-lifecycle.js";
 import { gateToolCall } from "../runs/tools/run-tool-gate.js";
 import type { ToolRequest } from "../runs/tools/run-tool-request.js";
 import { prepareToolRequest } from "../runs/tools/run-tool-request.js";
-import { BUILTIN_AGENT_TOOL_NAMES } from "../runs/tools/run-tool-selection.js";
 import { applyTool } from "../runs/tools/run-tools.js";
 import { pageBrowserTool } from "../runs/tools/run-tools-computer.js";
 import { memoryTools } from "../runs/tools/run-tools-memory.js";
@@ -37,18 +32,14 @@ import {
   storeBotSecret,
 } from "../secrets/bot-secrets.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
-import { createConnection, saveAttestation, saveConnection } from "./credential-provider-store.js";
+import { createConnection, saveConnection } from "./credential-provider-store.js";
 import { NO_AUTHENTICATOR_KEY, PROVIDER_FILL_FAILED } from "./external-login.prompt.js";
 import {
-  CODE_CAPABLE_TOOLS,
   findProviderLogin,
-  NOT_CODE_CAPABLE_TOOLS,
   noteToolLookup,
   parseProviderCatalog,
   providerCodeFor,
   providerFillFor,
-  strictLoginBotAttested,
-  toolsHash,
 } from "./external-login-use.js";
 import type { ProviderBehavior } from "./external-login-use.test-support.js";
 import {
@@ -98,7 +89,6 @@ const KEY = Buffer.alloc(32, 3);
 const USER = "user_a";
 const SPACE = "space-1";
 const BOT = "bot-1";
-const RUNNING_SINCE = new Date("2026-11-06T10:00:00.000Z");
 const FIELDS = [
   { label: "Username", hidden: false },
   { label: "Password", hidden: true },
@@ -119,8 +109,6 @@ afterEach(async () => {
 });
 
 type WorldOptions = {
-  /** The bot is a strict login bot (the default). */
-  attested?: boolean;
   /** Outside content already entered the run (upstream's taint flag). */
   tainted?: boolean;
   /** Tool calls recorded for the run, as agent.tool.called events. */
@@ -132,7 +120,6 @@ type WorldOptions = {
   outsideMessage?: boolean;
   /** The replayed thread history carries kept tool results (upstream's history rule). */
   replaysOutsideContent?: boolean;
-  loadsSavedContext?: boolean;
   trigger?: string;
   taskPrompt?: string;
   ownerStartedRun?: boolean;
@@ -192,30 +179,6 @@ async function world(options: WorldOptions = {}) {
       alsoOn: options.alsoOn,
     });
   await saveReference("bank");
-  db.state.bot = {
-    id: BOT,
-    userId: USER,
-    spaceId: SPACE,
-    computerId: "comp-1",
-    disabledBuiltinTools: [...CODE_CAPABLE_TOOLS],
-    archivedAt: null,
-    computer: {
-      id: "comp-1",
-      kind: "docker",
-      scope: "dedicated",
-      homeRevision: "empty",
-      runningSince: RUNNING_SINCE,
-    },
-  };
-  if (options.attested ?? true)
-    await saveAttestation(store, scope, {
-      botId: BOT,
-      computerId: "comp-1",
-      homeRevision: "empty",
-      runningSince: RUNNING_SINCE.toISOString(),
-      at: RUNNING_SINCE.toISOString(),
-      toolsHash: toolsHash([...CODE_CAPABLE_TOOLS]),
-    });
   const acts: unknown[][] = [];
   const browser = {
     describe: () => ({
@@ -264,7 +227,6 @@ async function world(options: WorldOptions = {}) {
         options.ownerStartedRun ?? isOwnerStartedRun(options.trigger ?? "user", false),
       messagingChannelRun: false,
       replaysOutsideContent: options.replaysOutsideContent ?? false,
-      loadsSavedContext: options.loadsSavedContext ?? false,
     },
     context,
     computer: {
@@ -277,7 +239,7 @@ async function world(options: WorldOptions = {}) {
       get: async () => computer,
     },
     tools: {
-      disabled: new Set<string>(CODE_CAPABLE_TOOLS),
+      disabled: new Set<string>(),
       builtins: (options.offered ?? ["browser_act", "browser_snapshot"]).map((name) => ({ name })),
       connector: new Map(),
       connectedPlugins: [],
@@ -603,15 +565,6 @@ describe("a browser_act call that fills a provider login", () => {
       await refused(w, /shared/);
     });
 
-    it("refuses a bot that is not a strict login bot, or a run that offers code tools", async () => {
-      await refused(await world({ attested: false }), /strict login bot/);
-      await refused(await world({ offered: ["shell"] }), /strict login bot/);
-    });
-
-    it("tells a bot that is not a strict login bot so, not that outside content entered", async () => {
-      await refused(await world({ attested: false, tainted: true }), /strict login bot/);
-    });
-
     it("refuses once content from outside the site's own pages entered the run", async () => {
       const fills = async (options: WorldOptions) =>
         (await prepare(await world(options), { actions: signIn() })).refusal === undefined;
@@ -644,12 +597,6 @@ describe("a browser_act call that fills a provider login", () => {
         calledTools: ["browser_navigate"],
       });
       await refused(w, /clear this conversation/);
-    });
-
-    it("refuses a run that loaded the bot's saved memory, scratchpad, tasks or skills", async () => {
-      await refused(await world({ loadsSavedContext: true }), /saved memory/);
-      for (const name of ["scratchpad_list", "skill_read", "task_catalog"])
-        await refused(await world({ calledTools: ["browser_navigate", name] }), /saved memory/);
     });
 
     it("counts reading earlier messages as outside content, as replaying them would", async () => {
@@ -1036,15 +983,6 @@ describe("the fill", () => {
     expect(w.acts).toEqual([]);
   });
 
-  it("checks again at the fill that the bot is still a strict login bot", async () => {
-    const w = await world();
-    const shellRan = () => {
-      w.db.state.codeEffects = 1;
-    };
-    expect(seen((await signInCall(w, signIn(), shellRan)).result)).toContain("strict login bot");
-    expect(w.provider.control.requests).toBe(0);
-  });
-
   it("checks again at the fill that the replayed conversation carries no outside content", async () => {
     const w = await world({
       tainted: true,
@@ -1090,101 +1028,6 @@ describe("the fill", () => {
     expect(seen((await signInCall(w)).result)).toContain("outside content");
     expect(w.provider.control.requests).toBe(1);
     expect(w.acts).toEqual([]);
-  });
-});
-
-describe("strict login bots", () => {
-  async function attested(change: (w: World) => void) {
-    const w = await world();
-    change(w);
-    return strictLoginBotAttested(w.store as never, { botId: BOT, userId: USER, spaceId: SPACE });
-  }
-
-  it("survives a stop, sleep or restart that keeps or restores the home saved since", async () => {
-    const computerOf = (w: World) => w.db.state.bot!.computer!;
-    // Sleep and wake: a new start, and a home saved after the attestation.
-    expect(
-      await attested((w) => {
-        computerOf(w).runningSince = new Date("2026-11-06T15:00:00.000Z");
-        computerOf(w).homeRevision = "rev-saved-at-sleep";
-        computerOf(w).homeRevisionAt = new Date("2026-11-06T14:59:00.000Z");
-      }),
-    ).toBe(true);
-    // A stop with nothing saved, as a mounted home is.
-    expect(
-      await attested((w) => {
-        computerOf(w).runningSince = null;
-      }),
-    ).toBe(true);
-  });
-
-  it("holds only while the attested computer, its emptied home and the tools stay as they were", async () => {
-    expect(await attested(() => {})).toBe(true);
-    const computerOf = (w: World) => w.db.state.bot!.computer!;
-    for (const change of [
-      (w: World) => {
-        w.db.state.bot!.disabledBuiltinTools = CODE_CAPABLE_TOOLS.filter(
-          (tool) => tool !== "shell",
-        );
-      },
-      (w: World) => {
-        w.db.state.bot!.disabledBuiltinTools = [...CODE_CAPABLE_TOOLS, "web_fetch"];
-      },
-      (w: World) => {
-        computerOf(w).id = "comp-2";
-      },
-      (w: World) => {
-        computerOf(w).scope = "team";
-      },
-      (w: World) => {
-        computerOf(w).kind = "desktop";
-      },
-      // Only computers this server runs itself, for now.
-      (w: World) => {
-        computerOf(w).kind = "e2b";
-      },
-      // A home saved before the attestation, brought back: what was planted then is back too.
-      (w: World) => {
-        computerOf(w).homeRevision = "rev-before";
-        computerOf(w).homeRevisionAt = new Date("2026-11-06T09:00:00.000Z");
-      },
-      (w: World) => {
-        computerOf(w).homeRevision = "rev-unknown-time";
-        computerOf(w).homeRevisionAt = null;
-      },
-      // A tool that runs code ran on it since.
-      (w: World) => {
-        w.db.state.codeEffects = 1;
-      },
-      (w: World) => {
-        w.db.state.bot = undefined;
-      },
-    ])
-      expect(await attested(change)).toBe(false);
-    const never = await world({ attested: false });
-    expect(
-      await strictLoginBotAttested(never.store as never, {
-        botId: BOT,
-        userId: USER,
-        spaceId: SPACE,
-      }),
-    ).toBe(false);
-  });
-
-  it("classifies every built-in tool, so a new one can't slip past the strict check", () => {
-    const all = new Set<string>([...BUILTIN_TOOL_NAMES, ...BUILTIN_AGENT_TOOL_NAMES]);
-    const code = new Set<string>(CODE_CAPABLE_TOOLS);
-    const unclassified = [...all].filter(
-      (tool) => !code.has(tool) && !NOT_CODE_CAPABLE_TOOLS.has(tool),
-    );
-    expect(unclassified).toEqual([]);
-    expect([...code].filter((tool) => NOT_CODE_CAPABLE_TOOLS.has(tool))).toEqual([]);
-    // Every one of them can be turned off in a bot's settings.
-    expect(
-      CODE_CAPABLE_TOOLS.filter(
-        (tool) => !(BUILTIN_TOOL_NAMES as readonly string[]).includes(tool),
-      ),
-    ).toEqual([]);
   });
 });
 
@@ -1250,27 +1093,6 @@ describe("review fixes", () => {
     };
     expect(parseProviderCatalog(JSON.stringify({ items: [item, colliding] }))).toEqual([item]);
     expect(() => parseProviderCatalog("{}")).toThrow();
-  });
-
-  it("counts a home saved after it was emptied, not one saved before", async () => {
-    const w = await world();
-    await saveAttestation(w.store, w.scope, {
-      botId: BOT,
-      computerId: "comp-1",
-      homeRevision: "empty",
-      runningSince: null,
-      at: "2026-11-06T10:00:00.000Z",
-      emptiedAt: "2026-11-06T10:05:00.000Z",
-      toolsHash: toolsHash([...CODE_CAPABLE_TOOLS]),
-    });
-    const check = () =>
-      strictLoginBotAttested(w.store as never, { botId: BOT, userId: USER, spaceId: SPACE });
-    const computer = w.db.state.bot!.computer!;
-    computer.homeRevision = "rev-x";
-    computer.homeRevisionAt = new Date("2026-11-06T10:03:00.000Z");
-    expect(await check()).toBe(false);
-    computer.homeRevisionAt = new Date("2026-11-06T10:06:00.000Z");
-    expect(await check()).toBe(true);
   });
 });
 

@@ -38,7 +38,6 @@ vi.mock("@rakazo/ui-web", () => ({
 vi.mock("./AccountSettingsOverlay", () => ({
   ComputerSettingsPanel: ({ children }: { children?: ReactNode }) => <>{children}</>,
   GeneralSettingsPanels: () => null,
-  UpdatesSettingsPanel: () => null,
 }));
 
 vi.mock("./UsageSettingsPanel", () => ({ UsageSettingsPanel: () => null }));

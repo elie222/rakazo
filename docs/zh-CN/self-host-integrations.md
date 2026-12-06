@@ -135,7 +135,7 @@ Photon 通过 API 的出站流接收消息，因此不需要公开 URL。如要�
 
 Slack 工作区安装需要在 API 和 worker 上设置 `SLACK_CLIENT_ID`、`SLACK_CLIENT_SECRET` 和 `SLACK_SIGNING_SECRET`。使用公开 API origin（`API_URL`）注册 OAuth 回调 `https://app.example.com/api/v1/messaging/install/slack/callback`。在 Slack 应用的 Manage Distribution 设置中启用分发，让其他工作区可以安装。启用 Slack Events API 投递到 `https://app.example.com/api/v1/messaging/webhook/slack`，订阅 `app_mention`、`message.im`、`message.channels`、`message.groups`、`message.mpim` 和 `app_uninstalled`。启用应用的 Messages tab。安装流程会请求它使用的消息/历史、频道/用户查询、文件读写和 reaction 写入 scope；修改 scope 后需要重新安装 Slack 应用。不使用 Socket Mode。
 
-在 Messaging 设置中选择 Slack 行的 **Connect**。工作区以默认 Space 中的第一个机器人应答，无论当前打开哪个 Space。每个 Slack 工作区属于一个 Rakazo Space 和一个安装拥有者；从另一个 Space 安装会被拒绝。要私聊该机器人，使用 **Link DMs** 并把代码私聊发给 Slack 应用。同一 Space 的队友可以用同样方式绑定自己的机器人。把 Slack 应用邀请进频道并提及它即可在频道中收到回复。机器人的外部会话提供 **Mentions only**、**Listen** 和房间指引。工作区设置和个人绑定在网页、桌面和移动端可用。移动端在系统浏览器中打开 Slack 授权；完成后返回应用。频道监听设置目前只在网页/桌面界面中。
+在 Messaging 设置中选择 Slack 行的 **Connect**，并从当前打开的 Space 中选择在工作区应答的机器人。工作区菜单中的 **Change bot** 会把它（包括频道及其设置）移到该 Space 中你的另一个机器人。每个 Slack 工作区属于一个 Rakazo Space 和一个安装拥有者；从另一个 Space 安装会被拒绝。要私聊该机器人，使用 **Link DMs** 并把代码私聊发给 Slack 应用。同一 Space 的队友可以用同样方式绑定自己的机器人。把 Slack 应用邀请进频道并提及它即可在频道中收到回复。机器人的外部会话提供 **Mentions only**、**Listen** 和房间指引。工作区设置和个人绑定在网页、桌面和移动端可用。移动端在系统浏览器中打开 Slack 授权；完成后返回应用。频道监听设置目前只在网页/桌面界面中。
 
 令牌用配置的密钥存储加密。worker 为每个出站操作解析安装，包括排队回复；断开安装会停止后续投递并解绑其个人私聊。Slack 签名的 `app_uninstalled` 事件也会移除安装。断开连接删除 Rakazo 本地凭据；要在 Slack 侧撤销安装，请在 Slack 中移除应用。安装拥有者必须保留 Space 成员身份和活跃机器人。工作区安装需要没有 Slack token rotation 的 workspace-level bot token；Enterprise Grid 组织级安装和轮换 token 会被明确拒绝。
 

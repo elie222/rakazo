@@ -86,6 +86,8 @@ services:
     environment: &app-environment
       MAX_UPLOAD_SIZE_MB: ${MAX_UPLOAD_SIZE_MB:-10}
       MAX_ATTACHMENTS_PER_MESSAGE:
+      MAX_API_KEYS_PER_ACCOUNT:
+      API_KEY_REQUESTS_PER_MINUTE:
       NODE_ENV: production
       DATABASE_URL: postgres://rakazo_app:topology-only-runtime-password@postgres:5432/rakazo
       DATA_DIR: /data
