@@ -988,7 +988,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Skonfiguruj ze swoim agentem",
       copiedForAgent: "Skopiowano dla agenta",
       copyFailed: "Nie udało się skopiować. Spróbuj ponownie.",
-      usedBy: "Dołącz do ponad 13 000 profesjonalistów, w tym osób z:",
+      usedBy: "Dołącz do ponad 18 000 profesjonalistów, w tym osób z:",
     },
     models: {
       heading: "Works with any model",
@@ -1186,7 +1186,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Set up with your agent",
       copiedForAgent: "Copied for your agent",
       copyFailed: "Copy failed. Try again.",
-      usedBy: "Join 13,000+ professionals, including people at:",
+      usedBy: "Join 18,000+ professionals, including people at:",
     },
     models: {
       heading: "Works with any model",
@@ -1281,7 +1281,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       ],
     },
     testimonials: {
-      heading: "People love it",
+      heading: "Loved by 18,000+ users",
       pause: "Pause",
       play: "Play",
       items: TESTIMONIALS,
@@ -1379,7 +1379,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Mit deinem Agenten einrichten",
       copiedForAgent: "Für deinen Agenten kopiert",
       copyFailed: "Kopieren fehlgeschlagen. Erneut versuchen.",
-      usedBy: "Schließ dich über 13.000 Profis an, darunter Leute von:",
+      usedBy: "Schließ dich über 18.000 Profis an, darunter Leute von:",
     },
     models: {
       heading: "Works with any model",
@@ -1581,7 +1581,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "에이전트로 설정하기",
       copiedForAgent: "에이전트용으로 복사됨",
       copyFailed: "복사 실패. 다시 시도하세요.",
-      usedBy: "13,000명 이상의 전문가와 함께하세요. 다음 회사의 사람들도 사용합니다:",
+      usedBy: "18,000명 이상의 전문가와 함께하세요. 다음 회사의 사람들도 사용합니다:",
     },
     models: {
       heading: "Works with any model",
@@ -1772,7 +1772,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "用你的智能体安装",
       copiedForAgent: "已为你的智能体复制",
       copyFailed: "复制失败。请重试。",
-      usedBy: "加入 13,000+ 位专业人士，其中包括来自以下公司的人：",
+      usedBy: "加入 18,000+ 位专业人士，其中包括来自以下公司的人：",
     },
     models: {
       heading: "Works with any model",
@@ -1955,7 +1955,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "エージェントでセットアップ",
       copiedForAgent: "エージェント用にコピーしました",
       copyFailed: "コピーできませんでした。もう一度お試しください。",
-      usedBy: "13,000人以上のプロフェッショナルが利用中。利用者の所属先:",
+      usedBy: "18,000人以上のプロフェッショナルが利用中。利用者の所属先:",
     },
     models: {
       heading: "Works with any model",
@@ -2150,7 +2150,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Configurar con tu agente",
       copiedForAgent: "Copiado para tu agente",
       copyFailed: "No se pudo copiar. Inténtalo de nuevo.",
-      usedBy: "Únete a más de 13.000 profesionales, incluidas personas de:",
+      usedBy: "Únete a más de 18.000 profesionales, incluidas personas de:",
     },
     models: {
       heading: "Works with any model",
@@ -2347,7 +2347,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Configurer avec votre agent",
       copiedForAgent: "Copié pour votre agent",
       copyFailed: "Échec de la copie. Réessayez.",
-      usedBy: "Rejoignez plus de 13 000 professionnels, dont des personnes de :",
+      usedBy: "Rejoignez plus de 18 000 professionnels, dont des personnes de :",
     },
     models: {
       heading: "Works with any model",
@@ -2550,7 +2550,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Configurar com seu agente",
       copiedForAgent: "Copiado para seu agente",
       copyFailed: "Falha ao copiar. Tente novamente.",
-      usedBy: "Junte-se a mais de 13.000 profissionais, incluindo pessoas da:",
+      usedBy: "Junte-se a mais de 18.000 profissionais, incluindo pessoas da:",
     },
     models: {
       heading: "Works with any model",
@@ -2750,7 +2750,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Instellen met je agent",
       copiedForAgent: "Gekopieerd voor je agent",
       copyFailed: "Kopiëren mislukt. Probeer het opnieuw.",
-      usedBy: "Sluit je aan bij meer dan 13.000 professionals, onder wie mensen van:",
+      usedBy: "Sluit je aan bij meer dan 18.000 professionals, onder wie mensen van:",
     },
     models: {
       heading: "Works with any model",
@@ -2950,7 +2950,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Настроить с помощью агента",
       copiedForAgent: "Скопировано для агента",
       copyFailed: "Не удалось скопировать. Попробуйте ещё раз.",
-      usedBy: "Присоединяйтесь к более чем 13 000 профессионалов, включая сотрудников:",
+      usedBy: "Присоединяйтесь к более чем 18 000 профессионалов, включая сотрудников:",
     },
     models: {
       heading: "Works with any model",
@@ -3148,7 +3148,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       copiedForAgent: "Ajanınız için kopyalandı",
       copyFailed: "Kopyalanamadı. Tekrar deneyin.",
       usedBy:
-        "Aralarında şu şirketlerden kişilerin de olduğu 13.000'den fazla profesyonele katılın:",
+        "Aralarında şu şirketlerden kişilerin de olduğu 18.000'den fazla profesyonele katılın:",
     },
     models: {
       heading: "Works with any model",
@@ -3347,7 +3347,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "הגדרה עם הסוכן שלך",
       copiedForAgent: "הועתק עבור הסוכן שלך",
       copyFailed: "ההעתקה נכשלה. אפשר לנסות שוב.",
-      usedBy: "הצטרפו ליותר מ-13,000 אנשי מקצוע, כולל אנשים מ:",
+      usedBy: "הצטרפו ליותר מ-18,000 אנשי מקצוע, כולל אנשים מ:",
     },
     models: {
       heading: "Works with any model",
@@ -3540,7 +3540,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "अपने एजेंट से सेट अप करें",
       copiedForAgent: "आपके एजेंट के लिए कॉपी किया गया",
       copyFailed: "कॉपी नहीं हो सका। फिर से कोशिश करें।",
-      usedBy: "13,000+ पेशेवरों से जुड़ें, जिनमें इन कंपनियों के लोग भी हैं:",
+      usedBy: "18,000+ पेशेवरों से जुड़ें, जिनमें इन कंपनियों के लोग भी हैं:",
     },
     models: {
       heading: "Works with any model",
@@ -3733,7 +3733,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "用你的代理程式設定",
       copiedForAgent: "已為你的代理程式複製",
       copyFailed: "複製失敗，請重試。",
-      usedBy: "加入 13,000+ 位專業人士，其中包括來自以下公司的人：",
+      usedBy: "加入 18,000+ 位專業人士，其中包括來自以下公司的人：",
     },
     models: {
       heading: "Works with any model",
