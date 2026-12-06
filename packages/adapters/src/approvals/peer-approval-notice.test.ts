@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { peerApprovalNotice } from "./peer-approval-notice.js";
 
@@ -42,6 +42,32 @@ describe("peer approval notice", () => {
       ],
       status: "pending",
     });
+  });
+
+  it("keeps what each answer does, so a stored notice still says Created or Cancelled", async () => {
+    const approval = await notice([
+      {
+        kind: "ask",
+        text: "Create the space Design?",
+        approvalEffectId: "effect-1",
+        status: "pending",
+        actions: [
+          { id: "allow", label: "Create", outcome: "created" },
+          { id: "deny", label: "Cancel", outcome: "cancelled" },
+        ],
+      },
+    ]);
+    const stored = MessageBlock.parse({
+      kind: "bot_message_received",
+      fromBotId: "scout",
+      fromBotName: "Scout",
+      text: "Paused until the user responds in my chat",
+      approval,
+    });
+    expect(stored.kind === "bot_message_received" && stored.approval?.actions).toEqual([
+      { id: "allow", label: "Create", outcome: "created" },
+      { id: "deny", label: "Cancel", outcome: "cancelled" },
+    ]);
   });
 
   it("leaves out a card that shows what it approves only in its own chat", async () => {

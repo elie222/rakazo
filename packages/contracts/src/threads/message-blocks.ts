@@ -147,7 +147,13 @@ export const PeerApprovalNotice = z.object({
   title: z.string(),
   detail: z.string().optional(),
   detailFormat: z.enum(["text", "code"]).optional(),
-  actions: z.array(z.object({ id: z.string(), label: z.string() })),
+  actions: z.array(
+    z.object({
+      id: z.string(),
+      label: z.string(),
+      outcome: z.enum(["created", "cancelled"]).optional(),
+    }),
+  ),
   status: z.enum(["pending", "answered"]),
   /** The chosen action's id once answered. */
   answer: z.string().optional(),

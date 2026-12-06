@@ -20,10 +20,27 @@ export async function settleAnsweredApprovalNotices(
   await bestEffort("settle peer approval notices", settlePeerApprovalNotices(...args));
 }
 
+/**
+ * An answer that can no longer apply (the run ended, or the card was answered and its notice
+ * missed) closes the card's notices, so a stale notice stops offering buttons after one tap.
+ */
+export async function closeStaleNotices(
+  prisma: PrismaClient,
+  realtime: RealtimeFanout | undefined,
+  input: { spaceId: string; messageId: string },
+): Promise<false> {
+  await settleAnsweredApprovalNotices(prisma, realtime, {
+    spaceId: input.spaceId,
+    cardMessageId: input.messageId,
+    expired: true,
+  });
+  return false;
+}
+
 export async function settlePeerApprovalNotices(
   prisma: PrismaClient,
   realtime: RealtimeFanout | undefined,
-  input: { spaceId: string; cardMessageId: string; answer: string; expired: boolean },
+  input: { spaceId: string; cardMessageId: string; answer?: string; expired: boolean },
 ): Promise<void> {
   // A notice sits in the asking bot's one chat under a key per paused attempt, so it is found
   // there by key instead of by searching the space.
@@ -78,7 +95,7 @@ function pendingNotice(message: { id: string; blocks: unknown }, cardMessageId: 
 
 async function settleNotice(
   tx: Prisma.TransactionClient,
-  input: { spaceId: string; cardMessageId: string; answer: string; expired: boolean },
+  input: { spaceId: string; cardMessageId: string; answer?: string; expired: boolean },
   notice: { id: string; threadId: string },
 ): Promise<number | undefined> {
   await tx.$queryRaw`SELECT id FROM threads WHERE id = ${notice.threadId} FOR UPDATE`;
@@ -95,7 +112,7 @@ async function settleNotice(
           approval: {
             ...block.approval,
             status: "answered" as const,
-            answer: input.answer,
+            ...(input.answer ? { answer: input.answer } : {}),
             ...(input.expired ? { expired: true as const } : {}),
           },
         }
