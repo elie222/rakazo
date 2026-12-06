@@ -16,8 +16,8 @@ import Security
 final class SocksFront {
   typealias Dialer = (_ host: String, _ port: UInt16) throws -> Int32
 
-  let username = SocksFront.randomToken()
-  let password = SocksFront.randomToken()
+  let username: String
+  let password: String
   let port: UInt16
   private let queue = DispatchQueue(label: "rakazo.tailscale.socks")
   private let dialer: Dialer
@@ -29,6 +29,8 @@ final class SocksFront {
 
   init(dialer: @escaping Dialer) throws {
     self.dialer = dialer
+    username = try SocksFront.randomToken()
+    password = try SocksFront.randomToken()
     port = try SocksFront.freeLoopbackPort()
     queue.async { self.listen() }
   }
@@ -240,9 +242,12 @@ final class SocksFront {
     return zip(a, b).reduce(0) { $0 | ($1.0 ^ $1.1) } == 0
   }
 
-  private static func randomToken() -> String {
+  /// Throws rather than return a token anyone could guess; the app then sets no proxy at all.
+  private static func randomToken() throws -> String {
     var bytes = [UInt8](repeating: 0, count: 24)
-    _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+    guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+      throw POSIXError(.EIO)
+    }
     return bytes.map { String(format: "%02x", $0) }.joined()
   }
 
