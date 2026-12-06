@@ -95,7 +95,10 @@ const hangUps = new Set<Promise<void>>();
 /** Bumped when the session ends: a hang-up still queued then would run signed out or as someone else. */
 let sessionEpoch = 0;
 let transcribe: boolean | undefined;
+/** How the microphone that is open, or last was, transcribes. */
 let autoLanguage = false;
+/** The caller's latest choice, taken up the next time the microphone opens. */
+let chosenAutoLanguage = false;
 let thread: ThreadSnapshot | null = null;
 let feed: {
   controller: AbortController;
@@ -138,6 +141,10 @@ const interim = createInterimBargeIn(() => {
 });
 const watchers = new Set<() => void>();
 
+callAutoLanguage.subscribe(() => {
+  chosenAutoLanguage = callAutoLanguage.get();
+});
+
 export function subscribe(watcher: () => void): () => void {
   watchers.add(watcher);
   return () => {
@@ -179,6 +186,7 @@ export function startCall(call: {
   callId = call.answered?.callId ?? newClientId();
   transcribe = call.transcribe;
   autoLanguage = call.autoLanguage ?? callAutoLanguage.get();
+  chosenAutoLanguage = autoLanguage;
   spokenMemory.clear();
   replySpeech.clear();
   streamRunId = null;
@@ -612,6 +620,8 @@ async function listen() {
 /** Starts dictation unless it is already running, muted, or waiting on a typed secret. */
 async function openMic() {
   if (!state || micOpen || state.muted || pendingCallSecretAsk(thread)) return;
+  // A choice made mid-call applies from the next turn: a recording under way keeps its mode.
+  autoLanguage = chosenAutoLanguage;
   if (autoLanguage) {
     if (state.phase === "speaking" || replyStillWritten()) return;
   } else if (state.phase === "speaking" && usesServerDictation(transcribe)) return;

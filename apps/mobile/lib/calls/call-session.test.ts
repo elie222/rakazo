@@ -39,6 +39,7 @@ import {
 import { ensureVoiceConsent, setDictationAudio, speakText } from "../voice/voice";
 import type { VoiceClip } from "../voice/voice-clip";
 import { ExpectedTurnFailure, recordClip } from "../voice/voice-clip";
+import { saveCallAutoLanguage } from "./call-language-preference";
 import type { CallDeps, CallEnded, DictationHandlers } from "./call-session";
 import {
   ECHO_GUARD_MS,
@@ -767,6 +768,48 @@ describe("mobile call session", () => {
     } finally {
       vi.unstubAllGlobals();
       await saveServerHeaders(server, {});
+    }
+  });
+
+  it("detects the language from the next turn when that is switched on mid-call", async () => {
+    const server = "https://api.example.test";
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      Response.json({ text: "Olá" }),
+    );
+    vi.stubGlobal("fetch", fetchImpl);
+    try {
+      const fake = fakes({ onDevice: true });
+      const { transcribe: _transcribe, ...deps } = fake.deps;
+      startCall(
+        {
+          botId: "bot-1",
+          botName: "Ada",
+          transcribe: true,
+          requestContext: {
+            apiBase: server,
+            headers: { authorization: "Bearer token" },
+            sessionGeneration: currentSessionGeneration(),
+          },
+        },
+        deps,
+      );
+      await flush();
+      expect(fake.signals).toHaveLength(1);
+
+      await saveCallAutoLanguage(true);
+      // The turn the device is already hearing keeps going.
+      expect(fake.signals[0]?.aborted).toBe(false);
+      fake.hear("");
+      await flush();
+      expect(fake.recordings).toHaveLength(1);
+
+      fake.say("spoken words");
+      await flush();
+      expect(fake.send).toHaveBeenCalledWith("bot-1", "Olá", expect.any(String));
+      expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).not.toHaveProperty("language");
+    } finally {
+      vi.unstubAllGlobals();
+      await saveCallAutoLanguage(false);
     }
   });
 

@@ -12,6 +12,7 @@ import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recheckSessionOnUnauthorized, rpc } from "../query/rpc.js";
+import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
 import { ECHO_GUARD_MS, endCall, getSnapshot, startCall, toggleMute } from "./call-session";
 import { dictation, usesServerDictation } from "./dictation.js";
@@ -144,6 +145,26 @@ describe("call session", () => {
     expect(send).not.toHaveBeenCalled();
     expect(followUp).not.toHaveBeenCalled();
     expect(getSnapshot()?.phase).toBe("listening");
+  });
+
+  it("detects the language from the next turn when that is switched on mid-call", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: true });
+    expect(listen).toHaveBeenLastCalledWith(expect.not.objectContaining({ autoLanguage: true }));
+    vi.mocked(dictation.stop).mockClear();
+    try {
+      callAutoLanguage.set(true);
+      // The turn already listening keeps its mode instead of being cut off.
+      expect(listen).toHaveBeenCalledOnce();
+      expect(dictation.stop).not.toHaveBeenCalled();
+
+      await heard("");
+      expect(listen).toHaveBeenCalledTimes(2);
+      expect(listen).toHaveBeenLastCalledWith(
+        expect.objectContaining({ autoLanguage: true, transcribe: true }),
+      );
+    } finally {
+      callAutoLanguage.set(false);
+    }
   });
 
   it("keeps recovered active work when an older call refresh finishes late", async () => {

@@ -8,6 +8,7 @@ import { Platform } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { allowPromptedAiConsent, captureApiRequestContext, currentApiBase, rpc } from "../api/api";
 import { promptAiConsent } from "../settings/ai-consent";
+import { setVoiceForBot, voiceForBot } from "./bot-voices";
 import { DEVICE_VOICE_KEY, saveDeviceVoiceEnabled } from "./device-voice";
 import {
   activateVoiceAudio,
@@ -31,6 +32,10 @@ import {
 } from "./voice";
 
 vi.mock("expo-localization", () => ({ getLocales: () => [{ languageTag: "en-US" }] }));
+vi.mock("./bot-voices", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./bot-voices")>();
+  return { ...actual, voiceForBot: vi.fn(actual.voiceForBot) };
+});
 
 vi.mock("../settings/ai-consent", () => ({ promptAiConsent: vi.fn() }));
 vi.mock("expo-file-system", () => ({
@@ -402,6 +407,32 @@ describe("hosted voice playback controls", () => {
     await expect(queueSpeech("The hotel is close.", { botId: "bot-1", owner })).resolves.toBe(true);
     expect(spokenOnDevice).toEqual(["The hotel is close."]);
     expect(requested).toEqual(["Booked."]);
+  });
+
+  it("speaks a call's later text in the bot's device voice picked mid-call", async () => {
+    vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key) =>
+      key === DEVICE_VOICE_KEY ? "1" : null,
+    );
+    const voices: (string | undefined)[] = [];
+    vi.mocked(Speech.speak).mockImplementation((_text, options) => {
+      voices.push(options?.voice);
+      options?.onDone?.();
+    });
+    vi.mocked(voiceForBot).mockResolvedValue("voice-ada");
+    const owner = createSpeechOwner();
+    try {
+      await expect(queueSpeech("Booked.", { botId: "bot-1", owner })).resolves.toBe(true);
+
+      vi.mocked(voiceForBot).mockResolvedValue("voice-grace");
+      await setVoiceForBot("bot-1", "voice-grace");
+      await expect(queueSpeech("The hotel is close.", { botId: "bot-1", owner })).resolves.toBe(
+        true,
+      );
+      expect(voices).toEqual(["voice-ada", "voice-grace"]);
+    } finally {
+      vi.mocked(voiceForBot).mockReset();
+      vi.mocked(Speech.speak).mockReset();
+    }
   });
 
   it("reports idle with no control before anything is speaking", () => {
