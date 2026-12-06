@@ -14,6 +14,7 @@ import {
   isModelImageBlock,
 } from "@rakazo/contracts";
 import { askOptionLetter, isQuestionAskBlock } from "../asks/ask-kind.js";
+import { positiveIntFromEnv } from "../deployment/env-flag.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { isApprovalAskBlock, isSecretAskBlock } from "../runs/action-approval.js";
 import { skippedImageMarker } from "./attachments.prompt.js";
@@ -43,20 +44,12 @@ function isWellFormedBase64(value: string): boolean {
 const DEFAULT_SERVER_ATTACHMENT_COUNT = 10;
 
 export function attachmentCountFromEnv(source: { MAX_ATTACHMENTS_PER_MESSAGE?: string }): number {
-  const value = source.MAX_ATTACHMENTS_PER_MESSAGE?.trim();
-  if (!value) return DEFAULT_SERVER_ATTACHMENT_COUNT;
-  const count = Number(value);
-  if (
-    !/^\d+$/.test(value) ||
-    !Number.isInteger(count) ||
-    count < 1 ||
-    count > ATTACHMENT_COUNT_CEILING
-  ) {
-    throw new Error(
-      `MAX_ATTACHMENTS_PER_MESSAGE must be an integer from 1 to ${ATTACHMENT_COUNT_CEILING}`,
-    );
-  }
-  return count;
+  return positiveIntFromEnv(
+    "MAX_ATTACHMENTS_PER_MESSAGE",
+    source.MAX_ATTACHMENTS_PER_MESSAGE,
+    DEFAULT_SERVER_ATTACHMENT_COUNT,
+    ATTACHMENT_COUNT_CEILING,
+  );
 }
 
 export function uploadSizeFromEnv(source: { MAX_UPLOAD_SIZE_MB?: string }): number {

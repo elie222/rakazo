@@ -56,6 +56,47 @@ describe("loadEnv", () => {
     );
   });
 
+  it("defaults API key count and request rate and accepts configured positive integers", () => {
+    expect(loadEnv(base)).toMatchObject({
+      maxApiKeysPerAccount: 50,
+      apiKeyRequestsPerMinute: 60,
+    });
+    expect(
+      loadEnv({
+        ...base,
+        MAX_API_KEYS_PER_ACCOUNT: "   ",
+        API_KEY_REQUESTS_PER_MINUTE: "",
+      }),
+    ).toMatchObject({
+      maxApiKeysPerAccount: 50,
+      apiKeyRequestsPerMinute: 60,
+    });
+    for (const value of [1, 10, 240, 2_147_483_647]) {
+      expect(
+        loadEnv({
+          ...base,
+          MAX_API_KEYS_PER_ACCOUNT: ` ${value} `,
+          API_KEY_REQUESTS_PER_MINUTE: ` ${value} `,
+        }),
+      ).toMatchObject({
+        maxApiKeysPerAccount: value,
+        apiKeyRequestsPerMinute: value,
+      });
+    }
+  });
+
+  it.each(["0", "-5", "1.5", "1e2", "abc", "2147483648"])(
+    "rejects invalid API key limits %s",
+    (value) => {
+      expect(() => loadEnv({ ...base, MAX_API_KEYS_PER_ACCOUNT: value })).toThrow(
+        "MAX_API_KEYS_PER_ACCOUNT",
+      );
+      expect(() => loadEnv({ ...base, API_KEY_REQUESTS_PER_MINUTE: value })).toThrow(
+        "API_KEY_REQUESTS_PER_MINUTE",
+      );
+    },
+  );
+
   it("reads credit codes case-insensitively, with an optional account limit", () => {
     expect(
       loadEnv({ ...base, CREDIT_CODES: "gift-code:10, LAUNCH2027:2.50:100" }).creditCodes,
