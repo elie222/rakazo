@@ -89,3 +89,15 @@ for (const width of [1280, 375, 320]) {
     }
   });
 }
+
+test("shows a hotel's class, nightly price and budget fit on its card", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/e2e/fixtures/gallery.html?scenario=rich&theme=dark");
+  const carousel = page.getByRole("list", { name: "Products" }).filter({ hasText: "Harbor View" });
+  const first = carousel.getByRole("listitem").first();
+  await carousel.scrollIntoViewIfNeeded();
+  for (const detail of ["4-star hotel", "$189 a night", "Within budget", "★ 4.3"])
+    await expect(first).toContainText(detail);
+  await captureScreenshot(page, testInfo, "hotel-cards-1280-dark");
+});

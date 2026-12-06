@@ -261,7 +261,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "show_products",
     description:
-      "Show product cards when the answer is a set of products to compare or buy. Use real product photos (images, best first) and links (href) from what you found. Each product needs at least one photo. Never invent prices. The cards show only these details, so say why you picked each one in your reply.",
+      "Show product cards when the answer is a set of products to compare or buy. Use real product photos (images, best first) and links (href) from what you found. Each product needs at least one photo. Never invent prices. For hotels, price is the nightly rate the listing showed (like $189 a night), hotelClass its star class, rating and reviews its guest score out of 5 (halve a 10-point score) and review count, and the badge says whether it fits a budget the person gave; show a few alternatives. These are what the listing showed when you looked, so never say a room is available or booked. The cards show only these details, so say why you picked each one in your reply.",
     inputSchema: z.toJSONSchema(ProductsInputSchema, { io: "input" }),
   },
   {

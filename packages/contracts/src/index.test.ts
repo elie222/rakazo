@@ -31,6 +31,7 @@ it("accepts one to ten products with bounded, strict fields and at least one pho
     images: ["https://shop.example.test/a.png"],
     rating: 0,
     reviews: 0,
+    hotelClass: 5,
   };
   const parses = (items: unknown[], extras = {}) =>
     MessageBlock.safeParse({ kind: "products", items, ...extras }).success;
@@ -50,6 +51,9 @@ it("accepts one to ten products with bounded, strict fields and at least one pho
     { rating: 5.1 },
     { reviews: -1 },
     { reviews: 1.5 },
+    { hotelClass: 0 },
+    { hotelClass: 6 },
+    { hotelClass: 3.5 },
     { images: undefined },
     { images: [] },
     { images: Array(6).fill("https://shop.example.test/a.png") },

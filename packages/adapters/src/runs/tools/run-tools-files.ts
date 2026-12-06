@@ -282,7 +282,7 @@ export const fileTools: ToolHandlers = {
     const safeNumber = (value: number | undefined) =>
       value === undefined || containsSecret(value, secrets) ? undefined : value;
     const items = parsed.data.items.map(
-      ({ title, price, badge, store, href, images, rating, reviews }) => ({
+      ({ title, price, badge, store, href, images, rating, reviews, hotelClass }) => ({
         title: clean(title),
         price: clean(price),
         badge: clean(badge),
@@ -291,6 +291,7 @@ export const fileTools: ToolHandlers = {
         images: [...new Set(images.flatMap((image) => safeUrl(image) ?? []))],
         rating: safeNumber(rating),
         reviews: safeNumber(reviews),
+        hotelClass: safeNumber(hotelClass),
       }),
     );
     // Drop any item cleaning left unusable (no photo, or a field the item schema no longer accepts),

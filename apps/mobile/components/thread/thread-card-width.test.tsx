@@ -551,12 +551,21 @@ describe("thread cards", () => {
             badge: "Top rated",
             rating: 0,
             reviews: 0,
+            hotelClass: 1,
           },
         ],
       },
     ]);
     const card = container.querySelector('[role="link"]')!;
-    for (const detail of ["Kettle", "Top rated", "★ 0", "(0)", "$32", "shop.example.test"])
+    for (const detail of [
+      "Kettle",
+      "Top rated",
+      "1-star hotel",
+      "★ 0",
+      "(0)",
+      "$32",
+      "shop.example.test",
+    ])
       expect(card.textContent).toContain(detail);
     expect(card.querySelector('[aria-label="Rated 0 out of 5"]')).not.toBeNull();
     expect(card.querySelector('[aria-label="0 reviews"]')).not.toBeNull();

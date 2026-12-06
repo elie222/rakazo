@@ -118,6 +118,7 @@ function ProductCard({
   loads: (src: string) => boolean;
   onFail: (src: string) => void;
 }) {
+  const { t } = useLingui();
   // Swiping between a product's photos would fight the swipe between products, so the card shows
   // the first photo that loads.
   const photo = productPhotos(item).find(loads);
@@ -156,6 +157,11 @@ function ProductCard({
         <Text numberOfLines={1} style={[styles.title, { color: tokens.foreground }]}>
           {item.title}
         </Text>
+        {item.hotelClass !== undefined && (
+          <Text numberOfLines={1} style={[styles.detail, { color: tokens.mutedForeground }]}>
+            {t`${plural(item.hotelClass, { one: "#-star hotel", other: "#-star hotel" })}`}
+          </Text>
+        )}
         <ProductMeta item={item} tokens={tokens} />
         {item.price && (
           <Text numberOfLines={1} style={[styles.title, { color: tokens.foreground }]}>
