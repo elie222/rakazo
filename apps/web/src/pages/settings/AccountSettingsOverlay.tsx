@@ -36,7 +36,6 @@ import {
   ComputersUnavailableHint,
   computersAreUnavailable,
 } from "../../components/computers/ComputersUnavailableHint";
-import { DesktopUpdateSection } from "../../components/DesktopUpdates";
 import { AccountDataSettings } from "../../components/settings/AccountDataSettings";
 import { ApiKeysSettings } from "../../components/settings/ApiKeysSettings";
 import { McpClientsSettings } from "../../components/settings/McpClientsSettings";
@@ -532,7 +531,10 @@ export function ComputerSettingsPanel({
   const [hintShown, setHintShown] = useState(unavailable);
   if (unavailable && !hintShown) setHintShown(true);
   return (
-    <div data-testid="computers-setup-settings" className="space-y-4">
+    <div
+      data-testid="computers-setup-settings"
+      className="space-y-4 [&:not(:has([data-slot=settings-row],[data-testid=computers-unavailable-hint]))]:hidden"
+    >
       {setup && hintShown ? (
         <ComputersUnavailableHint
           className="text-body-sm leading-relaxed text-muted-foreground"
@@ -551,14 +553,6 @@ export function ComputerSettingsPanel({
           {children}
         </SettingsGroup>
       </div>
-    </div>
-  );
-}
-
-export function UpdatesSettingsPanel() {
-  return (
-    <div className="space-y-5">
-      <DesktopUpdateSection />
     </div>
   );
 }
