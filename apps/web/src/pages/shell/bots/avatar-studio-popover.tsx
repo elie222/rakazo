@@ -25,7 +25,7 @@ import {
   TabsTrigger,
 } from "@rakazo/ui-web";
 import { Button } from "@rakazo/ui-web/components/ui/button";
-import { Check, Pencil, Sparkles, Upload, X } from "lucide-react";
+import { Pencil, RotateCcw, Sparkles, Upload, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent } from "react";
 import { useRef, useState } from "react";
 
@@ -178,11 +178,35 @@ export function AvatarStudioPopover({
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"bot" | "upload">("bot");
   const [dragOver, setDragOver] = useState(false);
+  const [initialLook, setInitialLook] = useState<{
+    identity: string | undefined;
+    value: string;
+    avatarSet: BotAvatarSet;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const hasChanges =
+    initialLook !== null &&
+    initialLook.identity === identity &&
+    (value !== initialLook.value || avatarSet !== initialLook.avatarSet);
+  const isDefaultAvatar = defaultBotAvatarValue(value) === value;
+
+  function handleOpenChange(nextOpen: boolean) {
+    setInitialLook(nextOpen ? { identity, value, avatarSet } : null);
+    setOpen(nextOpen);
+  }
 
   function restoreDefaultAvatar() {
     const next = defaultBotAvatarValue(value);
     if (next !== value) onChange(next);
+  }
+
+  function undoChanges() {
+    if (!initialLook || initialLook.identity !== identity) return;
+    const nextSet = initialLook.avatarSet !== avatarSet ? initialLook.avatarSet : undefined;
+    if (initialLook.value !== value || nextSet !== undefined) {
+      onChange(initialLook.value, nextSet);
+    }
   }
 
   function processImageFile(file: File) {
@@ -210,7 +234,7 @@ export function AvatarStudioPopover({
         ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, targetSize, targetSize);
 
         onChange(canvas.toDataURL("image/webp", 0.9));
-        setOpen(false);
+        handleOpenChange(false);
       };
       img.src = src;
     };
@@ -243,7 +267,7 @@ export function AvatarStudioPopover({
       <button
         type="button"
         disabled={disabled}
-        onClick={() => setOpen(true)}
+        onClick={() => handleOpenChange(true)}
         className="group relative cursor-pointer rounded-2xl outline-none transition-transform hover:scale-[1.03] focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={t`Customize bot avatar`}
         data-testid="avatar-studio-trigger"
@@ -260,7 +284,7 @@ export function AvatarStudioPopover({
         </div>
       </button>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent
           showCloseButton={false}
           className="w-[360px] max-w-full gap-4 rounded-3xl p-5 sm:max-w-[360px]"
@@ -271,13 +295,15 @@ export function AvatarStudioPopover({
               <Trans>Avatar Studio</Trans>
             </DialogTitle>
             <DialogDescription className="sr-only">
-              <Trans>Choose a bot shape, color, or upload an image</Trans>
+              <Trans>
+                Choose a bot shape, color, or upload an image. Changes apply immediately.
+              </Trans>
             </DialogDescription>
             <Button
               variant="ghost"
               size="icon-sm"
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={() => handleOpenChange(false)}
               className="rounded-full text-muted-foreground"
               aria-label={t`Close`}
             >
@@ -314,10 +340,11 @@ export function AvatarStudioPopover({
                 variant="ghost"
                 size="sm"
                 type="button"
+                disabled={isDefaultAvatar}
                 onClick={restoreDefaultAvatar}
                 className="text-label text-muted-foreground"
               >
-                <Trans>Reset</Trans>
+                <Trans>Use default</Trans>
               </Button>
             </div>
 
@@ -371,14 +398,26 @@ export function AvatarStudioPopover({
             </TabsContent>
           </Tabs>
 
-          <DialogFooter className="border-border sm:justify-end">
+          <DialogFooter className="-mx-5 -mb-5 flex-row items-center justify-end rounded-b-3xl border-border px-5 py-3">
+            {hasChanges ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                type="button"
+                onClick={undoChanges}
+                className="mr-auto text-muted-foreground"
+              >
+                <RotateCcw size={14} />
+                <Trans>Undo</Trans>
+              </Button>
+            ) : null}
             {onGenerate ? (
               <Button
                 variant="ghost"
                 size="sm"
                 type="button"
                 onClick={() => {
-                  setOpen(false);
+                  handleOpenChange(false);
                   onGenerate();
                 }}
               >
@@ -386,8 +425,12 @@ export function AvatarStudioPopover({
                 <Trans>Generate</Trans>
               </Button>
             ) : null}
-            <Button variant="secondary" size="sm" type="button" onClick={() => setOpen(false)}>
-              <Check size={14} />
+            <Button
+              variant="secondary"
+              size="sm"
+              type="button"
+              onClick={() => handleOpenChange(false)}
+            >
               <Trans>Done</Trans>
             </Button>
           </DialogFooter>

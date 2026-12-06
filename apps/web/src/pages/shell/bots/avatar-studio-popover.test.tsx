@@ -21,16 +21,18 @@ const changed = vi.fn<(value: string, avatarSet?: BotAvatarSet) => void>();
 function Harness({
   value: initial,
   avatarSet: initialSet,
+  identity = "sample-bot",
 }: {
   value: string;
   avatarSet?: BotAvatarSet;
+  identity?: string;
 }) {
   const [value, setValue] = useState(initial);
   const [avatarSet, setAvatarSet] = useState(initialSet);
   return (
     <AvatarStudioPopover
       value={value}
-      identity="sample-bot"
+      identity={identity}
       avatarSet={avatarSet}
       onChange={(next, nextSet) => {
         changed(next, nextSet);
@@ -58,18 +60,28 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
 });
-function button(name: string) {
-  const found = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+function maybeButton(name: string) {
+  return [...document.querySelectorAll<HTMLButtonElement>("button")].find(
     (node) => node.getAttribute("aria-label") === name || node.textContent === name,
   );
+}
+function button(name: string) {
+  const found = maybeButton(name);
   if (!found) throw new Error(`Missing button ${name}`);
   return found;
 }
 async function click(name: string) {
   await act(async () => button(name).click());
 }
-async function render(value: string, avatarSet?: BotAvatarSet, key = "initial") {
-  await act(async () => root.render(<Harness key={key} value={value} avatarSet={avatarSet} />));
+async function render(
+  value: string,
+  avatarSet?: BotAvatarSet,
+  key = "initial",
+  identity = "sample-bot",
+) {
+  await act(async () =>
+    root.render(<Harness key={key} value={value} avatarSet={avatarSet} identity={identity} />),
+  );
 }
 
 describe("selectable bot icon sets", () => {
@@ -112,5 +124,57 @@ describe("selectable bot icon sets", () => {
     expect(button("Original").getAttribute("aria-selected")).toBe("true");
     await click("Rakazo");
     expect(changed).toHaveBeenLastCalledWith("#00C972", "rakazo");
+  });
+});
+
+describe("live edit undo and default reset", () => {
+  it("offers Undo after live edits, restores both look and icon set, and resets the baseline on reopen", async () => {
+    await render("#8B5CF6::shape_2", "organic");
+    await click("Customize bot avatar");
+    expect(maybeButton("Undo")).toBeUndefined();
+    expect(button("Use default").disabled).toBe(false);
+
+    await click("Color #00C972");
+    expect(maybeButton("Undo")).toBeDefined();
+    await click("Rakazo");
+    expect(changed).toHaveBeenLastCalledWith("#00C972", "rakazo");
+
+    await click("Undo");
+    expect(changed).toHaveBeenLastCalledWith("#8B5CF6::shape_2", "organic");
+    expect(maybeButton("Undo")).toBeUndefined();
+
+    // Closing and reopening starts a fresh undo baseline from the saved look.
+    await click("Color #00C972");
+    expect(maybeButton("Undo")).toBeDefined();
+    await click("Done");
+    await click("Customize bot avatar");
+    expect(maybeButton("Undo")).toBeUndefined();
+  });
+
+  it("lets Undo recover a custom photo after clicking Use default, and disables Use default when already default", async () => {
+    const photo = "data:image/png;base64,abc";
+    await render(photo, "organic");
+    await click("Customize bot avatar");
+    expect(button("Use default").disabled).toBe(false);
+
+    await click("Use default");
+    expect(changed).toHaveBeenLastCalledWith(DEFAULT_BOT_AVATAR_COLOR, undefined);
+    expect(button("Use default").disabled).toBe(true);
+    expect(maybeButton("Undo")).toBeDefined();
+
+    await click("Undo");
+    expect(changed).toHaveBeenLastCalledWith(photo, undefined);
+    expect(button("Use default").disabled).toBe(false);
+    expect(maybeButton("Undo")).toBeUndefined();
+  });
+
+  it("does not offer Undo from another bot if the identity changes while open", async () => {
+    await render("#8B5CF6::shape_2", "organic", "shared", "bot-a");
+    await click("Customize bot avatar");
+    await click("Color #00C972");
+    expect(maybeButton("Undo")).toBeDefined();
+
+    await render("#8B5CF6::shape_2", "organic", "shared", "bot-b");
+    expect(maybeButton("Undo")).toBeUndefined();
   });
 });
