@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { SpacePolicy } from "@rakazo/contracts";
 import {
   allowedSpaceToolIds,
@@ -282,13 +283,21 @@ export async function allowConnectedTool(
     throw new ToolNotAllowedError("This Space has reached its tool limit");
 }
 
+/** Tools share this many locks, so a save allowing thousands still takes few. */
+const TOOL_LOCK_STRIPES = 64;
+
 /**
  * Holds tools that a Space allows by id against a policy save that starts allowing them, for the
- * rest of the transaction. Keys are taken in order, so two holders never wait on each other.
+ * rest of the transaction. Stripes are taken in order, so two holders never wait on each other.
  */
 async function lockAllowedTools(tx: LockDb, keys: string[]) {
-  for (const key of [...new Set(keys)].sort()) {
-    const lock = `space-policy-tool:${key}`;
+  const stripes = new Set(
+    keys.map(
+      (key) => createHash("sha256").update(key).digest().readUInt32BE(0) % TOOL_LOCK_STRIPES,
+    ),
+  );
+  for (const stripe of [...stripes].sort((a, b) => a - b)) {
+    const lock = `space-policy-tool:${stripe}`;
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))::text AS "lock"`;
   }
 }
