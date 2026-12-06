@@ -591,6 +591,46 @@ it("deletes only the selected artifacts the filters show, with one confirmation"
   }
 });
 
+it("reads the list again when a bulk delete fails part way", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.listSpace.mockReset().mockResolvedValue({
+    items: [artifact("chart-1.png", "artifact-1"), artifact("chart-2.png", "artifact-2")],
+    nextCursor: null,
+  });
+  api.removeMany.mockReset().mockRejectedValue({ code: "INTERNAL_SERVER_ERROR" });
+  const page = await renderArtifacts();
+  const button = (label: string) =>
+    [...page.container.querySelectorAll("button")].find((node) =>
+      node.textContent?.startsWith(label),
+    );
+  try {
+    await act(async () => button("Select")!.click());
+    await act(async () =>
+      page.container
+        .querySelector<HTMLInputElement>('input[aria-label="Select chart-1.png"]')!
+        .click(),
+    );
+    await act(async () => button("Delete (1)")!.click());
+    api.listSpace.mockResolvedValue({
+      items: [artifact("chart-2.png", "artifact-2")],
+      nextCursor: null,
+    });
+    await act(async () =>
+      page.container.querySelector('[role="alertdialog"]')!.querySelector("button")!.click(),
+    );
+    await vi.waitFor(() =>
+      expect(page.container.querySelector('[role="alertdialog"] [role="alert"]')?.textContent).toBe(
+        "Could not delete these artifacts.",
+      ),
+    );
+    await vi.waitFor(() => expect(page.container.textContent).not.toContain("chart-1.png"));
+    expect(api.listSpace).toHaveBeenCalledTimes(2);
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
 it.each(["text/markdown", "text/plain"])(
   "copies raw %s in the preview pane and scopes select-all",
   async (mimeType) => {

@@ -245,6 +245,8 @@ export function ArtifactsPage() {
       setSelected(null);
       setConfirmingBulkDelete(false);
     },
+    // Files deleted before the failure are gone, so the list is read again.
+    onFailed: () => queryClient.invalidateQueries({ queryKey: queries.artifacts.listSpace.key() }),
   });
 
   function toggleSelected(id: string, checked: boolean) {
