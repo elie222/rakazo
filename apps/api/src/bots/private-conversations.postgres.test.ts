@@ -308,6 +308,12 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
         data: { threadId: bobChat, status: "running" },
       });
       await expect(setMode(alice, "shared")).rejects.toMatchObject({ code: "CONFLICT" });
+      // A card left unanswered there waits for that chat instead of holding the switch.
+      await system.run.update({ where: { id: run.id }, data: { status: "waiting_input" } });
+      await setMode(alice, "shared");
+      // In the shared chat, where the switcher sees it, a waiting card still holds the switch.
+      await system.run.update({ where: { id: run.id }, data: { threadId: sharedThreadId } });
+      await expect(setMode(alice, "private")).rejects.toMatchObject({ code: "CONFLICT" });
       await system.run.update({ where: { id: run.id }, data: { status: "completed" } });
     } finally {
       await setMode(alice, "shared");

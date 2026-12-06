@@ -1,5 +1,5 @@
 import type { Actor, ConversationMode } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
+import { ClientError, WAITING_ON_USER_RUN_STATUSES, WORKING_RUN_STATUSES } from "@rakazo/core";
 import { isOwnerRole } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
@@ -217,7 +217,9 @@ export async function assertCanChangeLockedBot(
  * keeps the chat it started in, so its reply never lands where a member can no longer see it.
  * Group chats stay as they are on a switch, so their runs do not count. Members' private chats
  * are hidden from the actor by row security, so the query leaves group chats out rather than
- * listing the private ones in.
+ * listing the private ones in. A run waiting on its member's answer counts only in the shared
+ * chat, where the switcher can see and stop it; in a private chat it waits until that chat is
+ * shown again rather than blocking the switch with nothing anyone else can clear.
  */
 export async function assertBotIdleForModeSwitch(
   tx: Prisma.TransactionClient,
@@ -232,10 +234,13 @@ export async function assertBotIdleForModeSwitch(
     );
   const [active] = await tx.$queryRaw<Array<{ count: number }>>`
     SELECT count(*)::int AS count FROM runs r
-    WHERE r."botId" = ${botId} AND r.status = ANY(${[...ACTIVE_RUN_STATUSES]})
-      AND NOT EXISTS (
-        SELECT 1 FROM threads t WHERE t.id = r."threadId" AND t."groupId" IS NOT NULL
-      )`;
+    WHERE r."botId" = ${botId}
+      AND ((r.status = ANY(${[...WORKING_RUN_STATUSES]})
+          AND NOT EXISTS (
+            SELECT 1 FROM threads t WHERE t.id = r."threadId" AND t."groupId" IS NOT NULL
+          ))
+        OR (r.status = ANY(${[...WAITING_ON_USER_RUN_STATUSES]})
+          AND EXISTS (SELECT 1 FROM threads t WHERE t.id = r."threadId" AND t."botId" = ${botId})))`;
   if (active?.count)
     throw new ClientError(
       "CONFLICT",
