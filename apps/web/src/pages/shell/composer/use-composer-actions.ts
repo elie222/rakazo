@@ -72,6 +72,7 @@ type RetryTarget = ({ botId: string; groupId?: never } | { groupId: string; botI
  * answers, reactions, and the errors they leave.
  */
 export function useComposerActions({
+  spaceId,
   rpc,
   pageSession,
   activeId,
@@ -93,6 +94,8 @@ export function useComposerActions({
   clearReadBoundary,
   flushPendingBrowserNotifications,
 }: {
+  /** The shell's space, which `rpc` is pinned to; uploads go there too. */
+  spaceId: string | null;
   rpc: ReturnType<typeof createSpaceRpc>;
   /** The chat's open page, whose card a message sent from it replies to. */
   pageSession: PageSession;
@@ -610,11 +613,8 @@ export function useComposerActions({
           const artifact = await uploadArtifactFile(
             groupTarget ? { groupId: groupTarget } : { botId: botTarget! },
             file,
-            {
-              name: pending.file.name,
-              mimeType,
-              clientNonce: uploadNonce,
-            },
+            { name: pending.file.name, mimeType, clientNonce: uploadNonce },
+            spaceId,
           );
           uploaded.set(pending.file, artifact.id);
           artifactIds.push(artifact.id);

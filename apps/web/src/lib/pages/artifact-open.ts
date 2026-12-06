@@ -17,12 +17,13 @@ export async function uploadArtifactFile(
   target: ArtifactTarget,
   file: Blob,
   meta: { name: string; mimeType: string; clientNonce: string },
+  spaceId: string | null,
 ): Promise<{ id: string }> {
   const params = new URLSearchParams({ ...target, ...meta });
   return readArtifactResponse(
     await fetch(`/api/artifacts?${params}`, {
       method: "POST",
-      headers: withSpaceHeaders({ "content-type": "application/octet-stream" }),
+      headers: withSpaceHeaders({ "content-type": "application/octet-stream" }, spaceId),
       body: file,
     }),
   ).then((response) => response.json());

@@ -34,7 +34,6 @@ import {
   Prisma,
   withResolvedArtifactVersion,
 } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging/best-effort";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
 
@@ -107,15 +106,13 @@ export async function createOwnedArtifactStream(
       hasher.update(chunk);
       yield chunk;
     }
+    // Failing the stream itself makes the store discard what it wrote.
+    if (size === 0) throw new AttachmentValidationError("Attachment content is empty");
   };
   const stored = await deps.artifacts.putStream(
     { name: storedName, mimeType, bytes: bounded() },
     context,
   );
-  if (size === 0) {
-    await bestEffort("remove empty uploaded artifact", deps.artifacts.remove(stored.id, context));
-    throw new AttachmentValidationError("Attachment content is empty");
-  }
   return persistOwnedArtifactRow(
     deps,
     actor,
