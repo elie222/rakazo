@@ -1341,6 +1341,26 @@ describe("LocalStackController", () => {
     expect(probes).toBeGreaterThan(1);
   });
 
+  it("fails when the web probe hangs past the readiness deadline", async () => {
+    let probeSignal: AbortSignal | undefined;
+    const stack = controller({
+      healthTimeoutMs: 25,
+      probe: (_url, signal) => {
+        probeSignal = signal;
+        return new Promise<string | null>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
+      },
+    });
+    const state = await stack.start();
+    expect(probeSignal?.aborted).toBe(true);
+    expect(state).toMatchObject({
+      phase: "failed",
+      message:
+        "The stack started but the web app did not answer. Retry, and check the output below.",
+    });
+  });
+
   it("returns the same attempt while one is in flight and restarts after failure", async () => {
     let attempts = 0;
     const stack = controller({}, (args) => {
