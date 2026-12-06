@@ -162,8 +162,9 @@ describe("readOwnBotSettings", () => {
       },
     });
     const own = { ...bot, modelProvider: "hosted", modelId: "other" };
-    const settings = await readOwnBotSettings(locked, scope, own);
-    expect(settings.model).toBe("Google: Gemini 3.8 Flash");
+    expect(await readOwnBotSettings(locked, scope, own)).toMatchObject({
+      model: "Google: Gemini 3.8 Flash",
+    });
   });
 
   it("lists a custom server's models beside the catalog's, as the model pickers do", async () => {
