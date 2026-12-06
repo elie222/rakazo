@@ -16,11 +16,16 @@ export const ArtifactSchema = z.object({
 
 export type Artifact = z.infer<typeof ArtifactSchema>;
 
+/** `artifacts.get` refuses a file too large for a JSON reply. Download it instead. */
+export const ARTIFACT_TOO_LARGE = "ARTIFACT_TOO_LARGE";
+
 export const ArtifactVersionSchema = z.object({
   id: Id,
   version: z.number().int(),
   name: z.string(),
   createdAt: z.string(),
+  /** Absent when an older server lists versions. A missing size still tries `get`. */
+  size: z.number().int().nonnegative().optional(),
 });
 
 export type ArtifactVersion = z.infer<typeof ArtifactVersionSchema>;

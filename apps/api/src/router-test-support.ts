@@ -25,6 +25,8 @@ function withUnpausedSpaces(prisma: RouterDeps["prisma"]) {
 const withRoleDeps = (deps: RouterDeps) => {
   withModelRoles(deps.prisma);
   withUnpausedSpaces(deps.prisma);
+  // `me` reads what the file store can take; a test that never touches files gives it none.
+  deps.artifacts ??= {} as RouterDeps["artifacts"];
   return deps;
 };
 export const createRouter = (deps: RouterDeps) => createRouterWith(withRoleDeps(deps));

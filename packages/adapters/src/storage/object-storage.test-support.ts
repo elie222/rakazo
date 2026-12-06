@@ -19,6 +19,11 @@ export class MemoryObjectStorage implements ObjectStorage {
       yield object.bytes.subarray(offset, offset + 1000);
   }
 
+  async stat(key: string) {
+    const object = this.objects.get(key);
+    return object && { size: object.bytes.length, lastModified: object.lastModified };
+  }
+
   async *list(prefix: string) {
     for (const [key, object] of [...this.objects].sort(([a], [b]) => a.localeCompare(b)))
       if (key.startsWith(prefix)) yield { key, lastModified: object.lastModified };

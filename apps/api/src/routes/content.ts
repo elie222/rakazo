@@ -5,12 +5,13 @@ import {
   ACCOUNT_IMPORT_PAGE_PATH,
   attachmentMaxBytes,
 } from "@rakazo/contracts";
-import { AttachmentValidationError, ClientError } from "@rakazo/core";
 import { IsolationError, LISTED_ARTIFACT } from "@rakazo/db";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import { MEDIA_OPERATION_KINDS, readUsageBreakdown } from "../billing/usage-breakdown.js";
 import { exportBotManifest } from "../bots/bot-export.js";
 import {
+  beginDirectUpload,
+  completeDirectUpload,
   createOwnedArtifact,
   deleteArtifactFamily,
   getOwnedArtifact,
@@ -25,6 +26,17 @@ import type { RouterContext } from "./context.js";
 
 export function contentRoutes(ctx: RouterContext) {
   const { deps, repos, favicons, groupRepos, authed, refreshExpiredCredential } = ctx;
+  /** The bot an upload is stored under; a group's is its first member. */
+  const artifactTargetBotId = async (
+    actor: Parameters<typeof repos.getBot>[0],
+    target: { botId?: string; groupId?: string },
+  ) => {
+    const botId = target.botId
+      ? (await repos.getBot(actor, target.botId)).id
+      : (await groupRepos.getGroupTarget(actor, target.groupId!)).members[0]?.bot.id;
+    if (!botId) throw new IsolationError();
+    return botId;
+  };
   return {
     artifacts: {
       list: authed.artifacts.list.handler(async ({ context, input }) => {
@@ -58,47 +70,57 @@ export function contentRoutes(ctx: RouterContext) {
         return listArtifactVersions(deps, context.actor, input);
       }),
       create: authed.artifacts.create.handler(async ({ context, input }) => {
-        const botId = input.botId
-          ? (await repos.getBot(context.actor, input.botId)).id
-          : (await groupRepos.getGroupTarget(context.actor, input.groupId!)).members[0]?.bot.id;
-        if (!botId) throw new IsolationError();
-        try {
-          return await createOwnedArtifact(
-            { ...deps, maxUploadSizeBytes: attachmentMaxBytes(deps.env) },
-            context.actor,
-            { ...input, botId },
-          );
-        } catch (error) {
-          if (error instanceof AttachmentValidationError) {
-            throw new ClientError("BAD_REQUEST", error.message);
-          }
-          throw error;
-        }
+        const botId = await artifactTargetBotId(context.actor, input);
+        return createOwnedArtifact(
+          { ...deps, maxUploadSizeBytes: attachmentMaxBytes(deps.env) },
+          context.actor,
+          { ...input, botId },
+        );
+      }),
+      createUpload: authed.artifacts.createUpload.handler(async ({ context, input }) => {
+        const botId = await artifactTargetBotId(context.actor, input);
+        return beginDirectUpload(deps, context.actor, { ...input, botId });
+      }),
+      completeUpload: authed.artifacts.completeUpload.handler(async ({ context, input }) => {
+        const botId = await artifactTargetBotId(context.actor, input);
+        return completeDirectUpload(deps, context.actor, { ...input, botId });
       }),
       get: authed.artifacts.get.handler(async ({ context, input }) => {
         if (input.groupId) {
           const group = await groupRepos.getGroupTarget(context.actor, input.groupId);
           const contextBotId = group.members[0]?.bot.id;
           if (!contextBotId) throw new IsolationError();
-          return getSpaceArtifact(deps, context.actor, {
-            artifactId: input.artifactId,
-            groupId: input.groupId,
-            contextBotId,
-          });
+          return getSpaceArtifact(
+            { ...deps, maxUploadSizeBytes: attachmentMaxBytes(deps.env) },
+            context.actor,
+            {
+              artifactId: input.artifactId,
+              groupId: input.groupId,
+              contextBotId,
+            },
+          );
         }
         await repos.getBot(context.actor, input.botId!);
         try {
-          return await getOwnedArtifact(deps, context.actor, {
-            botId: input.botId!,
-            artifactId: input.artifactId,
-          });
+          return await getOwnedArtifact(
+            { ...deps, maxUploadSizeBytes: attachmentMaxBytes(deps.env) },
+            context.actor,
+            {
+              botId: input.botId!,
+              artifactId: input.artifactId,
+            },
+          );
         } catch (error) {
           if (error instanceof IsolationError) throw error;
           throw error;
         }
       }),
       getById: authed.artifacts.getById.handler(async ({ context, input }) => {
-        return getSpaceArtifactById(deps, context.actor, input);
+        return getSpaceArtifactById(
+          { ...deps, maxUploadSizeBytes: attachmentMaxBytes(deps.env) },
+          context.actor,
+          input,
+        );
       }),
       remove: authed.artifacts.remove.handler(async ({ context, input }) => {
         return deleteArtifactFamily(deps, context.actor, { familyId: input.artifactId });

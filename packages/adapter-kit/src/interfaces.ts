@@ -577,6 +577,16 @@ export interface ObjectStorage {
   list(prefix: string): AsyncIterable<{ key: string; lastModified: Date }>;
   /** Missing keys are not an error. */
   delete(keys: readonly string[]): Promise<void>;
+  /** The size and last write of one object, or undefined when it does not exist. */
+  stat?(key: string): Promise<{ size: number; lastModified: Date } | undefined>;
+  /**
+   * A short-lived address a browser can send one object of exactly `size` bytes to, without
+   * the service's credentials. Absent when the backend cannot sign uploads.
+   */
+  signUpload?(
+    key: string,
+    options: { size: number; contentType: string; expiresInSeconds: number },
+  ): Promise<{ url: string; headers: Record<string, string> }>;
 }
 
 /** Identifies the data key being wrapped; implementations bind it into the wrap. */
@@ -603,12 +613,54 @@ export interface KeyProvider {
   unwrap(wrapped: WrappedDataKey, context: KeyWrapContext): Promise<Uint8Array>;
 }
 
+/** Files a browser sends straight to storage, so they never pass through the API as base64. */
+export interface DirectArtifactUpload {
+  /** The most one direct upload may hold. */
+  readonly maxBytes: number;
+  begin(
+    input: { size: number; mimeType: string },
+    context: AdapterContext,
+  ): Promise<{
+    uploadId: string;
+    url: string;
+    headers: Record<string, string>;
+    expiresAt: string;
+  }>;
+  /**
+   * Stores what the browser sent as a file the artifact store owns and clears the upload.
+   * Throws `DirectUploadError` when nothing arrived, or the object is empty or over `maxBytes`.
+   */
+  finish(
+    uploadId: string,
+    context: AdapterContext,
+    options: { maxBytes: number },
+  ): Promise<{ id: string; size: number; sha256: string }>;
+}
+
+export class DirectUploadError extends Error {
+  /**
+   * `missing` means the staged object is gone. A retry that already stored the artifact
+   * should return that artifact instead of asking the person to upload again.
+   */
+  readonly code: "missing" | "invalid";
+
+  constructor(message: string, code: "missing" | "invalid" = "invalid") {
+    super(message);
+    this.name = "DirectUploadError";
+    this.code = code;
+  }
+}
+
 export interface ArtifactStore {
   describe(): AdapterDescriptor<{ stream: boolean }>;
+  /** Present when the store can take files straight from a browser. */
+  readonly directUpload?: DirectArtifactUpload;
   put(artifact: ArtifactPut, context: AdapterContext): Promise<{ id: string; hash: string }>;
   get(id: string, context: AdapterContext): Promise<Uint8Array>;
   /** Read the complete original within the plaintext byte limit, or reject. */
   getBounded?(id: string, context: AdapterContext, maxBytes: number): Promise<Uint8Array>;
+  /** Decrypts without holding the whole file. Absent stores are read with `get`. */
+  open?(id: string, context: AdapterContext): AsyncIterable<Uint8Array>;
   remove(id: string, context: AdapterContext): Promise<void>;
 }
 

@@ -1,4 +1,5 @@
 import type { ArtifactStore } from "@rakazo/adapter-kit";
+import { DirectUploadError } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import { attachmentComputerPath } from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -10,6 +11,7 @@ import type { DownloadBudget } from "../messaging/intake/download-budget.js";
 import { createDownloadBudget } from "../messaging/intake/download-budget.js";
 import {
   ArtifactListCursorError,
+  completeDirectUpload,
   createOwnedArtifact,
   deleteArtifactFamily,
   getOwnedArtifact,
@@ -1040,5 +1042,107 @@ describe("listSpaceArtifacts cursor validation", () => {
       ),
     ).rejects.toBeInstanceOf(ArtifactListCursorError);
     expect(queryRaw).not.toHaveBeenCalled();
+  });
+});
+
+describe("direct upload completion", () => {
+  it("returns the artifact a concurrent retry already stored when the staged file is gone", async () => {
+    const row = {
+      id: "art-1",
+      botId: "bot-1",
+      groupId: null,
+      runId: null,
+      name: "clip.mp4",
+      description: null,
+      mimeType: "video/mp4",
+      size: 20,
+      version: 1,
+      createdAt: new Date("2026-09-01T00:00:00.000Z"),
+    };
+    const findFirst = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(row);
+    const finish = vi.fn(async () => {
+      throw new DirectUploadError("The file did not arrive. Try uploading it again.", "missing");
+    });
+    const stored = await completeDirectUpload(
+      {
+        prisma: { artifact: { findFirst } } as unknown as PrismaClient,
+        artifacts: { directUpload: { maxBytes: 100, finish } } as unknown as ArtifactStore,
+      },
+      actor,
+      {
+        botId: "bot-1",
+        uploadId: "11111111-1111-1111-1111-111111111111",
+        name: "clip.mp4",
+        mimeType: "video/mp4",
+        clientNonce: "nonce-1",
+      },
+    );
+    expect(stored).toMatchObject({ id: "art-1", size: 20 });
+    expect(finish).toHaveBeenCalledOnce();
+  });
+});
+
+describe("opening an artifact", () => {
+  it("does not read a file over the upload limit", async () => {
+    const get = vi.fn();
+    const row = {
+      id: "video-1",
+      botId: "bot-1",
+      groupId: null,
+      runId: null,
+      storageKey: "object:video",
+      name: "clip.mp4",
+      description: null,
+      mimeType: "video/mp4",
+      size: 11 * 1024 * 1024,
+      version: 1,
+      createdAt: new Date(),
+    };
+    await expect(
+      getOwnedArtifact(
+        {
+          prisma: { artifact: { findFirst: vi.fn(async () => row) } } as unknown as PrismaClient,
+          artifacts: { get } as unknown as ArtifactStore,
+          maxUploadSizeBytes: 10 * 1024 * 1024,
+        },
+        actor,
+        { artifactId: "video-1", botId: "bot-1" },
+      ),
+    ).rejects.toMatchObject({ code: "ARTIFACT_TOO_LARGE" });
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("tells the page each version's size", async () => {
+    const versions = await listArtifactVersions(
+      {
+        prisma: {
+          artifact: {
+            findFirst: vi.fn(async () => ({ id: "root", rootArtifactId: null })),
+            findMany: vi.fn(async () => [
+              {
+                id: "v2",
+                version: 2,
+                name: "clip.mp4",
+                size: 50_000_000,
+                createdAt: new Date("2026-02-01T00:00:00.000Z"),
+              },
+              {
+                id: "root",
+                version: 1,
+                name: "notes.md",
+                size: 20,
+                createdAt: new Date("2026-01-01T00:00:00.000Z"),
+              },
+            ]),
+          },
+        } as unknown as PrismaClient,
+      },
+      actor,
+      { familyId: "root" },
+    );
+    expect(versions.map((version) => [version.id, version.size])).toEqual([
+      ["v2", 50_000_000],
+      ["root", 20],
+    ]);
   });
 });

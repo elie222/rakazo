@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import type { CodexLiveCatalog } from "@rakazo/adapters";
 import { nativeCalendarDeviceDigest } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { AttachmentValidationError, ClientError, MODEL_REQUIRED_SEND_ERROR } from "@rakazo/core";
+import { MODEL_REQUIRED_SEND_ERROR } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import type { RouterDeps } from "../router.js";
@@ -76,12 +76,7 @@ export async function sendAsUser(
     },
     takeoverReleaser(deps, actor, target),
     startRoutines,
-  ).catch((error: unknown) => {
-    if (error instanceof AttachmentValidationError) {
-      throw new ClientError("BAD_REQUEST", error.message);
-    }
-    throw error;
-  });
+  );
 }
 
 /** Thread events after which a task may read differently. Progress and activity change nothing. */

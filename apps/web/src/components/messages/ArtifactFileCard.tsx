@@ -22,7 +22,10 @@ import type { ArtifactTarget } from "../../lib/pages/artifact-open";
 import {
   downloadArtifact,
   downloadArtifactBytes,
+  downloadArtifactContent,
   downloadArtifactUrl,
+  downloadsArtifactAsStream,
+  fetchArtifactBlob,
   fetchArtifactBytes,
 } from "../../lib/pages/artifact-open";
 import { AttachmentPlaybackPausedContext } from "../../lib/pages/attachment-playback-context";
@@ -48,13 +51,17 @@ function isTextPreview(mimeType: string) {
   return kind === "markdown" || kind === "html" || kind === "text";
 }
 
-function isPreviewable(mimeType: string) {
-  return isTextPreview(mimeType) || artifactPreviewKind(mimeType) === "pdf";
+function isPreviewable(mimeType: string, size: number) {
+  // A file the JSON read will refuse cannot be previewed. Offer a download instead.
+  return (
+    !downloadsArtifactAsStream(size) &&
+    (isTextPreview(mimeType) || artifactPreviewKind(mimeType) === "pdf")
+  );
 }
 
 export function ArtifactFileCard(props: ArtifactFileCardProps) {
   const { t } = useLingui();
-  const previewable = isPreviewable(props.mimeType);
+  const previewable = isPreviewable(props.mimeType, props.size);
   const previewButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -64,6 +71,8 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
     setDownloadError(null);
     try {
       if (src) downloadArtifactUrl(props.name, src);
+      else if (downloadsArtifactAsStream(props.size))
+        await downloadArtifactContent(props.target, props.artifactId, props.name);
       else await downloadArtifact(props.target, props.artifactId, props.name, props.mimeType);
     } catch {
       setDownloadError(t`Could not download ${props.name}. Try again.`);
@@ -182,6 +191,7 @@ function FilePreview({
   artifactId,
   name,
   mimeType,
+  size,
   closeButtonRef,
   onClose,
 }: ArtifactFileCardProps & {
@@ -268,6 +278,8 @@ function FilePreview({
                 setDownloadError(null);
                 try {
                   if (state.status === "ready") downloadArtifactBytes(name, mimeType, state.bytes);
+                  else if (downloadsArtifactAsStream(size))
+                    await downloadArtifactContent(target, artifactId, name);
                   else await downloadArtifact(target, artifactId, name, mimeType);
                 } catch {
                   setDownloadError(t`Could not download ${name}. Try again.`);
@@ -326,7 +338,7 @@ function FilePreview({
   );
 }
 
-function useArtifactPlayback({ target, artifactId, mimeType }: ArtifactFileCardProps) {
+function useArtifactPlayback({ target, artifactId, mimeType, size }: ArtifactFileCardProps) {
   const [state, setState] = useState<
     { status: "idle" | "loading" | "error" } | { status: "ready"; src: string }
   >({ status: "idle" });
@@ -356,9 +368,14 @@ function useArtifactPlayback({ target, artifactId, mimeType }: ArtifactFileCardP
     current.started = true;
     setState({ status: "loading" });
     try {
-      const bytes = await fetchArtifactBytes(target, artifactId);
+      const downloaded = downloadsArtifactAsStream(size)
+        ? await fetchArtifactBlob(target, artifactId)
+        : new Blob([new Uint8Array(await fetchArtifactBytes(target, artifactId))]);
+      // The content route labels every body as bytes. Playback needs the file's own type.
+      const blob =
+        downloaded.type === mimeType ? downloaded : downloaded.slice(0, downloaded.size, mimeType);
       if (current.cancelled) return;
-      current.url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mimeType }));
+      current.url = URL.createObjectURL(blob);
       setState({ status: "ready", src: current.url });
     } catch {
       if (!current.cancelled) playbackFailed();
