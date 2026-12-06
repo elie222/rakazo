@@ -11,6 +11,7 @@ import type {
 import {
   createMessagingLinkGuard,
   messagingChatApps,
+  messagingLinkUrl,
   messagingProviderName,
   messagingRequests,
 } from "@rakazo/core";
@@ -319,15 +320,36 @@ export default function MessagingSettings() {
   const linkCode = (row: string) => {
     if (!link || link.row !== row || Date.parse(link.expiresAt) <= Date.now()) return null;
     const address = status?.addresses?.[link.provider];
-    return (
-      <Text key={`code:${row}`} selectable style={styles.code}>
-        {address
-          ? t`Send ${ph({ code: link.code })} to ${ph({ address })} from ${ph({ app: messagingProviderName(link.provider) })} within 10 minutes.`
-          : t`Send ${ph({ code: link.code })} from ${ph({ app: messagingProviderName(link.provider) })} within 10 minutes.`}
+    const app = messagingProviderName(link.provider);
+    const url = address ? messagingLinkUrl(link.provider, address, link.code) : null;
+    const code = (
+      <Text
+        key={url ? undefined : `code:${row}`}
+        selectable
+        style={[styles.code, url && { paddingHorizontal: 0 }]}
+      >
+        {url && address
+          ? t`Tap Start within 10 minutes, or send ${ph({ code: link.code })} to ${ph({ address })}.`
+          : address
+            ? t`Send ${ph({ code: link.code })} to ${ph({ address })} from ${ph({ app })} within 10 minutes.`
+            : t`Send ${ph({ code: link.code })} from ${ph({ app })} within 10 minutes.`}
         {link.shared
-          ? `\n${t`Everyone in this bot's space can read the chats it gets from ${ph({ app: messagingProviderName(link.provider) })}.`}`
+          ? `\n${t`Everyone in this bot's space can read the chats it gets from ${ph({ app })}.`}`
           : ""}
       </Text>
+    );
+    if (!url) return code;
+    return (
+      <View key={`code:${row}`} style={styles.linkCode}>
+        <NativeActionButton
+          label={t`Open ${app}`}
+          prominence="primary"
+          size="compact"
+          fill={false}
+          onPress={() => void Linking.openURL(url)}
+        />
+        {code}
+      </View>
     );
   };
   /** A connected row's one control: a native menu of its actions, the removing one last. */
@@ -616,6 +638,7 @@ function createStyles() {
     content: { padding: 16, gap: 16 },
     actions: { flexDirection: "row", alignItems: "center", gap: 8 },
     code: { color: native.label, paddingHorizontal: 16, paddingVertical: 12 },
+    linkCode: { alignItems: "flex-start", paddingHorizontal: 16, paddingTop: 12 },
     link: { color: mobileTokens().link, fontSize: 16, fontWeight: "500" },
     disabled: { opacity: 0.45 },
     menuButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },

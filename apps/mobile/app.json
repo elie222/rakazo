@@ -118,6 +118,7 @@
       "fr": "./locales/fr.json",
       "he": "./locales/he.json",
       "hi": "./locales/hi.json",
+      "it": "./locales/it.json",
       "ja": "./locales/ja.json",
       "ko": "./locales/ko.json",
       "nl": "./locales/nl.json",

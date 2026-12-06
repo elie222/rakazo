@@ -1048,6 +1048,23 @@ export async function runTrial(
         clarificationPending = true;
         lastText = [lastText, clarification].filter(Boolean).join("\n");
       }
+      if ("fromPeer" in step) {
+        const returned = (
+          await prisma.message.findMany({
+            where: { runId, role: "bot" },
+            orderBy: { seq: "asc" },
+            select: { id: true, blocks: true },
+          })
+        ).flatMap((message) =>
+          storedMessageBlocks(message).flatMap((block) =>
+            block.kind === "bot_message_sent" && block.toBotId === peer?.id ? [block.text] : [],
+          ),
+        );
+        const reply = returned.length ? returned.join("\n") : null;
+        peerExchanges.push({ message: step.fromPeer, reply });
+        // A delivered answer leaves the recipient's chat; the requester's copy is the reply.
+        if (!lastText && reply) lastText = reply;
+      }
       replies.push(lastText);
       if (unaddressedMessageId && group) {
         // Handoffs start more runs after the first one ends; wait until every member is done.
@@ -1120,23 +1137,6 @@ export async function runTrial(
             .join("\n");
           memberReplies[name] = [memberReplies[name], text].filter(Boolean).join("\n");
         }
-      }
-      if ("fromPeer" in step) {
-        const returned = (
-          await prisma.message.findMany({
-            where: { runId, role: "bot" },
-            orderBy: { seq: "asc" },
-            select: { id: true, blocks: true },
-          })
-        ).flatMap((message) =>
-          storedMessageBlocks(message).flatMap((block) =>
-            block.kind === "bot_message_sent" && block.toBotId === peer?.id ? [block.text] : [],
-          ),
-        );
-        peerExchanges.push({
-          message: step.fromPeer,
-          reply: returned.length ? returned.join("\n") : null,
-        });
       }
       if ("wakeRoutine" in step || "webhook" in step) {
         const messages = await prisma.message.findMany({

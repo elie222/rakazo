@@ -133,6 +133,33 @@ describe("MCP Events over Streamable HTTP", () => {
     });
   });
 
+  it("returns a discovered event's full schema for nested arguments", async () => {
+    const { client } = fixture([discover(), listEvent()]);
+    await expect(client.schema(scope, selection.serverId, selection.name)).resolves.toEqual(
+      inputSchema,
+    );
+  });
+
+  it("removes the connection credential from the event catalog exposed to chat", async () => {
+    const { client } = fixture([
+      discover(),
+      success({
+        resultType: "complete",
+        events: [
+          {
+            name: occurrence.name,
+            title: "Build with fake-credential",
+            delivery: ["poll"],
+            inputSchema,
+          },
+        ],
+      }),
+    ]);
+    await expect(client.types(scope, selection.serverId)).resolves.toMatchObject([
+      { name: occurrence.name, title: "Build with [redacted]" },
+    ]);
+  });
+
   it("removes the connection credential from event payloads", async () => {
     const { client } = fixture([
       discover(),

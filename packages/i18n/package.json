@@ -23,6 +23,7 @@
     "./model-disconnect": "./src/model-disconnect.ts",
     "./model-provider": "./src/model-provider.ts",
     "./page-review": "./src/page-review.ts",
+    "./phone-call": "./src/phone-call.ts",
     "./plugin-catalog": "./src/plugin-catalog.ts",
     "./plugin-category-messages": "./src/plugin-category-messages.ts",
     "./routine-approval": "./src/routine-approval.ts",
