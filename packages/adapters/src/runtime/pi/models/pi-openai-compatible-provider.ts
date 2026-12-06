@@ -509,8 +509,8 @@ export function prepareOpenAiCompatibleConnect(
 
 export type OpenAiCompatibleModelsResponse = {
   object?: string;
-  data?: Array<{ id?: string; metadata?: { tags?: unknown } }>;
-  models?: Array<{ id?: string }>;
+  data?: Array<{ id?: string; type?: string; metadata?: { tags?: unknown } }>;
+  models?: Array<{ id?: string; type?: string }>;
   has_more?: boolean;
   last_id?: string | null;
 };
@@ -525,9 +525,14 @@ function isTaggedNonChatModel(entry: { id?: string; metadata?: { tags?: unknown 
   return Array.isArray(tags) && tags.length > 0 && !tags.includes("chat");
 }
 
+/** AI/ML API lists every model it serves (images, video, speech) and repeats a chat model under
+ * each protocol it accepts; only chat-completions entries work on this connection. */
+const AIMLAPI_HOST = "api.aimlapi.com";
+const AIMLAPI_CHAT_MODEL_TYPE = "openai/chat-completions";
+
 function probeModelIds(
   body: OpenAiCompatibleModelsResponse,
-  opts?: { catalogProbe?: boolean; chatOnly?: boolean },
+  opts?: { catalogProbe?: boolean; chatOnly?: boolean; chatTypeOnly?: boolean },
   details?: Record<string, ListedModelDetails>,
 ): string[] {
   const { maxModelIds } = modelsProbeLimits(opts?.catalogProbe);
@@ -545,6 +550,7 @@ function probeModelIds(
   for (const entry of entries) {
     const id = typeof entry?.id === "string" ? entry.id.trim() : "";
     if (!id || (opts?.chatOnly && isTaggedNonChatModel(entry))) continue;
+    if (opts?.chatTypeOnly && entry?.type !== AIMLAPI_CHAT_MODEL_TYPE) continue;
     if (id.length > MAX_MODEL_ID_LENGTH || ids.length >= maxModelIds) {
       throw new ConnectionSetupError("Model server returned too many or overly long model ids");
     }
@@ -607,6 +613,7 @@ async function readBoundedJson(
 const KEY_CHECK_URLS: Record<string, string> = {
   "ollama.com": "https://ollama.com/api/balance",
   "api.deepinfra.com": "https://api.deepinfra.com/v1/me",
+  [AIMLAPI_HOST]: "https://api.aimlapi.com/v1/billing/balance",
 };
 
 /** Some compatible servers expose their model list without authenticating. */
@@ -754,7 +761,11 @@ async function listOpenAiCompatibleModels(
       const body = await overTransport(readBoundedJson(response, opts));
       const pageIds = probeModelIds(
         body,
-        { ...opts, chatOnly: baseUrl.hostname === "api.deepinfra.com" },
+        {
+          ...opts,
+          chatOnly: baseUrl.hostname === "api.deepinfra.com",
+          chatTypeOnly: baseUrl.hostname === AIMLAPI_HOST,
+        },
         details,
       );
       if (ids.length + pageIds.length > maxModelIds) {
