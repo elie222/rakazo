@@ -4,10 +4,10 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { rpc } from "../../../lib/query/rpc";
+import { fetchArtifactBlob } from "../../../lib/pages/artifact-open";
 import { ComposerReplyPreview, ReplyLine, TimeSeparator, UnreadDivider } from "./chat-context";
 
-vi.mock("../../../lib/query/rpc", () => ({ rpc: { artifacts: { get: vi.fn() } } }));
+vi.mock("../../../lib/pages/artifact-open", () => ({ fetchArtifactBlob: vi.fn() }));
 
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({
@@ -156,10 +156,9 @@ it.each([
 ])(
   "renders attachment labels and authenticated thumbnails in both reply views",
   async (attachment, text, label, image) => {
-    vi.mocked(rpc.artifacts.get).mockResolvedValue({
-      contentBase64: "AA==",
-      mimeType: "image/png",
-    } as never);
+    vi.mocked(fetchArtifactBlob).mockResolvedValue(
+      new Blob([new Uint8Array([0])], { type: "image/png" }),
+    );
     vi.stubGlobal("URL", { createObjectURL: vi.fn(() => "blob:photo"), revokeObjectURL: vi.fn() });
     await act(async () =>
       root.render(
@@ -189,12 +188,11 @@ it.each([
     expect(container.querySelector("img")?.getAttribute("src") ?? null).toBe(
       image ? "blob:photo" : null,
     );
-    if (image)
-      expect(rpc.artifacts.get).toHaveBeenCalledWith({ botId: "bot", artifactId: "photo" });
+    if (image) expect(fetchArtifactBlob).toHaveBeenCalledWith({ botId: "bot" }, "photo");
   },
 );
 it("keeps image labels when fetching fails", async () => {
-  vi.mocked(rpc.artifacts.get).mockRejectedValue(new Error("unavailable"));
+  vi.mocked(fetchArtifactBlob).mockRejectedValue(new Error("unavailable"));
   await act(async () =>
     root.render(
       <ReplyLine
@@ -209,12 +207,9 @@ it("keeps image labels when fetching fails", async () => {
 });
 
 it("defers transcript thumbnails until near the viewport while the composer loads immediately", async () => {
-  vi.mocked(rpc.artifacts.get)
+  vi.mocked(fetchArtifactBlob)
     .mockClear()
-    .mockResolvedValue({
-      contentBase64: "AA==",
-      mimeType: "image/png",
-    } as never);
+    .mockResolvedValue(new Blob([new Uint8Array([0])], { type: "image/png" }));
   vi.stubGlobal("URL", { createObjectURL: vi.fn(() => "blob:photo"), revokeObjectURL: vi.fn() });
   let onIntersection!: IntersectionObserverCallback;
   const observe = vi.fn();
@@ -238,7 +233,7 @@ it("defers transcript thumbnails until near the viewport while the composer load
       />,
     ),
   );
-  expect(rpc.artifacts.get).not.toHaveBeenCalled();
+  expect(fetchArtifactBlob).not.toHaveBeenCalled();
   expect(observer).toHaveBeenCalledWith(expect.any(Function), { rootMargin: "320px" });
   expect(observe).toHaveBeenCalledOnce();
   act(() =>
@@ -247,17 +242,17 @@ it("defers transcript thumbnails until near the viewport while the composer load
       {} as IntersectionObserver,
     ),
   );
-  expect(rpc.artifacts.get).not.toHaveBeenCalled();
+  expect(fetchArtifactBlob).not.toHaveBeenCalled();
   await act(async () =>
     onIntersection(
       [{ isIntersecting: true }] as IntersectionObserverEntry[],
       {} as IntersectionObserver,
     ),
   );
-  expect(rpc.artifacts.get).toHaveBeenCalledOnce();
+  expect(fetchArtifactBlob).toHaveBeenCalledOnce();
   expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:photo");
   expect(disconnect).toHaveBeenCalled();
-  vi.mocked(rpc.artifacts.get).mockClear();
+  vi.mocked(fetchArtifactBlob).mockClear();
   observer.mockClear();
   await act(async () =>
     root.render(
@@ -270,7 +265,7 @@ it("defers transcript thumbnails until near the viewport while the composer load
       />,
     ),
   );
-  expect(rpc.artifacts.get).toHaveBeenCalledOnce();
+  expect(fetchArtifactBlob).toHaveBeenCalledOnce();
   expect(observer).not.toHaveBeenCalled();
 });
 it("shows no quote on a message sent from an open page, even with its card not loaded", () => {

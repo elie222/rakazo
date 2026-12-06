@@ -36,7 +36,6 @@ import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../../lib/chat/r
 import { setComposerUnsavedWork } from "../../../lib/composer/composer-draft";
 import { scheduleFocusPrompt } from "../../../lib/composer/focus-prompt";
 import {
-  readFileAsBase64,
   revokePendingAttachmentPreviews,
   usePendingAttachmentPreviewCleanup,
 } from "../../../lib/composer/pending-attachments";
@@ -47,6 +46,7 @@ import {
   withPendingSends,
 } from "../../../lib/composer/pending-send";
 import { canPrepareImage, prepareImage } from "../../../lib/composer/prepare-image";
+import { uploadArtifactFile } from "../../../lib/pages/artifact-open";
 import type { PageSession } from "../../../lib/pages/pages";
 import { requestBrowserNotificationPermission } from "../../../lib/platform/browser-notifications";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
@@ -602,28 +602,19 @@ export function useComposerActions({
             throw new Error(t`Unsupported file type: ${pending.file.name}`);
           }
           const file = await prepareImage(pending.file);
-          const contentBase64 = await readFileAsBase64(file);
           // Stable per pending attachment, so a retry under a new send nonce
           // (an edited draft) gets back the artifact this upload already made.
           // Scoped to the target: a retry rerouted to a group uploads afresh
           // rather than replaying another chat's artifact.
           const uploadNonce = `attachment:${groupTarget ?? botTarget}:${pending.id}`;
-          const artifact = await rpc.artifacts.create(
-            groupTarget
-              ? {
-                  groupId: groupTarget,
-                  name: pending.file.name,
-                  mimeType,
-                  contentBase64,
-                  clientNonce: uploadNonce,
-                }
-              : {
-                  botId: botTarget!,
-                  name: pending.file.name,
-                  mimeType,
-                  contentBase64,
-                  clientNonce: uploadNonce,
-                },
+          const artifact = await uploadArtifactFile(
+            groupTarget ? { groupId: groupTarget } : { botId: botTarget! },
+            file,
+            {
+              name: pending.file.name,
+              mimeType,
+              clientNonce: uploadNonce,
+            },
           );
           uploaded.set(pending.file, artifact.id);
           artifactIds.push(artifact.id);
