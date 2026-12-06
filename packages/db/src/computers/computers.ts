@@ -109,20 +109,16 @@ export function computerHomeKey(input: ComputerKeyInput) {
     return `team-${digest}`;
   }
   if (!input.botId) throw new Error("Dedicated computers require a bot id");
-  if (input.mode === "member") {
-    const digest = createHash("sha256")
-      .update(`${input.botId}:${input.userId}`)
-      .digest("hex")
-      .slice(0, 32);
-    return `member-${digest}`;
-  }
+  // Each member's computer gets a new home, so one made again never meets the files of the one
+  // before, which are deleted after its row.
+  if (input.mode === "member") return `member-${randomUUID().replaceAll("-", "")}`;
   return input.botId;
 }
 
 /**
  * Runs that work on this computer. A member's computer serves its private bot's runs in that
  * member's own chat, and its background helpers started from there (see privateMemberOfRun); any
- * other computer serves its bots' runs.
+ * other computer serves its bots' other runs.
  */
 export function runsOnComputer(computer: {
   id: string;
@@ -130,15 +126,22 @@ export function runsOnComputer(computer: {
   userId: string;
   memberBotId?: string | null;
 }): Prisma.RunWhereInput {
-  if (computer.scope !== "member") return { bot: { computerId: computer.id } };
+  if (computer.scope !== "member")
+    return {
+      bot: { computerId: computer.id },
+      NOT: { bot: { conversationMode: "private" }, ...memberChatRuns({ not: null }) },
+    };
   if (!computer.memberBotId) return { id: { in: [] } };
+  return { botId: computer.memberBotId, ...memberChatRuns(computer.userId) };
+}
+
+function memberChatRuns(member: string | Prisma.StringNullableFilter): Prisma.RunWhereInput {
   return {
-    botId: computer.memberBotId,
     OR: [
-      { thread: { memberUserId: computer.userId } },
+      { thread: { memberUserId: member } },
       {
         thread: { helperBotId: { not: null } },
-        sourceMessage: { thread: { memberUserId: computer.userId } },
+        sourceMessage: { thread: { memberUserId: member } },
       },
     ],
   };

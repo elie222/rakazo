@@ -219,8 +219,10 @@ async function userHasTakeoverScreen(
     FROM runs r
     JOIN bots b ON b.id = r."botId"
     JOIN threads t ON t.id = r."threadId"
+    LEFT JOIN messages sm ON sm.id = r."sourceMessageId" AND t."helperBotId" IS NOT NULL
+    LEFT JOIN threads st ON st.id = sm."threadId"
     LEFT JOIN computers m ON b."conversationMode" = 'private' AND m.scope = 'member'
-      AND m."memberBotId" = b.id AND m."userId" = t."memberUserId"
+      AND m."memberBotId" = b.id AND m."userId" = COALESCE(t."memberUserId", st."memberUserId")
     JOIN computers c ON c.id = COALESCE(m.id, b."computerId")
     WHERE r.id = ${runId}
     FOR UPDATE OF c`;

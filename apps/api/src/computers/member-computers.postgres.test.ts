@@ -269,6 +269,8 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
     expect(await system.run.count({ where: runsOnComputer((await memberComputer(carol))!) })).toBe(
       0,
     );
+    const linked = await system.computer.findUniqueOrThrow({ where: { id: botComputerId } });
+    expect(await system.run.count({ where: runsOnComputer(linked) })).toBe(0);
     // Each member's run waiting on their own computer asks only them.
     await system.run.update({
       where: { id: bobsRun.id },

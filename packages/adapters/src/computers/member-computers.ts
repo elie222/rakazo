@@ -138,15 +138,17 @@ export async function tearDownMemberComputer(
   context: AdapterContext,
 ): Promise<void> {
   await recordComputerRunEnd(deps.prisma, computer, "deleted");
-  try {
-    if (computer.providerRef) {
-      await deps.sandbox.destroy(toComputerRef(computer), context);
-      await deps.jobs.cancel(machineCleanupJobKey(computer.kind, computer.providerRef));
-    }
-    await removeAgentHome(deps.home, computer.homeKey, deps.dataDir);
-  } catch (error) {
-    getLogger().error("member computer cleanup", error, { "computer.id": computer.id });
-  }
+  const { providerRef } = computer;
+  const results = await Promise.allSettled([
+    providerRef &&
+      deps.sandbox
+        .destroy(toComputerRef(computer), context)
+        .then(() => deps.jobs.cancel(machineCleanupJobKey(computer.kind, providerRef))),
+    removeAgentHome(deps.home, computer.homeKey, deps.dataDir),
+  ]);
+  for (const result of results)
+    if (result.status === "rejected")
+      getLogger().error("member computer cleanup", result.reason, { "computer.id": computer.id });
 }
 
 /**
