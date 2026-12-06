@@ -319,11 +319,6 @@ export interface RunSource {
   ownerComputerRoutine: boolean;
   /** Replayed thread history hands the model outside content (see historyReplaysOutsideContent). */
   replaysOutsideContent: boolean;
-  /**
-   * The bot's saved memory, scratchpad, tasks, skills or a compacted summary reached the model.
-   * Earlier runs may have written them from outside content, which they no longer mark.
-   */
-  loadsSavedContext: boolean;
 }
 
 export interface RunTools {

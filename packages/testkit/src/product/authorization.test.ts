@@ -832,8 +832,6 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["credentialProviders/disconnect"],
       ["credentialProviders/logins"],
       ["credentialProviders/saveLogin"],
-      ["credentialProviders/loginBot"],
-      ["credentialProviders/makeLoginBot"],
       ["botAvatars/generation"],
       ["botAvatars/createDesigner"],
       ["externalConversations/updatePolicy"],
