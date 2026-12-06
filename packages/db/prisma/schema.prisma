@@ -2398,6 +2398,7 @@ model ComputerRun {
 model ComputerLoad {
   computerId    String   @id
   computer      Computer @relation(fields: [computerId], references: [id], onDelete: Cascade)
+  providerRef   String
   cpuPercent    Int
   memUsedBytes  BigInt
   memTotalBytes BigInt

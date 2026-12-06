@@ -13,7 +13,10 @@ test("a running computer shows its CPU and memory use", async ({ page }, testInf
       const response = await route.fetch();
       const body = (await response.json()) as { json?: Record<string, unknown> };
       const computer = body.json && (computerOf(body.json) as Record<string, unknown> | undefined);
-      if (computer) computer.loadAvailable = true;
+      if (computer) {
+        computer.state = "running";
+        computer.loadAvailable = true;
+      }
       await route.fulfill({ response, json: body });
     } catch (error) {
       if (!String(error).includes("Route is already handled")) throw error;

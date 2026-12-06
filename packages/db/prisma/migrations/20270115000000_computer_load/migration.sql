@@ -1,5 +1,6 @@
 CREATE TABLE "computer_loads" (
     "computerId" TEXT NOT NULL,
+    "providerRef" TEXT NOT NULL,
     "cpuPercent" INTEGER NOT NULL,
     "memUsedBytes" BIGINT NOT NULL,
     "memTotalBytes" BIGINT NOT NULL,

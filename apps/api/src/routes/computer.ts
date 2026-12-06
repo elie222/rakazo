@@ -378,11 +378,12 @@ export function computerRoutes(ctx: RouterContext) {
       }),
       load: authed.computer.load.handler(async ({ context, input }) => {
         const computer = (await repos.getBot(context.actor, input.botId)).computer;
-        if (computer?.state !== "running") return null;
+        if (computer?.state !== "running" || !computer.providerRef) return null;
         const stored = await deps.prisma.computerLoad.findUnique({
           where: { computerId: computer.id },
         });
-        return (stored && freshLoad(stored)) ?? null;
+        if (!stored || stored.providerRef !== computer.providerRef) return null;
+        return freshLoad(stored) ?? null;
       }),
       watchLoad: authed.computer.watchLoad.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);

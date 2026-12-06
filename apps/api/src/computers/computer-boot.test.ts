@@ -381,3 +381,46 @@ describe("computer stop", () => {
     expect(publishSpaceChange).toHaveBeenCalledWith(actor.spaceId, "computerLoad");
   });
 });
+
+describe("computer load", () => {
+  it("returns stored load only when its provider matches the running computer", async () => {
+    const findUnique = vi.fn(async () => ({
+      computerId: "computer-1",
+      providerRef: "boat-1",
+      cpuPercent: 42,
+      memUsedBytes: 2_000_000n,
+      memTotalBytes: 8_000_000n,
+      sampledAt: new Date(),
+    }));
+    const runningBot = {
+      id: "bot-1",
+      computer: { id: "computer-1", state: "running", providerRef: "boat-1", scope: "team" },
+    };
+    const prisma = {
+      spaceMember: { count: vi.fn(async () => 1) },
+      bot: { findFirst: vi.fn(async () => runningBot) },
+      computerLoad: { findUnique },
+    } as unknown as PrismaClient;
+    const handler = new RPCHandler(createRouter(routerDeps(prisma)), {
+      clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
+    });
+    const callLoad = () =>
+      handler.handle(
+        new Request("https://api.example.test/rpc/computer/load", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ json: { botId: "bot-1" } }),
+        }),
+        { prefix: "/rpc", context: { actor } },
+      );
+
+    const matching = await callLoad();
+    expect(await matching.response?.json()).toEqual({
+      json: { cpuPercent: 42, memUsedBytes: 2_000_000, memTotalBytes: 8_000_000 },
+    });
+
+    runningBot.computer.providerRef = "boat-2";
+    const replaced = await callLoad();
+    expect(await replaced.response?.json()).toEqual({ json: null });
+  });
+});
