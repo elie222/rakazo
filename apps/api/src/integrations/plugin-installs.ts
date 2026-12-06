@@ -110,6 +110,8 @@ function withPreparedServers<T>(
       deps.inspectOAuth && !Object.keys(server.headers).length
         ? await deps.inspectOAuth(server.endpoint, signal)
         : { oauthClientRequired: false, authorizationServer: null };
+    // An inspection settles as "nothing required" even when the request has been cancelled.
+    signal?.throwIfAborted();
     const material = buildMcpCredentialBlob({ headers: server.headers });
     const stored = material
       ? await deps.secrets.put(material, {

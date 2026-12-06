@@ -43,6 +43,23 @@ const fetcher = async () => ({
     },
   ],
 });
+/** The same plugin with a server that sends no headers, so its OAuth needs are inspected. */
+const headerlessFetcher: typeof fetcher = async () => {
+  const loaded = await fetcher();
+  return {
+    ...loaded,
+    files: loaded.files.map((file) =>
+      file.path === ".mcp.json"
+        ? {
+            ...file,
+            content: JSON.stringify({
+              mcpServers: { remote: { type: "http", url: "https://tools.example.test/mcp" } },
+            }),
+          }
+        : file,
+    ),
+  };
+};
 function failingFetcher(error: Error): typeof fetcher {
   return async () => {
     throw error;
@@ -251,6 +268,25 @@ describe("confirmed plugin installation", () => {
       "Cannot read properties of undefined",
     );
     expect(sink.events).toEqual([]);
+  });
+  it("stops an install cancelled while its servers are inspected", async () => {
+    const { deps, prisma } = setup();
+    const cancel = new AbortController();
+    const inspectOAuth = async () => {
+      cancel.abort();
+      return { oauthClientRequired: false, authorizationServer: null };
+    };
+    const pluginDigest = (await previewPluginInstall({ source, fetcher: headerlessFetcher }))
+      .digest;
+    await expect(
+      installPlugin(
+        { ...deps, fetcher: headerlessFetcher, inspectOAuth },
+        actor,
+        { ...(await input()), pluginDigest },
+        cancel.signal,
+      ),
+    ).rejects.toThrow();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
   it("installs the other skills when one repeats a built-in skill", async () => {
     const { deps, prisma } = setup();
@@ -523,24 +559,7 @@ describe("plugin RPC boundary", () => {
     }));
     const { deps, prisma } = setup();
     // Header-authenticated servers are left alone, so this plugin's server sends none.
-    deps.fetcher = async () => {
-      const loaded = await fetcher();
-      return {
-        ...loaded,
-        files: loaded.files.map((file) =>
-          file.path === ".mcp.json"
-            ? {
-                ...file,
-                content: JSON.stringify({
-                  mcpServers: {
-                    remote: { type: "http", url: "https://tools.example.test/mcp" },
-                  },
-                }),
-              }
-            : file,
-        ),
-      };
-    };
+    deps.fetcher = headerlessFetcher;
     const digest = (await previewPluginInstall({ source, fetcher: deps.fetcher })).digest;
     const router = createRouter({
       prisma: deps.prisma,
