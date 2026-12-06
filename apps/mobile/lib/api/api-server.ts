@@ -289,11 +289,7 @@ async function clearCredentialsForEndpointChange(
   // An unreadable session is not an empty one: clearing now could strand a live session
   // with no copy kept, so the switch stops before touching anything. An account switch lists the
   // session it keeps by its account, so one never reported would be kept with no way back to it.
-  if (
-    !previousToken.ok ||
-    !revokedToken.ok ||
-    (forAccount && previousToken.value && !account)
-  ) {
+  if (!previousToken.ok || !revokedToken.ok || (forAccount && previousToken.value && !account)) {
     return {
       ok: false,
       result: { ok: false, error: t`Could not save the previous server session` },
