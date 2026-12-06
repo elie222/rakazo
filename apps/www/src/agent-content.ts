@@ -41,8 +41,6 @@ ${home.testimonials.items.map((item) => `> ${item.quote}\n>\n> — ${item.attrib
 
 ${home.selfHost.copy}
 
-${home.selfHost.features.map((feature) => `- **${feature.title}:** ${feature.body}`).join("\n")}
-
 ${home.models.heading}: ${HOME_MODEL_PROVIDERS.join(", ")}.
 
 ## ${home.openSource.heading}

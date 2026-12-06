@@ -9,7 +9,6 @@ import { LandingBotAvatar } from "./LandingBotAvatar";
 import PhoneMockup from "./PhoneMockup.astro";
 import { ProductDemo } from "./ProductDemo";
 import { demoMessages, getDemoBots } from "../i18n/demo";
-import FeatureIllustration from "./FeatureIllustration.astro";
 import CapabilityIllustration from "./CapabilityIllustration.astro";
 import RosterBotAvatar from "./RosterBotAvatar.astro";
 import type { Locale } from "../i18n/locales";
@@ -324,32 +323,6 @@ const structuredData = homeStructuredData({
         </div>
       </section>
 
-      <section id="selfhost" class="section">
-        <div class="selfhost__intro">
-          <div class="section-intro">
-            <h2 class="section-heading">{copy.selfHost.heading}</h2>
-            <p class="section-copy">
-              {copy.selfHost.copy}
-            </p>
-          </div>
-          <div class="selfhost__actions">
-            <Button href={GITHUB_URL} external data-attr="selfhost-github">{copy.hero.viewOnGithub}</Button>
-            <Button href="/docs/self-host/" variant="secondary">{copy.openSource.readTheDocs}</Button>
-          </div>
-        </div>
-        <div class="card-grid-3">
-          {
-            copy.selfHost.features.map((feature, index) => (
-              <article class="feature-card">
-                <FeatureIllustration kind={index === 0 ? "model" : index === 1 ? "schedule" : "approval"} labels={copy.selfHost.mock} />
-                <h3>{feature.title}</h3>
-                <p>{feature.body}</p>
-              </article>
-            ))
-          }
-        </div>
-      </section>
-
       <section id="platforms" class="section">
         <div class="platforms">
           <div class="platforms__intro">
@@ -465,6 +438,7 @@ const structuredData = homeStructuredData({
             <h2>{copy.openSource.heading}</h2>
             <p>{copy.openSource.copy}</p>
           </div>
+          <a class="button button--secondary button--small" href="/docs/self-host/">{copy.openSource.readTheDocs}</a>
           <a class="button button--secondary button--small oss-row__star" href={GITHUB_URL} target="_blank" rel="noopener" data-attr="open-source-github">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .9l2.2 4.5 4.9.7-3.6 3.5.9 4.9L8 12.2l-4.4 2.3.9-4.9L.9 6.1l4.9-.7z" /></svg>
             {copy.openSource.starOnGithub}

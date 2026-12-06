@@ -909,19 +909,7 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
   }
 }
 
-.selfhost__intro {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-}
 
-.selfhost__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
 
 /* A heading beside its content, to break up the stacked card rows. */
 .split {

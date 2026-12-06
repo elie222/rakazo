@@ -67,8 +67,6 @@ export type HomeCopy = {
   selfHost: {
     heading: string;
     copy: string;
-    mock: { weekdays: string; approval: string; approve: string; deny: string };
-    features: Array<{ title: string; body: string }>;
   };
   platforms: {
     heading: string;
@@ -997,20 +995,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     selfHost: {
       heading: "Na własnym serwerze",
       copy: "Uruchom Rakazo na swoim komputerze i wybierz modele dla swoich botów.",
-      mock: {
-        weekdays: "W dni robocze o 9:00",
-        approval: "Wymaga zatwierdzenia",
-        approve: "Zatwierdź",
-        deny: "Odrzuć",
-      },
-      features: [
-        { title: "Twój model", body: "Wybierz inny model dla każdego bota." },
-        {
-          title: "Praca według harmonogramu",
-          body: "Działa także wtedy, gdy Twój komputer jest wyłączony.",
-        },
-        { title: "Ty ustalasz granice", body: "Zdecyduj, które działania wymagają Twojej zgody." },
-      ],
     },
     platforms: {
       heading: "Gdziekolwiek jesteś",
@@ -1196,17 +1180,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     selfHost: {
       heading: "Self-hosted",
       copy: "Run Rakazo on your own computer or server, with any model.",
-      mock: {
-        weekdays: "Weekdays at 9:00",
-        approval: "Approval required",
-        approve: "Approve",
-        deny: "Deny",
-      },
-      features: [
-        { title: "Your model", body: "Choose a different model for each bot." },
-        { title: "Work on a schedule", body: "Keeps working while your computer is off." },
-        { title: "You set the limits", body: "Decide which actions need your approval." },
-      ],
     },
     platforms: {
       heading: "Wherever you are",
@@ -1307,7 +1280,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "Open source",
-      copy: "Apache-2.0, free for commercial use. Run it, change it, make it yours.",
+      copy: "Apache-2.0, free for commercial use. Run it on your own computer or server.",
       starOnGithub: "Star on GitHub",
       readTheDocs: "Read the docs",
       cloudTitle: "Cloud",
@@ -1390,23 +1363,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     selfHost: {
       heading: "Self-hosted",
       copy: "Betreibe Rakazo auf deinem eigenen Computer oder Server, mit jedem Modell.",
-      mock: {
-        weekdays: "Mo–Fr um 9:00",
-        approval: "Freigabe erforderlich",
-        approve: "Genehmigen",
-        deny: "Ablehnen",
-      },
-      features: [
-        { title: "Dein Modell", body: "Wähle für jeden Bot ein anderes Modell." },
-        {
-          title: "Arbeitet nach Zeitplan",
-          body: "Arbeitet weiter, auch wenn dein Computer aus ist.",
-        },
-        {
-          title: "Du setzt die Grenzen",
-          body: "Bestimme, welche Aktionen deine Freigabe brauchen.",
-        },
-      ],
     },
     platforms: {
       heading: "Überall, wo du bist",
@@ -1593,12 +1549,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     selfHost: {
       heading: "셀프 호스트",
       copy: "내 컴퓨터나 서버에서 원하는 모델로 Rakazo를 실행하세요.",
-      mock: { weekdays: "평일 9:00", approval: "승인 필요", approve: "승인", deny: "거부" },
-      features: [
-        { title: "원하는 모델", body: "봇마다 다른 모델을 선택하세요." },
-        { title: "예약한 시간에 실행", body: "컴퓨터가 꺼져 있어도 계속 일합니다." },
-        { title: "내가 정하는 권한", body: "승인이 필요한 작업을 정하세요." },
-      ],
     },
     platforms: {
       heading: "어디서든",
@@ -1785,12 +1735,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     selfHost: {
       heading: "自托管",
       copy: "在你自己的电脑或服务器上运行 Rakazo，模型随你选。",
-      mock: { weekdays: "工作日 9:00", approval: "需要审批", approve: "批准", deny: "拒绝" },
-      features: [
-        { title: "自选模型", body: "为每个 Bot 选择不同的模型。" },
-        { title: "按时自动执行", body: "电脑关机时也照常工作。" },
-        { title: "由你设定权限", body: "决定哪些操作需要你批准。" },
-      ],
     },
     platforms: {
       heading: "随时随地",
@@ -1969,15 +1913,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     selfHost: {
       heading: "セルフホスト",
       copy: "自分のパソコンやサーバーで、好きなモデルを使って Rakazo を動かせます。",
-      mock: { weekdays: "平日 9:00", approval: "承認が必要", approve: "承認", deny: "拒否" },
-      features: [
-        { title: "好きなモデルで", body: "ボットごとに別のモデルを選べます。" },
-        {
-          title: "スケジュールどおりに実行",
-          body: "コンピューターの電源が切れていても動き続けます。",
-        },
-        { title: "制限はあなたが決める", body: "どの操作に承認が必要かを決められます。" },
-      ],
     },
     platforms: {
       heading: "どこにいても",
@@ -2165,17 +2100,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     selfHost: {
       heading: "Autoalojado",
       copy: "Ejecuta Rakazo en tu propio ordenador o servidor, con el modelo que quieras.",
-      mock: {
-        weekdays: "Días laborables a las 9:00",
-        approval: "Requiere aprobación",
-        approve: "Aprobar",
-        deny: "Denegar",
-      },
-      features: [
-        { title: "Tu modelo", body: "Elige un modelo distinto para cada bot." },
-        { title: "Trabaja según un horario", body: "Sigue trabajando con tu computadora apagada." },
-        { title: "Tú pones los límites", body: "Decide qué acciones necesitan tu aprobación." },
-      ],
     },
     platforms: {
       heading: "Dondequiera que estés",
@@ -2363,23 +2287,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     selfHost: {
       heading: "Auto-hébergé",
       copy: "Exécutez Rakazo sur votre propre ordinateur ou serveur, avec le modèle de votre choix.",
-      mock: {
-        weekdays: "Jours ouvrés à 9:00",
-        approval: "Approbation requise",
-        approve: "Approuver",
-        deny: "Refuser",
-      },
-      features: [
-        { title: "Votre modèle", body: "Choisissez un modèle différent pour chaque bot." },
-        {
-          title: "Travaille selon un planning",
-          body: "Continue de travailler, même ordinateur éteint.",
-        },
-        {
-          title: "Vous fixez les limites",
-          body: "Décidez quelles actions nécessitent votre approbation.",
-        },
-      ],
     },
     platforms: {
       heading: "Où que vous soyez",
@@ -2567,20 +2474,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     selfHost: {
       heading: "Auto-hospedado",
       copy: "Rode o Rakazo no seu computador ou servidor, com o modelo que quiser.",
-      mock: {
-        weekdays: "Dias úteis às 9:00",
-        approval: "Aprovação necessária",
-        approve: "Aprovar",
-        deny: "Negar",
-      },
-      features: [
-        { title: "Seu modelo", body: "Escolha um modelo diferente para cada bot." },
-        {
-          title: "Trabalha com agendamento",
-          body: "Continua trabalhando com seu computador desligado.",
-        },
-        { title: "Você define os limites", body: "Decida quais ações precisam da sua aprovação." },
-      ],
     },
     platforms: {
       heading: "Onde você estiver",
@@ -2768,20 +2661,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     selfHost: {
       heading: "Zelf gehost",
       copy: "Draai Rakazo op je eigen computer of server, met elk model.",
-      mock: {
-        weekdays: "Werkdagen om 9:00",
-        approval: "Goedkeuring vereist",
-        approve: "Goedkeuren",
-        deny: "Weigeren",
-      },
-      features: [
-        { title: "Jouw model", body: "Kies voor elke bot een ander model." },
-        { title: "Werkt volgens schema", body: "Blijft werken, ook als je computer uit staat." },
-        {
-          title: "Jij bepaalt de grenzen",
-          body: "Bepaal welke acties jouw goedkeuring nodig hebben.",
-        },
-      ],
     },
     platforms: {
       heading: "Waar je ook bent",
@@ -2969,17 +2848,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     selfHost: {
       heading: "На своём сервере",
       copy: "Запускайте Rakazo на своём компьютере или сервере с любой моделью.",
-      mock: {
-        weekdays: "По будням в 9:00",
-        approval: "Требуется одобрение",
-        approve: "Утвердить",
-        deny: "Запретить",
-      },
-      features: [
-        { title: "Ваша модель", body: "Выберите свою модель для каждого бота." },
-        { title: "Работа по расписанию", body: "Работает, даже когда компьютер выключен." },
-        { title: "Границы задаёте вы", body: "Решайте, какие действия требуют вашего одобрения." },
-      ],
     },
     platforms: {
       heading: "Где бы вы ни были",
@@ -3168,20 +3036,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     selfHost: {
       heading: "Kendi sunucunuzda",
       copy: "Rakazo'yu kendi bilgisayarınızda veya sunucunuzda, istediğiniz modelle çalıştırın.",
-      mock: {
-        weekdays: "Hafta içi 9:00'da",
-        approval: "Onay gerekli",
-        approve: "Onayla",
-        deny: "Reddet",
-      },
-      features: [
-        { title: "Sizin modeliniz", body: "Her bot için farklı bir model seçin." },
-        { title: "Zamanlanmış çalışma", body: "Bilgisayarınız kapalıyken bile çalışır." },
-        {
-          title: "Sınırları siz belirlersiniz",
-          body: "Hangi işlemlerin onayınızı gerektirdiğine karar verin.",
-        },
-      ],
     },
     platforms: {
       heading: "Nerede olursanız olun",
@@ -3368,17 +3222,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     selfHost: {
       heading: "באירוח עצמי",
       copy: "מריצים את Rakazo על המחשב או השרת שלך, עם כל מודל.",
-      mock: {
-        weekdays: "שני עד שישי ב-9:00",
-        approval: "נדרש אישור",
-        approve: "אישור",
-        deny: "דחייה",
-      },
-      features: [
-        { title: "המודל שלך", body: "אפשר לבחור מודל אחר לכל בוט." },
-        { title: "עבודה לפי לוח זמנים", body: "ממשיך לעבוד גם כשהמחשב שלך כבוי." },
-        { title: "הגבולות בידיים שלך", body: "קובעים אילו פעולות דורשות את האישור שלך." },
-      ],
     },
     platforms: {
       heading: "בכל מקום",
@@ -3562,17 +3405,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     selfHost: {
       heading: "सेल्फ़-होस्टेड",
       copy: "Rakazo को अपने कंप्यूटर या सर्वर पर, किसी भी मॉडल के साथ चलाएँ।",
-      mock: {
-        weekdays: "कार्यदिवस, 9:00 बजे",
-        approval: "अनुमोदन ज़रूरी",
-        approve: "अनुमोदित करें",
-        deny: "अस्वीकार करें",
-      },
-      features: [
-        { title: "आपका मॉडल", body: "हर बॉट के लिए अलग मॉडल चुनें।" },
-        { title: "शेड्यूल पर काम", body: "आपका कंप्यूटर बंद होने पर भी काम चलता रहता है।" },
-        { title: "सीमाएं आप तय करें", body: "तय करें कि किन कार्रवाइयों के लिए आपका अनुमोदन चाहिए।" },
-      ],
     },
     platforms: {
       heading: "आप जहां भी हों",
@@ -3756,12 +3588,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     selfHost: {
       heading: "自行託管",
       copy: "在你自己的電腦或伺服器上執行 Rakazo，模型由你選。",
-      mock: { weekdays: "工作日 9:00", approval: "需要核准", approve: "核准", deny: "拒絕" },
-      features: [
-        { title: "自選模型", body: "為每個機器人選擇不同的模型。" },
-        { title: "依排程執行", body: "電腦關機時也照常工作。" },
-        { title: "由你設定界線", body: "決定哪些動作需要你核准。" },
-      ],
     },
     platforms: {
       heading: "隨時隨地",
