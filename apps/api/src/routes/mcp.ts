@@ -9,7 +9,7 @@ import {
   writeMcpServerHealth,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { MCP_OAUTH_REDIRECT_MISMATCH, McpServerConfigInput, spaceToolKey } from "@rakazo/contracts";
+import { MCP_OAUTH_REDIRECT_MISMATCH, McpServerConfigInput } from "@rakazo/contracts";
 import { ClientError, customMcpServerInput } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
@@ -193,7 +193,7 @@ export function mcpRoutes(ctx: RouterContext) {
           allBots: !botIds,
           ...(organizationId ? { organizationId } : {}),
         });
-        await allowConnectedTool(tx, actor, spaceToolKey("mcp", row.id));
+        await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
         // A new server has no assignments, so choosing reopens no cards.
         if (botIds) await chooseMcpServerBots(tx, actor, row.id, botIds);
         return row;
@@ -615,7 +615,7 @@ export function mcpRoutes(ctx: RouterContext) {
                 const row =
                   existing ??
                   (await insertMcpServer(tx, actor, config, stored, { everywhere: true }));
-                await allowConnectedTool(tx, actor, spaceToolKey("mcp", row.id));
+                await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
                 return { row, created: !existing };
               }),
           );

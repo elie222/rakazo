@@ -220,7 +220,7 @@ export async function addMcpServerFromTool(
           enabled: true,
         },
       });
-      await allowConnectedTool(tx, run, spaceToolKey("mcp", server.id));
+      await allowConnectedTool(tx, run, [spaceToolKey("mcp", server.id)]);
       if (!parsed.assignToSelf) return { server };
       const blocks: MessageBlock[] = [
         {

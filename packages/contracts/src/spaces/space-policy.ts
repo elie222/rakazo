@@ -12,6 +12,9 @@ export const SpaceToolKeySchema = z
   .max(240)
   .regex(/^(app|mcp|capability):\S+$/);
 
+/** The most tools a Space may allow by name. */
+export const SPACE_ALLOWED_TOOLS_MAX = 5000;
+
 export const SpacePolicySchema = z.object({
   /** Every bot in the Space runs this model; null leaves each bot its own. */
   model: z
@@ -20,7 +23,7 @@ export const SpacePolicySchema = z.object({
   /** Whether members who don't own the Space may create bots in it. */
   membersCreateBots: z.boolean(),
   /** Null allows every tool; otherwise runs use only these and members connect nothing else. */
-  allowedTools: z.array(SpaceToolKeySchema).max(5000).nullable(),
+  allowedTools: z.array(SpaceToolKeySchema).max(SPACE_ALLOWED_TOOLS_MAX).nullable(),
 });
 export type SpacePolicy = z.infer<typeof SpacePolicySchema>;
 

@@ -1,8 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
-import { EncryptedSecretStore, McpOAuthBroker, previewPluginInstall } from "@rakazo/adapters";
+import type { JobPublisher } from "@rakazo/adapter-kit";
+import {
+  EncryptedSecretStore,
+  McpOAuthBroker,
+  previewPluginInstall,
+  spawnBot,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { SPACE_ALLOWED_TOOLS_MAX } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   allowedCapabilityInstallWhere,
@@ -230,6 +237,21 @@ describePostgres("Space policies (PostgreSQL)", () => {
     await lockModel(spaceId);
 
     expect((await call(member, "bots/create", { name: "Helper" })).status).toBe(403);
+    // A member's bot asked to create one gets an answer it can pass on, not a failed run.
+    const lead = await system.bot.create({
+      data: { userId: member.userId, spaceId, name: "Lead", color: "#000000" },
+    });
+    await expect(
+      spawnBot(
+        { prisma: system, jobs: {} as JobPublisher },
+        {
+          spawnedBy: { id: lead.id, name: lead.name, spaceId, userId: member.userId },
+          runId: randomUUID(),
+          spawnKey: "helper",
+          name: "Helper",
+        },
+      ),
+    ).resolves.toEqual({ error: "Only this Space's owner can create bots here" });
     const created = await call(owner, "bots/create", {
       name: "Planner",
       modelProvider: "fake",
@@ -475,6 +497,26 @@ describePostgres("Space policies (PostgreSQL)", () => {
       status: 403,
       json: { message: "This Space's owner hasn't allowed this tool" },
     });
+  });
+
+  it("refuses an owner's new tool once the Space allows as many as it can", async () => {
+    const { spaceId, owner } = await team();
+    await call(owner, "spacePolicy/save", strict);
+    const full = Array.from({ length: SPACE_ALLOWED_TOOLS_MAX }, (_, i) => `mcp:server-${i}`);
+    await system.spacePolicy.update({ where: { spaceId }, data: { allowedTools: full } });
+    expect(
+      await call(owner, "mcp/servers/create", {
+        slug: "notes",
+        name: "Notes",
+        transport: "streamable_http",
+        endpoint: "https://mcp.example.test/mcp",
+      }),
+    ).toMatchObject({
+      status: 400,
+      json: { message: "This Space allows as many tools as it can" },
+    });
+    await expect(system.mcpServer.count({ where: { spaceId } })).resolves.toBe(0);
+    expect((await call(owner, "spacePolicy/get")).status).toBe(200);
   });
 
   it("keeps a member from adding servers to a plugin the Space allows", async () => {

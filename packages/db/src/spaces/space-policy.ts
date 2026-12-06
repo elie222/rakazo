@@ -3,6 +3,7 @@ import {
   allowedSpaceToolIds,
   canonicalSpaceToolKey,
   NO_SPACE_POLICY,
+  SPACE_ALLOWED_TOOLS_MAX,
   spaceToolAllowed,
   spaceToolKey,
 } from "@rakazo/contracts";
@@ -144,6 +145,12 @@ export async function isSpaceOwner(
   return Boolean(membership && isOwnerRole(membership.role));
 }
 
+/** Whether this person may create bots in the Space: its owner always, a member unless barred. */
+export async function mayCreateBots(db: MemberDb, ref: SpaceRef): Promise<boolean> {
+  const { membersCreateBots } = await readSpacePolicy(db, ref.spaceId);
+  return membersCreateBots || isSpaceOwner(db, ref);
+}
+
 /** Owner only. Saving no limits removes the policy, so the Space is as if it never had one. */
 export async function saveSpacePolicy(
   prisma: Pick<PrismaClient, "spacePolicy" | "spaceMember" | "$transaction">,
@@ -245,24 +252,25 @@ export async function assertMcpServerAllowed(
 /**
  * Allows a tool a Space owner connects while the Space limits tools, so their own bots get it,
  * and refuses anyone else. Run it in the transaction that records the connection, which it holds
- * against a policy save.
+ * against a policy save. Any of `keys` allows it; an owner's connection adds the first.
  */
 export async function allowConnectedTool(
-  tx: MemberDb & AuditEventTx,
+  tx: MemberDb & AuditEventTx & Pick<PrismaClient, "$executeRaw">,
   ref: SpaceRef,
-  key: string,
+  keys: string[],
 ): Promise<void> {
   await lockSpacePolicy(tx, ref.spaceId);
   const { allowedTools } = await readSpacePolicy(tx, ref.spaceId);
-  if (spaceToolAllowed(allowedTools, [key])) return;
+  if (spaceToolAllowed(allowedTools, keys)) return;
   if (!(await isSpaceOwner(tx, ref))) throw new ToolNotAllowedError();
-  const canonical = canonicalSpaceToolKey(key);
+  const canonical = canonicalSpaceToolKey(keys[0]!);
   // Owners connecting at once share the lock, so each adds its key in one statement.
-  const added = await tx.spacePolicy.updateMany({
-    where: { spaceId: ref.spaceId, NOT: { allowedTools: { has: canonical } } },
-    data: { allowedTools: { push: canonical } },
-  });
-  if (added.count > 0)
+  const added = await tx.$executeRaw`
+    UPDATE "space_policies"
+    SET "allowedTools" = array_append("allowedTools", ${canonical}), "updatedAt" = now()
+    WHERE "spaceId" = ${ref.spaceId} AND NOT (${canonical} = ANY("allowedTools"))
+      AND cardinality("allowedTools") < ${SPACE_ALLOWED_TOOLS_MAX}`;
+  if (added > 0)
     await recordAuditEventInTransaction(tx, {
       action: "space.policy.changed",
       actor: { type: "user", id: ref.userId },
@@ -270,6 +278,8 @@ export async function allowConnectedTool(
       target: { type: "space", id: ref.spaceId },
       metadata: { allowedToolAdded: canonical },
     });
+  else if (!(await readSpacePolicy(tx, ref.spaceId)).allowedTools?.includes(canonical))
+    throw new ClientError("BAD_REQUEST", "This Space allows as many tools as it can");
 }
 
 /**

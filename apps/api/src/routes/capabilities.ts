@@ -278,7 +278,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
               version: "1.0.0",
             },
           });
-          await allowConnectedTool(tx, context.actor, spaceToolKey("capability", install.id));
+          await allowConnectedTool(tx, context.actor, [spaceToolKey("capability", install.id)]);
           return install;
         });
         return {

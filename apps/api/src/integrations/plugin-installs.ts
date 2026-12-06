@@ -407,7 +407,7 @@ export async function installPlugin(
               } as Prisma.InputJsonValue,
             },
           });
-          await allowConnectedTool(tx, actor, spaceToolKey("capability", install.id));
+          await allowConnectedTool(tx, actor, [spaceToolKey("capability", install.id)]);
           const placed = { ...install, availableIn: [] };
           if (parts.includes("skills")) await addSkills(tx, placed, plugin);
           await addServers(tx, actor, placed, plugin, prepared);

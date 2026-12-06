@@ -335,7 +335,7 @@ export async function completeConnection(
         }
         if (current.status !== "connected") {
           try {
-            await allowConnectedTool(tx, context.actor, spaceToolKey("app", current.provider));
+            await allowConnectedTool(tx, context.actor, [spaceToolKey("app", current.provider)]);
           } catch (error) {
             if (!(error instanceof ToolNotAllowedError)) throw error;
             // The app was blocked mid sign-in: end the row and remove the account it authorized.

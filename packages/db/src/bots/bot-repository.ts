@@ -30,8 +30,8 @@ import { BotSectionNameConflictError, IsolationError } from "../database/scope.j
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import {
   BotCreationLockedError,
-  isSpaceOwner,
   lockSpacePolicy,
+  mayCreateBots,
   readSpacePolicy,
 } from "../spaces/space-policy.js";
 import { lockSpaceForContentCreation } from "../spaces/spaces.js";
@@ -545,7 +545,7 @@ export function createRepos(
           });
           await lockSpacePolicy(tx, actor.spaceId);
           const policy = await readSpacePolicy(tx, actor.spaceId);
-          if (!policy.membersCreateBots && !(await isSpaceOwner(tx, actor))) {
+          if (!(await mayCreateBots(tx, actor))) {
             throw new BotCreationLockedError();
           }
           // A locked model is the Space's, so the bot follows the default once it is lifted.
