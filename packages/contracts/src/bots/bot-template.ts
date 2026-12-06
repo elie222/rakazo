@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { Id } from "../ids.js";
 import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
@@ -57,6 +58,8 @@ export type BotTemplate = z.infer<typeof BotTemplateSchema>;
 export const BotTemplateListingSchema = BotTemplateSchema.extend({
   /** The bot an earlier create made, while it exists. */
   botId: z.string().nullable(),
+  /** Shared by someone on this server and approved by its admins, rather than built in. */
+  community: z.boolean().optional(),
 });
 export type BotTemplateListing = z.infer<typeof BotTemplateListingSchema>;
 
@@ -73,6 +76,52 @@ export const CreateBotFromTemplateOutput = z.object({
   /** False when the template's bot already existed and was returned instead. */
   created: z.boolean(),
 });
+
+/** What sharing a bot lists: its configuration as a template, before an id and version. */
+export const BotTemplateContentSchema = BotTemplateSchema.omit({ id: true, version: true });
+export type BotTemplateContent = z.infer<typeof BotTemplateContentSchema>;
+
+/** A community template's id: one listing per shared bot, whatever its versions. */
+export const SHARED_BOT_TEMPLATE_PREFIX = "shared-";
+
+export const BotTemplateShareStatusSchema = z.enum(["pending", "approved", "rejected"]);
+export type BotTemplateShareStatus = z.infer<typeof BotTemplateShareStatusSchema>;
+
+export const BotTemplateShareSchema = z.object({
+  id: Id,
+  status: BotTemplateShareStatusSchema,
+  /** Why an admin turned it down. */
+  reason: z.string().nullable(),
+  template: BotTemplateContentSchema,
+  createdAt: z.string(),
+});
+export type BotTemplateShare = z.infer<typeof BotTemplateShareSchema>;
+
+/** A bot's sharing: what it would share now, its latest request, and whether a version is listed. */
+export const BotTemplateSharingSchema = z.object({
+  draft: BotTemplateContentSchema.omit({ summary: true, sample: true, apps: true }),
+  latest: BotTemplateShareSchema.nullable(),
+  listed: z.boolean(),
+});
+export type BotTemplateSharing = z.infer<typeof BotTemplateSharingSchema>;
+
+/** The owner writes what the listing shows; the rest is read from the bot when it is shared. */
+export const ShareBotTemplateInput = z.strictObject({
+  botId: Id,
+  summary: z.string().trim().min(1).max(120),
+  sample: z.string().trim().min(1).max(2000),
+  apps: BotTemplateSchema.shape.apps.default([]),
+});
+
+export const ReviewBotTemplateShareInput = z.discriminatedUnion("decision", [
+  z.strictObject({ id: Id, decision: z.literal("approve") }),
+  z.strictObject({
+    id: Id,
+    decision: z.literal("reject"),
+    reason: z.string().trim().min(1).max(1000),
+  }),
+]);
+export type ReviewBotTemplateShare = z.infer<typeof ReviewBotTemplateShareInput>;
 
 /** Import keys a template's bot is recorded under; agent imports cannot use them. */
 export const BOT_TEMPLATE_IMPORT_KEY_PREFIX = "template:";

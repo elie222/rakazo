@@ -29,8 +29,15 @@ export type BotProfileAction = {
   onPress: () => void;
 };
 
-/** The bot's less common actions, in its profile's "…" menu. */
-export function useBotProfileActions(botId: string, name: string): BotProfileAction[] {
+/**
+ * The bot's less common actions, in its profile's "…" menu. `shareable` once this server has
+ * admins to review a bot shared as a template.
+ */
+export function useBotProfileActions(
+  botId: string,
+  name: string,
+  shareable = false,
+): BotProfileAction[] {
   const { t } = useLingui();
   const router = useRouter();
   const navigation = useNavigation();
@@ -70,6 +77,15 @@ export function useBotProfileActions(botId: string, name: string): BotProfileAct
       },
     },
     { id: "export", text: exportChat.label, onPress: exportChat.run },
+    ...(shareable
+      ? [
+          {
+            id: "share-template",
+            text: t`Share as template`,
+            onPress: () => router.push({ pathname: "/share-bot-template", params: { botId } }),
+          },
+        ]
+      : []),
     {
       id: "clear",
       text: t`Clear conversation`,

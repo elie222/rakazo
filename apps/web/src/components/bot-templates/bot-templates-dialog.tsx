@@ -1,6 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
-import type { Bot, BotTemplateListing, ConnectionCatalogItem } from "@rakazo/contracts";
+import type {
+  Bot,
+  BotTemplate,
+  BotTemplateListing,
+  ConnectionCatalogItem,
+} from "@rakazo/contracts";
 import { isBotTemplateChanged } from "@rakazo/contracts";
 import { botTemplateApps, formatCron } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
@@ -58,7 +63,7 @@ function TemplateIcon({ id, large = false }: { id: string; large?: boolean }) {
   );
 }
 
-function Sample({ text }: { text: string }) {
+export function Sample({ text }: { text: string }) {
   return (
     <div className="rounded-xl border border-border/60 bg-background px-4 py-3 text-body">
       <ChatMarkdown>{text}</ChatMarkdown>
@@ -107,12 +112,14 @@ export function BotTemplatesDialog({
           onChanged={() => void templates.refetch()}
         />
       );
-    return (
+    const builtIn = templates.data.filter((template) => !template.community);
+    const shared = templates.data.filter((template) => template.community);
+    const grid = (list: BotTemplateListing[], group: string) => (
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {templates.data.map((template, index) => {
+        {list.map((template, index) => {
           const { name, summary, sample } = copy(template);
-          const titleId = `${cardId}-${index}-title`;
-          const summaryId = `${cardId}-${index}-summary`;
+          const titleId = `${cardId}-${group}-${index}-title`;
+          const summaryId = `${cardId}-${group}-${index}-summary`;
           return (
             <button
               key={template.id}
@@ -147,6 +154,18 @@ export function BotTemplatesDialog({
             </button>
           );
         })}
+      </div>
+    );
+    if (!shared.length) return grid(builtIn, "built-in");
+    return (
+      <div className="space-y-7">
+        {grid(builtIn, "built-in")}
+        <section className="space-y-2" data-testid="community-bot-templates">
+          <SectionHeading className="px-1">
+            <Trans>Shared on this server</Trans>
+          </SectionHeading>
+          {grid(shared, "shared")}
+        </section>
       </div>
     );
   }
@@ -191,10 +210,9 @@ function TemplateDetail({
   onOpenBot: (bot: Bot) => void;
   onChanged: () => void;
 }) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const queries = useSpaceQueries();
   const { name, summary, sample } = useBotTemplateCopy()(template);
-  const [expanded, setExpanded] = useState<string | null>(null);
   const open = useSave({
     save: async (input: { create: true } | { botId: string }, rpc) =>
       "botId" in input
@@ -223,6 +241,72 @@ function TemplateDetail({
         creating ? t`Could not create the bot` : t`Could not open the bot`,
       )
     : null;
+  return (
+    <div data-testid="bot-template-detail" className="space-y-7">
+      <div className="flex items-start gap-4">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="mt-3.5 -ms-2 text-muted-foreground"
+          aria-label={t`Back`}
+          disabled={pending}
+          onClick={onBack}
+        >
+          <ChevronLeft />
+        </Button>
+        <TemplateIcon id={template.id} large />
+        <div className="min-w-0 flex-1 pt-1">
+          <h2 className="truncate text-heading2 font-semibold text-foreground">{name}</h2>
+          <p className="truncate text-body text-muted-foreground">{summary}</p>
+          {template.community ? (
+            <p className="truncate text-body-sm text-muted-foreground">
+              <Trans>Shared on this server, version {template.version}</Trans>
+            </p>
+          ) : null}
+        </div>
+        <div className="shrink-0 pt-2">
+          {template.botId ? (
+            <Button
+              variant="secondary"
+              disabled={pending}
+              onClick={() => open.run({ botId: template.botId! })}
+            >
+              <Trans>Open</Trans>
+            </Button>
+          ) : (
+            <Button
+              size="lg"
+              className="px-5"
+              disabled={pending}
+              onClick={() => open.run({ create: true })}
+            >
+              {pending ? <Trans>Creating…</Trans> : <Trans>Create bot</Trans>}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {error ? <ErrorNotice error={error} /> : null}
+
+      <Sample text={sample} />
+
+      <TemplateContents name={name} template={template} />
+    </div>
+  );
+}
+
+/** Everything a template adds, and the apps it asks for: what someone sees before creating it. */
+export function TemplateContents({
+  name,
+  template,
+}: {
+  name: string;
+  template: Pick<BotTemplate, "instructions" | "skills" | "routines" | "apps">;
+}) {
+  const { t, i18n } = useLingui();
+  const queries = useSpaceQueries();
+  const [expanded, setExpanded] = useState<string | null>(null);
   const catalog = useQuery({
     ...queries.connections.catalog.queryOptions({ input: {} }),
     enabled: template.apps.length > 0,
@@ -256,50 +340,7 @@ function TemplateDetail({
   ];
 
   return (
-    <div data-testid="bot-template-detail" className="space-y-7">
-      <div className="flex items-start gap-4">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="mt-3.5 -ms-2 text-muted-foreground"
-          aria-label={t`Back`}
-          disabled={pending}
-          onClick={onBack}
-        >
-          <ChevronLeft />
-        </Button>
-        <TemplateIcon id={template.id} large />
-        <div className="min-w-0 flex-1 pt-1">
-          <h2 className="truncate text-heading2 font-semibold text-foreground">{name}</h2>
-          <p className="truncate text-body text-muted-foreground">{summary}</p>
-        </div>
-        <div className="shrink-0 pt-2">
-          {template.botId ? (
-            <Button
-              variant="secondary"
-              disabled={pending}
-              onClick={() => open.run({ botId: template.botId! })}
-            >
-              <Trans>Open</Trans>
-            </Button>
-          ) : (
-            <Button
-              size="lg"
-              className="px-5"
-              disabled={pending}
-              onClick={() => open.run({ create: true })}
-            >
-              {pending ? <Trans>Creating…</Trans> : <Trans>Create bot</Trans>}
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {error ? <ErrorNotice error={error} /> : null}
-
-      <Sample text={sample} />
-
+    <>
       <section className="space-y-2">
         <SectionHeading className="px-1">
           <Trans>Adds</Trans>
@@ -342,7 +383,7 @@ function TemplateDetail({
       </section>
 
       {apps.length ? <AppsSection apps={apps} /> : null}
-    </div>
+    </>
   );
 }
 

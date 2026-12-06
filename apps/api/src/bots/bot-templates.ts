@@ -26,6 +26,7 @@ import { availableInSpace, Prisma } from "@rakazo/db";
 import type { AgentImportServices, Built } from "./agent-import.js";
 import { savedTimeZone, writeImportedBot } from "./agent-import.js";
 import { requestDigest } from "./agent-import-digest.js";
+import { approvedBotTemplates, findApprovedBotTemplate } from "./bot-template-shares.js";
 
 /** One bot per template: creating it again returns the bot it made, until that bot is archived or deleted. */
 function importKey(templateId: string): string {
@@ -36,20 +37,24 @@ export async function listBotTemplates(
   services: Pick<AgentImportServices, "prisma">,
   actor: Actor,
 ): Promise<BotTemplateListing[]> {
+  const shared = await approvedBotTemplates(services.prisma);
+  const templates = [...BOT_TEMPLATES, ...shared];
   const made = await services.prisma.agentImport.findMany({
     where: {
       spaceId: actor.spaceId,
       userId: actor.userId,
-      importKey: { in: BOT_TEMPLATES.map((template) => importKey(template.id)) },
+      importKey: { in: templates.map((template) => importKey(template.id)) },
       source: "template",
       bot: { archivedAt: null },
     },
     select: { importKey: true, botId: true },
   });
   const bots = new Map(made.map((row) => [row.importKey, row.botId]));
-  return BOT_TEMPLATES.map((template) => ({
+  const community = new Set(shared.map((template) => template.id));
+  return templates.map((template) => ({
     ...template,
     botId: bots.get(importKey(template.id)) ?? null,
+    community: community.has(template.id),
   }));
 }
 
@@ -139,7 +144,9 @@ export async function createBotFromTemplate<PreparedKey>(
   input: { templateId: string; version: number; name?: string },
   signal?: AbortSignal,
 ) {
-  const template = findBotTemplate(input.templateId);
+  const template =
+    findBotTemplate(input.templateId) ??
+    (await findApprovedBotTemplate(services.prisma, input.templateId));
   if (!template) throw new ORPCError("NOT_FOUND", { message: "No template has that id." });
   // Skills the plan reuses instead of adding, checked again when the bot is written.
   let reusedRows: { id: string; name: string; content: string }[] = [];
