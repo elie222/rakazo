@@ -369,6 +369,17 @@ describe("native markdown view", () => {
       rowOddBackgroundColor: "transparent",
     });
   });
+
+  it("reverses RTL table columns for the native view", () => {
+    renderToStaticMarkup(
+      <ChatMarkdown>
+        {"| منبع | آخرین تاریخ محتوا |\n|---|---|\n| The Hacker News | ۵ دسامبر |"}
+      </ChatMarkdown>,
+    );
+    expect(nativeProps().markdown).toBe(
+      "| آخرین تاریخ محتوا | منبع |\n| ---: | ---: |\n| ۵ دسامبر | The Hacker News |",
+    );
+  });
 });
 
 const codeBlock = (code: string, language = ""): MarkdownCodeBlock => ({
