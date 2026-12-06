@@ -171,13 +171,14 @@ function redactCommandWindows(
   stderr: BoundedCommandOutput,
   secrets: string[],
   withholdPartial: boolean,
-  margin: number,
 ): ShellCommandSnapshot {
   const out = stdout.windows;
   const err = stderr.windows;
   if (out.head === undefined && err.head === undefined) {
     return redactShellStreams({ stdout: out.tail, stderr: err.tail }, secrets, { withholdPartial });
   }
+  // The run's secrets can grow while the command runs, so measure them on each snapshot.
+  const margin = secrets.reduce((max, secret) => Math.max(max, secret.length - 1), 0);
   if (margin >= SHELL_OUTPUT_HALF_CHARS) {
     return {
       stdout: out.tail ? COMMAND_OUTPUT_OMITTED : "",
@@ -252,7 +253,6 @@ export async function observeShellCommand(
   const quietMs = options.quietMs ?? SHELL_STREAM_QUIET_MS;
   const stdout = new BoundedCommandOutput(SHELL_OUTPUT_HALF_CHARS);
   const stderr = new BoundedCommandOutput(SHELL_OUTPUT_HALF_CHARS);
-  const margin = options.secrets.reduce((max, secret) => Math.max(max, secret.length - 1), 0);
   let code: number | undefined;
   let finished = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -262,7 +262,7 @@ export async function observeShellCommand(
   });
 
   const snapshot = (withholdPartial: boolean) =>
-    redactCommandWindows(stdout, stderr, options.secrets, withholdPartial, margin);
+    redactCommandWindows(stdout, stderr, options.secrets, withholdPartial);
 
   const clearIdle = () => {
     if (timer) clearTimeout(timer);
