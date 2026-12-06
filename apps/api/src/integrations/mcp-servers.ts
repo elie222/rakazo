@@ -1,5 +1,11 @@
 import { ORPCError } from "@orpc/server";
-import type { McpOAuthBroker, McpOAuthSummary, McpStdioPolicy } from "@rakazo/adapters";
+import type {
+  McpOAuthBroker,
+  McpOAuthSummary,
+  McpServerHealthUpdate,
+  McpServerProbe,
+  McpStdioPolicy,
+} from "@rakazo/adapters";
 import {
   assertNoMcpEndpointCredential,
   assertSafeRemoteUrl,
@@ -15,7 +21,7 @@ import {
   MCP_SERVER_IN_ORGANIZATION,
   mcpOAuthEnvReferences,
 } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, mcpAppLogo } from "@rakazo/core";
 import type { McpServer as McpServerRow, Prisma } from "@rakazo/db";
 import {
   assertNameFreeWhereAvailable,
@@ -74,6 +80,7 @@ export function mcpServerDto(
     value && typeof value === "object" && !Array.isArray(value) ? Object.keys(value) : [];
   const envKeys = keysOf(row.env);
   const headerKeys = keysOf(row.headers);
+  const manageable = organizationId === null || organizationId === viewer.managedOrganizationId;
   return {
     id: row.id,
     // An organization's server is in no one Space; it reads as in the viewer's.
@@ -83,6 +90,7 @@ export function mcpServerDto(
     description: row.description,
     transport: row.transport as McpServer["transport"],
     endpoint: row.endpoint,
+    logo: mcpAppLogo(row.endpoint),
     command: row.command,
     hasArgs: row.hasArgs || legacyMcpArgs(row.args).length > 0,
     envKeys,
@@ -100,10 +108,12 @@ export function mcpServerDto(
         ? "none"
         : oauth.status,
     oauthClientId: oauth.clientId,
+    // Only someone who can edit the server needs its issuer, whose query may carry a value.
+    oauthAuthorizationServer: manageable ? oauth.authorizationServer : null,
     enabled: row.enabled,
     verbatimResults: row.verbatimResults ?? false,
     revision: row.revision,
-    health: mcpServerHealthDto(row),
+    health: mcpServerHealthDto(row, oauth.defaultClient),
     availability: spaceAvailability({
       ...row,
       spaceId: row.spaceId ?? viewer.spaceId,
@@ -111,7 +121,7 @@ export function mcpServerDto(
     }),
     allBots: row.allBots ?? false,
     organization: organizationId !== null,
-    manageable: organizationId === null || organizationId === viewer.managedOrganizationId,
+    manageable,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -257,24 +267,35 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     ].some((value) => mcpOAuthEnvReferences(value).fields.length > 0);
     return (
       needsGrant ||
-      (oauth.clientId !== null &&
+      ((oauth.clientId !== null || oauth.defaultClient) &&
         !material.secret &&
         Object.keys(material.headers ?? {}).length === 0)
     );
   };
-  const probeMcpServer = async (server: McpServerRow, actor: Actor): Promise<void> => {
-    if (!deps.mcp) return;
+  const probeMcpServer = async (
+    server: McpServerRow,
+    actor: Actor,
+    options?: { recordHealth?: boolean },
+  ): Promise<McpServerProbe> => {
+    if (!deps.mcp) {
+      return { status: "error", message: "This server cannot be checked from here." };
+    }
     try {
-      // The connector records the outcome itself.
-      await deps.mcp.probe(server, { spaceId: actor.spaceId, userId: actor.userId });
+      return await deps.mcp.probe(server, {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        recordHealth: options?.recordHealth,
+      });
     } catch {
       getLogger().error("mcp server probe failed", { "mcp.server.id": server.id });
-      await recordMcpServerHealth(
-        deps.prisma,
-        server.id,
-        { status: "error", message: "Could not check this MCP server" },
-        server.revision,
-      );
+      const failed: McpServerHealthUpdate = {
+        status: "error",
+        message: "Could not check this MCP server",
+      };
+      if (options?.recordHealth !== false) {
+        await recordMcpServerHealth(deps.prisma, server.id, failed, server.revision);
+      }
+      return failed;
     }
   };
   /**

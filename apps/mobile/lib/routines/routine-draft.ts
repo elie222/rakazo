@@ -1,4 +1,5 @@
 import type { Routine, RpcInput } from "@rakazo/contracts";
+import { filtersForActiveTriggers, routineEventTriggers } from "@rakazo/contracts";
 import type { RoutineDraft } from "@rakazo/core";
 import {
   cronFromPreset,
@@ -9,9 +10,18 @@ import {
   routineDraftEndsAt,
   routineEndUpdate,
   routineEventTriggered,
+  routineItemTrackingUpdate,
 } from "@rakazo/core";
 import type { RoutineWebTrigger } from "./routine";
 import { routineWebTriggers } from "./routine";
+
+/** Raised when webhook key provisioning itself was refused, distinct from routine save denial. */
+export class WebhookKeyForbiddenError extends Error {
+  readonly code = "FORBIDDEN";
+  constructor(cause?: unknown) {
+    super("Only the bot's creator can set its webhook key.", { cause });
+  }
+}
 
 /**
  * The editor's draft. A web-only trigger is left out until the person changes it here: a draft
@@ -88,6 +98,7 @@ function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
     ...(!routineScheduleLocked(routine) && !sameCrons(crons, savedCrons) ? { crons } : {}),
     ...(draft.emailSenders !== routine.emailSenders ? { emailSenders: draft.emailSenders } : {}),
     ...(draft.active !== routine.active ? { active: draft.active } : {}),
+    ...routineItemTrackingUpdate(draft, routine),
     ...(draft.webhookEnabled !== undefined && draft.webhookEnabled !== routine.webhookEnabled
       ? { webhookEnabled: draft.webhookEnabled }
       : {}),
@@ -173,6 +184,7 @@ export function routineSaveRequest(
         crons,
         timezone: zone,
         active: draft.active,
+        rememberItems: draft.rememberItems,
         ...(endsAt ? { endsAt } : {}),
         notify: kept?.notify ?? true,
         ...(draft.emailSenders ? { emailSenders: draft.emailSenders } : {}),
@@ -183,6 +195,11 @@ export function routineSaveRequest(
               messageProvider: kept.messageProvider,
               watch: kept.watch,
               inChat: kept.inChat,
+              // A copy starts on the same events as its original, so it keeps what narrows them.
+              eventFilters: filtersForActiveTriggers(
+                kept.eventFilters,
+                routineEventTriggers({ ...kept, emailSenders: draft.emailSenders }),
+              ),
             }
           : draft.webhookEnabled
             ? { webhookEnabled: true }

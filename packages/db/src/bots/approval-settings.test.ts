@@ -171,6 +171,22 @@ describe("approval rules", () => {
 });
 
 describe("auto review", () => {
+  it("refuses a mode change when the Space no longer uses its own approvals", async () => {
+    const client = confirmationsClient();
+    await expect(
+      saveAutoReviewPreference(
+        client.prisma,
+        scope,
+        { enabled: true },
+        { enabled: false, skipApprovals: false },
+        "space",
+        { scope: "space", spaceId: scope.spaceId },
+      ),
+    ).rejects.toMatchObject({ kind: "CONFLICT", code: APPROVAL_RULES_CHANGED });
+    expect(client.actionAutoReviewPreference.upsert).not.toHaveBeenCalled();
+    expect(client.userActionAutoReviewPreference.upsert).not.toHaveBeenCalled();
+  });
+
   it("reads and writes the account's choice when the Space follows it", async () => {
     const client = confirmationsClient();
     client.userActionAutoReviewPreference.findUnique.mockResolvedValue({

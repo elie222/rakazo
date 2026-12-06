@@ -11,13 +11,15 @@ import type {
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { retry } from "@rakazo/core";
-import type { ContentKeyRing, ContentLocation, DataKey, PrismaClient } from "@rakazo/db";
+import type { ContentKeyRing, ContentLocation, DataKey, HeldLease, PrismaClient } from "@rakazo/db";
 import {
+  assertLeaseHeld,
   ContentDecryptionError,
   ciphertextKeyId,
   contentEncryptionOf,
   decryptText,
   encryptText,
+  LeaseLostError,
   openArtifact,
   runAsSystem,
   sealArtifact,
@@ -65,6 +67,12 @@ export interface StoredHome {
   key: DataKey;
 }
 
+type MountedHomeCheckpoint = { lease: HeldLease; at: Date; screenGeneration: number };
+type HomePublication = {
+  writeProposal: () => Promise<string>;
+  checkpoint?: MountedHomeCheckpoint;
+};
+
 /** The database side of stored homes: one row per home, deleted with its computer. */
 export interface AgentHomeRecords {
   /** Undefined until the home is first saved, or when it has no computer. */
@@ -75,7 +83,13 @@ export interface AgentHomeRecords {
    * Moves the current revision from `from` to `to` and keeps `to` as a version; false when another
    * save got there first.
    */
-  advance(homeKey: string, storageId: string, from: string | null, to: string): Promise<boolean>;
+  advance(
+    homeKey: string,
+    storageId: string,
+    from: string | null,
+    to: string,
+    publication?: HomePublication,
+  ): Promise<boolean>;
   /** Forgets the versions no longer kept and returns their revisions, never the current one. */
   prune(homeKey: string, storageId: string, now: Date): Promise<string[]>;
   /** The kept versions, current included. Undefined when the home is not stored. */
@@ -249,13 +263,14 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    * the cache is missing or older than the stored revision, so a stale or empty copy never
    * replaces a newer one, even if another host saves while this one packs.
    */
-  override async revise(botId: string): Promise<string> {
+  override async revise(botId: string, checkpoint?: MountedHomeCheckpoint): Promise<string> {
     return this.withBotWrite(botId, async () => {
-      const { stored, local } = await this.loadCacheRevision(botId);
+      checkpoint?.lease.signal.throwIfAborted();
+      const { stored, local } = await this.loadCacheRevision(botId, checkpoint);
       const base = stored?.revision ?? null;
       if (base && (local !== base || !(await this.hasCache(botId))))
         throw new StaleHomeCacheError();
-      return (await this.upload(botId, { base })).revision;
+      return (await this.upload(botId, { base, checkpoint })).revision;
     });
   }
 
@@ -348,7 +363,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    * cause hydration to replace it. Keeping the proposal after success also avoids a late
    * database reply overwriting a newer save's marker in another process.
    */
-  private async loadCacheRevision(botId: string) {
+  private async loadCacheRevision(botId: string, checkpoint?: MountedHomeCheckpoint) {
     // Read in this order: a newly stored revision must see the proposal published before
     // its UPDATE, even when another process saves while the database read is in flight.
     const stored = await this.records.load(botId);
@@ -381,7 +396,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       return { stored, local: pending.revision, fromStorage };
     // Still at the base: save the latest local bytes with the usual compare-and-swap.
     // Never republish the old upload: it may have been swept during the outage.
-    const { revision } = await this.upload(botId, { base: stored.revision });
+    const { revision } = await this.upload(botId, { base: stored.revision, checkpoint });
     return { stored: { ...stored, revision }, local: revision, fromStorage };
   }
 
@@ -419,7 +434,12 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    */
   private async upload(
     botId: string,
-    options: { base?: string | null; verify?: boolean; source?: string } = {},
+    options: {
+      base?: string | null;
+      verify?: boolean;
+      source?: string;
+      checkpoint?: MountedHomeCheckpoint;
+    } = {},
   ): Promise<{ revision: string }> {
     const stored = await this.records.create(botId);
     if (!stored) throw new Error("Agent home has no computer");
@@ -429,43 +449,52 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const digest = createHash("sha256");
     const home = options.source ?? this.pathFor(botId);
     await mkdir(home, { recursive: true });
+    const signal = options.checkpoint?.lease.signal;
+    const discard = () => this.storage.delete([key]).catch(() => undefined);
+    signal?.throwIfAborted();
     await this.storage.put(
       key,
       sealArtifact(
         stored.key,
         sealedId(stored.storageId, revision),
-        tap(packHome(home, this.limits, this.saveLimits), digest),
+        tap(packHome(home, this.limits, this.saveLimits), digest, signal),
       ),
     );
-    const discard = () => this.storage.delete([key]).catch(() => undefined);
+    if (signal?.aborted) {
+      await discard();
+      signal.throwIfAborted();
+    }
     if (options.verify)
       await this.verify(stored, revision, digest.digest("hex")).catch(async (error) => {
         await discard();
         throw error;
       });
-    // Publish the proposal atomically before the UPDATE. The API and worker share this
-    // marker, so either can recover a lost reply without replacing the mounted directory.
-    const previous = !options.source ? await this.localRevision(botId) : undefined;
     const proposal = JSON.stringify({ version: 1, storageId: stored.storageId, base, revision });
-    if (!options.source) await super.writeRevision(botId, proposal);
     // Only a confirmed refusal discards the upload. An error may hide a committed update, so
     // that object is left for the sweep, which keeps whatever revision the home points at.
     const advanced = await this.records
-      .advance(botId, stored.storageId, base, revision)
+      .advance(
+        botId,
+        stored.storageId,
+        base,
+        revision,
+        options.source
+          ? undefined
+          : {
+              writeProposal: () => super.writeRevision(botId, proposal),
+              checkpoint: options.checkpoint,
+            },
+      )
       .catch(async (error: unknown) => {
+        if (error instanceof LeaseLostError) {
+          await discard();
+          throw error;
+        }
         const current = await this.records.load(botId).catch(() => undefined);
         if (current?.storageId === stored.storageId && current.revision === revision) return true;
         throw error;
       });
     if (!advanced) {
-      if (!options.source && (await this.localRevision(botId)) === proposal) {
-        // A confirmed refusal is an ordinary stale cache again. A previous proposal
-        // matching the base was confirmed by the pre-save read; otherwise it still
-        // represents an uncertain save and must keep protecting the live files.
-        const confirmed = previous?.startsWith("{") && JSON.parse(previous).revision === base;
-        if (confirmed) await this.markDownloaded(botId);
-        await super.writeRevision(botId, (confirmed ? base : previous) ?? "");
-      }
       await discard();
       throw new HomeSaveConflictError();
     }
@@ -575,20 +604,20 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   }
 
   /**
-   * Uploads a home that exists only on local disk, downloads it again and checks it decrypts to
-   * the same archive, and only then records it as stored. Homes already stored were verified
-   * this way (or saved by a running computer), so a rerun after an interruption skips them.
-   * Local files are never deleted.
+   * Uploads a local home and verifies the archive before recording the new revision. Skip homes
+   * already stored unless the deployment is switching from local mode, where the disk copy is
+   * authoritative.
    */
   async migrateLocal(
     botId: string,
-    { dryRun = false }: { dryRun?: boolean } = {},
+    { dryRun = false, replaceStored = false } = {},
   ): Promise<"uploaded" | "would-upload" | "stored" | "no-computer"> {
     return this.withBotWrite(botId, async () => {
-      if ((await this.records.load(botId))?.revision) return "stored";
+      const base = (await this.records.load(botId))?.revision ?? null;
+      if (base && !replaceStored) return "stored";
       if (dryRun) return "would-upload";
       if (!(await this.records.create(botId))) return "no-computer";
-      await this.upload(botId, { base: null, verify: true });
+      await this.upload(botId, { base, verify: true });
       return "uploaded";
     });
   }
@@ -645,12 +674,17 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
       tx: Pick<PrismaClient, "computerHomeVersion">,
       row: { id: string; homeRevisionAt: Date | null; updatedAt: Date },
     ) => Promise<unknown>,
+    lease?: HeldLease,
   ) {
     for (let attempt = 0; attempt < 5; attempt++) {
       const row = await this.row(homeKey);
       if (!row) return undefined;
       const updated = await runAsSystem(reason, () =>
         this.prisma.$transaction(async (tx) => {
+          if (lease) {
+            lease.signal.throwIfAborted();
+            await assertLeaseHeld(tx, lease);
+          }
           const { count } = await tx.computer.updateMany({
             where: { ...where, id: row.id, updatedAt: row.updatedAt },
             data: { ...data, updatedAt: row.updatedAt },
@@ -701,13 +735,34 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     return this.load(homeKey);
   }
 
-  async advance(homeKey: string, storageId: string, from: string | null, to: string) {
+  async advance(
+    homeKey: string,
+    storageId: string,
+    from: string | null,
+    to: string,
+    publication?: HomePublication,
+  ) {
+    const checkpoint = publication?.checkpoint;
     const row = await this.updateKeepingClaim(
       "record an agent home's saved revision",
       homeKey,
-      { homeStorageId: storageId, homeStorageRevision: from },
-      { homeStorageRevision: to },
-      (tx, before) => recordHomeVersion(tx, before, storageId, from, to),
+      {
+        homeStorageId: storageId,
+        homeStorageRevision: from,
+        ...(checkpoint && { state: "running", screenGeneration: checkpoint.screenGeneration }),
+      },
+      {
+        homeStorageRevision: to,
+        ...(checkpoint && { homeRevision: to, homeRevisionAt: checkpoint.at }),
+      },
+      async (tx, before) => {
+        await recordHomeVersion(tx, before, storageId, from, to);
+        checkpoint?.lease.signal.throwIfAborted();
+        // The successful CAS holds the row lock until commit. A losing save never touches
+        // the marker, and a lost commit reply still leaves a recoverable proposal.
+        await publication?.writeProposal();
+      },
+      checkpoint?.lease,
     );
     return row !== undefined;
   }
@@ -788,8 +843,19 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
 }
 
 /**
- * The home store for this deployment: object storage when `OBJECT_STORAGE_BUCKET` is set,
- * otherwise homes stay on local disk under `DATA_DIR`, exactly as before.
+ * Where homes live: `HOME_STORAGE=local` keeps them under `DATA_DIR` even when object storage is
+ * configured for files; `object` (the default) stores them in object storage when it is set.
+ */
+export function homeStorageMode(env: NodeJS.ProcessEnv = process.env): "local" | "object" {
+  const mode = env.HOME_STORAGE?.trim().toLowerCase() || "object";
+  if (mode !== "local" && mode !== "object")
+    throw new Error('HOME_STORAGE must be "local" or "object"');
+  return mode;
+}
+
+/**
+ * The home store for this deployment: object storage when `OBJECT_STORAGE_BUCKET` is set and
+ * `HOME_STORAGE` is not `local`, otherwise homes stay on local disk under `DATA_DIR`.
  */
 export function createAgentHomeStore(
   dataDir: string,
@@ -798,7 +864,7 @@ export function createAgentHomeStore(
   /** Read once at startup; defaults to the environment's `WORKSPACE_SAVE_MAX_GB`. */
   saveLimits: WorkspaceExportLimits = workspaceSaveLimits(env),
 ): LocalAgentHomeStore {
-  const storage = createObjectStorage(env);
+  const storage = homeStorageMode(env) === "local" ? undefined : createObjectStorage(env);
   if (!storage) return new LocalAgentHomeStore(dataDir, saveLimits);
   const ring = contentEncryptionOf(prisma)?.ring;
   if (!ring) throw new Error("Storing homes in object storage needs content encryption keys");
@@ -852,8 +918,13 @@ function keyLocation(computerId: string, storageId: string): ContentLocation {
   return { table: "computers", column: "homeStorageKey", rowId: computerId, owner: storageId };
 }
 
-async function* tap<T extends Uint8Array>(source: AsyncIterable<T>, hash: Hash): AsyncGenerator<T> {
+async function* tap<T extends Uint8Array>(
+  source: AsyncIterable<T>,
+  hash: Hash,
+  signal?: AbortSignal,
+): AsyncGenerator<T> {
   for await (const chunk of source) {
+    signal?.throwIfAborted();
     hash.update(chunk);
     yield chunk;
   }

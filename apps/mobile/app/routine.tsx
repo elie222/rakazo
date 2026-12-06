@@ -8,7 +8,6 @@ import {
   defaultRoutineEndDay,
   draftFromRoutine,
   emptyRoutineDraft,
-  errorCode,
   formatRoutineEnd,
   isOneShotRoutineCrons,
   routineCanEnd,
@@ -49,6 +48,7 @@ import {
   routineDraftEventTriggered,
   routineSaveRequest,
   routineScheduleLocked,
+  WebhookKeyForbiddenError,
 } from "../lib/routines/routine-draft";
 import {
   removeBotRoutine,
@@ -429,7 +429,7 @@ function RoutineEditor({
       onSaved(await saveBotRoutine(botId, request, { addsWebhook }));
     } catch (cause) {
       setSaveError(
-        addsWebhook && errorCode(cause) === "FORBIDDEN"
+        cause instanceof WebhookKeyForbiddenError
           ? t`Only the bot's creator can set its webhook key.`
           : errorText(cause, t`Could not save routine`),
       );
@@ -654,6 +654,16 @@ function RoutineEditor({
           onChange={(emailSenders) => update({ emailSenders })}
           onRemove={() => update({ emailSenders: null })}
         />
+      ) : null}
+      {!(draft.useComputer ?? base?.useComputer) ? (
+        <SettingsGroup>
+          <SettingsSwitch
+            key="remember-items"
+            label={t`Remember reported and skipped items`}
+            value={Boolean(draft.rememberItems)}
+            onChange={(rememberItems) => update({ rememberItems })}
+          />
+        </SettingsGroup>
       ) : null}
       {/* Only the owner, with a computer paired, sees it; a watch's runs never get the computer. */}
       {base?.useComputer !== undefined &&

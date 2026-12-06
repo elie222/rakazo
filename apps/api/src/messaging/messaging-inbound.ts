@@ -21,11 +21,12 @@ import {
   ownerStopKey,
   sealSettleText,
   stoppedSince,
+  storedRoutinesStartedBy,
   wakeRun,
 } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_COUNT, isAttachmentAudioMimeType } from "@rakazo/contracts";
-import type { MessagingCommand } from "@rakazo/core";
+import type { EventFieldValue, MessagingCommand, RoutineEvent } from "@rakazo/core";
 import {
   abortableDelay,
   displayName,
@@ -44,12 +45,14 @@ import type {
 } from "@rakazo/db";
 import {
   accountDeactivated,
+  accountPreferencesChangesScope,
   createThreadMessage,
   crossSpaceCommunicationAllowed,
   normalizeMessagingLinkCode,
   redeemMessagingLinkCode,
   SendClaimLostError,
   SpaceDeletionInProgressError,
+  spacePaused,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -82,7 +85,7 @@ import type { MessagingReceipts } from "./messaging-receipts.js";
 
 export interface MessagingInboundDeps {
   prisma: PrismaClient;
-  events: Pick<ThreadEvents, "sendUserMessage" | "notify">;
+  events: Pick<ThreadEvents, "sendUserMessage" | "notify" | "publishSpaceChange">;
   /**
    * The job queue, also asked whether a sender's backup jobs are still settling earlier messages,
    * and told when one settles so the jobs waiting for it are due.
@@ -375,8 +378,10 @@ async function prepareDirectEvent(
   const existing = await deps.prisma.messagingIdentity.findUnique({ where });
   if (existing && event.installationSpaceId && existing.spaceId !== event.installationSpaceId)
     return null;
-  // A deactivated person's chat apps act for nobody: no commands, messages or links.
+  // A deactivated person's chat apps act for nobody: no commands, messages or links. A paused
+  // Space drops what reaches it, so nothing waits to replay when it resumes.
   if (existing && (await accountDeactivated(deps.prisma, existing.userId))) return null;
+  if (existing && (await spacePaused(deps.prisma, existing.spaceId))) return null;
   if (existing) {
     const command = parseMessagingCommand(event.content);
     const releasesHeld = existing.outboundSinceInbound >= MESSAGING_DM_OUTBOUND_CAP;
@@ -396,6 +401,7 @@ async function prepareDirectEvent(
         outboundSinceInbound: 0,
         lastInboundAt: new Date(),
         dmThreadId: event.threadId,
+        displayName: senderName(event) ?? undefined,
         ...(releasesHeld ? { capReleaseHandle: event.handle } : {}),
       },
     });
@@ -445,7 +451,7 @@ async function prepareDirectEvent(
       provider: event.provider,
       address: event.from,
       dmThreadId: event.threadId,
-      displayName: event.fromLabel ? sanitizeMessagingLabel(event.fromLabel) : null,
+      displayName: senderName(event),
     });
   }
 
@@ -934,6 +940,22 @@ async function withVoiceTranscript(
   return normalized ? { ...artifact, transcript: normalized } : artifact;
 }
 
+/**
+ * A chat message as a routine's condition reads it, with the fields `ROUTINE_EVENT_FIELDS.chat`
+ * names: the sender by their id, never their display name, which anyone can take, and the channel
+ * when it has a name.
+ */
+function messageRoutineEvent(event: MessagingInboundMessage, said: string[]): RoutineEvent {
+  const fields: Record<string, EventFieldValue | EventFieldValue[]> = {
+    from: event.from,
+    ...(event.channelName ? { channel: event.channelName } : {}),
+  };
+  return {
+    text: [event.content, ...said].join("\n"),
+    field: (name) => (Object.hasOwn(fields, name) ? fields[name] : undefined),
+  };
+}
+
 /** Wake provider-neutral message routines through the same approval boundary as webhooks. */
 export async function wakeMessageRoutines(
   deps: Pick<MessagingInboundDeps, "prisma" | "events"> & {
@@ -954,7 +976,7 @@ export async function wakeMessageRoutines(
     externalMessageId?: string;
   },
 ): Promise<boolean> {
-  const routines = await deps.prisma.routine.findMany({
+  const candidates = await deps.prisma.routine.findMany({
     where: {
       botId: target.botId,
       spaceId: target.spaceId,
@@ -970,9 +992,14 @@ export async function wakeMessageRoutines(
       modelProvider: true,
       modelId: true,
       thinkingLevel: true,
+      eventFilters: true,
     },
     orderBy: { updatedAt: "desc" },
   });
+  // A message no routine asks for gets the bot's normal reply, as when it has no routine. What
+  // was said in a voice message counts as its text.
+  const said = options?.artifacts?.map((artifact) => artifact.transcript ?? "") ?? [];
+  const routines = storedRoutinesStartedBy(candidates, "chat", messageRoutineEvent(event, said));
   if (routines.length === 0) return false;
 
   const prompt = formatMessagingEventPrompt(event.provider, {
@@ -1083,6 +1110,11 @@ export async function teamChatSenderCanWakeMessageRoutines(
   return Boolean(linkedIdentity);
 }
 
+/** The sender's cleaned display name, or null when the app reported none worth showing. */
+function senderName(event: MessagingInboundMessage): string | null {
+  return event.fromLabel ? sanitizeMessagingLabel(event.fromLabel) || null : null;
+}
+
 /**
  * Returns true when the message was exactly a link code that redeemed:
  * the address is now bound to the issuer's chosen bot and a confirmation
@@ -1102,6 +1134,7 @@ async function tryRedeemLinkCode(
       code,
       provider: event.provider,
       address: event.from,
+      displayName: senderName(event),
       dmThreadId: event.threadId,
       spaceId: event.installationSpaceId,
       installationId: event.installationId,
@@ -1121,7 +1154,13 @@ async function tryRedeemLinkCode(
     },
   );
   if (!redeemed) return false;
-  await deps.delivery.send([{ identityId: redeemed.identityId }]);
+  await Promise.all([
+    deps.delivery.send([{ identityId: redeemed.identityId }]),
+    deps.events.publishSpaceChange?.(
+      accountPreferencesChangesScope(redeemed.userId),
+      "preferences",
+    ),
+  ]);
   return true;
 }
 
@@ -1440,6 +1479,8 @@ async function handleChannelEvent(
       const identity = await tx.messagingIdentity.findUnique({
         where: { provider_address: { provider: event.provider, address } },
       });
+      // A paused Space's member keeps their place untouched; a roster after resume updates it.
+      if (identity && (await spacePaused(tx, identity.spaceId))) continue;
       const member = await tx.messagingChannelMember.findUnique({
         where: { channelId_address: { channelId: channel.id, address } },
       });
@@ -1564,6 +1605,7 @@ async function handleChannelEvent(
       where: { id: member.identityId! },
     });
     if (!identity || (await accountDeactivated(deps.prisma, identity.userId))) continue;
+    if (await spacePaused(deps.prisma, identity.spaceId)) continue;
     const thread = await deps.prisma.thread.findFirst({ where: { botId: identity.botId } });
     if (!thread) continue;
     const target = {

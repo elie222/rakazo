@@ -9,7 +9,7 @@ import type {
   JobWorkerHost,
   QueuedAhead,
 } from "@rakazo/adapter-kit";
-import { RetryJobLaterError } from "@rakazo/adapter-kit";
+import { jobDeferral, RetryJobLaterError } from "@rakazo/adapter-kit";
 import type { DatabaseOutage, PrismaClient } from "@rakazo/db";
 import { databaseCapacityBackoffMs, databaseOutage } from "@rakazo/db";
 import { getLogger, runCorrelatedJob, unwrapJobPayload, wrapJobPayload } from "@rakazo/logging";
@@ -245,6 +245,8 @@ export async function migrateJobQueue(connectionString: string): Promise<void> {
 export function jobQueueLogger(outage: DatabaseOutage): Logger {
   return new Logger((scope) => (level, message, meta) => {
     const failure = (meta as { error?: unknown } | undefined)?.error;
+    // A held job did not run; its job.completed line says it is held.
+    if (failure instanceof RetryJobLaterError && failure.held) return;
     const fromDatabaseConnection = !(meta as { failure?: unknown } | undefined)?.failure;
     if (
       (level === "error" || level === "warning") &&
@@ -308,6 +310,7 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
   private handlers: BackgroundJobHandlers | undefined;
   private stopping = false;
   private superviseTask: Promise<void> | undefined;
+  private downSince: number | undefined;
   private wakeSleep: (() => void) | undefined;
   private readonly executions = new RunExecutionHost();
   private readonly running = new Set<{ name: BackgroundJobName }>();
@@ -338,6 +341,10 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
 
   private get outage(): DatabaseOutage {
     return this.options.outage ?? databaseOutage;
+  }
+
+  jobsDownSince(): number | undefined {
+    return this.downSince;
   }
 
   async start(handlers: BackgroundJobHandlers): Promise<void> {
@@ -427,6 +434,7 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
       this.runner = undefined;
       this.superviseTask = undefined;
       this.handlers = undefined;
+      this.downSince = undefined;
     }
     if (ranWork) getLogger().info("jobs.drained", { "jobs.drain_ms": Date.now() - started });
   }
@@ -469,6 +477,7 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
                 payload: unpacked.payload,
                 correlation: unpacked.correlation,
                 run: () => dispatchJob(handlers, name, unpacked.payload, execution, attempt),
+                deferral: jobDeferral,
               });
             const job = { name };
             this.running.add(job);
@@ -486,9 +495,10 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
                 await helpers.withPgClient((client) =>
                   client.query(
                     `update graphile_worker._private_jobs
-                     set run_at = greatest(run_at, now() + $2::int * interval '1 millisecond')
+                     set run_at = greatest(run_at, now() + $2::int * interval '1 millisecond'),
+                         attempts = case when $3::boolean then greatest(attempts - 1, 0) else attempts end
                      where id = $1::bigint`,
-                    [helpers.job.id, Math.ceil(error.delayMs)],
+                    [helpers.job.id, Math.ceil(error.delayMs), error.held],
                   ),
                 );
               throw error;
@@ -531,6 +541,7 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
       return;
     }
     this.runner = runner;
+    this.downSince = undefined;
   }
 
   /** A plain timer by default, so fake timers in tests control it. */
@@ -560,9 +571,12 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
       if (!runner || this.stopping) return;
       try {
         await runner.promise;
+        // Graphile stopped by itself, as after a breaking migration notice: nothing claims jobs.
+        if (!this.stopping) this.downSince ??= Date.now();
         return;
       } catch (error) {
         if (this.stopping) return;
+        this.downSince ??= Date.now();
         if (this.runner === runner) this.runner = undefined;
         // Read-only, unreachable or saturated: relaunch with backoff once it is back.
         if (!this.outage.failed(error, "job queue", { fromDatabaseConnection: true })) throw error;
@@ -636,6 +650,10 @@ export function createReservedGraphileJobWorkerHost(
       }
     },
     stop,
+    jobsDownSince() {
+      const down = hosts.map((host) => host.jobsDownSince()).filter((since) => since !== undefined);
+      return down.length ? Math.min(...down) : undefined;
+    },
   };
 }
 

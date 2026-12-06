@@ -6,6 +6,7 @@ import {
   callIdFromClientNonce,
   ensureAiDataConsent,
   INTERIM_BARGE_IN_MS,
+  MODEL_REQUIRED_SEND_ERROR,
 } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -714,6 +715,18 @@ describe("mobile call session", () => {
     expect(getSnapshot()).toMatchObject({ phase: "listening", caption: message });
     expect(fake.recordings).toHaveLength(2);
     expect(fake.send).not.toHaveBeenCalled();
+  });
+
+  it("shows the missing model message without reporting the refused voice turn", async () => {
+    vi.mocked(reportMobileError).mockClear();
+    const fake = fakes();
+    fake.send.mockRejectedValueOnce(new Error(MODEL_REQUIRED_SEND_ERROR));
+    startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
+    await flush();
+    fake.say("hello");
+    await flush();
+    expect(getSnapshot()?.caption).toBe(MODEL_REQUIRED_SEND_ERROR);
+    expect(reportMobileError).not.toHaveBeenCalled();
   });
 
   it("sends server headers and omits the hint in automatic language mode", async () => {

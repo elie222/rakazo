@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { captureScreenshot, completeOnboarding, signup } from "../helpers/helpers";
+import { captureScreenshot, completeOnboarding, rpc, signup } from "../helpers/helpers";
 
 test.afterEach(async ({ page }) => {
   // Polling can leave a route.fetch response in use when the assertions finish.
@@ -170,17 +170,15 @@ test("messaging settings show linked chat apps, channels, connections, and team 
   const userName = `Messenger ${stamp}`;
   await signup(page, `messaging-${stamp}@rakazo.test`, "password12", userName);
   await completeOnboarding(page);
-  await page.route("**/rpc/bots/list", async (route) => {
-    const response = await route.fetch();
-    const payload = await response.json();
-    // Keep the onboarding bot used by the team-conversation fixture.
-    payload.json.push({ ...payload.json[0], id: "bot-2", name: "Lead" });
-    await route.fulfill({
-      response,
-      contentType: "application/json",
-      body: JSON.stringify(payload),
-    });
+  // A second Space with its own bot: chat apps link to the bots of every Space.
+  const work = await rpc<{ id: string }>(page, "spaces/create", { name: "Work" });
+  const lead = await page.request.post("/rpc/bots/create", {
+    headers: { "x-rakazo-space-id": work.id },
+    data: {
+      json: { name: "Lead", title: "", description: "", instructions: "", notifyOnFinish: false },
+    },
   });
+  expect(lead.ok()).toBe(true);
 
   await page.getByRole("button", { name: new RegExp(userName) }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -209,7 +207,7 @@ test("messaging settings show linked chat apps, channels, connections, and team 
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("menuitem", { name: "Change bot", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("menuitem", { name: "Lead", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /^Lead/ })).toBeVisible();
   await captureScreenshot(page, testInfo, "messaging-connected-menu");
   // The first Escape closes only the bot list, the second the menu.
   await page.keyboard.press("Escape");
@@ -217,9 +215,9 @@ test("messaging settings show linked chat apps, channels, connections, and team 
   await expect(page.getByRole("menuitem", { name: "Unlink", exact: true })).toHaveCount(0);
   // With several bots, Connect asks which one the chat app talks to.
   await messagingSettings.getByRole("button", { name: "Connect iMessage" }).click();
-  await expect(page.getByRole("menuitem", { name: "Lead", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /^Lead/ })).toContainText("Work");
   await captureScreenshot(page, testInfo, "messaging-connect-bot-menu");
-  await page.getByRole("menuitem", { name: "Lead", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Lead/ }).click();
   await expect(page.getByTestId("messaging-link-code")).toContainText("ABCD-2345");
   await expect(page.getByTestId("messaging-link-code")).toContainText("+15550001111");
   await captureScreenshot(page, testInfo, "messaging-link-code");
@@ -250,13 +248,13 @@ test("messaging settings show linked chat apps, channels, connections, and team 
   await expect(messagingSettings.getByRole("button", { name: "허용" })).toHaveCount(2);
 
   await messagingSettings.getByRole("button", { name: /iMessage/ }).click();
-  await page.getByRole("menuitem", { name: "Lead", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Lead/ }).click();
   await expect(page.getByTestId("messaging-link-code")).toContainText("ABCD-2345");
   await expect(page.getByTestId("messaging-link-code")).toContainText("+15550001111");
   await captureScreenshot(page, testInfo, "messaging-settings-ko");
 });
 
-test("Slack setup has one Connect action that opens workspace authorization", async ({
+test("Slack setup asks which bot answers, then opens workspace authorization", async ({
   page,
 }, testInfo) => {
   const fixture = (json: unknown) => ({
@@ -274,8 +272,9 @@ test("Slack setup has one Connect action that opens workspace authorization", as
     ),
   );
   let personalLinkAvailable = false;
+  let bots: Array<{ id: string; name: string }> = [];
   await page.route("**/rpc/messaging/installations/list", (route) =>
-    route.fulfill(fixture({ available: true, installations: [], personalLinkAvailable })),
+    route.fulfill(fixture({ available: true, installations: [], bots, personalLinkAvailable })),
   );
   await page.route("**/rpc/messaging/channels/list", (route) => route.fulfill(fixture([])));
   await page.route("**/rpc/messaging/connections/list", (route) => route.fulfill(fixture([])));
@@ -285,9 +284,11 @@ test("Slack setup has one Connect action that opens workspace authorization", as
       route.fulfill({ contentType: "text/html", body: "<h1>Slack authorization</h1>" }),
     );
   let installs = 0;
+  let installedBot: string | undefined;
   let codeRequests = 0;
   await page.route("**/rpc/messaging/installations/start", (route) => {
     installs++;
+    installedBot = (route.request().postDataJSON() as { json: { botId?: string } }).json.botId;
     return route.fulfill(fixture({ url: new URL("/slack-test-authorize", page.url()).href }));
   });
   await page.route("**/rpc/messaging/link/start", (route) => {
@@ -300,6 +301,18 @@ test("Slack setup has one Connect action that opens workspace authorization", as
   const name = `Slack setup ${stamp}`;
   await signup(page, `slack-setup-${stamp}@rakazo.test`, "password12", name);
   await completeOnboarding(page);
+  // A second bot in the Space: connecting asks which one answers in the workspace.
+  const scout = await rpc<{ id: string }>(page, "bots/create", {
+    name: "Scout",
+    title: "",
+    description: "",
+    instructions: "",
+    notifyOnFinish: false,
+  });
+  bots = (await rpc<Array<{ id: string; name: string }>>(page, "bots/list", {})).map(
+    ({ id, name }) => ({ id, name }),
+  );
+  await page.reload();
   await page.getByRole("button", { name: new RegExp(name) }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByTestId("settings-nav-messaging").click();
@@ -313,11 +326,15 @@ test("Slack setup has one Connect action that opens workspace authorization", as
   await expect(settings.getByText("Slack workspace", { exact: true })).toHaveCount(0);
   await expect(settings.getByRole("button", { name: "Link DMs", exact: true })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "messaging-connect-slack");
-  const popupPromise = page.waitForEvent("popup");
   await connect.click();
+  await expect(page.getByRole("menuitem", { name: "Scout", exact: true })).toBeVisible();
+  await captureScreenshot(page, testInfo, "messaging-connect-slack-bot");
+  const popupPromise = page.waitForEvent("popup");
+  await page.getByRole("menuitem", { name: "Scout", exact: true }).click();
   const popup = await popupPromise;
   await expect(popup.getByRole("heading", { name: "Slack authorization" })).toBeVisible();
   expect(installs).toBe(1);
+  expect(installedBot).toBe(scout.id);
   expect(codeRequests).toBe(0);
   await popup.close();
 
@@ -327,6 +344,7 @@ test("Slack setup has one Connect action that opens workspace authorization", as
   await expect(settings.getByRole("button", { name: "Link DMs", exact: true })).toBeEnabled();
   await captureScreenshot(page, testInfo, "messaging-slack-member-link");
   await settings.getByRole("button", { name: "Link DMs", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Scout", exact: true }).click();
   await expect(settings.getByTestId("messaging-link-code")).toContainText("ABCD-2345");
   expect(installs).toBe(1);
   expect(codeRequests).toBe(1);

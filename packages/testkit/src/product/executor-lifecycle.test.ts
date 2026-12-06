@@ -6,7 +6,10 @@ import {
   acquireDedicatedScreenLeaseFence,
   ComputerBusyError,
   DestinationEmulator,
+  LocalAgentHomeStore,
+  provisionComputer,
   releaseComputerExecutionLease,
+  screenLeaseIdForRun,
 } from "@rakazo/adapters";
 import type { createApp } from "@rakazo/api/app";
 import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
@@ -33,10 +36,11 @@ describeIntegration("run executor lifecycle", () => {
   let handles: Awaited<ReturnType<typeof createApp>>;
   let db: Awaited<ReturnType<typeof createApp>>["prisma"];
   const destination = new DestinationEmulator();
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-executor-lifecycle-"));
+  let dataDir = "";
   const stamp = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
   beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-executor-lifecycle-"));
     const { createApp } = await import("@rakazo/api/app");
     handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
@@ -52,8 +56,11 @@ describeIntegration("run executor lifecycle", () => {
   });
 
   afterAll(async () => {
-    await handles?.stop();
-    rmSync(dataDir, { recursive: true, force: true });
+    try {
+      await handles?.stop();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it.each([
@@ -1183,6 +1190,92 @@ describeIntegration("run executor lifecycle", () => {
         data: {
           status: "failed",
           error: "test cleanup after live-boot lease check",
+          leaseOwner: null,
+          leaseExpiresAt: null,
+          completedAt: new Date(),
+        },
+      });
+    }
+  });
+
+  it("lets one waiting Team run recover a stale suspend after the live execution lease ends", async () => {
+    const runState = {
+      status: "running",
+      leaseOwner: "worker-waiting",
+      leaseFence: 1,
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+    };
+    const seeded = await seedRun("stale-suspend", "wait for the team computer", runState);
+    const { computerId } = await db.bot.findUniqueOrThrow({ where: { id: seeded.bot.id } });
+    if (!computerId) throw new Error("Team bot has no computer");
+    const bot = await rpc<{ id: string }>(seeded.cookie, "bots/create", {
+      name: "Second waiting bot",
+      title: "",
+      description: "",
+      instructions: "",
+      notifyOnFinish: false,
+    });
+    const thread = await db.thread.findUniqueOrThrow({ where: { botId: bot.id } });
+    const other = await createRunForBot({ ...seeded, bot, thread }, "wait for the same computer", {
+      ...runState,
+      leaseOwner: "worker-other",
+    });
+    const waiters = [
+      { runId: seeded.run.id, botId: seeded.bot.id, workerId: runState.leaseOwner },
+      { runId: other.id, botId: bot.id, workerId: "worker-other" },
+    ];
+    const acquire = (waiter: (typeof waiters)[number]) =>
+      acquireComputerExecutionLease(db, { computerId, runFence: 1, ...waiter });
+    const suspended = { state: "suspending", updatedAt: new Date("2024-01-01T00:00:00Z") };
+    const live = { computerId, botId: "checkpoint-bot", runId: "checkpoint-run", fence: 1 };
+
+    try {
+      await db.computer.update({ where: { id: computerId }, data: suspended });
+      await db.computerExecutionLease.create({
+        data: { ...live, expiresAt: runState.leaseExpiresAt },
+      });
+      await expect(acquire(waiters[0]!)).rejects.toBeInstanceOf(ComputerBusyError);
+      await releaseComputerExecutionLease(db, live);
+
+      const results = await Promise.allSettled(waiters.map(acquire));
+      const acquired = results.filter((result) => result.status === "fulfilled");
+      expect(acquired).toHaveLength(1);
+      const lease = acquired[0]?.value;
+      if (!lease) throw new Error("No waiting run acquired the Team computer");
+      for (const result of results) {
+        if (result.status === "rejected") expect(result.reason).toBeInstanceOf(ComputerBusyError);
+      }
+      await provisionComputer(
+        {
+          prisma: db,
+          sandbox: handles.sandbox,
+          home: new LocalAgentHomeStore(dataDir),
+          jobs: handles.jobs,
+          events: createThreadEvents(handles.prisma),
+          dataDir,
+        },
+        computerId,
+        {
+          operationId: "recover-stale-suspend",
+          traceId: "recover-stale-suspend",
+          ...seeded.me,
+          botId: lease.botId,
+          runId: lease.runId,
+          screenLeaseId: screenLeaseIdForRun(lease, lease.runId),
+          signal: AbortSignal.timeout(20_000),
+        },
+      );
+      await expect(
+        db.computer.findUniqueOrThrow({ where: { id: computerId } }),
+      ).resolves.toMatchObject({
+        state: "running",
+      });
+    } finally {
+      await db.computerExecutionLease.deleteMany({ where: { computerId } });
+      await db.run.updateMany({
+        where: { id: { in: waiters.map(({ runId }) => runId) } },
+        data: {
+          status: "completed",
           leaseOwner: null,
           leaseExpiresAt: null,
           completedAt: new Date(),

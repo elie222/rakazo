@@ -16,6 +16,11 @@ export const SANDBOX_SIZE_HOURLY_COST_MICROS = {
   xlarge: SANDBOX_HOURLY_COST_MICROS,
 } satisfies Record<ComputerSize, number>;
 
+/** How quickly a size uses the computer allowance relative to Standard. */
+export function computerSizeUsageRate(size: ComputerSize): number {
+  return SANDBOX_SIZE_HOURLY_COST_MICROS[size] / SANDBOX_SIZE_HOURLY_COST_MICROS.standard;
+}
+
 export function computerSizesUpTo(max: ComputerSize): ComputerSize[] {
   return ComputerSizeSchema.options.slice(0, ComputerSizeSchema.options.indexOf(max) + 1);
 }
@@ -101,6 +106,14 @@ export const INVITED_TRIAL_WEEKS = 2;
 export const TRIAL_DAYS = 7;
 export const ByokIntervalSchema = z.enum(["month", "year"]);
 export type ByokInterval = z.infer<typeof ByokIntervalSchema>;
+export const ByokPlanQuoteSchema = z.object({
+  tier: ByokTierSchema,
+  interval: ByokIntervalSchema,
+  state: z.enum(["active", "trialing"]),
+  amountCents: z.number().int().positive(),
+  nextAmountCents: z.number().int().positive(),
+});
+export type ByokPlanQuote = z.infer<typeof ByokPlanQuoteSchema>;
 export const DEFAULT_MONTHLY_CREDIT_AMOUNT = 3000;
 export const ModelCreditAmountSchema = z.union(
   MODEL_CREDIT_AMOUNTS.map((amount) => z.literal(amount)),
@@ -117,10 +130,13 @@ export function creditAmountChoices(current: HeldCreditAmount): HeldCreditAmount
   return offered.includes(current) ? offered : [...offered, current];
 }
 
-/** Where checkout returns: the mobile app's in-app browser instead of the web app. */
-export const BillingClientSchema = z.literal("mobile").optional();
-/** The deep link the API sends a mobile checkout back to; it closes the in-app browser. */
+/** Which native app checkout returns to, when it should leave the browser. */
+export const BillingClientSchema = z.enum(["mobile", "exact"]).optional();
+export type BillingClient = z.infer<typeof BillingClientSchema>;
+
+/** The deep links the API uses to return checkout to each native app. */
 export const MOBILE_BILLING_CALLBACK_URL = "rakazo://billing";
+export const EXACT_BILLING_CALLBACK_URL = "rakazo-exact://billing-checkout";
 
 export const BILLING_CANCELLATION_REASONS = [
   "too_expensive",
@@ -140,6 +156,8 @@ export const BillingStatusSchema = z.object({
   funding: z.enum(["byok", "credits"]).nullable().optional(),
   balanceUsd: z.number().optional(),
   monthlyAmountCents: z.number().int().positive().nullable().optional(),
+  /** The server accepts a quoted amount and checks it before changing a monthly plan. */
+  canChangeMonthlyCredits: z.literal(true).optional(),
   creditPurchasesEnabled: z.boolean().optional(),
   /** Monthly price of the own-key plan, as subscribed when the organization has it; `null` when free. */
   byokPriceCents: z.number().int().positive().nullable().optional(),
@@ -149,6 +167,12 @@ export const BillingStatusSchema = z.object({
   byokAnnualPriceCents: z.number().int().positive().nullable().optional(),
   /** The own-key plan's tier: the subscribed one, else Standard. Absent from older servers. */
   byokTier: ByokTierSchema.optional(),
+  /** The server checks the plan terms the owner confirms before charging for a change. */
+  canChangeByokPlan: z.literal(true).optional(),
+  /** The provider can start paid billing before the trial ends. */
+  canEndTrial: z.literal(true).optional(),
+  /** The server checks the chosen renewal terms before keeping a trial. */
+  canRenewByokTrial: z.literal(true).optional(),
   /** The tiers on offer, in order; absent when the own-key plan is free. */
   byokTiers: z
     .array(

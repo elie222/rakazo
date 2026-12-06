@@ -49,6 +49,16 @@ describe("mobile i18n", () => {
     expect(t("Not a real {thing}", { thing: "string" })).toBe("Not a real string");
   });
 
+  it("fills a missing string's placeholders in a release build", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const { resetI18nForTests } = await import("./i18n");
+    const t = await translator();
+    resetI18nForTests("en");
+    expect(t("{used} of {limit} used, not in any catalog", { used: "1 GB", limit: "5 GB" })).toBe(
+      "1 GB of 5 GB used, not in any catalog",
+    );
+  });
+
   it.each([
     ["zh-CN", "账户", "要删除 Scout 吗？"],
     ["zh-TW", "帳號", "要刪除 Scout 嗎？"],
@@ -56,6 +66,7 @@ describe("mobile i18n", () => {
     ["de", "Konto", "Scout löschen?"],
     ["pl", "Konto", "Usunąć Scout?"],
     ["th", "บัญชี", "ลบ Scout ไหม?"],
+    ["vi", "Tài khoản", "Xoá Scout?"],
   ] as const)(
     "translates from the shared %s catalog and keeps interpolations",
     async (locale, account, del) => {
@@ -237,11 +248,25 @@ describe("plural rules without Intl.PluralRules", () => {
     expect(pluralCategory("ru", count)).toBe(form);
   });
 
-  it("reads Chinese, Japanese and Thai as one form and English-like languages as one or other", async () => {
+  it.each([
+    [1, "one"],
+    [2, "few"],
+    [5, "many"],
+    [11, "many"],
+    [21, "one"],
+    [22, "few"],
+    [111, "many"],
+  ] as const)("picks the Ukrainian form for %s: %s", async (count, form) => {
+    const { pluralCategory } = await import("./plural-rules");
+    expect(pluralCategory("uk", count)).toBe(form);
+  });
+
+  it("reads Chinese, Japanese, Thai and Vietnamese as one form and English-like languages as one or other", async () => {
     const { pluralCategory } = await import("./plural-rules");
     expect(pluralCategory("zh-CN", 1)).toBe("other");
     expect(pluralCategory("ja", 3)).toBe("other");
     expect(pluralCategory("th", 3)).toBe("other");
+    expect(pluralCategory("vi", 1)).toBe("other");
     expect(pluralCategory("de", 1)).toBe("one");
     expect(pluralCategory("es", 2)).toBe("other");
   });

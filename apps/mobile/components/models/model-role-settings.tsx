@@ -44,6 +44,7 @@ import { captureApiRequestContext, currentApiBase, rpc } from "../../lib/api/api
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { ModelPickerRequest } from "../../lib/models/model-picker-selection";
+import { useLiveModelPicker } from "../../lib/models/model-picker-selection";
 import {
   native,
   useMobileTokens,
@@ -100,7 +101,7 @@ export function ModelRoleSettings({
   defaultLabel: string;
   /** Providers without a connection, offered at the end of the picker. */
   providers: ConnectableProvider[];
-  openPicker: (request: ModelPickerRequest) => void;
+  openPicker: (request: ModelPickerRequest) => string;
   /** Registers a picker that continues from another screen and returns its route. */
   pickerRoute: (request: ModelPickerRequest) => Href;
   /** Registers a connect flow and returns the screen that runs it. */
@@ -402,8 +403,9 @@ export function ModelRoleSettings({
     };
   }
 
+  const openRolePicker = useLiveModelPicker(openPicker, (slot: Slot) => pickerRequest(slot));
   function pick(slot: Slot) {
-    if (!locked) openPicker(pickerRequest(slot));
+    if (!locked) openRolePicker(slot);
   }
 
   function act(index: number, id: string) {

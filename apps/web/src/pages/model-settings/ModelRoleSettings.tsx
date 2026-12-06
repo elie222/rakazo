@@ -40,12 +40,13 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-  SectionHeading,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GripVertical, MoreHorizontal, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Notice } from "../../components/Notice";
+import { SettingsGroup } from "../../components/settings/SettingsRows";
 import { spaceQueries, useSave } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
@@ -243,6 +244,7 @@ export function ModelRoleSettings({
   }));
   const primaryOptions = [...options, ...organizationOptions];
   const selectOrganization = useSave({
+    failed: t`Could not save organization model`,
     save: (id: string | null, client) => client.models.organizationConnections.select({ id }),
     stale: [organizationQueries.available.key(), queries.me.key()],
     onSaved: () => onChanged?.(),
@@ -388,14 +390,12 @@ export function ModelRoleSettings({
   const optionsLabel = (name: string) => t`${name} options`;
 
   return (
-    <section className="mb-8" data-testid={`model-role-${role}`}>
-      {hideHeading ? null : (
-        <div className="mb-2.5 flex min-h-7 items-center justify-between gap-3">
-          <SectionHeading variant="heading">{title}</SectionHeading>
-          {headerAction}
-        </div>
-      )}
-      <ol className="divide-y divide-border rounded-xl border border-border">
+    <div className="mb-8" data-testid={`model-role-${role}`}>
+      <SettingsGroup
+        as="ol"
+        title={hideHeading ? undefined : title}
+        action={hideHeading ? undefined : headerAction}
+      >
         {organizationId || !primary ? (
           <li
             className={`${rowClass} ${ordered ? "ps-8" : ""}`}
@@ -423,7 +423,7 @@ export function ModelRoleSettings({
                   render={
                     <Button
                       variant="ghost"
-                      size="icon-sm"
+                      size="icon"
                       className="shrink-0 text-muted-foreground"
                       aria-label={optionsLabel(
                         organizationId ? (organizationChoice?.label ?? title) : defaultName,
@@ -525,7 +525,7 @@ export function ModelRoleSettings({
                   render={
                     <Button
                       variant="ghost"
-                      size="icon-sm"
+                      size="icon"
                       className="shrink-0 text-muted-foreground"
                       aria-label={optionsLabel(name)}
                       disabled={busy}
@@ -638,16 +638,16 @@ export function ModelRoleSettings({
             />
           </li>
         ) : null}
-      </ol>
+      </SettingsGroup>
       {panel}
       {organizationQuery.error || overridesQuery.error ? (
-        <div role="alert" className="mt-2 text-body text-destructive">
+        <Notice tone="error" className="mt-2">
           {errorText(
             organizationQuery.error ?? overridesQuery.error,
             t`Could not load organization models`,
-          )}
+          )}{" "}
           <Button
-            variant="ghost"
+            variant="text"
             onClick={() =>
               void Promise.all([
                 organizationQuery.error && organizationQuery.refetch(),
@@ -657,21 +657,16 @@ export function ModelRoleSettings({
           >
             <Trans>Retry</Trans>
           </Button>
-        </div>
-      ) : null}
-      {selectOrganization.error && !state.error ? (
-        <p role="alert" className="mt-2 text-body text-destructive">
-          {errorText(selectOrganization.error, t`Could not save organization model`)}
-        </p>
+        </Notice>
       ) : null}
       {state.error ? (
-        <div role="alert" className="mt-2 text-body text-destructive">
-          {state.error}
-          <Button variant="ghost" disabled={state.busy} onClick={() => void controller.load()}>
+        <Notice tone="error" className="mt-2">
+          {state.error}{" "}
+          <Button variant="text" disabled={state.busy} onClick={() => void controller.load()}>
             <Trans>Retry</Trans>
           </Button>
-        </div>
+        </Notice>
       ) : null}
-    </section>
+    </div>
   );
 }
