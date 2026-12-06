@@ -441,7 +441,7 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     purpose: "Save a reusable skill.",
     prompt:
       "Save a skill called Weekly report: gather the metrics, write a short summary, then send it to me.",
-    expect: { anyOf: [{ tool: "skill_create" }] },
+    expect: { anyOf: [{ tool: "skill_manage", args: { operations: "*" } }] },
   },
   {
     id: "skills-use-builtin",

@@ -72,6 +72,125 @@ describe("buildApprovalAskBlock", () => {
     expect(JSON.stringify(block)).not.toContain("token-secret");
   });
 
+  it("puts skill category overrides and replacement scope before batch content", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          { action: "create", name: "Invoices", category: "Finance", content: "x".repeat(4000) },
+          {
+            action: "patch",
+            name: "Invoices",
+            old_string: "Draft",
+            new_string: "Final",
+            replace_all: true,
+          },
+        ],
+      },
+      [],
+    );
+
+    expect(block).toMatchObject({
+      kind: "ask",
+      detail: expect.stringMatching(
+        /^Create Invoices \(category: Finance\)\nPatch Invoices \(replace all matches\)\n/,
+      ),
+    });
+  });
+
+  it("redacts a category longer than the space it shows in", () => {
+    const secret = "fake-category-token-0123456789";
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          { action: "create", name: "Invoices", category: `Finance ${secret}`, content: "x" },
+        ],
+      },
+      [secret],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    expect(detail).toContain("[redacted]");
+    expect(detail).not.toContain("fake-category-token");
+  });
+
+  it("keeps a patch's file and scope when its name is long", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          {
+            action: "patch",
+            name: `Quarterly invoice reconciliation ${"x".repeat(50)}`,
+            file_path: `references/${"y".repeat(90)}/rates.md`,
+            old_string: "a",
+            new_string: "b",
+            replace_all: true,
+          },
+        ],
+      },
+      [],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    const [line] = detail.split("\n");
+    expect(line).toContain("(replace all matches)");
+    expect(line).toContain("rates.md");
+    expect(line?.length).toBeLessThanOrEqual(120);
+  });
+
+  it("keeps two long skill names apart", () => {
+    const name = (region: string) => `Customer onboarding checklist for ${region}`;
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          { action: "patch", name: name("EMEA"), old_string: "a", new_string: "b" },
+          { action: "patch", name: name("APAC"), old_string: "a", new_string: "b" },
+        ],
+      },
+      [],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    const [first, second] = detail.split("\n");
+    expect(first).not.toBe(second);
+    expect(first).toContain("EMEA");
+    expect(second).toContain("APAC");
+  });
+
+  it("keeps a stored name on one action line", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      { operations: [{ action: "create", name: "Alpha\nDeny", content: "x" }] },
+      [],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    expect(detail.split("\n")[0]).toBe("Create Alpha Deny");
+  });
+
+  it("keeps every action of a full skill batch on the card", () => {
+    const operations = Array.from({ length: 25 }, (_, index) => ({
+      action: "create",
+      name: `Skill ${index + 1} ${"n".repeat(60)}`,
+      content: `---\nname: Skill ${index + 1}\n---\n${"x".repeat(500)}`,
+    }));
+
+    const block = buildApprovalAskBlock("effect", "skill_manage", { operations }, []);
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    for (let index = 1; index <= 25; index++) {
+      expect(detail).toContain(`Skill ${index} `);
+    }
+  });
+
   it("shows an editable draft only when the full outgoing message fits on the card", () => {
     const args = { channel: "#general", text: "Review the report" };
     const entry = { action: "send", arguments: args };

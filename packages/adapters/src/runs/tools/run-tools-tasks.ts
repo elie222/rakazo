@@ -39,10 +39,10 @@ import {
 } from "../../tools/schedule-tools.js";
 import { routineApprovalChanges, routineApprovalLines } from "../../tools/schedule-update-view.js";
 import {
-  skillCreateFromTool,
   skillDeleteFromTool,
+  skillManageFromTool,
   skillReadFromTool,
-  skillUpdateFromTool,
+  skillsListFromTool,
 } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolHandlers } from "./run-tool-gate.js";
@@ -296,44 +296,14 @@ export const taskTools: ToolHandlers = {
       },
     );
   },
-  async skill_create(ctx, call) {
+  async skills_list(ctx, call) {
     const { deps, run } = ctx;
-    const { args } = call;
     return call.finish(
-      await skillCreateFromTool(
+      await skillsListFromTool(
         deps.prisma,
-        {
-          spaceId: run.spaceId,
-          userId: run.userId,
-        },
-        {
-          name: args.name ? String(args.name) : undefined,
-          description: args.description ? String(args.description) : undefined,
-          body: args.body ? String(args.body) : undefined,
-          content: args.content ? String(args.content) : undefined,
-        },
-      ),
-    );
-  },
-  async skill_update(ctx, call) {
-    const { deps, run } = ctx;
-    const { args } = call;
-    return call.finish(
-      await skillUpdateFromTool(
-        deps.prisma,
-        {
-          spaceId: run.spaceId,
-          userId: run.userId,
-        },
-        {
-          name: args.name ? String(args.name) : undefined,
-          skillId: args.skillId ? String(args.skillId) : undefined,
-          newName: args.newName ? String(args.newName) : undefined,
-          description: args.description !== undefined ? String(args.description) : undefined,
-          body: args.body !== undefined ? String(args.body) : undefined,
-          content: args.content ? String(args.content) : undefined,
-        },
-        deps.events,
+        { spaceId: run.spaceId, userId: run.userId },
+        call.args.category ? String(call.args.category) : undefined,
+        Number(call.args.offset ?? 0),
       ),
     );
   },
@@ -343,14 +313,22 @@ export const taskTools: ToolHandlers = {
     return call.finish(
       await skillDeleteFromTool(
         deps.prisma,
-        {
-          spaceId: run.spaceId,
-          userId: run.userId,
-        },
+        { spaceId: run.spaceId, userId: run.userId },
         {
           name: args.name ? String(args.name) : undefined,
           skillId: args.skillId ? String(args.skillId) : undefined,
         },
+      ),
+    );
+  },
+  async skill_manage(ctx, call) {
+    const { deps, run } = ctx;
+    return call.finish(
+      await skillManageFromTool(
+        deps.prisma,
+        { spaceId: run.spaceId, userId: run.userId },
+        call.args.operations,
+        deps.events,
       ),
     );
   },
