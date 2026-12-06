@@ -168,4 +168,4 @@ backup jobs. Telegram sends have no provider idempotency key: a process crash af
 accepts a send but before its handle is persisted can produce a duplicate reply. Do not claim
 exactly-once external delivery. Blocking the bot is a permanent send refusal; customers must
 unblock it before expecting replies. Long replies are split using the existing formatting-aware
-limits. No production Telegram calls were made for this implementation.
+limits.
