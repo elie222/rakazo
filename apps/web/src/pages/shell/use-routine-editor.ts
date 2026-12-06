@@ -314,6 +314,9 @@ export function useRoutineEditor({
                 // Sent only when edited: the server drops a removed trigger's condition itself.
                 ...(conditions.edited ? { eventFilters: conditions.filters } : {}),
                 watch,
+                ...(Boolean(routineDraft.rememberItems) !== Boolean(targetRoutine.rememberItems)
+                  ? { rememberItems: Boolean(routineDraft.rememberItems) }
+                  : {}),
                 ...(routineDraft.inChat !== targetRoutine.inChat
                   ? { inChat: routineDraft.inChat }
                   : {}),
@@ -349,6 +352,7 @@ export function useRoutineEditor({
                 eventFilters: conditions.filters,
                 watch,
                 inChat: routineDraft.inChat,
+                rememberItems: routineDraft.rememberItems,
                 endsAt: routineDraftEndsAt(routineDraft.endsOn, repeats, createTimezone),
                 ...routineModel,
               });

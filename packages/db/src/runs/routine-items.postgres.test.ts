@@ -1,0 +1,217 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { PrismaClient } from "../database/client.js";
+import { createDb } from "../database/client.js";
+import { asSystem, runAsSystem, runAsTenant } from "../database/row-security.js";
+import { provisionMessagingIdentity } from "../messaging/messaging.js";
+import { finalizeRun } from "../threads/events.js";
+import type { RoutineItemNote, RoutineItemScope } from "./routine-items.js";
+import { pruneRoutineItems, readRoutineItems } from "./routine-items.js";
+
+const databaseUrl = process.env.DATABASE_URL;
+const describePostgres =
+  process.env.VERIFY_DATABASE === "1" && databaseUrl ? describe : describe.skip;
+
+describePostgres("routine item decisions", () => {
+  let db: ReturnType<typeof createDb>;
+  let system: PrismaClient;
+  let threadId: string;
+  let scope: RoutineItemScope;
+  const address = `+1555${Math.floor(Math.random() * 9_000_000 + 1_000_000)}`;
+
+  beforeAll(async () => {
+    db = createDb(databaseUrl!);
+    system = asSystem(db.prisma);
+    const {
+      spaceId,
+      userId,
+      botId,
+      threadId: thread,
+    } = await runAsSystem("test fixture", () =>
+      provisionMessagingIdentity(db.prisma, { provider: "sendblue", address }),
+    );
+    threadId = thread;
+    const routine = await system.routine.create({
+      data: {
+        spaceId,
+        userId,
+        botId,
+        name: "Digest",
+        prompt: "Check the feed",
+        crons: [],
+        rememberItems: true,
+      },
+    });
+    scope = { spaceId, userId, botId, routineId: routine.id };
+  });
+
+  afterAll(async () => {
+    try {
+      if (scope) {
+        await system.messagingIdentity.deleteMany({ where: { provider: "sendblue", address } });
+        await system.organization.deleteMany({ where: { id: scope.spaceId } });
+        await system.user.deleteMany({ where: { id: scope.userId } });
+      }
+    } finally {
+      await db?.prisma.$disconnect();
+      await db?.pool.end();
+    }
+  });
+
+  async function start() {
+    const { spaceId, botId, userId, routineId } = scope;
+    const task = await system.task.create({
+      data: { spaceId, botId, threadId, userId, prompt: "Check the feed", status: "running" },
+    });
+    const run = await system.run.create({
+      data: {
+        spaceId,
+        botId,
+        threadId,
+        userId,
+        routineId,
+        taskId: task.id,
+        trigger: "routine",
+        status: "running",
+        startedAt: new Date(),
+        leaseOwner: "test-worker",
+        leaseFence: 1,
+      },
+    });
+    const attempt = await system.attempt.create({
+      data: { runId: run.id, fence: 1, status: "running" },
+    });
+    return {
+      spaceId,
+      botId,
+      threadId,
+      runId: run.id,
+      taskId: task.id,
+      attemptId: attempt.id,
+      leaseOwner: "test-worker",
+      leaseFence: 1,
+    };
+  }
+
+  const skipped = (key: string): RoutineItemNote => ({ key, decision: "skipped" });
+  const reported = (key: string): RoutineItemNote => ({ key, decision: "reported" });
+  const lookup = (keys?: string[], now = new Date()) =>
+    runAsTenant(scope, () => readRoutineItems(db.prisma, scope, now, keys));
+
+  it("records a silent skip and records a report only when a final reply commits", async () => {
+    const input = await start();
+    await runAsTenant(scope, () =>
+      finalizeRun(db.prisma, {
+        ...input,
+        outcome: "completed",
+        blocks: [],
+        routineItemNotes: [skipped("quiet-skip"), reported("quiet-report")],
+      }),
+    );
+    expect(await lookup(["quiet-skip", "quiet-report"])).toEqual([
+      expect.objectContaining(skipped("quiet-skip")),
+    ]);
+
+    const reporting = await start();
+    await runAsTenant(scope, () =>
+      finalizeRun(db.prisma, {
+        ...reporting,
+        outcome: "completed",
+        blocks: [{ kind: "text", text: "The article changed." }],
+        routineItemNotes: [reported("quiet-skip")],
+      }),
+    );
+    expect(await lookup(["quiet-skip"])).toEqual([expect.objectContaining(reported("quiet-skip"))]);
+  });
+
+  it("refuses a stale fence and keeps a successful decision's original timestamp on retry", async () => {
+    const input = await start();
+    const finish = (leaseFence: number) =>
+      runAsTenant(scope, () =>
+        finalizeRun(db.prisma, {
+          ...input,
+          leaseFence,
+          outcome: "completed",
+          blocks: [],
+          routineItemNotes: [skipped("retried")],
+        }),
+      );
+
+    await expect(finish(2)).resolves.toBe(false);
+    expect(await lookup(["retried"])).toEqual([]);
+    await finish(1);
+    const decisions = await lookup(["retried"]);
+    expect(decisions).toEqual([expect.objectContaining(skipped("retried"))]);
+    await expect(finish(1)).resolves.toBe(false);
+    const next = await start();
+    await runAsTenant(scope, () =>
+      finalizeRun(db.prisma, {
+        ...next,
+        outcome: "completed",
+        blocks: [],
+        routineItemNotes: [skipped("retried")],
+      }),
+    );
+    expect(await lookup(["retried"])).toEqual(decisions);
+  });
+
+  it("finds items beyond the preview cap until their age expires", async () => {
+    const input = await start();
+    const notes = Array.from({ length: 11 }, (_, index) => skipped(`preview-${index}`));
+    await runAsTenant(scope, () =>
+      finalizeRun(db.prisma, {
+        ...input,
+        outcome: "completed",
+        blocks: [],
+        routineItemNotes: notes,
+      }),
+    );
+    const preview = await lookup();
+    expect(preview).toHaveLength(10);
+    const omitted = notes.find((note) => !preview.some(({ key }) => key === note.key))!;
+    const [item] = await lookup([omitted.key]);
+    expect(item).toMatchObject(omitted);
+    const expiry = new Date(Date.parse(item!.at) + 30 * 24 * 60 * 60 * 1000);
+    expect(await lookup([omitted.key], expiry)).toEqual([]);
+    await pruneRoutineItems(db.prisma, expiry);
+    expect(await lookup([omitted.key])).toEqual([]);
+  });
+
+  it("rolls back the reply and decisions together if finalization does not commit", async () => {
+    const input = await start();
+    await expect(
+      runAsTenant(scope, () =>
+        finalizeRun(db.prisma, {
+          ...input,
+          outcome: "completed",
+          blocks: [{ kind: "text", text: "New article" }],
+          routineItemNotes: [
+            { key: "rollback", decision: "invalid" as RoutineItemNote["decision"] },
+          ],
+        }),
+      ),
+    ).rejects.toThrow(/invalid/i);
+    expect(await lookup(["rollback"])).toEqual([]);
+    expect(await system.message.findFirst({ where: { runId: input.runId } })).toBeNull();
+    expect(await system.run.findUnique({ where: { id: input.runId } })).toMatchObject({
+      status: "running",
+    });
+  });
+
+  it("forgets decisions when a routine changes owners", async () => {
+    const input = await start();
+    await runAsTenant(scope, () =>
+      finalizeRun(db.prisma, {
+        ...input,
+        outcome: "completed",
+        blocks: [],
+        routineItemNotes: [skipped("before-transfer")],
+      }),
+    );
+    const { routineId } = scope;
+    await system.routine.update({ where: { id: routineId }, data: { userId: "new-owner" } });
+    expect(await system.routineItem.count({ where: { routineId } })).toBe(0);
+    expect(await system.routine.findUnique({ where: { id: routineId } })).toMatchObject({
+      rememberItems: false,
+    });
+  });
+});
