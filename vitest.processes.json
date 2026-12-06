@@ -1,5 +1,6 @@
 [
   ".agents/skills/pr-watch/pr-digest.test.ts",
+  "infra/sandboxes/supervisor/src/computer-home-links.test.ts",
   "infra/sandboxes/supervisor/src/computer-spec.test.ts",
   "infra/sandboxes/supervisor/src/egress-probe.test.ts",
   "infra/sandboxes/supervisor/src/focus-or-launch.test.ts",

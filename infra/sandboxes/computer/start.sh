@@ -14,6 +14,14 @@ export PATH="$AGENT_HOME/.local/bin:/usr/local/bin:$PATH"
 export NPM_CONFIG_PREFIX="$AGENT_HOME/.local"
 export PIP_USER=1
 cd "$AGENT_HOME"
+# Links from SANDBOX_COMPUTER_HOME_LINKS, made by the bot user so every home gets them. A file or
+# folder of that name already in the home wins.
+IFS=',' read -r -a home_links <<<"${RAKAZO_COMPUTER_HOME_LINKS:-}"
+for home_link in "${home_links[@]}"; do
+  if [[ -L "${home_link%%=*}" || ! -e "${home_link%%=*}" ]]; then
+    ln -sfn -- "${home_link#*=}" "${home_link%%=*}" || echo "failed to link ~/${home_link%%=*}" >&2
+  fi
+done
 
 # This script is PID 1, which ignores SIGTERM without a handler, so `docker stop` would wait out
 # its grace period. Install the handler before any child starts so a stop during startup is

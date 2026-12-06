@@ -223,6 +223,14 @@ mounts, for example from a systemd mount unit the share's unit depends on). The 
 exist on the Docker host. Recreate the supervisor after a change; each computer picks the new
 set up on its next provision, which replaces it.
 
+`SANDBOX_COMPUTER_HOME_LINKS` puts a link to a folder in every bot's home, where file pickers,
+downloads and desktop apps open: comma-separated `name=target` entries, for example
+`Shared=/mnt/shared`, so each bot sees the mount as `~/Shared`. A name is a single file name and a
+target an absolute path inside the computer, usually a mount target. Each computer makes its links
+as the bot user when it starts, so bots created later get them too. A file or folder the bot
+already has with that name is left alone. A change replaces each computer on its next provision,
+like a mount change; removing an entry leaves its link in the homes that already have it.
+
 ## GPUs for programs
 
 `SANDBOX_COMPUTER_COMPUTE_GPUS` lets programs inside every bot computer compute on the host's
