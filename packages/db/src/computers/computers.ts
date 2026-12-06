@@ -120,8 +120,9 @@ export function computerHomeKey(input: ComputerKeyInput) {
 }
 
 /**
- * Runs that work on this computer. A member's computer serves only that member's own chats with
- * its private bot; any other computer serves its bots' runs.
+ * Runs that work on this computer. A member's computer serves its private bot's runs in that
+ * member's own chat, and its background helpers started from there (see privateMemberOfRun); any
+ * other computer serves its bots' runs.
  */
 export function runsOnComputer(computer: {
   id: string;
@@ -131,7 +132,16 @@ export function runsOnComputer(computer: {
 }): Prisma.RunWhereInput {
   if (computer.scope !== "member") return { bot: { computerId: computer.id } };
   if (!computer.memberBotId) return { id: { in: [] } };
-  return { botId: computer.memberBotId, userId: computer.userId, thread: { groupId: null } };
+  return {
+    botId: computer.memberBotId,
+    OR: [
+      { thread: { memberUserId: computer.userId } },
+      {
+        thread: { helperBotId: { not: null } },
+        sourceMessage: { thread: { memberUserId: computer.userId } },
+      },
+    ],
+  };
 }
 
 /** Computers a bot runs on: the one it is linked to, or a member's computer for it. */
@@ -142,7 +152,10 @@ export function computerServesBot(
   return {
     OR: [
       { bots: { some: { id: botId, archivedAt: null, ...bot } } },
-      { scope: "member", memberBot: { id: botId, archivedAt: null, ...bot } },
+      {
+        scope: "member",
+        memberBot: { id: botId, archivedAt: null, conversationMode: "private", ...bot },
+      },
     ],
   };
 }
@@ -245,7 +258,7 @@ async function countInUseComputersForUser(
                 : { archivedAt: null },
             },
           },
-          { scope: "member", memberBot: { archivedAt: null } },
+          { scope: "member", memberBot: { archivedAt: null, conversationMode: "private" } },
         ],
       },
     });

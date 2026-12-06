@@ -1,5 +1,11 @@
-import type { AdapterContext, AgentHomeStore, SandboxProvider } from "@rakazo/adapter-kit";
-import type { Computer, PrismaClient } from "@rakazo/db";
+import type {
+  AdapterContext,
+  AgentHomeStore,
+  JobPublisher,
+  SandboxProvider,
+} from "@rakazo/adapter-kit";
+import { machineCleanupJob, machineCleanupJobKey } from "@rakazo/adapter-kit";
+import type { Computer, Prisma, PrismaClient } from "@rakazo/db";
 import {
   ComputerLimitError,
   ensureComputerRecord,
@@ -8,6 +14,7 @@ import {
   PrivateChatComputerOffError,
   privateMemberOfRun,
   recordComputerRunEnd,
+  withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { removeAgentHome } from "../storage/home.js";
@@ -35,53 +42,111 @@ export async function memberComputerFor<T extends MemberComputerBot>(
   if (!isPrivateBot(bot) || !bot.computer) return bot;
   if (sandboxKindCapabilities(bot.computer.kind).runsOnUserMachine)
     throw new PrivateChatComputerOffError();
-  const scopeKey = memberComputerScopeKey(bot.id, userId);
   const computer = create
-    ? await ensureComputerRecord(prisma, {
+    ? await createMemberComputer(prisma, { ...bot, computer: bot.computer }, userId)
+    : await prisma.computer.findUnique({
+        where: { scopeKey: memberComputerScopeKey(bot.id, userId) },
+      });
+  return { ...bot, computer, ...("computerId" in bot && { computerId: computer?.id ?? null }) };
+}
+
+/**
+ * Makes the member's computer only while the bot stays private and the person stays in its
+ * Space. The shared locks hold off a switch to one shared chat, a departure and the bot's
+ * removal until this commits, so the cleanup each runs afterwards finds the new computer.
+ */
+async function createMemberComputer(
+  prisma: PrismaClient,
+  bot: { id: string; spaceId: string; computer: Computer },
+  userId: string,
+) {
+  return withTransactionRetry(() =>
+    prisma.$transaction(async (tx) => {
+      const live = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT b.id FROM bots b
+        JOIN space_members m ON m."spaceId" = b."spaceId" AND m."userId" = ${userId}
+        WHERE b.id = ${bot.id} AND b."conversationMode" = 'private' AND b."archivedAt" IS NULL
+        FOR SHARE OF b, m`;
+      if (live.length !== 1) throw new PrivateChatComputerOffError();
+      return ensureComputerRecord(tx, {
         mode: "member",
         spaceId: bot.spaceId,
         userId,
         botId: bot.id,
         kind: bot.computer.kind,
-      })
-    : await prisma.computer.findUnique({ where: { scopeKey } });
-  return { ...bot, computer, ...("computerId" in bot && { computerId: computer?.id ?? null }) };
+      });
+    }),
+  );
+}
+
+/** Long enough for the teardown after the delete to finish first, so the job finds it gone. */
+const MACHINE_BACKUP_MS = 10 * 60_000;
+
+type MemberComputerCleanupDeps = {
+  prisma: PrismaClient;
+  sandbox: SandboxProvider;
+  home: AgentHomeStore;
+  jobs: Pick<JobPublisher, "enqueueManyIn" | "cancel">;
+  dataDir?: string;
+};
+
+/**
+ * Deletes member computers in this transaction, with a cleanup job for each one's machine, so
+ * nobody reaches them again and their machines go even if the teardown after commit fails.
+ */
+export async function forgetMemberComputers(
+  tx: Prisma.TransactionClient,
+  jobs: Pick<JobPublisher, "enqueueManyIn">,
+  where: Prisma.ComputerWhereInput,
+): Promise<Computer[]> {
+  const computers = await tx.computer.findMany({ where: { ...where, scope: "member" } });
+  if (computers.length === 0) return [];
+  const at = new Date(Date.now() + MACHINE_BACKUP_MS);
+  await jobs.enqueueManyIn(
+    tx,
+    computers.flatMap(({ kind, providerRef }) =>
+      providerRef ? [machineCleanupJob({ provider: kind, machineId: providerRef }, at)] : [],
+    ),
+  );
+  await tx.computer.deleteMany({ where: { id: { in: computers.map(({ id }) => id) } } });
+  return computers;
 }
 
 /**
- * Destroys member computers with their sandboxes and saved homes, when the member leaves, the bot
- * is deleted or it goes back to one shared chat. Usage records stay. The key changes first, so
- * nobody finds the computer again while it goes, and a failure leaves the row for a retry.
- * Returns whether every one is gone.
+ * Deletes member computers with their machines and saved homes, when the member leaves, the bot
+ * is deleted or it goes back to one shared chat. Usage records stay. A machine the provider
+ * fails to delete is left to its cleanup job.
  */
 export async function deleteMemberComputers(
-  deps: { prisma: PrismaClient; sandbox: SandboxProvider; home: AgentHomeStore; dataDir?: string },
+  deps: MemberComputerCleanupDeps,
   owner: { botId: string } | { spaceId: string; userId: string },
   context: AdapterContext,
-): Promise<boolean> {
-  const computers = await deps.prisma.computer.findMany({
-    where: {
-      scope: "member",
-      ...("botId" in owner
-        ? { memberBotId: owner.botId }
-        : { spaceId: owner.spaceId, userId: owner.userId }),
-    },
-  });
-  const results = await Promise.allSettled(
-    computers.map(async (computer) => {
-      await deps.prisma.computer.updateMany({
-        where: { id: computer.id },
-        data: { scopeKey: `retired:${computer.id}` },
-      });
-      if (computer.providerRef) await deps.sandbox.destroy(toComputerRef(computer), context);
-      await recordComputerRunEnd(deps.prisma, computer, "deleted");
-      await removeAgentHome(deps.home, computer.homeKey, deps.dataDir);
-      await deps.prisma.computer.deleteMany({ where: { id: computer.id, scope: "member" } });
-    }),
+): Promise<void> {
+  const where =
+    "botId" in owner
+      ? { memberBotId: owner.botId }
+      : { spaceId: owner.spaceId, userId: owner.userId };
+  const computers = await withTransactionRetry(() =>
+    deps.prisma.$transaction((tx) => forgetMemberComputers(tx, deps.jobs, where)),
   );
-  const failed = results.filter((result) => result.status === "rejected");
-  for (const result of failed) getLogger().error("member computer cleanup", result.reason, owner);
-  return failed.length === 0;
+  await Promise.all(computers.map((computer) => tearDownMemberComputer(deps, computer, context)));
+}
+
+export async function tearDownMemberComputer(
+  deps: MemberComputerCleanupDeps,
+  computer: Computer,
+  context: AdapterContext,
+): Promise<void> {
+  await recordComputerRunEnd(deps.prisma, computer, "deleted");
+  try {
+    if (computer.providerRef) {
+      await deps.sandbox.destroy(toComputerRef(computer), context);
+      await deps.jobs.cancel(machineCleanupJobKey(computer.kind, computer.providerRef));
+    }
+    await removeAgentHome(deps.home, computer.homeKey, deps.dataDir);
+  } catch (error) {
+    getLogger().error("member computer cleanup", error, { "computer.id": computer.id });
+  }
 }
 
 /**

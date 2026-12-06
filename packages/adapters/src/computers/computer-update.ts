@@ -175,7 +175,7 @@ export async function queueComputerUpdate(
       computer.scope === "member" &&
       (await tx.run.findFirst({
         where: {
-          ...runsOnComputer(computer),
+          AND: [runsOnComputer(computer)],
           status: { in: [...QUEUE_HOLDING_RUN_STATUSES] },
           ...computerUsingRuns(),
         },

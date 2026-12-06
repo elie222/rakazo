@@ -36,13 +36,16 @@ function fixture(
     screenGeneration: 0,
     computer,
   };
-  const findFirst = vi.fn(async ({ where }) =>
-    Object.entries(where).every(([key, value]) => bot[key as keyof typeof bot] === value)
-      ? bot
-      : null,
-  );
+  // The computer the capability names, while its bot is still the one the capability was for.
+  const findFirst = vi.fn(async ({ where }) => {
+    const linked = where.AND[0].OR[0].bots.some;
+    return where.id === bot.computerId &&
+      Object.entries(linked).every(([key, value]) => bot[key as keyof typeof bot] === value)
+      ? computer
+      : null;
+  });
   const app = new Hono();
-  mountScreenTarget(app, { bot: { findFirst } } as unknown as PrismaClient, secret);
+  mountScreenTarget(app, { computer: { findFirst } } as unknown as PrismaClient, secret);
   const url = addScreenProxyCapability(
     upstream,
     secret,
@@ -166,7 +169,7 @@ describe("screen capability lifecycle authorization", () => {
   });
   it("refuses a body that isn't a path with 403", async () => {
     const app = new Hono();
-    mountScreenTarget(app, { bot: { findFirst: vi.fn() } } as unknown as PrismaClient, secret);
+    mountScreenTarget(app, { computer: { findFirst: vi.fn() } } as unknown as PrismaClient, secret);
     for (const body of ["not json", "null", "{}", '{"path":1}', '{"path":["/novnc"]}']) {
       const response = await app.request(SCREEN_TARGET_ENDPOINT, {
         method: "POST",

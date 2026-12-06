@@ -166,7 +166,7 @@ async function hasLiveForeignRunLease(
   const live = await prisma.run.findFirst({
     where: {
       ...computerReplacementRuns(),
-      ...runsOnComputer(computer),
+      AND: [runsOnComputer(computer)],
       leaseExpiresAt: { gt: new Date() },
       ...(exceptRunId ? { id: { not: exceptRunId } } : {}),
     },
@@ -971,7 +971,8 @@ export async function acquireDedicatedScreenLeaseFence(
         AND b."computerSwitching" = false
         AND (b."computerId" = ${input.computerId} OR EXISTS (
           SELECT 1 FROM computers m
-          WHERE m.id = ${input.computerId} AND m.scope = 'member' AND m."memberBotId" = b.id))
+          WHERE m.id = ${input.computerId} AND m.scope = 'member' AND m."memberBotId" = b.id
+            AND b."conversationMode" = 'private'))
       FOR UPDATE OF b SKIP LOCKED`;
       if (assignedBot.length !== 1) throw new ComputerBusyError();
 
@@ -1424,7 +1425,7 @@ export async function replaceComputer(
     const activeBootRun = await deps.prisma.run.findFirst({
       where: {
         ...computerReplacementRuns(),
-        ...runsOnComputer(existing),
+        AND: [runsOnComputer(existing)],
       },
       select: { id: true },
     });
@@ -1511,7 +1512,7 @@ export async function replaceComputer(
       : await deps.prisma.run.findFirst({
           where: {
             ...computerReplacementRuns(),
-            ...runsOnComputer(existing),
+            AND: [runsOnComputer(existing)],
           },
           select: { id: true },
         });

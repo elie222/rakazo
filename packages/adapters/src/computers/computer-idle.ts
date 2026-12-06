@@ -1036,7 +1036,7 @@ async function findComputerHoldingRun(
   const leases = await liveComputerExecutionLeases(prisma, computer.id, now);
   return prisma.run.findFirst({
     where: {
-      ...runsOnComputer(computer),
+      AND: [runsOnComputer(computer)],
       OR: [
         {
           id: { in: leases.map((lease) => lease.runId) },
@@ -1088,7 +1088,7 @@ async function takeoverGraceEndsAt(
   computer: Parameters<typeof runsOnComputer>[0],
 ): Promise<Date | null> {
   const waiting = await prisma.run.findMany({
-    where: { ...runsOnComputer(computer), status: "waiting_takeover" },
+    where: { AND: [runsOnComputer(computer)], status: "waiting_takeover" },
     select: { id: true },
   });
   if (waiting.length === 0) return null;

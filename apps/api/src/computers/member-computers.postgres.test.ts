@@ -4,6 +4,10 @@ import { join } from "node:path";
 import { createRouterClient } from "@orpc/server";
 import { FakeSandboxProvider, LocalAgentHomeStore, runComputerTarget } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import {
+  addScreenProxyCapability,
+  SCREEN_TARGET_ENDPOINT,
+} from "@rakazo/core/node/screen-capability";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -12,12 +16,17 @@ import {
   memberComputerScopeKey,
   removeSpaceMember,
   runAsTenant,
+  runsOnComputer,
 } from "@rakazo/db";
 import { MarkdownMemoryStore } from "@rakazo/memory";
+import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { afterSpaceDeparture } from "../spaces/space-departure.js";
+import { mountScreenTarget } from "./screen-proxy.js";
+
+const VIEW_URL = "http://127.0.0.1:49152/embed.html?view_only=true";
 
 // The runtime login applies row-level security as a deployment does; the owner login seeds.
 const runtimeUrl = process.env.DATABASE_URL;
@@ -146,6 +155,7 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
       state: "stopped",
       mode: "dedicated",
     });
+    expect(await fileNames(bob)).toEqual([]);
     expect(await memberComputer(bob)).toBeNull();
 
     await as(bob).computer.boot({ botId });
@@ -178,6 +188,9 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
       await expect(as(other).computer.takeover({ botId })).rejects.toMatchObject({
         code: "BAD_REQUEST",
       });
+      // Their own running computer has none of Bob's files either.
+      await as(other).computer.boot({ botId });
+      expect((await fileNames(other)).join("\n")).not.toContain("bob-secret.txt");
     }
     const carols = await memberComputer(carol);
     const alices = await memberComputer(alice);
@@ -185,6 +198,32 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
     expect(new Set([bobs!.homeKey, carols?.homeKey, alices?.homeKey]).size).toBe(3);
     // Bob still holds his own screen.
     expect(await memberComputer(bob)).toMatchObject({ controlHolder: "user", controlUserId: bob });
+  });
+
+  it("opens a member's screen through the proxy only for the computer it was granted on", async () => {
+    const secret = "fake-screen-secret";
+    const proxy = new Hono();
+    mountScreenTarget(proxy, db, secret);
+    const bobs = (await memberComputer(bob))!;
+    const { screenGeneration } = await system.bot.findUniqueOrThrow({ where: { id: botId } });
+    const open = (computerId: string, computerGeneration: number) => {
+      const scope = {
+        botId,
+        computerId,
+        botGeneration: screenGeneration,
+        computerGeneration,
+        controlLeaseId: null,
+      };
+      const url = addScreenProxyCapability(VIEW_URL, secret, "https://app.example", scope);
+      return proxy.request(SCREEN_TARGET_ENDPOINT, {
+        method: "POST",
+        headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
+        body: JSON.stringify({ path: new URL(url).pathname }),
+      });
+    };
+    expect((await open(bobs.id, bobs.screenGeneration)).status).toBe(200);
+    const linked = await system.computer.findUniqueOrThrow({ where: { id: botComputerId } });
+    expect((await open(botComputerId, linked.screenGeneration)).status).toBe(403);
   });
 
   it("works a private chat's run on its member's computer, and a group chat's on the bot's", async () => {
@@ -196,6 +235,29 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
       computerId: (await memberComputer(bob))!.id,
       scope: "member",
     });
+    // Whoever started it, a run in Bob's chat keeps his computer busy, and no other run does.
+    const task = await system.task.create({
+      data: { spaceId, botId, threadId: bobChat.id, userId: alice, prompt: "", status: "queued" },
+    });
+    const bobsRun = await system.run.create({
+      data: {
+        spaceId,
+        botId,
+        threadId: bobChat.id,
+        taskId: task.id,
+        userId: alice,
+        status: "running",
+        trigger: "routine",
+      },
+    });
+    const bobs = (await memberComputer(bob))!;
+    expect(
+      await system.run.findMany({ where: runsOnComputer(bobs), select: { id: true } }),
+    ).toEqual([{ id: bobsRun.id }]);
+    expect(await system.run.count({ where: runsOnComputer((await memberComputer(carol))!) })).toBe(
+      0,
+    );
+    await system.run.delete({ where: { id: bobsRun.id } });
     const shared = await system.thread.findUniqueOrThrow({ where: { botId } });
     expect(
       await runAsTenant(actor(alice), () =>
@@ -236,7 +298,7 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
 
   it("deletes members' computers with the bot", async () => {
     await as(alice).bots.update({ botId, conversationMode: "private" });
-    await as(bob).computer.files({ botId, path: "/" });
+    await as(bob).computer.boot({ botId });
     expect(await memberComputer(bob)).not.toBeNull();
     await as(alice).bots.remove({ botId, deleteMemories: true });
     expect(await system.computer.count({ where: { scope: "member", spaceId } })).toBe(0);

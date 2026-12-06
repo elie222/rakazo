@@ -43,7 +43,7 @@ import {
   teamBrowserProfileName,
   withCleanupDeadline,
 } from "../computers/computer-workspace.js";
-import { deleteMemberComputers } from "../computers/member-computers.js";
+import { forgetMemberComputers, tearDownMemberComputer } from "../computers/member-computers.js";
 import { isSandboxGoneError } from "../computers/sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { BrowserStoppedReleaseError } from "../computers/screens/computer-screens.js";
@@ -464,8 +464,6 @@ export async function destroyBot(
     const destroyed = deps.sandbox.destroy(toComputerRef(dedicated), context);
     await (options.strictTeardown ? destroyed : destroyed.catch(() => undefined));
   }
-  if (!(await deleteMemberComputers(deps, { botId: bot.id }, context)) && options.strictTeardown)
-    throw new Error("A member's computer for this bot could not be deleted");
   // Keep the bot deletion transaction from committing if raw transcript cleanup fails.
   await removePiBotSessions(deps.dataDir, bot.userId, bot.id);
   // Deleting the bot deletes its thread, so this waits out snapshot reads holding that row.
@@ -542,6 +540,8 @@ export async function destroyBot(
         },
       });
       const meetingRetirements = await deps.meetings?.recordBotRetirements(tx, bot);
+      // Under the bot's lock, so a member's computer being made now waits and then is refused.
+      const memberComputers = await forgetMemberComputers(tx, deps.jobs, { memberBotId: bot.id });
       await tx.bot.delete({ where: { id: bot.id } });
       if (webhookSecretId) {
         await tx.secret.deleteMany({
@@ -557,6 +557,7 @@ export async function destroyBot(
         ],
         removedGroupIds: groupCleanup.removedGroupIds,
         meetingRetirements,
+        memberComputers,
         directMemory,
         groupMemberMemory: groupMemberMemory.map((run) => run.thread),
         groupMemory: groupCleanup.memory,
@@ -635,6 +636,9 @@ export async function destroyBot(
     await recordComputerRunEnd(deps.prisma, { id: dedicated.id }, "deleted");
     await removeAgentHome(deps.home, dedicated.homeKey, deps.dataDir).catch(() => undefined);
   }
+  await Promise.all(
+    deletion.memberComputers.map((computer) => tearDownMemberComputer(deps, computer, context)),
+  );
   await removeTeamBrowserProfile(deps, bot.id, sharedComputer, context);
   await removeTeamBotWorkspace(deps, bot, context).catch((error) => {
     getLogger().error("team bot folder cleanup", error);

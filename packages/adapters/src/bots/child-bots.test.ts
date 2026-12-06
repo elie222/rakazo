@@ -933,7 +933,7 @@ describe("destroyBot", () => {
             deleteMany: deleteExecutionLeases,
             updateMany: expireExecutionLeases,
           },
-          computer: { updateMany: updateComputers },
+          computer: { updateMany: updateComputers, findMany: vi.fn().mockResolvedValue([]) },
           $executeRaw: preservePersonal,
           botDeletion: { create: vi.fn() },
           bot: { delete: vi.fn() },

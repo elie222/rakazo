@@ -44,6 +44,7 @@ import type { ComputerRunEnd, Prisma } from "@rakazo/db";
 import {
   expireComputerExecutionLeases,
   IsolationError,
+  isPrivateBot,
   isRecordNotFound,
   parseComputerMode,
   recordComputerRunEnd,
@@ -119,6 +120,7 @@ function updatesVisibleTo(actor: Actor): Prisma.ComputerWhereInput {
 
 export function computerRoutes(ctx: RouterContext) {
   const { deps, taughtSkills, authed } = ctx;
+  // Routes that start or change the computer make a member's own on first use; reads do not.
   const computerBot = (actor: Actor, botId: string) =>
     getComputerBot(deps, actor, botId, { create: true });
   return {
@@ -173,7 +175,7 @@ export function computerRoutes(ctx: RouterContext) {
         return computerStatus(deps, context.actor, input.botId);
       }),
       stop: authed.computer.stop.handler(async ({ context, input }) => {
-        const bot = await computerBot(context.actor, input.botId);
+        const bot = await getComputerBot(deps, context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
         assertNotAnotherPersonsControl(bot.computer, context.actor);
         // A repeated Stop must not turn an unsafe guest back into an auto-startable one.
@@ -400,7 +402,7 @@ export function computerRoutes(ctx: RouterContext) {
         }));
       }),
       restoreHomeVersion: authed.computer.restoreHomeVersion.handler(async ({ context, input }) => {
-        const computer = (await computerBot(context.actor, input.botId)).computer;
+        const computer = (await getComputerBot(deps, context.actor, input.botId)).computer;
         if (!computer) throw new IsolationError();
         assertNotAnotherPersonsControl(computer, context.actor);
         const store = versionedHomeStore(deps.home, computer.kind);
@@ -510,8 +512,9 @@ export function computerRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       files: authed.computer.files.handler(async ({ context, input }) => {
-        const bot = await computerBot(context.actor, input.botId);
-        if (!bot.computer) throw new IsolationError();
+        const bot = await getComputerBot(deps, context.actor, input.botId);
+        // A member's own computer that nothing has used yet has no files.
+        if (!bot.computer) return [];
         const computer = bot.computer;
         const computerMode = parseComputerMode(computer.scope);
         const ctx = computerContext(context.actor, bot.id, "files");
@@ -537,7 +540,7 @@ export function computerRoutes(ctx: RouterContext) {
         }));
       }),
       readFile: authed.computer.readFile.handler(async ({ context, input }) => {
-        const bot = await computerBot(context.actor, input.botId);
+        const bot = await getComputerBot(deps, context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
         const computerMode = parseComputerMode(bot.computer.scope);
         const ctx = computerContext(context.actor, bot.id, "read");
@@ -586,7 +589,7 @@ export function computerRoutes(ctx: RouterContext) {
         return { path: input.path, content };
       }),
       downloadFile: authed.computer.downloadFile.handler(async ({ context, input }) => {
-        const bot = await computerBot(context.actor, input.botId);
+        const bot = await getComputerBot(deps, context.actor, input.botId);
         const computer = bot.computer;
         if (!computer) throw new IsolationError();
         // The stopped-computer home store is text-only; binary transfer needs the live machine.
@@ -652,9 +655,15 @@ export function computerRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       commands: authed.computer.commands.handler(async ({ context, input }) => {
-        const bot = await computerBot(context.actor, input.botId);
+        const bot = await getComputerBot(deps, context.actor, input.botId);
         const events = await deps.prisma.event.findMany({
-          where: { spaceId: context.actor.spaceId, botId: bot.id, type: "computer.command" },
+          where: {
+            spaceId: context.actor.spaceId,
+            botId: bot.id,
+            type: "computer.command",
+            // A private bot's commands here are the ones run on this member's own computer.
+            ...(isPrivateBot(bot) && { thread: { memberUserId: context.actor.userId } }),
+          },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take: COMPUTER_COMMAND_HISTORY_EVENTS,
           select: { payload: true, createdAt: true },
@@ -801,7 +810,7 @@ export function computerRoutes(ctx: RouterContext) {
         };
       }),
       preview: authed.computer.preview.handler(async ({ context, input }) => {
-        const bot = await computerBot(context.actor, input.botId);
+        const bot = await getComputerBot(deps, context.actor, input.botId);
         const computer = bot.computer;
         if (!computer?.providerRef || computer.state !== "running") return { image: null };
         // A card shows the screen only while its run waits, before and after the capture.
@@ -824,7 +833,7 @@ export function computerRoutes(ctx: RouterContext) {
         return { image: `data:${observation.mimeType};base64,${data}` };
       }),
       heartbeat: authed.computer.heartbeat.handler(async ({ context, input }) => {
-        const bot = await computerBot(context.actor, input.botId);
+        const bot = await getComputerBot(deps, context.actor, input.botId);
         const computer = bot.computer;
         const holder = holdsExpectedComputerControl(
           computer,

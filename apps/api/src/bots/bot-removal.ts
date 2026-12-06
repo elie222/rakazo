@@ -55,7 +55,7 @@ export function createBotRemoval(deps: RouterDeps, repos: ReturnType<typeof crea
 
 /** Back in one shared chat, each member's own computer for the bot goes, files and all. */
 export async function afterConversationModeChange(
-  deps: Pick<RouterDeps, "prisma" | "sandbox" | "home" | "dataDir">,
+  deps: Pick<RouterDeps, "prisma" | "sandbox" | "home" | "jobs" | "dataDir">,
   actor: Actor,
   input: { botId: string; conversationMode?: string },
 ) {

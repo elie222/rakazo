@@ -194,9 +194,10 @@ export async function endTakeoverWaits(
 }
 
 /**
- * Whether the person the run asked has taken this bot's screen. Any lease of theirs still on the
- * row counts, even an expired one or one mid-release: they may still be finishing the step the run
- * waits on, so it is not cancelled under them. Locks the computer row, so a concurrent takeover
+ * Whether the person the run asked has taken the screen the run works on: in a member's private
+ * chat, their own computer's. Any lease of theirs still on the row counts, even an expired one or
+ * one mid-release: they may still be finishing the step the run waits on, so it is not cancelled
+ * under them. Locks the computer row, so a concurrent takeover
  * grant either lands first and is seen here, or waits for this cancel.
  */
 async function userHasTakeoverScreen(
@@ -217,7 +218,10 @@ async function userHasTakeoverScreen(
       c."userId" AS "computerUserId"
     FROM runs r
     JOIN bots b ON b.id = r."botId"
-    JOIN computers c ON c.id = b."computerId"
+    JOIN threads t ON t.id = r."threadId"
+    LEFT JOIN computers m ON b."conversationMode" = 'private' AND m.scope = 'member'
+      AND m."memberBotId" = b.id AND m."userId" = t."memberUserId"
+    JOIN computers c ON c.id = COALESCE(m.id, b."computerId")
     WHERE r.id = ${runId}
     FOR UPDATE OF c`;
   // Only the person the run asked counts: another member on the screen is not doing its step.
