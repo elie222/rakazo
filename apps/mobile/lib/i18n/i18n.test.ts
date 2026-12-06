@@ -264,6 +264,7 @@ describe("plural rules without Intl.PluralRules", () => {
   it("reads Chinese, Japanese, Thai and Vietnamese as one form and English-like languages as one or other", async () => {
     const { pluralCategory } = await import("./plural-rules");
     expect(pluralCategory("zh-CN", 1)).toBe("other");
+    expect(pluralCategory("id", 1)).toBe("other");
     expect(pluralCategory("ja", 3)).toBe("other");
     expect(pluralCategory("th", 3)).toBe("other");
     expect(pluralCategory("vi", 1)).toBe("other");

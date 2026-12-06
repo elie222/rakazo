@@ -54,6 +54,7 @@ export const EMAIL_LOCALES = [
   "fr",
   "he",
   "hi",
+  "id",
   "ja",
   "ko",
   "nl",

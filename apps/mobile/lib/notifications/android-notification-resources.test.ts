@@ -39,6 +39,7 @@ const resourceDirectories = {
   fr: "values-fr",
   he: "values-iw",
   hi: "values-hi",
+  id: "values-in",
   ko: "values-ko",
   "pt-BR": "values-pt-rBR",
   th: "values-th",

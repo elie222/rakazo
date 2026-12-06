@@ -6,6 +6,7 @@ const ALL = [
   "de",
   "es",
   "he",
+  "id",
   "pl",
   "pt-BR",
   "ru",
@@ -29,6 +30,8 @@ describe("matchUiLocale", () => {
     expect(matchUiLocale(" TH_th ", ALL)).toBe("th");
     expect(matchUiLocale("uk-UA", ALL)).toBe("uk");
     expect(matchUiLocale(" UK_ua ", ALL)).toBe("uk");
+    expect(matchUiLocale("id-ID", ALL)).toBe("id");
+    expect(matchUiLocale(" ID_id ", ALL)).toBe("id");
     expect(matchUiLocale("vi-VN", ALL)).toBe("vi");
     expect(matchUiLocale(" VI_vn ", ALL)).toBe("vi");
     expect(matchUiLocale(" PL_pl ", ALL)).toBe("pl");
