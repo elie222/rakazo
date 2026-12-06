@@ -453,7 +453,7 @@ export default function Computer() {
   const retryScreenAction = screenRetry ? (
     <NativeActionButton
       style={{ marginBottom: 16 }}
-      label={t`Retry screen`}
+      label={t`Reconnect`}
       prominence="primary"
       size="default"
       onPress={() => {

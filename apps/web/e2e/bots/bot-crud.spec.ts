@@ -234,8 +234,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await expect(bootOverlay).toBeHidden();
   await expect(sidePanel.getByText("Teach a task")).toHaveCount(0);
   await expect(sidePanel.getByTestId("teach-start-button")).toHaveCount(0);
-  await expect(sidePanel.getByRole("button", { name: "Recover computer" })).toHaveCount(0);
-  await expect(sidePanel.getByRole("button", { name: "Reset computer" })).toHaveCount(0);
+  await expect(sidePanel.getByRole("button", { name: "Restore last save" })).toHaveCount(0);
   await expect(sidePanel.getByRole("button", { name: "Take control" })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "27b-computer-panel");
 
