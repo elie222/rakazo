@@ -873,11 +873,13 @@ function ArtifactTile({
   artifact,
   selection,
   className,
+  selectedClassName,
   children,
 }: {
   artifact: ArtifactSummary;
   selection: ArtifactSelection | undefined;
   className: string;
+  selectedClassName: string;
   children: (checkbox: ReactNode) => ReactNode;
 }) {
   const { t } = useLingui();
@@ -893,7 +895,7 @@ function ArtifactTile({
       className={cn(
         className,
         "cursor-pointer items-stretch leading-normal font-normal text-foreground",
-        selection.checked && "bg-accent/60",
+        selection.checked && selectedClassName,
       )}
     >
       {children(
@@ -956,6 +958,8 @@ function ArtifactCard({
         artifact={artifact}
         selection={selection}
         className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 text-foreground hover:bg-accent/40"
+        // The card fill is opaque and the accent translucent, so a fill would lighten it.
+        selectedClassName="border-primary"
       >
         {(checkbox) => (
           <>
@@ -1035,6 +1039,7 @@ function ArtifactRow({
         artifact={artifact}
         selection={selection}
         className="flex flex-col gap-1 px-4 py-3 pe-10"
+        selectedClassName="bg-accent/60"
       >
         {(checkbox) => (
           <>
