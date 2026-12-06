@@ -29,6 +29,7 @@ import {
   appendEventInTransaction,
   connectionListIn,
   createThreadMessageInTransaction,
+  isPrivateBot,
   JsonColumnMismatchError,
   listApprovalRules,
   parseComputerMode,
@@ -38,6 +39,7 @@ import { getLogger } from "@rakazo/logging";
 import { scheduleComputerSleep } from "../computers/computer-idle.js";
 import { ComputerBusyError, provisionComputer } from "../computers/computer-lifecycle.js";
 import { nativeShellCommandArgv } from "../computers/host/native-shell.js";
+import { privateChatComputer } from "../computers/member-computers.js";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import {
   resolveBotWorkspaceCwd,
@@ -136,6 +138,8 @@ export type RoutineWatchTarget = {
   watchState: unknown;
   /** Its conditions by trigger; the watch's narrows which changes start it. */
   eventFilters?: unknown;
+  /** Set when it was made in a member's private chat, whose checks use that member's computer. */
+  memberUserId?: string | null;
 };
 
 export type RoutineWatchOutcome = {
@@ -385,10 +389,17 @@ async function readComputer(
   routine: RoutineWatchTarget,
   watch: RoutineWatch,
 ): Promise<Reading> {
-  const bot = await deps.prisma.bot.findUnique({
+  const linked = await deps.prisma.bot.findUnique({
     where: { id: routine.botId },
     include: { computer: true },
   });
+  const bot =
+    linked && routine.memberUserId && isPrivateBot(linked)
+      ? {
+          ...linked,
+          computer: await privateChatComputer(deps.prisma, linked, routine.memberUserId),
+        }
+      : linked;
   if (!bot?.computer) throw new RoutineWatchError("This bot has no computer to check.");
   const mode = parseComputerMode(bot.computer.scope);
   if (watch.kind === "command") {
@@ -647,7 +658,6 @@ export type RoutineWatchTickDeps = RoutineWatchDeps & {
 };
 
 type TickRoutine = RoutineWatchTarget & {
-  memberUserId?: string | null;
   name: string;
   threadId?: string | null;
   endsAt?: Date | null;
