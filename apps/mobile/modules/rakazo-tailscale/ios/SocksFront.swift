@@ -212,14 +212,28 @@ final class SocksFront {
         }
       }
     }
-    upstream.receive { data in
-      // Ends the client's stream after the bytes already queued for it, so the last ones arrive.
-      guard let data else {
-        return client.send(content: nil, contentContext: .finalMessage, isComplete: true,
-                           completion: .contentProcessed { _ in relay.close() })
-      }
-      client.send(content: data, completion: .contentProcessed { error in if error != nil { relay.close() } })
+    // Reads on only once the client has taken the bytes read so far, so a client that reads
+    // slowly doesn't make the app hold the rest of a large response in memory.
+    func upstreamToClient() {
+      var unsent = 0
+      var readAgain = false
+      upstream.read({ data in
+        unsent += 1
+        client.send(content: data, completion: .contentProcessed { error in
+          if error != nil { return relay.close() }
+          unsent -= 1
+          if unsent == 0 && readAgain { upstreamToClient() }
+        })
+      }, done: { ended in
+        // Ends the client's stream after the bytes already queued for it, so the last ones arrive.
+        if ended {
+          return client.send(content: nil, contentContext: .finalMessage, isComplete: true,
+                             completion: .contentProcessed { _ in relay.close() })
+        }
+        if unsent == 0 { upstreamToClient() } else { readAgain = true }
+      })
     }
+    upstreamToClient()
     clientToUpstream()
   }
 
@@ -271,8 +285,8 @@ final class SocksFront {
   }
 }
 
-/// One relayed connection; on `queue`.
-private final class Relay {
+/// One relayed connection; on `queue`, so the network callbacks can share it.
+private final class Relay: @unchecked Sendable {
   let client: NWConnection
   let upstream: Upstream
   let viaTailnet: Bool
@@ -297,9 +311,13 @@ private final class Relay {
 
 private protocol Upstream: AnyObject {
   func send(_ data: Data, completion: @escaping (Bool) -> Void)
-  func receive(_ handler: @escaping (Data?) -> Void)
+  /// Reads up to `readSize` bytes: `chunk` for each piece as it arrives, then `done` once, with
+  /// whether the stream has ended.
+  func read(_ chunk: @escaping (Data) -> Void, done: @escaping (_ ended: Bool) -> Void)
   func close()
 }
+
+private let readSize = 65536
 
 /// A direct connection, made the way the system would make it without the proxy.
 private final class DirectUpstream: Upstream {
@@ -338,14 +356,10 @@ private final class DirectUpstream: Upstream {
     connection.send(content: data, completion: .contentProcessed { error in completion(error == nil) })
   }
 
-  func receive(_ handler: @escaping (Data?) -> Void) {
-    connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, isComplete, error in
-      if let data, !data.isEmpty { handler(data) }
-      if isComplete || error != nil {
-        handler(nil)
-      } else {
-        self.receive(handler)
-      }
+  func read(_ chunk: @escaping (Data) -> Void, done: @escaping (_ ended: Bool) -> Void) {
+    connection.receive(minimumIncompleteLength: 1, maximumLength: readSize) { data, _, isComplete, error in
+      if let data, !data.isEmpty { chunk(data) }
+      done(isComplete || error != nil)
     }
   }
 
@@ -370,13 +384,18 @@ private final class SocketUpstream: Upstream {
     }
   }
 
-  func receive(_ handler: @escaping (Data?) -> Void) {
-    var ended = false
-    channel.read(offset: 0, length: Int.max, queue: queue) { done, data, error in
-      if let data, !data.isEmpty { handler(Data(data)) }
-      if (done || error != 0) && !ended {
-        ended = true
-        handler(nil)
+  func read(_ chunk: @escaping (Data) -> Void, done: @escaping (_ ended: Bool) -> Void) {
+    var total = 0
+    var finished = false
+    channel.read(offset: 0, length: readSize, queue: queue) { complete, data, error in
+      if let data, !data.isEmpty {
+        total += data.count
+        chunk(Data(data))
+      }
+      // A read that completes short has reached the end of the stream.
+      if (complete || error != 0) && !finished {
+        finished = true
+        done(error != 0 || total < readSize)
       }
     }
   }
