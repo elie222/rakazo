@@ -9,6 +9,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   McpRoutineEventSchema,
+  RESTOCK_VARIANT_MAX,
   ROUTINE_EVENT_CONTAINS_MAX,
   ROUTINE_EVENT_PHRASE_MAX_LENGTH,
   ROUTINE_WATCH_DEFAULT_MINUTES,
@@ -117,6 +118,8 @@ export type RoutineWatchDraft = {
   paths: string;
   command: string;
   url: string;
+  /** restock: the option or size to watch; empty for any. */
+  variant: string;
   tool: string;
   mcpServerId: string;
   mcpEventName: string;
@@ -134,6 +137,7 @@ export function emptyWatchDraft(): RoutineWatchDraft {
     paths: "",
     command: "",
     url: "",
+    variant: "",
     tool: "",
     mcpServerId: "",
     mcpEventName: "",
@@ -151,6 +155,7 @@ function watchDraftFromRoutine(watch: RoutineWatch | null): RoutineWatchDraft | 
     paths: (watch.paths ?? []).join("\n"),
     command: watch.command ?? "",
     url: watch.url ?? "",
+    variant: watch.variant ?? "",
     tool: watch.tool ?? "",
     mcpServerId: watch.mcpEvent?.serverId ?? "",
     mcpEventName: watch.mcpEvent?.name ?? "",
@@ -187,6 +192,25 @@ export function watchFromDraft(
     const parsed = RoutineWatchSchema.safeParse({ kind: "http", url: draft.url.trim() });
     if (!parsed.success) return { error: t`Enter an HTTPS URL` };
     return { watch: { ...base, url: parsed.data.url, ...track } };
+  }
+  if (draft.kind === "restock") {
+    const variant = draft.variant.trim();
+    const parsed = RoutineWatchSchema.safeParse({
+      kind: "restock",
+      url: draft.url.trim(),
+      ...(variant ? { variant } : {}),
+    });
+    if (!parsed.success)
+      return parsed.error.issues.some((issue) => issue.path[0] === "variant")
+        ? { error: t`Variant must be at most ${RESTOCK_VARIANT_MAX} characters` }
+        : { error: t`Enter an HTTPS URL` };
+    return {
+      watch: {
+        ...base,
+        url: parsed.data.url,
+        ...(variant ? { variant: parsed.data.variant } : {}),
+      },
+    };
   }
   const mcp = draft.kind === "mcp";
   if (mcp && !draft.mcpServerId) return { error: t`Pick an MCP server` };
