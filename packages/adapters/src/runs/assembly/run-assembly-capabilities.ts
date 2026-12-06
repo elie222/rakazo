@@ -457,15 +457,15 @@ export async function resolveRunCapabilities(
         Boolean(people),
       )
     : undefined;
-  const hasMessagingIdentity = deps.messaging ? await deps.messaging.hasIdentity(bot.id) : false;
-  const paymentWallet = deps.paymentWallet;
-  const paymentWalletEnabled = paymentWallet
+  const chatUser = parts.records.privateMemberUserId ?? bot.userId;
+  const hasMessagingIdentity = (await deps.messaging?.hasIdentity(bot.id, chatUser)) ?? false;
+  const paymentWalletEnabled = deps.paymentWallet
     ? await paymentWalletConnected(
         {
           prisma: deps.prisma,
           secretStore: deps.secretStore,
           jobs: deps.jobs,
-          paymentWallet,
+          paymentWallet: deps.paymentWallet,
         },
         run.userId,
       )

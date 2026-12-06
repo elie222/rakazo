@@ -1141,20 +1141,22 @@ describe("adapter refusals answered by type", () => {
   });
 
   describe("linking a chat identity to a bot", () => {
-    const link = (failure: Error) =>
-      call(
-        {
-          prisma: {
-            messagingIdentity: {
-              findFirst: vi.fn().mockResolvedValue({ id: "identity-1", userId: "user-1" }),
-              update: vi.fn().mockRejectedValue(failure),
-            },
-            bot: { findFirst: vi.fn().mockResolvedValue({ id: "bot-1" }) },
-          },
-        } as unknown as RouterDeps,
-        "messaging/identities/setBot",
-        { identityId: "identity-1", botId: "bot-1" },
-      );
+    const link = (failure: Error) => {
+      const prisma = {
+        messagingIdentity: {
+          findFirst: vi.fn().mockResolvedValue({ id: "identity-1", userId: "user-1" }),
+          update: vi.fn().mockRejectedValue(failure),
+        },
+        bot: { findFirst: vi.fn().mockResolvedValue({ id: "bot-1" }) },
+        // The bot, locked for the move, is the caller's own.
+        $queryRaw: vi.fn().mockResolvedValue([{ userId: "user-1", conversationMode: "shared" }]),
+        $transaction: vi.fn((work: (tx: unknown) => Promise<unknown>) => work(prisma)),
+      };
+      return call({ prisma } as unknown as RouterDeps, "messaging/identities/setBot", {
+        identityId: "identity-1",
+        botId: "bot-1",
+      });
+    };
 
     it("answers a bot already linked elsewhere as a bad request", async () => {
       const response = await link(

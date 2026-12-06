@@ -1026,7 +1026,7 @@ export async function createChildRoutine(
   // is not the approved one.
   const linked = approved?.chat
     ? await deps.prisma.messagingIdentity.findUnique({
-        where: { botId: child.id },
+        where: { botId_userId: { botId: child.id, userId: child.userId } },
         select: { provider: true },
       })
     : null;

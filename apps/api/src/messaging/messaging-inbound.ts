@@ -51,10 +51,12 @@ import {
   accountPreferencesChangesScope,
   createThreadMessage,
   crossSpaceCommunicationAllowed,
+  isSharedBotIdentity,
   normalizeMessagingLinkCode,
   redeemMessagingLinkCode,
   SendClaimLostError,
   SpaceDeletionInProgressError,
+  sharedBotMessagingIdentity,
   spacePaused,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
@@ -1330,9 +1332,7 @@ async function applyOwnerCommand(
 
   const connectedKey = `command:connected:${target.connection.id}`;
   const requesterIdentity = approved
-    ? await deps.prisma.messagingIdentity.findUnique({
-        where: { botId: target.connection.requesterBotId },
-      })
+    ? await sharedBotMessagingIdentity(deps.prisma, target.connection.requesterBotId)
     : null;
   const key = `command:${command}:${target.connection.id}`;
   const claimed = await deps.prisma.$transaction(async (tx) => {
@@ -1618,6 +1618,8 @@ async function handleChannelEvent(
     });
     if (!identity || (await accountDeactivated(deps.prisma, identity.userId))) continue;
     if (await spacePaused(deps.prisma, identity.spaceId)) continue;
+    // A group never reaches a private bot: its chats are each one member's own.
+    if (!(await isSharedBotIdentity(deps.prisma, identity))) continue;
     const thread = await linkedChatThread(deps.prisma, identity);
     if (!thread) continue;
     const target = {
@@ -1658,13 +1660,14 @@ type OutboundInvite = { idempotencyKey: string; kind: "dm"; identityId: string; 
  * would otherwise leave them with no prompt to answer.
  */
 async function queueInvite(
-  db: Pick<PrismaClient, "user">,
+  db: Pick<PrismaClient, "user" | "bot">,
   channel: { id: string; name: string | null },
   identity: IdentityRow,
   invites: OutboundInvite[],
 ): Promise<boolean> {
-  // A deactivated person is not invited anywhere.
+  // A deactivated person is not invited anywhere, and a private bot joins no group.
   if (await accountDeactivated(db, identity.userId)) return false;
+  if (!(await isSharedBotIdentity(db, identity))) return false;
   const name = channel.name ?? "a group chat";
   const idempotencyKey = `invite:${channel.id}:${identity.id}`;
   if (invites.some((invite) => invite.idempotencyKey === idempotencyKey)) return true;

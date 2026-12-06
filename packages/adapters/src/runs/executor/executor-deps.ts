@@ -84,7 +84,8 @@ export interface ExecutorDeps {
   phoneCallRingSeconds?: number;
   /** Messaging surface; absent means zero identity queries and no chat prompts. */
   messaging?: {
-    hasIdentity(botId: string): Promise<boolean>;
+    /** Whether the person reaches the bot from a chat app, in their own chat with it. */
+    hasIdentity(botId: string, userId: string): Promise<boolean>;
     /** Names of the chat apps people can connect on this deployment. */
     chatApps?(): string[];
   };
