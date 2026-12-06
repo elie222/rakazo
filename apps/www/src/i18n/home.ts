@@ -20,14 +20,7 @@ export const HOME_CHANNELS = [
   { id: "telegram", name: "Telegram", selfHosted: false, docsAnchor: "telegram" },
 ] as const;
 
-export const HOME_FEATURE_KINDS = [
-  "triggers",
-  "computer",
-  "call",
-  "memory",
-  "teach",
-  "apps",
-] as const;
+export const HOME_FEATURE_KINDS = ["apps", "teach", "memory", "triggers", "computer", "call"] as const;
 export type HomeFeatureKind = (typeof HOME_FEATURE_KINDS)[number];
 
 export type HomeCopy = {
@@ -1030,31 +1023,31 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       },
     },
     features: {
-      heading: "Rozmowa i działanie",
+      heading: "Boty, które wykonują pracę",
       items: {
+        apps: {
+          title: "Pracuje w Twoich aplikacjach",
+          body: "Połącz Gmail, GitHub, Notion i dowolny serwer MCP.",
+        },
+        teach: {
+          title: "Uczy się, obserwując",
+          body: "Pokaż raz zadanie na komputerze bota. Zapisze kroki jako umiejętność.",
+        },
+        memory: {
+          title: "Pamięta",
+          body: "Boty zapamiętują to, czego się uczą, i dzielą się wiedzą z zespołem.",
+        },
         triggers: {
           title: "Boty przejmują inicjatywę",
-          body: "Startują według harmonogramu lub gdy coś się zmieni, przekazują sobie zadania i odzywają się, gdy Cię potrzebują.",
+          body: "Uruchamia go harmonogram, webhook, zdarzenie na GitHubie lub obserwowana zmiana.",
         },
         computer: {
           title: "Każdy bot ma komputer",
           body: "Zaloguj go raz, a będzie korzystał z Twoich stron tak jak Ty.",
         },
         call: {
-          title: "Zaproś bota na spotkanie",
-          body: "Dołącza do Zoom, Google Meet lub Teams i zapisuje transkrypcję. Zapytaj go, co ustalono.",
-        },
-        memory: {
-          title: "Boty z czasem są coraz mądrzejsze",
-          body: "Pamiętają, czego się nauczyły, i dzielą się tym z zespołem.",
-        },
-        teach: {
-          title: "Pokaż botowi, jak to zrobić",
-          body: "Wykonaj zadanie raz na jego komputerze, a zapisze kroki jako umiejętność.",
-        },
-        apps: {
-          title: "Pracuje w Twoich aplikacjach",
-          body: "Połącz Gmail, GitHub, Notion i dowolny serwer MCP.",
+          title: "Połączenia i spotkania",
+          body: "Bot dzwoni do Ciebie w aplikacji i dołącza do Zoom lub Google Meet, by sporządzić transkrypcję.",
         },
       },
       mock: {
@@ -1231,31 +1224,31 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       },
     },
     features: {
-      heading: "More than chat",
+      heading: "Bots that get work done",
       items: {
+        apps: {
+          title: "Works in your apps",
+          body: "Connect Gmail, GitHub, Notion, and any MCP server.",
+        },
+        teach: {
+          title: "Learns by watching",
+          body: "Show a task once on its computer. It saves the steps as a skill.",
+        },
+        memory: {
+          title: "Remembers",
+          body: "Bots keep what they learn and share it with the team.",
+        },
         triggers: {
           title: "Bots take initiative",
-          body: "They start on a schedule or when something changes, hand work to each other, and check in when they need you.",
+          body: "On a schedule, a webhook, a GitHub event, or a change it watches.",
         },
         computer: {
           title: "Every bot has a computer",
           body: "Sign it in once and it uses your sites the way you would.",
         },
         call: {
-          title: "Invite a bot to your meetings",
-          body: "It joins Zoom, Google Meet or Teams and keeps a transcript. Ask it what was decided.",
-        },
-        memory: {
-          title: "Bots get smarter over time",
-          body: "They remember what they learn and share it with the team.",
-        },
-        teach: {
-          title: "Show a bot how it's done",
-          body: "Do a task once on its computer and it saves the steps as a skill.",
-        },
-        apps: {
-          title: "Works in your apps",
-          body: "Connect Gmail, GitHub, Notion, and any MCP server.",
+          title: "Calls and meetings",
+          body: "Your bot can call you in the app and join Zoom or Google Meet for a transcript.",
         },
       },
       mock: {
@@ -1436,31 +1429,31 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       },
     },
     features: {
-      heading: "Mehr als Chat",
+      heading: "Bots, die Arbeit erledigen",
       items: {
+        apps: {
+          title: "Arbeitet in deinen Apps",
+          body: "Verbinde Gmail, GitHub, Notion und jeden MCP-Server.",
+        },
+        teach: {
+          title: "Lernt durch Zuschauen",
+          body: "Zeig eine Aufgabe einmal auf seinem Computer. Er speichert die Schritte als Skill.",
+        },
+        memory: {
+          title: "Merkt sich Dinge",
+          body: "Bots behalten, was sie lernen, und teilen es mit dem Team.",
+        },
         triggers: {
           title: "Bots ergreifen die Initiative",
-          body: "Sie starten nach Zeitplan oder wenn sich etwas ändert, geben sich Arbeit ab und melden sich, wenn sie dich brauchen.",
+          body: "Nach Zeitplan, per Webhook, bei GitHub-Events oder wenn sich etwas ändert.",
         },
         computer: {
           title: "Jeder Bot hat einen Computer",
           body: "Melde ihn einmal an, und er nutzt deine Websites so wie du.",
         },
         call: {
-          title: "Lade Bots in Meetings ein",
-          body: "Er nimmt an Zoom, Google Meet oder Teams teil und erstellt ein Transkript. Frag ihn, was beschlossen wurde.",
-        },
-        memory: {
-          title: "Bots werden mit der Zeit klüger",
-          body: "Sie merken sich, was sie lernen, und teilen es mit dem Team.",
-        },
-        teach: {
-          title: "Zeig einem Bot, wie es geht",
-          body: "Erledige eine Aufgabe einmal auf seinem Computer. Er speichert die Schritte als Skill.",
-        },
-        apps: {
-          title: "Arbeitet in deinen Apps",
-          body: "Verbinde Gmail, GitHub, Notion und jeden MCP-Server.",
+          title: "Anrufe und Meetings",
+          body: "Dein Bot ruft dich in der App an und erstellt Transkripte für Zoom- oder Google-Meet-Termine.",
         },
       },
       mock: {
@@ -1633,31 +1626,31 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       },
     },
     features: {
-      heading: "채팅 그 이상",
+      heading: "일을 끝내는 봇",
       items: {
+        apps: {
+          title: "쓰던 앱에서 일해요",
+          body: "Gmail, GitHub, Notion, 그리고 모든 MCP 서버를 연결하세요.",
+        },
+        teach: {
+          title: "보고 배워요",
+          body: "봇의 컴퓨터에서 한 번 보여 주세요. 그 과정을 스킬로 저장해요.",
+        },
+        memory: {
+          title: "기억해요",
+          body: "봇은 배운 것을 기억하고 팀과 공유해요.",
+        },
         triggers: {
           title: "봇이 먼저 나서요",
-          body: "일정에 맞춰 또는 변화가 생기면 시작하고, 서로 일을 넘기며, 내가 필요할 때 먼저 물어봐요.",
+          body: "일정, 웹훅, GitHub 이벤트, 또는 지켜보던 변화에 맞춰 움직여요.",
         },
         computer: {
           title: "봇마다 컴퓨터가 있어요",
           body: "한 번 로그인해 두면 내가 쓰듯이 사이트를 사용해요.",
         },
         call: {
-          title: "회의에 봇을 초대하세요",
-          body: "Zoom, Google Meet, Teams에 참여해 회의록을 남겨요. 무엇이 결정됐는지 물어보세요.",
-        },
-        memory: {
-          title: "봇은 갈수록 똑똑해져요",
-          body: "배운 것을 기억하고 팀과 공유해요.",
-        },
-        teach: {
-          title: "봇에게 방법을 보여 주세요",
-          body: "봇의 컴퓨터에서 한 번 해 보이면 그 과정을 스킬로 저장해요.",
-        },
-        apps: {
-          title: "쓰던 앱에서 일해요",
-          body: "Gmail, GitHub, Notion, 그리고 모든 MCP 서버를 연결하세요.",
+          title: "통화와 회의",
+          body: "봇이 앱에서 전화하거나 Zoom 또는 Google Meet에 참여해 회의록을 작성해요.",
         },
       },
       mock: {
@@ -1827,31 +1820,31 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mock: { ask: "今天该跟进谁？", reply: "本周有三个潜在客户没回音了。草稿已放在线程里。" },
     },
     features: {
-      heading: "不止聊天",
+      heading: "真正干活的机器人",
       items: {
+        apps: {
+          title: "在你的应用里工作",
+          body: "连接 Gmail、GitHub、Notion 以及任何 MCP 服务器。",
+        },
+        teach: {
+          title: "看一遍就会",
+          body: "在它的电脑上演示一次任务，它会把步骤存成技能。",
+        },
+        memory: {
+          title: "记得住",
+          body: "机器人会记住学到的东西，并与团队共享。",
+        },
         triggers: {
           title: "机器人主动出击",
-          body: "按计划或在情况变化时开始工作，互相分派任务，需要你时会来找你。",
+          body: "按计划、Webhook、GitHub 事件，或它关注的变化触发。",
         },
         computer: {
           title: "每个机器人都有一台电脑",
           body: "登录一次，它就能像你一样使用你的网站。",
         },
         call: {
-          title: "邀请机器人参加会议",
-          body: "它会加入 Zoom、Google Meet 或 Teams 并保存转录。会后问它做了哪些决定。",
-        },
-        memory: {
-          title: "机器人越用越聪明",
-          body: "它们记住学到的东西，并与团队共享。",
-        },
-        teach: {
-          title: "演示给机器人看",
-          body: "在它的电脑上做一遍任务，它会把步骤存成技能。",
-        },
-        apps: {
-          title: "在你的应用里工作",
-          body: "连接 Gmail、GitHub、Notion 以及任何 MCP 服务器。",
+          title: "通话和会议",
+          body: "机器人可以在应用里给你打电话，也能加入 Zoom 或 Google Meet 并生成文字记录。",
         },
       },
       mock: {
@@ -2022,31 +2015,31 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       },
     },
     features: {
-      heading: "チャットだけじゃない",
+      heading: "仕事を片づけるボット",
       items: {
+        apps: {
+          title: "いつものアプリで",
+          body: "Gmail、GitHub、Notion、あらゆる MCP サーバーとつなげます。",
+        },
+        teach: {
+          title: "見て覚える",
+          body: "ボットのコンピューターで一度やって見せれば、手順をスキルとして保存します。",
+        },
+        memory: {
+          title: "覚えている",
+          body: "ボットは学んだことを覚え、チームと共有します。",
+        },
         triggers: {
           title: "ボットが自分から動く",
-          body: "スケジュールや変化をきっかけに動き出し、仕事を任せ合い、あなたが必要なときは声をかけます。",
+          body: "スケジュール、Webhook、GitHub のイベント、見張っている変化をきっかけに動きます。",
         },
         computer: {
           title: "ボットごとにコンピューター",
           body: "一度サインインすれば、あなたと同じようにサイトを使います。",
         },
         call: {
-          title: "会議にボットを招待",
-          body: "Zoom、Google Meet、Teams に参加して文字起こしを残します。何が決まったかを後で聞けます。",
-        },
-        memory: {
-          title: "ボットは使うほど賢くなる",
-          body: "学んだことを覚えて、チームと共有します。",
-        },
-        teach: {
-          title: "ボットにやり方を見せる",
-          body: "ボットのコンピューターで一度やって見せれば、手順をスキルとして保存します。",
-        },
-        apps: {
-          title: "いつものアプリで",
-          body: "Gmail、GitHub、Notion、あらゆる MCP サーバーとつなげます。",
+          title: "通話と会議",
+          body: "ボットはアプリから電話をかけ、Zoom や Google Meet に参加して文字起こしもできます。",
         },
       },
       mock: {
@@ -2225,31 +2218,31 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       },
     },
     features: {
-      heading: "Más que un chat",
+      heading: "Bots que hacen el trabajo",
       items: {
+        apps: {
+          title: "Trabaja en tus apps",
+          body: "Conecta Gmail, GitHub, Notion y cualquier servidor MCP.",
+        },
+        teach: {
+          title: "Aprende observando",
+          body: "Muéstrale una tarea una vez en su computadora. Guarda los pasos como una habilidad.",
+        },
+        memory: {
+          title: "Recuerda",
+          body: "Los bots guardan lo que aprenden y lo comparten con el equipo.",
+        },
         triggers: {
           title: "Los bots toman la iniciativa",
-          body: "Empiezan según un horario o cuando algo cambia, se pasan tareas entre ellos y te avisan cuando te necesitan.",
+          body: "Según un horario, un webhook, un evento de GitHub o un cambio que vigila.",
         },
         computer: {
           title: "Cada bot tiene una computadora",
           body: "Inicia sesión una vez y usará tus sitios como lo harías tú.",
         },
         call: {
-          title: "Invita a un bot a tus reuniones",
-          body: "Se une a Zoom, Google Meet o Teams y guarda una transcripción. Pregúntale qué se decidió.",
-        },
-        memory: {
-          title: "Los bots son cada vez más listos",
-          body: "Recuerdan lo que aprenden y lo comparten con el equipo.",
-        },
-        teach: {
-          title: "Enséñale a un bot cómo se hace",
-          body: "Haz una tarea una vez en su computadora y guardará los pasos como una habilidad.",
-        },
-        apps: {
-          title: "Trabaja en tus apps",
-          body: "Conecta Gmail, GitHub, Notion y cualquier servidor MCP.",
+          title: "Llamadas y reuniones",
+          body: "Tu bot puede llamarte en la app y unirse a Zoom o Google Meet para transcribir la reunión.",
         },
       },
       mock: {
@@ -2434,31 +2427,31 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       },
     },
     features: {
-      heading: "Plus qu’un chat",
+      heading: "Des bots qui font le travail",
       items: {
+        apps: {
+          title: "Travaille dans vos apps",
+          body: "Connectez Gmail, GitHub, Notion et n’importe quel serveur MCP.",
+        },
+        teach: {
+          title: "Apprend en observant",
+          body: "Montrez-lui une tâche une fois sur son ordinateur. Il enregistre les étapes comme compétence.",
+        },
+        memory: {
+          title: "Se souvient",
+          body: "Les bots retiennent ce qu’ils apprennent et le partagent avec l’équipe.",
+        },
         triggers: {
           title: "Les bots prennent l’initiative",
-          body: "Ils démarrent selon un planning ou quand quelque chose change, se passent le relais et vous sollicitent quand il le faut.",
+          body: "Selon un planning, un webhook, un événement GitHub ou un changement qu’il surveille.",
         },
         computer: {
           title: "Chaque bot dispose d’un ordinateur",
           body: "Connectez-le une fois et il utilise vos sites comme vous le feriez.",
         },
         call: {
-          title: "Invitez un bot à vos réunions",
-          body: "Il rejoint Zoom, Google Meet ou Teams et garde une transcription. Demandez-lui ce qui a été décidé.",
-        },
-        memory: {
-          title: "Les bots s’améliorent avec le temps",
-          body: "Ils retiennent ce qu’ils apprennent et le partagent avec l’équipe.",
-        },
-        teach: {
-          title: "Montrez à un bot comment faire",
-          body: "Faites une tâche une fois sur son ordinateur et il enregistre les étapes comme compétence.",
-        },
-        apps: {
-          title: "Travaille dans vos apps",
-          body: "Connectez Gmail, GitHub, Notion et n’importe quel serveur MCP.",
+          title: "Appels et réunions",
+          body: "Votre bot peut vous appeler dans l’app et rejoindre Zoom ou Google Meet pour transcrire la réunion.",
         },
       },
       mock: {
@@ -2640,31 +2633,31 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       },
     },
     features: {
-      heading: "Mais que um chat",
+      heading: "Bots que fazem o trabalho",
       items: {
+        apps: {
+          title: "Funciona nos seus apps",
+          body: "Conecte Gmail, GitHub, Notion e qualquer servidor MCP.",
+        },
+        teach: {
+          title: "Aprende observando",
+          body: "Mostre uma tarefa uma vez no computador dele. Ele salva os passos como uma habilidade.",
+        },
+        memory: {
+          title: "Lembra",
+          body: "Os bots guardam o que aprendem e compartilham com a equipe.",
+        },
         triggers: {
           title: "Os bots tomam a iniciativa",
-          body: "Começam por agendamento ou quando algo muda, passam tarefas entre si e chamam você quando precisam.",
+          body: "Por agendamento, webhook, evento do GitHub ou uma mudança que ele monitora.",
         },
         computer: {
           title: "Cada bot tem um computador",
           body: "Faça login uma vez e ele usa seus sites como você usaria.",
         },
         call: {
-          title: "Convide um bot para suas reuniões",
-          body: "Ele entra no Zoom, Google Meet ou Teams e guarda a transcrição. Pergunte o que foi decidido.",
-        },
-        memory: {
-          title: "Bots cada vez mais espertos",
-          body: "Eles lembram o que aprendem e compartilham com a equipe.",
-        },
-        teach: {
-          title: "Mostre a um bot como se faz",
-          body: "Faça uma tarefa uma vez no computador dele e ele salva os passos como uma habilidade.",
-        },
-        apps: {
-          title: "Funciona nos seus apps",
-          body: "Conecte Gmail, GitHub, Notion e qualquer servidor MCP.",
+          title: "Chamadas e reuniões",
+          body: "Seu bot pode ligar pelo app e entrar no Zoom ou no Google Meet para transcrever a reunião.",
         },
       },
       mock: {
@@ -2846,31 +2839,31 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       },
     },
     features: {
-      heading: "Meer dan chat",
+      heading: "Bots die het werk doen",
       items: {
+        apps: {
+          title: "Werkt in je apps",
+          body: "Koppel Gmail, GitHub, Notion en elke MCP-server.",
+        },
+        teach: {
+          title: "Leert door te kijken",
+          body: "Doe een taak één keer voor op zijn computer. Hij slaat de stappen op als skill.",
+        },
+        memory: {
+          title: "Onthoudt",
+          body: "Bots bewaren wat ze leren en delen het met het team.",
+        },
         triggers: {
           title: "Bots nemen het initiatief",
-          body: "Ze starten volgens schema of als er iets verandert, geven elkaar werk door en melden zich als ze je nodig hebben.",
+          body: "Volgens schema, via een webhook, bij een GitHub-event of bij een wijziging die hij in de gaten houdt.",
         },
         computer: {
           title: "Elke bot heeft een computer",
           body: "Log hem één keer in en hij gebruikt je sites zoals jij dat zou doen.",
         },
         call: {
-          title: "Nodig een bot uit voor je meetings",
-          body: "Hij neemt deel aan Zoom, Google Meet of Teams en bewaart een transcript. Vraag wat er besloten is.",
-        },
-        memory: {
-          title: "Bots worden steeds slimmer",
-          body: "Ze onthouden wat ze leren en delen het met het team.",
-        },
-        teach: {
-          title: "Laat een bot zien hoe het moet",
-          body: "Doe een taak één keer voor op zijn computer en hij slaat de stappen op als skill.",
-        },
-        apps: {
-          title: "Werkt in je apps",
-          body: "Koppel Gmail, GitHub, Notion en elke MCP-server.",
+          title: "Gesprekken en vergaderingen",
+          body: "Je bot kan je in de app bellen en deelnemen aan Zoom of Google Meet voor een transcript.",
         },
       },
       mock: {
@@ -3049,31 +3042,31 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       },
     },
     features: {
-      heading: "Больше, чем чат",
+      heading: "Боты, которые делают работу",
       items: {
+        apps: {
+          title: "Работает в ваших приложениях",
+          body: "Подключите Gmail, GitHub, Notion и любой MCP-сервер.",
+        },
+        teach: {
+          title: "Учится, наблюдая",
+          body: "Покажите задачу один раз на его компьютере. Он сохранит шаги как навык.",
+        },
+        memory: {
+          title: "Помнит",
+          body: "Боты сохраняют то, что узнали, и делятся этим с командой.",
+        },
         triggers: {
           title: "Боты проявляют инициативу",
-          body: "Начинают по расписанию или когда что-то меняется, передают работу друг другу и обращаются к вам, когда нужно.",
+          body: "По расписанию, по вебхуку, по событию GitHub или при изменении, за которым он следит.",
         },
         computer: {
           title: "У каждого бота есть компьютер",
           body: "Войдите один раз, и бот будет пользоваться вашими сайтами так же, как вы.",
         },
         call: {
-          title: "Пригласите бота на встречу",
-          body: "Он подключится к Zoom, Google Meet или Teams и сохранит расшифровку. Спросите его, что решили.",
-        },
-        memory: {
-          title: "Боты становятся умнее",
-          body: "Они запоминают то, чему научились, и делятся этим с командой.",
-        },
-        teach: {
-          title: "Покажите боту, как это делается",
-          body: "Выполните задачу один раз на его компьютере, и он сохранит шаги как навык.",
-        },
-        apps: {
-          title: "Работает в ваших приложениях",
-          body: "Подключите Gmail, GitHub, Notion и любой MCP-сервер.",
+          title: "Звонки и встречи",
+          body: "Бот может позвонить вам в приложении и расшифровать встречу в Zoom или Google Meet.",
         },
       },
       mock: {
@@ -3256,31 +3249,31 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       },
     },
     features: {
-      heading: "Sohbetten fazlası",
+      heading: "İşi bitiren botlar",
       items: {
+        apps: {
+          title: "Uygulamalarınızda çalışır",
+          body: "Gmail, GitHub, Notion ve herhangi bir MCP sunucusunu bağlayın.",
+        },
+        teach: {
+          title: "İzleyerek öğrenir",
+          body: "Bir görevi kendi bilgisayarında bir kez gösterin. Adımları beceri olarak kaydeder.",
+        },
+        memory: {
+          title: "Hatırlar",
+          body: "Botlar öğrendiklerini saklar ve ekiple paylaşır.",
+        },
         triggers: {
           title: "Botlar inisiyatif alır",
-          body: "Bir zamanlamayla ya da bir şey değiştiğinde başlar, işi birbirine devreder ve size ihtiyaç duyduklarında haber verirler.",
+          body: "Bir zamanlamayla, bir webhook ile, bir GitHub olayıyla veya izlediği bir değişiklikle.",
         },
         computer: {
           title: "Her botun bir bilgisayarı var",
           body: "Bir kez oturum açın, sitelerinizi sizin gibi kullansın.",
         },
         call: {
-          title: "Toplantılarınıza bir bot davet edin",
-          body: "Zoom, Google Meet veya Teams'e katılır ve transkript tutar. Ne karar verildiğini ona sorun.",
-        },
-        memory: {
-          title: "Botlar zamanla daha akıllı olur",
-          body: "Öğrendiklerini hatırlar ve ekiple paylaşırlar.",
-        },
-        teach: {
-          title: "Bir bota nasıl yapıldığını gösterin",
-          body: "Bir görevi onun bilgisayarında bir kez yapın, adımları beceri olarak kaydetsin.",
-        },
-        apps: {
-          title: "Uygulamalarınızda çalışır",
-          body: "Gmail, GitHub, Notion ve herhangi bir MCP sunucusunu bağlayın.",
+          title: "Aramalar ve toplantılar",
+          body: "Botunuz sizi uygulamada arayabilir ve Zoom veya Google Meet toplantılarını yazıya dökebilir.",
         },
       },
       mock: {
@@ -3455,31 +3448,31 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mock: { ask: "למי צריך לחזור היום?", reply: "שלושה לידים השתתקו השבוע. הטיוטות בשרשור." },
     },
     features: {
-      heading: "יותר מצ'אט",
+      heading: "בוטים שעושים את העבודה",
       items: {
+        apps: {
+          title: "עובד באפליקציות שלך",
+          body: "אפשר לחבר את Gmail, GitHub, Notion וכל שרת MCP.",
+        },
+        teach: {
+          title: "לומד מצפייה",
+          body: "מראים לו משימה פעם אחת במחשב שלו. הוא שומר את השלבים כמיומנות.",
+        },
+        memory: {
+          title: "זוכר",
+          body: "הבוטים שומרים את מה שהם לומדים ומשתפים את זה עם הצוות.",
+        },
         triggers: {
           title: "הבוטים לוקחים יוזמה",
-          body: "הם מתחילים לפי לוח זמנים או כשמשהו משתנה, מעבירים עבודה זה לזה ופונים אליך כשהם צריכים אותך.",
+          body: "לפי לוח זמנים, דרך Webhook, באירוע GitHub או כשמשהו שהוא עוקב אחריו משתנה.",
         },
         computer: {
           title: "לכל בוט יש מחשב",
           body: "מחברים אותו פעם אחת, והוא משתמש באתרים שלך כמו שאתה היית משתמש.",
         },
         call: {
-          title: "מזמינים בוט לפגישות",
-          body: "הוא מצטרף ל-Zoom, ל-Google Meet או ל-Teams ושומר תמלול. אפשר לשאול אותו מה הוחלט.",
-        },
-        memory: {
-          title: "הבוטים נעשים חכמים יותר עם הזמן",
-          body: "הם זוכרים מה שלמדו ומשתפים את זה עם הצוות.",
-        },
-        teach: {
-          title: "מראים לבוט איך עושים את זה",
-          body: "מבצעים משימה פעם אחת במחשב שלו, והוא שומר את השלבים כמיומנות.",
-        },
-        apps: {
-          title: "עובד באפליקציות שלך",
-          body: "אפשר לחבר את Gmail, GitHub, Notion וכל שרת MCP.",
+          title: "שיחות ופגישות",
+          body: "הבוט יכול להתקשר אליך באפליקציה ולהצטרף לפגישות ב-Zoom או ב-Google Meet כדי לתמלל אותן.",
         },
       },
       mock: {
@@ -3657,31 +3650,31 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       },
     },
     features: {
-      heading: "चैट से कहीं ज़्यादा",
+      heading: "बॉट्स जो काम पूरा करते हैं",
       items: {
+        apps: {
+          title: "आपके ऐप्स में काम करता है",
+          body: "Gmail, GitHub, Notion और किसी भी MCP सर्वर से कनेक्ट करें।",
+        },
+        teach: {
+          title: "देखकर सीखता है",
+          body: "उसके कंप्यूटर पर एक बार काम करके दिखाएं। वह उन स्टेप्स को स्किल के रूप में सहेज लेता है।",
+        },
+        memory: {
+          title: "याद रखता है",
+          body: "बॉट्स जो सीखते हैं उसे याद रखते हैं और टीम के साथ शेयर करते हैं।",
+        },
         triggers: {
           title: "बॉट्स खुद पहल करते हैं",
-          body: "वे शेड्यूल पर या किसी बदलाव पर शुरू होते हैं, एक-दूसरे को काम सौंपते हैं, और ज़रूरत पड़ने पर आपसे पूछते हैं।",
+          body: "शेड्यूल पर, Webhook से, GitHub इवेंट पर, या जिस चीज़ पर वह नज़र रखता है उसमें बदलाव होने पर।",
         },
         computer: {
           title: "हर बॉट के पास एक कंप्यूटर है",
           body: "एक बार साइन इन कराएं, फिर वह आपकी साइट्स वैसे ही इस्तेमाल करेगा जैसे आप करते हैं।",
         },
         call: {
-          title: "बॉट को अपनी मीटिंग्स में बुलाएं",
-          body: "वह Zoom, Google Meet या Teams में शामिल होकर ट्रांसक्रिप्ट रखता है। पूछें कि क्या तय हुआ।",
-        },
-        memory: {
-          title: "बॉट्स समय के साथ और समझदार होते हैं",
-          body: "वे जो सीखते हैं उसे याद रखते हैं और टीम के साथ साझा करते हैं।",
-        },
-        teach: {
-          title: "बॉट को दिखाएं कि काम कैसे होता है",
-          body: "उसके कंप्यूटर पर एक बार काम करके दिखाएं, वह स्टेप्स को स्किल के रूप में सहेज लेता है।",
-        },
-        apps: {
-          title: "आपके ऐप्स में काम करता है",
-          body: "Gmail, GitHub, Notion और किसी भी MCP सर्वर से कनेक्ट करें।",
+          title: "कॉल और मीटिंग",
+          body: "आपका बॉट ऐप में आपको कॉल कर सकता है और Zoom या Google Meet की मीटिंग का लिखित रिकॉर्ड बना सकता है।",
         },
       },
       mock: {
@@ -3848,31 +3841,31 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mock: { ask: "今天該跟進誰？", reply: "這週有三個潛在客戶沒有回音。草稿已放在討論串裡。" },
     },
     features: {
-      heading: "不只是聊天",
+      heading: "真正做事的機器人",
       items: {
+        apps: {
+          title: "在你的 App 裡工作",
+          body: "連接 Gmail、GitHub、Notion 和任何 MCP 伺服器。",
+        },
+        teach: {
+          title: "看一次就會",
+          body: "在它的電腦上示範一次任務，它會把步驟存成技能。",
+        },
+        memory: {
+          title: "記得住",
+          body: "機器人會記住學到的東西，並與團隊分享。",
+        },
         triggers: {
           title: "機器人主動出擊",
-          body: "依排程或在情況變化時開始工作，彼此分派任務，需要你時會來找你。",
+          body: "依排程、Webhook、GitHub 事件，或它關注的變化觸發。",
         },
         computer: {
           title: "每個機器人都有一台電腦",
           body: "登入一次，它就能像你一樣使用你的網站。",
         },
         call: {
-          title: "邀請機器人參加會議",
-          body: "它會加入 Zoom、Google Meet 或 Teams 並保存逐字稿。會後問它做了哪些決定。",
-        },
-        memory: {
-          title: "機器人越用越聰明",
-          body: "它們記住學到的東西，並與團隊分享。",
-        },
-        teach: {
-          title: "示範給機器人看",
-          body: "在它的電腦上做一次任務，它會把步驟存成技能。",
-        },
-        apps: {
-          title: "在你的 App 裡工作",
-          body: "連接 Gmail、GitHub、Notion 和任何 MCP 伺服器。",
+          title: "通話和會議",
+          body: "機器人可以在 App 裡打電話給你，也能加入 Zoom 或 Google Meet 並產生逐字稿。",
         },
       },
       mock: {
