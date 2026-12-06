@@ -53,6 +53,20 @@ export function mcpGroupHelpers(ctx: RouterContext) {
     for (const mate of rest) await probe(mate);
   }
 
+  /** Marks the other servers of `serverId`'s group as pending sign-in after a disconnect. */
+  async function resetDisconnectedGroupMates(actor: Actor, serverId: string): Promise<void> {
+    const mates = await groupMates(actor, serverId);
+    if (!mates) return;
+    for (const mate of await deps.prisma.mcpServer.findMany({ where: mates })) {
+      await recordMcpServerHealth(
+        deps.prisma,
+        mate.id,
+        { status: "unknown", message: MCP_OAUTH_PENDING_MESSAGE },
+        mate.revision,
+      );
+    }
+  }
+
   /**
    * A server added on its own at an address one of the operator's groups lists signs in with that
    * group's client, for its own scopes only, apart from the group's sign-in. A client entered stays.
@@ -79,5 +93,5 @@ export function mcpGroupHelpers(ctx: RouterContext) {
       );
   }
 
-  return { groupMates, probeGroupMates, adoptOperatorClient };
+  return { probeGroupMates, resetDisconnectedGroupMates, adoptOperatorClient };
 }

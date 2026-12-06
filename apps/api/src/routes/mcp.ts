@@ -123,7 +123,13 @@ export function mcpRoutes(ctx: RouterContext) {
     return mcpAssignmentDto(row.assignment);
   }
 
-  const { groupMates, probeGroupMates, adoptOperatorClient } = mcpGroupHelpers(ctx);
+  const { probeGroupMates, resetDisconnectedGroupMates, adoptOperatorClient } =
+    mcpGroupHelpers(ctx);
+  const serverDto = (
+    row: Parameters<typeof mcpServerDto>[0],
+    oauth: Parameters<typeof mcpServerDto>[1],
+    viewer: Parameters<typeof mcpServerDto>[2],
+  ) => mcpServerDto(row, oauth, viewer, deps.env.mcpServerGroups);
 
   /** Leaves the server with `botIds` alone among the member's active bots, reopening the cards
    * of any bot that loses it; returns those cards' events to send once the write commits. */
@@ -463,12 +469,7 @@ export function mcpRoutes(ctx: RouterContext) {
       if (row) {
         for (const event of row.seqs) await deps.events.notify(event.threadId, event.seq);
         const oauth = await mcpOAuth.summaryFor(row.updated, actor);
-        return mcpServerDto(
-          await beginMcpProbe(row.updated, actor, oauth),
-          oauth,
-          viewer,
-          deps.env.mcpServerGroups,
-        );
+        return serverDto(await beginMcpProbe(row.updated, actor, oauth), oauth, viewer);
       }
     }
     throw new ORPCError("CONFLICT", { message: "MCP credentials changed; retry" });
@@ -549,7 +550,7 @@ export function mcpRoutes(ctx: RouterContext) {
           const ciphertextById = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
           return Promise.all(
             rows.map(async (row) =>
-              mcpServerDto(
+              serverDto(
                 row,
                 await mcpOAuth.summaryForCiphertext(
                   row.secretId ? ciphertextById.get(row.secretId) : undefined,
@@ -557,7 +558,6 @@ export function mcpRoutes(ctx: RouterContext) {
                   row.endpoint,
                 ),
                 viewer,
-                deps.env.mcpServerGroups,
               ),
             ),
           );
@@ -609,11 +609,10 @@ export function mcpRoutes(ctx: RouterContext) {
           );
           const server = created
             ? await announceMcpServer(row, actor)
-            : mcpServerDto(
+            : serverDto(
                 row,
                 await mcpOAuth.summaryFor(row, actor),
                 await mcpViewer(deps.prisma, actor),
-                deps.env.mcpServerGroups,
               );
           const serverId = row.id;
           const signIn = await beginMcpOAuth(actor, {
@@ -674,15 +673,10 @@ export function mcpRoutes(ctx: RouterContext) {
               }
               const row = await tx.mcpServer.findFirst({ where: scope });
               if (!row) throw new IsolationError();
-              return mcpServerDto(
-                row,
-                oauth,
-                {
-                  spaceId: actor.spaceId,
-                  managedOrganizationId: organizationId,
-                },
-                deps.env.mcpServerGroups,
-              );
+              return serverDto(row, oauth, {
+                spaceId: actor.spaceId,
+                managedOrganizationId: organizationId,
+              });
             });
           try {
             return await finish(healthUpdate);
@@ -753,12 +747,7 @@ export function mcpRoutes(ctx: RouterContext) {
           for (const event of seqs) await deps.events.notify(event.threadId, event.seq);
           const oauth = await mcpOAuth.summaryFor(server, context.actor);
           return {
-            server: mcpServerDto(
-              server,
-              oauth,
-              await mcpViewer(deps.prisma, context.actor),
-              deps.env.mcpServerGroups,
-            ),
+            server: serverDto(server, oauth, await mcpViewer(deps.prisma, context.actor)),
             assignments: assignments.map(mcpAssignmentDto),
           };
         }),
@@ -983,17 +972,7 @@ export function mcpRoutes(ctx: RouterContext) {
               revision,
             );
           // Disconnecting one server of a group disconnects them all.
-          const mates = await groupMates(context.actor, input.serverId);
-          if (mates)
-            for (const mate of await deps.prisma.mcpServer.findMany({
-              where: mates,
-            }))
-              await recordMcpServerHealth(
-                deps.prisma,
-                mate.id,
-                { status: "unknown", message: MCP_OAUTH_PENDING_MESSAGE },
-                mate.revision,
-              );
+          await resetDisconnectedGroupMates(context.actor, input.serverId);
           return { ok: true as const };
         }),
       },
