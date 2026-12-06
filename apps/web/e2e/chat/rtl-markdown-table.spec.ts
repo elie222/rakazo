@@ -5,7 +5,7 @@ test("a bot reply shows right-to-left and left-to-right Markdown tables", async 
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1080, height: 1020 });
-  await page.goto("/e2e/fixtures/gallery.html?embed&scenario=rtl-tables");
+  await page.goto("/e2e/fixtures/rtl-markdown-table.html");
 
   const bubble = page.getByTestId("message-bot-bubble");
   const firstHeader = page.getByRole("columnheader").filter({ hasText: "منبع" });
