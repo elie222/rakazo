@@ -1,12 +1,15 @@
 import type { MessageAuthor, MessageBlock } from "@rakazo/contracts";
+import { peerExchangeLines } from "../peers/peer-exchanges.js";
 import type { ThreadHistory, ThreadWindow } from "./message-pages.js";
 import {
   advanceThreadWindowPage,
+  mergeLiveTailIntoWindow,
   nextThreadWindowProbe,
   openThreadWindow,
   threadWindowMessages,
 } from "./message-pages.js";
 import { messageUnreadFor } from "./message-replies.js";
+import { foldPeerReplies, jumpTargetId } from "./message-visibility.js";
 
 type DividerCandidate = { id: string; role: string; seq?: number; author?: MessageAuthor };
 
@@ -152,25 +155,44 @@ export type UnreadWindowPage<TMessage extends DividerCandidate & { blocks?: Mess
     coveredThroughSeq?: number | null;
   };
 
-export type ResolvedUnreadWindow<TSnapshot> = {
-  /** The opened window, or null when no visible message after `readUpToSeq` exists. */
+export type UnreadWindowProgress<TSnapshot> = {
+  /** Partial window already accumulated (null while still skipping an initial empty seq gap). */
   window: ThreadWindow<TSnapshot> | null;
-  /** The first unread visible message to land on, or a visible fallback message after `readUpToSeq`. */
-  messageId: string | null;
   coveredThroughSeq?: number;
-  probeSeq?: number;
+  nextProbeSeq: number;
 };
 
+export type ResolvedUnreadWindow<TSnapshot> =
+  | { status: "aborted"; window: null; messageId: null }
+  | { status: "empty"; window: null; messageId: null }
+  | {
+      status: "exhausted";
+      window: ThreadWindow<TSnapshot> | null;
+      messageId: null;
+      coveredThroughSeq?: number;
+      probeSeq?: number;
+      nextProbeSeq: number;
+      progress: UnreadWindowProgress<TSnapshot>;
+    }
+  | {
+      status: "landed";
+      window: ThreadWindow<TSnapshot>;
+      messageId: string;
+      coveredThroughSeq?: number;
+      probeSeq?: number;
+    };
+
 /**
- * Resolves the page window for a cross-page unread jump, starting at `max(0, readUpToSeq + 1)`.
- * If the initial window contains only hidden or self-authored messages after `readUpToSeq`, probes
- * forward via `appendNewerThreadPage` up to `maxProbes` hops so `olderCursor <= readUpToSeq + 1`
- * stays intact. Falls back to the first visible message after `readUpToSeq` if none is unread, or
- * returns null so the caller can dismiss cleanly without stranding the reader.
+ * Resolves the page window for a cross-page unread jump, starting at `max(0, readUpToSeq + 1)`
+ * (or resuming from prior bounded probe progress). If the initial window contains only hidden or
+ * self-authored messages after `readUpToSeq`, probes forward up to `maxProbes` hops while keeping
+ * `olderCursor <= readUpToSeq + 1`. Falls back to the first visible message after `readUpToSeq`
+ * only after reaching the live end (`newerCursor === null`); if `maxProbes` is exhausted before
+ * reaching the live end, returns `"exhausted"` with resumable progress instead of landing early.
  */
 export async function resolveUnreadWindow<
   TMessage extends DividerCandidate & { blocks?: MessageBlock[] },
-  TSnapshot extends ThreadHistory<TMessage>,
+  TSnapshot extends ThreadHistory<TMessage> & { cursor?: number },
 >({
   latest,
   readUpToSeq,
@@ -178,6 +200,7 @@ export async function resolveUnreadWindow<
   visibleMessages,
   meId,
   maxProbes = 5,
+  resume,
 }: {
   latest: TSnapshot & { messages: readonly TMessage[] };
   readUpToSeq: number;
@@ -186,6 +209,7 @@ export async function resolveUnreadWindow<
   visibleMessages: (messages: readonly NoInfer<TMessage>[]) => readonly DividerCandidate[];
   meId?: string;
   maxProbes?: number;
+  resume?: UnreadWindowProgress<TSnapshot> | null;
 }): Promise<ResolvedUnreadWindow<TSnapshot>> {
   const firstVisibleMatch = (win: ThreadWindow<TSnapshot>) => {
     const visible = visibleMessages(threadWindowMessages(win.snapshot.messages, win.newerCursor));
@@ -211,73 +235,111 @@ export async function resolveUnreadWindow<
   );
 
   const initialProbe = Math.max(0, readUpToSeq + 1);
-  let probe = initialProbe;
   let remainingProbes = Math.max(0, maxProbes);
-  let firstPage = await fetchAround(probe);
-  if (!firstPage || firstPage.threadId !== latest.threadId) {
-    return { window: null, messageId: null };
-  }
+  let current: ThreadWindow<TSnapshot>;
+  let covered: number | undefined;
+  let nextProbe: number | undefined;
 
-  let advancedPastEmpty = false;
-  // Advance past an empty seq gap before opening the window so we do not fall straight to latest.
-  while (
-    firstPage.messages.length === 0 &&
-    remainingProbes > 0 &&
-    firstPage.coveredThroughSeq != null &&
-    latestOldestSeq !== null &&
-    firstPage.coveredThroughSeq + 1 < latestOldestSeq &&
-    firstPage.coveredThroughSeq + 1 > probe
+  if (
+    resume?.window &&
+    resume.window.snapshot.threadId === latest.threadId &&
+    resume.window.newerCursor !== null
   ) {
-    remainingProbes -= 1;
-    probe = firstPage.coveredThroughSeq + 1;
-    const nextPage = await fetchAround(probe);
-    if (!nextPage || nextPage.threadId !== latest.threadId) {
-      return { window: null, messageId: null };
+    current = mergeLiveTailIntoWindow(resume.window, latest);
+    covered = resume.coveredThroughSeq;
+    nextProbe = resume.nextProbeSeq;
+  } else {
+    let probe = resume ? Math.max(initialProbe, resume.nextProbeSeq) : initialProbe;
+    let advancedPastEmpty = probe > initialProbe;
+    let firstPage = await fetchAround(probe);
+    if (!firstPage || firstPage.threadId !== latest.threadId) {
+      return { status: "aborted", window: null, messageId: null };
     }
-    firstPage = nextPage;
-    advancedPastEmpty = true;
-  }
 
-  // If the gap stayed empty, only land on latest when coverage reached it; otherwise do not
-  // fabricate a window that skips unprobed seqs or corrupts olderCursor.
-  if (firstPage.messages.length === 0) {
-    const reachedLatest =
+    // Advance past an empty seq gap before opening the window so we do not fall straight to latest.
+    while (
+      firstPage.messages.length === 0 &&
+      remainingProbes > 0 &&
       firstPage.coveredThroughSeq != null &&
       latestOldestSeq !== null &&
-      firstPage.coveredThroughSeq + 1 >= latestOldestSeq;
-    if (!reachedLatest) return { window: null, messageId: null };
-    const clampedOlderCursor =
-      latest.olderCursor !== null && initialProbe > 0
-        ? Math.min(latest.olderCursor, initialProbe)
-        : null;
-    const latestWindow: ThreadWindow<TSnapshot> = {
-      snapshot: { ...latest, olderCursor: clampedOlderCursor },
-      newerCursor: null,
-    };
-    const match = firstVisibleMatch(latestWindow);
-    const targetId = match.unreadId ?? match.fallbackId;
-    return targetId
-      ? { window: latestWindow, messageId: targetId }
-      : { window: null, messageId: null };
+      firstPage.coveredThroughSeq + 1 < latestOldestSeq &&
+      firstPage.coveredThroughSeq + 1 > probe
+    ) {
+      remainingProbes -= 1;
+      probe = firstPage.coveredThroughSeq + 1;
+      const nextPage = await fetchAround(probe);
+      if (!nextPage || nextPage.threadId !== latest.threadId) {
+        return { status: "aborted", window: null, messageId: null };
+      }
+      firstPage = nextPage;
+      advancedPastEmpty = true;
+    }
+
+    // If the gap stayed empty, only land on latest when coverage reached it; otherwise preserve
+    // progress if probing hit maxProbes, or return empty if the gap stalled.
+    if (firstPage.messages.length === 0) {
+      const reachedLatest =
+        firstPage.coveredThroughSeq != null &&
+        latestOldestSeq !== null &&
+        firstPage.coveredThroughSeq + 1 >= latestOldestSeq;
+      if (!reachedLatest) {
+        if (
+          remainingProbes === 0 &&
+          firstPage.coveredThroughSeq != null &&
+          latestOldestSeq !== null &&
+          firstPage.coveredThroughSeq + 1 < latestOldestSeq &&
+          firstPage.coveredThroughSeq + 1 > probe
+        ) {
+          const resumeProbe = firstPage.coveredThroughSeq + 1;
+          return {
+            status: "exhausted",
+            window: null,
+            messageId: null,
+            coveredThroughSeq: firstPage.coveredThroughSeq,
+            nextProbeSeq: resumeProbe,
+            progress: {
+              window: null,
+              coveredThroughSeq: firstPage.coveredThroughSeq,
+              nextProbeSeq: resumeProbe,
+            },
+          };
+        }
+        return { status: "empty", window: null, messageId: null };
+      }
+      const clampedOlderCursor =
+        latest.olderCursor !== null && initialProbe > 0
+          ? Math.min(latest.olderCursor, initialProbe)
+          : null;
+      const latestWindow: ThreadWindow<TSnapshot> = {
+        snapshot: { ...latest, olderCursor: clampedOlderCursor },
+        newerCursor: null,
+      };
+      const match = firstVisibleMatch(latestWindow);
+      const targetId = match.unreadId ?? match.fallbackId;
+      return targetId
+        ? { status: "landed", window: latestWindow, messageId: targetId }
+        : { status: "empty", window: null, messageId: null };
+    }
+
+    // Advancing past an empty gap must keep olderCursor <= initialProbe so the New divider renders.
+    const openedPage =
+      advancedPastEmpty && firstPage.olderCursor !== null && firstPage.olderCursor > initialProbe
+        ? { ...firstPage, olderCursor: initialProbe > 0 ? initialProbe : null }
+        : firstPage;
+
+    current = openThreadWindow(latest, openedPage);
+    covered = firstPage.coveredThroughSeq ?? undefined;
   }
 
-  // Advancing past an empty gap must keep olderCursor <= initialProbe so the New divider renders.
-  const openedPage =
-    advancedPastEmpty && firstPage.olderCursor !== null && firstPage.olderCursor > initialProbe
-      ? { ...firstPage, olderCursor: initialProbe > 0 ? initialProbe : null }
-      : firstPage;
-
-  let current = openThreadWindow(latest, openedPage);
-  let covered = firstPage.coveredThroughSeq ?? undefined;
-  let nextProbe: number | undefined;
   let match = firstVisibleMatch(current);
+  let stalled = false;
 
   while (!match.unreadId && current.newerCursor !== null && remainingProbes > 0) {
     remainingProbes -= 1;
     const stepProbe = nextThreadWindowProbe(current.newerCursor, covered, nextProbe);
     const page = await fetchAround(stepProbe);
     if (!page || page.threadId !== latest.threadId) {
-      return { window: null, messageId: null };
+      return { status: "aborted", window: null, messageId: null };
     }
     const step = advanceThreadWindowPage({
       snapshot: current.snapshot,
@@ -290,15 +352,180 @@ export async function resolveUnreadWindow<
     covered = step.coverage ?? covered;
     nextProbe = step.probe;
     match = firstVisibleMatch(current);
-    if (step.stalled) break;
+    if (step.stalled) {
+      stalled = true;
+      break;
+    }
   }
 
-  const targetId = match.unreadId ?? match.fallbackId;
-  if (!targetId) return { window: null, messageId: null };
+  if (match.unreadId) {
+    return {
+      status: "landed",
+      window: current,
+      messageId: match.unreadId,
+      coveredThroughSeq: covered,
+      probeSeq: nextProbe,
+    };
+  }
+
+  // Only fall back to a non-unread visible message once the live end is reached and confirmed.
+  if (current.newerCursor === null) {
+    if (!match.fallbackId) return { status: "empty", window: null, messageId: null };
+    return {
+      status: "landed",
+      window: current,
+      messageId: match.fallbackId,
+      coveredThroughSeq: covered,
+      probeSeq: nextProbe,
+    };
+  }
+
+  if (stalled) {
+    return { status: "empty", window: null, messageId: null };
+  }
+
+  const nextProbeSeq = nextThreadWindowProbe(current.newerCursor, covered, nextProbe);
   return {
+    status: "exhausted",
     window: current,
-    messageId: targetId,
+    messageId: null,
     coveredThroughSeq: covered,
     probeSeq: nextProbe,
+    nextProbeSeq,
+    progress: {
+      window: current,
+      coveredThroughSeq: covered,
+      nextProbeSeq,
+    },
+  };
+}
+
+export type UnreadJumpOutcome = "landed" | "empty" | "aborted" | "exhausted";
+
+export type UnreadJumpGuard = {
+  epoch: number;
+  currentEpoch: () => number;
+  jumpId: number;
+  currentJumpId: () => number;
+  target: { botId?: string; groupId?: string };
+  currentBotId: () => string | undefined;
+  currentGroupId: () => string | undefined;
+  isValid?: () => boolean;
+};
+
+/** Checks whether an in-flight unread jump still targets the active chat and epoch. */
+export function isUnreadJumpCurrent(guard: UnreadJumpGuard): boolean {
+  return (
+    guard.epoch === guard.currentEpoch() &&
+    guard.jumpId === guard.currentJumpId() &&
+    (!guard.target.groupId || guard.currentGroupId() === guard.target.groupId) &&
+    (!guard.target.botId || guard.currentBotId() === guard.target.botId) &&
+    (guard.isValid ? guard.isValid() : true)
+  );
+}
+
+export type UnreadJumpProgress<TSnapshot> = UnreadWindowProgress<TSnapshot> & {
+  threadId: string;
+  readUpToSeq: number;
+};
+
+export type UnreadJumpExecution<TSnapshot> =
+  | { status: "aborted" }
+  | { status: "empty" }
+  | { status: "exhausted"; progress: UnreadJumpProgress<TSnapshot> }
+  | {
+      status: "landed";
+      window: ThreadWindow<TSnapshot>;
+      messageId: string;
+      markerId?: string;
+      coveredThroughSeq?: number;
+      probeSeq?: number;
+    };
+
+type UnreadJumpMessage = DividerCandidate & {
+  blocks: MessageBlock[];
+  runId?: string;
+  replyToMessageId?: string | null;
+};
+
+/**
+ * Shared cross-platform unread-jump coordinator: guards staleness across fetches, resolves the
+ * unread window (resuming bounded probe progress when provided), merges live-tail updates, and
+ * maps folded peer receipts to their rendered row id.
+ */
+export async function executeUnreadJump<
+  TSnapshot extends ThreadHistory<UnreadJumpMessage> & { cursor?: number },
+>({
+  readUpToSeq,
+  meId,
+  maxProbes,
+  progress,
+  stillCurrent,
+  fetchSnapshot,
+  fetchAround,
+  getLiveSnapshot,
+  visibleMessages,
+}: {
+  readUpToSeq: number;
+  meId?: string;
+  maxProbes?: number;
+  progress?: UnreadJumpProgress<TSnapshot> | null;
+  stillCurrent: () => boolean;
+  fetchSnapshot: () => Promise<TSnapshot>;
+  fetchAround: (seq: number) => Promise<UnreadWindowPage<TSnapshot["messages"][number]> | null>;
+  getLiveSnapshot: () => TSnapshot | null;
+  visibleMessages: (
+    messages: readonly TSnapshot["messages"][number][],
+  ) => readonly DividerCandidate[];
+}): Promise<UnreadJumpExecution<TSnapshot>> {
+  if (!stillCurrent()) return { status: "aborted" };
+  const latest = await fetchSnapshot();
+  if (!stillCurrent()) return { status: "aborted" };
+  const resume =
+    progress && progress.threadId === latest.threadId && progress.readUpToSeq === readUpToSeq
+      ? progress
+      : null;
+  const resolved = await resolveUnreadWindow({
+    latest,
+    readUpToSeq,
+    meId,
+    maxProbes,
+    resume,
+    visibleMessages,
+    fetchAround: async (seq) => {
+      if (!stillCurrent()) return null;
+      const page = await fetchAround(seq);
+      return stillCurrent() ? page : null;
+    },
+  });
+  if (!stillCurrent()) return { status: "aborted" };
+  if (resolved.status === "aborted") return { status: "aborted" };
+  if (resolved.status === "empty") return { status: "empty" };
+  if (resolved.status === "exhausted") {
+    const window = resolved.progress.window
+      ? mergeLiveTailIntoWindow(resolved.progress.window, getLiveSnapshot())
+      : null;
+    return {
+      status: "exhausted",
+      progress: {
+        ...resolved.progress,
+        window,
+        threadId: latest.threadId,
+        readUpToSeq,
+      },
+    };
+  }
+  const merged = mergeLiveTailIntoWindow(resolved.window, getLiveSnapshot());
+  const transcript = foldPeerReplies(merged.snapshot.messages, { includePeerReceipts: true });
+  const receiptId = jumpTargetId(transcript, resolved.messageId);
+  const messageId = peerExchangeLines(transcript).lineOf.get(receiptId) ?? receiptId;
+  const markerId = transcript.markerOf.get(messageId);
+  return {
+    status: "landed",
+    window: merged,
+    messageId,
+    markerId,
+    coveredThroughSeq: resolved.coveredThroughSeq,
+    probeSeq: resolved.probeSeq,
   };
 }

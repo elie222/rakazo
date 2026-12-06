@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import type { Bot } from "@rakazo/contracts";
+import type { UnreadJumpOutcome } from "@rakazo/core";
 import { foldPeerReplies } from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { RefObject } from "react";
@@ -386,7 +387,7 @@ it("opens a cross-page unread window, probes past hidden/own runs, loads newer p
     ),
   );
 
-  let outcome: "landed" | "empty" | "aborted" = "aborted";
+  let outcome: UnreadJumpOutcome = "aborted";
   await act(async () => {
     // Simulate a live SSE arrival that bumped snapshotRef before jumpToUnread finishes committing.
     snapshotRefExternal.current = {

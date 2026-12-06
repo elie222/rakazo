@@ -177,11 +177,10 @@ export function mergeLiveTailIntoWindow<
     window.snapshot.skippedImageIds,
     live.skippedImageIds,
   );
-  const liveIsNewer =
-    typeof live.cursor === "number" &&
-    typeof window.snapshot.cursor === "number" &&
-    live.cursor > window.snapshot.cursor;
-  if (!liveIsNewer) {
+  const hasCursors = typeof live.cursor === "number" && typeof window.snapshot.cursor === "number";
+  const liveIsNewer = hasCursors && live.cursor! > window.snapshot.cursor!;
+  const liveAtSameCursor = hasCursors && live.cursor! === window.snapshot.cursor!;
+  if (!liveIsNewer && !liveAtSameCursor) {
     if (!skippedImageIds || skippedImageIds === window.snapshot.skippedImageIds) return window;
     const base = { ...window.snapshot, skippedImageIds };
     return {
@@ -190,6 +189,29 @@ export function mergeLiveTailIntoWindow<
     };
   }
   const windowIds = new Set(window.snapshot.messages.map((message) => message.id));
+  if (liveAtSameCursor) {
+    const liveUpdates = live.messages.filter((message) => windowIds.has(message.id));
+    if (
+      liveUpdates.length === 0 &&
+      (!skippedImageIds || skippedImageIds === window.snapshot.skippedImageIds)
+    ) {
+      return window;
+    }
+    const mergedBase: TSnapshot = {
+      ...window.snapshot,
+      ...(skippedImageIds ? { skippedImageIds } : {}),
+    };
+    const messages = applyImageSkips(
+      mergedBase,
+      liveUpdates.length > 0
+        ? mergeMessagesBySeq(window.snapshot.messages, liveUpdates)
+        : window.snapshot.messages,
+    );
+    return {
+      snapshot: { ...mergedBase, messages },
+      newerCursor: window.newerCursor,
+    };
+  }
   const tailStart =
     window.newerCursor !== null
       ? oldestSeq(

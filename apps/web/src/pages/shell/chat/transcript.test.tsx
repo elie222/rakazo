@@ -748,11 +748,12 @@ it("measures the first message row when unreadAfterSeq is -1 (no divider rendere
   expect(container.querySelector('[data-testid="jump-to-unread"]')).toBeNull();
 });
 
-it("shows the unread jump pill immediately for unloaded older pages, keeps it on abort, and dismisses on land", async () => {
+it("shows the unread jump pill immediately for unloaded older pages, keeps it on abort or exhausted, and dismisses on land", async () => {
   const msgs = history().map((m, i) => ({ ...m, seq: 150 + i }));
   const onJumpToUnread = vi
-    .fn<() => Promise<"landed" | "empty" | "aborted">>()
+    .fn<() => Promise<"landed" | "empty" | "aborted" | "exhausted">>()
     .mockResolvedValueOnce("aborted")
+    .mockResolvedValueOnce("exhausted")
     .mockResolvedValueOnce("landed");
   render({
     ...baseProps(msgs),
@@ -771,7 +772,12 @@ it("shows the unread jump pill immediately for unloaded older pages, keeps it on
   await act(async () => {
     container.querySelector<HTMLButtonElement>('[data-testid="jump-to-unread"]')?.click();
   });
-  expect(onJumpToUnread).toHaveBeenCalledTimes(2);
+  expect(container.querySelector('[data-testid="jump-to-unread"]')).not.toBeNull();
+
+  await act(async () => {
+    container.querySelector<HTMLButtonElement>('[data-testid="jump-to-unread"]')?.click();
+  });
+  expect(onJumpToUnread).toHaveBeenCalledTimes(3);
   expect(container.querySelector('[data-testid="jump-to-unread"]')).toBeNull();
 });
 

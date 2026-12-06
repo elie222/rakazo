@@ -197,6 +197,49 @@ describe("thread windows", () => {
     );
   });
 
+  it("merges matching live edits at an equal cursor without pulling in unpaged gap messages", () => {
+    type RichMessage = Message & { label?: string };
+    const opened = openThreadWindow(
+      {
+        threadId: "thread",
+        olderCursor: 200,
+        cursor: 299,
+        skippedImageIds: undefined as Record<string, readonly string[]> | undefined,
+        messages: [
+          ...range(200, 299).map((m): RichMessage => ({ ...m, label: "old" })),
+          { id: "progress:run" },
+        ],
+      },
+      {
+        threadId: "thread",
+        olderCursor: 25,
+        messages: range(25, 124).map((m): RichMessage => ({ ...m, label: "old" })),
+      },
+    );
+    const live = {
+      threadId: "thread",
+      olderCursor: 150,
+      cursor: 299,
+      skippedImageIds: { m25: ["img-1"] },
+      messages: [
+        { id: "m100", seq: 100, label: "edited-window" },
+        { id: "m150", seq: 150, label: "unpaged-gap" },
+        { id: "m250", seq: 250, label: "edited-tail" },
+      ] as RichMessage[],
+    };
+    const merged = mergeLiveTailIntoWindow(opened, live);
+    expect(merged.newerCursor).toBe(124);
+    expect(merged.snapshot.olderCursor).toBe(25);
+    expect(merged.snapshot.cursor).toBe(299);
+    expect(merged.snapshot.skippedImageIds).toEqual({ m25: ["img-1"] });
+    expect(merged.snapshot.messages.find((m) => m.id === "m100")?.label).toBe("edited-window");
+    expect(merged.snapshot.messages.find((m) => m.id === "m250")?.label).toBe("edited-tail");
+    expect(merged.snapshot.messages.some((m) => m.id === "m150")).toBe(false);
+    expect(ids(threadWindowMessages(merged.snapshot.messages, merged.newerCursor))).toEqual(
+      ids(range(25, 124)),
+    );
+  });
+
   it("advances nextThreadWindowProbe past trailing coveredThroughSeq when probeSeq is unset", () => {
     expect(nextThreadWindowProbe(20, 45)).toBe(46);
     expect(nextThreadWindowProbe(20, 15)).toBe(21);

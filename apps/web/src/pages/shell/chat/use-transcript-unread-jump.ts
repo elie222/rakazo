@@ -1,12 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ThreadMessage } from "@rakazo/contracts";
+import type { UnreadJumpOutcome } from "@rakazo/core";
 import { unreadJumpTarget } from "@rakazo/core";
 import { toast } from "@rakazo/ui-web";
 import type { RefObject } from "react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { errorText } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
-import type { UnreadJumpOutcome } from "./use-message-jump";
 
 /** Briefly highlights a jumped-to message row, respecting reduced-motion preferences. */
 export function highlightMessageRow(target: Element) {
@@ -125,7 +125,7 @@ export function useTranscriptUnreadJump({
     setJumpingVisit(visit);
     try {
       const outcome = await onJumpToUnread();
-      if (outcome !== "aborted") {
+      if (outcome === "landed" || outcome === "empty") {
         setDismissedVisit(visit);
         setUnreadAbove(false);
       }

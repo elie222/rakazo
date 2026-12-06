@@ -1,3 +1,4 @@
+import type { MessageBlock } from "@rakazo/contracts";
 import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { groupVoiceChats } from "../calls/voice-chat-groups.js";
@@ -8,6 +9,8 @@ import {
   canMarkMessageUnread,
   createChatQueues,
   createSerialQueue,
+  executeUnreadJump,
+  isUnreadJumpCurrent,
   resolveUnreadWindow,
   settleReadBoundary,
   unreadDividerMessageId,
@@ -501,7 +504,7 @@ describe("resolveUnreadWindow", () => {
       fetchAround,
       visibleMessages: (messages) => messages.filter((m) => !m.hidden),
     });
-    expect(result).toEqual({ window: null, messageId: null });
+    expect(result).toEqual({ status: "empty", window: null, messageId: null });
   });
 
   it("clamps readUpToSeq = -1 to probe seq 0 and handles empty seq gaps", async () => {
@@ -529,7 +532,7 @@ describe("resolveUnreadWindow", () => {
     expect(result.messageId).toBe("m11");
   });
 
-  it("returns null instead of corrupting olderCursor when an empty gap exhausts maxProbes before latest", async () => {
+  it("returns exhausted progress instead of corrupting olderCursor when an empty gap hits maxProbes before latest", async () => {
     const fetchAround = vi.fn(async (seq: number) => ({
       threadId: "t1",
       messages: [],
@@ -543,7 +546,134 @@ describe("resolveUnreadWindow", () => {
       visibleMessages: (messages) => messages,
       maxProbes: 2,
     });
-    expect(result).toEqual({ window: null, messageId: null });
+    expect(result).toMatchObject({
+      status: "exhausted",
+      window: null,
+      messageId: null,
+      nextProbeSeq: 44,
+    });
+  });
+
+  it("preserves progress instead of returning an unverified fallback when unread lies beyond maxProbes", async () => {
+    const pages = new Map<
+      number,
+      { threadId: string; messages: TestMsg[]; olderCursor: number; coveredThroughSeq: number }
+    >([
+      [
+        10,
+        {
+          threadId: "t1",
+          messages: [msg(5), msg(10, "user")],
+          olderCursor: 5,
+          coveredThroughSeq: 19,
+        },
+      ],
+      [
+        20,
+        {
+          threadId: "t1",
+          messages: [msg(20, "user")],
+          olderCursor: 10,
+          coveredThroughSeq: 29,
+        },
+      ],
+      [
+        30,
+        {
+          threadId: "t1",
+          messages: [msg(30, "user")],
+          olderCursor: 20,
+          coveredThroughSeq: 39,
+        },
+      ],
+      [
+        40,
+        {
+          threadId: "t1",
+          messages: [msg(40, "bot")],
+          olderCursor: 30,
+          coveredThroughSeq: 49,
+        },
+      ],
+    ]);
+    const fetchAround = vi.fn(async (seq: number) => pages.get(seq) ?? null);
+    const first = await resolveUnreadWindow({
+      latest: latest([100, 101]),
+      readUpToSeq: 9,
+      fetchAround,
+      visibleMessages: (messages) => messages.filter((m) => !m.hidden),
+      maxProbes: 2,
+    });
+    expect(fetchAround.mock.calls.map(([seq]) => seq)).toEqual([10, 20, 30]);
+    expect(first.status).toBe("exhausted");
+    expect(first.messageId).toBeNull();
+    if (first.status !== "exhausted") throw new Error("expected exhausted");
+    expect(first.nextProbeSeq).toBe(40);
+    expect(first.window?.snapshot.olderCursor).toBe(5);
+    expect(first.window?.newerCursor).toBe(30);
+
+    const resumed = await resolveUnreadWindow({
+      latest: latest([100, 101]),
+      readUpToSeq: 9,
+      fetchAround,
+      visibleMessages: (messages) => messages.filter((m) => !m.hidden),
+      maxProbes: 2,
+      resume: first.progress,
+    });
+    expect(fetchAround.mock.calls.map(([seq]) => seq)).toEqual([10, 20, 30, 40]);
+    expect(resumed.status).toBe("landed");
+    expect(resumed.messageId).toBe("m40");
+    expect(resumed.window?.snapshot.olderCursor).toBe(5);
+    expect(resumed.window?.newerCursor).toBe(40);
+  });
+
+  it("falls back to a self-authored message only once resumed probing confirms the live end", async () => {
+    const fetchAround = vi
+      .fn()
+      .mockResolvedValueOnce({
+        threadId: "t1",
+        messages: [msg(5), msg(10, "user")],
+        olderCursor: 5,
+        coveredThroughSeq: 19,
+      })
+      .mockResolvedValueOnce({
+        threadId: "t1",
+        messages: [msg(20, "user")],
+        olderCursor: 10,
+        coveredThroughSeq: 29,
+      })
+      .mockResolvedValueOnce({
+        threadId: "t1",
+        messages: [msg(30, "user")],
+        olderCursor: 20,
+        coveredThroughSeq: 50,
+      });
+    const live = {
+      threadId: "t1",
+      messages: [msg(50, "user"), msg(51, "user")],
+      olderCursor: 50,
+    };
+    const first = await resolveUnreadWindow({
+      latest: live,
+      readUpToSeq: 9,
+      fetchAround,
+      visibleMessages: (messages) => messages,
+      maxProbes: 1,
+    });
+    expect(first.status).toBe("exhausted");
+    if (first.status !== "exhausted") throw new Error("expected exhausted");
+
+    const second = await resolveUnreadWindow({
+      latest: live,
+      readUpToSeq: 9,
+      fetchAround,
+      visibleMessages: (messages) => messages,
+      maxProbes: 1,
+      resume: first.progress,
+    });
+    expect(second.status).toBe("landed");
+    expect(second.messageId).toBe("m10");
+    expect(second.window?.newerCursor).toBeNull();
   });
 
   it("clamps olderCursor to initialProbe when an empty gap reaches latest or lands on a later non-empty page", async () => {
@@ -625,5 +755,101 @@ describe("resolveUnreadWindow", () => {
         neverReadSkippedEmpty.window!.snapshot.olderCursor,
       ),
     ).toBeNull();
+  });
+});
+
+describe("executeUnreadJump", () => {
+  type RichMsg = { id: string; role: "bot" | "user"; seq: number; blocks: MessageBlock[] };
+  type RichSnap = {
+    threadId: string;
+    cursor: number;
+    olderCursor: number | null;
+    messages: RichMsg[];
+  };
+  const msg = (seq: number, role: "bot" | "user" = "bot", text = `m${seq}`): RichMsg => ({
+    id: `m${seq}`,
+    role,
+    seq,
+    blocks: text ? [{ kind: "text", text }] : [],
+  });
+
+  it("checks epoch, generation, target, and optional validity in isUnreadJumpCurrent", () => {
+    const state = { epoch: 1, jumpId: 2, botId: "b1", groupId: undefined as string | undefined };
+    let valid = true;
+    const guard = {
+      epoch: 1,
+      currentEpoch: () => state.epoch,
+      jumpId: 2,
+      currentJumpId: () => state.jumpId,
+      target: { botId: "b1" },
+      currentBotId: () => state.botId,
+      currentGroupId: () => state.groupId,
+      isValid: () => valid,
+    };
+    expect(isUnreadJumpCurrent(guard)).toBe(true);
+    state.epoch = 2;
+    expect(isUnreadJumpCurrent(guard)).toBe(false);
+    state.epoch = 1;
+    state.botId = "b2";
+    expect(isUnreadJumpCurrent(guard)).toBe(false);
+    state.botId = "b1";
+    valid = false;
+    expect(isUnreadJumpCurrent(guard)).toBe(false);
+  });
+
+  it("merges live tail updates on land and aborts when stillCurrent turns false mid-fetch", async () => {
+    const initialSnap: RichSnap = {
+      threadId: "t1",
+      cursor: 100,
+      olderCursor: 80,
+      messages: [msg(80), msg(81)],
+    };
+    let liveSnap: RichSnap = initialSnap;
+    const held = deferred<{
+      threadId: string;
+      olderCursor: number;
+      coveredThroughSeq: number;
+      messages: RichMsg[];
+    }>();
+    const pending = executeUnreadJump({
+      readUpToSeq: 9,
+      stillCurrent: () => true,
+      fetchSnapshot: async () => structuredClone(initialSnap),
+      fetchAround: async () => held.promise,
+      getLiveSnapshot: () => liveSnap,
+      visibleMessages: (messages) => messages.filter((m) => m.blocks.length > 0),
+    });
+    await flush();
+    liveSnap = {
+      ...initialSnap,
+      cursor: 101,
+      messages: [...initialSnap.messages, msg(82, "bot", "live")],
+    };
+    held.resolve({
+      threadId: "t1",
+      olderCursor: 5,
+      coveredThroughSeq: 15,
+      messages: [msg(5), msg(10, "bot", "unread")],
+    });
+    const result = await pending;
+    expect(result.status).toBe("landed");
+    if (result.status !== "landed") throw new Error("expected landed");
+    expect(result.messageId).toBe("m10");
+    expect(result.window.snapshot.cursor).toBe(101);
+    expect(result.window.snapshot.messages.some((m) => m.id === "m82")).toBe(true);
+
+    let current = true;
+    const heldAbort = deferred<RichSnap>();
+    const aborted = executeUnreadJump({
+      readUpToSeq: 9,
+      stillCurrent: () => current,
+      fetchSnapshot: async () => heldAbort.promise,
+      fetchAround: async () => null,
+      getLiveSnapshot: () => liveSnap,
+      visibleMessages: (messages) => messages,
+    });
+    current = false;
+    heldAbort.resolve(initialSnap);
+    await expect(aborted).resolves.toEqual({ status: "aborted" });
   });
 });

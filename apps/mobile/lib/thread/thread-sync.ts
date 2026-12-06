@@ -1,10 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
+import type { UnreadJumpProgress } from "@rakazo/core";
 import { isRetryableError, reconcileRefreshedThread } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useFocusEffect } from "expo-router";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useRef } from "react";
 import { rpc, selectedSpaceId } from "../api/api";
+import type { MobileSnapshot } from "../api/mobile-types";
 import { mobileThreadRefreshResult } from "../api/mobile-types";
 import { currentSessionGeneration } from "../api/session";
 import { errorText } from "../api/user-error";
@@ -24,7 +26,7 @@ import { threadRefreshDelayMs } from "./refresh";
 import type { ThreadListScroll } from "./scroll/thread-list-scroll";
 import type { ThreadHistory } from "./thread-history";
 import { useThreadLiveSubscription } from "./thread-live";
-import type { ThreadJump } from "./thread-window";
+import type { ThreadJump, ThreadUnreadJumpTarget } from "./thread-window";
 import {
   applyThreadMessageJump,
   applyThreadUnreadJump,
@@ -191,12 +193,18 @@ export function useThreadSync({
     return result.snapshot ?? undefined;
   }
 
+  const unreadJumpProgress = useRef<UnreadJumpProgress<MobileSnapshot> | null>(null);
+  useEffect(() => {
+    unreadJumpProgress.current = null;
+  }, [botId, groupId]);
+
   const threadJump: ThreadJump = {
     ...history,
     scrollBehavior: scroll.behavior,
     setThreadScrollState: scroll.setState,
     activeBotId,
     activeGroupId,
+    unreadJumpProgress,
     setExpandedPeerMarkers,
   };
 
@@ -208,16 +216,12 @@ export function useThreadSync({
     return jumpToLoadedThreadMessage(threadJump, target);
   }
 
-  function applyUnreadJump(target: {
-    botId?: string;
-    groupId?: string;
-    readSeq: number;
-    meId?: string;
-  }) {
+  function applyUnreadJump(target: ThreadUnreadJumpTarget) {
     return applyThreadUnreadJump(threadJump, target);
   }
 
   function showLatest() {
+    unreadJumpProgress.current = null;
     showLatestThread(threadJump);
   }
 

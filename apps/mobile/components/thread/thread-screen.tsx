@@ -695,9 +695,15 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     if (readSeq === null) return;
     jumpingUnreadRef.current = visit;
     setJumpingUnreadVisit(visit);
-    void applyUnreadJump({ botId, groupId, readSeq, meId: userId })
+    void applyUnreadJump({
+      botId,
+      groupId,
+      readSeq,
+      meId: userId,
+      dismissedChoiceQuestions: transcript.dismissedChoiceQuestions,
+    })
       .then((outcome) => {
-        if (outcome !== "aborted" && readVisit.current.visit === visit) {
+        if ((outcome === "landed" || outcome === "empty") && readVisit.current.visit === visit) {
           setUnreadDismissedVisit(visit);
         }
       })
@@ -718,6 +724,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     groupId,
     readSeq,
     userId,
+    transcript.dismissedChoiceQuestions,
     setError,
     t,
   ]);

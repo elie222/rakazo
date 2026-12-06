@@ -16,8 +16,12 @@ const native = vi.hoisted(() => ({
 
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
+  const flattenStyle = (style: unknown): Record<string, unknown> =>
+    Array.isArray(style)
+      ? Object.assign({}, ...style.map(flattenStyle))
+      : ((style as Record<string, unknown>) ?? {});
   return {
-    ActivityIndicator: () => null,
+    ActivityIndicator: () => createElement("span", { role: "progressbar" }),
     FlatList: (props: Record<string, unknown>) => {
       native.flat = props;
       return createElement("div", { "data-list": "flat" });
@@ -27,39 +31,83 @@ vi.mock("react-native", async () => {
         return native.os;
       },
     },
+    PlatformColor: (name: string) => name,
+    Pressable: ({
+      accessibilityLabel,
+      disabled,
+      onPress,
+      children,
+    }: {
+      accessibilityLabel?: string;
+      disabled?: boolean;
+      onPress?: () => void;
+      children?: ReactNode;
+    }) =>
+      createElement(
+        "button",
+        {
+          type: "button",
+          "aria-label": accessibilityLabel,
+          disabled: Boolean(disabled),
+          onClick: onPress,
+        },
+        children,
+      ),
     ScrollView: (props: Record<string, unknown> & { children?: ReactNode }) => {
       native.scroll = props;
       return createElement("div", { "data-list": "scroll" }, props.children);
     },
     StyleSheet: { create: <T,>(styles: T) => styles },
-    View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
+    Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
+    View: ({
+      testID,
+      style,
+      children,
+    }: {
+      testID?: string;
+      style?: unknown;
+      children?: ReactNode;
+    }) => {
+      const flat = flattenStyle(style);
+      return createElement(
+        "div",
+        {
+          "data-testid": testID,
+          style: typeof flat.top === "number" ? { top: `${flat.top}px` } : undefined,
+        },
+        children,
+      );
+    },
   };
 });
 
-vi.mock("@rakazo/core", () => ({
-  threadWindowMessages: (messages: unknown[]) => messages,
-  voiceChatHoldsMessage: (group: { messages: readonly { id: string }[] }, id: string | null) =>
-    id !== null && group.messages.some((message) => message.id === id),
-}));
+vi.mock("react-native-reanimated", async () => {
+  const { View } = await import("react-native");
+  const transition = () => ({
+    duration: () => ({ reduceMotion: () => ({}) }),
+  });
+  return {
+    default: { View },
+    FadeIn: transition(),
+    FadeOut: transition(),
+    ReduceMotion: { System: "system" },
+  };
+});
 
-vi.mock("./thread-unread-pill", () => ({
-  ThreadUnreadJumpPill: ({
-    top,
-    loading,
-    onPress,
-  }: {
-    top: number;
-    loading?: boolean;
-    onPress: () => void;
-  }) =>
-    createElement("button", {
-      type: "button",
-      "data-unread-pill": "1",
-      "data-top": String(top),
-      "data-loading": loading ? "1" : "0",
-      onClick: onPress,
-    }),
-}));
+vi.mock("expo-symbols", async () => {
+  const { createElement } = await import("react");
+  return {
+    SymbolView: ({ name, fallback }: { name: string; fallback?: ReactNode }) =>
+      native.os === "android" ? fallback : createElement("span", { "data-icon": name }),
+  };
+});
+
+vi.mock("@react-native-vector-icons/ionicons", async () => {
+  const { createElement } = await import("react");
+  return {
+    default: ({ name }: { name: string }) => createElement("span", { "data-icon": name }),
+  };
+});
 
 vi.mock("./thread-scroll-surface", () => ({
   ThreadScrollSurface: ({ children }: { children: ReactNode }) => children,
@@ -71,7 +119,10 @@ vi.mock("./thread-list-controls", () => ({
 }));
 
 vi.mock("../../lib/appearance/appearance", () => ({
+  getCachedAppearancePreference: () => "light",
   mobileTokens: () => ({ mutedForeground: "muted" }),
+  resolveMobileAppearance: () => "light",
+  subscribeAppearance: () => () => undefined,
 }));
 
 type ListProps = ComponentProps<typeof ThreadMessageList>;
@@ -194,8 +245,39 @@ it("shows the unread jump pill for older-page targets and hides it on pinned pag
       ),
     ),
   );
-  const pill = container.querySelector("[data-unread-pill]");
-  expect(pill?.getAttribute("data-top")).toBe("78");
+  const pillContainer = container.querySelector<HTMLElement>(
+    '[data-testid="thread-unread-jump-pill"]',
+  );
+  const pillButton = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Jump to new messages"]',
+  );
+  expect(pillContainer?.style.top).toBe("78px");
+  expect(pillButton?.textContent).toContain("New messages");
+  expect(pillButton?.disabled).toBe(false);
+  act(() => pillButton?.click());
+  expect(onPress).toHaveBeenCalledTimes(1);
+
+  await act(async () =>
+    root.render(
+      createElement(
+        ThreadMessageList,
+        listProps({
+          unreadJump: {
+            target: { kind: "older-page", seq: 11 },
+            top: 78,
+            loading: true,
+            onPress,
+            onSeen: vi.fn(),
+          },
+        }),
+      ),
+    ),
+  );
+  const loadingButton = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Jump to new messages"]',
+  );
+  expect(loadingButton?.disabled).toBe(true);
+  expect(loadingButton?.querySelector('[role="progressbar"]')).not.toBeNull();
 
   await act(async () =>
     root.render(
@@ -214,7 +296,7 @@ it("shows the unread jump pill for older-page targets and hides it on pinned pag
       ),
     ),
   );
-  expect(container.querySelector("[data-unread-pill]")).toBeNull();
+  expect(container.querySelector('[data-testid="thread-unread-jump-pill"]')).toBeNull();
   await act(async () => root.unmount());
 });
 
@@ -312,7 +394,7 @@ it("invalidates stale target cell layout when unread target arrives and waits wh
 
   // Fresh post-divider layout pushes top past visibleTopY (800 - 80 = 720) -> pill shows!
   act(() => cellOnLayout({ nativeEvent: { layout: { y: 100, height: 640 } } }));
-  expect(container.querySelector("[data-unread-pill]")).not.toBeNull();
+  expect(container.querySelector('[data-testid="thread-unread-jump-pill"]')).not.toBeNull();
   expect(onSeen).not.toHaveBeenCalled();
   await act(async () => root.unmount());
 });
@@ -380,7 +462,7 @@ it("keeps cached target layout when readSeq=-1 (hasDivider=false) so pill shows 
       ),
     ),
   );
-  expect(container.querySelector("[data-unread-pill]")).not.toBeNull();
+  expect(container.querySelector('[data-testid="thread-unread-jump-pill"]')).not.toBeNull();
   expect(onSeen).not.toHaveBeenCalled();
   await act(async () => root.unmount());
 });
@@ -433,7 +515,7 @@ it("keeps cached target layout when another message updates and rebuilds liveIte
     children: null,
   }) as { props: { onLayout: (e: unknown) => void } };
   act(() => cellElement.props.onLayout({ nativeEvent: { layout: { y: 800, height: 200 } } }));
-  expect(container.querySelector("[data-unread-pill]")).not.toBeNull();
+  expect(container.querySelector('[data-testid="thread-unread-jump-pill"]')).not.toBeNull();
 
   // Streaming tick on m2 allocates a new wrapper object around the same targetMessage.
   await act(async () =>
@@ -465,7 +547,7 @@ it("keeps cached target layout when another message updates and rebuilds liveIte
     }),
   );
   expect(onSeen).toHaveBeenCalledTimes(1);
-  expect(container.querySelector("[data-unread-pill]")).toBeNull();
+  expect(container.querySelector('[data-testid="thread-unread-jump-pill"]')).toBeNull();
   await act(async () => root.unmount());
 });
 
@@ -533,7 +615,7 @@ it("keeps cached post-divider layout when divider mounted while showingSaved (ta
       ),
     ),
   );
-  expect(container.querySelector("[data-unread-pill]")).not.toBeNull();
+  expect(container.querySelector('[data-testid="thread-unread-jump-pill"]')).not.toBeNull();
   expect(onSeen).not.toHaveBeenCalled();
   await act(async () => root.unmount());
 });

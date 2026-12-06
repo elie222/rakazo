@@ -6,15 +6,17 @@ import type {
   ThreadMessage,
   ThreadSnapshot,
 } from "@rakazo/contracts";
+import type { UnreadJumpOutcome, UnreadJumpProgress } from "@rakazo/core";
 import {
   advanceThreadWindowPage,
+  executeUnreadJump,
   foldPeerReplies,
+  isUnreadJumpCurrent,
   jumpTargetId,
   leaveThreadWindow,
   mergeLiveTailIntoWindow,
   nextThreadWindowProbe,
   openThreadWindow,
-  resolveUnreadWindow,
   searchHitThreadTarget,
 } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
@@ -33,7 +35,7 @@ import { projectVisibleWebMessages } from "./use-transcript-view";
 
 type JumpTarget = { botId?: string; groupId?: string; messageId: string };
 
-export type UnreadJumpOutcome = "landed" | "empty" | "aborted";
+export type { UnreadJumpOutcome };
 
 export type TranscriptScrollRequest = {
   messageId: string;
@@ -98,6 +100,7 @@ export function useMessageJump({
     pinnedAroundRef,
   } = thread;
   const jumpGeneration = useRef(0);
+  const unreadProgressRef = useRef<UnreadJumpProgress<ThreadSnapshot> | null>(null);
   const loadingNewerRef = useRef(false);
   const newerLoadFailedRef = useRef(false);
   const [loadingNewer, setLoadingNewer] = useState(false);
@@ -136,6 +139,7 @@ export function useMessageJump({
     const threadTarget = searchHitThreadTarget(target);
     const epoch = historyEpoch.current;
     jumpGeneration.current += 1;
+    unreadProgressRef.current = null;
     const jumpId = jumpGeneration.current;
     const [snap, page] = await Promise.all([
       rpc.threads.get(threadTarget),
@@ -213,6 +217,7 @@ export function useMessageJump({
     resetRoutineTarget();
     setPanelState((current) => (current === "routine" ? null : current));
     newerLoadFailedRef.current = false;
+    unreadProgressRef.current = null;
   }, [active?.id, groupId]);
 
   useEffect(() => {
@@ -297,7 +302,7 @@ export function useMessageJump({
     }
   }, []);
 
-  /** Opens the page around the first unread message after `readSeq` (with forward probe). */
+  /** Opens the page around the first unread message after `readSeq` (with resumable forward probe). */
   const jumpToUnread = useCallback(
     async (
       readSeq: number,
@@ -310,45 +315,51 @@ export function useMessageJump({
       const epoch = historyEpoch.current;
       jumpGeneration.current += 1;
       const jumpId = jumpGeneration.current;
-      const stillCurrent = () =>
-        epoch === historyEpoch.current &&
-        jumpId === jumpGeneration.current &&
-        (!targetGroupId || activeGroupId.current === targetGroupId) &&
-        (!targetBotId || activeBotId.current === targetBotId);
-      const snap = await rpc.threads.get(threadTarget);
-      if (!stillCurrent()) return "aborted";
-      const resolved = await resolveUnreadWindow({
-        latest: snap,
+      const result = await executeUnreadJump({
         readUpToSeq: readSeq,
         meId: options.meId,
+        progress: unreadProgressRef.current,
+        stillCurrent: () =>
+          isUnreadJumpCurrent({
+            epoch,
+            currentEpoch: () => historyEpoch.current,
+            jumpId,
+            currentJumpId: () => jumpGeneration.current,
+            target: threadTarget,
+            currentBotId: () => activeBotId.current,
+            currentGroupId: () => activeGroupId.current,
+          }),
+        fetchSnapshot: () => rpc.threads.get(threadTarget),
+        fetchAround: (seq) => rpc.threads.messages({ ...threadTarget, around: { seq } }),
+        getLiveSnapshot: () => snapshotRef?.current ?? null,
         visibleMessages: (messages) =>
           projectVisibleWebMessages(messages, options.showToolActivity),
-        fetchAround: async (seq) => {
-          if (!stillCurrent()) return null;
-          const page = await rpc.threads.messages({ ...threadTarget, around: { seq } });
-          return stillCurrent() ? page : null;
-        },
       });
-      if (!stillCurrent()) return "aborted";
-      if (!resolved.window || !resolved.messageId) return "empty";
-      const merged = mergeLiveTailIntoWindow(resolved.window, snapshotRef?.current ?? null);
-      const next = merged.snapshot;
-      const pageTranscript = foldPeerReplies(next.messages, { includePeerReceipts: true });
-      const messageId = jumpTargetId(pageTranscript, resolved.messageId);
+      if (result.status === "aborted") return "aborted";
+      if (result.status === "empty") {
+        unreadProgressRef.current = null;
+        return "empty";
+      }
+      if (result.status === "exhausted") {
+        unreadProgressRef.current = result.progress;
+        return "exhausted";
+      }
+      unreadProgressRef.current = null;
+      const next = result.window.snapshot;
       expandedHistoryThread.current = next.threadId;
       pinnedAroundRef.current = {
         ...threadTarget,
-        messageId,
+        messageId: result.messageId,
         threadId: next.threadId,
-        newerCursor: merged.newerCursor,
-        coveredThroughSeq: resolved.coveredThroughSeq,
-        probeSeq: resolved.probeSeq,
+        newerCursor: result.window.newerCursor,
+        coveredThroughSeq: result.coveredThroughSeq,
+        probeSeq: result.probeSeq,
       };
       newerLoadFailedRef.current = false;
-      setNewerCursor?.(merged.newerCursor);
+      setNewerCursor?.(result.window.newerCursor);
       initiallyScrolledThread.current = next.threadId;
       commitSnapshot(next);
-      setScrollRequest({ messageId, nonce: jumpId, align: "start" });
+      setScrollRequest({ messageId: result.messageId, nonce: jumpId, align: "start" });
       return "landed";
     },
     [
@@ -445,6 +456,7 @@ export function useMessageJump({
     if (!pinned) return;
     const currentSnap = snapshotRef?.current ?? snapshot;
     pinnedAroundRef.current = null;
+    unreadProgressRef.current = null;
     expandedHistoryThread.current = null;
     newerLoadFailedRef.current = false;
     setNewerCursor?.(null);

@@ -13,16 +13,46 @@ import {
   hasVisibleMessagePresentation,
 } from "../messages/message-presentation";
 
-/** Projects stored messages to the visible rows drawn on mobile (folding peer replies, mentions and reactions). */
-export function projectVisibleMobileMessages(messages: readonly MobileMessage[]): MobileMessage[] {
-  const peerTranscript = foldPeerReplies(messages, { includePeerReceipts: true });
+export type DismissedChoiceQuestions = ReadonlyMap<string, ReadonlySet<string>>;
+
+function applyChoiceDismissals(
+  messages: readonly MobileMessage[],
+  dismissedChoiceQuestions?: DismissedChoiceQuestions,
+): readonly MobileMessage[] {
+  if (!dismissedChoiceQuestions || dismissedChoiceQuestions.size === 0) return messages;
+  return messages.map((message) => {
+    const dismissed = dismissedChoiceQuestions.get(message.id);
+    if (!dismissed) return message;
+    const blocks = applyLocalChoiceDismissals(message.blocks, dismissed);
+    return blocks === message.blocks ? message : { ...message, blocks: [...blocks] };
+  });
+}
+
+function projectMobileReactionView(
+  messages: readonly MobileMessage[],
+  dismissedChoiceQuestions?: DismissedChoiceQuestions,
+) {
   const mentionView = projectBotMentions(
-    peerTranscript.messages.filter(
+    applyChoiceDismissals(messages, dismissedChoiceQuestions).filter(
+      // A reply made only of quotes has no blocks of its own to show.
       (message) =>
         hasVisibleMessagePresentation(message.blocks) || Boolean(message.replyQuotes?.length),
     ),
   );
-  const reactionView = projectMessageReactions(mentionView.visibleMessages);
+  return {
+    ...projectMessageReactions(mentionView.visibleMessages),
+    mentions: mentionView.mentions,
+    foldedInto: mentionView.foldedInto,
+  };
+}
+
+/** Projects stored messages to the visible rows drawn on mobile (folding peer replies, mentions, reactions, and dismissed choices). */
+export function projectVisibleMobileMessages(
+  messages: readonly MobileMessage[],
+  dismissedChoiceQuestions?: DismissedChoiceQuestions,
+): MobileMessage[] {
+  const peerTranscript = foldPeerReplies(messages, { includePeerReceipts: true });
+  const reactionView = projectMobileReactionView(peerTranscript.messages, dismissedChoiceQuestions);
   const exchanges = peerExchangeLines({
     ...peerTranscript,
     messages: reactionView.visibleMessages,
@@ -58,27 +88,14 @@ export function useThreadTranscript(messages: MobileMessage[] | undefined, inGro
     () => foldPeerReplies(messages ?? [], { includePeerReceipts: true }),
     [messages],
   );
-  const reactionView = useMemo(() => {
-    const mentionView = projectBotMentions(
-      expandPeerReplies(peerTranscript, expandedPeerMarkers)
-        .map((message) => {
-          const dismissed = dismissedChoiceQuestions.get(message.id);
-          if (!dismissed) return message;
-          const blocks = applyLocalChoiceDismissals(message.blocks, dismissed);
-          return blocks === message.blocks ? message : { ...message, blocks: [...blocks] };
-        })
-        // A reply made only of quotes has no blocks of its own to show.
-        .filter(
-          (message) =>
-            hasVisibleMessagePresentation(message.blocks) || Boolean(message.replyQuotes?.length),
-        ),
-    );
-    return {
-      ...projectMessageReactions(mentionView.visibleMessages),
-      mentions: mentionView.mentions,
-      foldedInto: mentionView.foldedInto,
-    };
-  }, [dismissedChoiceQuestions, expandedPeerMarkers, peerTranscript]);
+  const reactionView = useMemo(
+    () =>
+      projectMobileReactionView(
+        expandPeerReplies(peerTranscript, expandedPeerMarkers),
+        dismissedChoiceQuestions,
+      ),
+    [dismissedChoiceQuestions, expandedPeerMarkers, peerTranscript],
+  );
 
   function dismissChoice(messageId: string, question: string) {
     setDismissedChoiceQuestions((current) => {
@@ -113,6 +130,7 @@ export function useThreadTranscript(messages: MobileMessage[] | undefined, inGro
     peerTranscript,
     reactionView,
     setExpandedPeerMarkers,
+    dismissedChoiceQuestions,
     dismissChoice,
     exchanges,
     visibleMessages,

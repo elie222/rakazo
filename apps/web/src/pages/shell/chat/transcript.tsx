@@ -16,9 +16,6 @@ import {
   isPeerReceiptBlocks,
   liveActivityLine,
   liveMessageComposing,
-  peerExchangeLines,
-  projectBotMentions,
-  projectMessageReactions,
   separateAskAnswers,
   timeSeparatorIds,
   unreadDividerMessageId,
@@ -47,7 +44,6 @@ import {
   lastSelectedText,
   quoteDraftForSelection,
 } from "../../../lib/chat/quote-selection";
-import { messageHasVisibleBlocks } from "../../../lib/chat/tool-activity-view";
 import { TRANSCRIPT_CONTENT_PADDING } from "../../../lib/chat/transcript-layout";
 import {
   firstReplyRow,
@@ -57,7 +53,6 @@ import {
   transcriptMovedDown,
 } from "../../../lib/chat/transcript-scroll";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
-import { projectPageCards } from "../../../lib/pages/page-cards";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
@@ -71,6 +66,8 @@ import { QuoteSelectionButton } from "./quote-selection-button";
 import type { TranscriptScrollRequest, UnreadJumpOutcome } from "./use-message-jump";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 import { highlightMessageRow, useTranscriptUnreadJump } from "./use-transcript-unread-jump";
+import type { WebTranscriptProjectionCache } from "./use-transcript-view";
+import { isWebMessageShown, projectWebTranscript } from "./use-transcript-view";
 
 /** Bubbles stop at a readable line length instead of stretching with wide windows. */
 export function bubbleFrameWidth(role: ThreadMessage["role"]) {
@@ -265,36 +262,15 @@ export const Transcript = memo(function Transcript({
     return images;
   }, [messages, artifactTarget]);
   const committedMentions = useRef(new Map<string, ChildBotBlock[]>());
-  const mentionView = useMemo(() => {
-    const view = projectBotMentions(messages);
-    for (const [id, mentions] of view.mentions) {
-      const previous = committedMentions.current.get(id);
-      if (
-        previous?.length === mentions.length &&
-        mentions.every((block, index) => block === previous[index])
-      ) {
-        view.mentions.set(id, previous);
-      }
-    }
-    return view;
-  }, [messages]);
-  const committedPages = useRef<ReturnType<typeof projectPageCards> | null>(null);
-  const pageView = useMemo(() => {
-    const view = projectPageCards(mentionView.visibleMessages);
-    const committed = committedPages.current;
-    if (!committed) return view;
-    for (const [id, pages] of view.pages) {
-      const previous = committed.pages.get(id);
-      if (
-        previous?.length === pages.length &&
-        pages.every((block, index) => block === previous[index])
-      ) {
-        view.pages.set(id, previous);
-      }
-    }
-    if (committed.cardsKey === view.cardsKey) view.isSuperseded = committed.isSuperseded;
-    return view;
-  }, [mentionView]);
+  const committedPages = useRef<WebTranscriptProjectionCache["pages"]>(null);
+  const { mentionView, pageView, reactionView, exchanges, shownMessages } = useMemo(
+    () =>
+      projectWebTranscript(transcript, messages, showToolActivity, {
+        mentions: committedMentions.current,
+        pages: committedPages.current,
+      }),
+    [transcript, messages, showToolActivity],
+  );
   // A progress tick rebuilds these views. The jump still reads the latest folds, without a new
   // callback that would rerender every memoized message.
   const foldViews = useRef({ mentionView, pageView });
@@ -311,18 +287,9 @@ export const Transcript = memo(function Transcript({
     },
     [onJumpToMessage],
   );
-  const reactionView = useMemo(() => projectMessageReactions(pageView.visibleMessages), [pageView]);
   const separateAnswers = useMemo(
     () => separateAskAnswers(reactionView.visibleMessages),
     [reactionView.visibleMessages],
-  );
-  // A reply made only of quotes has no blocks of its own to show.
-  const shown = (message: ThreadMessage) =>
-    messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes);
-  const visibleReceipts = reactionView.visibleMessages.filter(shown);
-  const exchanges = peerExchangeLines({ ...transcript, messages: visibleReceipts });
-  const shownMessages = visibleReceipts.filter(
-    (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
   );
   const separatorIds = timeSeparatorIds(shownMessages);
   const unreadDividerId = unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor, meId);
@@ -333,7 +300,7 @@ export const Transcript = memo(function Transcript({
   if (tailOnly && scrollRequest) setTailOnly(false);
   const showTail = tailOnly && !scrollRequest;
   const items = groupVoiceChats(reactionView.visibleMessages).filter(
-    (item) => item.kind === "voiceChat" || shown(item.message),
+    (item) => item.kind === "voiceChat" || isWebMessageShown(item.message, showToolActivity),
   );
   const shownItems = showTail ? items.slice(-FIRST_FRAME_ROWS) : items;
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
