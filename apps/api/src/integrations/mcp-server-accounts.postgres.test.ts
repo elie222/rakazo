@@ -7,6 +7,7 @@ import { createDb, runAsSystem, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
+import { applyMoves, prepareMoves } from "../routes/mcp-server-accounts.js";
 
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 
@@ -254,5 +255,46 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         },
       });
       expect(await prisma.secret.count({ where: { id: stored.id } })).toBe(0);
+    }));
+  it("keeps an account's credential when it cannot be read, and moves an account added since", () =>
+    runAsTenant(actor, async () => {
+      const rpc = client();
+      const config = {
+        slug: "calendar",
+        name: "Calendar",
+        transport: "streamable_http" as const,
+        endpoint: "https://calendar.example.test/mcp",
+        headers: {},
+      };
+      const calendar = await rpc.mcp.servers.create(config);
+      const existing = await prisma.mcpServer.findUniqueOrThrow({ where: { id: calendar.id } });
+      const next = {
+        ...config,
+        description: "",
+        enabled: true,
+        endpoint: "https://events.example.test/mcp",
+      };
+      // Prepared while the server had no accounts, so an account added since is not among them.
+      const prepared = await prepareMoves({ prisma, secrets }, actor, existing, next, true);
+      expect(prepared).toEqual([]);
+      await rpc.mcp.servers.addAccount({
+        id: calendar.id,
+        name: "Work",
+        oauthClient: { clientId: "work-client" },
+      });
+      expect(
+        await prisma.$transaction((tx) => applyMoves(tx, actor, calendar.id, prepared)),
+      ).toBeNull();
+
+      // A secret store that fails to read fails the move instead of dropping the credential.
+      const unreadable = {
+        load: async () => {
+          throw new Error("Secret store unavailable");
+        },
+        put: secrets.put.bind(secrets),
+      } as unknown as RouterDeps["secrets"];
+      await expect(
+        prepareMoves({ prisma, secrets: unreadable }, actor, existing, next, true),
+      ).rejects.toThrow("Secret store unavailable");
     }));
 });

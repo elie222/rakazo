@@ -367,7 +367,7 @@ export function mcpRoutes(ctx: RouterContext) {
           : null;
       const clearing = update.action === "store" && Object.keys(update.material).length === 0;
       // A refused or retried save drops what it stored, a new saved client's and moves' included.
-      const written = [stored, newClient?.stored, ...moves.map((move) => move.stored)].flatMap(
+      const written = [stored, newClient?.stored, ...(moves ?? []).map((move) => move.stored)].flatMap(
         (secret) => secret ?? [],
       );
       const row = await persistPreparedSecret(deps.prisma, deps.secrets, written, () =>

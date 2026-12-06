@@ -101,10 +101,12 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
       const stored = await prepareMcpServer(actor, config);
       return persistPreparedSecret(deps.prisma, deps.secrets, stored ?? undefined, () =>
         deps.prisma.$transaction(async (tx) => {
-          // Names, then the saved client, then the server, as a rename or an availability change
-          // takes them, so neither waits on the other.
+          // Names, the saved client, then the server's material and row, as the server's own save
+          // and availability changes take them, so neither waits on the other; and a move of the
+          // server's address cannot miss this account.
           await lockOwner(tx, actor.userId, "names:mcpServer");
           if (input.oauthClientRefId) await lockMcpOAuthClient(tx, input.oauthClientRefId);
+          await lockMcpOAuthMaterial(tx, parent.id);
           await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ${parent.id} FOR UPDATE`;
           // Read under the lock, so an access change saved meanwhile reaches the account.
           const current = await tx.mcpServer.findFirst({
@@ -115,6 +117,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
           if (
             current.spaceId !== parent.spaceId ||
             current.slug !== parent.slug ||
+            current.transport !== parent.transport ||
             current.endpoint !== parent.endpoint
           )
             throw new ClientError("CONFLICT", "This MCP server changed. Try again.");
@@ -195,14 +198,14 @@ export async function prepareMoves(
   existing: MovedServer,
   config: McpServerConfigInput,
   endpointChanged: unknown,
-): Promise<McpAccountMove[]> {
-  if (!endpointChanged && config.transport === existing.transport) return [];
+): Promise<McpAccountMove[] | null> {
+  if (!endpointChanged && config.transport === existing.transport) return null;
   if (existing.accountOfId)
     throw new ClientError(
       "BAD_REQUEST",
       "This account uses its server's address. Change it on the server.",
     );
-  if (existing.organizationId) return [];
+  if (existing.organizationId) return null;
   const accounts = await deps.prisma.mcpServer.findMany({
     where: { accountOfId: existing.id, userId: actor.userId },
     include: { secret: { select: { id: true, ciphertext: true } } },
@@ -221,14 +224,16 @@ export async function prepareMoves(
   return Promise.all(
     accounts.map(async (account) => {
       let material: McpSecretMaterial | null = account.secret ? null : {};
-      if (account.secret) {
+      // A failed load fails the save, so a retry can still move what the account keeps.
+      const plaintext = account.secret
+        ? await deps.secrets.load(account.secret.ciphertext, account.secret.id)
+        : null;
+      if (plaintext !== null) {
         try {
-          const value = JSON.parse(
-            await deps.secrets.load(account.secret.ciphertext, account.secret.id),
-          );
+          const value = JSON.parse(plaintext);
           if (isRecord(value)) material = value;
         } catch {
-          // An unreadable credential cannot follow the account anywhere; a move drops it.
+          // A malformed credential cannot follow the account anywhere; a move drops it.
         }
       }
       const storedHeaders = isRecord(account.headers) ? Object.keys(account.headers) : [];
@@ -289,14 +294,15 @@ export async function prepareMoves(
 }
 
 /** Moves the prepared accounts in the server's own transaction, or returns null without writing
- * when an account changed since, so the caller prepares the save again. */
+ * when an account changed, was added or was removed since, so the caller prepares the save
+ * again. `null` moves means the address stays. */
 export async function applyMoves(
   tx: Prisma.TransactionClient,
   actor: Actor,
   parentId: string,
-  moves: McpAccountMove[],
+  moves: McpAccountMove[] | null,
 ): Promise<McpServerRow[] | null> {
-  if (moves.length === 0) return [];
+  if (!moves) return [];
   for (const move of moves) await lockMcpOAuthMaterial(tx, move.id);
   const current = await tx.mcpServer.findMany({
     where: { accountOfId: parentId, userId: actor.userId },
