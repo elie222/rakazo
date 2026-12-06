@@ -49,7 +49,8 @@ let openLoginUrl: string | undefined;
 
 function publish(next: TailscaleStatus) {
   current = next;
-  if (next.state === "connected" && openLoginUrl) {
+  // Signing in is done once the device connects or waits for the tailnet admin's approval.
+  if ((next.state === "connected" || next.state === "needsApproval") && openLoginUrl) {
     openLoginUrl = undefined;
     void bestEffort(
       "close Tailscale sign-in",
@@ -106,7 +107,7 @@ async function openLogin(url: string) {
     "open Tailscale sign-in",
     import("expo-web-browser").then((browser) => browser.openBrowserAsync(url)),
   );
-  // Closed by the user or by `publish` once connected; tapping Sign in opens it again.
+  // Closed by the user or by `publish` once signed in; tapping Sign in opens it again.
   if (openLoginUrl === url) openLoginUrl = undefined;
   signInRequested = false;
 }

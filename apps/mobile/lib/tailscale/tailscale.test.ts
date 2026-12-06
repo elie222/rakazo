@@ -34,6 +34,7 @@ function fakeNative(start: unknown) {
 beforeEach(() => {
   vi.resetModules();
   vi.mocked(openBrowserAsync).mockReset();
+  vi.mocked(dismissBrowser).mockReset();
   platform.OS = "ios";
 });
 
@@ -78,6 +79,21 @@ it("closes the sign-in page once the device is connected", async () => {
 
   await tailscale.startTailscale();
   fake.emit({ state: "connected", deviceName: "test-device" });
+  await flush();
+
+  expect(dismissBrowser).toHaveBeenCalledOnce();
+  unsubscribe();
+});
+
+it("closes the sign-in page once the device waits for the admin's approval", async () => {
+  const fake = fakeNative({ state: "needsLogin", loginUrl: LOGIN });
+  vi.mocked(requireOptionalNativeModule).mockReturnValue(fake.native);
+  vi.mocked(openBrowserAsync).mockReturnValue(new Promise(() => {}));
+  const tailscale = await import("./tailscale.js");
+  const unsubscribe = subscribeForTest(tailscale);
+
+  await tailscale.startTailscale();
+  fake.emit({ state: "needsApproval", deviceName: "test-device" });
   await flush();
 
   expect(dismissBrowser).toHaveBeenCalledOnce();
