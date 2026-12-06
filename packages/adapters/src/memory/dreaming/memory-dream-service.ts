@@ -364,6 +364,7 @@ export async function runBotMemoryDream(
         now,
         dryRun: input.dryRun === true,
         skipBilling: input.skipBilling === true,
+        deferFailureRecord: input.deferFailureRecord === true,
         lease,
         modelOverride: input.model,
         prompt,
@@ -677,6 +678,7 @@ export async function runSharedMemoryDream(
         now,
         dryRun: input.dryRun === true,
         skipBilling: input.skipBilling === true,
+        deferFailureRecord: input.deferFailureRecord === true,
         lease,
         modelOverride: input.model,
         prompt,
@@ -712,6 +714,7 @@ export async function runMemoryDreaming(
       dryRun: input.dryRun,
       skipBilling: input.skipBilling,
       skipChainShared: input.skipChainShared,
+      deferFailureRecord: input.deferFailureRecord,
       now: input.now,
       model: input.model,
     });
@@ -722,6 +725,7 @@ export async function runMemoryDreaming(
     force: input.force,
     dryRun: input.dryRun,
     skipBilling: input.skipBilling,
+    deferFailureRecord: input.deferFailureRecord,
     now: input.now,
     model: input.model,
   });

@@ -502,9 +502,10 @@ export function createBackgroundJobHandlers(deps: {
         payload.userId,
       );
     }),
-    "memory.dream": async (payload) => {
+    "memory.dream": async (payload, _execution, attempt) => {
       await holdForSpaceOf(async () => ({ spaceId: payload.spaceId }));
-      await runMemoryDreaming(
+      const deferFailureRecord = attempt !== undefined && attempt.number < attempt.max;
+      const result = await runMemoryDreaming(
         {
           prisma: deps.prisma,
           runtime: deps.runtime,
@@ -520,11 +521,15 @@ export function createBackgroundJobHandlers(deps: {
         },
         {
           ...payload,
+          deferFailureRecord,
           ...(payload.triggerReason === "manual" || payload.triggerReason === "eval"
             ? { force: true }
             : {}),
         },
       );
+      if (deferFailureRecord && result.outcome === "failed") {
+        throw new Error(result.error);
+      }
     },
     "memory.purge-history": asOwner(
       async (payload: BackgroundJobPayloads["memory.purge-history"]) => payload,

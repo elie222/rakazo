@@ -150,14 +150,30 @@ describePostgres("MemoryDreamStore (PostgreSQL + RLS + encryption + rollback)", 
         where: { spaceId, scope: "bot", botId, path: MEMORY_INDEX_PATH },
       });
 
+      const commitBot = (
+        targetBotId: string,
+        opts: {
+          plan: Parameters<typeof commitMemoryDreamRun>[1]["plan"];
+          expectedRevisions: Parameters<typeof commitMemoryDreamRun>[1]["expectedRevisions"];
+          today: string;
+          now?: Date;
+          cursorFromSeq?: number;
+          cursorToSeq?: number;
+          maxL1Bytes?: number;
+        },
+      ) =>
+        commitMemoryDreamRun(prisma, {
+          spaceId,
+          userId,
+          scope: "bot",
+          botId: targetBotId,
+          triggerReason: "nightly",
+          promptVersion: DREAM_PROMPT_VERSION,
+          ...opts,
+        });
+
       // Stale expectedRevisions must abort with conflict without mutating or creating a run
-      const conflictRes = await commitMemoryDreamRun(prisma, {
-        spaceId,
-        userId,
-        scope: "bot",
-        botId,
-        triggerReason: "nightly",
-        promptVersion: DREAM_PROMPT_VERSION,
+      const conflictRes = await commitBot(botId, {
         expectedRevisions: {
           [dreamRevisionKey("bot", MEMORY_INDEX_PATH)]: botDocBefore.revision + 99,
         },
@@ -171,15 +187,9 @@ describePostgres("MemoryDreamStore (PostgreSQL + RLS + encryption + rollback)", 
       expect(conflictRes).toEqual({ outcome: "conflict" });
 
       // Bot Pass commit: add (forces L1 overflow of b1), retopic b2 (encrypted topic), resolve scratchpad, emit sharedSignal
-      const botCommit = await commitMemoryDreamRun(prisma, {
-        spaceId,
-        userId,
-        scope: "bot",
-        botId,
+      const botCommit = await commitBot(botId, {
         cursorFromSeq: -1,
         cursorToSeq: 25,
-        triggerReason: "nightly",
-        promptVersion: DREAM_PROMPT_VERSION,
         expectedRevisions: {
           [dreamRevisionKey("bot", MEMORY_INDEX_PATH)]: botDocBefore.revision,
         },
@@ -283,15 +293,9 @@ describePostgres("MemoryDreamStore (PostgreSQL + RLS + encryption + rollback)", 
       expect(revertedRunRow.sharedSignalsConsumedAt).not.toBeNull();
 
       // 1-to-1 supersede inherits expiresAt when until is omitted, then revert does NOT cascade-delete old entry
-      const supersedeCommit = await commitMemoryDreamRun(prisma, {
-        spaceId,
-        userId,
-        scope: "bot",
-        botId,
+      const supersedeCommit = await commitBot(botId, {
         cursorFromSeq: 25,
         cursorToSeq: 30,
-        triggerReason: "nightly",
-        promptVersion: DREAM_PROMPT_VERSION,
         expectedRevisions: await loadExpectedRevisions(prisma, spaceId, "bot", botId),
         plan: {
           operations: [
@@ -330,15 +334,9 @@ describePostgres("MemoryDreamStore (PostgreSQL + RLS + encryption + rollback)", 
       expect(survivingB3?.tier).toBe("hot");
 
       // Post-dream manual edit conflict protection
-      const secondSupersede = await commitMemoryDreamRun(prisma, {
-        spaceId,
-        userId,
-        scope: "bot",
-        botId,
+      const secondSupersede = await commitBot(botId, {
         cursorFromSeq: 30,
         cursorToSeq: 35,
-        triggerReason: "nightly",
-        promptVersion: DREAM_PROMPT_VERSION,
         expectedRevisions: await loadExpectedRevisions(prisma, spaceId, "bot", botId),
         plan: {
           operations: [
@@ -404,15 +402,9 @@ describePostgres("MemoryDreamStore (PostgreSQL + RLS + encryption + rollback)", 
       expect(rejectedRow.rejectReason).toBe("bulk_destructive_limit");
 
       // 30-day snapshot pruning: create a 35-day-old applied run, then commit a new run today
-      const oldRun = await commitMemoryDreamRun(prisma, {
-        spaceId,
-        userId,
-        scope: "bot",
-        botId,
+      const oldRun = await commitBot(botId, {
         cursorFromSeq: 35,
         cursorToSeq: 36,
-        triggerReason: "nightly",
-        promptVersion: DREAM_PROMPT_VERSION,
         expectedRevisions: await loadExpectedRevisions(prisma, spaceId, "bot", botId),
         plan: {
           operations: [{ op: "add", topic: "Old", content: "Old fact from 35 days ago." }],
@@ -429,15 +421,9 @@ describePostgres("MemoryDreamStore (PostgreSQL + RLS + encryption + rollback)", 
         data: { createdAt: new Date("2026-11-01T03:00:00Z") },
       });
 
-      const pruneTrigger = await commitMemoryDreamRun(prisma, {
-        spaceId,
-        userId,
-        scope: "bot",
-        botId,
+      const pruneTrigger = await commitBot(botId, {
         cursorFromSeq: 36,
         cursorToSeq: 37,
-        triggerReason: "nightly",
-        promptVersion: DREAM_PROMPT_VERSION,
         expectedRevisions: await loadExpectedRevisions(prisma, spaceId, "bot", botId),
         plan: { operations: [], sharedSignals: [] },
         today: "2026-12-06",
@@ -524,17 +510,24 @@ describePostgres("MemoryDreamStore (PostgreSQL + RLS + encryption + rollback)", 
         where: { spaceId, botId: bot2Id, documentPath: MEMORY_ARCHIVE_PATH },
       });
 
-      const promoteCommit = await commitMemoryDreamRun(prisma, {
-        spaceId,
-        userId,
-        scope: "bot",
-        botId: bot2Id,
-        triggerReason: "nightly",
-        promptVersion: DREAM_PROMPT_VERSION,
-        expectedRevisions: await loadExpectedRevisions(prisma, spaceId, "bot", bot2Id),
-        plan: { operations: [{ op: "promote", shortId: archiveEntry.shortId }], sharedSignals: [] },
-        today: "2026-12-05",
-      });
+      const commitBot2 = async (
+        operations: Parameters<typeof commitMemoryDreamRun>[1]["plan"]["operations"],
+        maxL1Bytes?: number,
+      ) =>
+        commitMemoryDreamRun(prisma, {
+          spaceId,
+          userId,
+          scope: "bot",
+          botId: bot2Id,
+          triggerReason: "nightly",
+          promptVersion: DREAM_PROMPT_VERSION,
+          expectedRevisions: await loadExpectedRevisions(prisma, spaceId, "bot", bot2Id),
+          plan: { operations, sharedSignals: [] },
+          today: "2026-12-05",
+          ...(maxL1Bytes !== undefined ? { maxL1Bytes } : {}),
+        });
+
+      const promoteCommit = await commitBot2([{ op: "promote", shortId: archiveEntry.shortId }]);
       expect(promoteCommit.outcome).toBe("applied");
 
       const promotedRow = await prisma.memoryEntry.findUniqueOrThrow({
@@ -579,26 +572,13 @@ describePostgres("MemoryDreamStore (PostgreSQL + RLS + encryption + rollback)", 
       });
       const firstTwo = activeTwo.filter((e) => e.content.startsWith("Initial rule"));
       expect(firstTwo).toHaveLength(2);
-      const nToOne = await commitMemoryDreamRun(prisma, {
-        spaceId,
-        userId,
-        scope: "bot",
-        botId: bot2Id,
-        triggerReason: "nightly",
-        promptVersion: DREAM_PROMPT_VERSION,
-        expectedRevisions: await loadExpectedRevisions(prisma, spaceId, "bot", bot2Id),
-        plan: {
-          operations: [
-            {
-              op: "supersede",
-              targetShortIds: firstTwo.map((e) => e.shortId),
-              content: "Merged rule one and two.",
-            },
-          ],
-          sharedSignals: [],
+      const nToOne = await commitBot2([
+        {
+          op: "supersede",
+          targetShortIds: firstTwo.map((e) => e.shortId),
+          content: "Merged rule one and two.",
         },
-        today: "2026-12-05",
-      });
+      ]);
       expect(nToOne.outcome).toBe("applied");
       if (nToOne.outcome !== "applied") return;
 
@@ -621,71 +601,38 @@ describePostgres("MemoryDreamStore (PostgreSQL + RLS + encryption + rollback)", 
       const sp = await prisma.scratchpadItem.create({
         data: { spaceId, botId: bot2Id, userId, title: "Task", status: "done", notes: "" },
       });
-      const spConflict = await commitMemoryDreamRun(prisma, {
-        spaceId,
-        userId,
-        scope: "bot",
-        botId: bot2Id,
-        triggerReason: "nightly",
-        promptVersion: DREAM_PROMPT_VERSION,
-        expectedRevisions: await loadExpectedRevisions(prisma, spaceId, "bot", bot2Id),
-        plan: {
-          operations: [{ op: "resolve_scratchpad", id: sp.id, status: "parked" }],
-          sharedSignals: [],
-        },
-        today: "2026-12-05",
-      });
+      const spConflict = await commitBot2([
+        { op: "resolve_scratchpad", id: sp.id, status: "parked" },
+      ]);
       expect(spConflict).toEqual({ outcome: "conflict" });
 
       // Finding 21: critical entries exceeding maxL1Bytes reject atomically without writing
-      const critReject = await commitMemoryDreamRun(prisma, {
-        spaceId,
-        userId,
-        scope: "bot",
-        botId: bot2Id,
-        triggerReason: "nightly",
-        promptVersion: DREAM_PROMPT_VERSION,
-        expectedRevisions: await loadExpectedRevisions(prisma, spaceId, "bot", bot2Id),
-        plan: {
-          operations: [
-            {
-              op: "add",
-              importance: "critical",
-              content: `Critical rule exceeding L1 cap: ${"X".repeat(160)}.`,
-            },
-          ],
-          sharedSignals: [],
-        },
-        today: "2026-12-05",
-        maxL1Bytes: 20,
-      });
+      const critReject = await commitBot2(
+        [
+          {
+            op: "add",
+            importance: "critical",
+            content: `Critical rule exceeding L1 cap: ${"X".repeat(160)}.`,
+          },
+        ],
+        20,
+      );
       expect(critReject).toEqual({
         outcome: "rejected",
         rejectReason: "critical_l1_budget_exceeded",
       });
 
       // Finding 14: newly created entry overflow-demoted in the same commit is NOT in snapshot.previousEntries
-      const overflowNew = await commitMemoryDreamRun(prisma, {
-        spaceId,
-        userId,
-        scope: "bot",
-        botId: bot2Id,
-        triggerReason: "nightly",
-        promptVersion: DREAM_PROMPT_VERSION,
-        expectedRevisions: await loadExpectedRevisions(prisma, spaceId, "bot", bot2Id),
-        plan: {
-          operations: [
-            {
-              op: "add",
-              importance: "low",
-              content: "Low importance new fact that overflows immediately into cold storage.",
-            },
-          ],
-          sharedSignals: [],
-        },
-        today: "2026-12-05",
-        maxL1Bytes: 260,
-      });
+      const overflowNew = await commitBot2(
+        [
+          {
+            op: "add",
+            importance: "low",
+            content: "Low importance new fact that overflows immediately into cold storage.",
+          },
+        ],
+        260,
+      );
       expect(overflowNew.outcome).toBe("applied");
       if (overflowNew.outcome === "applied") {
         const createdId = overflowNew.snapshot!.createdEntryIds[0]!;

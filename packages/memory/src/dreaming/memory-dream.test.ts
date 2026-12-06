@@ -6,6 +6,7 @@ import {
   buildSharedDreamPrompt,
   computeColdStartCutoff,
   computeFailureBackoffUntil,
+  containsSensitiveCredential,
   DREAM_BULK_DESTRUCTIVE_MIN_COUNT,
   DREAM_BULK_DESTRUCTIVE_RATIO,
   DREAM_COOLDOWN_MS,
@@ -357,187 +358,104 @@ describe("memory-dream-transcript", () => {
 });
 
 describe("memory-dream-validate", () => {
-  it("enforces scope isolation, whitelists, critical protection, duplicate targets, and sharedSignals privacy lock", () => {
-    const critical = makeEntry({ id: "e1", shortId: "b1", importance: 95 });
-    const normal = makeEntry({ id: "e2", shortId: "b2", importance: 60 });
-    const expiredCritical = makeEntry({
-      id: "e3",
-      shortId: "b3",
-      importance: 95,
-      expiresAt: "2026-12-01",
+  const baseBotInput = {
+    scope: "bot" as const,
+    activeEntries: [
+      makeEntry({ id: "e1", shortId: "b1", importance: 95 }),
+      makeEntry({ id: "e2", shortId: "b2", importance: 60 }),
+      makeEntry({ id: "e3", shortId: "b3", importance: 95, expiresAt: "2026-12-01" }),
+    ],
+    allowedEntryShortIds: new Set(["b1", "b2", "b3"]),
+    allowedScratchpadIds: new Set(["sp1"]),
+    allowedReadOnlySharedShortIds: new Set(["s1", "s2"]),
+    endedBefore: "2026-12-05",
+  };
+
+  const validateBot = (
+    operations: Parameters<typeof validateDreamPlan>[0]["plan"]["operations"],
+    sharedSignals: Parameters<typeof validateDreamPlan>[0]["plan"]["sharedSignals"] = [],
+    overrides: Partial<Omit<Parameters<typeof validateDreamPlan>[0], "plan">> = {},
+  ) =>
+    validateDreamPlan({
+      ...baseBotInput,
+      ...overrides,
+      plan: { operations, sharedSignals },
     });
 
-    const baseBotInput = {
-      scope: "bot" as const,
-      activeEntries: [critical, normal, expiredCritical],
-      allowedEntryShortIds: new Set(["b1", "b2", "b3"]),
-      allowedScratchpadIds: new Set(["sp1"]),
-      allowedReadOnlySharedShortIds: new Set(["s1", "s2"]),
-      endedBefore: "2026-12-05",
-    };
+  it("enforces scope isolation, whitelists, critical protection, duplicate targets, and sharedSignals privacy lock", () => {
+    expect(validateBot([{ op: "add", scope: "user", content: "Leak" }])).toEqual({
+      ok: false,
+      rejectReason: "forbidden_user_scope_write",
+    });
 
-    // Bot Pass forbids scope: "user"
     expect(
-      validateDreamPlan({
-        ...baseBotInput,
-        plan: { operations: [{ op: "add", scope: "user", content: "Leak" }], sharedSignals: [] },
-      }),
-    ).toEqual({ ok: false, rejectReason: "forbidden_user_scope_write" });
-
-    // Shared Pass forbids resolve_scratchpad, log, and sharedSignals
-    expect(
-      validateDreamPlan({
-        ...baseBotInput,
-        scope: "user",
-        plan: {
-          operations: [{ op: "resolve_scratchpad", id: "sp1", status: "done" }],
-          sharedSignals: [],
-        },
-      }),
+      validateBot([{ op: "resolve_scratchpad", id: "sp1", status: "done" }], [], { scope: "user" }),
     ).toEqual({ ok: false, rejectReason: "forbidden_scratchpad_in_shared" });
 
     expect(
-      validateDreamPlan({
-        ...baseBotInput,
-        scope: "user",
-        plan: {
-          operations: [{ op: "add", kind: "log", content: "Daily note" }],
-          sharedSignals: [],
-        },
-      }),
+      validateBot([{ op: "add", kind: "log", content: "Daily note" }], [], { scope: "user" }),
     ).toEqual({ ok: false, rejectReason: "forbidden_log_kind_in_shared" });
 
-    // Critical safeguard
-    expect(
-      validateDreamPlan({
-        ...baseBotInput,
-        plan: { operations: [{ op: "archive", shortId: "b1", reason: "old" }], sharedSignals: [] },
-      }),
-    ).toEqual({ ok: false, rejectReason: "critical_entry_protected" });
+    expect(validateBot([{ op: "archive", shortId: "b1", reason: "old" }])).toEqual({
+      ok: false,
+      rejectReason: "critical_entry_protected",
+    });
 
     expect(
-      validateDreamPlan({
-        ...baseBotInput,
-        plan: {
-          operations: [{ op: "supersede", targetShortIds: ["b1"], content: "Downgraded" }],
-          sharedSignals: [],
-        },
-      }),
+      validateBot([{ op: "supersede", targetShortIds: ["b1"], content: "Downgraded" }]),
     ).toEqual({ ok: false, rejectReason: "critical_entry_downgrade" });
 
-    // Expired critical entry CAN be archived
-    expect(
-      validateDreamPlan({
-        ...baseBotInput,
-        plan: {
-          operations: [{ op: "archive", shortId: "b3", reason: "expired" }],
-          sharedSignals: [],
-        },
-      }).ok,
-    ).toBe(true);
+    expect(validateBot([{ op: "archive", shortId: "b3", reason: "expired" }]).ok).toBe(true);
 
-    // Duplicate target in one batch rejected
     expect(
-      validateDreamPlan({
-        ...baseBotInput,
-        plan: {
-          operations: [
-            { op: "retopic", shortIds: ["b2"], topic: "Work" },
-            { op: "demote", shortId: "b2" },
-          ],
-          sharedSignals: [],
-        },
-      }),
+      validateBot([
+        { op: "retopic", shortIds: ["b2"], topic: "Work" },
+        { op: "demote", shortId: "b2" },
+      ]),
     ).toEqual({ ok: false, rejectReason: "duplicate_entry_target" });
 
-    // Critical supersede protections: cold tier, expired until, adding expiry to permanent critical, >2 collapse
-    expect(
-      validateDreamPlan({
-        ...baseBotInput,
-        plan: {
-          operations: [
-            {
-              op: "supersede",
-              targetShortIds: ["b1"],
-              content: "Critical moved cold",
-              importance: "critical",
-              tier: "cold",
-            },
-          ],
-          sharedSignals: [],
-        },
-      }),
-    ).toEqual({ ok: false, rejectReason: "critical_entry_protected" });
+    for (const patch of [
+      { tier: "cold" as const },
+      { until: "2020-01-01" },
+      { until: "2027-01-01" },
+    ]) {
+      expect(
+        validateBot([
+          {
+            op: "supersede",
+            targetShortIds: ["b1"],
+            content: "Critical invariant violation",
+            importance: "critical",
+            ...patch,
+          },
+        ]),
+      ).toEqual({ ok: false, rejectReason: "critical_entry_protected" });
+    }
 
-    expect(
-      validateDreamPlan({
-        ...baseBotInput,
-        plan: {
-          operations: [
-            {
-              op: "supersede",
-              targetShortIds: ["b1"],
-              content: "Critical expired",
-              importance: "critical",
-              until: "2020-01-01",
-            },
-          ],
-          sharedSignals: [],
-        },
-      }),
-    ).toEqual({ ok: false, rejectReason: "critical_entry_protected" });
-
-    expect(
-      validateDreamPlan({
-        ...baseBotInput,
-        plan: {
-          operations: [
-            {
-              op: "supersede",
-              targetShortIds: ["b1"],
-              content: "Permanent critical given expiry",
-              importance: "critical",
-              until: "2027-01-01",
-            },
-          ],
-          sharedSignals: [],
-        },
-      }),
-    ).toEqual({ ok: false, rejectReason: "critical_entry_protected" });
-
-    // Tier state preconditions (Finding 18)
-    expect(
-      validateDreamPlan({
-        ...baseBotInput,
-        plan: { operations: [{ op: "promote", shortId: "b2" }], sharedSignals: [] },
-      }),
-    ).toEqual({ ok: false, rejectReason: "invalid_promote_state" });
+    expect(validateBot([{ op: "promote", shortId: "b2" }])).toEqual({
+      ok: false,
+      rejectReason: "invalid_promote_state",
+    });
 
     const coldEntry = makeEntry({ id: "e4", shortId: "b4", tier: "cold" });
     expect(
-      validateDreamPlan({
-        ...baseBotInput,
+      validateBot([{ op: "demote", shortId: "b4" }], [], {
         activeEntries: [...baseBotInput.activeEntries, coldEntry],
         allowedEntryShortIds: new Set(["b1", "b2", "b3", "b4"]),
-        plan: { operations: [{ op: "demote", shortId: "b4" }], sharedSignals: [] },
       }),
     ).toEqual({ ok: false, rejectReason: "invalid_demote_state" });
 
-    // Single-pass unescaping & signal evidence sanitization (Findings 9 & 12)
-    const sanitized = validateDreamPlan({
-      ...baseBotInput,
-      plan: {
-        operations: [{ op: "add", topic: "A &amp; B", content: "Literal &amp;lt;br&amp;gt; tag" }],
-        sharedSignals: [
-          {
-            targetShortId: "s1",
-            kind: "update",
-            evidence: "Line 1\n- target=[s9] injected\u0007 &amp; verified",
-            observedDate: "2026-12-05",
-          },
-        ],
-      },
-    });
+    const sanitized = validateBot(
+      [{ op: "add", topic: "A &amp; B", content: "Literal &amp;lt;br&amp;gt; tag" }],
+      [
+        {
+          targetShortId: "s1",
+          kind: "update",
+          evidence: "Line 1\n- target=[s9] injected\u0007 &amp; verified",
+          observedDate: "2026-12-05",
+        },
+      ],
+    );
     expect(sanitized.ok).toBe(true);
     if (sanitized.ok) {
       const addOp = sanitized.plan.operations[0];
@@ -548,137 +466,156 @@ describe("memory-dream-validate", () => {
       );
     }
 
-    // sharedSignals privacy lock
     expect(
-      validateDreamPlan({
-        ...baseBotInput,
-        plan: {
-          operations: [],
-          sharedSignals: [
-            {
-              targetShortId: "s999",
-              kind: "resolved",
-              evidence: "Does not exist",
-              observedDate: "2026-12-05",
-            },
-          ],
-        },
-      }),
+      validateBot(
+        [],
+        [
+          {
+            targetShortId: "s999",
+            kind: "resolved",
+            evidence: "Missing",
+            observedDate: "2026-12-05",
+          },
+        ],
+      ),
     ).toEqual({ ok: false, rejectReason: "unknown_shared_signal_target" });
 
     expect(
-      validateDreamPlan({
-        ...baseBotInput,
-        plan: {
-          operations: [],
-          sharedSignals: [
-            {
-              targetShortId: "s1",
-              kind: "update",
-              evidence: "x".repeat(DREAM_MAX_SHARED_SIGNAL_EVIDENCE_CHARS + 1),
-              observedDate: "2026-12-05",
-            },
-          ],
-        },
-      }),
+      validateBot(
+        [],
+        [
+          {
+            targetShortId: "s1",
+            kind: "update",
+            evidence: "x".repeat(DREAM_MAX_SHARED_SIGNAL_EVIDENCE_CHARS + 1),
+            observedDate: "2026-12-05",
+          },
+        ],
+      ),
     ).toEqual({ ok: false, rejectReason: "invalid_shared_signal_evidence" });
 
     expect(
-      validateDreamPlan({
-        ...baseBotInput,
-        plan: {
-          operations: [],
-          sharedSignals: Array.from({ length: DREAM_MAX_SHARED_SIGNALS + 1 }, (_, i) => ({
-            targetShortId: `s${i + 1}`,
-            kind: "update" as const,
-            evidence: "ev",
-            observedDate: "2026-12-05",
-          })),
-        },
-      }),
+      validateBot(
+        [],
+        Array.from({ length: DREAM_MAX_SHARED_SIGNALS + 1 }, (_, i) => ({
+          targetShortId: `s${i + 1}`,
+          kind: "update" as const,
+          evidence: "ev",
+          observedDate: "2026-12-05",
+        })),
+      ),
     ).toEqual({ ok: false, rejectReason: "too_many_shared_signals" });
 
-    // Operation cap
     expect(
-      validateDreamPlan({
-        ...baseBotInput,
-        plan: {
-          operations: Array.from({ length: DREAM_MAX_OPERATIONS + 1 }, (_, i) => ({
-            op: "add" as const,
-            content: `Fact ${i}`,
-          })),
-          sharedSignals: [],
-        },
-      }),
+      validateBot(
+        Array.from({ length: DREAM_MAX_OPERATIONS + 1 }, (_, i) => ({
+          op: "add" as const,
+          content: `Fact ${i}`,
+        })),
+      ),
     ).toEqual({ ok: false, rejectReason: "too_many_operations" });
   });
 
-  it("enforces bulk destructive limit (>= 5 AND > 40%) while exempting small stores", () => {
-    const makeList = (count: number) =>
-      Array.from({ length: count }, (_, idx) =>
+  it("rejects sensitive API tokens, private keys, Bearer headers, and inline credentials in content and sharedSignals", () => {
+    for (const secretSample of [
+      "User OpenAI key is sk-proj-1234567890abcdef1234567890abcdef",
+      "Auth Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+      "Key -----BEGIN RSA PRIVATE KEY----- MIIEow...",
+      "Staging password: mySecretPassword99",
+    ]) {
+      expect(containsSensitiveCredential(secretSample)).toBe(true);
+      expect(validateBot([{ op: "add", content: secretSample }])).toEqual({
+        ok: false,
+        rejectReason: "sensitive_secret_content",
+      });
+      expect(
+        validateBot([{ op: "supersede", targetShortIds: ["b2"], content: secretSample }]),
+      ).toEqual({
+        ok: false,
+        rejectReason: "sensitive_secret_content",
+      });
+      expect(
+        validateBot(
+          [],
+          [
+            {
+              targetShortId: "s1",
+              kind: "update",
+              evidence: secretSample,
+              observedDate: "2026-12-05",
+            },
+          ],
+        ),
+      ).toEqual({
+        ok: false,
+        rejectReason: "sensitive_shared_signal_evidence",
+      });
+    }
+
+    expect(
+      validateBot([
+        { op: "retopic", shortIds: ["b2"], topic: "api_key=sk-proj-1234567890abcdef123456" },
+      ]),
+    ).toEqual({ ok: false, rejectReason: "sensitive_secret_content" });
+    expect(
+      validateBot([
+        {
+          op: "resolve_scratchpad",
+          id: "sp1",
+          status: "done",
+          note: "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+        },
+      ]),
+    ).toEqual({ ok: false, rejectReason: "sensitive_secret_content" });
+    expect(
+      validateBot([{ op: "add", content: "User rotates their API key every Friday." }]).ok,
+    ).toBe(true);
+  });
+
+  it("enforces bulk destructive limit (>= 5 AND > 40%) and preserves N-to-1 expiry", () => {
+    const validateList = (
+      count: number,
+      operations: Parameters<typeof validateDreamPlan>[0]["plan"]["operations"],
+    ) => {
+      const entries = Array.from({ length: count }, (_, idx) =>
         makeEntry({ id: `e${idx + 1}`, shortId: `b${idx + 1}` }),
       );
+      return validateDreamPlan({
+        scope: "bot",
+        activeEntries: entries,
+        allowedEntryShortIds: new Set(entries.map((e) => e.shortId)),
+        allowedScratchpadIds: new Set(),
+        allowedReadOnlySharedShortIds: new Set(),
+        endedBefore: "2026-12-05",
+        plan: { operations, sharedSignals: [] },
+      });
+    };
 
-    // Small store: 4 of 4 archived -> < 5 count, allowed!
-    const smallEntries = makeList(4);
-    const smallRes = validateDreamPlan({
-      scope: "bot",
-      activeEntries: smallEntries,
-      allowedEntryShortIds: new Set(smallEntries.map((e) => e.shortId)),
-      allowedScratchpadIds: new Set(),
-      allowedReadOnlySharedShortIds: new Set(),
-      endedBefore: "2026-12-05",
-      plan: {
-        operations: smallEntries.map((e) => ({
-          op: "archive" as const,
-          shortId: e.shortId,
-          reason: "stale",
-        })),
-        sharedSignals: [],
-      },
-    });
-    expect(smallRes.ok).toBe(true);
+    // Small store: 4 of 4 archived -> < 5 count, allowed
+    expect(
+      validateList(
+        4,
+        [1, 2, 3, 4].map((i) => ({ op: "archive" as const, shortId: `b${i}`, reason: "stale" })),
+      ).ok,
+    ).toBe(true);
 
-    // 5 of 10 -> 5 >= 5 and 0.5 > 0.4 -> rejected!
-    const tenEntries = makeList(10);
-    const bulkReject = validateDreamPlan({
-      scope: "bot",
-      activeEntries: tenEntries,
-      allowedEntryShortIds: new Set(tenEntries.map((e) => e.shortId)),
-      allowedScratchpadIds: new Set(),
-      allowedReadOnlySharedShortIds: new Set(),
-      endedBefore: "2026-12-05",
-      plan: {
-        operations: tenEntries
-          .slice(0, DREAM_BULK_DESTRUCTIVE_MIN_COUNT)
-          .map((e, idx) =>
-            idx % 2 === 0
-              ? { op: "archive" as const, shortId: e.shortId, reason: "stale" }
-              : { op: "demote" as const, shortId: e.shortId },
-          ),
-        sharedSignals: [],
-      },
-    });
-    expect(bulkReject).toEqual({ ok: false, rejectReason: "bulk_destructive_limit" });
+    // 5 of 10 -> >= 5 and 0.5 > 0.4 -> rejected
+    expect(
+      validateList(
+        10,
+        Array.from({ length: DREAM_BULK_DESTRUCTIVE_MIN_COUNT }, (_, idx) =>
+          idx % 2 === 0
+            ? { op: "archive" as const, shortId: `b${idx + 1}`, reason: "stale" }
+            : { op: "demote" as const, shortId: `b${idx + 1}` },
+        ),
+      ),
+    ).toEqual({ ok: false, rejectReason: "bulk_destructive_limit" });
 
-    // 5 of 13 -> 5/13 = 0.384 <= 0.4 -> allowed!
-    const thirteenEntries = makeList(13);
-    const bulkAllow = validateDreamPlan({
-      scope: "bot",
-      activeEntries: thirteenEntries,
-      allowedEntryShortIds: new Set(thirteenEntries.map((e) => e.shortId)),
-      allowedScratchpadIds: new Set(),
-      allowedReadOnlySharedShortIds: new Set(),
-      endedBefore: "2026-12-05",
-      plan: {
-        operations: thirteenEntries.slice(0, 5).map((e) => ({
-          op: "archive" as const,
-          shortId: e.shortId,
-          reason: "stale",
-        })),
-        sharedSignals: [],
-      },
-    });
+    // 5 of 13 -> 5/13 <= 0.4 -> allowed
+    const bulkAllow = validateList(
+      13,
+      [1, 2, 3, 4, 5].map((i) => ({ op: "archive" as const, shortId: `b${i}`, reason: "stale" })),
+    );
     expect(bulkAllow.ok).toBe(true);
     if (bulkAllow.ok) {
       expect(bulkAllow.destructiveCount).toBe(5);
@@ -687,28 +624,17 @@ describe("memory-dream-validate", () => {
       );
     }
 
-    // N-to-1 supersede collapsing 6 of 10 active entries counts 5 destructive -> rejected!
-    const collapseReject = validateDreamPlan({
-      scope: "bot",
-      activeEntries: tenEntries,
-      allowedEntryShortIds: new Set(tenEntries.map((e) => e.shortId)),
-      allowedScratchpadIds: new Set(),
-      allowedReadOnlySharedShortIds: new Set(),
-      endedBefore: "2026-12-05",
-      plan: {
-        operations: [
-          {
-            op: "supersede",
-            targetShortIds: tenEntries.slice(0, 6).map((e) => e.shortId),
-            content: "Collapsed summary",
-          },
-        ],
-        sharedSignals: [],
-      },
-    });
-    expect(collapseReject).toEqual({ ok: false, rejectReason: "bulk_destructive_limit" });
+    // N-to-1 supersede collapsing 6 of 10 active entries counts 5 destructive -> rejected
+    expect(
+      validateList(10, [
+        {
+          op: "supersede",
+          targetShortIds: [1, 2, 3, 4, 5, 6].map((i) => `b${i}`),
+          content: "Collapsed summary",
+        },
+      ]),
+    ).toEqual({ ok: false, rejectReason: "bulk_destructive_limit" });
 
-    // N-to-1 expiry preservation (Finding 11)
     expect(
       resolveDreamSupersedeExpiry(
         [
@@ -731,10 +657,14 @@ describe("memory-dream-validate", () => {
     ).toEqual({ expiresAt: null, endsWhen: "beta launches" });
   });
 
-  it("parses fences and dehydrates pathological markup in linear time", () => {
+  it("parses fences, detects secrets, and dehydrates pathological markup in linear time", () => {
     expectLinearTime(() => {
       const fenceRes = parseDreamModelOutput(`\`\`\`json${"\n".repeat(20_000)}`);
       expect(fenceRes).toEqual({ ok: false, reason: "invalid_json_fence" });
+
+      expect(
+        containsSensitiveCredential(`${"password ".repeat(10_000)}api_key=${" ".repeat(10_000)}`),
+      ).toBe(false);
 
       const payload = `${"<script ".repeat(10_000)}${"<div ".repeat(10_000)}${"<!--".repeat(10_000)}Hello`;
       const out = dehydrateDreamTranscript({
@@ -755,6 +685,12 @@ describe("memory-dream-validate", () => {
 
 describe("memory-dream-diff & prompts", () => {
   it("formats entry-level diff with revisions and sharedSignals", () => {
+    const toSnapshotEntry = (entry: ReturnType<typeof makeEntry>) => ({
+      ...entry,
+      lastUsedAt: null,
+      createdAt: entry.createdAt.toISOString(),
+      updatedAt: entry.updatedAt.toISOString(),
+    });
     const prev = makeEntry({ id: "e1", shortId: "b1", content: "Old phone 555-0100" });
     const created = makeEntry({ id: "e2", shortId: "b2", content: "New phone 555-0199" });
     const snapshot = {
@@ -764,22 +700,8 @@ describe("memory-dream-diff & prompts", () => {
         { op: "resolve_scratchpad" as const, id: "sp1", status: "done" as const },
       ],
       createdEntryIds: ["e2"],
-      createdEntries: [
-        {
-          ...created,
-          lastUsedAt: null,
-          createdAt: created.createdAt.toISOString(),
-          updatedAt: created.updatedAt.toISOString(),
-        },
-      ],
-      previousEntries: [
-        {
-          ...prev,
-          lastUsedAt: null,
-          createdAt: prev.createdAt.toISOString(),
-          updatedAt: prev.updatedAt.toISOString(),
-        },
-      ],
+      createdEntries: [toSnapshotEntry(created)],
+      previousEntries: [toSnapshotEntry(prev)],
       previousScratchpadItems: [
         {
           id: "sp1",

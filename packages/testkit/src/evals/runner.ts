@@ -1981,7 +1981,7 @@ function toDreamRunEvidence(
       scope,
       outcome: dreamResult.outcome,
       today,
-      runId: dreamResult.runId,
+      runId: dreamResult.runId ?? undefined,
       error: dreamResult.error,
       usage: dreamResult.usage,
       sharedSignalsCount: 0,

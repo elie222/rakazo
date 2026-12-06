@@ -19,6 +19,27 @@ import type { DreamOperation, DreamPlan, DreamScope, DreamSharedSignal } from ".
 
 const MAX_CRITICAL_COLLAPSE_TARGETS = 2;
 
+const SENSITIVE_CREDENTIAL_PATTERNS: readonly RegExp[] = [
+  /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY-----/,
+  /\bsk-(?:ant-|proj-|svcacct-)?[A-Za-z0-9_-]{16,}/,
+  /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/,
+  /\bxox[baprs]-[A-Za-z0-9-]{10,}/,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
+  /\bAIza[0-9A-Za-z_-]{35}\b/,
+  /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/,
+  /\bBearer[ \t]+[A-Za-z0-9._~+/=-]{12,}/i,
+  /\b(?:password|passwd|api[_-]?key|secret[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|verification[_-]?code|otp)[ \t]*[:=][ \t]*["'`]?[^\s"'`]{4,}/i,
+];
+
+/** Deterministic linear-time secret filter so API tokens, private keys, or inline credentials never persist. */
+export function containsSensitiveCredential(text: string): boolean {
+  return SENSITIVE_CREDENTIAL_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+function hasSensitiveText(...values: readonly (string | undefined)[]): boolean {
+  return values.some((value) => value !== undefined && containsSensitiveCredential(value));
+}
+
 function stripAsciiControlChars(text: string): string {
   let out = "";
   for (let i = 0; i < text.length; i += 1) {
@@ -162,11 +183,15 @@ export function validateDreamPlan(input: ValidateDreamPlanInput): ValidateDreamP
       if (!content) {
         return { ok: false, rejectReason: "empty_content" };
       }
+      const topic = op.topic !== undefined ? normalizeTopic(op.topic) : undefined;
       const unescapedUntil = op.until !== undefined ? unescapePromptData(op.until) : undefined;
+      if (hasSensitiveText(content, topic, unescapedUntil)) {
+        return { ok: false, rejectReason: "sensitive_secret_content" };
+      }
       normalizedOps.push({
         ...op,
         content,
-        topic: op.topic !== undefined ? normalizeTopic(op.topic) : undefined,
+        topic,
         until: unescapedUntil,
       });
       continue;
@@ -177,7 +202,11 @@ export function validateDreamPlan(input: ValidateDreamPlanInput): ValidateDreamP
       if (!content) {
         return { ok: false, rejectReason: "empty_content" };
       }
+      const topic = op.topic !== undefined ? normalizeTopic(op.topic) : undefined;
       const unescapedUntil = op.until !== undefined ? unescapePromptData(op.until) : undefined;
+      if (hasSensitiveText(content, topic, unescapedUntil)) {
+        return { ok: false, rejectReason: "sensitive_secret_content" };
+      }
       const targets: MemoryEntryRecord[] = [];
       for (const targetShortId of op.targetShortIds) {
         const claimed = claimTarget(targetShortId);
@@ -230,7 +259,7 @@ export function validateDreamPlan(input: ValidateDreamPlanInput): ValidateDreamP
       normalizedOps.push({
         ...op,
         content,
-        topic: op.topic !== undefined ? normalizeTopic(op.topic) : undefined,
+        topic,
         until: unescapedUntil,
       });
       continue;
@@ -240,6 +269,9 @@ export function validateDreamPlan(input: ValidateDreamPlanInput): ValidateDreamP
       const rawTopic = normalizeMemoryLine(unescapePromptData(op.topic));
       if (!rawTopic) {
         return { ok: false, rejectReason: "empty_topic" };
+      }
+      if (containsSensitiveCredential(rawTopic)) {
+        return { ok: false, rejectReason: "sensitive_secret_content" };
       }
       for (const shortId of op.shortIds) {
         const claimed = claimTarget(shortId);
@@ -315,9 +347,13 @@ export function validateDreamPlan(input: ValidateDreamPlanInput): ValidateDreamP
         return { ok: false, rejectReason: "duplicate_scratchpad_target" };
       }
       seenScratchpadIds.add(op.id);
+      const note = op.note !== undefined ? unescapePromptData(op.note).trim() : undefined;
+      if (hasSensitiveText(note)) {
+        return { ok: false, rejectReason: "sensitive_secret_content" };
+      }
       normalizedOps.push({
         ...op,
-        note: op.note !== undefined ? unescapePromptData(op.note).trim() : undefined,
+        note,
       });
     }
   }
@@ -345,6 +381,9 @@ export function validateDreamPlan(input: ValidateDreamPlanInput): ValidateDreamP
       ).trim();
       if (evidence.length === 0 || evidence.length > DREAM_MAX_SHARED_SIGNAL_EVIDENCE_CHARS) {
         return { ok: false, rejectReason: "invalid_shared_signal_evidence" };
+      }
+      if (containsSensitiveCredential(evidence)) {
+        return { ok: false, rejectReason: "sensitive_shared_signal_evidence" };
       }
       if (!isIsoDate(signal.observedDate)) {
         return { ok: false, rejectReason: "invalid_shared_signal_date" };

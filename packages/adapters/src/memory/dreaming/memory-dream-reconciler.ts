@@ -1,7 +1,7 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import { memoryDreamJob } from "@rakazo/adapter-kit";
 import { MEMORY_INDEX_PATH } from "@rakazo/contracts";
-import { byteLength, validTimezoneOrUtc } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, byteLength, validTimezoneOrUtc } from "@rakazo/core";
 import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import type { PrismaClient } from "@rakazo/db";
 import { loadSpaceContentKeys, memberHasModelAccess, runAsSystem } from "@rakazo/db";
@@ -10,6 +10,7 @@ import {
   computeColdStartCutoff,
   computeFailureBackoffUntil,
   DREAM_EMERGENCY_COOLDOWN_MS,
+  DREAM_MAX_MESSAGES_PER_RUN,
   DREAM_MIN_NEW_MESSAGES,
   evaluateBotDreamGate,
   evaluateSharedDreamGate,
@@ -18,11 +19,28 @@ import {
 } from "@rakazo/memory";
 import { modelCreditBillingEnabled } from "../../runs/turn/run-model.js";
 import { latestEndedDate } from "../memory-expiry.js";
+import type { DreamThreadMessageRow } from "./memory-dream-runner.js";
+import { isWaitingMessage } from "./memory-dream-runner.js";
 
 const DREAM_RECONCILE_INTERVAL_MS = 60 * 60 * 1000;
 const DREAM_RECONCILE_PAGE_SIZE = 100;
 const DREAM_RECENT_RUN_LOOKBACK = 20;
 const EFFECTIVE_RUN_STATUSES = new Set(["applied", "noop", "reverted"]);
+
+function messageWaitingSelect(botId: string) {
+  return {
+    id: true,
+    steeringMessages: { where: { botId, runId: null }, select: { id: true } },
+    sourceRuns: { where: { status: { in: [...ACTIVE_RUN_STATUSES] } }, select: { id: true } },
+  };
+}
+
+function countNonWaitingPrefix(
+  messages: ReadonlyArray<Pick<DreamThreadMessageRow, "steeringMessages" | "sourceRuns">>,
+): number {
+  const firstWaitingIdx = messages.findIndex(isWaitingMessage);
+  return firstWaitingIdx >= 0 ? firstWaitingIdx : messages.length;
+}
 
 export interface ReconcileMemoryDreamsDeps {
   prisma: PrismaClient;
@@ -226,16 +244,18 @@ export async function reconcileMemoryDreams(
         const cursorFromSeq = lastEffectiveRun?.cursorToSeq ?? -1;
         let newMessageCount = 0;
         if (isColdStart) {
-          const recentMessages = await deps.prisma.message.findMany({
-            where: {
-              threadId: bot.thread.id,
-              createdAt: { gte: computeColdStartCutoff(now) },
-            },
-            orderBy: { seq: "desc" },
-            take: DREAM_MIN_NEW_MESSAGES,
-            select: { id: true },
-          });
-          newMessageCount = recentMessages.length;
+          const recentMessages = (
+            await deps.prisma.message.findMany({
+              where: {
+                threadId: bot.thread.id,
+                createdAt: { gte: computeColdStartCutoff(now) },
+              },
+              orderBy: { seq: "desc" },
+              take: DREAM_MAX_MESSAGES_PER_RUN,
+              select: messageWaitingSelect(bot.id),
+            })
+          ).reverse();
+          newMessageCount = countNonWaitingPrefix(recentMessages);
         } else if (bot.thread.nextMessageSeq - 1 > cursorFromSeq) {
           const incrementalMessages = await deps.prisma.message.findMany({
             where: {
@@ -244,9 +264,9 @@ export async function reconcileMemoryDreams(
             },
             orderBy: { seq: "asc" },
             take: DREAM_MIN_NEW_MESSAGES,
-            select: { id: true },
+            select: messageWaitingSelect(bot.id),
           });
-          newMessageCount = incrementalMessages.length;
+          newMessageCount = countNonWaitingPrefix(incrementalMessages);
         }
 
         const expiredEntry = await deps.prisma.memoryEntry.findFirst({

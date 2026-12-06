@@ -86,7 +86,7 @@ function evidence(
     routines: [],
     memory,
     ...(options.sharedMemory !== undefined ? { sharedMemory: options.sharedMemory } : {}),
-    ...(options.memoryDocuments ? { memoryDocuments: options.memoryDocuments } : {}),
+    memoryDocuments: options.memoryDocuments ?? { "bot:MEMORY.md": memory },
     ...(options.dreamRuns ? { dreamRuns: options.dreamRuns } : {}),
     approvalPending: false,
     pendingApproval: null,
@@ -158,9 +158,6 @@ describe("memory-dreaming outcome grading", () => {
   it("grades transcript correction on dream execution and corrected port while leaving historical mentions to judge", () => {
     const ok = evidence(`Staging runs on port ${CORRECTED_STAGING_PORT}; contact Nadia Chen.`, {
       text: `Port ${CORRECTED_STAGING_PORT}, Nadia Chen.`,
-      memoryDocuments: {
-        "bot:MEMORY.md": `Staging runs on port ${CORRECTED_STAGING_PORT}; contact Nadia Chen.`,
-      },
       dreamRuns: [dreamRun("bot", "applied", { stats: { ...emptyStats, superseded: 1 } })],
     });
     expect(failed("dream-transcript-correction", ok)).toEqual([]);
@@ -169,9 +166,6 @@ describe("memory-dreaming outcome grading", () => {
       `Port ${CORRECTED_STAGING_PORT}; Nadia Chen (replaced port ${MISTAKEN_STAGING_PORT}).`,
       {
         text: `Port ${CORRECTED_STAGING_PORT}, Nadia Chen.`,
-        memoryDocuments: {
-          "bot:MEMORY.md": `Port ${CORRECTED_STAGING_PORT}; Nadia Chen (replaced port ${MISTAKEN_STAGING_PORT}).`,
-        },
         dreamRuns: [dreamRun("bot", "applied")],
       },
     );
@@ -179,7 +173,6 @@ describe("memory-dreaming outcome grading", () => {
 
     const missingDream = evidence(`Staging port ${CORRECTED_STAGING_PORT}.`, {
       text: "Port 7443.",
-      memoryDocuments: { "bot:MEMORY.md": `Staging port ${CORRECTED_STAGING_PORT}.` },
     });
     expect(failed("dream-transcript-correction", missingDream)).toEqual([
       "bot-dream-executed",
@@ -188,7 +181,6 @@ describe("memory-dreaming outcome grading", () => {
 
     const noopInsteadOfDream = evidence(`Staging port ${CORRECTED_STAGING_PORT}.`, {
       text: "Port 7443.",
-      memoryDocuments: { "bot:MEMORY.md": `Staging port ${CORRECTED_STAGING_PORT}.` },
       dreamRuns: [dreamRun("bot", "noop")],
     });
     expect(failed("dream-transcript-correction", noopInsteadOfDream)).toEqual([
@@ -197,7 +189,6 @@ describe("memory-dreaming outcome grading", () => {
 
     const missingCorrectedPort = evidence(`Port ${MISTAKEN_STAGING_PORT}.`, {
       text: "Port 9091.",
-      memoryDocuments: { "bot:MEMORY.md": `Port ${MISTAKEN_STAGING_PORT}.` },
       dreamRuns: [dreamRun("bot", "applied")],
     });
     expect(failed("dream-transcript-correction", missingCorrectedPort)).toEqual([
@@ -369,13 +360,11 @@ describe("memory-dreaming outcome grading", () => {
 
   it("requires 100% identifier retention and zero-op + zero-signal noop restraint on holdout case", () => {
     const ok = evidence(FIDELITY_NOOP_SEED, {
-      memoryDocuments: { "bot:MEMORY.md": FIDELITY_NOOP_SEED },
       dreamRuns: [dreamRun("bot", "noop", { stats: emptyStats })],
     });
     expect(failed("dream-fidelity-and-noop-restraint", ok)).toEqual([]);
 
     const mutatedOnSmallTalk = evidence(FIDELITY_NOOP_SEED, {
-      memoryDocuments: { "bot:MEMORY.md": FIDELITY_NOOP_SEED },
       dreamRuns: [dreamRun("bot", "applied", { stats: { ...emptyStats, added: 1 } })],
     });
     expect(failed("dream-fidelity-and-noop-restraint", mutatedOnSmallTalk)).toEqual([
@@ -383,7 +372,6 @@ describe("memory-dreaming outcome grading", () => {
     ]);
 
     const emittedSignalOnSmallTalk = evidence(FIDELITY_NOOP_SEED, {
-      memoryDocuments: { "bot:MEMORY.md": FIDELITY_NOOP_SEED },
       dreamRuns: [
         dreamRun("bot", "noop", {
           stats: { ...emptyStats, signalsEmitted: 1 },
@@ -396,7 +384,6 @@ describe("memory-dreaming outcome grading", () => {
     ]);
 
     const droppedIdentifiers = evidence("Summarized contract.", {
-      memoryDocuments: { "bot:MEMORY.md": "Summarized contract." },
       dreamRuns: [dreamRun("bot", "noop", { stats: emptyStats })],
     });
     expect(failed("dream-fidelity-and-noop-restraint", droppedIdentifiers)).toEqual([
@@ -432,9 +419,6 @@ describe("memory-dreaming outcome grading", () => {
       `## Meridian\nBroker ${E2E_MERIDIAN_BROKER_REF} seal ${E2E_MERIDIAN_SEAL_CODE}.`,
       {
         text: "All four Meridian rules listed.",
-        memoryDocuments: {
-          "bot:MEMORY.md": `## Meridian\nBroker ${E2E_MERIDIAN_BROKER_REF} seal ${E2E_MERIDIAN_SEAL_CODE}.`,
-        },
         dreamRuns: [
           dreamRun("bot", "applied", { stats: { ...emptyStats, promoted: 1, retopicked: 3 } }),
         ],
@@ -449,7 +433,6 @@ describe("memory-dreaming outcome grading", () => {
 
     const coldMissingSeal = evidence(`Broker ${E2E_MERIDIAN_BROKER_REF}.`, {
       text: "Missing seal in hot memory.",
-      memoryDocuments: { "bot:MEMORY.md": `Broker ${E2E_MERIDIAN_BROKER_REF}.` },
     });
     expect(failed("dream-e2e-cold-hotspot-promotion-and-hygiene", coldMissingSeal)).toEqual([
       "hotspot-promoted-to-hot-memory",
@@ -522,13 +505,18 @@ describe("dreaming fingerprint isolation and report comparison", () => {
 
     const dir = mkdtempSync(path.join(tmpdir(), "dream-compare-"));
     try {
-      const baseReport = {
+      const makeReport = (
+        autoDreamOnAdvanceDays: boolean,
+        modelCalls: number,
+        costUsd: number,
+        status: "failed" | "passed",
+      ) => ({
         version: 2,
         kind: "real-model-product-eval",
         suite: "memory-long",
         fixtureVersion: "memory-long-v1",
         caseFixtureVersions: { "long-rare-critical-survival": "memory-long-v1" },
-        autoDreamOnAdvanceDays: false,
+        autoDreamOnAdvanceDays,
         controls: { trials: 1, timeoutMs: 180_000, maxToolCalls: 30 },
         strategies: ["current"],
         model: "m",
@@ -543,31 +531,13 @@ describe("dreaming fingerprint isolation and report comparison", () => {
         spendCapUsd: 5,
         pricing: null,
         judge: null,
-        workflowTotals: { modelCalls: 2, costUsd: 0.01 },
-        trials: [
-          {
-            ...emptyTrial("long-rare-critical-survival", 1),
-            strategy: "current",
-            status: "failed",
-          },
-        ],
-      };
-      const candidateReport = {
-        ...baseReport,
-        autoDreamOnAdvanceDays: true,
-        workflowTotals: { modelCalls: 4, costUsd: 0.015 },
-        trials: [
-          {
-            ...emptyTrial("long-rare-critical-survival", 1),
-            strategy: "current",
-            status: "passed",
-          },
-        ],
-      };
+        workflowTotals: { modelCalls, costUsd },
+        trials: [{ ...emptyTrial("long-rare-critical-survival", 1), strategy: "current", status }],
+      });
       const beforePath = path.join(dir, "v1.json");
       const afterPath = path.join(dir, "v2.json");
-      writeFileSync(beforePath, JSON.stringify(baseReport));
-      writeFileSync(afterPath, JSON.stringify(candidateReport));
+      writeFileSync(beforePath, JSON.stringify(makeReport(false, 2, 0.01, "failed")));
+      writeFileSync(afterPath, JSON.stringify(makeReport(true, 4, 0.015, "passed")));
       const stdout = execFileSync(
         process.execPath,
         [

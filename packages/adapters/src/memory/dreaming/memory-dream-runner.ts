@@ -74,6 +74,7 @@ export interface RunBotMemoryDreamInput {
   dryRun?: boolean;
   skipBilling?: boolean;
   skipChainShared?: boolean;
+  deferFailureRecord?: boolean;
   now?: Date;
   model?: AgentRunRequest["model"];
 }
@@ -84,6 +85,7 @@ export interface RunSharedMemoryDreamInput {
   force?: boolean;
   dryRun?: boolean;
   skipBilling?: boolean;
+  deferFailureRecord?: boolean;
   now?: Date;
   model?: AgentRunRequest["model"];
 }
@@ -97,6 +99,7 @@ export interface RunMemoryDreamingInput {
   dryRun?: boolean;
   skipBilling?: boolean;
   skipChainShared?: boolean;
+  deferFailureRecord?: boolean;
   now?: Date;
   model?: AgentRunRequest["model"];
 }
@@ -106,7 +109,7 @@ export type MemoryDreamRunResult =
   | { outcome: "skipped"; reason: string }
   | { outcome: "expiry_only"; archivedCount: number }
   | { outcome: "conflict" }
-  | { outcome: "failed"; runId: string; error: string; usage: DreamTokenUsage }
+  | { outcome: "failed"; runId: string | null; error: string; usage: DreamTokenUsage }
   | { outcome: "rejected"; runId: string; rejectReason: string; usage: DreamTokenUsage }
   | {
       outcome: "applied" | "noop";
@@ -203,7 +206,9 @@ export function toMemoryEntryRecord(row: {
   };
 }
 
-export function isWaitingMessage(msg: DreamThreadMessageRow): boolean {
+export function isWaitingMessage(
+  msg: Pick<DreamThreadMessageRow, "steeringMessages" | "sourceRuns">,
+): boolean {
   return (msg.steeringMessages?.length ?? 0) > 0 || (msg.sourceRuns?.length ?? 0) > 0;
 }
 
@@ -403,6 +408,7 @@ export async function executeDreamModelAndCommit(
     now: Date;
     dryRun: boolean;
     skipBilling: boolean;
+    deferFailureRecord?: boolean;
     lease: HeldLease;
     modelOverride?: AgentRunRequest["model"];
     prompt: DreamPromptPair;
@@ -456,6 +462,9 @@ export async function executeDreamModelAndCommit(
         cursorToSeq: params.cursorToSeq,
         rawText: "",
       };
+    }
+    if (params.deferFailureRecord) {
+      return { outcome: "failed", runId: null, error: message, usage: emptyUsage };
     }
     const { runId } = await recordFailedOrRejectedDreamRun(deps.prisma, {
       spaceId: params.spaceId,
@@ -562,6 +571,9 @@ export async function executeDreamModelAndCommit(
         cursorToSeq: params.cursorToSeq,
         rawText,
       };
+    }
+    if (params.deferFailureRecord) {
+      return { outcome: "failed", runId: null, error: errorMessage, usage };
     }
     const { runId } = await recordFailedOrRejectedDreamRun(deps.prisma, {
       spaceId: params.spaceId,

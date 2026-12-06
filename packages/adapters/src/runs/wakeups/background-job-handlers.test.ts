@@ -713,7 +713,59 @@ describe("memory.dream", () => {
         botId: "bot-1",
         triggerReason: "manual",
         force: true,
+        deferFailureRecord: false,
       }),
     );
+  });
+
+  it("throws on failed intermediate attempt with deferFailureRecord and settles on final attempt", async () => {
+    const handlers = createBackgroundJobHandlers({
+      executor: {} as unknown as ReturnType<typeof createRunExecutor>,
+      prisma: { space: unpaused() } as unknown as PrismaClient,
+      sandbox: {} as unknown as SandboxProvider,
+      home: {} as unknown as AgentHomeStore,
+      artifacts: {} as unknown as ArtifactStore,
+      jobs: {} as unknown as JobPublisher & JobQueueOrder,
+      events: {} as unknown as ThreadEvents,
+      workerId: "worker-1",
+      runtime: {} as unknown as AgentRuntime,
+      secretStore: {} as unknown as EncryptedSecretStore,
+      memoryProviders: { resolve: vi.fn(async () => null) },
+    });
+
+    vi.mocked(runMemoryDreaming).mockResolvedValueOnce({
+      outcome: "failed",
+      runId: null,
+      error: "transient timeout",
+      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 },
+    });
+
+    await expect(
+      handlers["memory.dream"](
+        { spaceId: "space-1", scope: "bot", botId: "bot-1", triggerReason: "nightly" },
+        { onRunStarted: vi.fn() },
+        { number: 1, max: 3 },
+      ),
+    ).rejects.toThrow("transient timeout");
+    expect(vi.mocked(runMemoryDreaming).mock.lastCall?.[1]).toMatchObject({
+      deferFailureRecord: true,
+    });
+
+    vi.mocked(runMemoryDreaming).mockResolvedValueOnce({
+      outcome: "failed",
+      runId: "dream-fail-final",
+      error: "persistent failure",
+      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 },
+    });
+    await expect(
+      handlers["memory.dream"](
+        { spaceId: "space-1", scope: "bot", botId: "bot-1", triggerReason: "nightly" },
+        { onRunStarted: vi.fn() },
+        { number: 3, max: 3 },
+      ),
+    ).resolves.toBeUndefined();
+    expect(vi.mocked(runMemoryDreaming).mock.lastCall?.[1]).toMatchObject({
+      deferFailureRecord: false,
+    });
   });
 });

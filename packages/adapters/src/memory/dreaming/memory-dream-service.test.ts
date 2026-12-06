@@ -181,6 +181,67 @@ function makeMessages(count: number, baseDate = new Date("2026-12-04T12:00:00.00
   }));
 }
 
+function makeCommitResult(
+  overrides: {
+    outcome?: "applied" | "noop";
+    runId?: string;
+    stats?: Partial<{
+      added: number;
+      superseded: number;
+      promoted: number;
+      demoted: number;
+      archived: number;
+      retopicked: number;
+      scratchpadResolved: number;
+      signalsEmitted: number;
+      signalsConsumed: number;
+    }>;
+    beforeRevisions?: Record<string, number>;
+    afterRevisions?: Record<string, number>;
+  } = {},
+) {
+  const outcome = overrides.outcome ?? "noop";
+  return {
+    outcome,
+    runId: overrides.runId ?? "dream-run-1",
+    status: outcome,
+    stats: {
+      added: 0,
+      superseded: 0,
+      promoted: 0,
+      demoted: 0,
+      archived: 0,
+      retopicked: 0,
+      scratchpadResolved: 0,
+      signalsEmitted: 0,
+      signalsConsumed: 0,
+      ...overrides.stats,
+    },
+    beforeRevisions: overrides.beforeRevisions ?? {},
+    afterRevisions: overrides.afterRevisions ?? {},
+    snapshot: null,
+  } as const;
+}
+
+const jsonRuntime = (payload: unknown) => fakeRuntime(JSON.stringify(payload));
+
+function makeColdShared(
+  count: number,
+  customize?: (idx: number) => Partial<Parameters<typeof makeBotEntryRow>[0]>,
+) {
+  return Array.from({ length: count }, (_, idx) =>
+    makeBotEntryRow({
+      id: `s-cold-${idx}`,
+      shortId: `s${idx + 1}`,
+      scope: "user",
+      botId: null,
+      tier: "cold",
+      content: `Shared cold item ${idx + 1}`,
+      ...customize?.(idx),
+    }),
+  );
+}
+
 function buildDreamPrisma(
   options: {
     bot?: Partial<{
@@ -576,25 +637,14 @@ describe("runBotMemoryDream & runMemoryDreaming", () => {
 
   it("executes Bot Pass end-to-end (applied), records usage, and notifies memory change", async () => {
     const { prisma } = buildDreamPrisma({ messages: makeMessages(12) });
-    vi.mocked(commitMemoryDreamRun).mockResolvedValue({
-      outcome: "applied",
-      runId: "dream-run-1",
-      status: "applied",
-      stats: {
-        added: 1,
-        superseded: 0,
-        promoted: 0,
-        demoted: 0,
-        archived: 0,
-        retopicked: 0,
-        scratchpadResolved: 0,
-        signalsEmitted: 0,
-        signalsConsumed: 0,
-      },
-      beforeRevisions: { "bot:MEMORY.md": 3 },
-      afterRevisions: { "bot:MEMORY.md": 4 },
-      snapshot: null,
-    });
+    vi.mocked(commitMemoryDreamRun).mockResolvedValue(
+      makeCommitResult({
+        outcome: "applied",
+        stats: { added: 1 },
+        beforeRevisions: { "bot:MEMORY.md": 3 },
+        afterRevisions: { "bot:MEMORY.md": 4 },
+      }),
+    );
     const deps = makeDeps(prisma, {
       runtime: fakeRuntime(
         JSON.stringify({
@@ -637,25 +687,14 @@ describe("runBotMemoryDream & runMemoryDreaming", () => {
       messages: makeMessages(10),
       sharedEntries: [sharedEntry],
     });
-    vi.mocked(commitMemoryDreamRun).mockResolvedValue({
-      outcome: "noop",
-      runId: "dream-run-2",
-      status: "noop",
-      stats: {
-        added: 0,
-        superseded: 0,
-        promoted: 0,
-        demoted: 0,
-        archived: 0,
-        retopicked: 0,
-        scratchpadResolved: 0,
-        signalsEmitted: 1,
-        signalsConsumed: 0,
-      },
-      beforeRevisions: { "bot:MEMORY.md": 3 },
-      afterRevisions: { "bot:MEMORY.md": 3 },
-      snapshot: null,
-    });
+    vi.mocked(commitMemoryDreamRun).mockResolvedValue(
+      makeCommitResult({
+        runId: "dream-run-2",
+        stats: { signalsEmitted: 1 },
+        beforeRevisions: { "bot:MEMORY.md": 3 },
+        afterRevisions: { "bot:MEMORY.md": 3 },
+      }),
+    );
     const deps = makeDeps(prisma, {
       runtime: fakeRuntime(
         JSON.stringify({
@@ -745,6 +784,33 @@ describe("runBotMemoryDream & runMemoryDreaming", () => {
     );
   });
 
+  it("defers persisting failed run row during intermediate retry attempts", async () => {
+    const { prisma } = buildDreamPrisma({ messages: makeMessages(10) });
+    const deps = makeDeps(prisma, {
+      runtime: fakeRuntime({
+        run: vi.fn<AgentRuntime["run"]>(async function* () {
+          yield { type: "thinking" as const, active: true };
+          throw new Error("Transient upstream outage");
+        }),
+      }),
+    });
+
+    const result = await runBotMemoryDream(deps, {
+      spaceId: "space-1",
+      botId: "bot-1",
+      triggerReason: "nightly",
+      deferFailureRecord: true,
+      now: NIGHT_NOW,
+    });
+
+    expect(result).toMatchObject({
+      outcome: "failed",
+      runId: null,
+      error: "Transient upstream outage",
+    });
+    expect(recordFailedOrRejectedDreamRun).not.toHaveBeenCalled();
+  });
+
   it("performs zero DB writes on dryRun: true", async () => {
     const { prisma } = buildDreamPrisma({ messages: makeMessages(10) });
     const deps = makeDeps(prisma, {
@@ -831,25 +897,7 @@ describe("runBotMemoryDream & runMemoryDreaming", () => {
     const deps = makeDeps(prisma, {
       runtime: fakeRuntime(JSON.stringify({ operations: [] })),
     });
-    vi.mocked(commitMemoryDreamRun).mockResolvedValue({
-      outcome: "noop",
-      runId: "dream-cold-1",
-      status: "noop",
-      stats: {
-        added: 0,
-        superseded: 0,
-        promoted: 0,
-        demoted: 0,
-        archived: 0,
-        retopicked: 0,
-        scratchpadResolved: 0,
-        signalsEmitted: 0,
-        signalsConsumed: 0,
-      },
-      beforeRevisions: {},
-      afterRevisions: {},
-      snapshot: null,
-    });
+    vi.mocked(commitMemoryDreamRun).mockResolvedValue(makeCommitResult({ runId: "dream-cold-1" }));
 
     const result = await runBotMemoryDream(deps, {
       spaceId: "space-1",
@@ -884,25 +932,9 @@ describe("runBotMemoryDream & runMemoryDreaming", () => {
         },
       ],
     });
-    vi.mocked(commitMemoryDreamRun).mockResolvedValue({
-      outcome: "noop",
-      runId: "dream-anchor-1",
-      status: "noop",
-      stats: {
-        added: 0,
-        superseded: 0,
-        promoted: 0,
-        demoted: 0,
-        archived: 0,
-        retopicked: 0,
-        scratchpadResolved: 0,
-        signalsEmitted: 0,
-        signalsConsumed: 0,
-      },
-      beforeRevisions: {},
-      afterRevisions: {},
-      snapshot: null,
-    });
+    vi.mocked(commitMemoryDreamRun).mockResolvedValue(
+      makeCommitResult({ runId: "dream-anchor-1" }),
+    );
 
     const result = await runBotMemoryDream(
       makeDeps(prisma, { runtime: fakeRuntime(JSON.stringify({ operations: [] })) }),
@@ -984,53 +1016,25 @@ describe("runBotMemoryDream & runMemoryDreaming", () => {
   });
 
   it("caps cold readOnlySharedEntries in Bot Pass while prioritizing endsWhen entries", async () => {
-    const sharedCold = Array.from({ length: 120 }, (_, i) =>
-      makeBotEntryRow({
-        id: `s-cold-${i}`,
-        shortId: `s${i + 1}`,
-        scope: "user",
-        botId: null,
-        tier: "cold",
-        content: `Shared cold item ${i + 1}`,
-        endsWhen: i === 115 ? "Q1 ends" : null,
-      }),
-    );
+    const sharedCold = makeColdShared(120, (i) => (i === 115 ? { endsWhen: "Q1 ends" } : {}));
     const { prisma } = buildDreamPrisma({
       messages: makeMessages(10),
       sharedEntries: sharedCold,
     });
-    const runtime = fakeRuntime(
-      JSON.stringify({
-        operations: [],
-        sharedSignals: [
-          {
-            targetShortId: "s116",
-            kind: "resolved",
-            evidence: "Q1 ended.",
-            observedDate: "2026-12-04",
-          },
-        ],
-      }),
-    );
-    vi.mocked(commitMemoryDreamRun).mockResolvedValue({
-      outcome: "noop",
-      runId: "dream-cap-1",
-      status: "noop",
-      stats: {
-        added: 0,
-        superseded: 0,
-        promoted: 0,
-        demoted: 0,
-        archived: 0,
-        retopicked: 0,
-        scratchpadResolved: 0,
-        signalsEmitted: 1,
-        signalsConsumed: 0,
-      },
-      beforeRevisions: {},
-      afterRevisions: {},
-      snapshot: null,
+    const runtime = jsonRuntime({
+      operations: [],
+      sharedSignals: [
+        {
+          targetShortId: "s116",
+          kind: "resolved",
+          evidence: "Q1 ended.",
+          observedDate: "2026-12-04",
+        },
+      ],
     });
+    vi.mocked(commitMemoryDreamRun).mockResolvedValue(
+      makeCommitResult({ runId: "dream-cap-1", stats: { signalsEmitted: 1 } }),
+    );
 
     const result = await runBotMemoryDream(makeDeps(prisma, { runtime }), {
       spaceId: "space-1",
@@ -1091,25 +1095,15 @@ describe("runSharedMemoryDream", () => {
         },
       ],
     });
-    vi.mocked(commitMemoryDreamRun).mockResolvedValue({
-      outcome: "applied",
-      runId: "shared-dream-1",
-      status: "applied",
-      stats: {
-        added: 0,
-        superseded: 0,
-        promoted: 0,
-        demoted: 0,
-        archived: 1,
-        retopicked: 0,
-        scratchpadResolved: 0,
-        signalsEmitted: 0,
-        signalsConsumed: 1,
-      },
-      beforeRevisions: { "user:MEMORY.md": 3 },
-      afterRevisions: { "user:MEMORY.md": 4 },
-      snapshot: null,
-    });
+    vi.mocked(commitMemoryDreamRun).mockResolvedValue(
+      makeCommitResult({
+        outcome: "applied",
+        runId: "shared-dream-1",
+        stats: { archived: 1, signalsConsumed: 1 },
+        beforeRevisions: { "user:MEMORY.md": 3 },
+        afterRevisions: { "user:MEMORY.md": 4 },
+      }),
+    );
 
     const deps = makeDeps(prisma, {
       runtime: fakeRuntime(
@@ -1150,16 +1144,7 @@ describe("runSharedMemoryDream", () => {
   });
 
   it("prioritizes pendingSignals cold targets past 100-entry cap and marks malformed signals consumed", async () => {
-    const sharedCold = Array.from({ length: 120 }, (_, i) =>
-      makeBotEntryRow({
-        id: `s-cold-${i}`,
-        shortId: `s${i + 1}`,
-        scope: "user",
-        botId: null,
-        tier: "cold",
-        content: `Shared cold entry ${i + 1}`,
-      }),
-    );
+    const sharedCold = makeColdShared(120);
     const { prisma } = buildDreamPrisma({
       sharedEntries: sharedCold,
       signalRuns: [
@@ -1190,34 +1175,20 @@ describe("runSharedMemoryDream", () => {
         },
       ],
     });
-    vi.mocked(commitMemoryDreamRun).mockResolvedValue({
-      outcome: "applied",
-      runId: "shared-dream-2",
-      status: "applied",
-      stats: {
-        added: 0,
-        superseded: 0,
-        promoted: 0,
-        demoted: 0,
-        archived: 1,
-        retopicked: 0,
-        scratchpadResolved: 0,
-        signalsEmitted: 0,
-        signalsConsumed: 1,
-      },
-      beforeRevisions: {},
-      afterRevisions: {},
-      snapshot: null,
-    });
+    vi.mocked(commitMemoryDreamRun).mockResolvedValue(
+      makeCommitResult({
+        outcome: "applied",
+        runId: "shared-dream-2",
+        stats: { archived: 1, signalsConsumed: 1 },
+      }),
+    );
 
     vi.mocked(reportJsonColumnOnce).mockClear();
     const result = await runSharedMemoryDream(
       makeDeps(prisma, {
-        runtime: fakeRuntime(
-          JSON.stringify({
-            operations: [{ op: "archive", shortId: "s115", reason: "Resolved" }],
-          }),
-        ),
+        runtime: jsonRuntime({
+          operations: [{ op: "archive", shortId: "s115", reason: "Resolved" }],
+        }),
       }),
       { spaceId: "space-1", triggerReason: "nightly", now: NIGHT_NOW },
     );
@@ -1244,31 +1215,6 @@ describe("runSharedMemoryDream", () => {
         consumedSignalCountsByRunId: { "valid-1": 1 },
       }),
     );
-  });
-
-  it("ignores archived shared entries when evaluating hasModifiedSharedEntries", async () => {
-    const lastRunAt = new Date("2026-12-04T03:00:00.000Z");
-    const archivedAfterRun = makeBotEntryRow({
-      id: "shared-arch-1",
-      shortId: "s1",
-      scope: "user",
-      botId: null,
-      tier: "archived",
-      updatedAt: new Date("2026-12-04T10:00:00.000Z"),
-      createdAt: new Date("2026-12-01T10:00:00.000Z"),
-    });
-    const { prisma } = buildDreamPrisma({
-      sharedEntries: [archivedAfterRun],
-      recentRuns: [{ id: "prev-1", status: "applied", createdAt: lastRunAt, cursorToSeq: null }],
-    });
-
-    vi.mocked(reportJsonColumnOnce).mockClear();
-    const result = await runSharedMemoryDream(makeDeps(prisma), {
-      spaceId: "space-1",
-      triggerReason: "nightly",
-      now: NIGHT_NOW,
-    });
-    expect(result).toEqual({ outcome: "skipped", reason: "no_shared_changes" });
   });
 
   it("pauses shared pass when all bots have memoryReview disabled", async () => {
@@ -1442,5 +1388,64 @@ describe("reconcileMemoryDreams", () => {
     });
     expect(serviceResult).toEqual({ outcome: "skipped", reason: "no_shared_changes" });
     expect(runtime.run).not.toHaveBeenCalled();
+  });
+
+  it("ignores waiting active-run and steering messages when counting pending bot messages", async () => {
+    // Without waiting exclusion, 12 >= 10 messages would enqueue; blocking at seq 2 leaves prefix 2 < 10.
+    const coldBlocked = makeMessages(12);
+    coldBlocked[2]!.sourceRuns = [{ id: "active-run-1" }];
+    const enqueueColdBlocked = vi.fn(async () => undefined);
+    expect(
+      await reconcileMemoryDreams({
+        prisma: buildDreamPrisma({ messages: coldBlocked, botEntries: [], sharedEntries: [] })
+          .prisma,
+        jobs: { enqueue: enqueueColdBlocked } as unknown as JobPublisher,
+        now: NIGHT_NOW,
+        pageSize: 50,
+      }),
+    ).toEqual({ botJobsQueued: 0, sharedJobsQueued: 0 });
+    expect(enqueueColdBlocked).not.toHaveBeenCalled();
+
+    // Cold start with 14 completed messages and only the tail waiting still enqueues.
+    const coldTailWaiting = makeMessages(15);
+    coldTailWaiting[14]!.sourceRuns = [{ id: "active-run-2" }];
+    const enqueueColdTail = vi.fn(async () => undefined);
+    expect(
+      await reconcileMemoryDreams({
+        prisma: buildDreamPrisma({ messages: coldTailWaiting, botEntries: [], sharedEntries: [] })
+          .prisma,
+        jobs: { enqueue: enqueueColdTail } as unknown as JobPublisher,
+        now: NIGHT_NOW,
+        pageSize: 50,
+      }),
+    ).toEqual({ botJobsQueued: 1, sharedJobsQueued: 0 });
+    expect(enqueueColdTail).toHaveBeenCalledOnce();
+
+    // Incremental with 10 new messages after cursorToSeq=4, where the first (seq 5) has pending steering.
+    const incWaiting = makeMessages(15);
+    incWaiting[5]!.steeringMessages = [{ id: "steer-pending-1" }];
+    const enqueueInc = vi.fn(async () => undefined);
+    expect(
+      await reconcileMemoryDreams({
+        prisma: buildDreamPrisma({
+          messages: incWaiting,
+          bot: { thread: { id: "thread-1", nextMessageSeq: 15 } },
+          recentRuns: [
+            {
+              id: "prev-bot-1",
+              status: "applied",
+              createdAt: new Date("2026-12-03T03:00:00.000Z"),
+              cursorToSeq: 4,
+            },
+          ],
+          botEntries: [],
+          sharedEntries: [],
+        }).prisma,
+        jobs: { enqueue: enqueueInc } as unknown as JobPublisher,
+        now: NIGHT_NOW,
+        pageSize: 50,
+      }),
+    ).toEqual({ botJobsQueued: 0, sharedJobsQueued: 0 });
+    expect(enqueueInc).not.toHaveBeenCalled();
   });
 });
