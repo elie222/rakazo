@@ -1,4 +1,10 @@
-import type { McpServer, McpServerConfigInput } from "@rakazo/contracts";
+import type {
+  McpOAuthClientCreateInput,
+  McpOAuthClientUpdateInput,
+  McpServer,
+  McpServerAccountInput,
+  McpServerConfigInput,
+} from "@rakazo/contracts";
 
 /**
  * The save rules web and mobile share for a remote MCP server's form. A form edits one header,
@@ -55,7 +61,10 @@ type McpOAuthClientEdit = {
   clientSecret: string;
   scope: string;
   params: string;
-  stored?: Pick<McpServer, "oauthClientId" | "oauthAuthorizationServer"> | null;
+  stored?: Pick<
+    McpServer,
+    "oauthClientId" | "oauthAuthorizationServer" | "oauthClientRefId"
+  > | null;
 };
 type McpOAuthClientSave = {
   clientId: string;
@@ -79,7 +88,8 @@ export function mcpOAuthClientInput(
   input: McpOAuthClientEdit & { authorizationServer?: string },
 ): (McpOAuthClientSave & { authorizationServer?: string }) | null | undefined {
   const clientId = input.clientId.trim();
-  const storedId = input.stored?.oauthClientId;
+  // A server linked to a saved OAuth client has no inline client of its own.
+  const storedId = input.stored?.oauthClientRefId ? null : input.stored?.oauthClientId;
   if (!clientId) return storedId ? null : undefined;
   const client = {
     clientId,
@@ -99,6 +109,53 @@ export function mcpOAuthClientInput(
   return authorizationServer === undefined ? client : { ...client, authorizationServer };
 }
 
+/** Whether the member can add another account to `server` from `spaceId`: it needs an address to
+ * sign in at and a client of the member's own, and is added in the server's own Space so the two
+ * move together. An older API leaves `manageable` out for the member's own servers. */
+export function mcpServerTakesAccounts(
+  server: McpServer,
+  spaceId: string | null | undefined,
+): boolean {
+  return (
+    server.spaceId === spaceId &&
+    server.manageable !== false &&
+    !server.organization &&
+    !server.accountOfId &&
+    server.transport !== "stdio"
+  );
+}
+
+/** Adds another account to `serverId` with its own header and the saved client chosen, the one
+ * typed in, or that one saved for reuse in the same request. */
+export function mcpServerAccountInput(
+  serverId: string,
+  draft: McpSavedOAuthClientDraft & { name: string; headerName: string; headerValue: string },
+): McpServerAccountInput {
+  const headers = mcpServerHeaders({
+    storedKeys: [],
+    name: draft.headerName,
+    value: draft.headerValue,
+  });
+  const newOAuthClient = mcpSavedOAuthClientToCreate(draft);
+  return {
+    id: serverId,
+    name: draft.name.trim(),
+    headers,
+    ...(draft.oauthClientRefId
+      ? { oauthClientRefId: draft.oauthClientRefId }
+      : newOAuthClient
+        ? { newOAuthClient }
+        : {
+            oauthClient: mcpOAuthClientInput({
+              clientId: draft.oauthClientId,
+              clientSecret: draft.oauthClientSecret,
+              scope: draft.oauthScope,
+              params: draft.oauthParams,
+            }),
+          }),
+  };
+}
+
 /** What the edit screen can change on a remote server; secrets start blank and blank keeps them. */
 export type RemoteMcpServerEdit = {
   name: string;
@@ -107,14 +164,18 @@ export type RemoteMcpServerEdit = {
   transport: "streamable_http" | "sse";
   headerName: string;
   headerValue: string;
+  oauthClientRefId: string | null;
   oauthClientId: string;
   oauthClientSecret: string;
   oauthScope: string;
   oauthParams: string;
+  saveOAuthClient: boolean;
+  oauthClientName: string;
   verbatimResults: boolean;
 };
 
 export function remoteMcpServerEdit(server: McpServer): RemoteMcpServerEdit {
+  const refId = server.oauthClientRefId ?? null;
   return {
     name: server.name,
     endpoint: server.endpoint ?? "",
@@ -122,10 +183,13 @@ export function remoteMcpServerEdit(server: McpServer): RemoteMcpServerEdit {
     transport: server.transport === "sse" ? "sse" : "streamable_http",
     headerName: server.headerKeys[0] ?? "Authorization",
     headerValue: "",
-    oauthClientId: server.oauthClientId ?? "",
+    oauthClientRefId: refId,
+    oauthClientId: refId ? "" : (server.oauthClientId ?? ""),
     oauthClientSecret: "",
     oauthScope: "",
     oauthParams: "",
+    saveOAuthClient: false,
+    oauthClientName: "",
     verbatimResults: server.verbatimResults,
   };
 }
@@ -136,12 +200,75 @@ export function mcpAdvancedInUse(server: McpServer): boolean {
     server.transport === "sse" ||
     server.headerKeys.length > 0 ||
     server.oauthClientId !== null ||
+    Boolean(server.oauthClientRefId) ||
     server.verbatimResults
   );
 }
 
+type McpSavedOAuthClientDraft = {
+  oauthClientRefId: string | null;
+  oauthClientId: string;
+  oauthClientSecret: string;
+  oauthScope: string;
+  oauthParams: string;
+  saveOAuthClient: boolean;
+  oauthClientName: string;
+};
+
+/** The client a server save creates for reuse, when its custom client is marked to be saved. */
+export function mcpSavedOAuthClientToCreate(
+  draft: McpSavedOAuthClientDraft & { authorizationServer?: string },
+): McpOAuthClientCreateInput | undefined {
+  const clientId = draft.oauthClientId.trim();
+  if (draft.oauthClientRefId || !draft.saveOAuthClient || !clientId) return undefined;
+  const scope = draft.oauthScope.trim();
+  const params = draft.oauthParams.trim();
+  const authorizationServer = draft.authorizationServer?.trim();
+  return {
+    name: draft.oauthClientName.trim(),
+    clientId,
+    ...(draft.oauthClientSecret ? { clientSecret: draft.oauthClientSecret } : {}),
+    ...(scope ? { scope } : {}),
+    ...(params ? { authorizationParams: params } : {}),
+    ...(authorizationServer ? { authorizationServer } : {}),
+  };
+}
+
+/** A saved client's edit: its name, plus a new secret or the stored one cleared. */
+export function mcpSavedOAuthClientUpdate(draft: {
+  id: string;
+  name: string;
+  clientSecret: string;
+  clearSecret: boolean;
+}): McpOAuthClientUpdateInput {
+  return {
+    id: draft.id,
+    name: draft.name.trim(),
+    ...(draft.clearSecret
+      ? { clearSecret: true }
+      : draft.clientSecret
+        ? { clientSecret: draft.clientSecret }
+        : {}),
+  };
+}
+
+/** Whether a custom OAuth client marked to be saved has a non-empty name. */
+export function mcpSavedOAuthClientValid(input: {
+  oauthClientRefId: string | null;
+  oauthClientId: string;
+  saveOAuthClient: boolean;
+  oauthClientName: string;
+}): boolean {
+  if (input.oauthClientRefId || !input.saveOAuthClient || !input.oauthClientId.trim()) return true;
+  return Boolean(input.oauthClientName.trim());
+}
+
 export function remoteMcpServerChanged(server: McpServer, edit: RemoteMcpServerEdit): boolean {
   const stored = server.headerKeys[0];
+  const savedRefChanged = (edit.oauthClientRefId ?? null) !== (server.oauthClientRefId ?? null);
+  const savingNewClient = Boolean(
+    !edit.oauthClientRefId && edit.saveOAuthClient && edit.oauthClientId.trim(),
+  );
   return (
     edit.name.trim() !== server.name ||
     edit.endpoint.trim() !== server.endpoint ||
@@ -149,7 +276,9 @@ export function remoteMcpServerChanged(server: McpServer, edit: RemoteMcpServerE
     edit.transport !== server.transport ||
     Boolean(edit.headerValue.trim()) ||
     (stored !== undefined && mcpEditedHeaderName(edit.headerName, edit.headerValue) !== stored) ||
-    remoteMcpOAuthClient(server, edit) !== undefined ||
+    savedRefChanged ||
+    savingNewClient ||
+    (!edit.oauthClientRefId && remoteMcpOAuthClient(server, edit) !== undefined) ||
     edit.verbatimResults !== server.verbatimResults
   );
 }
@@ -160,6 +289,9 @@ export function remoteMcpServerUpdate(
   edit: RemoteMcpServerEdit,
 ): McpServerConfigInput | null {
   if (server.transport === "stdio") return null;
+  const nextRefId = edit.oauthClientRefId;
+  const newOAuthClient = mcpSavedOAuthClientToCreate(edit);
+  const refChanged = (nextRefId ?? null) !== (server.oauthClientRefId ?? null);
   return {
     slug: server.slug,
     name: edit.name.trim(),
@@ -175,7 +307,14 @@ export function remoteMcpServerUpdate(
     }),
     // A blank token keeps the stored one.
     secret: edit.token.trim() || undefined,
-    oauthClient: remoteMcpOAuthClient(server, edit),
+    ...(nextRefId
+      ? { oauthClientRefId: nextRefId }
+      : newOAuthClient
+        ? { newOAuthClient }
+        : {
+            oauthClient: remoteMcpOAuthClient(server, edit),
+            ...(refChanged ? { oauthClientRefId: null } : {}),
+          }),
   };
 }
 

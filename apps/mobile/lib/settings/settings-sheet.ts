@@ -23,6 +23,7 @@ const settingsScreens = new Set([
   "labs",
   "messaging",
   "language",
+  "mcp-oauth-clients",
   "mcp-server",
   "memory",
   "memory-note",

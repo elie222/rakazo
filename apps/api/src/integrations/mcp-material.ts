@@ -48,9 +48,19 @@ export type McpMaterialUpdate =
 export function buildMcpUpdateMaterial(
   existing: McpSecretMaterial,
   config: McpServerConfigInput,
-  options: { clearOAuth?: boolean; endpointChanged?: boolean; commandChanged?: boolean } = {},
+  options: {
+    clearOAuth?: boolean;
+    endpointChanged?: boolean;
+    commandChanged?: boolean;
+    /** True when the server now uses a saved OAuth client ref, so any inline client is dropped. */
+    clearInlineOAuthClient?: boolean;
+  } = {},
 ): McpMaterialUpdate {
-  const input = "oauthClient" in config ? config.oauthClient : undefined;
+  const input = options.clearInlineOAuthClient
+    ? null
+    : "oauthClient" in config
+      ? config.oauthClient
+      : undefined;
   // On a move, a client typed again starts afresh and binds at the new endpoint's authorization
   // server. One left out stays only if it is bound to its own server: an unbound one would bind
   // to the new endpoint's server, which never issued it.

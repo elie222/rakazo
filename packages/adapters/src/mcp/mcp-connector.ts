@@ -1307,6 +1307,14 @@ export class McpConnector implements ConnectorProvider {
         : undefined;
       let digest = plaintext === undefined ? undefined : credentialDigest(plaintext);
       material = plaintext === undefined ? {} : (JSON.parse(plaintext) as OAuthMaterial);
+      if (server.oauthClientRefId && !material.oauthClient && this.oauth) {
+        const savedClient = await this.oauth.resolveSavedClient(
+          server.oauthClientRefId,
+          context.userId,
+          context.signal,
+        );
+        if (savedClient) material.oauthClient = savedClient;
+      }
       const loaded = { material, ...(secret ? { secretId: secret.id } : {}) };
       // Rows saved before arguments moved into the secret still hold them in plaintext.
       const args = material.args ?? (Array.isArray(server.args) ? server.args.map(String) : []);
