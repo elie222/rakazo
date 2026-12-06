@@ -2,12 +2,12 @@ import { useLingui } from "@lingui/react/macro";
 import type { ProviderSaveView } from "@rakazo/contracts";
 import { providerSaveSiteLine } from "@rakazo/core";
 import { providerSaveText } from "@rakazo/i18n/vault";
-import { useQuery } from "@tanstack/react-query";
 import { Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useThemedStyles } from "../../lib/native/native";
-import { queryClient, targetRpcQuery } from "../../lib/query/query";
+import { targetRpcQuery } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 import type { SettingsTarget } from "../../lib/query/settings-target";
 import { NativeActionButton } from "../native/native-action-button";
 
@@ -31,16 +31,13 @@ export default function ProviderSaveSheet({
   const insets = useSafeAreaInsets();
   // Its owner approves it on the provider's machine, which sends Rakazo no signal, so it is asked
   // again while someone watches it wait (the provider at most every 10 seconds).
-  const status = useQuery(
-    {
-      ...targetRpcQuery(target, "credentialProviders/saveStatus", {
-        requestId: initial.requestId,
-      }),
-      initialData: initial,
-      refetchInterval: (query) => (query.state.data?.state === "pending" ? 5_000 : false),
-    },
-    queryClient,
-  );
+  const status = useScreenQuery({
+    ...targetRpcQuery(target, "credentialProviders/saveStatus", {
+      requestId: initial.requestId,
+    }),
+    initialData: initial,
+    refetchInterval: (query) => (query.state.data?.state === "pending" ? 5_000 : false),
+  });
   const save = status.data ?? initial;
   const site = providerSaveSiteLine(save);
   const text = providerSaveText(save, label);
