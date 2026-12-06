@@ -319,7 +319,7 @@ it("shows the profile and folds the settings away", async () => {
     [...card.querySelectorAll('label, button[id$="-model"]')].map(
       (node) => node.firstChild?.textContent,
     ),
-  ).toEqual(["Model", "Notifications", "Own computer"]);
+  ).toEqual(["Model", "Notifications", "Own computer", "Manage other bots"]);
 });
 
 describe("BotSettings model choices", () => {
@@ -522,6 +522,14 @@ describe("BotSettings model autosave", () => {
 });
 
 describe("BotSettings bot management saves", () => {
+  it("can turn off bot management for a default-on bot", async () => {
+    await render("Billing", { fleetManagement: true });
+    const toggle = container.querySelector<HTMLButtonElement>('button[id$="-fleet-management"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await act(async () => toggle.click());
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ fleetManagement: false });
+  });
+
   it("cannot restore a stale enabled value when another session disables it", async () => {
     await render("Billing", { fleetManagement: true });
     await render("Billing", { fleetManagement: false });
