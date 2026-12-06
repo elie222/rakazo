@@ -7,6 +7,8 @@ import { useId, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
 import { connectMcpOauth, mcpOAuthRedirectUri } from "../../lib/integrations/mcp-connect";
 import { useSave } from "../../lib/query/query";
+import { selectedSpaceId } from "../../lib/query/rpc";
+import { useBoundSpaceId } from "../../lib/query/space-rpc";
 import type { ErrorDetails } from "../../lib/query/user-error";
 import { errorDetails } from "../../lib/query/user-error";
 import { ErrorNotice } from "../ErrorNotice";
@@ -26,6 +28,7 @@ export function McpOAuthClientSetup({
   const { t } = useLingui();
   const baseId = useId();
   const [copied, copy] = useCopyText();
+  const boundSpaceId = useBoundSpaceId();
   const [clientId, setClientId] = useState(server.oauthClientId ?? "");
   const [clientSecret, setClientSecret] = useState("");
   const [cancelledNotice, setCancelledNotice] = useState<ErrorDetails | null>(null);
@@ -37,7 +40,10 @@ export function McpOAuthClientSetup({
   const missingSecret = Boolean(hint?.requiresClientSecret && !clientSecret && !keepsStoredSecret);
 
   const saveAndSignIn = useSave({
-    save: async (input: { clientId: string; clientSecret: string }, client) => {
+    save: async (
+      input: { clientId: string; clientSecret: string; spaceId: string | null },
+      client,
+    ) => {
       const config = remoteMcpServerUpdate(server, {
         ...remoteMcpServerEdit(server),
         oauthClientId: input.clientId,
@@ -46,7 +52,8 @@ export function McpOAuthClientSetup({
       if (config && config.oauthClient !== undefined) {
         await client.mcp.servers.update({ id: server.id, config });
       }
-      return connectMcpOauth(server.id);
+      // Sign in for the Space the client was saved in, whatever is selected by then.
+      return connectMcpOauth(server.id, input.spaceId);
     },
     // A cancelled sign-in keeps the form open with its notice; the client is saved either way.
     onSaved: async (result) => {
@@ -71,7 +78,11 @@ export function McpOAuthClientSetup({
         event.preventDefault();
         if (!canSubmit) return;
         setCancelledNotice(null);
-        saveAndSignIn.run({ clientId: trimmedId, clientSecret });
+        saveAndSignIn.run({
+          clientId: trimmedId,
+          clientSecret,
+          spaceId: boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId,
+        });
       }}
     >
       <Field>

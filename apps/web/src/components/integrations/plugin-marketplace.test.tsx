@@ -461,7 +461,7 @@ describe("plugin detail", () => {
     expect(submitButton.disabled).toBe(false);
 
     await act(async () => submitButton.click());
-    await vi.waitFor(() => expect(api.connect).toHaveBeenCalledWith("server-1"));
+    await vi.waitFor(() => expect(api.connect).toHaveBeenCalledWith("server-1", null));
     expect(api.updateServer).toHaveBeenCalledWith({
       id: "server-1",
       config: expect.objectContaining({

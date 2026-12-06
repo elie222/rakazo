@@ -19,7 +19,6 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BotAvatar } from "../../components/bots/bot-avatar";
-import { mcpOAuthRedirectUri } from "../../components/integrations/mcp-oauth-client-setup";
 import { ToolPermissions } from "../../components/integrations/tool-permissions";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
@@ -212,7 +211,8 @@ function McpServerScreen({ id }: { id: string }) {
     }
   }, [state]);
 
-  const redirectUri = server ? mcpOAuthRedirectUri(server) : "";
+  // Only the API knows the web origin its callback is served from; an older one leaves it out.
+  const redirectUri = server?.oauthRedirectUri;
   const issuerHint = server ? mcpOAuthIssuerHint(server.oauthAuthorizationServer) : undefined;
 
   function copyRedirectUri() {
@@ -380,22 +380,24 @@ function McpServerScreen({ id }: { id: string }) {
                 />
               </SettingsGroup>
               <SettingsGroup label={t`OAuth client`}>
-                <SettingsRow
-                  key="redirect-uri"
-                  accessibilityRole="button"
-                  accessibilityLabel={copiedRedirect ? t`Copied` : t`Copy redirect URI`}
-                  title={t`Redirect URI`}
-                  detail={redirectUri}
-                  trailing={
-                    <NativeSymbol
-                      ios={copiedRedirect ? "checkmark" : "doc.on.doc"}
-                      android={copiedRedirect ? "checkmark" : "copy-outline"}
-                      color={native.tertiaryLabel}
-                      size={15}
-                    />
-                  }
-                  onPress={copyRedirectUri}
-                />
+                {redirectUri ? (
+                  <SettingsRow
+                    key="redirect-uri"
+                    accessibilityRole="button"
+                    accessibilityLabel={copiedRedirect ? t`Copied` : t`Copy redirect URI`}
+                    title={t`Redirect URI`}
+                    detail={redirectUri}
+                    trailing={
+                      <NativeSymbol
+                        ios={copiedRedirect ? "checkmark" : "doc.on.doc"}
+                        android={copiedRedirect ? "checkmark" : "copy-outline"}
+                        color={native.tertiaryLabel}
+                        size={15}
+                      />
+                    }
+                    onPress={copyRedirectUri}
+                  />
+                ) : null}
                 {issuerHint?.helpUrl ? (
                   <SettingsRow
                     key="issuer-help"

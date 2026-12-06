@@ -8,7 +8,6 @@ import type { QueryKey } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { currentApiBase } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
@@ -19,11 +18,6 @@ import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 
 const COPY_CONFIRMATION_MS = 1500;
-
-/** The redirect URI to register on a pre-registered OAuth client: the server's, else this API's. */
-export function mcpOAuthRedirectUri(server: Pick<McpServer, "oauthRedirectUri">): string {
-  return server.oauthRedirectUri ?? new URL("/mcp/oauth/callback", currentApiBase()).toString();
-}
 
 /** Inline setup form for a plugin MCP server whose authorization server requires a pre-registered client. */
 export function McpOAuthClientSetup({
@@ -47,7 +41,8 @@ export function McpOAuthClientSetup({
   useTimeout(() => setCopied(null), copied ? COPY_CONFIRMATION_MS : null, copied);
 
   const hint = mcpOAuthIssuerHint(authorizationServer ?? server.oauthAuthorizationServer);
-  const redirectUri = mcpOAuthRedirectUri(server);
+  // Only the API knows the web origin its callback is served from; an older one leaves it out.
+  const redirectUri = server.oauthRedirectUri;
   const trimmedId = clientId.trim();
   const keepsStoredSecret = Boolean(server.oauthClientId && trimmedId === server.oauthClientId);
   const missingSecret = Boolean(hint?.requiresClientSecret && !clientSecret && !keepsStoredSecret);
@@ -75,6 +70,7 @@ export function McpOAuthClientSetup({
   const secretLabel = hint?.requiresClientSecret ? t`Client secret` : t`Client secret (optional)`;
 
   function copyRedirectUri() {
+    if (!redirectUri) return;
     void bestEffort(
       "copy redirect URI",
       Clipboard.setStringAsync(redirectUri).then(() => {
@@ -85,25 +81,27 @@ export function McpOAuthClientSetup({
 
   return (
     <View style={styles.container}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={copied ? t`Copied` : t`Copy redirect URI`}
-        onPress={copyRedirectUri}
-        style={styles.redirectRow}
-      >
-        <View style={styles.grow}>
-          <Text style={styles.label}>{t`Redirect URI`}</Text>
-          <Text selectable style={styles.uri}>
-            {redirectUri}
-          </Text>
-        </View>
-        <NativeSymbol
-          ios={copied ? "checkmark" : "doc.on.doc"}
-          android={copied ? "checkmark" : "copy-outline"}
-          color={native.tertiaryLabel}
-          size={15}
-        />
-      </Pressable>
+      {redirectUri ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={copied ? t`Copied` : t`Copy redirect URI`}
+          onPress={copyRedirectUri}
+          style={styles.redirectRow}
+        >
+          <View style={styles.grow}>
+            <Text style={styles.label}>{t`Redirect URI`}</Text>
+            <Text selectable style={styles.uri}>
+              {redirectUri}
+            </Text>
+          </View>
+          <NativeSymbol
+            ios={copied ? "checkmark" : "doc.on.doc"}
+            android={copied ? "checkmark" : "copy-outline"}
+            color={native.tertiaryLabel}
+            size={15}
+          />
+        </Pressable>
+      ) : null}
 
       {hint?.helpUrl ? (
         <Pressable
