@@ -55,7 +55,7 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
       threadId: provisioned.threadId,
     };
     identityId = (await system.messagingIdentity.findUniqueOrThrow({
-      where: { botId: identity.botId },
+      where: { botId_userId: { botId: identity.botId, userId: identity.userId } },
     }))!.id;
     await system.messagingIdentity.update({
       where: { id: identityId },

@@ -112,7 +112,7 @@ function createDeps(
           where,
         }: {
           where: {
-            botId?: string;
+            botId_userId?: { botId: string };
             id?: string;
             provider_address?: { provider: string; address: string };
           };
@@ -125,8 +125,9 @@ function createDeps(
             if (where.provider_address.address === "+15551111111") return requesterIdentity;
             return null;
           }
-          if (where.botId === "bot-2" || where.id === "mi-2") return targetIdentity;
-          if (where.botId === "bot-1" || where.id === "mi-1") return requesterIdentity;
+          const botId = where.botId_userId?.botId;
+          if (botId === "bot-2" || where.id === "mi-2") return targetIdentity;
+          if (botId === "bot-1" || where.id === "mi-1") return requesterIdentity;
           return null;
         },
       ),
