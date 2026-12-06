@@ -191,6 +191,9 @@ export async function completeRun(ctx: RunContext) {
     leaseFence: ctx.fence,
     outcome: "completed",
     blocks: visibleBlocks,
+    routineItemNotes: ctx.state.routineItemNotes?.filter(
+      ({ key }) => !containsSecret(key, ctx.secrets),
+    ),
     markUnread: !groupSilentEnd && marksUnread,
     // Only a reply that holds the whole turn stands for it; earlier messages of this run would
     // sit between the turn's prompt and the reply.
