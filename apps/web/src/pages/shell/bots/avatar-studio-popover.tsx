@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
-import { resolveBotAvatarSet } from "@rakazo/contracts";
+import { isBotAvatarFileUrl, isBotAvatarValue, resolveBotAvatarSet } from "@rakazo/contracts";
 import {
   botLookState,
   botLookWithColor,
@@ -27,7 +27,25 @@ import {
 import { Button } from "@rakazo/ui-web/components/ui/button";
 import { Pencil, RotateCcw, Sparkles, Upload, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent } from "react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+
+async function fetchAvatarDataUrl(url: string, signal: AbortSignal): Promise<string | null> {
+  try {
+    const response = await fetch(url, { credentials: "same-origin", signal });
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    const dataUrl = await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+    return dataUrl && isBotAvatarValue(dataUrl) ? dataUrl : null;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") return null;
+    return null;
+  }
+}
 
 /**
  * The shape grid and color row for a bot's look. With `organicIdentities`, the grid also offers
@@ -181,18 +199,56 @@ export function AvatarStudioPopover({
   const [initialLook, setInitialLook] = useState<{
     identity: string | undefined;
     value: string;
+    persistValue: string | null;
     avatarSet: BotAvatarSet;
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const pendingAvatarUrl =
+    open &&
+    initialLook !== null &&
+    initialLook.identity === identity &&
+    initialLook.persistValue === null &&
+    isBotAvatarFileUrl(initialLook.value)
+      ? initialLook.value
+      : null;
+
+  useEffect(() => {
+    if (!pendingAvatarUrl) return;
+    const controller = new AbortController();
+    void fetchAvatarDataUrl(pendingAvatarUrl, controller.signal).then((dataUrl) => {
+      if (controller.signal.aborted || !dataUrl) return;
+      setInitialLook((current) =>
+        current && current.value === pendingAvatarUrl && current.identity === identity
+          ? { ...current, persistValue: dataUrl }
+          : current,
+      );
+    });
+    return () => controller.abort();
+  }, [pendingAvatarUrl, identity]);
+
+  const isOriginalValue =
+    initialLook !== null &&
+    (value === initialLook.value ||
+      (initialLook.persistValue !== null && value === initialLook.persistValue));
   const hasChanges =
     initialLook !== null &&
     initialLook.identity === identity &&
-    (value !== initialLook.value || avatarSet !== initialLook.avatarSet);
+    initialLook.persistValue !== null &&
+    (!isOriginalValue || avatarSet !== initialLook.avatarSet);
   const isDefaultAvatar = defaultBotAvatarValue(value) === value;
 
   function handleOpenChange(nextOpen: boolean) {
-    setInitialLook(nextOpen ? { identity, value, avatarSet } : null);
+    setInitialLook(
+      nextOpen
+        ? {
+            identity,
+            value,
+            persistValue: isBotAvatarValue(value) ? value : null,
+            avatarSet,
+          }
+        : null,
+    );
     setOpen(nextOpen);
   }
 
@@ -202,10 +258,12 @@ export function AvatarStudioPopover({
   }
 
   function undoChanges() {
-    if (!initialLook || initialLook.identity !== identity) return;
+    if (!initialLook || initialLook.identity !== identity || initialLook.persistValue === null) {
+      return;
+    }
     const nextSet = initialLook.avatarSet !== avatarSet ? initialLook.avatarSet : undefined;
-    if (initialLook.value !== value || nextSet !== undefined) {
-      onChange(initialLook.value, nextSet);
+    if (!isOriginalValue || nextSet !== undefined) {
+      onChange(initialLook.persistValue, nextSet);
     }
   }
 
@@ -398,7 +456,7 @@ export function AvatarStudioPopover({
             </TabsContent>
           </Tabs>
 
-          <DialogFooter className="-mx-5 -mb-5 flex-row items-center justify-end rounded-b-3xl border-border px-5 py-3">
+          <DialogFooter className="-mx-5 -mb-5 flex-row flex-wrap items-center justify-end rounded-b-3xl border-border px-5 py-3">
             {hasChanges ? (
               <Button
                 variant="ghost"

@@ -230,6 +230,58 @@ describe("live edit undo and default reset", () => {
     expect(maybeButton("Undo")).toBeUndefined();
   });
 
+  it("restores a roster avatar-file photo using fetched data-image bytes instead of the display URL", async () => {
+    const avatarUrl = "/api/v1/bot-avatars/space-1/bot-1/0123456789abcdef0123456789abcdef";
+    const blob = new Blob([new Uint8Array([1, 2, 3])], { type: "image/webp" });
+    const fetchMock = vi.fn(
+      async () =>
+        ({
+          ok: true,
+          blob: async () => blob,
+        }) as Response,
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await render(avatarUrl, "organic");
+      await click("Customize bot avatar");
+      await vi.waitFor(() =>
+        expect(fetchMock).toHaveBeenCalledWith(
+          avatarUrl,
+          expect.objectContaining({ credentials: "same-origin" }),
+        ),
+      );
+
+      await click("Color #00C972");
+      await vi.waitFor(() => expect(maybeButton("Undo")).toBeDefined());
+
+      await click("Undo");
+      const [restoredValue, restoredSet] = changed.mock.lastCall ?? [];
+      expect(restoredValue).toMatch(/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/);
+      expect(restoredSet).toBeUndefined();
+      expect(maybeButton("Undo")).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    }
+  });
+
+  it("hides Undo when an existing roster avatar-file photo cannot be loaded", async () => {
+    const avatarUrl = "/api/v1/bot-avatars/space-1/bot-1/0123456789abcdef0123456789abcdef";
+    const fetchMock = vi.fn(async () => ({ ok: false }) as Response);
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await render(avatarUrl, "organic");
+      await click("Customize bot avatar");
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+
+      await click("Color #00C972");
+      expect(maybeButton("Undo")).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    }
+  });
+
   it("does not offer Undo from another bot if the identity changes while open", async () => {
     await render("#8B5CF6::shape_2", "organic", "shared", "bot-a");
     await click("Customize bot avatar");
