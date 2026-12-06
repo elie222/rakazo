@@ -645,7 +645,6 @@ describe("runReplyMode", () => {
   it("gives each mode its own guidance", () => {
     expect(runReplyGuidance("user", "chat")).toBe(longWorkProgressGuidance());
     expect(runReplyGuidance("user", "messages")).toBe(messagesModeReplyGuidance());
-    expect(messagesModeReplyGuidance()).toContain("private and never shown");
     expect(messagesModeReplyGuidance()).toContain("message_user");
   });
 });

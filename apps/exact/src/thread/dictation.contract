@@ -19,6 +19,8 @@ shape DictationView
   busy: bool
   waiting: bool
   recording: bool
+  keyboard: bool
+  sendOnFinish: bool
   error: string
   settings: string
   text: string
@@ -40,6 +42,8 @@ members App
   state dictationRecorder = ""
   state dictationCanceled = false
   state dictationOnDevice = false
+  state dictationKeyboard = false
+  state dictationSend = false
   state dictationRequiresFocus = false
   state dictationError = ""
   state dictationSettings = ""
@@ -49,9 +53,10 @@ members App
   derive currentDictation = session.signedIn and dictationChat != "" and activeThreadKey == dictationChat and inbox.spaceId == dictationSpace and page.visibilityState != "hidden"
   derive acceptingDictationMic = currentDictation and not dictationCanceled and (not dictationRequiresFocus or page.hasFocus)
   derive dictationWaiting = deviceDictationWaiting or pending(dictationAccess) or pending(dictationMic) or pending(dictationStarted) or pending(dictationFinished) or pending(dictationReleased) or pending(dictationCleaned) or pending(dictationTranscript) or callClipPath != ""
+  derive canDictateWithKeyboard = not deviceDictationEnabled or deviceDictationAvailable
   derive recordingDictation = dictationRecorder != "" or recognitionId != ""
   derive dictation = DictationView(chat=dictationChat, busy=(dictationWaiting or recordingDictation),
-    waiting=dictationWaiting, recording=recordingDictation, error=dictationError, settings=dictationSettings, text=dictationText, revision=dictationRevision)
+    waiting=dictationWaiting, recording=recordingDictation, keyboard=dictationKeyboard, sendOnFinish=dictationSend, error=dictationError, settings=dictationSettings, text=dictationText, revision=dictationRevision)
   task leaveDictation when not currentDictation key=currentDictation
     after(1, leaveDictationIfNeeded)
   action leaveDictationIfNeeded
@@ -71,14 +76,24 @@ members App
       callListenReady = false
       callClipConfirm = true
     stopDictation()
+  task finishAndSendDictation when dictationSend and currentDictation and recordingDictation and not dictationWaiting key=`${dictationRecorder}:${recognitionId}`
+    after(1, sendRecordedDictation)
+  action sendRecordedDictation
+    if dictationSend and currentDictation and recordingDictation and not dictationWaiting
+      stopDictation()
   action dictate(command: string)
     if command == "discard"
       cancelDictation()
+    else if command == "send" or (command == "keyboard" and dictationKeyboard and recordingDictation and not dictationWaiting)
+      if currentDictation and dictation.busy
+        dictationSend = true
     else if command == "stop"
+      if dictationKeyboard and recordingDictation and currentDictation
+        dictationSend = true
       stopDictation()
-    else if command == "start"
-      startDictation(deviceDictationEnabled, "", false)
-  action startDictation(onDevice: bool, recordingCall: string, requiresFocus: bool)
+    else if command == "start" or (command == "keyboard" and canDictateWithKeyboard and dictationText == "")
+      startDictation(deviceDictationEnabled, "", false, command == "keyboard")
+  action startDictation(onDevice: bool, recordingCall: string, requiresFocus: bool, keyboard: bool)
     if not dictation.busy and activeThreadKey != "" and readAloud.message == "" and inbox.spaceId != "" and page.visibilityState != "hidden"
       dictationChat = activeThreadKey
       dictationSpace = inbox.spaceId
@@ -88,6 +103,8 @@ members App
       dictationSettings = ""
       dictationText = ""
       dictationOnDevice = onDevice
+      dictationKeyboard = keyboard
+      dictationSend = false
       dictationRequiresFocus = requiresFocus
       if not onDevice
         send dictationAccess = prepareDictation(inbox.spaceId, recordingCall)
@@ -153,6 +170,7 @@ members App
       send dictationFinished = stopMediaRecorder(recorder=recorder)
   action cancelDictation
     dictationCanceled = true
+    dictationSend = false
     dictationText = ""
     dictationError = ""
     dictationSettings = ""
@@ -222,18 +240,61 @@ members App
 
 component DictationButton
   props
+    chat: string
     current: bool
     enabled: bool
+    start: action
   inject
     dictation: DictationView
     dictate: action
+  state pointer = -1
+  state heldChat = ""
+  state pressedAt = 0
+  state pressedY = 0
+  state locked = false
+  derive holding = pointer >= 0 and heldChat == chat and not locked
+  derive ready = enabled and not dictation.busy and dictation.text == ""
+  task finishedLock when locked and (heldChat != chat or not dictation.busy) key=heldChat
+    after(1, unlock)
+  action unlock
+    if heldChat != chat or not dictation.busy
+      locked = false
+  action beginHold(e: PointerEvent)
+    if ready and pointer < 0 and e.button == 0
+      pointer = e.pointerId
+      heldChat = chat
+      pressedAt = performanceNow()
+      pressedY = e.clientY
+      locked = false
+      start()
+  action moveHold(e: PointerEvent)
+    if holding and e.pointerId == pointer and pressedY - e.clientY >= 64
+      locked = true
+  action releaseHold(e: PointerEvent)
+    if e.pointerId == pointer
+      if holding and performanceNow() - pressedAt >= 350
+        dictate("send")
+      pointer = -1
+  action cancelHold(e: PointerEvent)
+    if e.pointerId == pointer
+      if holding and current
+        dictate("discard")
+      pointer = -1
+  action finish
+    dictate(locked ? "send" : "stop")
   view
-    row align-items="center" gap=4
-      if current and dictation.waiting
+    row align-items="center" gap=4 position="relative" touch-action="none"
+      pointerdown=beginHold pointermove=moveHold pointerup=releaseHold pointercancel=cancelHold
+      if holding and current and dictation.busy
+        text "Slide up to lock" background-color="popover" color="foreground" font="-exact-footnote"
+          position="absolute" bottom="100%" right=0 margin-bottom=4 padding="4px 8px"
+          white-space="nowrap" border-radius="radius.inset" testId="dictation-slide"
+      if ready or (holding and current and dictation.busy)
+        IconButtonContent(label="Dictate", fill=(holding and dictation.busy ? "accent" : "transparent"), holdFocus=true, press=start, testId="dictation-start")
+          DictateIcon(size=16, ink="currentColor")
+      else if current and dictation.waiting
         progress aria-label="Dictation in progress" width="control.sm" height="control.sm"
       else if current and dictation.recording
         IconButton(symbol="symbol:close", label="Discard dictation", fill="transparent", press=dictate("discard"), testId="dictation-discard")
-        RoundAction(symbol="symbol:stop", label="Finish dictation", enabled=true, tint="", press=dictate("stop"), testId="dictation-stop")
-      else if enabled and not dictation.busy
-        IconButtonContent(label="Dictate", fill="transparent", holdFocus=true, press=dictate("start"), testId="dictation-start")
-          DictateIcon(size=16, ink="currentColor")
+        RoundAction(symbol=(locked ? "symbol:send" : "symbol:stop"), label=(locked ? "Send dictation" : "Finish dictation"),
+          enabled=true, tint="", press=finish, testId="dictation-stop")

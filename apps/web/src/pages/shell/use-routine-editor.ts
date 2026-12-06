@@ -10,6 +10,7 @@ import {
   routineCopy,
   routineDraftEndsAt,
   routineEndUpdate,
+  routineItemTrackingUpdate,
 } from "@rakazo/core";
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -314,6 +315,7 @@ export function useRoutineEditor({
                 // Sent only when edited: the server drops a removed trigger's condition itself.
                 ...(conditions.edited ? { eventFilters: conditions.filters } : {}),
                 watch,
+                ...routineItemTrackingUpdate(routineDraft, targetRoutine),
                 ...(routineDraft.inChat !== targetRoutine.inChat
                   ? { inChat: routineDraft.inChat }
                   : {}),
@@ -349,6 +351,7 @@ export function useRoutineEditor({
                 eventFilters: conditions.filters,
                 watch,
                 inChat: routineDraft.inChat,
+                rememberItems: routineDraft.rememberItems,
                 endsAt: routineDraftEndsAt(routineDraft.endsOn, repeats, createTimezone),
                 ...routineModel,
               });

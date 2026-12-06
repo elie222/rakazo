@@ -14,6 +14,7 @@ export interface ComputerModeSelection {
   provider: string;
   id: string;
   connectionId?: string;
+  fixedPersonalConnection?: true;
   auth: "oauth" | "api-key";
   thinkingLevel?: AgentRunModel["thinkingLevel"];
 }
@@ -50,6 +51,8 @@ export interface TurnCheckpoint {
   toolCallCount?: number;
   /** The reply so far, saved only when the turn was handed back between steps. */
   reply?: unknown;
+  routineItemsEnabled?: true;
+  routineItemNotes?: unknown;
   /** Only explicit sequential checkpoints guarantee an unstarted tail. */
   executionMode?: "parallel" | "sequential";
 }

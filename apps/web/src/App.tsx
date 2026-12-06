@@ -8,7 +8,7 @@ import {
   API_KEYS_PAGE_PATH,
   BOT_MCP_CONSENT_PATH,
   COMPUTER_SIGN_IN_CALLBACK_PATH,
-  mobileMcpOAuthReturnUrl,
+  mcpOAuthAppReturnUrl,
   PAGE_WEB_APP_SPACE_PARAM,
 } from "@rakazo/contracts";
 import { analyticsScreen } from "@rakazo/core";
@@ -22,6 +22,7 @@ import { CallLayout } from "./components/call/CallLayout";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { MarkdownLinkPrompt } from "./components/messages/markdown-link-prompt";
 import { PageLoading } from "./components/PageLoading";
+import { isAddingAccount } from "./lib/auth/account-switching";
 import { authClient } from "./lib/auth/auth";
 import { hasSignedInBefore, rememberSignedIn } from "./lib/auth/returning-user";
 import {
@@ -255,10 +256,10 @@ function SessionApp() {
                   key={path}
                   path={path}
                   element={
-                    user ? (
+                    user && !isAddingAccount(user.id) ? (
                       <Navigate to={next ?? "/app"} replace />
                     ) : (
-                      <AuthPage key={path} mode="in" />
+                      <AuthPage key={path} mode="in" addingAccount={Boolean(user)} />
                     )
                   }
                 />
@@ -268,10 +269,10 @@ function SessionApp() {
                   key={path}
                   path={path}
                   element={
-                    user ? (
+                    user && !isAddingAccount(user.id) ? (
                       <Navigate to={newAccountDestination(next)} replace />
                     ) : (
-                      <AuthPage key={path} mode="up" />
+                      <AuthPage key={path} mode="up" addingAccount={Boolean(user)} />
                     )
                   }
                 />
@@ -279,7 +280,11 @@ function SessionApp() {
               <Route
                 path="/forgot-password"
                 element={
-                  user ? <Navigate to="/app" replace /> : <AuthPage key="forgot" mode="forgot" />
+                  user && !isAddingAccount(user.id) ? (
+                    <Navigate to="/app" replace />
+                  ) : (
+                    <AuthPage key="forgot" mode="forgot" addingAccount={Boolean(user)} />
+                  )
                 }
               />
               <Route path="/reset-password" element={<PasswordResetPage />} />
@@ -370,8 +375,8 @@ function SessionApp() {
               <Route
                 path={MCP_OAUTH_CALLBACK_PATH}
                 element={
-                  // A sign-in the mobile app started goes back to the app, signed in here or not.
-                  user || mobileMcpOAuthReturnUrl(new URLSearchParams(search)) ? (
+                  // A native sign-in returns to the app without needing a web session.
+                  user || mcpOAuthAppReturnUrl(new URLSearchParams(search)) ? (
                     <McpOAuthCallbackPage />
                   ) : (
                     <Navigate

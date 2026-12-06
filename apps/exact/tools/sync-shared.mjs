@@ -76,6 +76,7 @@ const CODE = {
   "bot-memory": "contracts/src/bots/bot-memory",
   "bot-secrets": "contracts/src/bots/bot-secrets",
   "vault-items": "contracts/src/integrations/vault-items",
+  "organization-vault-problems": "contracts/src/integrations/organization-vault-problems",
   "vault-import": "contracts/src/integrations/vault-import",
   "agent-import": "contracts/src/integrations/agent-import",
   "agent-import-reader": "core/src/agent-import/index",
@@ -91,17 +92,23 @@ const CODE = {
   "messaging-providers": "core/src/messaging/messaging-providers",
   "meeting-display": "core/src/meetings/meeting-display",
   "meeting-status": "i18n/src/meeting-status",
+  "plugin-category-messages": "i18n/src/plugin-category-messages",
   "run-status": "i18n/src/run-status",
   "activity-preview": "i18n/src/activity-preview",
   "routine-event-messages": "i18n/src/routine-event-messages",
+  "avatar-set-request.prompt": "i18n/src/avatar-set-request.prompt",
   "import-need": "i18n/src/import-need",
   "activity-sections": "core/src/runs/activity-sections",
   "activity-filters": "core/src/runs/activity-filters",
   "messaging-requests": "core/src/messaging/messaging-requests",
   "room-settings": "core/src/bots/room-settings",
   "thread-cards": "core/src/threads/thread-cards",
+  "message-quote": "core/src/messages/message-quote",
   "call-client": "core/src/calls/call-client",
+  "display-name": "core/src/bots/display-name",
+  "speech-locale": "core/src/calls/speech-locale",
   "speech-text": "core/src/calls/speech-text",
+  "voice-assignment": "core/src/calls/voice-assignment",
   "voice-response": "core/src/calls/voice-response",
   "routine-presets": "core/src/routines/routine-presets",
   "bot-model": "core/src/bots/bot-model",
@@ -116,6 +123,7 @@ const CODE = {
   "model-backups": "contracts/src/models/model-backups",
   "openai-compatible-ui": "contracts/src/models/openai-compatible-ui",
   "model-connections": "contracts/src/models/model-connections",
+  "model-headers": "contracts/src/models/model-headers",
   "model-provider": "contracts/src/models/model-provider",
   "signup-policy": "core/src/account/signup-policy",
   "chat-snooze": "core/src/threads/chat-snooze",
@@ -129,9 +137,11 @@ const CODE = {
   subscription: "core/src/billing/subscription",
   billing: "contracts/src/billing/billing",
   search: "core/src/primitives/search",
+  retry: "core/src/primitives/retry",
   "bot-templates": "core/src/bots/bot-templates",
   "open-work-list": "core/src/bots/open-work-list",
   "artifact-sandbox": "core/src/computers/artifact-sandbox",
+  "mcp-app": "core/src/integrations/mcp-app",
   review: "core/src/pages/review",
   "page-links": "core/src/messages/page-links",
   "ui-locale": "core/src/locale/ui-locale",
@@ -208,6 +218,16 @@ const json5Module = {
   },
 };
 
+// The Markdown parser must also run in the native data module, where there is no document.
+const markdownEntities = {
+  name: "markdown-entities",
+  setup(build) {
+    build.onResolve({ filter: /^decode-named-character-reference$/ }, ({ importer, path }) => ({
+      path: createRequire(importer).resolve(path),
+    }));
+  },
+};
+
 // One bundle per entry, with what they share (the contracts' schemas) in a chunk loaded once.
 const bundle = await Bun.build({
   entrypoints: Object.values(CODE).map((entry) => join(packages, `${entry}.ts`)),
@@ -217,7 +237,7 @@ const bundle = await Bun.build({
   splitting: true,
   naming: { entry: "[name].js", chunk: "chunk-[hash].js" },
   external: ["zod", "@orpc/contract"],
-  plugins: [json5Module],
+  plugins: [json5Module, markdownEntities],
 });
 if (!bundle.success) {
   for (const log of bundle.logs) console.error(log);

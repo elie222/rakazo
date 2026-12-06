@@ -11,8 +11,8 @@
 
 Rakazo is an open source, self-hosted alternative to Grok Bot.
 
-Persistent AI teammates with their own memory, routines, apps, and computer. Run it on your own
-machine, with your own model.
+Give each AI bot a job. Each one has its own memory, routines, apps, and computer. Run it on your
+own machine, with the model you choose.
 
 Use it on the [web](https://app.rakazo.com), [desktop](https://rakazo.com/download/), [iPhone](https://apps.apple.com/app/rakazo/id6801531099), and
 [Android](https://play.google.com/store/apps/details?id=com.rakazo.app).

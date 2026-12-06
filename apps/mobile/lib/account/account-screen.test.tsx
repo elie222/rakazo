@@ -154,6 +154,7 @@ vi.mock("expo-router", () => {
     useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
     useIsFocused: () => true,
     useLocalSearchParams: () => ({}),
+    useNavigation: () => ({ isFocused: () => true }),
     useRouter: () => router,
   };
 });
@@ -323,6 +324,7 @@ vi.mock("../appearance/app-icon", () => ({
 vi.mock("../appearance/appearance", () => ({
   getCachedAppearancePreference: () => "system",
   mobileTokens: () => ({}),
+  resolveMobileAppearance: () => "light",
   setAppearancePreference: vi.fn(),
 }));
 vi.mock("../inbox/archived/archived-chats", () => ({
@@ -905,11 +907,11 @@ it.each([false, true])(
         "Approvals",
         "Vault",
         "Computers",
+        "Spaces",
         "Memory",
         "Voice",
         "Messaging",
         "Labs",
-        "Spaces",
       ];
       expect(titles).toEqual(["tester@example.test", "Usage", ...links]);
       const artifacts = view.button("Artifacts")!;
@@ -924,8 +926,13 @@ it.each([false, true])(
       events.length = 0;
       await view.press("Pages shared with you");
       expect(events).toEqual(["close", "/shared-pages"]);
+      // The account row opens a menu; its first action leads to the profile.
+      events.length = 0;
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>('[data-menu-action="account-settings"]')?.click(),
+      );
+      expect(events).toEqual(["/profile"]);
       for (const [title, href] of [
-        ["tester@example.test", "/profile"],
         ["General", "/general"],
         ["Models", "/models"],
         ["Vault", "/vault"],

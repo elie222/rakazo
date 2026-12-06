@@ -12,12 +12,12 @@ import { McpTransportSchema } from "../integrations/mcp.js";
 import { McpAppCspSchema } from "../integrations/mcp-app.js";
 import { OutgoingDraft } from "../integrations/outgoing-draft.js";
 import { ToolQuestionSchema } from "../integrations/tool-question.js";
+import { PhoneCallEndReason, PhoneCallStatus } from "../phone-calls/phone-calls.js";
+import { MAX_CHART_DATA_ROWS } from "./chart-limits.js";
 
 export const MessageRole = z.enum(["user", "bot", "system"]);
 export const BotMessageIntent = z.enum(["request", "result", "question", "status", "fyi"]);
 export type BotMessageIntent = z.infer<typeof BotMessageIntent>;
-
-export const MAX_CHART_DATA_ROWS = 5_000;
 
 const ChartSpec = z.record(z.string(), z.any());
 
@@ -267,6 +267,28 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     answerKey: z.uuid().optional(),
     answerConfirmed: z.literal(true).optional(),
     /** Connected time the user's client measured after answering. */
+    durationSeconds: z.number().int().nonnegative().optional(),
+  }),
+  z.object({
+    /**
+     * A phone call the bot placed to a business for the user, tracked from dialing to its
+     * outcome. The transcript lives on the call; `lines` counts it so a client re-reads it when
+     * the count changes.
+     */
+    kind: z.literal("phone_call"),
+    callId: z.uuid(),
+    /** E.164 number the call went to. */
+    to: z.string(),
+    /** Who the bot said the number belongs to. */
+    toLabel: z.string(),
+    goal: z.string(),
+    status: PhoneCallStatus,
+    endReason: PhoneCallEndReason.optional(),
+    /** The call agent's summary once it ends: what was agreed, reference numbers, next steps. */
+    outcome: z.string().optional(),
+    /** What the call agent is waiting on the user for; their next message on the card answers it. */
+    question: z.string().optional(),
+    lines: z.number().int().nonnegative(),
     durationSeconds: z.number().int().nonnegative().optional(),
   }),
   z.object({ kind: z.literal("meta"), text: z.string() }),

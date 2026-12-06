@@ -1,5 +1,5 @@
-import type { MessageBlock } from "@rakazo/contracts";
-import { ALWAYS_ALLOW_BATCH_LABEL } from "@rakazo/core/action-approval";
+import type { AskReceipt, MessageBlock } from "@rakazo/contracts";
+import { ALWAYS_ALLOW_BATCH_LABEL, receiptItems } from "@rakazo/core/action-approval";
 import {
   askOptionLetter,
   isApprovalAskBlock,
@@ -22,7 +22,23 @@ type ChoiceBlock = Extract<MessageBlock, { kind: "choice" }>;
 type AskAction = NonNullable<AskBlock["actions"]>[number];
 
 /** The parts of an ask row the block decides; the caller adds its id and time. */
-type AskRow = Pick<Row, "text" | "detail" | "code" | "note" | "state" | "options" | "fields">;
+type AskRow = Pick<
+  Row,
+  "text" | "detail" | "code" | "note" | "state" | "options" | "fields" | "receipt"
+>;
+
+function paymentReceipt(receipt: AskReceipt): NonNullable<AskRow["receipt"]> {
+  return {
+    items: receiptItems(receipt.items, ["Total", "On the button"]),
+    more: receipt.more ? `${receipt.more.count}${receipt.more.atLeast ? "+" : ""} more` : "",
+    total: receipt.total ?? "",
+    amount: receipt.amount ?? "",
+    amountLabel: receipt.amountSource === "button" ? "On the button" : "Total",
+    source: receipt.button
+      ? `Button “${receipt.button}” · Unverified page text`
+      : "Unverified page text",
+  };
+}
 
 /** What the onboarding question stores as its answer when it was closed without one. */
 export const DISMISSED_CHOICE = "_dismissed";
@@ -63,7 +79,7 @@ function approvalOutcome(answer: string, actions: readonly AskAction[]): string 
  * into the card itself and goes only to the run's own user; another person sees it without fields.
  */
 function secretRow(block: AskBlock, answerable: boolean, dismissable: boolean): AskRow {
-  const base = { text: block.text, code: false, options: [], fields: [] };
+  const base = { text: block.text, code: false, options: [], fields: [], receipt: null };
   if (block.status === "answered")
     return { ...base, detail: secretDestination(block, false), ...secretOutcome(block) };
   if (!answerable)
@@ -107,6 +123,7 @@ export function askRow(
   const base = {
     text: block.instructionUpdate ? "Update instructions?" : block.text,
     detail: block.receipt ? "" : (block.detail ?? ""),
+    receipt: block.receipt ? paymentReceipt(block.receipt) : null,
     code: block.detailFormat !== "text",
     note: "",
     options: [],
@@ -170,6 +187,7 @@ export function choiceRow(block: ChoiceBlock): AskRow | null {
   return {
     text: block.question,
     detail: block.subtitle ?? "",
+    receipt: null,
     code: false,
     note: "",
     fields: [],

@@ -23,6 +23,8 @@ import {
 } from "./integration-settings.js";
 import {
   BotMcpServerSchema,
+  McpDefaultOAuthClientInput,
+  McpDefaultOAuthClientsSchema,
   McpRemoteEndpointSchema,
   McpServerConfigInput,
   McpServerSchema,
@@ -67,6 +69,12 @@ const McpCardDecisionInput = z.object({
 const McpServerAccessInput = z.object({
   allBots: z.boolean(),
   botIds: z.array(Id).max(500).default([]),
+});
+
+const McpServerEditInput = z.object({
+  id: Id,
+  config: McpServerConfigInput,
+  expectedRevision: z.number().int().nonnegative().optional(),
 });
 
 const approvalWriteInput = settingsScopeInput.extend({
@@ -180,15 +188,12 @@ export const integrationsRpc = {
         .output(z.object({ server: McpServerSchema, signIn: McpOAuthBeginSchema })),
       update: oc
         .input(
-          z.union([
-            z.object({ id: Id, config: McpServerConfigInput }),
-            z.object({ id: Id, secret: z.string().min(1).max(16384) }),
-          ]),
+          z.union([McpServerEditInput, z.object({ id: Id, secret: z.string().min(1).max(16384) })]),
         )
         .output(McpServerSchema),
       /** `update` with which agents can use the server, saved in one transaction. */
       save: oc
-        .input(z.object({ id: Id, config: McpServerConfigInput, access: McpServerAccessInput }))
+        .input(McpServerEditInput.extend({ access: McpServerAccessInput }))
         .output(McpServerSchema),
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
       /** Launch the server once (installing a stdio package if needed), list its tools, close it. */
@@ -199,6 +204,14 @@ export const integrationsRpc = {
       agents: oc
         .input(z.object({ id: Id }).merge(McpServerAccessInput))
         .output(z.object({ server: McpServerSchema, assignments: z.array(BotMcpServerSchema) })),
+    },
+    /** Admin-only: OAuth clients every user's remote servers can sign in with. */
+    defaultClients: {
+      get: oc.output(McpDefaultOAuthClientsSchema),
+      save: oc.input(McpDefaultOAuthClientInput).output(McpDefaultOAuthClientsSchema),
+      remove: oc
+        .input(z.object({ issuer: z.string().min(1).max(2048) }))
+        .output(McpDefaultOAuthClientsSchema),
     },
     assignments: {
       list: oc.input(botId).output(z.array(BotMcpServerSchema)),
@@ -277,6 +290,8 @@ export const integrationsRpc = {
         .input(z.object({ state: z.string().max(64), code: z.string().max(4096) }))
         .output(z.object({ ok: z.literal(true) })),
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+      /** Answer in the workspace as another of the owner's bots in its Space. */
+      setBot: oc.input(z.object({ id: Id, botId: Id })).output(z.object({ ok: z.literal(true) })),
     },
     status: oc
       .input(z.object({ includeLinkableBots: z.boolean().optional() }).optional())
