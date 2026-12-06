@@ -18,7 +18,7 @@ import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
 import { loadGroupContext } from "../../bots/group-handoff.js";
 import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../cloud-agents/cloud-agent-factory.js";
-import { diskNoteInstruction, recordComputerDisk } from "../../computers/computer-disk.js";
+import { recordComputerDisk } from "../../computers/computer-disk.js";
 import { scheduleComputerSleep } from "../../computers/computer-idle.js";
 import {
   provisionComputer,
@@ -28,7 +28,6 @@ import {
 import { resolveComputerRunModel } from "../../computers/computer-model-settings.js";
 import { checkpointRunComputerWorkspace } from "../../computers/computer-workspace.js";
 import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
-import { teamWorkspaceInstruction } from "../../computers/screens/computer-support.prompt.js";
 import { grantedPhones } from "../../devices/registry/paired-phones.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
@@ -94,14 +93,7 @@ import { historyReplaysOutsideContent, historyToolResults } from "../turn/tool-s
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
 import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
 import { lazyRunComputer } from "./run-computer.js";
-import {
-  BOT_DIRECTORY_LIMIT,
-  COMPUTER_USE_INSTRUCTION,
-  dockerComputerToolInstruction,
-  hostComputerInstruction,
-  PRIVATE_WORKSPACE_INSTRUCTION,
-  persistentComputerInstruction,
-} from "./run-instructions.prompt.js";
+import { BOT_DIRECTORY_LIMIT } from "./run-instructions.prompt.js";
 import { runReplyMode } from "./run-replies.prompt.js";
 import { createRunTrustLoaders } from "./run-trust.js";
 
@@ -929,72 +921,3 @@ export async function selectRunTools(
 }
 
 export type SelectedRunTools = Awaited<ReturnType<typeof selectRunTools>>;
-
-export async function loadComputerInstructions(
-  hold: RunHold,
-  parts: {
-    records: RunRecords;
-    connected: ConnectedRun;
-    computer: PreparedRunComputer;
-    capabilities: RunCapabilities;
-    tools: SelectedRunTools;
-  },
-) {
-  const { deps } = hold;
-  const { heldForTakeover } = hold.takeover;
-  const { bot } = parts.records;
-  const { context } = parts.connected;
-  const { computerAvailable, computerKind, computerMode, graphical, storedComputer } =
-    parts.computer;
-  if (!computerAvailable)
-    return { hostEnvironment: undefined, computerInstruction: "", workspaceInstruction: "" };
-  const { disabledBuiltinTools, graphicalToolsAllowed } = parts.capabilities;
-  const { tools } = parts.tools;
-  const baseComputerInstruction = persistentComputerInstruction({
-    heldForTakeover,
-    graphicalToolsAllowed,
-    graphical,
-    disabled: disabledBuiltinTools,
-  });
-  const offeredToolNames = new Set(tools.map((tool) => tool.name));
-  const dockerToolInstruction = dockerComputerToolInstruction(
-    computerKind,
-    disabledBuiltinTools,
-    offeredToolNames,
-  );
-  const hostEnvironment = sandboxKindCapabilities(computerKind).nativeShell
-    ? await deps.sandbox
-        .environment?.(
-          {
-            id: storedComputer.providerRef ?? storedComputer.id,
-            botId: storedComputer.homeKey,
-            kind: computerKind,
-            providerRef: storedComputer.providerRef ?? "",
-          },
-          {
-            ...context,
-            signal: AbortSignal.any([context.signal, AbortSignal.timeout(2000)]),
-          },
-        )
-        .catch(() => undefined)
-    : undefined;
-  const hostInstruction = hostEnvironment
-    ? hostComputerInstruction(computerKind, hostEnvironment)
-    : undefined;
-  const computerInstruction = [
-    COMPUTER_USE_INSTRUCTION,
-    hostInstruction
-      ? `${baseComputerInstruction} ${hostInstruction}`
-      : dockerToolInstruction
-        ? `${baseComputerInstruction} ${dockerToolInstruction}`
-        : baseComputerInstruction,
-    diskNoteInstruction(storedComputer),
-  ]
-    .filter(Boolean)
-    .join(" ");
-  const workspaceInstruction =
-    computerMode === "team" ? teamWorkspaceInstruction(bot.id) : PRIVATE_WORKSPACE_INSTRUCTION;
-  return { hostEnvironment, computerInstruction, workspaceInstruction };
-}
-
-export type ComputerInstructions = Awaited<ReturnType<typeof loadComputerInstructions>>;

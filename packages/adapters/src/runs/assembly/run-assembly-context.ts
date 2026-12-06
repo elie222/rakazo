@@ -29,7 +29,6 @@ import { checkpointAnswerHistory } from "./checkpoint-answer-history.js";
 import { formatCurrentTimeInstruction, unknownTimeZoneInstruction } from "./current-time.prompt.js";
 import { loadReplyContext } from "./reply-context.js";
 import type {
-  ComputerInstructions,
   PreparedRunComputer,
   RunCapabilities,
   SelectedRunTools,
@@ -37,6 +36,7 @@ import type {
 } from "./run-assembly-capabilities.js";
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
 import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
+import type { ComputerInstructions } from "./run-computer-instructions.js";
 import type { RunContext, RunState } from "./run-context.js";
 import {
   restoreTurnCheckpointEffects,
