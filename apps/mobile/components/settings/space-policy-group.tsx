@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SpacePolicy } from "@rakazo/contracts";
 import { parseModelOptionKey, spacePolicySettings } from "@rakazo/core";
+import { writeSaved } from "@rakazo/core/query";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { useQuery } from "@tanstack/react-query";
 import { errorText } from "../../lib/api/user-error";
@@ -24,8 +25,10 @@ export function SpacePolicyGroup({ spaceId, target }: { spaceId: string; target:
   const me = useQuery(rpcQuery("me", undefined, spaceId), queryClient).data;
   const save = useSave({
     target,
-    save: async (next: SpacePolicy, send) =>
-      queryClient.setQueryData(read.queryKey, await send("spacePolicy/save", next)),
+    save: async (next: SpacePolicy, send) => {
+      const saved = await send("spacePolicy/save", next);
+      await writeSaved(queryClient, read.queryKey, () => saved);
+    },
     onFailed: (failure) =>
       announceToScreenReader(errorText(failure, t`Could not save that preference`)),
   });

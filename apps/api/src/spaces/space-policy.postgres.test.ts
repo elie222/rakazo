@@ -381,7 +381,8 @@ describePostgres("Space policies (PostgreSQL)", () => {
     );
     expect(created.status).toBe(200);
     const notes = `mcp:${created.json.id as string}`;
-    const allowedNow = async () => (await call(member, "spacePolicy/get")).json.allowedTools;
+    const allowedNow = async () =>
+      [...((await call(member, "spacePolicy/get")).json.allowedTools as string[])].sort();
     await expect(allowedNow()).resolves.toEqual(["app:github", notes].sort());
     const installed = await call(owner, "capabilities/install", {
       kind: "api",
@@ -402,19 +403,40 @@ describePostgres("Space policies (PostgreSQL)", () => {
         userId: member.userId,
         ...remote("Docs", "https://docs.example.test/mcp"),
         enabled: true,
+        allSpaces: true,
       },
     });
     await call(owner, "spacePolicy/save", {
       ...strict,
       allowedTools: [...strict.allowedTools, notes, notesApi, `mcp:${server.id}`],
     });
-    const update = (config: ReturnType<typeof remote>) =>
-      call(member, "mcp/servers/update", { id: server.id, config });
-    // The Space allows the server by its id, so pointing it elsewhere would be a new tool.
-    expect(await update(remote("Docs", "https://elsewhere.example.test/mcp"))).toMatchObject({
-      status: 403,
-      json: { message: "This Space's owner hasn't allowed this tool" },
+    // A Space of the member's own, where nothing is limited, reaches the same server.
+    const ownSpaceId = randomUUID();
+    const { organizationId } = await system.space.findUniqueOrThrow({ where: { id: spaceId } });
+    await system.space.create({
+      data: { id: ownSpaceId, organizationId, name: "Mine", createdByUserId: member.userId },
     });
+    await system.spaceMember.create({
+      data: {
+        id: randomUUID(),
+        spaceId: ownSpaceId,
+        organizationId,
+        userId: member.userId,
+        role: "owner",
+        createdAt: new Date(),
+      },
+    });
+    const update = (config: ReturnType<typeof remote>, from = member) =>
+      call(from, "mcp/servers/update", { id: server.id, config });
+    const moved = remote("Docs", "https://elsewhere.example.test/mcp");
+    // The team Space allows the server by its id, so pointing it elsewhere would be a new tool
+    // there, whichever Space the member asks from.
+    for (const from of [member, { ...member, spaceId: ownSpaceId }]) {
+      expect(await update(moved, from)).toMatchObject({
+        status: 403,
+        json: { message: "This Space's owner hasn't allowed this tool" },
+      });
+    }
     // Renaming it leaves it where it was.
     const renamed = { ...remote("Docs", "https://docs.example.test/mcp"), name: "Team docs" };
     expect((await update(renamed)).status).toBe(200);

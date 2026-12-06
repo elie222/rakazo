@@ -36,6 +36,7 @@ describe("connections.begin", () => {
       $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
         const tx = {
           $executeRaw: vi.fn().mockResolvedValue(undefined),
+          $queryRaw: vi.fn().mockResolvedValue([]),
           spacePolicy: { findUnique: async () => null },
           connection: {
             findMany: vi.fn().mockResolvedValue([{ id: "conn-old", status: "revoked" }]),

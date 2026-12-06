@@ -268,12 +268,12 @@ export async function prepareOwnBotSettings(
   if (level && !ThinkingLevelSchema.safeParse(level).success)
     return { error: `thinkingLevel must be one of: ${ThinkingLevelSchema.options.join(", ")}` };
   const modelDeps = { prisma: deps.prisma, ...deps.modelChange };
-  let provider = bot.modelProvider;
-  let modelId = bot.modelId;
+  const locked = (await readSpacePolicy(deps.prisma, scope.spaceId)).model;
+  if (model && locked) return { error: new ModelLockedError().message };
+  // Under a lock a level is checked against, and applies to, the model the Space runs.
+  let provider = locked?.provider ?? bot.modelProvider;
+  let modelId = locked?.modelId ?? bot.modelId;
   if (model) {
-    if ((await readSpacePolicy(deps.prisma, scope.spaceId)).model) {
-      return { error: new ModelLockedError().message };
-    }
     const chosen = await resolveModelChoice(modelDeps, scope, {
       model,
       preferredProvider: bot.modelProvider ?? (await deps.modelChange.defaultModel()).provider,
@@ -297,6 +297,11 @@ export async function prepareOwnBotSettings(
   if (model) {
     data.modelProvider = validated.provider;
     data.modelId = validated.model;
+  }
+  // A bot's own model would keep the level from the locked one, so it follows the Space's.
+  if (locked && (bot.modelProvider !== locked.provider || bot.modelId !== locked.modelId)) {
+    data.modelProvider = null;
+    data.modelId = null;
   }
   data.thinkingLevel = ThinkingLevelSchema.nullable().parse(validated.thinkingLevel);
   return { data };

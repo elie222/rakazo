@@ -15,6 +15,7 @@ import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
   allowConnectedTool,
+  assertMayMoveMcpServer,
   assertNameFreeWhereAvailable,
   assertToolAllowed,
   availableInSpace,
@@ -300,7 +301,7 @@ export function mcpRoutes(ctx: RouterContext) {
         argsChanged ||
         config.transport !== existing.transport
       )
-        await assertToolAllowed(deps.prisma, actor);
+        await assertMayMoveMcpServer(deps.prisma, actor.userId, existing);
       if (endpointChanged && nextEndpoint) {
         await assertMcpRemoteEndpoint(nextEndpoint, deps);
         if (!existing.organizationId)

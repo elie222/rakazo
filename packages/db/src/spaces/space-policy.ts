@@ -10,6 +10,7 @@ import { ClientError } from "@rakazo/core";
 import { recordAuditEvent } from "../account/audit-events.js";
 import { isOwnerRole } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
+import { runAsSystem } from "../database/row-security.js";
 import { personalOrOrganizationItemIn } from "./organization-items.js";
 import { requireSpaceOwner } from "./space-members.js";
 
@@ -214,20 +215,50 @@ export async function assertToolAllowed(
 
 /**
  * Allows a tool a Space owner connects while the Space limits tools, so their own bots get it,
- * and refuses anyone else. Run it in the transaction that records the connection.
+ * and refuses anyone else. Run it in the transaction that records the connection, which it holds
+ * against a policy save.
  */
 export async function allowConnectedTool(
   tx: MemberDb & LockDb,
   ref: SpaceRef,
   key: string,
 ): Promise<void> {
-  if (!(await readSpacePolicy(tx, ref.spaceId)).allowedTools) return;
-  await lockSpacePolicy(tx, ref.spaceId, true);
+  await lockSpacePolicy(tx, ref.spaceId);
   const { allowedTools } = await readSpacePolicy(tx, ref.spaceId);
   if (spaceToolAllowed(allowedTools, [key])) return;
   if (!(await isSpaceOwner(tx, ref))) throw new ToolNotAllowedError();
-  await tx.spacePolicy.update({
-    where: { spaceId: ref.spaceId },
-    data: { allowedTools: [...(allowedTools ?? []), canonicalSpaceToolKey(key)].sort() },
+  const canonical = canonicalSpaceToolKey(key);
+  // Owners connecting at once share the lock, so each adds its key in one statement.
+  await tx.spacePolicy.updateMany({
+    where: { spaceId: ref.spaceId, NOT: { allowedTools: { has: canonical } } },
+    data: { allowedTools: { push: canonical } },
+  });
+}
+
+/**
+ * Refuses moving an MCP server to another endpoint, transport or command unless the actor owns
+ * every Space that allows it by id: each would keep running it there under that allowance.
+ */
+export async function assertMayMoveMcpServer(
+  db: Pick<PrismaClient, "spacePolicy" | "spaceMember">,
+  userId: string,
+  server: { id: string; installId: string | null },
+): Promise<void> {
+  const keys = [spaceToolKey("mcp", server.id)];
+  if (server.installId) keys.push(spaceToolKey("capability", server.installId));
+  await runAsSystem("Spaces that allow an MCP server being moved", async () => {
+    const allowing = await db.spacePolicy.findMany({
+      where: { restrictTools: true, allowedTools: { hasSome: keys } },
+      select: { spaceId: true },
+    });
+    if (allowing.length === 0) return;
+    const memberships = await db.spaceMember.findMany({
+      where: { userId, spaceId: { in: allowing.map((row) => row.spaceId) } },
+      select: { spaceId: true, role: true },
+    });
+    const owned = new Set(
+      memberships.filter((row) => isOwnerRole(row.role)).map((row) => row.spaceId),
+    );
+    if (allowing.some((row) => !owned.has(row.spaceId))) throw new ToolNotAllowedError();
   });
 }

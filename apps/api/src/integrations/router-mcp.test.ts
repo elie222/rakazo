@@ -11,7 +11,7 @@ describe("MCP server deletion", () => {
     const deleteServer = vi.fn().mockResolvedValue({ id: "server-1" });
     const deleteSecrets = vi.fn().mockResolvedValue({ count: 0 });
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      spacePolicy: { findUnique: async () => null, findMany: async () => [] },
       space: { findUnique: async () => null },
       mcpServer: {
         findMany: vi.fn(async () => []),
@@ -93,7 +93,7 @@ describe("MCP prepared credential updates", () => {
       ],
     ]);
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      spacePolicy: { findUnique: async () => null, findMany: async () => [] },
       space: { findUnique: async () => null },
       mcpServer: {
         findMany: vi.fn(async () => []),
@@ -230,7 +230,7 @@ describe("MCP pre-registered OAuth client", () => {
       };
     }
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      spacePolicy: { findUnique: async () => null, findMany: async () => [] },
       space: { findUnique: async () => null },
       mcpServer: {
         findMany: vi.fn(async () => []),
@@ -983,7 +983,7 @@ describe("MCP loopback endpoints", () => {
       updatedAt: new Date(0),
     }));
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      spacePolicy: { findUnique: async () => null, findMany: async () => [] },
       space: { findUnique: async () => null },
       mcpServer: {
         findMany: vi.fn(async () => []),
