@@ -265,6 +265,13 @@ describePostgres("Space policies (PostgreSQL)", () => {
         select: { modelProvider: true, modelId: true },
       }),
     ).resolves.toEqual({ modelProvider: null, modelId: null });
+    // Other edits never recheck the locked model the bot already runs on.
+    const renamed = await call(owner, "bots/update", {
+      botId: created.json.id,
+      name: "Renamed",
+      thinkingLevel: "high",
+    });
+    expect(renamed.status).toBe(200);
 
     const bot = await system.bot.create({
       data: { userId: member.userId, spaceId, name: "Older", color: "#000000" },

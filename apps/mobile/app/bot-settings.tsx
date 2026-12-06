@@ -365,10 +365,12 @@ function BotSettings() {
       }
       if (color !== bot.color) update.color = color;
       if (avatarSet !== resolveBotAvatarSet(bot.avatarSet)) update.avatarSet = avatarSet;
+      // A model the Space locks is not the bot's to change, so edits never send one.
       const modelChanged =
-        (selected?.provider ?? null) !== (bot.modelProvider ?? null) ||
-        (selected?.modelId ?? null) !== (bot.modelId ?? null) ||
-        (selected?.credentialId ?? null) !== (bot.modelCredentialId ?? null);
+        !lockedModel &&
+        ((selected?.provider ?? null) !== (bot.modelProvider ?? null) ||
+          (selected?.modelId ?? null) !== (bot.modelId ?? null) ||
+          (selected?.credentialId ?? null) !== (bot.modelCredentialId ?? null));
       const thinkingChanged = (thinkingLevel || null) !== (bot.thinkingLevel ?? null);
       if (modelChanged) {
         update.modelProvider = selected?.provider ?? null;
@@ -432,10 +434,11 @@ function BotSettings() {
       avatarSet !== resolveBotAvatarSet(bot.avatarSet) ||
       computerMode !== bot.computerMode ||
       autoSpeak !== bot.autoSpeak ||
-      (selectedModel?.provider ?? null) !== (bot.modelProvider ?? null) ||
-      (selectedModel?.modelId ?? null) !== (bot.modelId ?? null) ||
-      (selectedModel?.credentialId ?? null) !== (bot.modelCredentialId ?? null) ||
-      (thinkingLevel || null) !== (bot.thinkingLevel ?? null));
+      (!lockedModel &&
+        ((selectedModel?.provider ?? null) !== (bot.modelProvider ?? null) ||
+          (selectedModel?.modelId ?? null) !== (bot.modelId ?? null) ||
+          (selectedModel?.credentialId ?? null) !== (bot.modelCredentialId ?? null) ||
+          (thinkingLevel || null) !== (bot.thinkingLevel ?? null))));
 
   const hasVoiceMenu = !voiceError && voices.length > 1;
   const voiceRowContent = (
