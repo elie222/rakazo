@@ -180,7 +180,7 @@ export class PhoneCallBridge {
     }
     if (call.status === "dialing") {
       call.connectedAt = new Date();
-      await this.deps.service.setStatus(call, "connected", { connectedAt: call.connectedAt });
+      await this.deps.service.answered(call, call.connectedAt);
     }
     if (socketClosed.signal.aborted) return;
     // A call deleted with its Space, user or thread gets no signal, so each renewal checks.
@@ -305,7 +305,8 @@ export class PhoneCallBridge {
           if (!onHold) send(codec.clear(streamId));
           return;
         case "transcript":
-          if (event.speaker === "agent" && onHold) return;
+          // Hold announcements would fill the transcript before the conversation that matters.
+          if (onHold) return;
           void record([{ speaker: event.speaker, text: event.text, atMs: atMs() }]);
           return;
         case "tool_call":

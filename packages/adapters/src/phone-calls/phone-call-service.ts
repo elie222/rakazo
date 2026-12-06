@@ -464,7 +464,7 @@ export class PhoneCallService {
     if (observation.status === "ringing") return;
     if (observation.status === "answered") {
       if (call.status !== "dialing") return;
-      await this.setStatus(call, "connected", { connectedAt: new Date() });
+      await this.answered(call);
       return;
     }
     await this.finish(call.id, {
@@ -477,16 +477,32 @@ export class PhoneCallService {
   async setStatus(
     call: { id: string; threadId: string },
     status: "connected" | "on_hold",
-    extra: { connectedAt?: Date } = {},
   ): Promise<void> {
     await runAsSystem("update a call's status", () =>
       this.deps.prisma.phoneCall.updateMany({
         where: { id: call.id, status: { not: "ended" } },
-        data: { status, ...extra },
+        data: { status },
       }),
     );
     await updatePhoneCallCard(this.deps, call, (block) =>
       block.status === status ? null : { ...block, status },
+    );
+  }
+
+  /**
+   * The far end answered. Only a dialing call moves, so a late answered status never undoes a
+   * hold the call agent has already entered.
+   */
+  async answered(call: { id: string; threadId: string }, at = new Date()): Promise<void> {
+    const moved = await runAsSystem("mark a call answered", () =>
+      this.deps.prisma.phoneCall.updateMany({
+        where: { id: call.id, status: "dialing" },
+        data: { status: "connected", connectedAt: at },
+      }),
+    );
+    if (!moved.count) return;
+    await updatePhoneCallCard(this.deps, call, (block) =>
+      block.status === "dialing" ? { ...block, status: "connected" } : null,
     );
   }
 
@@ -503,7 +519,8 @@ export class PhoneCallService {
     await updatePhoneCallCard(
       this.deps,
       call,
-      (block) => (block.lines === length ? null : { ...block, lines: length }),
+      // Appends can finish out of order; the count only grows.
+      (block) => (block.lines >= length ? null : { ...block, lines: length }),
       true,
     );
     return added;
