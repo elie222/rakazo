@@ -137,7 +137,8 @@ it("keeps a received peer marker off the user's side while user replies align to
 });
 
 it("answers another bot's approval card from its notice", async () => {
-  const onAnswerPeerApproval = vi.fn(async () => undefined);
+  const answer = vi.fn(async () => ({}));
+  const answerRpc = { threads: { answer } } as never;
   const approval = {
     botId: "scout",
     runId: "run-scout",
@@ -163,7 +164,7 @@ it("answers another bot's approval card from its notice", async () => {
         approval,
       },
     ],
-    { onAnswerPeerApproval, meId: "me" },
+    { rpc: answerRpc, meId: "me" },
   );
   expect(container.querySelector('[data-testid="peer-receipt-chip"]')?.textContent).toBe(
     "Scout needs your approval",
@@ -174,7 +175,12 @@ it("answers another bot's approval card from its notice", async () => {
     (button) => button.textContent === "Allow once",
   );
   await act(async () => allow!.click());
-  expect(onAnswerPeerApproval).toHaveBeenCalledWith(approval, "allow");
+  expect(answer).toHaveBeenCalledWith({
+    botId: "scout",
+    runId: "run-scout",
+    messageId: "card",
+    answer: "allow",
+  });
 
   // Another member of the space sees the card but cannot answer someone else's run.
   renderView(
@@ -188,7 +194,7 @@ it("answers another bot's approval card from its notice", async () => {
         approval,
       },
     ],
-    { onAnswerPeerApproval, meId: "someone-else" },
+    { rpc: answerRpc, meId: "someone-else" },
   );
   expect(
     [...container.querySelectorAll("button")].some((button) => button.textContent === "Allow once"),

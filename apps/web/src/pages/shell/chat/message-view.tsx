@@ -97,7 +97,6 @@ export const MessageView = memo(function MessageView({
   pages,
   isPageSuperseded,
   onAnswer,
-  onAnswerPeerApproval,
   onOpenBot,
   onOpenPeerMessages,
   peerExchange,
@@ -145,8 +144,6 @@ export const MessageView = memo(function MessageView({
     dismiss?: boolean,
     remember?: false,
   ) => Promise<void>;
-  /** Answers another bot's approval card from the notice it sent to this chat. */
-  onAnswerPeerApproval?: (approval: PeerApprovalNotice, answer: string) => Promise<void>;
   onOpenBot: (botId: string) => void;
   onOpenPeerMessages: (peer: { peerBotId: string; peerBotName: string }) => void;
   /** The adjacent receipts represented by this peer line. */
@@ -462,7 +459,7 @@ export const MessageView = memo(function MessageView({
                 onClick={() => onOpenPeerMessages({ peerBotId, peerBotName: peer })}
               />
             );
-            if (!approval || !onAnswerPeerApproval) return marker;
+            if (!approval) return marker;
             return (
               <div key={i} className="flex w-full min-w-0 flex-col gap-2">
                 {marker}
@@ -470,7 +467,15 @@ export const MessageView = memo(function MessageView({
                   block={peerApprovalAskBlock(approval)}
                   canAnswer={approval.status === "pending" && approval.userId === meId}
                   canDismiss={false}
-                  onAnswer={(text) => onAnswerPeerApproval(approval, text)}
+                  onAnswer={async (answer) => {
+                    // Answers the card in the chat of the bot that is paused on it.
+                    await rpc.threads.answer({
+                      botId: approval.botId,
+                      runId: approval.runId,
+                      messageId: approval.messageId,
+                      answer,
+                    });
+                  }}
                   onDismiss={async () => {}}
                   rpc={rpc}
                 />
