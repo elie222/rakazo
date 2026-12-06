@@ -1,7 +1,7 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { BillingStatus, PlanLimits, UsageSummary } from "@rakazo/contracts";
-import { hasLab, modelCreditsUsd } from "@rakazo/contracts";
+import { hasLab, modelCreditsUsd, parseLabs } from "@rakazo/contracts";
 import { accountDisplay, formatTimeUntil } from "@rakazo/core";
 import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -394,7 +394,7 @@ export default function Account() {
                   } as const,
                 ]
               : []),
-            ...(me?.labsAvailable?.length
+            ...(parseLabs(me?.labsAvailable).length
               ? [
                   {
                     title: t`Labs`,

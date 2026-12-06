@@ -106,7 +106,12 @@ function newDestination(kind: VaultKind, draft: Draft): Destination {
  * What Save sends for a draft, as both other apps' editors send it: the item's value, labels, Bots
  * setting and a login's key and other sites, each only when it changed. Throws what to fix.
  */
-export function vaultPut(draft: Draft, choosable: boolean, { scope, list }: VaultTarget): PutInput {
+export function vaultPut(
+  draft: Draft,
+  choosable: boolean,
+  everySpace: boolean,
+  { scope, list }: VaultTarget,
+): PutInput {
   const kind = draftKind(draft);
   const saved = draft.name ? list.items.get(draft.name) : undefined;
   const item = saved && readable(saved);
@@ -145,6 +150,7 @@ export function vaultPut(draft: Draft, choosable: boolean, { scope, list }: Vaul
     (draft.allBots !== savedAccess.allBots || draft.botIds.join() !== savedAccess.botIds.join());
   return {
     scope,
+    ...(scope === "account" && everySpace ? { everySpace: true } : {}),
     destination,
     ...(value !== undefined ? { value } : {}),
     ...(title !== (item?.title ?? "") ? { title } : {}),

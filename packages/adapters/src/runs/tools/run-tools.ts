@@ -28,9 +28,11 @@ import { gateToolCall } from "./run-tool-gate.js";
 import { prepareToolRequest, resolveToolRequest } from "./run-tool-request.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
+  COMPUTER_TOOL_NAMES,
   PAGE_BROWSER_TOOL_NAMES,
   SUBAGENT_HIDDEN_TOOLS,
 } from "./run-tool-selection.js";
+import { computerUnavailableToolReason } from "./run-tool-selection.prompt.js";
 import { computerTools, pageBrowserTool } from "./run-tools-computer.js";
 import { emailTools } from "./run-tools-email.js";
 import { feedbackTools } from "./run-tools-feedback.js";
@@ -40,6 +42,7 @@ import { cloudAgentTool, connectorTool, integrationTools } from "./run-tools-int
 import { memoryTools } from "./run-tools-memory.js";
 import { messagingTools } from "./run-tools-messaging.js";
 import { pageTools } from "./run-tools-pages.js";
+import { phoneCallTools } from "./run-tools-phone-calls.js";
 import { preferenceTools } from "./run-tools-preferences.js";
 import { purchaseTools } from "./run-tools-purchases.js";
 import { secretTools } from "./run-tools-secrets.js";
@@ -81,6 +84,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(integrationTools),
   ...Object.entries(taskTools),
   ...Object.entries(messagingTools),
+  ...Object.entries(phoneCallTools),
   ...Object.entries(secretTools),
   ...Object.entries(fleetTools),
   ["user_computer_list", userComputerList],
@@ -281,6 +285,16 @@ async function dispatchTool(
     return refuse(
       refusal("memory_tool_unavailable", "This memory tool is unavailable in this run."),
     );
+  }
+  // Calls belong to the owner's own chat; a run not offered them never places or reads one.
+  if (
+    Object.hasOwn(phoneCallTools, name) &&
+    !ctx.tools.offered.some((tool) => tool.name === name)
+  ) {
+    return refuse(refusal("phone_calls_unavailable", `${name} is not available in this run.`));
+  }
+  if (COMPUTER_TOOL_NAMES.has(name) && ctx.computer?.available === false) {
+    return refuse(refusal("computer_unavailable", computerUnavailableToolReason(name)));
   }
   if (PAGE_BROWSER_TOOL_NAMES.has(name) && !ctx.computer.pageBrowserAllowed) {
     return refuse(

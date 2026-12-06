@@ -27,8 +27,7 @@ Docker can't reach the host's loopback: listen on the Docker bridge address inst
 
 ## Sign in with a bot
 
-Open a bot's settings and choose **Make this a login bot** (it needs the bot's own Private
-computer). Then, in a new conversation, ask it to sign in. These practice sites print their test
+In a new conversation, ask a bot to sign in. These practice sites print their test
 credentials on the page, so ask for your saved login:
 
 - "Sign in at https://the-internet.herokuapp.com/login with my saved login." fills the practice

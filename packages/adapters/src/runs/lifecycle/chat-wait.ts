@@ -36,6 +36,12 @@ function waitsForChat(run: Pick<ChatWaitingRun, "trigger" | "clientNonce">) {
   return CHAT_WAITING_TRIGGERS.includes(run.trigger) || isAppConnectionFollowUp(run);
 }
 
+export function isWaitingForFirstChatTurn(
+  run: Pick<ChatWaitingRun, "trigger" | "clientNonce" | "startedAt">,
+) {
+  return !run.startedAt && waitsForChat(run);
+}
+
 /**
  * A scheduled task, a message from another bot or an app connection follow-up waits for its chat, so
  * their messages never mix and it reads what that run did instead of doing the same work at the
@@ -45,10 +51,9 @@ function waitsForChat(run: Pick<ChatWaitingRun, "trigger" | "clientNonce">) {
  * in the chat.
  */
 export function claimWaitsForChat(
-  run: Pick<ChatWaitingRun, "id" | "botId" | "trigger" | "clientNonce" | "startedAt" | "createdAt">,
+  run: Pick<ChatWaitingRun, "id" | "botId" | "trigger" | "createdAt">,
   now: Date,
 ): Prisma.RunWhereInput {
-  if (!waitsForChat(run) || run.startedAt) return {};
   const chatFree: Prisma.RunWhereInput = { thread: { runs: { none: busyRunWhere(run, now) } } };
   if (run.trigger !== "routine") return chatFree;
   return { OR: [{ routine: { is: { inChat: false } } }, chatFree] };

@@ -58,6 +58,7 @@ const payloadSchemas = {
     callId: z.string().min(1),
     releaseAnswerKey: z.uuid().optional(),
   }),
+  "phone_call.recover": z.object({ callId: z.uuid() }),
   // The member whose turn asked for it, who pays; older jobs name only the thread.
   "history.compact": z.object({
     threadId: z.string().min(1),
@@ -402,6 +403,20 @@ export function callExpireJob(
     replaceKey: releaseAnswerKey
       ? callPickupBackupKey(callId, releaseAnswerKey)
       : `call.expire:${callId}`,
+  };
+}
+
+export function phoneCallRecoverJobKey(callId: string): string {
+  return `phone_call.recover:${callId}`;
+}
+
+/** Recovers a phone call once its lease would have lapsed without renewal. */
+export function phoneCallRecoverJob(callId: string, availableAt: Date): BackgroundJob {
+  return {
+    name: "phone_call.recover",
+    payload: { callId },
+    availableAt,
+    replaceKey: phoneCallRecoverJobKey(callId),
   };
 }
 

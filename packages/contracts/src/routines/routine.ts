@@ -43,6 +43,158 @@ export const ROUTINE_TRIGGER_REQUIRED =
 export const RoutineEmailSendersSchema = z.enum(["owner", "domain"]);
 export type RoutineEmailSenders = z.infer<typeof RoutineEmailSendersSchema>;
 
+export const ROUTINE_EVENT_CONTAINS_MAX = 10;
+export const ROUTINE_EVENT_PHRASE_MAX_LENGTH = 200;
+
+/** The triggers whose events a routine can narrow, each on its own. */
+export const ROUTINE_EVENT_TRIGGERS = ["webhook", "git", "email", "chat", "watch"] as const;
+export type RoutineEventTrigger = (typeof ROUTINE_EVENT_TRIGGERS)[number];
+
+/** Words or phrases an event must contain, any one of them, to start the routine. */
+export const RoutineEventContainsSchema = z
+  .array(z.string().trim().min(1).max(ROUTINE_EVENT_PHRASE_MAX_LENGTH))
+  .max(ROUTINE_EVENT_CONTAINS_MAX);
+
+export const ROUTINE_EVENT_WHERE_MAX = 5;
+export const ROUTINE_EVENT_FIELD_MAX_LENGTH = 100;
+export const ROUTINE_EVENT_FIELD_VALUES_MAX = 50;
+
+/**
+ * Named fields for email, chat, and Git. Webhook fields come from the body, and watch fields
+ * come from the changed item or connected-app event.
+ */
+export const ROUTINE_EVENT_FIELDS: Partial<Record<RoutineEventTrigger, readonly string[]>> = {
+  email: ["from", "subject", "reply", "authenticated", "attachments"],
+  chat: ["from", "channel"],
+  git: ["action", "repository", "pull_request", "from", "branch", "result"],
+};
+
+/**
+ * Named fields that say who or where, matched as a whole value so `bob` never matches `bobby`. An
+ * email's sender matches by its whole address or its whole domain.
+ */
+export const ROUTINE_EVENT_WHOLE_FIELDS: Partial<Record<RoutineEventTrigger, readonly string[]>> = {
+  email: ["from"],
+  chat: ["from", "channel"],
+  git: ["action", "repository", "pull_request", "from", "branch", "result"],
+};
+
+/**
+ * Fields an event must have, each matching one of its values, whatever its capitals: a whole
+ * value for the fields `ROUTINE_EVENT_WHOLE_FIELDS` names, any other text that contains one, or a
+ * number or yes/no that equals one.
+ */
+export const RoutineEventWhereSchema = z
+  .record(
+    z
+      .string()
+      .trim()
+      .min(1)
+      .max(ROUTINE_EVENT_FIELD_MAX_LENGTH)
+      .refine((name) => name !== "__proto__", "Not a field name"),
+    z
+      .array(z.string().trim().min(1).max(ROUTINE_EVENT_PHRASE_MAX_LENGTH))
+      .min(1)
+      .max(ROUTINE_EVENT_FIELD_VALUES_MAX),
+  )
+  .refine((where) => Object.keys(where).length <= ROUTINE_EVENT_WHERE_MAX, {
+    message: `Use at most ${ROUTINE_EVENT_WHERE_MAX} fields`,
+  });
+export type RoutineEventWhere = z.infer<typeof RoutineEventWhereSchema>;
+
+/** What one trigger's events must have to start the routine; every part given must pass. */
+export const RoutineEventFilterSchema = z
+  .object({
+    contains: RoutineEventContainsSchema.min(1).optional(),
+    where: RoutineEventWhereSchema.refine((where) => Object.keys(where).length > 0).optional(),
+  })
+  .refine((filter) => Object.values(filter).some(Boolean), "Give a condition");
+export type RoutineEventFilter = z.infer<typeof RoutineEventFilterSchema>;
+
+/** Conditions by trigger. A trigger without one starts on every event it receives. */
+export const RoutineEventFiltersSchema = z
+  .partialRecord(z.enum(ROUTINE_EVENT_TRIGGERS), RoutineEventFilterSchema)
+  .superRefine((filters, ctx) => {
+    for (const trigger of ROUTINE_EVENT_TRIGGERS) {
+      const named = ROUTINE_EVENT_FIELDS[trigger];
+      for (const field of Object.keys(filters[trigger]?.where ?? {})) {
+        if (named && !named.includes(field)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `A ${trigger} event's fields are ${named.join(", ")}`,
+            path: [trigger, "where", field],
+          });
+        }
+      }
+    }
+  });
+export type RoutineEventFilters = z.infer<typeof RoutineEventFiltersSchema>;
+
+export const ROUTINE_EVENT_FILTER_NEEDS_TRIGGER =
+  "Add this trigger before limiting which of its events start the routine";
+export const ROUTINE_EVENT_FILTER_NEEDS_TRACK =
+  "Track the fields of the watched items before limiting which changes start the routine";
+
+/**
+ * Whether a change trigger can be narrowed: a connected-app event, or a tool or command whose
+ * tracked items are compared one by one. A file or HTTPS check only knows that something changed.
+ */
+export function routineWatchNarrowable(
+  watch: { kind: string; track?: readonly string[] | undefined } | null | undefined,
+): boolean {
+  return (
+    watch?.kind === "mcp" ||
+    ((watch?.kind === "tool" || watch?.kind === "command") && Boolean(watch.track?.length))
+  );
+}
+
+/** Whether a routine has each trigger a condition can narrow. */
+export function routineEventTriggers(triggers: {
+  webhookEnabled: boolean;
+  githubEnabled: boolean;
+  messageProvider: string | null;
+  emailSenders: string | null;
+  watch?: Parameters<typeof routineWatchNarrowable>[0];
+}): Record<RoutineEventTrigger, boolean> {
+  return {
+    webhook: triggers.webhookEnabled,
+    git: triggers.githubEnabled,
+    email: Boolean(triggers.emailSenders),
+    chat: Boolean(triggers.messageProvider),
+    watch: routineWatchNarrowable(triggers.watch),
+  };
+}
+
+export function filtersForActiveTriggers(
+  filters: RoutineEventFilters,
+  has: Record<RoutineEventTrigger, boolean>,
+): RoutineEventFilters {
+  return Object.fromEntries(
+    ROUTINE_EVENT_TRIGGERS.flatMap((trigger) => {
+      const filter = has[trigger] ? filters[trigger] : undefined;
+      return filter ? [[trigger, filter]] : [];
+    }),
+  );
+}
+
+/** The first condition a routine with these triggers cannot carry, and why. */
+export function routineEventFiltersIssue(
+  filters: RoutineEventFilters,
+  triggers: Parameters<typeof routineEventTriggers>[0],
+): { trigger: RoutineEventTrigger; message: string } | undefined {
+  const has = routineEventTriggers(triggers);
+  for (const trigger of ROUTINE_EVENT_TRIGGERS) {
+    if (filters[trigger] && !has[trigger]) {
+      const message =
+        trigger === "watch" && triggers.watch
+          ? ROUTINE_EVENT_FILTER_NEEDS_TRACK
+          : ROUTINE_EVENT_FILTER_NEEDS_TRIGGER;
+      return { trigger, message };
+    }
+  }
+  return undefined;
+}
+
 export const RoutineSchema = z.object({
   id: Id,
   botId: Id,
@@ -66,6 +218,8 @@ export const RoutineSchema = z.object({
     .nullable(),
   /** Null unless mail to the bot's address starts this routine. Absent on older servers. */
   emailSenders: RoutineEmailSendersSchema.nullable().default(null),
+  /** Which events of each trigger start this routine. Absent on older servers. */
+  eventFilters: RoutineEventFiltersSchema.default({}),
   /** Null runs this routine on its bot's model. */
   modelProvider: z.string().nullable(),
   modelId: z.string().nullable(),
@@ -124,6 +278,7 @@ export const CreateRoutineInput = z
       .nullable()
       .default(null),
     emailSenders: RoutineEmailSendersSchema.nullable().default(null),
+    eventFilters: RoutineEventFiltersSchema.default({}),
     modelProvider: z.string().trim().min(1).max(80).nullable().default(null),
     modelId: z.string().trim().min(1).max(200).nullable().default(null),
     thinkingLevel: ThinkingLevelSchema.nullable().default(null),
@@ -151,6 +306,14 @@ export const CreateRoutineInput = z
         code: "custom",
         message: "A change trigger checks on its own interval; remove the schedule",
         path: ["watch"],
+      });
+    }
+    const filterIssue = routineEventFiltersIssue(value.eventFilters, value);
+    if (filterIssue) {
+      ctx.addIssue({
+        code: "custom",
+        message: filterIssue.message,
+        path: ["eventFilters", filterIssue.trigger],
       });
     }
   });

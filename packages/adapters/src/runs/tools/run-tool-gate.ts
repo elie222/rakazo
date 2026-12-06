@@ -281,11 +281,12 @@ export async function gateToolCall(
       (name === "schedule_update" && Boolean(args.prompt))) &&
     (await isRunTainted(ctx)) &&
     (await ctx.trust.routineNamesNewSite(String(args.prompt ?? "")));
+  const changesMcpWatch = name === "schedule_update" && watchFromTool(args.watch)?.kind === "mcp";
   // An event trigger opens a standing way in for outside text (a chat app's every message, mail,
   // a webhook), so once outside content entered this run, its card offers no Always allow either.
   const routineAddsEvents =
     (name === "schedule_create" || name === "schedule_update" || name === "create_child_routine") &&
-    asksRoutineEvents(args.on) &&
+    (asksRoutineEvents(args.on) || watch?.kind === "mcp" || changesMcpWatch) &&
     (await isRunTainted(ctx));
   // A routine runs later as the owner's own words, so one written or rewritten after outside
   // content entered this run goes through the approval mode like any consequential action: text
@@ -293,7 +294,8 @@ export async function gateToolCall(
   const routineWrittenAfterOutside =
     (name === "schedule_create" ||
       name === "create_child_routine" ||
-      (name === "schedule_update" && (writesRoutinePrompt(args) || asksRoutineEvents(args.on)))) &&
+      (name === "schedule_update" &&
+        (writesRoutinePrompt(args) || asksRoutineEvents(args.on) || changesMcpWatch))) &&
     (await isRunTainted(ctx));
   const savedContextWriteReviewed = await savedContextWriteNeedsReview(name, () =>
     isRunTainted(ctx),
@@ -442,7 +444,7 @@ export async function gateToolCall(
         steerable:
           mode === "never" &&
           (outsideScreenshot ||
-            (name === "respond_agent_connection" &&
+            ((name === "respond_agent_connection" || name === "place_call") &&
               (!ctx.source.ownerStartedRun || (await isRunTainted(ctx))))),
         consequential: requiresApprovalByDefault,
         reviewOnly,

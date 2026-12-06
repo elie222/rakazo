@@ -66,30 +66,11 @@ export function secretTable() {
   };
 }
 
-export type ProviderBot = {
-  id: string;
-  userId: string;
-  spaceId: string;
-  computerId: string | null;
-  disabledBuiltinTools: string[];
-  archivedAt: null;
-  computer: {
-    id: string;
-    kind: string;
-    scope: string;
-    homeRevision: string;
-    homeRevisionAt?: Date | null;
-    runningSince: Date | null;
-  } | null;
-};
-
-/** The vault table of bot-secrets' tests, plus secrets, one bot, effects and members. */
+/** The vault table of bot-secrets' tests, plus secrets, effects and members. */
 export function providerDatabase(options: { members?: number } = {}) {
   const vault = fakeDatabase();
   const secrets = secretTable();
   const state = {
-    bot: undefined as ProviderBot | undefined,
-    codeEffects: 0,
     members: options.members ?? 1,
   };
   const client = vault.prisma as unknown as Record<string, unknown>;
@@ -99,15 +80,7 @@ export function providerDatabase(options: { members?: number } = {}) {
       vault.rows().find((row) => row.id === where.id) ?? null,
   );
   client.secret = secrets.table;
-  client.bot = {
-    findFirst: vi.fn(async ({ where }: { where: { id: string; userId?: string } }) =>
-      state.bot && state.bot.id === where.id && (!where.userId || where.userId === state.bot.userId)
-        ? state.bot
-        : null,
-    ),
-  };
   client.externalEffect = {
-    count: vi.fn(async () => state.codeEffects),
     findMany: vi.fn(async () => []),
     findUnique: vi.fn(async () => null),
     updateMany: vi.fn(async () => ({ count: 1 })),

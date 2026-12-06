@@ -90,6 +90,10 @@ export const threadsRpc = {
         }),
       )
       .output(ThreadMessagePageSchema),
+    /** The whole chat as a Markdown file, for anyone who can read it. */
+    exportMarkdown: oc
+      .input(threadTarget)
+      .output(z.object({ fileName: z.string(), markdown: z.string() })),
     subscribe: oc
       .input(threadTarget.safeExtend({ cursor: z.number().int().min(-1) }))
       .output(eventIterator(ProductEventSchema)),
@@ -133,6 +137,9 @@ export const threadsRpc = {
         }),
       )
       .output(z.object({ ok: z.literal(true), runIds: z.array(Id).optional() })),
+    skipImage: oc
+      .input(threadTarget.safeExtend({ messageId: Id, artifactId: Id }))
+      .output(z.object({ ok: z.literal(true) })),
     stop: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
     /** Runs a failed reply again from the message that started it. */
     retry: oc.input(threadTarget.safeExtend({ runId: Id })).output(z.object({ runId: Id })),

@@ -36,6 +36,16 @@ import {
   watchToolRefusal,
   withSavedApprovalRule,
 } from "./approval/action-approval.js";
+import { groupAppPermissionTools } from "./approval/approval-rule-settings.js";
+
+it("groups MCP tools by the full name used by the approval gate", () => {
+  const tool = {
+    name: "fetch_page",
+    description: "Fetch a page",
+    approvalKey: "mcp__web-search__fetch_page",
+  };
+  expect(groupAppPermissionTools([tool]).reads).toEqual([tool]);
+});
 
 describe("toolRequiresApproval", () => {
   it.each([
@@ -1194,6 +1204,7 @@ describe("toolResultTaintsRun", () => {
   it("treats outside content as taint, including connector tools and new tools", () => {
     for (const tool of [
       "web_fetch",
+      "schedule_events",
       "web_search",
       "browser_snapshot",
       "computer_observe",

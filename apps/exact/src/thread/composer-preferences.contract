@@ -1,5 +1,0 @@
-members App
-  state enterToSendChoice = "" persist
-  derive sendWithEnter = enterToSendChoice == "" ? viewport.pointer != "coarse" : enterToSendChoice == "on"
-  action setSendWithEnter(enabled: bool)
-    enterToSendChoice = enabled ? "on" : "off"

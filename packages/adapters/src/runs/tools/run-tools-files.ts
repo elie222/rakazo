@@ -42,6 +42,7 @@ import {
   renderPlotFromTool,
 } from "../../tools/workspace-file-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { conversationGroupId } from "../assembly/run-context.js";
 import {
   persistMessageInTransaction,
   publishMessage,
@@ -65,6 +66,7 @@ function runWorkspace(ctx: RunContext, call: ToolCall): RunWorkspace {
     markDirty: () => ctx.computer.checkpoint.markDirty(),
     context: ctx.context,
     runSecrets: ctx.secrets,
+    groupId: conversationGroupId(ctx) ?? undefined,
   };
 }
 
@@ -408,6 +410,7 @@ export async function readWorkspaceFile(
   filePath: string,
 ): Promise<{ error: string } | { bytes: Uint8Array }> {
   const { deps, bot, context } = ctx;
+  if (ctx.computer.available === false) return { error: "no computer is configured for this bot" };
   if (!deps.artifacts) return { error: "artifact storage unavailable" };
   let bytes: Uint8Array;
   try {
@@ -430,6 +433,9 @@ const CONNECTOR_FILE_MAX_BYTES = 50 * 1024 * 1024;
 export function connectorFileReader(ctx: RunContext, call: ToolCall) {
   return async (filePath: string): Promise<ComputerFile> => {
     const { deps, bot, context } = ctx;
+    if (ctx.computer.available === false) {
+      throw new Error("no computer is configured for this bot");
+    }
     const computer = await ctx.computer.get("tool", call.name);
     let content: Uint8Array;
     try {

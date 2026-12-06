@@ -4,6 +4,7 @@ use IconButton from "../ui/buttons.contract"
 shape ReadAloudPlan
   version: number
   utterances: string[]
+  voice: string
   error: string
   settings: string
 
@@ -32,6 +33,7 @@ members App
   state readingSpace = ""
   state readingBot = ""
   state readingMessage = ""
+  state readingOnDevice = false
   state readingParts: string[] = []
   state readingPath = ""
   state readingVersion = 0
@@ -59,10 +61,14 @@ members App
       readingSpace = inbox.spaceId
       readingBot = botId
       readingMessage = messageId
+      readingOnDevice = deviceVoiceEnabled
       let version = readingVersion + 1
       readingVersion = version
       loadingSpeech = true
-      send readPlan = prepareReadAloud(inbox.spaceId, botId, text, version, "")
+      if deviceVoiceEnabled
+        send readPlan = prepareDeviceVoice(text, version, session.server, session.email, botId, deviceVoiceId, pickedVoice != "", deviceVoiceSettings.voices)
+      else
+        send readPlan = prepareReadAloud(inbox.spaceId, botId, text, version, "")
   action readSample(spaceId: string)
     if samplePlayback and readingMessage != ""
       stopReading()
@@ -73,12 +79,13 @@ members App
       readingSpace = spaceId
       readingBot = ""
       readingMessage = "sample"
+      readingOnDevice = false
       let version = readingVersion + 1
       readingVersion = version
       loadingSpeech = true
       send readPlan = prepareReadAloud(spaceId, "", "Hi, this is how I'll sound when I read replies out loud.", version, (spaceId == "" ? "account" : "space"))
   action useReadPlan
-    let plan = match readPlan { case some(result) => result, case none => ReadAloudPlan(version=-1, utterances=[], error="", settings="") }
+    let plan = match readPlan { case some(result) => result, case none => ReadAloudPlan(version=-1, utterances=[], voice="", error="", settings="") }
     if readingCurrent and readingMessage != "" and plan.version == readingVersion
       if plan.error != ""
         readingFailed(plan.error, plan.settings)
@@ -95,7 +102,10 @@ members App
       case some(text)
         readingParts = parts.slice(1)
         loadingSpeech = true
-        send readClip = renderReadAloud(readingSpace, readingBot, text, readingVersion, (sampleRoute == "" ? "" : readingSpace == "" ? "account" : "space"))
+        if readingOnDevice
+          deviceSpeechText = text
+        else
+          send readClip = renderReadAloud(readingSpace, readingBot, text, readingVersion, (sampleRoute == "" ? "" : readingSpace == "" ? "account" : "space"))
       case none
         if callHandsFree and liveCall and not callClosing and readingVersion == callSpeechVersion
           callListenReady = true
@@ -114,7 +124,10 @@ members App
       send removedClip = removeReadAloud(clip.path)
   action stopReading
     if readingMessage != ""
-      send canceledRead = cancelReadAloud(readingVersion)
+      if readingOnDevice
+        stopDeviceVoice()
+      else
+        send canceledRead = cancelReadAloud(readingVersion)
     readingError = ""
     readingSettings = ""
     readingMessage = ""
@@ -147,6 +160,8 @@ component SpokenMessagePlayer
       if speech.path != ""
         audio src=speech.path paused=false controls=true preload="auto" flex=1 min-width=0
           aria-label="Read aloud" ended=readNext error=reportPlaybackError testId="read-aloud-audio"
-      else
+      else if speech.waiting
         progress aria-label="Preparing speech" flex=1
+      else
+        box flex=1
       IconButton(symbol="symbol:stop", label="Stop reading", fill="transparent", press=stopReading, testId="stop-reading")

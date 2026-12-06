@@ -1,6 +1,10 @@
 // What starts a routine, each drawn as the web's trigger card, and the menu that adds them.
 use RoutineScheduleDraft, RoutineScheduleOptions, RoutineDraft, RoutineWatchDraft, RoutineInbound, RoutineFrequency from "./shapes.contract"
+use McpEventTrigger, WatchInterval from "./routine-mcp-event.contract"
 use Switch from "../ui/switch.contract"
+use IconButton from "../ui/buttons.contract"
+use BotEmail from "../bots/shapes.contract"
+use BotEmailClaim from "../bots/bot-email-claim.contract"
 
 // A trigger card's first line: its icon, what it is, and its remove button.
 component TriggerHead
@@ -92,6 +96,7 @@ component InboundTrigger
     hide: action
     rotate: action
     copy: action
+  slot
   action flipKey
     if secret == ""
       reveal()
@@ -118,42 +123,61 @@ component InboundTrigger
               text (secret == "" ? "Show" : "Hide") font="-exact-caption1" font-weight=500
       else
         text "Available after saving" font="-exact-footnote" color="muted-foreground"
+      children
 
 // Mail to the bot's address starts it, from the owner alone or anyone at their domain.
 component EmailTrigger
   props
-    address: string
+    email: BotEmail
     ownerDomain: string
     senders: string
     busy: bool
+    claiming: bool
+    claimError: string
+    claim: action
     change: action
     remove: action
+  slot
+  action copyAddress
+    copyText(email.address)
   view
     column padding=12 gap=10 border-radius="radius.row" border="1px solid border" testId="routine-email-card"
       TriggerHead(symbol="symbol:mail", title="When an email arrives", removeLabel="Remove email trigger", busy=busy,
         remove=remove, testId="routine-remove-email")
-      if address != ""
-        text address font="-exact-subheadline" color="muted-foreground" overflow-wrap="anywhere" testId="routine-email-address"
+      if email.domain != "" or email.address != ""
+        if email.address != ""
+          row gap=6 align-items="center"
+            text email.address font="-exact-subheadline" color="muted-foreground" overflow-wrap="anywhere"
+              flex=1 min-width=0 user-select="text" testId="routine-email-address"
+            IconButton(symbol="symbol:copy", label=`Copy ${email.address}`, fill="transparent", press=copyAddress,
+              testId="routine-email-copy")
+        else
+          BotEmailClaim(email=email, disabled=busy, claiming=claiming, error=claimError, claim=claim, place="routine")
       if ownerDomain != ""
         select value=senders change=change disabled=busy aria-label="Who can start it" testId="routine-email-senders"
           option "Only me" value="owner"
           option `Anyone at @${ownerDomain}` value="domain"
+      children
 
 component MessageTrigger
   props
     provider: string
     busy: bool
     remove: action
+  slot
   view
     column padding=12 border-radius="radius.row" border="1px solid border" testId="routine-message-card"
       TriggerHead(symbol="symbol:messages",
         title=(provider == "slack" ? "Slack message" : provider == "teams" ? "Teams message" : "Message event"),
         removeLabel="Remove message trigger", busy=busy, remove=remove, testId="routine-remove-message")
+      children
 
-// When something changes: what to check, how often, and what counts as a change. An MCP event,
-// set up on the web, is shown by name.
+// The change trigger and its kind-specific options.
 component WatchTrigger
   props
+    botId: string
+    revision: number
+    savedMcp: bool
     watch: RoutineWatchDraft
     kinds: RoutineFrequency[]
     status: string
@@ -161,8 +185,11 @@ component WatchTrigger
     busy: bool
     change: action
     remove: action
+  slot
   action kind(value: string)
-    change(RoutineWatchDraft(watch, kind=value))
+    if value != watch.kind
+      let crossesMcp = watch.kind == "mcp" or value == "mcp"
+      change(RoutineWatchDraft(watch, kind=value, args=(crossesMcp ? "{}" : watch.args), loud=(not crossesMcp and watch.loud), serverId="", eventName="", filterEdits=[]))
   action paths(value: string)
     change(RoutineWatchDraft(watch, paths=value))
   action command(value: string)
@@ -181,12 +208,14 @@ component WatchTrigger
     change(RoutineWatchDraft(watch, loud=on))
   view
     column padding=12 gap=10 border-radius="radius.row" border="1px solid border" testId="routine-watch-card"
-      TriggerHead(symbol="symbol:activity", title=(watch.kind == "mcp" ? watch.label : "When something changes"),
+      TriggerHead(symbol="symbol:activity", title="When something changes",
         removeLabel="Remove change trigger", busy=busy, remove=remove, testId="routine-remove-watch")
-      if watch.kind != "mcp"
-        select value=watch.kind change=kind disabled=busy aria-label="What to watch" testId="routine-watch-kind"
-          for k in kinds key=k.value
-            option k.label value=k.value
+      select value=watch.kind change=kind disabled=busy aria-label="What to watch" testId="routine-watch-kind"
+        for k in kinds key=k.value
+          option k.label value=k.value
+      if watch.kind == "mcp"
+        McpEventTrigger(botId=botId, watch=watch, revision=revision, savedMcp=savedMcp, busy=busy, change=change)
+      else
         if watch.kind == "files"
           textarea value=watch.paths input=paths disabled=busy rows=2 aria-label="Files or folders, one per line"
             placeholder="reports/latest.csv" padding="8px 10px" border="1px solid input" border-radius="radius.control"
@@ -206,12 +235,7 @@ component WatchTrigger
           textarea value=watch.args input=args disabled=busy rows=2 aria-label="Tool arguments (JSON)" padding="8px 10px"
             border="1px solid input" border-radius="radius.control" background-color="transparent" color="foreground"
             font-family="monospace" testId="routine-watch-args"
-        row align-items="center" gap=8
-          text "Check every" color="muted-foreground"
-          input type="number" value=watch.every input=every disabled=busy aria-label="Check every" min=5 max=1440 width=64
-            min-height="control.default" padding="0 8px" border="1px solid input" border-radius="radius.control"
-            testId="routine-watch-every"
-          text "minutes" color="muted-foreground"
+        WatchInterval(value=watch.every, busy=busy, edit=every)
         if watch.kind != "files"
           input type="text" value=watch.track input=track disabled=busy aria-label="Fields to compare (optional)"
             placeholder="Fields to compare (optional)" min-height="control.default" padding="0 8px" border="1px solid input"
@@ -222,6 +246,7 @@ component WatchTrigger
           text "Report unchanged checks"
       if status != ""
         text status font="-exact-footnote" color=(statusFailed ? "destructive" : "muted-foreground") testId="routine-watch-status"
+      children
 
 // The web's Add trigger menu, with the schedule presets under "On a schedule".
 component TriggerMenu
@@ -250,24 +275,18 @@ component TriggerMenu
         column role="group" aria-labelledby=`routine-schedule-heading-${place}`
           text "On a schedule" id=`routine-schedule-heading-${place}`
           for f, i in options.frequencies key=f.value
-            button press=addSchedule(f.value, f.timed, options.defaultCron) popovertarget=`routine-trigger-menu-${place}`
-              popovertargetaction="hide" testId=`routine-add-${i}`
+            button press=addSchedule(f.value, f.timed, options.defaultCron) testId=`routine-add-${i}`
               text (f.value == "Advanced" ? "Advanced..." : f.label)
       column role="group"
         if inbound.slack
-          button press=addMessage("slack") disabled=(draft.message == "slack") popovertarget=`routine-trigger-menu-${place}`
-            popovertargetaction="hide" testId="routine-add-slack"
+          button press=addMessage("slack") disabled=(draft.message == "slack") testId="routine-add-slack"
             text "Slack message"
-        button press=addWatch disabled=(draft.watch.on or draft.schedules.length > 0) popovertarget=`routine-trigger-menu-${place}`
-          popovertargetaction="hide" testId="routine-add-watch"
+        button press=addWatch disabled=(draft.watch.on or draft.schedules.length > 0) testId="routine-add-watch"
           text "When something changes"
-        if inbound.emailAddress != ""
-          button press=addEmail disabled=(draft.email != "") popovertarget=`routine-trigger-menu-${place}`
-            popovertargetaction="hide" testId="routine-add-email"
+        if inbound.email.domain != "" or inbound.email.address != ""
+          button press=addEmail disabled=(draft.email != "") testId="routine-add-email"
             text "Email"
-        button press=addInbound("github") disabled=draft.github popovertarget=`routine-trigger-menu-${place}`
-          popovertargetaction="hide" testId="routine-add-git"
+        button press=addInbound("github") disabled=draft.github testId="routine-add-git"
           text "Git event"
-        button press=addInbound("webhook") disabled=draft.webhook popovertarget=`routine-trigger-menu-${place}`
-          popovertargetaction="hide" testId="routine-add-webhook"
+        button press=addInbound("webhook") disabled=draft.webhook testId="routine-add-webhook"
           text "Webhook"

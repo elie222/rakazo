@@ -12,11 +12,13 @@ import {
   createMessagingLinkGuard,
   isRetryableError,
   messagingChatApps,
+  messagingLinkUrl,
   messagingRequests,
 } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import {
   Button,
+  buttonVariants,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -296,8 +298,8 @@ export function MessagingSettingsPanel() {
   });
   const slackInstall = installable.includes("slack");
   const showSlack = installProviders.includes("slack");
-  // A bot answers one chat app at a time.
-  const linkedBots = new Set(identities.map((identity) => identity.botId));
+  // A bot answers one chat app at a time: the server refuses a second link.
+  const linkedBots = new Map(identities.map((identity) => [identity.botId, identity.provider]));
   const identitiesOf = (provider: string) =>
     identities.filter((identity) => identity.provider === provider);
   // A teammate's workspace: DMs link to a bot of the member's own choosing.
@@ -356,7 +358,7 @@ export function MessagingSettingsPanel() {
 
   /**
    * Issues a code for `provider`. With a choice of bots it asks which first, showing the
-   * ones already linked elsewhere as unavailable.
+   * ones already linked elsewhere as unavailable and to which app.
    */
   function linkAction(row: string, provider: string, label: ReactNode, ariaLabel?: string) {
     const only =
@@ -395,17 +397,27 @@ export function MessagingSettingsPanel() {
   }
 
   const botItems = (row: string, provider: string, currentBotId?: string) =>
-    accountBots.map((bot) => (
-      <DropdownMenuItem
-        key={bot.id}
-        disabled={linkedBots.has(bot.id)}
-        onClick={() => void startLink(row, provider, bot.id)}
-      >
-        {bot.name}
-        {bot.spaceName ? <span className="text-muted-foreground">{bot.spaceName}</span> : null}
-        {bot.id === currentBotId ? <CheckIcon className="ml-auto" aria-label={t`Current`} /> : null}
-      </DropdownMenuItem>
-    ));
+    accountBots.map((bot) => {
+      const linkedTo = linkedBots.get(bot.id);
+      const linkedApp = linkedTo ? providerLabel(linkedTo) : undefined;
+      return (
+        <DropdownMenuItem
+          key={bot.id}
+          disabled={linkedTo !== undefined}
+          onClick={() => void startLink(row, provider, bot.id)}
+        >
+          {bot.name}
+          {bot.spaceName ? <span className="text-muted-foreground">{bot.spaceName}</span> : null}
+          {bot.id === currentBotId ? (
+            <CheckIcon className="ml-auto" aria-label={t`Current`} />
+          ) : linkedApp ? (
+            <span className="ml-auto text-muted-foreground">
+              <Trans>Linked to {linkedApp}</Trans>
+            </span>
+          ) : null}
+        </DropdownMenuItem>
+      );
+    });
 
   /** A connected row's one control: its actions, the removing one last. */
   function rowMenu(
@@ -448,10 +460,27 @@ export function MessagingSettingsPanel() {
     const code = linkRequest.code;
     const app = providerLabel(linkRequest.provider);
     const address = status?.addresses?.[linkRequest.provider];
+    const url = address ? messagingLinkUrl(linkRequest.provider, address, code) : null;
     return (
       <>
+        {url ? (
+          <a
+            className={buttonVariants({ variant: "secondary", className: "mt-2" })}
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <Trans>Open {app}</Trans>
+          </a>
+        ) : null}
         <p className="mt-2 text-body text-foreground/75" data-testid="messaging-link-code">
-          {address ? (
+          {url ? (
+            <Trans>
+              Tap Start within 10 minutes, or send{" "}
+              <span className="font-mono text-foreground">{code}</span> to{" "}
+              <span className="text-foreground">{address}</span>.
+            </Trans>
+          ) : address ? (
             <Trans>
               Send <span className="font-mono text-foreground">{code}</span> to{" "}
               <span className="text-foreground">{address}</span> from {app} within 10 minutes.

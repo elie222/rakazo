@@ -1,7 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { StoredCatalog, StoredConnection, StoredSave } from "@rakazo/adapters";
 import {
-  CODE_CAPABLE_TOOLS,
   canonicalProviderOrigin,
   catalogKind,
   connectionKey,
@@ -18,10 +17,8 @@ import {
   listConnections,
   listProviderSaves,
   listVaultItems,
-  loadAttestation,
   loadCatalog,
   loadConnection,
-  makeStrictLoginBot,
   mirrorProviderLogins,
   newVaultItemName,
   pairableUserId,
@@ -32,7 +29,6 @@ import {
   saveConnection,
   startProviderSave,
   storeBotSecret,
-  strictLoginBotAttested,
 } from "@rakazo/adapters";
 import type {
   Actor,
@@ -52,7 +48,6 @@ import { recordSecurityEvent } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import type { RouterContext } from "./context.js";
-import { computerContext } from "./shared.js";
 
 function connectionView(
   connection: StoredConnection,
@@ -355,38 +350,6 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         const saved = await providerLogin(scope, name);
         if (!saved) throw new ClientError("CONFLICT", "The login was not saved.");
         return loginView(saved.row, saved.reference);
-      }),
-      loginBot: authed.credentialProviders.loginBot.handler(async ({ context, input }) => {
-        const { actor } = context;
-        const attestation = await loadAttestation(store, actor.userId, input.botId);
-        const attested = await strictLoginBotAttested(store, {
-          botId: input.botId,
-          userId: actor.userId,
-          spaceId: actor.spaceId,
-        });
-        return { botId: input.botId, attested, at: attested ? (attestation?.at ?? null) : null };
-      }),
-      makeLoginBot: authed.credentialProviders.makeLoginBot.handler(async ({ context, input }) => {
-        const { actor } = context;
-        available(actor);
-        const { at } = await makeStrictLoginBot(
-          { ...deps, secretStore: deps.secrets },
-          actor,
-          input.botId,
-          computerContext(actor, input.botId, "login-bot"),
-        );
-        await recordSecurityEvent({
-          type: "approval.policy.changed",
-          userId: actor.userId,
-          spaceId: actor.spaceId,
-          metadata: {
-            procedure: "credentialProviders.makeLoginBot",
-            kind: "strict_login_bot",
-            botId: input.botId,
-            tools: CODE_CAPABLE_TOOLS.length,
-          },
-        });
-        return { botId: input.botId, attested: true, at };
       }),
       saveTargets: authed.credentialProviders.saveTargets.handler(({ context, input }) =>
         providerSaveTargets(store, vaultScope(context.actor, input?.scope)),

@@ -393,10 +393,14 @@ describe("computer terminal and file transfer", () => {
       },
       computer: {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findFirst: vi.fn().mockResolvedValue(null),
         findUniqueOrThrow: vi.fn(),
         findUnique: vi.fn().mockResolvedValue(null),
       },
-      computerExecutionLease: { findUnique: vi.fn().mockResolvedValue(null) },
+      computerExecutionLease: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
       run: { findFirst: vi.fn().mockResolvedValue(null) },
       taughtSkill: { findFirst: vi.fn().mockResolvedValue(null) },
     } as unknown as PrismaClient;
@@ -610,6 +614,31 @@ describe("computer terminal and file transfer", () => {
         data: { controlLeaseExpiresAt: expect.any(Date) },
       }),
     );
+  });
+
+  it("includes a dedicated computer’s repair conflict in status", async () => {
+    const { prisma, call } = setup({ scope: "dedicated", state: "error" });
+    vi.mocked(prisma.computer.findFirst).mockResolvedValue({ id: "computer-1" } as never);
+    await expect(call("status", {})).resolves.toMatchObject({
+      status: 200,
+      body: { json: { canUpdate: true, repairBlocked: true } },
+    });
+  });
+
+  it("reports a stranded screen lease as a repair conflict", async () => {
+    const { call } = setup({ state: "error", controlLeaseId: "revoking-lease" });
+    await expect(call("status", {})).resolves.toMatchObject({
+      status: 200,
+      body: { json: { controlHolder: "none", repairBlocked: true } },
+    });
+  });
+
+  it.each(["recover", "reset"])("refuses %s after the bot changes computers", async (action) => {
+    const { prisma, call } = setup({ state: "error" });
+    await expect(call(action, { expectedComputerId: "old-computer" })).resolves.toMatchObject({
+      status: 409,
+    });
+    expect(prisma.computer.updateMany).not.toHaveBeenCalled();
   });
 
   it("prepares the bot's folders when boot reuses an already running Team Computer", async () => {
@@ -944,7 +973,11 @@ describe("quarantined computer stop", () => {
             };
           }),
         },
-        computer: { updateMany, findUnique: vi.fn(async () => null) },
+        computer: {
+          updateMany,
+          findUnique: vi.fn(async () => null),
+          findFirst: vi.fn(async () => null),
+        },
         computerRun: { updateMany: endRun },
         computerExecutionLease: {
           updateMany: vi.fn(async () => ({ count: 0 })),
