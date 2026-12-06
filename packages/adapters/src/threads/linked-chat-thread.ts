@@ -72,7 +72,9 @@ async function matchesBotChat(
     select: { botId: true, memberBotId: true, memberUserId: true },
   });
   if (!thread) return false;
-  if (thread.botId === target.botId) return !target.privateOnly && !isPrivateBot(bot);
+  // A shared chat reaches its owner's own events alone: a member's link ends with the switch.
+  if (thread.botId === target.botId)
+    return !target.privateOnly && bot.userId === target.userId && !isPrivateBot(bot);
   if (
     thread.memberBotId !== target.botId ||
     thread.memberUserId !== target.userId ||
