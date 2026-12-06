@@ -108,7 +108,7 @@ export async function makeStrictLoginBot(
       throw new StrictLoginBotError("Release the computer first.");
     // An earlier attestation ends now, so a failure below leaves the bot not strict. The checks
     // above change nothing, so a bot they refuse stays as it was.
-    await endWaitingRuns(deps, actor.spaceId, bot.id);
+    await endWaitingRuns(deps, actor, bot.id);
     await deleteProviderRows(deps, actor.userId, [strictLoginBotKind(bot.id)]);
     const disabledBuiltinTools = [
       ...new Set([...bot.disabledBuiltinTools, ...CODE_CAPABLE_TOOLS]),

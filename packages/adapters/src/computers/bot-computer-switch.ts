@@ -68,7 +68,7 @@ export async function switchBotComputer(
     if (bot.computer.controlBotId === bot.id && hasActiveComputerControl(bot.computer)) {
       throw new ClientError("BAD_REQUEST", "Release the computer first");
     }
-    await endWaitingRuns(deps, actor.spaceId, bot.id);
+    await endWaitingRuns(deps, actor, bot.id);
     if (bot.computer.scope === "dedicated" && bot.computer.providerRef) {
       const context = createAdapterContext(actor, bot.id, "computer.switch");
       const ref = toComputerRef(bot.computer);

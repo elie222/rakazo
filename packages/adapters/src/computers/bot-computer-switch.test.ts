@@ -18,7 +18,10 @@ function setup(input: Parameters<typeof addRunTables>[1]) {
   const deps = {
     prisma: client,
     home: {},
-    sandbox: {},
+    sandbox: {
+      cancelRunWork: vi.fn(async () => undefined),
+      releaseScreen: vi.fn(async () => undefined),
+    },
     events: { draftRecordingsOfLease: vi.fn(), notify: vi.fn(), publishSpaceChange: vi.fn() },
     repos: {
       getBot: vi.fn(async () => bot),
@@ -48,7 +51,7 @@ describe("switching a bot's computer", () => {
     expect(w.events).toEqual([]);
   });
 
-  it("ends a run waiting on a card, as Stop would, with the computer it kept for it", async () => {
+  it("ends a run waiting on a card, as Stop would, freeing the screen it kept for it", async () => {
     const w = setup({
       runs: [run("code-card", {}), run("other-bot", { botId: "bot-2" })],
       steering: [{ id: "steer-1", runId: "code-card" }],
@@ -60,16 +63,51 @@ describe("switching a bot's computer", () => {
           expiresAt: new Date(Date.now() + 600_000),
         },
       ],
+      computers: [{ id: "team-1", homeKey: "home-1", kind: "docker", providerRef: "team-ref" }],
+    });
+    const leaseWhenFreed: Array<Date | undefined> = [];
+    w.deps.sandbox.releaseScreen.mockImplementation(async () => {
+      leaseWhenFreed.push(w.leases[0]?.expiresAt);
     });
     await expect(w.own()).resolves.toMatchObject({ switched: true });
     expect(w.status("code-card")).toBe("cancelled");
     expect(w.status("other-bot")).toBe("waiting_input");
+    const context = expect.objectContaining({ runId: "code-card", cancelRunWork: true });
+    expect(w.deps.sandbox.cancelRunWork).toHaveBeenCalledWith(
+      expect.objectContaining({ providerRef: "team-ref" }),
+      "team-1",
+      "code-card",
+      context,
+    );
+    expect(w.deps.sandbox.releaseScreen).toHaveBeenCalledWith(
+      expect.objectContaining({ providerRef: "team-ref" }),
+      context,
+    );
+    // The lease held the screen until it was freed, then ended.
+    expect(leaseWhenFreed).toHaveLength(1);
+    expect(leaseWhenFreed[0]?.getTime()).toBeGreaterThan(Date.now());
     expect(w.leases[0]?.expiresAt).toEqual(new Date(0));
+    expect(w.deps.repos.setBotComputer.mock.invocationCallOrder[0]).toBeGreaterThan(
+      w.deps.sandbox.releaseScreen.mock.invocationCallOrder[0]!,
+    );
     expect(w.steering()).toEqual([]);
     expect(w.events).toEqual([
       expect.objectContaining({ threadId: "thread-1", type: "run.cancelled", runId: "code-card" }),
     ]);
     expect(w.deps.events.notify).toHaveBeenCalledWith("thread-1", 1);
+  });
+
+  it("leaves a run answered just before it ends waiting runs to go on", async () => {
+    const w = setup({
+      runs: [run("answered", {})],
+      onLock: (rowId, runs) => {
+        const answered = runs.find((row) => row.id === "answered");
+        if (rowId === "thread-1" && answered) answered.status = "queued";
+      },
+    });
+    await expect(w.own()).resolves.toMatchObject({ switched: true });
+    expect(w.status("answered")).toBe("queued");
+    expect(w.events).toEqual([]);
   });
 
   it("refuses work in progress, naming the chat to stop it in, and ends nothing", async () => {

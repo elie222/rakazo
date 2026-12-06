@@ -50,6 +50,9 @@ export function addRunTables(
     runs: FakeRun[];
     steering?: Array<{ id: string; runId: string | null }>;
     leases?: Array<{ runId: string; computerId: string; botId: string; expiresAt: Date }>;
+    computers?: Array<{ id: string; homeKey: string; kind: string; providerRef: string | null }>;
+    /** Runs at each row lock (a thread's or a computer's): what a person may do just then. */
+    onLock?: (rowId: string, runs: FakeRun[]) => void;
   },
 ) {
   const runs = input.runs.map((run) => ({
@@ -61,7 +64,7 @@ export function addRunTables(
     ...run,
   }));
   let steering = [...(input.steering ?? [])];
-  const leases = (input.leases ?? []).map((lease) => ({ ...lease }));
+  const leases = (input.leases ?? []).map((lease) => ({ fence: 1, ...lease }));
   const events: Array<{ threadId: string; type: string; runId: string | null; seq: number }> = [];
   const seqs = new Map<string, number>();
   const pick = (where: Where) => runs.filter((run) => matchesWhere(run, where));
@@ -98,6 +101,9 @@ export function addRunTables(
     }),
   };
   client.computerExecutionLease = {
+    findMany: vi.fn(async ({ where }: { where: Where }) =>
+      leases.filter((lease) => matchesWhere(lease, where)),
+    ),
     updateMany: vi.fn(async ({ where, data }: { where: Where; data: object }) => {
       const hit = leases.filter((lease) => matchesWhere(lease, where));
       for (const lease of hit) Object.assign(lease, data);
@@ -123,7 +129,16 @@ export function addRunTables(
       },
     ),
   };
-  client.$queryRaw ??= vi.fn(async () => []);
+  client.computer = {
+    ...(client.computer as object),
+    findMany: vi.fn(async ({ where }: { where: Where }) =>
+      (input.computers ?? []).filter((computer) => matchesWhere(computer, where)),
+    ),
+  };
+  client.$queryRaw ??= vi.fn(async (_sql: TemplateStringsArray, rowId: string) => {
+    input.onLock?.(rowId, runs);
+    return [];
+  });
   client.$transaction ??= (fn: (tx: unknown) => Promise<unknown>) => fn(client);
   return {
     status: (id: string) => runs.find((run) => run.id === id)?.status,

@@ -1,3 +1,4 @@
+import type { SandboxProvider } from "@rakazo/adapter-kit";
 import {
   BACKGROUND_HELPER_TRIGGER,
   WAITING_ON_USER_RUN_STATUSES,
@@ -8,8 +9,10 @@ import {
   appendEventInTransaction,
   cancelRunsInTransaction,
   expireComputerExecutionLeases,
+  snapshotRunTeardownTargets,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
+import { stopRunComputerWork } from "../computers/computer-idle.js";
 
 /**
  * Runs a bot setting can't change under: work in progress, and a helper waiting on its person,
@@ -54,31 +57,42 @@ export function workingRunRefusal(
  * (see botWorkInProgress).
  */
 export async function endWaitingRuns(
-  deps: { prisma: PrismaClient; events: Pick<ThreadEvents, "notify" | "publishSpaceChange"> },
-  spaceId: string,
+  deps: {
+    prisma: PrismaClient;
+    sandbox: Pick<SandboxProvider, "execute" | "cancelRunWork" | "releaseScreen">;
+    events: Pick<ThreadEvents, "notify" | "publishSpaceChange">;
+  },
+  actor: { spaceId: string; userId: string },
   botId: string,
 ) {
+  const { spaceId } = actor;
+  const waitingWhere = {
+    botId,
+    spaceId,
+    status: { in: [...WAITING_ON_USER_RUN_STATUSES] },
+    trigger: { notIn: ["created", BACKGROUND_HELPER_TRIGGER] },
+  } satisfies Prisma.RunWhereInput;
+  const select = { id: true, taskId: true, userId: true, spaceId: true, threadId: true } as const;
   const ended = await deps.prisma.$transaction(async (tx) => {
-    const waiting = await tx.run.findMany({
-      where: {
-        botId,
-        spaceId,
-        status: { in: [...WAITING_ON_USER_RUN_STATUSES] },
-        trigger: { notIn: ["created", BACKGROUND_HELPER_TRIGGER] },
-      },
-      select: { id: true, taskId: true, userId: true, spaceId: true, threadId: true },
-    });
-    const threadIds = [...new Set(waiting.flatMap((run) => (run.threadId ? [run.threadId] : [])))];
+    const found = await tx.run.findMany({ where: waitingWhere, select });
+    const threadIds = [...new Set(found.flatMap((run) => (run.threadId ? [run.threadId] : [])))];
     // Thread rows first, in one order, as Stop and an answer take them.
     for (const threadId of threadIds.sort())
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+    // Read again under the locks: a run answered meanwhile is working now, and keeps going once
+    // the bot's computer is settled.
+    const waiting = found.length
+      ? await tx.run.findMany({
+          where: { ...waitingWhere, id: { in: found.map((run) => run.id) } },
+          select,
+        })
+      : [];
     const cancelled = await cancelRunsInTransaction(tx, waiting, new Date());
     const ids = cancelled.map((run) => run.id);
-    if (ids.length) {
-      // As Stop does: messages it was to take go with it, and so does a computer kept for a card.
-      await tx.steeringMessage.deleteMany({ where: { runId: { in: ids } } });
-      await expireComputerExecutionLeases(tx, { runId: { in: ids } });
-    }
+    // As Stop does: messages it was to take go with it, and a screen kept for a card is freed
+    // after commit, before its lease ends.
+    if (ids.length) await tx.steeringMessage.deleteMany({ where: { runId: { in: ids } } });
+    const { targets } = await snapshotRunTeardownTargets(tx, ids, new Date());
     const events: Array<{ threadId: string; seq: number }> = [];
     for (const run of cancelled) {
       if (!run.threadId) continue;
@@ -92,8 +106,11 @@ export async function endWaitingRuns(
       });
       events.push({ threadId: run.threadId, seq: event.seq });
     }
-    return events;
+    return { ids, targets, events };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
-  for (const { threadId, seq } of ended) await deps.events.notify(threadId, seq);
-  if (ended.length) await deps.events.publishSpaceChange?.(spaceId, "runs");
+  for (const { threadId, seq } of ended.events) await deps.events.notify(threadId, seq);
+  if (ended.ids.length) await deps.events.publishSpaceChange?.(spaceId, "runs");
+  await stopRunComputerWork(deps.sandbox, actor, ended.targets);
+  if (ended.ids.length)
+    await expireComputerExecutionLeases(deps.prisma, { runId: { in: ended.ids } });
 }

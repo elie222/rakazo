@@ -289,8 +289,27 @@ export async function stopCancelledGroupRuns(
       deps.jobs.cancel(runJobKey(runId)).catch(() => undefined),
     ),
   );
+  await stopRunComputerWork(deps.sandbox, actor, cancelled.computers);
+  // Expire the leases only after teardown: while they were live, no other run could claim
+  // these screens.
+  await createGroupRepos(deps.prisma).releaseArchivedRunLeases(cancelled.cancelledRunIds);
+}
+
+/** Ends cancelled runs' work on their computers and frees their screens; their leases stay live. */
+export async function stopRunComputerWork(
+  sandbox: Pick<SandboxProvider, "execute" | "cancelRunWork" | "releaseScreen">,
+  actor: { spaceId: string; userId: string },
+  computers: ReadonlyArray<
+    Parameters<typeof toComputerRef>[0] & {
+      id: string;
+      botId: string;
+      runId: string;
+      fence: number;
+    }
+  >,
+): Promise<void> {
   await Promise.all(
-    cancelled.computers.map(async (computer) => {
+    computers.map(async (computer) => {
       if (!computer.providerRef) return;
       const context = {
         operationId: "stop",
@@ -304,13 +323,10 @@ export async function stopCancelledGroupRuns(
         signal: new AbortController().signal,
       };
       const ref = toComputerRef(computer);
-      await cancelComputerRunWork(deps.sandbox, ref, computer.id, computer.runId, context);
-      await deps.sandbox.releaseScreen?.(ref, context).catch(() => undefined);
+      await cancelComputerRunWork(sandbox, ref, computer.id, computer.runId, context);
+      await sandbox.releaseScreen?.(ref, context).catch(() => undefined);
     }),
   );
-  // Expire the leases only after teardown: while they were live, no other run could claim
-  // these screens.
-  await createGroupRepos(deps.prisma).releaseArchivedRunLeases(cancelled.cancelledRunIds);
 }
 
 export const BACKGROUND_WORK_PROBE = [
