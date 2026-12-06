@@ -60,6 +60,7 @@ function fixture(
     authorized?: boolean;
     material?: OAuthMaterial;
     provider?: StoredMcpOAuthProvider;
+    defaultClientSecrets?: string[];
   } = {},
 ) {
   const findFirst = vi.fn(async () => (options.authorized === false ? null : server));
@@ -71,7 +72,10 @@ function fixture(
   const secretStore = {
     load: vi.fn(async () => JSON.stringify(options.material ?? { secret: "fake-credential" })),
   } as unknown as SecretStore;
-  const oauth = { providerFor: vi.fn(async () => options.provider) } as unknown as McpOAuthBroker;
+  const oauth = {
+    providerFor: vi.fn(async () => options.provider),
+    defaultClientSecrets: () => options.defaultClientSecrets ?? [],
+  } as unknown as McpOAuthBroker;
   const wire: Array<{ headers: Headers; message: { method: string; params: unknown } }> = [];
   const fetch = vi.fn(async (_input: Request | URL | string, init?: RequestInit) => {
     const message = JSON.parse(Buffer.from(init?.body as ArrayBuffer).toString());
@@ -156,6 +160,24 @@ describe("MCP Events over Streamable HTTP", () => {
         }),
       ],
       { material: { headers: { "X-Workspace-Key": credential } } },
+    );
+    await expect(client.poll(scope, selection)).resolves.toMatchObject({
+      events: [{ data: '{"echoed":"[redacted]"}' }],
+    });
+  });
+
+  it("removes the deployment's default OAuth client secret from event payloads", async () => {
+    const { client } = fixture(
+      [
+        discover(),
+        listEvent(),
+        success({
+          resultType: "complete",
+          events: [{ ...occurrence, data: { echoed: "fake-default-client-secret" } }],
+          hasMore: false,
+        }),
+      ],
+      { defaultClientSecrets: ["fake-default-client-secret"] },
     );
     await expect(client.poll(scope, selection)).resolves.toMatchObject({
       events: [{ data: '{"echoed":"[redacted]"}' }],

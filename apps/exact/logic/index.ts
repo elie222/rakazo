@@ -106,6 +106,7 @@ export const grants = [
   "fs.read doc:/",
   "fs.read app:/data/composer-drafts.json",
   "fs.write app:/data/composer-drafts.json",
+  "fs.write app:/data/composer-drafts.lock",
   "fs.read app:/tmp/audit-exports",
   "fs.write app:/tmp/audit-exports",
   "fs.read app:/data/voice-calls",

@@ -19,6 +19,7 @@ const SHIPPED_LOCALES = [
   "pt-BR",
   "tr",
   "th",
+  "uk",
   "vi",
 ] as const satisfies readonly (typeof AppLocaleSchema.options)[number][];
 

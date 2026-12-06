@@ -45,6 +45,7 @@ import {
   createRunSandbox,
   createTicketChangeNotifier,
   drainRuns,
+  fetchGitHubRepo,
   GraphileJobPublisher,
   InMemoryJobQueue,
   InMemoryRealtimeFanout,
@@ -151,6 +152,7 @@ import { moveMcpArgsIntoSecrets } from "./integrations/mcp-args-migration.js";
 import {
   isPublicPluginSubmissionPath,
   pluginSubmissionRoutes,
+  withListedServers,
 } from "./integrations/plugin-submissions.js";
 import { mountMeetingCalendarHttp } from "./meetings/calendar/calendar-routes.js";
 import { createMeetingAnswers } from "./meetings/meeting-answers.js";
@@ -693,7 +695,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           },
     analytics,
     experiments,
-    pluginRepoFetcher,
+    pluginRepoFetcher: withListedServers(prisma, pluginRepoFetcher ?? fetchGitHubRepo),
     pluginMarketplaceRead,
     cloudAgent,
     userCloudAgents,
@@ -716,6 +718,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     oauthLogins,
     integrationSettings,
     mcpOAuth,
+    mcpOAuthDefaults: connectors.mcpOAuthDefaults,
     mcp,
     mcpEvents: connectors.mcpEvents,
     connectors: stack.connector,

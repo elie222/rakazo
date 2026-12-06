@@ -860,4 +860,16 @@ describe("firstDayOfWeek", () => {
     expect(firstDayOfWeek("de")).toBe(1);
     expect(firstDayOfWeek("en-US")).toBe(0);
   });
+
+  it("falls back to Monday for uk when locale week metadata is unavailable", () => {
+    const { Locale } = Intl;
+    // Simulate a runtime without Intl.Locale week metadata.
+    Object.defineProperty(Intl, "Locale", { value: undefined, configurable: true });
+    try {
+      expect(firstDayOfWeek("uk")).toBe(1);
+      expect(firstDayOfWeek("uk-UA")).toBe(1);
+    } finally {
+      Object.defineProperty(Intl, "Locale", { value: Locale, configurable: true });
+    }
+  });
 });

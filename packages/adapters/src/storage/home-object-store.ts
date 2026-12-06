@@ -11,13 +11,15 @@ import type {
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { retry } from "@rakazo/core";
-import type { ContentKeyRing, ContentLocation, DataKey, PrismaClient } from "@rakazo/db";
+import type { ContentKeyRing, ContentLocation, DataKey, HeldLease, PrismaClient } from "@rakazo/db";
 import {
+  assertLeaseHeld,
   ContentDecryptionError,
   ciphertextKeyId,
   contentEncryptionOf,
   decryptText,
   encryptText,
+  LeaseLostError,
   openArtifact,
   runAsSystem,
   sealArtifact,
@@ -65,6 +67,12 @@ export interface StoredHome {
   key: DataKey;
 }
 
+type MountedHomeCheckpoint = { lease: HeldLease; at: Date; screenGeneration: number };
+type HomePublication = {
+  writeProposal: () => Promise<string>;
+  checkpoint?: MountedHomeCheckpoint;
+};
+
 /** The database side of stored homes: one row per home, deleted with its computer. */
 export interface AgentHomeRecords {
   /** Undefined until the home is first saved, or when it has no computer. */
@@ -81,6 +89,7 @@ export interface AgentHomeRecords {
     storageId: string,
     from: string | null,
     to: string,
+    publication?: HomePublication,
     bytes?: number,
   ): Promise<boolean>;
   /** Forgets the versions no longer kept and returns their revisions, never the current one. */
@@ -256,13 +265,14 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    * the cache is missing or older than the stored revision, so a stale or empty copy never
    * replaces a newer one, even if another host saves while this one packs.
    */
-  override async revise(botId: string): Promise<string> {
+  override async revise(botId: string, checkpoint?: MountedHomeCheckpoint): Promise<string> {
     return this.withBotWrite(botId, async () => {
-      const { stored, local } = await this.loadCacheRevision(botId);
+      checkpoint?.lease.signal.throwIfAborted();
+      const { stored, local } = await this.loadCacheRevision(botId, checkpoint);
       const base = stored?.revision ?? null;
       if (base && (local !== base || !(await this.hasCache(botId))))
         throw new StaleHomeCacheError();
-      return (await this.upload(botId, { base })).revision;
+      return (await this.upload(botId, { base, checkpoint })).revision;
     });
   }
 
@@ -355,7 +365,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    * cause hydration to replace it. Keeping the proposal after success also avoids a late
    * database reply overwriting a newer save's marker in another process.
    */
-  private async loadCacheRevision(botId: string) {
+  private async loadCacheRevision(botId: string, checkpoint?: MountedHomeCheckpoint) {
     // Read in this order: a newly stored revision must see the proposal published before
     // its UPDATE, even when another process saves while the database read is in flight.
     const stored = await this.records.load(botId);
@@ -388,7 +398,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       return { stored, local: pending.revision, fromStorage };
     // Still at the base: save the latest local bytes with the usual compare-and-swap.
     // Never republish the old upload: it may have been swept during the outage.
-    const { revision } = await this.upload(botId, { base: stored.revision });
+    const { revision } = await this.upload(botId, { base: stored.revision, checkpoint });
     return { stored: { ...stored, revision }, local: revision, fromStorage };
   }
 
@@ -426,7 +436,12 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    */
   private async upload(
     botId: string,
-    options: { base?: string | null; verify?: boolean; source?: string } = {},
+    options: {
+      base?: string | null;
+      verify?: boolean;
+      source?: string;
+      checkpoint?: MountedHomeCheckpoint;
+    } = {},
   ): Promise<{ revision: string }> {
     const stored = await this.records.create(botId);
     if (!stored) throw new Error("Agent home has no computer");
@@ -437,46 +452,56 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const stream = { bytes: 0 };
     const home = options.source ?? this.pathFor(botId);
     await mkdir(home, { recursive: true });
+    const signal = options.checkpoint?.lease.signal;
+    const discard = () => this.storage.delete([key]).catch(() => undefined);
+    signal?.throwIfAborted();
     await this.storage.put(
       key,
       counted(
         sealArtifact(
           stored.key,
           sealedId(stored.storageId, revision),
-          tap(packHome(home, this.limits, this.saveLimits), digest),
+          tap(packHome(home, this.limits, this.saveLimits), digest, signal),
         ),
         stream,
       ),
     );
-    const discard = () => this.storage.delete([key]).catch(() => undefined);
+    if (signal?.aborted) {
+      await discard();
+      signal.throwIfAborted();
+    }
     if (options.verify)
       await this.verify(stored, revision, digest.digest("hex")).catch(async (error) => {
         await discard();
         throw error;
       });
-    // Publish the proposal atomically before the UPDATE. The API and worker share this
-    // marker, so either can recover a lost reply without replacing the mounted directory.
-    const previous = !options.source ? await this.localRevision(botId) : undefined;
     const proposal = JSON.stringify({ version: 1, storageId: stored.storageId, base, revision });
-    if (!options.source) await super.writeRevision(botId, proposal);
     // Only a confirmed refusal discards the upload. An error may hide a committed update, so
     // that object is left for the sweep, which keeps whatever revision the home points at.
     const advanced = await this.records
-      .advance(botId, stored.storageId, base, revision, stream.bytes)
+      .advance(
+        botId,
+        stored.storageId,
+        base,
+        revision,
+        options.source
+          ? undefined
+          : {
+              writeProposal: () => super.writeRevision(botId, proposal),
+              checkpoint: options.checkpoint,
+            },
+        stream.bytes,
+      )
       .catch(async (error: unknown) => {
+        if (error instanceof LeaseLostError) {
+          await discard();
+          throw error;
+        }
         const current = await this.records.load(botId).catch(() => undefined);
         if (current?.storageId === stored.storageId && current.revision === revision) return true;
         throw error;
       });
     if (!advanced) {
-      if (!options.source && (await this.localRevision(botId)) === proposal) {
-        // A confirmed refusal is an ordinary stale cache again. A previous proposal
-        // matching the base was confirmed by the pre-save read; otherwise it still
-        // represents an uncertain save and must keep protecting the live files.
-        const confirmed = previous?.startsWith("{") && JSON.parse(previous).revision === base;
-        if (confirmed) await this.markDownloaded(botId);
-        await super.writeRevision(botId, (confirmed ? base : previous) ?? "");
-      }
       await discard();
       throw new HomeSaveConflictError();
     }
@@ -662,12 +687,17 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
         homeStorageBytes: bigint | null;
       },
     ) => Promise<unknown>,
+    lease?: HeldLease,
   ) {
     for (let attempt = 0; attempt < 5; attempt++) {
       const row = await this.row(homeKey);
       if (!row) return undefined;
       const updated = await runAsSystem(reason, () =>
         this.prisma.$transaction(async (tx) => {
+          if (lease) {
+            lease.signal.throwIfAborted();
+            await assertLeaseHeld(tx, lease);
+          }
           const { count } = await tx.computer.updateMany({
             where: { ...where, id: row.id, updatedAt: row.updatedAt },
             data: { ...data, updatedAt: row.updatedAt },
@@ -728,18 +758,34 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     storageId: string,
     from: string | null,
     to: string,
+    publication?: HomePublication,
     bytes?: number,
   ) {
+    const checkpoint = publication?.checkpoint;
     const row = await this.updateKeepingClaim(
       "record an agent home's saved revision",
       homeKey,
-      { homeStorageId: storageId, homeStorageRevision: from },
-      { homeStorageRevision: to, ...(bytes === undefined ? {} : { homeStorageBytes: bytes }) },
-      (tx, before) =>
-        recordHomeVersion(tx, before, storageId, from, to, {
+      {
+        homeStorageId: storageId,
+        homeStorageRevision: from,
+        ...(checkpoint && { state: "running", screenGeneration: checkpoint.screenGeneration }),
+      },
+      {
+        homeStorageRevision: to,
+        ...(bytes === undefined ? {} : { homeStorageBytes: bytes }),
+        ...(checkpoint && { homeRevision: to, homeRevisionAt: checkpoint.at }),
+      },
+      async (tx, before) => {
+        await recordHomeVersion(tx, before, storageId, from, to, {
           previous: before.homeStorageBytes,
           next: bytes === undefined ? null : BigInt(bytes),
-        }),
+        });
+        checkpoint?.lease.signal.throwIfAborted();
+        // The successful CAS holds the row lock until commit. A losing save never touches
+        // the marker, and a lost commit reply still leaves a recoverable proposal.
+        await publication?.writeProposal();
+      },
+      checkpoint?.lease,
     );
     return row !== undefined;
   }
@@ -906,8 +952,13 @@ async function* counted<T extends Uint8Array>(
   }
 }
 
-async function* tap<T extends Uint8Array>(source: AsyncIterable<T>, hash: Hash): AsyncGenerator<T> {
+async function* tap<T extends Uint8Array>(
+  source: AsyncIterable<T>,
+  hash: Hash,
+  signal?: AbortSignal,
+): AsyncGenerator<T> {
   for await (const chunk of source) {
+    signal?.throwIfAborted();
     hash.update(chunk);
     yield chunk;
   }

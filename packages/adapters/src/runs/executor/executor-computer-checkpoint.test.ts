@@ -258,7 +258,7 @@ function fixture(runId = "run-1") {
       },
     ),
   };
-  const choice = { modelId: "main-a" };
+  const choice: { modelId: string; credentialId?: string } = { modelId: "main-a" };
   const prisma = {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
@@ -290,6 +290,7 @@ function fixture(runId = "run-1") {
         description: "Test assistant",
         modelProvider: "openrouter",
         modelId: choice.modelId,
+        modelCredentialId: choice.credentialId,
         computerId: "computer-1",
         computer: { id: "computer-1", scope: "dedicated" },
       })),
@@ -509,6 +510,39 @@ async function paused(tail: ToolCall[] = []) {
   fake.stream.mockReset();
   return { ...f, effect: effect!, checkpoint: checkpoint! };
 }
+it("keeps account backups disabled when a named bot connection resumes", async () => {
+  const f = fixture();
+  f.choice.credentialId = "main-account";
+  const readRole = f.prisma.userModelRoleChoice.findMany.getMockImplementation()!;
+  f.prisma.userModelRoleChoice.findMany.mockImplementation(async (query) =>
+    query.where.role === "main"
+      ? [
+          {
+            position: 1,
+            provider: "anthropic",
+            modelId: "backup-b",
+            credentialId: "backup-account",
+            thinkingLevel: null,
+          },
+        ]
+      : readRole(query),
+  );
+  script([leave]);
+  await f.run();
+  const action = f.effects.find((effect) => effect.kind === "browser_act")!;
+  expect(action.status).toBe("intended");
+  expect(f.runtimeRun.mock.calls[0]?.[0].fallbackModels).toEqual([]);
+
+  f.choice.credentialId = undefined;
+  action.status = "approved";
+  f.runtimeRun.mockClear();
+  fake.stream.mockImplementation((target: Model<"openai-completions">) => respond(target));
+  await f.run();
+
+  expect(f.browserAct).toHaveBeenCalledTimes(1);
+  expect(f.runtimeRun.mock.calls[0]?.[0].model.connectionId).toBe("main-account");
+  expect(f.runtimeRun.mock.calls[0]?.[0].fallbackModels).toEqual([]);
+});
 it("resumes an approved browser action followed by leave in the same assistant batch", async () => {
   const f = await paused([leave]);
   const key = f.effect.idempotencyKey;

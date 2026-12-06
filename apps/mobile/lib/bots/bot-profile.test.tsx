@@ -423,13 +423,14 @@ describe("bot profile", () => {
     const items = menu!.menu.items;
     expect(items.map((item) => item.label)).toEqual([
       "Duplicate",
+      "Export chat",
       "Clear conversation",
       "Archive",
       "Delete…",
     ]);
     const cleared = vi.fn();
     const stop = onConversationCleared(cleared);
-    items[1]!.onPress();
+    items[2]!.onPress();
     const [, , buttons] = alert.mock.lastCall as [
       string,
       string,
@@ -440,6 +441,19 @@ describe("bot profile", () => {
     expect(rpc).toHaveBeenCalledWith("threads/clear", { botId: "bot-fixture" });
     expect(cleared).toHaveBeenCalledWith("bot-fixture");
     stop();
+
+    rpc.mockRejectedValueOnce(new Error("This chat is too long to export"));
+    await act(async () => items[1]!.onPress());
+    await flush();
+    expect(rpc).toHaveBeenCalledWith(
+      "threads/exportMarkdown",
+      { botId: "bot-fixture" },
+      expect.anything(),
+    );
+    expect(alert).toHaveBeenLastCalledWith(
+      "Could not export chat",
+      "This chat is too long to export",
+    );
   });
 
   it.each([
