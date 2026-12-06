@@ -106,6 +106,7 @@ export function useThreadSend({
   const replyPage = useRef<{ id: string; title: string } | null>(null);
   const preparingSend = useRef(false);
 
+  // attachmentKey tells a bot's shared and private chats apart, so a quote never crosses them.
   useEffect(() => {
     setPendingAttachments((current) => attachmentsForThread(current, attachmentKey));
     setReplyTarget(null);
@@ -114,7 +115,7 @@ export function useThreadSend({
     replyPage.current = null;
     setAttachmentNotice(null);
     setError(null);
-  }, [threadKey]);
+  }, [threadKey, attachmentKey]);
 
   /** A reply tapped on one of this chat's pages lands in the composer unsent, about that page. */
   const receivePageReply = useCallback(() => {
