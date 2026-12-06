@@ -831,11 +831,13 @@ function ConversationSettings({
 }) {
   const queries = useSpaceQueries();
   const bots = useQuery(queries.bots.list.queryOptions()).data;
-  const botChoices = useQuery(
+  const choices = useQuery(
     queries.externalConversations.botChoices.queryOptions({
       input: { externalConversationId: conversation.id },
     }),
-  ).data;
+  );
+  // Without the choices the rest of the room's settings still work; only the picker is hidden.
+  const botChoices = choices.data ?? (choices.isError ? [] : undefined);
   if (!bots || !botChoices) return null;
   return (
     <SettingsCard className="mt-4">

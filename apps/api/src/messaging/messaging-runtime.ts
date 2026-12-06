@@ -34,24 +34,29 @@ import { prefersTeamChatSurface } from "./team-chat-startup.js";
 /**
  * The bot a workspace channel message goes to. A channel answers as its own bot, so a message
  * read just before its workspace moved to another bot still reaches the bot the channel moved to.
+ * A channel whose own bot was archived returns to the workspace's bot instead of going quiet.
  */
 export async function workspaceChannelBot(
   prisma: Pick<PrismaClient, "externalConversation">,
   event: { workspaceId: string; installationBotId: string; conversationKey?: string },
 ): Promise<string> {
-  const channel = event.conversationKey
-    ? await prisma.externalConversation.findUnique({
-        where: {
-          provider_workspaceId_externalKey: {
-            provider: "slack",
-            workspaceId: event.workspaceId,
-            externalKey: event.conversationKey,
-          },
-        },
-        select: { botId: true },
-      })
-    : null;
-  return channel?.botId ?? event.installationBotId;
+  if (!event.conversationKey) return event.installationBotId;
+  const key = {
+    provider: "slack",
+    workspaceId: event.workspaceId,
+    externalKey: event.conversationKey,
+  };
+  const channel = await prisma.externalConversation.findUnique({
+    where: { provider_workspaceId_externalKey: key },
+    select: { botId: true, bot: { select: { archivedAt: true } } },
+  });
+  if (!channel) return event.installationBotId;
+  if (!channel.bot.archivedAt) return channel.botId;
+  await prisma.externalConversation.updateMany({
+    where: { ...key, botId: channel.botId },
+    data: { botId: event.installationBotId },
+  });
+  return event.installationBotId;
 }
 
 export async function startMessagingRuntime({

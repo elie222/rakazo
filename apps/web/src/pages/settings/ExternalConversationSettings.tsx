@@ -54,7 +54,9 @@ export function ExternalConversationSettings({
 }) {
   const { t } = useLingui();
   const fieldId = useId();
-  const [botId, setBotId] = useState(conversation.botId);
+  // Unset until picked, so a channel moved elsewhere meanwhile is not moved back on Save.
+  const [botEdit, setBotId] = useState<string>();
+  const botId = botEdit ?? conversation.botId;
   const [mode, setMode] = useState<ListenMode>(() =>
     listenMode(conversation.teamChatAmbientEnabled),
   );
@@ -272,7 +274,7 @@ export function ExternalConversationSettings({
                 teamChatRules: rules,
                 automatedSenderPolicies: policies,
               },
-              botId: botId === conversation.botId ? undefined : botId,
+              botId: botEdit === conversation.botId ? undefined : botEdit,
               json: draftJson,
             });
           }}
