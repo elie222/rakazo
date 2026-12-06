@@ -79,6 +79,8 @@ export function ImageMarkup({
   const [marks, setMarks] = useState<ImageMark[]>([]);
   const [notes, setNotes] = useState<string[]>([]);
   const [drawing, setDrawing] = useState<ImageMark | null>(null);
+  // The mark being drawn and the pointer drawing it, read between renders.
+  const current = useRef<{ pointerId: number; mark: ImageMark } | null>(null);
   const fields = useRef<(HTMLInputElement | null)[]>([]);
   const send = useSave({
     save: async (clientNonce: string, rpc) => {
@@ -109,24 +111,34 @@ export function ImageMarkup({
     requestAnimationFrame(() => fields.current[position]?.focus());
   };
   const start = (event: PointerEvent<SVGSVGElement>) => {
-    if (full || send.pending || event.button !== 0) return;
+    if (full || send.pending || event.button !== 0 || current.current) return;
     const at = pointAt(event);
     if (tool === "pin") {
       add({ kind: "pin", at });
       return;
     }
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    setDrawing(
-      tool === "box" ? { kind: "box", from: at, to: at } : { kind: "stroke", points: [at] },
-    );
+    current.current = {
+      pointerId: event.pointerId,
+      mark: tool === "box" ? { kind: "box", from: at, to: at } : { kind: "stroke", points: [at] },
+    };
+    setDrawing(current.current.mark);
   };
+  // Only the pointer that started a mark moves or ends it; another finger is left out.
+  const drawnBy = (event: PointerEvent<SVGSVGElement>) =>
+    current.current?.pointerId === event.pointerId ? current.current : null;
   const move = (event: PointerEvent<SVGSVGElement>) => {
-    if (drawing) setDrawing(extendImageMark(drawing, pointAt(event)));
+    const now = drawnBy(event);
+    if (!now) return;
+    now.mark = extendImageMark(now.mark, pointAt(event));
+    setDrawing(now.mark);
   };
-  const end = () => {
-    if (!drawing) return;
+  const end = (event: PointerEvent<SVGSVGElement>, keep = true) => {
+    const now = drawnBy(event);
+    if (!now) return;
+    current.current = null;
     setDrawing(null);
-    const mark = finishedImageMark(drawing);
+    const mark = keep && finishedImageMark(now.mark);
     if (mark) add(mark);
   };
   const undo = () => {
@@ -153,7 +165,7 @@ export function ImageMarkup({
             onPointerDown={start}
             onPointerMove={move}
             onPointerUp={end}
-            onPointerCancel={() => setDrawing(null)}
+            onPointerCancel={(event) => end(event, false)}
           >
             {MARK_LAYERS.map(([color, width]) => (
               <g

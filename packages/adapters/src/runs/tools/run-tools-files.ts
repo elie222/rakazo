@@ -31,6 +31,7 @@ import {
 } from "../../approvals/approval-effect.js";
 import { attachedImageArtifactIds } from "../../bots/bot-avatar.js";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
+import { GENERATED_IMAGE_MIME_TYPES } from "../../media/media-generation-provider.js";
 import {
   generateMediaFromTool,
   IMAGE_EDITS_UNAVAILABLE,
@@ -149,12 +150,19 @@ async function attachedSourceImages(ctx: RunContext): Promise<MediaSourceImage[]
       select: { mimeType: true, storageKey: true },
     });
     if (!row || !isAttachmentImageMimeType(row.mimeType)) continue;
-    images.push({
-      bytes: await deps.artifacts.get(row.storageKey, context),
-      mimeType: row.mimeType,
-    });
+    images.push(
+      await editableImage(await deps.artifacts.get(row.storageKey, context), row.mimeType),
+    );
   }
   return images;
+}
+
+/** Image models edit PNG, JPEG and WebP; a GIF goes as its first frame in PNG. */
+async function editableImage(bytes: Uint8Array, mimeType: string): Promise<MediaSourceImage> {
+  if (GENERATED_IMAGE_MIME_TYPES.has(mimeType)) return { bytes, mimeType };
+  // sharp is a native addon; load it only when a picture needs converting.
+  const { default: sharp } = await import("sharp");
+  return { bytes: await sharp(bytes, { animated: false }).png().toBuffer(), mimeType: "image/png" };
 }
 
 /** Generate an image or video, or with recoverOnly, only resume a job an earlier attempt started. */

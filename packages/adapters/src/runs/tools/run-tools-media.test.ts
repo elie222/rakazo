@@ -10,15 +10,20 @@ vi.mock("../../media/media-generation-tools.js", async (importOriginal) => ({
   generateMediaFromTool: vi.fn().mockResolvedValue({ status: "completed", artifactId: "made" }),
 }));
 
-function setup(options: { blocks?: unknown[]; imageEdits?: boolean; threadId?: string } = {}) {
+function setup(
+  options: { blocks?: unknown[]; imageEdits?: boolean; threadId?: string; gif?: Uint8Array } = {},
+) {
   const provider = new FakeMediaGenerationProvider();
   Object.assign(provider.capabilities, { imageEdits: options.imageEdits ?? true });
   const rows: Record<string, { mimeType: string; storageKey: string }> = {
     original: { mimeType: "image/jpeg", storageKey: "key-original" },
     marked: { mimeType: "image/png", storageKey: "key-marked" },
     notes: { mimeType: "application/pdf", storageKey: "key-notes" },
+    animation: { mimeType: "image/gif", storageKey: "key-animation" },
   };
-  const get = vi.fn(async (key: string) => new TextEncoder().encode(key));
+  const get = vi.fn(async (key: string) =>
+    key === "key-animation" && options.gif ? options.gif : new TextEncoder().encode(key),
+  );
   const ctx = {
     deps: {
       prisma: {
@@ -71,6 +76,26 @@ describe("generate_image with attached pictures", () => {
       { bytes: new TextEncoder().encode("key-original"), mimeType: "image/jpeg" },
       { bytes: new TextEncoder().encode("key-marked"), mimeType: "image/png" },
     ]);
+  });
+  it("sends a GIF as a PNG, which image models can edit", async () => {
+    const { default: sharp } = await import("sharp");
+    const gif = await sharp({
+      create: { width: 4, height: 2, channels: 3, background: "#00ff00" },
+    })
+      .gif()
+      .toBuffer();
+    const { call } = setup({
+      gif,
+      blocks: [{ kind: "image", artifactId: "animation", name: "dance.gif" }],
+    });
+    await call({ prompt: "make it blue", use_attached_images: true });
+    const [image] = vi.mocked(generateMediaFromTool).mock.lastCall?.[0].images ?? [];
+    expect(image?.mimeType).toBe("image/png");
+    expect(await sharp(image!.bytes).metadata()).toMatchObject({
+      format: "png",
+      width: 4,
+      height: 2,
+    });
   });
   it("refuses before generating when nothing can be edited", async () => {
     vi.mocked(generateMediaFromTool).mockClear();

@@ -103,7 +103,11 @@ export function contentRoutes(ctx: RouterContext) {
           ? (await repos.getBot(context.actor, input.botId)).id
           : (await groupRepos.getGroupTarget(context.actor, input.groupId!)).members[0]?.bot.id;
         if (!botId) throw new IsolationError();
-        return markUpArtifact(deps, context.actor, { ...input, botId });
+        return markUpArtifact(
+          { ...deps, maxUploadSizeBytes: attachmentMaxBytes(deps.env) },
+          context.actor,
+          { ...input, botId },
+        );
       }),
       getById: authed.artifacts.getById.handler(async ({ context, input }) => {
         return getSpaceArtifactById(deps, context.actor, input);

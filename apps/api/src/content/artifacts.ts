@@ -134,7 +134,7 @@ const MARKED_EXTENSIONS = { "image/png": "png", "image/jpeg": "jpg", "image/webp
  * original stays as it was. A retry with the same nonce returns the copy it made.
  */
 export async function markUpArtifact(
-  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore; maxUploadSizeBytes?: number },
   actor: Actor,
   input: {
     botId: string;
@@ -160,7 +160,7 @@ export async function markUpArtifact(
     original.storageKey,
     createAdapterContext(actor, input.botId, `artifact-get:${original.id}`),
   );
-  const marked = await renderImageMarkup(bytes, input.marks).catch(() => {
+  const marked = await renderImageMarkup(bytes, input.marks, deps.maxUploadSizeBytes).catch(() => {
     throw new ClientError("BAD_REQUEST", "This picture can't be marked up.");
   });
   const extension = MARKED_EXTENSIONS[marked.mimeType];

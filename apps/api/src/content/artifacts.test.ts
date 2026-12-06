@@ -428,7 +428,7 @@ describe("markUpArtifact", () => {
     mimeType: "image/png",
     storageKey: "blob-photo",
   };
-  function setup(row: object | null) {
+  function setup(row: object | null, maxUploadSizeBytes?: number) {
     const reachedStorage = new Error("reached storage");
     const findFirst = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(row);
     // A white 1x1 PNG.
@@ -442,6 +442,7 @@ describe("markUpArtifact", () => {
     const deps = {
       prisma: { artifact: { findFirst } } as unknown as PrismaClient,
       artifacts: { get, put } as unknown as ArtifactStore,
+      maxUploadSizeBytes,
     };
     const markUp = () =>
       markUpArtifact(deps, actor, {
@@ -468,6 +469,12 @@ describe("markUpArtifact", () => {
     await expect(notes.markUp()).rejects.toThrow("Only a picture can be marked up.");
     expect(notes.put).not.toHaveBeenCalled();
     await expect(setup(null).markUp()).rejects.toBeInstanceOf(IsolationError);
+  });
+  it("keeps the marked copy within the deployment's upload limit", async () => {
+    // Neither a marked PNG nor a JPEG of the picture fits in 50 bytes.
+    const small = setup(original, 50);
+    await expect(small.markUp()).rejects.toThrow("This picture can't be marked up.");
+    expect(small.put).not.toHaveBeenCalled();
   });
 });
 

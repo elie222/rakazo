@@ -96,11 +96,13 @@ export function imageMarkupSvg(marks: readonly ImageMark[], width: number, heigh
 
 /**
  * A copy of the picture, turned upright as it is shown, with the marks drawn over it at its own
- * size. Kept in the picture's format where it can be, else as a JPEG small enough to attach.
+ * size. Kept in the picture's format where it can be, else as a JPEG within `maxBytes`, the
+ * deployment's upload limit.
  */
 export async function renderImageMarkup(
   bytes: Uint8Array,
   marks: readonly ImageMark[],
+  maxBytes = ATTACHMENT_MAX_BYTES,
 ): Promise<{ bytes: Uint8Array; mimeType: "image/png" | "image/jpeg" | "image/webp" }> {
   // sharp is a native addon; load it only when a picture is marked up.
   const { default: sharp } = await import("sharp");
@@ -113,7 +115,7 @@ export async function renderImageMarkup(
   ]);
   if (format === "png" || format === "webp") {
     const kept = await (format === "png" ? marked.clone().png() : marked.clone().webp()).toBuffer();
-    if (kept.byteLength <= ATTACHMENT_MAX_BYTES)
+    if (kept.byteLength <= maxBytes)
       return { bytes: kept, mimeType: format === "png" ? "image/png" : "image/webp" };
   }
   for (const quality of JPEG_QUALITIES) {
@@ -122,7 +124,7 @@ export async function renderImageMarkup(
       .flatten({ background: "#ffffff" })
       .jpeg({ quality })
       .toBuffer();
-    if (jpeg.byteLength <= ATTACHMENT_MAX_BYTES) return { bytes: jpeg, mimeType: "image/jpeg" };
+    if (jpeg.byteLength <= maxBytes) return { bytes: jpeg, mimeType: "image/jpeg" };
   }
   throw new Error("Marked image is too large");
 }

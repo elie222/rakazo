@@ -117,3 +117,33 @@ it("sends the picture and a marked copy, with each note under its mark's number"
   );
   expect(onSent).toHaveBeenCalled();
 });
+
+it("draws with the finger that started a line and leaves a second finger out of it", async () => {
+  markUp.mockResolvedValue({ id: "marked" });
+  send.mockResolvedValue({ taskId: "task" });
+  const touch = (type: string, x: number, y: number, pointerId: number) =>
+    act(async () => {
+      const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 });
+      Object.assign(event, { pointerId });
+      container.querySelector("svg")!.dispatchEvent(event);
+    });
+  await touch("pointerdown", 20, 90, 1);
+  await touch("pointermove", 60, 90, 1);
+  await touch("pointerdown", 180, 10, 2);
+  await touch("pointermove", 180, 50, 2);
+  await touch("pointermove", 100, 90, 1);
+  await touch("pointerup", 180, 50, 2);
+  await touch("pointerup", 100, 90, 1);
+  await type("Note 1", "underline this");
+  await act(async () => button("Send").click());
+  expect(markUp.mock.lastCall?.[0].marks).toEqual([
+    {
+      kind: "stroke",
+      points: [
+        [0.1, 0.9],
+        [0.3, 0.9],
+        [0.5, 0.9],
+      ],
+    },
+  ]);
+});
