@@ -497,7 +497,7 @@ export function mcpRoutes(ctx: RouterContext) {
       });
       if (row) {
         for (const event of row.seqs) await deps.events.notify(event.threadId, event.seq);
-        for (const account of row.moved)
+        for (const account of await accounts.availableHere(deps, row.moved))
           await beginMcpProbe(account, actor, await mcpOAuth.summaryFor(account, actor));
         const oauth = await mcpOAuth.summaryFor(row.updated, actor);
         return mcpServerDto(await beginMcpProbe(row.updated, actor, oauth), oauth, viewer);

@@ -14,7 +14,8 @@ import {
   isUniqueViolation,
   lockOwner,
   personalOrOrganizationItemIn,
-  serverSecretIn,
+  runAsSystem,
+  runAsSystemInTransaction,
   serverSecretOwner,
   spaceAvailability,
 } from "@rakazo/db";
@@ -188,6 +189,23 @@ export type McpAccountMove = {
 type MovedServer = Pick<McpServerRow, "id" | "transport" | "accountOfId" | "organizationId">;
 
 /**
+ * A server's accounts are the owner's across their Spaces, so moving the server moves each of them,
+ * including one kept to a Space the caller's tenant context cannot see.
+ */
+const ACCOUNT_MOVE_REASON = "move every account of an MCP server to its new address";
+/** Accounts are only ever personal, so these are the owner's in any of their Spaces. */
+const ownAccountsOf = (actor: Actor, parentId: string) => ({
+  accountOfId: parentId,
+  userId: actor.userId,
+  organizationId: null,
+});
+const ownAccountSecret = (actor: Actor, id: string) => ({
+  id,
+  userId: actor.userId,
+  organizationId: null,
+});
+
+/**
  * Accounts sign in at their server's address, so only the server changes it, and when it moves
  * they move with it, with what a move does to any server: its sign-in, token and header values
  * stay behind with the old address. A server with accounts stays remote.
@@ -206,10 +224,12 @@ export async function prepareMoves(
       "This account uses its server's address. Change it on the server.",
     );
   if (existing.organizationId) return null;
-  const accounts = await deps.prisma.mcpServer.findMany({
-    where: { accountOfId: existing.id, userId: actor.userId },
-    include: { secret: { select: { id: true, ciphertext: true } } },
-  });
+  const accounts = await runAsSystem(ACCOUNT_MOVE_REASON, () =>
+    deps.prisma.mcpServer.findMany({
+      where: ownAccountsOf(actor, existing.id),
+      include: { secret: { select: { id: true, ciphertext: true } } },
+    }),
+  );
   if (accounts.length === 0) return [];
   if (config.transport === "stdio")
     throw new ClientError(
@@ -339,6 +359,19 @@ export async function lockServerAndMoves(
   for (const id of ids) await lockMcpOAuthMaterial(tx, id);
 }
 
+/** The moved accounts this Space reaches; one kept to another Space is checked there. */
+export async function availableHere(
+  deps: Pick<RouterDeps, "prisma">,
+  moved: McpServerRow[],
+): Promise<McpServerRow[]> {
+  if (moved.length === 0) return [];
+  const here = await deps.prisma.mcpServer.findMany({
+    where: { id: { in: moved.map((account) => account.id) } },
+    select: { id: true },
+  });
+  return moved.filter((account) => here.some((row) => row.id === account.id));
+}
+
 /** Moves the prepared accounts in the server's own transaction, or returns null without writing
  * when an account changed, was added or was removed since, so the caller prepares the save
  * again. `null` moves means the address stays. */
@@ -349,8 +382,19 @@ export async function applyMoves(
   moves: McpAccountMove[] | null,
 ): Promise<McpServerRow[] | null> {
   if (!moves) return [];
+  return runAsSystemInTransaction(tx, ACCOUNT_MOVE_REASON, () =>
+    moveAccounts(tx, actor, parentId, moves),
+  );
+}
+
+async function moveAccounts(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  parentId: string,
+  moves: McpAccountMove[],
+): Promise<McpServerRow[] | null> {
   const current = await tx.mcpServer.findMany({
-    where: { accountOfId: parentId, userId: actor.userId },
+    where: ownAccountsOf(actor, parentId),
     include: { secret: { select: { ciphertext: true } } },
   });
   const unchanged =
@@ -371,7 +415,10 @@ export async function applyMoves(
       await tx.secret.create({
         data: {
           id: move.stored.id,
-          ...(await serverSecretOwner(tx, account, actor)),
+          ...(await serverSecretOwner(tx, account, {
+            userId: actor.userId,
+            spaceId: account.spaceId ?? actor.spaceId,
+          })),
           kind: "mcp",
           ciphertext: move.stored.ciphertext,
         },
@@ -386,7 +433,7 @@ export async function applyMoves(
       }),
     );
     if ((move.stored || move.clearing) && move.secretId)
-      await tx.secret.deleteMany({ where: { id: move.secretId, ...serverSecretIn(actor) } });
+      await tx.secret.deleteMany({ where: ownAccountSecret(actor, move.secretId) });
   }
   return moved;
 }

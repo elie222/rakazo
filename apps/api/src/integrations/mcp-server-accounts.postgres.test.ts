@@ -16,10 +16,11 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
   let prisma: PrismaClient;
   let actor: Actor;
   let botIds: string[];
+  let otherSpaceId: string;
   const suffix = randomUUID();
   const organizationId = `mcp-accounts-org-${suffix}`;
   const secrets = new EncryptedSecretStore("fake-mcp-accounts-test-encryption-key");
-  const client = () =>
+  const client = (as: Actor = actor) =>
     createRouterClient(
       createRouter({
         prisma,
@@ -33,7 +34,7 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         env: { webOrigin: "http://localhost:5173", defaultProvider: "fake", defaultModel: "fake" },
         dataDir: "/tmp/mcp-accounts-db-test",
       } as unknown as RouterDeps),
-      { context: { actor } },
+      { context: { actor: as } },
     );
 
   beforeAll(() =>
@@ -61,6 +62,10 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
           isDefault: true,
           createdByUserId: userId,
         },
+      });
+      otherSpaceId = `mcp-accounts-other-space-${suffix}`;
+      await prisma.space.create({
+        data: { id: otherSpaceId, organizationId, name: "Home", createdByUserId: userId },
       });
       botIds = await Promise.all(
         ["Mail", "Research"].map(
@@ -362,4 +367,84 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       expect(written).toHaveLength(1);
       expect(deleted).toEqual(written);
     }));
+  it("moves an account kept to its own Space when its server moves from another Space", async () => {
+    const config = {
+      slug: "docs",
+      name: "Docs",
+      transport: "streamable_http" as const,
+      endpoint: "https://docs.example.test/mcp",
+      headers: {},
+    };
+    const { docs, work } = await runAsTenant(actor, async () => {
+      const rpc = client();
+      const docs = await rpc.mcp.servers.create(config);
+      const work = await rpc.mcp.servers.addAccount({
+        id: docs.id,
+        name: "Work",
+        oauthClient: { clientId: "work-client" },
+      });
+      return { docs, work };
+    });
+    // The account and its credential, a client bound to its authorization server, are kept to
+    // the Space they were added in.
+    const before = await runAsSystem("mcp accounts fixture", async () => {
+      const stored = await secrets.put(
+        JSON.stringify({
+          oauthClient: {
+            client_id: "work-client",
+            authorization_server: "https://auth.example.test/",
+          },
+        }),
+        {
+          operationId: "test",
+          traceId: "test",
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          signal: new AbortController().signal,
+        },
+      );
+      await prisma.secret.create({
+        data: {
+          id: stored.id,
+          userId: actor.userId,
+          spaceId: actor.spaceId,
+          kind: "mcp",
+          ciphertext: stored.ciphertext,
+        },
+      });
+      return prisma.mcpServer.update({
+        where: { id: work.id },
+        data: { allSpaces: false, secretId: stored.id },
+      });
+    });
+
+    const elsewhere = { ...actor, spaceId: otherSpaceId };
+    await runAsTenant(elsewhere, async () => {
+      const rpc = client(elsewhere);
+      expect((await rpc.mcp.servers.list()).map((server) => server.id)).not.toContain(work.id);
+      await rpc.mcp.servers.update({
+        id: docs.id,
+        config: { ...config, endpoint: "https://papers.example.test/mcp" },
+      });
+    });
+
+    const moved = await runAsSystem("mcp accounts fixture", () =>
+      prisma.mcpServer.findUniqueOrThrow({ where: { id: work.id }, include: { secret: true } }),
+    );
+    expect(moved).toMatchObject({
+      endpoint: "https://papers.example.test/mcp",
+      revision: before.revision + 1,
+      secret: { spaceId: actor.spaceId },
+    });
+    expect(moved.secretId).not.toBe(before.secretId);
+    const material = JSON.parse(await secrets.load(moved.secret!.ciphertext, moved.secret!.id));
+    expect(material).toEqual({
+      oauthClient: { client_id: "work-client", authorization_server: "https://auth.example.test/" },
+    });
+    expect(
+      await runAsSystem("mcp accounts fixture", () =>
+        prisma.secret.count({ where: { id: before.secretId! } }),
+      ),
+    ).toBe(0);
+  });
 });
