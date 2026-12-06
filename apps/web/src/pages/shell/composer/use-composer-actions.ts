@@ -151,6 +151,8 @@ export function useComposerActions({
     return () => setComposerUnsavedWork({ sending: false, attachments: false });
   }, [sending, pendingAttachments.length]);
   const sendingRef = useRef(false);
+  const sentRunIds = useRef(new Set<string>());
+  const [pendingSendBotId, setPendingSendBotId] = useState<string>();
   const [sendFailure, setSendFailure] = useState<{
     message: string;
     imageConfirmation: boolean;
@@ -643,9 +645,18 @@ export function useComposerActions({
           fromPage: !reroutedToGroup && replyToMessageId ? true : undefined,
         } as const;
         // The routines run in the same server operation as the message: both or neither.
+        setPendingSendBotId(botTarget);
         const sent = plan.shouldRunRoutines
           ? (await rpc.threads.sendWithRoutines({ ...payload, routineIds: plan.routineIds })).send
           : await rpc.threads.send(payload);
+        if (sent?.runId && botTarget) {
+          const ids = sentRunIds.current;
+          ids.add(sent.runId);
+          if (ids.size > 100) {
+            const oldest = ids.values().next().value;
+            if (oldest !== undefined) ids.delete(oldest);
+          }
+        }
         accepted = true;
         settlePendingSend(sent?.seq);
         if (sent && botTarget && activeBotId.current === botTarget) {
@@ -698,6 +709,7 @@ export function useComposerActions({
         }
         return isConfirmation ? false : accepted;
       } finally {
+        setPendingSendBotId(undefined);
         sendingRef.current = false;
         setSending(false);
       }
@@ -804,6 +816,8 @@ export function useComposerActions({
     setQuoteComment,
     clearReply,
     sending,
+    sentRunIds,
+    pendingSendBotId,
     pendingSends,
     sentCount,
     /** Laid over the transcript's own props: scroll on send, and the sends not stored yet. */

@@ -405,9 +405,12 @@ it("asks the chat to follow on submit, before the send lands", async () => {
     sent = latest.sendMessage("hello", [], "nonce-1");
   });
   expect(latest.sentCount).toBe(1);
+  expect(latest.pendingSendBotId).toBe("bot-1");
   finishSend();
   await act(async () => void (await sent));
   expect(latest.sentCount).toBe(1);
+  expect(latest.pendingSendBotId).toBeUndefined();
+  expect(latest.sentRunIds.current.has("run-1")).toBe(true);
 
   rpc.threads.sendWithRoutines.mockResolvedValue({ routineRunIds: ["routine-run"] });
   expect(await send("@digest", [digest])).toBe(true);
