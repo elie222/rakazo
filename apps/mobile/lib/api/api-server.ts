@@ -273,6 +273,7 @@ type ClearedCredentials = {
 async function clearCredentialsForEndpointChange(
   previous: string,
   previousHeaders: Record<string, string>,
+  forAccount: boolean,
 ): Promise<({ ok: true } & ClearedCredentials) | { ok: false; result: EndpointResult }> {
   const generation = currentSessionGeneration();
   // A save still running reads as no session; its token may land before the clear.
@@ -283,9 +284,16 @@ async function clearCredentialsForEndpointChange(
   // it again, so the switch revokes it, but keeps and restores only the session in use.
   const revokedToken =
     previousToken.ok && !previousToken.value ? await snapshotStoredSessionToken() : previousToken;
+  // Read with the token: a session change after this stops the switch below.
+  const account = currentSessionAccount(previous);
   // An unreadable session is not an empty one: clearing now could strand a live session
-  // with no copy kept, so the switch stops before touching anything.
-  if (!previousToken.ok || !revokedToken.ok) {
+  // with no copy kept, so the switch stops before touching anything. An account switch lists the
+  // session it keeps by its account, so one never reported would be kept with no way back to it.
+  if (
+    !previousToken.ok ||
+    !revokedToken.ok ||
+    (forAccount && previousToken.value && !account)
+  ) {
     return {
       ok: false,
       result: { ok: false, error: t`Could not save the previous server session` },
@@ -311,8 +319,6 @@ async function clearCredentialsForEndpointChange(
     }
   }
   let parked = false;
-  // Read with the token: a session change after this stops the switch below.
-  const account = currentSessionAccount(previous);
   // `restoredToken` is the session the device still has; until the clear, that is the recorded one.
   const failed = async (restoredToken = revokedToken.value) => {
     await settleRolledBack(
@@ -696,7 +702,11 @@ export async function saveApiBase(
       const previousHeaders = serverHeaders(previous);
       let cleared: ClearedCredentials | undefined;
       if (switching || account !== undefined) {
-        const result = await clearCredentialsForEndpointChange(previous, previousHeaders);
+        const result = await clearCredentialsForEndpointChange(
+          previous,
+          previousHeaders,
+          account !== undefined,
+        );
         if (!result.ok) return result.result;
         cleared = result;
       }
@@ -728,7 +738,11 @@ export async function resetApiBase(account?: string | null): Promise<EndpointRes
       const previousHeaders = serverHeaders(previous);
       let cleared: ClearedCredentials | undefined;
       if (switching || account !== undefined) {
-        const result = await clearCredentialsForEndpointChange(previous, previousHeaders);
+        const result = await clearCredentialsForEndpointChange(
+          previous,
+          previousHeaders,
+          account !== undefined,
+        );
         if (!result.ok) return result.result;
         cleared = result;
       }

@@ -77,10 +77,14 @@ export function useAccountSwitching(
     run(async (stillCurrent) => {
       const listed = () => stillCurrent() && parkedAccounts().includes(target);
       const sameServer = target.apiBase === current;
+      // A server missing from the list (its write failed) is tried without headers; the probe
+      // reports a server that needs them.
       const server = sameServer
         ? { apiBase: current, headers: serverHeaders(current) }
-        : serverMenuTarget(target.apiBase, savedServers());
-      if (!server) return;
+        : (serverMenuTarget(target.apiBase, savedServers()) ?? {
+            apiBase: target.apiBase,
+            headers: {},
+          });
       if (!sameServer) {
         const probed = await probeApiBase(server.apiBase, fetch, server.headers);
         if (!listed()) return;

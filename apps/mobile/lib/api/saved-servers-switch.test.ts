@@ -225,6 +225,14 @@ describe("signed-in accounts", () => {
     expect(accounts()).toEqual([]);
   });
 
+  it("adds no account while the session in use has not reported its account", async () => {
+    signOutCalls();
+    await restoreSessionToken("unknown-token");
+    expect(await switchAccount(here(), null)).toMatchObject({ ok: false });
+    expect(await loadSessionToken()).toBe("unknown-token");
+    expect(accounts()).toEqual([]);
+  });
+
   it("leaves no Space of the account parked to restore at the next launch", async () => {
     signOutCalls();
     await signInAs("a-token", "a");
