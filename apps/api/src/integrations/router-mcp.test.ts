@@ -544,37 +544,6 @@ describe("MCP pre-registered OAuth client", () => {
     expect(checked.oauthStatus).toBe("none");
   });
 
-  it("applies default authorization parameters for a known issuer when saving a remote OAuth client", async () => {
-    const { client, material, server } = harness(true, {
-      oauth: { discoveryState: { authorizationServerUrl: "https://accounts.google.com" } },
-    });
-    Object.assign(server()!, {
-      transport: "streamable_http",
-      endpoint: "http://localhost:3100/mcp",
-      command: null,
-      env: {},
-      files: {},
-    });
-
-    await client.mcp.servers.update({
-      id: "server-1",
-      config: {
-        transport: "streamable_http",
-        slug: "google-drive",
-        name: "Google Drive",
-        endpoint: "http://localhost:3100/mcp",
-        oauthClient: { clientId: "google-client-id", clientSecret: "google-secret" },
-      },
-    });
-    expect(material()).toMatchObject({
-      oauthClient: {
-        client_id: "google-client-id",
-        client_secret: "google-secret",
-        authorization_params: "access_type=offline&prompt=consent",
-      },
-    });
-  });
-
   describe("stdio server with host-managed OAuth", () => {
     const stdio = {
       transport: "stdio" as const,

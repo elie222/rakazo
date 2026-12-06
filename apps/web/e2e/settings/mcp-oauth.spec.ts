@@ -267,7 +267,9 @@ test("adds an MCP server with a pre-registered OAuth client", async ({ page }, t
   await page.getByLabel("Server name").fill("Gmail");
   await page.getByLabel("Server URL").fill("https://gmailmcp.example.test/mcp/v1");
   await page.getByText("Advanced", { exact: true }).click();
-  await expect(page.getByLabel("Redirect URI")).toHaveValue(`${browserOrigin}/mcp/oauth/callback`);
+  await expect(page.getByLabel("Redirect URI", { exact: true })).toHaveValue(
+    `${browserOrigin}/mcp/oauth/callback`,
+  );
   await page.getByLabel("OAuth client ID (optional)").fill("client-1.apps.example.test");
   await page.getByLabel("OAuth client secret (optional)").fill("client-secret");
   await captureScreenshot(page, testInfo, "mcp-oauth-client-form");

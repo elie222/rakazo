@@ -1,5 +1,4 @@
 import type { McpServerConfigInput } from "@rakazo/contracts";
-import { mcpOAuthIssuerHint } from "@rakazo/core";
 
 type McpOAuthClient = {
   client_id: string;
@@ -51,8 +50,7 @@ export function buildMcpUpdateMaterial(
   config: McpServerConfigInput,
   options: { clearOAuth?: boolean; endpointChanged?: boolean; commandChanged?: boolean } = {},
 ): McpMaterialUpdate {
-  const rawInput = "oauthClient" in config ? config.oauthClient : undefined;
-  const input = withDefaultAuthorizationParams(existing, config.transport, rawInput, options);
+  const input = "oauthClient" in config ? config.oauthClient : undefined;
   // On a move, a client typed again starts afresh and binds at the new endpoint's authorization
   // server. One left out stays only if it is bound to its own server: an unbound one would bind
   // to the new endpoint's server, which never issued it.
@@ -168,37 +166,6 @@ export function buildMcpUpdateMaterial(
     delete stored.headers;
   }
   return { action: "store", material: stored };
-}
-
-/** Fill issuer-specific default authorization parameters (e.g. Google offline access)
- * when saving a remote OAuth client without explicit or inherited parameters. */
-function withDefaultAuthorizationParams<
-  T extends
-    | {
-        clientId: string;
-        authorizationParams?: string;
-      }
-    | null
-    | undefined,
->(
-  existing: McpSecretMaterial,
-  transport: McpServerConfigInput["transport"],
-  input: T,
-  options: { endpointChanged?: boolean },
-): T {
-  if (transport === "stdio" || !input || input.authorizationParams !== undefined) return input;
-  const discovery = existing.oauth as
-    | { discoveryState?: { authorizationServerUrl?: string } }
-    | undefined;
-  const issuer =
-    existing.oauthClient?.authorization_server ?? discovery?.discoveryState?.authorizationServerUrl;
-  const defaultParams = mcpOAuthIssuerHint(issuer)?.defaultAuthorizationParams;
-  const inheritsExistingParams =
-    !options.endpointChanged &&
-    existing.oauthClient?.client_id === input.clientId &&
-    Boolean(existing.oauthClient?.authorization_params);
-  if (!defaultParams || inheritsExistingParams) return input;
-  return { ...input, authorizationParams: defaultParams };
 }
 
 /** Resolve the client an update asks for. A resent client ID at the same authorization server

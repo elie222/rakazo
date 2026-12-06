@@ -514,10 +514,30 @@ describe("plugin RPC boundary", () => {
       authorizationServer: "https://accounts.google.com",
     }));
     const { deps, prisma } = setup();
+    // Header-authenticated servers are left alone, so this plugin's server sends none.
+    deps.fetcher = async () => {
+      const loaded = await fetcher();
+      return {
+        ...loaded,
+        files: loaded.files.map((file) =>
+          file.path === ".mcp.json"
+            ? {
+                ...file,
+                content: JSON.stringify({
+                  mcpServers: {
+                    remote: { type: "http", url: "https://tools.example.test/mcp" },
+                  },
+                }),
+              }
+            : file,
+        ),
+      };
+    };
+    const digest = (await previewPluginInstall({ source, fetcher: deps.fetcher })).digest;
     const router = createRouter({
       prisma: deps.prisma,
       secrets: deps.secrets,
-      pluginRepoFetcher: fetcher,
+      pluginRepoFetcher: deps.fetcher,
       mcpOAuth: { inspectOAuthRequirements } as never,
       remoteConnectors: { resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }] },
       env: { webOrigin: "http://localhost:5173", defaultProvider: "fake", defaultModel: "fake" },
@@ -535,7 +555,7 @@ describe("plugin RPC boundary", () => {
     const installed = await installPlugin(
       { ...deps, inspectOAuth: inspectOAuthRequirements },
       actor,
-      await input(),
+      { ...(await input()), pluginDigest: digest },
     );
     expect(prisma.mcpServer.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -554,7 +574,6 @@ describe("plugin RPC boundary", () => {
     });
 
     prisma.mcpServer.create.mockClear();
-    const digest = (await input()).pluginDigest;
     prisma.capabilityInstall.findFirst.mockResolvedValue({
       id: "install-test",
       spaceId: actor.spaceId,
@@ -585,6 +604,29 @@ describe("plugin RPC boundary", () => {
           oauthAuthorizationServer: "https://accounts.google.com",
         }),
       ],
+    });
+
+    // Adding skills to an installed connector keeps the hints saved with its servers.
+    prisma.capabilityInstall.findFirst.mockResolvedValue({
+      id: "install-test",
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      allSpaces: true,
+      availableIn: [],
+      kind: "plugin",
+      source,
+      version: sha,
+      digest,
+      config: { parts: ["connector"], mcpServers: updated?.config.mcpServers },
+    } as never);
+    const withSkills = await setPluginParts(
+      { ...deps, inspectOAuth: inspectOAuthRequirements, removeServer: vi.fn() },
+      actor,
+      { id: "install-test", parts: ["connector", "skills"] },
+    );
+    expect(withSkills?.config).toMatchObject({
+      parts: ["connector", "skills"],
+      mcpServers: [expect.objectContaining({ oauthClientRequired: true })],
     });
   });
 });

@@ -37,31 +37,23 @@ export function McpOAuthClientSetup({
   const missingSecret = Boolean(hint?.requiresClientSecret && !clientSecret && !keepsStoredSecret);
 
   const saveAndSignIn = useSave({
-    save: async (
-      input: { clientId: string; clientSecret: string; defaultAuthorizationParams?: string },
-      client,
-    ) => {
-      const edit = remoteMcpServerEdit(server);
-      const keepsStored = Boolean(server.oauthClientId && input.clientId === server.oauthClientId);
+    save: async (input: { clientId: string; clientSecret: string }, client) => {
       const config = remoteMcpServerUpdate(server, {
-        ...edit,
+        ...remoteMcpServerEdit(server),
         oauthClientId: input.clientId,
         oauthClientSecret: input.clientSecret,
-        oauthParams:
-          input.defaultAuthorizationParams && !keepsStored ? input.defaultAuthorizationParams : "",
       });
       if (config && config.oauthClient !== undefined) {
         await client.mcp.servers.update({ id: server.id, config });
       }
       return connectMcpOauth(server.id);
     },
+    // A cancelled sign-in keeps the form open with its notice; the client is saved either way.
     onSaved: async (result) => {
-      setCancelledNotice(
-        result === "cancelled" ? errorDetails(t`Sign-in cancelled. Try again.`) : null,
-      );
-      await onSaved();
-    },
-    onFailed: async () => {
+      if (result === "cancelled") {
+        setCancelledNotice(errorDetails(t`Sign-in cancelled. Try again.`));
+        return;
+      }
       await onSaved();
     },
   });
@@ -79,11 +71,7 @@ export function McpOAuthClientSetup({
         event.preventDefault();
         if (!canSubmit) return;
         setCancelledNotice(null);
-        saveAndSignIn.run({
-          clientId: trimmedId,
-          clientSecret,
-          defaultAuthorizationParams: hint?.defaultAuthorizationParams,
-        });
+        saveAndSignIn.run({ clientId: trimmedId, clientSecret });
       }}
     >
       <Field>

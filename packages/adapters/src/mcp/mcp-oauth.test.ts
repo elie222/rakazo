@@ -2566,6 +2566,7 @@ describe("MCP OAuth", () => {
         metadataReads = Number.POSITIVE_INFINITY,
         resourceScopes,
         serverScopes,
+        issuer = "https://auth.example.test",
       }: {
         challenge?: boolean;
         metadataReads?: number;
@@ -2573,6 +2574,8 @@ describe("MCP OAuth", () => {
         resourceScopes?: string[];
         /** `scopes_supported` the authorization server publishes (RFC 8414). */
         serverScopes?: string[];
+        /** The authorization server the resource advertises. */
+        issuer?: string;
       } = {},
     ) {
       let metadataServed = 0;
@@ -2611,21 +2614,21 @@ describe("MCP OAuth", () => {
             if (metadataServed > metadataReads) return new Response("unavailable", { status: 503 });
             return Response.json({
               resource: "https://mcp.example.test/mcp",
-              authorization_servers: ["https://auth.example.test"],
+              authorization_servers: [issuer],
               ...(resourceScopes ? { scopes_supported: resourceScopes } : {}),
             });
           }
-          if (url === "https://auth.example.test/.well-known/oauth-authorization-server") {
+          if (url === `${issuer}/.well-known/oauth-authorization-server`) {
             return Response.json({
-              issuer: "https://auth.example.test",
-              authorization_endpoint: "https://auth.example.test/authorize",
-              token_endpoint: "https://auth.example.test/token",
+              issuer,
+              authorization_endpoint: `${issuer}/authorize`,
+              token_endpoint: `${issuer}/token`,
               response_types_supported: ["code"],
               code_challenge_methods_supported: ["S256"],
               ...(serverScopes ? { scopes_supported: serverScopes } : {}),
             });
           }
-          if (url === "https://auth.example.test/token" && request.method === "POST") {
+          if (url === `${issuer}/token` && request.method === "POST") {
             const rejected = await onToken(request);
             if (rejected) return rejected;
             return Response.json({
@@ -3511,6 +3514,33 @@ describe("MCP OAuth", () => {
       expect(url.searchParams.get("access_type")).toBe("offline");
       expect(url.searchParams.get("prompt")).toBe("consent");
       expect(url.searchParams.get("client_id")).toBe("registered-client");
+    });
+
+    it("adds a known issuer's default parameters the client's own leave out", async () => {
+      nonRegisteringAuthServer(() => undefined, {
+        challenge: false,
+        issuer: "https://accounts.google.com",
+      });
+      const { broker } = brokerWithMaterial({
+        oauthClient: {
+          ...oauthClient,
+          authorization_server: "https://accounts.google.com/",
+          authorization_params: "prompt=select_account",
+        },
+      });
+
+      const started = await broker.begin({
+        serverId: "server-1",
+        spaceId: "workspace-1",
+        userId: "user-1",
+        redirectUri: "https://app.example.test/mcp/oauth/callback",
+      });
+
+      const url = new URL(
+        started.status === "authorization_required" ? started.authorizationUrl : "",
+      );
+      expect(url.searchParams.get("access_type")).toBe("offline");
+      expect(url.searchParams.get("prompt")).toBe("select_account");
     });
 
     it.each([

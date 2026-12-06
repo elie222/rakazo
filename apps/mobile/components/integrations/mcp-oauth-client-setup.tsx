@@ -20,6 +20,11 @@ import { NativeSymbol } from "../native/native-symbol";
 
 const COPY_CONFIRMATION_MS = 1500;
 
+/** The redirect URI to register on a pre-registered OAuth client: the server's, else this API's. */
+export function mcpOAuthRedirectUri(server: Pick<McpServer, "oauthRedirectUri">): string {
+  return server.oauthRedirectUri ?? new URL("/mcp/oauth/callback", currentApiBase()).toString();
+}
+
 /** Inline setup form for a plugin MCP server whose authorization server requires a pre-registered client. */
 export function McpOAuthClientSetup({
   server,
@@ -42,33 +47,28 @@ export function McpOAuthClientSetup({
   useTimeout(() => setCopied(null), copied ? COPY_CONFIRMATION_MS : null, copied);
 
   const hint = mcpOAuthIssuerHint(authorizationServer ?? server.oauthAuthorizationServer);
-  const redirectUri =
-    server.oauthRedirectUri ?? new URL("/mcp/oauth/callback", currentApiBase()).toString();
+  const redirectUri = mcpOAuthRedirectUri(server);
   const trimmedId = clientId.trim();
   const keepsStoredSecret = Boolean(server.oauthClientId && trimmedId === server.oauthClientId);
   const missingSecret = Boolean(hint?.requiresClientSecret && !clientSecret && !keepsStoredSecret);
 
   const saveAndSignIn = useSave({
-    save: async (
-      input: { clientId: string; clientSecret: string; defaultAuthorizationParams?: string },
-      send,
-    ) => {
-      const edit = remoteMcpServerEdit(server);
-      const keepsStored = Boolean(server.oauthClientId && input.clientId === server.oauthClientId);
+    save: async (input: { clientId: string; clientSecret: string }, send) => {
       const config = remoteMcpServerUpdate(server, {
-        ...edit,
+        ...remoteMcpServerEdit(server),
         oauthClientId: input.clientId,
         oauthClientSecret: input.clientSecret,
-        oauthParams:
-          input.defaultAuthorizationParams && !keepsStored ? input.defaultAuthorizationParams : "",
       });
       if (config && config.oauthClient !== undefined) {
         await send("mcp/servers/update", { id: server.id, config });
       }
-      await signInToMcpServer(send, server.id);
+      return signInToMcpServer(send, server.id);
     },
     stale,
-    onSaved: onDone,
+    // A dismissed browser leaves the form open to try again.
+    onSaved: (result) => {
+      if (result !== "cancelled") onDone();
+    },
   });
 
   const canSubmit = Boolean(trimmedId) && !missingSecret && !saveAndSignIn.pending;
@@ -165,13 +165,7 @@ export function McpOAuthClientSetup({
           disabled={!canSubmit}
           fill={false}
           label={saveAndSignIn.pending ? t`Connecting…` : t`Save and sign in`}
-          onPress={() =>
-            saveAndSignIn.run({
-              clientId: trimmedId,
-              clientSecret,
-              defaultAuthorizationParams: hint?.defaultAuthorizationParams,
-            })
-          }
+          onPress={() => saveAndSignIn.run({ clientId: trimmedId, clientSecret })}
           prominence="primary"
         />
         {onCancel ? (

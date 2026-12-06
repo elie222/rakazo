@@ -105,9 +105,11 @@ function withPreparedServers<T>(
     const server = servers[index];
     if (!server) return commit(prepared);
     await deps.assertEndpoint(server.endpoint);
-    const oauth = deps.inspectOAuth
-      ? await deps.inspectOAuth(server.endpoint, signal)
-      : { oauthClientRequired: false, authorizationServer: null };
+    // A server whose plugin sends its own headers already authenticates without OAuth.
+    const oauth =
+      deps.inspectOAuth && !Object.keys(server.headers).length
+        ? await deps.inspectOAuth(server.endpoint, signal)
+        : { oauthClientRequired: false, authorizationServer: null };
     const material = buildMcpCredentialBlob({ headers: server.headers });
     const stored = material
       ? await deps.secrets.put(material, {
@@ -543,8 +545,16 @@ export async function setPluginParts(
             data: {
               config: {
                 ...config,
-                // Re-read at the pinned commit, so the saved preview matches what is installed now.
-                ...(plugin ? enrichedPluginPreview(plugin, prepared) : {}),
+                // Re-read at the pinned commit, so the saved preview matches what is installed now;
+                // servers this change does not add keep the sign-in hints saved with them.
+                ...(plugin
+                  ? {
+                      ...enrichedPluginPreview(plugin, prepared),
+                      ...(!prepared.length && config.mcpServers
+                        ? { mcpServers: config.mcpServers }
+                        : {}),
+                    }
+                  : {}),
                 parts,
               } as Prisma.InputJsonValue,
             },

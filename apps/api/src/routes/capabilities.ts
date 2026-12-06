@@ -17,6 +17,7 @@ import {
   ClientError,
   comparePlugins,
   containsSecret,
+  mapConcurrent,
   matchesPluginQuery,
   mcpSourcePresetsFor,
 } from "@rakazo/core";
@@ -311,19 +312,19 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           if (installsInPart(preview)) pluginMarketplace.markUnreadable(input.source);
           else pluginMarketplace.clearUnreadable(input.source);
           const dto = pluginPreviewDto(preview);
+          // A server whose plugin sends its own headers already authenticates without OAuth.
           const mcpServers = inspectOAuth
-            ? await Promise.all(
-                dto.mcpServers.map(async (server) => {
-                  const inspected = await inspectOAuth(server.endpoint, context.signal);
-                  return {
-                    ...server,
-                    ...(inspected.oauthClientRequired ? { oauthClientRequired: true } : {}),
-                    ...(inspected.authorizationServer
-                      ? { oauthAuthorizationServer: inspected.authorizationServer }
-                      : {}),
-                  };
-                }),
-              )
+            ? await mapConcurrent(dto.mcpServers, 4, async (server) => {
+                if (server.staticHeaderKeys.length) return server;
+                const inspected = await inspectOAuth(server.endpoint, context.signal);
+                return {
+                  ...server,
+                  ...(inspected.oauthClientRequired ? { oauthClientRequired: true } : {}),
+                  ...(inspected.authorizationServer
+                    ? { oauthAuthorizationServer: inspected.authorizationServer }
+                    : {}),
+                };
+              })
             : dto.mcpServers;
           return {
             ...dto,

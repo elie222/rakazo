@@ -29,7 +29,7 @@ import {
   mcpOAuthStatePrefix,
   parseMcpOAuthAuthorizationParams,
 } from "@rakazo/contracts";
-import { ClientError, readBoundedResponseBytes } from "@rakazo/core";
+import { ClientError, mcpOAuthIssuerHint, readBoundedResponseBytes } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   personalOrOrganizationItemIn,
@@ -899,12 +899,18 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
         cause: error,
       });
     }
-    const extra = (this.material.oauthClient ?? this.deploymentClient())?.authorization_params;
-    if (extra) {
+    // A known issuer's defaults (e.g. the parameters that return a refresh token) fill only what
+    // the client's own parameters leave out.
+    const discovery = this.material.oauth?.discoveryState;
+    for (const extra of [
+      (this.material.oauthClient ?? this.deploymentClient())?.authorization_params,
+      mcpOAuthIssuerHint(discovery?.authorizationServerUrl)?.defaultAuthorizationParams,
+    ]) {
+      if (!extra) continue;
       for (const [key, value] of Object.entries(parseMcpOAuthAuthorizationParams(extra)))
         if (!authorizationUrl.searchParams.has(key)) authorizationUrl.searchParams.set(key, value);
     }
-    requestOfflineAccess(authorizationUrl, this.material.oauth?.discoveryState);
+    requestOfflineAccess(authorizationUrl, discovery);
     // Configured parameters are added after validation; keep the final URL within bounds too.
     if (authorizationUrl.href.length > MAX_AUTHORIZATION_URL_LENGTH)
       throw new McpOAuthRefusedError(

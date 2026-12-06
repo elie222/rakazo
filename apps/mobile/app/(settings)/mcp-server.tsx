@@ -19,6 +19,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BotAvatar } from "../../components/bots/bot-avatar";
+import { mcpOAuthRedirectUri } from "../../components/integrations/mcp-oauth-client-setup";
 import { ToolPermissions } from "../../components/integrations/tool-permissions";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
@@ -30,7 +31,6 @@ import {
   SettingsRow,
   SettingsSwitch,
 } from "../../components/settings/settings-group";
-import { currentApiBase } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 
@@ -212,9 +212,7 @@ function McpServerScreen({ id }: { id: string }) {
     }
   }, [state]);
 
-  const redirectUri = server
-    ? (server.oauthRedirectUri ?? new URL("/mcp/oauth/callback", currentApiBase()).toString())
-    : "";
+  const redirectUri = server ? mcpOAuthRedirectUri(server) : "";
   const issuerHint = server ? mcpOAuthIssuerHint(server.oauthAuthorizationServer) : undefined;
 
   function copyRedirectUri() {

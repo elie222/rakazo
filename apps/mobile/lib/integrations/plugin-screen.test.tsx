@@ -413,7 +413,6 @@ it("shows inline OAuth client setup when a manageable server needs a client, cop
         oauthClient: {
           clientId: "g-id",
           clientSecret: "g-secret",
-          authorizationParams: "access_type=offline&prompt=consent",
         },
       }),
     }),

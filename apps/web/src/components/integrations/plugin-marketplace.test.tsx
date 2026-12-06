@@ -468,7 +468,6 @@ describe("plugin detail", () => {
         oauthClient: {
           clientId: "client-id-1",
           clientSecret: "client-secret-1",
-          authorizationParams: "access_type=offline&prompt=consent",
         },
       }),
     });
