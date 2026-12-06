@@ -26,7 +26,6 @@ import {
   VaultFullError,
   VaultItemRefusedError,
   VaultRetryError,
-  validateBotModelChange,
   wakeRun,
 } from "@rakazo/adapters";
 import type {
@@ -54,12 +53,10 @@ import {
 import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
-  botModelCredentialAfter,
   botProfileLabelsChanged,
   commitBotUpdate,
   IsolationError,
   isRecordNotFound,
-  readSpacePolicy,
   recordSecurityEvent,
   restoreBotUnderComputerQuota,
   runAsSystem,
@@ -77,6 +74,7 @@ import {
   previewAgentImport,
 } from "../bots/agent-import.js";
 import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../bots/agent-secrets.js";
+import { checkedBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval } from "../bots/bot-removal.js";
 import { createBotFromTemplate, listBotTemplates } from "../bots/bot-templates.js";
 import { botIntroPrompt } from "../bots/hidden-turns.prompt.js";
@@ -455,29 +453,13 @@ export function botsRoutes(ctx: RouterContext) {
           });
           if (!section) throw new IsolationError();
         }
-        const provider =
-          input.modelProvider !== undefined ? input.modelProvider : existing.modelProvider;
-        const model = input.modelId !== undefined ? input.modelId : existing.modelId;
-        const modelCredentialId = botModelCredentialAfter(
-          { ...existing, modelCredentialId: existing.modelCredentialId ?? null },
-          { modelProvider: provider, modelId: model, modelCredentialId: input.modelCredentialId },
+        const { provider, model } = await checkedBotModelUpdate(
+          deps.prisma,
+          botModelValidation(context.actor),
+          context.actor,
+          existing,
+          input,
         );
-        // Under a lock a thinking level is checked against the model the Space runs.
-        const locked = (await readSpacePolicy(deps.prisma, context.actor.spaceId)).model;
-        const modelChange = await validateBotModelChange(botModelValidation(context.actor), {
-          userId: context.actor.userId,
-          spaceId: context.actor.spaceId,
-          provider: locked?.provider ?? provider,
-          model: locked?.modelId ?? model,
-          thinkingLevel: input.thinkingLevel,
-          credentialId: locked ? null : modelCredentialId,
-          current: {
-            provider: existing.modelProvider,
-            model: existing.modelId,
-            credentialId: existing.modelCredentialId,
-          },
-        });
-        if (!modelChange.ok) throw new ORPCError("BAD_REQUEST", { message: modelChange.error });
         if (!existing.thread) throw new IsolationError();
         const owner =
           input.avatarSet || input.followDefaultAvatarSet
