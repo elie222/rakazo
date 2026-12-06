@@ -418,6 +418,45 @@ describe("McpOAuthBroker with saved reusable OAuth clients", () => {
     });
   });
 
+  it("refuses a sign-in whose saved client secret was rotated before the callback", async () => {
+    const h = createSavedClientHarness();
+    h.seedSavedClient({
+      id: "saved-google",
+      name: "Google",
+      clientId: "google-cid",
+      clientSecret: "old-client-secret",
+    });
+    h.seedServer({
+      id: "srv-gmail",
+      endpoint: "https://gmail.example.test/mcp",
+      oauthClientRefId: "saved-google",
+    });
+    const { tokenRequests } = stubOAuthServers({
+      "https://gmail.example.test/mcp": { issuer: "https://accounts.google.example.test" },
+    });
+    const broker = new McpOAuthBroker(h.prisma as never, h.store as never, TEST_NETWORK);
+    const began = await broker.begin({
+      serverId: "srv-gmail",
+      spaceId: "space-1",
+      userId: "user-1",
+      redirectUri: "https://app.example.test/mcp/oauth/callback",
+    });
+    if (began.status !== "authorization_required") throw new Error("expected auth");
+    h.secrets.get("client-secret-saved-google")!.plaintext = JSON.stringify({
+      client_secret: "new-client-secret",
+    });
+    await expect(
+      broker.complete({
+        sessionId: began.sessionId,
+        code: "code",
+        state: began.sessionId,
+        spaceId: "space-1",
+        userId: "user-1",
+      }),
+    ).rejects.toThrow("MCP OAuth client changed during authorization");
+    expect(tokenRequests).toHaveLength(0);
+  });
+
   it("redacts the saved client secret when token exchange fails", async () => {
     const h = createSavedClientHarness();
     const secretValue = "super-sensitive-saved-client-secret";

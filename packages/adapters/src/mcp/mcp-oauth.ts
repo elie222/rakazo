@@ -780,6 +780,14 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
    * Take the binding another flow saved for this same client, so the code exchange checks
    * against it instead of this flow's own (possibly different) choice.
    */
+  /** Whether this flow still holds the given client's current credentials; the issuer
+   * binding is checked separately. */
+  holdsClient(stored: PreRegisteredClient | undefined): boolean {
+    const client = this.material.oauthClient;
+    return (
+      client?.client_id === stored?.client_id && client?.client_secret === stored?.client_secret
+    );
+  }
   adoptClientBinding(stored: PreRegisteredClient | undefined): void {
     const client = this.material.oauthClient;
     const bound = stored?.authorization_server;
@@ -1804,6 +1812,12 @@ export class McpOAuthBroker {
         );
       }
       const stored = await this.loadMaterial(current, input);
+      // A saved client rotated since this flow began must not send its old credentials.
+      if (pending.oauthClientRefId && !pending.provider.holdsClient(stored.material.oauthClient)) {
+        throw new McpOAuthRefusedError(
+          "MCP OAuth client changed during authorization; reconnect this server",
+        );
+      }
       pending.provider.adoptClientBinding(stored.material.oauthClient);
     }
     const networkFetch = oauthFetch(
