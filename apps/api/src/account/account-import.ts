@@ -698,6 +698,7 @@ class AccountImporter implements ArchiveSink {
             icon: isPageIcon(record.icon) ? record.icon : null,
             iconColor: record.iconColor ?? null,
             pinnedAt: date(record.pinnedAt),
+            chatUpdates: record.chatUpdates ?? true,
             currentVersion: record.currentVersion,
             createdAt: new Date(record.createdAt),
             updatedAt: new Date(record.updatedAt),

@@ -140,6 +140,8 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     icon: z.string().max(64).nullable().optional(),
     iconColor: PageIconColorSchema.nullable().optional(),
     pinnedAt: IsoDate.nullable(),
+    /** Absent in archives from before pages could be muted, which posted every update. */
+    chatUpdates: z.boolean().optional(),
     currentVersion: PageVersionNumber,
     createdAt: IsoDate,
     updatedAt: IsoDate,
