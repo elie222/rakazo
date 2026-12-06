@@ -55,6 +55,17 @@ export const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
   "mcp.servers.remove": { type: "credential.deleted", kind: "mcp", fields: ["id"] },
   "mcp.oauth.complete": { type: "credential.created", kind: "mcp_oauth" },
   "mcp.oauth.disconnect": { type: "credential.deleted", kind: "mcp_oauth", fields: ["serverId"] },
+  "mcp.oauthClients.create": { type: "credential.created", kind: "mcp_oauth_client" },
+  "mcp.oauthClients.update": {
+    type: "credential.changed",
+    kind: "mcp_oauth_client",
+    fields: ["id"],
+  },
+  "mcp.oauthClients.remove": {
+    type: "credential.deleted",
+    kind: "mcp_oauth_client",
+    fields: ["id"],
+  },
   "capabilities.install": { type: "credential.created", kind: "connector", fields: ["kind"] },
   "capabilities.remove": { type: "credential.deleted", kind: "connector", fields: ["id"] },
   "connections.revoke": {

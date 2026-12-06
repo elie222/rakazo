@@ -55,7 +55,10 @@ type McpOAuthClientEdit = {
   clientSecret: string;
   scope: string;
   params: string;
-  stored?: Pick<McpServer, "oauthClientId" | "oauthAuthorizationServer"> | null;
+  stored?: Pick<
+    McpServer,
+    "oauthClientId" | "oauthAuthorizationServer" | "oauthClientRefId"
+  > | null;
 };
 type McpOAuthClientSave = {
   clientId: string;
@@ -79,7 +82,8 @@ export function mcpOAuthClientInput(
   input: McpOAuthClientEdit & { authorizationServer?: string },
 ): (McpOAuthClientSave & { authorizationServer?: string }) | null | undefined {
   const clientId = input.clientId.trim();
-  const storedId = input.stored?.oauthClientId;
+  // A server linked to a saved OAuth client has no inline client of its own.
+  const storedId = input.stored?.oauthClientRefId ? null : input.stored?.oauthClientId;
   if (!clientId) return storedId ? null : undefined;
   const client = {
     clientId,
@@ -107,14 +111,18 @@ export type RemoteMcpServerEdit = {
   transport: "streamable_http" | "sse";
   headerName: string;
   headerValue: string;
+  oauthClientRefId: string | null;
   oauthClientId: string;
   oauthClientSecret: string;
   oauthScope: string;
   oauthParams: string;
+  saveOAuthClient: boolean;
+  oauthClientName: string;
   verbatimResults: boolean;
 };
 
 export function remoteMcpServerEdit(server: McpServer): RemoteMcpServerEdit {
+  const refId = server.oauthClientRefId ?? null;
   return {
     name: server.name,
     endpoint: server.endpoint ?? "",
@@ -122,10 +130,13 @@ export function remoteMcpServerEdit(server: McpServer): RemoteMcpServerEdit {
     transport: server.transport === "sse" ? "sse" : "streamable_http",
     headerName: server.headerKeys[0] ?? "Authorization",
     headerValue: "",
-    oauthClientId: server.oauthClientId ?? "",
+    oauthClientRefId: refId,
+    oauthClientId: refId ? "" : (server.oauthClientId ?? ""),
     oauthClientSecret: "",
     oauthScope: "",
     oauthParams: "",
+    saveOAuthClient: false,
+    oauthClientName: "",
     verbatimResults: server.verbatimResults,
   };
 }
@@ -136,12 +147,28 @@ export function mcpAdvancedInUse(server: McpServer): boolean {
     server.transport === "sse" ||
     server.headerKeys.length > 0 ||
     server.oauthClientId !== null ||
+    Boolean(server.oauthClientRefId) ||
     server.verbatimResults
   );
 }
 
+/** Whether a custom OAuth client marked to be saved has a non-empty name. */
+export function mcpSavedOAuthClientValid(input: {
+  oauthClientRefId: string | null;
+  oauthClientId: string;
+  saveOAuthClient: boolean;
+  oauthClientName: string;
+}): boolean {
+  if (input.oauthClientRefId || !input.saveOAuthClient || !input.oauthClientId.trim()) return true;
+  return Boolean(input.oauthClientName.trim());
+}
+
 export function remoteMcpServerChanged(server: McpServer, edit: RemoteMcpServerEdit): boolean {
   const stored = server.headerKeys[0];
+  const savedRefChanged = (edit.oauthClientRefId ?? null) !== (server.oauthClientRefId ?? null);
+  const savingNewClient = Boolean(
+    !edit.oauthClientRefId && edit.saveOAuthClient && edit.oauthClientId.trim(),
+  );
   return (
     edit.name.trim() !== server.name ||
     edit.endpoint.trim() !== server.endpoint ||
@@ -149,7 +176,9 @@ export function remoteMcpServerChanged(server: McpServer, edit: RemoteMcpServerE
     edit.transport !== server.transport ||
     Boolean(edit.headerValue.trim()) ||
     (stored !== undefined && mcpEditedHeaderName(edit.headerName, edit.headerValue) !== stored) ||
-    remoteMcpOAuthClient(server, edit) !== undefined ||
+    savedRefChanged ||
+    savingNewClient ||
+    (!edit.oauthClientRefId && remoteMcpOAuthClient(server, edit) !== undefined) ||
     edit.verbatimResults !== server.verbatimResults
   );
 }
@@ -158,8 +187,11 @@ export function remoteMcpServerChanged(server: McpServer, edit: RemoteMcpServerE
 export function remoteMcpServerUpdate(
   server: McpServer,
   edit: RemoteMcpServerEdit,
+  createdClientRefId?: string,
 ): McpServerConfigInput | null {
   if (server.transport === "stdio") return null;
+  const nextRefId = createdClientRefId ?? edit.oauthClientRefId;
+  const refChanged = (nextRefId ?? null) !== (server.oauthClientRefId ?? null);
   return {
     slug: server.slug,
     name: edit.name.trim(),
@@ -175,7 +207,12 @@ export function remoteMcpServerUpdate(
     }),
     // A blank token keeps the stored one.
     secret: edit.token.trim() || undefined,
-    oauthClient: remoteMcpOAuthClient(server, edit),
+    ...(nextRefId
+      ? { oauthClientRefId: nextRefId }
+      : {
+          oauthClient: remoteMcpOAuthClient(server, edit),
+          ...(refChanged ? { oauthClientRefId: null } : {}),
+        }),
   };
 }
 

@@ -13,6 +13,7 @@ import { rpc } from "../api/api";
 import { formRead, queryClient, rpcQuery } from "../query/query";
 
 const back = vi.fn();
+const push = vi.fn();
 const alert = vi.hoisted(() => vi.fn());
 const navigation = vi.hoisted(() => ({ options: {} as Record<string, unknown> }));
 vi.mock("../api/api", () => ({
@@ -51,7 +52,27 @@ vi.mock("expo-router", () => ({
     setOptions: (options: Record<string, unknown>) => Object.assign(navigation.options, options),
   }),
   useLocalSearchParams: () => ({ id: "srv-1" }),
-  useRouter: () => ({ back }),
+  useRouter: () => ({ back, push }),
+}));
+vi.mock("../../components/ui/menu-picker", () => ({
+  MenuPicker: ({
+    label,
+    choices,
+    onChange,
+  }: {
+    label: string;
+    choices: Array<{ key: string; label: string }>;
+    onChange: (key: string) => void;
+  }) => (
+    <div>
+      <span>{label}</span>
+      {choices.map((choice) => (
+        <button key={choice.key} type="button" onClick={() => onChange(choice.key)}>
+          {choice.label}
+        </button>
+      ))}
+    </div>
+  ),
 }));
 vi.mock("../../components/bots/bot-avatar", () => ({ BotAvatar: () => null }));
 vi.mock("@expo/ui/community/menu", () => ({
@@ -185,6 +206,7 @@ const remote = {
 };
 
 let server: Record<string, unknown> = remote;
+let savedClients: Array<Record<string, unknown>> = [];
 let container: HTMLDivElement;
 let root: Root;
 
@@ -195,8 +217,11 @@ beforeEach(() => {
   i18n.activate("en");
   queryClient.clear();
   server = remote;
+  savedClients = [];
   vi.mocked(rpc).mockImplementation((async (path: string) => {
     if (path === "mcp/servers/list") return [server];
+    if (path === "mcp/oauthClients/list") return savedClients;
+    if (path === "mcp/oauthClients/create") return { id: "saved-new", name: "Google (Personal)" };
     if (path === "bots/list")
       return [
         { id: "bot-1", name: "Chief", archivedAt: null },
@@ -264,6 +289,7 @@ const writes = () =>
       ([path]) =>
         ![
           "mcp/servers/list",
+          "mcp/oauthClients/list",
           "bots/list",
           "mcp/assignments/all",
           "approvalRules/effective",
@@ -528,7 +554,73 @@ it("shows a server the member cannot manage without a way to change it", async (
 
 it("offers no bot choice for an organization's server its admin manages", async () => {
   server = { ...remote, organization: true, manageable: true, allBots: false };
+  savedClients = [
+    {
+      id: "saved-1",
+      name: "Google (Personal)",
+      clientId: "cid-1",
+      hasSecret: true,
+      authorizationServer: "https://accounts.example.test/",
+      serverCount: 1,
+      createdAt: "2026-11-01T00:00:00.000Z",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+    },
+  ];
   await render();
   expect(container.textContent).toContain("Advanced");
   expect(container.textContent).not.toContain("All bots");
+  await tap("Advanced: In use");
+  // Personal saved OAuth clients are never offered for organization servers.
+  expect(container.textContent).not.toContain("Saved OAuth client");
+  expect(container.textContent).not.toContain("Google (Personal)");
+});
+
+it("lets a personal server pick a saved OAuth client or save a new one for reuse", async () => {
+  savedClients = [
+    {
+      id: "saved-1",
+      name: "Google (Personal)",
+      clientId: "cid-1",
+      hasSecret: true,
+      authorizationServer: "https://accounts.example.test/",
+      serverCount: 1,
+      createdAt: "2026-11-01T00:00:00.000Z",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+    },
+  ];
+  await render();
+  await tap("Advanced: In use");
+  expect(container.textContent).toContain("Saved OAuth client");
+  await tap("Google (Personal)");
+  expect(container.querySelector('input[aria-label="OAuth client ID (optional)"]')).toBeNull();
+  expect(await save()).toBe(true);
+  expect(updates()).toEqual([expect.objectContaining({ oauthClientRefId: "saved-1" })]);
+});
+
+it("creates a saved OAuth client when Save for other servers is enabled", async () => {
+  await render();
+  await tap("Advanced: In use");
+  await type("OAuth client ID (optional)", "cid-work");
+  await type("OAuth client secret (optional)", "secret-work");
+  const toggle = container.querySelector(
+    'input[aria-label="Save for other servers"]',
+  ) as HTMLInputElement;
+  await act(async () => toggle.click());
+  // Save stays disabled until Credential name is provided.
+  expect(await save()).toBe(false);
+  await type("Credential name", "Google (Work)");
+  expect(await save()).toBe(true);
+  expect(writes()).toEqual([
+    [
+      "mcp/oauthClients/create",
+      { name: "Google (Work)", clientId: "cid-work", clientSecret: "secret-work" },
+    ],
+    [
+      "mcp/servers/update",
+      expect.objectContaining({
+        id: "srv-1",
+        config: expect.objectContaining({ oauthClientRefId: "saved-new" }),
+      }),
+    ],
+  ]);
 });

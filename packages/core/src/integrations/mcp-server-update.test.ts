@@ -1,5 +1,15 @@
+import type { McpServer } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { mcpHeaderEditValid, mcpOAuthClientInput, mcpServerHeaders } from "./mcp-server-update.js";
+import {
+  mcpAdvancedInUse,
+  mcpHeaderEditValid,
+  mcpOAuthClientInput,
+  mcpSavedOAuthClientValid,
+  mcpServerHeaders,
+  remoteMcpServerChanged,
+  remoteMcpServerEdit,
+  remoteMcpServerUpdate,
+} from "./mcp-server-update.js";
 
 const stored = ["X-Api-Key", "X-Team"];
 const headers = (name: string, value: string) =>
@@ -70,5 +80,104 @@ describe("mcpOAuthClientInput", () => {
       clientSecret: "new",
     });
     expect(mcpOAuthClientInput({ ...edit, clientId: " " })).toBe(null);
+  });
+
+  it("treats a linked saved OAuth client as distinct from an inline client", () => {
+    const stored = {
+      oauthClientId: "cid-1",
+      oauthAuthorizationServer: "https://issuer.example.test/",
+      oauthClientRefId: "saved-1",
+    };
+    expect(
+      mcpOAuthClientInput({ clientId: "", clientSecret: "", scope: "", params: "", stored }),
+    ).toBe(undefined);
+    expect(
+      mcpOAuthClientInput({ clientId: "cid-1", clientSecret: "", scope: "", params: "", stored }),
+    ).toMatchObject({ clientId: "cid-1" });
+  });
+});
+
+describe("saved OAuth client form helpers", () => {
+  const baseServer: McpServer = {
+    id: "srv-1",
+    spaceId: "space-1",
+    slug: "gmail",
+    name: "Gmail",
+    description: "",
+    transport: "streamable_http",
+    endpoint: "https://gmail.example.test/mcp",
+    command: null,
+    hasArgs: false,
+    envKeys: [],
+    fileKeys: [],
+    headerKeys: [],
+    hasSecret: false,
+    oauthStatus: "none",
+    oauthClientId: null,
+    oauthClientRefId: null,
+    oauthClientName: null,
+    health: { status: "unknown", message: null, toolCount: null, checkedAt: null },
+    enabled: true,
+    verbatimResults: false,
+    revision: 1,
+    createdAt: "2026-11-01T00:00:00.000Z",
+    updatedAt: "2026-11-01T00:00:00.000Z",
+  };
+
+  it("tracks saved client attachment, switching, detaching, and creating", () => {
+    const edit = remoteMcpServerEdit(baseServer);
+    expect(remoteMcpServerChanged(baseServer, edit)).toBe(false);
+
+    const attached = { ...edit, oauthClientRefId: "saved-1" };
+    expect(remoteMcpServerChanged(baseServer, attached)).toBe(true);
+    expect(remoteMcpServerUpdate(baseServer, attached)).toMatchObject({
+      oauthClientRefId: "saved-1",
+    });
+    expect(remoteMcpServerUpdate(baseServer, attached)?.oauthClient).toBeUndefined();
+
+    const linkedServer: McpServer = {
+      ...baseServer,
+      oauthClientId: "cid-1",
+      oauthClientRefId: "saved-1",
+      oauthClientName: "Google (Personal)",
+    };
+    expect(mcpAdvancedInUse(linkedServer)).toBe(true);
+    const linkedEdit = remoteMcpServerEdit(linkedServer);
+    expect(linkedEdit.oauthClientRefId).toBe("saved-1");
+    expect(linkedEdit.oauthClientId).toBe("");
+    expect(remoteMcpServerChanged(linkedServer, linkedEdit)).toBe(false);
+
+    const detached = { ...linkedEdit, oauthClientRefId: null };
+    expect(remoteMcpServerChanged(linkedServer, detached)).toBe(true);
+    expect(remoteMcpServerUpdate(linkedServer, detached)).toMatchObject({
+      oauthClientRefId: null,
+    });
+  });
+
+  it("requires a credential name only when saving a custom client for reuse", () => {
+    expect(
+      mcpSavedOAuthClientValid({
+        oauthClientRefId: null,
+        oauthClientId: "cid-1",
+        saveOAuthClient: true,
+        oauthClientName: "  ",
+      }),
+    ).toBe(false);
+    expect(
+      mcpSavedOAuthClientValid({
+        oauthClientRefId: null,
+        oauthClientId: "cid-1",
+        saveOAuthClient: true,
+        oauthClientName: "Google (Personal)",
+      }),
+    ).toBe(true);
+    expect(
+      mcpSavedOAuthClientValid({
+        oauthClientRefId: "saved-1",
+        oauthClientId: "",
+        saveOAuthClient: true,
+        oauthClientName: "",
+      }),
+    ).toBe(true);
   });
 });

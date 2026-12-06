@@ -103,6 +103,10 @@ function rowsFor(t: Tenant, tag: string): Array<[string, Record<string, unknown>
     ],
     ["userVoiceCredential", { userId: t.userId, provider: "p", secretId: t.personalSecretId }],
     ["trustedLinkSite", { userId: t.userId, site: `${tag}.example.test` }],
+    [
+      "mcpOAuthClient",
+      { userId: t.userId, name: `Google (${tag})`, clientId: `client-${tag}-${t.userId}` },
+    ],
     ["spendingLimit", { userId: t.userId, amount: 100, currency: "usd", period: "month" }],
     [
       "payment",
@@ -265,8 +269,14 @@ describePostgres("row-level security (PostgreSQL)", () => {
         "agentSkill",
         "userVoiceCredential",
         "trustedLinkSite",
+        "mcpOAuthClient",
       ].map(async (table) => {
-        const scope = ["userVoiceCredential", "vaultCredential", "trustedLinkSite"].includes(table)
+        const scope = [
+          "userVoiceCredential",
+          "vaultCredential",
+          "trustedLinkSite",
+          "mcpOAuthClient",
+        ].includes(table)
           ? "userId"
           : "spaceId";
         const ids = tenants.map((t) => t[scope]);
@@ -1081,6 +1091,7 @@ describePostgres("row-level security (PostgreSQL)", () => {
       agentSkill: [],
       userVoiceCredential: [],
       trustedLinkSite: [],
+      mcpOAuthClient: [],
     };
     expect(await owners()).toEqual(none);
     expect(await runAsTenant(a, owners)).toEqual({
@@ -1092,6 +1103,7 @@ describePostgres("row-level security (PostgreSQL)", () => {
       agentSkill: [a.spaceId],
       userVoiceCredential: [a.userId],
       trustedLinkSite: [a.userId],
+      mcpOAuthClient: [a.userId],
     });
     const everyone = await runAsSystem("row-level security test", owners);
     expect(everyone.agentSkill).toEqual(tenants.map((t) => t.spaceId).sort());

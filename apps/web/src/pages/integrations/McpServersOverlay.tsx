@@ -49,6 +49,7 @@ import type { ErrorDetails } from "../../lib/query/user-error";
 import { errorCode, errorDetails, errorText } from "../../lib/query/user-error";
 import { useOrganizations } from "../../lib/spaces/organizations";
 import { ToolPermissions } from "../plugins/tool-permissions";
+import { McpSavedOAuthClients } from "./McpSavedOAuthClients";
 import {
   duplicateEnvNames,
   emptyMcpServerDraft,
@@ -89,6 +90,7 @@ export function McpServersOverlay({
   const { t } = useLingui();
   const [editing, setEditing] = useState<McpServer | null>(null);
   const [toolView, setToolView] = useState<{ serverId: string; open: boolean } | null>(null);
+  const [clientsOpen, setClientsOpen] = useState(false);
   const toolViewFocus = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<McpServer | null>(null);
@@ -121,8 +123,11 @@ export function McpServersOverlay({
   const botsQuery = useQuery(botsOptions);
   const assignmentsOptions = queries.mcp.assignments.all.queryOptions();
   const assignmentsQuery = useQuery(assignmentsOptions);
+  const oauthClientsOptions = queries.mcp.oauthClients.list.queryOptions();
+  const oauthClientsQuery = useQuery(oauthClientsOptions);
   const mcpBrowser = desktopBridge()?.mcpBrowser;
   const servers = serversQuery.data ?? [];
+  const savedClients = oauthClientsQuery.data ?? [];
   const spaceCount = useOwnSpaces().length;
   const { organizations, activeOrganizationId } = useOrganizations();
   // The organization of the Space this overlay saves to, not the one another tab selected. A
@@ -179,6 +184,7 @@ export function McpServersOverlay({
       fetchFresh(queryClient, serversOptions),
       fetchFresh(queryClient, botsOptions),
       fetchFresh(queryClient, assignmentsOptions),
+      fetchFresh(queryClient, oauthClientsOptions),
     ]);
   }
 
@@ -244,6 +250,7 @@ export function McpServersOverlay({
     // A stdio server has no URL to discover its OAuth provider from.
     if (
       draft.transport === "stdio" &&
+      !draft.oauthClientRefId &&
       draft.oauthClientId.trim() &&
       !draft.oauthAuthorizationServer.trim()
     ) {
@@ -251,9 +258,32 @@ export function McpServersOverlay({
       setError(errorDetails(t`Add the OAuth client's authorization server.`));
       return;
     }
+    const personal = !draft.organization && !editing?.organization;
+    const creatingSavedClient = Boolean(
+      personal && !draft.oauthClientRefId && draft.saveOAuthClient && draft.oauthClientId.trim(),
+    );
+    if (creatingSavedClient && !draft.oauthClientName.trim()) {
+      setDraft((current) => ({ ...current, advancedOpen: true }));
+      setError(errorDetails(t`Add a name for this OAuth client.`));
+      return;
+    }
     setSaving(true);
+    let createdClientRefId: string | undefined;
     try {
-      const config = mcpServerConfig(draft, editing);
+      if (creatingSavedClient) {
+        const savedClient = await rpc.mcp.oauthClients.create({
+          name: draft.oauthClientName.trim(),
+          clientId: draft.oauthClientId.trim(),
+          ...(draft.oauthClientSecret ? { clientSecret: draft.oauthClientSecret } : {}),
+          ...(draft.oauthScope.trim() ? { scope: draft.oauthScope.trim() } : {}),
+          ...(draft.oauthParams.trim() ? { authorizationParams: draft.oauthParams.trim() } : {}),
+          ...(draft.transport === "stdio" && draft.oauthAuthorizationServer.trim()
+            ? { authorizationServer: draft.oauthAuthorizationServer.trim() }
+            : {}),
+        });
+        createdClientRefId = savedClient.id;
+      }
+      const config = mcpServerConfig(draft, editing, createdClientRefId);
       if (editing) {
         const update = {
           id: editing.id,
@@ -284,6 +314,8 @@ export function McpServersOverlay({
       if (created.health.status === "unknown" && !created.health.checkedAt)
         void testServer(created, false);
     } catch (err) {
+      if (createdClientRefId)
+        void queryClient.invalidateQueries({ queryKey: oauthClientsOptions.queryKey });
       setError(errorDetails(err, editing ? t`Could not save` : t`Could not add MCP server`));
     } finally {
       setSaving(false);
@@ -394,9 +426,12 @@ export function McpServersOverlay({
 
   // A save refreshes the list before it resets the form, so the form waits for the reset.
   const formOpen =
-    saving || adding || editing !== null || (serversQuery.isSuccess && servers.length === 0);
+    saving ||
+    adding ||
+    editing !== null ||
+    (!clientsOpen && serversQuery.isSuccess && servers.length === 0);
   const toolsServer =
-    !formOpen && toolView?.open
+    !formOpen && !clientsOpen && toolView?.open
       ? servers.find((server) => server.id === toolView.serverId && manageable(server))
       : undefined;
   useEffect(() => {
@@ -555,17 +590,44 @@ export function McpServersOverlay({
                 <DialogDescription className="truncate">{toolsServer.name}</DialogDescription>
               </div>
             </div>
+          ) : clientsOpen ? (
+            <div className="flex min-w-0 items-center gap-3">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t`Back`}
+                onClick={() => setClientsOpen(false)}
+              >
+                <ArrowLeft className="rtl:rotate-180" />
+              </Button>
+              <DialogTitle className="text-heading2 text-foreground">
+                <Trans>Saved OAuth clients</Trans>
+              </DialogTitle>
+            </div>
           ) : (
             <DialogTitle className="text-heading2 text-foreground">
               <Trans>MCP servers</Trans>
             </DialogTitle>
           )}
           <div className="flex items-center gap-1">
-            {formOpen || toolsServer ? null : (
-              <Button type="button" size="sm" onClick={() => setAdding(true)}>
-                <Plus />
-                <Trans>Add server</Trans>
-              </Button>
+            {formOpen || toolsServer || clientsOpen ? null : (
+              <>
+                {savedClients.length > 0 ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setClientsOpen(true)}
+                  >
+                    <Trans>Saved OAuth clients</Trans>
+                  </Button>
+                ) : null}
+                <Button type="button" size="sm" onClick={() => setAdding(true)}>
+                  <Plus />
+                  <Trans>Add server</Trans>
+                </Button>
+              </>
             )}
             <DialogClose
               render={<Button variant="ghost" size="icon-sm" aria-label={t`Close MCP servers`} />}
@@ -574,7 +636,7 @@ export function McpServersOverlay({
             </DialogClose>
           </div>
         </DialogHeader>
-        {shownError && !toolsServer ? (
+        {shownError && !toolsServer && !clientsOpen ? (
           <div className="mx-6 mt-5 rounded-xl border border-destructive/40 bg-destructive/10 p-3">
             <ErrorNotice error={shownError} />
           </div>
@@ -582,6 +644,8 @@ export function McpServersOverlay({
         <div className="rk-scroll min-h-0 overflow-y-auto px-6 py-5">
           {toolsServer ? (
             <McpServerTools key={toolsServer.id} server={toolsServer} />
+          ) : clientsOpen ? (
+            <McpSavedOAuthClients clients={savedClients} onChanged={refresh} />
           ) : formOpen ? (
             <McpServerForm
               draft={draft}
@@ -593,6 +657,7 @@ export function McpServersOverlay({
               bots={bots}
               assignmentsReady={assignmentsReady}
               organizationName={organizationName}
+              savedClients={savedClients}
               oauthClientIdInput={oauthClientIdInput}
               onBack={resetForm}
               onSave={() => void saveServer()}

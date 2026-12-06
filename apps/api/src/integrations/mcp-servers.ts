@@ -24,9 +24,12 @@ import {
 import { ClientError, mcpAppLogo } from "@rakazo/core";
 import type { McpServer as McpServerRow, Prisma } from "@rakazo/db";
 import {
+  AVAILABILITY_SELECT,
   assertNameFreeWhereAvailable,
+  IsolationError,
   managedOrganizationId,
   organizationServerAt,
+  personalOrOrganizationItemIn,
   serverSecretIn,
   spaceAvailability,
 } from "@rakazo/db";
@@ -37,6 +40,7 @@ import { computerContext } from "../routes/shared.js";
 import { userAddedAvailability } from "../spaces/name-claims.js";
 import type { McpSecretMaterial } from "./mcp-material.js";
 import { legacyMcpArgs } from "./mcp-material.js";
+import { loadSavedClientsForServers } from "./mcp-oauth-clients.js";
 
 /** Who is looking: their Space, and the organization they manage there, if any. */
 export type McpViewer = { spaceId: string; managedOrganizationId: string | null };
@@ -110,6 +114,8 @@ export function mcpServerDto(
     oauthClientId: oauth.clientId,
     // Only someone who can edit the server needs its issuer, whose query may carry a value.
     oauthAuthorizationServer: manageable ? oauth.authorizationServer : null,
+    oauthClientRefId: manageable ? (oauth.oauthClientRefId ?? null) : null,
+    oauthClientName: manageable ? (oauth.oauthClientName ?? null) : null,
     enabled: row.enabled,
     verbatimResults: row.verbatimResults ?? false,
     revision: row.revision,
@@ -328,10 +334,32 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
   };
   const prepareMcpServer = async (actor: Actor, input: McpServerConfigInput) => {
     await assertMcpRemoteEndpoint("endpoint" in input ? input.endpoint : null, deps);
+    let savedClientAuthServer: string | null = null;
+    if (input.oauthClientRefId) {
+      const savedClient = await deps.prisma.mcpOAuthClient.findFirst({
+        where: { id: input.oauthClientRefId, userId: actor.userId },
+        select: { id: true, authorizationServer: true },
+      });
+      if (!savedClient) throw new IsolationError();
+      savedClientAuthServer = savedClient.authorizationServer;
+    }
     if (input.transport === "stdio") {
       await assertMcpStdioCommand(input.command, actor, deps);
-      assertMcpOAuthTemplates(input.env, input.files ?? {}, Boolean(input.oauthClient));
-      await assertMcpRemoteEndpoint(input.oauthClient?.authorizationServer, deps);
+      if (input.oauthClientRefId && !savedClientAuthServer) {
+        throw new ClientError(
+          "BAD_REQUEST",
+          "Saved OAuth client must have an authorization server for stdio MCP servers.",
+        );
+      }
+      assertMcpOAuthTemplates(
+        input.env,
+        input.files ?? {},
+        Boolean(input.oauthClient || input.oauthClientRefId),
+      );
+      await assertMcpRemoteEndpoint(
+        input.oauthClient?.authorizationServer ?? savedClientAuthServer,
+        deps,
+      );
     }
     const secretPayload = buildMcpCredentialBlob(input);
     return secretPayload
@@ -348,6 +376,19 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     options: { everywhere?: boolean; allBots?: boolean; organizationId?: string } = {},
   ) => {
     const { organizationId } = options;
+    if (organizationId && input.oauthClientRefId) {
+      throw new ClientError(
+        "BAD_REQUEST",
+        "Saved OAuth clients can only be used with personal MCP servers.",
+      );
+    }
+    if (input.oauthClientRefId) {
+      const savedClient = await tx.mcpOAuthClient.findFirst({
+        where: { id: input.oauthClientRefId, userId: actor.userId },
+        select: { id: true },
+      });
+      if (!savedClient) throw new IsolationError();
+    }
     // An import keeps the agent's own copy; what a member adds by hand uses the organization's.
     if ((organizationId || options.everywhere) && "endpoint" in input)
       await assertNotInOrganization(tx, actor, input.endpoint);
@@ -398,6 +439,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
           ? Object.fromEntries(Object.keys(input.headers).map((key) => [key, true]))
           : {}) as Prisma.InputJsonValue,
         secretId: stored?.id,
+        oauthClientRefId: input.oauthClientRefId ?? null,
         enabled: input.enabled,
         verbatimResults: input.verbatimResults,
       },
@@ -411,6 +453,39 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
       await mcpViewer(deps.prisma, actor),
     );
   };
+  const listMcpServers = async (actor: Actor): Promise<McpServer[]> => {
+    const rows = await deps.prisma.mcpServer.findMany({
+      where: personalOrOrganizationItemIn(actor),
+      include: { availableIn: AVAILABILITY_SELECT },
+      orderBy: [{ name: "asc" }, { createdAt: "asc" }],
+    });
+    const viewer = await mcpViewer(deps.prisma, actor);
+    const secretIds = rows.flatMap((row) => (row.secretId ? [row.secretId] : []));
+    const [secrets, savedClientById] = await Promise.all([
+      secretIds.length
+        ? deps.prisma.secret.findMany({
+            where: { id: { in: secretIds }, ...serverSecretIn(actor) },
+            select: { id: true, ciphertext: true },
+          })
+        : [],
+      loadSavedClientsForServers(deps.prisma, actor.userId, rows),
+    ]);
+    const ciphertextById = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
+    return Promise.all(
+      rows.map(async (row) =>
+        mcpServerDto(
+          row,
+          await mcpOAuth.summaryForCiphertext(
+            row.secretId ? ciphertextById.get(row.secretId) : undefined,
+            row.secretId ?? undefined,
+            row.endpoint,
+            row.oauthClientRefId ? (savedClientById.get(row.oauthClientRefId) ?? null) : null,
+          ),
+          viewer,
+        ),
+      ),
+    );
+  };
   return {
     mcpAwaitsOAuth,
     probeMcpServer,
@@ -419,6 +494,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     prepareMcpServer,
     insertMcpServer,
     announceMcpServer,
+    listMcpServers,
   };
 }
 

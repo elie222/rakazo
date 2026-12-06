@@ -42,6 +42,13 @@ import {
 } from "../integrations/mcp-default-clients.js";
 import { buildMcpUpdateMaterial, legacyMcpArgs } from "../integrations/mcp-material.js";
 import {
+  createMcpOAuthClient,
+  listMcpOAuthClients,
+  removeMcpOAuthClient,
+  resolveUpdatedOAuthClientRef,
+  updateMcpOAuthClient,
+} from "../integrations/mcp-oauth-clients.js";
+import {
   assertMcpOAuthTemplates,
   assertMcpRemoteEndpoint,
   assertMcpStdioAdmin,
@@ -69,6 +76,7 @@ export function mcpRoutes(ctx: RouterContext) {
     prepareMcpServer,
     insertMcpServer,
     announceMcpServer,
+    listMcpServers,
     authed,
   } = ctx;
   /** Gives the bot the server, closing any card that asked for it. */
@@ -177,6 +185,12 @@ export function mcpRoutes(ctx: RouterContext) {
       ? await managedOrganizationId(deps.prisma, actor)
       : undefined;
     if (organizationId === null) throw new OrganizationAdminRequiredError();
+    if (organizationId && config.oauthClientRefId) {
+      throw new ClientError(
+        "BAD_REQUEST",
+        "Saved OAuth clients can only be used with personal MCP servers.",
+      );
+    }
     const stored = await prepareMcpServer(actor, config);
     // A refused save drops the credential stored for it.
     const row = await persistPreparedSecret(deps.prisma, deps.secrets, stored ?? undefined, () =>
@@ -274,6 +288,11 @@ export function mcpRoutes(ctx: RouterContext) {
       if (!("config" in input) && existing.transport === "stdio") {
         throw new ORPCError("BAD_REQUEST", { message: "A remote MCP server is required" });
       }
+      const {
+        nextRefId: nextOAuthClientRefId,
+        refChanged: oauthClientRefChanged,
+        savedClientAuthServer,
+      } = await resolveUpdatedOAuthClientRef(deps, actor, existing, config);
       const nextEndpoint = "endpoint" in config ? config.endpoint : null;
       // Spellings of one URL, such as with and without a trailing slash, are one endpoint.
       const endpointChanged =
@@ -290,15 +309,25 @@ export function mcpRoutes(ctx: RouterContext) {
       }
       if (config.transport === "stdio") {
         await assertMcpStdioCommand(config.command, actor, deps);
-        await assertMcpRemoteEndpoint(config.oauthClient?.authorizationServer, deps);
+        if (nextOAuthClientRefId && !savedClientAuthServer) {
+          throw new ClientError(
+            "BAD_REQUEST",
+            "Saved OAuth client must have an authorization server for stdio MCP servers.",
+          );
+        }
+        await assertMcpRemoteEndpoint(
+          config.oauthClient?.authorizationServer ?? savedClientAuthServer,
+          deps,
+        );
       } else if (existing.transport === "stdio") {
         await assertMcpStdioAdmin(actor, deps);
       }
       existingMaterial.args ??= legacyMcpArgs(existing.args);
       const built = buildMcpUpdateMaterial(existingMaterial, config, {
-        clearOAuth: endpointChanged,
+        clearOAuth: endpointChanged || oauthClientRefChanged,
         endpointChanged,
         commandChanged: existing.command !== ("command" in config ? config.command : null),
+        clearInlineOAuthClient: Boolean(nextOAuthClientRefId),
       });
       // A malformed credential must not stay attached to a new endpoint.
       const update: typeof built =
@@ -314,11 +343,14 @@ export function mcpRoutes(ctx: RouterContext) {
       )
         throw loadFailure;
       if (update.action === "store" && config.transport === "stdio") {
-        await assertMcpRemoteEndpoint(update.material.oauthClient?.authorization_server, deps);
+        await assertMcpRemoteEndpoint(
+          update.material.oauthClient?.authorization_server ?? savedClientAuthServer,
+          deps,
+        );
         assertMcpOAuthTemplates(
           update.material.env ?? {},
           update.material.files ?? {},
-          Boolean(update.material.oauthClient),
+          Boolean(update.material.oauthClient || nextOAuthClientRefId),
         );
       }
       const stored =
@@ -347,9 +379,22 @@ export function mcpRoutes(ctx: RouterContext) {
           if (
             current.revision !== existing.revision ||
             current.secretId !== existing.secretId ||
-            current.endpoint !== existing.endpoint
+            current.endpoint !== existing.endpoint ||
+            (current.oauthClientRefId ?? null) !== (existing.oauthClientRefId ?? null)
           )
             return null;
+          if (nextOAuthClientRefId) {
+            const savedClient = await tx.mcpOAuthClient.findFirst({
+              where: { id: nextOAuthClientRefId, userId: actor.userId },
+              select: { id: true },
+            });
+            if (!savedClient) throw new IsolationError();
+          }
+          if (oauthClientRefChanged) {
+            await tx.mcpOAuthSession.deleteMany({
+              where: { serverId: existing.id, userId: actor.userId },
+            });
+          }
           if (current.secretId)
             await tx.$queryRaw`SELECT id FROM secrets WHERE id = ${current.secretId} FOR UPDATE`;
           const secret = current.secretId
@@ -427,6 +472,7 @@ export function mcpRoutes(ctx: RouterContext) {
               healthMessage: null,
               healthToolCount: null,
               healthCheckedAt: null,
+              ...(oauthClientRefChanged ? { oauthClientRefId: nextOAuthClientRefId } : {}),
               ...(stored ? { secretId: stored.id } : clearing ? { secretId: null } : {}),
             },
           });
@@ -513,38 +559,7 @@ export function mcpRoutes(ctx: RouterContext) {
   return {
     mcp: {
       servers: {
-        list: authed.mcp.servers.list.handler(async ({ context }) => {
-          const rows = await deps.prisma.mcpServer.findMany({
-            where: personalOrOrganizationItemIn(context.actor),
-            include: { availableIn: AVAILABILITY_SELECT },
-            orderBy: [{ name: "asc" }, { createdAt: "asc" }],
-          });
-          const viewer = await mcpViewer(deps.prisma, context.actor);
-          const secretIds = rows.flatMap((row) => (row.secretId ? [row.secretId] : []));
-          const secrets = secretIds.length
-            ? await deps.prisma.secret.findMany({
-                where: {
-                  id: { in: secretIds },
-                  ...serverSecretIn(context.actor),
-                },
-                select: { id: true, ciphertext: true },
-              })
-            : [];
-          const ciphertextById = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
-          return Promise.all(
-            rows.map(async (row) =>
-              mcpServerDto(
-                row,
-                await mcpOAuth.summaryForCiphertext(
-                  row.secretId ? ciphertextById.get(row.secretId) : undefined,
-                  row.secretId ?? undefined,
-                  row.endpoint,
-                ),
-                viewer,
-              ),
-            ),
-          );
-        }),
+        list: authed.mcp.servers.list.handler(({ context }) => listMcpServers(context.actor)),
         create: authed.mcp.servers.create.handler(({ context, input }) =>
           createMcpServer(context.actor, input),
         ),
@@ -952,6 +967,20 @@ export function mcpRoutes(ctx: RouterContext) {
             );
           return { ok: true as const };
         }),
+      },
+      oauthClients: {
+        list: authed.mcp.oauthClients.list.handler(({ context }) =>
+          listMcpOAuthClients(deps, context.actor),
+        ),
+        create: authed.mcp.oauthClients.create.handler(({ context, input }) =>
+          createMcpOAuthClient(deps, context.actor, input),
+        ),
+        update: authed.mcp.oauthClients.update.handler(({ context, input }) =>
+          updateMcpOAuthClient(deps, context.actor, input),
+        ),
+        remove: authed.mcp.oauthClients.remove.handler(({ context, input }) =>
+          removeMcpOAuthClient(deps, context.actor, input.id),
+        ),
       },
       defaultClients: {
         get: authed.mcp.defaultClients.get.handler(({ context }) =>
