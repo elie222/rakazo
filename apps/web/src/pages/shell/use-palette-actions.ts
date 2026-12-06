@@ -16,7 +16,7 @@ import {
 import { computersAreUnavailable } from "../../lib/computers/computer-sandbox";
 import { desktopBridge } from "../../lib/platform/desktop";
 import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
-import { getUiAppearancePreference, setUiAppearance } from "../../lib/preferences/ui-appearance";
+import { uiAppearancePreference } from "../../lib/preferences/ui-appearance";
 import { useSettingsNavItems } from "../settings/settings-nav";
 import type { CommandPaletteAction } from "./command-palette";
 import type { SettingsSection, ShellOverlay } from "./shell-overlay-url";
@@ -115,8 +115,8 @@ export function usePaletteActions({
       id: `appearance-${value}`,
       label: t`Appearance: ${label}`,
       icon,
-      checked: getUiAppearancePreference() === value,
-      onSelect: () => setUiAppearance(value),
+      checked: uiAppearancePreference.get() === value,
+      onSelect: () => uiAppearancePreference.set(value),
     })),
   ];
 }
