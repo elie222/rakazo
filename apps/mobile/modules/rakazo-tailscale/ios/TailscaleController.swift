@@ -20,6 +20,7 @@ final class TailscaleController: @unchecked Sendable {
   private var front: SocksFront?
   private var watch: DispatchSourceTimer?
   private var changes: Task<Void, Never>?
+  private var signingOut: Task<[String: Any], Never>?
   private var hostname = "rakazo-device"
   private let snapshotLock = NSLock()
   private var snapshot: [String: Any]?
@@ -66,7 +67,14 @@ final class TailscaleController: @unchecked Sendable {
 
   func start() async throws -> [String: Any] {
     guard Self.isSupported else { return describe() }
-    enabled = true
+    // Turned on during a sign-out: starts a new device once the sign-out is done.
+    while let pending = queue.sync(execute: { () -> Task<[String: Any], Never>? in
+      if let signingOut { return signingOut }
+      enabled = true
+      return nil
+    }) {
+      _ = await pending.value
+    }
     return try await onQueue {
       if self.node == nil {
         do { try self.startNodeOrThrow() } catch {
@@ -108,19 +116,26 @@ final class TailscaleController: @unchecked Sendable {
 
   /// Logs the device out of the tailnet when it can and deletes its keys and state either way.
   func signOut() async -> [String: Any] {
-    enabled = false
-    // A device waiting for approval is registered with the tailnet too.
-    let current = queue.sync { () -> TailnetNode? in
-      ["Running", "NeedsMachineAuth"].contains(lastStatus?.backendState ?? "") ? node : nil
+    let work = queue.sync { () -> Task<[String: Any], Never> in
+      if let signingOut { return signingOut }
+      enabled = false
+      // A device waiting for approval is registered with the tailnet too.
+      let current = ["Running", "NeedsMachineAuth"].contains(lastStatus?.backendState ?? "") ? node : nil
+      let work = Task { () -> [String: Any] in
+        if let current {
+          try? await current.logout()
+        }
+        return await self.onQueueQuietly {
+          self.closeNode()
+          try? FileManager.default.removeItem(at: Self.stateDirectory())
+          self.signingOut = nil
+          return self.describe()
+        }
+      }
+      signingOut = work
+      return work
     }
-    if let current {
-      try? await current.logout()
-    }
-    return await onQueueQuietly {
-      self.closeNode()
-      try? FileManager.default.removeItem(at: Self.stateDirectory())
-      return self.describe()
-    }
+    return await work.value
   }
 
   // MARK: node (on `queue`)
