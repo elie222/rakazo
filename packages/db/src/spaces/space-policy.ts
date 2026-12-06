@@ -7,7 +7,8 @@ import {
   spaceToolKey,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { recordAuditEvent } from "../account/audit-events.js";
+import type { AuditEventTx } from "../account/audit-events.js";
+import { recordAuditEvent, recordAuditEventInTransaction } from "../account/audit-events.js";
 import { isOwnerRole } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
@@ -220,13 +221,34 @@ export async function assertToolAllowed(
   if (!(await isSpaceOwner(db, ref))) throw new ToolNotAllowedError();
 }
 
+/** The keys that allow an MCP server: its own, or the capability that installed it. */
+export function mcpServerToolKeys(server: { id: string; installId: string | null }): string[] {
+  return [
+    spaceToolKey("mcp", server.id),
+    ...(server.installId ? [spaceToolKey("capability", server.installId)] : []),
+  ];
+}
+
+/** Signing a server in connects it, so a limited Space's member signs in only allowed ones. */
+export async function assertMcpServerAllowed(
+  db: MemberDb & Pick<PrismaClient, "mcpServer">,
+  ref: SpaceRef,
+  serverId: string,
+): Promise<void> {
+  const server = await db.mcpServer.findUnique({
+    where: { id: serverId },
+    select: { id: true, installId: true },
+  });
+  if (server) await assertToolAllowed(db, ref, mcpServerToolKeys(server));
+}
+
 /**
  * Allows a tool a Space owner connects while the Space limits tools, so their own bots get it,
  * and refuses anyone else. Run it in the transaction that records the connection, which it holds
  * against a policy save.
  */
 export async function allowConnectedTool(
-  tx: MemberDb & LockDb,
+  tx: MemberDb & AuditEventTx,
   ref: SpaceRef,
   key: string,
 ): Promise<void> {
@@ -241,7 +263,7 @@ export async function allowConnectedTool(
     data: { allowedTools: { push: canonical } },
   });
   if (added.count > 0)
-    await recordAuditEvent({
+    await recordAuditEventInTransaction(tx, {
       action: "space.policy.changed",
       actor: { type: "user", id: ref.userId },
       spaceId: ref.spaceId,

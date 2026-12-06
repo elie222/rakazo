@@ -459,6 +459,22 @@ describePostgres("Space policies (PostgreSQL)", () => {
     // Renaming it leaves it where it was.
     const renamed = { ...remote("Docs", "https://docs.example.test/mcp"), name: "Team docs" };
     expect((await update(renamed)).status).toBe(200);
+
+    // Signing in to an allowed server goes ahead; one the Space doesn't allow is refused.
+    const connect = { name: "Docs", endpoint: "https://docs.example.test/mcp" };
+    expect((await call(member, "mcp/servers/connect", connect)).status).not.toBe(403);
+    const wiki = await system.mcpServer.create({
+      data: {
+        spaceId,
+        userId: member.userId,
+        ...remote("Wiki", "https://wiki.example.test/mcp"),
+        enabled: true,
+      },
+    });
+    expect(await call(member, "mcp/oauth/begin", { serverId: wiki.id })).toMatchObject({
+      status: 403,
+      json: { message: "This Space's owner hasn't allowed this tool" },
+    });
   });
 
   it("keeps a member from adding servers to a plugin the Space allows", async () => {

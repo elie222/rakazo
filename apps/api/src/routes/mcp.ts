@@ -15,6 +15,7 @@ import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
   allowConnectedTool,
+  assertMcpServerAllowed,
   assertNameFreeWhereAvailable,
   assertOwnsSpacesAllowing,
   assertToolAllowed,
@@ -24,6 +25,7 @@ import {
   lockManagedOrganization,
   lockOwner,
   managedOrganizationId,
+  mcpServerToolKeys,
   OrganizationAdminRequiredError,
   personalOrManagedOrganizationItemIn,
   personalOrOrganizationItemIn,
@@ -356,11 +358,7 @@ export function mcpRoutes(ctx: RouterContext) {
       const clearing = update.action === "store" && Object.keys(update.material).length === 0;
       const row = await persistPreparedSecret(deps.prisma, deps.secrets, stored ?? undefined, () =>
         deps.prisma.$transaction(async (tx) => {
-          if (moves)
-            await assertOwnsSpacesAllowing(tx, actor.userId, [
-              spaceToolKey("mcp", existing.id),
-              ...(existing.installId ? [spaceToolKey("capability", existing.installId)] : []),
-            ]);
+          if (moves) await assertOwnsSpacesAllowing(tx, actor.userId, mcpServerToolKeys(existing));
           // A rename claims a name; availability changes take that lock before the secret,
           // so this takes it first too and the two can never wait on each other.
           if (config.slug !== existing.slug && !existing.organizationId)
@@ -509,6 +507,7 @@ export function mcpRoutes(ctx: RouterContext) {
     const server = await deps.prisma.mcpServer.findFirst({
       where: { id: input.serverId, ...personalOrOrganizationItemIn(actor) },
     });
+    if (server) await assertToolAllowed(deps.prisma, actor, mcpServerToolKeys(server));
     if (server?.organizationId && !(await managesServer(actor, server.organizationId))) {
       const { status } = await mcpOAuth.summaryFor(server, actor);
       if (status === "connected") return { status: "already_connected" as const };
@@ -586,7 +585,6 @@ export function mcpRoutes(ctx: RouterContext) {
         ),
         connect: authed.mcp.servers.connect.handler(async ({ context, input }) => {
           const { actor } = context;
-          await assertToolAllowed(deps.prisma, actor);
           const config = McpServerConfigInput.parse(
             customMcpServerInput(input.name, input.endpoint),
           );
@@ -927,6 +925,7 @@ export function mcpRoutes(ctx: RouterContext) {
             ...input,
             spaceId: context.actor.spaceId,
             userId: context.actor.userId,
+            allowServer: (id) => assertMcpServerAllowed(deps.prisma, context.actor, id),
           });
           // A dismissed, deleted or inaccessible card no longer authorizes an assignment.
           // A retry after any other failure finds the server connected and can approve again.

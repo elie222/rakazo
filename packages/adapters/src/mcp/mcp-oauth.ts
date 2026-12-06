@@ -1617,6 +1617,8 @@ export class McpOAuthBroker {
     state: string;
     spaceId: string;
     userId: string;
+    /** Refuses a server the caller may no longer sign in, before the code is spent. */
+    allowServer?: (serverId: string) => Promise<void>;
   }): Promise<{ serverId: string; revision: number; botId: string | null; card?: McpOAuthCard }> {
     await this.sweepExpiredPending();
     if (input.state !== input.sessionId) {
@@ -1687,6 +1689,7 @@ export class McpOAuthBroker {
         expiry: undefined,
       };
     }
+    await input.allowServer?.(pending.serverId);
     // Consume the session up front so a failed token exchange cannot be
     // retried with a replayed code; the user starts a fresh flow instead.
     this.pending.delete(input.sessionId);
