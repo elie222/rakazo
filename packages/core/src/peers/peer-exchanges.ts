@@ -102,7 +102,11 @@ export function peerExchangeLines<T extends Message>(transcript: FoldedTranscrip
   let firstId: string | undefined;
   for (const message of transcript.messages) {
     const receipt = peerReceipt(message.blocks);
-    if (!receipt) {
+    // A notice with an approval card stays on its own line, so its buttons are never folded away.
+    if (
+      !receipt ||
+      message.blocks.some((block) => block.kind === "bot_message_received" && block.approval)
+    ) {
       previous = undefined;
       continue;
     }
