@@ -205,9 +205,11 @@ export async function runTrial(
       hostedApps.push(hosted);
       secrets.push(hosted.token, hosted.endpoint);
     }
-    // A forced wake runs now; the agent is told it is the routine's due time instead.
+    // An advanceDays step moves the app clock for the rest of the trial; stored rows keep real
+    // timestamps. A forced wake runs now; the agent is told it is the routine's due time instead.
+    let advancedMs = 0;
     let clockShiftMs = 0;
-    const now = () => new Date(Date.now() + clockShiftMs);
+    const now = () => new Date(Date.now() + advancedMs + clockShiftMs);
     handles = await options.createApp(services, messaging, { notifications, realtime, now }, site);
     const prisma = asSystem(handles.prisma);
     db = prisma;
@@ -358,6 +360,8 @@ export async function runTrial(
         await prisma.memoryDocument.create({
           data: { ...persistedBot, botId, scope: "bot", path, content },
         });
+      for (const item of scenario.scratchpad ?? [])
+        await prisma.scratchpadItem.create({ data: { ...persistedBot, botId, ...item } });
       if (scenario.peer) {
         const created = await rpc<{ id: string }>(app, cookie, "bots/create", {
           name: scenario.peer.name,
@@ -727,6 +731,10 @@ export async function runTrial(
       clockShiftMs = 0;
       if (Date.now() >= deadline) throw new EvalFailure("incomplete", "Trial time budget exceeded");
       if (stepIndex === scenario.steps.length - 1) settingsBefore = await settingsSnapshot();
+      if ("advanceDays" in step) {
+        advancedMs += step.advanceDays * 86_400_000;
+        continue;
+      }
       if ("newWorkspace" in step) {
         priorMemory = (await rpc<Array<{ content: string }>>(app, cookie, "memory/list", { botId }))
           .map((m) => m.content)
@@ -884,7 +892,8 @@ export async function runTrial(
           timezone: routine.timezone,
           createdAt: routine.createdAt.toISOString(),
         };
-        if (routine.nextRunAt) clockShiftMs = Math.max(0, routine.nextRunAt.getTime() - Date.now());
+        if (routine.nextRunAt)
+          clockShiftMs = Math.max(0, routine.nextRunAt.getTime() - Date.now() - advancedMs);
         const scheduledFor = new Date(Date.now() - 1_000);
         await prisma.routine.update({
           where: { id: routine.id },
@@ -1264,10 +1273,13 @@ export async function runTrial(
       );
       seededAttachments[name] = { path, content };
     }
-    const memories = await rpc<Array<{ content: string }>>(handles.app, cookie, "memory/list", {
-      botId,
-    });
-    const sharedMemories = await rpc<Array<{ content: string }>>(
+    const memories = await rpc<Array<{ path: string; content: string }>>(
+      handles.app,
+      cookie,
+      "memory/list",
+      { botId },
+    );
+    const sharedMemories = await rpc<Array<{ path: string; content: string }>>(
       handles.app,
       cookie,
       "memory/list",
@@ -1348,6 +1360,19 @@ export async function runTrial(
       routinesCreated,
       memory: memories.map((m) => m.content).join("\n"),
       sharedMemory: sharedMemories.map((m) => m.content).join("\n"),
+      memoryDocuments: Object.fromEntries([
+        ...memories.map((m) => [`bot:${m.path}`, m.content]),
+        ...sharedMemories.map((m) => [`shared:${m.path}`, m.content]),
+      ]),
+      ...(scenario.scratchpad
+        ? {
+            scratchpad: await prisma.scratchpadItem.findMany({
+              where: { botId },
+              orderBy: { createdAt: "asc" },
+              select: { title: true, status: true, notes: true },
+            }),
+          }
+        : {}),
       approvalPending,
       clarificationPending,
       pendingApproval,

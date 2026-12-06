@@ -9,6 +9,7 @@ import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { z } from "zod";
 import type { EvalCase } from "../evals/cases.js";
 import {
+  advancesClock,
   EVAL_CASES,
   EVAL_INBOUND_EMAIL,
   HISTORY_EVAL_CASES,
@@ -78,6 +79,12 @@ import {
   MEMORY_JUDGE_CALIBRATION,
   MEMORY_JUDGE_VERSION,
 } from "../evals/suites/memory.js";
+import {
+  MEMORY_LONG_EVAL_CASES,
+  MEMORY_LONG_FIXTURE_VERSION,
+  MEMORY_LONG_JUDGE_CALIBRATION,
+  MEMORY_LONG_JUDGE_VERSION,
+} from "../evals/suites/memory-long/memory-long.js";
 import { PAGES_EVAL_CASES, PAGES_FIXTURE_VERSION } from "../evals/suites/pages.js";
 import {
   loadRecallCases,
@@ -239,6 +246,11 @@ async function main() {
       cases: MEMORY_EVAL_CASES,
       fixtureVersion: MEMORY_FIXTURE_VERSION,
       judge: { version: MEMORY_JUDGE_VERSION, calibration: MEMORY_JUDGE_CALIBRATION },
+    },
+    "memory-long": {
+      cases: MEMORY_LONG_EVAL_CASES,
+      fixtureVersion: MEMORY_LONG_FIXTURE_VERSION,
+      judge: { version: MEMORY_LONG_JUDGE_VERSION, calibration: MEMORY_LONG_JUDGE_CALIBRATION },
     },
     recall: {
       cases: RECALL_EVAL_CASES,
@@ -960,7 +972,11 @@ async function main() {
                 web: composio.web,
                 ...(site ? { browser: site } : {}),
                 ...(scenario.botEmail ? { inboundEmail: EVAL_INBOUND_EMAIL } : {}),
-                ...(wakesRoutines(scenario) ? witnesses : {}),
+                ...(wakesRoutines(scenario)
+                  ? witnesses
+                  : advancesClock(scenario)
+                    ? { now: witnesses.now }
+                    : {}),
                 messagingOpenSignup: false,
                 defaultProvider: connection.provider,
                 defaultModel: connection.modelId!,
