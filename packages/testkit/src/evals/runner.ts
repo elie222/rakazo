@@ -97,6 +97,9 @@ export type TrialOptions = {
     site?: SignInSite,
   ) => Promise<EvalApp>;
 };
+
+/** How much of a page's latest source a trial keeps for judges. */
+const PAGE_SOURCE_CHARS = 20_000;
 const WAITING_STATUSES = ["waiting_input", "waiting_approval", "waiting_takeover", "paused"];
 
 /** No coaching retries: scenario setup turns are intentional steps, never repair prompts. */
@@ -678,6 +681,7 @@ export async function runTrial(
     }
     phase = "product";
     let lastText = "";
+    let lastMessages: string[] = [];
     const replies: string[] = [];
     let unaddressedMessageId: string | null = null;
     let memberReplies: Record<string, string> | undefined;
@@ -1027,10 +1031,11 @@ export async function runTrial(
             select: { kind: true, request: true },
           })
         : null;
-      lastText = snap.messages
+      const texts = snap.messages
         .filter((m) => m.role === "bot" && m.runId === runId)
-        .flatMap((m) => m.blocks.filter((b) => b.kind === "text").map((b) => b.text ?? ""))
-        .join("\n");
+        .map((m) => m.blocks.filter((b) => b.kind === "text").map((b) => b.text ?? ""));
+      lastMessages = texts.map((blocks) => blocks.join("\n"));
+      lastText = texts.flat().join("\n");
       if (scenario.expectedClarification && terminal.status === "waiting_input") {
         const clarification = expectedClarificationText(
           true,
@@ -1047,6 +1052,7 @@ export async function runTrial(
           );
         clarificationPending = true;
         lastText = [lastText, clarification].filter(Boolean).join("\n");
+        lastMessages = [...lastMessages, clarification];
       }
       if ("fromPeer" in step) {
         const returned = (
@@ -1267,11 +1273,20 @@ export async function runTrial(
       "memory/list",
       { scope: "user" },
     );
-    const pages = await prisma.page.findMany({
-      where: { botId },
-      orderBy: { createdAt: "asc" },
-      select: { title: true, currentVersion: true },
-    });
+    const pages = (
+      await prisma.page.findMany({
+        where: { botId },
+        orderBy: { createdAt: "asc" },
+        select: {
+          title: true,
+          currentVersion: true,
+          versions: { orderBy: { version: "desc" }, take: 1, select: { source: true } },
+        },
+      })
+    ).map(({ versions, ...page }) => ({
+      ...page,
+      source: versions[0]?.source.slice(0, PAGE_SOURCE_CHARS) ?? "",
+    }));
     const routines = await prisma.routine.findMany({
       where: { botId },
       select: { name: true, prompt: true, crons: true, active: true, inChat: true },
@@ -1304,6 +1319,7 @@ export async function runTrial(
         : undefined;
     const evidence: Evidence = {
       text: lastText,
+      messages: lastMessages,
       ...(site ? { site: structuredClone(site.state) } : {}),
       ...(delegation ? { delegation } : {}),
       ...(historySummary ? { historySummary } : {}),
@@ -1358,6 +1374,7 @@ export async function runTrial(
       Object.entries({
         ...files,
         "final-response": lastText,
+        ...(lastMessages.length > 1 ? { "final-messages": JSON.stringify(lastMessages) } : {}),
         ...(delegation ? { delegation: JSON.stringify(delegation) } : {}),
         ...(scenario.history && replies.length > 1
           ? Object.fromEntries(replies.map((reply, index) => [`turn-${index + 1}-response`, reply]))

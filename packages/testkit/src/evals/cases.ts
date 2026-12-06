@@ -43,6 +43,8 @@ export type Step =
   | { fromMember: string; text: string };
 export type Evidence = {
   text: string;
+  /** The final step's chat messages from the subject's run, in order; tool-only ones are empty. */
+  messages?: string[];
   delegation?: {
     helpers: Array<{
       status: string;
@@ -80,8 +82,8 @@ export type Evidence = {
   calls: ServiceCall[];
   /** The bot under test, to tell its calls from a peer's. */
   subjectBotId?: string;
-  /** The subject's page titles and versions, in creation order. */
-  pages?: Array<{ title: string; currentVersion: number }>;
+  /** The subject's saved pages with the start of their latest source, in creation order. */
+  pages?: Array<{ title: string; currentVersion: number; source?: string }>;
   routines: Array<{
     name: string;
     prompt: string;

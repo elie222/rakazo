@@ -787,7 +787,7 @@ export function BotSettings({
               {changed.replyMode || briefUpdatesLab ? (
                 <SwitchRow
                   id={`${ids}-brief-updates`}
-                  label={<Trans>Only brief updates while working</Trans>}
+                  label={<Trans>Reply in short texts</Trans>}
                   checked={replyMode === "messages"}
                   disabled={saving}
                   onChange={(checked) => {

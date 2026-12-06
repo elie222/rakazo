@@ -7,7 +7,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { MessagingInstallRefusedError } from "@rakazo/adapter-kit";
 import type { Actor, MessagingInstallationSummary } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import { IsolationError, isUniqueViolation, runAsSystem } from "@rakazo/db";
 import { credentialDigest } from "../secrets/credential-digest.js";
 import type { SecretCleanup, SecretCleanupDeps } from "../secrets/secret-cleanup.js";
@@ -18,6 +18,8 @@ import {
   savedSecretIn,
 } from "../secrets/secret-cleanup.js";
 import { installationSenderAddress } from "./installed-messaging-surface.js";
+
+type BotChoice = { id: string; name: string };
 
 /** OAuth state is short-lived, single-use and tied to a user, space and bot. */
 export class MessagingInstallations implements MessagingInstallationStore {
@@ -108,11 +110,10 @@ export class MessagingInstallations implements MessagingInstallationStore {
         provider_workspaceId: { provider: session.provider, workspaceId: external.workspaceId },
       };
       const existing = await this.prisma.messagingInstallation.findUnique({ where });
+      // The owner reconnecting from the same space may pick another bot: the workspace moves to it.
       if (
         existing &&
-        (existing.spaceId !== session.spaceId ||
-          existing.userId !== session.userId ||
-          existing.botId !== session.botId)
+        (existing.spaceId !== session.spaceId || existing.userId !== session.userId)
       ) {
         throw new MessagingInstallRefusedError("Workspace is already connected");
       }
@@ -138,6 +139,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
           : undefined;
       try {
         if (existing) {
+          const previousBotId = existing.botId;
           await this.prisma.$transaction(async (tx) => {
             // Compare owner and previous ciphertext: disconnect/reinstall must not be undone.
             const updated = await tx.messagingInstallation.updateMany({
@@ -145,17 +147,19 @@ export class MessagingInstallations implements MessagingInstallationStore {
                 id,
                 spaceId: session.spaceId,
                 userId: session.userId,
-                botId: session.botId,
+                botId: previousBotId,
                 ciphertext: previousCiphertext,
               },
               data: {
                 ciphertext: sealed.ciphertext,
                 workspaceName: external.workspaceName,
                 ownerAddress,
+                botId: session.botId,
               },
             });
             if (updated.count !== 1)
               throw new MessagingInstallRefusedError("Workspace connection changed; try again");
+            await moveChannels(tx, existing, previousBotId, session.botId);
             await savedSecretIn(this.cleanup, tx, sealed.ciphertext);
             if (replaced) await recordSecretCleanup(this.cleanup, tx, replaced);
           });
@@ -191,10 +195,16 @@ export class MessagingInstallations implements MessagingInstallationStore {
     });
   }
 
-  /** A user's workspaces from every space they belong to: the connection is theirs, not the space's. */
-  async list(actor: Actor): Promise<MessagingInstallationSummary[]> {
-    const rows = await runAsSystem("list a user's messaging workspaces", () =>
-      this.prisma.messagingInstallation.findMany({
+  /**
+   * A user's workspaces from every space they belong to: the connection is theirs, not the space's.
+   * `bots` are the user's own bots in the current space, which a workspace connected here can use;
+   * a shared space also lists teammates' bots, which a workspace never answers as.
+   */
+  async list(
+    actor: Actor,
+  ): Promise<{ installations: MessagingInstallationSummary[]; bots: BotChoice[] }> {
+    return runAsSystem("list a user's messaging workspaces", async () => {
+      const rows = await this.prisma.messagingInstallation.findMany({
         where: {
           provider: this.provider.provider,
           userId: actor.userId,
@@ -204,13 +214,32 @@ export class MessagingInstallations implements MessagingInstallationStore {
           id: true,
           provider: true,
           workspaceName: true,
+          spaceId: true,
           botId: true,
           bot: { select: { name: true } },
         },
         orderBy: { createdAt: "asc" },
-      }),
-    );
-    return rows.map(({ bot, ...row }) => ({ ...row, botName: bot.name }));
+      });
+      const bots = await this.prisma.bot.findMany({
+        where: {
+          userId: actor.userId,
+          archivedAt: null,
+          spaceId: { in: [actor.spaceId, ...rows.map((row) => row.spaceId)] },
+        },
+        select: { id: true, name: true, spaceId: true },
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+      });
+      const botsIn = (spaceId: string) =>
+        bots.filter((bot) => bot.spaceId === spaceId).map(({ id, name }) => ({ id, name }));
+      return {
+        installations: rows.map(({ bot, spaceId, ...row }) => ({
+          ...row,
+          botName: bot.name,
+          bots: botsIn(spaceId),
+        })),
+        bots: botsIn(actor.spaceId),
+      };
+    });
   }
 
   /** A teammate's workspace in this space accepts the user's DM link; their own rows link directly. */
@@ -229,6 +258,39 @@ export class MessagingInstallations implements MessagingInstallationStore {
         if (await this.activeRow({ id })) return true;
       }
       return false;
+    });
+  }
+
+  /**
+   * Answers in a workspace as another of the owner's bots in its Space. Its channels move along,
+   * history and settings kept, so the whole workspace keeps talking to one bot.
+   */
+  async setBot(actor: Actor, id: string, botId: string): Promise<void> {
+    await runAsSystem("move a messaging workspace to another bot", async () => {
+      const installation = await this.prisma.messagingInstallation.findFirst({
+        where: {
+          id,
+          userId: actor.userId,
+          space: { memberships: { some: { userId: actor.userId } } },
+        },
+        select: { id: true, provider: true, workspaceId: true, spaceId: true, botId: true },
+      });
+      if (!installation) throw new IsolationError("Workspace not found");
+      const { botId: previousBotId } = installation;
+      if (previousBotId === botId) return;
+      const bot = await this.prisma.bot.findFirst({
+        where: { id: botId, spaceId: installation.spaceId, userId: actor.userId, archivedAt: null },
+        select: { id: true },
+      });
+      if (!bot) throw new IsolationError("Bot not found");
+      await this.prisma.$transaction(async (tx) => {
+        const moved = await tx.messagingInstallation.updateMany({
+          where: { id, userId: actor.userId, botId: previousBotId },
+          data: { botId },
+        });
+        if (moved.count !== 1) throw new Error("Workspace connection changed; try again");
+        await moveChannels(tx, installation, previousBotId, botId);
+      });
     });
   }
 
@@ -340,6 +402,25 @@ export class MessagingInstallations implements MessagingInstallationStore {
     ]);
     return bot && member ? row : null;
   }
+}
+
+/** A workspace's channels answer as the bot it answers as, history and settings kept. */
+async function moveChannels(
+  tx: Prisma.TransactionClient,
+  installation: { id: string; provider: string; workspaceId: string },
+  from: string,
+  botId: string,
+): Promise<void> {
+  if (from === botId) return;
+  await tx.externalConversation.updateMany({
+    where: {
+      provider: installation.provider,
+      workspaceId: installation.workspaceId,
+      botId: from,
+      externalKey: { startsWith: `${installation.id}:` },
+    },
+    data: { botId },
+  });
 }
 
 function credential(installationId: string, ref: string): SecretCleanup {
