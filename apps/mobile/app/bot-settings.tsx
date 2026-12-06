@@ -542,7 +542,7 @@ function BotSettings() {
           </SettingsGroup>
         </View>
         {botId ? <BotContextCards key={`${botId}-work`} botId={botId} section="work" /> : null}
-        {botId && conversationMode.value === "private" ? <MemorySuggestions botId={botId} /> : null}
+        {botId ? <MemorySuggestions key={`${botId}-suggestions`} botId={botId} /> : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t`Advanced`}

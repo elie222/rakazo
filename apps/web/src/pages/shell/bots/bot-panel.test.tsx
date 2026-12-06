@@ -335,13 +335,6 @@ it("shows the profile and folds the settings away", async () => {
   ).toEqual(["Model", "Notifications", "Own computer"]);
 });
 
-it("offers suggested learnings only for a bot with private chats", async () => {
-  await render("Billing");
-  expect(container.textContent).not.toContain("Suggestions");
-  await render("Billing", { conversationMode: "private" });
-  expect(container.textContent).toContain("Suggestions");
-});
-
 it("asks once before switching who sees the bot's chats", async () => {
   await render("Billing", { canChangeConversationMode: true });
   await openSettings();

@@ -681,9 +681,7 @@ export function BotSettings({
             <ScratchpadSection botId={bot.id} />
           </Suspense>
         </ErrorBoundary>
-        {bot.conversationMode === "private" ? (
-          <MemorySuggestionsSection key={bot.id} botId={bot.id} />
-        ) : null}
+        <MemorySuggestionsSection key={bot.id} botId={bot.id} />
         <div className="mt-6" data-testid="bot-settings-advanced">
           <SectionHeading variant="label" className="flex min-h-6 items-center">
             <button
