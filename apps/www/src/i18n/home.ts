@@ -89,7 +89,6 @@ export type HomeCopy = {
     heading: string;
     items: Record<HomeFeatureKind, { title: string; body: string }>;
     mock: {
-      calling: string;
       memory: string;
       memoryNotes: [string, string];
       triggers: [string, string, string];
@@ -990,7 +989,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       usedBy: "Dołącz do ponad 18 000 profesjonalistów, w tym osób z:",
     },
     models: {
-      heading: "Works with any model",
+      heading: "Działa z każdym modelem",
     },
     selfHost: {
       heading: "Na własnym serwerze",
@@ -1001,7 +1000,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "Przeglądarka",
       desktop: "Komputer",
       mobile: "Telefon",
-      openWeb: "Open web app",
+      openWeb: "Otwórz aplikację webową",
     },
     roster: {
       heading: "Przydziel każdemu botowi zadanie",
@@ -1045,7 +1044,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
       },
       mock: {
-        calling: "Dzwonienie…",
         memory: "Pamięć",
         memoryNotes: ["Preferuje krótkie odpowiedzi", "Acme odnawia umowę w marcu"],
         triggers: ["W dni robocze o 9:00", "Nowe zgłoszenie na GitHubie", "Webhook"],
@@ -1072,7 +1070,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       ],
     },
     testimonials: {
-      heading: "Opinie użytkowników",
+      heading: "Pokochało nas ponad 18 000 użytkowników",
       pause: "Wstrzymaj",
       play: "Odtwórz",
       items: TESTIMONIALS,
@@ -1093,13 +1091,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Co obejmuje plan w chmurze?",
           answer:
-            "Komputer w chmurze i miesięczny limit godzin pracy, który rośnie wraz z planem. Nie ma opłat za przekroczenie limitu.",
+            "Komputery w chmurze dla Twoich botów i miesięczny limit godzin pracy, który rośnie wraz z planem. Nie ma opłat za przekroczenie limitu.",
         },
       ],
     },
     openSource: {
       heading: "Otwarty kod źródłowy",
-      copy: "Licencja Apache-2.0, bezpłatna także do użytku komercyjnego. Uruchom Rakazo i dostosuj kod do swoich potrzeb.",
+      copy: "Apache-2.0, bezpłatne także do użytku komercyjnego. Uruchom na własnym komputerze lub serwerze.",
       starOnGithub: "Dodaj gwiazdkę na GitHubie",
       readTheDocs: "Przeczytaj dokumentację",
       cloudTitle: "Chmura",
@@ -1230,7 +1228,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
       },
       mock: {
-        calling: "Calling…",
         memory: "Memory",
         memoryNotes: ["Prefers short replies", "Acme renews in March"],
         triggers: ["Weekdays at 9:00", "New GitHub issue", "Webhook"],
@@ -1358,7 +1355,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       usedBy: "Schließ dich über 18.000 Profis an, darunter Leute von:",
     },
     models: {
-      heading: "Works with any model",
+      heading: "Funktioniert mit jedem Modell",
     },
     selfHost: {
       heading: "Self-hosted",
@@ -1369,7 +1366,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "Web",
       desktop: "Desktop",
       mobile: "Mobil",
-      openWeb: "Open web app",
+      openWeb: "Web-App öffnen",
     },
     roster: {
       heading: "Gib jedem Bot eine Aufgabe",
@@ -1413,7 +1410,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
       },
       mock: {
-        calling: "Ruft an…",
         memory: "Gedächtnis",
         memoryNotes: ["Mag kurze Antworten", "Acme verlängert im März"],
         triggers: ["Mo–Fr um 9:00", "Neues GitHub-Issue", "Webhook"],
@@ -1440,7 +1436,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       ],
     },
     testimonials: {
-      heading: "Die Leute lieben es",
+      heading: "Beliebt bei über 18.000 Nutzern",
       pause: "Pause",
       play: "Weiter",
       items: TESTIMONIALS,
@@ -1461,13 +1457,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Was ist im gehosteten Plan enthalten?",
           answer:
-            "Ein Cloud-Computer und ein monatliches Kontingent an Computerstunden, das mit deinem Tarif wächst. Es gibt keine Zusatzkosten.",
+            "Cloud-Computer für deine Bots und ein monatliches Kontingent an Computerstunden, das mit deinem Tarif wächst. Es gibt keine Zusatzkosten.",
         },
       ],
     },
     openSource: {
       heading: "Open Source",
-      copy: "Apache-2.0, auch kommerziell kostenlos nutzbar. Selbst betreiben, ändern und anpassen.",
+      copy: "Apache-2.0, auch kommerziell kostenlos nutzbar. Betreibe es auf deinem eigenen Computer oder Server.",
       starOnGithub: "Auf GitHub mit Stern markieren",
       readTheDocs: "Docs lesen",
       cloudTitle: "Cloud",
@@ -1544,7 +1540,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       usedBy: "18,000명 이상의 전문가와 함께하세요. 다음 회사의 사람들도 사용합니다:",
     },
     models: {
-      heading: "Works with any model",
+      heading: "모든 모델과 함께 작동",
     },
     selfHost: {
       heading: "셀프 호스트",
@@ -1555,7 +1551,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "웹",
       desktop: "데스크톱",
       mobile: "모바일",
-      openWeb: "Open web app",
+      openWeb: "웹 앱 열기",
     },
     roster: {
       heading: "봇마다 역할을 주세요",
@@ -1599,7 +1595,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
       },
       mock: {
-        calling: "전화 거는 중…",
         memory: "메모리",
         memoryNotes: ["짧은 답장을 선호함", "Acme 3월 갱신"],
         triggers: ["평일 9:00", "새 GitHub 이슈", "웹훅"],
@@ -1626,7 +1621,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       ],
     },
     testimonials: {
-      heading: "다들 좋아해요",
+      heading: "18,000명 이상의 사용자가 사랑하는 서비스",
       pause: "일시정지",
       play: "재생",
       items: TESTIMONIALS,
@@ -1647,13 +1642,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "호스팅 플랜에는 무엇이 포함되나요?",
           answer:
-            "클라우드 컴퓨터와 플랜에 따라 늘어나는 월 컴퓨터 시간이 포함됩니다. 초과 요금은 없습니다.",
+            "봇을 위한 클라우드 컴퓨터와 플랜에 따라 늘어나는 월 컴퓨터 시간이 포함됩니다. 초과 요금은 없습니다.",
         },
       ],
     },
     openSource: {
       heading: "오픈소스",
-      copy: "Apache-2.0, 상업적 용도로도 무료입니다. 직접 실행하고 원하는 대로 수정하세요.",
+      copy: "Apache-2.0이며 상업적 용도로도 무료입니다. 내 컴퓨터나 서버에서 직접 실행하세요.",
       starOnGithub: "GitHub에서 Star",
       readTheDocs: "문서 읽기",
       cloudTitle: "Cloud",
@@ -1730,7 +1725,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       usedBy: "加入 18,000+ 位专业人士，其中包括来自以下公司的人：",
     },
     models: {
-      heading: "Works with any model",
+      heading: "支持任何模型",
     },
     selfHost: {
       heading: "自托管",
@@ -1741,7 +1736,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "网页版",
       desktop: "桌面端",
       mobile: "移动端",
-      openWeb: "Open web app",
+      openWeb: "打开网页版",
     },
     roster: {
       heading: "给每个 Bot 分配工作",
@@ -1782,7 +1777,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
       },
       mock: {
-        calling: "呼叫中…",
         memory: "记忆",
         memoryNotes: ["喜欢简短回复", "Acme 三月续约"],
         triggers: ["工作日 9:00", "新的 GitHub issue", "Webhook"],
@@ -1803,7 +1797,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       ],
     },
     testimonials: {
-      heading: "大家都爱它",
+      heading: "深受 18,000+ 用户喜爱",
       pause: "暂停",
       play: "播放",
       items: TESTIMONIALS,
@@ -1823,13 +1817,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           question: "托管套餐包含什么？",
-          answer: "一台云计算机，以及随套餐增加的每月计算机小时。没有超额费用。",
+          answer: "为你的机器人提供云计算机，以及随套餐增加的每月计算机小时。没有超额费用。",
         },
       ],
     },
     openSource: {
       heading: "开源",
-      copy: "Apache-2.0，可免费商用。自由运行、修改，按需定制。",
+      copy: "Apache-2.0，可免费商用。可在你自己的电脑或服务器上运行。",
       starOnGithub: "在 GitHub 上点星",
       readTheDocs: "阅读文档",
       cloudTitle: "云端",
@@ -1907,7 +1901,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       usedBy: "18,000人以上のプロフェッショナルが利用中。利用者の所属先:",
     },
     models: {
-      heading: "Works with any model",
+      heading: "どのモデルでも使えます",
     },
     selfHost: {
       heading: "セルフホスト",
@@ -1918,7 +1912,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "Web",
       desktop: "デスクトップ",
       mobile: "モバイル",
-      openWeb: "Open web app",
+      openWeb: "Web アプリを開く",
     },
     roster: {
       heading: "ボットごとに仕事を任せましょう",
@@ -1962,7 +1956,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
       },
       mock: {
-        calling: "発信中…",
         memory: "メモリー",
         memoryNotes: ["短い返信が好み", "Acme は3月に更新"],
         triggers: ["平日 9:00", "新しい GitHub issue", "Webhook"],
@@ -1989,7 +1982,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       ],
     },
     testimonials: {
-      heading: "多くの人に愛用されています",
+      heading: "18,000 人以上のユーザーに愛用されています",
       pause: "一時停止",
       play: "再生",
       items: TESTIMONIALS,
@@ -2010,13 +2003,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "ホスト型プランには何が含まれますか？",
           answer:
-            "クラウドコンピューターと、プランに応じて増える毎月のコンピューター時間が含まれます。超過料金はありません。",
+            "ボット用のクラウドコンピューターと、プランに応じて増える毎月のコンピューター時間が含まれます。超過料金はありません。",
         },
       ],
     },
     openSource: {
       heading: "オープンソース",
-      copy: "Apache-2.0、商用利用も無料。自由に実行し、変更して、自分のものに。",
+      copy: "Apache-2.0 で商用利用も無料。自分のコンピューターやサーバーで動かせます。",
       starOnGithub: "GitHub で Star する",
       readTheDocs: "ドキュメントを読む",
       cloudTitle: "クラウド",
@@ -2094,7 +2087,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       usedBy: "Únete a más de 18.000 profesionales, incluidas personas de:",
     },
     models: {
-      heading: "Works with any model",
+      heading: "Funciona con cualquier modelo",
     },
     selfHost: {
       heading: "Autoalojado",
@@ -2105,7 +2098,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "Web",
       desktop: "Escritorio",
       mobile: "Móvil",
-      openWeb: "Open web app",
+      openWeb: "Abrir la app web",
     },
     roster: {
       heading: "Dale un trabajo a cada bot",
@@ -2149,7 +2142,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
       },
       mock: {
-        calling: "Llamando…",
         memory: "Memoria",
         memoryNotes: ["Prefiere respuestas cortas", "Acme renueva en marzo"],
         triggers: ["Días laborables a las 9:00", "Nuevo issue de GitHub", "Webhook"],
@@ -2176,7 +2168,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       ],
     },
     testimonials: {
-      heading: "A la gente le encanta",
+      heading: "Más de 18.000 usuarios lo adoran",
       pause: "Pausar",
       play: "Reproducir",
       items: TESTIMONIALS,
@@ -2197,13 +2189,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "¿Qué incluye el plan alojado?",
           answer:
-            "Una computadora en la nube y una asignación mensual de horas de computadora que crece con tu plan. No hay cargos por exceso.",
+            "Computadoras en la nube para tus bots y una asignación mensual de horas de computadora que crece con tu plan. No hay cargos por exceso.",
         },
       ],
     },
     openSource: {
       heading: "Código abierto",
-      copy: "Apache-2.0, gratis para uso comercial. Ejecútalo, modifícalo, hazlo tuyo.",
+      copy: "Apache-2.0, gratis también para uso comercial. Ejecútalo en tu propia computadora o servidor.",
       starOnGithub: "Dar una estrella en GitHub",
       readTheDocs: "Leer la documentación",
       cloudTitle: "Cloud",
@@ -2281,7 +2273,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       usedBy: "Rejoignez plus de 18 000 professionnels, dont des personnes de :",
     },
     models: {
-      heading: "Works with any model",
+      heading: "Compatible avec tous les modèles",
     },
     selfHost: {
       heading: "Auto-hébergé",
@@ -2292,7 +2284,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "Web",
       desktop: "Ordinateur",
       mobile: "Mobile",
-      openWeb: "Open web app",
+      openWeb: "Ouvrir l’app web",
     },
     roster: {
       heading: "Confiez une mission à chaque bot",
@@ -2336,7 +2328,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
       },
       mock: {
-        calling: "Appel en cours…",
         memory: "Mémoire",
         memoryNotes: ["Préfère les réponses courtes", "Acme renouvelle en mars"],
         triggers: ["Jours ouvrés à 9:00", "Nouvelle issue GitHub", "Webhook"],
@@ -2363,7 +2354,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       ],
     },
     testimonials: {
-      heading: "Ils l’adorent",
+      heading: "Adopté par plus de 18 000 utilisateurs",
       pause: "Pause",
       play: "Lecture",
       items: TESTIMONIALS,
@@ -2384,13 +2375,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Que comprend l’offre hébergée ?",
           answer:
-            "Un ordinateur cloud et un forfait mensuel d’heures-ordinateur qui augmente avec votre offre. Il n’y a aucun frais de dépassement.",
+            "Des ordinateurs cloud pour vos bots et un forfait mensuel d’heures-ordinateur qui augmente avec votre offre. Il n’y a aucun frais de dépassement.",
         },
       ],
     },
     openSource: {
       heading: "Open source",
-      copy: "Apache-2.0, gratuit pour un usage commercial. Exécutez-le, modifiez-le, appropriez-le-vous.",
+      copy: "Apache-2.0, gratuit y compris pour un usage commercial. Faites-le tourner sur votre propre ordinateur ou serveur.",
       starOnGithub: "Ajouter une étoile sur GitHub",
       readTheDocs: "Lire la documentation",
       cloudTitle: "Cloud",
@@ -2468,7 +2459,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       usedBy: "Junte-se a mais de 18.000 profissionais, incluindo pessoas da:",
     },
     models: {
-      heading: "Works with any model",
+      heading: "Funciona com qualquer modelo",
     },
     selfHost: {
       heading: "Auto-hospedado",
@@ -2479,7 +2470,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "Web",
       desktop: "Desktop",
       mobile: "Celular",
-      openWeb: "Open web app",
+      openWeb: "Abrir o app web",
     },
     roster: {
       heading: "Dê um trabalho a cada bot",
@@ -2523,7 +2514,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
       },
       mock: {
-        calling: "Ligando…",
         memory: "Memória",
         memoryNotes: ["Prefere respostas curtas", "Acme renova em março"],
         triggers: ["Dias úteis às 9:00", "Nova issue no GitHub", "Webhook"],
@@ -2550,7 +2540,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       ],
     },
     testimonials: {
-      heading: "As pessoas adoram",
+      heading: "Adorado por mais de 18.000 usuários",
       pause: "Pausar",
       play: "Reproduzir",
       items: TESTIMONIALS,
@@ -2571,13 +2561,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "O que o plano hospedado inclui?",
           answer:
-            "Um computador na nuvem e uma cota mensal de horas de computador que cresce com o seu plano. Não há cobrança por excedente.",
+            "Computadores na nuvem para os seus bots e uma cota mensal de horas de computador que cresce com o seu plano. Não há cobrança por excedente.",
         },
       ],
     },
     openSource: {
       heading: "Código aberto",
-      copy: "Apache-2.0, gratuito para uso comercial. Rode, modifique, deixe do seu jeito.",
+      copy: "Apache-2.0, gratuito inclusive para uso comercial. Rode no seu próprio computador ou servidor.",
       starOnGithub: "Dar estrela no GitHub",
       readTheDocs: "Ler a documentação",
       cloudTitle: "Cloud",
@@ -2655,7 +2645,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       usedBy: "Sluit je aan bij meer dan 18.000 professionals, onder wie mensen van:",
     },
     models: {
-      heading: "Works with any model",
+      heading: "Werkt met elk model",
     },
     selfHost: {
       heading: "Zelf gehost",
@@ -2666,7 +2656,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "Web",
       desktop: "Desktop",
       mobile: "Mobiel",
-      openWeb: "Open web app",
+      openWeb: "Web-app openen",
     },
     roster: {
       heading: "Geef elke bot een taak",
@@ -2710,7 +2700,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
       },
       mock: {
-        calling: "Belt…",
         memory: "Geheugen",
         memoryNotes: ["Houdt van korte antwoorden", "Acme verlengt in maart"],
         triggers: ["Werkdagen om 9:00", "Nieuw GitHub-issue", "Webhook"],
@@ -2737,7 +2726,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       ],
     },
     testimonials: {
-      heading: "Mensen zijn er dol op",
+      heading: "Geliefd bij 18.000+ gebruikers",
       pause: "Pauzeren",
       play: "Afspelen",
       items: TESTIMONIALS,
@@ -2758,13 +2747,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Wat zit er in het gehoste abonnement?",
           answer:
-            "Een cloudcomputer en een maandelijks tegoed aan computeruren dat meegroeit met je abonnement. Er zijn geen extra kosten bij overschrijding.",
+            "Cloudcomputers voor je bots en een maandelijks tegoed aan computeruren dat meegroeit met je abonnement. Er zijn geen extra kosten bij overschrijding.",
         },
       ],
     },
     openSource: {
       heading: "Open source",
-      copy: "Apache-2.0, gratis voor commercieel gebruik. Draai het, pas het aan, maak het je eigen.",
+      copy: "Apache-2.0, ook gratis voor commercieel gebruik. Draai het op je eigen computer of server.",
       starOnGithub: "Ster geven op GitHub",
       readTheDocs: "Lees de docs",
       cloudTitle: "Cloud",
@@ -2842,7 +2831,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       usedBy: "Присоединяйтесь к более чем 18 000 профессионалов, включая сотрудников:",
     },
     models: {
-      heading: "Works with any model",
+      heading: "Работает с любой моделью",
     },
     selfHost: {
       heading: "На своём сервере",
@@ -2853,7 +2842,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "Веб",
       desktop: "Компьютер",
       mobile: "Телефон",
-      openWeb: "Open web app",
+      openWeb: "Открыть веб-приложение",
     },
     roster: {
       heading: "Дайте каждому боту работу",
@@ -2897,7 +2886,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
       },
       mock: {
-        calling: "Вызов…",
         memory: "Память",
         memoryNotes: ["Предпочитает короткие ответы", "Acme продлевает в марте"],
         triggers: ["По будням в 9:00", "Новый issue в GitHub", "Вебхук"],
@@ -2924,7 +2912,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       ],
     },
     testimonials: {
-      heading: "Людям нравится",
+      heading: "Нас любят более 18 000 пользователей",
       pause: "Пауза",
       play: "Воспроизвести",
       items: TESTIMONIALS,
@@ -2945,13 +2933,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Что входит в облачный тариф?",
           answer:
-            "Облачный компьютер и месячный запас компьютеро-часов, который растёт вместе с тарифом. Платы за превышение нет.",
+            "Облачные компьютеры для ваших ботов и месячный запас компьютеро-часов, который растёт вместе с тарифом. Платы за превышение нет.",
         },
       ],
     },
     openSource: {
       heading: "Открытый исходный код",
-      copy: "Apache-2.0, бесплатно и для коммерческого использования. Запускайте, меняйте, настраивайте под себя.",
+      copy: "Apache-2.0, бесплатно в том числе для коммерческого использования. Запускайте на своём компьютере или сервере.",
       starOnGithub: "Поставить звезду на GitHub",
       readTheDocs: "Читать документацию",
       cloudTitle: "Облако",
@@ -3030,7 +3018,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         "Aralarında şu şirketlerden kişilerin de olduğu 18.000'den fazla profesyonele katılın:",
     },
     models: {
-      heading: "Works with any model",
+      heading: "Her modelle çalışır",
     },
     selfHost: {
       heading: "Kendi sunucunuzda",
@@ -3041,7 +3029,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "Web",
       desktop: "Masaüstü",
       mobile: "Mobil",
-      openWeb: "Open web app",
+      openWeb: "Web uygulamasını aç",
     },
     roster: {
       heading: "Her bota bir iş verin",
@@ -3085,7 +3073,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
       },
       mock: {
-        calling: "Aranıyor…",
         memory: "Hafıza",
         memoryNotes: ["Kısa yanıtları tercih eder", "Acme mart ayında yeniliyor"],
         triggers: ["Hafta içi 9:00'da", "Yeni GitHub issue'su", "Webhook"],
@@ -3112,7 +3099,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       ],
     },
     testimonials: {
-      heading: "Kullanıcılar bayılıyor",
+      heading: "18.000'den fazla kullanıcı tarafından seviliyor",
       pause: "Duraklat",
       play: "Oynat",
       items: TESTIMONIALS,
@@ -3133,13 +3120,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Barındırılan plana neler dahil?",
           answer:
-            "Bir bulut bilgisayar ve planınızla birlikte artan aylık bilgisayar saati hakkı. Aşım ücreti yok.",
+            "Botlarınız için bulut bilgisayarlar ve planınızla birlikte artan aylık bilgisayar saati hakkı. Aşım ücreti yok.",
         },
       ],
     },
     openSource: {
       heading: "Açık kaynak",
-      copy: "Apache-2.0, ticari kullanım için de ücretsiz. Çalıştırın, değiştirin, size göre uyarlayın.",
+      copy: "Apache-2.0, ticari kullanım için de ücretsiz. Kendi bilgisayarınızda veya sunucunuzda çalıştırın.",
       starOnGithub: "GitHub'da yıldız verin",
       readTheDocs: "Belgeleri okuyun",
       cloudTitle: "Bulut",
@@ -3216,7 +3203,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       usedBy: "הצטרפו ליותר מ-18,000 אנשי מקצוע, כולל אנשים מ:",
     },
     models: {
-      heading: "Works with any model",
+      heading: "עובד עם כל מודל",
     },
     selfHost: {
       heading: "באירוח עצמי",
@@ -3227,7 +3214,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "ווב",
       desktop: "דסקטופ",
       mobile: "מובייל",
-      openWeb: "Open web app",
+      openWeb: "פתיחת אפליקציית הרשת",
     },
     roster: {
       heading: "לכל בוט תפקיד משלו",
@@ -3268,7 +3255,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
       },
       mock: {
-        calling: "מתקשר…",
         memory: "זיכרון",
         memoryNotes: ["מעדיף תשובות קצרות", "Acme מחדשת במרץ"],
         triggers: ["שני עד שישי ב-9:00", "Issue חדש ב-GitHub", "Webhook"],
@@ -3295,7 +3281,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       ],
     },
     testimonials: {
-      heading: "אנשים אוהבים את זה",
+      heading: "יותר מ-18,000 משתמשים אוהבים אותנו",
       pause: "השהיה",
       play: "הפעלה",
       items: TESTIMONIALS,
@@ -3315,13 +3301,14 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           question: "מה כולל המסלול המנוהל?",
-          answer: "מחשב ענן ומכסה חודשית של שעות מחשב שגדלה עם המסלול שלך. אין חיובים על חריגה.",
+          answer:
+            "מחשבי ענן לבוטים שלך ומכסה חודשית של שעות מחשב שגדלה עם המסלול שלך. אין חיובים על חריגה.",
         },
       ],
     },
     openSource: {
       heading: "קוד פתוח",
-      copy: "Apache-2.0, חינם גם לשימוש מסחרי. אפשר להריץ, לשנות ולהתאים לעצמך.",
+      copy: "Apache-2.0, חינם גם לשימוש מסחרי. אפשר להריץ אותו על המחשב או השרת שלך.",
       starOnGithub: "סימון בכוכב ב-GitHub",
       readTheDocs: "לקריאת התיעוד",
       cloudTitle: "ענן",
@@ -3398,7 +3385,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       usedBy: "18,000+ पेशेवरों से जुड़ें, जिनमें इन कंपनियों के लोग भी हैं:",
     },
     models: {
-      heading: "Works with any model",
+      heading: "किसी भी मॉडल के साथ काम करता है",
     },
     selfHost: {
       heading: "सेल्फ़-होस्टेड",
@@ -3409,7 +3396,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "वेब",
       desktop: "डेस्कटॉप",
       mobile: "मोबाइल",
-      openWeb: "Open web app",
+      openWeb: "वेब ऐप खोलें",
     },
     roster: {
       heading: "हर बॉट को एक काम दें",
@@ -3453,7 +3440,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
       },
       mock: {
-        calling: "कॉल हो रही है…",
         memory: "मेमोरी",
         memoryNotes: ["छोटे जवाब पसंद हैं", "Acme का रिन्यूअल मार्च में है"],
         triggers: ["कार्यदिवस, 9:00 बजे", "नया GitHub issue", "Webhook"],
@@ -3477,7 +3463,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       ],
     },
     testimonials: {
-      heading: "लोगों को यह पसंद है",
+      heading: "18,000+ उपयोगकर्ताओं की पसंद",
       pause: "रोकें",
       play: "चलाएं",
       items: TESTIMONIALS,
@@ -3498,13 +3484,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "होस्टेड प्लान में क्या शामिल है?",
           answer:
-            "एक क्लाउड कंप्यूटर और हर महीने कंप्यूटर-घंटों का कोटा, जो आपके प्लान के साथ बढ़ता है। कोई ओवरेज शुल्क नहीं है।",
+            "आपके बॉट्स के लिए क्लाउड कंप्यूटर और हर महीने कंप्यूटर-घंटों का कोटा, जो आपके प्लान के साथ बढ़ता है। कोई ओवरेज शुल्क नहीं है।",
         },
       ],
     },
     openSource: {
       heading: "ओपन सोर्स",
-      copy: "Apache-2.0, व्यावसायिक उपयोग के लिए भी मुफ़्त। इसे चलाएं, बदलें, अपने हिसाब से बनाएं।",
+      copy: "Apache-2.0, व्यावसायिक उपयोग के लिए भी मुफ़्त। इसे अपने कंप्यूटर या सर्वर पर चलाएँ।",
       starOnGithub: "GitHub पर स्टार करें",
       readTheDocs: "दस्तावेज़ पढ़ें",
       cloudTitle: "क्लाउड",
@@ -3581,7 +3567,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       usedBy: "加入 18,000+ 位專業人士，其中包括來自以下公司的人：",
     },
     models: {
-      heading: "Works with any model",
+      heading: "支援任何模型",
     },
     selfHost: {
       heading: "自行託管",
@@ -3592,7 +3578,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       web: "網頁版",
       desktop: "桌面版",
       mobile: "行動版",
-      openWeb: "Open web app",
+      openWeb: "開啟網頁版",
     },
     roster: {
       heading: "為每個機器人分配工作",
@@ -3633,7 +3619,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
       },
       mock: {
-        calling: "撥號中…",
         memory: "記憶",
         memoryNotes: ["偏好簡短回覆", "Acme 三月續約"],
         triggers: ["工作日 9:00", "新的 GitHub issue", "Webhook"],
@@ -3654,7 +3639,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       ],
     },
     testimonials: {
-      heading: "大家都愛用",
+      heading: "深受 18,000+ 位使用者喜愛",
       pause: "暫停",
       play: "播放",
       items: TESTIMONIALS,
@@ -3674,13 +3659,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           question: "託管方案包含哪些內容？",
-          answer: "一台雲端電腦，以及隨方案增加的每月電腦小時。沒有超額費用。",
+          answer: "為你的機器人提供雲端電腦，以及隨方案增加的每月電腦小時。沒有超額費用。",
         },
       ],
     },
     openSource: {
       heading: "開源",
-      copy: "Apache-2.0，可免費商用。自由執行、修改，打造成你要的樣子。",
+      copy: "Apache-2.0，可免費商用。可在你自己的電腦或伺服器上執行。",
       starOnGithub: "在 GitHub 上加星號",
       readTheDocs: "閱讀說明文件",
       cloudTitle: "雲端",
