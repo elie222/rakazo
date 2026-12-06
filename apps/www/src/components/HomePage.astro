@@ -280,6 +280,31 @@ const structuredData = homeStructuredData({
         </div>
       </section>
 
+      <section id="security" class="section">
+        <div class="section-intro">
+          <h2 class="section-heading">{copy.security.heading}</h2>
+        </div>
+        <div class="card-grid-3">
+          {
+            copy.security.items.map((item, index) => (
+              <article class="feature-card security-card">
+                <span class="security-card__icon" aria-hidden="true">
+                  {index === 0 ? (
+                    <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8M12 17v4" /></svg>
+                  ) : index === 1 ? (
+                    <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+                  ) : (
+                    <svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z" /><path d="m8.5 12 2.5 2.5 4.5-5" /></svg>
+                  )}
+                </span>
+                <h3>{item.title}</h3>
+                <p>{item.body}</p>
+              </article>
+            ))
+          }
+        </div>
+      </section>
+
       <section id="testimonials" class="section testimonials" aria-labelledby="testimonials-heading">
         <div class="section-intro testimonials__heading">
           <h2 id="testimonials-heading" class="section-heading">{copy.testimonials.heading}</h2>
