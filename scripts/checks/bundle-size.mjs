@@ -76,6 +76,16 @@ export function checkBundleSizes(root, budgets) {
       failures.push(
         `Cannot measure ${name}: ${measured.missing} is missing. Run the build first: ${bundle.build}`,
       );
+    } else if (measured.files.length === 0) {
+      // An entry that names nothing this check can read measures 0 kB and passes every budget,
+      // so a build that stops using root-absolute URLs has to fail loudly instead.
+      failures.push(
+        [
+          `Cannot measure ${name}, ${bundle.label}: the entry names no file this check can read.`,
+          `  Run the build again: ${bundle.build}`,
+          `  A relative asset URL in the entry HTML reads as unreadable here, so a build that switched to one would otherwise pass while measuring nothing.`,
+        ].join("\n"),
+      );
     } else if (measured.bytes > limit * 1000) {
       failures.push(
         [
