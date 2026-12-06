@@ -31,6 +31,7 @@ export function useThreadHeader({
   groupMembers,
   currentBotStatus,
   composingBots,
+  computerLoadAvailable,
   onCleared,
   onShowPins,
 }: {
@@ -46,6 +47,8 @@ export function useThreadHeader({
   currentBotStatus?: MobileBot["status"];
   /** Bots writing reply text right now, comma-separated. */
   composingBots: string;
+  /** The open chat's computer is running and can report load. */
+  computerLoadAvailable?: boolean;
   /** Runs once the server has cleared the conversation, from the bot's profile. */
   onCleared: () => void;
   onShowPins?: () => void;
@@ -85,6 +88,7 @@ export function useThreadHeader({
         members: groupMembers,
         // The title opens the bot's profile in a one-to-one chat, the group's settings in a group.
         opens: chatTitleRoute({ groupId, botId, name: titleName, readOnly }),
+        loadAvailable: computerLoadAvailable,
       }),
     [
       route.key,
@@ -96,6 +100,7 @@ export function useThreadHeader({
       titleComposing,
       titleName,
       groupMembers,
+      computerLoadAvailable,
     ],
   );
 

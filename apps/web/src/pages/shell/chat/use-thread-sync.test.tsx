@@ -20,6 +20,13 @@ vi.mock("../../../lib/query/query", () => ({
     setQueryData: vi.fn(),
     invalidateQueries: vi.fn(async () => {}),
   },
+  useSpaceQueries: () => ({
+    computer: {
+      load: {
+        queryKey: ({ input }: { input: { botId: string } }) => ["computer-load", input.botId],
+      },
+    },
+  }),
 }));
 vi.mock("@rakazo/core/query", () => ({ fetchFresh: vi.fn(async () => []) }));
 

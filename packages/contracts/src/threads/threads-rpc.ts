@@ -250,7 +250,7 @@ export const threadsRpc = {
   notifications: {
     /**
      * Run alerts for the signed-in user's chats in this space, live while connected. `roster`
-     * says `spaces.list` may have changed, `computerUpdates` that `computer.updates` may have,
+     * says `spaces.list` may have changed, `computerUpdates` that `computer.updates` may have, `computerLoad` that `computer.load` may have,
      * `runs` that `runs.list` and `routines.history` may have, `routines` that `routines.list`
      * may have, and `organizations` that `organizations.list` and `organizations.members.list`
      * may have; each is sent once when the stream opens.

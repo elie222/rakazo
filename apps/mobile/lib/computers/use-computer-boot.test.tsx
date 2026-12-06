@@ -9,7 +9,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useComputerBoot } from "./use-computer-boot";
 
 const rpc = vi.hoisted(() => vi.fn());
-vi.mock("../api/api", () => ({ rpc }));
+vi.mock("../api/api", () => ({
+  rpc,
+  currentApiBase: () => "http://api.test",
+  selectedSpaceId: () => null,
+  captureApiRequestContext: async () => ({}),
+}));
+vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 
 const running = { state: "running", controlHolder: "none" } as ComputerStatus;
 const stopped = { ...running, state: "stopped" } as ComputerStatus;

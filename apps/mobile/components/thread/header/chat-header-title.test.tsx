@@ -36,8 +36,10 @@ vi.mock("react-native", () => ({
       },
       children,
     ),
+  View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
 }));
 vi.mock("expo-router", () => ({ useRouter: () => ({ push }) }));
+vi.mock("../../computers/computer-load-line", () => ({ ComputerLoadCaption: () => null }));
 vi.mock("../../native/glass-surface", () => ({
   GlassSurface: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
 }));

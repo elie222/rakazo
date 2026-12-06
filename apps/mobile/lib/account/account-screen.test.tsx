@@ -28,6 +28,10 @@ import {
 } from "../auth/api-auth";
 import { replaceWithSignIn } from "../auth/auth-routing";
 import { endCallBeforeSessionEnd } from "../calls/call-session";
+import {
+  getCachedComputerLoadVisible,
+  setComputerLoadPreference,
+} from "../preferences/computer-load-preference";
 import { setResponseStreamingPreference } from "../preferences/response-streaming";
 import { accountRpcQuery, queryClient } from "../query/query";
 import { registerSettingsSheet } from "../settings/settings-sheet";
@@ -446,7 +450,8 @@ beforeEach(() => {
   vi.mocked(fetchAccountSecurity).mockResolvedValue(security());
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await setComputerLoadPreference(false);
   act(() => root?.unmount());
   container?.remove();
   root = undefined;
@@ -488,6 +493,19 @@ it("reads and saves the account's model picker preference", async () => {
   );
   await act(flush);
   expect(toggle.getAttribute("aria-checked")).toBe("false");
+});
+
+it("keeps computer load hidden until this device turns it on", async () => {
+  const { screen } = await renderAccount(General);
+  const toggle = screen.querySelector<HTMLButtonElement>(
+    '[aria-label="Show computer CPU and memory load"]',
+  )!;
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(getCachedComputerLoadVisible()).toBe(false);
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  expect(getCachedComputerLoadVisible()).toBe(true);
+  await setComputerLoadPreference(false);
 });
 
 it("uses the device preference when the account read fails", async () => {

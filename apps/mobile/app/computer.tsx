@@ -37,6 +37,7 @@ import {
 } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 import { ComputerKeyboardBar } from "../components/computers/computer-keyboard-bar";
+import { ComputerLoadLine } from "../components/computers/computer-load-line";
 import { ComputerModePicker } from "../components/computers/computer-mode-picker";
 import { GlassIconButton } from "../components/native/glass-icon-button";
 import { NativeActionButton } from "../components/native/native-action-button";
@@ -598,6 +599,9 @@ export default function Computer() {
           />
         )}
       </View>
+      {botId && computer?.state === "running" && computer.loadAvailable ? (
+        <ComputerLoadLine botId={botId} />
+      ) : null}
       {computer?.diskFullPercent !== undefined ? (
         <View
           style={{

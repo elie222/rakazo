@@ -35,6 +35,10 @@ const picker = vi.hoisted(() => ({
     | undefined,
 }));
 
+vi.mock("expo-secure-store", () => ({
+  getItemAsync: vi.fn(async () => null),
+  setItemAsync: vi.fn(async () => undefined),
+}));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("react-native", () => {
   function MockView(props: {
@@ -234,6 +238,12 @@ vi.mock("../native/native", () => ({
   }),
 }));
 
+// The query layer reads the saved session and roster signals, which pull in Expo native modules.
+vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
+vi.mock("../api/roster-signals", () => ({
+  useSpaceChanges: () => undefined,
+  useLiveStream: () => undefined,
+}));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 

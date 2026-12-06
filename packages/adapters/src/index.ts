@@ -49,6 +49,7 @@ export * from "./computers/bot-computer-switch.js";
 export * from "./computers/computer-disk.js";
 export * from "./computers/computer-idle.js";
 export * from "./computers/computer-lifecycle.js";
+export * from "./computers/computer-load.js";
 export type {
   ComputerProviderDefinition,
   SandboxProviderOptions,

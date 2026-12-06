@@ -16,14 +16,19 @@ export interface ComputerDisk {
 }
 type StoredDisk = { diskUsedBytes?: bigint | null; diskFreeBytes?: bigint | null };
 
+/** Whether commands run in a Linux computer of the server's choosing, not the user's own host. */
+export function runsLinuxCommands(kind: string): boolean {
+  const capabilities = sandboxKindCapabilities(kind);
+  return !capabilities.nativeShell && !capabilities.unavailable;
+}
+
 /** The home filesystem's use, or undefined where the computer is the user's own or cannot say. */
 export async function measureComputerDisk(
   sandbox: SandboxProvider,
   computer: ComputerRef,
   context: AdapterContext,
 ): Promise<ComputerDisk | undefined> {
-  const capabilities = sandboxKindCapabilities(computer.kind);
-  if (capabilities.nativeShell || capabilities.unavailable) return undefined;
+  if (!runsLinuxCommands(computer.kind)) return undefined;
   let stdout = "";
   let exitCode: number | undefined;
   try {

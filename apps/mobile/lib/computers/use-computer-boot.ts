@@ -7,6 +7,7 @@ import { rpc } from "../api/api";
 import { computerBootErrorDetail, errorText } from "../api/user-error";
 import type { ComputerStatus } from "./computer";
 import { COMPUTER_LIFECYCLE_TIMEOUT_MS, readScreenUrl, SCREEN_URL_OPEN_ATTEMPTS } from "./computer";
+import { forgetComputerLoad } from "./computer-load";
 import { createComputerRefresh } from "./computer-refresh";
 
 /** A bot's computer status and screen link, kept fresh, and the boot that starts it. */
@@ -36,6 +37,10 @@ export function useComputerBoot(botId: string | undefined) {
           }),
         onStatus: (status) => {
           setComputer(status);
+          // Stop and sleep deliver no new reading, so a caption must not keep the last one.
+          if (botId && (status.state !== "running" || !status.loadAvailable)) {
+            forgetComputerLoad(botId);
+          }
           // Another client may have started it since this one failed.
           if (status.state === "running") setBootFailed(false);
           const recovery = errorRecovery.current;

@@ -424,6 +424,7 @@ describe("sandbox idle", () => {
     expect(harness.events.append).toHaveBeenCalledWith(
       expect.objectContaining({ type: "computer.status", payload: { status: "suspended" } }),
     );
+    expect(harness.events.publishSpaceChange).toHaveBeenCalledWith("workspace", "computerLoad");
   });
 
   it("never stops the computer when checkpoint export fails", async () => {
@@ -436,6 +437,7 @@ describe("sandbox idle", () => {
 
     expect(harness.sandbox.stop).not.toHaveBeenCalled();
     expect(harness.computer.state).toBe("running");
+    expect(harness.events.publishSpaceChange).not.toHaveBeenCalled();
   });
 
   it("defers sleep with a warning when the sandbox does not answer in time", async () => {
@@ -629,6 +631,7 @@ describe("sandbox idle", () => {
       expect(harness.events.append).toHaveBeenCalledWith(
         expect.objectContaining({ type: "computer.status", payload: { status: "suspended" } }),
       );
+      expect(harness.events.publishSpaceChange).toHaveBeenCalledWith("workspace", "computerLoad");
     });
 
     it.each([
@@ -2276,6 +2279,7 @@ function idleHarness(
   const events = {
     append: vi.fn().mockResolvedValue({}),
     notify: vi.fn().mockResolvedValue(undefined),
+    publishSpaceChange: vi.fn().mockResolvedValue(undefined),
     draftRecordingsOfLease: vi.fn().mockResolvedValue([]),
   };
   return {

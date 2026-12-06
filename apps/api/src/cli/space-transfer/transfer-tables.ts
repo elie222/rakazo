@@ -308,6 +308,10 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
     skip: "a computer's lease ends with the run that held it",
     ...leftWith(`"computerId" IN (${SPACE_COMPUTERS})`),
   },
+  computer_loads: {
+    skip: "a computer's latest CPU and memory reading is retaken on the new install",
+    ...leftWith(`"computerId" IN (${SPACE_COMPUTERS})`),
+  },
   leases: { skip: TRANSIENT },
   feedback_reports: {
     skip: "feedback was sent to the source's operator",

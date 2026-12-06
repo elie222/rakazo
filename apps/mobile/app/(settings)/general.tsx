@@ -56,6 +56,11 @@ import {
 } from "../../lib/notifications/live-notifications";
 import { registerPushToken } from "../../lib/notifications/push";
 import {
+  getCachedComputerLoadVisible,
+  setComputerLoadPreference,
+  subscribeComputerLoad,
+} from "../../lib/preferences/computer-load-preference";
+import {
   getCachedRemoteImagesEnabled,
   setRemoteImagesPreference,
   subscribeRemoteImages,
@@ -116,6 +121,11 @@ export default function General() {
   const loadRemoteImages = useSyncExternalStore(
     subscribeRemoteImages,
     getCachedRemoteImagesEnabled,
+    () => false,
+  );
+  const showComputerLoad = useSyncExternalStore(
+    subscribeComputerLoad,
+    getCachedComputerLoadVisible,
     () => false,
   );
   const deviceModelPicker = useSyncExternalStore(
@@ -387,6 +397,11 @@ export default function General() {
               onChange={(checked) => void setComposerEnterToSendPreference(checked)}
             />
           ) : null}
+          <SettingsSwitch
+            label={t`Show computer CPU and memory load`}
+            value={showComputerLoad}
+            onChange={(checked) => void setComputerLoadPreference(checked)}
+          />
           <SettingsSwitch
             label={t`Load web images automatically`}
             value={loadRemoteImages}

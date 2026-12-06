@@ -48,6 +48,15 @@ describe("toComputerStatus", () => {
       "runsOnUserMachine",
     );
   });
+  it("offers load only for a running computer that can measure itself", () => {
+    const computer = { scope: "team", controlHolder: "none", homeRevision: "r" };
+    const status = (kind: string, state: string) =>
+      toComputerStatus("bot", { ...computer, kind, state }).loadAvailable;
+    expect(status("docker", "running")).toBe(true);
+    expect(status("docker", "suspended")).toBeUndefined();
+    expect(status("desktop", "running")).toBeUndefined();
+    expect(status("none", "running")).toBeUndefined();
+  });
   it("warns at 90% full until the user hides it, and again once the disk fills further", () => {
     const computer = {
       kind: "docker",

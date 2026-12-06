@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
+import type { Bot, ComputerStatus, Group, ThreadSnapshot } from "@rakazo/contracts";
 import { MEETING_CALENDAR_RETURN_PARAM } from "@rakazo/contracts";
 import { BotAvatar, Button, GroupAvatar } from "@rakazo/ui-web";
 import { Gift, Menu, Phone, Video } from "lucide-react";
@@ -10,6 +10,7 @@ import { IconTooltip } from "../../../components/IconTooltip";
 import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
+import { ComputerLoadCaption, computerLoadShown } from "../computers/computer-load-line";
 import { MessagePinsMenu } from "./message-pins";
 
 const MeetingsDialog = lazy(() => import("../meetings/meetings-dialog"));
@@ -25,6 +26,7 @@ export function ChatHeader({
   voiceReady,
   inCall,
   panelOpen,
+  computer,
   onOpenNavigation,
   onTogglePanel,
   onCall,
@@ -39,6 +41,8 @@ export function ChatHeader({
   voiceReady: boolean;
   inCall: boolean;
   panelOpen: boolean;
+  /** The computer shown for the open chat, when one is known. */
+  computer?: ComputerStatus | null;
   onOpenNavigation: () => void;
   onTogglePanel: () => void;
   onCall: (bot: Bot) => void;
@@ -95,6 +99,9 @@ export function ChatHeader({
                 ? (activeGroup?.name ?? activeSnapshot?.groupName ?? t`Group`)
                 : active?.name}
             </span>
+            {active && computerLoadShown(computer, active.id) ? (
+              <ComputerLoadCaption botId={active.id} className="leading-tight" />
+            ) : null}
           </span>
         </Button>
       ) : (
