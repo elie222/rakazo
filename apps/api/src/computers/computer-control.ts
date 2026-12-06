@@ -118,9 +118,11 @@ export async function computerStatus(
   botId: string,
 ): Promise<ComputerStatus> {
   const linked = await createRepos(deps.prisma).getBot(actor, botId);
+  let computerOff = false;
   let bot = await memberComputerFor(deps.prisma, linked, actor.userId).catch((error: unknown) => {
-    if (error instanceof PrivateChatComputerOffError) return { ...linked, computer: null };
-    throw error;
+    if (!(error instanceof PrivateChatComputerOffError)) throw error;
+    computerOff = true;
+    return { ...linked, computer: null };
   });
   if (await expireStaleComputerControl(deps, bot.computer)) {
     bot = await getComputerBot(deps, actor, botId);
@@ -128,13 +130,14 @@ export async function computerStatus(
   // A member's computer that their first use has not made yet starts like the bot's own.
   const computer =
     bot.computer ??
-    (linked.computer && {
-      kind: linked.computer.kind,
-      state: "stopped",
-      scope: "member",
-      controlHolder: "none",
-      homeRevision: "empty",
-    });
+    (!computerOff &&
+      linked.computer && {
+        kind: linked.computer.kind,
+        state: "stopped",
+        scope: "member",
+        controlHolder: "none",
+        homeRevision: "empty",
+      });
   const [work, shared, repairWork] = await Promise.all([
     resolveComputerWork(deps.prisma, {
       computer: bot.computer,

@@ -237,10 +237,7 @@ async function updateSkillDraftMessage(
     status?: "draft" | "saved";
   },
 ): Promise<void> {
-  const bot = await deps.prisma.bot.findUnique({
-    where: { id: skill.botId },
-    include: { thread: true },
-  });
+  const bot = await botForMember(deps.prisma, skill.botId, actor.userId);
   if (!bot?.thread) return;
 
   const messages = await deps.prisma.message.findMany({
@@ -494,10 +491,7 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
           name: givenName(name) ?? (skill.name.trim() || skill.goal.trim().slice(0, 80)),
         },
       });
-      const bot = await deps.prisma.bot.findUnique({
-        where: { id: row.botId },
-        include: { thread: true },
-      });
+      const bot = await botForMember(deps.prisma, row.botId, actor.userId);
       await updateSkillDraftMessage(deps, actor, row, {
         name: row.name,
         playbook: parsePlaybook(row.playbook),

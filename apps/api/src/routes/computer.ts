@@ -356,6 +356,7 @@ export function computerRoutes(ctx: RouterContext) {
                   where: { archivedAt: null },
                   select: { id: true, name: true },
                 },
+                memberBot: { select: { id: true, name: true } },
               },
             },
           },

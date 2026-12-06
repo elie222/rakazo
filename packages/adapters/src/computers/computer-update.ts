@@ -81,16 +81,19 @@ export function computerUpdateView(row: {
   botId: string;
   status: string;
   stage: string;
-  computer: { scope: string; bots: { id: string; name: string }[] };
+  computer: {
+    scope: string;
+    bots: { id: string; name: string }[];
+    memberBot?: { id: string; name: string } | null;
+  };
 }): ComputerUpdate {
+  const bots = row.computer.memberBot ? [row.computer.memberBot] : row.computer.bots;
   return ComputerUpdateSchema.parse({
     canReleaseReservation: false,
     action: row.action,
     id: row.id,
-    botId: row.computer.bots.some((bot) => bot.id === row.botId)
-      ? row.botId
-      : (row.computer.bots[0]?.id ?? row.botId),
-    name: row.computer.bots.find((bot) => bot.id === row.botId)?.name ?? "",
+    botId: bots.some((bot) => bot.id === row.botId) ? row.botId : (bots[0]?.id ?? row.botId),
+    name: bots.find((bot) => bot.id === row.botId)?.name ?? "",
     mode: row.computer.scope === "team" ? "team" : "dedicated",
     status: row.status,
     stage: row.stage,
@@ -220,7 +223,12 @@ export async function queueComputerUpdate(
     const row = await tx.computerUpdate.findUniqueOrThrow({
       where: { id: update.id },
       include: {
-        computer: { include: { bots: { where: { id: botId }, select: { id: true, name: true } } } },
+        computer: {
+          include: {
+            bots: { where: { id: botId }, select: { id: true, name: true } },
+            memberBot: { select: { id: true, name: true } },
+          },
+        },
       },
     });
     return { row, handback };
