@@ -11,7 +11,7 @@ import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-s
 
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rakazo/ui-web")>()),
-  toast: { success: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn() },
 }));
 vi.mock("@lingui/react/macro", () => {
   const t = (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values);
@@ -84,7 +84,12 @@ it("shows the bot's reply mode and rules when inheriting, and saves a room overr
   const onSave = vi.fn(async () => {});
   await act(async () =>
     root.render(
-      <ExternalConversationSettings conversation={conversation} bot={bot} onSave={onSave} />,
+      <ExternalConversationSettings
+        conversation={conversation}
+        bots={[bot]}
+        botChoices={[]}
+        onSave={onSave}
+      />,
     ),
   );
   const trigger = document.querySelector<HTMLElement>('[data-slot="select-trigger"]')!;
@@ -120,6 +125,7 @@ it("shows the bot's reply mode and rules when inheriting, and saves a room overr
       teamChatRules: "Only launch questions.",
       automatedSenderPolicies: {},
     },
+    undefined,
     client,
   );
 
@@ -130,7 +136,11 @@ it("shows the bot's reply mode and rules when inheriting, and saves a room overr
   });
   expect(host.textContent).not.toContain("Reset");
   await act(async () => button("Save").click());
-  expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ teamChatRules: null }), client);
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({ teamChatRules: null }),
+    undefined,
+    client,
+  );
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
       rules,
@@ -144,6 +154,7 @@ it("shows the bot's reply mode and rules when inheriting, and saves a room overr
   await act(async () => button("Save").click());
   expect(onSave).toHaveBeenLastCalledWith(
     expect.objectContaining({ teamChatAmbientEnabled: false, teamChatRules: null }),
+    undefined,
     client,
   );
 });
@@ -156,7 +167,12 @@ it("does not claim Saved for a draft edited while the save is in flight", async 
   });
   await act(async () =>
     root.render(
-      <ExternalConversationSettings conversation={conversation} bot={bot} onSave={onSave} />,
+      <ExternalConversationSettings
+        conversation={conversation}
+        bots={[bot]}
+        botChoices={[]}
+        onSave={onSave}
+      />,
     ),
   );
   const rules = document.querySelector("textarea")!;
@@ -182,6 +198,7 @@ it("does not claim Saved for a draft edited while the save is in flight", async 
   await act(async () => {});
   expect(onSave).toHaveBeenLastCalledWith(
     expect.objectContaining({ teamChatRules: "Second take." }),
+    undefined,
     client,
   );
   expect(toast.success).toHaveBeenCalledWith("Saved");
@@ -196,7 +213,8 @@ it("lets the rollup hours be cleared and retyped, and reverts an empty field on 
           ...conversation,
           automatedSenderPolicies: { "bot-9": { name: "Deploys", mode: "rollup", rollupHours: 6 } },
         }}
-        bot={bot}
+        bots={[bot]}
+        botChoices={[]}
         onSave={onSave}
       />,
     ),
@@ -218,10 +236,41 @@ it("lets the rollup hours be cleared and retyped, and reverts an empty field on 
     expect.objectContaining({
       automatedSenderPolicies: { "bot-9": { name: "Deploys", mode: "rollup", rollupHours: 12 } },
     }),
+    undefined,
     client,
   );
 
   await type("");
   await act(async () => hours.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
   expect(hours.value).toBe("12");
+});
+
+it("answers a channel as another of the member's bots", async () => {
+  const onSave = vi.fn(async () => {});
+  const scout = { id: "bot-2", name: "Scout", teamChatAmbientEnabled: false } as Bot;
+  await act(async () =>
+    root.render(
+      <ExternalConversationSettings
+        conversation={conversation}
+        bots={[bot, scout]}
+        botChoices={[bot, scout]}
+        onSave={onSave}
+      />,
+    ),
+  );
+  const [botTrigger, repliesTrigger] = document.querySelectorAll<HTMLElement>(
+    '[data-slot="select-trigger"]',
+  );
+  expect(botTrigger!.textContent).toBe("Researcher");
+
+  await act(async () => botTrigger!.click());
+  await act(async () =>
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((option) => option.textContent === "Scout")!
+      .click(),
+  );
+  // Inheriting now follows the chosen bot.
+  expect(repliesTrigger!.textContent).toBe("Mentions only");
+  await act(async () => button("Save").click());
+  expect(onSave).toHaveBeenLastCalledWith(expect.anything(), "bot-2", client);
 });

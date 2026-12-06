@@ -3,6 +3,7 @@ import { ReplyPreviewSchema } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { deriveMessageQuote, messageReplyPreview } from "./message-quote.js";
 import {
+  blocksWithoutQuoteComments,
   channelMessageSender,
   isPageOriginReply,
   memberMessageAlerts,
@@ -16,6 +17,7 @@ import {
   replyLineLabel,
   replyLineText,
   replyMetadata,
+  replyTextWithComments,
 } from "./message-replies.js";
 
 describe("shared reply presentation", () => {
@@ -436,5 +438,30 @@ describe("page card replies", () => {
     const text = messageReplyPreview([{ kind: "text", text: "hi" }], "bot");
     expect(text.page).toBeUndefined();
     expect(isPageOriginReply({ replyPreview: text })).toBe(false);
+  });
+});
+
+describe("blocksWithoutQuoteComments", () => {
+  const quotes = [
+    { messageId: "m-1", quote: "one", comment: "Why?" },
+    { messageId: "m-2", quote: "two" },
+    { messageId: "m-3", quote: "three", comment: "Agreed." },
+  ];
+  const text = (value: string) => [{ kind: "text" as const, text: value }];
+
+  it("leaves a reply's own words once its quotes' comments are taken out", () => {
+    expect(
+      blocksWithoutQuoteComments(
+        text(replyTextWithComments(["Why?", undefined, "Agreed."], "Thanks")),
+        quotes,
+      ),
+    ).toEqual(text("Thanks"));
+    expect(blocksWithoutQuoteComments(text("Why?\n\nAgreed."), quotes)).toEqual([]);
+  });
+
+  it("keeps text that does not start with the comments", () => {
+    expect(blocksWithoutQuoteComments(text("Agreed.\n\nWhy?"), quotes)).toEqual(
+      text("Agreed.\n\nWhy?"),
+    );
   });
 });

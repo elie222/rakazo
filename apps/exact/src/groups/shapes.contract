@@ -1,0 +1,17 @@
+use BotAvatar from "../shapes.contract"
+
+// A bot a group can hold, as the member picker lists it.
+shape GroupBot
+  id: string
+  name: string
+  avatar: BotAvatar
+
+// A group as its form reads it: "" and no members for a new one. `members` are bot ids in the
+// group's order, and `min` and `max` how many it holds.
+shape GroupForm
+  id: string
+  name: string
+  members: string[]
+  bots: GroupBot[]
+  min: number
+  max: number

@@ -31,6 +31,9 @@ jobs:
 
   codeql:
     name: CodeQL (${{ matrix.language }})
+    # Give the required dependency review the first runner slot in this workflow.
+    needs: dependency-review
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

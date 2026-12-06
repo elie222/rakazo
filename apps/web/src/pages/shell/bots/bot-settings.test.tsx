@@ -10,11 +10,14 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setLabs } from "../../../lib/bootstrap";
+import { subscribeComposerOffer } from "../../../lib/composer/composer-draft";
 
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
     // No earlier versions of the computer's files to restore.
     computer: { homeVersions: vi.fn(async () => []) },
+    botAvatars: { generation: vi.fn(async () => ({ available: false })) },
     voice: { voices: vi.fn(async () => []) },
     models: {
       credentials: vi.fn(async () => []),
@@ -80,7 +83,14 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
 }));
 vi.mock("../../space/ScratchpadSection", () => ({ ScratchpadSection: () => null }));
 vi.mock("../../space/KnowledgeSection", () => ({ KnowledgeSection: () => null }));
-vi.mock("./avatar-studio-popover", () => ({ AvatarStudioPopover: () => null }));
+vi.mock("./avatar-studio-popover", () => ({
+  AvatarStudioPopover: ({ onGenerate }: { onGenerate?: () => void }) =>
+    onGenerate ? (
+      <button type="button" onClick={onGenerate}>
+        Generate
+      </button>
+    ) : null,
+}));
 vi.mock("../../../components/pages/PagesList", () => ({ PagesList: () => null }));
 
 import { BotSettings } from "./bot-panel";
@@ -180,7 +190,13 @@ async function renderSettings(onSave: (patch: SavePatch) => Promise<void>, curre
 }
 
 describe("BotSettings rarely changed settings", () => {
-  const rows = ["-auto-speak", "-daily-check-ins", "-cross-space", "-fleet-management"];
+  const rows = [
+    "-auto-speak",
+    "-daily-check-ins",
+    "-cross-space",
+    "-fleet-management",
+    "-brief-updates",
+  ];
 
   it("hides them while the bot keeps the defaults", async () => {
     await renderSettings(
@@ -219,6 +235,19 @@ describe("BotSettings rarely changed settings", () => {
       expect(onSave).toHaveBeenLastCalledWith(patch);
       expect(container.querySelector(`[id$="${row}"]`)?.getAttribute("aria-checked")).toBe("true");
     }
+  });
+
+  it("offers short texts as soon as the account turns that lab on", async () => {
+    const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
+    await renderSettings(onSave);
+    expect(container.querySelector('[id$="-brief-updates"]')).toBeNull();
+    await act(async () => setLabs(["brief_updates"]));
+    const toggle = container.querySelector<HTMLButtonElement>('[id$="-brief-updates"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    await act(async () => toggle.click());
+    await flush();
+    expect(onSave).toHaveBeenLastCalledWith({ replyMode: "messages" });
+    setLabs([]);
   });
 });
 
@@ -484,4 +513,37 @@ it("omits projected identity values on unrelated saves but commits explicit inli
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
   );
   expect(onSave.mock.calls[1]?.[0]).toMatchObject({ name: "SupportBot2026" });
+});
+
+it("puts the picture request in the chat's composer and closes the panel", async () => {
+  const { rpc } = (await import("../../../lib/query/rpc")) as unknown as {
+    rpc: { botAvatars: Record<string, ReturnType<typeof vi.fn>> };
+  };
+  rpc.botAvatars.generation!.mockResolvedValueOnce({ available: true });
+  const offered = vi.fn();
+  const unsubscribe = subscribeComposerOffer(`bot:${bot.id}`, offered);
+  const onClose = vi.fn();
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <BotSettings
+          focusModel={1}
+          bot={bot}
+          onSave={vi.fn(async () => undefined)}
+          onExport={async () => undefined}
+          onClear={() => undefined}
+          onClose={onClose}
+        />
+      </QueryClientProvider>,
+    );
+  });
+  await act(flush);
+  const generate = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent?.trim() === "Generate",
+  );
+  await act(async () => generate!.click());
+  await act(flush);
+  unsubscribe();
+  expect(offered).toHaveBeenCalledWith(expect.stringContaining("profile picture"));
+  expect(onClose).toHaveBeenCalled();
 });

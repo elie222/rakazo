@@ -5,6 +5,7 @@ import { createRepos } from "../bots/bot-repository.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
+import { spacePaused } from "../spaces/space-pause.js";
 import { DEFAULT_MESSAGING_BOT_INSTRUCTIONS } from "./messaging-bot.prompt.js";
 
 export interface MessagingIdentityRequest {
@@ -135,6 +136,7 @@ export async function provisionMessagingIdentity(
       data: {
         provider,
         address,
+        displayName: request.displayName ?? null,
         dmThreadId: request.dmThreadId ?? null,
         userId: user.id,
         spaceId,
@@ -188,7 +190,11 @@ export function formatMessagingLinkCode(code: string): string {
  * attempt; anything else is an ordinary message. Returns the canonical form.
  */
 export function normalizeMessagingLinkCode(text: string): string | null {
-  const normalized = text.toUpperCase().replace(/[\s-]/g, "");
+  // Telegram deep links deliver the code as "/start <code>".
+  const normalized = text
+    .replace(/^\/start(@\w+)?\s+/i, "")
+    .toUpperCase()
+    .replace(/[\s-]/g, "");
   return /^[A-Z0-9]{8}$/.test(normalized) ? normalized : null;
 }
 
@@ -241,6 +247,7 @@ export async function redeemMessagingLinkCode(
     code: string;
     provider: string;
     address: string;
+    displayName?: string | null;
     dmThreadId: string | null;
     spaceId?: string;
     installationId?: string;
@@ -251,7 +258,8 @@ export async function redeemMessagingLinkCode(
   if (
     !row ||
     row.expiresAt.getTime() < Date.now() ||
-    (request.spaceId && row.spaceId !== request.spaceId)
+    (request.spaceId && row.spaceId !== request.spaceId) ||
+    (await spacePaused(prisma, row.spaceId))
   )
     return null;
   try {
@@ -274,6 +282,7 @@ export async function redeemMessagingLinkCode(
             spaceId: row.spaceId,
             dmThreadId: request.dmThreadId,
             installationId: request.installationId ?? null,
+            ...(request.displayName && { displayName: request.displayName }),
           },
         });
         identityId = existing.id;
@@ -282,6 +291,7 @@ export async function redeemMessagingLinkCode(
           data: {
             provider: request.provider,
             address: request.address,
+            displayName: request.displayName ?? null,
             dmThreadId: request.dmThreadId,
             installationId: request.installationId,
             userId: row.userId,

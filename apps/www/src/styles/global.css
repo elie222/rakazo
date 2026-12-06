@@ -8,7 +8,9 @@
   font-display: swap;
 }
 
-:root {
+/* Outranks the app theme that the demo's bot avatar puts on :root, whatever the stylesheet order. */
+html:root {
+  color-scheme: light;
   --page: #fdfdfd;
   --surface: #ffffff;
   --surface-soft: #f7f7f7;
@@ -57,6 +59,11 @@
 
 html {
   scroll-behavior: smooth;
+}
+
+::selection {
+  background: var(--blue);
+  color: #fff;
 }
 
 body {
@@ -669,6 +676,32 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
   line-height: 1.6;
 }
 
+.security-card__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 18px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.security-card:nth-child(1) { --accent: var(--indigo); --accent-soft: var(--indigo-soft); }
+.security-card:nth-child(2) { --accent: var(--green); --accent-soft: var(--green-soft); }
+.security-card:nth-child(3) { --accent: var(--amber); --accent-soft: var(--amber-soft); }
+
+.security-card__icon svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .roster-card {
   border-radius: 18px;
   padding: 20px;
@@ -968,6 +1001,17 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
   gap: 16px;
 }
 
+.site-footer__store-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.site-footer__store-badges img {
+  display: block;
+}
+
 .site-footer__legal {
   display: flex;
   flex-wrap: wrap;
@@ -1068,8 +1112,14 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
 
 .site-footer__columns {
   display: grid;
-  grid-template-columns: repeat(3, minmax(140px, auto));
-  gap: 48px;
+  grid-template-columns: repeat(3, minmax(0, auto));
+  gap: clamp(32px, 5vw, 80px);
+}
+
+.site-footer__column {
+  display: grid;
+  align-content: start;
+  gap: 32px;
 }
 
 .site-footer__column h2 {
@@ -3717,6 +3767,14 @@ td:last-child .pricing-hint__tip {
     gap: 26px;
   }
 
+  .site-footer {
+    flex-direction: column;
+  }
+
+  .site-footer__columns {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
   .site-nav {
     gap: 18px;
     font-size: 14.5px;
@@ -3727,6 +3785,11 @@ td:last-child .pricing-hint__tip {
   .card-grid-3,
   .stats-band {
     grid-template-columns: 1fr;
+  }
+
+  .card-grid-4,
+  .capability-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .stats-band {
@@ -4227,24 +4290,6 @@ td:last-child .pricing-hint__tip {
   color: var(--ink);
   font-size: 15px;
   font-weight: 500;
-}
-
-.self-host-tag {
-  margin-left: auto;
-  padding: 2px 7px;
-  border: 1px solid var(--line-2);
-  border-radius: 999px;
-  color: var(--muted-2);
-  font-size: 11px;
-  white-space: nowrap;
-  text-decoration: none;
-  transition: border-color 160ms ease, color 160ms ease;
-}
-
-.self-host-tag:hover,
-.self-host-tag:focus-visible {
-  border-color: var(--muted);
-  color: var(--ink);
 }
 
 .slack-mock {

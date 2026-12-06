@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { serializeToolResult } from "./tools/pi-runtime-tools.js";
+import { serializeToolResult } from "./tools/pi-runtime-tool-result.js";
 
 describe("serializeToolResult", () => {
   const skill = {

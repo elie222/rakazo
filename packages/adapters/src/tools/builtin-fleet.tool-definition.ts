@@ -257,7 +257,7 @@ export const fleetTools: ConnectorTool[] = [
         replyMode: {
           type: "string",
           enum: [...ReplyModeSchema.options],
-          description: "messages: only what you send reaches people.",
+          description: "messages: reply in short texts, with working kept private.",
         },
         teamChatAmbientEnabled: {
           type: "boolean",
@@ -285,14 +285,14 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "list_fleet",
     description:
-      "List the bots and groups in this space with their ids, sections, pinned state and models. You can manage every bot listed; createdByMe only says which ones you created. Pass bot_id of a bot in this space to read only its full instructions and instructionsVersion, which set_child_instructions needs as expected_version. Call this before changing the bots you manage.",
+      "List the bots and groups in this space with their ids, sections, pinned state and models. You can manage every bot listed; createdByMe only says which ones you created. Pass bot_id of a bot in this space to read only its settings, full instructions and instructionsVersion, which set_child_instructions needs as expected_version. Call this before changing the bots you manage.",
     inputSchema: {
       type: "object",
       properties: {
         bot_id: {
           type: "string",
           description:
-            "A bot in this space, to read its instructions and version instead of the roster.",
+            "A bot in this space, to read its settings and instructions instead of the roster.",
         },
       },
       additionalProperties: false,

@@ -1617,33 +1617,41 @@ describe("PiOAuthLogins", () => {
     await logins.cancel(started.loginId, { userId: "u", spaceId: "w" });
   });
 
-  it("releases a pending manual-code prompt when the login is cancelled", async () => {
-    let promptSettled = false;
-    const logins = new PiOAuthLogins<string>(async (_provider, _type, interaction) => {
-      interaction.notify({
-        type: "auth_url",
-        url: "https://claude.ai/oauth/authorize?code=true",
-        instructions: "open",
+  it.each([false, true])(
+    "rejects a pending manual-code prompt after provider cleanup (shared signal: %s)",
+    async (sharedSignal) => {
+      const providerCleanup = vi.fn();
+      const promptRejected = vi.fn();
+      const logins = new PiOAuthLogins<string>(async (_provider, _type, interaction) => {
+        interaction.notify({
+          type: "auth_url",
+          url: "https://claude.ai/oauth/authorize?code=true",
+        });
+        interaction.signal?.addEventListener("abort", providerCleanup, { once: true });
+        await interaction
+          .prompt({
+            type: "manual_code",
+            message: "paste",
+            signal: sharedSignal ? interaction.signal : undefined,
+          })
+          .catch((error: unknown) => {
+            promptRejected(error);
+            throw error;
+          });
+        return oauthCred();
       });
-      try {
-        await interaction.prompt({ type: "manual_code", message: "paste" });
-      } finally {
-        promptSettled = true;
-      }
-      return oauthCred();
-    });
-    const started = await logins.begin({
-      userId: "u",
-      spaceId: "w",
-      provider: "anthropic",
-      persist: keep,
-    });
+      const actor = { userId: "u", spaceId: "w" };
+      const persist = vi.fn(keep);
+      const started = await logins.begin({ ...actor, provider: "anthropic", persist });
 
-    await logins.cancel(started.loginId, { userId: "u", spaceId: "w" });
-    await flushMicrotasks();
+      await logins.cancel(started.loginId, actor);
+      await flushMicrotasks();
 
-    expect(promptSettled).toBe(true);
-  });
+      expect(providerCleanup).toHaveBeenCalledTimes(1);
+      expect(promptRejected).toHaveBeenCalledExactlyOnceWith(new Error("Sign-in cancelled."));
+      expect(persist).not.toHaveBeenCalled();
+    },
+  );
 
   it("honors provider cancellation of a manual-code prompt", async () => {
     const promptAbort = new AbortController();
@@ -1822,6 +1830,38 @@ describe("PiOAuthLogins", () => {
       provider: CHATGPT_OAUTH_PROVIDER,
     });
     expect((await logins.complete(started.loginId, actor)).status).toBe("error");
+  });
+
+  it("keeps a device-code sign-in the app left, and saves it with the person's choices", async () => {
+    const control = createControlledOAuthLogins();
+    const actor = { userId: "owner", spaceId: "workspace" };
+    const saved: PiOAuthConnected[] = [];
+    const started = await control.logins.begin({
+      ...actor,
+      provider: CHATGPT_OAUTH_PROVIDER,
+      makeDefault: true,
+      settingsScope: "space",
+      persist: async (login) => {
+        saved.push(login);
+        return login.credential.access;
+      },
+    });
+
+    await control.logins.cancel(started.loginId, actor, "left");
+    control.resolve(0, oauthCred({ access: "approved-after-leaving" }));
+    await flushMicrotasks();
+
+    expect(saved).toEqual([
+      expect.objectContaining({
+        credential: expect.objectContaining({ access: "approved-after-leaving" }),
+        makeDefault: true,
+        settingsScope: "space",
+      }),
+    ]);
+    await expect(control.logins.complete(started.loginId, actor)).resolves.toEqual({
+      status: "connected",
+      provider: CHATGPT_OAUTH_PROVIDER,
+    });
   });
 
   it("only lets the owning user and workspace cancel a login", async () => {
@@ -2305,6 +2345,7 @@ describe("PiOAuthLogins across API processes", () => {
     error: string | null;
     result: unknown;
     leaseExpiresAt: Date | null;
+    leftAt?: Date | null;
     createdAt: Date;
   };
   type HandoffStore = ConstructorParameters<typeof PiOAuthLogins>[1];
@@ -2794,6 +2835,56 @@ describe("PiOAuthLogins across API processes", () => {
     expect(a.stopped).toBe(false);
     await vi.advanceTimersByTimeAsync(SIGN_IN_LEASE_RENEW_MS);
     expect(a.stopped).toBe(true);
+  });
+
+  it("keeps a device-code sign-in the app left through another process, and saves it", async () => {
+    vi.useFakeTimers();
+    const { rows, store } = handoffStore();
+    const a = deviceCodeProcess(store);
+    const started = await a.logins.begin({
+      ...member,
+      provider: CHATGPT_OAUTH_PROVIDER,
+      persist: keep,
+    });
+
+    await deviceCodeProcess(store).logins.cancel(started.loginId, member, "left");
+    await vi.advanceTimersByTimeAsync(SIGN_IN_LEASE_RENEW_MS);
+    expect(a.stopped).toBe(false);
+    a.answer(oauthCred({ access: "approved-after-leaving" }));
+
+    await vi.waitFor(() =>
+      expect(rows.get(started.loginId)).toMatchObject({
+        status: "connected",
+        result: "approved-after-leaving",
+        leftAt: expect.any(Date),
+      }),
+    );
+    await a.logins.abortAll();
+  });
+
+  it("reports a device-code sign-in left through another process as left when it runs out", async () => {
+    vi.useFakeTimers();
+    const { store } = handoffStore();
+    const ended: PiOAuthEnded[] = [];
+    const a = new PiOAuthLogins<string>(
+      async (_provider, _type, interaction) => {
+        interaction.notify({
+          type: "device_code",
+          userCode: "CODE",
+          verificationUri: "https://auth.openai.com/codex/device",
+          expiresInSeconds: 60,
+        });
+        return new Promise<never>(() => {});
+      },
+      store,
+      (end) => ended.push(end),
+    );
+    const started = await a.begin({ ...member, provider: CHATGPT_OAUTH_PROVIDER, persist: keep });
+
+    await deviceCodeProcess(store).logins.cancel(started.loginId, member, "left");
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(ended.map((end) => end.reason)).toEqual(["left"]);
   });
 
   it("does not save a sign-in cancelled elsewhere before its owner noticed", async () => {

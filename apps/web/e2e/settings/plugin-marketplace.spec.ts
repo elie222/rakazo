@@ -7,6 +7,7 @@ import type {
   OrganizationList,
 } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import { mcpAppLogo } from "@rakazo/core";
 import {
   activeBotId,
   captureScreenshot,
@@ -219,7 +220,14 @@ test("shows directly registered MCP servers in Integrations without catalog conn
       "Needs sign-in",
       (s) => ({ ...s, oauthStatus: "reconnect", organization: true, manageable: role === "admin" }),
     ],
-    Linear: ["Not connected", (s) => ({ ...s, health: { ...s.health, status: "unknown" } })],
+    Gmail: [
+      "Not connected",
+      (s) => ({
+        ...s,
+        logo: mcpAppLogo("https://gmailmcp.googleapis.com/mcp/v1"),
+        health: { ...s.health, status: "unknown" },
+      }),
+    ],
     Notion: ["Not working", (s) => ({ ...s, health: { ...s.health, status: "error" } })],
     Figma: [
       "Needs an OAuth client ID",
@@ -291,7 +299,16 @@ test("shows directly registered MCP servers in Integrations without catalog conn
       has: page.getByText(name, { exact: true }),
     });
     await expect(server.getByText(label, { exact: true })).toBeVisible();
-    await expect(server.getByText(name.charAt(0), { exact: true })).toBeVisible();
+    if (name === "Gmail") {
+      const logo = server.locator("img");
+      await expect(logo).toBeVisible();
+      await expect(logo).toHaveJSProperty("complete", true);
+      expect(await logo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(
+        0,
+      );
+    } else {
+      await expect(server.getByText(name.charAt(0), { exact: true })).toBeVisible();
+    }
     await expect(server.getByRole("button")).toHaveCount(0);
     const tone =
       label === "Connected"

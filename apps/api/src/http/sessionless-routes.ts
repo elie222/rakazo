@@ -11,6 +11,8 @@ export const INBOUND_DELIVERY_ROUTES = {
   "ALL /api/v1/messaging/webhook/:provider": "the platform's signature, checked by its adapter",
   "POST /api/v1/phone/webhook": "the platform's signature, checked by its adapter",
   "POST /api/v1/billing/webhook": "the billing provider's signature, checked by its adapter",
+  "POST /api/phone-calls/events": "the telephony provider's signature over the URL and body",
+  "POST /api/phone-calls/inbound": "the telephony provider's signature over the URL and body",
 } as const satisfies Readonly<Record<string, string>>;
 
 /**
@@ -24,7 +26,9 @@ export const INBOUND_DELIVERY_ROUTES = {
  */
 export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   ...INBOUND_DELIVERY_ROUTES,
-  "GET /api/auth/capabilities": "public: sign-in options from configuration, no database",
+  "GET /api/auth/capabilities": "public: sign-in options and whether first-account setup is open",
+  "POST /api/auth/first-account":
+    "the private operator-issued link, consumed when the first account is created",
   "GET /api/auth/*": "the auth library: its own credential and session checks, on account tables",
   "POST /api/auth/*": "the auth library: its own credential and session checks, on account tables",
   "GET /api/auth/scim/v2/*": "the directory's bearer token",
@@ -51,6 +55,7 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/v1/billing/return?client=mobile":
     "none: redirects to the mobile app's own link, a constant the request cannot change; no database",
   "GET /api/account/export": "a one-time token in the link, issued to the signed-in user",
+  "GET /api/bots/export": "a one-time token in the link, issued to a signed-in member",
   "GET /api/v1/integration-claims/confirm": "a one-time token in the emailed link",
   "GET /api/v1/pages/shared/:token": "public to anyone holding the page's share link",
   "GET /api/v1/pages/shared/:token/images/:imageId":
@@ -61,6 +66,8 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
     "public: reads a public GitHub repository anonymously, limited per address",
   "GET /api/v1/assets/mermaid.js": "public: a script that is the same for every caller",
   "GET /api/v1/assets/page-runtime.js": "public: a script that is the same for every caller",
+  "GET /api/v1/assets/chart-runtime.js": "public: a script that is the same for every caller",
+  "GET /api/v1/openapi.json": "public: the API's description, the same for every caller",
   "GET /.well-known/apple-app-site-association":
     "public: the apps this domain's passkeys work in, from configuration",
   "GET /.well-known/assetlinks.json":
