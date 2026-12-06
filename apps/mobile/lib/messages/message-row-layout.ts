@@ -28,6 +28,7 @@ export function messageRowLayout(
       block.kind === "tool_question" ||
       block.kind === "app" ||
       block.kind === "page" ||
+      block.kind === "phone_call" ||
       block.kind === "products" ||
       (block.kind === "ask" &&
         block.status !== "answered" &&

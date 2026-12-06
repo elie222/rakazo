@@ -34,6 +34,7 @@ export function serverRow(server: McpServer): OwnedRow {
   return {
     kind: "server",
     id: server.id,
+    source: "",
     name: server.name,
     initial: initial(server.name),
     detail: server.organization ? `Organization, ${label.toLowerCase()}` : label,
@@ -125,6 +126,7 @@ export const ownedSources: Pick<
           .map((install) => ({
             kind: "plugin",
             id: install.id,
+            source: install.source,
             name: install.name,
             initial: initial(install.name),
             detail: pluginDetail(install, servers),
@@ -134,6 +136,7 @@ export const ownedSources: Pick<
         ...sources.map((source) => ({
           kind: "source",
           id: source.id,
+          source: "",
           name: source.name,
           initial: initial(source.name),
           detail: sourceKindLabel(source.kind),

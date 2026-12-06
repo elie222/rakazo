@@ -191,6 +191,9 @@ export async function completeRun(ctx: RunContext) {
     leaseFence: ctx.fence,
     outcome: "completed",
     blocks: visibleBlocks,
+    routineItemNotes: ctx.state.routineItemNotes?.filter(
+      ({ key }) => !containsSecret(key, ctx.secrets),
+    ),
     markUnread: !groupSilentEnd && marksUnread,
     // Only a reply that holds the whole turn stands for it; earlier messages of this run would
     // sit between the turn's prompt and the reply.
@@ -355,6 +358,17 @@ async function finalReply(ctx: RunContext) {
   ) {
     reply.assembled = reply.lastDiscardedMidTurnNarration;
     reply.currentTextSegment = reply.assembled;
+  }
+  // A messages-mode reply that only repeats the person's latest message from this run adds nothing,
+  // unless it answers a message they sent since.
+  if (
+    ctx.replyMode === "messages" &&
+    !reply.steeringReplyPending &&
+    reply.assembled.trim() === reply.midTurnUserTexts.at(-1)
+  ) {
+    reply.assembled = "";
+    reply.currentTextSegment = "";
+    reply.messageSegments = reply.messageSegments.filter((block) => block.kind !== "text");
   }
   flushPendingTools(reply);
   await saveLatestStepScreenshot(ctx);

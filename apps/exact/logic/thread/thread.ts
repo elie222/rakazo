@@ -249,10 +249,25 @@ export const threadSources: Pick<
 > = {
   // After the first snapshot, only a lifecycle event or a gap needs another read. Other events
   // patch the cached snapshot in place.
-  thread: async ([kind, id, utcOffset, botName, showToolActivity, revealedToolMessage], store) => {
+  thread: async (
+    [kind, id, utcOffset, botName, showToolActivity, revealedToolMessage, rosterSpace, groupRoster],
+    store,
+  ) => {
     const thread = openThread(kind, id);
     await fresh(store, kind, id, thread);
-    return threadView(thread, utcOffset, viewer(), botName, showToolActivity, revealedToolMessage);
+    const memberLooks =
+      kind === "group" && rosterSpace === thread.snapshot?.spaceId
+        ? new Map(groupRoster.map((bot) => [bot.id, bot]))
+        : undefined;
+    return threadView(
+      thread,
+      utcOffset,
+      viewer(),
+      botName,
+      showToolActivity,
+      revealedToolMessage,
+      memberLooks,
+    );
   },
 
   replyTarget: ([kind, id, messageId, botName]) => ({

@@ -191,3 +191,60 @@ test "A plan change error does not cover a later billing portal error"
   clock data
   clock settle
   expect text "billing-error" == "Could not open the billing portal."
+
+test "Billing owners can reveal the computer hours breakdown"
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"byok","state":"active","access":true,"canManage":true,"hasCustomer":true,"computerHoursLeft":6,"computerHoursResetAt":"2027-01-02T12:00:00.000Z","standardComputerHours":true}}
+  answer fetch "https://rakazo.test/rpc/billing/computerUsage" with 200 {"json":{"computers":[{"id":"team1","scope":"team","botName":null,"hours":1.5},{"id":"private1","scope":"dedicated","botName":"Research","hours":2}],"otherHours":0.5}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/billing"
+  clock data
+  clock settle
+  expect tree has "billing-computer-reset"
+  expect tree missing "billing-computer-usage-0-hours"
+  expect text "billing-computer-usage-toggle" == "Standard hours by computer"
+  tap "billing-computer-usage-toggle"
+  clock data
+  clock settle
+  expect text "billing-computer-usage-0-name" == "Team Computer"
+  expect text "billing-computer-usage-0-hours" == "1.5 hr"
+  expect text "billing-computer-usage-1-name" == "Research"
+  expect text "billing-computer-usage-other-hours" == "0.5 hr"
+  tap "billing-computer-usage-toggle"
+  expect tree missing "billing-computer-usage-0-hours"
+
+test "Billing members see their allowance without the owners' usage breakdown"
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"byok","state":"active","access":true,"canManage":false,"hasCustomer":true,"computerHoursLeft":6}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/billing"
+  clock data
+  clock settle
+  expect text "billing-computer-hours" == "6"
+  expect tree missing "billing-computer-usage-toggle"
+
+test "Billing shows earned referral months and opens the invitation"
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"byok","state":"active","access":true,"canManage":true,"hasCustomer":true,"referral":{"url":"https://rakazo.test/invite-a-friend?ref=fixture","rewards":2}}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/billing"
+  clock data
+  clock settle
+  expect tree has "billing-invite-friends"
+  tap "billing-invite-friends"
+  clock data
+  clock settle
+  expect text "referral-earned" == "2 free months earned"
+  expect tree has "referral-share"
+  tap "referral-done"
+  clock settle
+  expect tree has "billing-invite-friends"

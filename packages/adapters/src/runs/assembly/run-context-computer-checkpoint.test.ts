@@ -205,3 +205,30 @@ it("keeps across a pause that a tool marked outside content, and counts it on an
   restoreTurnCheckpointEffects(older, checkpoint("browser_act"), model);
   expect(older.state.markedOutsideContent).toBe(true);
 });
+
+it("keeps this routine's staged decisions when the run resumes", async () => {
+  const routineItems = { routineId: "routine", spaceId: "space", botId: "bot", userId: "user" };
+  const paused = Object.assign(fixture([tool("browser_act")]), { deps: {}, run: {} });
+  paused.tools.routineItems = routineItems;
+  paused.state.routineItemNotes = [{ key: "feed/123", decision: "skipped" }];
+  await saveTurnCheckpoint(paused, checkpoint("browser_act"));
+
+  const resumed = fixture([tool("browser_act")]);
+  resumed.tools.routineItems = routineItems;
+  expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBe(saved.blob);
+  expect(resumed.state.routineItemNotes).toEqual(paused.state.routineItemNotes);
+});
+
+it("drops a checkpoint that used item tracking once item tracking is turned off", async () => {
+  const paused = Object.assign(fixture([tool("browser_act")]), { deps: {}, run: {} });
+  paused.tools.routineItems = {
+    routineId: "routine",
+    spaceId: "space",
+    botId: "bot",
+    userId: "user",
+  };
+  await saveTurnCheckpoint(paused, checkpoint("browser_act"));
+
+  const resumed = fixture([tool("browser_act")]);
+  expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBeUndefined();
+});

@@ -374,12 +374,14 @@ export function toHistory(
     // step's calls and results, and the reply.
     if (turn) {
       // The prompt keeps its message's id, so history lookups still list what the person said;
-      // the rest of the turn belongs to the reply.
+      // the rest of the turn belongs to the reply. Recorded usage measured that turn's whole
+      // request, not this one, and Pi sizes the output budget from the last usage it finds.
       const { prompt } = turn;
       return turn.messages.map(
         (message, at) =>
           ({
             ...message,
+            ...(message.role === "assistant" ? { usage: NO_USAGE } : {}),
             ...common,
             ...(prompt && at === prompt.at ? { rakazoMessageId: prompt.id } : {}),
           }) as HistoryMessage,

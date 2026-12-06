@@ -330,6 +330,32 @@ dbTests("own-key plan", () => {
     });
   });
 
+  it("leaves a cancelled trial unchanged when the chosen renewal quote is stale", async () => {
+    const plan = provider.subscriptions.at(-1)!;
+    const original = { status: plan.status, cancelAtPeriodEnd: plan.cancelAtPeriodEnd };
+    plan.status = "trialing";
+    plan.cancelAtPeriodEnd = true;
+    try {
+      await expect(
+        service.renewTrial(actor, "standard", "year", {
+          tier: "standard",
+          interval: "month",
+          state: "trialing",
+          amountCents: BYOK_TIERS.standard.monthlyPriceCents!,
+          nextAmountCents: BYOK_TIERS.standard.annualPriceCents! - 1,
+        }),
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: "Your plan changed. Review it and try again.",
+      });
+      expect(plan.cancelAtPeriodEnd).toBe(true);
+    } finally {
+      Object.assign(plan, original);
+      const account = (await billingAccountForOrganization(prisma, organizationId))!;
+      await service.sync(account.customerId);
+    }
+  });
+
   it("subscribes to a tier and moves between tiers at the same interval", async () => {
     const customer = (await billingAccountForOrganization(prisma, organizationId))!.customerId;
     for (const subscription of provider.subscriptions) subscription.status = "canceled";

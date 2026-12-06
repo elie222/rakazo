@@ -17,10 +17,17 @@ export const HOME_CHANNELS = [
   { id: "teams", name: "Microsoft Teams", selfHosted: false, docsAnchor: "microsoft-teams" },
   { id: "imessage", name: "iMessage & SMS", selfHosted: true, docsAnchor: "imessage-and-sms" },
   { id: "whatsapp", name: "WhatsApp", selfHosted: true, docsAnchor: "whatsapp" },
-  { id: "telegram", name: "Telegram", selfHosted: true, docsAnchor: "telegram" },
+  { id: "telegram", name: "Telegram", selfHosted: false, docsAnchor: "telegram" },
 ] as const;
 
-export const HOME_FEATURE_KINDS = ["apps", "teach", "memory", "triggers", "team", "call"] as const;
+export const HOME_FEATURE_KINDS = [
+  "triggers",
+  "computer",
+  "call",
+  "memory",
+  "teach",
+  "apps",
+] as const;
 export type HomeFeatureKind = (typeof HOME_FEATURE_KINDS)[number];
 
 export type HomeCopy = {
@@ -68,7 +75,6 @@ export type HomeCopy = {
     mobile: string;
   };
   roster: {
-    eyebrow: string;
     heading: string;
     copy: string;
     bots: RosterBot[];
@@ -88,7 +94,12 @@ export type HomeCopy = {
       triggers: [string, string, string];
       recording: string;
       skillSaved: string;
+      signedIn: string;
     };
+  };
+  security: {
+    heading: string;
+    items: Array<{ title: string; body: string }>;
   };
   testimonials: {
     heading: string;
@@ -106,7 +117,6 @@ export type HomeCopy = {
     starOnGithub: string;
     readTheDocs: string;
     cloudTitle: string;
-    cloudBadge: string;
   };
   cta: {
     heading: string;
@@ -126,8 +136,7 @@ export type HomeCopy = {
       enterprise: string;
       alternatives: string;
       marketplaces: string;
-      marketplaceSelfHosted: string;
-      marketplaceHosted: string;
+      resources: string;
       sandboxes: string;
       integrationPlatforms: string;
       voiceProviders: string;
@@ -161,7 +170,7 @@ const EN_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Review applications and shortlist candidates.",
   },
@@ -173,7 +182,7 @@ const EN_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Make code changes on your computer.",
   },
@@ -191,7 +200,7 @@ const EN_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Prepare briefings and coordinate your bots.",
   },
@@ -212,7 +221,7 @@ const DE_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Prüft Bewerbungen und wählt Kandidaten aus.",
   },
@@ -224,7 +233,7 @@ const DE_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Ändert Code auf deinem Computer.",
   },
@@ -242,7 +251,7 @@ const DE_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Erstellt Briefings und koordiniert deine Bots.",
   },
@@ -263,7 +272,7 @@ const KO_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "지원서를 검토하고 후보를 추립니다.",
   },
@@ -275,7 +284,7 @@ const KO_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "내 컴퓨터에서 코드를 수정합니다.",
   },
@@ -293,7 +302,7 @@ const KO_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "브리핑을 준비하고 봇을 조율합니다.",
   },
@@ -314,7 +323,7 @@ const ZH_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "审核简历，筛选候选人。",
   },
@@ -326,7 +335,7 @@ const ZH_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "在你的电脑上修改代码。",
   },
@@ -344,7 +353,7 @@ const ZH_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "准备简报，协调 Bot。",
   },
@@ -365,7 +374,7 @@ const JA_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "応募書類を確認して、候補者を絞り込みます。",
   },
@@ -377,7 +386,7 @@ const JA_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "あなたのコンピューターでコードを変更します。",
   },
@@ -395,7 +404,7 @@ const JA_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "ブリーフィングを準備して、ボットたちを取りまとめます。",
   },
@@ -416,7 +425,7 @@ const ES_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Revisa solicitudes y preselecciona candidatos.",
   },
@@ -428,7 +437,7 @@ const ES_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Hace cambios en el código en tu computadora.",
   },
@@ -446,7 +455,7 @@ const ES_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Prepara resúmenes y coordina a tus bots.",
   },
@@ -467,7 +476,7 @@ const FR_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Examine les candidatures et présélectionne les candidats.",
   },
@@ -479,7 +488,7 @@ const FR_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Modifie le code sur votre ordinateur.",
   },
@@ -497,7 +506,7 @@ const FR_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Prépare des briefings et coordonne vos bots.",
   },
@@ -518,7 +527,7 @@ const PT_BR_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Analisa candidaturas e pré-seleciona candidatos.",
   },
@@ -530,7 +539,7 @@ const PT_BR_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Faz alterações no código no seu computador.",
   },
@@ -548,7 +557,7 @@ const PT_BR_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Prepara resumos e coordena seus bots.",
   },
@@ -569,7 +578,7 @@ const NL_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Beoordeelt sollicitaties en maakt een shortlist.",
   },
@@ -581,7 +590,7 @@ const NL_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Past code aan op je computer.",
   },
@@ -599,7 +608,7 @@ const NL_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Maakt briefings en coördineert je bots.",
   },
@@ -620,7 +629,7 @@ const RU_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Разбирает отклики и отбирает кандидатов.",
   },
@@ -632,7 +641,7 @@ const RU_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Вносит изменения в код на вашем компьютере.",
   },
@@ -650,7 +659,7 @@ const RU_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Готовит сводки и координирует ваших ботов.",
   },
@@ -671,7 +680,7 @@ const TR_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Başvuruları inceler ve adayları kısa listeye alır.",
   },
@@ -683,7 +692,7 @@ const TR_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Bilgisayarınızda kod değişiklikleri yapar.",
   },
@@ -701,7 +710,7 @@ const TR_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Brifingler hazırlar ve botlarınızı koordine eder.",
   },
@@ -722,7 +731,7 @@ const HE_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "בודק מועמדויות ובוחר מועמדים לשלב הבא.",
   },
@@ -734,7 +743,7 @@ const HE_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "מבצע שינויים בקוד במחשב שלך.",
   },
@@ -752,7 +761,7 @@ const HE_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "מכין תדריכים ומתאם את הבוטים שלך.",
   },
@@ -773,7 +782,7 @@ const HI_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "आवेदनों की समीक्षा करता है और उम्मीदवारों को शॉर्टलिस्ट करता है।",
   },
@@ -785,7 +794,7 @@ const HI_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "आपके कंप्यूटर पर कोड में बदलाव करता है।",
   },
@@ -803,7 +812,7 @@ const HI_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "ब्रीफ़िंग तैयार करता है और आपके बॉट्स के बीच तालमेल बिठाता है।",
   },
@@ -824,7 +833,7 @@ const ZH_TW_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "審閱履歷，篩選候選人。",
   },
@@ -836,7 +845,7 @@ const ZH_TW_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "在你的電腦上修改程式碼。",
   },
@@ -854,7 +863,7 @@ const ZH_TW_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "準備簡報，協調你的機器人。",
   },
@@ -875,7 +884,7 @@ const PL_ROSTER: RosterBot[] = [
   },
   {
     name: "Talent Scout",
-    color: "#3B82F6",
+    color: "#F2B820",
     slug: "rakazo/talent-scout",
     desc: "Przegląda zgłoszenia i wybiera kandydatów.",
   },
@@ -887,7 +896,7 @@ const PL_ROSTER: RosterBot[] = [
   },
   {
     name: "Coding Agent",
-    color: "#5B6EE1",
+    color: "#D9508A",
     slug: "rakazo/coding-agent",
     desc: "Wprowadza zmiany w kodzie na Twoim komputerze.",
   },
@@ -905,7 +914,7 @@ const PL_ROSTER: RosterBot[] = [
   },
   {
     name: "Chief of Staff",
-    color: "#8B93A8",
+    color: "#3BAA45",
     slug: "rakazo/chief-of-staff",
     desc: "Przygotowuje podsumowania i koordynuje pracę botów.",
   },
@@ -947,7 +956,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   pl: {
     title: "Rakazo | Otwarta alternatywa dla Grok Bot",
     description:
-      "Rakazo to otwarta alternatywa dla Grok Bot. Boty AI z własną pamięcią wykonują zadania na Twoim komputerze, z wybranym przez Ciebie modelem.",
+      "Rakazo to otwarta alternatywa dla Grok Bot. Daj każdemu botowi AI zadanie. Pracuje na własnym komputerze, pamięta, czego się nauczył, i działa na wybranym przez Ciebie modelu.",
     ogImageAlt: "Rakazo. Twój zespół AI na Twoim komputerze, z Twoimi kluczami i modelem.",
     availableLanguage: "Polish",
     skipToContent: "Przejdź do treści",
@@ -967,7 +976,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Otwarty kod źródłowy",
       heading: "Otwarta alternatywa dla Grok Bot pod Twoją kontrolą",
-      lead: "Zleć botom zadanie. Śledź ich pracę z dowolnego urządzenia.",
+      lead: "Twój zespół botów AI. Pracują na własnych komputerach, uczą się, jak pracujesz, i działają dalej, gdy Cię nie ma.",
       getStarted: "Zacznij",
       download: {
         mac: "Pobierz na macOS",
@@ -1008,14 +1017,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Telefon",
     },
     roster: {
-      eyebrow: "Twój zespół botów",
       heading: "Przydziel każdemu botowi zadanie",
       copy: "Zacznij od szablonu i dostosuj go do siebie.",
       bots: PL_ROSTER,
     },
     channels: {
       heading: "Pisz do nich z dowolnego miejsca",
-      copy: "Wspomnij bota na Slacku lub napisz do niego z telefonu.",
+      copy: "Wspomnij bota na Slacku lub napisz do niego w Teams, jak do każdego członka zespołu. Zadaj pytanie albo zleć mu pracę.",
       mock: {
         ask: "do kogo trzeba się dziś odezwać?",
         reply: "Trzech potencjalnych klientów nie odpowiedziało w tym tygodniu. Szkice są w wątku.",
@@ -1024,29 +1032,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "Rozmowa i działanie",
       items: {
+        triggers: {
+          title: "Boty przejmują inicjatywę",
+          body: "Startują według harmonogramu lub gdy coś się zmieni, przekazują sobie zadania i odzywają się, gdy Cię potrzebują.",
+        },
+        computer: {
+          title: "Każdy bot ma komputer",
+          body: "Zaloguj go raz, a będzie korzystał z Twoich stron tak jak Ty.",
+        },
         call: {
-          title: "Połączenia i spotkania",
-          body: "Bot dzwoni do Ciebie w aplikacji i dołącza do Zoom lub Google Meet, by sporządzić transkrypcję.",
+          title: "Zaproś bota na spotkanie",
+          body: "Dołącza do Zoom, Google Meet lub Teams i zapisuje transkrypcję. Zapytaj go, co ustalono.",
+        },
+        memory: {
+          title: "Boty z czasem są coraz mądrzejsze",
+          body: "Pamiętają, czego się nauczyły, i dzielą się tym z zespołem.",
+        },
+        teach: {
+          title: "Pokaż botowi, jak to zrobić",
+          body: "Wykonaj zadanie raz na jego komputerze, a zapisze kroki jako umiejętność.",
         },
         apps: {
           title: "Pracuje w Twoich aplikacjach",
           body: "Połącz Gmail, GitHub, Notion i dowolny serwer MCP.",
-        },
-        memory: {
-          title: "Pamięta",
-          body: "Boty zapamiętują to, czego się uczą, i dzielą się wiedzą z zespołem.",
-        },
-        triggers: {
-          title: "Sam zaczyna pracę",
-          body: "Uruchamia go harmonogram, webhook, zdarzenie na GitHubie lub obserwowana zmiana.",
-        },
-        team: {
-          title: "Przekazuje zadania",
-          body: "Boty zlecają sobie pracę i współpracują w grupach.",
-        },
-        teach: {
-          title: "Uczy się, obserwując",
-          body: "Pokaż raz zadanie na komputerze bota. Zapisze kroki jako umiejętność.",
         },
       },
       mock: {
@@ -1056,7 +1064,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["W dni robocze o 9:00", "Nowe zgłoszenie na GitHubie", "Webhook"],
         recording: "Nagrywanie",
         skillSaved: "Zapisano jako umiejętność",
+        signedIn: "Zalogowano",
       },
+    },
+    security: {
+      heading: "Masz wszystko pod kontrolą",
+      items: [
+        {
+          title: "Własna przeglądarka",
+          body: "Boty pracują we własnej przeglądarce na osobnym komputerze i pytają, zanim użyją Twojego.",
+        },
+        {
+          title: "Hasła pozostają ukryte",
+          body: "Zapisane hasła i numery kart są wpisywane bez pokazywania ich AI.",
+        },
+        {
+          title: "Zatwierdzasz to, co ważne",
+          body: "Wybierz, które działania czekają na Twoją zgodę, np. wysłanie e-maila lub płatność.",
+        },
+      ],
     },
     testimonials: {
       heading: "Opinie użytkowników",
@@ -1080,7 +1106,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Co obejmuje plan w chmurze?",
           answer:
-            "Komputer w chmurze i miesięczny limit godzin pracy, który rośnie wraz z planem. Jednocześnie może działać do 5 komputerów. Nie ma opłat za przekroczenie limitu.",
+            "Komputer w chmurze i miesięczny limit godzin pracy, który rośnie wraz z planem. Nie ma opłat za przekroczenie limitu.",
         },
       ],
     },
@@ -1090,7 +1116,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "Dodaj gwiazdkę na GitHubie",
       readTheDocs: "Przeczytaj dokumentację",
       cloudTitle: "Chmura",
-      cloudBadge: "Beta",
     },
     cta: {
       heading: "Poznaj swojego pierwszego bota",
@@ -1115,8 +1140,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         enterprise: "Dla firm",
         alternatives: "Alternatywy",
         marketplaces: "Platformy zakupowe",
-        marketplaceSelfHosted: "Własny hosting",
-        marketplaceHosted: "Hosting Rakazo",
+        resources: "Zasoby",
         sandboxes: "Piaskownice",
         integrationPlatforms: "Platformy integracyjne",
         voiceProviders: "Dostawcy głosu",
@@ -1156,7 +1180,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Open source",
       heading: "The open source Grok Bot alternative you actually own",
-      lead: "Give your bots a job. Check in from any device.",
+      lead: "Your team of AI bots. They work on their own computers, learn how you work, and keep going while you're away.",
       getStarted: "Get started",
       download: {
         mac: "Download for macOS",
@@ -1173,7 +1197,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     selfHost: {
       heading: "Self-hosted",
-      copy: "Your machine, your models, your control.",
+      copy: "Run Rakazo on your own computer or server, with any model.",
       worksWith: "Works with",
       mock: {
         weekdays: "Weekdays at 9:00",
@@ -1194,14 +1218,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Mobile",
     },
     roster: {
-      eyebrow: "Your bot team",
       heading: "Give each bot a job",
       copy: "Start with a template. Make it yours.",
       bots: EN_ROSTER,
     },
     channels: {
       heading: "Message them anywhere",
-      copy: "Mention a bot in Slack or text it from your phone.",
+      copy: "Mention a bot in Slack or message it in Teams, like any teammate. Ask it questions or hand it work.",
       mock: {
         ask: "who needs a follow-up today?",
         reply: "Three leads went quiet this week. Drafts are in the thread.",
@@ -1210,29 +1233,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "More than chat",
       items: {
+        triggers: {
+          title: "Bots take initiative",
+          body: "They start on a schedule or when something changes, hand work to each other, and check in when they need you.",
+        },
+        computer: {
+          title: "Every bot has a computer",
+          body: "Sign it in once and it uses your sites the way you would.",
+        },
         call: {
-          title: "Calls and meetings",
-          body: "Your bot can call you in the app and join Zoom or Google Meet for a transcript.",
+          title: "Invite a bot to your meetings",
+          body: "It joins Zoom, Google Meet or Teams and keeps a transcript. Ask it what was decided.",
+        },
+        memory: {
+          title: "Bots get smarter over time",
+          body: "They remember what they learn and share it with the team.",
+        },
+        teach: {
+          title: "Show a bot how it's done",
+          body: "Do a task once on its computer and it saves the steps as a skill.",
         },
         apps: {
           title: "Works in your apps",
           body: "Connect Gmail, GitHub, Notion, and any MCP server.",
-        },
-        memory: {
-          title: "Remembers",
-          body: "Bots keep what they learn and share it with the team.",
-        },
-        triggers: {
-          title: "Wakes up on its own",
-          body: "On a schedule, a webhook, a GitHub event, or a change it watches.",
-        },
-        team: {
-          title: "Hands off work",
-          body: "Bots delegate to each other and work together in groups.",
-        },
-        teach: {
-          title: "Learns by watching",
-          body: "Show a task once on its computer. It saves the steps as a skill.",
         },
       },
       mock: {
@@ -1242,7 +1265,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["Weekdays at 9:00", "New GitHub issue", "Webhook"],
         recording: "Recording",
         skillSaved: "Saved as a skill",
+        signedIn: "Signed in",
       },
+    },
+    security: {
+      heading: "You stay in control",
+      items: [
+        {
+          title: "Its own browser",
+          body: "Bots work in their own browser on a separate computer, and ask before using yours.",
+        },
+        {
+          title: "Passwords stay hidden",
+          body: "Saved passwords and card numbers are typed in without being shown to the AI.",
+        },
+        {
+          title: "You approve what matters",
+          body: "Choose which actions wait for your OK, like sending an email or paying.",
+        },
+      ],
     },
     testimonials: {
       heading: "People love it",
@@ -1262,7 +1303,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "What does the hosted plan include?",
           answer:
-            "A cloud computer and a monthly allowance of computer hours that grows with your plan, with up to 5 computers running at once. There are no overage charges.",
+            "Cloud computers for your bots, with a monthly allowance of computer hours that grows with your plan. There are no overage charges.",
         },
       ],
     },
@@ -1272,7 +1313,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "Star on GitHub",
       readTheDocs: "Read the docs",
       cloudTitle: "Cloud",
-      cloudBadge: "Beta",
     },
     cta: {
       heading: "Meet your first bot",
@@ -1297,8 +1337,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         enterprise: "Enterprise",
         alternatives: "Alternatives",
         marketplaces: "Marketplaces",
-        marketplaceSelfHosted: "Self-hosted",
-        marketplaceHosted: "Hosted",
+        resources: "Resources",
         sandboxes: "Sandboxes",
         integrationPlatforms: "Integration platforms",
         voiceProviders: "Voice providers",
@@ -1319,7 +1358,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   de: {
     title: "Rakazo | Open-Source-Alternative zu Grok Bot",
     description:
-      "Rakazo ist eine Open-Source-Alternative zu Grok Bot für persistente KI-Teamkollegen, die echte Arbeit erledigen. Deine Keys, dein Modell, deine Maschine.",
+      "Rakazo ist die Open-Source-Alternative zu Grok Bot. Gib jedem KI-Bot eine Aufgabe. Er arbeitet auf seinem eigenen Computer, merkt sich, was er lernt, und läuft mit dem Modell deiner Wahl.",
     ogImageAlt:
       "Rakazo. KI-Teamkollegen, die dir wirklich gehören. Deine Keys, dein Modell, deine Maschine.",
     availableLanguage: "German",
@@ -1340,7 +1379,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Open Source",
       heading: "Die Open-Source-Alternative zu Grok Bot, die dir wirklich gehört",
-      lead: "Gib deinen Bots eine Aufgabe. Schau von jedem Gerät nach.",
+      lead: "Dein Team aus KI-Bots. Sie arbeiten auf eigenen Computern, lernen, wie du arbeitest, und machen weiter, während du weg bist.",
       getStarted: "Loslegen",
       download: {
         mac: "Für macOS laden",
@@ -1357,7 +1396,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     selfHost: {
       heading: "Self-hosted",
-      copy: "Deine Maschine, deine Modelle, deine Kontrolle.",
+      copy: "Betreibe Rakazo auf deinem eigenen Computer oder Server, mit jedem Modell.",
       worksWith: "Funktioniert mit",
       mock: {
         weekdays: "Mo–Fr um 9:00",
@@ -1384,14 +1423,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Mobil",
     },
     roster: {
-      eyebrow: "Dein Bot-Team",
       heading: "Gib jedem Bot eine Aufgabe",
       copy: "Wähle eine Vorlage und passe sie an.",
       bots: DE_ROSTER,
     },
     channels: {
       heading: "Schreib ihnen überall",
-      copy: "Erwähne einen Bot in Slack oder schreib ihm vom Handy.",
+      copy: "Erwähne einen Bot in Slack oder schreib ihm in Teams, wie jedem Teammitglied. Stell Fragen oder gib ihm Arbeit.",
       mock: {
         ask: "wer braucht heute ein Follow-up?",
         reply: "Drei Leads sind diese Woche still geworden. Die Entwürfe sind im Thread.",
@@ -1400,29 +1438,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "Mehr als Chat",
       items: {
+        triggers: {
+          title: "Bots ergreifen die Initiative",
+          body: "Sie starten nach Zeitplan oder wenn sich etwas ändert, geben sich Arbeit ab und melden sich, wenn sie dich brauchen.",
+        },
+        computer: {
+          title: "Jeder Bot hat einen Computer",
+          body: "Melde ihn einmal an, und er nutzt deine Websites so wie du.",
+        },
         call: {
-          title: "Anrufe und Meetings",
-          body: "Dein Bot ruft dich in der App an und erstellt Transkripte für Zoom- oder Google-Meet-Termine.",
+          title: "Lade Bots in Meetings ein",
+          body: "Er nimmt an Zoom, Google Meet oder Teams teil und erstellt ein Transkript. Frag ihn, was beschlossen wurde.",
+        },
+        memory: {
+          title: "Bots werden mit der Zeit klüger",
+          body: "Sie merken sich, was sie lernen, und teilen es mit dem Team.",
+        },
+        teach: {
+          title: "Zeig einem Bot, wie es geht",
+          body: "Erledige eine Aufgabe einmal auf seinem Computer. Er speichert die Schritte als Skill.",
         },
         apps: {
           title: "Arbeitet in deinen Apps",
           body: "Verbinde Gmail, GitHub, Notion und jeden MCP-Server.",
-        },
-        memory: {
-          title: "Merkt sich Dinge",
-          body: "Bots behalten, was sie lernen, und teilen es mit dem Team.",
-        },
-        triggers: {
-          title: "Wird von selbst aktiv",
-          body: "Nach Zeitplan, per Webhook, bei GitHub-Events oder wenn sich etwas ändert.",
-        },
-        team: {
-          title: "Gibt Arbeit ab",
-          body: "Bots delegieren untereinander und arbeiten in Gruppen zusammen.",
-        },
-        teach: {
-          title: "Lernt durch Zuschauen",
-          body: "Zeig eine Aufgabe einmal auf seinem Computer. Er speichert die Schritte als Skill.",
         },
       },
       mock: {
@@ -1432,7 +1470,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["Mo–Fr um 9:00", "Neues GitHub-Issue", "Webhook"],
         recording: "Aufnahme",
         skillSaved: "Als Skill gespeichert",
+        signedIn: "Angemeldet",
       },
+    },
+    security: {
+      heading: "Du behältst die Kontrolle",
+      items: [
+        {
+          title: "Eigener Browser",
+          body: "Bots arbeiten in ihrem eigenen Browser auf einem separaten Computer und fragen, bevor sie deinen nutzen.",
+        },
+        {
+          title: "Passwörter bleiben verborgen",
+          body: "Gespeicherte Passwörter und Kartennummern werden eingetippt, ohne sie der KI zu zeigen.",
+        },
+        {
+          title: "Du gibst Wichtiges frei",
+          body: "Wähle, welche Aktionen auf dein OK warten, etwa eine E-Mail senden oder bezahlen.",
+        },
+      ],
     },
     testimonials: {
       heading: "Die Leute lieben es",
@@ -1456,7 +1512,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Was ist im gehosteten Plan enthalten?",
           answer:
-            "Ein Cloud-Computer und ein monatliches Kontingent an Computerstunden, das mit deinem Tarif wächst, mit bis zu 5 gleichzeitig laufenden Computern. Es gibt keine Zusatzkosten.",
+            "Ein Cloud-Computer und ein monatliches Kontingent an Computerstunden, das mit deinem Tarif wächst. Es gibt keine Zusatzkosten.",
         },
       ],
     },
@@ -1466,7 +1522,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "Auf GitHub mit Stern markieren",
       readTheDocs: "Docs lesen",
       cloudTitle: "Cloud",
-      cloudBadge: "Beta",
     },
     cta: {
       heading: "Triff deinen ersten Bot",
@@ -1491,8 +1546,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         enterprise: "Enterprise",
         alternatives: "Alternativen",
         marketplaces: "Marktplätze",
-        marketplaceSelfHosted: "Selbst gehostet",
-        marketplaceHosted: "Von Rakazo gehostet",
+        resources: "Ressourcen",
         sandboxes: "Sandboxes",
         integrationPlatforms: "Integrationsplattformen",
         voiceProviders: "Sprachanbieter",
@@ -1513,7 +1567,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   ko: {
     title: "Rakazo | 오픈소스 Grok Bot 대안",
     description:
-      "Rakazo는 실제 업무를 수행하는 지속형 AI 팀원을 위한 오픈소스 Grok Bot 대안입니다. 키, 모델, 머신, 모두 당신 것.",
+      "Rakazo는 오픈소스 Grok Bot 대안입니다. AI 봇마다 일을 맡기세요. 봇은 자기 컴퓨터에서 일하고, 배운 것을 기억하며, 원하는 모델로 실행됩니다.",
     ogImageAlt: "Rakazo. 진짜로 내 것인 AI 팀원. 키, 모델, 머신, 모두 당신 것.",
     availableLanguage: "Korean",
     skipToContent: "본문으로 건너뛰기",
@@ -1533,7 +1587,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "오픈 소스",
       heading: "진짜로 내 것인 오픈소스 Grok Bot 대안",
-      lead: "봇에게 일을 맡기세요. 어떤 기기에서든 확인하세요.",
+      lead: "내 AI 봇 팀. 봇은 각자의 컴퓨터에서 일하고, 내 일하는 방식을 배우며, 내가 자리를 비워도 계속 일합니다.",
       getStarted: "시작하기",
       download: {
         mac: "macOS용 다운로드",
@@ -1550,7 +1604,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     selfHost: {
       heading: "셀프 호스트",
-      copy: "컴퓨터도, 모델도, 제어권도 내 손에.",
+      copy: "내 컴퓨터나 서버에서 원하는 모델로 Rakazo를 실행하세요.",
       worksWith: "지원 모델·서비스",
       mock: { weekdays: "평일 9:00", approval: "승인 필요", approve: "승인", deny: "거부" },
       features: [
@@ -1566,14 +1620,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "모바일",
     },
     roster: {
-      eyebrow: "나만의 봇 팀",
       heading: "봇마다 역할을 주세요",
       copy: "템플릿을 골라 내 일에 맞추세요.",
       bots: KO_ROSTER,
     },
     channels: {
       heading: "어디서든 메시지하세요",
-      copy: "Slack에서 봇을 멘션하거나 휴대폰으로 문자를 보내세요.",
+      copy: "팀원에게 하듯 Slack에서 봇을 멘션하거나 Teams로 메시지를 보내세요. 질문하거나 일을 맡기세요.",
       mock: {
         ask: "오늘 팔로업할 사람이 누구야?",
         reply: "이번 주에 연락이 끊긴 리드가 세 명 있어요. 초안은 스레드에 있어요.",
@@ -1582,23 +1635,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "채팅 그 이상",
       items: {
+        triggers: {
+          title: "봇이 먼저 나서요",
+          body: "일정에 맞춰 또는 변화가 생기면 시작하고, 서로 일을 넘기며, 내가 필요할 때 먼저 물어봐요.",
+        },
+        computer: {
+          title: "봇마다 컴퓨터가 있어요",
+          body: "한 번 로그인해 두면 내가 쓰듯이 사이트를 사용해요.",
+        },
         call: {
-          title: "통화와 회의",
-          body: "봇이 앱에서 전화하거나 Zoom 또는 Google Meet에 참여해 회의록을 작성해요.",
+          title: "회의에 봇을 초대하세요",
+          body: "Zoom, Google Meet, Teams에 참여해 회의록을 남겨요. 무엇이 결정됐는지 물어보세요.",
+        },
+        memory: {
+          title: "봇은 갈수록 똑똑해져요",
+          body: "배운 것을 기억하고 팀과 공유해요.",
+        },
+        teach: {
+          title: "봇에게 방법을 보여 주세요",
+          body: "봇의 컴퓨터에서 한 번 해 보이면 그 과정을 스킬로 저장해요.",
         },
         apps: {
           title: "쓰던 앱에서 일해요",
           body: "Gmail, GitHub, Notion, 그리고 모든 MCP 서버를 연결하세요.",
-        },
-        memory: { title: "기억해요", body: "봇은 배운 것을 기억하고 팀과 공유해요." },
-        triggers: {
-          title: "스스로 깨어나요",
-          body: "일정, 웹훅, GitHub 이벤트, 또는 지켜보던 변화에 맞춰 움직여요.",
-        },
-        team: { title: "일을 넘겨요", body: "봇끼리 일을 맡기고 그룹으로 함께 일해요." },
-        teach: {
-          title: "보고 배워요",
-          body: "봇의 컴퓨터에서 한 번 보여 주세요. 그 과정을 스킬로 저장해요.",
         },
       },
       mock: {
@@ -1608,7 +1667,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["평일 9:00", "새 GitHub 이슈", "웹훅"],
         recording: "녹화 중",
         skillSaved: "스킬로 저장됨",
+        signedIn: "로그인됨",
       },
+    },
+    security: {
+      heading: "통제권은 언제나 내게",
+      items: [
+        {
+          title: "전용 브라우저",
+          body: "봇은 별도 컴퓨터에서 자기 브라우저로 일하고, 내 컴퓨터를 쓰기 전에는 먼저 물어봐요.",
+        },
+        {
+          title: "비밀번호는 숨겨져요",
+          body: "저장된 비밀번호와 카드 번호는 AI에게 보여 주지 않고 입력돼요.",
+        },
+        {
+          title: "중요한 건 내가 승인",
+          body: "이메일 전송이나 결제처럼 내 확인을 기다릴 작업을 정하세요.",
+        },
+      ],
     },
     testimonials: {
       heading: "다들 좋아해요",
@@ -1632,7 +1709,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "호스팅 플랜에는 무엇이 포함되나요?",
           answer:
-            "클라우드 컴퓨터와 플랜에 따라 늘어나는 월 컴퓨터 시간이 포함되며, 컴퓨터는 최대 5대까지 동시에 실행할 수 있습니다. 초과 요금은 없습니다.",
+            "클라우드 컴퓨터와 플랜에 따라 늘어나는 월 컴퓨터 시간이 포함됩니다. 초과 요금은 없습니다.",
         },
       ],
     },
@@ -1642,7 +1719,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "GitHub에서 Star",
       readTheDocs: "문서 읽기",
       cloudTitle: "Cloud",
-      cloudBadge: "베타",
     },
     cta: {
       heading: "첫 봇을 만나보세요",
@@ -1667,8 +1743,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         enterprise: "엔터프라이즈",
         alternatives: "대안",
         marketplaces: "마켓플레이스",
-        marketplaceSelfHosted: "자체 호스팅",
-        marketplaceHosted: "Rakazo 호스팅",
+        resources: "리소스",
         sandboxes: "샌드박스",
         integrationPlatforms: "통합 플랫폼",
         voiceProviders: "음성 제공업체",
@@ -1689,7 +1764,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   zh: {
     title: "Rakazo | 开源 Grok Bot 替代品",
     description:
-      "Rakazo 是一个开源 Grok Bot 替代品，用于运行真正干活的持久化 AI 队友。密钥、模型、机器，都归你所有。",
+      "Rakazo 是开源的 Grok Bot 替代品。给每个 AI Bot 分配一份工作。它在自己的电脑上干活，记住学到的东西，模型由你选。",
     ogImageAlt: "Rakazo：真正属于你的 AI 队友。密钥、模型、机器，都归你所有。",
     availableLanguage: "Chinese",
     skipToContent: "跳到主要内容",
@@ -1709,7 +1784,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "开源",
       heading: "真正属于你的开源 Grok Bot 替代品",
-      lead: "把工作交给 Bot，随时用任意设备查看。",
+      lead: "你的 AI Bot 团队。它们在各自的电脑上干活，了解你的工作方式，你不在时也会继续工作。",
       getStarted: "开始使用",
       download: {
         mac: "下载 macOS 版",
@@ -1726,7 +1801,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     selfHost: {
       heading: "自托管",
-      copy: "电脑、模型、控制权，都归你。",
+      copy: "在你自己的电脑或服务器上运行 Rakazo，模型随你选。",
       worksWith: "支持",
       mock: { weekdays: "工作日 9:00", approval: "需要审批", approve: "批准", deny: "拒绝" },
       features: [
@@ -1742,31 +1817,42 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "移动端",
     },
     roster: {
-      eyebrow: "你的 Bot 团队",
       heading: "给每个 Bot 分配工作",
       copy: "选个模板，按你的需求调整。",
       bots: ZH_ROSTER,
     },
     channels: {
       heading: "随时随地发消息",
-      copy: "在 Slack 里 @ 一个机器人，或用手机给它发短信。",
+      copy: "像对待同事一样，在 Slack 里 @ 机器人，或在 Teams 里给它发消息。向它提问，或把工作交给它。",
       mock: { ask: "今天该跟进谁？", reply: "本周有三个潜在客户没回音了。草稿已放在线程里。" },
     },
     features: {
       heading: "不止聊天",
       items: {
+        triggers: {
+          title: "机器人主动出击",
+          body: "按计划或在情况变化时开始工作，互相分派任务，需要你时会来找你。",
+        },
+        computer: {
+          title: "每个机器人都有一台电脑",
+          body: "登录一次，它就能像你一样使用你的网站。",
+        },
         call: {
-          title: "通话和会议",
-          body: "机器人可以在应用里给你打电话，也能加入 Zoom 或 Google Meet 并生成文字记录。",
+          title: "邀请机器人参加会议",
+          body: "它会加入 Zoom、Google Meet 或 Teams 并保存转录。会后问它做了哪些决定。",
+        },
+        memory: {
+          title: "机器人越用越聪明",
+          body: "它们记住学到的东西，并与团队共享。",
+        },
+        teach: {
+          title: "演示给机器人看",
+          body: "在它的电脑上做一遍任务，它会把步骤存成技能。",
         },
         apps: {
           title: "在你的应用里工作",
           body: "连接 Gmail、GitHub、Notion 以及任何 MCP 服务器。",
         },
-        memory: { title: "记得住", body: "机器人会记住学到的东西，并与团队共享。" },
-        triggers: { title: "自己醒来", body: "按计划、Webhook、GitHub 事件，或它关注的变化触发。" },
-        team: { title: "把工作交出去", body: "机器人之间互相委派，也能在群组里协作。" },
-        teach: { title: "看一遍就会", body: "在它的电脑上演示一次任务，它会把步骤存成技能。" },
       },
       mock: {
         calling: "呼叫中…",
@@ -1775,7 +1861,19 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["工作日 9:00", "新的 GitHub issue", "Webhook"],
         recording: "录制中",
         skillSaved: "已存为技能",
+        signedIn: "已登录",
       },
+    },
+    security: {
+      heading: "一切由你掌控",
+      items: [
+        {
+          title: "独立的浏览器",
+          body: "机器人在独立电脑上用自己的浏览器工作，使用你的电脑前会先问你。",
+        },
+        { title: "密码不会外露", body: "保存的密码和卡号会直接填入，不会展示给 AI。" },
+        { title: "重要操作由你批准", body: "选择哪些操作需要等你同意，比如发送邮件或付款。" },
+      ],
     },
     testimonials: {
       heading: "大家都爱它",
@@ -1798,8 +1896,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           question: "托管套餐包含什么？",
-          answer:
-            "一台云计算机，以及随套餐增加的每月计算机小时，最多同时运行 5 台计算机。没有超额费用。",
+          answer: "一台云计算机，以及随套餐增加的每月计算机小时。没有超额费用。",
         },
       ],
     },
@@ -1809,7 +1906,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "在 GitHub 上点星",
       readTheDocs: "阅读文档",
       cloudTitle: "云端",
-      cloudBadge: "测试版",
     },
     cta: {
       heading: "认识你的第一个 Bot",
@@ -1834,8 +1930,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         enterprise: "企业版",
         alternatives: "替代方案",
         marketplaces: "云市场",
-        marketplaceSelfHosted: "自托管",
-        marketplaceHosted: "Rakazo 托管",
+        resources: "资源",
         sandboxes: "沙箱",
         integrationPlatforms: "集成平台",
         voiceProviders: "语音服务商",
@@ -1856,7 +1951,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   ja: {
     title: "Rakazo | オープンソースの Grok Bot 代替ツール",
     description:
-      "Rakazo は、実際の仕事をこなす常駐型 AI チームメイトのための、オープンソースの Grok Bot 代替ツールです。キーもモデルもマシンも、すべてあなたのものです。",
+      "Rakazo はオープンソースの Grok Bot 代替ツールです。AI ボットごとに仕事を任せましょう。ボットは自分のコンピューターで作業し、学んだことを覚え、好きなモデルで動きます。",
     ogImageAlt:
       "Rakazo。本当に自分のものにできる AI チームメイト。キーもモデルもマシンも、すべてあなたのもの。",
     availableLanguage: "Japanese",
@@ -1877,7 +1972,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "オープンソース",
       heading: "本当に自分のものにできる、オープンソースの Grok Bot 代替ツール",
-      lead: "ボットに仕事を任せて、どのデバイスからでも確認できます。",
+      lead: "あなたの AI ボットチーム。それぞれが自分のコンピューターで働き、あなたの仕事のやり方を覚え、あなたが離れている間も作業を続けます。",
       getStarted: "はじめる",
       download: {
         mac: "macOS 版をダウンロード",
@@ -1894,7 +1989,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     selfHost: {
       heading: "セルフホスト",
-      copy: "マシンもモデルも、コントロールもあなたの手に。",
+      copy: "自分のパソコンやサーバーで、好きなモデルを使って Rakazo を動かせます。",
       worksWith: "対応サービス",
       mock: { weekdays: "平日 9:00", approval: "承認が必要", approve: "承認", deny: "拒否" },
       features: [
@@ -1913,14 +2008,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "モバイル",
     },
     roster: {
-      eyebrow: "あなたのボットチーム",
       heading: "ボットごとに仕事を任せましょう",
       copy: "テンプレートから始めて、自分好みに。",
       bots: JA_ROSTER,
     },
     channels: {
       heading: "どこからでもメッセージ",
-      copy: "Slack でボットをメンション。スマホからテキストも送れます。",
+      copy: "チームメイトと同じように、Slack でボットをメンションしたり Teams でメッセージを送ったり。質問も仕事の依頼もできます。",
       mock: {
         ask: "今日フォローすべき相手は？",
         reply: "今週返信が止まったリードが3件あります。下書きはスレッドにあります。",
@@ -1929,23 +2023,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "チャットだけじゃない",
       items: {
+        triggers: {
+          title: "ボットが自分から動く",
+          body: "スケジュールや変化をきっかけに動き出し、仕事を任せ合い、あなたが必要なときは声をかけます。",
+        },
+        computer: {
+          title: "ボットごとにコンピューター",
+          body: "一度サインインすれば、あなたと同じようにサイトを使います。",
+        },
         call: {
-          title: "通話と会議",
-          body: "ボットはアプリから電話をかけ、Zoom や Google Meet に参加して文字起こしもできます。",
+          title: "会議にボットを招待",
+          body: "Zoom、Google Meet、Teams に参加して文字起こしを残します。何が決まったかを後で聞けます。",
+        },
+        memory: {
+          title: "ボットは使うほど賢くなる",
+          body: "学んだことを覚えて、チームと共有します。",
+        },
+        teach: {
+          title: "ボットにやり方を見せる",
+          body: "ボットのコンピューターで一度やって見せれば、手順をスキルとして保存します。",
         },
         apps: {
           title: "いつものアプリで",
           body: "Gmail、GitHub、Notion、あらゆる MCP サーバーとつなげます。",
-        },
-        memory: { title: "覚えている", body: "ボットは学んだことを覚え、チームと共有します。" },
-        triggers: {
-          title: "自分で動き出す",
-          body: "スケジュール、Webhook、GitHub のイベント、見張っている変化をきっかけに動きます。",
-        },
-        team: { title: "仕事を任せ合う", body: "ボット同士で仕事を任せ、グループで協力します。" },
-        teach: {
-          title: "見て覚える",
-          body: "ボットのコンピューターで一度やって見せれば、手順をスキルとして保存します。",
         },
       },
       mock: {
@@ -1955,7 +2055,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["平日 9:00", "新しい GitHub issue", "Webhook"],
         recording: "録画中",
         skillSaved: "スキルとして保存",
+        signedIn: "サインイン済み",
       },
+    },
+    security: {
+      heading: "主導権はあなたに",
+      items: [
+        {
+          title: "専用のブラウザー",
+          body: "ボットは別のコンピューターで専用のブラウザーを使い、あなたのコンピューターを使う前には確認します。",
+        },
+        {
+          title: "パスワードは見せない",
+          body: "保存したパスワードやカード番号は、AI に見せずに入力されます。",
+        },
+        {
+          title: "大事なことはあなたが承認",
+          body: "メール送信や支払いなど、あなたの OK を待つ操作を選べます。",
+        },
+      ],
     },
     testimonials: {
       heading: "多くの人に愛用されています",
@@ -1979,7 +2097,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "ホスト型プランには何が含まれますか？",
           answer:
-            "クラウドコンピューターと、プランに応じて増える毎月のコンピューター時間が含まれ、同時に 5 台までコンピューターを使えます。超過料金はありません。",
+            "クラウドコンピューターと、プランに応じて増える毎月のコンピューター時間が含まれます。超過料金はありません。",
         },
       ],
     },
@@ -1989,7 +2107,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "GitHub で Star する",
       readTheDocs: "ドキュメントを読む",
       cloudTitle: "クラウド",
-      cloudBadge: "ベータ",
     },
     cta: {
       heading: "最初のボットを迎えましょう",
@@ -2014,8 +2131,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         enterprise: "エンタープライズ",
         alternatives: "代替ツール",
         marketplaces: "マーケットプレイス",
-        marketplaceSelfHosted: "セルフホスト",
-        marketplaceHosted: "Rakazo ホスト",
+        resources: "リソース",
         sandboxes: "サンドボックス",
         integrationPlatforms: "連携プラットフォーム",
         voiceProviders: "音声プロバイダー",
@@ -2036,7 +2152,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   es: {
     title: "Rakazo | Alternativa de código abierto a Grok Bot",
     description:
-      "Rakazo es una alternativa de código abierto a Grok Bot para compañeros de IA persistentes que hacen trabajo real. Tus claves, tu modelo, tu máquina.",
+      "Rakazo es la alternativa de código abierto a Grok Bot. Dale un trabajo a cada bot de IA. Trabaja en su propio ordenador, recuerda lo que aprende y usa el modelo que elijas.",
     ogImageAlt:
       "Rakazo. Compañeros de IA que de verdad son tuyos. Tus claves, tu modelo, tu máquina.",
     availableLanguage: "Spanish",
@@ -2057,7 +2173,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Código abierto",
       heading: "La alternativa de código abierto a Grok Bot que de verdad es tuya",
-      lead: "Dale un trabajo a tus bots. Síguelos desde cualquier dispositivo.",
+      lead: "Tu equipo de bots de IA. Trabajan en sus propios ordenadores, aprenden cómo trabajas y siguen adelante mientras no estás.",
       getStarted: "Empezar",
       download: {
         mac: "Descargar para macOS",
@@ -2074,7 +2190,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     selfHost: {
       heading: "Autoalojado",
-      copy: "Tu máquina, tus modelos, tu control.",
+      copy: "Ejecuta Rakazo en tu propio ordenador o servidor, con el modelo que quieras.",
       worksWith: "Funciona con",
       mock: {
         weekdays: "Días laborables a las 9:00",
@@ -2095,14 +2211,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Móvil",
     },
     roster: {
-      eyebrow: "Tu equipo de bots",
       heading: "Dale un trabajo a cada bot",
       copy: "Empieza con una plantilla. Hazla tuya.",
       bots: ES_ROSTER,
     },
     channels: {
       heading: "Escríbeles desde cualquier lugar",
-      copy: "Menciona a un bot en Slack o escríbele desde tu teléfono.",
+      copy: "Menciona a un bot en Slack o escríbele en Teams, como a cualquier compañero. Hazle preguntas o encárgale trabajo.",
       mock: {
         ask: "¿quién necesita un seguimiento hoy?",
         reply: "Tres leads dejaron de responder esta semana. Los borradores están en el hilo.",
@@ -2111,29 +2226,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "Más que un chat",
       items: {
+        triggers: {
+          title: "Los bots toman la iniciativa",
+          body: "Empiezan según un horario o cuando algo cambia, se pasan tareas entre ellos y te avisan cuando te necesitan.",
+        },
+        computer: {
+          title: "Cada bot tiene una computadora",
+          body: "Inicia sesión una vez y usará tus sitios como lo harías tú.",
+        },
         call: {
-          title: "Llamadas y reuniones",
-          body: "Tu bot puede llamarte en la app y unirse a Zoom o Google Meet para transcribir la reunión.",
+          title: "Invita a un bot a tus reuniones",
+          body: "Se une a Zoom, Google Meet o Teams y guarda una transcripción. Pregúntale qué se decidió.",
+        },
+        memory: {
+          title: "Los bots son cada vez más listos",
+          body: "Recuerdan lo que aprenden y lo comparten con el equipo.",
+        },
+        teach: {
+          title: "Enséñale a un bot cómo se hace",
+          body: "Haz una tarea una vez en su computadora y guardará los pasos como una habilidad.",
         },
         apps: {
           title: "Trabaja en tus apps",
           body: "Conecta Gmail, GitHub, Notion y cualquier servidor MCP.",
-        },
-        memory: {
-          title: "Recuerda",
-          body: "Los bots guardan lo que aprenden y lo comparten con el equipo.",
-        },
-        triggers: {
-          title: "Se activa solo",
-          body: "Según un horario, un webhook, un evento de GitHub o un cambio que vigila.",
-        },
-        team: {
-          title: "Reparte el trabajo",
-          body: "Los bots se delegan tareas entre sí y trabajan juntos en grupos.",
-        },
-        teach: {
-          title: "Aprende observando",
-          body: "Muéstrale una tarea una vez en su computadora. Guarda los pasos como una habilidad.",
         },
       },
       mock: {
@@ -2143,7 +2258,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["Días laborables a las 9:00", "Nuevo issue de GitHub", "Webhook"],
         recording: "Grabando",
         skillSaved: "Guardado como habilidad",
+        signedIn: "Sesión iniciada",
       },
+    },
+    security: {
+      heading: "Tú tienes el control",
+      items: [
+        {
+          title: "Su propio navegador",
+          body: "Los bots trabajan en su propio navegador en una computadora aparte y te preguntan antes de usar la tuya.",
+        },
+        {
+          title: "Contraseñas ocultas",
+          body: "Las contraseñas y números de tarjeta guardados se escriben sin mostrárselos a la IA.",
+        },
+        {
+          title: "Tú apruebas lo importante",
+          body: "Elige qué acciones esperan tu visto bueno, como enviar un correo o pagar.",
+        },
+      ],
     },
     testimonials: {
       heading: "A la gente le encanta",
@@ -2167,7 +2300,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "¿Qué incluye el plan alojado?",
           answer:
-            "Una computadora en la nube y una asignación mensual de horas de computadora que crece con tu plan, con hasta 5 computadoras funcionando a la vez. No hay cargos por exceso.",
+            "Una computadora en la nube y una asignación mensual de horas de computadora que crece con tu plan. No hay cargos por exceso.",
         },
       ],
     },
@@ -2177,7 +2310,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "Dar una estrella en GitHub",
       readTheDocs: "Leer la documentación",
       cloudTitle: "Cloud",
-      cloudBadge: "Beta",
     },
     cta: {
       heading: "Conoce a tu primer bot",
@@ -2202,8 +2334,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         enterprise: "Empresas",
         alternatives: "Alternativas",
         marketplaces: "Marketplaces",
-        marketplaceSelfHosted: "Alojamiento propio",
-        marketplaceHosted: "Alojado por Rakazo",
+        resources: "Recursos",
         sandboxes: "Sandboxes",
         integrationPlatforms: "Plataformas de integración",
         voiceProviders: "Proveedores de voz",
@@ -2224,7 +2355,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   fr: {
     title: "Rakazo | Alternative open source à Grok Bot",
     description:
-      "Rakazo est une alternative open source à Grok Bot pour des coéquipiers IA persistants qui font un vrai travail. Vos clés, votre modèle, votre machine.",
+      "Rakazo est l’alternative open source à Grok Bot. Confiez une mission à chaque bot IA. Il travaille sur son propre ordinateur, retient ce qu’il apprend et fonctionne avec le modèle de votre choix.",
     ogImageAlt:
       "Rakazo. Des coéquipiers IA qui vous appartiennent vraiment. Vos clés, votre modèle, votre machine.",
     availableLanguage: "French",
@@ -2245,7 +2376,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Open source",
       heading: "L’alternative open source à Grok Bot qui vous appartient vraiment",
-      lead: "Confiez une mission à vos bots. Suivez-les depuis n’importe quel appareil.",
+      lead: "Votre équipe de bots IA. Ils travaillent sur leurs propres ordinateurs, apprennent votre façon de travailler et continuent pendant votre absence.",
       getStarted: "Commencer",
       download: {
         mac: "Télécharger pour macOS",
@@ -2262,7 +2393,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     selfHost: {
       heading: "Auto-hébergé",
-      copy: "Votre machine, vos modèles, votre contrôle.",
+      copy: "Exécutez Rakazo sur votre propre ordinateur ou serveur, avec le modèle de votre choix.",
       worksWith: "Fonctionne avec",
       mock: {
         weekdays: "Jours ouvrés à 9:00",
@@ -2289,14 +2420,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Mobile",
     },
     roster: {
-      eyebrow: "Votre équipe de bots",
       heading: "Confiez une mission à chaque bot",
       copy: "Partez d’un modèle. Adaptez-le à vos besoins.",
       bots: FR_ROSTER,
     },
     channels: {
       heading: "Écrivez-leur partout",
-      copy: "Mentionnez un bot dans Slack ou envoyez-lui un SMS depuis votre téléphone.",
+      copy: "Mentionnez un bot dans Slack ou écrivez-lui dans Teams, comme à n’importe quel collègue. Posez-lui des questions ou confiez-lui du travail.",
       mock: {
         ask: "qui a besoin d’une relance aujourd’hui ?",
         reply: "Trois prospects ne répondent plus cette semaine. Les brouillons sont dans le fil.",
@@ -2305,29 +2435,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "Plus qu’un chat",
       items: {
+        triggers: {
+          title: "Les bots prennent l’initiative",
+          body: "Ils démarrent selon un planning ou quand quelque chose change, se passent le relais et vous sollicitent quand il le faut.",
+        },
+        computer: {
+          title: "Chaque bot dispose d’un ordinateur",
+          body: "Connectez-le une fois et il utilise vos sites comme vous le feriez.",
+        },
         call: {
-          title: "Appels et réunions",
-          body: "Votre bot peut vous appeler dans l’app et rejoindre Zoom ou Google Meet pour transcrire la réunion.",
+          title: "Invitez un bot à vos réunions",
+          body: "Il rejoint Zoom, Google Meet ou Teams et garde une transcription. Demandez-lui ce qui a été décidé.",
+        },
+        memory: {
+          title: "Les bots s’améliorent avec le temps",
+          body: "Ils retiennent ce qu’ils apprennent et le partagent avec l’équipe.",
+        },
+        teach: {
+          title: "Montrez à un bot comment faire",
+          body: "Faites une tâche une fois sur son ordinateur et il enregistre les étapes comme compétence.",
         },
         apps: {
           title: "Travaille dans vos apps",
           body: "Connectez Gmail, GitHub, Notion et n’importe quel serveur MCP.",
-        },
-        memory: {
-          title: "Se souvient",
-          body: "Les bots retiennent ce qu’ils apprennent et le partagent avec l’équipe.",
-        },
-        triggers: {
-          title: "Se lance tout seul",
-          body: "Selon un planning, un webhook, un événement GitHub ou un changement qu’il surveille.",
-        },
-        team: {
-          title: "Passe le relais",
-          body: "Les bots se délèguent des tâches et travaillent ensemble en groupes.",
-        },
-        teach: {
-          title: "Apprend en observant",
-          body: "Montrez-lui une tâche une fois sur son ordinateur. Il enregistre les étapes comme compétence.",
         },
       },
       mock: {
@@ -2337,7 +2467,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["Jours ouvrés à 9:00", "Nouvelle issue GitHub", "Webhook"],
         recording: "Enregistrement",
         skillSaved: "Enregistré comme compétence",
+        signedIn: "Connecté",
       },
+    },
+    security: {
+      heading: "Vous gardez le contrôle",
+      items: [
+        {
+          title: "Son propre navigateur",
+          body: "Les bots travaillent dans leur propre navigateur sur un ordinateur séparé et vous demandent avant d’utiliser le vôtre.",
+        },
+        {
+          title: "Mots de passe cachés",
+          body: "Les mots de passe et numéros de carte enregistrés sont saisis sans être montrés à l’IA.",
+        },
+        {
+          title: "Vous approuvez l’essentiel",
+          body: "Choisissez les actions qui attendent votre accord, comme envoyer un e-mail ou payer.",
+        },
+      ],
     },
     testimonials: {
       heading: "Ils l’adorent",
@@ -2361,7 +2509,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Que comprend l’offre hébergée ?",
           answer:
-            "Un ordinateur cloud et un forfait mensuel d’heures-ordinateur qui augmente avec votre offre, avec jusqu’à 5 ordinateurs en même temps. Il n’y a aucun frais de dépassement.",
+            "Un ordinateur cloud et un forfait mensuel d’heures-ordinateur qui augmente avec votre offre. Il n’y a aucun frais de dépassement.",
         },
       ],
     },
@@ -2371,7 +2519,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "Ajouter une étoile sur GitHub",
       readTheDocs: "Lire la documentation",
       cloudTitle: "Cloud",
-      cloudBadge: "Bêta",
     },
     cta: {
       heading: "Rencontrez votre premier bot",
@@ -2396,8 +2543,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         enterprise: "Entreprise",
         alternatives: "Alternatives",
         marketplaces: "Places de marché",
-        marketplaceSelfHosted: "Auto-hébergé",
-        marketplaceHosted: "Hébergé par Rakazo",
+        resources: "Ressources",
         sandboxes: "Sandbox",
         integrationPlatforms: "Plateformes d'intégration",
         voiceProviders: "Fournisseurs de voix",
@@ -2418,7 +2564,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   "pt-br": {
     title: "Rakazo | Alternativa de código aberto ao Grok Bot",
     description:
-      "Rakazo é uma alternativa de código aberto ao Grok Bot para colegas de IA persistentes que fazem trabalho de verdade. Suas chaves, seu modelo, sua máquina.",
+      "Rakazo é a alternativa de código aberto ao Grok Bot. Dê um trabalho a cada bot de IA. Ele trabalha no próprio computador, lembra do que aprende e roda com o modelo que você escolher.",
     ogImageAlt:
       "Rakazo. Colegas de IA que são realmente seus. Suas chaves, seu modelo, sua máquina.",
     availableLanguage: "Portuguese",
@@ -2439,7 +2585,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Código aberto",
       heading: "A alternativa de código aberto ao Grok Bot que é realmente sua",
-      lead: "Dê um trabalho aos seus bots. Acompanhe de qualquer dispositivo.",
+      lead: "Sua equipe de bots de IA. Eles trabalham nos próprios computadores, aprendem como você trabalha e continuam enquanto você está fora.",
       getStarted: "Começar",
       download: {
         mac: "Baixar para macOS",
@@ -2456,7 +2602,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     selfHost: {
       heading: "Auto-hospedado",
-      copy: "Sua máquina, seus modelos, seu controle.",
+      copy: "Rode o Rakazo no seu computador ou servidor, com o modelo que quiser.",
       worksWith: "Funciona com",
       mock: {
         weekdays: "Dias úteis às 9:00",
@@ -2480,14 +2626,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Celular",
     },
     roster: {
-      eyebrow: "Sua equipe de bots",
       heading: "Dê um trabalho a cada bot",
       copy: "Comece com um template. Deixe do seu jeito.",
       bots: PT_BR_ROSTER,
     },
     channels: {
       heading: "Fale com eles em qualquer lugar",
-      copy: "Mencione um bot no Slack ou mande uma mensagem pelo celular.",
+      copy: "Mencione um bot no Slack ou mande mensagem no Teams, como para qualquer colega. Faça perguntas ou passe trabalho para ele.",
       mock: {
         ask: "quem precisa de um follow-up hoje?",
         reply: "Três leads sumiram esta semana. Os rascunhos estão na conversa.",
@@ -2496,29 +2641,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "Mais que um chat",
       items: {
+        triggers: {
+          title: "Os bots tomam a iniciativa",
+          body: "Começam por agendamento ou quando algo muda, passam tarefas entre si e chamam você quando precisam.",
+        },
+        computer: {
+          title: "Cada bot tem um computador",
+          body: "Faça login uma vez e ele usa seus sites como você usaria.",
+        },
         call: {
-          title: "Chamadas e reuniões",
-          body: "Seu bot pode ligar pelo app e entrar no Zoom ou no Google Meet para transcrever a reunião.",
+          title: "Convide um bot para suas reuniões",
+          body: "Ele entra no Zoom, Google Meet ou Teams e guarda a transcrição. Pergunte o que foi decidido.",
+        },
+        memory: {
+          title: "Bots cada vez mais espertos",
+          body: "Eles lembram o que aprendem e compartilham com a equipe.",
+        },
+        teach: {
+          title: "Mostre a um bot como se faz",
+          body: "Faça uma tarefa uma vez no computador dele e ele salva os passos como uma habilidade.",
         },
         apps: {
           title: "Funciona nos seus apps",
           body: "Conecte Gmail, GitHub, Notion e qualquer servidor MCP.",
-        },
-        memory: {
-          title: "Lembra",
-          body: "Os bots guardam o que aprendem e compartilham com a equipe.",
-        },
-        triggers: {
-          title: "Entra em ação sozinho",
-          body: "Por agendamento, webhook, evento do GitHub ou uma mudança que ele monitora.",
-        },
-        team: {
-          title: "Divide o trabalho",
-          body: "Os bots delegam tarefas entre si e trabalham juntos em grupos.",
-        },
-        teach: {
-          title: "Aprende observando",
-          body: "Mostre uma tarefa uma vez no computador dele. Ele salva os passos como uma habilidade.",
         },
       },
       mock: {
@@ -2528,7 +2673,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["Dias úteis às 9:00", "Nova issue no GitHub", "Webhook"],
         recording: "Gravando",
         skillSaved: "Salvo como habilidade",
+        signedIn: "Conectado",
       },
+    },
+    security: {
+      heading: "Você no controle",
+      items: [
+        {
+          title: "Navegador próprio",
+          body: "Os bots trabalham no próprio navegador em um computador separado e pedem antes de usar o seu.",
+        },
+        {
+          title: "Senhas ficam ocultas",
+          body: "Senhas e números de cartão salvos são digitados sem serem mostrados à IA.",
+        },
+        {
+          title: "Você aprova o que importa",
+          body: "Escolha quais ações esperam seu OK, como enviar um e-mail ou pagar.",
+        },
+      ],
     },
     testimonials: {
       heading: "As pessoas adoram",
@@ -2552,7 +2715,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "O que o plano hospedado inclui?",
           answer:
-            "Um computador na nuvem e uma cota mensal de horas de computador que cresce com o seu plano, com até 5 computadores rodando ao mesmo tempo. Não há cobrança por excedente.",
+            "Um computador na nuvem e uma cota mensal de horas de computador que cresce com o seu plano. Não há cobrança por excedente.",
         },
       ],
     },
@@ -2562,7 +2725,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "Dar estrela no GitHub",
       readTheDocs: "Ler a documentação",
       cloudTitle: "Cloud",
-      cloudBadge: "Beta",
     },
     cta: {
       heading: "Conheça seu primeiro bot",
@@ -2587,8 +2749,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         enterprise: "Empresas",
         alternatives: "Alternativas",
         marketplaces: "Marketplaces",
-        marketplaceSelfHosted: "Hospedagem própria",
-        marketplaceHosted: "Hospedado pelo Rakazo",
+        resources: "Recursos",
         sandboxes: "Sandboxes",
         integrationPlatforms: "Plataformas de integração",
         voiceProviders: "Provedores de voz",
@@ -2609,7 +2770,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   nl: {
     title: "Rakazo | Open source alternatief voor Grok Bot",
     description:
-      "Rakazo is een open source alternatief voor Grok Bot voor blijvende AI-teamgenoten die echt werk doen. Jouw keys, jouw model, jouw machine.",
+      "Rakazo is het open source alternatief voor Grok Bot. Geef elke AI-bot een taak. Hij werkt op zijn eigen computer, onthoudt wat hij leert en draait op het model dat jij kiest.",
     ogImageAlt:
       "Rakazo. AI-teamgenoten die echt van jou zijn. Jouw keys, jouw model, jouw machine.",
     availableLanguage: "Dutch",
@@ -2630,7 +2791,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Open source",
       heading: "Het open source alternatief voor Grok Bot dat echt van jou is",
-      lead: "Geef je bots een taak. Kijk mee vanaf elk apparaat.",
+      lead: "Je team van AI-bots. Ze werken op hun eigen computers, leren hoe jij werkt en gaan door terwijl je weg bent.",
       getStarted: "Aan de slag",
       download: {
         mac: "Downloaden voor macOS",
@@ -2647,7 +2808,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     selfHost: {
       heading: "Zelf gehost",
-      copy: "Jouw machine, jouw modellen, jouw controle.",
+      copy: "Draai Rakazo op je eigen computer of server, met elk model.",
       worksWith: "Werkt met",
       mock: {
         weekdays: "Werkdagen om 9:00",
@@ -2671,14 +2832,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Mobiel",
     },
     roster: {
-      eyebrow: "Je botteam",
       heading: "Geef elke bot een taak",
       copy: "Begin met een sjabloon. Maak het je eigen.",
       bots: NL_ROSTER,
     },
     channels: {
       heading: "Stuur ze overal een bericht",
-      copy: "Noem een bot in Slack of stuur hem een bericht vanaf je telefoon.",
+      copy: "Noem een bot in Slack of stuur hem een bericht in Teams, net als elke collega. Stel vragen of geef hem werk.",
       mock: {
         ask: "wie heeft vandaag een follow-up nodig?",
         reply: "Drie leads zijn deze week stil geworden. De concepten staan in de thread.",
@@ -2687,26 +2847,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "Meer dan chat",
       items: {
+        triggers: {
+          title: "Bots nemen het initiatief",
+          body: "Ze starten volgens schema of als er iets verandert, geven elkaar werk door en melden zich als ze je nodig hebben.",
+        },
+        computer: {
+          title: "Elke bot heeft een computer",
+          body: "Log hem één keer in en hij gebruikt je sites zoals jij dat zou doen.",
+        },
         call: {
-          title: "Gesprekken en vergaderingen",
-          body: "Je bot kan je in de app bellen en deelnemen aan Zoom of Google Meet voor een transcript.",
+          title: "Nodig een bot uit voor je meetings",
+          body: "Hij neemt deel aan Zoom, Google Meet of Teams en bewaart een transcript. Vraag wat er besloten is.",
+        },
+        memory: {
+          title: "Bots worden steeds slimmer",
+          body: "Ze onthouden wat ze leren en delen het met het team.",
+        },
+        teach: {
+          title: "Laat een bot zien hoe het moet",
+          body: "Doe een taak één keer voor op zijn computer en hij slaat de stappen op als skill.",
         },
         apps: {
           title: "Werkt in je apps",
           body: "Koppel Gmail, GitHub, Notion en elke MCP-server.",
-        },
-        memory: { title: "Onthoudt", body: "Bots bewaren wat ze leren en delen het met het team." },
-        triggers: {
-          title: "Komt zelf in actie",
-          body: "Volgens schema, via een webhook, bij een GitHub-event of bij een wijziging die hij in de gaten houdt.",
-        },
-        team: {
-          title: "Draagt werk over",
-          body: "Bots delegeren aan elkaar en werken samen in groepen.",
-        },
-        teach: {
-          title: "Leert door te kijken",
-          body: "Doe een taak één keer voor op zijn computer. Hij slaat de stappen op als skill.",
         },
       },
       mock: {
@@ -2716,7 +2879,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["Werkdagen om 9:00", "Nieuw GitHub-issue", "Webhook"],
         recording: "Opname",
         skillSaved: "Opgeslagen als skill",
+        signedIn: "Ingelogd",
       },
+    },
+    security: {
+      heading: "Jij houdt de controle",
+      items: [
+        {
+          title: "Eigen browser",
+          body: "Bots werken in hun eigen browser op een aparte computer en vragen het voordat ze de jouwe gebruiken.",
+        },
+        {
+          title: "Wachtwoorden blijven verborgen",
+          body: "Opgeslagen wachtwoorden en kaartnummers worden ingevuld zonder ze aan de AI te tonen.",
+        },
+        {
+          title: "Jij keurt goed wat telt",
+          body: "Kies welke acties op jouw akkoord wachten, zoals een e-mail sturen of betalen.",
+        },
+      ],
     },
     testimonials: {
       heading: "Mensen zijn er dol op",
@@ -2740,7 +2921,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Wat zit er in het gehoste abonnement?",
           answer:
-            "Een cloudcomputer en een maandelijks tegoed aan computeruren dat meegroeit met je abonnement, met tot 5 computers tegelijk. Er zijn geen extra kosten bij overschrijding.",
+            "Een cloudcomputer en een maandelijks tegoed aan computeruren dat meegroeit met je abonnement. Er zijn geen extra kosten bij overschrijding.",
         },
       ],
     },
@@ -2750,7 +2931,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "Ster geven op GitHub",
       readTheDocs: "Lees de docs",
       cloudTitle: "Cloud",
-      cloudBadge: "Bèta",
     },
     cta: {
       heading: "Maak kennis met je eerste bot",
@@ -2775,8 +2955,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         enterprise: "Enterprise",
         alternatives: "Alternatieven",
         marketplaces: "Marktplaatsen",
-        marketplaceSelfHosted: "Zelf gehost",
-        marketplaceHosted: "Gehost door Rakazo",
+        resources: "Bronnen",
         sandboxes: "Sandboxes",
         integrationPlatforms: "Integratieplatforms",
         voiceProviders: "Spraakproviders",
@@ -2797,7 +2976,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   ru: {
     title: "Rakazo | Альтернатива Grok Bot с открытым исходным кодом",
     description:
-      "Rakazo — альтернатива Grok Bot с открытым исходным кодом: постоянные ИИ-коллеги, которые выполняют реальную работу. Ваши ключи, ваша модель, ваш компьютер.",
+      "Rakazo: альтернатива Grok Bot с открытым исходным кодом. Дайте каждому ИИ-боту работу. Он работает на своём компьютере, запоминает то, чему научился, и использует выбранную вами модель.",
     ogImageAlt:
       "Rakazo. ИИ-коллеги, которые действительно принадлежат вам. Ваши ключи, ваша модель, ваш компьютер.",
     availableLanguage: "Russian",
@@ -2818,7 +2997,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Открытый исходный код",
       heading: "Альтернатива Grok Bot с открытым исходным кодом, которая действительно ваша",
-      lead: "Дайте ботам работу. Следите за ней с любого устройства.",
+      lead: "Ваша команда ИИ-ботов. Они работают на своих компьютерах, учатся тому, как работаете вы, и продолжают, пока вас нет.",
       getStarted: "Начать",
       download: {
         mac: "Скачать для macOS",
@@ -2835,7 +3014,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     selfHost: {
       heading: "На своём сервере",
-      copy: "Ваш компьютер, ваши модели, ваш контроль.",
+      copy: "Запускайте Rakazo на своём компьютере или сервере с любой моделью.",
       worksWith: "Работает с",
       mock: {
         weekdays: "По будням в 9:00",
@@ -2856,14 +3035,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Телефон",
     },
     roster: {
-      eyebrow: "Ваша команда ботов",
       heading: "Дайте каждому боту работу",
       copy: "Начните с шаблона. Настройте под себя.",
       bots: RU_ROSTER,
     },
     channels: {
       heading: "Пишите им где угодно",
-      copy: "Упомяните бота в Slack или напишите ему с телефона.",
+      copy: "Упомяните бота в Slack или напишите ему в Teams, как любому коллеге. Задайте вопрос или поручите работу.",
       mock: {
         ask: "кому сегодня нужно напомнить о себе?",
         reply: "Три лида замолчали на этой неделе. Черновики в треде.",
@@ -2872,29 +3050,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "Больше, чем чат",
       items: {
+        triggers: {
+          title: "Боты проявляют инициативу",
+          body: "Начинают по расписанию или когда что-то меняется, передают работу друг другу и обращаются к вам, когда нужно.",
+        },
+        computer: {
+          title: "У каждого бота есть компьютер",
+          body: "Войдите один раз, и бот будет пользоваться вашими сайтами так же, как вы.",
+        },
         call: {
-          title: "Звонки и встречи",
-          body: "Бот может позвонить вам в приложении и расшифровать встречу в Zoom или Google Meet.",
+          title: "Пригласите бота на встречу",
+          body: "Он подключится к Zoom, Google Meet или Teams и сохранит расшифровку. Спросите его, что решили.",
+        },
+        memory: {
+          title: "Боты становятся умнее",
+          body: "Они запоминают то, чему научились, и делятся этим с командой.",
+        },
+        teach: {
+          title: "Покажите боту, как это делается",
+          body: "Выполните задачу один раз на его компьютере, и он сохранит шаги как навык.",
         },
         apps: {
           title: "Работает в ваших приложениях",
           body: "Подключите Gmail, GitHub, Notion и любой MCP-сервер.",
-        },
-        memory: {
-          title: "Помнит",
-          body: "Боты сохраняют то, что узнали, и делятся этим с командой.",
-        },
-        triggers: {
-          title: "Запускается сам",
-          body: "По расписанию, по вебхуку, по событию GitHub или при изменении, за которым он следит.",
-        },
-        team: {
-          title: "Передаёт работу",
-          body: "Боты поручают задачи друг другу и работают вместе в группах.",
-        },
-        teach: {
-          title: "Учится, наблюдая",
-          body: "Покажите задачу один раз на его компьютере. Он сохранит шаги как навык.",
         },
       },
       mock: {
@@ -2904,7 +3082,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["По будням в 9:00", "Новый issue в GitHub", "Вебхук"],
         recording: "Запись",
         skillSaved: "Сохранено как навык",
+        signedIn: "Вход выполнен",
       },
+    },
+    security: {
+      heading: "Всё под вашим контролем",
+      items: [
+        {
+          title: "Свой браузер",
+          body: "Боты работают в своём браузере на отдельном компьютере и спрашивают, прежде чем использовать ваш.",
+        },
+        {
+          title: "Пароли скрыты",
+          body: "Сохранённые пароли и номера карт вводятся без показа ИИ.",
+        },
+        {
+          title: "Важное одобряете вы",
+          body: "Выберите, какие действия ждут вашего согласия, например отправка письма или оплата.",
+        },
+      ],
     },
     testimonials: {
       heading: "Людям нравится",
@@ -2928,7 +3124,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Что входит в облачный тариф?",
           answer:
-            "Облачный компьютер и месячный запас компьютеро-часов, который растёт вместе с тарифом, и до 5 компьютеров одновременно. Платы за превышение нет.",
+            "Облачный компьютер и месячный запас компьютеро-часов, который растёт вместе с тарифом. Платы за превышение нет.",
         },
       ],
     },
@@ -2938,7 +3134,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "Поставить звезду на GitHub",
       readTheDocs: "Читать документацию",
       cloudTitle: "Облако",
-      cloudBadge: "Бета",
     },
     cta: {
       heading: "Познакомьтесь с первым ботом",
@@ -2963,8 +3158,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         enterprise: "Для бизнеса",
         alternatives: "Альтернативы",
         marketplaces: "Маркетплейсы",
-        marketplaceSelfHosted: "Самостоятельное размещение",
-        marketplaceHosted: "Хостинг Rakazo",
+        resources: "Ресурсы",
         sandboxes: "Песочницы",
         integrationPlatforms: "Платформы интеграций",
         voiceProviders: "Голосовые провайдеры",
@@ -2985,7 +3179,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   tr: {
     title: "Rakazo | Açık kaynaklı Grok Bot alternatifi",
     description:
-      "Rakazo, gerçek işler yapan kalıcı yapay zekâ ekip arkadaşları için açık kaynaklı bir Grok Bot alternatifidir. Sizin anahtarlarınız, sizin modeliniz, sizin makineniz.",
+      "Rakazo, açık kaynaklı Grok Bot alternatifidir. Her yapay zekâ botuna bir iş verin. Kendi bilgisayarında çalışır, öğrendiklerini hatırlar ve seçtiğiniz modeli kullanır.",
     ogImageAlt:
       "Rakazo. Gerçekten size ait yapay zekâ ekip arkadaşları. Sizin anahtarlarınız, sizin modeliniz, sizin makineniz.",
     availableLanguage: "Turkish",
@@ -3006,7 +3200,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "Açık kaynak",
       heading: "Gerçekten size ait, açık kaynaklı Grok Bot alternatifi",
-      lead: "Botlarınıza bir iş verin. Her cihazdan takip edin.",
+      lead: "Yapay zekâ bot ekibiniz. Kendi bilgisayarlarında çalışır, nasıl çalıştığınızı öğrenir ve siz yokken de devam ederler.",
       getStarted: "Başlayın",
       download: {
         mac: "macOS için indir",
@@ -3024,7 +3218,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     selfHost: {
       heading: "Kendi sunucunuzda",
-      copy: "Sizin makineniz, sizin modelleriniz, sizin kontrolünüz.",
+      copy: "Rakazo'yu kendi bilgisayarınızda veya sunucunuzda, istediğiniz modelle çalıştırın.",
       worksWith: "Şunlarla çalışır",
       mock: {
         weekdays: "Hafta içi 9:00'da",
@@ -3048,14 +3242,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "Mobil",
     },
     roster: {
-      eyebrow: "Bot ekibiniz",
       heading: "Her bota bir iş verin",
       copy: "Bir şablonla başlayın. Size göre uyarlayın.",
       bots: TR_ROSTER,
     },
     channels: {
       heading: "Onlara her yerden yazın",
-      copy: "Slack'te bir botu etiketleyin veya telefonunuzdan mesaj atın.",
+      copy: "Herhangi bir ekip arkadaşınız gibi Slack'te bir botu etiketleyin veya Teams'te ona yazın. Soru sorun ya da iş verin.",
       mock: {
         ask: "bugün kimin takibe ihtiyacı var?",
         reply: "Bu hafta üç potansiyel müşteriden ses çıkmadı. Taslaklar başlıkta.",
@@ -3064,26 +3257,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "Sohbetten fazlası",
       items: {
+        triggers: {
+          title: "Botlar inisiyatif alır",
+          body: "Bir zamanlamayla ya da bir şey değiştiğinde başlar, işi birbirine devreder ve size ihtiyaç duyduklarında haber verirler.",
+        },
+        computer: {
+          title: "Her botun bir bilgisayarı var",
+          body: "Bir kez oturum açın, sitelerinizi sizin gibi kullansın.",
+        },
         call: {
-          title: "Aramalar ve toplantılar",
-          body: "Botunuz sizi uygulamada arayabilir ve Zoom veya Google Meet toplantılarını yazıya dökebilir.",
+          title: "Toplantılarınıza bir bot davet edin",
+          body: "Zoom, Google Meet veya Teams'e katılır ve transkript tutar. Ne karar verildiğini ona sorun.",
+        },
+        memory: {
+          title: "Botlar zamanla daha akıllı olur",
+          body: "Öğrendiklerini hatırlar ve ekiple paylaşırlar.",
+        },
+        teach: {
+          title: "Bir bota nasıl yapıldığını gösterin",
+          body: "Bir görevi onun bilgisayarında bir kez yapın, adımları beceri olarak kaydetsin.",
         },
         apps: {
           title: "Uygulamalarınızda çalışır",
           body: "Gmail, GitHub, Notion ve herhangi bir MCP sunucusunu bağlayın.",
-        },
-        memory: { title: "Hatırlar", body: "Botlar öğrendiklerini saklar ve ekiple paylaşır." },
-        triggers: {
-          title: "Kendiliğinden devreye girer",
-          body: "Bir zamanlamayla, bir webhook ile, bir GitHub olayıyla veya izlediği bir değişiklikle.",
-        },
-        team: {
-          title: "İşi devreder",
-          body: "Botlar birbirine görev verir ve gruplar halinde birlikte çalışır.",
-        },
-        teach: {
-          title: "İzleyerek öğrenir",
-          body: "Bir görevi kendi bilgisayarında bir kez gösterin. Adımları beceri olarak kaydeder.",
         },
       },
       mock: {
@@ -3093,7 +3289,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["Hafta içi 9:00'da", "Yeni GitHub issue'su", "Webhook"],
         recording: "Kaydediliyor",
         skillSaved: "Beceri olarak kaydedildi",
+        signedIn: "Oturum açıldı",
       },
+    },
+    security: {
+      heading: "Kontrol sizde",
+      items: [
+        {
+          title: "Kendi tarayıcısı",
+          body: "Botlar ayrı bir bilgisayarda kendi tarayıcılarıyla çalışır ve sizinkini kullanmadan önce sorar.",
+        },
+        {
+          title: "Şifreler gizli kalır",
+          body: "Kayıtlı şifreler ve kart numaraları yapay zekâya gösterilmeden girilir.",
+        },
+        {
+          title: "Önemli olanı siz onaylarsınız",
+          body: "E-posta göndermek veya ödeme yapmak gibi hangi işlemlerin onayınızı bekleyeceğini seçin.",
+        },
+      ],
     },
     testimonials: {
       heading: "Kullanıcılar bayılıyor",
@@ -3117,7 +3331,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "Barındırılan plana neler dahil?",
           answer:
-            "Bir bulut bilgisayar ve planınızla birlikte artan aylık bilgisayar saati hakkı; aynı anda en fazla 5 bilgisayar çalışabilir. Aşım ücreti yok.",
+            "Bir bulut bilgisayar ve planınızla birlikte artan aylık bilgisayar saati hakkı. Aşım ücreti yok.",
         },
       ],
     },
@@ -3127,7 +3341,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "GitHub'da yıldız verin",
       readTheDocs: "Belgeleri okuyun",
       cloudTitle: "Bulut",
-      cloudBadge: "Beta",
     },
     cta: {
       heading: "İlk botunuzla tanışın",
@@ -3152,8 +3365,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         enterprise: "Kurumsal",
         alternatives: "Alternatifler",
         marketplaces: "Pazar yerleri",
-        marketplaceSelfHosted: "Kendi sunucunuzda",
-        marketplaceHosted: "Rakazo barındırır",
+        resources: "Kaynaklar",
         sandboxes: "Sandbox'lar",
         integrationPlatforms: "Entegrasyon platformları",
         voiceProviders: "Ses sağlayıcıları",
@@ -3174,7 +3386,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   he: {
     title: "Rakazo | חלופת קוד פתוח ל-Grok Bot",
     description:
-      "Rakazo היא חלופת קוד פתוח ל-Grok Bot לעמיתי AI קבועים שעושים עבודה אמיתית. המפתחות שלך, המודל שלך, המכונה שלך.",
+      "Rakazo היא חלופת קוד פתוח ל-Grok Bot. נותנים לכל בוט AI משימה. הוא עובד על מחשב משלו, זוכר מה שלמד ורץ על המודל שבחרת.",
     ogImageAlt: "Rakazo. עמיתי AI ששייכים לך באמת. המפתחות שלך, המודל שלך, המכונה שלך.",
     availableLanguage: "Hebrew",
     skipToContent: "דילוג לתוכן",
@@ -3194,7 +3406,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "קוד פתוח",
       heading: "חלופת הקוד הפתוח ל-Grok Bot ששייכת לך באמת",
-      lead: "נותנים לבוטים משימה. מתעדכנים מכל מכשיר.",
+      lead: "צוות בוטי ה-AI שלך. הם עובדים על מחשבים משלהם, לומדים איך אתה עובד וממשיכים גם כשאתה לא שם.",
       getStarted: "להתחיל",
       download: {
         mac: "הורדה ל-macOS",
@@ -3211,7 +3423,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     selfHost: {
       heading: "באירוח עצמי",
-      copy: "המכונה שלך, המודלים שלך, השליטה שלך.",
+      copy: "מריצים את Rakazo על המחשב או השרת שלך, עם כל מודל.",
       worksWith: "עובד עם",
       mock: {
         weekdays: "שני עד שישי ב-9:00",
@@ -3232,39 +3444,41 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "מובייל",
     },
     roster: {
-      eyebrow: "צוות הבוטים שלך",
       heading: "לכל בוט תפקיד משלו",
       copy: "מתחילים מתבנית ומתאימים אותה.",
       bots: HE_ROSTER,
     },
     channels: {
       heading: "שולחים להם הודעה מכל מקום",
-      copy: "מתייגים בוט ב-Slack או שולחים לו הודעה מהטלפון.",
+      copy: "מתייגים בוט ב-Slack או כותבים לו ב-Teams, כמו לכל חבר צוות. שואלים אותו שאלות או מעבירים לו עבודה.",
       mock: { ask: "למי צריך לחזור היום?", reply: "שלושה לידים השתתקו השבוע. הטיוטות בשרשור." },
     },
     features: {
       heading: "יותר מצ'אט",
       items: {
+        triggers: {
+          title: "הבוטים לוקחים יוזמה",
+          body: "הם מתחילים לפי לוח זמנים או כשמשהו משתנה, מעבירים עבודה זה לזה ופונים אליך כשהם צריכים אותך.",
+        },
+        computer: {
+          title: "לכל בוט יש מחשב",
+          body: "מחברים אותו פעם אחת, והוא משתמש באתרים שלך כמו שאתה היית משתמש.",
+        },
         call: {
-          title: "שיחות ופגישות",
-          body: "הבוט יכול להתקשר אליך באפליקציה ולהצטרף לפגישות ב-Zoom או ב-Google Meet כדי לתמלל אותן.",
+          title: "מזמינים בוט לפגישות",
+          body: "הוא מצטרף ל-Zoom, ל-Google Meet או ל-Teams ושומר תמלול. אפשר לשאול אותו מה הוחלט.",
+        },
+        memory: {
+          title: "הבוטים נעשים חכמים יותר עם הזמן",
+          body: "הם זוכרים מה שלמדו ומשתפים את זה עם הצוות.",
+        },
+        teach: {
+          title: "מראים לבוט איך עושים את זה",
+          body: "מבצעים משימה פעם אחת במחשב שלו, והוא שומר את השלבים כמיומנות.",
         },
         apps: {
           title: "עובד באפליקציות שלך",
           body: "אפשר לחבר את Gmail, GitHub, Notion וכל שרת MCP.",
-        },
-        memory: { title: "זוכר", body: "הבוטים שומרים את מה שהם לומדים ומשתפים את זה עם הצוות." },
-        triggers: {
-          title: "מתעורר מעצמו",
-          body: "לפי לוח זמנים, דרך Webhook, באירוע GitHub או כשמשהו שהוא עוקב אחריו משתנה.",
-        },
-        team: {
-          title: "מעביר עבודה הלאה",
-          body: "הבוטים מאצילים משימות זה לזה ועובדים יחד בקבוצות.",
-        },
-        teach: {
-          title: "לומד מצפייה",
-          body: "מראים לו משימה פעם אחת במחשב שלו. הוא שומר את השלבים כמיומנות.",
         },
       },
       mock: {
@@ -3274,7 +3488,25 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["שני עד שישי ב-9:00", "Issue חדש ב-GitHub", "Webhook"],
         recording: "מקליט",
         skillSaved: "נשמר כמיומנות",
+        signedIn: "מחובר",
       },
+    },
+    security: {
+      heading: "השליטה בידיים שלך",
+      items: [
+        {
+          title: "דפדפן משלו",
+          body: "הבוטים עובדים בדפדפן משלהם במחשב נפרד, ושואלים לפני שהם משתמשים במחשב שלך.",
+        },
+        {
+          title: "הסיסמאות נשארות מוסתרות",
+          body: "סיסמאות ומספרי כרטיס שמורים מוקלדים בלי להציג אותם ל-AI.",
+        },
+        {
+          title: "מה שחשוב מחכה לאישור שלך",
+          body: "בוחרים אילו פעולות מחכות לאישור שלך, כמו שליחת מייל או תשלום.",
+        },
+      ],
     },
     testimonials: {
       heading: "אנשים אוהבים את זה",
@@ -3297,8 +3529,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           question: "מה כולל המסלול המנוהל?",
-          answer:
-            "מחשב ענן ומכסה חודשית של שעות מחשב שגדלה עם המסלול שלך, עם עד 5 מחשבים שרצים במקביל. אין חיובים על חריגה.",
+          answer: "מחשב ענן ומכסה חודשית של שעות מחשב שגדלה עם המסלול שלך. אין חיובים על חריגה.",
         },
       ],
     },
@@ -3308,7 +3539,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "סימון בכוכב ב-GitHub",
       readTheDocs: "לקריאת התיעוד",
       cloudTitle: "ענן",
-      cloudBadge: "בטא",
     },
     cta: {
       heading: "הכירו את הבוט הראשון שלכם",
@@ -3333,8 +3563,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         enterprise: "ארגונים",
         alternatives: "חלופות",
         marketplaces: "זירות מסחר",
-        marketplaceSelfHosted: "אירוח עצמי",
-        marketplaceHosted: "באירוח Rakazo",
+        resources: "משאבים",
         sandboxes: "ארגזי חול",
         integrationPlatforms: "פלטפורמות אינטגרציה",
         voiceProviders: "ספקי קול",
@@ -3355,7 +3584,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   hi: {
     title: "Rakazo | Grok Bot का ओपन सोर्स विकल्प",
     description:
-      "Rakazo, Grok Bot का ओपन सोर्स विकल्प है, ऐसे स्थायी AI साथियों के लिए जो असली काम करते हैं। आपकी कुंजियाँ, आपका मॉडल, आपकी मशीन।",
+      "Rakazo, Grok Bot का ओपन सोर्स विकल्प है। हर AI बॉट को एक काम दें। वह अपने कंप्यूटर पर काम करता है, जो सीखता है उसे याद रखता है, और आपके चुने हुए मॉडल पर चलता है।",
     ogImageAlt: "Rakazo. ऐसे AI साथी जो सच में आपके अपने हैं। आपकी कुंजियाँ, आपका मॉडल, आपकी मशीन।",
     availableLanguage: "Hindi",
     skipToContent: "सामग्री पर जाएं",
@@ -3375,7 +3604,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "ओपन सोर्स",
       heading: "Grok Bot का ओपन सोर्स विकल्प, जो सच में आपका अपना है",
-      lead: "अपने बॉट्स को काम दें। किसी भी डिवाइस से हाल देखें।",
+      lead: "AI बॉट्स की आपकी टीम। वे अपने कंप्यूटर पर काम करते हैं, सीखते हैं कि आप कैसे काम करते हैं, और आपके न होने पर भी काम जारी रखते हैं।",
       getStarted: "शुरू करें",
       download: {
         mac: "macOS के लिए डाउनलोड करें",
@@ -3392,7 +3621,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     selfHost: {
       heading: "सेल्फ़-होस्टेड",
-      copy: "आपकी मशीन, आपके मॉडल, आपका नियंत्रण।",
+      copy: "Rakazo को अपने कंप्यूटर या सर्वर पर, किसी भी मॉडल के साथ चलाएँ।",
       worksWith: "इनके साथ काम करता है",
       mock: {
         weekdays: "कार्यदिवस, 9:00 बजे",
@@ -3413,14 +3642,13 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "मोबाइल",
     },
     roster: {
-      eyebrow: "आपकी बॉट टीम",
       heading: "हर बॉट को एक काम दें",
       copy: "किसी टेम्पलेट से शुरू करें। उसे अपने हिसाब से बनाएं।",
       bots: HI_ROSTER,
     },
     channels: {
       heading: "कहीं से भी मैसेज करें",
-      copy: "Slack में किसी बॉट को मेंशन करें या अपने फ़ोन से उसे मैसेज भेजें।",
+      copy: "किसी भी टीम साथी की तरह Slack में बॉट को मेंशन करें या Teams में उसे मैसेज भेजें। सवाल पूछें या काम सौंपें।",
       mock: {
         ask: "आज किसे फ़ॉलो-अप चाहिए?",
         reply: "इस हफ़्ते तीन लीड्स ने जवाब देना बंद कर दिया। ड्राफ़्ट थ्रेड में हैं।",
@@ -3429,29 +3657,29 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     features: {
       heading: "चैट से कहीं ज़्यादा",
       items: {
+        triggers: {
+          title: "बॉट्स खुद पहल करते हैं",
+          body: "वे शेड्यूल पर या किसी बदलाव पर शुरू होते हैं, एक-दूसरे को काम सौंपते हैं, और ज़रूरत पड़ने पर आपसे पूछते हैं।",
+        },
+        computer: {
+          title: "हर बॉट के पास एक कंप्यूटर है",
+          body: "एक बार साइन इन कराएं, फिर वह आपकी साइट्स वैसे ही इस्तेमाल करेगा जैसे आप करते हैं।",
+        },
         call: {
-          title: "कॉल और मीटिंग",
-          body: "आपका बॉट ऐप में आपको कॉल कर सकता है और Zoom या Google Meet की मीटिंग का लिखित रिकॉर्ड बना सकता है।",
+          title: "बॉट को अपनी मीटिंग्स में बुलाएं",
+          body: "वह Zoom, Google Meet या Teams में शामिल होकर ट्रांसक्रिप्ट रखता है। पूछें कि क्या तय हुआ।",
+        },
+        memory: {
+          title: "बॉट्स समय के साथ और समझदार होते हैं",
+          body: "वे जो सीखते हैं उसे याद रखते हैं और टीम के साथ साझा करते हैं।",
+        },
+        teach: {
+          title: "बॉट को दिखाएं कि काम कैसे होता है",
+          body: "उसके कंप्यूटर पर एक बार काम करके दिखाएं, वह स्टेप्स को स्किल के रूप में सहेज लेता है।",
         },
         apps: {
           title: "आपके ऐप्स में काम करता है",
           body: "Gmail, GitHub, Notion और किसी भी MCP सर्वर से कनेक्ट करें।",
-        },
-        memory: {
-          title: "याद रखता है",
-          body: "बॉट्स जो सीखते हैं उसे याद रखते हैं और टीम के साथ शेयर करते हैं।",
-        },
-        triggers: {
-          title: "अपने आप जाग जाता है",
-          body: "शेड्यूल पर, Webhook से, GitHub इवेंट पर, या जिस चीज़ पर वह नज़र रखता है उसमें बदलाव होने पर।",
-        },
-        team: {
-          title: "काम आगे सौंपता है",
-          body: "बॉट्स एक-दूसरे को काम सौंपते हैं और समूहों में साथ काम करते हैं।",
-        },
-        teach: {
-          title: "देखकर सीखता है",
-          body: "उसके कंप्यूटर पर एक बार काम करके दिखाएं। वह उन स्टेप्स को स्किल के रूप में सहेज लेता है।",
         },
       },
       mock: {
@@ -3461,7 +3689,22 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["कार्यदिवस, 9:00 बजे", "नया GitHub issue", "Webhook"],
         recording: "रिकॉर्डिंग",
         skillSaved: "स्किल के रूप में सहेजा गया",
+        signedIn: "साइन इन है",
       },
+    },
+    security: {
+      heading: "कंट्रोल आपके हाथ में",
+      items: [
+        {
+          title: "अपना ब्राउज़र",
+          body: "बॉट्स अलग कंप्यूटर पर अपने ब्राउज़र में काम करते हैं, और आपका कंप्यूटर इस्तेमाल करने से पहले पूछते हैं।",
+        },
+        { title: "पासवर्ड छिपे रहते हैं", body: "सहेजे गए पासवर्ड और कार्ड नंबर AI को दिखाए बिना भरे जाते हैं।" },
+        {
+          title: "ज़रूरी काम आप मंज़ूर करें",
+          body: "चुनें कि कौन-से काम आपकी मंज़ूरी का इंतज़ार करें, जैसे ईमेल भेजना या भुगतान करना।",
+        },
+      ],
     },
     testimonials: {
       heading: "लोगों को यह पसंद है",
@@ -3485,7 +3728,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         {
           question: "होस्टेड प्लान में क्या शामिल है?",
           answer:
-            "एक क्लाउड कंप्यूटर और हर महीने कंप्यूटर-घंटों का कोटा, जो आपके प्लान के साथ बढ़ता है, और एक साथ 5 कंप्यूटर तक चल सकते हैं। कोई ओवरेज शुल्क नहीं है।",
+            "एक क्लाउड कंप्यूटर और हर महीने कंप्यूटर-घंटों का कोटा, जो आपके प्लान के साथ बढ़ता है। कोई ओवरेज शुल्क नहीं है।",
         },
       ],
     },
@@ -3495,7 +3738,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "GitHub पर स्टार करें",
       readTheDocs: "दस्तावेज़ पढ़ें",
       cloudTitle: "क्लाउड",
-      cloudBadge: "बीटा",
     },
     cta: {
       heading: "अपने पहले बॉट से मिलें",
@@ -3520,8 +3762,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         enterprise: "एंटरप्राइज़",
         alternatives: "विकल्प",
         marketplaces: "मार्केटप्लेस",
-        marketplaceSelfHosted: "स्वयं होस्ट किया गया",
-        marketplaceHosted: "Rakazo पर होस्ट किया गया",
+        resources: "संसाधन",
         sandboxes: "सैंडबॉक्स",
         integrationPlatforms: "इंटीग्रेशन प्लेटफ़ॉर्म",
         voiceProviders: "वॉइस प्रदाता",
@@ -3542,7 +3783,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
   "zh-tw": {
     title: "Rakazo | 開源 Grok Bot 替代方案",
     description:
-      "Rakazo 是開源的 Grok Bot 替代方案，讓常駐的 AI 隊友幫你完成實際工作。金鑰、模型、機器，全都屬於你。",
+      "Rakazo 是開源的 Grok Bot 替代方案。給每個 AI 機器人一份工作。它在自己的電腦上工作，記住學到的東西，並使用你選擇的模型。",
     ogImageAlt: "Rakazo：真正屬於你的 AI 隊友。金鑰、模型、機器，全都屬於你。",
     availableLanguage: "Chinese (Traditional)",
     skipToContent: "跳至主要內容",
@@ -3562,7 +3803,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     hero: {
       eyebrow: "開源",
       heading: "真正屬於你的開源 Grok Bot 替代方案",
-      lead: "把工作交給機器人，用任何裝置隨時查看。",
+      lead: "你的 AI 機器人團隊。它們在各自的電腦上工作，學會你的工作方式，你不在時也會繼續進行。",
       getStarted: "開始使用",
       download: {
         mac: "下載 macOS 版",
@@ -3579,7 +3820,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     selfHost: {
       heading: "自行託管",
-      copy: "機器、模型、控制權，都由你掌握。",
+      copy: "在你自己的電腦或伺服器上執行 Rakazo，模型由你選。",
       worksWith: "支援",
       mock: { weekdays: "工作日 9:00", approval: "需要核准", approve: "核准", deny: "拒絕" },
       features: [
@@ -3595,31 +3836,42 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       mobile: "行動版",
     },
     roster: {
-      eyebrow: "你的機器人團隊",
       heading: "為每個機器人分配工作",
       copy: "從範本開始，調整成你要的樣子。",
       bots: ZH_TW_ROSTER,
     },
     channels: {
       heading: "隨處傳訊息",
-      copy: "在 Slack 中提及機器人，或用手機傳訊息給它。",
+      copy: "像對待同事一樣，在 Slack 中提及機器人，或在 Teams 傳訊息給它。向它提問，或把工作交給它。",
       mock: { ask: "今天該跟進誰？", reply: "這週有三個潛在客戶沒有回音。草稿已放在討論串裡。" },
     },
     features: {
       heading: "不只是聊天",
       items: {
+        triggers: {
+          title: "機器人主動出擊",
+          body: "依排程或在情況變化時開始工作，彼此分派任務，需要你時會來找你。",
+        },
+        computer: {
+          title: "每個機器人都有一台電腦",
+          body: "登入一次，它就能像你一樣使用你的網站。",
+        },
         call: {
-          title: "通話和會議",
-          body: "機器人可以在 App 裡打電話給你，也能加入 Zoom 或 Google Meet 並產生逐字稿。",
+          title: "邀請機器人參加會議",
+          body: "它會加入 Zoom、Google Meet 或 Teams 並保存逐字稿。會後問它做了哪些決定。",
+        },
+        memory: {
+          title: "機器人越用越聰明",
+          body: "它們記住學到的東西，並與團隊分享。",
+        },
+        teach: {
+          title: "示範給機器人看",
+          body: "在它的電腦上做一次任務，它會把步驟存成技能。",
         },
         apps: {
           title: "在你的 App 裡工作",
           body: "連接 Gmail、GitHub、Notion 和任何 MCP 伺服器。",
         },
-        memory: { title: "記得住", body: "機器人會記住學到的東西，並與團隊分享。" },
-        triggers: { title: "自動啟動", body: "依排程、Webhook、GitHub 事件，或它關注的變化觸發。" },
-        team: { title: "分派工作", body: "機器人彼此委派工作，也能在群組中協作。" },
-        teach: { title: "看一次就會", body: "在它的電腦上示範一次任務，它會把步驟存成技能。" },
       },
       mock: {
         calling: "撥號中…",
@@ -3628,7 +3880,19 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         triggers: ["工作日 9:00", "新的 GitHub issue", "Webhook"],
         recording: "錄製中",
         skillSaved: "已存成技能",
+        signedIn: "已登入",
       },
+    },
+    security: {
+      heading: "一切由你掌控",
+      items: [
+        {
+          title: "獨立的瀏覽器",
+          body: "機器人在獨立電腦上用自己的瀏覽器工作，使用你的電腦前會先詢問你。",
+        },
+        { title: "密碼不會外露", body: "儲存的密碼和卡號會直接填入，不會顯示給 AI。" },
+        { title: "重要動作由你核准", body: "選擇哪些動作要等你同意，例如寄出郵件或付款。" },
+      ],
     },
     testimonials: {
       heading: "大家都愛用",
@@ -3651,8 +3915,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         },
         {
           question: "託管方案包含哪些內容？",
-          answer:
-            "一台雲端電腦，以及隨方案增加的每月電腦小時，最多同時執行 5 台電腦。沒有超額費用。",
+          answer: "一台雲端電腦，以及隨方案增加的每月電腦小時。沒有超額費用。",
         },
       ],
     },
@@ -3662,7 +3925,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       starOnGithub: "在 GitHub 上加星號",
       readTheDocs: "閱讀說明文件",
       cloudTitle: "雲端",
-      cloudBadge: "Beta 版",
     },
     cta: {
       heading: "認識你的第一個機器人",
@@ -3687,8 +3949,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
         enterprise: "企業版",
         alternatives: "替代方案",
         marketplaces: "雲端市集",
-        marketplaceSelfHosted: "自行託管",
-        marketplaceHosted: "由 Rakazo 託管",
+        resources: "資源",
         sandboxes: "沙箱",
         integrationPlatforms: "整合平台",
         voiceProviders: "語音服務商",

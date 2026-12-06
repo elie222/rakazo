@@ -136,7 +136,12 @@ export interface BillingService extends ComputerSizes {
   switchToYearly(actor: Actor, quote?: ByokPlanQuote): Promise<void>;
   /** Moves the own-key plan to another tier at the same interval, billing the difference now. */
   changeTier(actor: Actor, tier: ByokTier, quote?: ByokPlanQuote): Promise<void>;
-  renewTrial(actor: Actor, tier: ByokTier, interval: ByokInterval): Promise<void>;
+  renewTrial(
+    actor: Actor,
+    tier: ByokTier,
+    interval: ByokInterval,
+    quote?: ByokPlanQuote,
+  ): Promise<void>;
   /** Re-fetches the customer's subscription and bills the member count if it drifted. */
   sync(customerId: string): Promise<void>;
   /**
@@ -755,10 +760,15 @@ export function createBillingService(deps: {
           byokInterval: free ? "month" : (subscribed?.interval ?? "month"),
           byokAnnualPriceCents: byokTierPriceCents(tier, "year"),
           byokTier: tier,
-          ...(isOwner && provider.changeByokPlan && { canChangeByokPlan: true as const }),
+          ...(isOwner &&
+            provider.changeByokPlan && {
+              canChangeByokPlan: true as const,
+              canRenewByokTrial: true as const,
+            }),
           ...(offers.length ? { byokTiers: offers } : {}),
           byokFreeUntil: freeUntil?.toISOString() ?? null,
           canManage: isOwner,
+          ...(isOwner && provider.endTrial && { canEndTrial: true as const }),
           trialAvailable:
             BYOK_TIERS.standard.monthlyPriceCents !== null &&
             byokTrialAvailable(account, credits, hadTrial),
@@ -809,6 +819,7 @@ export function createBillingService(deps: {
       return {
         access: hasBillingAccess(status),
         canManage: isOwner,
+        ...(isOwner && provider.endTrial && { canEndTrial: true as const }),
         trialAvailable: !account?.subscribedAt && !hadTrial,
         trialDays: days,
         state: (status ?? "none") as BillingStatus["state"],
@@ -897,8 +908,11 @@ export function createBillingService(deps: {
       await changeByokPlan(actor, (from) => planAtTier(from, tier), { quote });
     },
 
-    async renewTrial(actor, tier, interval) {
-      await changeByokPlan(actor, (from) => renewedPlan(from, tier, interval), { resume: true });
+    async renewTrial(actor, tier, interval, quote) {
+      await changeByokPlan(actor, (from) => renewedPlan(from, tier, interval), {
+        resume: true,
+        quote,
+      });
     },
 
     // Each billing event fixes missed seat counts; a failed update fails it, so it is redelivered.

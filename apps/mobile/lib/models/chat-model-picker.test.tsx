@@ -131,7 +131,16 @@ vi.mock("../api/session", () => ({
 // Cache updates reach the screen inside act instead of on a later timer.
 notifyManager.setScheduler((callback) => callback());
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
-vi.mock("../api/roster-signals", () => ({ useSpaceChanges: () => {} }));
+const preferenceListeners = new Set<() => unknown>();
+vi.mock("../api/roster-signals", () => ({
+  useSpaceChanges: (kind: string, listener: () => unknown, enabled: boolean) => {
+    useEffect(() => {
+      if (kind !== "preferences" || !enabled) return;
+      preferenceListeners.add(listener);
+      return () => void preferenceListeners.delete(listener);
+    }, [kind, listener, enabled]);
+  },
+}));
 vi.mock("../api/api", () => ({
   currentApiBase: () => "https://app.example.test",
   captureApiRequestContext: async (spaceId: string | null = "space-fixture") => ({
@@ -1398,6 +1407,29 @@ describe("model role lists", () => {
     const request = modelConnectionRequest(mocks.params.requestId!)!;
     expect(request).toMatchObject({ provider: "openrouter", makeDefault: false });
     expect(request.onConnected).toBeUndefined();
+  });
+
+  it("offers a connection saved in another session while the settings picker is open", async () => {
+    mocks.primary = pinned(1);
+    await renderModels();
+    act(() => rowButton("Main model", "Model 1").click());
+    searchModels(modelId(1));
+    const selected = modelPickerRequest(mocks.params.requestId!)!.selectedKey;
+    expect(pickerRows()).toHaveLength(1);
+
+    mocks.secondConnection = true;
+    await act(async () => {
+      await Promise.all([...preferenceListeners].map((listener) => listener()));
+    });
+
+    expect(modelPickerRequest(mocks.params.requestId!)!.selectedKey).toBe(selected);
+    expect(pickerRows()).toHaveLength(2);
+    await act(async () => pickerRows()[1]!.click());
+    expect(roleSaves()).toEqual([
+      { primary: { ...model(1), credentialId: WORK_CREDENTIAL_ID }, backups: [] },
+    ]);
+    expect(mocks.back).toHaveBeenCalledOnce();
+    expect(rowButton("Main model", "Model 1").textContent).toContain("OpenRouter (Work)");
   });
 
   it("lists providers to connect after the models and reopens the slot on that provider", async () => {

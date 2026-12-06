@@ -30,6 +30,13 @@ shape OwnKeyChange
   terms: string
   quote: OwnKeyQuote
 
+shape TrialRenewal
+  tier: string
+  interval: string
+  label: string
+  terms: string
+  quote: OwnKeyQuote
+
 shape BillingSummary
   spaceId: string
   loaded: bool
@@ -40,7 +47,12 @@ shape BillingSummary
   date: string
   balance: string
   computerHours: string
+  computerResetDate: string
+  canSeeComputerUsage: bool
+  standardComputerHours: bool
   media: string
+  hasReferral: bool
+  referralEarned: string
   canManage: bool
   canCheckout: bool
   canBuyCredits: bool
@@ -54,6 +66,9 @@ shape BillingSummary
   planAction: string
   ownKeyOffers: OwnKeyOffer[]
   ownKeyChanges: OwnKeyChange[]
+  canStartPlanNow: bool
+  canRenewTrialInPortal: bool
+  trialRenewals: TrialRenewal[]
 
 shape BillingBrowser
   spaceId: string
@@ -68,3 +83,12 @@ shape BillingRefresh
 shape BillingChange
   spaceId: string
   error: string
+
+shape ComputerHoursRow
+  key: string
+  name: string
+  hours: string
+
+shape ComputerHours
+  rows: ComputerHoursRow[]
+  other: string

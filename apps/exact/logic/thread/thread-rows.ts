@@ -52,6 +52,7 @@ import {
 } from "./card-rows.ts";
 import { flattenLists } from "./markdown-lists.ts";
 import { splitTables } from "./markdown-tables.ts";
+import { productCards } from "./product-cards.ts";
 import { stepsRow } from "./steps-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
 
@@ -73,11 +74,13 @@ export function blankRow(id: string, kind: string, at: number): Row {
     state: "",
     options: [],
     fields: [],
+    receipt: null,
     steps: [],
     mine: false,
     src: "",
     avatar: NO_AVATAR,
     table: [],
+    products: { id: "", photoSet: "", items: [] },
     messageId: "",
     reactable: false,
     pinnable: false,
@@ -268,6 +271,11 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
       case "chart":
         rows.push({ ...blankRow(id, "chart", at), text: block.name });
         break;
+      case "products": {
+        const products = productCards(id, block.items);
+        if (products.items.length) rows.push({ ...blankRow(id, "products", at), products });
+        break;
+      }
       case "page": {
         const superseded = pageCardSuperseded(reading.newestPages, message.id, block);
         rows.push({
@@ -481,6 +489,7 @@ export function threadView(
   botName: string,
   showToolActivity: boolean,
   revealedToolMessage: string,
+  memberLooks?: ReadonlyMap<string, { color: string; avatarSet: string }>,
   presented = presentThread(thread),
 ): Thread {
   const snapshot = thread.snapshot;
@@ -576,12 +585,18 @@ export function threadView(
     }
     day = messageDay;
     const member = message.role === "bot" && message.botId ? members.get(message.botId) : undefined;
-    if (member && member.botId !== speaker)
+    if (member && member.botId !== speaker) {
+      const look = memberLooks?.get(member.botId);
       rows.push({
         ...blankRow(`author:${message.id}`, "author", at),
         text: member.name,
-        avatar: botAvatar(member.botId, member.color),
+        avatar: botAvatar(
+          member.botId,
+          look?.color ?? member.color,
+          look?.avatarSet ?? member.avatarSet,
+        ),
       });
+    }
     speaker = member?.botId ?? "";
     rows.push(...next);
   }
@@ -623,7 +638,7 @@ export function locateMessageRow(
   viewerId: string,
 ): { rowId: string; revealedToolMessage: string } {
   const presented = presentThread(thread);
-  const rows = threadView(thread, 0, viewerId, "", false, messageId, presented).rows;
+  const rows = threadView(thread, 0, viewerId, "", false, messageId, undefined, presented).rows;
   const rowFor = (id: string) =>
     rows.find((entry) => entry.messageId === id) ??
     rows.find((entry) => entry.id === id || entry.id.startsWith(`${id}#`));
