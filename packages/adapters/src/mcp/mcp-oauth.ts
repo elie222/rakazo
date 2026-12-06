@@ -782,13 +782,17 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
   }
   /**
    * Take the binding another flow saved for this same client, so the code exchange checks
-   * against it instead of this flow's own (possibly different) choice.
+   * against it instead of this flow's own (possibly different) choice. False when the client
+   * is bound to another authorization server: the exchange must not send it.
    */
-  adoptClientBinding(stored: PreRegisteredClient | undefined): void {
+  adoptClientBinding(stored: PreRegisteredClient | undefined): boolean {
     const client = this.material.oauthClient;
+    if (!client) return true;
+    if (conflictsWithBinding(stored, this.material)) return false;
     const bound = stored?.authorization_server;
-    if (!client || !bound || !sameOAuthClient(client, stored)) return;
-    this.material.oauthClient = { ...client, authorization_server: bound };
+    if (bound && sameOAuthClient(client, stored))
+      this.material.oauthClient = { ...client, authorization_server: bound };
+    return true;
   }
   async saveClientInformation(value: OAuthClientInformationMixed): Promise<void> {
     // The SDK echoes the client it was handed back here, stamped with the issuer. A default or
@@ -1814,7 +1818,8 @@ export class McpOAuthBroker {
           "MCP OAuth client changed during authorization; reconnect this server",
         );
       }
-      pending.provider.adoptClientBinding(stored.material.oauthClient);
+      if (!pending.provider.adoptClientBinding(stored.material.oauthClient))
+        throw new McpOAuthServerMismatchError();
     }
     const networkFetch = oauthFetch(
       pending.endpoint,

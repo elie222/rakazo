@@ -406,6 +406,46 @@ describe("MCP saved OAuth clients API", () => {
     ).rejects.toThrow("Saved OAuth clients can only be used with personal MCP servers.");
   });
 
+  it("saves a new OAuth client with the server it links, and never for an organization server", async () => {
+    const h = harness({ organizationId: "org-1" });
+    const draft = { name: "Google (Work)", clientId: "cid-work", clientSecret: "secret-work" };
+    const server = await h.client.mcp.servers.create({
+      slug: "gmail",
+      name: "Gmail",
+      transport: "streamable_http",
+      endpoint: "https://gmail.example.test/mcp",
+    });
+    const updated = await h.client.mcp.servers.update({
+      id: server.id,
+      config: {
+        slug: "gmail",
+        name: "Gmail",
+        transport: "streamable_http",
+        endpoint: "https://gmail.example.test/mcp",
+        newOAuthClient: draft,
+      },
+    });
+    const [saved] = [...h.oauthClients.values()];
+    expect(updated).toMatchObject({
+      oauthClientRefId: saved?.id,
+      oauthClientName: "Google (Work)",
+      oauthClientId: "cid-work",
+    });
+    expect(h.secrets.get(saved!.secretId!)?.plaintext).toContain("secret-work");
+    expect(JSON.stringify(updated)).not.toContain("secret-work");
+
+    await expect(
+      h.client.mcp.servers.createForOrganization({
+        slug: "shared-docs",
+        name: "Shared Docs",
+        transport: "streamable_http",
+        endpoint: "https://docs.example.test/mcp",
+        newOAuthClient: { ...draft, name: "Shared" },
+      }),
+    ).rejects.toThrow("Saved OAuth clients can only be used with personal MCP servers.");
+    expect(h.oauthClients.size).toBe(1);
+  });
+
   it("rejects attaching another user's saved OAuth client and clears tokens when switching clients", async () => {
     const h = harness();
     h.oauthClients.set("other-users-client", {

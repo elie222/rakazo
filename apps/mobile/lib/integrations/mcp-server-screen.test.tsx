@@ -221,7 +221,6 @@ beforeEach(() => {
   vi.mocked(rpc).mockImplementation((async (path: string) => {
     if (path === "mcp/servers/list") return [server];
     if (path === "mcp/oauthClients/list") return savedClients;
-    if (path === "mcp/oauthClients/create") return { id: "saved-new", name: "Google (Personal)" };
     if (path === "bots/list")
       return [
         { id: "bot-1", name: "Chief", archivedAt: null },
@@ -612,14 +611,16 @@ it("creates a saved OAuth client when Save for other servers is enabled", async 
   expect(await save()).toBe(true);
   expect(writes()).toEqual([
     [
-      "mcp/oauthClients/create",
-      { name: "Google (Work)", clientId: "cid-work", clientSecret: "secret-work" },
-    ],
-    [
       "mcp/servers/update",
       expect.objectContaining({
         id: "srv-1",
-        config: expect.objectContaining({ oauthClientRefId: "saved-new" }),
+        config: expect.objectContaining({
+          newOAuthClient: {
+            name: "Google (Work)",
+            clientId: "cid-work",
+            clientSecret: "secret-work",
+          },
+        }),
       }),
     ],
   ]);

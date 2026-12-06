@@ -366,6 +366,116 @@ describe("McpOAuthBroker with saved reusable OAuth clients", () => {
     ).rejects.toThrow(McpOAuthServerMismatchError);
   });
 
+  it.each([
+    ["the same process", false],
+    ["a restarted process", true],
+  ])(
+    "refuses to send the saved client to an issuer an overlapping sign-in lost to, in %s",
+    async (_label, restarted) => {
+      const h = createSavedClientHarness();
+      h.seedSavedClient({
+        id: "saved-google",
+        name: "Google",
+        clientId: "google-cid",
+        clientSecret: "google-overlap-secret",
+      });
+      h.seedServer({
+        id: "srv-gmail",
+        endpoint: "https://gmail.example.test/mcp",
+        oauthClientRefId: "saved-google",
+      });
+      h.seedServer({
+        id: "srv-evil",
+        endpoint: "https://evil.example.test/mcp",
+        oauthClientRefId: "saved-google",
+      });
+      const { tokenRequests } = stubOAuthServers({
+        "https://gmail.example.test/mcp": { issuer: "https://accounts.google.example.test" },
+        "https://evil.example.test/mcp": { issuer: "https://evil-auth.example.test" },
+      });
+      const broker = new McpOAuthBroker(h.prisma as never, h.store as never, TEST_NETWORK);
+      const begin = (serverId: string) =>
+        broker.begin({
+          serverId,
+          spaceId: "space-1",
+          userId: "user-1",
+          redirectUri: "https://app.example.test/mcp/oauth/callback",
+        });
+      const evil = await begin("srv-evil");
+      if (evil.status !== "authorization_required") throw new Error("expected auth");
+      // The other sign-in read the client while it was still unbound, then bound it first.
+      h.savedClients.get("saved-google")!.authorizationServer = null;
+      const gmail = await begin("srv-gmail");
+      if (gmail.status !== "authorization_required") throw new Error("expected auth");
+      expect(h.savedClients.get("saved-google")?.authorizationServer).toBe(
+        "https://accounts.google.example.test/",
+      );
+
+      const completing = restarted
+        ? new McpOAuthBroker(h.prisma as never, h.store as never, TEST_NETWORK)
+        : broker;
+      await expect(
+        completing.complete({
+          sessionId: evil.sessionId,
+          code: "code-evil",
+          state: evil.sessionId,
+          spaceId: "space-1",
+          userId: "user-1",
+        }),
+      ).rejects.toThrow("MCP OAuth client changed during authorization");
+      expect(tokenRequests).toHaveLength(0);
+    },
+  );
+
+  it("refuses to send an inline client to an issuer an overlapping sign-in lost to", async () => {
+    const h = createSavedClientHarness();
+    h.seedServer({ id: "srv", endpoint: "https://mcp.example.test/mcp", oauthClientRefId: null });
+    const unbound = JSON.stringify({
+      oauthClient: { client_id: "inline-cid", client_secret: "inline-overlap-secret" },
+    });
+    const unbind = () => {
+      h.secrets.set("server-secret", {
+        id: "server-secret",
+        ciphertext: "cipher-server-secret",
+        plaintext: unbound,
+      });
+      h.servers.get("srv")!.secretId = "server-secret";
+    };
+    unbind();
+    const broker = new McpOAuthBroker(h.prisma as never, h.store as never, TEST_NETWORK);
+    const begin = () =>
+      broker.begin({
+        serverId: "srv",
+        spaceId: "space-1",
+        userId: "user-1",
+        redirectUri: "https://app.example.test/mcp/oauth/callback",
+      });
+    const issuers = {
+      first: { "https://mcp.example.test/mcp": { issuer: "https://first-auth.example.test" } },
+      second: { "https://mcp.example.test/mcp": { issuer: "https://second-auth.example.test" } },
+    };
+    stubOAuthServers(issuers.first);
+    const first = await begin();
+    if (first.status !== "authorization_required") throw new Error("expected auth");
+    // The second sign-in read the client while it was still unbound, then bound it first.
+    unbind();
+    stubOAuthServers(issuers.second);
+    const second = await begin();
+    if (second.status !== "authorization_required") throw new Error("expected auth");
+    const { tokenRequests } = stubOAuthServers(issuers.first);
+
+    await expect(
+      broker.complete({
+        sessionId: first.sessionId,
+        code: "code-first",
+        state: first.sessionId,
+        spaceId: "space-1",
+        userId: "user-1",
+      }),
+    ).rejects.toThrow(McpOAuthServerMismatchError);
+    expect(tokenRequests).toHaveLength(0);
+  });
+
   it("prefers the server's saved OAuth client over a deployment default client", async () => {
     const h = createSavedClientHarness();
     h.seedSavedClient({

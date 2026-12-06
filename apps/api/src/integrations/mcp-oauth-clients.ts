@@ -25,7 +25,8 @@ import { computerContext } from "../routes/shared.js";
 import { assertMcpRemoteEndpoint } from "./mcp-servers.js";
 
 const MCP_OAUTH_CLIENT_SECRET_KIND = "mcp_oauth_client";
-const PERSONAL_ONLY_MESSAGE = "Saved OAuth clients can only be used with personal MCP servers.";
+export const SAVED_CLIENT_PERSONAL_ONLY =
+  "Saved OAuth clients can only be used with personal MCP servers.";
 const CONFLICT_RETRY = {
   attempts: 5,
   delayMs: 0,
@@ -61,17 +62,94 @@ export async function loadSavedClientsForServers(
   return new Map(clients.map((client) => [client.id, client]));
 }
 
+type OAuthClientRef = {
+  nextRefId: string | null;
+  refChanged: boolean;
+  savedClientAuthServer: string | null;
+  /** The server links a saved client: an existing one, or one this save creates. */
+  linked: boolean;
+};
+
 /** Resolves and validates the next saved OAuth client reference during an MCP server update. */
 export async function resolveUpdatedOAuthClientRef(
   deps: Pick<RouterDeps, "prisma">,
   actor: Actor,
   existing: { organizationId: string | null; oauthClientRefId: string | null },
   config: McpServerConfigInput | { oauthClientRefId?: string | null; oauthClient?: unknown },
-): Promise<{
-  nextRefId: string | null;
-  refChanged: boolean;
-  savedClientAuthServer: string | null;
-}> {
+): Promise<OAuthClientRef> {
+  const ref = await nextOAuthClientRef(deps, actor, existing, config);
+  if ("transport" in config && config.transport === "stdio") assertStdioClientBound(ref);
+  return ref;
+}
+
+/** A stdio server cannot discover an authorization server, so its saved client must name one. */
+export function assertStdioClientBound(
+  ref: Pick<OAuthClientRef, "linked" | "savedClientAuthServer">,
+) {
+  if (ref.linked && !ref.savedClientAuthServer)
+    throw new ClientError(
+      "BAD_REQUEST",
+      "Saved OAuth client must have an authorization server for stdio MCP servers.",
+    );
+}
+
+/**
+ * Links the server to its next saved client inside the save's transaction, creating a new one
+ * there, and ends sign-ins begun with the client it replaces.
+ */
+export async function linkUpdatedOAuthClientRef(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  serverId: string,
+  ref: OAuthClientRef,
+  newClient: PreparedMcpOAuthClient | undefined,
+): Promise<string | null> {
+  const refId = newClient ? (await insertMcpOAuthClient(tx, actor, newClient)).id : ref.nextRefId;
+  if (refId && !newClient) {
+    const savedClient = await tx.mcpOAuthClient.findFirst({
+      where: { id: refId, userId: actor.userId },
+      select: { id: true },
+    });
+    if (!savedClient) throw new IsolationError();
+  }
+  if (ref.refChanged)
+    await tx.mcpOAuthSession.deleteMany({ where: { serverId, userId: actor.userId } });
+  return refId;
+}
+
+/**
+ * Prepares a server save that may create a saved client: its secret is written first and
+ * dropped if the save is refused. `link` saves the client in the save's transaction.
+ */
+export async function withNewMcpOAuthClient<T>(
+  deps: Pick<RouterDeps, "prisma" | "secrets" | "remoteConnectors" | "env">,
+  actor: Actor,
+  draft: McpOAuthClientCreateInput | undefined,
+  save: (link: (tx: Prisma.TransactionClient) => Promise<string | undefined>) => Promise<T>,
+): Promise<T> {
+  const prepared = draft ? await prepareMcpOAuthClient(deps, actor, draft) : undefined;
+  return persistPreparedSecret(deps.prisma, deps.secrets, prepared?.stored ?? undefined, () =>
+    save(async (tx) => prepared && (await insertMcpOAuthClient(tx, actor, prepared)).id),
+  );
+}
+
+async function nextOAuthClientRef(
+  deps: Pick<RouterDeps, "prisma">,
+  actor: Actor,
+  existing: { organizationId: string | null; oauthClientRefId: string | null },
+  config: McpServerConfigInput | { oauthClientRefId?: string | null; oauthClient?: unknown },
+): Promise<OAuthClientRef> {
+  if ("newOAuthClient" in config && config.newOAuthClient) {
+    if (existing.organizationId !== null)
+      throw new ClientError("BAD_REQUEST", SAVED_CLIENT_PERSONAL_ONLY);
+    const server = config.newOAuthClient.authorizationServer;
+    return {
+      nextRefId: null,
+      refChanged: true,
+      savedClientAuthServer: server ? new URL(server).href : null,
+      linked: true,
+    };
+  }
   const nextRefId =
     "oauthClientRefId" in config && config.oauthClientRefId !== undefined
       ? config.oauthClientRefId
@@ -80,15 +158,20 @@ export async function resolveUpdatedOAuthClientRef(
         : (existing.oauthClientRefId ?? null);
   const refChanged = nextRefId !== (existing.oauthClientRefId ?? null);
   if (existing.organizationId !== null && nextRefId) {
-    throw new ClientError("BAD_REQUEST", PERSONAL_ONLY_MESSAGE);
+    throw new ClientError("BAD_REQUEST", SAVED_CLIENT_PERSONAL_ONLY);
   }
-  if (!nextRefId) return { nextRefId, refChanged, savedClientAuthServer: null };
+  if (!nextRefId) return { nextRefId, refChanged, savedClientAuthServer: null, linked: false };
   const savedClient = await deps.prisma.mcpOAuthClient.findFirst({
     where: { id: nextRefId, userId: actor.userId },
     select: { id: true, authorizationServer: true },
   });
   if (!savedClient) throw new IsolationError();
-  return { nextRefId, refChanged, savedClientAuthServer: savedClient.authorizationServer };
+  return {
+    nextRefId,
+    refChanged,
+    savedClientAuthServer: savedClient.authorizationServer,
+    linked: true,
+  };
 }
 
 type StoredSecret = { id: string; ciphertext: string };
@@ -342,51 +425,79 @@ export async function listMcpOAuthClients(
   );
 }
 
+type PreparedMcpOAuthClient = {
+  input: McpOAuthClientCreateInput;
+  authorizationServer: string | null;
+  hasSecret: boolean;
+  stored: StoredSecret | null;
+};
+
+/** Checks a new saved client and writes its secret, ahead of the transaction that saves its row. */
+export async function prepareMcpOAuthClient(
+  deps: Pick<RouterDeps, "secrets" | "remoteConnectors" | "env">,
+  actor: Actor,
+  input: McpOAuthClientCreateInput,
+): Promise<PreparedMcpOAuthClient> {
+  if (input.authorizationServer) {
+    await assertMcpRemoteEndpoint(input.authorizationServer, deps);
+  }
+  const payload = buildPayload(input);
+  return {
+    input,
+    authorizationServer: input.authorizationServer ? new URL(input.authorizationServer).href : null,
+    hasSecret: Boolean(payload.client_secret),
+    stored:
+      Object.keys(payload).length > 0
+        ? await deps.secrets.put(
+            JSON.stringify(payload),
+            computerContext(actor, "mcp", "mcp.oauthClients.create"),
+          )
+        : null,
+  };
+}
+
+/** Saves a prepared client; run it inside `persistPreparedSecret` so a refusal drops its secret. */
+export async function insertMcpOAuthClient(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  prepared: PreparedMcpOAuthClient,
+) {
+  if (prepared.stored) {
+    await tx.secret.create({
+      data: {
+        id: prepared.stored.id,
+        userId: actor.userId,
+        spaceId: null,
+        organizationId: null,
+        kind: MCP_OAUTH_CLIENT_SECRET_KIND,
+        ciphertext: prepared.stored.ciphertext,
+      },
+    });
+  }
+  return tx.mcpOAuthClient.create({
+    data: {
+      userId: actor.userId,
+      name: prepared.input.name,
+      clientId: prepared.input.clientId,
+      authorizationServer: prepared.authorizationServer,
+      secretId: prepared.stored?.id ?? null,
+    },
+  });
+}
+
 export async function createMcpOAuthClient(
   deps: Pick<RouterDeps, "prisma" | "secrets" | "remoteConnectors" | "env">,
   actor: Actor,
   input: McpOAuthClientCreateInput,
 ): Promise<McpOAuthClientSummary> {
-  if (input.authorizationServer) {
-    await assertMcpRemoteEndpoint(input.authorizationServer, deps);
-  }
-  const authorizationServer = input.authorizationServer
-    ? new URL(input.authorizationServer).href
-    : null;
-  const payload = buildPayload(input);
-  const stored =
-    Object.keys(payload).length > 0
-      ? await deps.secrets.put(
-          JSON.stringify(payload),
-          computerContext(actor, "mcp", "mcp.oauthClients.create"),
-        )
-      : null;
-  const row = await persistPreparedSecret(deps.prisma, deps.secrets, stored ?? undefined, () =>
-    deps.prisma.$transaction(async (tx) => {
-      if (stored) {
-        await tx.secret.create({
-          data: {
-            id: stored.id,
-            userId: actor.userId,
-            spaceId: null,
-            organizationId: null,
-            kind: MCP_OAUTH_CLIENT_SECRET_KIND,
-            ciphertext: stored.ciphertext,
-          },
-        });
-      }
-      return tx.mcpOAuthClient.create({
-        data: {
-          userId: actor.userId,
-          name: input.name,
-          clientId: input.clientId,
-          authorizationServer,
-          secretId: stored?.id ?? null,
-        },
-      });
-    }),
+  const prepared = await prepareMcpOAuthClient(deps, actor, input);
+  const row = await persistPreparedSecret(
+    deps.prisma,
+    deps.secrets,
+    prepared.stored ?? undefined,
+    () => deps.prisma.$transaction((tx) => insertMcpOAuthClient(tx, actor, prepared)),
   );
-  return dtoOf(row, Boolean(payload.client_secret), 0);
+  return dtoOf(row, prepared.hasSecret, 0);
 }
 
 export async function updateMcpOAuthClient(

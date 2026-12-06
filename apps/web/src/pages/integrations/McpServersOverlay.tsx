@@ -5,6 +5,7 @@ import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import {
   connectionSharingOrganization,
   isRetryableError,
+  mcpSavedOAuthClientValid,
   organizationOfSpace,
   sameMcpServerAccess,
 } from "@rakazo/core";
@@ -263,38 +264,14 @@ export function McpServersOverlay({
       return;
     }
     const personal = !draft.organization && !editing?.organization;
-    const creatingSavedClient = Boolean(
-      personal && !draft.oauthClientRefId && draft.saveOAuthClient && draft.oauthClientId.trim(),
-    );
-    if (creatingSavedClient && !draft.oauthClientName.trim()) {
+    if (personal && !mcpSavedOAuthClientValid(draft)) {
       setDraft((current) => ({ ...current, advancedOpen: true }));
       setError(errorDetails(t`Add a name for this OAuth client.`));
       return;
     }
     setSaving(true);
-    let createdClientRefId: string | undefined;
     try {
-      if (creatingSavedClient) {
-        const savedClient = await rpc.mcp.oauthClients.create({
-          name: draft.oauthClientName.trim(),
-          clientId: draft.oauthClientId.trim(),
-          ...(draft.oauthClientSecret ? { clientSecret: draft.oauthClientSecret } : {}),
-          ...(draft.oauthScope.trim() ? { scope: draft.oauthScope.trim() } : {}),
-          ...(draft.oauthParams.trim() ? { authorizationParams: draft.oauthParams.trim() } : {}),
-          ...(draft.transport === "stdio" && draft.oauthAuthorizationServer.trim()
-            ? { authorizationServer: draft.oauthAuthorizationServer.trim() }
-            : {}),
-        });
-        createdClientRefId = savedClient.id;
-        // A retry after a refused server save reuses this client instead of saving another.
-        setDraft((current) => ({
-          ...current,
-          oauthClientRefId: savedClient.id,
-          saveOAuthClient: false,
-          oauthClientName: "",
-        }));
-      }
-      const config = mcpServerConfig(draft, editing, createdClientRefId);
+      const config = mcpServerConfig(draft, editing);
       if (editing) {
         const update = {
           id: editing.id,
@@ -325,8 +302,6 @@ export function McpServersOverlay({
       if (created.health.status === "unknown" && !created.health.checkedAt)
         void testServer(created, false);
     } catch (err) {
-      if (createdClientRefId)
-        void queryClient.invalidateQueries({ queryKey: oauthClientsOptions.queryKey });
       setError(errorDetails(err, editing ? t`Could not save` : t`Could not add MCP server`));
     } finally {
       setSaving(false);

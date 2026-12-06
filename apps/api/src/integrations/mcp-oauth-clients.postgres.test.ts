@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { EncryptedSecretStore, McpOAuthBroker } from "@rakazo/adapters";
+import { createRouterClient } from "@orpc/server";
+import { EncryptedSecretStore, McpOAuthBroker, withSecretPersistence } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { asSystem, createDb, runAsTenant } from "@rakazo/db";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
+import { createRouter } from "../router.js";
 import { computerContext } from "../routes/shared.js";
 import {
   createMcpOAuthClient,
@@ -179,6 +181,107 @@ it.skipIf(!databaseUrl)(
       await system.space.deleteMany({ where: { id: { in: [spaceA, spaceB, spaceA2] } } });
       await system.organization.deleteMany({ where: { id: orgId } });
       await system.user.deleteMany({ where: { id: { in: [userA, userB] } } });
+      await db.prisma.$disconnect();
+      await db.pool.end();
+    }
+  },
+);
+
+it.skipIf(!databaseUrl)(
+  "creates a saved OAuth client with the server that links it, and keeps neither when the save is refused",
+  async () => {
+    const db = createDb(databaseUrl!);
+    const system = asSystem(db.prisma);
+    const secrets = new EncryptedSecretStore("test-only-encryption-key");
+    const prisma = withSecretPersistence(db.prisma, secrets);
+    const suffix = randomUUID();
+    const userId = `user-new-client-${suffix}`;
+    const spaceId = `space-new-client-${suffix}`;
+    const orgId = `org-new-client-${suffix}`;
+    const actor: Actor = {
+      userId,
+      spaceId,
+      email: `new-client-${suffix}@example.test`,
+      isDeploymentOwner: false,
+    };
+    const client = createRouterClient(
+      createRouter({
+        prisma,
+        secrets,
+        remoteConnectors: {
+          resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
+        },
+        events: { notify: vi.fn() },
+        env: { webOrigin: "http://localhost:5173", defaultProvider: "fake", defaultModel: "fake" },
+        dataDir: "/tmp/mcp-oauth-clients-db-test",
+      } as unknown as RouterDeps),
+      { context: { actor } },
+    );
+    const remote = (name: string, endpoint: string) => ({
+      slug: name.toLowerCase(),
+      name,
+      transport: "streamable_http" as const,
+      endpoint,
+    });
+    const clientState = async () => ({
+      clients: await system.mcpOAuthClient.count({ where: { userId } }),
+      secrets: await system.secret.count({ where: { userId, kind: "mcp_oauth_client" } }),
+    });
+
+    try {
+      await system.user.create({
+        data: { id: userId, name: "New Client", email: actor.email, emailVerified: true },
+      });
+      await system.organization.create({
+        data: { id: orgId, name: "Org", slug: orgId, createdAt: new Date() },
+      });
+      await system.space.create({
+        data: { id: spaceId, name: "Space", organizationId: orgId, isDefault: true },
+      });
+
+      const gmail = await runAsTenant(actor, () =>
+        client.mcp.servers.create({
+          ...remote("Gmail", "https://gmail.example.test/mcp"),
+          newOAuthClient: { name: "Google", clientId: "cid-new", clientSecret: "secret-new" },
+        }),
+      );
+      expect(gmail).toMatchObject({ oauthClientName: "Google", oauthClientId: "cid-new" });
+      expect(await clientState()).toEqual({ clients: 1, secrets: 1 });
+
+      // A second server with the same name is refused, and takes its new client with it.
+      await expect(
+        runAsTenant(actor, () =>
+          client.mcp.servers.create({
+            ...remote("Gmail", "https://other.example.test/mcp"),
+            newOAuthClient: { name: "Other", clientId: "cid-other", clientSecret: "secret-other" },
+          }),
+        ),
+      ).rejects.toThrow(/already exists/);
+      expect(await clientState()).toEqual({ clients: 1, secrets: 1 });
+
+      // So does an update refused by a rename onto a taken name.
+      const calendar = await runAsTenant(actor, () =>
+        client.mcp.servers.create(remote("Calendar", "https://calendar.example.test/mcp")),
+      );
+      await expect(
+        runAsTenant(actor, () =>
+          client.mcp.servers.update({
+            id: calendar.id,
+            config: {
+              ...remote("Gmail", "https://calendar.example.test/mcp"),
+              newOAuthClient: { name: "Other", clientId: "cid-other", clientSecret: "s" },
+            },
+          }),
+        ),
+      ).rejects.toThrow();
+      expect(await clientState()).toEqual({ clients: 1, secrets: 1 });
+    } finally {
+      await system.mcpServer.deleteMany({ where: { userId } });
+      await system.mcpOAuthClient.deleteMany({ where: { userId } });
+      await system.secret.deleteMany({ where: { userId } });
+      await system.space.deleteMany({ where: { id: spaceId } });
+      await system.organization.deleteMany({ where: { id: orgId } });
+      await system.user.deleteMany({ where: { id: userId } });
       await db.prisma.$disconnect();
       await db.pool.end();
     }

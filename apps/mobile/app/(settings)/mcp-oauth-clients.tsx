@@ -1,6 +1,7 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { McpOAuthClientSummary } from "@rakazo/contracts";
+import { mcpSavedOAuthClientUpdate } from "@rakazo/core";
 import { useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text } from "react-native";
 import { NativeActionButton } from "../../components/native/native-action-button";
@@ -43,15 +44,7 @@ export default function McpOAuthClientsScreen() {
   const saveFailure = (failure: Error) => errorText(failure, t`Could not update OAuth client`);
   const update = useSave({
     save: async (draft: EditDraft, send) => {
-      await send("mcp/oauthClients/update", {
-        id: draft.id,
-        name: draft.name.trim(),
-        ...(draft.clearSecret
-          ? { clearSecret: true }
-          : draft.clientSecret
-            ? { clientSecret: draft.clientSecret }
-            : {}),
-      });
+      await send("mcp/oauthClients/update", mcpSavedOAuthClientUpdate(draft));
     },
     stale: [clientsRead.queryKey, serversRead.queryKey],
     onSaved: () => setEditing(null),

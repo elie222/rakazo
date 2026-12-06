@@ -297,6 +297,8 @@ const McpStdioOAuthClientInput = z
   .object({ ...McpOAuthClientFields, authorizationServer: McpRemoteEndpointSchema })
   .nullable()
   .optional();
+/** A personal server's client to save for reuse and link to the server in the same save. */
+const McpNewOAuthClientInput = McpOAuthClientCreateInput.optional();
 export const McpServerConfigInput = z
   .discriminatedUnion("transport", [
     McpServerBaseInput.extend({
@@ -306,6 +308,7 @@ export const McpServerConfigInput = z
       secret: z.string().max(16384).optional(),
       oauthClient: McpOAuthClientInput,
       oauthClientRefId: Id.nullable().optional(),
+      newOAuthClient: McpNewOAuthClientInput,
     }),
     McpServerBaseInput.extend({
       transport: z.literal("sse"),
@@ -314,6 +317,7 @@ export const McpServerConfigInput = z
       secret: z.string().max(16384).optional(),
       oauthClient: McpOAuthClientInput,
       oauthClientRefId: Id.nullable().optional(),
+      newOAuthClient: McpNewOAuthClientInput,
     }),
     McpServerBaseInput.extend({
       transport: z.literal("stdio"),
@@ -336,11 +340,13 @@ export const McpServerConfigInput = z
       secret: z.string().max(16384).optional(),
       oauthClient: McpStdioOAuthClientInput,
       oauthClientRefId: Id.nullable().optional(),
+      newOAuthClient: McpNewOAuthClientInput,
     }),
   ])
   .refine(
-    (value) => !(value.oauthClient && value.oauthClientRefId),
-    "Cannot specify both an inline OAuth client and a saved OAuth client",
+    (value) =>
+      [value.oauthClient, value.oauthClientRefId, value.newOAuthClient].filter(Boolean).length <= 1,
+    "Choose one OAuth client: inline, saved, or a new one to save",
   );
 export type McpServerConfigInput = z.infer<typeof McpServerConfigInput>;
 

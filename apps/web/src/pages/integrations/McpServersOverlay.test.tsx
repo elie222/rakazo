@@ -1224,18 +1224,7 @@ it("picks a saved OAuth client on a personal server and hides inline client inpu
 });
 
 it("saves a newly entered OAuth client for reuse and attaches it to the server", async () => {
-  const createdClient = {
-    id: "client-work",
-    name: "Google (Work)",
-    clientId: "cid-work",
-    hasSecret: true,
-    authorizationServer: null,
-    serverCount: 0,
-    createdAt: "2026-11-01T00:00:00.000Z",
-    updatedAt: "2026-11-01T00:00:00.000Z",
-  };
   const createdServer = { ...oauthServer("Gmail"), oauthStatus: "none" } as McpServer;
-  oauthClientMocks.create.mockResolvedValue(createdClient);
   mocks.list.mockReset().mockResolvedValueOnce([]).mockResolvedValue([createdServer]);
   mocks.create.mockReset().mockResolvedValue(createdServer);
   const host = document.createElement("div");
@@ -1264,20 +1253,21 @@ it("saves a newly entered OAuth client for reuse and attaches it to the server",
     await act(async () => type("#mcp-oauth-client-name", "Google (Work)"));
     expect(button("Add server")?.disabled).toBe(false);
     await act(async () => button("Add server")?.click());
+    // One save: the server creates the client and links it.
     await vi.waitFor(() =>
-      expect(oauthClientMocks.create).toHaveBeenCalledWith({
-        name: "Google (Work)",
-        clientId: "cid-work",
-        clientSecret: "secret-work",
-      }),
-    );
-    expect(mocks.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: "Gmail",
-        oauthClientRefId: "client-work",
-      }),
+      expect(mocks.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Gmail",
+          newOAuthClient: {
+            name: "Google (Work)",
+            clientId: "cid-work",
+            clientSecret: "secret-work",
+          },
+        }),
+      ),
     );
     expect(mocks.create.mock.calls[0]?.[0].oauthClient).toBeUndefined();
+    expect(oauthClientMocks.create).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
   }

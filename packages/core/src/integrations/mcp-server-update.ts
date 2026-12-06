@@ -1,4 +1,9 @@
-import type { McpServer, McpServerConfigInput } from "@rakazo/contracts";
+import type {
+  McpOAuthClientCreateInput,
+  McpOAuthClientUpdateInput,
+  McpServer,
+  McpServerConfigInput,
+} from "@rakazo/contracts";
 
 /**
  * The save rules web and mobile share for a remote MCP server's form. A form edits one header,
@@ -152,6 +157,53 @@ export function mcpAdvancedInUse(server: McpServer): boolean {
   );
 }
 
+type McpSavedOAuthClientDraft = {
+  oauthClientRefId: string | null;
+  oauthClientId: string;
+  oauthClientSecret: string;
+  oauthScope: string;
+  oauthParams: string;
+  saveOAuthClient: boolean;
+  oauthClientName: string;
+};
+
+/** The client a server save creates for reuse, when its custom client is marked to be saved. */
+export function mcpSavedOAuthClientToCreate(
+  draft: McpSavedOAuthClientDraft & { authorizationServer?: string },
+): McpOAuthClientCreateInput | undefined {
+  const clientId = draft.oauthClientId.trim();
+  if (draft.oauthClientRefId || !draft.saveOAuthClient || !clientId) return undefined;
+  const scope = draft.oauthScope.trim();
+  const params = draft.oauthParams.trim();
+  const authorizationServer = draft.authorizationServer?.trim();
+  return {
+    name: draft.oauthClientName.trim(),
+    clientId,
+    ...(draft.oauthClientSecret ? { clientSecret: draft.oauthClientSecret } : {}),
+    ...(scope ? { scope } : {}),
+    ...(params ? { authorizationParams: params } : {}),
+    ...(authorizationServer ? { authorizationServer } : {}),
+  };
+}
+
+/** A saved client's edit: its name, plus a new secret or the stored one cleared. */
+export function mcpSavedOAuthClientUpdate(draft: {
+  id: string;
+  name: string;
+  clientSecret: string;
+  clearSecret: boolean;
+}): McpOAuthClientUpdateInput {
+  return {
+    id: draft.id,
+    name: draft.name.trim(),
+    ...(draft.clearSecret
+      ? { clearSecret: true }
+      : draft.clientSecret
+        ? { clientSecret: draft.clientSecret }
+        : {}),
+  };
+}
+
 /** Whether a custom OAuth client marked to be saved has a non-empty name. */
 export function mcpSavedOAuthClientValid(input: {
   oauthClientRefId: string | null;
@@ -187,10 +239,10 @@ export function remoteMcpServerChanged(server: McpServer, edit: RemoteMcpServerE
 export function remoteMcpServerUpdate(
   server: McpServer,
   edit: RemoteMcpServerEdit,
-  createdClientRefId?: string,
 ): McpServerConfigInput | null {
   if (server.transport === "stdio") return null;
-  const nextRefId = createdClientRefId ?? edit.oauthClientRefId;
+  const nextRefId = edit.oauthClientRefId;
+  const newOAuthClient = mcpSavedOAuthClientToCreate(edit);
   const refChanged = (nextRefId ?? null) !== (server.oauthClientRefId ?? null);
   return {
     slug: server.slug,
@@ -209,10 +261,12 @@ export function remoteMcpServerUpdate(
     secret: edit.token.trim() || undefined,
     ...(nextRefId
       ? { oauthClientRefId: nextRefId }
-      : {
-          oauthClient: remoteMcpOAuthClient(server, edit),
-          ...(refChanged ? { oauthClientRefId: null } : {}),
-        }),
+      : newOAuthClient
+        ? { newOAuthClient }
+        : {
+            oauthClient: remoteMcpOAuthClient(server, edit),
+            ...(refChanged ? { oauthClientRefId: null } : {}),
+          }),
   };
 }
 

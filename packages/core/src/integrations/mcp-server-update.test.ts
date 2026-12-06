@@ -4,6 +4,8 @@ import {
   mcpAdvancedInUse,
   mcpHeaderEditValid,
   mcpOAuthClientInput,
+  mcpSavedOAuthClientToCreate,
+  mcpSavedOAuthClientUpdate,
   mcpSavedOAuthClientValid,
   mcpServerHeaders,
   remoteMcpServerChanged,
@@ -151,6 +153,46 @@ describe("saved OAuth client form helpers", () => {
     expect(remoteMcpServerChanged(linkedServer, detached)).toBe(true);
     expect(remoteMcpServerUpdate(linkedServer, detached)).toMatchObject({
       oauthClientRefId: null,
+    });
+  });
+
+  it("sends a custom client marked for reuse as one to create with the server", () => {
+    const edit = {
+      ...remoteMcpServerEdit(baseServer),
+      oauthClientId: " cid-1 ",
+      oauthClientSecret: "secret-1",
+      oauthScope: " openid ",
+      saveOAuthClient: true,
+      oauthClientName: " Google (Work) ",
+    };
+    expect(remoteMcpServerUpdate(baseServer, edit)).toMatchObject({
+      newOAuthClient: {
+        name: "Google (Work)",
+        clientId: "cid-1",
+        clientSecret: "secret-1",
+        scope: "openid",
+      },
+    });
+    expect(remoteMcpServerUpdate(baseServer, edit)?.oauthClient).toBeUndefined();
+    expect(mcpSavedOAuthClientToCreate({ ...edit, saveOAuthClient: false })).toBeUndefined();
+    expect(mcpSavedOAuthClientToCreate({ ...edit, oauthClientRefId: "saved-1" })).toBeUndefined();
+  });
+
+  it("builds a saved client edit that sets or clears the secret, never both", () => {
+    const draft = { id: "saved-1", name: " Google ", clientSecret: "new", clearSecret: false };
+    expect(mcpSavedOAuthClientUpdate(draft)).toEqual({
+      id: "saved-1",
+      name: "Google",
+      clientSecret: "new",
+    });
+    expect(mcpSavedOAuthClientUpdate({ ...draft, clearSecret: true })).toEqual({
+      id: "saved-1",
+      name: "Google",
+      clearSecret: true,
+    });
+    expect(mcpSavedOAuthClientUpdate({ ...draft, clientSecret: "" })).toEqual({
+      id: "saved-1",
+      name: "Google",
     });
   });
 

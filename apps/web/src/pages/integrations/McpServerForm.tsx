@@ -4,6 +4,7 @@ import {
   deriveMcpSlug,
   mcpHeaderEditValid,
   mcpOAuthClientInput,
+  mcpSavedOAuthClientToCreate,
   mcpSavedOAuthClientValid,
   mcpServerHeaders,
 } from "@rakazo/core";
@@ -150,18 +151,23 @@ export function duplicateEnvNames(envRows: EnvRow[]): Set<string> {
 }
 
 /** The server config a draft saves, with the header and OAuth client rules mobile shares. */
-export function mcpServerConfig(
-  draft: McpServerDraft,
-  editing: McpServer | null,
-  createdClientRefId?: string,
-) {
+export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null) {
   const slug = deriveMcpSlug(draft.name);
   const headers = mcpServerHeaders({
     storedKeys: editing?.headerKeys ?? [],
     name: draft.headerName,
     value: draft.headerValue,
   });
-  const nextRefId = createdClientRefId ?? draft.oauthClientRefId;
+  const nextRefId = draft.oauthClientRefId;
+  const personal = !draft.organization && !editing?.organization;
+  const newOAuthClient = personal
+    ? mcpSavedOAuthClientToCreate({
+        ...draft,
+        ...(draft.transport === "stdio"
+          ? { authorizationServer: draft.oauthAuthorizationServer }
+          : {}),
+      })
+    : undefined;
   const refChanged = (nextRefId ?? null) !== (editing?.oauthClientRefId ?? null);
   const oauthEdit = {
     clientId: draft.oauthClientId,
@@ -188,13 +194,15 @@ export function mcpServerConfig(
         secret: draft.secret || undefined,
         ...(nextRefId
           ? { oauthClientRefId: nextRefId }
-          : {
-              oauthClient: mcpOAuthClientInput({
-                ...oauthEdit,
-                authorizationServer: draft.oauthAuthorizationServer,
+          : newOAuthClient
+            ? { newOAuthClient }
+            : {
+                oauthClient: mcpOAuthClientInput({
+                  ...oauthEdit,
+                  authorizationServer: draft.oauthAuthorizationServer,
+                }),
+                ...(refChanged ? { oauthClientRefId: null } : {}),
               }),
-              ...(refChanged ? { oauthClientRefId: null } : {}),
-            }),
         enabled: true,
         verbatimResults: draft.verbatimResults,
       }
@@ -207,10 +215,12 @@ export function mcpServerConfig(
         secret: draft.secret || undefined,
         ...(nextRefId
           ? { oauthClientRefId: nextRefId }
-          : {
-              oauthClient: mcpOAuthClientInput(oauthEdit),
-              ...(refChanged ? { oauthClientRefId: null } : {}),
-            }),
+          : newOAuthClient
+            ? { newOAuthClient }
+            : {
+                oauthClient: mcpOAuthClientInput(oauthEdit),
+                ...(refChanged ? { oauthClientRefId: null } : {}),
+              }),
         enabled: true,
         verbatimResults: draft.verbatimResults,
       };

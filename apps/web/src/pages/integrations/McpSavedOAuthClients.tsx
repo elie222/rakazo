@@ -1,5 +1,6 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { McpOAuthClientSummary } from "@rakazo/contracts";
+import { mcpSavedOAuthClientUpdate } from "@rakazo/core";
 import {
   Button,
   Checkbox,
@@ -43,15 +44,7 @@ export function McpSavedOAuthClients({
 
   const updateClient = useSave({
     save: async (draft: EditDraft, client) => {
-      await client.mcp.oauthClients.update({
-        id: draft.id,
-        name: draft.name.trim(),
-        ...(draft.clearSecret
-          ? { clearSecret: true }
-          : draft.clientSecret
-            ? { clientSecret: draft.clientSecret }
-            : {}),
-      });
+      await client.mcp.oauthClients.update(mcpSavedOAuthClientUpdate(draft));
       await onChanged();
     },
     onSaved: () => {

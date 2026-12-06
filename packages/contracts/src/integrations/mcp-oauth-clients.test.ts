@@ -38,6 +38,25 @@ describe("MCP saved OAuth client contracts", () => {
     }
   });
 
+  it("takes a new client to save only in place of an inline or saved one", () => {
+    const base = {
+      transport: "streamable_http" as const,
+      slug: "gmail",
+      name: "Gmail",
+      endpoint: "https://gmail.example.test/mcp",
+    };
+    const newOAuthClient = { name: "Google", clientId: "cid" };
+    expect(McpServerConfigInput.safeParse({ ...base, newOAuthClient }).success).toBe(true);
+    expect(
+      McpServerConfigInput.safeParse({ ...base, newOAuthClient, oauthClientRefId: "client-1" })
+        .success,
+    ).toBe(false);
+    expect(
+      McpServerConfigInput.safeParse({ ...base, newOAuthClient, oauthClient: { clientId: "cid" } })
+        .success,
+    ).toBe(false);
+  });
+
   it("allows oauthClientRefId alone or when inline oauthClient is null", () => {
     expect(
       McpServerConfigInput.safeParse({

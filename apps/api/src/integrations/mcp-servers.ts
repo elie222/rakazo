@@ -40,7 +40,11 @@ import { computerContext } from "../routes/shared.js";
 import { userAddedAvailability } from "../spaces/name-claims.js";
 import type { McpSecretMaterial } from "./mcp-material.js";
 import { legacyMcpArgs } from "./mcp-material.js";
-import { loadSavedClientsForServers } from "./mcp-oauth-clients.js";
+import {
+  assertStdioClientBound,
+  loadSavedClientsForServers,
+  SAVED_CLIENT_PERSONAL_ONLY,
+} from "./mcp-oauth-clients.js";
 
 /** Who is looking: their Space, and the organization they manage there, if any. */
 export type McpViewer = { spaceId: string; managedOrganizationId: string | null };
@@ -343,19 +347,13 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
       if (!savedClient) throw new IsolationError();
       savedClientAuthServer = savedClient.authorizationServer;
     }
+    if (input.newOAuthClient?.authorizationServer)
+      savedClientAuthServer = new URL(input.newOAuthClient.authorizationServer).href;
+    const linked = Boolean(input.oauthClientRefId || input.newOAuthClient);
     if (input.transport === "stdio") {
       await assertMcpStdioCommand(input.command, actor, deps);
-      if (input.oauthClientRefId && !savedClientAuthServer) {
-        throw new ClientError(
-          "BAD_REQUEST",
-          "Saved OAuth client must have an authorization server for stdio MCP servers.",
-        );
-      }
-      assertMcpOAuthTemplates(
-        input.env,
-        input.files ?? {},
-        Boolean(input.oauthClient || input.oauthClientRefId),
-      );
+      assertStdioClientBound({ linked, savedClientAuthServer });
+      assertMcpOAuthTemplates(input.env, input.files ?? {}, Boolean(input.oauthClient || linked));
       await assertMcpRemoteEndpoint(
         input.oauthClient?.authorizationServer ?? savedClientAuthServer,
         deps,
@@ -376,11 +374,11 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     options: { everywhere?: boolean; allBots?: boolean; organizationId?: string } = {},
   ) => {
     const { organizationId } = options;
+    // Only a settings save creates the client, then passes its id here.
+    if (input.newOAuthClient)
+      throw new ClientError("BAD_REQUEST", "Save the OAuth client before adding this server.");
     if (organizationId && input.oauthClientRefId) {
-      throw new ClientError(
-        "BAD_REQUEST",
-        "Saved OAuth clients can only be used with personal MCP servers.",
-      );
+      throw new ClientError("BAD_REQUEST", SAVED_CLIENT_PERSONAL_ONLY);
     }
     if (input.oauthClientRefId) {
       const savedClient = await tx.mcpOAuthClient.findFirst({

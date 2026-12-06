@@ -113,31 +113,7 @@ function McpServerScreen({ id }: { id: string }) {
   const save = useSave({
     save: async (next: Draft, send) => {
       if (!server) return;
-      let createdClientRefId: string | undefined;
-      if (
-        personal &&
-        configChanged &&
-        !next.oauthClientRefId &&
-        next.saveOAuthClient &&
-        next.oauthClientId.trim()
-      ) {
-        const created = await send("mcp/oauthClients/create", {
-          name: next.oauthClientName.trim(),
-          clientId: next.oauthClientId.trim(),
-          ...(next.oauthClientSecret ? { clientSecret: next.oauthClientSecret } : {}),
-          ...(next.oauthScope.trim() ? { scope: next.oauthScope.trim() } : {}),
-          ...(next.oauthParams.trim() ? { authorizationParams: next.oauthParams.trim() } : {}),
-        });
-        createdClientRefId = created.id;
-        // A retry after a refused server save reuses this client instead of saving another.
-        setEdits((current) => ({
-          ...current,
-          oauthClientRefId: created.id,
-          saveOAuthClient: false,
-          oauthClientName: "",
-        }));
-      }
-      const config = configChanged ? remoteMcpServerUpdate(server, next, createdClientRefId) : null;
+      const config = configChanged ? remoteMcpServerUpdate(server, next) : null;
       const access = accessChanged ? next.access : undefined;
       // Settings and access go in one save, so neither is ever kept without the other.
       if (config && access) await send("mcp/servers/save", { id, config, access });
