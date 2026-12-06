@@ -1490,9 +1490,12 @@ async function handleChannelEvent(
       });
     }
     for (const address of participants) {
-      const identity = await tx.messagingIdentity.findUnique({
+      const linked = await tx.messagingIdentity.findUnique({
         where: { provider_address: { provider: event.provider, address } },
       });
+      // A private bot joins no group, so its link counts as none until the bot is shared again;
+      // the roster after that attaches it and invites its owner.
+      const identity = linked && (await isSharedBotIdentity(tx, linked)) ? linked : null;
       // A paused Space's member keeps their place untouched; a roster after resume updates it.
       if (identity && (await spacePaused(tx, identity.spaceId))) continue;
       const member = await tx.messagingChannelMember.findUnique({
@@ -1665,14 +1668,13 @@ type OutboundInvite = { idempotencyKey: string; kind: "dm"; identityId: string; 
  * would otherwise leave them with no prompt to answer.
  */
 async function queueInvite(
-  db: Pick<PrismaClient, "user" | "bot">,
+  db: Pick<PrismaClient, "user">,
   channel: { id: string; name: string | null },
   identity: IdentityRow,
   invites: OutboundInvite[],
 ): Promise<boolean> {
-  // A deactivated person is not invited anywhere, and a private bot joins no group.
+  // A deactivated person is not invited anywhere.
   if (await accountDeactivated(db, identity.userId)) return false;
-  if (!(await isSharedBotIdentity(db, identity))) return false;
   const name = channel.name ?? "a group chat";
   const idempotencyKey = `invite:${channel.id}:${identity.id}`;
   if (invites.some((invite) => invite.idempotencyKey === idempotencyKey)) return true;

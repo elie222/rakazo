@@ -318,6 +318,22 @@ describe.skipIf(!enabled)("chat apps on a private bot (API, PostgreSQL)", () => 
       }),
     ).resolves.toBe(0);
     expect(await chatsReachedBy("hello group")).toEqual([]);
+
+    // Shared again, the next roster asks its owner to let the bot join.
+    await finishTurns();
+    await as(alice).bots.update({ botId, conversationMode: "shared" });
+    await inbound({
+      ...directMessage(address(alice), "hello again"),
+      isDirect: false,
+      threadId: group,
+      channelName: "Friends",
+      participants: [address(bob), address(alice)],
+    });
+    await expect(
+      system.messagingOutbound.count({
+        where: { idempotencyKey: { startsWith: `invite:${channel.id}:` } },
+      }),
+    ).resolves.toBe(1);
   });
 
   it("ends a member's links when they leave the Space", async () => {
