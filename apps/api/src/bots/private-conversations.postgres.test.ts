@@ -764,7 +764,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     });
     await runAsTenant(actor(alice), () =>
       removeSpaceMember(
-        { prisma: db, jobs: { enqueueIn: async () => undefined } },
+        { prisma: db, jobs: { enqueueManyIn: async () => undefined } },
         { spaceId, userId: alice, memberUserId: bob },
       ),
     );

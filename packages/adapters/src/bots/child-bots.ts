@@ -30,6 +30,7 @@ import {
   legacyTeamHomeKey,
   pageImageStorageKeys,
   recordComputerRunEnd,
+  retireMemberComputers,
   runAsSystemInTransaction,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   teamComputerUserId,
@@ -43,7 +44,7 @@ import {
   teamBrowserProfileName,
   withCleanupDeadline,
 } from "../computers/computer-workspace.js";
-import { forgetMemberComputers, tearDownMemberComputer } from "../computers/member-computers.js";
+import { deleteRetiredMemberComputers } from "../computers/member-computers.js";
 import { isSandboxGoneError } from "../computers/sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { BrowserStoppedReleaseError } from "../computers/screens/computer-screens.js";
@@ -544,7 +545,7 @@ export async function destroyBot(
       });
       const meetingRetirements = await deps.meetings?.recordBotRetirements(tx, bot);
       // Under the bot's lock, so a member's computer being made now waits and then is refused.
-      const memberComputers = await forgetMemberComputers(tx, deps.jobs, { memberBotId: bot.id });
+      const memberComputers = await retireMemberComputers(tx, deps.jobs, { memberBotId: bot.id });
       await tx.bot.delete({ where: { id: bot.id } });
       if (webhookSecretId) {
         await tx.secret.deleteMany({
@@ -639,9 +640,7 @@ export async function destroyBot(
     await recordComputerRunEnd(deps.prisma, { id: dedicated.id }, "deleted");
     await removeAgentHome(deps.home, dedicated.homeKey, deps.dataDir).catch(() => undefined);
   }
-  await Promise.all(
-    deletion.memberComputers.map((computer) => tearDownMemberComputer(deps, computer, context)),
-  );
+  await deleteRetiredMemberComputers(deps, deletion.memberComputers, context);
   await removeTeamBrowserProfile(deps, bot.id, sharedComputer, context);
   await removeTeamBotWorkspace(deps, bot, context).catch((error) => {
     getLogger().error("team bot folder cleanup", error);

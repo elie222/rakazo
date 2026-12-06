@@ -1,8 +1,8 @@
 import { createAdapterContext } from "@rakazo/adapter-kit";
-import { destroyBot, forgetMemberComputers, tearDownMemberComputer } from "@rakazo/adapters";
+import { deleteRetiredMemberComputers, destroyBot } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { createRepos, Prisma } from "@rakazo/db";
-import { requireSpaceOwner } from "@rakazo/db";
+import { requireSpaceOwner, retireMemberComputers } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 
 /** A bot this actor may remove: theirs or the owner's, in this space, archived included. */
@@ -54,8 +54,8 @@ export function createBotRemoval(deps: RouterDeps, repos: ReturnType<typeof crea
 }
 
 /**
- * Back in one shared chat, each member's own computer for the bot goes, files and all. The rows
- * go in the switch's transaction with a cleanup job for each machine; teardown follows commit.
+ * Back in one shared chat, each member's own computer for the bot goes, files and all. They are
+ * retired in the switch's transaction with a backup job each, and deleted after it commits.
  */
 export function memberComputersOnModeSwitch(
   deps: Pick<RouterDeps, "prisma" | "sandbox" | "home" | "jobs" | "dataDir">,
@@ -64,12 +64,8 @@ export function memberComputersOnModeSwitch(
 ) {
   return async (tx: Prisma.TransactionClient) => {
     if (input.conversationMode !== "shared") return undefined;
-    const computers = await forgetMemberComputers(tx, deps.jobs, { memberBotId: input.botId });
+    const computers = await retireMemberComputers(tx, deps.jobs, { memberBotId: input.botId });
     const context = createAdapterContext(actor, input.botId, "conversation-mode");
-    return async () => {
-      await Promise.all(
-        computers.map((computer) => tearDownMemberComputer(deps, computer, context)),
-      );
-    };
+    return () => deleteRetiredMemberComputers(deps, computers, context);
   };
 }

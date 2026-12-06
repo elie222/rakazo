@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
+import type { JobPublisher } from "@rakazo/adapter-kit";
+import { memberComputerCleanupJob } from "@rakazo/adapter-kit";
 import type { ComputerMode } from "@rakazo/contracts";
 import { ComputerModeSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
@@ -92,6 +94,43 @@ export function computerScopeKey(input: ComputerKeyInput) {
 
 export function memberComputerScopeKey(botId: string, userId: string) {
   return `member:${botId}:${userId}`;
+}
+
+/** A member computer that is being deleted: no member's key finds it again. */
+export function retiredComputerScopeKey(computerId: string) {
+  return `retired:${computerId}`;
+}
+
+/** Long enough for the cleanup right after commit to finish first, so the backup finds it gone. */
+const MEMBER_COMPUTER_CLEANUP_BACKUP_MS = 10 * 60_000;
+
+export type RetiredMemberComputer = { id: string; spaceId: string; userId: string };
+
+/**
+ * Takes member computers out of reach in this transaction, when their member leaves, their bot is
+ * deleted or it goes back to one shared chat: a member who comes back gets a fresh one. Each gets
+ * a keyed backup job that deletes it, machine and home, if the cleanup after commit does not.
+ */
+export async function retireMemberComputers(
+  tx: Prisma.TransactionClient,
+  jobs: Pick<JobPublisher, "enqueueManyIn">,
+  where: Prisma.ComputerWhereInput,
+): Promise<RetiredMemberComputer[]> {
+  const computers = await tx.computer.findMany({
+    where: { ...where, scope: "member" },
+    select: { id: true, spaceId: true, userId: true },
+  });
+  if (computers.length === 0) return [];
+  const ids = computers.map((computer) => computer.id);
+  await tx.$executeRaw`UPDATE computers SET "scopeKey" = 'retired:' || id WHERE id = ANY(${ids})`;
+  const at = new Date(Date.now() + MEMBER_COMPUTER_CLEANUP_BACKUP_MS);
+  await jobs.enqueueManyIn(
+    tx,
+    computers.map(({ id, spaceId, userId }) =>
+      memberComputerCleanupJob({ spaceId, userId, computerId: id }, at),
+    ),
+  );
+  return computers;
 }
 
 /**

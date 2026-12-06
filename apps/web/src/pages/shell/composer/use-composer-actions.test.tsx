@@ -320,6 +320,16 @@ it("keeps files picked in a bot's private chat out of its shared chat", async ()
   expect(latest.activePendingAttachments.map((pending) => pending.file)).toEqual([file]);
 });
 
+it("drops a reply picked in a bot's private chat when its shared chat replaces it", () => {
+  activeSnapshot = { botId: "bot-1", threadId: "private-1", messages: [] } as never;
+  act(() => root.render(<Harness />));
+  act(() => latest.replyToMessage({ id: "m-1", role: "user", blocks: [] } as never));
+  expect(latest.replyTarget?.id).toBe("m-1");
+  activeSnapshot = { botId: "bot-1", threadId: "shared-1", messages: [] } as never;
+  act(() => root.render(<Harness />));
+  expect(latest.replyTarget).toBeNull();
+});
+
 const digest = { kind: "routine" as const, id: "routine-1", name: "digest" };
 const review = { kind: "routine" as const, id: "routine-2", name: "review" };
 

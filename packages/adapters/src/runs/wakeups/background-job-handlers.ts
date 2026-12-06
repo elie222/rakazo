@@ -39,7 +39,7 @@ import {
 } from "../../computers/computer-idle.js";
 import { performComputerUpdate } from "../../computers/computer-update.js";
 import { retryMachineCleanup } from "../../computers/machine-cleanup.js";
-import { deleteDepartedMemberComputers } from "../../computers/member-computers.js";
+import { deleteRetiredMemberComputer } from "../../computers/member-computers.js";
 import {
   expireComputerControl,
   scheduleComputerControlExpiry,
@@ -309,21 +309,17 @@ export function createBackgroundJobHandlers(deps: {
     "computer.machine-cleanup": async (machine, _execution, attempt) => {
       await retryMachineCleanup(deps, machine, attempt);
     },
-    // The departed member's Space and own id; they belong to it no longer.
+    // As the computer's member, who may have left its Space.
     "computer.member-cleanup": asOwner(
       async (payload: BackgroundJobPayloads["computer.member-cleanup"]) => payload,
-      async ({ spaceId, userId, computerIds }) => {
-        await deleteDepartedMemberComputers(
-          deps,
-          { spaceId, computerIds },
-          {
-            operationId: `member-computer-cleanup:${spaceId}:${userId}`,
-            traceId: `member-computer-cleanup:${spaceId}:${userId}`,
-            spaceId,
-            userId,
-            signal: new AbortController().signal,
-          },
-        );
+      async ({ spaceId, userId, computerId }) => {
+        await deleteRetiredMemberComputer(deps, computerId, {
+          operationId: `member-computer-cleanup:${computerId}`,
+          traceId: `member-computer-cleanup:${computerId}`,
+          spaceId,
+          userId,
+          signal: new AbortController().signal,
+        });
       },
     ),
     // The previous release's jobs, drained by this one. Jobs under this name can stay queued

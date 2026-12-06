@@ -1,8 +1,7 @@
 import type { AgentHomeStore, JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
-import { memberComputerCleanupJob, memberComputerCleanupJobKey } from "@rakazo/adapter-kit";
 import type { MeetingCalendarService, MeetingService } from "@rakazo/adapters";
 import {
-  deleteDepartedMemberComputers,
+  deleteRetiredMemberComputers,
   expireComputerControl,
   stopCancelledGroupRuns,
   wakeRun,
@@ -15,7 +14,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
  * were cancelled, stop those runs' work, release the screens they held, delete their own
  * computers with private bots, and start the follow-ups that waited behind them. The departure
  * is committed, so each failure is logged rather than reported; expired leases, the job
- * reconciler and the departure's backup job for those computers catch up.
+ * reconciler and the departure's backup jobs for those computers catch up.
  */
 export async function afterSpaceDeparture(
   deps: {
@@ -57,42 +56,13 @@ export async function afterSpaceDeparture(
       }),
     ),
   );
-  await deleteDepartedComputers(deps, actor.spaceId, departedUserId, departure.memberComputerIds);
+  await deleteRetiredMemberComputers(deps, departure.memberComputers, {
+    operationId: "space-departure",
+    traceId: "space-departure",
+    spaceId: actor.spaceId,
+    userId: departedUserId,
+    signal: new AbortController().signal,
+  });
   await Promise.all(departure.continuationRunIds.map((runId) => wakeRun(deps.jobs, runId)));
   await Promise.all([calendar, meetings]);
-}
-
-/**
- * Deletes the departed member's own computers now. Success removes the backup job their
- * departure recorded; a failure brings it forward, so the queue retries with its backoff.
- */
-async function deleteDepartedComputers(
-  deps: Parameters<typeof deleteDepartedMemberComputers>[0] & {
-    jobs: Pick<JobPublisher, "cancel" | "enqueue">;
-  },
-  spaceId: string,
-  userId: string,
-  computerIds: string[],
-): Promise<void> {
-  if (computerIds.length === 0) return;
-  try {
-    await deleteDepartedMemberComputers(
-      deps,
-      { spaceId, computerIds },
-      {
-        operationId: "space-departure",
-        traceId: "space-departure",
-        spaceId,
-        userId,
-        signal: new AbortController().signal,
-      },
-    );
-    await deps.jobs.cancel(memberComputerCleanupJobKey(spaceId, userId));
-  } catch (error) {
-    getLogger().error("space departure member computers", error);
-    await bestEffort(
-      "retry a departed member's computer cleanup",
-      deps.jobs.enqueue(memberComputerCleanupJob({ spaceId, userId, computerIds })),
-    );
-  }
 }

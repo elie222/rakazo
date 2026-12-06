@@ -285,7 +285,7 @@ describePostgres("each member's own read state (PostgreSQL)", () => {
     await post(ada, { role: "bot", text: "Shopping list is ready." });
     expect(await unread(bea)).toBe(true);
     await leaveSpace(
-      { prisma, jobs: { enqueueIn: async () => undefined } },
+      { prisma, jobs: { enqueueManyIn: async () => undefined } },
       { spaceId: space, userId: bea },
     );
     await expect(asSystem(prisma).threadRead.count({ where: { userId: bea } })).resolves.toBe(0);

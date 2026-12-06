@@ -1304,8 +1304,8 @@ export interface BackgroundJobPayloads {
   };
   /** Deletes a provider machine once no stored computer points at it and none may still keep it. */
   "computer.machine-cleanup": UnreferencedMachine;
-  /** Deletes a departed member's own computers with private bots, machines and homes too. */
-  "computer.member-cleanup": { spaceId: string; userId: string; computerIds: string[] };
+  /** Deletes a retired member computer with its machine and home; `userId` is its member. */
+  "computer.member-cleanup": { spaceId: string; userId: string; computerId: string };
   /** Backup for answering one inbound team-chat message, and the end of its routine routing. */
   "team_chat.engage": { externalMessageId: string };
   /** Decide whether a conversation's unanswered team-chat messages need the bot. */

@@ -590,7 +590,7 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       );
       // Commit the departure without running its normal immediate provider cleanup.
       await runAsTenant(second, () =>
-        leaveSpace({ prisma, jobs: { enqueueIn: async () => undefined } }, second),
+        leaveSpace({ prisma, jobs: { enqueueManyIn: async () => undefined } }, second),
       );
       await expect(
         runAsSystem("inspect the departed calendar", () =>

@@ -4,8 +4,8 @@ import type {
   JobPublisher,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
-import { machineCleanupJob, machineCleanupJobKey } from "@rakazo/adapter-kit";
-import type { Computer, Prisma, PrismaClient } from "@rakazo/db";
+import { memberComputerCleanupJob, memberComputerCleanupJobKey } from "@rakazo/adapter-kit";
+import type { Computer, PrismaClient, RetiredMemberComputer } from "@rakazo/db";
 import {
   ComputerLimitError,
   ensureComputerRecord,
@@ -14,9 +14,10 @@ import {
   PrivateChatComputerOffError,
   privateMemberOfRun,
   recordComputerRunEnd,
+  retiredComputerScopeKey,
   withTransactionRetry,
 } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { removeAgentHome } from "../storage/home.js";
 import { isSandboxGoneError } from "./sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
@@ -80,94 +81,61 @@ async function createMemberComputer(
   );
 }
 
-/** Long enough for the teardown after the delete to finish first, so the job finds it gone. */
-const MACHINE_BACKUP_MS = 10 * 60_000;
-
 type MemberComputerCleanupDeps = {
   prisma: PrismaClient;
   sandbox: SandboxProvider;
   home: AgentHomeStore;
-  jobs: Pick<JobPublisher, "enqueueManyIn" | "cancel">;
   dataDir?: string;
 };
 
 /**
- * Deletes member computers in this transaction, with a cleanup job for each one's machine, so
- * nobody reaches them again and their machines go even if the teardown after commit fails. For
- * the bot's removal or its return to one shared chat; a departure uses
- * deleteDepartedMemberComputers.
+ * Deletes one retired member computer with its machine and saved home; usage records stay. Its
+ * backup job runs this too. Nobody reaches a retired computer, so its row goes last: a machine or
+ * home that fails to delete keeps it for the next try, and this rejects.
  */
-export async function forgetMemberComputers(
-  tx: Prisma.TransactionClient,
-  jobs: Pick<JobPublisher, "enqueueManyIn">,
-  where: Prisma.ComputerWhereInput,
-): Promise<Computer[]> {
-  const computers = await tx.computer.findMany({ where: { ...where, scope: "member" } });
-  if (computers.length === 0) return [];
-  const at = new Date(Date.now() + MACHINE_BACKUP_MS);
-  await jobs.enqueueManyIn(
-    tx,
-    computers.flatMap(({ kind, providerRef }) =>
-      providerRef ? [machineCleanupJob({ provider: kind, machineId: providerRef }, at)] : [],
-    ),
-  );
-  await tx.computer.deleteMany({ where: { id: { in: computers.map(({ id }) => id) } } });
-  return computers;
+export async function deleteRetiredMemberComputer(
+  deps: MemberComputerCleanupDeps,
+  computerId: string,
+  context: AdapterContext,
+): Promise<void> {
+  const computer = await deps.prisma.computer.findFirst({
+    where: { id: computerId, scope: "member", scopeKey: retiredComputerScopeKey(computerId) },
+  });
+  if (!computer) return;
+  await recordComputerRunEnd(deps.prisma, computer, "deleted");
+  if (computer.providerRef) {
+    await deps.sandbox.destroy(toComputerRef(computer), context).catch((error: unknown) => {
+      if (!isSandboxGoneError(error)) throw error;
+    });
+  }
+  await removeAgentHome(deps.home, computer.homeKey, deps.dataDir);
+  await deps.prisma.computer.deleteMany({ where: { id: computer.id } });
 }
 
 /**
- * Deletes a departed member's own computers with their machines and saved homes; usage records
- * stay. Their departure recorded a backup job that does this too, so this runs both right after
- * it commits and from that job. Nobody reaches these computers once the member is gone, so each
- * row goes last: a machine or home that fails to delete keeps it for the next try, which rejects.
+ * Deletes retired member computers right after their retirement commits. Each one deleted drops
+ * its backup job; a failure brings that job forward, so the queue retries with its backoff.
  */
-export async function deleteDepartedMemberComputers(
-  deps: Omit<MemberComputerCleanupDeps, "jobs">,
-  departed: { spaceId: string; computerIds: string[] },
+export async function deleteRetiredMemberComputers(
+  deps: MemberComputerCleanupDeps & { jobs: Pick<JobPublisher, "cancel" | "enqueue"> },
+  computers: readonly RetiredMemberComputer[],
   context: AdapterContext,
 ): Promise<void> {
-  const computers = await deps.prisma.computer.findMany({
-    where: { spaceId: departed.spaceId, id: { in: departed.computerIds }, scope: "member" },
-  });
-  const results = await Promise.allSettled(
+  await Promise.all(
     computers.map(async (computer) => {
-      await recordComputerRunEnd(deps.prisma, computer, "deleted");
-      if (computer.providerRef) {
-        await deps.sandbox.destroy(toComputerRef(computer), context).catch((error: unknown) => {
-          if (!isSandboxGoneError(error)) throw error;
-        });
+      try {
+        await deleteRetiredMemberComputer(deps, computer.id, context);
+        await deps.jobs.cancel(memberComputerCleanupJobKey(computer.id));
+      } catch (error) {
+        getLogger().error("member computer cleanup", error, { "computer.id": computer.id });
+        const { id: computerId, spaceId, userId } = computer;
+        await bestEffort(
+          "retry a member computer's cleanup",
+          deps.jobs.enqueue(memberComputerCleanupJob({ spaceId, userId, computerId })),
+        );
       }
-      await removeAgentHome(deps.home, computer.homeKey, deps.dataDir);
-      await deps.prisma.computer.deleteMany({ where: { id: computer.id } });
     }),
   );
-  const failures = results.flatMap((result) =>
-    result.status === "rejected" ? [result.reason as unknown] : [],
-  );
-  if (failures.length)
-    throw new AggregateError(failures, "Could not delete a departed member's computers");
-}
-
-export async function tearDownMemberComputer(
-  deps: MemberComputerCleanupDeps,
-  computer: Computer,
-  context: AdapterContext,
-): Promise<void> {
-  await recordComputerRunEnd(deps.prisma, computer, "deleted");
-  const { providerRef } = computer;
-  await Promise.all([
-    providerRef &&
-      bestEffort(
-        "delete a member computer's machine",
-        deps.sandbox
-          .destroy(toComputerRef(computer), context)
-          .then(() => deps.jobs.cancel(machineCleanupJobKey(computer.kind, providerRef))),
-      ),
-    bestEffort(
-      "delete a member computer's home",
-      removeAgentHome(deps.home, computer.homeKey, deps.dataDir),
-    ),
-  ]);
 }
 
 /**

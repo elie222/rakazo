@@ -13,8 +13,8 @@ import { revokeUserDevices } from "../auth/user-devices.js";
 
 export interface AccountStatusDeps {
   prisma: PrismaClient;
-  /** Records each departure's backup job for the member's own computers with private bots. */
-  jobs: Pick<JobPublisher, "enqueueIn">;
+  /** Records each departure's backup jobs for the member's own computers with private bots. */
+  jobs: Pick<JobPublisher, "enqueueManyIn">;
   pushTokens: Pick<PushTokenStore, "remove">;
   devices: DeviceStore;
   events: Pick<ThreadEvents, "notify">;

@@ -118,7 +118,7 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     return new URL(created.json.url as string).pathname.split("/").at(-1)!;
   }
 
-  const departing = () => ({ prisma, jobs: { enqueueIn: vi.fn(async () => undefined) } });
+  const departing = () => ({ prisma, jobs: { enqueueManyIn: vi.fn(async () => undefined) } });
 
   function inSpace(actor: Actor, spaceId: string): Actor {
     return { ...actor, spaceId };
@@ -132,7 +132,7 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     const deps = {
       prisma,
       billing: { syncSeats },
-      jobs: { cancel: cancelJob, enqueue: enqueueJob, enqueueIn: vi.fn(async () => undefined) },
+      jobs: { cancel: cancelJob, enqueue: enqueueJob, enqueueManyIn: vi.fn(async () => undefined) },
       events: { ...createThreadEvents(prisma), notify },
       env: {
         agentRuntime: "scripted",

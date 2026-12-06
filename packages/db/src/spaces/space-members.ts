@@ -1,9 +1,13 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { JobPublisher } from "@rakazo/adapter-kit";
-import { memberComputerCleanupJob } from "@rakazo/adapter-kit";
 import { ClientError, displayName } from "@rakazo/core";
 import { GUEST_ROLE, isOwnerRole } from "../billing/billing.js";
-import { computerScopeKey, userControlHeldBy } from "../computers/computers.js";
+import type { RetiredMemberComputer } from "../computers/computers.js";
+import {
+  computerScopeKey,
+  retireMemberComputers,
+  userControlHeldBy,
+} from "../computers/computers.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
@@ -81,11 +85,8 @@ export class SpaceOwnerCannotLeaveError extends ClientError {
 
 type SpaceRef = { spaceId: string; userId: string };
 
-/** A departure records the backup job for the departing member's own computers as it commits. */
-export type DepartureDeps = { prisma: PrismaClient; jobs: Pick<JobPublisher, "enqueueIn"> };
-
-/** After the cleanup right after a departure would have finished, so the backup finds none. */
-const MEMBER_COMPUTER_CLEANUP_BACKUP_MS = 10 * 60_000;
+/** A departure records the backup jobs for the departing member's own computers as it commits. */
+export type DepartureDeps = { prisma: PrismaClient; jobs: Pick<JobPublisher, "enqueueManyIn"> };
 
 /**
  * What a departure stopped. The caller cancels the runs' jobs, tears down their
@@ -100,8 +101,8 @@ export type SpaceDeparture = {
   heldControls: Array<{ computerId: string; leaseId: string }>;
   /** Newest run.cancelled seq per thread, for realtime fanout. */
   events: Array<{ threadId: string; seq: number }>;
-  /** Their own computers with private bots, to delete now; a backup job is recorded for them. */
-  memberComputerIds: string[];
+  /** Their own computers with private bots, retired, to delete now; each has a backup job. */
+  memberComputers: RetiredMemberComputer[];
 };
 
 /** Whether other people belong to the Space, so they share its chats, computers and browser. */
@@ -801,21 +802,8 @@ async function departSpace(
             });
           }
           // Their own computers for private bots are never handed over: they are deleted right
-          // after this commits, and the backup job recorded with it deletes them if that fails.
-          const memberComputers = await tx.computer.findMany({
-            where: { spaceId, userId, scope: "member" },
-            select: { id: true },
-          });
-          const memberComputerIds = memberComputers.map((computer) => computer.id);
-          if (memberComputerIds.length) {
-            await jobs.enqueueIn(
-              tx,
-              memberComputerCleanupJob(
-                { spaceId, userId, computerIds: memberComputerIds },
-                new Date(Date.now() + MEMBER_COMPUTER_CLEANUP_BACKUP_MS),
-              ),
-            );
-          }
+          // after this commits, and the backup jobs recorded with it delete them if that fails.
+          const memberComputers = await retireMemberComputers(tx, jobs, { spaceId, userId });
           // Their computers go with the bots, so the computer limit counts them for the owner.
           await tx.computer.updateMany({
             ...reassign,
@@ -918,7 +906,7 @@ async function departSpace(
                 : [],
             ),
             events: [...latestSeq].map(([threadId, seq]) => ({ threadId, seq })),
-            memberComputerIds,
+            memberComputers,
           };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },

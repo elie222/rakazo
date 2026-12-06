@@ -409,10 +409,10 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
     await system.task.delete({ where: { id: task.id } });
   });
 
-  const backupJob = async (userId: string) => {
+  const backupJob = async (computerId: string) => {
     const [job] = await system.$queryRaw<Array<{ run_at: Date; payload: unknown }>>`
       SELECT run_at, payload FROM graphile_worker._private_jobs
-      WHERE key = ${memberComputerCleanupJobKey(spaceId, userId)}`;
+      WHERE key = ${memberComputerCleanupJobKey(computerId)}`;
     return job;
   };
   const remove = (userId: string) =>
@@ -428,12 +428,13 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
     const carols = (await memberComputer(carol))!;
     expect(carols).not.toBeNull();
     const departure = await remove(carol);
-    expect(departure.memberComputerIds).toEqual([carols.id]);
+    expect(departure.memberComputers).toEqual([{ id: carols.id, spaceId, userId: carol }]);
     // The departure recorded a backup job for it, due after the cleanup that follows.
-    const backup = await backupJob(carol);
+    const backup = await backupJob(carols.id);
     expect(backup?.run_at.getTime()).toBeGreaterThan(Date.now() + 5 * 60_000);
     expect(JSON.stringify(backup?.payload)).toContain(carols.id);
-    // While the departure commits, the computer stays Carol's.
+    // Retired with the departure: still Carol's, but no chat of hers finds it again.
+    expect(await memberComputer(carol)).toBeNull();
     expect(
       await system.computer.findUnique({ where: { id: carols.id }, select: { userId: true } }),
     ).toEqual({ userId: carol });
@@ -442,9 +443,9 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
       afterSpaceDeparture(deps(), { spaceId, userId: alice }, departure, carol),
     );
     expect(await system.computer.findUnique({ where: { id: carols.id } })).toBeNull();
-    expect(jobs.cancel).toHaveBeenCalledWith(memberComputerCleanupJobKey(spaceId, carol));
+    expect(jobs.cancel).toHaveBeenCalledWith(memberComputerCleanupJobKey(carols.id));
     expect(await memberComputer(bob)).not.toBeNull();
-    await system.$executeRaw`SELECT graphile_worker.remove_job(${memberComputerCleanupJobKey(spaceId, carol)})`;
+    await system.$executeRaw`SELECT graphile_worker.remove_job(${memberComputerCleanupJobKey(carols.id)})`;
   });
 
   it("deletes a departed member's computer from the backup job when the cleanup after it fails", async () => {
@@ -452,7 +453,7 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
     const daves = (await memberComputer(dave))!;
     expect(daves.providerRef).toBeTruthy();
     const departure = await remove(dave);
-    expect(await backupJob(dave)).toBeDefined();
+    expect(await backupJob(daves.id)).toBeDefined();
     const destroy = vi.spyOn(sandbox, "destroy").mockRejectedValueOnce(new Error("provider down"));
     jobs.enqueue.mockClear();
     jobs.cancel.mockClear();
@@ -463,8 +464,21 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
     expect(await system.computer.findUnique({ where: { id: daves.id } })).not.toBeNull();
     expect(jobs.cancel).not.toHaveBeenCalled();
     expect(jobs.enqueue).toHaveBeenCalledWith(
-      memberComputerCleanupJob({ spaceId, userId: dave, computerIds: [daves.id] }),
+      memberComputerCleanupJob({ spaceId, userId: dave, computerId: daves.id }),
     );
+    // Dave rejoins before the job runs and gets a fresh computer, which the job leaves alone.
+    await system.spaceMember.create({
+      data: {
+        id: `${dave}-rejoined`,
+        spaceId,
+        organizationId,
+        userId: dave,
+        createdAt: new Date(),
+      },
+    });
+    await as(dave).computer.boot({ botId });
+    const rejoined = (await memberComputer(dave))!;
+    expect(rejoined.id).not.toBe(daves.id);
     const handlers = createBackgroundJobHandlers({
       prisma: db,
       sandbox,
@@ -472,18 +486,15 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
       dataDir,
       jobs,
     } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
-    await handlers["computer.member-cleanup"]({
-      spaceId,
-      userId: dave,
-      computerIds: [daves.id],
-    });
+    await handlers["computer.member-cleanup"]({ spaceId, userId: dave, computerId: daves.id });
     expect(await system.computer.findUnique({ where: { id: daves.id } })).toBeNull();
+    expect(await system.computer.findUnique({ where: { id: rejoined.id } })).not.toBeNull();
     expect(destroy).toHaveBeenLastCalledWith(
       expect.objectContaining({ providerRef: daves.providerRef }),
       expect.anything(),
     );
     destroy.mockRestore();
-    await system.$executeRaw`SELECT graphile_worker.remove_job(${memberComputerCleanupJobKey(spaceId, dave)})`;
+    await system.$executeRaw`SELECT graphile_worker.remove_job(${memberComputerCleanupJobKey(daves.id)})`;
   });
 
   it("deletes every member's computer when the bot goes back to one shared chat", async () => {

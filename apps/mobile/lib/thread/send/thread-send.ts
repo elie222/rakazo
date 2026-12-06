@@ -108,13 +108,17 @@ export function useThreadSend({
 
   useEffect(() => {
     setPendingAttachments((current) => attachmentsForThread(current, attachmentKey));
+    setAttachmentNotice(null);
+    setError(null);
+  }, [threadKey]);
+
+  // A reply picked in one chat cannot travel to the other when a bot switches shared and private.
+  useEffect(() => {
     setReplyTarget(null);
     setReplyQuotes(NO_QUOTES);
     setQuoteTarget(null);
     replyPage.current = null;
-    setAttachmentNotice(null);
-    setError(null);
-  }, [threadKey]);
+  }, [attachmentKey]);
 
   /** A reply tapped on one of this chat's pages lands in the composer unsent, about that page. */
   const receivePageReply = useCallback(() => {
