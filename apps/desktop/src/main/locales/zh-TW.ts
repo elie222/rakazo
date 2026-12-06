@@ -12,6 +12,8 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Show All": "顯示全部",
   "Quick Ask": "快速提問",
   "Open Rakazo": "開啟 Rakazo",
+  "Recent Bots": "最近使用的機器人",
+  "{name}, unread": "{name}，未讀",
   "1 unread chat": "1 則未讀聊天",
   "{count} unread chats": "{count} 則未讀聊天",
   "Quit {name}": "結束 {name}",

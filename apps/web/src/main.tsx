@@ -27,7 +27,7 @@ import "./styles.css";
 
 markOnce("rk:renderer:module-evaluated");
 installPreloadRecovery();
-void bestEffort("register close-to-tray support", desktopBridge()?.window.closeToTrayReady?.());
+void bestEffort("register close-to-tray support", desktopBridge()?.window?.closeToTrayReady?.());
 clientUpdates().install();
 registerServiceWorker();
 lockStandaloneZoom();

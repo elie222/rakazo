@@ -269,10 +269,15 @@ describe("hold to talk", () => {
     expect(dictation.stop).not.toHaveBeenCalled();
   });
 
-  it("unsubscribes on unmount and works without the optional bridge on older desktops and browsers", () => {
+  it.each([
+    ["browser", undefined],
+    ["partial desktop", { platform: "darwin" }],
+    ["older desktop", { platform: "win32", window: {} }],
+  ])("unsubscribes on unmount and records with a %s bridge", (_name, bridge) => {
     act(() => root?.unmount());
     expect(unsubscribe).toHaveBeenCalledOnce();
     delete window.rakazoDesktop;
+    if (bridge) window.rakazoDesktop = bridge as never;
     root = createRoot(container!);
     act(() => root?.render(<Harness onText={onText} />));
     pointer(button("Hold to talk"), "pointerdown");

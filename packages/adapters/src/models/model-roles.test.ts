@@ -70,11 +70,15 @@ describe("configured model selection", () => {
   }>([
     {
       name: "uses the bot's model with its own credential",
-      input: { override: bot, overrideCredential },
+      input: {
+        override: { ...bot, modelCredentialId: overrideCredential.id },
+        overrideCredential,
+      },
       expected: {
         provider: "bot-provider",
         id: "bot-model",
         credential: overrideCredential,
+        fixedPersonalConnection: true,
         thinkingLevel: "high",
       },
     },
@@ -100,11 +104,16 @@ describe("configured model selection", () => {
     },
     {
       name: "does not select an incomplete or sentinel bot override",
-      input: { override: { ...bot, modelId: "null" }, overrideCredential },
+      input: {
+        override: { ...bot, modelId: "null", modelCredentialId: spaceCredential.id },
+        overrideCredential,
+        main: { ...main, credentialId: spaceCredential.id },
+      },
       expected: {
         provider: "space-provider",
         id: "space-model",
         credential: spaceCredential,
+        connectionId: spaceCredential.id,
         thinkingLevel: "high",
       },
     },

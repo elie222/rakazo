@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { z } from "astro/zod";
 import type { collections as marketingCollections } from "marketing-content";
 import { DOCS_SLUGS } from "./docs";
-import { rewriteDocsLinks } from "./docs-links";
+import { rewriteDocsLinks, rewriteRepoLinks } from "./docs-links";
 
 const marketing = import.meta.glob<{ collections: typeof marketingCollections }>(
   "./marketing/content.ts",
@@ -43,4 +43,22 @@ const docs = defineCollection({
   },
 });
 
-export const collections = { docs, ...marketing["./marketing/content.ts"]?.collections };
+/** The repository's own release notes, served as markdown for bots that answer what changed. */
+const changelog = defineCollection({
+  loader: {
+    name: "repo-changelog",
+    async load({ store, watcher }) {
+      store.clear();
+      const url = new URL("../../../CHANGELOG.md", import.meta.url);
+      const body = rewriteRepoLinks(await readFile(url, "utf8"), "CHANGELOG.md");
+      store.set({ id: "changelog", data: {}, body });
+      watcher?.add(url.pathname);
+    },
+  },
+});
+
+export const collections = {
+  docs,
+  changelog,
+  ...marketing["./marketing/content.ts"]?.collections,
+};

@@ -61,6 +61,7 @@ describe("activateUiLocale", () => {
       ja: async () => ({ messages: { Settings: "設定" } }),
       pl: async () => ({ messages: { Settings: "Ustawienia" } }),
       th: async () => ({ messages: { Settings: "การตั้งค่า" } }),
+      uk: async () => ({ messages: { Settings: "Налаштування" } }),
       vi: async () => ({ messages: { Settings: "Cài đặt" } }),
     });
 
@@ -121,6 +122,7 @@ describe("activateUiLocale", () => {
       th: async () => {
         throw new Error("th missing");
       },
+      uk: async () => ({ messages: { Settings: "Налаштування" } }),
       vi: async () => {
         throw new Error("vi missing");
       },
@@ -151,6 +153,7 @@ describe("activateUiLocale", () => {
       ja: async () => ({ messages: { Settings: "設定" } }),
       pl: async () => ({ messages: { Settings: "Ustawienia" } }),
       th: async () => ({ messages: { Settings: "การตั้งค่า" } }),
+      uk: async () => ({ messages: { Settings: "Налаштування" } }),
       vi: async () => ({ messages: { Settings: "Cài đặt" } }),
     });
 
@@ -184,6 +187,7 @@ describe("activateUiLocale", () => {
       ja: async () => ({ messages: { Settings: "設定" } }),
       pl: async () => ({ messages: { Settings: "Ustawienia" } }),
       th: async () => ({ messages: { Settings: "การตั้งค่า" } }),
+      uk: async () => ({ messages: { Settings: "Налаштування" } }),
       vi: async () => ({ messages: { Settings: "Cài đặt" } }),
     });
 
@@ -222,6 +226,7 @@ describe("activateUiLocale", () => {
       ja: async () => ({ messages: { Settings: "設定" } }),
       pl: async () => ({ messages: { Settings: "Ustawienia" } }),
       th: async () => ({ messages: { Settings: "การตั้งค่า" } }),
+      uk: async () => ({ messages: { Settings: "Налаштування" } }),
       vi: async () => ({ messages: { Settings: "Cài đặt" } }),
     });
 

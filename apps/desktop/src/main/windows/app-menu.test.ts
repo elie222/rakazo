@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -35,8 +36,8 @@ vi.mock("electron", () => ({
   Tray: class {
     on() {}
     setToolTip() {}
-    setContextMenu(menu: MenuItemConstructorOptions[]) {
-      mocks.trayMenu = menu;
+    setContextMenu(menu: { items: MenuItemConstructorOptions[] }) {
+      mocks.trayMenu = menu.items;
     }
     destroy() {}
   },
@@ -44,7 +45,10 @@ vi.mock("electron", () => ({
   Menu: {
     buildFromTemplate: (template: MenuItemConstructorOptions[]) => {
       mocks.template = template;
-      return template;
+      return Object.assign(new EventEmitter(), {
+        items: template,
+        getMenuItemById: (id: string) => template.find((entry) => entry.id === id),
+      });
     },
     setApplicationMenu: () => {},
   },

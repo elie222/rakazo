@@ -1,4 +1,8 @@
+import { release } from "node:os";
 import path from "node:path";
+import type { DesktopRecentBot } from "@rakazo/contracts";
+import { DESKTOP_RECENT_BOTS_LIMIT } from "@rakazo/contracts";
+import { isBotChatRouteId, isReservedAppSegment } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { BrowserWindow, MenuItemConstructorOptions, WebContents } from "electron";
 import { app, Menu, nativeImage, Tray } from "electron";
@@ -54,10 +58,18 @@ export function trayPreferenceSaveSettled(): Promise<void> | null {
   return savingTrayPreference;
 }
 
-export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => void) {
-  const isMac = process.platform === "darwin";
+export function registerDesktopTrayQuickAsk(
+  reopen: (focusComposer: boolean, afterOpen?: (win: BrowserWindow) => void) => void,
+  { platform = process.platform, systemRelease = release() } = {},
+) {
+  const isMac = platform === "darwin";
+  // NSMenuItem badges began with macOS 14 (Darwin 23).
+  const hasMenuBadges = isMac && Number.parseInt(systemRelease, 10) >= 23;
   let unreadCount = 0;
   let tray: Tray | undefined;
+  let recentBots: DesktopRecentBot[] = [];
+  let owner: WebContents | undefined;
+  let detachOwner: (() => void) | undefined;
   let detachLocale: (() => void) | undefined;
   let savedCloseToTray = desktop.closeToTray;
   let selection = 0;
@@ -91,11 +103,12 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
     detachLocale = undefined;
     const currentTray = tray;
     tray = undefined;
+    clearRecentBots();
     currentTray?.destroy();
   }
 
   function reveal(focusComposer: boolean) {
-    if (desktop.quitting) return;
+    if (desktop.quitting) return null;
     const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);
     if (win) {
       if (win === desktop.mainWindow) clearTimeout(desktop.warmWindowTimer);
@@ -105,6 +118,54 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
     }
     if (isMac) app.focus({ steal: true });
     if (focusComposer && win === desktop.mainWindow) focusDesktopComposer(win);
+    return win;
+  }
+
+  const openingSettings = new WeakSet<WebContents>();
+
+  function settingsAvailable() {
+    return (
+      !desktop.quitting &&
+      !secondInstanceWindow(desktop.setupWindow, null) &&
+      (desktop.currentTargetUrl !== null || secondInstanceWindow(null, desktop.mainWindow) !== null)
+    );
+  }
+
+  function sendSettingsWhenLoaded(win: BrowserWindow) {
+    const contents = win.webContents;
+    if (openingSettings.has(contents)) return;
+    const send = () => {
+      openingSettings.delete(contents);
+      if (win === desktop.mainWindow && !contents.isDestroyed() && settingsAvailable())
+        contents.send("desktop.settings.open");
+    };
+
+    // The preload buffers settings until the Shell subscribes, but must exist before sending.
+    if (contents.isLoadingMainFrame()) {
+      openingSettings.add(contents);
+      contents.once("did-finish-load", send);
+    } else {
+      send();
+    }
+  }
+
+  function openSettings() {
+    if (!settingsAvailable()) return;
+    const win = secondInstanceWindow(null, desktop.mainWindow);
+    if (win) {
+      reveal(false);
+      sendSettingsWhenLoaded(win);
+    } else {
+      reopen(false, sendSettingsWhenLoaded);
+    }
+  }
+
+  function clearRecentBots() {
+    detachOwner?.();
+    detachOwner = undefined;
+    owner = undefined;
+    recentBots = [];
+    refreshMenu();
   }
 
   function updateUnreadTitle() {
@@ -116,9 +177,20 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
     const menu: MenuItemConstructorOptions[] = [
       { label: t("Quick Ask"), click: () => reveal(true) },
       { label: t("Open Rakazo"), click: () => reveal(false) },
+      ...(isMac
+        ? [
+            {
+              id: "tray-settings",
+              label: t("Settings…"),
+              accelerator: "Command+,",
+              click: openSettings,
+              enabled: settingsAvailable(),
+            },
+          ]
+        : []),
       { type: "separator" },
     ];
-    if (process.platform === "win32") {
+    if (platform === "win32") {
       menu.push(
         {
           type: "checkbox",
@@ -136,6 +208,31 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
       );
     }
     menu.push({ role: "quit", label: t("Quit {name}", { name: app.name }) });
+    if (isMac && recentBots.length > 0) {
+      const menuOwner = owner;
+      menu.unshift(
+        { label: t("Recent Bots"), enabled: false },
+        ...recentBots.map<MenuItemConstructorOptions>((bot) => ({
+          label: bot.unread && !hasMenuBadges ? `● ${bot.name}` : bot.name,
+          accessibilityLabel: bot.unread ? t("{name}, unread", { name: bot.name }) : bot.name,
+          badge: bot.unread && hasMenuBadges ? { content: "●" } : undefined,
+          icon: menuAvatar(bot.icon),
+          click: () => {
+            const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);
+            if (
+              !win ||
+              win !== desktop.mainWindow ||
+              win.webContents !== menuOwner ||
+              owner !== menuOwner ||
+              !recentBots.some((current) => current.id === bot.id)
+            )
+              return;
+            if (reveal(false)) win.webContents.send("desktop.tray.openBot", bot.id);
+          },
+        })),
+        { type: "separator" },
+      );
+    }
     if (!isMac && unreadCount > 0) {
       menu.unshift(
         {
@@ -148,7 +245,14 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
         { type: "separator" },
       );
     }
-    tray.setContextMenu(Menu.buildFromTemplate(menu));
+    const contextMenu = Menu.buildFromTemplate(menu);
+    const settings = contextMenu.getMenuItemById("tray-settings");
+    if (settings) {
+      contextMenu.on("menu-will-show", () => {
+        settings.enabled = settingsAvailable();
+      });
+    }
+    tray.setContextMenu(contextMenu);
   }
 
   handleIpc(
@@ -168,21 +272,42 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
     }),
   );
 
+  handleIpc("desktop.tray.setRecentBots", ({ sender }, value) => {
+    if (!isMac || desktop.quitting) return;
+    const bots = parseRecentBots(value);
+    if (!bots) return;
+    if (owner !== sender) {
+      detachOwner?.();
+      owner = sender;
+      // A blocked external link leaves the current renderer and its menu in place.
+      sender.on("did-navigate", clearRecentBots);
+      sender.once("render-process-gone", clearRecentBots);
+      sender.once("destroyed", clearRecentBots);
+      detachOwner = () => {
+        sender.removeListener("did-navigate", clearRecentBots);
+        sender.removeListener("render-process-gone", clearRecentBots);
+        sender.removeListener("destroyed", clearRecentBots);
+      };
+    }
+    recentBots = bots;
+    refreshMenu();
+  });
+
   return function startTray() {
     if (desktop.quitting) return;
     void bestEffort(
       "create desktop tray",
       (async () => {
-        const icons = app.isPackaged
-          ? path.join(process.resourcesPath, "app-icons")
-          : path.join(app.getAppPath(), "assets", "app-icons");
-        const image = nativeImage.createFromPath(
-          path.join(icons, isMac ? "QuickAskTemplate.png" : "default.png"),
-        );
-        if (image.isEmpty()) throw new Error("Desktop tray icon could not be loaded");
         try {
+          const icons = app.isPackaged
+            ? path.join(process.resourcesPath, "app-icons")
+            : path.join(app.getAppPath(), "assets", "app-icons");
+          const image = nativeImage.createFromPath(
+            path.join(icons, isMac ? "QuickAskTemplate.png" : "default.png"),
+          );
+          if (image.isEmpty()) throw new Error("Desktop tray icon could not be loaded");
           tray = new Tray(isMac ? image : image.resize({ width: 18, height: 18 }));
-          if (process.platform === "win32") tray.on("click", () => reveal(false));
+          if (platform === "win32") tray.on("click", () => reveal(false));
           tray.setToolTip("Rakazo");
           if (isMac) updateUnreadTitle();
           refreshMenu();
@@ -198,4 +323,51 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
       })(),
     );
   };
+}
+
+function parseRecentBots(value: unknown): DesktopRecentBot[] | undefined {
+  if (!Array.isArray(value) || value.length > DESKTOP_RECENT_BOTS_LIMIT) return;
+  const bots: DesktopRecentBot[] = [];
+  for (const bot of value) {
+    if (
+      !bot ||
+      typeof bot.id !== "string" ||
+      !isBotChatRouteId(bot.id) ||
+      isReservedAppSegment(bot.id.toLowerCase()) ||
+      typeof bot.name !== "string" ||
+      typeof bot.unread !== "boolean"
+    )
+      continue;
+    const name = Array.from(
+      bot.name
+        .slice(0, 160)
+        .replace(/[\p{Cc}\p{Bidi_Control}]/gu, " ")
+        .trim(),
+    )
+      .slice(0, 80)
+      .join("");
+    if (name) bots.push({ id: bot.id, name, unread: bot.unread, icon: validMenuPng(bot.icon) });
+  }
+  return bots;
+}
+
+const PNG_PREFIX = "data:image/png;base64,";
+function validMenuPng(icon: unknown): string | undefined {
+  if (typeof icon !== "string" || icon.length > 6500 || !icon.startsWith(PNG_PREFIX)) return;
+  const header = Buffer.from(icon.slice(PNG_PREFIX.length, PNG_PREFIX.length + 32), "base64");
+  if (
+    header.length === 24 &&
+    header.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")) &&
+    header.toString("ascii", 12, 16) === "IHDR" &&
+    header.readUInt32BE(16) === 32 &&
+    header.readUInt32BE(20) === 32
+  )
+    return icon;
+}
+
+function menuAvatar(dataURL: string | undefined) {
+  if (!dataURL) return;
+  const image = nativeImage.createEmpty();
+  image.addRepresentation({ scaleFactor: 2, dataURL });
+  return image.isEmpty() ? undefined : image;
 }

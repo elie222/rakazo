@@ -43,7 +43,7 @@ export function requestHitDatabaseOutage(): boolean {
 /**
  * Hono's default prints the stack and answers 500. Requests already log their failure, and a
  * database outage answers 503 so clients try again, as does a client error its thrower already
- * logged as an outage.
+ * logged as an outage, and a client error carrying details written for the client to act on.
  */
 export function handleHttpError(error: Error, c: Context): Response {
   if (error instanceof HTTPException) return error.getResponse();
@@ -51,9 +51,12 @@ export function handleHttpError(error: Error, c: Context): Response {
     return c.text("Service Unavailable", 503, {
       "Retry-After": String(DATABASE_RETRY_AFTER_SECONDS),
     });
-  if (error instanceof ClientError && wasReportedError(error)) {
+  if (error instanceof ClientError && (wasReportedError(error) || error.details)) {
     markExpectedFailure();
-    return c.json({ error: error.message, code: error.code }, clientErrorStatus(error.kind));
+    return c.json(
+      { error: error.message, code: error.code, ...error.details },
+      clientErrorStatus(error.kind),
+    );
   }
   return c.text("Internal Server Error", 500);
 }

@@ -142,6 +142,7 @@ function SpaceShell() {
     navigate,
     redirectKeepingOverlay,
   });
+  const openSpaceChatRef = useRef<(spaceId: string, path: string) => void>(() => {});
   useSidebarView({
     userId: "user",
     isMobile: false,
@@ -152,8 +153,8 @@ function SpaceShell() {
     botSections: roster.botSections,
     searchQuery: "",
     now: Date.now(),
+    openSpaceChat: openSpaceChatRef,
   });
-  const openSpaceChatRef = useRef<(spaceId: string, path: string) => void>(() => {});
   const signals = useSpaceBootstrap({
     roster,
     thread,

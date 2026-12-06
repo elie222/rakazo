@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -15,7 +16,11 @@ const native = vi.hoisted(() => ({
   quit: vi.fn(),
   hide: vi.fn(),
   getPath: vi.fn<() => string>(),
-  buildMenu: vi.fn((items: MenuItemConstructorOptions[]) => items),
+  buildMenu: vi.fn((items: MenuItemConstructorOptions[]) =>
+    Object.assign(new EventEmitter(), {
+      getMenuItemById: (id: string) => items.find((item) => item.id === id),
+    }),
+  ),
   once: vi.fn<(event: string, cleanup: () => void) => void>(),
 }));
 

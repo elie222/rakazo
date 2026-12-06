@@ -1,5 +1,5 @@
 import type { McpServer, McpServerConfigInput } from "@rakazo/contracts";
-import { mcpServerConnection } from "@rakazo/contracts";
+import { McpStdioFilesSchema, mcpServerConnection } from "@rakazo/contracts";
 import type { McpServerAccess } from "@rakazo/core/app-catalog";
 import {
   deriveMcpSlug,
@@ -28,6 +28,7 @@ const NO_PAGE: Page = {
   endpoint: "",
   command: "",
   envKeys: [],
+  fileKeys: [],
   hasArgs: false,
   hasSecret: false,
   headerName: "Authorization",
@@ -64,6 +65,24 @@ function envOf(text: string): Record<string, string> {
   return env;
 }
 
+function filesOf(draft: Draft, env: Record<string, string>): Record<string, string> {
+  const entries: [string, string][] = [];
+  const names = new Set(Object.keys(env));
+  for (const file of draft.files) {
+    const name = file.name.trim();
+    if (!name && !file.contents && !file.storedName) continue;
+    if (!ENV_NAME.test(name)) throw new Refusal("Enter an environment variable for each file.");
+    if (names.has(name)) throw new Refusal(`${name} is listed twice.`);
+    if (!file.contents && file.storedName !== name)
+      throw new Refusal(`Enter file contents for ${name}.`);
+    names.add(name);
+    entries.push([name, file.contents]);
+  }
+  const parsed = McpStdioFilesSchema.safeParse(Object.fromEntries(entries));
+  if (!parsed.success) throw new Refusal(parsed.error.issues[0].message);
+  return parsed.data;
+}
+
 /** The settings a draft saves. Blank secrets keep what `editing` stores. */
 function configOf(draft: Draft, editing: McpServer | null): McpServerConfigInput {
   const name = draft.name.trim();
@@ -86,12 +105,14 @@ function configOf(draft: Draft, editing: McpServer | null): McpServerConfigInput
     const command = draft.command.trim();
     if (!command) throw new Refusal("Add a stdio command.");
     if (client && !draft.issuer.trim()) throw new Refusal("Add the authorization server.");
+    const env = envOf(draft.env);
     return {
       ...base,
       transport: "stdio",
       command,
       args: draft.args.split(/\s+/).filter(Boolean),
-      env: envOf(draft.env),
+      env,
+      files: draft.filesEdited ? filesOf(draft, env) : undefined,
       oauthClient: client ? { ...client, authorizationServer: draft.issuer.trim() } : undefined,
     };
   }
@@ -131,19 +152,13 @@ function settingsChanged(draft: Draft, server: McpServer): boolean {
     draft.command.trim() !== (server.command ?? "") ||
     Boolean(draft.args.trim()) ||
     draft.env.trim() !== server.envKeys.map((key) => `${key}=`).join("\n") ||
+    (draft.transport === "stdio" && draft.filesEdited) ||
     Boolean(draft.token.trim()) ||
     Boolean(draft.headerValue.trim()) ||
     (draft.headerName.trim() || "Authorization") !== (server.headerKeys[0] ?? "Authorization") ||
     Boolean(draft.clientId.trim()) ||
     draft.verbatim !== server.verbatimResults
   );
-}
-
-/** A sign-in started on the server's own web callback, which finishes it. */
-function signInUrl(signIn: { status: string; authorizationUrl?: string }): string {
-  if (signIn.status === "already_connected")
-    throw new Refusal("This server is already connected. Disconnect it first to sign in again.");
-  return signIn.authorizationUrl ?? "";
 }
 
 export const mcpServerSources: Pick<
@@ -153,9 +168,7 @@ export const mcpServerSources: Pick<
   | "saveMcpServer"
   | "testMcpServer"
   | "removeMcpServer"
-  | "signInMcpServer"
   | "signOutMcpServer"
-  | "connectFoundServer"
   | "checkMcpServer"
 > = {
   mcpServerPage: async ([spaceId, id], store) => {
@@ -188,6 +201,7 @@ export const mcpServerSources: Pick<
       endpoint: server.endpoint ?? "",
       command: server.command ?? "",
       envKeys: [...server.envKeys],
+      fileKeys: server.fileKeys ?? [],
       hasArgs: server.hasArgs,
       hasSecret: server.hasSecret,
       headerName: server.headerKeys[0] ?? "Authorization",
@@ -243,9 +257,14 @@ export const mcpServerSources: Pick<
       const access = accessOf(draft);
       const accessChanged = !server.organization && !sameMcpServerAccess(access, saved);
       const config = settingsChanged(draft, server) ? configOf(draft, server) : null;
+      const expectedRevision =
+        config?.transport === "stdio" && config.files !== undefined
+          ? draft.fileRevision
+          : undefined;
       if (config && accessChanged)
-        await rpc(store, "mcp/servers/save", { id, config, access }, scope);
-      else if (config) await rpc(store, "mcp/servers/update", { id, config }, scope);
+        await rpc(store, "mcp/servers/save", { id, config, access, expectedRevision }, scope);
+      else if (config)
+        await rpc(store, "mcp/servers/update", { id, config, expectedRevision }, scope);
       else if (accessChanged) await rpc(store, "mcp/servers/agents", { id, ...access }, scope);
     }),
 
@@ -258,14 +277,6 @@ export const mcpServerSources: Pick<
     reply(async () => {
       await rpc(store, "mcp/servers/remove", { id }, { space: spaceId });
     }),
-
-  signInMcpServer: async ([spaceId, id], store) => {
-    let url = "";
-    const result = await reply(async () => {
-      url = signInUrl(await rpc(store, "mcp/oauth/begin", { serverId: id }, { space: spaceId }));
-    });
-    return { ...result, id, url };
-  },
 
   signOutMcpServer: ([spaceId, id], store) =>
     reply(async () => {
@@ -282,23 +293,5 @@ export const mcpServerSources: Pick<
       if (server) status = server.oauthStatus === "connected" ? "connected" : "pending";
     });
     return { ...result, connectionId: id, status };
-  },
-
-  // A server from a catalog search that signs the person in: added, or the one already added
-  // reused, with its sign-in started.
-  connectFoundServer: async ([spaceId, name, endpoint], store) => {
-    let id = "";
-    let url = "";
-    const result = await reply(async () => {
-      const connected = await rpc(
-        store,
-        "mcp/servers/connect",
-        { name, endpoint },
-        { space: spaceId },
-      );
-      id = connected.server.id;
-      if (connected.signIn.status !== "already_connected") url = signInUrl(connected.signIn);
-    });
-    return { ...result, id, url };
   },
 };

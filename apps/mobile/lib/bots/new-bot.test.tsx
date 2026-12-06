@@ -86,6 +86,27 @@ vi.mock("react-native", () => {
 });
 vi.mock("../../components/bots/bot-avatar", () => ({ BotAvatar: () => null }));
 vi.mock("../../components/bots/bot-look-picker", () => ({ BotLookPicker: () => null }));
+vi.mock("../../components/ui/menu-picker", () => ({
+  MenuPicker: ({
+    label,
+    choices,
+    value,
+    onChange,
+  }: {
+    label: string;
+    choices: { key: string; label: string }[];
+    value: string;
+    onChange: (key: string) => void;
+  }) => (
+    <fieldset aria-label={label} data-value={value}>
+      {choices.map((choice) => (
+        <button key={choice.key} type="button" onClick={() => onChange(choice.key)}>
+          {choice.label}
+        </button>
+      ))}
+    </fieldset>
+  ),
+}));
 vi.mock("../../components/native/sheet-header", () => ({
   cancelHeaderOptions: (_label: string, cancel: () => void) => {
     header.cancel = cancel;
@@ -143,6 +164,27 @@ async function start() {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
+it("offers the account's spaces and creates in the chosen one", async () => {
+  rpc.mockImplementation(async (path: string) =>
+    path === "spaces/list"
+      ? {
+          current: { id: "space-1", name: "Home" },
+          spaces: [
+            { id: "space-1", name: "Home" },
+            { id: "space-b", name: "Beta" },
+          ],
+        }
+      : { botAvatarSet: "organic" },
+  );
+  await start();
+  const picker = container.querySelector('[aria-label="Space"]')!;
+  const beta = [...picker.querySelectorAll("button")].find((item) => item.textContent === "Beta")!;
+  await act(async () => beta.click());
+  await act(async () => button("Create")!.click());
+  expect(createInboxBot).toHaveBeenCalledOnce();
+  expect(createInboxBot.mock.calls[0]?.[0]).toMatchObject({ spaceId: "space-b" });
+});
 
 it("creates once on a double tap, through the save's send, and holds the form meanwhile", async () => {
   params.current = { spaceId: "space-work" };

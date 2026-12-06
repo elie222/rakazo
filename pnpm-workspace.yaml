@@ -36,7 +36,7 @@ overrides:
   react: 19.3.1
   react-dom: 19.3.1
   proxy-addr@<2.0.8: 2.0.8
-  dompurify@<3.4.17: 3.4.17
+  dompurify@<3.5.0: 3.5.0
   ws@>=8 <8.23.0: 8.23.1
   ws@>=7 <7.5.14: 7.5.14
   "@grpc/grpc-js@<1.14.5": 1.14.7
@@ -69,7 +69,7 @@ overrides:
   effect@<3.22.1: 3.22.4
   cross-spawn@>=7 <7.1.2: 7.1.2
   minimatch@>=11 <11.0.7: 11.0.10
-  engine.io@>=6 <6.6.12: 6.6.12
+  engine.io@>=6 <6.6.13: 6.6.13
   # Consumers that still use tar 7 streams are patched to use the tar 8 API.
   tar@>=7 <8.0.3: 8.0.3
 

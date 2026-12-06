@@ -12,6 +12,8 @@ export const FR_MESSAGES: Record<string, string> = {
   "Show All": "Tout afficher",
   "Quick Ask": "Question rapide",
   "Open Rakazo": "Ouvrir Rakazo",
+  "Recent Bots": "Bots récents",
+  "{name}, unread": "{name}, non lu",
   "1 unread chat": "1 discussion non lue",
   "{count} unread chats": "{count} discussions non lues",
   "Quit {name}": "Quitter {name}",

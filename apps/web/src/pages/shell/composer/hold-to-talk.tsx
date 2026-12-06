@@ -114,7 +114,7 @@ export function useHoldToTalk({
 
   useEffect(
     () =>
-      desktopBridge()?.window.onCloseToTray?.(() => {
+      desktopBridge()?.window?.onCloseToTray?.(() => {
         if (recordingRef.current && !submitted.current) cancel();
       }),
     [cancel],

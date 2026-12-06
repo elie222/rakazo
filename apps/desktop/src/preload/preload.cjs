@@ -12,6 +12,14 @@ function subscribe(channel) {
   };
 }
 
+// A tray click can reach the preload before the Shell mounts its Settings listener.
+const settingsListeners = new Set();
+let pendingSettings = false;
+ipcRenderer.on("desktop.settings.open", () => {
+  pendingSettings = settingsListeners.size === 0;
+  for (const listener of settingsListeners) listener();
+});
+
 contextBridge.exposeInMainWorld("rakazoDesktop", {
   platform: process.platform,
   nativeWindowFrame: process.platform === "win32",
@@ -25,6 +33,16 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   badge: {
     set: (count) => ipcRenderer.invoke("desktop.badge.set", count),
   },
+  ...(process.platform === "darwin" && {
+    tray: {
+      setRecentBots: (bots) => ipcRenderer.invoke("desktop.tray.setRecentBots", bots),
+      onOpenBot: (listener) => {
+        const handler = (_event, botId) => listener(botId);
+        ipcRenderer.on("desktop.tray.openBot", handler);
+        return () => ipcRenderer.off("desktop.tray.openBot", handler);
+      },
+    },
+  }),
   computer: {
     managesHostChoice: true,
     requestAccess: () => ipcRenderer.invoke("desktop.computer.requestAccess"),
@@ -35,7 +53,16 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     change: () => ipcRenderer.invoke("desktop.server.change"),
   },
   settings: {
-    onOpen: subscribe("desktop.settings.open"),
+    onOpen: (listener) => {
+      settingsListeners.add(listener);
+      if (pendingSettings) {
+        pendingSettings = false;
+        listener();
+      }
+      return () => {
+        settingsListeners.delete(listener);
+      };
+    },
   },
   device: {
     state: () => ipcRenderer.invoke("desktop.device.state"),

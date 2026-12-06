@@ -6,8 +6,10 @@
   "type": "module",
   "exports": {
     "./activity": "./src/activity.ts",
+    "./activity-preview": "./src/activity-preview.ts",
     "./app-icon": "./src/app-icon.ts",
     "./approval-action": "./src/approval-action.ts",
+    "./avatar-set-request": "./src/avatar-set-request.prompt.ts",
     "./billing": "./src/billing.ts",
     "./bot-removal": "./src/bot-removal.ts",
     "./computer-preview": "./src/computer-preview.ts",
@@ -22,6 +24,7 @@
     "./model-provider": "./src/model-provider.ts",
     "./page-review": "./src/page-review.ts",
     "./plugin-catalog": "./src/plugin-catalog.ts",
+    "./plugin-category-messages": "./src/plugin-category-messages.ts",
     "./routine-approval": "./src/routine-approval.ts",
     "./routine-event": "./src/routine-event.ts",
     "./routine-event-messages": "./src/routine-event-messages.ts",

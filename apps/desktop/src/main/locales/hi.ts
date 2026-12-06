@@ -12,6 +12,8 @@ export const HI_MESSAGES: Record<string, string> = {
   "Show All": "सभी दिखाएँ",
   "Quick Ask": "झटपट पूछें",
   "Open Rakazo": "Rakazo खोलें",
+  "Recent Bots": "हाल के बॉट",
+  "{name}, unread": "{name}, अपठित",
   "1 unread chat": "1 अपठित चैट",
   "{count} unread chats": "{count} अपठित चैट",
   "Quit {name}": "{name} बंद करें",
