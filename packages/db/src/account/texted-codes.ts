@@ -2,6 +2,7 @@ import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import type { CodeCardAnswer, MessageBlock } from "@rakazo/contracts";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Prisma } from "../database/client.js";
+import { spaceIsShared } from "../spaces/space-members.js";
 import { ChangeLatch } from "../threads/event-stream.js";
 
 /** A code card takes a texted code for this long after it is shown. */
@@ -46,6 +47,24 @@ export async function watchCodeCards(realtime: RealtimeFanout | undefined, userI
 }
 
 /**
+ * Whether the person started this run themselves: a chat message from them, or a follow-up of
+ * one. Anything a schedule, another bot, a group or an outside message started could be steered
+ * by someone else.
+ */
+export async function startedByPerson(
+  db: Pick<Prisma.TransactionClient, "message">,
+  run: { trigger: string; userId: string; sourceMessageId: string | null },
+): Promise<boolean> {
+  if (run.trigger === "user") return true;
+  if (run.trigger !== "follow_up" || !run.sourceMessageId) return false;
+  const source = await db.message.findFirst({
+    where: { id: run.sourceMessageId },
+    select: { role: true, authorUserId: true },
+  });
+  return source?.role === "user" && source.authorUserId === run.userId;
+}
+
+/**
  * A code card follows a complete saved-login fill and the person's relay is on: keep the bot's
  * computer for the run while the card is open, so none of the bot's other runs can use the page
  * between the login and the code. Called in the pause transaction, just after its leases expired;
@@ -54,16 +73,34 @@ export async function watchCodeCards(realtime: RealtimeFanout | undefined, userI
  * lease back when it resumes. An ignored card keeps the bot's computer work waiting until it closes.
  */
 export async function holdComputerForCodeCard(
-  tx: Pick<Prisma.TransactionClient, "textedCodeRelay" | "runLoginFill" | "computerExecutionLease">,
+  tx: Pick<
+    Prisma.TransactionClient,
+    | "textedCodeRelay"
+    | "runLoginFill"
+    | "computerExecutionLease"
+    | "run"
+    | "message"
+    | "spaceMember"
+  >,
   run: { id: string; userId: string },
   origin: string,
-  now = new Date(),
+  options: { strictLoginBot: boolean; now?: Date },
 ): Promise<void> {
+  const now = options.now ?? new Date();
+  // Only a card a relay may fill keeps the computer: a strict login bot's, in a run the person
+  // started, in a Space of their own, as the delivery gates require.
+  if (!options.strictLoginBot) return;
   const relay = await tx.textedCodeRelay.findUnique({
     where: { userId: run.userId },
     select: { enabled: true, revokedAt: true },
   });
   if (!relay?.enabled || relay.revokedAt) return;
+  const started = await tx.run.findUnique({
+    where: { id: run.id },
+    select: { trigger: true, userId: true, sourceMessageId: true, spaceId: true },
+  });
+  if (!started || !(await startedByPerson(tx, started))) return;
+  if (await spaceIsShared(tx, started.spaceId)) return;
   const fill = await tx.runLoginFill.findFirst({
     where: {
       runId: run.id,

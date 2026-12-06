@@ -8,6 +8,7 @@ import {
   EncryptedSecretStore,
   InMemoryRealtimeFanout,
   saveAttestation,
+  strictLoginBotAttested,
   toolsHash,
 } from "@rakazo/adapters";
 import type { Actor, ChatAlert, MessageBlock } from "@rakazo/contracts";
@@ -528,6 +529,22 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     });
   const pairSender = (owner: Person, sender: string, site = SITE) =>
     system.textedCodeSender.create({ data: { userId: owner.userId, sender, site } });
+  /** `card`'s run holds its bot's lease on the computer, taken at `takenAt`. */
+  const keepComputer = async (card: Card, takenAt: Date) => {
+    await system.computerExecutionLease.create({
+      data: {
+        computerId: card.computerId,
+        botId: card.bot.id,
+        runId: card.run.id,
+        fence: 2,
+        expiresAt: new Date(Date.now() + 9 * MINUTE),
+      },
+    });
+    await system.run.update({
+      where: { id: card.run.id },
+      data: { computerUseStartedAt: takenAt },
+    });
+  };
   const share = async (owner: Person) => {
     const other = await person("member");
     const space = await system.space.findUniqueOrThrow({ where: { id: owner.spaceId } });
@@ -1644,7 +1661,13 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
       const paused = await runAsSystem("test pause", () =>
         pauseRunForInput(prisma, {
           // As request_secret pauses for a code card.
-          onPaused: (tx) => holdComputerForCodeCard(tx, card.run, ORIGIN),
+          onPaused: async (tx) =>
+            holdComputerForCodeCard(tx, card.run, ORIGIN, {
+              strictLoginBot: await strictLoginBotAttested(
+                { prisma: system, secretStore },
+                { botId: card.bot.id, userId: card.run.userId, spaceId: card.run.spaceId },
+              ),
+            }),
           spaceId: card.run.spaceId,
           threadId: card.thread.id,
           botId: card.bot.id,
@@ -1684,22 +1707,30 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     const bea = await person("bea");
     const freed = await pauseOnCodeCard(await codeCard(bea), "relay-off");
     expect((await freed()).expiresAt.getTime()).toBeLessThan(Date.now());
+
+    // Nor does a card the relay may not fill keep it, so the bot's other runs are not held up.
+    const cy = await person("cy");
+    await pair(cy);
+    for (const [label, options] of [
+      ["not a login bot", { loginBot: false }],
+      ["started by a routine", { trigger: "routine" }],
+    ] as const) {
+      const unheld = await pauseOnCodeCard(await codeCard(cy, options), label);
+      expect((await unheld()).expiresAt.getTime(), label).toBeLessThan(Date.now());
+    }
+    const dee = await person("dee");
+    await pair(dee);
+    await share(dee);
+    const shared = await pauseOnCodeCard(await codeCard(dee), "shared space");
+    expect((await shared()).expiresAt.getTime()).toBeLessThan(Date.now());
   });
 
   it("lets the bot's other runs wait for the computer a code card keeps, without pausing the code", async () => {
     const ada = await person("ada");
     const relay = await pair(ada);
     const card = await codeCard(ada);
-    // The card's run keeps the computer (holdComputerForCodeCard).
-    await system.computerExecutionLease.create({
-      data: {
-        computerId: card.computerId,
-        botId: card.bot.id,
-        runId: card.run.id,
-        fence: 2,
-        expiresAt: new Date(Date.now() + 9 * MINUTE),
-      },
-    });
+    // The card's run keeps the computer (holdComputerForCodeCard), taken before the login.
+    await keepComputer(card, new Date(Date.now() - 10 * MINUTE));
     // An earlier turn of the same chat, answered meanwhile, runs and records a call that waits for
     // the computer.
     const task = await system.task.create({
@@ -1736,6 +1767,51 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     });
     expect((await armed(relay)).windows.map((window) => window.cardId)).toEqual([card.message.id]);
     expect(await post(relay, card)).toMatchObject({ status: "offered" });
+  });
+
+  it("does not trust a computer the card's run gave up and took back after the login", async () => {
+    const ada = await person("ada");
+    const relay = await pair(ada);
+    const card = await codeCard(ada);
+    const login = await system.runLoginFill.findFirstOrThrow({ where: { runId: card.run.id } });
+    // The run holds the computer now, but took it back after the login was typed.
+    await keepComputer(card, new Date(login.filledAt.getTime() + 2_000));
+    // Meanwhile another run of the same bot used the computer, with no page step, and finished.
+    const task = await system.task.create({
+      data: {
+        spaceId: ada.spaceId,
+        userId: ada.userId,
+        botId: card.bot.id,
+        threadId: card.thread.id,
+        prompt: "Something else.",
+        status: "completed",
+      },
+    });
+    const run = await system.run.create({
+      data: {
+        spaceId: ada.spaceId,
+        userId: ada.userId,
+        botId: card.bot.id,
+        threadId: card.thread.id,
+        taskId: task.id,
+        status: "completed",
+        trigger: "user",
+        completedAt: new Date(login.filledAt.getTime() + 1_500),
+      },
+    });
+    await system.event.create({
+      data: {
+        spaceId: ada.spaceId,
+        threadId: card.thread.id,
+        botId: card.bot.id,
+        runId: run.id,
+        seq: 91,
+        type: "agent.tool.called",
+        payload: { name: "computer_observe", executionId: `exec-observe-${run.id}` },
+        createdAt: new Date(login.filledAt.getTime() + 1_000),
+      },
+    });
+    expect(await post(relay, card)).toMatchObject({ status: "refused", reason: "computer_busy" });
   });
 
   it("says on the card, once, when the bot did more than sign in", async () => {

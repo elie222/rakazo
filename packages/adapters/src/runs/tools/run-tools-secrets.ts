@@ -15,6 +15,7 @@ import {
   settleUncertainEffect,
   uncertainEffectResult,
 } from "../../approvals/approval-effect.js";
+import { strictLoginBotAttested } from "../../credential-providers/external-login-use.js";
 import { refreshProviderLogins } from "../../credential-providers/provider-logins-sync.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
 import {
@@ -402,6 +403,13 @@ export const secretTools: ToolHandlers = {
     await ctx.computer.checkpoint.flush();
     await persistTurnCheckpoint(ctx, executionId);
     await ctx.settleRunningHelpers();
+    // Only a strict login bot's code card can be filled by a relay, so only it keeps the computer.
+    const strictLoginBot =
+      Boolean(codeOrigin) &&
+      (await strictLoginBotAttested(
+        { prisma: deps.prisma, secretStore: deps.secretStore },
+        { botId: run.botId, userId: run.userId, spaceId: run.spaceId },
+      ));
     const paused = await deps.events.pauseRunForInput({
       spaceId: run.spaceId,
       threadId: run.threadId,
@@ -414,7 +422,9 @@ export const secretTools: ToolHandlers = {
         await scheduleRunSecretsExpiry(deps.jobs, runId)(tx);
         // A code a texted-code relay may fill keeps the computer from the bot's other runs.
         if (codeOrigin)
-          await holdComputerForCodeCard(tx, { id: runId, userId: run.userId }, codeOrigin);
+          await holdComputerForCodeCard(tx, { id: runId, userId: run.userId }, codeOrigin, {
+            strictLoginBot,
+          });
       },
       blocks: [
         {

@@ -17,6 +17,7 @@ import {
   FILL_TO_CODE_CARD_MS,
   pendingAskIn,
   spaceIsShared,
+  startedByPerson,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { loginAdjacent } from "./login-adjacency.js";
@@ -212,24 +213,6 @@ export async function checkCard(
   const used = await db.textedCodeUse.findUnique({ where: { cardId }, select: { id: true } });
   if (mode === "tap" ? !used : used) return { refused: mode === "tap" ? "no_card" : "delivered" };
   return { card: { ...card, createdAt: message.createdAt, origin }, fill };
-}
-
-/**
- * Whether the person started this run themselves: a chat message from them, or a follow-up of
- * one. Anything a schedule, another bot, a group or an outside message started could be steered
- * by someone else.
- */
-async function startedByPerson(
-  db: Prisma.TransactionClient,
-  run: { trigger: string; userId: string; sourceMessageId: string | null },
-): Promise<boolean> {
-  if (run.trigger === "user") return true;
-  if (run.trigger !== "follow_up" || !run.sourceMessageId) return false;
-  const source = await db.message.findFirst({
-    where: { id: run.sourceMessageId },
-    select: { role: true, authorUserId: true },
-  });
-  return source?.role === "user" && source.authorUserId === run.userId;
 }
 
 /**

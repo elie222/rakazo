@@ -196,18 +196,24 @@ export async function otherRunOnComputer(
   const bot = await db.bot.findUnique({ where: { id: fill.botId }, select: { computerId: true } });
   if (bot?.computerId !== fill.computerId) return "unknown";
   // While the card's run still holds its bot's lease on the computer (a code card keeps it, see
-  // holdComputerForCodeCard), none of the bot's other runs can have used the computer since the
-  // login, whatever their state, and a call they recorded was still waiting for the computer. Their
-  // acts on the page still count below. Other bots on a team computer hold leases of their own.
-  const held = await db.computerExecutionLease.findFirst({
-    where: {
-      computerId: fill.computerId,
-      botId: fill.botId,
-      runId: fill.runId,
-      expiresAt: { gt: to },
-    },
-    select: { id: true },
-  });
+  // holdComputerForCodeCard), and took it before the login started, none of the bot's other runs
+  // can have used the computer since the login, whatever their state, and a call they recorded was
+  // still waiting for the computer. Every take of the lease sets Run.computerUseStartedAt, so a run
+  // that gave the computer up and took it back after the login is not trusted to have held it.
+  // Their acts on the page still count below. Other bots on a team computer hold leases of their own.
+  const [lease, run] = await Promise.all([
+    db.computerExecutionLease.findFirst({
+      where: {
+        computerId: fill.computerId,
+        botId: fill.botId,
+        runId: fill.runId,
+        expiresAt: { gt: to },
+      },
+      select: { id: true },
+    }),
+    db.run.findUnique({ where: { id: fill.runId }, select: { computerUseStartedAt: true } }),
+  ]);
+  const held = Boolean(lease && run?.computerUseStartedAt && run.computerUseStartedAt <= from);
   const sharing = (
     await db.bot.findMany({
       where: { computerId: fill.computerId, ...(held ? { id: { not: fill.botId } } : {}) },
