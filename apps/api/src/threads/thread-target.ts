@@ -48,6 +48,7 @@ import {
   loadMessageAuthor,
   lockSpaceGroup,
   recordSupersededApprovals,
+  resumableClickCardRunId,
   retireWaitingQuestionInTransaction,
   runHoldsChat,
   SpaceDeletionInProgressError,
@@ -465,6 +466,8 @@ async function assertImageRecipients(
     imageAdmission: Parameters<typeof assertThreadImageInput>[5];
     /** The quote the send resolved, so image admission picks the run the text itself answers. */
     replyToMessageId?: string;
+    /** A message naming a connector starts a new run instead of resuming one past its card. */
+    namesConnector: boolean;
   },
 ) {
   if (!attachmentBlocks.some((block) => block.kind === "image")) return;
@@ -486,8 +489,20 @@ async function assertImageRecipients(
   // Another person's run never takes this message: it starts or steers the sender's own run,
   // so only their runs can decide which model the image must suit.
   const own = runs.filter((run) => run.userId === actor.userId);
+  // With no run to take it, the message goes on with the run waiting on a click card, if any.
+  const resumable =
+    answered.length || own.some(steersUserMessage) || recipient.namesConnector
+      ? undefined
+      : await resumableClickCardRunId(tx, {
+          threadId: target.threadId,
+          botId,
+          actorUserId: actor.userId,
+          runIds: own.filter((run) => run.status === "waiting_input").map((run) => run.id),
+        });
   const current =
-    own.find(steersUserMessage) ?? own.find((run) => STEERABLE_RUN_STATUSES.has(run.status));
+    own.find(steersUserMessage) ??
+    own.find((run) => run.id === resumable) ??
+    own.find((run) => STEERABLE_RUN_STATUSES.has(run.status));
   for (const run of answered.length ? answered : [current]) {
     await assertThreadImageInput(
       tx as unknown as PrismaClient,
@@ -735,6 +750,7 @@ export async function sendThreadMessage(
             runs: activeRuns,
             imageAdmission: deps.imageAdmission,
             replyToMessageId,
+            namesConnector: connectorNames.length > 0,
           });
         }
         const blocks = buildUserMessageBlocks(
@@ -799,7 +815,9 @@ export async function sendThreadMessage(
           pastCards,
           answered,
           activeRuns,
-          !answered.length && !holdingRuns.length,
+          // A message naming a connector starts a run that is told to use it, so the old run
+          // ends rather than going on without that choice.
+          !answered.length && !holdingRuns.length && !connectorNames.length,
         );
         if (answered.length) {
           const primary = answered[0];
@@ -1005,6 +1023,7 @@ export async function sendThreadMessage(
             runs: activeRuns.filter((run) => run.botId === botId),
             imageAdmission: deps.imageAdmission,
             replyToMessageId,
+            namesConnector: connectorNames.length > 0,
           });
         }
       }
@@ -1126,7 +1145,7 @@ export async function sendThreadMessage(
           pastCardsByBotId.get(botId) ?? [],
           answeredForBot,
           activeRuns,
-          !answeredForBot.length && !activeByBotId.has(botId),
+          !answeredForBot.length && !activeByBotId.has(botId) && !connectorNames.length,
         );
         const answered = answeredForBot.length ? answeredForBot : undefined;
         if (answered) {
@@ -1139,10 +1158,11 @@ export async function sendThreadMessage(
               data: { messageId: message.id, botId, userId: actor.userId, runId: run.id },
             });
           }
-          // A person who answered the member's question is talking to it.
+          // A person who answered the member's question is talking to it. A run that goes on
+          // past its click card replies as a new run for this message would.
           await tx.run.updateMany({
             where: { id: { in: answered.map((run) => run.id) } },
-            data: { groupReplyOptional: false },
+            data: { groupReplyOptional: resumedId ? namesNobody : false },
           });
           runs.push(...answered);
           continue;

@@ -190,7 +190,8 @@ describe.skipIf(!enabled)("a new message past a click card (PostgreSQL)", () => 
     },
   );
 
-  it("in a group, the member's run waiting on a card takes the message too", async () => {
+  /** A group of this bot and a peer; later fixtures are made in its chat. */
+  async function inGroup() {
     const peer = await system.bot.create({
       data: { spaceId: actor.spaceId, userId: actor.userId, name: "Beta", color: "primary" },
     });
@@ -205,24 +206,85 @@ describe.skipIf(!enabled)("a new message past a click card (PostgreSQL)", () => 
       include: { thread: true },
     });
     threadId = group.thread!.id;
+    return (mentions?: string[]) =>
+      runAsTenant(actor, () =>
+        sendThreadMessage(
+          { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+          actor,
+          {
+            kind: "group",
+            groupId: group.id,
+            threadId,
+            groupName: group.name,
+            members: [],
+            memberBotIds: [botId, peer.id],
+          },
+          { text: "Do the other site first", mentions, clientNonce: randomUUID() },
+        ),
+      );
+  }
+
+  it("in a group, the member's run waiting on a card takes the message too", async () => {
+    const sendToGroup = await inGroup();
     const fixture = await waiting("secret");
+    const result = await sendToGroup([botId]);
+    expect(result.runIds).toEqual([fixture.run.id]);
+    expect(await liveRuns()).toEqual([{ id: fixture.run.id, status: "queued" }]);
+  });
+
+  it.each([
+    { named: true, replyOptional: false },
+    { named: false, replyOptional: true },
+  ])(
+    "in a group, the run that goes on replies as a new run for the message would (%o)",
+    async ({ named, replyOptional }) => {
+      const sendToGroup = await inGroup();
+      const fixture = await waiting("approval");
+      const result = await sendToGroup(named ? [botId] : undefined);
+      expect(result.runIds).toContain(fixture.run.id);
+      expect(await system.run.findUniqueOrThrow({ where: { id: fixture.run.id } })).toMatchObject({
+        status: "queued",
+        groupReplyOptional: replyOptional,
+      });
+    },
+  );
+
+  it("starts a new run told to use a connector the message names, closing the card", async () => {
+    const connection = await system.connection.create({
+      data: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        connectorId: "composio",
+        provider: "fixture",
+        displayName: "Notes Hub",
+        status: "connected",
+      },
+    });
+    const fixture = await waiting("approval");
     const result = await runAsTenant(actor, () =>
       sendThreadMessage(
         { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
         actor,
+        target(),
         {
-          kind: "group",
-          groupId: group.id,
-          threadId,
-          groupName: group.name,
-          members: [],
-          memberBotIds: [botId, peer.id],
+          text: "Do the other site first",
+          mentions: [{ kind: "connector", id: connection.id }],
+          clientNonce: randomUUID(),
         },
-        { text: "Do the other site first", mentions: [botId], clientNonce: randomUUID() },
       ),
     );
-    expect(result.runIds).toEqual([fixture.run.id]);
-    expect(await liveRuns()).toEqual([{ id: fixture.run.id, status: "queued" }]);
+    expect(result.runId).not.toBe(fixture.run.id);
+    expect(await system.run.findUniqueOrThrow({ where: { id: fixture.run.id } })).toMatchObject({
+      status: "cancelled",
+    });
+    expect(await card(fixture.message.id)).toEqual([
+      expect.objectContaining({ status: "answered", superseded: true, answer: "deny" }),
+    ]);
+    const started = await system.run.findUniqueOrThrow({
+      where: { id: result.runId },
+      select: { task: { select: { prompt: true } } },
+    });
+    expect(started.task.prompt).toContain("Use these connectors if relevant: Notes Hub.");
   });
 
   it("ends older waiting runs of the bot, so no old card stays answerable", async () => {

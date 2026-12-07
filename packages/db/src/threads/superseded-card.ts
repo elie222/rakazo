@@ -167,6 +167,45 @@ async function retireSupersededRun(
   }));
 }
 
+/** The sender's waiting conversational runs that wait on a click card, newest first. */
+async function runsPastClickCards(
+  tx: Prisma.TransactionClient,
+  input: { threadId: string; botId: string; actorUserId: string; runIds: string[] },
+): Promise<Array<{ run: WaitingRun; cards: Array<{ messageId: string; ask: Ask }> }>> {
+  if (!input.runIds.length) return [];
+  const runs = await tx.run.findMany({
+    where: {
+      id: { in: input.runIds },
+      threadId: input.threadId,
+      botId: input.botId,
+      userId: input.actorUserId,
+      status: "waiting_input",
+    },
+    select: { id: true, spaceId: true, userId: true, taskId: true, trigger: true, updatedAt: true },
+  });
+  const newestFirst = runs
+    .filter((run) => isConversationalRun(run.trigger))
+    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || b.id.localeCompare(a.id));
+  const waiting = [];
+  for (const run of newestFirst) {
+    const cards = await openCards(tx, { threadId: input.threadId, runId: run.id });
+    if (cards.some((card) => isClickCard(card.ask))) waiting.push({ run, cards });
+  }
+  return waiting;
+}
+
+/**
+ * The run a new message would go on with past its click card when the message starts no other
+ * run: the newest such run, when that card is the only one it waits on.
+ */
+export async function resumableClickCardRunId(
+  tx: Prisma.TransactionClient,
+  input: { threadId: string; botId: string; actorUserId: string; runIds: string[] },
+): Promise<string | undefined> {
+  const [newest] = await runsPastClickCards(tx, input);
+  return newest?.cards.length === 1 ? newest.run.id : undefined;
+}
+
 /**
  * A typed message from the person a run works for moves past that run's click card, which only a
  * click answers, so the chat keeps one run. With `resume`, the newest waiting conversational run
@@ -186,25 +225,9 @@ export async function supersedeWaitingCardsInTransaction(
   },
 ): Promise<{ resumedId?: string; approvals: SupersededApproval[] }> {
   const approvals: SupersededApproval[] = [];
-  if (!input.runIds.length) return { approvals };
-  const runs = await tx.run.findMany({
-    where: {
-      id: { in: input.runIds },
-      threadId: input.threadId,
-      botId: input.botId,
-      userId: input.actorUserId,
-      status: "waiting_input",
-    },
-    select: { id: true, spaceId: true, userId: true, taskId: true, trigger: true, updatedAt: true },
-  });
-  const newestFirst = runs
-    .filter((run) => isConversationalRun(run.trigger))
-    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || b.id.localeCompare(a.id));
   let resumedId: string | undefined;
   let newest = input.resume;
-  for (const run of newestFirst) {
-    const cards = await openCards(tx, { threadId: input.threadId, runId: run.id });
-    if (!cards.some((card) => isClickCard(card.ask))) continue;
+  for (const { run, cards } of await runsPastClickCards(tx, input)) {
     // Resuming answers one card; a run waiting on more ends instead, so none stays open.
     const closed =
       newest && cards.length === 1
