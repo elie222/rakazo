@@ -1,25 +1,19 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
 import type { ReactNode } from "react";
-import { act } from "react";
+import { act, useState } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return {
-    useLingui: () => ({ t, i18n: { locale: "en" } }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-  };
-});
-vi.mock("@lingui/core/macro", () => ({
-  plural: (count: number, forms: { one: string; other: string }) =>
-    (count === 1 ? forms.one : forms.other).replace("#", String(count)),
-}));
-
+import type { RecentsView } from "../../../lib/preferences/recents-view";
 import { RecentsDialog } from "./recents-dialog";
+
+vi.mock("@lingui/react/macro", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@lingui/react/macro")>()),
+  Trans: ({ children }: { children: ReactNode }) => children,
+}));
 
 let container: HTMLDivElement;
 let root: Root;
@@ -27,6 +21,8 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  i18n.load("en", {});
+  i18n.activate("en");
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -39,19 +35,36 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function render(view: "week" | "month") {
-  act(() =>
-    root.render(
+function Recents({ first }: { first: RecentsView }) {
+  const [view, setView] = useState(first);
+  return (
+    <I18nProvider i18n={i18n}>
       <RecentsDialog
         chats={[]}
         activity={[]}
         view={view}
-        onViewChange={() => undefined}
+        onViewChange={setView}
         onOpenChat={() => undefined}
         onClose={() => undefined}
-      />,
-    ),
+      />
+    </I18nProvider>
   );
+}
+
+function render(view: RecentsView) {
+  act(() => root.render(<Recents first={view} />));
+}
+
+function clickButton(name: string) {
+  const button = [...document.querySelectorAll("button")].find(
+    (element) => element.textContent === name || element.getAttribute("aria-label") === name,
+  );
+  if (!button) throw new Error(`No ${name} button`);
+  act(() => button.click());
+}
+
+function period() {
+  return document.querySelector("[data-testid='recents-period']")?.textContent;
 }
 
 function dayCell(day: string) {
@@ -73,5 +86,16 @@ it("lets the new day be picked once an open Recents passes midnight", () => {
 it("names the year of the week it shows", () => {
   vi.setSystemTime(new Date(2026, 11, 7, 12, 0));
   render("week");
-  expect(document.querySelector("[data-testid='recents-period']")?.textContent).toContain("2026");
+  expect(period()).toContain("2026");
+});
+
+it("keeps the past month on screen when switching to Week", () => {
+  vi.setSystemTime(new Date(2026, 11, 7, 12, 0));
+  render("month");
+  clickButton("Previous month");
+  expect(period()).toBe("November 2026");
+
+  clickButton("Week");
+
+  expect(period()).toContain("Nov");
 });

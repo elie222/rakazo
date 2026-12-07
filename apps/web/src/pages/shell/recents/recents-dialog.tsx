@@ -136,8 +136,11 @@ export function RecentsDialog({
               if (!isRecentsView(next ?? null) || next === view) return;
               onViewChange(next as RecentsView);
               if (next === "month" || next === "week") {
-                setAnchor(selected ?? today);
-                setSelected(selected ?? today);
+                const starts = (day: IsoDay) =>
+                  next === "month" ? addMonths(day, 0) : startOfWeek(day, weekStartsOn);
+                const focus = selected ?? anchor;
+                setAnchor(focus);
+                setSelected(selected ?? (starts(focus) === starts(today) ? today : null));
               }
             }}
           >
