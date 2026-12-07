@@ -198,8 +198,12 @@ export function useThreadSend({
       hasAttachments: attachments.length > 0 || replyQuotes.length > 0,
     });
     if (plan.isNoOp) return;
+    // "Switch to @Joe" with Joe's person chip is a message for Joe, not a switch to a bot.
     const typedSwitch =
-      initialBotTarget && attachments.length === 0 && replyQuotes.length === 0
+      initialBotTarget &&
+      attachments.length === 0 &&
+      replyQuotes.length === 0 &&
+      !submitted.mentions.some((mention) => mention.kind === "person")
         ? findSwitchTarget(plan.trimmed, mentionBotsRef.current)
         : undefined;
     if (typedSwitch && typedSwitch.id !== initialBotTarget) {
