@@ -1,6 +1,6 @@
 import { CredentialProxySignUpEnded } from "@rakazo/adapter-kit";
 import type { RunContext } from "../runs/assembly/run-context.js";
-import { addRunSecrets } from "../runs/assembly/run-context.js";
+import { addRunSecrets, isRunTainted } from "../runs/assembly/run-context.js";
 import { publishNarrationBeforeAsk } from "../runs/lifecycle/run-progress.js";
 import type { ToolHandlers } from "../runs/tools/run-tool-gate.js";
 import { findBotSecret, HIDDEN_ITEM, storeBotSecret } from "../secrets/bot-secrets.js";
@@ -24,6 +24,18 @@ function waitSignal(ctx: RunContext) {
 }
 
 /**
+ * Whoever approves a sign-up picks where this bot's shell calls go, so starting one that outside
+ * text may have asked for is the owner's to allow each time. Waiting on a started one asks nothing.
+ */
+export async function credentialProxySignUpHeld(ctx: RunContext, toolName: string) {
+  return (
+    toolName === CONNECT_CREDENTIAL_PROXY &&
+    !ctx.state.credentialProxy?.signUp &&
+    (await isRunTainted(ctx))
+  );
+}
+
+/**
  * Connects the bot to the deployment's credential proxy. The first call starts a sign-up and
  * answers its link and code; the next waits while the person approves, then saves the new
  * credential in the vault this Space uses, as the command variable the proxy reads. The sign-up
@@ -43,7 +55,8 @@ export const credentialProxyTools: ToolHandlers = {
       const saved = await findBotSecret(deps.prisma, run, proxy.credentialName);
       if (saved) {
         return call.finish({
-          error: "hidden" in saved ? HIDDEN_ITEM : credentialProxyAlreadySaved(proxy.credentialName),
+          error:
+            "hidden" in saved ? HIDDEN_ITEM : credentialProxyAlreadySaved(proxy.credentialName),
         });
       }
       state.signUp = await proxy.signUp({ name: ctx.bot.name }, ctx.context);

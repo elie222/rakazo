@@ -66,7 +66,7 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
     capabilities,
     meetingTranscriptsAvailable: meetings.some(({ status }) => status === "ready"),
   });
-  const computerInstructions = await loadComputerInstructions(services, hold, {
+  const computerInstructions = await loadComputerInstructions(hold, {
     records,
     connected,
     computer,

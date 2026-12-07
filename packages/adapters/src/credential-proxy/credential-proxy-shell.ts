@@ -1,8 +1,4 @@
-import type {
-  ComputerRef,
-  CredentialProxyProvider,
-  CredentialProxySession,
-} from "@rakazo/adapter-kit";
+import type { ComputerRef, CredentialProxySession } from "@rakazo/adapter-kit";
 import { CredentialProxyRefused } from "@rakazo/adapter-kit";
 import { commandVariableName } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
@@ -51,7 +47,7 @@ export async function credentialProxyEnvironment(
   computer: ComputerRef,
   env: Record<string, string>,
 ): Promise<{ env: Record<string, string>; notice?: string }> {
-  const proxy: CredentialProxyProvider | undefined = ctx.providers.credentialProxy;
+  const proxy = ctx.providers.credentialProxy;
   const credential = proxy && env[commandVariableName(proxy.credentialName)];
   if (!proxy || !credential) return { env };
   const state = credentialProxyRunState(ctx);

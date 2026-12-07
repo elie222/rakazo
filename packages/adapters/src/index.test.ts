@@ -324,6 +324,22 @@ describe("builtin tools", () => {
         .filter((name) => serviceNames.includes(name));
     expect(services({})).toEqual([]);
     expect(services({ paidServicesEnabled: true })).toEqual(serviceNames);
+    // Only in the owner's own chat, named after the deployment's proxy.
+    const proxyTool = (extra: Partial<Parameters<typeof selectBuiltinToolsForRun>[0]>) =>
+      selectBuiltinToolsForRun({ ...options, ...extra }).find(
+        (tool) => tool.name === "connect_credential_proxy",
+      );
+    expect(proxyTool({})).toBeUndefined();
+    expect(proxyTool({ credentialProxy: "Fake Proxy" })?.description).toContain(
+      "Connect your shell to Fake Proxy",
+    );
+    for (const elsewhere of [
+      { groupId: "group-1" },
+      { messagingChannelRun: true },
+      { trigger: "webhook" },
+    ]) {
+      expect(proxyTool({ credentialProxy: "Fake Proxy", ...elsewhere })).toBeUndefined();
+    }
     expect(enabled).not.toContain("read_meeting_transcript");
     expect(
       selectBuiltinToolsForRun({ ...options, meetingTranscriptsAvailable: true }).map(

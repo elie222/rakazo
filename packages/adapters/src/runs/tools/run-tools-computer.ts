@@ -26,7 +26,6 @@ import {
   SHELL_STILL_RUNNING_NOTICE,
 } from "../../computers/sandbox/shell-command-stream.js";
 import { withComputerScreenAvailability } from "../../computers/screens/computer-screens.js";
-import { credentialProxyEnvironment } from "../../credential-proxy/credential-proxy-shell.js";
 import {
   displayBotWorkspacePath,
   resolveBotUploadPath,
@@ -44,6 +43,7 @@ import {
   unchangedVisualStreakAfterPageBrowser,
 } from "../../computers/screens/computer-tools.js";
 import { providerCodeFor, providerFillFor } from "../../credential-providers/external-login-use.js";
+import { credentialProxyEnvironment } from "../../credential-proxy/credential-proxy-shell.js";
 import { purchaseApprovalOf } from "../../payments/purchase-gate.js";
 import {
   resolvePurchaseCardFill,

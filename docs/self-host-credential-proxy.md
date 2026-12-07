@@ -1,0 +1,56 @@
+# Optional credential proxy for bot shells
+
+A credential proxy keeps API keys outside Rakazo and adds them to the HTTPS calls a bot's shell
+makes, so the keys never reach the bot or its computer. The bot holds one agent credential, saved
+in the vault as a [command variable](./bot-secrets.md#command-variables). The proxy decides which
+APIs that credential reaches, can ask a person to approve a call first, and records every call.
+
+[OneCLI](https://onecli.sh) is the provider. It is off unless the API and the worker set:
+
+```dotenv
+CREDENTIAL_PROXY_PROVIDER=onecli
+# Optional: a self-hosted OneCLI API instead of https://api.onecli.sh
+# CREDENTIAL_PROXY_BASE_URL=https://onecli.example.com
+```
+
+There is no deployment-wide key: each person connects their own OneCLI agent, so one person's
+keys never reach another person's bots.
+
+## Connecting a bot
+
+In the owner's own chat, ask the bot to connect OneCLI. The bot calls `connect_credential_proxy`
+and answers with a link and a short code. Open the link, sign in to OneCLI (or create an
+account), type the code, pick the OneCLI vault the bot may use and approve. The bot saves the new
+credential as `onecli-agent-credential` (`$ONECLI_AGENT_CREDENTIAL`) in the vault its Space uses.
+A code lasts 15 minutes; if it expires, ask again.
+
+An agent credential made in OneCLI another way can also be saved by hand as a command variable
+under that name. Only agent credentials (`oc_agent_...`) work; a managing key is refused.
+
+Every bot that can use the item goes through the same OneCLI agent. To keep some bots out, limit
+the item to chosen bots in the Vault. To disconnect, remove the item, or disconnect the agent in
+OneCLI.
+
+## What changes for a command
+
+Before a bot's shell command runs on a Linux computer, Rakazo reads the credential with the other
+command variables and adds OneCLI's settings: `HTTPS_PROXY` and `HTTP_PROXY`, `NO_PROXY` for
+local addresses and OneCLI itself, and certificate paths for common tools (`SSL_CERT_FILE`,
+`NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE` and others). The first command of a run on each
+computer first runs OneCLI's setup, which writes OneCLI's certificate and the system ones under
+`/tmp/onecli` and is skipped while they are there. The credential is redacted from what the bot
+sees, like any command variable.
+
+If OneCLI refuses the credential, cannot be reached, or its setup fails, the command runs without
+it and the bot is told why. The bot is told its calls go through OneCLI when a run starts with the
+credential saved.
+
+Not covered: the bot's browser, server-side tools such as `web_fetch` and `secret_request`, routine
+checks that watch a command, a person's own computer, and computers with a native Windows shell.
+
+## Trust
+
+While it is connected, every HTTPS call from the bot's shell goes through OneCLI, which reads it
+to add keys and enforce its rules. The bot can read its credential, as with any command variable,
+but the credential works only through OneCLI and only under that vault's rules, and OneCLI can
+revoke it. Give each Space, or each limited item, the smallest OneCLI vault it needs.

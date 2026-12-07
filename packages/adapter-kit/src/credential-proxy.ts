@@ -54,7 +54,10 @@ export class CredentialProxySignUpEnded extends Error {
     readonly reason: "denied" | "expired",
     options?: ErrorOptions,
   ) {
-    super(`The credential proxy sign-up ${reason === "denied" ? "was refused" : "expired"}`, options);
+    super(
+      `The credential proxy sign-up ${reason === "denied" ? "was refused" : "expired"}`,
+      options,
+    );
     this.name = "CredentialProxySignUpEnded";
   }
 }

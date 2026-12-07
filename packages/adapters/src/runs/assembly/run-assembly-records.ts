@@ -19,6 +19,7 @@ import {
   PINNED_COMPUTER_MODEL_LOST_RUN_ERROR,
 } from "../../computers/computer-model-settings.js";
 import { formatAgentEnvironmentInstruction } from "../../computers/sandbox/agent-environment.prompt.js";
+import { credentialProxyInstruction } from "../../credential-proxy/credential-proxy.prompt.js";
 import {
   connectedContext,
   loadLivePlugins,
@@ -347,11 +348,12 @@ export async function loadRunRecords(
   const agentEnvironmentInstruction = formatAgentEnvironmentInstruction(
     initialBotCommandEnvironment,
   );
-  // The vault gives this bot a credential for the credential proxy.
-  const credentialProxySaved = Boolean(
+  // For a Linux shell, which goes through the credential proxy when the vault gives this bot one.
+  const shellProxyInstruction =
     credentialProxy &&
-      initialBotCommandEnvironment[commandVariableName(credentialProxy.credentialName)],
-  );
+    initialBotCommandEnvironment[commandVariableName(credentialProxy.credentialName)]
+      ? credentialProxyInstruction(credentialProxy.displayName)
+      : undefined;
   // modelPinned distinguishes the captured choice from an attempt's recorded model.
   const modelChoice = runModelChoice(run, bot);
   const hasModelOverride = Boolean(modelChoice.modelProvider && modelChoice.modelId);
@@ -393,7 +395,7 @@ export async function loadRunRecords(
     ticketBoardEnabled,
     historySearchBeforeSeq,
     agentEnvironmentInstruction,
-    credentialProxySaved,
+    shellProxyInstruction,
     modelChoice,
     overrideCredential,
   };

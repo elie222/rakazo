@@ -27,6 +27,7 @@ import {
 } from "../../bots/update-bot-patch.js";
 import { validCloudAgentArgs } from "../../cloud-agents/cloud-agent-tools.js";
 import { externalLoginUseRefusal } from "../../credential-providers/external-login-use.js";
+import { credentialProxySignUpHeld } from "../../credential-proxy/credential-proxy-tools.js";
 import { resolvePhoneTarget } from "../../devices/tools/phone-app-usage.js";
 import {
   PHONE_APP_USAGE_TOOL,
@@ -466,6 +467,10 @@ export async function prepareToolRequest(
       request.heldForApproval = true;
       request.ignoresAllowRules = true;
     }
+  }
+  if (await credentialProxySignUpHeld(ctx, name)) {
+    request.heldForApproval = true;
+    request.ignoresAllowRules = true;
   }
   if (
     (SCHEDULE_TOOL_NAMES.has(name) || SKILL_TOOL_NAMES.has(name) || name === "remove_mcp_server") &&

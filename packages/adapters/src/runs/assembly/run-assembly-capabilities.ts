@@ -29,7 +29,6 @@ import { resolveComputerRunModel } from "../../computers/computer-model-settings
 import { checkpointRunComputerWorkspace } from "../../computers/computer-workspace.js";
 import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
 import { teamWorkspaceInstruction } from "../../computers/screens/computer-support.prompt.js";
-import { credentialProxyInstruction } from "../../credential-proxy/credential-proxy.prompt.js";
 import { grantedPhones } from "../../devices/registry/paired-phones.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
@@ -930,7 +929,6 @@ export async function selectRunTools(
 export type SelectedRunTools = Awaited<ReturnType<typeof selectRunTools>>;
 
 export async function loadComputerInstructions(
-  services: Pick<RunExecutorServices, "credentialProxy">,
   hold: RunHold,
   parts: {
     records: RunRecords;
@@ -942,7 +940,7 @@ export async function loadComputerInstructions(
 ) {
   const { deps } = hold;
   const { heldForTakeover } = hold.takeover;
-  const { bot } = parts.records;
+  const { bot, shellProxyInstruction } = parts.records;
   const { context } = parts.connected;
   const { computerAvailable, computerKind, computerMode, graphical, storedComputer } =
     parts.computer;
@@ -981,13 +979,6 @@ export async function loadComputerInstructions(
   const hostInstruction = hostEnvironment
     ? hostComputerInstruction(computerKind, hostEnvironment)
     : undefined;
-  // Linux shell commands go through the proxy when the vault gives the bot a credential for it.
-  const proxy = services.credentialProxy;
-  const proxied =
-    proxy &&
-    parts.records.credentialProxySaved &&
-    offeredToolNames.has("shell") &&
-    !sandboxKindCapabilities(computerKind).nativeShell;
   const computerInstruction = [
     COMPUTER_USE_INSTRUCTION,
     hostInstruction
@@ -995,7 +986,7 @@ export async function loadComputerInstructions(
       : dockerToolInstruction
         ? `${baseComputerInstruction} ${dockerToolInstruction}`
         : baseComputerInstruction,
-    proxied ? credentialProxyInstruction(proxy.displayName) : undefined,
+    !sandboxKindCapabilities(computerKind).nativeShell && shellProxyInstruction,
     diskNoteInstruction(storedComputer),
   ]
     .filter(Boolean)

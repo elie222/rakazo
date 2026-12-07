@@ -53,24 +53,30 @@ export class OneCliCredentialProxy implements CredentialProxyProvider {
       { name: agentName(request.name), kind: "rakazo" },
       { url: this.options.baseUrl },
     );
+    const expiresAt = new Date(signup.expiresAt);
     return {
       verificationUrl: signup.verificationUrl,
       userCode: signup.userCode,
-      expiresAt: new Date(signup.expiresAt),
+      expiresAt,
       async wait(signal) {
         try {
           return (await signup.wait({ signal })).credential;
         } catch (error) {
-          if (error instanceof OneCLIApiError && error.code === "access_denied") {
+          // The SDK reports a cancelled wait as its own error; the caller's signal says it was.
+          signal.throwIfAborted();
+          const code = error instanceof OneCLIApiError ? error.code : undefined;
+          if (code === "access_denied") {
             throw new CredentialProxySignUpEnded("denied", { cause: error });
           }
-          // The SDK's own errors here all mean the sign-up is over.
-          if (
-            (error instanceof OneCLIApiError && error.code === "expired_token") ||
-            error instanceof OneCLIError
-          ) {
+          // Over its time, or no longer known to the server (a 401 the SDK wraps).
+          const forgotten =
+            error instanceof OneCLIError &&
+            error.cause instanceof OneCLIApiError &&
+            error.cause.statusCode === 401;
+          if (code === "expired_token" || forgotten || Date.now() >= expiresAt.getTime()) {
             throw new CredentialProxySignUpEnded("expired", { cause: error });
           }
+          // Not reaching OneCLI, for one: the sign-up lasts, and waiting again goes on.
           throw error;
         }
       },

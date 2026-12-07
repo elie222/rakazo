@@ -219,13 +219,11 @@ export function selectBuiltinToolsForRun(options: {
     Boolean(options.followUpFromUser),
     options.messagingChannelRun,
   );
+  // The owner's own chat, outside any group or chat app: only the owner reads what the bot writes.
+  const ownChatRun = ownerStartedRun && !options.groupId && !options.messagingChannelRun;
   // Claiming is offered only in the owner's own chat, so once the bot claims an address there it
   // can read the mail that follows, such as a sign-up code, in the same run.
-  const emailClaimOffered =
-    Boolean(options.emailClaimable) &&
-    ownerStartedRun &&
-    !options.groupId &&
-    !options.messagingChannelRun;
+  const emailClaimOffered = Boolean(options.emailClaimable) && ownChatRun;
   const emailMailbox = Boolean(options.emailInbox) || emailClaimOffered;
   const screenshotAllowed =
     options.computerScreenshotAllowed &&
@@ -273,8 +271,8 @@ export function selectBuiltinToolsForRun(options: {
       (options.mediaImagesEnabled || tool.name !== "generate_image") &&
       (options.mediaVideoEnabled || tool.name !== "generate_video") &&
       (options.paidServicesEnabled || tool.name !== "service_call") &&
-      // Whoever approves the sign-up picks where this bot's calls go: only the owner's own chat.
-      ((Boolean(options.credentialProxy) && ownerStartedRun) ||
+      // Whoever approves the sign-up picks where this bot's calls go, so only the owner sees its code.
+      ((Boolean(options.credentialProxy) && ownChatRun) ||
         tool.name !== CONNECT_CREDENTIAL_PROXY) &&
       // Alone in its Space a bot has nobody to message. A bot it creates gets its first task
       // from spawn_bot, and its reply starts a run that offers message_bot.
