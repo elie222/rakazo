@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ArchivedBots from "../../../app/(settings)/archived-bots";
 import type { ArchivedBotListProps } from "../../../components/inbox/archived-bot-list";
 import type { MobileBot, MobileGroup } from "../../api/mobile-types";
-import { confirmDeleteBot } from "../../bots/bot-lifecycle";
+import { confirmDeleteBot, hasPendingBotDeletion } from "../../bots/bot-lifecycle";
 import { registerSettingsSheet } from "../../settings/settings-sheet";
 import { onArchivedChatsChanged } from "./archived-chats";
 
@@ -530,6 +530,48 @@ describe("archived chat read failures", () => {
       await act(async () => removal.resolve({ ok: true }));
     }
     expect(restore.disabled).toBe(false);
+  });
+
+  it("keeps related restores paused after a timeout until the server reports the bot missing", async () => {
+    const other = { ...bot, id: "other-bot", name: "Other" };
+    const members = [bot, other].map(({ id, name }) => ({ botId: id, name, color: "blue" }));
+    let deleted = false;
+    rpc.mockImplementation(async (procedure) => {
+      if (procedure === "bots/listArchived") return deleted ? [other] : [bot, other];
+      if (procedure === "bots/remove") {
+        throw Object.assign(new Error("Request timed out"), { name: "TimeoutError" });
+      }
+      if (deleted) throw Object.assign(new Error("Resource not found"), { code: "NOT_FOUND" });
+      return [];
+    });
+    groupRpc.mockResolvedValueOnce([{ ...group, members }]);
+    await act(async () => {
+      focus.current!();
+    });
+    const buttons = (id: string) => [
+      ...container.querySelectorAll<HTMLButtonElement>(`[data-bot="${id}"] button`),
+    ];
+    try {
+      await act(async () => buttons(bot.id)[2]!.click());
+      await act(async () => alert.mock.lastCall?.[2][1].onPress());
+      expect(hasPendingBotDeletion()).toBe(false);
+      expect(buttons(other.id)[1]!.disabled).toBe(true);
+      expect(buttons(bot.id)[1]!.disabled).toBe(true);
+      expect(buttons(bot.id)[2]!.disabled).toBe(false);
+
+      groupRpc.mockResolvedValueOnce([{ ...group, members }]);
+      await act(async () => {
+        focus.current!();
+      });
+      expect(buttons(other.id)[1]!.disabled).toBe(true);
+    } finally {
+      deleted = true;
+      await act(async () => {
+        focus.current!();
+      });
+    }
+    expect(buttons(bot.id)).toHaveLength(0);
+    expect(buttons(other.id)[1]!.disabled).toBe(false);
   });
 
   it("updates the inbox's archived count after a restore or delete, not after a failure", async () => {

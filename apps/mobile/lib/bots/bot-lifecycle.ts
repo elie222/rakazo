@@ -1,6 +1,7 @@
 import { ph, t } from "@lingui/core/macro";
-import { isServerUnreachable } from "@rakazo/core/user-error";
+import { errorCode, isServerUnreachable } from "@rakazo/core/user-error";
 import { botRemovalWarning } from "@rakazo/i18n/bot-removal";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { Alert } from "react-native";
 import type { ApiRequestContext } from "../api/api";
 import { captureApiRequestContext, rpc } from "../api/api";
@@ -15,7 +16,8 @@ import { notifyConversationCleared } from "../thread/conversation-cleared";
 const BOT_DELETE_TIMEOUT_MS = 120_000;
 type BotDeleted = (removedGroupIds: readonly string[], recoveryContext?: ApiRequestContext) => void;
 type DeletionObservers = Map<() => boolean, BotDeleted>;
-type PendingDeletion = { spaceId: string | undefined; observers: DeletionObservers };
+type DeletionTarget = { spaceId: string | undefined };
+type PendingDeletion = DeletionTarget & { observers: DeletionObservers };
 const pendingDeletions = new Map<number, ReadonlyMap<string, PendingDeletion>>();
 const deletionListeners = new Set<() => void>();
 let deletionHistory:
@@ -23,14 +25,17 @@ let deletionHistory:
       session: number;
       latest: number;
       startedBySpace: Map<string | undefined, number>;
-      uncertainByBot: Map<string, string | undefined>;
+      uncertainByBot: ReadonlyMap<string, DeletionTarget>;
     }
   | undefined;
 
-export function pendingBotDeletions():
-  | ReadonlyMap<string, Pick<PendingDeletion, "spaceId">>
-  | undefined {
+export function pendingBotDeletions(): ReadonlyMap<string, DeletionTarget> | undefined {
   return pendingDeletions.get(currentSessionGeneration());
+}
+
+export function uncertainBotDeletions(): ReadonlyMap<string, DeletionTarget> | undefined {
+  if (deletionHistory?.session === currentSessionGeneration())
+    return deletionHistory.uncertainByBot;
 }
 
 export function spacesMayShareGroups(first: string | undefined, second: string | undefined) {
@@ -46,6 +51,49 @@ export function subscribeBotDeletion(listener: () => void) {
   return () => {
     deletionListeners.delete(listener);
   };
+}
+
+/** A fresh archive visit can confirm a timed-out delete even if the bot is no longer visible. */
+export async function reconcileUncertainBotDeletions(signal: AbortSignal) {
+  const history = deletionHistory;
+  const uncertain = uncertainBotDeletions();
+  if (!history || !uncertain?.size) return;
+  const context = await bestEffort(
+    "capture bot deletion status context",
+    captureApiRequestContext(),
+  );
+  if (!context || signal.aborted || history.session !== currentSessionGeneration()) return;
+  const { "x-rakazo-space-id": _selectedSpace, ...headers } = context.headers;
+  const missing = await Promise.all(
+    [...uncertain].map(async ([botId, { spaceId }]) => {
+      try {
+        await rpc(
+          "bots/removePreview",
+          { botId },
+          {
+            signal,
+            requestContext: {
+              ...context,
+              headers:
+                spaceId === undefined ? headers : { ...headers, "x-rakazo-space-id": spaceId },
+            },
+            skipSpaceAuthRecovery: true,
+          },
+        );
+      } catch (error) {
+        if (errorCode(error) === "NOT_FOUND") return botId;
+      }
+      return undefined;
+    }),
+  );
+  if (signal.aborted || history.session !== currentSessionGeneration()) return;
+  const remaining = new Map(history.uncertainByBot);
+  for (const botId of missing) {
+    if (botId && remaining.get(botId) === uncertain.get(botId)) remaining.delete(botId);
+  }
+  if (remaining.size === history.uncertainByBot.size) return;
+  history.uncertainByBot = remaining;
+  for (const listener of deletionListeners) listener();
 }
 
 export async function confirmDeleteBot(
@@ -87,7 +135,9 @@ export async function confirmDeleteBot(
   const history = deletionHistory;
   const spaceId = requestContext.headers["x-rakazo-space-id"];
   const hasUncertainDeletion = () =>
-    [...history.uncertainByBot.values()].some((space) => spacesMayShareGroups(spaceId, space));
+    [...history.uncertainByBot.values()].some((deletion) =>
+      spacesMayShareGroups(spaceId, deletion.spaceId),
+    );
   const deletionRevision = () =>
     spaceId === undefined
       ? history.latest
@@ -142,7 +192,11 @@ export async function confirmDeleteBot(
         { requestContext, skipSpaceAuthRecovery: true, timeoutMs: BOT_DELETE_TIMEOUT_MS },
       );
       if (!contextCurrent()) return;
-      history.uncertainByBot.delete(bot.id);
+      if (history.uncertainByBot.has(bot.id)) {
+        const remaining = new Map(history.uncertainByBot);
+        remaining.delete(bot.id);
+        history.uncertainByBot = remaining;
+      }
       removeFromSearchInbox(bot.id);
       const removedGroupIds = result.removedGroupIds ?? [];
       for (const [active, deleted] of observers) {
@@ -154,7 +208,8 @@ export async function confirmDeleteBot(
     } catch (error) {
       if (contextCurrent()) {
         // The server can finish deleting after we lose the response.
-        if (isServerUnreachable(error)) history.uncertainByBot.set(bot.id, spaceId);
+        if (isServerUnreachable(error))
+          history.uncertainByBot = new Map(history.uncertainByBot).set(bot.id, { spaceId });
         if ([...observers.keys()].some((active) => active()))
           Alert.alert(t`Could not delete bot`, errorText(error, t`Try again.`));
       }
