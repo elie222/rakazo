@@ -28,7 +28,7 @@ import {
   READY_PORT,
 } from "../../../computers/sandbox/image-computer-sandbox.js";
 import { deleteUnreferencedMachine } from "../../../computers/sandbox/sandbox-cleanup.js";
-import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
+import { computerGoneError } from "../../../computers/sandbox/sandbox-errors.js";
 
 const DEFAULT_NAMESPACE = "rakazo-sandboxes";
 // The Compose stack's default image. Pin a digest with KUBERNETES_SANDBOX_COMPUTER_IMAGE in
@@ -393,7 +393,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
       return error;
     }
     if (pod && !isTerminalPod(pod) && !pod.metadata?.deletionTimestamp) return error;
-    return sandboxGone(this.podId(computer), error);
+    return computerGoneError("Kubernetes", this.podId(computer), error);
   }
 
   async stop(computer: ComputerRef, _context: AdapterContext): Promise<void> {
@@ -558,7 +558,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     while (true) {
       const pod = await this.readPod(name, signal);
       if (!pod) throw new Error(`Kubernetes pod ${name} disappeared while starting`);
-      if (pod.metadata?.deletionTimestamp) throw sandboxGone(name);
+      if (pod.metadata?.deletionTimestamp) throw computerGoneError("Kubernetes", name);
       if (isTerminalPod(pod)) {
         throw new Error(`Kubernetes pod ${name} entered phase ${pod.status?.phase ?? "Unknown"}`);
       }
@@ -720,7 +720,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
             throw failure;
           }
           if (!pod || isTerminalPod(pod) || pod.metadata?.deletionTimestamp) {
-            throw sandboxGone(this.podId(computer), failure);
+            throw computerGoneError("Kubernetes", this.podId(computer), failure);
           }
         }
         throw failure;
@@ -784,10 +784,6 @@ function podMountsHome(pod: V1Pod, homeKey: string, claimName: string | undefine
         mount.subPath === `homes/${homeKey}`,
     ) === true
   );
-}
-
-function sandboxGone(name: string, cause?: unknown): Error {
-  return sandboxNotFoundError(`Kubernetes computer ${name} no longer exists`, { cause });
 }
 
 function isTerminalPod(pod: V1Pod): boolean {

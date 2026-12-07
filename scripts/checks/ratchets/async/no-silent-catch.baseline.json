@@ -201,7 +201,7 @@
   "packages/adapters/src/media/media-generation-provider.ts": 1,
   "packages/adapters/src/media/media-video-poll.ts": 1,
   "packages/adapters/src/messaging/chat-sdk-surface.ts": 6,
-  "packages/adapters/src/messaging/messaging-delivery.ts": 1,
+  "packages/adapters/src/messaging/messaging-outbound-queue.ts": 1,
   "packages/adapters/src/models/model-credential-refresh.ts": 1,
   "packages/adapters/src/network/local-service-endpoint.ts": 2,
   "packages/adapters/src/notifications/realtime.ts": 2,

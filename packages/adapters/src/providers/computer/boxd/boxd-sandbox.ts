@@ -45,6 +45,7 @@ import {
   shellExportScript,
   sourceEnvironmentCommand,
 } from "../../../computers/sandbox/sandbox-shell-environment.js";
+import { FIND_ENTRY_FORMAT, parseFindEntries } from "../../../computers/sandbox/workspace-shell.js";
 import {
   normalizeWorkspacePath,
   shellQuote,
@@ -787,27 +788,17 @@ function commandFailure(result: BoxdCommandResult): string {
   return last ? `exit ${result.exitCode}: ${last}` : `exit ${result.exitCode}`;
 }
 
-/** `path\0mode\0size\0` for every workspace file, relative to the workspace. */
-const LIST_WORKSPACE = `cd ${shellQuote(WORKSPACE)} && ${workspaceSaveFindCommand()} -printf '%P\\0%m\\0%s\\0'`;
+/** Every workspace file a save keeps, relative to the workspace. */
+const LIST_WORKSPACE = `cd ${shellQuote(WORKSPACE)} && ${workspaceSaveFindCommand()} -printf '${FIND_ENTRY_FORMAT}'`;
 
 function parseWorkspaceListing(
   listing: string,
 ): Array<{ path: string; executable: boolean; size: number }> {
-  const fields = listing.split("\0");
-  const files: Array<{ path: string; executable: boolean; size: number }> = [];
-  for (let index = 0; index + 2 < fields.length; index += 3) {
-    const filePath = fields[index]!;
-    const size = Number(fields[index + 2]);
-    if (!filePath || !Number.isSafeInteger(size) || size < 0) {
-      throw new Error("could not read the boxd workspace listing");
-    }
-    files.push({
-      path: normalizeWorkspacePath(filePath),
-      executable: (Number.parseInt(fields[index + 1]!, 8) & 0o111) !== 0,
-      size,
-    });
-  }
-  return files;
+  return parseFindEntries(listing).map((entry) => ({
+    path: normalizeWorkspacePath(entry.path),
+    executable: (entry.mode & 0o111) !== 0,
+    size: entry.size,
+  }));
 }
 
 const CONFIGURE_WORKSPACE = [

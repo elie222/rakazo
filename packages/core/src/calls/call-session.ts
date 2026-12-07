@@ -24,6 +24,60 @@ export function withBotSpeech(
 export const CALL_FAREWELL_TIMEOUT_MS = 20_000;
 
 /**
+ * How a call is winding down:
+ * - `live`: not ending.
+ * - `after_reply`: the caller said goodbye, so the call hangs up once the reply is heard;
+ *   `farewellSent` once that goodbye reached the server.
+ * - `bot_ended`: the bot hung up itself; its farewell is the last thing the call says.
+ * - `switching`: the caller asked for another bot, which rings once this call hangs up.
+ */
+export type CallEnding =
+  | { kind: "live" }
+  | { kind: "after_reply"; farewellSent: boolean }
+  | { kind: "bot_ended" }
+  | { kind: "switching" };
+
+/** One call's ending, with the fallback that hangs up when a goodbye's reply never comes. */
+export function createCallEnding(hangUp: () => void) {
+  let ending: CallEnding = { kind: "live" };
+  let fallback: ReturnType<typeof setTimeout> | undefined;
+  // A second goodbye replaces the fallback, and the old one must not end a later call.
+  const armFallback = () => {
+    clearTimeout(fallback);
+    fallback = setTimeout(hangUp, CALL_FAREWELL_TIMEOUT_MS);
+  };
+  return {
+    get current(): CallEnding {
+      return ending;
+    },
+    /** Every path back to listening hangs up instead. */
+    hangsUpAfterReply(): boolean {
+      return ending.kind === "after_reply" || ending.kind === "bot_ended";
+    },
+    /** The caller said goodbye; `withFallback` also hangs up if no reply comes in time. */
+    callerSaidGoodbye(withFallback: boolean): void {
+      if (ending.kind === "live") ending = { kind: "after_reply", farewellSent: false };
+      if (withFallback) armFallback();
+    },
+    farewellSent(): void {
+      if (ending.kind === "after_reply") ending = { kind: "after_reply", farewellSent: true };
+    },
+    botEnded(): void {
+      ending = { kind: "bot_ended" };
+      armFallback();
+    },
+    switching(): void {
+      ending = { kind: "switching" };
+    },
+    reset(): void {
+      clearTimeout(fallback);
+      fallback = undefined;
+      ending = { kind: "live" };
+    },
+  };
+}
+
+/**
  * The turns a call has sent and not yet seen land. The server checks durable user
  * messages when a call closes, so a hang-up must follow every write still in flight.
  */

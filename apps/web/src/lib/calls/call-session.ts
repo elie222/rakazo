@@ -2,10 +2,10 @@ import { t } from "@lingui/core/macro";
 import type { BotAvatarSet, ProductEvent, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import type { CallExchange } from "@rakazo/core";
 import {
-  CALL_FAREWELL_TIMEOUT_MS,
   callClientNonce,
   callRunStatus,
   callTurn,
+  createCallEnding,
   createCallReplySpeech,
   createCallSendTracker,
   createInterimBargeIn,
@@ -112,10 +112,7 @@ const replySpeech = createCallReplySpeech();
 let streamRunId: string | null = null;
 let unsubSpeech: (() => void) | null = null;
 let unsubDictation: (() => void) | null = null;
-let hangUpAfterReply = false;
-/** The bot hung up itself: its farewell is the last thing this call speaks. */
-let botEndedCall = false;
-let hangUpTimer: ReturnType<typeof setTimeout> | null = null;
+const ending = createCallEnding(() => endCall());
 /** Pending echo guard: the microphone stays shut until it fires. */
 let guardTimer: ReturnType<typeof setTimeout> | null = null;
 /** A finished recording waiting for playback and its echo guard to end. */
@@ -290,7 +287,7 @@ export function prepareCallAudio(): void {
 export function endCall(): void {
   // A caller hang-up closes the call server-side, which files the marker and the wrap-up
   // run. The bot's own end_call already did that, so only tell the server when it did not.
-  if (state && !botEndedCall) {
+  if (state && ending.current.kind !== "bot_ended") {
     const { botId, connectedAt } = state;
     const closingCallId = callId;
     const epoch = sessionEpoch;
@@ -318,10 +315,7 @@ function dropCall(): void {
   openingPending = false;
   feed?.controller.abort();
   feed = null;
-  hangUpAfterReply = false;
-  botEndedCall = false;
-  if (hangUpTimer) clearTimeout(hangUpTimer);
-  hangUpTimer = null;
+  ending.reset();
   if (guardTimer) clearTimeout(guardTimer);
   guardTimer = null;
   pendingTranscript = undefined;
@@ -529,11 +523,8 @@ function watchThread(botId: string) {
       // The bot hung up: speak the farewell it wrote and stop there — the rest of its
       // work lands in the thread as chat, which the caller is no longer listening to.
       if (event.type !== "thread.call.ended" || event.payload.callId !== callId) return;
-      if (botEndedCall) return;
-      hangUpAfterReply = true;
-      botEndedCall = true;
-      if (hangUpTimer) clearTimeout(hangUpTimer);
-      hangUpTimer = setTimeout(endCall, CALL_FAREWELL_TIMEOUT_MS);
+      if (ending.current.kind === "bot_ended") return;
+      ending.botEnded();
       speakFarewell(event.payload);
     },
   });
@@ -600,7 +591,7 @@ async function listen() {
   // A reply still preparing or playing owns the audio session, including the farewell.
   if (speaker.isSpeaking()) return;
   // The caller said goodbye: every path back to listening hangs up instead.
-  if (hangUpAfterReply) {
+  if (ending.hangsUpAfterReply()) {
     endCall();
     return;
   }
@@ -699,7 +690,7 @@ async function handleTranscript(text: string) {
     spokenMessageIds.add(turn.messageId);
     approvalRunId = turn.runId;
     awaitingReply = true;
-    if (closing) hangUpAfterReply = true;
+    if (closing) ending.callerSaidGoodbye(false);
     set({ heard: "", caption: t`Approve or deny it on screen.` });
     void listen();
     return;
@@ -708,13 +699,7 @@ async function handleTranscript(text: string) {
   awaitedRunId = turn.kind === "answer" ? turn.runId : null;
   awaitingReply = true;
   set({ heard: text, phase: "thinking", exchanges: [...exchanges, { role: "user", text }] });
-  if (closing) {
-    hangUpAfterReply = true;
-    // A second goodbye replaces this timer. Clear the previous one or it can
-    // end the next call after this one has already hung up.
-    if (hangUpTimer) clearTimeout(hangUpTimer);
-    hangUpTimer = setTimeout(endCall, CALL_FAREWELL_TIMEOUT_MS);
-  }
+  if (closing) ending.callerSaidGoodbye(true);
   let releasePendingSend: () => void = () => undefined;
   try {
     const clientNonce = callClientNonce(turnCallId);
@@ -773,7 +758,7 @@ function reactToThread() {
   // Nothing is spoken before the call picks up, or over the bot's opening.
   if (!state || state.phase === "ringing" || openingPending) return;
   // The bot already said goodbye: neither its marker nor the work it files after it is spoken.
-  if (botEndedCall) return;
+  if (ending.current.kind === "bot_ended") return;
   if (pendingCallSecretAsk(thread)) {
     pendingTranscript = undefined;
     dictation.stop("cancel");
