@@ -69,6 +69,7 @@ describe.skipIf(!enabled)("person mentions (PostgreSQL)", () => {
     } as ThreadTarget;
   });
   afterEach(async () => {
+    publishChatAlert.mockClear();
     if (!actor || !joe) return;
     await system.messagingIdentity.deleteMany({ where: { userId: actor.userId } });
     await system.organization.deleteMany({ where: { id: actor.spaceId } });
@@ -111,6 +112,25 @@ describe.skipIf(!enabled)("person mentions (PostgreSQL)", () => {
         joe.userId,
         expect.objectContaining({ kind: "mention", threadId: target.threadId }),
       ),
+    );
+  });
+
+  it("starts the bot's run, and alerts no one, when the text does not name the person", async () => {
+    const { sendOnce } = send({
+      text: "can you check this?",
+      mentions: [{ kind: "person", id: joe.userId }],
+    });
+    expect((await sendOnce()).runId).toEqual(expect.any(String));
+    // Joe hears of it as an ordinary update, not as someone it names.
+    await vi.waitFor(() =>
+      expect(publishChatAlert).toHaveBeenCalledWith(
+        joe.userId,
+        expect.objectContaining({ kind: "completion" }),
+      ),
+    );
+    expect(publishChatAlert).not.toHaveBeenCalledWith(
+      joe.userId,
+      expect.objectContaining({ kind: "mention" }),
     );
   });
 

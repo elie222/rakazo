@@ -1,5 +1,5 @@
 import type { Actor, ThreadSnapshot } from "@rakazo/contracts";
-import { namesOnlyPeople, personMentionName } from "@rakazo/core";
+import { hasMentionToken, namesOnlyPeople, personMentionName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { otherSpaceMembers } from "@rakazo/db";
 
@@ -15,7 +15,7 @@ export function mentionablePeople(
 }
 
 /** The ids a send's person chips name, as sent: unchecked until matched against the Space. */
-export function personMentionIds(mentions: readonly MentionInput[] | undefined): string[] {
+function personMentionIds(mentions: readonly MentionInput[] | undefined): string[] {
   const ids = new Set<string>();
   for (const mention of mentions ?? []) {
     if (typeof mention !== "string" && mention.kind === "person") ids.add(mention.id);
@@ -23,16 +23,22 @@ export function personMentionIds(mentions: readonly MentionInput[] | undefined):
   return [...ids];
 }
 
-/** The names of the people a send's chips name. A chip for anyone outside the Space is dropped. */
-export async function mentionedPeopleNames(
+/**
+ * The people a send names: each has a chip, is in the Space, and is named in the saved text. A
+ * chip for anyone else counts for nothing, so it never alerts them.
+ */
+export async function mentionedPeople(
   db: SpaceMembers,
   actor: Pick<Actor, "spaceId" | "userId">,
   mentions: readonly MentionInput[] | undefined,
-): Promise<string[]> {
+  text: string,
+): Promise<Array<{ userId: string; name: string }>> {
   const ids = personMentionIds(mentions);
   if (!ids.length) return [];
   const people = await otherSpaceMembers(db, { ...actor, among: ids });
-  return people.map((person) => personMentionName(person.name));
+  return people
+    .map((person) => ({ userId: person.userId, name: personMentionName(person.name) }))
+    .filter((person) => hasMentionToken(text, person.name));
 }
 
 /** Whether every chip a send carries names a person, so it may be for people alone. */

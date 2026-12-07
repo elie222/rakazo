@@ -7,7 +7,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import type { RouterDeps } from "../router.js";
 import { botsRunOwnModels, modelSetup } from "../routes/shared.js";
-import { mentionedPeopleNames, sendsOnlyToPeople } from "./person-mentions.js";
+import { mentionedPeople, sendsOnlyToPeople } from "./person-mentions.js";
 import { isStopMessage } from "./thread-stop.js";
 import { takeoverReleaser } from "./thread-takeover.js";
 import {
@@ -39,7 +39,9 @@ export async function sendAsUser(
   // A bot with its own runnable model needs no main model, and stopping work needs none.
   const replied =
     target.kind === "group" ? await replyParentBotId(deps.prisma, target, input) : undefined;
-  const peopleNames = await mentionedPeopleNames(deps.prisma, actor, input.mentions);
+  const peopleNames = (
+    await mentionedPeople(deps.prisma, actor, input.mentions, input.text ?? "")
+  ).map((person) => person.name);
   const noModel =
     setup.needsModel &&
     !(await botsRunOwnModels(deps, actor, sendTargetBotIds(target, input, replied, peopleNames)));

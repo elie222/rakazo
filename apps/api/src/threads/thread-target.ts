@@ -62,7 +62,7 @@ import {
   resolveGroupSendAttachments,
   resolveSendAttachments,
 } from "../content/artifacts.js";
-import { mentionedPeopleNames, personMentionIds, sendsOnlyToPeople } from "./person-mentions.js";
+import { mentionedPeople, sendsOnlyToPeople } from "./person-mentions.js";
 import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
 import type { ImageAdmissionRun } from "./thread-image-admission.js";
 import { assertThreadImageInput } from "./thread-image-admission.js";
@@ -576,12 +576,13 @@ export async function sendThreadMessage(
 
   // The person's words as saved: with picked quotes, their comments lead the text.
   let text = input.text;
+  // The people the saved message names, whom it alerts even in a muted or snoozed chat.
+  let mentionedUserIds: string[] = [];
   const commit = () =>
     deps.prisma.$transaction(async (tx) => {
       // A Space being deleted takes no new turns; its lock comes before the group and thread rows.
       if (!(await spaceTakesWork(tx, actor.spaceId))) throw new SpaceDeletionInProgressError();
       const author = await loadMessageAuthor(tx, actor.userId);
-      const peopleNames = await mentionedPeopleNames(tx, actor, input.mentions);
       let routineRuns: Array<{ id: string; status: string }> = [];
       const picked = input.replyQuotes
         ? await pickReplyQuotes(
@@ -596,6 +597,9 @@ export async function sendThreadMessage(
         ? (picked.quotes[0]?.messageId ?? input.replyQuotes?.[0]?.messageId)
         : input.replyToMessageId;
       text = picked ? picked.text : input.text;
+      const people = await mentionedPeople(tx, actor, input.mentions, text ?? "");
+      const peopleNames = people.map((person) => person.name);
+      mentionedUserIds = people.map((person) => person.userId);
       const replyQuotes = picked?.quotes.length ? picked.quotes : undefined;
       let replyToMessageId: string | undefined;
       let replyQuote: string | undefined;
@@ -717,7 +721,10 @@ export async function sendThreadMessage(
         // A message for people alone reaches no bot, so no bot's model has to read its images.
         const forPeople =
           peopleNames.length > 0 &&
-          sendsOnlyToPeople(input, peopleNames, { names: [target.bot.name], inGroup: false });
+          sendsOnlyToPeople({ ...input, text }, peopleNames, {
+            names: [target.bot.name],
+            inGroup: false,
+          });
         if (input.imageHandling === "confirm" && !forPeople) {
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId: target.botId,
@@ -1006,7 +1013,7 @@ export async function sendThreadMessage(
       const firstMember = members[0];
       const forPeople =
         Boolean(firstMember) &&
-        sendsOnlyToPeople(input, peopleNames, {
+        sendsOnlyToPeople({ ...input, text }, peopleNames, {
           names: members.map((member) => member.name),
           inGroup: true,
         });
@@ -1298,7 +1305,7 @@ export async function sendThreadMessage(
       threadId: target.threadId,
       authorUserId: actor.userId,
       text: text?.trim() ?? "",
-      mentionedUserIds: personMentionIds(input.mentions),
+      mentionedUserIds,
     }).catch((error) => getLogger().error("member message notification", error));
   }
   if (releaseTakeover) {
