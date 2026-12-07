@@ -47,7 +47,7 @@ import {
   persistTurnCheckpoint,
   recordVaultUse,
 } from "../assembly/run-context.js";
-import { recordEffect } from "../lifecycle/run-effects.js";
+import { isSubagentToolExecution, recordEffect } from "../lifecycle/run-effects.js";
 import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lifecycle.js";
 import { notifyRun, secretAskNotification } from "../lifecycle/run-notifications.js";
 import type { ToolHandlers } from "./run-tool-gate.js";
@@ -94,7 +94,8 @@ export const secretTools: ToolHandlers = {
       });
     }
     const saveLogin =
-      call.args.type === "login" && !call.args.command
+      // A helper can't fill a provider login, so one it makes stays in the vault.
+      call.args.type === "login" && !call.args.command && !isSubagentToolExecution(call.executionId)
         ? await providerLoginSaver(
             deps,
             { id: run.id, userId: run.userId, botId: run.botId },
