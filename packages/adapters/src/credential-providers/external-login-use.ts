@@ -1,20 +1,17 @@
 import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type { AgentToolCompletion, SecretStore } from "@rakazo/adapter-kit";
+import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ExternalLoginReference, ProviderCatalogItem } from "@rakazo/contracts";
 import {
   ProviderCatalogItem as ProviderCatalogItemSchema,
   parseExternalLoginReference,
 } from "@rakazo/contracts";
-import { toolResultTaintsRun } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { readJsonColumn, recordSecurityEvent, spaceIsShared } from "@rakazo/db";
+import { recordSecurityEvent } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { detectPurchase } from "../payments/purchase-gate.js";
-import { routineTaskInstructions } from "../routines/routine-watch.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
-import { isRunTainted } from "../runs/assembly/run-context.js";
 import { isSubagentToolExecution } from "../runs/lifecycle/run-effects.js";
 import { auditToolCall } from "../runs/tools/run-tool-audit.js";
 import type { ToolCall } from "../runs/tools/run-tool-gate.js";
@@ -22,8 +19,6 @@ import type { ToolRequest } from "../runs/tools/run-tool-request.js";
 import type { BotSecretScope } from "../secrets/bot-secrets.js";
 import { findBotSecret, findRunLogin, VaultItemRefusedError } from "../secrets/bot-secrets.js";
 import { openVaultValue } from "../secrets/vault/vault-values.js";
-import { FIND_TOOL } from "../tools/builtin.tool-definition.js";
-import { shownToolSearchHit } from "../tools/tool-search/tool-search.js";
 import type { ProviderStoreDeps } from "./credential-provider-store.js";
 import { connectionKey, loadConnection } from "./credential-provider-store.js";
 import {
@@ -34,10 +29,7 @@ import {
 import {
   HELPER_CANNOT_FILL,
   NO_AUTHENTICATOR_KEY,
-  NOT_IN_SHARED_SPACE,
   ONE_LOGIN_PER_CALL,
-  OUTSIDE_CONTENT,
-  OWNER_STARTED_ONLY,
   PROVIDER_FILL_FAILED,
   SIGN_IN_AND_BUY,
   SIGN_IN_AND_PAY_APART,
@@ -53,20 +45,9 @@ import { isExternalLoginValueText } from "./external-login-value.js";
 /**
  * When a saved login whose values live with an external credential provider may fill, and the
  * fill itself. Every check runs before the call is gated and again at the fill: the person's own
- * connection, the bot itself rather than a helper, a run the person started, a Space nobody else
- * uses, and a run (with the history it replays) that has read nothing from outside the site's own
- * pages.
+ * connection, still allowed, and the bot itself rather than a helper. Otherwise the call is gated
+ * like any other browser_act call, as a vault login's is.
  */
-
-/**
- * Whether this run's owner started it, as a provider fill requires (see the module comment). A
- * routine run counts only as one of the owner's saved routines, as the personal calendar counts it.
- */
-function ownerProvenance(ctx: RunContext): boolean {
-  const { run, bot, thread, source } = ctx;
-  if (source.messagingChannelRun || thread.groupId || run.userId !== bot.userId) return false;
-  return source.ownerStartedRun && (run.trigger !== "routine" || Boolean(run.routineId));
-}
 
 /**
  * A value-free record of a provider fill, or of why it was refused before the gate or at the fill. Only a
@@ -108,106 +89,6 @@ function fillEvent(
   });
 }
 
-/**
- * Calls whose results count only when they came from another site: the page tools a sign-in
- * itself needs, and find_tool (see noteToolLookup).
- */
-const SITE_CHECKED_TOOLS = new Set([
-  "browser_navigate",
-  "browser_snapshot",
-  "browser_act",
-  FIND_TOOL,
-]);
-
-/**
- * Reads of earlier messages: they return the thread's history as replay would, including helpers'
- * results and other people's and bots' messages, and reach past a cleared conversation, so they
- * count as outside content though `toolResultTaintsRun` counts them as the bot's own state.
- */
-const HISTORY_TOOLS = new Set(["read_history", "search_history"]);
-
-const ToolCallPayload = z.object({
-  name: z.string().optional(),
-  executionId: z.string().optional(),
-});
-type RecordedToolCall = z.infer<typeof ToolCallPayload>;
-
-/** This run's recorded tool calls. A payload of another shape stops the fill rather than guess. */
-async function recordedToolCalls(ctx: RunContext): Promise<RecordedToolCall[]> {
-  const events = await ctx.deps.prisma.event.findMany({
-    where: { runId: ctx.runId, type: "agent.tool.called" },
-    select: { id: true, payload: true },
-  });
-  return events.map(({ id, payload }) =>
-    readJsonColumn(
-      ToolCallPayload,
-      payload ?? {},
-      { table: "events", column: "payload", id },
-      "reject",
-    ),
-  );
-}
-
-const FoundTools = z.object({ details: z.object({ tools: z.array(z.unknown()) }) });
-
-/**
- * Records a find_tool call that found only built-in tools, exactly as this run offers them, as
- * reading from no site. One that found anything else (a connector's or MCP server's tool, a paid
- * service, an app to connect), or that failed, is not recorded and counts as outside content.
- */
-export function noteToolLookup(ctx: RunContext, completion: AgentToolCompletion) {
-  if (completion.name !== FIND_TOOL || completion.error !== undefined) return;
-  const answer = FoundTools.safeParse(completion.result);
-  if (!answer.success) return;
-  const found = answer.data.details.tools;
-  const builtins = ctx.tools.builtins.map(({ name, description, inputSchema }) =>
-    shownToolSearchHit({ id: name, name, description, inputSchema, next: "use_tool" }),
-  );
-  if (!found.every((hit) => builtins.some((builtin) => isDeepStrictEqual(hit, builtin)))) return;
-  ctx.state.resultOrigins ??= new Map();
-  ctx.state.resultOrigins.set(completion.executionId, new Set());
-}
-
-/**
- * Whether content from outside the login's own sites entered this run: a message someone else
- * sent, what a routine's change trigger read (an MCP event, a changed page), any tool result the
- * replayed thread history carries (which tells no site apart), earlier messages read with the
- * history tools, a page the page tools read on any other site or on one the run never saw (what a
- * failed step shows of the page left open), a result of any other tool that brings in outside
- * text (connector and MCP reads such as chat history, web pages fetched or searched, email, files,
- * the screen, other bots, a find_tool call that found more than built-in tools), or anything a
- * tool's own handler marked as outside content though its name counts as the bot's own state
- * (recalled memory, a reflection, a saved page's source or titles).
- * The call doing the fill is left out: nothing it reads reaches the model before the fill. A call
- * refused before it ran is recorded as reading from no site. A call whose sites are not known (one
- * still running beside this call, or one from a checkpoint that predates them) counts, and so does
- * a run whose calls were not recorded.
- */
-export async function outsideContentEnteredRun(
-  ctx: RunContext,
-  sites: readonly string[],
-  executionId: string,
-): Promise<boolean> {
-  const { prompt } = ctx.task;
-  if (ctx.run.trigger === "routine" && routineTaskInstructions(prompt) !== prompt) return true;
-  if (ctx.source.replaysOutsideContent) return true;
-  const calls = await recordedToolCalls(ctx);
-  if (calls.some((call) => call.name && HISTORY_TOOLS.has(call.name))) return true;
-  if (ctx.state.markedOutsideContent) return true;
-  if (!(await isRunTainted(ctx))) return false;
-  if (await ctx.trust.receivedOutsideMessage()) return true;
-  if (calls.length === 0) return true;
-  return calls.some((call) => {
-    if (call.name === undefined) return true;
-    if (!toolResultTaintsRun(call.name)) return false;
-    if (!SITE_CHECKED_TOOLS.has(call.name)) return true;
-    if (call.executionId === executionId) return false;
-    const origins =
-      call.executionId === undefined ? null : ctx.state.resultOrigins?.get(call.executionId);
-    return !origins || [...origins].some((origin) => !sites.includes(origin));
-  });
-}
-
 function storeDeps(ctx: RunContext): ProviderStoreDeps {
   return { prisma: ctx.deps.prisma, secretStore: ctx.deps.secretStore };
 }
@@ -218,7 +99,7 @@ type Refusal = { error: string; result: string };
 async function providerFillRefusal(
   ctx: RunContext,
   reference: ExternalLoginReference,
-  at: { executionId: string; sites: readonly string[] },
+  executionId: string,
 ): Promise<Refusal | undefined> {
   const { run } = ctx;
   const connection = await loadConnection(storeDeps(ctx), run.userId, reference.connection);
@@ -229,12 +110,7 @@ async function providerFillRefusal(
     !credentialProviderOriginsFor(run.userId).includes(connection.origin)
   )
     return refuse("not_connected");
-  if (isSubagentToolExecution(at.executionId)) return refuse("helper", HELPER_CANNOT_FILL);
-  if (!ownerProvenance(ctx)) return refuse("not_owner_started", OWNER_STARTED_ONLY);
-  if (await spaceIsShared(ctx.deps.prisma, run.spaceId))
-    return refuse("shared_space", NOT_IN_SHARED_SPACE);
-  if (await outsideContentEnteredRun(ctx, at.sites, at.executionId))
-    return refuse("outside_content", OUTSIDE_CONTENT);
+  if (isSubagentToolExecution(executionId)) return refuse("helper", HELPER_CANNOT_FILL);
   return undefined;
 }
 
@@ -324,10 +200,7 @@ export async function externalLoginUseRefusal(
     (await detectPurchase(ctx, request.name, { ...args, purchaseApproval: undefined }))
   )
     return refuse("with_purchase", SIGN_IN_AND_BUY);
-  const refusal = await providerFillRefusal(ctx, reference, {
-    executionId: request.executionId,
-    sites: [row.origin, ...(row.alsoOn ?? [])],
-  });
+  const refusal = await providerFillRefusal(ctx, reference, request.executionId);
   return refusal && refuse(refusal.result, refusal.error);
 }
 
@@ -339,20 +212,18 @@ const perCall = new WeakMap<ToolCall, Map<string, Promise<ProviderFillAnswer>>>(
  * check of `externalLoginUseRefusal` runs again.
  */
 export function providerFillFor(ctx: RunContext, call: ToolCall): ProviderFill {
-  return ({ name, origin, sites, reference }) => {
+  return ({ name, origin, reference }) => {
     const memo = perCall.get(call) ?? new Map<string, Promise<ProviderFillAnswer>>();
     perCall.set(call, memo);
     const key = `${name}\n${origin}`;
     let pending = memo.get(key);
     if (!pending) {
-      pending = loadProviderLogin({ ctx, call, sites }, origin, reference).catch(
-        (error: unknown) => {
-          getLogger().warn("provider login could not be filled", {
-            errorName: error instanceof Error ? error.name : typeof error,
-          });
-          return { error: PROVIDER_FILL_FAILED };
-        },
-      );
+      pending = loadProviderLogin({ ctx, call }, origin, reference).catch((error: unknown) => {
+        getLogger().warn("provider login could not be filled", {
+          errorName: error instanceof Error ? error.name : typeof error,
+        });
+        return { error: PROVIDER_FILL_FAILED };
+      });
       memo.set(key, pending);
     }
     return pending;
@@ -388,10 +259,10 @@ type ProviderAsk<T> = {
 };
 
 /** One provider request for a login in a tool call, after every check of externalLoginUseRefusal again. */
-type FillAt = { ctx: RunContext; call: ToolCall; sites: readonly string[] };
+type FillAt = { ctx: RunContext; call: ToolCall };
 
 async function askProvider<T>(
-  { ctx, call, sites }: FillAt,
+  { ctx, call }: FillAt,
   origin: string,
   reference: ExternalLoginReference,
   ask: ProviderAsk<T>,
@@ -410,10 +281,7 @@ async function askProvider<T>(
     return { error: SIGN_IN_AND_BUY };
   }
   const refused = async () => {
-    const refusal = await providerFillRefusal(ctx, reference, {
-      executionId: call.executionId,
-      sites,
-    });
+    const refusal = await providerFillRefusal(ctx, reference, call.executionId);
     if (refusal) await event(refusal.result);
     return refusal && { error: refusal.error };
   };
@@ -452,7 +320,7 @@ async function askProvider<T>(
     await event("mismatch");
     return { error: PROVIDER_FILL_FAILED };
   }
-  // A parallel call may have brought outside content in while the provider answered.
+  // The connection may have been removed while the provider answered.
   const after = await refused();
   if (after) return after;
   // Handed to the page browser, which types it only into the saved site's page.
@@ -489,8 +357,8 @@ function loadProviderLogin(
  * The provider makes the code from the key it keeps; the checks are those of a fill.
  */
 export function providerCodeFor(ctx: RunContext, call: ToolCall): ProviderCode {
-  return ({ origin, sites, reference }) =>
-    askProvider({ ctx, call, sites }, origin, reference, {
+  return ({ origin, reference }) =>
+    askProvider({ ctx, call }, origin, reference, {
       path: "/v1/code",
       kind: "code",
       schema: CodePayload,
