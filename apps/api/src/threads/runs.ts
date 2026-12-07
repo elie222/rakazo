@@ -93,6 +93,7 @@ export function activityAlertsEnabled(
       reads: Array<{ muted: boolean | null }>;
     };
     bot: { notifyOnFinish: boolean; thread: { reads: Array<{ muted: boolean | null }> } | null };
+    routineId: string | null;
     routine: { notify: boolean } | null;
   },
   viewerId: string,
@@ -110,6 +111,8 @@ export function activityAlertsEnabled(
   if (!needsAttention(row.status)) return !(mutedChoice ?? mutedByDefault);
   if (row.userId !== viewerId) return false;
   // A routine's own switch decides on its failures, as it does for the push.
+  // A routine deleted since its run failed is treated as having opted out, never in.
+  if (row.status === "failed" && row.routineId && !row.routine) return false;
   if (row.status === "failed" && row.routine?.notify === false) return false;
   return ownerHearsChat(mutedChoice, mutedByDefault);
 }
@@ -155,6 +158,7 @@ export async function listSpaceRuns(
         },
       },
       task: { select: { prompt: true } },
+      routineId: true,
       routine: { select: { notify: true } },
       sourceMessage: { select: { blocks: true } },
       thread: {

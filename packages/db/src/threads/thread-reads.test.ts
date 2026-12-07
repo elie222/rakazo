@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { chatMutedByDefault, mutedFor, ownerHearsChat } from "./thread-reads.js";
+import type { PrismaClient } from "../database/client.js";
+import { chatHoldsFor, chatMutedByDefault, mutedFor, ownerHearsChat } from "./thread-reads.js";
 
 describe("a chat's mute", () => {
   it("follows the bot's own switch until the member chooses", () => {
@@ -21,5 +22,35 @@ describe("a chat's mute", () => {
     expect(ownerHearsChat(false, true)).toBe(true);
     expect(ownerHearsChat(null, true)).toBe(false);
     expect(ownerHearsChat(undefined, false)).toBe(true);
+  });
+});
+
+describe("a connected conversation's hold", () => {
+  const holds = (
+    rows: Array<{ threadId: string; snoozedUntil: Date | null; muted: boolean | null }>,
+  ) =>
+    chatHoldsFor(
+      {
+        threadRead: { findMany: async () => rows.map((row) => ({ ...row, userId: "user-1" })) },
+      } as unknown as PrismaClient,
+      "conversation",
+      ["user-1"],
+      "bot-chat",
+    );
+
+  it("lets the bot chat's mute stand in when the conversation only snoozed", async () => {
+    const result = await holds([
+      { threadId: "conversation", snoozedUntil: new Date(Date.now() + 60_000), muted: null },
+      { threadId: "bot-chat", snoozedUntil: null, muted: false },
+    ]);
+    expect(result.get("user-1")).toEqual({ snoozed: true, muted: false });
+  });
+
+  it("keeps the conversation's own choice over the bot chat's", async () => {
+    const result = await holds([
+      { threadId: "conversation", snoozedUntil: null, muted: true },
+      { threadId: "bot-chat", snoozedUntil: null, muted: false },
+    ]);
+    expect(result.get("user-1")).toEqual({ snoozed: false, muted: true });
   });
 });

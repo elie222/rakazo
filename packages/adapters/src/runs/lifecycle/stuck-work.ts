@@ -232,7 +232,9 @@ async function remindStuckRun(
 ) {
   // A skipped push (notices off, no provider, or no push token yet) stays unmarked
   // so a later sweep can still remind during this same wait.
-  if (!deps.notifications || !(await noticesEnabled(deps.prisma, run))) return;
+  // A takeover reminder asks the owner to act, so their own mute does not hide it.
+  const ownerAttention = run.status === "waiting_takeover";
+  if (!deps.notifications || !(await noticesEnabled(deps.prisma, run, ownerAttention))) return;
   if (!(await pushCanDeliver(deps.notifications, run.userId))) return;
   const claimId = await withTransactionRetry(() =>
     deps.prisma.$transaction(

@@ -301,6 +301,17 @@ export function BotSettings({
   const reconcileMemberNotifyRef = useRef(reconcileMemberNotify);
   reconcileMemberNotifyRef.current = reconcileMemberNotify;
   const pendingMemberNotify = useRef<boolean | null>(null);
+  // A mute that arrived during a save is newer than what that save wrote, so it wins once the
+  // save settles, whether it succeeded or not.
+  const applyPendingMemberNotify = () => {
+    if (pendingMemberNotify.current === null) return;
+    acceptedAutomatic.current = {
+      ...acceptedAutomatic.current,
+      notifyOnFinish: pendingMemberNotify.current,
+    };
+    setNotifyOnFinish(pendingMemberNotify.current);
+    pendingMemberNotify.current = null;
+  };
   useEffect(() => {
     // A save in flight sets the accepted value when it lands; a mute that arrived meanwhile is
     // applied by that save's completion instead.
@@ -308,6 +319,7 @@ export function BotSettings({
       pendingMemberNotify.current = memberNotify;
       return;
     }
+    pendingMemberNotify.current = null;
     reconcileMemberNotifyRef.current();
   }, [memberNotify]);
 
@@ -459,6 +471,7 @@ export function BotSettings({
         avatarSet: nextAvatarSet,
         notifyOnFinish: nextNotify,
       };
+      applyPendingMemberNotify();
       if (nextName) savedNameRef.current = nextName;
       savedDescriptionRef.current = nextDescription;
       setSavedAdvanced(JSON.stringify([modelKey, thinkingLevel, computerMode, autoSpeak, voiceId]));
@@ -479,14 +492,7 @@ export function BotSettings({
       ) {
         setNotifyOnFinish(acceptedAutomatic.current.notifyOnFinish);
         // A mute another device made while this request ran is newer than what it restored.
-        if (pendingMemberNotify.current !== null) {
-          acceptedAutomatic.current = {
-            ...acceptedAutomatic.current,
-            notifyOnFinish: pendingMemberNotify.current,
-          };
-          setNotifyOnFinish(pendingMemberNotify.current);
-          pendingMemberNotify.current = null;
-        }
+        applyPendingMemberNotify();
       }
       if (patchOverrides?.crossSpaceCommunication !== undefined)
         setCrossSpaceCommunication(!patchOverrides.crossSpaceCommunication);

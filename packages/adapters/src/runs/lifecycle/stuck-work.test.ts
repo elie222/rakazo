@@ -16,6 +16,7 @@ const budget = { timeout: 20_000 };
 
 afterEach(async () => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 function age(hours: number) {
@@ -391,6 +392,35 @@ describe("reconcileStuckWork", () => {
     );
   });
 
+  it("keeps a reminder quiet for a muted chat but still reminds a takeover", async () => {
+    // Reminding before the half-hour takeover expiry is what makes this reachable.
+    vi.stubEnv("STUCK_WORK_NOTIFY_AFTER_MS", String(10 * 60 * 1000));
+    const muted = [{ threadId: "thread-1", snoozedUntil: null, muted: true }];
+    const { jobs } = publisher();
+    const { provider, send } = notifications();
+
+    await reconcileStuckWork({
+      prisma: noticePrisma(candidate("queued", 5), [], muted),
+      jobs,
+      notifications: provider,
+      now,
+      batchSize: 100,
+    });
+    expect(send).not.toHaveBeenCalled();
+
+    await reconcileStuckWork({
+      prisma: noticePrisma(candidate("waiting_takeover", 0.4), [], muted),
+      jobs,
+      notifications: provider,
+      now,
+      batchSize: 100,
+    });
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "takeover", title: "Ada still needs you" }),
+      expect.anything(),
+    );
+  });
+
   it("does not record a reminder when nothing can deliver it", async () => {
     const run = candidate("queued", 5);
     const prisma = noticePrisma(run, []);
@@ -655,7 +685,11 @@ function stampMatchesDelete(stamp: NoticeStamp, where: NoticeDeleteWhere | undef
   });
 }
 
-function noticePrisma(run: ReturnType<typeof candidate>, stamps: NoticeStamp[]) {
+function noticePrisma(
+  run: ReturnType<typeof candidate>,
+  stamps: NoticeStamp[],
+  reads: Array<{ threadId: string; snoozedUntil: Date | null; muted: boolean | null }> = [],
+) {
   let nextId = 0;
   const prisma = {
     run: {
@@ -695,7 +729,9 @@ function noticePrisma(run: ReturnType<typeof candidate>, stamps: NoticeStamp[]) 
       }),
     },
     thread: { update: vi.fn(async () => ({ nextEventSeq: stamps.length + 1 })) },
-    threadRead: { findMany: vi.fn(async () => []) },
+    threadRead: {
+      findMany: vi.fn(async () => reads.map((read) => ({ ...read, userId: run.userId }))),
+    },
     $executeRaw: vi.fn(async () => 0),
     $queryRaw: vi.fn(async () => []),
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),

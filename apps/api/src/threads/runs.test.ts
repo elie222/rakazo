@@ -133,6 +133,7 @@ describe("run activity notification preference", () => {
     botReads?: Array<{ muted: boolean | null }>;
     bot?: { notifyOnFinish: boolean; thread: { reads: Array<{ muted: boolean | null }> } | null };
     routine?: { notify: boolean } | null;
+    routineId?: string | null;
   }) => ({
     userId: input.userId ?? "user-1",
     status: input.status ?? "completed",
@@ -145,6 +146,7 @@ describe("run activity notification preference", () => {
       notifyOnFinish: true,
       thread: { reads: input.botReads ?? [] },
     },
+    routineId: input.routineId ?? (input.routine ? "routine-1" : null),
     routine: input.routine ?? null,
   });
 
@@ -185,6 +187,12 @@ describe("run activity notification preference", () => {
         "user-1",
       ),
     ).toBe(true);
+  });
+
+  it("treats a routine deleted since its run failed as opted out", () => {
+    expect(activityAlertsEnabled(row({ status: "failed", routineId: "routine-1" }), "user-1")).toBe(
+      false,
+    );
   });
 
   it("inherits the bot chat's mute for a connected conversation only", () => {
