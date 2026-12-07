@@ -2,6 +2,7 @@ import type { AiConsentStatus, MessageBlock } from "@rakazo/contracts";
 import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import {
   AiConsentBlocked,
+  CALL_ECHO_GUARD_MS,
   CALL_FAREWELL_TIMEOUT_MS,
   callIdFromClientNonce,
   ensureAiDataConsent,
@@ -48,12 +49,10 @@ import {
 } from "./call-language-preference";
 import type { CallDeps, CallEnded, DictationHandlers } from "./call-session";
 import {
-  ECHO_GUARD_MS,
   endCall,
   endCallBeforeSessionEnd,
   getSnapshot,
   hangUp,
-  SIGN_OUT_HANG_UP_MS,
   setCallProviderTranscribe,
   startCall,
   subscribe,
@@ -416,30 +415,6 @@ describe("mobile call session", () => {
     closed.resolve(undefined);
     await hangingUp;
     expect(finished).toBe(true);
-  });
-
-  it("stops waiting for the hang-up once the sign-out window passes", async () => {
-    const fake = fakes();
-    const stuck = deferred<undefined>();
-    fake.closeCall.mockImplementation(() => stuck.promise);
-    startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
-    await flush();
-    vi.useFakeTimers();
-    try {
-      const hangingUp = endCallBeforeSessionEnd();
-      let finished = false;
-      void hangingUp.then(() => {
-        finished = true;
-      });
-      await vi.advanceTimersByTimeAsync(SIGN_OUT_HANG_UP_MS - 1);
-      expect(finished).toBe(false);
-      await vi.advanceTimersByTimeAsync(1);
-      expect(finished).toBe(true);
-    } finally {
-      vi.useRealTimers();
-      stuck.resolve(undefined);
-      await flush();
-    }
   });
 
   it("starts listening for the bot on the call", async () => {
@@ -1837,7 +1812,7 @@ describe("mobile call recognition recovery", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(start).not.toHaveBeenCalled();
     fake.speeches[0]?.resolve();
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
     expect(start).toHaveBeenCalledOnce();
     expect(start).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1876,7 +1851,7 @@ describe("mobile call recognition recovery", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(fake.start).toHaveBeenCalledTimes(starts);
     fake.speeches[1]?.resolve();
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
     fake.emit("result", { isFinal: false, results: [{ transcript: "and the deploy" }] });
     await vi.advanceTimersByTimeAsync(ENDPOINT_SILENCE_MS);
     expect(fake.send).toHaveBeenLastCalledWith(
@@ -1940,7 +1915,7 @@ describe("mobile call recognition recovery", () => {
     expect(fake.recordings).toHaveLength(1);
     expect(fake.start).toHaveBeenCalledOnce();
     fake.speeches[1]?.resolve();
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
     expect(fake.recordings).toHaveLength(1);
     expect(fake.start).toHaveBeenCalledTimes(2);
   });
@@ -1955,7 +1930,7 @@ describe("mobile call recognition recovery", () => {
     fake.replyWith("message-1", "The task is ready.");
     await vi.advanceTimersByTimeAsync(0);
     fake.speeches[1]?.resolve();
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
     expect(fake.start).toHaveBeenCalledTimes(2);
     expect(fake.recordings).toHaveLength(2);
 
@@ -1964,7 +1939,7 @@ describe("mobile call recognition recovery", () => {
     fake.replyWith("message-2", "It shipped.");
     await vi.advanceTimersByTimeAsync(0);
     fake.speeches[2]?.resolve();
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
     expect(fake.start).toHaveBeenCalledTimes(2);
     expect(fake.recordings).toHaveLength(3);
   });
@@ -1995,7 +1970,7 @@ describe("mobile call recognition recovery", () => {
     expect(getSnapshot()?.phase).toBe("speaking");
     expect(fake.recordings).toHaveLength(0);
     fake.speeches[1]?.resolve();
-    await vi.advanceTimersByTimeAsync(ECHO_GUARD_MS);
+    await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
     expect(fake.recordings).toHaveLength(1);
     fake.say("another task please");
     await vi.advanceTimersByTimeAsync(0);
@@ -2100,7 +2075,7 @@ describe("mobile call session on a timer", () => {
     await tick();
     fake.replyWith("message-1", "The tests are green.");
     fake.speeches[0]?.resolve();
-    await tick(ECHO_GUARD_MS - 1);
+    await tick(CALL_ECHO_GUARD_MS - 1);
     transcript.resolve("sim");
     await tick();
     expect(fake.send).not.toHaveBeenCalled();
@@ -2136,7 +2111,7 @@ describe("mobile call session on a timer", () => {
     expect(fake.recordings).toHaveLength(1);
 
     fake.speeches[0]?.resolve();
-    await tick(ECHO_GUARD_MS);
+    await tick(CALL_ECHO_GUARD_MS);
     expect(getSnapshot()).toMatchObject({
       phase: "listening",
       caption: "Transcription failed.",
@@ -2154,7 +2129,7 @@ describe("mobile call session on a timer", () => {
       device.os = "ios";
     });
 
-    it("closes on-device dictation during playback and waits ECHO_GUARD_MS before reopening", async () => {
+    it("closes on-device dictation during playback and waits CALL_ECHO_GUARD_MS before reopening", async () => {
       const fake = fakes({ onDevice: true });
       startCall({ botId: "bot-1", botName: "Ada", transcribe: false }, fake.deps);
       await tick();
@@ -2180,7 +2155,7 @@ describe("mobile call session on a timer", () => {
       expect(fake.signals).toHaveLength(1);
 
       fake.speeches[0]?.resolve();
-      await tick(ECHO_GUARD_MS - 1);
+      await tick(CALL_ECHO_GUARD_MS - 1);
       expect(getSnapshot()?.phase).toBe("speaking");
       expect(fake.signals).toHaveLength(1);
 
@@ -2197,7 +2172,7 @@ describe("mobile call session on a timer", () => {
       );
     });
 
-    it("waits ECHO_GUARD_MS after playback before opening recording fallback", async () => {
+    it("waits CALL_ECHO_GUARD_MS after playback before opening recording fallback", async () => {
       const fake = fakes();
       startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
       await tick();
@@ -2210,7 +2185,7 @@ describe("mobile call session on a timer", () => {
       expect(fake.recordings).toHaveLength(1);
 
       fake.speeches[0]?.resolve();
-      await tick(ECHO_GUARD_MS - 1);
+      await tick(CALL_ECHO_GUARD_MS - 1);
       expect(fake.recordings).toHaveLength(1);
       expect(getSnapshot()?.phase).toBe("speaking");
 
@@ -2240,7 +2215,7 @@ describe("mobile call session on a timer", () => {
         expect(getSnapshot()?.phase).toBe("speaking");
         expect(fake.signals).toHaveLength(1);
         if (!duringGuard) fake.speeches[0]?.resolve();
-        await tick(ECHO_GUARD_MS);
+        await tick(CALL_ECHO_GUARD_MS);
         expect(getSnapshot()?.phase).toBe("listening");
         expect(fake.signals).toHaveLength(2);
       },
@@ -2258,7 +2233,7 @@ describe("mobile call session on a timer", () => {
       fake.speeches[0]?.resolve();
       await tick(200);
       toggleMute();
-      await tick(ECHO_GUARD_MS);
+      await tick(CALL_ECHO_GUARD_MS);
       // Guard transitions to listening while keeping the mic closed because muted is true.
       expect(getSnapshot()).toMatchObject({ phase: "listening", muted: true });
       expect(fake.signals).toHaveLength(1);
@@ -2282,14 +2257,14 @@ describe("mobile call session on a timer", () => {
       await tick(200);
       // A second reply supersedes the pending guard immediately.
       fake.replyWith("message-2", "Second part.");
-      await tick(ECHO_GUARD_MS);
+      await tick(CALL_ECHO_GUARD_MS);
       expect(getSnapshot()?.phase).toBe("speaking");
       expect(fake.signals).toHaveLength(1);
 
       fake.speeches[1]?.resolve();
       await tick(200);
       endCall();
-      await tick(ECHO_GUARD_MS);
+      await tick(CALL_ECHO_GUARD_MS);
       expect(getSnapshot()).toBeNull();
       expect(fake.signals).toHaveLength(1);
     });
@@ -2540,7 +2515,7 @@ describe("mobile call session on a timer", () => {
       // Played out while the run still writes: wait for more, with the waiting sound.
       fake.waits.length = 0;
       fake.speeches[0]?.resolve();
-      await tick(ECHO_GUARD_MS * 2);
+      await tick(CALL_ECHO_GUARD_MS * 2);
       expect(getSnapshot()?.phase).toBe("thinking");
       expect(fake.waits).toEqual(["start"]);
 
@@ -2563,7 +2538,7 @@ describe("mobile call session on a timer", () => {
       await tick();
       expect(getSnapshot()?.phase).toBe("speaking");
       fake.speeches[2]?.resolve();
-      await tick(ECHO_GUARD_MS);
+      await tick(CALL_ECHO_GUARD_MS);
       expect(getSnapshot()?.phase).toBe("listening");
     });
 
@@ -2590,7 +2565,7 @@ describe("mobile call session on a timer", () => {
         fake.thread(writing("Booked for Friday. The ho"));
         await tick();
         fake.speeches[0]?.resolve();
-        await tick(ECHO_GUARD_MS * 2);
+        await tick(CALL_ECHO_GUARD_MS * 2);
         expect(getSnapshot()?.phase).toBe("thinking");
         expect(fake.signals).toHaveLength(sessions);
 
@@ -2603,7 +2578,7 @@ describe("mobile call session on a timer", () => {
         expect(fake.spoken).toEqual(["Booked for Friday.", "The hotel is close."]);
 
         fake.speeches[1]?.resolve();
-        await tick(ECHO_GUARD_MS - 1);
+        await tick(CALL_ECHO_GUARD_MS - 1);
         expect(getSnapshot()?.phase).toBe("speaking");
         expect(fake.signals).toHaveLength(sessions);
         await tick(1);
@@ -2624,7 +2599,7 @@ describe("mobile call session on a timer", () => {
       expect(getSnapshot()?.phase).toBe("thinking");
 
       finish(fake, "Booked for Friday.");
-      await tick(ECHO_GUARD_MS);
+      await tick(CALL_ECHO_GUARD_MS);
       expect(fake.spoken).toEqual(["Booked for Friday."]);
       expect(getSnapshot()?.phase).toBe("listening");
     });
@@ -2639,7 +2614,7 @@ describe("mobile call session on a timer", () => {
       expect(getSnapshot()?.phase).toBe("thinking");
 
       fake.thread({ ...finished("Earlier narration."), run: null });
-      await tick(ECHO_GUARD_MS - 1);
+      await tick(CALL_ECHO_GUARD_MS - 1);
       expect(fake.signals).toHaveLength(1);
       await tick(1);
       expect(getSnapshot()?.phase).toBe("listening");
@@ -2708,7 +2683,7 @@ describe("mobile call session on a timer", () => {
         await tick();
         expect(getSnapshot()?.phase).toBe("thinking");
         push({ ...run, type: "run.cancelled", seq: 5, payload: {} });
-        await tick(ECHO_GUARD_MS);
+        await tick(CALL_ECHO_GUARD_MS);
         expect(getSnapshot()?.phase).toBe("listening");
         expect(fake.signals.at(-1)?.aborted).toBe(false);
       } finally {
@@ -2802,7 +2777,7 @@ describe("mobile call session on a timer", () => {
           },
         ],
       });
-      await tick(ECHO_GUARD_MS);
+      await tick(CALL_ECHO_GUARD_MS);
       fake.hear("the work account please");
       await tick();
       expect(fake.answer).toHaveBeenCalledOnce();
@@ -2842,7 +2817,7 @@ describe("mobile call session on a timer", () => {
         finish(fake, "Booked for Friday.");
         await tick();
         expect(fake.waits).toEqual(["stop"]);
-        await tick(ECHO_GUARD_MS);
+        await tick(CALL_ECHO_GUARD_MS);
         expect(getSnapshot()?.phase).toBe("listening");
       } finally {
         device.os = "ios";
