@@ -31,14 +31,31 @@ class NotificationPollingTest {
   }
 
   @Test
-  fun `a newer run in the chat carries a mute made elsewhere to a pending reply`() {
+  fun `a newer reply in the chat carries a mute made elsewhere to a pending reply`() {
+    val seen = mutableSetOf<String>()
+    val completions = PollCompletions(seen)
+    val waiting = run("waiting").copy(threadId = "thread-shared")
+    completions.page(listOf(waiting))
+    // The member muted the chat on another device; the server now says so on a newer reply.
+    val muted = run("muted").copy(threadId = "thread-shared", notificationsEnabled = false)
+    val pending = completions.page(listOf(muted))
+    assertFalse(pending.any { it.runId == "waiting" })
+    assertTrue("the muted reply is skipped", "waiting" in seen)
+  }
+
+  @Test
+  fun `a failed run in the chat does not decide a pending reply`() {
     val completions = PollCompletions(mutableSetOf())
     val waiting = run("waiting").copy(threadId = "thread-shared")
     completions.page(listOf(waiting))
-    // The member muted the chat on another device; the server now says so on a newer run.
-    val muted = run("muted").copy(threadId = "thread-shared", notificationsEnabled = false)
-    val pending = completions.page(listOf(muted))
-    assertFalse(pending.single { it.runId == "waiting" }.notificationsEnabled)
+    // A teammate's failed run is not eligible for this viewer, but the reply still is.
+    val failed = run("failed").copy(
+      threadId = "thread-shared",
+      status = "failed",
+      notificationsEnabled = false,
+    )
+    val pending = completions.page(listOf(failed), settings = NotificationSettings(needsAttention = false))
+    assertTrue(pending.any { it.runId == "waiting" })
   }
 
   @Test

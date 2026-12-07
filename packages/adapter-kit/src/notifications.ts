@@ -18,6 +18,8 @@ export interface NotificationMessage {
   groupId?: string;
   /** Unread chats to show on the app icon, when the sender knows them. */
   badge?: number;
+  /** False for a reminder that is ordinary news: muting the chat hides it. */
+  attention?: boolean;
 }
 
 /** A product-authored transactional email, independent of its delivery vendor. */

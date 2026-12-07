@@ -150,6 +150,15 @@ describe("after a chat's notifications change", () => {
           content: { data: { threadId: "thread-1", botId: "bot-1", kind: "help" } },
         },
       },
+      // A queued reminder is also `help`, but it is ordinary news and leaves on a mute.
+      {
+        request: {
+          identifier: "reminder",
+          content: {
+            data: { threadId: "thread-1", botId: "bot-1", kind: "help", attention: false },
+          },
+        },
+      },
       // A connected conversation inherits the bot's mute, so its reply leaves too.
       {
         request: {
@@ -177,6 +186,7 @@ describe("after a chat's notifications change", () => {
     });
     expect(vi.mocked(Notifications.dismissNotificationAsync).mock.calls).toEqual([
       ["a"],
+      ["reminder"],
       ["connected"],
     ]);
   });

@@ -221,15 +221,17 @@ export async function dismissThreadNotifications(
         // removing a question, takeover or failure that cannot be told apart.
         return !(
           options.keepAttention &&
-          (data.kind === undefined || data.kind === null || notificationAsksOwner(data.kind))
+          (data.kind === undefined || data.kind === null || notificationAsksOwner(data))
         );
       })
       .map(({ request }) => Notifications.dismissNotificationAsync(request.identifier)),
   );
 }
 
-function notificationAsksOwner(kind: unknown): boolean {
-  return kind === "help" || kind === "takeover" || kind === "failure";
+function notificationAsksOwner(data: Record<string, unknown>): boolean {
+  // A queued reminder is also `help`, but muting the chat hides it.
+  if (data.attention === false) return false;
+  return data.kind === "help" || data.kind === "takeover" || data.kind === "failure";
 }
 
 /** Brings this device in line after a chat's notifications were turned on or off. */

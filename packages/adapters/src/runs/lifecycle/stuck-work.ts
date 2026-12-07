@@ -270,6 +270,8 @@ async function remindStuckRun(
     body: reminder.body,
     botId: run.botId,
     threadId: run.threadId,
+    // A queued reminder is ordinary news; muting the chat hides it, unlike a question.
+    ...(ownerAttention ? {} : { attention: false }),
   };
   const delivery = await sendStuckNotice(deps.notifications, run, message);
   if (delivery === "delivered") {

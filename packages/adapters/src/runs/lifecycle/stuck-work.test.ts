@@ -125,6 +125,7 @@ describe("reconcileStuckWork", () => {
         body: "It has been waiting to start.",
         botId: "bot-1",
         threadId: "thread-1",
+        attention: false,
         sender: expect.objectContaining({ botId: "bot-1", name: "Ada" }),
       },
       expect.objectContaining({ spaceId: "space-1", userId: "user-1" }),
