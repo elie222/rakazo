@@ -93,14 +93,7 @@ export default function McpOAuthClientsScreen() {
   }
 
   function confirmDelete(target: { id: string; name: string; serverCount: number }) {
-    const message =
-      target.serverCount > 0
-        ? plural(target.serverCount, {
-            one: "Used by # server. Its OAuth sign-in will be cleared.",
-            other: "Used by # servers. Their OAuth sign-ins will be cleared.",
-          })
-        : undefined;
-    Alert.alert(t`Delete ${ph({ name: target.name })}?`, message, [
+    Alert.alert(t`Delete ${ph({ name: target.name })}?`, signOutWarning(target.serverCount), [
       { text: t`Cancel`, style: "cancel" },
       { text: t`Delete`, style: "destructive", onPress: () => remove.run(target.id) },
     ]);
@@ -113,6 +106,11 @@ export default function McpOAuthClientsScreen() {
       : clientsQuery.error
         ? errorText(clientsQuery.error, t`Could not load OAuth clients`)
         : null;
+
+  const secretWarning =
+    editing && (editing.clientSecret || editing.clearSecret)
+      ? signOutWarning(editing.serverCount)
+      : undefined;
 
   return (
     <ScrollView
@@ -168,6 +166,7 @@ export default function McpOAuthClientsScreen() {
               />
             ) : null}
           </SettingsGroup>
+          {secretWarning ? <SettingsFooter>{secretWarning}</SettingsFooter> : null}
           <NativeActionButton
             disabled={busy}
             fill={false}
@@ -214,4 +213,14 @@ function createStyles() {
     content: { padding: 16, gap: 20 },
     error: { color: mobileTokens().destructive, fontSize: 13 },
   });
+}
+
+/** What changing or deleting a saved client does to the servers that sign in with it. */
+function signOutWarning(serverCount: number): string | undefined {
+  return serverCount > 0
+    ? plural(serverCount, {
+        one: "Used by # server. Its OAuth sign-in will be cleared.",
+        other: "Used by # servers. Their OAuth sign-ins will be cleared.",
+      })
+    : undefined;
 }

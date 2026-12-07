@@ -563,8 +563,15 @@ export async function updateMcpOAuthClient(
       Boolean(input.clearSecret) ||
       input.scope !== undefined ||
       input.authorizationParams !== undefined;
+    // A new or removed secret replaces one that cannot be read, its scope and parameters with it.
+    const replacesSecret = input.clientSecret !== undefined || Boolean(input.clearSecret);
+    let unreadable = false;
     const existingPayload: McpOAuthClientSecretPayload = touchesCredentials
-      ? await readSecretJson(deps, existingSecret)
+      ? await readSecretJson(deps, existingSecret).catch((error: unknown) => {
+          if (!replacesSecret) throw error;
+          unreadable = true;
+          return {};
+        })
       : {};
 
     const nextClientId = input.clientId ?? existing.clientId;
@@ -591,6 +598,7 @@ export async function updateMcpOAuthClient(
     });
     // Tokens belong to the client that obtained them, so new credentials sign linked servers out.
     const credentialsChanged =
+      unreadable ||
       nextClientId !== existing.clientId ||
       JSON.stringify(nextPayload) !==
         JSON.stringify(

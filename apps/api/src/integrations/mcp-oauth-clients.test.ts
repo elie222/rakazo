@@ -306,6 +306,30 @@ describe("MCP saved OAuth clients API", () => {
     expect(JSON.stringify(changedId)).not.toContain("secret-google-2");
   });
 
+  it("replaces or removes a saved secret that cannot be read, but changes nothing else without it", async () => {
+    const h = harness();
+    const created = await h.client.mcp.oauthClients.create({
+      name: "Google",
+      clientId: "cid-google",
+      clientSecret: "secret-google",
+    });
+    const unreadable = () => {
+      const secretId = h.oauthClients.get(created.id)!.secretId!;
+      h.secrets.get(secretId)!.plaintext = "not json";
+    };
+    unreadable();
+    await expect(
+      h.client.mcp.oauthClients.update({ id: created.id, scope: "mail" }),
+    ).rejects.toThrow();
+    await h.client.mcp.oauthClients.update({ id: created.id, clientSecret: "secret-new" });
+    const secretId = h.oauthClients.get(created.id)!.secretId!;
+    expect(JSON.parse(h.secrets.get(secretId)!.plaintext)).toEqual({ client_secret: "secret-new" });
+    unreadable();
+    expect(
+      await h.client.mcp.oauthClients.update({ id: created.id, clearSecret: true }),
+    ).toMatchObject({ hasSecret: false });
+  });
+
   it("rejects attaching a personal saved OAuth client to an organization MCP server", async () => {
     const h = harness({ organizationId: "org-1" });
     const saved = await h.client.mcp.oauthClients.create({

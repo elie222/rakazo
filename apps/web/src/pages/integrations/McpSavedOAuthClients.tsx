@@ -13,6 +13,7 @@ import {
   Empty,
   EmptyDescription,
   Field,
+  FieldDescription,
   FieldGroup,
   FieldLabel,
   Input,
@@ -29,6 +30,7 @@ type EditDraft = {
   clientSecret: string;
   clearSecret: boolean;
   hasSecret: boolean;
+  serverCount: number;
 };
 
 /** Manage personal saved OAuth clients: rename, rotate or clear secret, and delete. */
@@ -117,6 +119,15 @@ export function McpSavedOAuthClients({
               </FieldLabel>
             </Field>
           ) : null}
+          {(editing.clientSecret || editing.clearSecret) && editing.serverCount > 0 ? (
+            <FieldDescription>
+              <Plural
+                value={editing.serverCount}
+                one="Used by # server. Its OAuth sign-in will be cleared."
+                other="Used by # servers. Their OAuth sign-ins will be cleared."
+              />
+            </FieldDescription>
+          ) : null}
         </FieldGroup>
         <div className="flex items-center justify-end gap-2">
           <Button
@@ -196,6 +207,7 @@ export function McpSavedOAuthClients({
                       clientSecret: "",
                       clearSecret: false,
                       hasSecret: client.hasSecret,
+                      serverCount: client.serverCount,
                     })
                   }
                 >
