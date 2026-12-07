@@ -59,11 +59,6 @@ function messageAsks(event: { type: string; payload: { blocks?: unknown } }): bo
   );
 }
 
-/** A message or run state that asks the member to act, which a mute does not hide. */
-function eventAsksOwner(event: { type: string; payload: { blocks?: unknown } }): boolean {
-  return event.type === "run.failed" || event.type === "run.cancelled" || messageAsks(event);
-}
-
 function snoozedOrdinaryReply(
   event: { type: string; payload: { blocks?: unknown } },
   chat: SnoozableChat | undefined,
@@ -124,18 +119,29 @@ export function useBrowserNotifications(
       if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
       // The chat on screen is the one whose thread the page follows; a connected conversation's
       // alert has its own thread and still shows.
-      const openThreadId = botsRef.current.find((bot) => bot.id === activeBotId.current)?.threadId;
+      const openBot = botsRef.current.find((bot) => bot.id === activeBotId.current);
+      const openThreadId = openBot?.threadId;
       const isOpen = alert.groupId
         ? alert.groupId === activeGroupId.current
         : !activeGroupId.current &&
           alert.botId === activeBotId.current &&
           alert.threadId === openThreadId;
+      // A muted open chat gets no thread-stream notification, so the server's owner-only alert
+      // is the one that reaches it.
+      const mutedOpenChat =
+        alert.groupId !== undefined
+          ? Boolean(groupsRef?.current?.find((group) => group.id === alert.groupId)?.muted)
+          : openBot !== undefined &&
+            (openBot.muted === undefined ? !(openBot.notifyOnFinish ?? true) : openBot.muted);
+      const asksOwner =
+        alert.kind === "help" || alert.kind === "takeover" || alert.kind === "failure";
       const desktop = Boolean(desktopBridge());
       const playSound = desktop && soundEnabled.current && chatAlertNeedsAttention(alert.kind);
       // Leave the open chat to its thread stream, except for takeovers and opted-in sounds
       // while the window is in the background. Only the server alert can request a sound.
       if (
         isOpen &&
+        !(mutedOpenChat && asksOwner) &&
         (!(alert.kind === "takeover" || playSound) ||
           (document.visibilityState === "visible" && document.hasFocus()))
       )
@@ -243,7 +249,7 @@ export function useBrowserNotifications(
       initialCursor: number,
       streamReady: boolean,
       botName: string,
-      muted: boolean,
+      enabled: boolean,
       groupId: string | undefined,
     ) => {
       const botId = event.botId;
@@ -258,10 +264,7 @@ export function useBrowserNotifications(
         notifiedEventIds: notifiedBrowserEvents.current,
         meId: meIdRef.current,
       });
-      if (!eligible) return;
-      // A chat the member muted still reaches them for a question or a failed run, as its push
-      // does; ordinary replies wait for an unmute.
-      if (muted && !eventAsksOwner(event)) return;
+      if (!eligible || !enabled) return;
       const pending = {
         event,
         botId,

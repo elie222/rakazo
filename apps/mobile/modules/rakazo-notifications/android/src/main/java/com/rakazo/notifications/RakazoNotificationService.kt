@@ -134,14 +134,17 @@ class RakazoNotificationService : Service() {
             .also { selectedAvatarStyle = it }
         if (generation != sessionGeneration.get()) return
         val active = runs(storage.endpoint, token, storage.spaceId, storage.headers, "active")
-        val working = active.filter(::isWorking).filter { it.notificationsEnabled }
+        // Keep polling while any work is active: a muted chat can still ask its owner to act,
+        // and only the poller notices if the push for that never arrives.
+        val working = active.filter(::isWorking)
+        val notifying = working.filter { it.notificationsEnabled }
         if (generation != sessionGeneration.get()) return
         val recent = runs(storage.endpoint, token, storage.spaceId, storage.headers, "recent")
         var replyLookups = emptyList<RunRecord>()
         val immediate = mutableListOf<Pair<RunRecord, NotificationCopy>>()
         if (!runIfCurrent(generation) {
             recentPageBusy = recent.size >= RECENT_LIMIT && recent.any { it.runId !in knownCompleted }
-            val visibleWorking = working.filterNot(::isOpenThread)
+            val visibleWorking = notifying.filterNot(::isOpenThread)
             if (visibleWorking.isEmpty()) clearLive() else {
               showLive(visibleWorking, avatarStyle, copyContext)
             }

@@ -252,7 +252,7 @@ it("keeps a muted group's news out of browser alerts, and follows an unmute", as
     1,
     true,
     "Group",
-    true,
+    false,
     "group-1",
   );
 
@@ -272,7 +272,7 @@ it("keeps a muted group's news out of browser alerts, and follows an unmute", as
     1,
     true,
     "Group",
-    true,
+    false,
     "group-1",
   );
   act(() => root.unmount());

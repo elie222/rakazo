@@ -110,7 +110,7 @@ export function BotSettings({
     modelId?: string | null;
     thinkingLevel?: ThinkingLevel | null;
     disabledBuiltinTools?: string[];
-  }) => Promise<void>;
+  }) => Promise<Bot | void>;
   onExport: () => Promise<void>;
   onClear: () => void;
 }) {
@@ -399,8 +399,11 @@ export function BotSettings({
         nextAvatarSet === acceptedAutomatic.current.avatarSet &&
         (!nextName || nextName === savedNameRef.current.trim())
       ) {
-        await onSave({ notifyOnFinish: nextNotify });
-        acceptedAutomatic.current = { ...acceptedAutomatic.current, notifyOnFinish: nextNotify };
+        // The server answers with what it holds, which a concurrent change can differ from.
+        const saved = await onSave({ notifyOnFinish: nextNotify });
+        const effective = saved ? saved.notifyOnFinish : nextNotify;
+        acceptedAutomatic.current = { ...acceptedAutomatic.current, notifyOnFinish: effective };
+        setNotifyOnFinish(effective);
         return;
       }
       const patch = {
