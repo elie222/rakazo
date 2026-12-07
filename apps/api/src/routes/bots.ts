@@ -473,11 +473,12 @@ export function botsRoutes(ctx: RouterContext) {
         const compareAvatar =
           input.expectedColor !== undefined || input.expectedAvatarSet !== undefined;
         const expectedModel =
-          modelPatch || thinkingLevel
+          modelPatch || thinkingLevel !== undefined
             ? {
                 modelProvider: existing.modelProvider,
                 modelId: existing.modelId,
                 modelCredentialId: existing.modelCredentialId ?? null,
+                thinkingLevel: existing.thinkingLevel,
               }
             : undefined;
         const updated = await commitBotUpdate({

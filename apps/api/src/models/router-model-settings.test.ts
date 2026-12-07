@@ -1315,13 +1315,13 @@ describe("bot model auth on save", () => {
     );
   });
 
-  it("rejects a thinking change when the model pin changes before commit", async () => {
+  it.each(["high", null])("rejects a stale thinking update to %s", async (thinkingLevel) => {
     const { handler, botUpdate } = pinnedCompatible({
       pinReasoning: true,
       automaticReasoning: false,
     });
     botUpdate.mockRejectedValueOnce({ code: "P2025" });
-    const response = await call(handler, "bots/update", { botId: "bot-1", thinkingLevel: "high" });
+    const response = await call(handler, "bots/update", { botId: "bot-1", thinkingLevel });
     expect(response.status).toBe(409);
     expect(botUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1330,6 +1330,7 @@ describe("bot model auth on save", () => {
             modelProvider: "openai-compatible",
             modelId: "shared-model",
             modelCredentialId: "pinned",
+            thinkingLevel: "low",
           },
         }),
       }),

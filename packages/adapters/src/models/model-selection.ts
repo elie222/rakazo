@@ -801,7 +801,11 @@ export type BotModelChangeDeps = {
     provider: string,
   ) => void;
   /** The space's default model, used for the thinking-level check when the bot has none. */
-  defaultModel: () => Promise<{ provider: string | null; model: string | null }>;
+  defaultModel: () => Promise<{
+    provider: string | null;
+    model: string | null;
+    credentialId?: string | null;
+  }>;
 };
 
 export type BotModelChangeResult =
@@ -914,12 +918,16 @@ export async function validateBotModelChange(
     const effectiveProvider = provider ?? defaults?.provider;
     const effectiveModelId = model ?? defaults?.model;
     if (effectiveProvider && effectiveModelId) {
+      const resolution =
+        defaults || changing
+          ? { credentialId: defaults ? defaults.credentialId : credentialId }
+          : { preferredCredentialId: credentialId };
       const { allowed } = await prepareAllowedThinkingLevels(
         deps,
         scope,
         effectiveProvider,
         effectiveModelId,
-        changing ? { credentialId } : { preferredCredentialId: credentialId },
+        resolution,
       );
       if (allowed && !allowed.includes(thinkingLevel)) {
         return { ok: false, error: `Thinking level must be one of: ${allowed.join(", ")}` };
