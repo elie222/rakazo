@@ -16,6 +16,7 @@ type BotDeleted = (removedGroupIds: readonly string[], recoveryContext?: ApiRequ
 type DeletionVisit = { current: () => boolean; onDeleted: BotDeleted };
 const pendingDeletions = new Map<number, ReadonlyMap<string, Set<DeletionVisit>>>();
 const deletionListeners = new Set<() => void>();
+let deletionsStarted = 0;
 
 export function pendingBotDeletions(): ReadonlyMap<string, unknown> | undefined {
   return pendingDeletions.get(currentSessionGeneration());
@@ -68,6 +69,9 @@ export async function confirmDeleteBot(
   if (!canStartDeletion()) return;
 
   // Native alerts cannot update their message: resolve the preview before opening one.
+  const previewRevision = deletionsStarted;
+  const overlappingDelete = Boolean(pendingDeletions.get(session)?.size);
+  const genericWarning = botRemovalWarning(null);
   let groupWarning = "";
   try {
     const groups = await rpc(
@@ -77,17 +81,23 @@ export async function confirmDeleteBot(
     );
     groupWarning = botRemovalWarning(groups);
   } catch {
-    groupWarning = botRemovalWarning(null);
+    groupWarning = genericWarning;
   }
 
   if (!canStartDeletion()) return;
 
-  const remove = async (deleteMemories: boolean) => {
+  const remove = async (deleteMemories: boolean, warnedAboutOtherGroups: boolean) => {
     if (!canStartDeletion()) return;
+    // A different bot can change group membership while this alert is open.
+    if (!warnedAboutOtherGroups && previewRevision !== deletionsStarted) {
+      showConfirmation(true);
+      return;
+    }
     const pending = new Map(pendingDeletions.get(session));
     const visits = new Set([visit]);
     pending.set(bot.id, visits);
     pendingDeletions.set(session, pending);
+    deletionsStarted += 1;
     // The dialog has closed. The request is now guarded by the bot ID.
     onConfirmationClosed();
     for (const listener of deletionListeners) listener();
@@ -118,24 +128,35 @@ export async function confirmDeleteBot(
     }
   };
 
-  Alert.alert(
-    t`Delete ${ph({ name: bot.name })}?`,
-    [
-      groupWarning,
-      t`Its conversation, files, and routines will be permanently deleted. What should happen to its memories?`,
-    ]
-      .filter(Boolean)
-      .join("\n\n"),
-    [
-      { text: t`Cancel`, style: "cancel", onPress: onConfirmationClosed },
-      { text: t`Keep memories`, style: "destructive", onPress: () => void remove(false) },
-      {
-        text: t`Delete memories too`,
-        style: "destructive",
-        onPress: () => void remove(true),
-      },
-    ],
-    { onDismiss: onConfirmationClosed },
+  function showConfirmation(warnAboutOtherGroups: boolean) {
+    Alert.alert(
+      t`Delete ${ph({ name: bot.name })}?`,
+      [
+        groupWarning,
+        warnAboutOtherGroups && groupWarning !== genericWarning ? genericWarning : null,
+        t`Its conversation, files, and routines will be permanently deleted. What should happen to its memories?`,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      [
+        { text: t`Cancel`, style: "cancel", onPress: onConfirmationClosed },
+        {
+          text: t`Keep memories`,
+          style: "destructive",
+          onPress: () => void remove(false, warnAboutOtherGroups),
+        },
+        {
+          text: t`Delete memories too`,
+          style: "destructive",
+          onPress: () => void remove(true, warnAboutOtherGroups),
+        },
+      ],
+      { onDismiss: onConfirmationClosed },
+    );
+  }
+
+  showConfirmation(
+    overlappingDelete || groupWarning === genericWarning || previewRevision !== deletionsStarted,
   );
 }
 

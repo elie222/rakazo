@@ -38,6 +38,7 @@ export default function ArchivedBots() {
   const [bots, setBots] = useState<MobileBot[] | null>(null);
   const [groups, setGroups] = useState<MobileGroup[]>([]);
   const [pending, setPending] = useState(false);
+  const [deletePreview, setDeletePreview] = useState<{ botId: string } | null>(null);
   const deletions = useSyncExternalStore(subscribeBotDeletion, pendingBotDeletions);
   // Each list's load error stays until that list loads; restoring or deleting doesn't clear it.
   const [loadErrors, setLoadErrors] = useState<{ bots?: string; groups?: string }>({});
@@ -72,6 +73,7 @@ export default function ArchivedBots() {
         focused.current = false;
         focusGeneration.current += 1;
         setPending(false);
+        setDeletePreview(null);
         listRequest.current?.abort();
       };
     }, [loadChats]),
@@ -114,6 +116,17 @@ export default function ArchivedBots() {
     if (spaceId && !(await selectSpace(spaceId))) throw new Error(t`Could not switch spaces`);
   }
 
+  function isDeleting(botId: string, pendingDeletions: ReturnType<typeof pendingBotDeletions>) {
+    return deletePreview?.botId === botId || pendingDeletions?.has(botId) === true;
+  }
+
+  function groupHasDeletingBot(
+    group: MobileGroup,
+    pendingDeletions: ReturnType<typeof pendingBotDeletions>,
+  ) {
+    return group.members.some(({ botId }) => isDeleting(botId, pendingDeletions));
+  }
+
   function restoreGroup(group: MobileGroup) {
     if (groupHasDeletingBot(group, pendingBotDeletions())) return;
     void mutate(
@@ -130,7 +143,7 @@ export default function ArchivedBots() {
   }
 
   function restore(bot: MobileBot) {
-    if (pendingBotDeletions()?.has(bot.id)) return;
+    if (isDeleting(bot.id, pendingBotDeletions())) return;
     void mutate(
       async () => {
         await rpc("bots/restore", { botId: bot.id }, await requestOptions(bot.spaceId));
@@ -145,17 +158,23 @@ export default function ArchivedBots() {
     const confirmation = beginDelete();
     if (!confirmation) return;
     const generation = focusGeneration.current;
+    const preview = { botId: bot.id };
+    setDeletePreview(preview);
+    const closeConfirmation = () => {
+      confirmation.finish();
+      setDeletePreview((active) => (active === preview ? null : active));
+    };
     let options: Awaited<ReturnType<typeof requestOptions>>;
     try {
       options = await requestOptions(bot.spaceId);
     } catch (cause) {
       if (confirmation.current())
         Alert.alert(t`Could not delete bot`, errorText(cause, t`Try again.`));
-      confirmation.finish();
+      closeConfirmation();
       return;
     }
     if (!confirmation.current()) {
-      confirmation.finish();
+      closeConfirmation();
       return;
     }
     void confirmDeleteBot(
@@ -163,20 +182,21 @@ export default function ArchivedBots() {
       () => removed(generation, withoutBot(bot.id)),
       confirmation.current,
       options.requestContext,
-      confirmation.finish,
+      closeConfirmation,
     );
   }
 
   async function open(bot: MobileBot) {
-    if (pending || pendingBotDeletions()?.has(bot.id)) return;
+    if (pending || isDeleting(bot.id, pendingBotDeletions())) return;
     setPending(true);
     const generation = focusGeneration.current;
     const askedIn = searchInboxSession();
     try {
       await inSpace(bot.spaceId);
+      if (generation !== focusGeneration.current || pendingBotDeletions()?.has(bot.id)) return;
       await rpc("threads/get", { botId: bot.id });
       // Left or dismissed while loading, even if back since: a later sheet must not close for it.
-      if (generation !== focusGeneration.current) return;
+      if (generation !== focusGeneration.current || pendingBotDeletions()?.has(bot.id)) return;
       addToSearchInbox({ kind: "bot", bot }, askedIn);
       // The thread is not a settings page, so it opens on the root stack once the sheet closes.
       openFromSettingsSheet(router, {
@@ -184,7 +204,7 @@ export default function ArchivedBots() {
         params: { botId: bot.id, name: bot.name, readOnly: "1" },
       });
     } catch (cause) {
-      if (generation !== focusGeneration.current) return;
+      if (generation !== focusGeneration.current || pendingBotDeletions()?.has(bot.id)) return;
       Alert.alert(t`Could not load bot`, errorText(cause, t`Try again.`), [
         { text: t`Cancel`, style: "cancel" },
         {
@@ -233,7 +253,7 @@ export default function ArchivedBots() {
         bots={bots ?? []}
         groups={groups}
         pending={pending}
-        isDeleting={(botId) => deletions?.has(botId) === true}
+        isDeleting={(botId) => isDeleting(botId, deletions)}
         isGroupRestoreBlocked={(group) => groupHasDeletingBot(group, deletions)}
         onOpen={(bot) => void open(bot)}
         onRestore={restore}
@@ -242,11 +262,4 @@ export default function ArchivedBots() {
       />
     </>
   );
-}
-
-function groupHasDeletingBot(
-  group: MobileGroup,
-  deletions: ReturnType<typeof pendingBotDeletions>,
-) {
-  return Boolean(deletions && group.members.some(({ botId }) => deletions.has(botId)));
 }

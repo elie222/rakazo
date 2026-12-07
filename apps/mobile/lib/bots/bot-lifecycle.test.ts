@@ -190,6 +190,39 @@ it("keeps deletion bound to the archived bot's space through confirmation", asyn
 });
 
 describe("bot deletion preview", () => {
+  it.each([false, true])(
+    "warns before an overlapping delete can affect more groups (first delete in flight=%s)",
+    async (alreadyDeleting) => {
+      const first = { id: "first-bot", name: "First" };
+      const second = { id: "second-bot", name: "Second" };
+      const removal = deferred<{ ok: true }>();
+      const chooseKeep = (dialog: number) => alert.mock.calls[dialog]![2][1].onPress();
+      const removeCount = () =>
+        rpc.mock.calls.filter(([method]) => method === "bots/remove").length;
+      await confirmDeleteBot(first, vi.fn());
+      try {
+        if (alreadyDeleting) {
+          rpc.mockReturnValueOnce(removal.promise);
+          chooseKeep(0);
+          await confirmDeleteBot(second, vi.fn());
+        } else {
+          await confirmDeleteBot(second, vi.fn());
+          rpc.mockReturnValueOnce(removal.promise);
+          chooseKeep(0);
+          chooseKeep(1);
+        }
+        expect(removeCount()).toBe(1);
+        expect(alert.mock.lastCall?.[1]).toContain("Groups left with fewer than two bots");
+        rpc.mockResolvedValueOnce({ ok: true });
+        chooseKeep(alreadyDeleting ? 1 : 2);
+        expect(removeCount()).toBe(2);
+      } finally {
+        removal.resolve({ ok: true });
+        await removal.promise;
+      }
+    },
+  );
+
   it.each([
     [
       [{ id: "g1", name: "Alpha" }],

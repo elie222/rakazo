@@ -387,7 +387,7 @@ describe("archived chat read failures", () => {
     expect(container.textContent).toContain(bot.name);
   });
 
-  it("keeps other rows usable while a bot deletion is in flight and refreshes a reopened list", async () => {
+  it("keeps unrelated rows usable during a deletion preview and request", async () => {
     const other = { ...bot, id: "other-bot", name: "Other" };
     const affectedGroup = {
       ...group,
@@ -396,9 +396,11 @@ describe("archived chat read failures", () => {
       members: [{ botId: bot.id, name: bot.name, color: "blue" }],
     };
     let archived = [bot, other];
+    const preview = deferred<[]>();
     const removal = deferred<{ ok: true }>();
     rpc.mockImplementation(async (procedure) => {
       if (procedure === "bots/listArchived") return archived;
+      if (procedure === "bots/removePreview") return preview.promise;
       if (procedure === "bots/remove") return removal.promise;
       return [];
     });
@@ -408,7 +410,6 @@ describe("archived chat read failures", () => {
     });
     const row = (id: string) => container.querySelector(`[data-bot="${id}"]`)!;
     await act(async () => row(bot.id).querySelectorAll("button")[2]!.click());
-    await act(async () => alert.mock.calls[0]![2][1].onPress());
     try {
       expect(row(bot.id).querySelector("button")!.disabled).toBe(true);
       expect(row(other.id).querySelector("button")!.disabled).toBe(false);
@@ -417,6 +418,10 @@ describe("archived chat read failures", () => {
         (button) => button.textContent === "Restore Affected",
       )!;
       expect(restoreAffected.disabled).toBe(true);
+      expect(alert).not.toHaveBeenCalled();
+      await act(async () => preview.resolve([]));
+      await act(async () => alert.mock.calls[0]![2][1].onPress());
+      expect(row(bot.id).querySelector("button")!.disabled).toBe(true);
       const restoreGroup = [...container.querySelectorAll("button")].find(
         (button) => button.textContent === "Restore Crew",
       )!;
@@ -431,6 +436,7 @@ describe("archived chat read failures", () => {
       await act(async () => root.render(<ArchivedBots />));
       expect(row(bot.id).querySelector("button")!.disabled).toBe(true);
     } finally {
+      preview.resolve([]);
       archived = [other];
       await act(async () => removal.resolve({ ok: true }));
     }
