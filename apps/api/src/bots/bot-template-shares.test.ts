@@ -207,3 +207,22 @@ it("lists a request again under a new id once its earlier listing was taken down
   expect(relisted.version).toBe(1);
   expect(relisted.templateId).not.toBe("shared-1");
 });
+
+it("refuses to share text holding a token the log redactor does not recognize", async () => {
+  const { db, tx } = fakeDb("Write calm digests.");
+  const { fingerprint } = await botTemplateSharing(db, actor, "bot-1");
+
+  const refused = shareBotTemplate({ prisma: db, adminEmails }, actor, {
+    botId: "bot-1",
+    fingerprint,
+    summary: "A digest",
+    sample: `Use ghp_${"a1B2c3D4e5".repeat(4)} to post it`,
+    apps: [],
+  });
+
+  await expect(refused).rejects.toMatchObject({
+    kind: "UNPROCESSABLE_CONTENT",
+    code: "template_personal_details",
+  });
+  expect(tx.botTemplateShare.create).not.toHaveBeenCalled();
+});

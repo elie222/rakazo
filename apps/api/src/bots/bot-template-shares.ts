@@ -13,7 +13,12 @@ import {
   BotTemplateSchema,
   SHARED_BOT_TEMPLATE_PREFIX,
 } from "@rakazo/contracts";
-import { ClientError, extractRoutineSkillMentions, parseSkillMd } from "@rakazo/core";
+import {
+  ClientError,
+  extractRoutineSkillMentions,
+  looksLikeCredential,
+  parseSkillMd,
+} from "@rakazo/core";
 import type { BotTemplateShare as BotTemplateShareRow, PrismaClient } from "@rakazo/db";
 import {
   availableInSpace,
@@ -127,7 +132,7 @@ function draftFingerprint(draft: ShareDraft): string {
   return createHash("sha256").update(JSON.stringify(draft)).digest("hex");
 }
 
-/** Keys, secrets, email addresses and home folder paths the log redactor recognizes never go into a listing. */
+/** Keys, secrets, email addresses and home folder paths that the log redactor or the credential check recognizes never go into a listing. */
 function assertNothingPersonal(template: BotTemplateContent) {
   const texts = [
     template.name,
@@ -138,7 +143,7 @@ function assertNothingPersonal(template: BotTemplateContent) {
     ...template.skills.flatMap((skill) => [skill.description, skill.body]),
     ...template.routines.flatMap((routine) => [routine.name, routine.prompt]),
   ];
-  if (texts.some((text) => redactSensitiveText(text) !== text)) {
+  if (texts.some((text) => redactSensitiveText(text) !== text || looksLikeCredential(text))) {
     throw new ClientError(
       "UNPROCESSABLE_CONTENT",
       "Remove keys, secrets, email addresses and home folder paths from this bot before sharing it.",
