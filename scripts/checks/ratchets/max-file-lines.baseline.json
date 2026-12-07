@@ -7,7 +7,6 @@
   "apps/www/src/components/ProductDemo.tsx": 1,
   "apps/www/src/styles/global.css": 1,
   "infra/sandboxes/supervisor/src/routes.ts": 1,
-  "packages/adapter-kit/src/types.ts": 1,
   "packages/adapters/src/bots/child-bots.ts": 1,
   "packages/adapters/src/computers/computer-idle.ts": 1,
   "packages/adapters/src/computers/computer-lifecycle.ts": 1,
