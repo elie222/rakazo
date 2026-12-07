@@ -10,6 +10,7 @@ import {
 } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
+import * as SecureStore from "expo-secure-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hapticImpact, hapticSuccess } from "../native/haptics";
 
@@ -39,6 +40,12 @@ import {
 import { ensureVoiceConsent, setDictationAudio, speakText } from "../voice/voice";
 import type { VoiceClip } from "../voice/voice-clip";
 import { ExpectedTurnFailure, recordClip } from "../voice/voice-clip";
+import {
+  autoLanguageNeedsTranscription,
+  callAutoLanguageChoices,
+  saveCallAutoLanguage,
+  setupWithCallAutoLanguage,
+} from "./call-language-preference";
 import type { CallDeps, CallEnded, DictationHandlers } from "./call-session";
 import {
   ECHO_GUARD_MS,
@@ -767,6 +774,121 @@ describe("mobile call session", () => {
     } finally {
       vi.unstubAllGlobals();
       await saveServerHeaders(server, {});
+    }
+  });
+
+  it("detects the language from the next turn when that is switched on mid-call", async () => {
+    const server = "https://api.example.test";
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      Response.json({ text: "Olá" }),
+    );
+    vi.stubGlobal("fetch", fetchImpl);
+    try {
+      const fake = fakes({ onDevice: true });
+      const { transcribe: _transcribe, ...deps } = fake.deps;
+      startCall(
+        {
+          botId: "bot-1",
+          botName: "Ada",
+          transcribe: true,
+          requestContext: {
+            apiBase: server,
+            headers: { authorization: "Bearer token" },
+            sessionGeneration: currentSessionGeneration(),
+          },
+        },
+        deps,
+      );
+      await flush();
+      expect(fake.signals).toHaveLength(1);
+
+      await saveCallAutoLanguage(true);
+      // The turn the device is already hearing keeps going.
+      expect(fake.signals[0]?.aborted).toBe(false);
+      fake.hear("");
+      await flush();
+      expect(fake.recordings).toHaveLength(1);
+
+      fake.say("spoken words");
+      await flush();
+      expect(fake.send).toHaveBeenCalledWith("bot-1", "Olá", expect.any(String));
+      expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).not.toHaveProperty("language");
+    } finally {
+      vi.unstubAllGlobals();
+      await saveCallAutoLanguage(false);
+    }
+  });
+
+  it("starts in the language mode chosen while the call was being set up", async () => {
+    const fake = fakes({ onDevice: true });
+    const choices = callAutoLanguageChoices();
+    try {
+      // The caller read "off", then switched it on before the call started.
+      await saveCallAutoLanguage(true);
+      startCall(
+        {
+          botId: "bot-1",
+          botName: "Ada",
+          transcribe: true,
+          autoLanguage: false,
+          autoLanguageChoices: choices,
+        },
+        fake.deps,
+      );
+      await flush();
+      // Automatic detection records for the provider instead of using device recognition.
+      expect(fake.recordings).toHaveLength(1);
+    } finally {
+      await saveCallAutoLanguage(false);
+    }
+  });
+
+  it("sets a call up again when the language choice is saved while it waits", async () => {
+    let stored: string | null = null;
+    vi.mocked(SecureStore.getItemAsync).mockImplementation(async () => stored);
+    vi.mocked(SecureStore.setItemAsync).mockImplementation(async (_key, value) => {
+      stored = value;
+    });
+    const seen: boolean[] = [];
+    try {
+      const setup = await setupWithCallAutoLanguage(async (autoLanguage) => {
+        seen.push(autoLanguage);
+        if (seen.length === 1) await saveCallAutoLanguage(true);
+        return autoLanguage;
+      });
+      expect(seen).toEqual([false, true]);
+      expect(setup).toMatchObject({
+        autoLanguage: true,
+        result: true,
+        autoLanguageChoices: callAutoLanguageChoices(),
+      });
+    } finally {
+      await saveCallAutoLanguage(false);
+      vi.mocked(SecureStore.getItemAsync).mockImplementation(async () => null);
+      vi.mocked(SecureStore.setItemAsync).mockImplementation(async () => undefined);
+    }
+  });
+
+  it("listens again when the language choice that stopped the microphone is switched back", async () => {
+    const fake = fakes({ onDevice: true });
+    startCall({ botId: "bot-1", botName: "Ada", transcribe: false }, fake.deps);
+    await flush();
+    expect(fake.signals).toHaveLength(1);
+    try {
+      await saveCallAutoLanguage(true);
+      fake.hear("");
+      await flush();
+      // Automatic detection needs a provider that transcribes, so this turn cannot open.
+      expect(getSnapshot()?.caption).toBe(autoLanguageNeedsTranscription());
+      expect(fake.signals).toHaveLength(1);
+
+      await saveCallAutoLanguage(false);
+      await flush();
+      expect(fake.signals).toHaveLength(2);
+      expect(fake.signals[1]?.aborted).toBe(false);
+      expect(getSnapshot()?.caption).toBe("");
+    } finally {
+      await saveCallAutoLanguage(false);
     }
   });
 

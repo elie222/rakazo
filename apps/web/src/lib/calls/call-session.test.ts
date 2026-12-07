@@ -12,6 +12,7 @@ import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recheckSessionOnUnauthorized, rpc } from "../query/rpc.js";
+import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
 import { ECHO_GUARD_MS, endCall, getSnapshot, startCall, toggleMute } from "./call-session";
 import { dictation, usesServerDictation } from "./dictation.js";
@@ -144,6 +145,47 @@ describe("call session", () => {
     expect(send).not.toHaveBeenCalled();
     expect(followUp).not.toHaveBeenCalled();
     expect(getSnapshot()?.phase).toBe("listening");
+  });
+
+  it("detects the language from the next turn when that is switched on mid-call", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: true });
+    expect(listen).toHaveBeenLastCalledWith(expect.not.objectContaining({ autoLanguage: true }));
+    vi.mocked(dictation.stop).mockClear();
+    try {
+      callAutoLanguage.set(true);
+      // The turn already listening keeps its mode instead of being cut off.
+      expect(listen).toHaveBeenCalledOnce();
+      expect(dictation.stop).not.toHaveBeenCalled();
+
+      await heard("");
+      expect(listen).toHaveBeenCalledTimes(2);
+      expect(listen).toHaveBeenLastCalledWith(
+        expect.objectContaining({ autoLanguage: true, transcribe: true }),
+      );
+    } finally {
+      callAutoLanguage.set(false);
+    }
+  });
+
+  it("listens again when the language choice that stopped the microphone is switched back", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+    const watcher = vi.mocked(dictation.subscribe).mock.calls.at(-1)?.[0];
+    try {
+      callAutoLanguage.set(true);
+      await heard("");
+      expect(listen).toHaveBeenLastCalledWith(expect.objectContaining({ autoLanguage: true }));
+      // Automatic detection needs a provider that transcribes, so this turn cannot open.
+      const error = "Connect a voice provider that transcribes.";
+      watcher?.({ status: "idle", transcript: "", error });
+      expect(getSnapshot()?.caption).toBe(error);
+
+      callAutoLanguage.set(false);
+      expect(listen).toHaveBeenCalledTimes(3);
+      expect(listen).toHaveBeenLastCalledWith(expect.not.objectContaining({ autoLanguage: true }));
+      expect(getSnapshot()?.caption).toBe("");
+    } finally {
+      callAutoLanguage.set(false);
+    }
   });
 
   it("keeps recovered active work when an older call refresh finishes late", async () => {

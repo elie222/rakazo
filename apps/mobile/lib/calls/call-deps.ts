@@ -46,7 +46,8 @@ const FEED_RETRY_MAX_MS = 5_000;
 /** The call a set of production deps serves, and how they hand a lost call back to the session. */
 export type CallDepsContext = {
   callId: string;
-  autoLanguage: boolean;
+  /** Whether the turn being transcribed asks the provider to detect its language. */
+  autoLanguage: () => boolean;
   /** The session the call started in: a late request fails instead of going out with a newer one. */
   generation: number;
   requestContext?: ApiRequestContext;
@@ -90,7 +91,10 @@ export function productionDeps({
       return recordClip(signal);
     },
     transcribe: async (clip, signal) =>
-      transcribeClip(clip, signal, await callContext(), { callId: sessionCallId, autoLanguage }),
+      transcribeClip(clip, signal, await callContext(), {
+        callId: sessionCallId,
+        autoLanguage: autoLanguage(),
+      }),
     send: (botId, text, clientNonce) =>
       endOnUnauthorized(
         callContext().then(async (requestContext) => {

@@ -273,6 +273,24 @@ it.each([false, true])(
   },
 );
 
+it("starts the call in the language mode chosen while it was being answered", async () => {
+  const answerResult = deferred<{ opening: string; reason: string }>();
+  vi.mocked(rpc.threads.answerCall).mockReturnValueOnce(answerResult.promise);
+  callAutoLanguage.set(true);
+  try {
+    render([bot("call-1", start + 45_000)]);
+    const answer = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Answer",
+    )!;
+    await act(async () => answer.click());
+    callAutoLanguage.set(false);
+    await act(async () => answerResult.resolve({ opening: "Ready?", reason: "Review" }));
+    expect(startCall).toHaveBeenCalledWith(expect.objectContaining({ autoLanguage: false }));
+  } finally {
+    callAutoLanguage.set(false);
+  }
+});
+
 it("sends nothing for an answer that lands while the page reloads for another session", async () => {
   const deliver = deferred<{ opening: string; reason: string }>();
   vi.mocked(rpc.threads.answerCall).mockReturnValue(deliver.promise);

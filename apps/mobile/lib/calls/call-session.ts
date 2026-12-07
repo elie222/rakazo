@@ -31,7 +31,11 @@ import type { DictationGiveUp } from "../voice/dictation";
 import type { VoiceClip } from "../voice/voice-clip";
 import { ExpectedTurnFailure } from "../voice/voice-clip";
 import { MAX_TURN_FAILURES, productionDeps } from "./call-deps";
-import { autoLanguageNeedsTranscription } from "./call-language-preference";
+import {
+  autoLanguageNeedsTranscription,
+  callAutoLanguageChoices,
+  subscribeCallAutoLanguage,
+} from "./call-language-preference";
 import type { CallCue } from "./call-sounds";
 
 export type CallPhase = "listening" | "thinking" | "speaking";
@@ -140,7 +144,10 @@ let turnSeq = 0;
 let speechSeq = 0;
 /** Whether the provider can transcribe, so the fallback path is worth trying at all. */
 let canTranscribe = true;
+/** How the microphone that is open, or last was, transcribes. */
 let autoLanguage = false;
+/** The caller's latest choice, taken up the next time the microphone opens. */
+let chosenAutoLanguage = false;
 /** Whether this device does its own speech recognition; unknown until a turn tries it again. */
 let onDevice: boolean | null = null;
 let recognitionFailures = 0;
@@ -158,6 +165,20 @@ const watchers = new Set<() => void>();
 
 subscribeSessionGeneration(() => {
   if (state && currentSessionGeneration() !== callSessionGeneration) endCall();
+});
+
+subscribeCallAutoLanguage((enabled) => {
+  chosenAutoLanguage = enabled;
+  // A turn the old choice could not open (no transcription for it) opens with the new one.
+  if (
+    state?.phase === "listening" &&
+    !opening &&
+    !micOpen &&
+    !state.muted &&
+    enabled !== autoLanguage
+  ) {
+    void listen();
+  }
 });
 
 export function subscribe(watcher: () => void): () => void {
@@ -207,6 +228,8 @@ export function startCall(
     botAvatarSet?: BotAvatarSet;
     transcribe?: boolean;
     autoLanguage?: boolean;
+    /** `callAutoLanguageChoices()` before `autoLanguage` was read: a choice saved since wins. */
+    autoLanguageChoices?: number;
     /** Spoken as the call connects, before the caller's first turn. */
     greeting?: string;
     answered?: { callId: string };
@@ -223,7 +246,11 @@ export function startCall(
   callSessionGeneration = currentSessionGeneration();
   callId = call.answered?.callId ?? newClientId();
   autoLanguage = call.autoLanguage === true;
-  deps = { ...ownDeps(call.requestContext, autoLanguage), ...overrides };
+  // Every saved choice reaches chosenAutoLanguage, even with no call under way, so one saved
+  // after the caller read `autoLanguage` stands.
+  const choices = callAutoLanguageChoices();
+  if ((call.autoLanguageChoices ?? choices) === choices) chosenAutoLanguage = autoLanguage;
+  deps = { ...ownDeps(call.requestContext), ...overrides };
   switchBot = call.switchBot;
   callRunId = null;
   canTranscribe = call.transcribe ?? !autoLanguage;
@@ -427,6 +454,8 @@ async function openMic(): Promise<void> {
     if (thread) set({ caption: t`Hang up, then enter the code on screen.` });
     return;
   }
+  // A choice made mid-call applies from the next turn: a recording under way keeps its mode.
+  autoLanguage = chosenAutoLanguage;
   micOpen = true;
   const controller = new AbortController();
   turn = controller;
@@ -886,11 +915,11 @@ function onCallEnded(ended: CallEnded): void {
 }
 
 /** This call's production deps; a hang-up or a newer call leaves them inert. */
-function ownDeps(requestContext?: ApiRequestContext, autoLanguage = false): CallDeps {
+function ownDeps(requestContext?: ApiRequestContext): CallDeps {
   const ownCallId = callId;
   return productionDeps({
     callId: ownCallId,
-    autoLanguage,
+    autoLanguage: () => autoLanguage,
     generation: callSessionGeneration,
     requestContext,
     // The server rejected this call's session: stop listening instead of opening the
