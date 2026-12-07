@@ -61,8 +61,11 @@ export const AppLocaleSchema = z.enum([
   "ru",
   "fr",
   "he",
+  "it",
   "nl",
   "ja",
   "pl",
   "th",
+  "uk",
+  "vi",
 ]);

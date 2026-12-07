@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { createServer } from "node:http";
+import https from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -375,4 +376,38 @@ describe("user device client", () => {
       vi.useRealTimers();
     }
   });
+});
+
+it("authenticates the device WebSocket upgrade through the configured proxy", () => {
+  const stop = new Error("Captured upgrade before connecting");
+  const request = vi.spyOn(https, "request").mockImplementation(() => {
+    throw stop;
+  });
+  const serverUrl = "https://server.example";
+  const serverHeaders = vi.fn(() => ({ "x-access-token": "test-only" }));
+  try {
+    expect(() =>
+      startUserDeviceClient({
+        serverUrl,
+        serverHeaders,
+        token,
+        root: tmpdir(),
+        authorize: async () => false,
+        onRevoked: () => undefined,
+      }),
+    ).toThrow(stop);
+    expect(serverHeaders).toHaveBeenCalledWith(
+      new URL(USER_DEVICE_CONNECT_PATH, "wss://server.example").href,
+    );
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          "x-access-token": "test-only",
+          authorization: `Bearer ${token}`,
+        }),
+      }),
+    );
+  } finally {
+    request.mockRestore();
+  }
 });

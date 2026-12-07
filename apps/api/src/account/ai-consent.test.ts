@@ -22,7 +22,7 @@ function setup() {
   const deps = {
     env: { agentRuntime: "scripted" },
     prisma: {
-      spaceMember: { findUnique: vi.fn(async () => null) },
+      spaceMember: { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) },
       organizationModelConnection: { findFirst: vi.fn(async () => null) },
       userModelPreference: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
       spaceSettingOverride: { findUnique: vi.fn(async () => null) },
@@ -534,6 +534,28 @@ it("omits unavailable included speech and respects an explicitly empty Space voi
   expect(
     (await aiConsentStatus(deps, actor, { uses: ["voice"], settingsScope: "account" })).recipients,
   ).toHaveLength(2);
+});
+
+it("asks only for the endpoint that will transcribe audio", async () => {
+  const { deps, actor } = includedSpeechSetup();
+  const status = await aiConsentStatus(deps, actor, {
+    uses: ["voice"],
+    voiceOperation: "transcribe",
+  });
+  expect(status.recipients.map((recipient) => recipient.name)).toEqual([
+    "Self-hosted (https://recognition.example)",
+  ]);
+});
+
+it("asks only for the endpoint that will synthesize speech", async () => {
+  const { deps, actor } = includedSpeechSetup();
+  const status = await aiConsentStatus(deps, actor, {
+    uses: ["voice"],
+    voiceOperation: "synthesize",
+  });
+  expect(status.recipients.map((recipient) => recipient.name)).toEqual([
+    "Self-hosted (https://speech.example)",
+  ]);
 });
 
 it("discloses only the saved personal voice when it overrides included speech", async () => {

@@ -117,6 +117,14 @@ export class DeploymentArtifactStore implements ArtifactStore {
     }
     return this.forId(id).get(id, context);
   }
+  async getBounded(id: string, context: AdapterContext, maxBytes: number) {
+    context.signal.throwIfAborted();
+    if (id.startsWith(MEETING_TRANSCRIPT_STORAGE_PREFIX))
+      throw new Error("Derived artifacts do not support bounded original reads");
+    const store = this.forId(id);
+    if (!store.getBounded) throw new Error("Artifact backend does not support bounded reads");
+    return store.getBounded(id, context, maxBytes);
+  }
   async remove(id: string, context: AdapterContext) {
     // This file is a view of the meeting's transcript, with no separate storage object.
     if (id.startsWith(MEETING_TRANSCRIPT_STORAGE_PREFIX)) return;

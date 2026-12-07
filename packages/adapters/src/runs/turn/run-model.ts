@@ -51,6 +51,7 @@ import {
   modelProviderAllowlist,
 } from "../../models/model-provider-allowlist.js";
 import {
+  memberHoldsUnspentCreditGrant,
   ORGANIZATION_MODEL_CONNECTION_PREFIX,
   resolveMemberMainModel,
   selectConfiguredModel,
@@ -75,6 +76,7 @@ import { LOCAL_PROVIDER_ID } from "../../runtime/pi/models/pi-local-provider.js"
 import {
   CHATGPT_OAUTH_PROVIDER,
   isRetiredModelCredentialError,
+  RetiredModelCredentialError,
 } from "../../runtime/pi/models/pi-oauth.js";
 import type { FleetPrepareDeps } from "../../tools/fleet-tools.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
@@ -130,6 +132,8 @@ export async function fleetPrepareDeps(
           defaults: {
             settings,
             deployment: deps.deploymentModelConfigured ? resolveDeploymentModel() : null,
+            unspentCreditGrant:
+              Boolean(hostedProvider) && (await memberHoldsUnspentCreditGrant(deps.prisma, scope)),
           },
         });
         return { provider: selected.provider ?? null, model: selected.id ?? null };
@@ -241,7 +245,9 @@ export async function resolveModelKey(...args: Parameters<typeof resolveModelKey
   const apiKey = material.apiKey ?? runtimeKey;
   if (apiKey) args[6]?.([apiKey]);
   const callObserver =
-    !credential && billingEnabled ? await hostedModelCreditObserver(deps.prisma, scope) : undefined;
+    !credential && billingEnabled
+      ? await hostedModelCreditObserver(deps.prisma, scope, deps.analytics)
+      : undefined;
   const fundingOfferingId =
     creditOfferingId ??
     (!operatorFunded && !credential
@@ -371,12 +377,14 @@ async function resolveModelKeyMaterial(
   registerSecrets?: (values: string[]) => void,
   {
     requireStoredSecret = false,
+    fixedPersonalConnection = false,
     operatorFunded = false,
     adminSettings,
   }: {
     requireStoredSecret?: boolean;
     creditOfferingId?: string;
     connectionId?: string;
+    fixedPersonalConnection?: boolean;
     operatorFunded?: boolean;
     /** The same settings snapshot used to choose the deployment fallback. */
     adminSettings?: SavedDeploymentModel | null;
@@ -423,6 +431,8 @@ async function resolveModelKeyMaterial(
         where: { id: credential.secretId, userId, spaceId: null },
       });
       if (!row) {
+        if (fixedPersonalConnection)
+          throw new RetiredModelCredentialError("Connect that model provider again.");
         if (modelCreditOfferings() || (await modelCreditBillingEnabled(deps)))
           throw new ModelConnectionGoneError("Connect that model provider again.");
         if (requireStoredSecret)
@@ -727,7 +737,12 @@ export async function resolveRunModel(
   const override = scope.botId
     ? await deps.prisma.bot.findFirst({
         where: { id: scope.botId, spaceId: scope.spaceId },
-        select: { modelProvider: true, modelId: true, thinkingLevel: true },
+        select: {
+          modelProvider: true,
+          modelId: true,
+          modelCredentialId: true,
+          thinkingLevel: true,
+        },
       })
     : null;
   const hasOverride = Boolean(override?.modelProvider && override.modelId);
@@ -739,6 +754,7 @@ export async function resolveRunModel(
           scope,
           override!.modelProvider!,
           override!.modelId,
+          { preferredCredentialId: override!.modelCredentialId },
         )
       : Promise.resolve(null),
     resolveMemberMainModel(deps, scope),
@@ -756,6 +772,9 @@ export async function resolveRunModel(
     defaults: {
       settings,
       deployment: deps.deploymentModelConfigured ? resolveDeploymentModel() : null,
+      unspentCreditGrant:
+        (await modelCreditBillingEnabled(deps)) &&
+        (await memberHoldsUnspentCreditGrant(deps.prisma, scope)),
     },
   });
   const { credential, thinkingLevel } = selected;
@@ -778,6 +797,7 @@ export async function resolveRunModel(
     {
       adminSettings: settings,
       connectionId: selected.connectionId,
+      fixedPersonalConnection: selected.fixedPersonalConnection,
       creditOfferingId: creditOfferingFromConnectionId(selected.connectionId),
       requireStoredSecret: Boolean(
         selected.connectionId && !creditOfferingFromConnectionId(selected.connectionId),

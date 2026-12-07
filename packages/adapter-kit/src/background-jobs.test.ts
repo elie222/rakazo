@@ -37,7 +37,9 @@ function handlers(): BackgroundJobHandlers {
     "skill.teaching-expire": vi.fn(async () => undefined),
     "run.forget-secrets": vi.fn(async () => undefined),
     "approval.expire": vi.fn(async () => undefined),
+    "device.invocation-expire": vi.fn(async () => undefined),
     "call.expire": vi.fn(async () => undefined),
+    "phone_call.recover": vi.fn(async () => undefined),
     "history.compact": vi.fn(async () => undefined),
     "memory.retain-turn": vi.fn(async () => undefined),
     "memory.purge-history": vi.fn(async () => undefined),
@@ -67,6 +69,19 @@ function handlers(): BackgroundJobHandlers {
 }
 
 describe("background job contracts", () => {
+  it("acknowledges a queued reminder retired by a newer release without sending it", async () => {
+    const target = handlers();
+    await expect(
+      dispatchBackgroundJob(target, "email.lifecycle", {
+        kind: "model-connection",
+        organizationId: "organization-1",
+        userId: "user-1",
+        message: { subject: "Test subject", text: "Test body" },
+      }),
+    ).resolves.toBeUndefined();
+    expect(target["email.lifecycle"]).not.toHaveBeenCalled();
+  });
+
   it("validates and dispatches captured memory cleanup with native retry limits", async () => {
     const payload = {
       spaceId: "space-1",

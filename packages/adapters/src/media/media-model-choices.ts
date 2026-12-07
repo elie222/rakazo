@@ -5,7 +5,7 @@ import type {
   MediaModelsView,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { ModelRoleTarget, PrismaClient } from "@rakazo/db";
+import type { ModelRoleTarget, ModelRoleWriteTarget, PrismaClient } from "@rakazo/db";
 import { getModelRole, updateModelRole } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { isMediaModelId } from "./images-api.js";
@@ -110,7 +110,7 @@ export async function mediaModelsView(
 /** Saves the member's model for one kind of media, which must be one its connection offers. */
 export async function setMediaModel(
   prisma: PrismaClient,
-  target: { userId: string; spaceId: string; scope?: ModelRoleTarget["scope"] },
+  target: ModelRoleWriteTarget,
   role: MediaModelRole,
   choice: MediaModelChoice,
 ): Promise<void> {

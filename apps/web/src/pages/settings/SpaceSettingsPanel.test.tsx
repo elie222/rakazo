@@ -18,11 +18,17 @@ vi.mock("@lingui/react/macro", () => {
       (value === 1 ? one : other).replace("#", String(value)),
   };
 });
+const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     Button: (props: ComponentProps<"button">) => <button type="button" {...props} />,
     Input: (props: ComponentProps<"input">) => <input {...props} />,
+    Label: ({ children, htmlFor }: ComponentProps<"label">) => (
+      <label htmlFor={htmlFor}>{children}</label>
+    ),
+    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
+    toast: { error: toastError },
     Field: Box,
     FieldLabel: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
     Dialog: Box,
@@ -51,7 +57,10 @@ vi.mock("../../components/spaces/SpaceMembersSettings", () => ({
   SpaceMembersSettings: () => <div data-testid="space-members-settings" />,
 }));
 
-const client = vi.hoisted(() => ({ spaces: {} }));
+const client = vi.hoisted(() => ({
+  spaces: {},
+  bots: { list: async (): Promise<{ id: string; name: string }[]> => [] },
+}));
 vi.mock("../../lib/query/rpc", () => ({
   rpc: client,
   rpcForSpace: () => client,
@@ -202,7 +211,7 @@ describe("SpaceSettingsPanel", () => {
     },
   );
 
-  it("falls back to the generic error when the failure message is blank", async () => {
+  it("says a rename failed in its own words when the failure message is blank", async () => {
     await render({
       onRename: async () => {
         throw new Error("   ");
@@ -210,20 +219,7 @@ describe("SpaceSettingsPanel", () => {
     });
     await type("Help desk");
     await commit();
-    expect(container.textContent).toContain("Could not rename space");
-  });
-
-  it("shows localized errorText guidance instead of raw error.message on rename network failure", async () => {
-    await render({
-      onRename: async () => {
-        throw new TypeError("Failed to fetch");
-      },
-    });
-    await type("Help desk");
-    await commit();
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-      "Could not reach the server",
-    );
+    expect(toastError).toHaveBeenCalledExactlyOnceWith("Could not rename space");
   });
 
   it("shows neither rename nor delete to a space it cannot change", async () => {
@@ -252,6 +248,21 @@ describe("SpaceSettingsPanel", () => {
     expect(container.querySelector("h2")?.textContent).toBe("Delete Support and its 2 bots?");
     await click("Delete");
     expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers to export only when the space has an active bot, not just archived ones", async () => {
+    // The server counts archived bots too, since deleting the space removes them.
+    const space = { id: "space-a", name: "Support", canRename: true, canDelete: true, botCount: 2 };
+    client.bots.list = async () => [];
+    await render({ space });
+    await act(async () => Promise.resolve());
+    expect(button("Export bots")).toBeUndefined();
+
+    client.bots.list = async () => [{ id: "bot-a", name: "Juniper" }];
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render({ space });
+    await vi.waitFor(() => expect(button("Export bots")).toBeDefined());
   });
 
   it("asks plainly when the space has no bots", async () => {

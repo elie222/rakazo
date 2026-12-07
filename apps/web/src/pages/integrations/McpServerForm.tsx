@@ -4,6 +4,7 @@ import {
   deriveMcpSlug,
   mcpHeaderEditValid,
   mcpOAuthClientInput,
+  mcpOAuthIssuerHint,
   mcpServerHeaders,
 } from "@rakazo/core";
 import {
@@ -28,6 +29,10 @@ import { ChevronLeft, X } from "lucide-react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { AgentAccess } from "../../components/integrations/agent-access";
 import { AgentAccessControl } from "../../components/integrations/agent-access";
+import {
+  McpOAuthIssuerLink,
+  McpRedirectUriField,
+} from "../../components/integrations/McpOAuthClientSetup";
 import { mcpOAuthRedirectUri } from "../../lib/integrations/mcp-connect";
 
 type EnvRow = { id: number; name: string; value: string; file: boolean };
@@ -116,6 +121,8 @@ export function mcpServerDraftFor(
     command: server.command ?? "",
     verbatimResults: server.verbatimResults,
     headerName: server.headerKeys[0] ?? "Authorization",
+    oauthClientId: server.oauthClientId ?? "",
+    oauthAuthorizationServer: server.oauthAuthorizationServer ?? "",
     envRows: rows.length > 0 ? rows : draft.envRows,
     advancedOpen: showOAuthClient,
   };
@@ -145,12 +152,13 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
     name: draft.headerName,
     value: draft.headerValue,
   });
-  const oauthBase = mcpOAuthClientInput({
+  const oauthEdit = {
     clientId: draft.oauthClientId,
     clientSecret: draft.oauthClientSecret,
     scope: draft.oauthScope,
     params: draft.oauthParams,
-  });
+    stored: editing,
+  };
   const envEntries = (file: boolean) =>
     Object.fromEntries(
       draft.envRows
@@ -167,12 +175,10 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
         env: envEntries(false),
         files: envEntries(true),
         secret: draft.secret || undefined,
-        oauthClient: oauthBase
-          ? {
-              ...oauthBase,
-              authorizationServer: draft.oauthAuthorizationServer.trim(),
-            }
-          : undefined,
+        oauthClient: mcpOAuthClientInput({
+          ...oauthEdit,
+          authorizationServer: draft.oauthAuthorizationServer,
+        }),
         enabled: true,
         verbatimResults: draft.verbatimResults,
       }
@@ -183,7 +189,7 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
         endpoint: draft.endpoint.trim(),
         headers,
         secret: draft.secret || undefined,
-        oauthClient: oauthBase,
+        oauthClient: mcpOAuthClientInput(oauthEdit),
         enabled: true,
         verbatimResults: draft.verbatimResults,
       };
@@ -220,6 +226,10 @@ export function McpServerForm({
 }) {
   const { t } = useLingui();
   const duplicateNames = duplicateEnvNames(draft.envRows);
+  const redirectUri = editing?.oauthRedirectUri ?? mcpOAuthRedirectUri();
+  const issuerHint = mcpOAuthIssuerHint(
+    editing?.oauthAuthorizationServer ?? draft.oauthAuthorizationServer,
+  );
 
   function update(patch: Partial<McpServerDraft>) {
     setDraft((current) => ({ ...current, ...patch }));
@@ -472,6 +482,8 @@ export function McpServerForm({
                 />
               </div>
             )}
+            <McpRedirectUriField id="mcp-oauth-redirect-uri" value={redirectUri} />
+            <McpOAuthIssuerLink hint={issuerHint} />
             <Field>
               <FieldLabel htmlFor="mcp-oauth-client-id">
                 <Trans>OAuth client ID (optional)</Trans>
@@ -536,17 +548,6 @@ export function McpServerForm({
                     value={draft.oauthParams}
                     onChange={(e) => update({ oauthParams: e.target.value })}
                     placeholder="access_type=offline&prompt=consent"
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="mcp-oauth-redirect-uri">
-                    <Trans>Redirect URI</Trans>
-                  </FieldLabel>
-                  <Input
-                    id="mcp-oauth-redirect-uri"
-                    readOnly
-                    value={mcpOAuthRedirectUri()}
-                    onFocus={(e) => e.target.select()}
                   />
                 </Field>
               </>

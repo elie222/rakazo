@@ -1,5 +1,16 @@
 import type { SearchHit } from "@rakazo/contracts";
-import { textBoundary, truncatePlainText } from "../messages/markdown-plain.js";
+import { SEARCH_QUERY_MAX_LENGTH } from "@rakazo/contracts";
+import {
+  plainTextFromMarkdown,
+  textBoundary,
+  truncatePlainText,
+} from "../messages/markdown-plain.js";
+import { sliceWellFormed } from "./slice-well-formed.js";
+
+/** The exact query the server receives after trimming and safely cutting the raw input. */
+export function normalizeSpaceSearchQuery(query: string): string {
+  return sliceWellFormed(query.trim(), SEARCH_QUERY_MAX_LENGTH);
+}
 
 // A bare link never contains CJK or typographic punctuation, or the quotes and guillemets that wrap
 // one. Ideographs, kana and hangul stay in the link: Wikipedia paths use them. A right single quote
@@ -163,4 +174,25 @@ export function dedupeSearchHits(hits: readonly SearchHit[]): SearchHit[] {
     unique.push(hit);
   }
   return unique;
+}
+
+// data:[<mediatype>][;base64],<data>. The comma is required, so `data:image/png`
+// stays text; an omitted mediatype (`data:,hello`, `data:;base64,...`) still matches.
+const DATA_URI = /(?<![\w])data:[^)\s,]*,[^\s)]*/gi;
+
+/** One plain line for a search row: no markdown syntax, no data: URI text. */
+export function searchHitPreview(snippet: string): string {
+  const cleaned = snippet.replace(/!\[[^\]]*]\(\s*data:[^)]*$/gi, " ").replace(DATA_URI, " ");
+  return plainTextFromMarkdown(cleaned);
+}
+
+/** The snippet, after the chat it came from unless the row title already names that chat. */
+export function searchHitRowPreview(
+  hit: Pick<SearchHit, "title" | "groupName" | "botName" | "snippet">,
+): string {
+  const context = hit.groupName ?? hit.botName ?? "";
+  const preview = searchHitPreview(hit.snippet);
+  if (!context || context === hit.title) return preview;
+  if (!preview) return context;
+  return `${context}: ${preview}`;
 }

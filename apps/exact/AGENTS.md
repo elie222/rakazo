@@ -55,7 +55,7 @@ Setup:
 The loop:
 
 - `bun exact.mjs contract build app.contract` compiles the screens and type-checks `logic/`. Fix every error it names; it reports many at once.
-- `bun exact.mjs test web|macos|ios` runs `app.test.contract`. `bun exact.mjs agent <host> --storage <name> "<op>" …` drives the app by hand: `clock data` waits for requests, `clock settle` for transitions, `tree` lists test ids, `logs` shows requests and refusals, `screenshot <png>` captures. On macOS add `--chrome platform` and `screenshot <png> window` for the real window.
+- `bun exact.mjs test web|macos|ios` runs every `tests/*.test.contract`, one file per feature; name files to run only those (`bun exact.mjs test web tests/chat.test.contract`). Exact stops with ENOBUFS on a file that compiles past 1 MiB (about 130 tests), so add a feature’s tests to a new file rather than one big one. `bun exact.mjs agent <host> --storage <name> "<op>" …` drives the app by hand: `clock data` waits for requests, `clock settle` for transitions, `tree` lists test ids, `logs` shows requests and refusals, `screenshot <png>` captures. On macOS add `--chrome platform` and `screenshot <png> window` for the real window.
 - `bun exact.mjs contract vocab <name>` answers a tag, attribute or recipe. `.exact/checkout/docs/` has the guides.
 - A simulator keeps the asset catalog it first read for an app id until its `splashboardd` restarts, through uninstalls. So a launch image added to `app.json` launches as a flat colour on a simulator that ran an older build, even though the bundle is right. Before judging the launch screen, run `kill -9 $(pgrep -f usr/libexec/splashboardd)` (it restarts by itself) and reinstall. A snapshot of about 2 KB in the app container's `Library/SplashBoard` is a flat colour.
 
@@ -72,6 +72,7 @@ Contract rules that cost time:
 - A `:hover` or `:active` row takes a literal value, not a computed one.
 - Padding on a box that shrinks to its text mis-measures on iOS at non-default text sizes. Put the inset on the text as `margin`.
 - A native launch draws each resource's kept answer in its first frame, then asks every source again once the data module loads, so `pending` turns true for a moment. Gate a loading view on the placeholder (`pending(session) and not session.signedIn`), never on `pending` alone, or the saved screen is torn down and rebuilt. Keep the network out of the sources the first screen waits on: `session` answers from the kept token, and `checkSession` asks the server afterwards.
+- The window shows only once everything its first tree mounts is built, and `change` tasks whose gate the kept answers open run before it too. So a launch from kept answers starts with a light picture: the window's panes wait for `page.presented`, and so does reopening the last chat.
 - A task whose action refreshes what its own gate or key reads is refused (`analyze-change-cycle`). To fetch what a resource lists and then show it, chain resources one way: the list, the fetch that takes the list, and the view that takes the fetch's count.
 - A row of a virtualized list must not search another list (`lower-row-lookup`): join in the data module and give the row the field.
 - A `table` has no `border-collapse`: use `border-spacing=0` and a border on each cell.

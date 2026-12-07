@@ -1,5 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { AgentSkillCatalogEntry, Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
+import type {
+  AgentSkillCatalogEntry,
+  Bot,
+  Group,
+  ThreadMessage,
+  ThreadSnapshot,
+} from "@rakazo/contracts";
 import { messageAuthorName } from "@rakazo/core";
 import type { ComponentProps } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
@@ -70,12 +76,12 @@ export function ChatComposerArea({
   const { t } = useLingui();
   if (!active && !activeGroup) return null;
   const { replyTarget } = composer;
-  const replyTargetName = replyTarget
-    ? messageAuthorName(replyTarget, meId, (botId) => memberName(botId) ?? active?.name, {
-        you: t`You`,
-        bot: t`Bot`,
-      })
-    : undefined;
+  const authorOf = (message: ThreadMessage) =>
+    messageAuthorName(message, meId, (botId) => memberName(botId) ?? active?.name, {
+      you: t`You`,
+      bot: t`Bot`,
+    });
+  const replyTargetName = replyTarget ? authorOf(replyTarget) : undefined;
   const chatKey = inGroup ? `group:${groupId}` : `bot:${active?.id}`;
   return (
     // Let messages continue behind the composer's rounded top corners.
@@ -138,7 +144,12 @@ export function ChatComposerArea({
         dictationTranscribe={dictationTranscribe}
         artifactTarget={artifactTarget}
         replyTarget={replyTarget}
-        replyQuote={composer.replyQuote}
+        replyQuotes={composer.replyQuotes}
+        quoteActions={{
+          authorOf,
+          remove: composer.removeQuote,
+          comment: composer.setQuoteComment,
+        }}
         replyTargetName={replyTargetName}
         onClearReply={composer.clearReply}
         mentionTargets={mentionTargets}

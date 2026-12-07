@@ -14,10 +14,13 @@ export const APP_LOCALE_LABELS: Record<(typeof AppLocaleSchema.options)[number],
   ru: "Русский",
   fr: "Français",
   he: "עברית",
+  it: "Italiano",
   nl: "Nederlands",
   ja: "日本語",
   pl: "Polski",
   th: "ไทย",
+  uk: "Українська",
+  vi: "Tiếng Việt",
 };
 
 /**
