@@ -114,6 +114,8 @@ export const ipcChannels = {
   "desktop.update.install": appPageLive<Desktop["update"]["install"]>(),
   "desktop.update.state": appPageLive<Desktop["update"]["state"]>(),
   "desktop.window.close": ownWindow<Desktop["window"]["close"]>(undefined),
+  "desktop.window.closeToTrayReady":
+    appPage<NonNullable<Desktop["window"]["closeToTrayReady"]>>(undefined),
   "desktop.window.minimize": ownWindow<Desktop["window"]["minimize"]>(undefined),
   "desktop.window.state": ownWindow<Desktop["window"]["state"]>({
     minimized: false,

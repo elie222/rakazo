@@ -111,6 +111,7 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
     "platform",
     "server",
     "settings",
+    ...(process.platform === "darwin" ? ["speech", "tray"] : []),
     "update",
     "window",
   ]);
@@ -123,7 +124,14 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
     "revokeAccess",
   ]);
   expect(renderer.deviceKeys).toEqual(["setAllowed", "state"]);
-  expect(renderer.windowKeys).toEqual(["close", "minimize", "state", "toggleMaximize"]);
+  expect(renderer.windowKeys).toEqual([
+    "close",
+    "closeToTrayReady",
+    "minimize",
+    "onCloseToTray",
+    "state",
+    "toggleMaximize",
+  ]);
   expect(renderer.updateKeys).toEqual(["check", "download", "install", "state"]);
   expect(renderer.badgeKeys).toEqual(["set"]);
   expect(renderer.mcpBrowserKeys).toEqual(["clear", "onOAuthCallback"]);

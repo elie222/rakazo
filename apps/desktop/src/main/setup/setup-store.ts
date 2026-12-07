@@ -133,6 +133,19 @@ export async function writeUiLocale(userDataDir: string, locale: string): Promis
   await writePrivateFile(path.join(userDataDir, UI_LOCALE_FILE_NAME), `${locale}\n`);
 }
 
+const CLOSE_TO_TRAY_FILE_NAME = "close-to-tray.txt";
+
+/** Enabled unless a bounded, readable preference file explicitly stores false. */
+export async function readCloseToTray(userDataDir: string): Promise<boolean> {
+  const raw = await readPrivateFile(path.join(userDataDir, CLOSE_TO_TRAY_FILE_NAME), 64);
+  return raw?.trim() !== "false";
+}
+
+export async function writeCloseToTray(userDataDir: string, enabled: boolean): Promise<void> {
+  await mkdir(userDataDir, { recursive: true });
+  await writePrivateFile(path.join(userDataDir, CLOSE_TO_TRAY_FILE_NAME), `${enabled}\n`);
+}
+
 /** Removes saved setup so the next launch runs first-run again. */
 export async function clearSetup(userDataDir: string): Promise<void> {
   await rm(setupFilePath(userDataDir), { force: true });

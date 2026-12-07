@@ -1,4 +1,5 @@
 export const HI_MESSAGES: Record<string, string> = {
+  "Close to tray": "बंद करने पर ट्रे में छोटा करें",
   "About {name}": "{name} के बारे में",
   "Check for Updates…": "अपडेट देखें…",
   "Computer Access…": "कंप्यूटर एक्सेस…",

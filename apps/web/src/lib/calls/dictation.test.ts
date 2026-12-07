@@ -47,9 +47,23 @@ function stubRecorderFallback(fetchMock: ReturnType<typeof vi.fn>) {
       }
     },
   );
+  return track;
 }
 
 describe("Dictation recorder fallback", () => {
+  it("releases a cancelled hold recording without uploading or delivering audio", async () => {
+    const fetchMock = vi.fn();
+    const track = stubRecorderFallback(fetchMock);
+    const onFinal = vi.fn();
+    const dictation = new Dictation();
+    await dictation.listen({ mode: "hold", transcribe: true, onFinal });
+    expect(dictation.recording).toBe(true);
+    dictation.stop("cancel");
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(dictation.state.status).toBe("idle");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(onFinal).not.toHaveBeenCalled();
+  });
   it("waits for disclosure without using up the provider request deadline", async () => {
     vi.useFakeTimers();
     const consent = deferred<void>();

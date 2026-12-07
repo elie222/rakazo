@@ -1,4 +1,5 @@
 export const NL_MESSAGES: Record<string, string> = {
+  "Close to tray": "Bij sluiten naar systeemvak",
   "About {name}": "Over {name}",
   "Check for Updates…": "Zoek naar updates…",
   "Computer Access…": "Computertoegang…",

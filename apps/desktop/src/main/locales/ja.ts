@@ -1,4 +1,5 @@
 export const JA_MESSAGES: Record<string, string> = {
+  "Close to tray": "閉じるとトレイに最小化",
   "About {name}": "{name}について",
   "Check for Updates…": "アップデートを確認…",
   "Computer Access…": "コンピュータへのアクセス…",

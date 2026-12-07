@@ -1,4 +1,5 @@
 export const KO_MESSAGES: Record<string, string> = {
+  "Close to tray": "닫을 때 트레이로 최소화",
   "About {name}": "{name}에 관하여",
   "Check for Updates…": "업데이트 확인…",
   "Computer Access…": "컴퓨터 접근…",

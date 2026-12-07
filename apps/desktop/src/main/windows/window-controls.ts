@@ -1,4 +1,5 @@
 import { BrowserWindow } from "electron";
+import { closeToTrayReadyWindows } from "../desktop-state.js";
 import type { IpcCaller } from "../ipc/ipc.js";
 import { handleIpc } from "../ipc/ipc.js";
 
@@ -8,6 +9,10 @@ import { handleIpc } from "../ipc/ipc.js";
  */
 export function registerWindowControls() {
   const windowFrom = (event: IpcCaller) => BrowserWindow.fromWebContents(event.sender);
+  handleIpc("desktop.window.closeToTrayReady", (event) => {
+    const win = windowFrom(event);
+    if (win) closeToTrayReadyWindows.add(win);
+  });
   handleIpc("desktop.window.close", (event) => {
     windowFrom(event)?.close();
   });
