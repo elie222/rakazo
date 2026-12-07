@@ -1083,6 +1083,7 @@ describe("bot model auth on save", () => {
       thinkingLevel: string | null;
       userId?: string;
     };
+    spaceRole?: string;
     credentials?: Record<string, { secretId: string; reasoning: boolean }>;
     preferences: (args: { where: { modelId?: string; credential?: { provider?: string } } }) => {
       credential: ReturnType<typeof credentialRow>;
@@ -1138,6 +1139,7 @@ describe("bot model auth on save", () => {
       userModelPreference: { findFirst: preferenceFindFirst },
       userModelCredential: { findFirst: credentialFindFirst },
       secret: { findFirst: secretFindFirst },
+      spaceMember: { findUnique: vi.fn(async () => ({ role: options.spaceRole ?? "owner" })) },
       $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
     };
     const deps = {
@@ -1183,9 +1185,11 @@ describe("bot model auth on save", () => {
     automaticReasoning: boolean;
     otherOwner?: boolean;
     unavailablePin?: boolean;
+    spaceRole?: string;
   }) {
     return saveDeps({
       modelId: "shared-model",
+      spaceRole: options.spaceRole,
       botSettings: {
         modelProvider: "openai-compatible",
         modelCredentialId: "pinned",
@@ -1245,6 +1249,7 @@ describe("bot model auth on save", () => {
       automaticReasoning: false,
       otherOwner: true,
       unavailablePin: true,
+      spaceRole: "member",
     });
     const response = await call(handler, "bots/update", {
       botId: "bot-1",
@@ -1293,7 +1298,19 @@ describe("bot model auth on save", () => {
     );
   });
 
-  it("still validates a collaborator's intentional level against only their own connection", async () => {
+  it("refuses a member's level change on another member's bot", async () => {
+    const { handler, botUpdate } = pinnedCompatible({
+      pinReasoning: true,
+      automaticReasoning: true,
+      otherOwner: true,
+      spaceRole: "member",
+    });
+    const response = await call(handler, "bots/update", { botId: "bot-1", thinkingLevel: "high" });
+    expect(response.status).toBe(403);
+    expect(botUpdate).not.toHaveBeenCalled();
+  });
+
+  it("still validates the space owner's level change on another member's bot against only their own connection", async () => {
     const { handler, botUpdate, credentialFindFirst, secretFindFirst } = pinnedCompatible({
       pinReasoning: false,
       automaticReasoning: true,

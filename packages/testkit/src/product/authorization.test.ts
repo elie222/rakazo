@@ -2117,6 +2117,24 @@ describeWithDatabase("API authorization and resource isolation", () => {
       handles.prisma.space.findUnique({ where: { id: shared.id }, select: { name: true } }),
     ).resolves.toEqual({ name: "Shared" });
     await expect(db.bot.findUnique({ where: { id: ownerBot.id } })).resolves.not.toBeNull();
+    for (const [path, input] of [
+      ["bots/update", { botId: ownerBot.id, instructions: "Stolen" }],
+      [
+        "bots/restoreInstructions",
+        { botId: ownerBot.id, versionId: "missing-version", expectedInstructions: "" },
+      ],
+      ["bots/setComputer", { botId: ownerBot.id, mode: "dedicated" }],
+    ] as const) {
+      await expect(raw(app, memberCookie, path, input, shared.id)).resolves.toMatchObject({
+        status: 403,
+      });
+    }
+    await expect(
+      raw(app, memberCookie, "bots/update", { botId: ownerBot.id, pinned: true }, shared.id),
+    ).resolves.toMatchObject({ status: 200 });
+    await expect(
+      db.bot.findUnique({ where: { id: ownerBot.id }, select: { instructions: true } }),
+    ).resolves.not.toEqual({ instructions: "Stolen" });
 
     // A member's only space stays even when they own it.
     await handles.prisma.spaceMember.deleteMany({
