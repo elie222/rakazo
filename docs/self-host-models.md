@@ -298,12 +298,20 @@ What it needs:
 - One account on the server, as with the other CLI routes.
 
 Rakazo runs Kimi Code with its own profile, `.rakazo-kimi-code` in that user's home, so your
-everyday Kimi Code settings stay out of the bots. Sign in to it once as that user. On macOS or
+everyday Kimi Code settings stay out of the bots. Sign in to it once as that user. If
+`.rakazo-kimi-code` already exists, check that it is a private directory owned by that user before
+signing in: use mode `700` on macOS and Linux and replace any symlink with a directory. On macOS or
 Linux, run:
 
 ```sh
 mkdir -p -m 700 "$HOME/.rakazo-kimi-code"
 KIMI_CODE_HOME="$HOME/.rakazo-kimi-code" kimi login
+```
+
+On Windows, in PowerShell:
+
+```powershell
+$env:KIMI_CODE_HOME = "$HOME\.rakazo-kimi-code"; kimi login
 ```
 
 To use an API key instead, add a provider and model to `.rakazo-kimi-code/config.toml` as
