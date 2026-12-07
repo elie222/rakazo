@@ -1287,6 +1287,26 @@ describe("user message direction", () => {
     }
   });
 
+  it("aligns each piece of a long message by its own first letter", () => {
+    const english = Array.from({ length: 20 }, (_, i) => `English line ${i} ${"x".repeat(60)}`);
+    const arabic = Array.from({ length: 20 }, (_, i) => `سطر عربي ${i} ${"ب".repeat(60)}`);
+    const text = [...english, ...arabic].join("\n");
+    const blocks = textBlocks(text);
+    const html = renderToStaticMarkup(
+      <LinkifiedText color={darkTokens.foreground} linkColor={darkTokens.link} palette={darkTokens}>
+        {text}
+      </LinkifiedText>,
+    );
+    const paragraphs = [
+      ...(new DOMParser().parseFromString(html, "text/html").body.firstElementChild?.children ??
+        []),
+    ];
+    expect(paragraphs.length).toBe(blocks.length);
+    const aligns = paragraphs.map((paragraph) => paragraph.getAttribute("data-text-align"));
+    expect(aligns[0]).toBeNull();
+    expect(aligns.at(-1)).toBe("right");
+  });
+
   it("aligns an English message to the far side in a right-to-left app", () => {
     i18n.isRTL = true;
     try {

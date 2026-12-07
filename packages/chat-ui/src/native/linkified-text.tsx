@@ -68,9 +68,11 @@ export const LinkifiedText = memo(function LinkifiedText({
     // Links in a bubble are the bubble's text colour, so the underline is what marks them.
     textDecorationColor: linkColor,
   };
-  const style = [{ color, ...typeScale.body }, contraryDirection(children) && layout.farSideText];
   const paragraph = (text: string, key?: number) => (
-    <Text key={key} style={style}>
+    <Text
+      key={key}
+      style={[{ color, ...typeScale.body }, contraryDirection(text) && layout.farSideText]}
+    >
       {plainTextLinkParts(text).map((part, index) => {
         if (part.type === "text") {
           return renderText ? (
