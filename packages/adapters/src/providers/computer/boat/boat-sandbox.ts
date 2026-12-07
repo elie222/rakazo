@@ -1807,7 +1807,8 @@ export function archiveBoatWorkspaceCommand(
   options: { limits?: WorkspaceExportLimits; workspace?: string } = {},
 ): string {
   const { limits, workspace = BOAT_WORKSPACE } = options;
-  const tolerated = grepLineEndings(ARCHIVE_TOLERATED_ERRORS);
+  // Boat has always accepted a file that shrank mid-archive.
+  const tolerated = grepLineEndings([...ARCHIVE_TOLERATED_ERRORS, "padding with zeros"]);
   const cleanup = 'rm -f -- "$archive.list" "$archive.sizes" "$archive.errors"';
   return [
     `archive=${shellQuote(archive)}`,

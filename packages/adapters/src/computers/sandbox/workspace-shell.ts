@@ -14,6 +14,9 @@ export interface FoundEntry {
   path: string;
 }
 
+/** GNU find's `%y` codes. */
+const FIND_TYPE = /^[bcdpflsD]$/;
+
 /** Reads the output of `find -printf FIND_ENTRY_FORMAT`. */
 export function parseFindEntries(output: string): FoundEntry[] {
   const fields = output.split("\0");
@@ -22,7 +25,13 @@ export function parseFindEntries(output: string): FoundEntry[] {
   for (let index = 0; index < fields.length; index += 4) {
     const [path = "", type = "", size = "", mode = ""] = fields.slice(index, index + 4);
     const bytes = Number(size);
-    if (!type || !path || !Number.isSafeInteger(bytes) || bytes < 0) {
+    if (
+      !path ||
+      !FIND_TYPE.test(type) ||
+      !/^\d+$/.test(size) ||
+      !Number.isSafeInteger(bytes) ||
+      !/^[0-7]{1,4}$/.test(mode)
+    ) {
       throw new Error("malformed file listing");
     }
     entries.push({ type, size: bytes, mode: Number.parseInt(mode, 8), path });
@@ -33,12 +42,14 @@ export function parseFindEntries(output: string): FoundEntry[] {
 /** An entry `find` reports as vanished mid-walk; the rest of the walk is intact. */
 export const VANISHED_ENTRY_ERROR = "No such file or directory";
 
-/** tar reports these for a file that vanished or changed while it was archived. */
+/**
+ * tar reports these for a file that vanished or changed while it was archived. A file that shrank
+ * ("padding with zeros") is left out: its archived bytes are not the file's.
+ */
 export const ARCHIVE_TOLERATED_ERRORS = [
   VANISHED_ENTRY_ERROR,
   "File removed before we read it",
   "file changed as we read it",
-  "padding with zeros",
   "Exiting with failure status due to previous errors",
 ];
 
