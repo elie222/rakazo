@@ -947,7 +947,13 @@ describe("bot settings device voice menu", () => {
       {
         request: {
           identifier: "group-chat",
-          content: { data: { "rakazo.botId": "bot-fixture", "rakazo.threadId": "group-thread" } },
+          content: {
+            data: {
+              "rakazo.botId": "bot-fixture",
+              "rakazo.threadId": "group-thread",
+              "rakazo.groupId": "group-fixture",
+            },
+          },
         },
       },
     ] as never);
