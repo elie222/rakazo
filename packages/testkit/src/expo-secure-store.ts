@@ -11,14 +11,6 @@ const globals = globalThis as { [keychainKey]?: Map<string, string> };
 globals[keychainKey] ??= new Map();
 const keychain = globals[keychainKey];
 
-export const AFTER_FIRST_UNLOCK = 0;
-export const AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY = 1;
-export const ALWAYS = 2;
-export const WHEN_PASSCODE_SET_THIS_DEVICE_ONLY = 3;
-export const ALWAYS_THIS_DEVICE_ONLY = 4;
-export const WHEN_UNLOCKED = 5;
-export const WHEN_UNLOCKED_THIS_DEVICE_ONLY = 6;
-
 export const getItem = vi.fn((key: string): string | null => keychain.get(key) ?? null);
 export const setItem = vi.fn((key: string, value: string): void => {
   keychain.set(key, value);
@@ -33,7 +25,6 @@ export const deleteItemAsync = vi.fn(async (key: string): Promise<void> => {
   keychain.delete(key);
 });
 export const isAvailableAsync = vi.fn(async () => true);
-export const canUseBiometricAuthentication = vi.fn(() => false);
 
 const fakes = [
   getItem,
@@ -42,7 +33,6 @@ const fakes = [
   setItemAsync,
   deleteItemAsync,
   isAvailableAsync,
-  canUseBiometricAuthentication,
 ];
 
 // pin-test-env.ts runs every registered reset before each test.
