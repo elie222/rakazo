@@ -253,6 +253,38 @@ describe("decision provider failures", () => {
     );
   });
 
+  it("sends TypeSafe calls to the configured endpoint and leaves OpenRouter alone", async () => {
+    const env = { TYPESAFE_DECISIONS_URL: " https://decisions.example.test/v1/systemone " };
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () => response());
+    for (const provider of ["typesafe", "openrouter"] as const)
+      await new HttpDecisionProvider(
+        provider,
+        { apiKey: "fake-key", fetch: fetchMock },
+        env,
+      ).decide(request, context);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "https://decisions.example.test/v1/systemone",
+      "https://openrouter.ai/api/alpha/decisions",
+    ]);
+  });
+
+  it.each([
+    "not a url",
+    "http://decisions.example.test/v1/systemone",
+    "https://user:secret@decisions.example.test/v1/systemone",
+  ])("refuses the TypeSafe endpoint %s before any request", (url) => {
+    const fetchMock = vi.fn<typeof fetch>();
+    expect(
+      () =>
+        new HttpDecisionProvider(
+          "typesafe",
+          { apiKey: "fake-key", fetch: fetchMock },
+          { TYPESAFE_DECISIONS_URL: url },
+        ),
+    ).toThrow(/TYPESAFE_DECISIONS_URL/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it.each([
     [422, "invalid", { costUsd: 0, usageSource: "provider-rejected" }],
     [429, "busy", { costUsd: 0, usageSource: "provider-rejected" }],
