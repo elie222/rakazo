@@ -1425,12 +1425,15 @@ export async function updateOwnBotFromTool(
       { botId: bot.id, spaceId: run.spaceId, userId: run.userId },
       notifyOnFinish,
     );
-    // The mute alone changes only what this member sees, so only their apps re-read.
-    if (!profileChanged)
-      await bestEffort(
-        "announce a member's own mute",
-        deps.events.publishRosterChange?.({ userIds: [run.userId] }),
-      );
+    // The member's apps re-read their own mute even alongside a shared edit, which other
+    // members see through the thread event.
+    await bestEffort(
+      "announce a member's own mute",
+      deps.events.publishRosterChange?.({
+        userIds: [run.userId],
+        ...(profileChanged ? { spaceIds: [run.spaceId] } : {}),
+      }),
+    );
   }
   try {
     if (profileChanged)

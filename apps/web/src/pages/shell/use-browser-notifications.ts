@@ -137,13 +137,14 @@ export function useBrowserNotifications(
         alert.kind === "help" || alert.kind === "takeover" || alert.kind === "failure";
       const desktop = Boolean(desktopBridge());
       const playSound = desktop && soundEnabled.current && chatAlertNeedsAttention(alert.kind);
+      const hidden = document.visibilityState !== "visible" || !document.hasFocus();
       // Leave the open chat to its thread stream, except for takeovers and opted-in sounds
-      // while the window is in the background. Only the server alert can request a sound.
+      // while the window is in the background. Only the server alert can request a sound. A
+      // muted chat has no thread-stream notification, so its owner-only alert stands in.
       if (
         isOpen &&
-        !(mutedOpenChat && asksOwner) &&
-        (!(alert.kind === "takeover" || playSound) ||
-          (document.visibilityState === "visible" && document.hasFocus()))
+        !(mutedOpenChat && asksOwner && hidden) &&
+        (!(alert.kind === "takeover" || playSound) || !hidden)
       )
         return;
       // Reuse the thread stream's tag where both paths show this alert.

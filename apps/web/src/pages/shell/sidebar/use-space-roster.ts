@@ -199,6 +199,20 @@ export function useSpaceRoster({
         (replaceBotOrder || (!preserveBotOrder && !savingBotOrderRef.current))
       ) {
         setBots((previous) => replaceEqualDeep(previous, list));
+      } else {
+        // An optimistic reorder keeps the local order, but a member's own mute still arrives
+        // here and must not wait for the reorder to settle.
+        setBots((previous) =>
+          replaceEqualDeep(
+            previous,
+            previous.map((bot) => {
+              const fresh = list.find((candidate) => candidate.id === bot.id);
+              return fresh
+                ? { ...bot, muted: fresh.muted, notifyOnFinish: fresh.notifyOnFinish }
+                : bot;
+            }),
+          ),
+        );
       }
       setBotSections((previous) => replaceEqualDeep(previous, sections));
       setGroups((previous) => replaceEqualDeep(previous, groupList));

@@ -310,12 +310,16 @@ export async function updateChildBot(
     );
     // The bot was deleted between the lookup and the write: nothing was saved to announce.
     if (!saved) return { error: NOT_FOUND };
-    // The mute alone changes only what this member sees, so only their apps re-read.
-    if (!Object.values(data).some((value) => value !== undefined))
-      await bestEffort(
-        "announce a member's own mute",
-        deps.events.publishRosterChange?.({ userIds: [run.userId] }),
-      );
+    // The member's apps re-read their own mute even alongside a shared edit, which other
+    // members see through the thread event.
+    const shared = Object.values(data).some((value) => value !== undefined);
+    await bestEffort(
+      "announce a member's own mute",
+      deps.events.publishRosterChange?.({
+        userIds: [run.userId],
+        ...(shared ? { spaceIds: [run.spaceId] } : {}),
+      }),
+    );
   }
   return { ok: true };
 }
