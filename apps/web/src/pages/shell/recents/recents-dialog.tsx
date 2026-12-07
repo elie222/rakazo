@@ -22,7 +22,7 @@ import {
   ToggleGroupItem,
 } from "@rakazo/ui-web";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RecentsView } from "../../../lib/preferences/recents-view";
 import { isRecentsView } from "../../../lib/preferences/recents-view";
 import { formatRosterTime } from "../sidebar/sidebar-roster";
@@ -80,6 +80,11 @@ export function RecentsDialog({
       setAnchor(today);
     }
   }
+  // Following midnight into a new week or month removes the focused day, so focus the new one.
+  useLayoutEffect(() => {
+    if (document.activeElement !== document.body) return;
+    document.querySelector<HTMLElement>('[data-recents-body] [data-day][tabindex="0"]')?.focus();
+  }, [today]);
   const counts = useMemo(() => chatsPerDay(activity), [activity]);
   const byKey = useMemo(
     () => new Map(chats.map((chat) => [chatKey(chat.kind, chat.chat.id), chat])),
@@ -201,7 +206,9 @@ export function RecentsDialog({
                 variant="ghost"
                 size="icon"
                 aria-label={period.next}
+                className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
                 disabled={period.starts(period.shift(1)) > today}
+                focusableWhenDisabled
                 onClick={() => move(1)}
               >
                 <ChevronRight className="rtl:rotate-180" aria-hidden="true" />

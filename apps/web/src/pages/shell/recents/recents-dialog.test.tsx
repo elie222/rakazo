@@ -108,6 +108,28 @@ it("moves the pick to the new day when today was picked at midnight", () => {
   expect(dayCell("2026-12-08").getAttribute("aria-pressed")).toBe("true");
 });
 
+it("keeps focus on the calendar when midnight starts a new week", () => {
+  vi.setSystemTime(new Date(2026, 11, 12, 23, 59, 30));
+  render("week");
+  act(() => dayCell("2026-12-12").focus());
+
+  act(() => vi.advanceTimersByTime(60_000));
+
+  expect(document.activeElement?.getAttribute("data-day")).toBe("2026-12-13");
+});
+
+it("keeps Next focusable and inert at the current period", () => {
+  vi.setSystemTime(new Date(2026, 11, 7, 12, 0));
+  render("month");
+  const next = document.querySelector<HTMLButtonElement>('button[aria-label="Next month"]')!;
+
+  clickButton("Next month");
+
+  expect(next.disabled).toBe(false);
+  expect(next.getAttribute("aria-disabled")).toBe("true");
+  expect(period()).toBe("December 2026");
+});
+
 it("says there are no chats when the list is empty", () => {
   render("list");
   expect(document.body.textContent).toContain("No chats");
