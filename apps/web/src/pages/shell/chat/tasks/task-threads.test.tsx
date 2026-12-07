@@ -956,4 +956,15 @@ describe("a task's cards and replies", () => {
     expect(open).toHaveBeenCalledExactlyOnceWith("p1");
     view.unmount();
   });
+
+  it("lets a failed task be marked done, which takes it out of what needs the reader", () => {
+    const failed = collectTaskThreads([
+      message("msg-f", helper({ agentId: "f", status: "failed", result: "Out of credit" })),
+    ]);
+    expect(needsYouCount(failed, none)).toBe(1);
+    expect(needsYouCount(failed, new Set(["f"]))).toBe(0);
+    const view = mount(<TaskThreadsPanel {...panel} tasks={failed} selectedId="f" />);
+    expect(view.get("task-thread-resolve")?.textContent).toBe("Mark done");
+    view.unmount();
+  });
 });

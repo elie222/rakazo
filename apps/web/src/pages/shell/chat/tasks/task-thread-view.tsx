@@ -262,7 +262,7 @@ export function TaskThreadView({
             </span>
           </p>
         </div>
-        {state === "review" ? (
+        {state === "review" || state === "failed" ? (
           <Button
             size="sm"
             data-testid="task-thread-resolve"

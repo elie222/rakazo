@@ -46,12 +46,13 @@ export function taskThreadState(block: HelperBlock): TaskRunState {
   return stopped ? "stopped" : failed ? "failed" : "done";
 }
 
-/** What a thread shows: a finished helper reads as ready for review until it is resolved. */
+/** What a thread shows: a finished or failed helper waits on the reader until it is marked done. */
 export function displayState(
   task: Pick<TaskThread, "agentId" | "run" | "ask">,
   resolved: ReadonlySet<string>,
 ): TaskThreadState {
   if (task.run === "working" && task.ask) return "input";
+  if (task.run === "failed") return resolved.has(task.agentId) ? "done" : "failed";
   if (task.run !== "done") return task.run;
   return resolved.has(task.agentId) ? "done" : "review";
 }
